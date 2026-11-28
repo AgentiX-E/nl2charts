@@ -200,6 +200,7 @@ Every push runs the same gates locally and in CI:
 - [The recall-to-prompt seam: inject recall into Likely columns, opt-in and byte-safe](docs/guide/21-recall-prompt-seam.md)
 - [Measuring the seam before you pay: zero-LLM hint coverage and the prototype-key bug](docs/guide/22-recall-seam-ceiling.md)
 - [Wiring zero-LLM recall into the product ask: the experiment/product seam](docs/guide/23-product-recall-seam.md)
+- [Pricing the recall seam in execution: the one-lever recall arm](docs/guide/24-recall-execution-arm.md)
 - [Runbooks: six failures and their drills](docs/runbooks/README.md)
 - [Changelog](CHANGELOG.md)
 - [Production checklist](docs/guide/07-production.md)
