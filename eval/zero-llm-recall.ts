@@ -13,19 +13,21 @@
  */
 
 import { pathToFileURL } from 'node:url';
-import { createHashEmbeddingProvider, vectorRecallColumns, mergeColumns, linkSchema } from '@agentix-e/nl2charts-ai';
+import { columnRecallText, createHashEmbeddingProvider, vectorRecallColumns, mergeColumns, linkSchema } from '@agentix-e/nl2charts-ai';
 import type { EmbeddingProvider, SchemaColumn, SchemaTable } from '@agentix-e/nl2charts-ai';
 import { CASES, SCHEMA } from './linking-ablation.js';
 
 /** Top-K used by every arm so the compare is at the same prompt budget where possible. */
 export const TOPK = 3;
 
-/** Build the indexed text of a column: its id plus aliases and sample values, as the source indexes descriptions. */
+/**
+ * Build the indexed text of a column. This delegates to the product's `columnRecallText` so the
+ * harness and the product prompt index the same bytes: a second copy here had already drifted
+ * once (r224 built it locally, r225 moved it into the package), and two index builders are two
+ * definitions of "recall". `SchemaColumn`/`SchemaTable` are re-exported here for the callers.
+ */
 export function columnDescription(table: SchemaTable, column: SchemaColumn): string {
-  const parts = [`${table.table}.${column.name}`, column.name];
-  for (const alias of column.aliases ?? []) parts.push(alias);
-  for (const sample of column.samples ?? []) parts.push(sample);
-  return [...new Set(parts)].join(' ');
+  return columnRecallText(table, column);
 }
 
 /** Map each `table.column` id to its indexed description, preserving schema order. */
@@ -144,6 +146,15 @@ export async function main(): Promise<void> {
   await runZeroLlmHarness({ log: (line) => console.log(line) });
 }
 
-if (process.argv[1] !== undefined && pathToFileURL(process.argv[1]).href === import.meta.url) {
+/**
+ * Whether this module is the process entry point. Extracted so the guard is testable: an inline
+ * `process.argv[1]` check leaves a branch no test can reach, and a suffix match would also fire
+ * for `notzero-llm-recall.ts`. The exact URL comparison is the same one the guard used inline.
+ */
+export function isEntryPoint(argv1: string | undefined): boolean {
+  return argv1 !== undefined && pathToFileURL(argv1).href === import.meta.url;
+}
+
+if (isEntryPoint(process.argv[1])) {
   await main();
 }

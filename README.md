@@ -167,7 +167,7 @@ Every push runs the same gates locally and in CI:
 | Coverage | ≥95% statements, branches, functions and lines **per package** |
 | Layering | 8 packages, no forbidden dependency edge, `devkit` never a production dependency |
 | Platform | `core`'s browser graph contains no `node:`, driver or `ai` import; declarations leak no driver types (PLT1–PLT7, with 7 mutation tests) |
-| API surface | An export that disappears fails the build (600 symbols snapshotted) |
+| API surface | An export that disappears fails the build (605 symbols snapshotted) |
 | Gate parity | `gate:all` runs every check command the quality job runs, expanded through the scripts |
 | Budgets | gzip size ceilings per package |
 | Benchmark | Oracle must score 100%, empty predictor 0%, or the run fails |
@@ -197,6 +197,7 @@ Every push runs the same gates locally and in CI:
 - [Paired value-grounding pricing: McNemar on the question, not the field](docs/guide/18-value-pricing.md)
 - [Partial-coverage pricing: when a p-value of 1 means the ruler is broken](docs/guide/19-partial-coverage-pricing.md)
 - [Zero-LLM column and value recall: provider-agnostic, no accuracy claim](docs/guide/20-zero-llm-column-recall.md)
+- [The recall-to-prompt seam: inject recall into Likely columns, opt-in and byte-safe](docs/guide/21-recall-prompt-seam.md)
 - [Runbooks: six failures and their drills](docs/runbooks/README.md)
 - [Changelog](CHANGELOG.md)
 - [Production checklist](docs/guide/07-production.md)

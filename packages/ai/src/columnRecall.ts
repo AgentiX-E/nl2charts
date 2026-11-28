@@ -15,6 +15,8 @@
  */
 
 import { cosine, type EmbeddingProvider, type EmbeddingPurpose } from './embedding.js';
+import { columnRecallText } from './linking.js';
+import type { LinkedColumn, SchemaTable } from './linking.js';
 
 /** Options for `expandQuestionGrams`. */
 export interface GramOptions {
@@ -102,6 +104,27 @@ export async function vectorRecallColumns(
   provider: EmbeddingProvider,
   options: RecallOptions = {},
 ): Promise<string[]> {
+  const scored = await vectorRecallScored(question, columns, provider, options);
+  return scored.map((entry) => entry.column);
+}
+
+/** One scored recall result: the indexed text and the cosine that ranked it. */
+interface ScoredRecall {
+  readonly column: string;
+  readonly score: number;
+}
+
+/**
+ * The single scoring engine shared by `vectorRecallColumns` (ids as bare strings) and
+ * `vectorLinkedColumns` (ids paired back to schema objects with their score intact). Two
+ * copies of this ranking were the drift the experiment/product split grew on; there is one.
+ */
+async function vectorRecallScored(
+  question: string,
+  columns: readonly string[],
+  provider: EmbeddingProvider,
+  options: RecallOptions,
+): Promise<ScoredRecall[]> {
   if (columns.length === 0) return [];
   const grams = expandQuestionGrams(question);
   if (grams.length === 0) return [];
@@ -113,7 +136,7 @@ export async function vectorRecallColumns(
     embedAll(provider, columns, 'retrieval-document'),
   ]);
 
-  const scored = columns
+  return columns
     .map((column, index) => {
       const vector = columnVectors[index] as readonly number[];
       let best = -Infinity;
@@ -126,8 +149,6 @@ export async function vectorRecallColumns(
     .filter((entry) => entry.score >= threshold)
     .sort((left, right) => right.score - left.score || left.column.localeCompare(right.column))
     .slice(0, Math.max(0, topK));
-
-  return scored.map((entry) => entry.column);
 }
 
 /**
@@ -197,4 +218,51 @@ export async function buildValueHints(
     .filter((hint) => hint.score >= threshold)
     .sort((left, right) => right.score - left.score || left.value.localeCompare(right.value))
     .slice(0, Math.max(0, topK));
+}
+
+/**
+ * Turn zero-LLM vector column recall into the `LinkedColumn[]` the product prompt renders.
+ *
+ * This is the seam the experiment/product split left open (r224 → r225): the harness mapped
+ * `vectorRecallColumns` output back to `table.column` ids and scored them on the side, while
+ * `buildAskMessages` filled "Likely columns" from the lexical linker alone. Here the same
+ * `columnRecallText` index feeds the vector recall, each returned text maps back to its exact
+ * schema id, and each result is tagged `recalledBy: ['vector']` so `mergeLinkedColumns` can
+ * union it with the lexical arm without ever summing scores from different scales.
+ *
+ * The caller decides whether to inject the result. Nothing here calls an LLM, changes the
+ * shipped prompt by default, or claims an accuracy gain — it is an opt-in recaller for an
+ * execution-side ablation, and the score is the cosine that produced the ranking.
+ */
+export async function vectorLinkedColumns(
+  question: string,
+  schema: readonly SchemaTable[],
+  provider: EmbeddingProvider,
+  options: RecallOptions = {},
+): Promise<LinkedColumn[]> {
+  if (schema.length === 0) return [];
+
+  // One id per (table, column) in schema order, and its single-source indexed text. An empty
+  // text cannot collide with another because the qualified id is always its first token.
+  const ids: string[] = [];
+  const texts: string[] = [];
+  for (const table of schema) {
+    for (const column of table.columns) {
+      ids.push(`${table.table}.${column.name}`);
+      texts.push(columnRecallText(table, column));
+    }
+  }
+
+  const kept = await vectorRecallScored(question, texts, provider, options);
+  const idByText = new Map(texts.map((text, index) => [text, ids[index] as string]));
+  return kept.map((entry) => {
+    const id = idByText.get(entry.column) as string;
+    const separator = id.indexOf('.');
+    return {
+      table: id.slice(0, separator),
+      column: id.slice(separator + 1),
+      score: entry.score,
+      recalledBy: ['vector'],
+    };
+  });
 }

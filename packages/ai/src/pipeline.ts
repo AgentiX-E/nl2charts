@@ -16,7 +16,7 @@ import type { ColumnValues } from './ground.js';
 import { auditMessages, countNamedConditions } from './audit.js';
 import { replyShape } from './format.js';
 import type { ReplyShape } from './format.js';
-import { linkSchema, renderSchemaCard } from './linking.js';
+import { linkSchema, mergeLinkedColumns, renderSchemaCard } from './linking.js';
 import type { LinkedColumn, Recaller, SchemaCardOptions, SchemaTable } from './linking.js';
 import { assertTemplateCarries, renderMacSqlBirdPrompt } from './template.js';
 import type { PromptTemplate, SyntheticExample } from './template.js';
@@ -561,6 +561,13 @@ export interface AskMessagesInput {
   readonly linking?: boolean;
   /** Which recallers the linker may use; absent means its default set. */
   readonly recallers?: readonly Recaller[];
+  /**
+   * Columns recalled by an external recaller (e.g. the zero-LLM vector recaller) to union
+   * into the "Likely columns" hint. Opt-in and byte-absent by default: when omitted or empty
+   * the prompt is identical to the lexical-only one, so no shipped arm changes. A column that
+   * both arms found is merged, never duplicated, and its `recalledBy` reports both sources.
+   */
+  readonly extraLinked?: readonly LinkedColumn[];
   /** Let the linker read `prompt.evidence` as well as the question. */
   readonly linkEvidence?: boolean;
   readonly samples?: boolean;
@@ -591,7 +598,16 @@ export function buildAskMessages(input: AskMessagesInput): {
   // anyway would only make the two call sites differ by a character.
   const evidenceText = input.linkEvidence === true ? (input.prompt?.evidence ?? '').trim() : '';
   const linkText = evidenceText === '' ? input.question : `${input.question} ${evidenceText}`;
-  const linked = input.linking === false ? [] : linkSchema(linkText, input.schema, input.topK ?? 12, input.recallers);
+  const lexical = input.linking === false ? [] : linkSchema(linkText, input.schema, input.topK ?? 12, input.recallers);
+  // The injected recaller is opt-in. When it is absent or empty the union returns the lexical
+  // list in the same order and with the same object identity, so every shipped arm's prompt is
+  // byte-for-byte what it was before this field existed. Non-empty, the two arms are unioned by
+  // `table.column` with first-seen order and score — never summed across scales. `linking=false`
+  // is the explicit "no hint" switch and wins over an injected recaller.
+  const linked =
+    input.linking === false || input.extraLinked === undefined || input.extraLinked.length === 0
+      ? lexical
+      : mergeLinkedColumns(lexical, input.extraLinked);
   const schemaHint =
     input.linking === false
       ? 'Use the schema above.'

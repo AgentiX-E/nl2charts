@@ -7,6 +7,19 @@ cannot be argued with.
 ## Unreleased
 
 ### Added
+- **The recall-to-prompt seam closes the experiment/product split.** Round 225 adds
+  `columnRecallText` and `mergeLinkedColumns` to `linking.ts` and `vectorLinkedColumns` to
+  `columnRecall.ts`, plus an opt-in `extraLinked` input to `buildAskMessages`. The zero-LLM vector
+  recall from guide 20 previously lived only in the harness: it mapped recall to `table.column`
+  strings and measured coverage on the side, while the product prompt's "Likely columns" hint
+  came from the lexical linker alone, so the best experimental combination could not reach the
+  product. Now one index builder (`columnRecallText`) feeds both the harness and the recaller,
+  `mergeLinkedColumns` unions recaller lists by `table.column` without ever summing scores from
+  different scales, and the injected recall is merged into the same hint the shipped arm renders.
+  Opt-in and byte-absent by default (a byte-for-byte test pins the lexical-only prompt);
+  `linking: false` still wins; nothing is wired into `SHIPPED_SQL`, no LLM is called, no accuracy
+  claim is made. 16 TDD red-first tests; ai package coverage 100/97.46/99.57/100. This is the
+  prerequisite for the execution-side ablation in Z.46 #2 — it is the seam, not a promotion.
 - **A dispatchable, cost-capped price for value grounding.** Round 221 adds
   `.github/workflows/value-pricing.yml`, a dispatch-only job that injects an hosted
   `EmbeddingProvider` from the `ZHIPU_API_KEY` / `DEEPSEEK_API_KEY` Org secret and runs

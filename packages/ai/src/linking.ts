@@ -23,6 +23,52 @@ export interface LinkedColumn {
   readonly recalledBy: readonly string[];
 }
 
+/**
+ * The indexed text of one column, built in exactly one place.
+ *
+ * The zero-LLM harness (r224) used to build this string from `table.column`, the name, the
+ * aliases and the sample values in its own copy, while the recall primitives in the product
+ * package had no way to reproduce it. Two copies of an index are two indices that drift:
+ * a change to one silently changes what "recall" means on that side only. Every caller now
+ * builds the column document here, so the experimental arm and the product prompt index the
+ * same bytes. First-seen order, de-duplicated, because a repeated alias must not weight a
+ * column twice in the vector.
+ */
+export function columnRecallText(table: SchemaTable, column: SchemaColumn): string {
+  const parts = [`${table.table}.${column.name}`, column.name];
+  for (const alias of column.aliases ?? []) parts.push(alias);
+  for (const sample of column.samples ?? []) parts.push(sample);
+  return [...new Set(parts)].join(' ');
+}
+
+/**
+ * Union several `LinkedColumn` lists into one, by `table.column` identity.
+ *
+ * This is the `LinkedColumn` counterpart of `mergeColumns`: where that function unions bare
+ * ids for the harness, this one unions the objects the product prompt renders. First-seen
+ * order and first-seen score win, and `recalledBy` is unioned and sorted, so a column found
+ * by both the lexical linker and the vector recaller reports both without ever summing two
+ * scores from different scales. Inputs are never mutated.
+ */
+export function mergeLinkedColumns(...groups: readonly (readonly LinkedColumn[])[]): LinkedColumn[] {
+  const byId = new Map<string, LinkedColumn>();
+  for (const group of groups) {
+    for (const column of group) {
+      const id = `${column.table}.${column.column}`;
+      const existing = byId.get(id);
+      if (existing === undefined) {
+        byId.set(id, { ...column, recalledBy: [...column.recalledBy].sort() });
+      } else {
+        byId.set(id, {
+          ...existing,
+          recalledBy: [...new Set([...existing.recalledBy, ...column.recalledBy])].sort(),
+        });
+      }
+    }
+  }
+  return [...byId.values()];
+}
+
 const STOPWORDS = new Set([
   'a',
   'an',

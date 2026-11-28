@@ -290,7 +290,15 @@ provenance, spans. Created with `createRunner({ engine })`.
 table, column names and types. No sample values unless explicitly added.
 
 **Schema linking** — Selecting the tables and columns relevant to a question
-before prompting. Three recallers: name, alias, sample value.
+before prompting. Three lexical recallers: name, alias, sample value. A fourth, opt-in path
+injects externally recalled columns (e.g. the zero-LLM vector recaller) as `extraLinked`;
+the lists are unioned by `table.column` with `mergeLinkedColumns`, never scored by summation.
+
+**Recall-to-prompt seam** — The opt-in `extraLinked` input of `buildAskMessages` that lets a
+harness recaller feed the same **Likely columns** hint the shipped arm renders. Absent or empty,
+the prompt is byte-identical to the lexical-only one; `linking: false` still disables the hint.
+It closes the experiment/product split so a measured recall combination can be priced on the
+product prompt in an execution ablation, without changing any published number.
 
 **Span** — One observability event per execution, delivered to `onSpan`. A
 throwing hook cannot fail the query.

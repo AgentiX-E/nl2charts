@@ -4,6 +4,7 @@ import {
   columnDescription,
   fieldRecall,
   idToDescription,
+  isEntryPoint,
   lexicalArm,
   main,
   runZeroLlmHarness,
@@ -142,5 +143,20 @@ describe('main', () => {
       console.log = original;
     }
     expect(lines.some((line) => line.includes('HARNESS PROOF'))).toBe(true);
+  });
+});
+
+describe('isEntryPoint', () => {
+  it('is false for an undefined argv', () => {
+    expect(isEntryPoint(undefined)).toBe(false);
+  });
+
+  it('is false for a different module path', () => {
+    expect(isEntryPoint('/somewhere/notzero-llm-recall.ts')).toBe(false);
+  });
+
+  it('is true only for this module URL', () => {
+    const url = new URL('../eval/zero-llm-recall.ts', import.meta.url);
+    expect(isEntryPoint(url.pathname)).toBe(true);
   });
 });
