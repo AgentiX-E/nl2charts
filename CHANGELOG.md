@@ -33,6 +33,15 @@ cannot be argued with.
   rulers share the cache, secret and data-preparation contract rather than duplicating it. The
   partial entry point reads `PARTIAL_COVERAGE_LIMIT` and the artifact is named by instrument so two
   runs never overwrite each other. Dispatch-only, cost-capped; no `SHIPPED_SQL` changes.
+- **The first zero-LLM retrieval primitives from OpenSearch-SQL are now reproducible.** Round 224
+  adds `packages/ai/src/columnRecall.ts` (`expandQuestionGrams`, `vectorRecallColumns`,
+  `mergeColumns`, `buildValueHints`) and `packages/ai/src/infoAlignment.ts` (`alignSqlValues`,
+  `repairConcatWithSpace`), reproduced from the source-confirmed retriever (arXiv:2502.14913).
+  k-gram + question-word expansion, cosine column recall at top4@0.7, a set-**union** merge
+  (not RRF), exact-match-first value hints at top10@0.65, and a deterministic cos>0.95 literal
+  rewrite. Every embedding goes through an injected `EmbeddingProvider`; no LLM is called, the
+  union is an opt-in ablation arm (never a silent default replacement), and nothing is wired into
+  `SHIPPED_SQL`. 36 TDD red-first tests; both modules four-dimension coverage ≥95%.
 
 ### Fixed
 - **The partial-coverage CLI now enforces the same cost ceiling as the full-coverage ruler.** Round 223

@@ -15,6 +15,10 @@ export { createReplayProvider, recordProvider, transcriptOf } from './replay.js'
 export type { RecordedCall, ReplayFixture } from './replay.js';
 export { linkSchema, namesTable, renderName, renderSchemaCard, tokenizeQuestion } from './linking.js';
 export type { LinkedColumn, Recaller, SchemaCardOptions, SchemaColumn, SchemaTable } from './linking.js';
+export { buildValueHints, expandQuestionGrams, mergeColumns, vectorRecallColumns } from './columnRecall.js';
+export type { GramOptions, RecallOptions, ValueCandidate, ValueHint } from './columnRecall.js';
+export { alignSqlValues, repairConcatWithSpace } from './infoAlignment.js';
+export type { AlignOptions, AlignResult, ReplacedLiteral } from './infoAlignment.js';
 export { buildAskMessages, buildSqlPrompt, choosePromptProfile, createPipeline, extractSql, readStatement } from './pipeline.js';
 export type { StatementReaderOptions } from './pipeline.js';
 export { assertTemplateCarries, MACSQL_CONSTRAINTS, PROMPT_TEMPLATES, renderMacSqlBirdPrompt, renderMacSqlCard, renderMacSqlForeignKeys, TEMPLATE_CONFLICTS, TEMPLATE_SHAPES } from './template.js';
