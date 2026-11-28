@@ -16,8 +16,24 @@ cannot be argued with.
   over-budget or unpriceable hosted run before the first embed call (60 questions
   project to ¥0.12). The report and artifact publish with `if: always()`. Costs and
   model rows are cited, not guessed; no product package or `SHIPPED_SQL` changes.
+- **A partial-coverage criterion that can resolve what the full-coverage ruler reported as zero.**
+  Round 222 adds `eval/bird/partial-coverage.ts` and `pnpm bench:bird:partial-coverage`. The old
+  scorer required an arm to cover every gold field, but gold names SELECT/JOIN columns value
+  retrieval never owns, so 60/60 questions landed in `neitherFull` and McNemar returned a vacuous
+  `p = 1`; it also scored the beyond-lexical delta as if it were the fused arm, making "lexical
+  wins" impossible. The new instrument pairs two independent arms (shipped lexical `values` vs a
+  fresh semantic search) at the **question** level with partial credit, reuses the audited
+  `mcnemarExact`, and reports `pairedResolution` (MDE) beside p so a null reads as "not resolved".
+  The fused union is evidence only. On the 60-question hash harness it resolves 16 fused wins vs
+  0 lexical wins (p = 0.00003, delta = +26.67pp) — a HARNESS PROOF of the ruler, NOT an accuracy
+  claim; a priced reading still needs the Org-secret dispatch. Twenty-five TDD tests, eval
+  coverage 98.7/98.7/100/96.77; no product package or `SHIPPED_SQL` changes.
 
 ### Fixed
+- **The paired-resolution sign now follows the semantic arm.** Round 222 found `pairedResolution`
+  was called with the win counts reversed, so `resolution.delta` read −26.67pp while the semantic
+  arm was actually ahead by 16 questions. The arguments are swapped and a TDD test pins the sign;
+  the McNemar p was unaffected because that test is symmetric.
 - **The HTTP embedding provider now chunks batches at the endpoint's limit.** Round 221 dispatch
   `46133336880` reached the first real embedding call and got `400 code 1214: input array must not
   exceed 64` from Zhipu embedding-3 — `createHttpEmbeddingProvider` sent a whole profile vocabulary

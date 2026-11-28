@@ -230,7 +230,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 96.55
+      "branches": 96.77
     },
     "eval/bird/gap.ts": {
       "lines": 98.97,
@@ -339,6 +339,12 @@
       "statements": 100,
       "functions": 100,
       "branches": 100
+    },
+    "eval/bird/partial-coverage.ts": {
+      "lines": 98.7,
+      "statements": 98.7,
+      "functions": 100,
+      "branches": 96.77
     },
     "eval/bird/pool.ts": {
       "lines": 100,
@@ -548,7 +554,7 @@
       "lines": 98.97,
       "statements": 98.97,
       "functions": 100,
-      "branches": 98.57
+      "branches": 98.61
     },
     "eval/bird/value-probe.ts": {
       "lines": 100,
@@ -566,7 +572,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 97.95
+      "branches": 98
     },
     "eval/bird/ves.ts": {
       "lines": 100,

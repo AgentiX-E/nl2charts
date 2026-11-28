@@ -122,6 +122,18 @@ of 22 ECharts series types at contract version 3.0.
 ablations; with small samples the exact p-value is reported and the result is
 called underpowered rather than significant.
 
+**Partial coverage** — A paired criterion that credits an arm for each gold field it
+grounded, instead of demanding it ground every field. BIRD gold SQL names SELECT and
+JOIN columns that value retrieval never owns, so a full-coverage ruler forces both arms
+to fail and returns a vacuous `p = 1`. The partial-coverage instrument pairs independent
+arms at the **question** level (field-level pairing would be pseudoreplication) and
+reports the minimum detectable effect beside p.
+
+**MDE (minimum detectable effect)** — The smallest paired difference a design could
+detect at the quoted power, reported beside every p. A non-significant result from an
+underpowered design means "not resolved", not "no difference"; with zero discordant
+pairs the interval uses the rule of three rather than claiming zero width.
+
 **MCP** — Model Context Protocol. The `mcp` package exposes `run_sql` and
 `engine_info` over newline-delimited JSON-RPC.
 

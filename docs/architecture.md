@@ -547,6 +547,21 @@ rate (¥0.5/million input tokens, 4,000 tokens per case ceiling) and refuses an 
 unpriceable run before a single embed call — so the price is costed before it is bought. See the
 [paired value-grounding pricing guide](guide/18-value-pricing.md).
 
+The first real run of that instrument returned `discordant=0, mcnemarP=1`. Auditing the criterion
+found two structural defects: full coverage was demanded against a gold set that also names SELECT
+and JOIN columns value retrieval never owns, and the "fused" arm was actually the beyond-lexical
+delta — a subset, so "lexical wins" was impossible. `eval/bird/partial-coverage.ts` fixes the
+measurement without touching the shipped prompt: it pairs two **independent** arms (the product's
+lexical `values` retrieval and a fresh `searchSemanticValues` over the profile vocabulary), gives
+**partial credit** per question (how many gold fields each arm grounded), and keeps the **question**
+as the paired unit to avoid field-level pseudoreplication. `fusedArm` (the union) is computed only
+as evidence — a union cannot lose to its own part. `pricePartialCoverage` reuses the audited
+`mcnemarExact` and adds `pairedResolution` (MDE) so a null from an underpowered run reads as "not
+resolved", not "no effect". On the 60-question hash harness the criterion resolves 16 fused wins
+against 0 lexical wins where the old one saw none — proving the ruler, not claiming a semantic
+gain; a priced reading still needs the Org-secret dispatch. See the
+[partial-coverage pricing guide](guide/19-partial-coverage-pricing.md).
+
 ## Error model
 
 One class, closed code list, data payload:
