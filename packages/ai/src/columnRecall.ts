@@ -68,6 +68,11 @@ export function expandQuestionGrams(question: string, options: GramOptions = {})
 
   if (inject) {
     for (const token of tokens) {
+      // `?? []` is not enough: QUESTION_WORDS is an object literal, so an inherited key such
+      // as "constructor", "toString" or "valueOf" resolves to an Object.prototype function —
+      // truthy, non-null, and not iterable. A real BIRD question contains "constructor", which
+      // crashed the retriever before this guard. Only own keys are genuine hints.
+      if (!Object.hasOwn(QUESTION_WORDS, token)) continue;
       for (const hint of QUESTION_WORDS[token] ?? []) add(hint);
     }
   }

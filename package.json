@@ -64,6 +64,7 @@
     "bench:competitors:intake": "tsx eval/competitors/intake.ts --strict",
     "eval:preflight": "tsx eval/preflight.ts",
     "bench:bird:recall": "tsx eval/bird/recall.ts",
+    "bench:bird:recall-seam": "tsx eval/bird/recall.ts --seam",
     "bench:bird:strata": "tsx eval/bird/strata.ts",
     "bench:bird:losses": "tsx eval/bird/losses.ts",
     "bench:bird:position": "tsx eval/bird/position.ts",

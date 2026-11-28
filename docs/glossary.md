@@ -300,6 +300,13 @@ the prompt is byte-identical to the lexical-only one; `linking: false` still dis
 It closes the experiment/product split so a measured recall combination can be priced on the
 product prompt in an execution ablation, without changing any published number.
 
+**Hint coverage (seam ceiling)** — Of the columns a gold SQL reads, the share that an arm's
+**Likely columns** hint names. Unlike *prompt coverage*, which reads 100% on BIRD because the
+schema card already shows every column, hint coverage measures the ranking signal the seam
+actually changes. `bench:bird:recall-seam` computes it for the lexical and union arms with a
+zero-LLM provider and a paired McNemar test; it is a free ceiling on whether an execution
+dispatch is worth buying, not an accuracy claim.
+
 **Span** — One observability event per execution, delivered to `onSpan`. A
 throwing hook cannot fail the query.
 

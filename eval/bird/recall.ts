@@ -19,8 +19,9 @@
  * this file's comment records having fixed one layer down, when the schema card here was
  * built without notes and rendered at 40 lines.
  */
-import { buildAskMessages } from '@agentix-e/nl2charts-ai';
-import type { LinkedColumn, SchemaColumn, SchemaTable } from '@agentix-e/nl2charts-ai';
+import { buildAskMessages, createHashEmbeddingProvider, vectorLinkedColumns } from '@agentix-e/nl2charts-ai';
+import type { EmbeddingProvider, LinkedColumn, RecallOptions, SchemaColumn, SchemaTable } from '@agentix-e/nl2charts-ai';
+import { mcnemarExact } from '@agentix-e/nl2charts-devkit';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -509,6 +510,262 @@ export function runRecall(settings: RecallSettings): RecallOutcome {
   return measureRecall(prepareRecall(settings));
 }
 
+// ---------------------------------------------------------------------------
+// r226: the recall-to-prompt seam, measured without a model.
+//
+// The card already renders every column, so the earlier `coverageOf` instrument reads 100%
+// on BIRD and cannot see what the r225 `extraLinked` seam changed. What the seam changes is
+// the *hint* — the "Likely columns" line the linker puts in front of the card. This section
+// measures hint coverage: of the columns the gold statement reads, how many the hint surfaces,
+// for the lexical arm against the union arm (lexical + zero-LLM vector recall). It is a
+// zero-call ceiling, not an accuracy claim; it says whether the seam is worth being dispatched
+// into execution, before a single model call is spent finding out.
+// ---------------------------------------------------------------------------
+
+/** How many gold columns a hint surfaces, and at what rate. */
+export interface HintCoverage {
+  readonly gold: number;
+  readonly hit: number;
+  readonly rate: number;
+}
+
+/**
+ * Count a gold column as surfaced only when the hint carries that exact `table.column`.
+ * Matching is case-insensitive because the linker preserves the schema's own spelling while
+ * gold statements are free to vary it.
+ */
+export function hintCoverage(
+  gold: readonly GoldReference[],
+  hint: readonly LinkedColumn[],
+): HintCoverage {
+  const columns = gold.filter((reference) => reference.column !== undefined);
+  if (columns.length === 0) return { gold: 0, hit: 0, rate: 0 };
+  const surfaced = new Set(hint.map((column) => `${column.table}.${column.column}`.toLowerCase()));
+  let hit = 0;
+  for (const reference of columns) {
+    if (surfaced.has(`${reference.table}.${reference.column}`.toLowerCase())) hit += 1;
+  }
+  return { gold: columns.length, hit, rate: hit / columns.length };
+}
+
+/** The two prompts a question produces, plus the zero-LLM recall that distinguishes them. */
+export interface SeamAsk {
+  readonly lexical: RenderedAsk;
+  readonly union: RenderedAsk;
+  readonly extra: readonly LinkedColumn[];
+}
+
+/**
+ * Render the lexical prompt and the union prompt through the *same* builder, differing only in
+ * `extraLinked`. The vector recall is a zero-LLM hash embedding, so this is deterministic and
+ * free: it is the exact seam the execution arm would use once a provider is priced.
+ */
+export async function renderSeamAsk(
+  question: Pick<BirdQuestion, 'question' | 'evidence'>,
+  schema: readonly SchemaTable[],
+  provider: EmbeddingProvider,
+  options: RecallOptions = {},
+): Promise<SeamAsk> {
+  const extra = await vectorLinkedColumns(question.question, schema, provider, options);
+  const evidence = question.evidence.trim();
+  const base = {
+    question: question.question,
+    schema,
+    prompt: { dialect: 'SQLite' as const, ...BIRD_CARD, ...(evidence === '' ? {} : { evidence }) },
+    topK: 12,
+  };
+  const lexicalBuilt = buildAskMessages(base);
+  const unionBuilt = buildAskMessages({ ...base, extraLinked: extra });
+  const flatten = (messages: readonly { content: string }[]): string => messages.map((message) => message.content).join('\n');
+  return {
+    lexical: { prompt: flatten(lexicalBuilt.messages), linked: lexicalBuilt.linked },
+    union: { prompt: flatten(unionBuilt.messages), linked: unionBuilt.linked },
+    extra,
+  };
+}
+
+/** One question's paired hint coverage. `gained`/`lost` are the discordant directions. */
+export interface SeamRow {
+  readonly id: number;
+  readonly lexical: HintCoverage;
+  readonly union: HintCoverage;
+  readonly gained: number;
+  readonly lost: number;
+  readonly promptChars: number;
+}
+
+/** The paired summary: totals, discordant counts, McNemar p, and the prompt-char cost. */
+export interface SeamSummary {
+  readonly questions: number;
+  readonly gold: number;
+  readonly lexicalHit: number;
+  readonly unionHit: number;
+  readonly gained: number;
+  readonly lost: number;
+  readonly promptChars: number;
+  readonly p: number;
+}
+
+/**
+ * Build a row from one question's gold columns and the two hints, with no I/O. Kept separate
+ * from `measureRecallSeam` so the discordant-count rule is testable on hand-built inputs —
+ * including the case a real run cannot produce (a loss), which guards against swapping arms.
+ */
+export function computeSeamRow(
+  id: number,
+  gold: readonly GoldReference[],
+  lexicalHint: readonly LinkedColumn[],
+  unionHint: readonly LinkedColumn[],
+  promptChars = 0,
+): SeamRow {
+  const lexical = hintCoverage(gold, lexicalHint);
+  const union = hintCoverage(gold, unionHint);
+  return {
+    id,
+    lexical,
+    union,
+    gained: union.hit > lexical.hit ? 1 : 0,
+    lost: union.hit < lexical.hit ? 1 : 0,
+    promptChars,
+  };
+}
+
+/** Aggregate paired rows. McNemar uses only the discordant pairs, as the pairing file does. */
+export function summariseSeam(rows: readonly SeamRow[]): SeamSummary {
+  return {
+    questions: rows.length,
+    gold: rows.reduce((sum, row) => sum + row.lexical.gold, 0),
+    lexicalHit: rows.reduce((sum, row) => sum + row.lexical.hit, 0),
+    unionHit: rows.reduce((sum, row) => sum + row.union.hit, 0),
+    gained: rows.reduce((sum, row) => sum + row.gained, 0),
+    lost: rows.reduce((sum, row) => sum + row.lost, 0),
+    promptChars: rows.reduce((sum, row) => sum + row.promptChars, 0),
+    p: mcnemarExact(
+      rows.reduce((sum, row) => sum + row.lost, 0),
+      rows.reduce((sum, row) => sum + row.gained, 0),
+    ),
+  };
+}
+
+/** One measured split's seam outcome. */
+export interface SeamOutcome {
+  readonly split: string;
+  readonly summary: SeamSummary;
+  readonly offered: number;
+  readonly examined: number;
+  readonly measured: number;
+  readonly skipped: readonly RecallSkip[];
+  readonly problems: readonly string[];
+}
+
+/** Measure hint coverage over a split with a zero-LLM provider; no database, no network. */
+export async function measureRecallSeam(
+  prepared: RecallPrepared,
+  provider: EmbeddingProvider,
+  options: RecallOptions = {},
+): Promise<SeamOutcome> {
+  const { settings, questions } = prepared;
+  const schemas = new Map<string, SchemaTable[]>();
+  const rows: SeamRow[] = [];
+  const skipCounts = new Map<string, number>();
+  let examined = 0;
+  for (const question of questions) {
+    if (settings.limit > 0 && examined >= settings.limit) break;
+    examined += 1;
+    const table = prepared.tables.get(question.db_id);
+    if (table === undefined) {
+      skipCounts.set(question.db_id, (skipCounts.get(question.db_id) ?? 0) + 1);
+      continue;
+    }
+    let schema = schemas.get(question.db_id);
+    if (schema === undefined) {
+      schema = buildSchema(
+        table,
+        loadDescriptions(join(settings.layout.descriptionsRoot, question.db_id, 'database_description'), table.tableNames),
+        { withNotes: true },
+      );
+      schemas.set(question.db_id, schema);
+    }
+    const gold = goldReferences(question.SQL, schema).filter((reference) => reference.column !== undefined);
+    if (gold.length === 0) continue;
+    const seam = await renderSeamAsk(question, schema, provider, options);
+    const promptChars = seam.union.prompt.length - seam.lexical.prompt.length;
+    rows.push(computeSeamRow(question.question_id, gold, seam.lexical.linked, seam.union.linked, promptChars));
+  }
+  const summary = summariseSeam(rows);
+  const skipped = [...skipCounts.entries()]
+    .map(([db, count]) => ({ db, questions: count }))
+    .sort((left, right) => right.questions - left.questions || left.db.localeCompare(right.db));
+  const problems: string[] = [];
+  if (rows.length === 0) problems.push('nothing was measured: no question had a gold column');
+  return {
+    split: settings.layout.split,
+    summary,
+    offered: questions.length,
+    examined,
+    measured: rows.length,
+    skipped,
+    problems,
+  };
+}
+
+/** The console lines, as data: testable without capturing stdout. */
+export function seamLines(outcome: SeamOutcome): string[] {
+  const { summary } = outcome;
+  const rate = (hit: number): string => (summary.gold === 0 ? '0.0' : (100 * hit / summary.gold).toFixed(1));
+  return [
+    `seam ${outcome.split}: ${String(outcome.measured)} questions measured, ${String(outcome.summary.gold)} gold columns`,
+    `  lexical hint recall: ${String(summary.lexicalHit)}/${String(summary.gold)} (${rate(summary.lexicalHit)}%)`,
+    `  union  hint recall: ${String(summary.unionHit)}/${String(summary.gold)} (${rate(summary.unionHit)}%)`,
+    `  paired: ${String(summary.gained)} gained, ${String(summary.lost)} lost, McNemar p=${summary.p.toFixed(4)}`,
+    `  prompt cost: ${String(summary.promptChars)} chars total`,
+    '  HARNESS PROOF (zero LLM); hint recall is not an accuracy claim',
+  ];
+}
+
+/** Where a seam run writes its artifact, beside the recall one but never over it. */
+export function seamPath(settings: RecallSettings): string {
+  return join(settings.out, `recall-seam-${settings.layout.split}.json`);
+}
+
+/** Write the seam outcome as an artifact before any verdict is applied. */
+export function writeSeamArtifact(settings: RecallSettings, outcome: SeamOutcome): string {
+  mkdirSync(settings.out, { recursive: true });
+  const artifact = {
+    split: outcome.split,
+    ...outcome.summary,
+    offered: outcome.offered,
+    examined: outcome.examined,
+    measured: outcome.measured,
+    skipped: outcome.skipped,
+    problems: outcome.problems,
+    passed: outcome.problems.length === 0,
+    note: 'HARNESS PROOF (zero LLM): hint coverage is an input ceiling, not an accuracy claim',
+    measuredAt: new Date().toISOString(),
+  };
+  const path = seamPath(settings);
+  writeFileSync(path, `${JSON.stringify(artifact, null, 2)}\n`);
+  return path;
+}
+
+/**
+ * The seam CLI: `--seam` renders both arms with a zero-LLM provider over a split and writes an
+ * artifact. Kept beside `main` rather than inside it so the ceiling instrument's env contract
+ * stays identical to `recall` and the two cannot overwrite each other's artifact.
+ */
+export async function seamMain(
+  env: Record<string, string | undefined> = process.env,
+  root: string = ROOT,
+): Promise<void> {
+  const settings = resolveRecallSettings(env, root);
+  const provider = createHashEmbeddingProvider();
+  const outcome = await measureRecallSeam(prepareRecall(settings), provider);
+  const path = writeSeamArtifact(settings, outcome);
+  for (const line of seamLines(outcome)) console.log(line);
+  console.log(`\nwrote ${path}`);
+  if (outcome.problems.length > 0) throw new Error(outcome.problems.join('; '));
+}
+
 const ROOT = resolve(new URL('../..', import.meta.url).pathname);
 
 /**
@@ -538,6 +795,20 @@ export async function main(
 // `import.meta.url`, not a suffix match on `process.argv[1]`: the first version used
 // `argv[1].endsWith('recall.ts')`, which a file called `notrecall.ts` also satisfies, and
 // which does nothing when the entry is imported rather than executed.
+/**
+ * Which entry to run, exported so the seam router is testable in-process rather than only
+ * through a spawned child (whose v8 coverage is not collected into the parent report). Both
+ * paths take env and root explicitly so a test never writes into the repository's own artifacts.
+ */
+export async function dispatch(
+  args: readonly string[],
+  env: Record<string, string | undefined> = process.env,
+  root: string = ROOT,
+): Promise<void> {
+  if (args.includes('--seam')) await seamMain(env, root);
+  else await main(env, root);
+}
+
 if (process.argv[1] !== undefined && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  await main();
+  await dispatch(process.argv.slice(2));
 }

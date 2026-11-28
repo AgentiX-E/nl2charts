@@ -7,6 +7,22 @@ cannot be argued with.
 ## Unreleased
 
 ### Added
+- **A zero-LLM ceiling prices the seam before any model call, and fixes a real crash it found.**
+  Round 226 adds `bench:bird:recall-seam` (guide 22), which renders both arms through the same
+  `buildAskMessages` and measures *hint coverage* — how many gold columns the "Likely columns"
+  hint surfaces — on the full BIRD dev split with a hash embedding provider. The earlier ruler
+  measured whether a gold identifier appears anywhere in the prompt, which reads 100% on BIRD
+  because the card already shows every column; hint coverage is the signal the seam actually
+  changed. Full dev: 1530 questions, 7672 gold columns, lexical 32.1% -> union 36.9% (+4.8pp),
+  281 gained / 0 lost, McNemar p<0.0001, +47490 prompt chars — a HARNESS PROOF, not an accuracy
+  claim, gating whether an execution dispatch is worth buying. Running it over the real corpus
+  exposed a genuine bug: `QUESTION_WORDS[token] ?? []` returned an inherited `Object.prototype`
+  function for tokens such as `constructor` (37 occur in Mini-Dev), throwing `for...of` and making
+  the retriever unusable on real data; fixed with `Object.hasOwn`, pinned by two red-first tests.
+  Extended `recall.ts` with `hintCoverage`, `renderSeamAsk`, `computeSeamRow`, `summariseSeam`,
+  `measureRecallSeam`, `seamLines`, `seamPath`, `writeSeamArtifact`, `seamMain` and a testable
+  `dispatch`; eval coverage 99.59/99.59/100/99.34 on that file, all 155 eval files at target,
+  8155 tests pass, `gate:all` green. Zero LLM, zero dispatch, local cost nil, no number moved.
 - **The recall-to-prompt seam closes the experiment/product split.** Round 225 adds
   `columnRecallText` and `mergeLinkedColumns` to `linking.ts` and `vectorLinkedColumns` to
   `columnRecall.ts`, plus an opt-in `extraLinked` input to `buildAskMessages`. The zero-LLM vector

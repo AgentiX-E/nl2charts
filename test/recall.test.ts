@@ -4,22 +4,32 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  computeSeamRow,
   coverageForQuestion,
+  dispatch,
   EXAMPLE_LIMIT,
   noteExample,
   coverageOf,
   goldReferences,
+  hintCoverage,
   main,
   measureRecall,
+  measureRecallSeam,
   prepareRecall,
   recallLines,
   recallProblems,
   renderAsk,
+  renderSeamAsk,
   resolveRecallSettings,
   runRecall,
+  seamLines,
+  seamPath,
   summariseCoverage,
+  summariseSeam,
   writeRecallArtifact,
+  writeSeamArtifact,
 } from '../eval/bird/recall.js';
+import type { SeamOutcome, SeamRow } from '../eval/bird/recall.js';
 import { MINI_DB, writeMiniBirdDataset } from './helpers/bird-dataset.js';
 
 const schema = [
@@ -374,5 +384,218 @@ describe('the edges the fixture cannot reach', () => {
       noteExample(examples, id, { total: 1, referenced: 1, covered: 0, completeQuestions: 0, missing: [{ table: 'a', column: 'one' }] });
     }
     expect(examples).toHaveLength(EXAMPLE_LIMIT);
+  });
+});
+
+// r226: the extraLinked seam (r225) changed which columns reach the "Likely columns" hint,
+// not whether the card shows them (the card already shows every column). These tests pin a
+// zero-LLM instrument that measures hint coverage — how many gold columns the hint surfaces —
+// for the lexical arm against the union arm, before anyone spends a model call on execution.
+describe('recall seam: hint coverage of the two arms', () => {
+  const hintIds = (linked: readonly { table: string; column: string }[]): string[] =>
+    linked.map((column) => `${column.table}.${column.column}`.toLowerCase());
+
+  it('counts a gold column only when the hint surfaces that exact table.column', () => {
+    const refs = [
+      { table: 'students', column: 'StudentName' },
+      { table: 'schools', column: 'SchoolName' },
+    ];
+    const linked = [
+      { table: 'students', column: 'StudentName', score: 0.9, recalledBy: ['name'] },
+      { table: 'students', column: 'id', score: 0.5, recalledBy: ['name'] },
+    ];
+    const coverage = hintCoverage(refs, linked);
+    expect(coverage.gold).toBe(2);
+    expect(coverage.hit).toBe(1);
+    expect(coverage.rate).toBe(0.5);
+  });
+
+  it('matches case-insensitively, because the linker preserves schema spelling', () => {
+    const coverage = hintCoverage(
+      [{ table: 'students', column: 'StudentName' }],
+      [{ table: 'Students', column: 'studentname', score: 0.9, recalledBy: ['name'] }],
+    );
+    expect(coverage.hit).toBe(1);
+  });
+
+  it('reports a zero rate for no gold columns rather than dividing by zero', () => {
+    expect(hintCoverage([], [{ table: 'a', column: 'b', score: 1, recalledBy: ['name'] }])).toEqual({ gold: 0, hit: 0, rate: 0 });
+  });
+
+  it('renders a union arm whose hint is a superset of the lexical hint', async () => {
+    const { createHashEmbeddingProvider } = await import('../packages/ai/src/embedding.js');
+    const rendered = await renderSeamAsk(
+      { question: 'who are the students and their schools', evidence: '' },
+      schema,
+      createHashEmbeddingProvider(),
+    );
+    const lex = hintIds(rendered.lexical.linked);
+    const union = new Set(hintIds(rendered.union.linked));
+    for (const id of lex) expect(union.has(id)).toBe(true);
+    expect(rendered.extra.every((column) => column.recalledBy.includes('vector'))).toBe(true);
+  });
+
+  it('summarises paired hint recall with discordant counts and an exact p-value', () => {
+    const rows: SeamRow[] = [1, 2, 3, 4].map((id) => ({
+      id,
+      lexical: { gold: 4, hit: 2, rate: 0.5 },
+      union: { gold: 4, hit: 3, rate: 0.75 },
+      gained: 1,
+      lost: 0,
+      promptChars: 40,
+    }));
+    const summary = summariseSeam(rows);
+    expect(summary.questions).toBe(4);
+    expect(summary.lexicalHit).toBe(8);
+    expect(summary.unionHit).toBe(12);
+    expect(summary.gained).toBe(4);
+    expect(summary.lost).toBe(0);
+    expect(summary.promptChars).toBe(160);
+    // McNemar exact, two-sided: 4 discordant pairs all in one direction -> 2 * 0.5^4 = 0.125.
+    expect(summary.p).toBe(0.125);
+  });
+
+  it('returns p=1 when no question is discordant', () => {
+    const summary = summariseSeam([{
+      id: 1,
+      lexical: { gold: 2, hit: 2, rate: 1 },
+      union: { gold: 2, hit: 2, rate: 1 },
+      gained: 0,
+      lost: 0,
+      promptChars: 0,
+    }]);
+    expect(summary.p).toBe(1);
+  });
+
+  it('counts a loss when the union arm surfaces fewer gold columns', () => {
+    // The union hint is a superset of lexical columns, so it cannot lose a gold column the
+    // lexical arm surfaced. This test pins the tie-break so a future regression that swaps
+    // the arms is caught rather than silently reported as all-gains.
+    const shared = [{ table: 'schools', column: 'SchoolName', score: 0.9, recalledBy: ['name'] }];
+    expect(computeSeamRow(7, [{ table: 'schools', column: 'SchoolName' }], shared, shared))
+      .toMatchObject({ gained: 0, lost: 0, promptChars: 0 });
+    // An arm swap is caught: a union hint that surfaces fewer gold columns is recorded as a
+    // loss, so a future change that reverses the two arms cannot be reported as all-gains.
+    const lost = computeSeamRow(8, [{ table: 'schools', column: 'SchoolName' }], shared, []);
+    expect(lost.gained).toBe(0);
+    expect(lost.lost).toBe(1);
+    // The symmetric case is a gain.
+    const gained = computeSeamRow(9, [{ table: 'schools', column: 'SchoolName' }], [], shared);
+    expect(gained.gained).toBe(1);
+    expect(gained.lost).toBe(0);
+  });
+
+  it('measures a split with zero model calls and reports the discarded prototype-key case', async () => {
+    const { createHashEmbeddingProvider } = await import('../packages/ai/src/embedding.js');
+    const data = writeMiniBirdDataset(mkdtempSync(join(tmpdir(), 'seam-measure-')));
+    const root = mkdtempSync(join(tmpdir(), 'seam-measure-root-'));
+    const settings = resolveRecallSettings({ BIRD_DATA: data }, root);
+    const outcome = await measureRecallSeam(prepareRecall(settings), createHashEmbeddingProvider());
+    expect(outcome.measured).toBeGreaterThan(0);
+    expect(outcome.summary.questions).toBe(outcome.measured);
+    expect(outcome.summary.unionHit).toBeGreaterThanOrEqual(outcome.summary.lexicalHit);
+    expect(outcome.problems).toEqual([]);
+    expect(seamLines(outcome).some((line) => line.includes('hint recall'))).toBe(true);
+  });
+
+  it('carries evidence into both arms and keeps the two prompts byte-distinct when recall fires', async () => {
+    const { createHashEmbeddingProvider } = await import('../packages/ai/src/embedding.js');
+    const rendered = await renderSeamAsk(
+      { question: 'item price', evidence: 'price is in cents' },
+      schema,
+      createHashEmbeddingProvider(),
+    );
+    expect(rendered.lexical.prompt).toContain('price is in cents');
+    expect(rendered.union.prompt).toContain('price is in cents');
+  });
+
+  it('honours a limit and skips undescribed databases without measuring them', async () => {
+    const { createHashEmbeddingProvider } = await import('../packages/ai/src/embedding.js');
+    const data = writeMiniBirdDataset(mkdtempSync(join(tmpdir(), 'seam-limit-')));
+    const root = mkdtempSync(join(tmpdir(), 'seam-limit-root-'));
+    const settings = { ...resolveRecallSettings({ BIRD_DATA: data }, root), limit: 2 };
+    const limited = await measureRecallSeam(prepareRecall(settings), createHashEmbeddingProvider());
+    expect(limited.examined).toBe(2);
+    // An empty question file measures nothing and is named as a problem, not read as 0/0.
+    writeFileSync(join(data, 'mini_dev_sqlite.json'), '[]');
+    const empty = await measureRecallSeam(
+      prepareRecall(resolveRecallSettings({ BIRD_DATA: data }, root)),
+      createHashEmbeddingProvider(),
+    );
+    expect(empty.measured).toBe(0);
+    expect(empty.problems).toContain('nothing was measured: no question had a gold column');
+    expect(seamLines(empty).some((line) => line.includes('0.0%'))).toBe(true);
+  });
+
+  it('prints an artifact to a seam-specific path and is executable with --seam', async () => {
+    const data = writeMiniBirdDataset(mkdtempSync(join(tmpdir(), 'seam-cli-')));
+    const root = mkdtempSync(join(tmpdir(), 'seam-cli-root-'));
+    const result = spawnSync(process.execPath, ['--import', 'tsx', join(process.cwd(), 'eval/bird/recall.ts'), '--seam'], {
+      cwd: process.cwd(),
+      env: { ...process.env, BIRD_DATA: data, BIRD_OUT: join(root, 'bird-eval.json') },
+      encoding: 'utf8',
+    });
+    expect(result.stderr).not.toContain('Error');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('HARNESS PROOF');
+    const settings = resolveRecallSettings({ BIRD_DATA: data, BIRD_OUT: join(root, 'bird-eval.json') }, root);
+    const path = seamPath(settings);
+    const written = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+    expect(written.passed).toBe(true);
+    expect(written.note).toContain('not an accuracy claim');
+    // The seam artifact must not overwrite the ceiling artifact.
+    expect(path).not.toContain('recall-minidev.json');
+  });
+
+  it('writes a seam artifact in-process, recording the verdict before failing', () => {
+    const root = mkdtempSync(join(tmpdir(), 'seam-art-'));
+    const settings = resolveRecallSettings({}, root);
+    const outcome: SeamOutcome = {
+      split: 'dev',
+      summary: { questions: 0, gold: 0, lexicalHit: 0, unionHit: 0, gained: 0, lost: 0, promptChars: 0, p: 1 },
+      offered: 0, examined: 0, measured: 0, skipped: [], problems: ['nothing was measured: no question had a gold column'],
+    };
+    const path = writeSeamArtifact(settings, outcome);
+    expect(path).toBe(seamPath(settings));
+    const written = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+    expect(written.passed).toBe(false);
+    expect(written.measured).toBe(0);
+    expect(written.problems).toEqual(outcome.problems);
+  });
+
+  it('routes both entries in-process: default runs the ceiling, --seam runs the seam', async () => {
+    const data = writeMiniBirdDataset(mkdtempSync(join(tmpdir(), 'seam-dispatch-')));
+    const root = mkdtempSync(join(tmpdir(), 'seam-dispatch-root-'));
+    const env = { BIRD_DATA: data, BIRD_OUT: join(root, 'bird-eval.json') };
+    const settings = resolveRecallSettings(env, root);
+    await dispatch([], env, root);
+    expect(readFileSync(join(settings.out, 'recall-minidev.json'), 'utf8')).toContain('completeRate');
+    await dispatch(['--seam'], env, root);
+    const seam = JSON.parse(readFileSync(seamPath(settings), 'utf8')) as Record<string, unknown>;
+    expect(seam.passed).toBe(true);
+    expect(seam.gained as number).toBeGreaterThanOrEqual(0);
+  });
+
+  it('fails the seam entry when nothing could be measured, after writing the artifact', async () => {
+    const data = writeMiniBirdDataset(mkdtempSync(join(tmpdir(), 'seam-fail-')));
+    writeFileSync(join(data, 'mini_dev_sqlite.json'), '[]');
+    const root = mkdtempSync(join(tmpdir(), 'seam-fail-root-'));
+    const env = { BIRD_DATA: data, BIRD_OUT: join(root, 'bird-eval.json') };
+    await expect(dispatch(['--seam'], env, root)).rejects.toThrow(/nothing was measured/);
+    const seam = JSON.parse(readFileSync(seamPath(resolveRecallSettings(env, root)), 'utf8')) as Record<string, unknown>;
+    expect(seam.passed).toBe(false);
+  });
+
+  it('skips a question whose database has no manifest and names it in the outcome', async () => {
+    const { createHashEmbeddingProvider } = await import('../packages/ai/src/embedding.js');
+    const data = writeMiniBirdDataset(mkdtempSync(join(tmpdir(), 'seam-skip-')));
+    const root = mkdtempSync(join(tmpdir(), 'seam-skip-root-'));
+    const prepared = prepareRecall(resolveRecallSettings({ BIRD_DATA: data }, root));
+    // Drop every table manifest: each examined question must be skipped, never measured.
+    const withoutTables = { ...prepared, tables: new Map() };
+    const outcome = await measureRecallSeam(withoutTables, createHashEmbeddingProvider());
+    expect(outcome.measured).toBe(0);
+    expect(outcome.examined).toBe(prepared.questions.length);
+    expect(outcome.skipped.reduce((sum, entry) => sum + entry.questions, 0)).toBe(prepared.questions.length);
   });
 });

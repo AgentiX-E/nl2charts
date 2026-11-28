@@ -74,6 +74,30 @@ describe('expandQuestionGrams', () => {
     expect(expandQuestionGrams('')).toEqual([]);
     expect(expandQuestionGrams('!!! ???')).toEqual([]);
   });
+
+  it('does not inject prototype keys as question-word hints', () => {
+    // A real BIRD question contains the token "constructor". QUESTION_WORDS is an object
+    // literal, so QUESTION_WORDS['constructor'] is Object.prototype.constructor (a function),
+    // not undefined — the `?? []` fallback never fires and `for...of` a function throws.
+    // Every inherited key must be ignored, while genuine hints still inject.
+    const grams = expandQuestionGrams('constructor toString valueOf hasOwnProperty __proto__ who');
+    expect(() => grams).not.toThrow();
+    expect(grams).toContain('name');
+    expect(grams).toContain('person');
+    // "constructor" is a real question token and belongs in the grams as a 1-gram; what must
+    // not happen is injecting Object.prototype's function as a hint. Every entry stays a string.
+    expect(grams).toContain('constructor');
+    expect(grams.every((gram) => typeof gram === 'string')).toBe(true);
+    expect(grams.every((gram) => /^[a-z][a-z0-9_ ]*$/.test(gram))).toBe(true);
+    // The only injected hints here are who -> name/person; no prototype member leaks in.
+    expect(grams).not.toContain('function');
+    expect(grams).not.toContain('object');
+  });
+
+  it('survives a question made only of prototype-key tokens', () => {
+    expect(() => expandQuestionGrams('constructor toString valueOf')).not.toThrow();
+    expect(expandQuestionGrams('constructor toString valueOf').length).toBeGreaterThan(0);
+  });
 });
 
 describe('vectorRecallColumns', () => {
