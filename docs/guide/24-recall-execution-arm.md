@@ -74,10 +74,12 @@ pnpm bench:bird
 ```
 
 Use a declared sample for a cheaper directional reading (`BIRD_LIMIT`), and the whole split for
-a published floor. `bench:spend` prices the dispatch before it leaves: on `deepseek-chat` the
-full 1,534-question dev split is about ¥3.7 an arm at the projection's 1.5× safety factor, and a
-one-third paired sample about ¥1.2 — both inside the ¥10 budget, no `accept_cost` override
-needed. The hash recall adds no embedding spend.
+a published floor. `bench:spend` prices the dispatch before it leaves, and its `limit` is the
+number of **calls**, not questions: the workflow computes `CALLS = questions × arms`. On
+`deepseek-chat` the full two-arm dev split is 3,068 calls, projected at ¥7.46 with the 1.5×
+safety factor (¥0.0016 a call) — inside the ¥10 budget, no `accept_cost` override needed. A
+one-third paired sample is about ¥2.5 for both arms. The hash recall adds no embedding spend, so
+the only paid calls are the SQL generations, identical in count on both arms.
 
 ## Reading the result back
 
@@ -96,3 +98,40 @@ table in `eval/price.ts`. A significant positive delta prices the guide-22 ceili
 terms and is the evidence needed to consider making the recall lever a shipped default. A null
 or negative delta is equally informative: a better hint list that does not change the SQL is a
 hint list the model already ignores, and the mechanism belongs back in the experiment folder.
+
+## The first reading: a null, read honestly
+
+The first full dispatch (`bird-dev` run `46218178096`, commit `f88249be`, 1,532 scored questions,
+`deepseek-chat` served by `deepseek-flash`, ¥7.46 ceiling against a ¥10 budget) returned:
+
+| arm | EX | strict pass | prompt tokens | charged tokens |
+| --- | ---: | ---: | ---: | ---: |
+| `inline+evidence` (lexical parent) | **61.75%** (946/1532) | 875 | 676 | 241 |
+| `inline+evidence+recall` (union) | 61.62% (944/1532) | 878 | 684 | 249 |
+
+The paired reading is the one that counts: **31 wins, 34 losses, exact McNemar p = 0.9076** —
+−0.13pp, well inside noise, on a prompt the lever changed for 1,202 of 1,532 questions. The
+recall arm costs 3.3% more per call (the eight extra hint characters) and is not more accurate.
+The strict-pass column moved the other way by three cases, which is the same non-signal viewed
+through a stricter grader.
+
+This is a null result, and it is worth more than the ceiling that preceded it. Guide 22 showed
+the union hint covers 4.8pp more gold columns; this reading shows that covering more columns
+does not make the generator write better SQL on this prompt and this model. The extra columns
+reach the prompt — the lever changed 78% of prompts and the byte count grew — but the model does
+not act on them. The mechanism is wired correctly (wiring was the engineering defect this round
+closed); the hypothesis it was built to test is what failed.
+
+The honest next step is not to tune the recaller or push the hint harder. A hint the model
+ignores is not a retrieval problem; adding more columns to a list already ignored would spend
+more tokens to move nothing. The next budget belongs where a paired reading shows a signal the
+generator actually acts on — the model-side generation path (a stronger or reasoning provider,
+an agent that inspects the schema) rather than a wider hint list. The recall arm stays registered
+and on demand as the instrument that settled this question, and the +4.8pp ceiling stays in the
+ledger as a true statement about hint coverage, explicitly not an accuracy claim.
+
+Two measurement caveats, recorded because a reader should price them: the served model was
+`deepseek-flash` (the historical `deepseek-chat` alias is routed there by the provider), so the
+reading describes that endpoint; and the R-VES step reads only the declared floor arm
+(`inline+evidence`, R-VES 0.5627, floor 0.5827), because the dev pair declaration has not been
+extended to the new arm — a paired R-VES would need that declaration, not another dispatch.
