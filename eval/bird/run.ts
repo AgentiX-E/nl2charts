@@ -68,10 +68,20 @@ import { deserializeIndex, findValues, indexCells, renderValues, serializeIndex 
 import type { ValueIndex } from './values.js';
 import { synthesizeRecord } from './synthesize.js';
 import { synthesizeExamples } from './examples.js';
+import { recallProviderFor } from './recall-arm.js';
+import type { HarnessRecall } from './recall-arm.js';
 
 export interface Arm {
   readonly name: string;
   readonly notes: boolean;
+  /**
+   * Opt-in zero-LLM column recall on the execution prompt, via the same `createPipeline` seam the
+   * product exposes. 'hash' injects a deterministic offline EmbeddingProvider so the union arm
+   * differs from its lexical parent by exactly one lever and costs nothing to embed. Absent means
+   * the byte-identical shipped prompt. Pairs with the lexical parent must hold `linking: true`,
+   * because `linking: false` is the explicit "no hint" switch that wins over an injected recaller.
+   */
+  readonly recall?: HarnessRecall;
   /**
    * Where the hint comes from. Modelled as one lever rather than a boolean pair:
    * "dataset hint" and "synthesized hint" are alternatives, not independent
@@ -1228,6 +1238,13 @@ export const ARMS: readonly Arm[] = [
   // tell coverage apart from source quality.
   { name: 'dataset-subset', notes: false, repairs: 0, linking: true, definitions: 'dataset-subset' },
   { name: 'inline+evidence', notes: false, evidence: 'dataset', repairs: 0, linking: true, definitions: 'inline' },
+  // The r226 zero-LLM recall seam on the execution prompt: the *same* assembled card as its parent
+  // `inline+evidence`, `linking: true` so the hint is rendered, plus one opt-in recaller that injects
+  // a deterministic hash vector recall into the "Likely columns" hint through the createPipeline
+  // seam r227 opened. One lever from its parent; hash embedding is offline and costs nothing, so the
+  // dispatched EX/R-VES delta prices the recall alone. Pair lives in PAIRS; on demand, not in the
+  // routine chain, because it answers a question about a mechanism rather than the product.
+  { name: 'inline+evidence+recall', notes: false, evidence: 'dataset', repairs: 0, linking: true, definitions: 'inline', recall: 'hash' },
   // The hint removed, everything else identical. Every arm this repository has ever run sets
   // `linking: true`, so "the hint helps" has never been a measurement — and the hint it ships
   // names 7.4 columns a question of which 29.8% are columns the gold statement uses, which is a
@@ -2213,6 +2230,12 @@ export const DEV_ARMS: readonly string[] = [
  * An arm that is neither here nor in `DEFAULT_ARMS` fails the suite.
  */
 export const ON_DEMAND_ARMS: Readonly<Record<string, string>> = {
+  // The execution counterpart of the r226 zero-LLM recall seam and r227 product wiring: the same
+  // `inline+evidence` card with `linking: true`, plus a deterministic hash vector recall injected
+  // into "Likely columns" through the createPipeline seam. One lever from its parent, zero embed
+  // cost, and dispatched beside `inline+evidence` so the EX/R-VES + McNemar reading prices the r226
+  // +4.8pp hint ceiling in execution terms. On demand because it answers a mechanism question.
+  'inline+evidence+recall': 'the zero-LLM vector recall seam on the execution prompt: one lever from `inline+evidence` (linking stays true), a deterministic offline hash EmbeddingProvider injected through createPipeline; dispatched beside `inline+evidence` to price the r226 hint-coverage ceiling in EX/R-VES at zero embedding cost',
   // The shipped prompt plus one repair turn. It is here rather than in the chain because it is a
   // *question about a mechanism* and the chain holds the arms that answer questions about the
   // product; it is registered with a ceiling and a criterion taken before the dispatch, so the
@@ -2493,6 +2516,11 @@ export const PAIRS: readonly (readonly [string, string])[] = [
   ['synth-definitions', 'inline-definitions'],
   ['inline-definitions', 'dataset-subset'],
   ['inline-definitions', 'inline+evidence'],
+  // One lever: the same assembled card, both with `linking: true` and the dataset hint, only the
+  // recall arm injects the deterministic hash vector recall into "Likely columns". This is the
+  // execution counterpart of the r226 hint-coverage ceiling; the dispatched EX/R-VES delta prices
+  // that single lever with zero embedding cost.
+  ['inline+evidence', 'inline+evidence+recall'],
   ['inline-definitions', 'inline+retrieval'],
   ['inline+retrieval', 'inline+icl'],
   // One lever: the same neighbours, the same ranking, the same count — only each block gains the
@@ -8611,6 +8639,14 @@ export async function runArm(prepared: PreparedRun, name: string, io: ArmIo): Pr
           // a loop that can never hear the engine, which is the defect `emptyRetry` had.
           maxRepairs: overrides.repairs ?? target.repairs,
           linking: overrides.linking ?? target.linking,
+          // The execution arm's recall lever, resolved by a testable pure function. Present only
+          // for a recall arm, it hands the same `createPipeline` seam the product uses a
+          // deterministic offline provider; absent, the field is omitted and the prompt is byte-
+          // identical with no embed call. Pairing with the lexical parent holds `linking: true`.
+          ...(() => {
+            const provider = recallProviderFor({ recall: target.recall });
+            return provider === undefined ? {} : { recallProvider: provider };
+          })(),
           ...(target.linkEvidence === undefined ? {} : { linkEvidence: target.linkEvidence }),
           interpret: target.interpret === true,
           plan: target.plan === true,
