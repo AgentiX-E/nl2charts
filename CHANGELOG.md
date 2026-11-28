@@ -28,8 +28,19 @@ cannot be argued with.
   0 lexical wins (p = 0.00003, delta = +26.67pp) — a HARNESS PROOF of the ruler, NOT an accuracy
   claim; a priced reading still needs the Org-secret dispatch. Twenty-five TDD tests, eval
   coverage 98.7/98.7/100/96.77; no product package or `SHIPPED_SQL` changes.
+- **A dispatch seam for the partial-coverage ruler.** Round 223 adds an `instrument` choice to
+  `.github/workflows/value-pricing.yml` (`full-coverage` default, or `partial-coverage`) so the two
+  rulers share the cache, secret and data-preparation contract rather than duplicating it. The
+  partial entry point reads `PARTIAL_COVERAGE_LIMIT` and the artifact is named by instrument so two
+  runs never overwrite each other. Dispatch-only, cost-capped; no `SHIPPED_SQL` changes.
 
 ### Fixed
+- **The partial-coverage CLI now enforces the same cost ceiling as the full-coverage ruler.** Round 223
+  found `bench:bird:partial-coverage` read the provider and limit but ignored `VALUE_PRICING_ACCEPT_COST`,
+  so a hosted dispatch could spend real tokens while `bench:bird:price` refused the same budget. The
+  CLI now validates the ceiling and calls the audited `enforceCostCeiling` before the first embed;
+  an over-budget or unpriceable hosted run spends nothing, and the hash harness proof is never blocked.
+  TDD red-first; eval coverage 98.75/98.75/100/97.56; no product package or `SHIPPED_SQL` changes.
 - **The paired-resolution sign now follows the semantic arm.** Round 222 found `pairedResolution`
   was called with the win counts reversed, so `resolution.delta` read −26.67pp while the semantic
   arm was actually ahead by 16 questions. The arguments are swapped and a TDD test pins the sign;

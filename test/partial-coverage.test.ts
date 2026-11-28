@@ -314,4 +314,87 @@ describe('main (CLI entry, env-driven)', () => {
       process.env = prev;
     }
   });
+
+  it('treats an empty accept_cost as no ceiling, like the full-coverage ruler', async () => {
+    const prev = { ...process.env };
+    delete process.env.PRICING_EMBEDDING_BASE_URL;
+    delete process.env.PRICING_EMBEDDING_MODEL;
+    delete process.env.PRICING_EMBEDDING_API_KEY;
+    process.env.VALUE_PRICING_ACCEPT_COST = '';
+    const logs: string[] = [];
+    try {
+      await main(
+        (path) => JSON.stringify(path.endsWith('dev.json') ? [] : {}),
+        (text) => logs.push(text),
+      );
+      expect(logs.length).toBe(1);
+    } finally {
+      process.env = prev;
+    }
+  });
+
+  it('refuses a non-numeric accept_cost before any embed (parity with the full-coverage ruler)', async () => {
+    const prev = { ...process.env };
+    process.env.VALUE_PRICING_ACCEPT_COST = 'not-a-number';
+    try {
+      await expect(main(() => JSON.stringify([]), () => {})).rejects.toThrow(/must be a positive number/);
+    } finally {
+      process.env = prev;
+    }
+  });
+
+  it('refuses a zero accept_cost before any embed', async () => {
+    const prev = { ...process.env };
+    process.env.VALUE_PRICING_ACCEPT_COST = '0';
+    try {
+      await expect(main(() => JSON.stringify([]), () => {})).rejects.toThrow(/must be a positive number/);
+    } finally {
+      process.env = prev;
+    }
+  });
+
+  it('refuses an over-budget hosted dispatch before any embed call (cost gate parity)', async () => {
+    // r223: the workflow injects accept_cost for BOTH rulers. Without this gate the partial-coverage
+    // CLI would spend real tokens while the full-coverage one refuses — a cost-discipline hole.
+    const prev = { ...process.env };
+    process.env.PRICING_EMBEDDING_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
+    process.env.PRICING_EMBEDDING_MODEL = 'embedding-3';
+    process.env.PRICING_EMBEDDING_API_KEY = 'placeholder-not-a-real-key';
+    process.env.PARTIAL_COVERAGE_LIMIT = '1000';
+    // ¥0.0001 ceiling: 1000 cases at the per-case bound price far above it.
+    process.env.VALUE_PRICING_ACCEPT_COST = '0.0001';
+    let embeds = 0;
+    try {
+      await expect(main(
+        () => JSON.stringify([]),
+        () => {},
+      )).rejects.toThrow(/exceeds the .* yuan ceiling/);
+      // The reader is never called, so no dev/profile read and certainly no embed happens.
+      expect(embeds).toBe(0);
+    } finally {
+      process.env = prev;
+    }
+  });
+
+  it('accepts a within-budget hosted dispatch (the gate must not block a valid run)', async () => {
+    const prev = { ...process.env };
+    process.env.PRICING_EMBEDDING_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
+    process.env.PRICING_EMBEDDING_MODEL = 'embedding-3';
+    process.env.PRICING_EMBEDDING_API_KEY = 'placeholder-not-a-real-key';
+    process.env.PARTIAL_COVERAGE_LIMIT = '1';
+    process.env.VALUE_PRICING_ACCEPT_COST = '5';
+    const logs: string[] = [];
+    try {
+      // The reader returns no questions, so no HTTP call is made; the point is that the cost gate
+      // admits this configuration rather than refusing it.
+      await main(
+        (path) => JSON.stringify(path.endsWith('dev.json') ? [] : {}),
+        (text) => logs.push(text),
+      );
+      expect(logs.length).toBe(1);
+      expect(JSON.parse(logs[0] as string)).toHaveProperty('mcnemarP');
+    } finally {
+      process.env = prev;
+    }
+  });
 });

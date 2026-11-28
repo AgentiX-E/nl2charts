@@ -50,6 +50,14 @@ on:
         required: false
         default: '5'
         type: string
+      instrument:
+        description: 'Which ruler: audited full coverage, or the r223 partial-coverage sign test'
+        required: true
+        default: 'full-coverage'
+        type: choice
+        options:
+          - 'full-coverage'
+          - 'partial-coverage'
 
 permissions:
   contents: read
@@ -70,6 +78,8 @@ jobs:
       PRICING_EMBEDDING_API_KEY: ${{ inputs.secret_name == 'DEEPSEEK_API_KEY' && secrets.DEEPSEEK_API_KEY || secrets.ZHIPU_API_KEY }}
       VALUE_PRICING_LIMIT: ${{ inputs.limit }}
       VALUE_PRICING_ACCEPT_COST: ${{ inputs.accept_cost }}
+      # The partial-coverage CLI reads its own limit variable; both rulers consume the same input.
+      PARTIAL_COVERAGE_LIMIT: ${{ inputs.limit }}
       BIRD_SPLIT: dev
       # `bench:bird:dry` generates profiles into BIRD_DATA/.profiles; the reader must point there.
       # The first dispatch failed because value-pricing read a local-only `eval/.cache/bird/profiles`.
@@ -106,11 +116,18 @@ jobs:
       # `main` builds the provider from the three PRICING_EMBEDDING_* variables above; a partial
       # config throws rather than silently falling back to the hash stand-in. The yuan ceiling is
       # enforced inside the run, before any embed call, so an over-budget dispatch spends nothing.
+      # `instrument` selects the ruler; the default keeps the already-audited full-coverage path
+      # byte-for-byte, while partial-coverage runs the r223 sign test through the same provider.
+      # Both write one report file so Publish and the artifact need no second path to keep in sync.
       - name: Price the paired arms
         run: |
           set -o pipefail
           mkdir -p eval/out
-          pnpm bench:bird:price | tee eval/out/value-pricing-report.txt
+          if [ "${{ inputs.instrument }}" = 'partial-coverage' ]; then
+            pnpm bench:bird:partial-coverage | tee eval/out/value-pricing-report.txt
+          else
+            pnpm bench:bird:price | tee eval/out/value-pricing-report.txt
+          fi
 
       - name: Publish the report
         if: always()
@@ -128,6 +145,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: value-pricing-${{ inputs.model }}
+          name: value-pricing-${{ inputs.instrument }}
           path: eval/out/value-pricing-report.txt
           if-no-files-found: warn

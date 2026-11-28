@@ -118,3 +118,24 @@ full-coverage instrument.
 All three CLI seams (`read`, `log`, `provider`) are injected in `runPartialCoverage`,
 so the same pure functions run against in-memory strings in CI, where `eval/.cache` is
 gitignored and absent.
+
+## Dispatching a priced reading
+
+The `value-pricing` workflow is the only path that holds a key. It takes an
+`instrument` input so one dispatch can run either ruler without a second workflow
+that would duplicate — and drift from — the cache, secret and data-preparation
+contract:
+
+| `instrument` | Entry point | Ruler |
+|---|---|---|
+| `full-coverage` (default) | `pnpm bench:bird:price` | the audited full-coverage McNemar |
+| `partial-coverage` | `pnpm bench:bird:partial-coverage` | the question-level partial-coverage sign test described here |
+
+Both dispatch inputs share the same `limit` and `accept_cost` values. The CLI reads
+`PARTIAL_COVERAGE_LIMIT` and, before the first embed call, enforces
+`VALUE_PRICING_ACCEPT_COST` through the same audited `enforceCostCeiling` the
+full-coverage ruler uses. A hosted configuration with no price row, or a projection
+above the ceiling, is refused loudly and spends nothing; the hash provider has no
+price and is never blocked. This cost-gate parity is deliberate: a dispatch that
+injects `accept_cost` for both rulers must not let one of them spend unmetered.
+The report name carries the instrument so two runs never overwrite each other.

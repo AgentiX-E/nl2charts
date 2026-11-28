@@ -294,8 +294,17 @@ export async function main(
   log: (text: string) => void = stdoutLogger,
 ): Promise<void> {
   const limit = Number(process.env.PARTIAL_COVERAGE_LIMIT ?? '60');
-  const { providerFromEnv } = await import('./value-pricing.js');
+  const rawCeiling = process.env.VALUE_PRICING_ACCEPT_COST;
+  const ceiling = rawCeiling === undefined || rawCeiling === '' ? undefined : Number(rawCeiling);
+  if (ceiling !== undefined && (!Number.isFinite(ceiling) || ceiling <= 0)) {
+    throw new Error(`VALUE_PRICING_ACCEPT_COST must be a positive number of yuan, got ${rawCeiling}`);
+  }
+  const { providerFromEnv, enforceCostCeiling } = await import('./value-pricing.js');
   const provider = providerFromEnv();
+  // Cost parity with the full-coverage ruler: the same workflow injects accept_cost for both, so
+  // both must refuse an over-budget or unpriceable hosted dispatch BEFORE the first embed call.
+  // The hash provider has no price row and no ceiling, so a harness proof is never blocked.
+  enforceCostCeiling(provider.model, limit, ceiling);
   const profileCache = process.env.BIRD_PROFILE_CACHE ?? DEFAULT_PROFILE_CACHE;
   await runPartialCoverage(read, log, provider, limit, profileCache);
 }

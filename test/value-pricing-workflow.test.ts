@@ -89,6 +89,33 @@ describe('the value-pricing dispatch workflow', () => {
     for (const block of upload) expect(block).toContain('if: always()');
   });
 
+  it('declares an instrument choice so one dispatch can run either ruler', () => {
+    const doc = text();
+    // r223: the partial-coverage ruler (eval/bird/partial-coverage.ts) is a different instrument,
+    // not a re-run of the same装置. A choice input keeps it dispatchable without a second workflow
+    // that would duplicate the cache/secret/data-preparation contract and drift from it.
+    expect(doc).toContain('instrument:');
+    expect(doc).toMatch(/instrument:[\s\S]*?default: 'full-coverage'/);
+    // Simple choice list, the same shape `secret_name` uses; check-workflows parses `- 'value'`.
+    expect(doc).toMatch(/options:[\s\S]*?-\s*'partial-coverage'/);
+  });
+
+  it('feeds the partial-coverage entry point its limit and routes by instrument', () => {
+    const doc = text();
+    // The runner must pass the question limit under the variable the partial-coverage CLI reads.
+    expect(doc).toContain('PARTIAL_COVERAGE_LIMIT:');
+    // Both entry points must be reachable from the Price step; routing on the declared input keeps
+    // the default dispatch byte-for-byte the instrument that was already priced and audited.
+    expect(doc).toContain('pnpm bench:bird:partial-coverage');
+    expect(doc).toContain('pnpm bench:bird:price');
+    expect(doc).toMatch(/inputs\.instrument/);
+  });
+
+  it('names the artifact by instrument so the two rulers never overwrite each other', () => {
+    const doc = text();
+    expect(doc).toMatch(/name: value-pricing-\$\{\{ inputs\.instrument \}\}/);
+  });
+
   it('passes the repository workflow gate (all seven rules)', () => {
     // The gate is code, not opinion: an expression-context mistake here produces a run with no log.
     expect(() => execFileSync(process.execPath, ['tools/check-workflows.mjs'], { cwd: process.cwd(), stdio: 'pipe' })).not.toThrow();
