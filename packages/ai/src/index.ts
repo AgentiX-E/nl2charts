@@ -15,7 +15,7 @@ export { createReplayProvider, recordProvider, transcriptOf } from './replay.js'
 export type { RecordedCall, ReplayFixture } from './replay.js';
 export { columnRecallText, linkSchema, mergeLinkedColumns, namesTable, renderName, renderSchemaCard, tokenizeQuestion } from './linking.js';
 export type { LinkedColumn, Recaller, SchemaCardOptions, SchemaColumn, SchemaTable } from './linking.js';
-export { buildValueHints, expandQuestionGrams, mergeColumns, vectorLinkedColumns, vectorRecallColumns } from './columnRecall.js';
+export { buildValueHints, expandQuestionGrams, mergeColumns, resolveExtraLinked, vectorLinkedColumns, vectorRecallColumns } from './columnRecall.js';
 export type { GramOptions, RecallOptions, ValueCandidate, ValueHint } from './columnRecall.js';
 export { alignSqlValues, repairConcatWithSpace } from './infoAlignment.js';
 export type { AlignOptions, AlignResult, ReplacedLiteral } from './infoAlignment.js';

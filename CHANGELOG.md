@@ -7,6 +7,22 @@ cannot be argued with.
 ## Unreleased
 
 ### Added
+- **The recall seam reaches the product ask, closing the experiment/product split.** Round 227
+  adds `resolveExtraLinked` to `columnRecall.ts` and two opt-in fields to `PipelineOptions` —
+  `recallProvider` and `recallOptions` — so the public `createPipeline().ask` can inject the same
+  zero-LLM vector recall the measured union arm uses. Until now the experiment arm rendered its
+  union prompt through `buildAskMessages({ ..., extraLinked })` while the product arm had no input
+  to carry one, so the best experimental combination could not reach a shipped prompt — the tenth
+  standing question's split, by construction. One recaller, one index text (`columnRecallText`),
+  one injection point now serve both arms. With no provider `resolveExtraLinked` returns
+  `undefined`, the field is omitted, the prompt is byte-identical and no embed call is made; with
+  an empty schema it returns `[]` without embedding; with `linking:false` the call is skipped
+  rather than paying for a discarded hint. Any `EmbeddingProvider` is accepted — hash, hosted or
+  user-defined — and no LLM call is added; a reasoning provider writes SQL unchanged. Eight
+  red-first tests pin the default/injected/`linking:false`/empty-schema/reasoning paths, all
+  8155+ tests pass, typecheck and `gate:all` green. This is wiring, not an accuracy claim: no
+  published number moves and the execution dispatch under the Org-secret workflow is still the
+  step that prices the +4.8pp hint ceiling in EX/R-VES. See guide 23.
 - **A zero-LLM ceiling prices the seam before any model call, and fixes a real crash it found.**
   Round 226 adds `bench:bird:recall-seam` (guide 22), which renders both arms through the same
   `buildAskMessages` and measures *hint coverage* — how many gold columns the "Likely columns"

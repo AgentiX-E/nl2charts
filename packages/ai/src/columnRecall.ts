@@ -239,6 +239,27 @@ export async function buildValueHints(
  * shipped prompt by default, or claims an accuracy gain — it is an opt-in recaller for an
  * execution-side ablation, and the score is the cosine that produced the ranking.
  */
+/**
+ * Resolve the opt-in vector recall a product or experiment ask injects into the prompt.
+ *
+ * A missing provider returns `undefined`, not an empty array, so the caller can omit the field
+ * entirely and `buildAskMessages` renders the byte-identical lexical prompt — no recall call,
+ * no extra tokens. A present provider (hash, hosted, or user-supplied) takes the exact same
+ * `vectorLinkedColumns` path the measured union arm uses, which is what removes the
+ * experiment/product split: there is one recaller, one index text, one injection point. The
+ * empty-schema case returns `[]` without calling the provider, so an opt-in ask on a schema
+ * with no columns still embeds nothing.
+ */
+export async function resolveExtraLinked(
+  question: string,
+  schema: readonly SchemaTable[],
+  provider: EmbeddingProvider | undefined,
+  options: RecallOptions = {},
+): Promise<readonly LinkedColumn[] | undefined> {
+  if (provider === undefined) return undefined;
+  return vectorLinkedColumns(question, schema, provider, options);
+}
+
 export async function vectorLinkedColumns(
   question: string,
   schema: readonly SchemaTable[],

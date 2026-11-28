@@ -297,6 +297,7 @@
     "repairConcatWithSpace",
     "replyShape",
     "resolveAliases",
+    "resolveExtraLinked",
     "resolvePrompt",
     "resolveShipment",
     "resultGroups",

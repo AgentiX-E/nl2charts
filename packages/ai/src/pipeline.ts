@@ -2,6 +2,9 @@ import { attemptsStatement, inspectSql } from '@agentix-e/nl2charts-core';
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { LlmMessage, LlmProvider } from './provider.js';
 import { turnTemperature } from './provider.js';
+import type { EmbeddingProvider } from './embedding.js';
+import { resolveExtraLinked } from './columnRecall.js';
+import type { RecallOptions } from './columnRecall.js';
 import { buildInterpretationPrompt, parseInterpretation } from './interpret.js';
 import { diagnoseFailure } from './diagnose.js';
 import type { Diagnosis, FailureClass } from './diagnose.js';
@@ -171,6 +174,18 @@ export interface PipelineOptions {
    * the product does, so the hint every shipped prompt carries is the one that was measured.
    */
   readonly recallers?: readonly Recaller[];
+  /**
+   * Opt-in zero-LLM column recall, injected into the same "Likely columns" hint the linker
+   * renders. When absent, `ask` makes no embed call and the prompt is byte-identical to the
+   * lexical-only one — so no shipped arm changes. When present, this provider drives the exact
+   * `vectorLinkedColumns` path the measured union arm (guide 20-22) uses, which is what closes
+   * the experiment/product split: one recaller, one index text, one injection point. Any
+   * `EmbeddingProvider` is accepted — the deterministic hash provider (zero cost) or a
+   * user-supplied hosted one — and no LLM call is added.
+   */
+  readonly recallProvider?: EmbeddingProvider;
+  /** Options for the injected recall (`topK`, `threshold`); absent means its own defaults. */
+  readonly recallOptions?: RecallOptions;
   /**
    * Let the linker read the evidence line as well as the question.
    *
@@ -692,12 +707,26 @@ export function createPipeline(options: PipelineOptions): {
         const parsed = parsePlan(planned.text);
         if (parsed.length > 0) plan = parsed;
       }
+      // The opt-in recall is resolved before the builder so the experiment arm and the product
+      // arm take one path. Skip the embed entirely when the hint is switched off — paying for
+      // vectors `buildAskMessages` will discard is a cost with no effect. Absent provider or
+      // empty schema both resolve to a value the builder treats as byte-absent.
+      const extraLinked =
+        options.linking === false
+          ? undefined
+          : await resolveExtraLinked(
+              request.question,
+              request.schema,
+              options.recallProvider,
+              options.recallOptions,
+            );
       const built = buildAskMessages({
         question: request.question,
         schema: request.schema,
         ...(options.prompt === undefined ? {} : { prompt: options.prompt }),
         ...(options.linking === undefined ? {} : { linking: options.linking }),
         ...(options.recallers === undefined ? {} : { recallers: options.recallers }),
+        ...(extraLinked === undefined ? {} : { extraLinked }),
         ...(options.linkEvidence === undefined ? {} : { linkEvidence: options.linkEvidence }),
         ...(options.samples === undefined ? {} : { samples: options.samples }),
         ...(interpretation === undefined ? {} : { interpretation }),
