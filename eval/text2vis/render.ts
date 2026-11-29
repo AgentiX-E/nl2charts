@@ -415,7 +415,11 @@ export function parseRenderArgs(argv: readonly string[]): RenderArgs {
 
 /** The lines the log prints, one fact each. */
 export function describeRender(report: RenderReport): readonly string[] {
-  const share = (part: number): string => `${((part / report.scored) * 100).toFixed(2)}%`;
+  // An empty corpus is a legitimate report (summarize(0, empty, []) passes the assertion), so a
+  // zero denominator is an observation of "nothing scored", not a division error. Print 0.00% in
+  // that case rather than letting 0/0 leak "NaN%" into a line that readers take as a measurement.
+  const share = (part: number): string =>
+    `${(report.scored === 0 ? 0 : (part / report.scored) * 100).toFixed(2)}%`;
   const lines = [
     `text2vis: rendered ${String(report.rendered)}/${String(report.scored)} (${share(report.rendered)}) in ${report.latency.p50.toFixed(1)} ms p50 / ${report.latency.p95.toFixed(1)} ms p95`,
     `  refusals ${String(report.refused)} (${share(report.refused)}), declined ${String(report.declined)} (${share(report.declined)}), failed ${String(report.failed)}`,

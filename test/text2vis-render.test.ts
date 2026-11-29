@@ -354,6 +354,17 @@ describe('the render command line', () => {
     expect(lines).toContain('FAILED row 0 (bar): ValueError: boom');
     expect(lines).toContain('gauge: 1 rows, 0 rendered');
   });
+
+  it('prints a real percentage, not NaN, when a run scored no figure at all', () => {
+    // An empty corpus is a legitimate report: summarize(0, empty, []) passes assertRenderReport,
+    // and test 140 pins that it admits a run with no figure. The description must not divide by
+    // that zero and publish "0/0 (NaN%)" as if it were a measurement.
+    const empty = summarize(0, { jobs: [], refusals: [] }, []);
+    const lines = describeRender(empty).join('\n');
+    expect(lines).not.toContain('NaN');
+    expect(lines).toContain('rendered 0/0 (0.00%)');
+    expect(lines).toContain('refusals 0 (0.00%)');
+  });
 });
 
 describe('the render command, over a real socket and a real worker', () => {
