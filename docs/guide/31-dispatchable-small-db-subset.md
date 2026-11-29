@@ -82,6 +82,31 @@ that the judge stage names the zhipu url, not the inherited writer url — the t
 must move together or the paired reading never happens. This was invisible until the artifact fix
 let the run reach the judge, which is why the first dispatch alone could not have found it.
 
+**A third failure the second one hid.** With the endpoint fixed, dispatch `46276304476` reached
+the judge and failed on the row set:
+
+```
+judge: the render artifact counted 93 charts and this corpus produces 1439: they are not the same row set
+```
+
+The judge's guard compared the competitor's partial render against every job the corpus could
+produce, and `--limit` sliced only *after* the guard, so a competitor that answers a declared prefix
+could never pass. Fetching the real artifact (run `46276304476`) settled what was actually true:
+`rendered=93, failed=7`, with failure ids `7,24,35,67,68,85,99` — exactly the first 100 questions.
+Checking the id spaces against the real corpus, the first 100 CSV rows have `familyOfLabel` on all
+100 and their `chartJobs` ids are `0..99` with **zero** mismatches, so the suspected id-space defect
+was disproved (the fourteenth rule applies to hypotheses too). The guard was the whole problem.
+
+`renderScope` now decides the row set before jobs are built: a full-corpus artifact keeps its
+`rendered === jobs.length` shape byte-for-byte; a competitor's declared prefix is accepted when
+`rendered + failed === limit`, and the corpus is bounded to the first `limit` rows *before*
+`chartJobs` so the failure ids still join on the rows that were drawn. A shape that is neither is
+refused — grading it would publish a mean over a population nobody can name. Five red-first tests
+pin the pure decision and one end-to-end test drives `entryJudge` through the partial path.
+Re-verified against the downloaded artifact: scope `partial, rows=100`, 92 jobs to grade + 8 skips
+= 100, every failed id known. No verdict is invented and no row is graded against the wrong
+question.
+
 ## What is a dispatch, and what is claimed here
 
 Both stages remain dispatch-only: they spend model calls and cannot be authorised by a push. This

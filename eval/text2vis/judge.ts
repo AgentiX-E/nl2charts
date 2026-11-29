@@ -1569,6 +1569,33 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeArgs {
 }
 
 /**
+ * The row set a render artifact covers, decided before any job is built.
+ *
+ * Our renderer draws the whole corpus, so `rendered === jobs.length` was the only shape the judge
+ * accepted. A competitor answering a declared prefix (LIDA on the first 100 questions, run
+ * 46276304476) draws fewer and records the rest as failures: `rendered + failed === limit`. The two
+ * shapes are told apart here, before `chartJobs`, because a partial artifact has to bound the
+ * corpus first so the ids the failure rows name still join on the questions that were drawn. A
+ * shape that is neither is refused — grading it would publish a mean over a population nobody can
+ * name, the defect this guard exists to prevent. A full-corpus artifact stays full even when
+ * `--limit` is also present: the instrument-pricing sample draws everything then grades a prefix.
+ */
+export function renderScope(input: {
+  readonly rendered: number;
+  readonly failed: number;
+  readonly jobsLength: number;
+  readonly limit: number | undefined;
+}): { readonly rows: number; readonly partial: boolean } {
+  if (input.rendered === input.jobsLength) return { rows: input.jobsLength, partial: false };
+  if (input.limit !== undefined && input.rendered + input.failed === input.limit) {
+    return { rows: input.limit, partial: true };
+  }
+  throw new Error(
+    `judge: the render artifact counted ${String(input.rendered)} charts and ${String(input.failed)} failures and this corpus produces ${String(input.jobsLength)}: they are not the same row set`,
+  );
+}
+
+/**
  * Read the render artifact, and be strict about it.
  *
  * The judge's denominator comes from a file another process wrote, so every way that file can be
@@ -1899,18 +1926,27 @@ export async function entryJudge(
     const metered = withCallCounter(resolved.provider);
     const { corpus, source, path } = await loadText2Vis(options.load);
     log(`text2vis: ${source} ${path}`);
-    const inputs = profileInputs(corpus).filter((input) => familyOfLabel(input.label) !== undefined);
-    const charts = chartJobs(inputs);
+    const allInputs = profileInputs(corpus).filter((input) => familyOfLabel(input.label) !== undefined);
+    const allCharts = chartJobs(allInputs);
+    // Decide which row set the artifact covers *before* building jobs. A full-corpus render keeps
+    // every row; a competitor's declared prefix bounds the corpus first, so chartJobs numbers the
+    // jobs on the same rows the competitor drew and its failure ids still join on them. Checking
+    // this after judgeJobs (as the old inline guard did) made a partial artifact impossible: the
+    // guard compared 93 drawn charts against all 1,439 corpus jobs and refused before --limit ever
+    // sliced. A shape that is neither full nor a declared prefix still fails here.
+    const scope = renderScope({
+      rendered: render.rendered,
+      failed: render.failed.length,
+      jobsLength: allCharts.jobs.length,
+      limit: args.limit,
+    });
+    const inputs = scope.partial ? allInputs.slice(0, scope.rows) : allInputs;
+    const charts = scope.partial ? chartJobs(inputs) : allCharts;
     const { jobs, skipped } = judgeJobs(inputs, charts, render.failed, args.png);
-    // Two routes to one number: the artifact counted what its worker drew, and the corpus says which
-    // rows this contract can lead with. A disagreement means one of them is about a different row
-    // set, and grading either one would publish a mean over a population nobody can name.
-    if (render.rendered !== jobs.length) {
-      throw new Error(
-        `judge: the render artifact counted ${String(render.rendered)} charts and this corpus produces ${String(jobs.length)}: they are not the same row set`,
-      );
+    if (scope.partial) {
+      log(`text2vis: render artifact covers a declared prefix of ${String(scope.rows)} rows (${String(render.rendered)} drawn + ${String(render.failed.length)} failed)`);
     }
-    const capped = args.limit === undefined ? jobs : jobs.slice(0, args.limit);
+    const capped = scope.partial ? jobs : args.limit === undefined ? jobs : jobs.slice(0, args.limit);
     // The stride is computed once and applied to the *capped* list, so `--sample 200` and
     // `--limit 400 --sample 200` mean the same first two hundred rows and not two different ones.
     const stride = args.sample === undefined ? 1 : Math.max(1, Math.ceil(capped.length / args.sample));

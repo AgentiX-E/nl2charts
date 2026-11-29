@@ -30,6 +30,7 @@ import {
   parseJudge,
   parseJudgeArgs,
   readRender,
+  renderScope,
   REPLY_LIMIT,
   score,
   summarizeJudge,
@@ -1414,6 +1415,50 @@ describe('the render artifact the denominator comes from', () => {
   });
 });
 
+describe('the row set a render artifact covers', () => {
+  // Our renderer draws the whole corpus, so `rendered === jobs.length` used to be the only accepted
+  // shape. A competitor that answers a declared prefix (LIDA on the first 100 Text2Vis questions,
+  // run 46276304476) draws fewer: `rendered + failed === limit`. Both are real row sets; accepting
+  // the second requires --limit to bound the corpus *before* jobs are built, so the ids still join
+  // on the same rows. A shape that is neither is refused rather than graded on a population nobody
+  // can name. Full-corpus behaviour is byte-identical.
+  it('accepts a full-corpus artifact with no limit, unchanged', () => {
+    expect(renderScope({ rendered: 1439, failed: 0, jobsLength: 1439, limit: undefined })).toEqual({
+      rows: 1439,
+      partial: false,
+    });
+  });
+
+  it('accepts a declared prefix whose rendered plus failed equals the limit', () => {
+    // LIDA's real artifact: 93 figures + 7 failures over the first 100 questions.
+    expect(renderScope({ rendered: 93, failed: 7, jobsLength: 1439, limit: 100 })).toEqual({
+      rows: 100,
+      partial: true,
+    });
+  });
+
+  it('keeps a full-corpus artifact full even when a limit is also given', () => {
+    // The instrument-pricing sample draws the whole corpus then grades a prefix; it must not be
+    // reclassified as a partial render just because --limit is present.
+    expect(renderScope({ rendered: 2, failed: 0, jobsLength: 2, limit: 1 })).toEqual({
+      rows: 2,
+      partial: false,
+    });
+  });
+
+  it('refuses a partial artifact with no declared limit', () => {
+    expect(() => renderScope({ rendered: 93, failed: 7, jobsLength: 1439, limit: undefined })).toThrow(
+      /not the same row set/,
+    );
+  });
+
+  it('refuses a partial artifact whose coverage disagrees with the limit', () => {
+    expect(() => renderScope({ rendered: 90, failed: 7, jobsLength: 1439, limit: 100 })).toThrow(
+      /not the same row set/,
+    );
+  });
+});
+
 describe('the command line', () => {
   it('defaults to the corpus png directory and no artifact', () => {
     expect(parseJudgeArgs([])).toEqual({ png: 'eval/.cache/text2vis/png', json: false, probeOnly: false, controlOnly: false });
@@ -1673,6 +1718,36 @@ describe('the judge command, over a real socket and a real PNG', () => {
       expect(report).toMatchObject({ charts: 2, judged: 1, notSelected: 1, calls: 1 });
       expect(calls()).toBe(2);
       expect(lines.join('\n')).toContain('1 of 2 charts selected');
+    } finally {
+      await server.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('grades a competitor declared prefix whose render artifact draws fewer than the corpus', async () => {
+    // The LIDA shape (run 46276304476): a competitor answers the first `limit` questions and the
+    // artifact draws a subset with the rest as failures. Coverage must be decided before jobs are
+    // built, so the drawn ids join on the same rows and the report names a population that exists.
+    const two = `${corpus}Second question,You are a data science assistant.,Widget,"plt.bar([1], [2])",Bar Chart,"product,revenue\nalpha,10\nbeta,20\ngamma,30\ndelta,40"\n`;
+    const server = await serve(two);
+    const root = mkdtempSync(join(tmpdir(), 'nl2charts-judge-prefix-'));
+    const { provider, calls } = grader('{"chart_correctness": 4, "readability": 4}');
+    try {
+      writeFileSync(join(root, '0.png'), PIXEL_PNG);
+      // 1 drawn + 1 failed over a declared prefix of 2 — a partial artifact, not the whole corpus.
+      writeFileSync(join(root, 'render.json'), JSON.stringify({ rendered: 1, failed: 1, failures: [{ id: '1', mark: 'bar', error: 'E' }] }));
+      const lines: string[] = [];
+      const code = await entryJudge(ENTRY, MODULE_URL, (line) => lines.push(line), {
+        argv: ['--no-cache', '--render', join(root, 'render.json'), '--png', root, '--limit', '2', '--artifact', join(root, 'judge.json')],
+        load: { url: server.url, cacheDir: join(root, 'cache') },
+        provider,
+      });
+      expect(code).toBe(0);
+      const report = JSON.parse(readFileSync(join(root, 'judge.json'), 'utf8')) as JudgeReport;
+      // One chart graded, the failed row skipped — a population of two, both accounted for.
+      expect(report).toMatchObject({ charts: 1, skipped: 1, judged: 1, calls: 1 });
+      expect(calls()).toBe(2); // one vision probe + one graded row
+      expect(lines.join('\n')).toMatch(/declared prefix of 2 rows \(1 drawn \+ 1 failed\)/);
     } finally {
       await server.close();
       rmSync(root, { recursive: true, force: true });
