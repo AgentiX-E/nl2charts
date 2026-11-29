@@ -115,9 +115,65 @@ OpenSearch-SQL `full` stage is dispatched with `exclude_dbs` set to the three la
 LIDA judge run is re-dispatched with the artifact fix. Their readings — paired EX/R-VES and the
 chart-type judge scores — are claimed only when the workflows return them.
 
+## Round 237: the range rewrite that ran one question, and a single-arm LIDA reading
+
+Two more dispatch blockers surfaced only after the previous fixes let the runs get further. Both
+were found in the returned logs, root-caused against real files, and fixed red-first; neither edits
+a competitor's method.
+
+**The OpenSearch-SQL `end` rewrite never landed.** Dispatch `46274770789` (the small-database
+subset, commit `5af3210`) spent ~55 minutes building the BGE index — `346it [55:06, 9.56s/it]` —
+and then stopped at the runner's own guard:
+
+```
+the end substitution did not land: the pipeline would run a single question
+```
+
+The runner rewrites the entrypoint's row range with `sed -i "s/^end=1$/end=${N}/"`. Reading the
+real pin (`run/run_main.sh` at `eaed67e8`) shows why it could never match: the line is
+`end=1  #结束行` — two spaces and a trailing Chinese comment — so a `$` end-anchor has nothing to
+match. The pipeline would have answered one question against our arm's 346: a pair whose numbers
+must not be believed. The fix captures the trailing whitespace instead of requiring end-of-line:
+`sed -i -E "s/^end=1([[:space:]]|$)/end=${N}\1/"`, with the guard changed to the same anchored
+shape. A bare `end=1` still rewrites, the comment survives, and the engine line is untouched. The
+whole rewrite chain was re-verified against the real pin file: engine guard pass, end guard pass,
+`end=346  #结束行`, `engine1='deepseek-chat'`. Three red-first tests drive the runner's own `sed`
+against copies of the real line, so a future anchor change fails here rather than after an hour of
+indexing. The `full` stage was re-dispatched on the fix (`46458968758`, commit `c77a671`) with the
+same three-database exclusion.
+
+**LIDA produced a reading — of one arm.** Dispatch `46279240493` (commit `d520f14`) completed:
+95 figures drawn, 5 failed, 94 graded by `glm-4.6v` over the declared first-100 prefix, at ¥0.304.
+
+| reading | value |
+| --- | --- |
+| chart_correctness | **4.53 / 10** |
+| readability | **8.05 / 10** |
+| bar (36 rows) | 6.08 / 8.44 |
+| line (30 rows) | 1.40 / 7.30 |
+| pie (19 rows) | 7.11 / 8.47 |
+| boxplot (9 rows) | 3.33 / 8.11 |
+
+Correctness is bimodal — 40 figures scored 10 and 49 scored 0, with almost nothing between — and
+`line` is the weak mark (1.40). Five rows failed to generate: one `ValueError: The model did not
+return a valid JSON object while attempting generate goals` and four `IndexError: list index out
+of range` (LIDA's executor returned no chart). These are failure modes of the LLM generation path,
+not skips our rule-based renderer can produce.
+
+This is a **single arm**. Only LIDA's figures were rendered and graded in that run. The step was
+named "Grade both arms" and its comment claimed the reading was "paired by construction", which
+would invite a reader to subtract our published floor from it. That floor is `glm-4.5v` over the
+full corpus (3.44 / 6.49); this run is `glm-4.6v` over a declared prefix — a different instrument
+on a different row set, so the subtraction is not a measurement. The step is now named
+"Grade the LIDA arm with our judge (single arm)" and says so; a red-first test pins that the
+workflow neither claims two arms nor invokes a second judge against our render artifact. A real
+paired delta needs our arm rendered and graded by this same judge over these same rows, which is a
+separate dispatch, not a number this guide asserts.
+
 ## Acceptance
 
 TDD red-first throughout; `gate:all` green with all eight packages and all four dimensions ≥95%,
-the eval ledger at 100/100/100/97.95+ with 158/158 files at target, 9/9 leaderboards structured,
-both DB suites wired, workflow scope check clean, typecheck clean. No leaderboard number moves in
-this guide, no competitor method is edited, and the writes to the repository contain no key.
+the eval ledger at 99.61/99.61/100/98.40 with 158/158 files at target and no file below its
+recorded coverage, 9/9 leaderboards structured, both DB suites wired, workflow scope check clean,
+typecheck clean, secret guard clean on 709 tracked files. No leaderboard number moves in this
+guide, no competitor method is edited, and the writes to the repository contain no key.
