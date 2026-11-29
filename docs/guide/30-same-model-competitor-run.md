@@ -126,3 +126,17 @@ probe stage of the OpenSearch-SQL workflow has run green on the real runner; the
 the LIDA judge run produce the comparable numbers and are dispatched through GitHub Actions with
 the org secrets, never with a key in this repository. A reading that is not yet produced is not
 claimed here.
+
+**A measured cost fact from the first `full` dispatch (run `46262543033`, cancelled).** The run was
+cancelled after 85 minutes, not because it hung but because its cost profile became clear from the
+log: `make_emb.py` was building the BGE value index at `Batches: 729/2411 [34:47<1:18:53, 2.81s/it]`
+— roughly **two hours of BGE encoding** for a 25-question subset. The reason is structural: their
+`make_emb` encodes every text column of every database the subset touches, not just the rows the
+questions need, and one of the subset's databases is large. That is a genuine cost of running
+*their* pipeline rather than a defect in the adapter — substituting a cheaper index would no longer
+be their method. The run was cancelled because a 25-question sample has an MDE near 29pp and cannot
+read a 4–5pp difference anyway, so paying two hours of encoder time for an unreadable number is not
+a trade worth making. The lesson recorded here: a comparable OpenSearch-SQL reading needs either a
+full split (where the one-time index cost is amortised over 1,532 questions) or a subset restricted
+to small databases; a small mixed-database subset is the worst cost-per-information case. No number
+was produced by the cancelled run, and none is claimed.
