@@ -90,10 +90,15 @@ jobs:
         run: pnpm bench:text2vis:dataset
       - name: Generate LIDA figures on our questions with DeepSeek
         run: bash .github/competitors/lida.sh
-      - name: Grade both arms with our judge
+      - name: Grade the LIDA arm with our judge (single arm)
         # The judge is this repository's instrument, not LIDA's six-dimension evaluator. Its
-        # renderer artifact and PNG directory are the competitor's, and its corpus is the same one
-        # our own arm was graded on, so the reading is paired by construction.
+        # renderer artifact and PNG directory are the competitor's. This is a SINGLE arm: only
+        # LIDA's figures are graded here — no row of our own arm is rendered or judged in this run.
+        # Do not read the means below as a paired delta against our baseline: that baseline was
+        # taken with a different instrument (glm-4.5v, full corpus) and this run uses glm-4.6v over
+        # a declared prefix. A paired comparison needs our arm rendered and graded by this same
+        # judge over the same rows, which is a separate text2vis-judge dispatch. Naming this step
+        # after two arms would claim a delta that this run never measured.
         #
         # The chart writer and the chart reader are different jobs: LIDA writes with DeepSeek
         # (text-only), the judge reads pixels with the vision endpoint. `LLM_MODEL` is overridden

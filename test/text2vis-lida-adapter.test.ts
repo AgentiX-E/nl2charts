@@ -132,6 +132,22 @@ describe('the Text2Viz competitor dispatch grades LIDA with our instruments', ()
     expect(body()).not.toMatch(/continue-on-error/);
   });
 
+  it('calls the single-arm reading a single arm, not a paired comparison', () => {
+    // Run 46279240493 graded only the LIDA figures, but the step was named "Grade both arms" and
+    // its comment said "the two are scored on the same rows ... paired by construction". No rows
+    // of ours were graded in that run, and the baseline it would be compared with is a different
+    // instrument (glm-4.5v over the full corpus) — so a reader who believes the name would read a
+    // paired delta that was never measured. The workflow must say what it actually did.
+    const raw = readFileSync(WORKFLOW, 'utf8');
+    expect(raw).not.toMatch(/Grade both arms/);
+    expect(raw).not.toMatch(/paired by construction/);
+    expect(raw).toMatch(/single arm/);
+    // The one render/PNG pair it grades is the competitor's; there is no second judge invocation
+    // against our own render artifact hiding in the same step.
+    expect(raw).toMatch(/--render eval\/out\/text2vis-render-lida\.json/);
+    expect(raw).not.toMatch(/--render eval\/out\/text2vis-render\.json/);
+  });
+
   it('points the judge at the vision endpoint, not the writer endpoint it inherited', () => {
     // Run 46274748213 graded with glm-4.6v (zhipu) but inherited LLM_BASE_URL=https://api.deepseek.com/v1
     // from the job, so the zhipu key hit DeepSeek and every call returned 401. The chart writer and
