@@ -131,4 +131,20 @@ describe('the Text2Viz competitor dispatch grades LIDA with our instruments', ()
     expect(body()).not.toMatch(/\|\|\s*true/);
     expect(body()).not.toMatch(/continue-on-error/);
   });
+
+  it('points the judge at the vision endpoint, not the writer endpoint it inherited', () => {
+    // Run 46274748213 graded with glm-4.6v (zhipu) but inherited LLM_BASE_URL=https://api.deepseek.com/v1
+    // from the job, so the zhipu key hit DeepSeek and every call returned 401. The chart writer and
+    // the chart reader are different endpoints: the judge step must override BOTH the model name and
+    // the base url, the way text2vis-judge.yml does, or the paired reading never happens.
+    const raw = readFileSync(WORKFLOW, 'utf8');
+    const judgeAt = raw.indexOf('pnpm bench:text2vis:judge');
+    expect(judgeAt).toBeGreaterThan(-1);
+    // The judge step's env block sits above the run; check the whole judge stage names the zhipu
+    // base url, and that the vision model and key are named there too.
+    const judgeStage = raw.slice(raw.lastIndexOf('env:', judgeAt) - 200, judgeAt);
+    expect(judgeStage).toMatch(/JUDGE_ENDPOINT:\s*zhipu/);
+    expect(judgeStage).toMatch(/LLM_MODEL:\s*glm-4\.6v/);
+    expect(judgeStage).toMatch(/LLM_BASE_URL:\s*https:\/\/open\.bigmodel\.cn\/api\/paas\/v4/);
+  });
 });

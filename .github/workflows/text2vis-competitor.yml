@@ -102,6 +102,11 @@ jobs:
         env:
           JUDGE_ENDPOINT: zhipu
           LLM_MODEL: glm-4.6v
+          # The writer's DeepSeek base url is set at the job level. The judge reads pixels with a
+          # zhipu vision model and its own key, so it must also point at zhipu's url — inheriting
+          # the writer url made the zhipu key hit DeepSeek and every graded call return 401
+          # (run 46274748213). text2vis-judge.yml names the same url for this endpoint.
+          LLM_BASE_URL: https://open.bigmodel.cn/api/paas/v4
         run: |
           pnpm bench:text2vis:judge \
             --render eval/out/text2vis-render-lida.json \

@@ -64,6 +64,24 @@ per-question `try/except` and recorded as a failure for that row. A failed figur
 accounts for, not a masked step — `text2vis-competitor.yml` still has no `|| true` or
 `continue-on-error`.
 
+**A second failure the first one hid.** Once the artifact landed, the re-dispatch
+(`46274748213`) reached the judge and failed there:
+
+```
+text2vis: grading with glm-4.6v (zhipu) at https://api.deepseek.com/v1
+... 401: Authentication Fails, Your api key ...umxJ is invalid
+```
+
+The chart writer and the chart reader are different endpoints. The judge step set
+`JUDGE_ENDPOINT=zhipu` and `LLM_MODEL=glm-4.6v`, so it selected the zhipu key — but inherited
+`LLM_BASE_URL=https://api.deepseek.com/v1` from the job level, which the chart writer needs. The
+zhipu key hit DeepSeek and every graded call returned 401, so no figure was scored. The fix mirrors
+what the working `text2vis-judge.yml` already does: the judge step overrides `LLM_BASE_URL` with
+`https://open.bigmodel.cn/api/paas/v4` alongside the model name. A source-level red-first test pins
+that the judge stage names the zhipu url, not the inherited writer url — the two endpoint coordinates
+must move together or the paired reading never happens. This was invisible until the artifact fix
+let the run reach the judge, which is why the first dispatch alone could not have found it.
+
 ## What is a dispatch, and what is claimed here
 
 Both stages remain dispatch-only: they spend model calls and cannot be authorised by a push. This
