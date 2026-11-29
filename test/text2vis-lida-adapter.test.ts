@@ -74,6 +74,31 @@ describe('the LIDA runner holds the model fixed and feeds it Text2Vis', () => {
   });
 });
 
+describe('the generator calls LIDA real API, not an imagined one', () => {
+  // A source-level check against the pinned manager.py method set. The first generator draft used
+  // `generate_goals`, which does not exist (the method is `goals`), and re-executed chart code
+  // that `visualize` had already executed — a bug that only a real run or this check catches.
+  const generator = (): string => readFileSync(GENERATOR, 'utf8');
+
+  it('uses goals(), the method the pinned manager actually defines', () => {
+    expect(generator()).toMatch(/manager\.goals\(/);
+    expect(generator()).not.toMatch(/manager\.generate_goals\(/);
+  });
+
+  it('grades the chart the executor produced, not a second execution of its code', () => {
+    // visualize() returns executed Chart objects with a raster; savefig writes that PNG. Re-exec
+    // would run the program twice and no longer be LIDA's figure.
+    expect(generator()).toMatch(/\.savefig\(/);
+    expect(generator()).not.toMatch(/matplotlib\.use\('Agg'\)/);
+    expect(generator()).not.toMatch(/exec\(compile\(/);
+  });
+
+  it('refuses a chart whose execution reported failure', () => {
+    // The status is read defensively (getattr) because a ChartExecutorResponse may not be a dict.
+    expect(generator()).toMatch(/getattr\(chart,\s*["']status["']/);
+  });
+});
+
 describe('the Text2Viz competitor dispatch grades LIDA with our instruments', () => {
   const body = (): string => readFileSync(WORKFLOW, 'utf8');
 

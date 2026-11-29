@@ -86,35 +86,33 @@ def main() -> None:
         raw_table = row.get("Table Data", "")
         try:
             df = parse_table(raw_table)
+            # LIDA's own sequence: Summarizer builds the data summary, then VizGenerator writes
+            # code from a Goal and the ChartExecutor runs it. `visualize` returns executed Chart
+            # objects (with a base64 PNG raster), not code strings — executing the code again
+            # here would run the program twice and grade a figure LIDA never produced.
             summary = manager.summarize(data=df, textgen_config=config)
-            goal = manager.generate_goals(summary=summary, n=1, textgen_config=config)[0]
-            # The corpus's question is the ask we must answer, so it overrides any goal LIDA
-            # explored on its own; the summary still carries LIDA's data understanding.
+            # Keep LIDA's Goal Explorer in the pipeline: its goal carries the visualization type
+            # and rationale the scaffold uses to pick a template. Only the *question* is replaced
+            # with the corpus's own ask, so LIDA answers exactly what our arm was asked.
+            goal = manager.goals(summary=summary, n=1, textgen_config=config)[0]
             goal.question = question
-            codes = manager.visualize(
+            charts = manager.visualize(
                 summary=summary, goal=goal, library="matplotlib",
                 textgen_config=config,
             )
-            code = codes[0] if isinstance(codes, list) else codes
-            # Render without a display by forcing Agg before the user program runs.
-            code = "import matplotlib\nmatplotlib.use('Agg')\n" + code
-            code = code.replace("plt.show()", "")
-            ns = {"__name__": "__main__"}
-            exec(compile(code, f"lida_{idx}", "exec"), ns)
+            chart = charts[0] if isinstance(charts, list) else charts
+            if not getattr(chart, "status", False):
+                raise RuntimeError(f"LIDA execution failed: {getattr(chart, 'error', None)}")
             out = png_dir / f"{idx}.png"
-            # A matplotlib program that plots but does not save produced no figure; refuse it
-            # rather than grade an empty file.
-            saved = list(png_dir.glob(f"{idx}.*"))
+            # savefig writes chart.raster, the PNG the executor actually rendered. Refuse a chart
+            # with no raster rather than grade an empty file.
+            chart.savefig(str(out))
             if not (out.exists() and out.stat().st_size > 0):
-                import matplotlib.pyplot as plt
-                if plt.get_fignums():
-                    plt.savefig(out)
-                else:
-                    raise RuntimeError("LIDA code produced no figure and saved no PNG")
+                raise RuntimeError("LIDA produced a chart with no PNG raster")
             jobs.append({
                 "id": str(idx),
                 "mark": mark_for(row.get("Chart Type", "")),
-                "code": code,
+                "code": getattr(chart, "code", ""),
             })
         except Exception:
             failures.append({"id": str(idx), "error": traceback.format_exc()[-500:]})
