@@ -207,6 +207,7 @@ Every push runs the same gates locally and in CI:
 - [An honest percentage for an empty render, and a claim checked against the real corpus](docs/guide/28-honest-empty-render-report.md)
 - [Reading LIDA at the source — a training-free Text2Viz peer, checked mechanism by mechanism](docs/guide/29-lida-source-audit.md)
 - [Two training-free leaders run on our runner under our model, and what the generation-side gap really supports](docs/guide/30-same-model-competitor-run.md)
+- [Making a same-model run affordable — small-database subsets and a scorer input that lands](docs/guide/31-dispatchable-small-db-subset.md)
 - [Runbooks: six failures and their drills](docs/runbooks/README.md)
 - [Changelog](CHANGELOG.md)
 - [Production checklist](docs/guide/07-production.md)

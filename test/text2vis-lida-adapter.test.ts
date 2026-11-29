@@ -97,6 +97,19 @@ describe('the generator calls LIDA real API, not an imagined one', () => {
     // The status is read defensively (getattr) because a ChartExecutorResponse may not be a dict.
     expect(generator()).toMatch(/getattr\(chart,\s*["']status["']/);
   });
+
+  it('creates the artifact parent directory before writing, so the scorer input can land', () => {
+    // Run 46272716486 generated all 100 figures and then died on FileNotFoundError: eval/out/ did
+    // not exist on a fresh runner, so the artifact the judge reads was never written. The PNG dir
+    // is created separately; the render artifact's own parent must be too. Source-level check
+    // because the generator needs LIDA installed to execute.
+    const src = generator();
+    expect(src).toMatch(/Path\(args\.artifact\)\.parent\.mkdir\(parents=True, exist_ok=True\)/);
+    const writeAt = src.indexOf('Path(args.artifact).write_text');
+    const mkdirAt = src.indexOf('Path(args.artifact).parent.mkdir');
+    expect(mkdirAt).toBeGreaterThan(-1);
+    expect(mkdirAt).toBeLessThan(writeAt);
+  });
 });
 
 describe('the Text2Viz competitor dispatch grades LIDA with our instruments', () => {

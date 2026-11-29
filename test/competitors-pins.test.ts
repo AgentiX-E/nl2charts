@@ -172,6 +172,18 @@ describe('the split is a coordinate, not a constant', () => {
     expect(block).toMatch(/default: ''/);
   });
 
+  it('can exclude expensive databases from the shared subset and passes the list to the cutter', () => {
+    // OpenSearch-SQL builds a BGE index over every text column of every database the subset names.
+    // Run 46262543033 spent ~2h indexing large databases for 25 questions with a 29pp MDE. A
+    // dispatch must be able to cut the subset to small databases for both arms before scoring, so
+    // the comparison is affordable and readable. The default stays empty: no existing arm changes.
+    const at = WORKFLOW.indexOf('      exclude_dbs:');
+    expect(at).toBeGreaterThan(-1);
+    const block = WORKFLOW.slice(at, WORKFLOW.indexOf('      split:', at));
+    expect(block).toMatch(/default: ''/);
+    expect(WORKFLOW).toContain('--exclude-dbs "${{ inputs.exclude_dbs }}"');
+  });
+
   it.each(names)('%s resolves its dataset from the split, and refuses a third one', (name) => {
     const script = readFileSync(join(ROOT, '.github/competitors', `${name}.sh`), 'utf8');
     expect(script).toContain('BIRD_SPLIT');

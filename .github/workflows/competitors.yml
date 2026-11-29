@@ -46,6 +46,15 @@ on:
         # overrides it silently: the first competitor dispatch declared 25 and produced a paired
         # reading whose MDE was 29.65pp — a real measurement of the wrong question.
         default: ''
+      exclude_dbs:
+        description: Comma-separated databases to drop from the shared subset (blank = all)
+        required: false
+        # A per-database retrieval index makes a subset that names one large database expensive:
+        # OpenSearch-SQL's make_emb.py spent ~2h encoding large databases for 25 questions on run
+        # 46262543033. Excluding them here cuts the same question file for both arms before either
+        # runs, so the pairing holds and neither pays to index a database it will not be asked about.
+        # Blank by default so no existing arm changes; the cutter validates that questions remain.
+        default: ''
       split:
         description: Which split both pipelines answer (minidev or dev)
         required: true
@@ -135,6 +144,7 @@ jobs:
       COMPETITOR: ${{ inputs.competitor }}
       BIRD_SPLIT: ${{ inputs.split }}
       BIRD_LIMIT: ${{ inputs.limit }}
+      BIRD_EXCLUDE_DBS: ${{ inputs.exclude_dbs }}
       BIRD_ARMS: ${{ inputs.arms }}
       BIRD_CONCURRENCY: '4'
       LLM_MODEL: deepseek-chat
@@ -191,8 +201,8 @@ jobs:
         run: |
           # The two pipelines are given the same file, cut by the same function our own runner
           # uses, so the pairing is a property of the design rather than of two matching limits.
-          echo "split ${BIRD_SPLIT}, limit '${BIRD_LIMIT}' (blank = the whole split)"
-          pnpm exec tsx eval/competitors/subset.ts --limit "${BIRD_LIMIT}" --out "eval/out/competitors/${COMPETITOR}-subset.json"
+          echo "split ${BIRD_SPLIT}, limit '${BIRD_LIMIT}' (blank = the whole split), exclude '${BIRD_EXCLUDE_DBS}' (blank = all databases)"
+          pnpm exec tsx eval/competitors/subset.ts --limit "${BIRD_LIMIT}" --exclude-dbs "${{ inputs.exclude_dbs }}" --out "eval/out/competitors/${COMPETITOR}-subset.json"
       - name: Our own arm on the same questions
         run: pnpm bench:bird
       - name: Declare the run's coordinates

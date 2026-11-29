@@ -132,6 +132,10 @@ def main() -> None:
         "latency": {},
         "bytes": {},
     }
+    # The render artifact is the judge's input. On a fresh runner eval/out/ does not exist, so
+    # writing before creating the parent loses every figure to a FileNotFoundError at the last
+    # step (run 46272716486). Create it here, next to the write, not in the workflow.
+    Path(args.artifact).parent.mkdir(parents=True, exist_ok=True)
     Path(args.artifact).write_text(json.dumps(artifact, indent=2), encoding="utf-8")
     print(f"LIDA: {len(jobs)} figures, {len(failures)} failures -> {args.artifact}")
 

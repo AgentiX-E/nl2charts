@@ -31,6 +31,17 @@ export interface SubsetSettings {
    * split is a typo that throws instead of being silently clamped (`resolveLimit`).
    */
   readonly limit: number | undefined;
+  /**
+   * Databases to drop before the sample is cut, or an empty list for the whole split.
+   *
+   * A competitor whose retrieval index is built per database pays to encode every text column of
+   * every database the subset names. OpenSearch-SQL's `make_emb.py` did exactly that on run
+   * 46262543033: one large database turned a small question sample into a two-hour index build.
+   * Excluding a database here removes it from both arms' question file, so the pairing is kept and
+   * neither side indexes a database no selected question needs. This is a data-shape decision
+   * about the runner's input, not an edit to the competitor's pipeline.
+   */
+  readonly excludeDbs: readonly string[];
   readonly out: string;
   readonly layout: BirdLayout;
 }
@@ -47,6 +58,14 @@ export interface Subset {
    * questions they name — are read here and nowhere else on this path.
    */
   readonly shape: QuestionSet;
+  /**
+   * Questions left after the database exclusion, before the limit is applied.
+   *
+   * Distinct from `shape.questions.length` once a database is excluded: the sample is cut from
+   * this smaller pool, and a report that quoted the full split would describe a corpus the
+   * excluded arm never answered.
+   */
+  readonly eligible: number;
 }
 
 export function resolveSubsetSettings(
@@ -61,12 +80,28 @@ export function resolveSubsetSettings(
   const limit = parseLimit(raw);
   const outAt = argv.indexOf('--out');
   if (outAt !== -1 && argv[outAt + 1] === undefined) throw new Error('--out needs a path');
+  const exclAt = argv.indexOf('--exclude-dbs');
+  if (exclAt !== -1 && argv[exclAt + 1] === undefined) throw new Error('--exclude-dbs needs a value');
+  const rawExclude = exclAt === -1 ? env.BIRD_EXCLUDE_DBS : argv[exclAt + 1];
+  // Split on commas and drop empty tokens, so an absent or blank exclusion is the whole split and
+  // cannot produce a suffix with nothing after it. Names are trimmed: the flag is typed by a human
+  // and "large, small_b" must exclude the same two databases as "large,small_b".
+  const excludeDbs = (rawExclude ?? '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name.length > 0);
+  const suffix = excludeDbs.length === 0 ? '' : `-excl-${excludeDbs.join('_')}`;
   return {
     questions: layout.questionsFile,
     limit,
+    excludeDbs,
     out:
       outAt === -1
-        ? join(root, 'eval/out/competitors', `${layout.split}-subset-${limit === undefined ? 'all' : String(limit)}.json`)
+        ? join(
+            root,
+            'eval/out/competitors',
+            `${layout.split}-subset-${limit === undefined ? 'all' : String(limit)}${suffix}.json`,
+          )
         : (argv[outAt + 1] as string),
     layout,
   };
@@ -79,14 +114,25 @@ export function writeSubset(settings: SubsetSettings): Subset {
   // answered, and a subset of 500 rows for 498 questions would hand a competitor a question it
   // was asked twice and a reader that cannot resolve it.
   const shape = distinctQuestions(loadQuestions(settings.questions));
+  // Drop expensive databases before the sample is cut, not after: the limit and the stratified
+  // mix are then resolved against the questions both arms will actually answer. Filtering after
+  // sampling would hand the competitor fewer questions than our arm scored at the same limit,
+  // breaking the by-construction pairing this tool exists to guarantee.
+  const excluded = new Set(settings.excludeDbs);
+  const eligible = excluded.size === 0 ? shape.questions : shape.questions.filter((q) => !excluded.has(q.db_id));
+  if (eligible.length === 0) {
+    throw new Error(
+      `no questions remain after excluding ${settings.excludeDbs.join(', ')}; the subset would be vacuous`,
+    );
+  }
   // Resolved against the file, so a blank `--limit` means the whole split and a declared size
   // larger than it fails here rather than producing a file that claims to hold more questions
   // than the split has — the defect that made every Mini-Dev run declare 500 of 498.
-  const selected = stratifiedSample(shape.questions, resolveLimit(settings.limit, shape.questions.length));
+  const selected = stratifiedSample(eligible, resolveLimit(settings.limit, eligible.length));
   mkdirSync(dirname(settings.out), { recursive: true });
   writeFileSync(settings.out, `${JSON.stringify(selected, null, 2)}\n`);
   const ids = selected.map((question) => question.question_id);
-  return { ids, hash: questionSetHash(ids), path: settings.out, shape };
+  return { ids, hash: questionSetHash(ids), path: settings.out, shape, eligible: eligible.length };
 }
 
 /** A question file read as a numbering: position → question id, in the file's own order. */
@@ -147,6 +193,11 @@ export function main(
   // The shape of the file the subset was cut from, before the subset's own size: a sample is
   // always described relative to something, and that something used to be unstated.
   console.log(describeQuestionSet(subset.shape, `${settings.layout.split} split`));
+  if (settings.excludeDbs.length > 0) {
+    console.log(
+      `excluded ${settings.excludeDbs.join(', ')}, ${String(subset.eligible)} of ${String(subset.shape.questions.length)} question(s) eligible`,
+    );
+  }
   console.log(
     `${String(subset.ids.length)} of the ${settings.layout.split} split (hash ${subset.hash}) written to ${subset.path}`,
   );

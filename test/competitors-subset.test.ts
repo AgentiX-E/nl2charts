@@ -81,6 +81,7 @@ describe('the subset a competitor is given', () => {
     writeMiniBirdDataset(dir);
     expect(() => resolveSubsetSettings(envFor(dir), ['--limit'], dir)).toThrow(/--limit needs a number/);
     expect(() => resolveSubsetSettings(envFor(dir), ['--out'], dir)).toThrow(/--out needs a path/);
+    expect(() => resolveSubsetSettings(envFor(dir), ['--exclude-dbs'], dir)).toThrow(/--exclude-dbs needs a value/);
   });
 
   it('prints the count and the hash it wrote, and returns success', () => {
@@ -90,6 +91,99 @@ describe('the subset a competitor is given', () => {
     expect(main(['--limit', '4', '--out', out], dir, envFor(dir))).toBe(0);
   });
 
+});
+
+/**
+ * A competitor whose retrieval index is built per database pays for every database the subset
+ * touches. OpenSearch-SQL's `make_emb.py` encodes every text column of every database it is given,
+ * so a subset that names one large database turns a small question sample into a two-hour index
+ * build (run 46262543033). Excluding the large databases before the sample is cut keeps the
+ * comparison readable: the same questions go to both arms, and neither arm pays to index a
+ * database no selected question needs.
+ */
+describe('a subset restricted away from expensive databases', () => {
+  const writeMultiDb = (dir: string): string => {
+    // Two small databases and one large one; the large one carries the questions a reader would
+    // want excluded. Shapes mirror the real questions file so distinctQuestions and stratifiedSample
+    // see exactly what they see in production.
+    const rows = [
+      { question_id: 1, db_id: 'small_a', question: 'q1', evidence: '', SQL: 'select 1', difficulty: 'simple' },
+      { question_id: 2, db_id: 'large', question: 'q2', evidence: '', SQL: 'select 2', difficulty: 'simple' },
+      { question_id: 3, db_id: 'small_b', question: 'q3', evidence: '', SQL: 'select 3', difficulty: 'moderate' },
+      { question_id: 4, db_id: 'large', question: 'q4', evidence: '', SQL: 'select 4', difficulty: 'moderate' },
+      { question_id: 5, db_id: 'small_a', question: 'q5', evidence: '', SQL: 'select 5', difficulty: 'challenging' },
+      { question_id: 6, db_id: 'small_b', question: 'q6', evidence: '', SQL: 'select 6', difficulty: 'challenging' },
+    ];
+    writeFileSync(join(dir, 'mini_dev_sqlite.json'), JSON.stringify(rows));
+    writeFileSync(join(dir, 'dev_tables.json'), JSON.stringify([]));
+    return dir;
+  };
+
+  it('drops the named databases before sampling, so no excluded question reaches either arm', () => {
+    const dir = writeMultiDb(mkdtempSync(join(tmpdir(), 'subset-excl-')));
+    const settings = resolveSubsetSettings(envFor(dir), ['--exclude-dbs', 'large'], dir);
+    const subset = writeSubset(settings);
+    expect(subset.ids).not.toContain(2);
+    expect(subset.ids).not.toContain(4);
+    expect([...subset.ids].sort()).toEqual([1, 3, 5, 6]);
+    const written = JSON.parse(readFileSync(subset.path, 'utf8')) as { db_id: string }[];
+    expect(written.every((question) => question.db_id !== 'large')).toBe(true);
+  });
+
+  it('accepts a comma-separated exclusion list from the flag', () => {
+    const dir = writeMultiDb(mkdtempSync(join(tmpdir(), 'subset-excl-')));
+    const settings = resolveSubsetSettings(envFor(dir), ['--exclude-dbs', 'large,small_b'], dir);
+    expect(settings.excludeDbs).toEqual(['large', 'small_b']);
+    const subset = writeSubset(settings);
+    expect([...subset.ids].sort()).toEqual([1, 5]);
+  });
+
+  it('reads the exclusion from BIRD_EXCLUDE_DBS so one variable drives both runs', () => {
+    const dir = writeMultiDb(mkdtempSync(join(tmpdir(), 'subset-excl-')));
+    const settings = resolveSubsetSettings(envFor(dir, { BIRD_EXCLUDE_DBS: 'large' }), [], dir);
+    expect(settings.excludeDbs).toEqual(['large']);
+    const subset = writeSubset(settings);
+    expect(subset.ids.every((id) => id !== 2 && id !== 4)).toBe(true);
+  });
+
+  it('is byte-identical to an unfiltered run when no database is excluded', () => {
+    const dir = writeMultiDb(mkdtempSync(join(tmpdir(), 'subset-excl-')));
+    const plain = writeSubset(resolveSubsetSettings(envFor(dir), ['--out', join(dir, 'plain.json')], dir));
+    const filtered = writeSubset(
+      resolveSubsetSettings(envFor(dir), ['--exclude-dbs', '', '--out', join(dir, 'filtered.json')], dir),
+    );
+    expect(filtered.ids).toEqual(plain.ids);
+    expect(filtered.hash).toBe(plain.hash);
+  });
+
+  it('names its output with a suffix so a filtered subset cannot overwrite the full-split one', () => {
+    const dir = writeMultiDb(mkdtempSync(join(tmpdir(), 'subset-excl-')));
+    const settings = resolveSubsetSettings(envFor(dir, { BIRD_EXCLUDE_DBS: 'large' }), [], ROOT);
+    expect(settings.out.endsWith('eval/out/competitors/minidev-subset-all-excl-large.json')).toBe(true);
+  });
+
+  it('refuses an exclusion that would empty the split rather than handing over a vacuous file', () => {
+    const dir = writeMultiDb(mkdtempSync(join(tmpdir(), 'subset-excl-')));
+    expect(() =>
+      writeSubset(resolveSubsetSettings(envFor(dir), ['--exclude-dbs', 'small_a,small_b,large'], dir)),
+    ).toThrow(/no questions remain after excluding/);
+  });
+
+  it('reports the eligible pool after exclusion, so the reader is not told the full split was sampled', () => {
+    const dir = writeMultiDb(mkdtempSync(join(tmpdir(), 'subset-excl-')));
+    const subset = writeSubset(resolveSubsetSettings(envFor(dir), ['--exclude-dbs', 'large'], dir));
+    // The whole split has six questions; only four survive the exclusion. The report must say so
+    // rather than describe the six-question pool an excluded arm never saw.
+    expect(subset.eligible).toBe(4);
+    const printed: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((line: unknown) => printed.push(String(line)));
+    try {
+      expect(main(['--exclude-dbs', 'large', '--out', join(dir, 'subset.json')], dir, envFor(dir))).toBe(0);
+    } finally {
+      log.mockRestore();
+    }
+    expect(printed.join('\n')).toMatch(/excluded large, 4 of 6 question\(s\) eligible/);
+  });
 });
 
 describe('the same file read back as a numbering', () => {
