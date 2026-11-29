@@ -205,6 +205,7 @@ Every push runs the same gates locally and in CI:
 - [Gating the condition audit, why the 4.90pp gap is already priced, and an honest worst-db report](docs/guide/26-condition-audit-gate.md)
 - [Reading OpenSearch-SQL at the source — why it changes no number](docs/guide/27-opensearch-source-audit.md)
 - [An honest percentage for an empty render, and a claim checked against the real corpus](docs/guide/28-honest-empty-render-report.md)
+- [Reading LIDA at the source — a training-free Text2Viz peer, checked mechanism by mechanism](docs/guide/29-lida-source-audit.md)
 - [Runbooks: six failures and their drills](docs/runbooks/README.md)
 - [Changelog](CHANGELOG.md)
 - [Production checklist](docs/guide/07-production.md)
