@@ -58,6 +58,18 @@
       "functions": 100,
       "branches": 97.45
     },
+    "eval/bird/align-replay-run.ts": {
+      "lines": 97.91,
+      "statements": 97.91,
+      "functions": 100,
+      "branches": 96.15
+    },
+    "eval/bird/align-replay.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 97.5
+    },
     "eval/bird/artifact.ts": {
       "lines": 100,
       "statements": 100,
