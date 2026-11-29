@@ -11,7 +11,9 @@
  * stale preprocessed file from a previous split. So the runner has to rebuild those inputs from
  * `BIRD_SPLIT` and the subset, and the tests say so.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -78,6 +80,41 @@ describe('the OpenSearch-SQL runner feeds it our questions, in its own shape', (
   it('copies the voted predictions to the path the scorer reads', () => {
     expect(body()).toContain('predictions.json');
     expect(body()).toMatch(/-vote/);
+  });
+
+  // The pinned run_main.sh does not end its range line at `1`: it is `end=1  #结束行`, two spaces
+  // and a trailing comment. A `$`-anchored sed silently rewrites nothing and the pipeline answers
+  // exactly one question while the paired arm answers all 346 — a run that burns its BGE index and
+  // every model call to produce a one-row pair. Run the runner's own sed against a copy of the real
+  // line so this fails here, not after an hour on the dispatch (run 46274770789).
+  const rewriteEnd = (line: string): string => {
+    const cmd = body()
+      .split('\n')
+      .find((text) => text.includes('sed -i') && text.includes('end=1'))
+      ?.trim()
+      .replace(/\$\{N\}/g, '346');
+    if (cmd === undefined) throw new Error('the runner has no end-line rewrite');
+    const dir = mkdtempSync(join(tmpdir(), 'oss-end-'));
+    try {
+      execFileSync('mkdir', ['-p', join(dir, 'run')]);
+      writeFileSync(join(dir, 'run/run_main.sh'), `${line}\n`);
+      execFileSync('bash', ['-c', cmd], { cwd: dir });
+      return readFileSync(join(dir, 'run/run_main.sh'), 'utf8').trim();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('rewrites the range end even when the pin carries a trailing comment', () => {
+    expect(rewriteEnd('end=1  #结束行')).toBe('end=346  #结束行');
+  });
+
+  it('keeps a bare end=1 working, so the rewrite is not comment-specific', () => {
+    expect(rewriteEnd('end=1')).toBe('end=346');
+  });
+
+  it('does not touch a neighbouring engine line while rewriting the range', () => {
+    expect(rewriteEnd("engine1='gpt-4o-0513'")).toBe("engine1='gpt-4o-0513'");
   });
 });
 

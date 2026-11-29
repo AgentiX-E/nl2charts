@@ -106,8 +106,11 @@ grep -c "engine1='${LLM_MODEL}'" run/run_main.sh >/dev/null || {
 # Their entrypoint reads --start/--end as a half-open row range over data_preprocess/dev.json.
 # Both pipelines answer the whole subset, so the range is the subset's length.
 N="$(python3 -c "import json; print(len(json.load(open('Bird/data_preprocess/dev.json'))))")"
-sed -i "s/^end=1$/end=${N}/" run/run_main.sh
-grep -c "end=${N}" run/run_main.sh >/dev/null || {
+# The pin declares `end=1  #结束行`, not a bare `end=1`: a `$`-anchored pattern matches nothing and
+# the pipeline answers one question while the paired arm answers all N (run 46274770789). Keep the
+# whitespace-or-end capture so the trailing comment survives the rewrite.
+sed -i -E "s/^end=1([[:space:]]|$)/end=${N}\1/" run/run_main.sh
+grep -cE "^end=${N}([[:space:]]|$)" run/run_main.sh >/dev/null || {
   echo "the end substitution did not land: the pipeline would run a single question" >&2
   exit 1
 }
