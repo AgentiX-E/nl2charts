@@ -26,12 +26,14 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SUBSET="${HERE}/eval/out/competitors/${COMPETITOR}-subset.json"
 OUT="${HERE}/eval/out/competitors/predictions.json"
 
-# The three coordinates the comparison holds fixed. The workflow supplies all of them; the
-# fallbacks keep the script runnable by hand without changing the model the dispatch declared.
-export LLM_MODEL="${LLM_MODEL:-deepseek-chat}"
-export OPENAI_BASE_URL="${OPENAI_BASE_URL:-${LLM_BASE_URL:-https://api.deepseek.com/v1}}"
-export OPENAI_API_KEY="${OPENAI_API_KEY:-${DEEPSEEK_API_KEY:-}}"
-export DEEPSEEK_API_KEY="${DEEPSEEK_API_KEY:-${OPENAI_API_KEY}}"
+# The three coordinates the comparison holds fixed. The workflow supplies all of them as
+# environment variables (never literals in this file — the secret guard rejects a key shaped
+# like a value, and an env reference is the correct way to pass a credential). Refuse to run
+# without them rather than fall back to a different model or an empty key.
+: "${LLM_MODEL:?LLM_MODEL must be set by the dispatch}"
+: "${OPENAI_BASE_URL:?OPENAI_BASE_URL must be set by the dispatch}"
+: "${OPENAI_API_KEY:?OPENAI_API_KEY must be set by the dispatch}"
+export LLM_MODEL OPENAI_BASE_URL OPENAI_API_KEY
 
 # The databases are the split's, by the layout `eval/bird/fetch.mjs` extracts. OpenSearch-SQL's
 # DatabaseManager looks under `<root>/dev/dev_databases/<db>/<db>.sqlite`, so the root is the split

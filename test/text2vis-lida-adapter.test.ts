@@ -1,0 +1,96 @@
+/**
+ * LIDA is the strongest training-free Text2Viz peer and, until this round, the one this repository
+ * had only read at the source. A like-for-like reading needs LIDA to answer the same Text2Vis
+ * questions with the same model and be graded by the same judge as our own arm. These tests pin
+ * that contract before a dispatch spends a vision-judge call.
+ *
+ * LIDA is a chart system, not a Text2SQL pipeline, so it does not belong in the BIRD pins: adding
+ * it there would make the SQL scorer read a chart as a statement. It gets its own config, runner
+ * and dispatch, and these tests assert the two stay separate.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const ROOT = process.cwd();
+const PIN = join(ROOT, 'eval/text2vis/competitors/lida.json');
+const RUNNER = join(ROOT, '.github/competitors/lida.sh');
+const GENERATOR = join(ROOT, '.github/competitors/lida-generate.py');
+const WORKFLOW = join(ROOT, '.github/workflows/text2vis-competitor.yml');
+const SQL_PINS = join(ROOT, 'eval/competitors/pins.json');
+const PIN_COMMIT = 'd892e20be0cf8263644f2575f097ccecebebf812';
+
+describe('LIDA has a pinned, model-agnostic configuration before it can be dispatched', () => {
+  const pinText = (): string => readFileSync(PIN, 'utf8');
+
+  it('pins microsoft/lida at the audited commit under MIT', () => {
+    expect(existsSync(PIN), PIN).toBe(true);
+    const pin = JSON.parse(pinText());
+    expect(pin.repo).toBe('microsoft/lida');
+    expect(pin.commit).toBe(PIN_COMMIT);
+    expect(pin.license).toBe('MIT');
+  });
+
+  it('does not contaminate the Text2SQL pins with a chart system', () => {
+    const sql = JSON.parse(readFileSync(SQL_PINS, 'utf8'));
+    expect(sql['lida']).toBeUndefined();
+    // A Text2SQL pin carries a scorer contract (numbering, predictions, entrypoint). A chart
+    // system has none of those; its config must not impersonate one even in its fields.
+    const pin = JSON.parse(pinText());
+    expect(pin.numbering).toBeUndefined();
+    expect(pin.predictions).toBeUndefined();
+    expect(pin.entrypoint).not.toMatch(/run\.py/);
+  });
+});
+
+describe('the LIDA runner holds the model fixed and feeds it Text2Vis', () => {
+  // The runner is a pair: the shell orchestrates, the Python generator drives LIDA. Both are
+  // read so a contract can live in whichever file actually owns it.
+  const body = (): string => `${readFileSync(RUNNER, 'utf8')}\n${readFileSync(GENERATOR, 'utf8')}`;
+
+  it('exists and refuses to write a partial figure set', () => {
+    expect(existsSync(RUNNER), RUNNER).toBe(true);
+    expect(existsSync(GENERATOR), GENERATOR).toBe(true);
+    expect(readFileSync(RUNNER, 'utf8')).toContain('set -euo pipefail');
+  });
+
+  it('points llmx at our DeepSeek endpoint and names the model from the environment', () => {
+    expect(body()).toContain('OPENAI_API_KEY');
+    expect(body()).toContain('OPENAI_BASE_URL');
+    expect(body()).toContain('LLM_MODEL');
+    // The model name goes through llmx config, not a hardcoded gpt string.
+    expect(body()).toMatch(/TextGenerationConfig/);
+  });
+
+  it('reads Table Data and Question from the same Text2Vis corpus our arm answers', () => {
+    expect(body()).toMatch(/Table Data/);
+    expect(body()).toMatch(/Question/);
+    expect(body()).toMatch(/Text2Vis\.csv/);
+  });
+
+  it('produces figures in the layout our judge grades, not its own report format', () => {
+    expect(body()).toMatch(/\.png/);
+    expect(body()).toMatch(/render/);
+  });
+});
+
+describe('the Text2Viz competitor dispatch grades LIDA with our instruments', () => {
+  const body = (): string => readFileSync(WORKFLOW, 'utf8');
+
+  it('exists and is dispatch-only, never on push', () => {
+    expect(existsSync(WORKFLOW), WORKFLOW).toBe(true);
+    expect(body()).toContain('workflow_dispatch');
+    expect(body()).not.toMatch(/on:\s*\n\s*push:/);
+  });
+
+  it('holds the model coordinate fixed and draws the key from an org secret', () => {
+    expect(body()).toMatch(/LLM_MODEL:\s*deepseek-chat/);
+    expect(body()).toMatch(/secrets\.DEEPSEEK_API_KEY/);
+  });
+
+  it('grades with our own judge and never masks a failing step', () => {
+    expect(body()).toContain('bench:text2vis:judge');
+    expect(body()).not.toMatch(/\|\|\s*true/);
+    expect(body()).not.toMatch(/continue-on-error/);
+  });
+});

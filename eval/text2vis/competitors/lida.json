@@ -1,0 +1,21 @@
+{
+  "system": "LIDA",
+  "repo": "microsoft/lida",
+  "commit": "d892e20be0cf8263644f2575f097ccecebebf812",
+  "committedAt": "2024-03-03T04:11:22Z",
+  "license": "MIT",
+  "entrypoint": "lida/components/manager.py",
+  "modelHook": "llmx (environment-driven: OPENAI_API_KEY / OPENAI_BASE_URL)",
+  "mechanisms": [
+    "summarize-then-visualize",
+    "goal-driven-chart-generation",
+    "chart-execution-and-repair",
+    "viz-recommender"
+  ],
+  "notes": [
+    "The strongest training-free Text2Viz system and the one this repository read at the source in round 234. LIDA is model-agnostic through llmx, whose OpenAI provider reads OPENAI_API_KEY from the environment and OPENAI_BASE_URL through the OpenAI SDK. Pointing it at DeepSeek needs no source patch: the runner sets the two variables and passes model=deepseek-chat through TextGenerationConfig, so the method is untouched.",
+    "A Text2Vis row carries an independent `Table Data` CSV and a `Question`. The runner gives the table to LIDA's Summarizer and the question to Goal.question, so LIDA answers the same ask as our arm — the product-form difference the source audit recorded (LIDA explores a dataset, we answer a question) is removed by supplying the question as the goal.",
+    "LIDA generates Altair by default; the runner executes the returned program and renders a PNG into the same layout our judge reads, then grades it with the same judge and the corpus's own chart-type label. Both arms use DeepSeek to write the chart and the same vision judge to read it, so the only difference measured is the chart system.",
+    "This competitor is deliberately NOT in the Text2SQL pins.json: the SQL scorer executes statements with oracle.py, which cannot read a chart. Text2Viz competitors get their own config and dispatch."
+  ]
+}

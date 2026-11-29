@@ -1,0 +1,118 @@
+name: text2vis competitor
+
+# A leading training-free Text2Viz system, on this runner, under this repository's judge.
+#
+# The leaderboard numbers for LIDA were produced by another harness, another model and another
+# reader. The only comparison that isolates the chart system is the one where the only difference
+# is the chart system: LIDA answers the same Text2Vis questions with DeepSeek, its figures are read
+# by the same vision judge that reads ours, and the two are scored on the same rows. The competitor
+# is a chart system, not a Text2SQL pipeline, so it is deliberately not in the BIRD `competitors.yml`.
+#
+# Dispatch-only: it installs a heavy Python stack, downloads LIDA at a pinned commit, and spends a
+# vision-judge call per figure. A push must never authorise that bill.
+
+on:
+  workflow_dispatch:
+    inputs:
+      competitor:
+        description: Which pinned Text2Viz chart system to run
+        required: true
+        type: choice
+        default: lida
+        options:
+          - lida
+      limit:
+        description: Questions to draw (the same corpus prefix both arms answer)
+        required: false
+        default: '50'
+      secret_name:
+        description: The org secret holding the DeepSeek key
+        required: true
+        default: DEEPSEEK_API_KEY
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: ${{ inputs.competitor }} on Text2Vis with DeepSeek
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      COMPETITOR: ${{ inputs.competitor }}
+      TEXT2VIS_LIMIT: ${{ inputs.limit }}
+      LLM_MODEL: deepseek-chat
+      LLM_BASE_URL: https://api.deepseek.com/v1
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      # The judge needs a vision endpoint; DEEPSEEK_API_KEY is text-only, so it is named separately
+      # and defaults to the org secret that holds the vision model the published floor used.
+      ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      OPENAI_BASE_URL: https://api.deepseek.com/v1
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pnpm install --frozen-lockfile
+      - name: Read the pin
+        id: pin
+        run: |
+          node -e '
+            const pin = require("./eval/text2vis/competitors/lida.json");
+            console.log(`repo=${pin.repo}`);
+            console.log(`commit=${pin.commit}`);
+          ' >> "$GITHUB_OUTPUT"
+      - name: Check out the competitor at its pin
+        env:
+          REPO: ${{ steps.pin.outputs.repo }}
+          COMMIT: ${{ steps.pin.outputs.commit }}
+        run: |
+          mkdir -p .competitor
+          git -C .competitor init --quiet
+          git -C .competitor remote add origin "https://github.com/${REPO}.git"
+          git -C .competitor fetch --quiet --depth 1 origin "${COMMIT}" \
+            || git -C .competitor fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*'
+          git -C .competitor checkout --quiet "${COMMIT}"
+          test "$(git -C .competitor rev-parse HEAD | cut -c1-${#COMMIT})" = "${COMMIT}"
+      - name: Install the competitor's dependencies
+        run: python3 -m pip install --quiet --disable-pip-version-check 'lida @ git+https://github.com/microsoft/lida@${{ steps.pin.outputs.commit }}'
+      - name: Fetch the Text2Vis corpus
+        run: pnpm bench:text2vis:dataset
+      - name: Generate LIDA figures on our questions with DeepSeek
+        run: bash .github/competitors/lida.sh
+      - name: Grade both arms with our judge
+        # The judge is this repository's instrument, not LIDA's six-dimension evaluator. Its
+        # renderer artifact and PNG directory are the competitor's, and its corpus is the same one
+        # our own arm was graded on, so the reading is paired by construction.
+        #
+        # The chart writer and the chart reader are different jobs: LIDA writes with DeepSeek
+        # (text-only), the judge reads pixels with the vision endpoint. `LLM_MODEL` is overridden
+        # here so a text model is never asked to read a PNG — the same separation text2vis-judge.yml
+        # makes when it names a vision model. The judge's own key comes from JUDGE_ENDPOINT=zhipu.
+        env:
+          JUDGE_ENDPOINT: zhipu
+          LLM_MODEL: glm-4.6v
+        run: |
+          pnpm bench:text2vis:judge \
+            --render eval/out/text2vis-render-lida.json \
+            --png eval/.cache/text2vis/png-lida \
+            --artifact eval/out/text2vis-judge-lida.json \
+            --limit "${TEXT2VIS_LIMIT}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: text2vis-competitor-${{ inputs.competitor }}
+          path: |
+            eval/out/text2vis-render-lida.json
+            eval/out/text2vis-judge-lida.json
+          if-no-files-found: warn
