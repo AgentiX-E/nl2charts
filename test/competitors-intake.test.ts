@@ -361,10 +361,20 @@ describe('the file this repository ships', () => {
     expect(opens.checkedAt).toBe('2026-11-16');
   });
 
-  it('reports it as a task rather than a conclusion until a pin exists', () => {
-    // `released` + `run` + no pin is the one list that turns a claim into work. While the system was
-    // absent from the file, this list could not name it, and its absence read as a settled question.
-    expect(intakeGaps(claims, pins).unpinned).toContain('OpenSearch-SQL');
+  it('advanced from a task to a pinned runnable, with the pin agreeing with the claim', () => {
+    // `released` + `run` + no pin is the list that turns a claim into work. It held OpenSearch-SQL
+    // for many rounds while the model coordinate could not be held fixed. Once the DeepSeek
+    // adapter landed, the honest state is `released` + pinned: the task is now runnable, and the
+    // pin has to name the exact repo and commit the claim recorded, or the two disagree about what
+    // is being compared. Both directions are asserted so neither a stale pin nor a stale claim can
+    // leave the state machine pointing at a different tree.
+    const gaps = intakeGaps(claims, pins);
+    expect(gaps.unpinned).not.toContain('OpenSearch-SQL');
+    expect(gaps.unclaimed).not.toContain('OpenSearch-AI/OpenSearch-SQL');
+    const pin = (pins as Record<string, { repo: string; commit: string }>)['opensearch-sql'];
+    expect(pin).toBeTruthy();
+    expect(pin!.repo).toBe(opens.repo);
+    expect(pin!.commit).toBe(opens.commit);
   });
 
   it('records which of its mechanisms are already here, so a dispatch is about the rest', () => {

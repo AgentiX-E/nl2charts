@@ -1,0 +1,49 @@
+# Adapter for OpenSearch-AI/OpenSearch-SQL @ eaed67e84d8cdeb4187812a9c85528bb03914f7d.
+#
+# One hunk, and it is not about the method under test. OpenSearch-SQL addresses its LLM through
+# `gpt_req.get_ans`, which hard-codes an empty url and an empty key; the authors expect a reader to
+# fill those in. This adapter moves the endpoint, the key and the model name to the environment —
+# the same three coordinates every other competitor adapter moves — so the pipeline runs against
+# this repository's DeepSeek endpoint on the same questions as our own arm.
+#
+# Everything that makes OpenSearch-SQL the strongest training-free Text2SQL system is untouched:
+# the eight pipeline nodes, the self-taught Query-CoT-SQL few-shots, the SQL-Like intermediate
+# language, the three alignment checks, the 21-candidate generation, the BGE value retrieval and
+# the result-set vote all stay exactly as published. Only where a request is *addressed* changes,
+# because that is the coordinate this comparison holds fixed rather than the method it varies.
+#
+# The engine name in run/run_main.sh is rewritten to `deepseek-chat` by the runner script, not by
+# this patch, for the same reason the model hook is a shell substitution elsewhere: the model name
+# is a coordinate, and keeping it in one place makes it auditable from the dispatch.
+#
+diff --git a/src/llm/model.py b/src/llm/model.py
+index 2cf172c..5242d09 100644
+--- a/src/llm/model.py
++++ b/src/llm/model.py
+@@ -1,4 +1,5 @@
+ import requests, time
++import os
+ import dashscope
+ import torch
+ import json
+@@ -83,14 +84,16 @@ class gpt_req(req):
+         while count < 50:
+             # print(messages) #保存prompt和答案
+             try:
++                # Adapter: the endpoint, key and model name are the model coordinate, held
++                # fixed by the environment so this comparison isolates the pipeline. Nothing
++                # in the pipeline nodes, prompts or sampling counts is touched.
+                 res = request(
+-                url=
+-                "",
+-                model=self.model,
++                url=os.getenv("OPENAI_BASE_URL", ""),
++                model=os.getenv("LLM_MODEL", self.model),
+                 messages= messages,
+                 temperature=temperature,
+                 top_p=top_p,
+-                n=n,key="",
++                n=n,key=os.getenv("OPENAI_API_KEY", ""),
+                     **k)
+                 if n==1 and single:
+                     response_clean = res["choices"][0]["message"]["content"]

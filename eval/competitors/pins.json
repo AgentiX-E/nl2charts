@@ -48,5 +48,32 @@
       "No LICENSE file in the tree, which means no licence to redistribute: the workflow clones it at a pinned sha and never vendors it.",
       "It writes both shapes of predictions the parser reads, so the same file supports either."
     ]
+  },
+  "opensearch-sql": {
+    "repo": "OpenSearch-AI/OpenSearch-SQL",
+    "commit": "eaed67e84d8cdeb4187812a9c85528bb03914f7d",
+    "committedAt": "2025-05-30T02:38:12Z",
+    "license": "MIT",
+    "entrypoint": "src/main.py",
+    "requirements": "requirements.txt",
+    "patch": "eval/competitors/patches/opensearch-sql-deepseek.patch",
+    "modelHook": "src/llm/model.py",
+    "probe": [
+      "src/llm/model.py",
+      "src/main.py",
+      "src/pipeline/candidate_generate.py",
+      "src/pipeline/vote.py",
+      "Bird/fewshot/questions.json"
+    ],
+    "predictions": "results/**/-vote.json (question id → voted statement)",
+    "numbering": "question-id",
+    "notes": [
+      "The strongest training-free Text2SQL system on BIRD (69.3 dev EX, 72.28 test), cited dozens of times in benchmarks.md but, until this pin, never run on this runner: its 69.3 was a GPT-4o number and its data preparation needs a BGE value index. This pin runs their whole pipeline against our DeepSeek endpoint on our questions so the model coordinate is held fixed and the pipeline is the only thing compared.",
+      "Its adapter moves three coordinates into the environment — endpoint, key and model name — in `gpt_req.get_ans`. The eight pipeline nodes, the self-taught Query-CoT-SQL few-shots, the SQL-Like intermediate language, the three alignment checks, the 21 candidates, the BGE retrieval and the result-set vote are untouched.",
+      "It reads its own tree, not our subset: `Bird/data_preprocess/dev.json` (question/evidence/db_id plus raw_question), `Bird/data_preprocess/tables.json`, the shipped `Bird/fewshot/questions.json` and per-database BGE embeddings under `Bird/emb`. The runner rebuilds dev.json and tables.json from our subset every time and refuses to fall back to the repo's own dev.json, which would score a different question set.",
+      "The BGE embedding is their method, not a model coordinate: `make_emb.py` encodes every text column value of the subset's databases once, using their pinned bge model. It is the expensive, one-time half of this run.",
+      "The entrypoint reads --start/--end as a half-open row range and defaults to one question; the runner rewrites `end` to the subset length so a dispatch that forgot this cannot silently measure a single row.",
+      "It writes one result file per node named `<question_id>_<db>.json`; `generate_sql_files` emits `-vote.json` keyed by question id, which the runner filters to our subset ids and copies to the scorer's predictions.json in question-id order."
+    ]
   }
 }

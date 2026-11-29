@@ -30,6 +30,7 @@ on:
         options:
           - mac-sql
           - chess
+          - opensearch-sql
       stage:
         description: probe checks the pin only; full runs the pipeline and scores it
         required: true
