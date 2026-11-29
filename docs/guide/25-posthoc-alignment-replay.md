@@ -5,11 +5,25 @@ column hint raised hint coverage by 4.8pp, was wired into both the product and t
 arm, and was then priced in execution — where it returned an honest null (EX 61.75% → 61.62%,
 p=0.9076). The paper's other training-free contribution is a **consistency-alignment** module:
 a literal that is not an exact database value but is a near-neighbour of one is rewritten to the
-database spelling. That deterministic half has lived in the product as `alignSqlValues` since
-round 224, yet no harness ever called it — one exporter, one unit-test file, zero production
-callers. A capability nobody measures is a capability nobody can price.
+database spelling. `alignSqlValues` (round 224) is one implementation of that deterministic half.
 
-This guide describes a replay that prices it over data already paid for.
+Round 229 originally framed this replay as pricing a "zero-production-caller dead half" and
+proposed a paid prospective arm to feed database values to the generator. An audit in round 230
+showed both framings were wrong, and this guide now records the corrected reading:
+
+- **The rewrite is not new to the product.** The pipeline already ships `groundLiterals`, driven
+  by the `readColumnValues` seam, as the `inline+evidence+ground` arm (22 fires / 14 wins / 0
+  losses). It runs *before* execution, rejects ambiguous columns, and is the stricter — hence
+  preferable — form of the same case-fold correction `alignSqlValues` approximates with cosine.
+- **The +15 is a re-measurement, not a new signal.** The 15 questions this replay converts were
+  already covered by the shipped rule; `test/grounding-align-redundancy.test.ts` pins that both
+  rules produce the same substitution on all 15. No leaderboard number moves.
+- **The prospective arm is a paid null.** The correct spelling is visible in the question text
+  in 15/15 cases, so giving the generator database values adds no information it did not have —
+  the same way the recall hint was ignored. The Z.52 proposal was withdrawn before dispatch.
+
+What remains valuable here is the **instrument** (a reproducible, keyless ruler over cached
+predictions) and the **judge bug it exposed**, not a claim of a new capability.
 
 ## Why post-hoc, and why it costs nothing
 
@@ -79,8 +93,9 @@ not a scoring artefact. Zero losses are expected: a case-only change never alter
 direction, and the rewrite only fires when the target is an exact database value.
 
 This is a measurement instrument, not a shipping change. It does not edit dispatched SQL, does
-not add a generation call and does not promote the rewrite into the default pipeline. Promotion
-would need a *prospective* arm that supplies real database values to the generator before it
-writes SQL — a different, paid question. What this reading establishes is that the alignment
-half is worth that question: unlike the recall hint, it converts a ceiling into execution
-accuracy on a paired, significant test, at zero measurement cost.
+not add a generation call and does not promote the rewrite into the default pipeline — because
+the rewrite the product needs is *already* in the pipeline as `groundLiterals`, running
+execution-time before the first query. The round-230 audit settled the strategic question this
+replay was built to answer: the case-fold correction is real and significant, but it is a
+shipped capability, not headroom to buy. The generation side — where the remaining gap to SOTA
+actually sits — is the place the next budget goes.
