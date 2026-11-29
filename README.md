@@ -202,6 +202,7 @@ Every push runs the same gates locally and in CI:
 - [Wiring zero-LLM recall into the product ask: the experiment/product seam](docs/guide/23-product-recall-seam.md)
 - [Pricing the recall seam in execution: the one-lever recall arm](docs/guide/24-recall-execution-arm.md)
 - [Pricing OpenSearch-SQL's alignment half without a dispatch: post-hoc replay](docs/guide/25-posthoc-alignment-replay.md)
+- [Gating the condition audit, why the 4.90pp gap is already priced, and an honest worst-db report](docs/guide/26-condition-audit-gate.md)
 - [Runbooks: six failures and their drills](docs/runbooks/README.md)
 - [Changelog](CHANGELOG.md)
 - [Production checklist](docs/guide/07-production.md)

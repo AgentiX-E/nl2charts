@@ -204,7 +204,7 @@ export interface GateScore {
   readonly recall: number;
   /** Precision per database, so a gate that works on one corpus is visible as such. */
   readonly folds: readonly { readonly db: string; readonly fired: number; readonly hit: number }[];
-  /** The smallest per-database precision among folds that fired at least once. */
+  /** The smallest per-database precision among folds that fired at least once, or 0 if none fired. */
   readonly worstFold: number;
 }
 
@@ -229,9 +229,16 @@ export function scoreGate(gate: Gate, cases: readonly GateCase[], schemas: Reado
   const listed = [...folds.entries()]
     .map(([db, fold]) => ({ db, fired: fold.fired, hit: fold.hit }))
     .sort((left, right) => right.fired - left.fired);
-  const worstFold = listed
-    .filter((fold) => fold.fired > 0)
-    .reduce((worst, fold) => Math.min(worst, fold.hit / fold.fired), 1);
+  // Among folds that actually fired, the smallest per-database precision. When none fired there
+  // is no observation to report: seed the reduction from the first real fold rather than from 1,
+  // which would print "worst db 100.0%" next to a precision of 0.0% and advertise a gate that
+  // never engaged as perfect on every corpus. Zero is the honest "nothing observed" value and
+  // `clears` does not read this field, so the bars are unaffected.
+  const firedFolds = listed.filter((fold) => fold.fired > 0);
+  const worstFold =
+    firedFolds.length === 0
+      ? 0
+      : firedFolds.reduce((worst, fold) => Math.min(worst, fold.hit / fold.fired), 1);
   return {
     name: gate.name,
     note: gate.note,

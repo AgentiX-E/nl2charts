@@ -141,7 +141,10 @@ describe('scoring a gate', () => {
     const score = scoreGate(gate, [one({ question: 'how many' })], new Map([['shop', schema]]));
     expect(score.fired).toBe(0);
     expect(score.precision).toBe(0);
-    expect(score.worstFold).toBe(1);
+    // No fold fired, so there is no per-database precision to report. A `worstFold` of 1 would
+    // print "worst db 100.0%" next to "precision 0.0%" — a gate that never engaged advertised as
+    // perfect on every corpus. Zero is the honest "nothing observed" value; `clears` ignores it.
+    expect(score.worstFold).toBe(0);
   });
 
   it('keeps the per-database folds, worst first-class, because one corpus is not eleven', () => {
@@ -367,6 +370,21 @@ describe('the report', () => {
     const text = reportLines(cases, scores, {}, 'names', { missingSql: 0, missingAsked: 0, unknownQuestion: 0 }).join('\n');
     expect(text).toContain('verdict: no gate clears all three bars');
     expect(text).toContain('the audit stays unpriced rather than dispatched');
+  });
+
+  it('never prints a perfect worst-db for a gate that fired on nothing', () => {
+    // A gate with no fires has no per-database precision. The old reduce seed of 1 printed
+    // "100.0%" in the worst-db column beside "0.0%" precision — a reader would think the gate
+    // worked everywhere. The row must advertise zero observed, not invented perfection.
+    const neverFires = { name: 'never', note: '', fired: 0, hit: 0, precision: 0, recall: 0, folds: [], worstFold: 0 };
+    const text = reportLines(cases, [neverFires], {}, 'names', {
+      missingSql: 0,
+      missingAsked: 0,
+      unknownQuestion: 0,
+    }).join('\n');
+    const row = text.split('\n').find((line) => line.includes('never')) ?? '';
+    expect(row).toContain('0.0%');
+    expect(row).not.toContain('100.0%');
   });
 
   it('says a gate clears when one does, and names its precision, recall and bill', () => {
