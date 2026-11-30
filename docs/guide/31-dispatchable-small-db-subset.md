@@ -241,6 +241,26 @@ training-free leader lives, and it is the concrete target for the next iteration
 small sample (94 rows, declared prefix) and does **not** move any leaderboard; it prices a direction,
 not a final rank.
 
+## Round 238: the range fix reached the pipeline and exposed a missing dependency
+
+The re-dispatched OpenSearch full run `46458968758` proved the range-rewrite fix landed: it built
+the full BGE index (`346it [54:51]`) and entered the multi-agent pipeline — the previous run stopped
+at one question. It then failed on `ModuleNotFoundError: No module named 'langgraph'`. Reading the
+pin's real `requirements.txt` (nine lines) confirms the omission: `workflow_builder.py` and
+`pipeline_manager.py` import `langgraph`, but the manifest never declares it. This is a defect in
+the competitor's dependency file, not in its method, and it was invisible until the range fix let
+the pipeline run far enough to import that module.
+
+The runner's install step now supplies `langgraph` for the `opensearch-sql` competitor only, with a
+comment naming the run and the two importing files. The pinned tree is not edited — it stays
+byte-identical at `eaed67e8`, so the eight pipeline nodes, alignments, candidates and vote remain
+theirs. Other arms do not pay for a package they never import. Checking every top-level import in
+the pin against its manifest found `langgraph` as the only genuinely missing one: `sklearn`,
+`requests` and `tqdm` appear in `make_emb.py`, which completed the index, so they are already
+available in the runner. A red-first test pins that the install supplies `langgraph`, keeps the
+pin's own `-r requirements.txt`, and scopes the extra install to this competitor. `full` is
+re-dispatched on the fix; no number is claimed before it returns.
+
 ## Acceptance
 
 TDD red-first throughout; `gate:all` green with all eight packages and all four dimensions ≥95%,
