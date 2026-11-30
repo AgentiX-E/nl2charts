@@ -36,6 +36,7 @@ these numbers do and do not mean.
 | Profiling, lint, ECharts option | `@agentix-e/nl2charts-chart` | `compileToECharts(ir)` |
 | Drawability check per mark, with reasons | `@agentix-e/nl2charts-chart` | `supportOf(ir)` |
 | Question-aware chart choice, zero model | `@agentix-e/nl2charts-chart` | `recommendChart(question, profiles)` |
+| Optional LLM chart advisor (opt-in, any provider) | `@agentix-e/nl2charts-chart` / `-ai` | `assistedChartIR(q, rows, { advisor: createChartAdvisor(provider) })` |
 | Prompting, schema linking, repair loop | `@agentix-e/nl2charts-ai` | `createPipeline({ provider }).ask(...)` |
 | Metric compiler (Plan→Optimize→Lower→Render) | `@agentix-e/nl2charts-core/semantic` | `compileQuery({ metrics: ['revenue'] }, model)` |
 | Query a SQLite file | `@agentix-e/nl2charts-node` | `createSqliteEngine({ path })` |
