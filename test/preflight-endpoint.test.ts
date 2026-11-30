@@ -102,7 +102,11 @@ describe('preflight', () => {
     // what it measured; it measured one call at a time. A rate limit is a function of simultaneous
     // requests, so the probe has to be too.
     endpoint = await startEndpoint({
-      reply: (request) => (request.inFlight > 2 ? { status: 429 } : { content: 'ready', delayMs: 60 }),
+      // A barrier, not a sleep: hold all four replies until they have arrived, so inFlight is
+      // deterministically 4 and the rate limit fires. A 60ms sleep used to decide this by luck and
+      // failed under a loaded event loop (the full suite at round 240).
+      awaitQuorum: 4,
+      reply: (request) => (request.inFlight > 2 ? { status: 429 } : { content: 'ready' }),
     });
     const report = await runPreflight({
       baseUrl: endpoint.url,
@@ -178,5 +182,31 @@ describe('preflight', () => {
       BIRD_LLM_TIMEOUT_MS: '100',
     });
     expect(code).toBe(1);
+  });
+});
+
+describe('the endpoint helper makes concurrency observable without sleeping', () => {
+  it('decides every reply at the in-flight count the run will actually impose', async () => {
+    // A rate limit is a function of simultaneous requests. Without a barrier this depends on the
+    // event loop being idle: a full suite can space the four fetches far enough apart that none
+    // ever sees inFlight > 2, turning this into a flaky test. awaitQuorum holds every reply until
+    // all N requests have arrived, so the concurrency is a fact, not a timing coincidence.
+    endpoint = await startEndpoint({
+      awaitQuorum: 4,
+      reply: (request) => ({ content: String(request.inFlight) }),
+    });
+    const seen = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        fetch(endpoint!.url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ model: 'test-model', messages: [{ role: 'user', content: 'x' }] }),
+        }).then(async (response) => {
+          const json = (await response.json()) as { choices: { message: { content: string } }[] };
+          return json.choices[0]!.message.content;
+        }),
+      ),
+    );
+    expect(seen.sort()).toEqual(['4', '4', '4', '4']);
   });
 });

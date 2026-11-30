@@ -63,15 +63,18 @@ for q in subset:
     rows.append(row)
 with open("Bird/data_preprocess/dev.json", "w") as f:
     json.dump(rows, f, indent=4, ensure_ascii=False)
-# The table manifest is the split's own; filter it to the databases the subset actually names so
-# the pipeline cannot see a table belonging to a database it was not asked about.
-dbs = {q["db_id"] for q in subset}
-tables = [t for t in json.load(open("Bird/dev/dev_tables.json")) if t.get("db_id") in dbs] \
-    if __import__("os").path.exists("Bird/dev/dev_tables.json") else []
-with open("Bird/data_preprocess/tables.json", "w") as f:
-    json.dump(tables, f, indent=4, ensure_ascii=False)
-print(f"dev.json: {len(rows)} questions, tables: {len(tables)} databases")
+print(f"dev.json: {len(rows)} questions")
 PY
+
+# The table manifest is the split's own `dev_tables.json`, filtered to the databases the subset
+# actually names so the pipeline cannot see a table belonging to a database it was not asked about.
+# This was the root cause of run 46475719032: an earlier inline step read `Bird/dev/dev_tables.json`
+# (a path that does not exist in the checkout), fell back to `[]`, and all 346 `generate_db_schema`
+# nodes died with `KeyError: ['column_names', 'table_names'] not found in axis`. The standalone
+# preparer reads the split cache, refuses an empty manifest, and fails before the BGE index is
+# built rather than an hour into the run.
+python3 "${HERE}/.github/competitors/opensearch-tables.py" \
+  "${SUBSET}" "${SPLIT_ROOT}/dev_tables.json" "Bird/data_preprocess/tables.json"
 
 # Their few-shots ship in the tree (Bird/fewshot/questions.json, keyed by question id). Refuse to
 # run without them rather than generate a different few-shot population with another model.
@@ -120,7 +123,12 @@ bash run/run_main.sh
 # generate_sql_files writes one file per node: `-<node>.json`, keyed by question id, into the
 # newest results/dev/<pipeline>/<db>/<timestamp> directory. The vote is the final answer their
 # pipeline publishes; read that one, and refuse to score anything else.
-VOTE="$(find results -name '-vote.json' -print0 | xargs -0 ls -t 2>/dev/null | head -1)"
+# `--no-run-if-empty` matters: without it, `xargs ls -t` runs `ls -t` with no arguments when find
+# returns nothing, which lists the current directory and lets `head -1` return `results` (a directory
+# name). That turned an empty vote set into `IsADirectoryError: 'results'` on run 46475719032 and
+# masked the real failure (346 nodes had already died upstream). With the guard, an empty find yields
+# an empty VOTE and the explicit check below reports the true cause.
+VOTE="$(find results -name '-vote.json' -print0 | xargs -0 --no-run-if-empty ls -t 2>/dev/null | head -1)"
 if [[ -z "${VOTE}" ]]; then
   echo "OpenSearch-SQL wrote no -vote.json under results, so the run produced no statements" >&2
   exit 1

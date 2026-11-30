@@ -138,3 +138,101 @@ describe('the pin and the dispatch menu agree', () => {
     expect(block).toContain('- opensearch-sql');
   });
 });
+
+describe('the table manifest is built from the split, never an empty placeholder', () => {
+  // Run 46475719032 burned 80 minutes of BGE indexing and model calls for nothing: this runner
+  // read Bird/dev/dev_tables.json (which does not exist in the checkout), wrote an empty [] to
+  // Bird/data_preprocess/tables.json, and all 346 generate_db_schema nodes died with
+  // "['column_names','table_names'] not found in axis". The split's own dev_tables.json has the
+  // real schema. The preparer is standalone so it can be executed here against real fixtures.
+  const PREPARER = join(ROOT, '.github/competitors/opensearch-tables.py');
+  const FIXTURE = join(ROOT, 'test/fixtures/opensearch-dev-tables.json');
+  const body = (): string => readFileSync(RUNNER, 'utf8');
+
+  it('ships a standalone preparer script', () => {
+    expect(existsSync(PREPARER), PREPARER).toBe(true);
+  });
+
+  it('writes a non-empty, column-complete manifest restricted to the subset databases', () => {
+    expect(existsSync(PREPARER)).toBe(true);
+    const dir = mkdtempSync(join(tmpdir(), 'oss-tables-'));
+    try {
+      const subset = [
+        { question_id: 1, db_id: 'financial', question: 'q1' },
+        { question_id: 2, db_id: 'formula_1', question: 'q2' },
+        { question_id: 3, db_id: 'not_in_manifest', question: 'q3' },
+      ];
+      const subsetPath = join(dir, 'subset.json');
+      const outPath = join(dir, 'tables.json');
+      writeFileSync(subsetPath, JSON.stringify(subset));
+      execFileSync('python3', [PREPARER, subsetPath, FIXTURE, outPath]);
+      const tables = JSON.parse(readFileSync(outPath, 'utf8'));
+      expect(Array.isArray(tables)).toBe(true);
+      expect(tables.length).toBe(2); // the two subset databases actually present in the manifest
+      expect(tables.map((t: any) => t.db_id).sort()).toEqual(['financial', 'formula_1']);
+      for (const t of tables) {
+        expect(Array.isArray(t.column_names)).toBe(true);
+        expect(t.column_names.length).toBeGreaterThan(0);
+        expect(Array.isArray(t.table_names)).toBe(true);
+        expect(t.table_names.length).toBeGreaterThan(0);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails loudly and writes no file when the manifest is missing, instead of emitting []', () => {
+    expect(existsSync(PREPARER)).toBe(true);
+    const dir = mkdtempSync(join(tmpdir(), 'oss-tables-missing-'));
+    try {
+      const subsetPath = join(dir, 'subset.json');
+      writeFileSync(subsetPath, JSON.stringify([{ question_id: 1, db_id: 'financial' }]));
+      const outPath = join(dir, 'tables.json');
+      expect(() =>
+        execFileSync('python3', [PREPARER, subsetPath, join(dir, 'no-such-manifest.json'), outPath], {
+          stdio: 'pipe',
+        }),
+      ).toThrow();
+      expect(existsSync(outPath)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails when no subset database is in the manifest, rather than writing an empty file', () => {
+    expect(existsSync(PREPARER)).toBe(true);
+    const dir = mkdtempSync(join(tmpdir(), 'oss-tables-nomatch-'));
+    try {
+      const subsetPath = join(dir, 'subset.json');
+      writeFileSync(subsetPath, JSON.stringify([{ question_id: 1, db_id: 'absent_db' }]));
+      const outPath = join(dir, 'tables.json');
+      expect(() =>
+        execFileSync('python3', [PREPARER, subsetPath, FIXTURE, outPath], { stdio: 'pipe' }),
+      ).toThrow();
+      expect(existsSync(outPath)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('sources the manifest from the split cache, not the competitor checkout', () => {
+    const lines = body().split('\n');
+    expect(body()).toContain('${SPLIT_ROOT}/dev_tables.json');
+    // The old, non-existent source must not be read. Comments may name it as history, but no
+    // executable line may open it: reading it was the root cause of run 46475719032.
+    const reads = lines.filter(
+      (line) =>
+        line.trim().startsWith('#') === false &&
+        /open\(["'][^"']*Bird\/dev\/dev_tables\.json/.test(line),
+    );
+    expect(reads).toEqual([]);
+  });
+
+  it('guards xargs against empty input so a missing vote is a clear error, not a directory read', () => {
+    const voteFind = body()
+      .split('\n')
+      .find((line) => line.includes('find results') && line.includes('-vote.json'));
+    expect(voteFind).toBeDefined();
+    expect(voteFind).toMatch(/xargs[^\n]*(--no-run-if-empty|\s-r\s|\s-r$)/);
+  });
+});

@@ -61,6 +61,16 @@ export interface EndpointReply {
 export interface EndpointOptions {
   /** Decides the answer for the n-th request (0-based). */
   readonly reply: (request: EndpointRequest, index: number) => EndpointReply | string;
+  /**
+   * Hold every reply until this many requests have arrived, then decide them together.
+   *
+   * A provider's 429 is a function of simultaneous requests. A test that sleeps and hopes four
+   * fetches overlap is flaky under a loaded event loop: the requests arrive one by one and none
+   * ever sees `inFlight > 2`. With a quorum, concurrency is a fact the endpoint guarantees rather
+   * than a timing coincidence, so the reply callback sees the real in-flight count for every
+   * request in the wave. Requests beyond the quorum are decided on arrival.
+   */
+  readonly awaitQuorum?: number;
 }
 
 export interface Endpoint {
@@ -74,6 +84,36 @@ export async function startEndpoint(options: EndpointOptions): Promise<Endpoint>
   // Counted here rather than in each test, because the tests that need it are the ones about a
   // provider under load and a hand-rolled counter in each of them would drift from the server.
   let inFlight = 0;
+  // A quorum holds requests until N have arrived, so the reply callback observes the concurrency
+  // the run will actually impose instead of relying on the event loop to overlap four fetches.
+  const quorum = options.awaitQuorum;
+  type Held = { seen: EndpointRequest; index: number; response: ServerResponse };
+  let held: Held[] = [];
+
+  const answer = (seen: EndpointRequest, index: number, response: ServerResponse): void => {
+    const decided = options.reply(seen, index);
+    const reply: EndpointReply = typeof decided === 'string' ? { content: decided } : decided;
+    const send = (): void => {
+      inFlight -= 1;
+      const status = reply.status ?? 200;
+      const payload =
+        reply.raw ??
+        JSON.stringify({
+          model: seen.body.model ?? 'test-model',
+          choices: [{ finish_reason: reply.finishReason ?? 'stop', message: { role: 'assistant', content: reply.content ?? '' } }],
+          usage: {
+            prompt_tokens: 7,
+            completion_tokens: 3,
+            ...(reply.reasoningTokens === undefined ? {} : { completion_tokens_details: { reasoning_tokens: reply.reasoningTokens } }),
+          },
+        });
+      response.writeHead(status, { 'content-type': 'application/json' });
+      response.end(payload);
+    };
+    if (reply.delayMs === undefined) send();
+    else setTimeout(send, reply.delayMs);
+  };
+
   const server: Server = createServer((request: IncomingMessage, response: ServerResponse) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -94,28 +134,27 @@ export async function startEndpoint(options: EndpointOptions): Promise<Endpoint>
         prompt,
         inFlight,
       };
+      const index = requests.length;
       requests.push(seen);
-      const decided = options.reply(seen, requests.length - 1);
-      const answer: EndpointReply = typeof decided === 'string' ? { content: decided } : decided;
-      const send = (): void => {
-        inFlight -= 1;
-        const status = answer.status ?? 200;
-        const payload =
-          answer.raw ??
-          JSON.stringify({
-            model: body.model ?? 'test-model',
-            choices: [{ finish_reason: answer.finishReason ?? 'stop', message: { role: 'assistant', content: answer.content ?? '' } }],
-            usage: {
-              prompt_tokens: 7,
-              completion_tokens: 3,
-              ...(answer.reasoningTokens === undefined ? {} : { completion_tokens_details: { reasoning_tokens: answer.reasoningTokens } }),
-            },
-          });
-        response.writeHead(status, { 'content-type': 'application/json' });
-        response.end(payload);
-      };
-      if (answer.delayMs === undefined) send();
-      else setTimeout(send, answer.delayMs);
+
+      if (quorum !== undefined && held.length + 1 < quorum) {
+        // Waiting for the quorum: hold this request without deciding it. When the quorum completes,
+        // all held requests are decided together at the same fixed in-flight snapshot.
+        held.push({ seen, index, response });
+      } else if (quorum !== undefined && held.length > 0) {
+        // This request completes the quorum. Decide the whole wave at one snapshot taken before any
+        // send decrements the counter, so the reply callback sees the real concurrency.
+        const wave = [...held, { seen, index, response }];
+        held = [];
+        const snapshot = wave.length;
+        for (const item of wave) {
+          answer({ ...item.seen, inFlight: snapshot }, item.index, item.response);
+        }
+      } else {
+        // No quorum configured, or requests arriving after one completed: decide immediately with
+        // the genuine live in-flight count, exactly as before this option existed.
+        answer(seen, index, response);
+      }
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
