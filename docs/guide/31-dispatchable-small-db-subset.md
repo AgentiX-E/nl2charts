@@ -170,6 +170,49 @@ workflow neither claims two arms nor invokes a second judge against our render a
 paired delta needs our arm rendered and graded by this same judge over these same rows, which is a
 separate dispatch, not a number this guide asserts.
 
+## Round 238: auditing the parallel items before spending on the paired reading
+
+Round 237 dispatched two same-model runs and left one reading returned (LIDA, single arm) and one
+still running (OpenSearch-SQL full). While the full run builds its index, this round advances the
+non-blocking items the plan lists — LLM cost audit, Text2Viz generation side, pairing readiness —
+without inventing a defect where the mechanism is sound. Three audits ran and found no bug:
+
+1. **Judge cache key.** `eval/text2vis/content-store.ts` hashes the request bytes, PNG bytes,
+   model, decode mode (`unstated`/`true`/`false`), output cap and temperature. A `--think on/off`
+   A/B cannot collide on one cached answer; a copy of the store under another model is refused by
+   the per-row model lock. Nothing to fix, so nothing was changed.
+2. **Paired-instrument guard.** `check-text2vis-baseline.mjs:differentInstrument` already compares
+   model, endpoint and decode mode, treating a missing `thinking` field (endpoint decides) as
+   different from an explicit `false`. Two arms graded by different rulers cannot be read as a
+   delta without tripping it.
+3. **Pairing root.** `competitors.yml` cuts one subset file (`subset.ts`, with the round-236
+   `--exclude-dbs` filter) and hands that same file to our arm (`:217`) and to the competitor's
+   id-map (`:242`). The two BIRD arms answer the same questions; there is no silent re-sampling.
+
+### The one action worth its cost: a real paired Text2Viz reading
+
+The LIDA single-arm number (4.53 / 8.05) is a baseline, not a delta. To price the mechanism — is our
+rule-based renderer more stable on `line` and on the rows where LIDA's executor returned no chart —
+our arm must be graded by the **same judge, same decode mode, same 100 rows**. The prerequisites
+were checked against real artifacts, not assumed:
+
+- **Same rows.** Both arms run `bench:text2vis:dataset` and take the declared first-100 prefix.
+  LIDA's five failures are ids `7, 8, 35, 68, 99`, inside the same `0..99` id space our renderer uses
+  (the suspected id-space mismatch was disproved in round 236).
+- **Same instrument.** LIDA's artifact records `grader: {endpoint: zhipu, model: glm-4.6v}` with no
+  `thinking` field (endpoint decides). `resolveJudge` reads the key from `LLM_API_KEY` as well as
+  `ZHIPU_API_KEY`, so `text2vis-judge.yml` can name that endpoint. The paired dispatch therefore uses
+  `purpose=iteration`, `model=glm-4.6v`, `think=default`, `base_url=https://open.bigmodel.cn/api/paas/v4`,
+  `limit=100`, `secret_name=ZHIPU_API_KEY` — which leaves `thinking` unstated on both sides.
+- **Cost.** The chart arm is rule-based (`recommendChart` + matplotlib, zero model calls); the judge
+  costs about ¥0.30 for 100 rows (the LIDA arm measured ¥0.304). The paired reading is dispatched as
+  run `46468322419` on commit `8e329fb`.
+
+No leaderboard number moves here. The paired delta is claimed only when both arms' artifacts return
+and pass the same-instrument guard; until then the LIDA reading stays a single-arm baseline and the
+OpenSearch full run stays unclaimed. The competitor is not re-run on every commit — these are the two
+deliberate same-model dispatches that turn a source audit into a measured mechanism.
+
 ## Acceptance
 
 TDD red-first throughout; `gate:all` green with all eight packages and all four dimensions ≥95%,
