@@ -193,4 +193,19 @@ describe('the split is a coordinate, not a constant', () => {
     // A split the adapter has never seen must stop the run before the first model call.
     expect(script).toMatch(/unknown BIRD_SPLIT/);
   });
+
+  it('supplies the langgraph dependency the OpenSearch-SQL pin imports but does not declare', () => {
+    // Run 46458968758 built the whole BGE index (346it) and entered the multi-agent pipeline,
+    // then died on `ModuleNotFoundError: No module named 'langgraph'`. workflow_builder.py and
+    // pipeline_manager.py import it; the pin's own requirements.txt (9 lines) omits it. The fix
+    // belongs in our install step, not in the pinned competitor source: the runner declares the
+    // dependency the competitor's manifest forgot, keyed to this competitor so no other arm pays.
+    const at = WORKFLOW.indexOf("Install the competitor's dependencies");
+    expect(at).toBeGreaterThan(-1);
+    const block = WORKFLOW.slice(at, WORKFLOW.indexOf('Cache the external dataset', at));
+    expect(block).toMatch(/langgraph/);
+    expect(block).toMatch(/COMPETITOR.*opensearch-sql|opensearch-sql.*COMPETITOR/);
+    // The install must still put the pin's own requirements in place, not replace them.
+    expect(block).toContain('-r ".competitor/${REQUIREMENTS}"');
+  });
 });

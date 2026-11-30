@@ -188,6 +188,14 @@ jobs:
         run: |
           REQUIREMENTS="$(node -e 'console.log(require("./eval/competitors/pins.json")[process.env.COMPETITOR].requirements)')"
           python3 -m pip install --quiet --disable-pip-version-check -r ".competitor/${REQUIREMENTS}"
+          # OpenSearch-SQL's pinned requirements.txt (9 lines) omits langgraph, but its
+          # workflow_builder.py and pipeline_manager.py import it. Run 46458968758 built the whole
+          # BGE index, entered the multi-agent pipeline, then died on ModuleNotFoundError. Supply
+          # the missing dependency here rather than editing the pinned competitor source: the pin
+          # stays byte-identical, and no other arm pays for a package it does not import.
+          if [ "${COMPETITOR}" = "opensearch-sql" ]; then
+            python3 -m pip install --quiet --disable-pip-version-check langgraph
+          fi
       - name: Cache the external dataset
         uses: actions/cache@v4
         with:
