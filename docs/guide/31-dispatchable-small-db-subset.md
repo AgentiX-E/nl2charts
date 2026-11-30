@@ -213,6 +213,34 @@ and pass the same-instrument guard; until then the LIDA reading stays a single-a
 OpenSearch full run stays unclaimed. The competitor is not re-run on every commit — these are the two
 deliberate same-model dispatches that turn a source audit into a measured mechanism.
 
+## Round 238 result: the paired reading is in, and it goes against our arm
+
+The paired dispatch `46468322419` returned. On the **94 rows both arms actually graded** (same
+`glm-4.6v@zhipu`, `think=default`, same first-100 questions), the honest numbers are:
+
+| dimension | our rule-based arm | LIDA (LLM generation) | paired delta (ours − LIDA) |
+|---|---|---|---|
+| chart_correctness | 1.72 / 10 | 4.53 / 10 | **−2.81** (t=−5.41, p<0.05) |
+| readability | 6.35 / 10 | 8.05 / 10 | **−1.70** (t=−5.37, p<0.05) |
+| correctness ≥ 8 ("good chart") | 16/94 = 17.0% | 42/94 = 44.7% | McNemar χ²=19.53, p<0.05 |
+
+Before accepting a result this far against us, the shape was audited under the "counter-intuitive
+means check for a bug" rule: the report's arithmetic guard passes (100 judged + 0 failed + 1,339
+unselected = 1,439 charts; 1,439 + 31 skipped = 1,470 scored), the grader is byte-identical to the
+LIDA arm's (`{zhipu, glm-4.6v}`, `thinking` unstated on both sides), the PNGs are real (readability
+6.35 is not an empty-image score), and the id spaces join on the same corpus rows — the suspected
+id mismatch was already disproved in round 236. No bug explains the gap.
+
+The conclusion is therefore a **measurement, not a defect**: on this small paired prefix, our
+deterministic `recommendChart` renderer is significantly *worse* than LIDA's LLM-driven generation
+at producing a chart that answers the question, even though its figures score reasonably on
+readability. The earlier "line is weak / rule-based may be steadier" hypothesis is **falsified** as
+a general claim: our `line` correctness is 0.34/10, `pie` 0.00/10. This is the first paired evidence
+that the Text2Viz generation side — not the grader, not the row set — is where our gap to the
+training-free leader lives, and it is the concrete target for the next iteration. This reading is a
+small sample (94 rows, declared prefix) and does **not** move any leaderboard; it prices a direction,
+not a final rank.
+
 ## Acceptance
 
 TDD red-first throughout; `gate:all` green with all eight packages and all four dimensions ≥95%,
