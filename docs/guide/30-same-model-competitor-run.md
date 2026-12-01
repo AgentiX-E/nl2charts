@@ -20,12 +20,19 @@ real: its 69.3 was measured on GPT-4o, and its data path needs a BGE value index
 column names. Neither is a reason to avoid a same-model comparison — they are the two things a
 same-model comparison must handle.
 
-The pin (`eval/competitors/pins.json`, commit `eaed67e8…`, MIT) now carries a one-hunk adapter
-(`eval/competitors/patches/opensearch-sql-deepseek.patch`). The hunk changes only the three
-coordinates — endpoint, key and model name — in `gpt_req.get_ans`, which the authors left as empty
-strings for a reader to fill. It touches no pipeline node, no prompt and no sampling count: the
-eight nodes, the self-taught Query-CoT-SQL few-shots, the SQL-Like intermediate language, the three
-alignments, the 21 candidates and the result-set vote are all theirs.
+The pin (`eval/competitors/pins.json`, commit `eaed67e8…`, MIT) carries the adapter
+(`eval/competitors/patches/opensearch-sql-deepseek.patch`). It changes only how a request is
+*addressed* — endpoint, key and model name in `gpt_req.get_ans`, the `/chat/completions` path and
+`Bearer` scheme the raw `requests` client needs, routing the quote-wrapped `deepseek-chat` engine
+to that OpenAI-compatible requester, and fanning DeepSeek's unsupported `n=21` into 21 single calls
+the vote reassembles. It touches no pipeline node, no prompt and no sampling count: the eight
+nodes, the self-taught Query-CoT-SQL few-shots, the SQL-Like intermediate language, the three
+alignments, the 21 candidates and the result-set vote are all theirs. Four early dispatches failed
+because the adapter had never actually run (`model_chose` returned `None` on every node); round 241
+fixed that and added a preflight (below). Tests in `test/competitors-opensearch-llm.test.ts`
+execute the real patched `model.py` against a local OpenAI-shaped HTTP server — real sockets and
+JSON, not a stubbed `get_ans` — so a text-only patch can no longer look green while the pipeline
+never addresses the model.
 
 The runner (`.github/competitors/opensearch-sql.sh`) handles the shape mismatch that made this
 competitor harder than MAC-SQL or CHESS. OpenSearch-SQL reads `Bird/data_preprocess/dev.json`,
