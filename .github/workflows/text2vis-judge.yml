@@ -315,10 +315,16 @@ jobs:
           if [ "${{ inputs.sample }}" != "0" ]; then SAMPLE="--sample ${{ inputs.sample }}"; fi
           CAP=""
           if [ "${{ inputs.max_calls }}" != "0" ]; then CAP="--max-calls ${{ inputs.max_calls }}"; fi
+          # The judge must rebuild the chart space the renderer drew. Grading an advisor artifact
+          # with the default rule charts looks for PNGs that were never written (dispatch
+          # 46679382633); the same committed choices artifact is passed to both steps. Empty when
+          # advisor=none, so the executed command is the original line the floors were taken with.
+          ADVISOR=""
+          if [ "${{ inputs.advisor }}" != "none" ]; then ADVISOR="--advisor eval/baseline/text2vis-advisor-choices.json"; fi
           if [ "${{ inputs.limit }}" = "0" ]; then
-            pnpm bench:text2vis:judge --render eval/out/text2vis-render.json --png eval/.cache/text2vis/png --artifact eval/out/text2vis-judge.json --concurrency "${{ inputs.concurrency }}" $SAMPLE $CAP $THINK
+            pnpm bench:text2vis:judge --render eval/out/text2vis-render.json --png eval/.cache/text2vis/png --artifact eval/out/text2vis-judge.json --concurrency "${{ inputs.concurrency }}" $SAMPLE $CAP $THINK $ADVISOR
           else
-            pnpm bench:text2vis:judge --render eval/out/text2vis-render.json --png eval/.cache/text2vis/png --artifact eval/out/text2vis-judge.json --limit "${{ inputs.limit }}" --concurrency "${{ inputs.concurrency }}" $SAMPLE $CAP $THINK
+            pnpm bench:text2vis:judge --render eval/out/text2vis-render.json --png eval/.cache/text2vis/png --artifact eval/out/text2vis-judge.json --limit "${{ inputs.limit }}" --concurrency "${{ inputs.concurrency }}" $SAMPLE $CAP $THINK $ADVISOR
           fi
 
       # The floor this reading was registered under: one call per attempted row, every row in exactly

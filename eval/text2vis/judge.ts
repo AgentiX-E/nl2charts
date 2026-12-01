@@ -34,7 +34,8 @@ import {
 import { applyExitCode, isEntry, loadText2Vis, type LoadOptions } from './dataset.js';
 import { profileInputs, type ProfileInput } from './profile.js';
 import { familyOfLabel } from './rule.js';
-import { chartJobs, type ChartJobs } from './render.js';
+import { chartJobs, chartJobsWithAdvisor, choicesAdvisor } from './render.js';
+import type { ChartJobs } from './render.js';
 import { cacheKey, openCache, type CacheIdentity, type JudgeCache } from './judge-cache.js';
 import { billOf, describeBill } from '../price.js';
 
@@ -1468,6 +1469,13 @@ export interface JudgeArgs {
    * thing: the corpus is ordered by row index, and a prefix of it is a prefix of one population.
    */
   readonly sample?: number;
+  /**
+   * `--advisor <path>`: rebuild the charts with the same cached choices the renderer used, so the
+   * judge grades an advisor artifact against the advisor's id/mark space instead of the default
+   * rule's. Absent means the original `chartJobs` path, byte-for-byte, which is what every published
+   * floor was taken with. The renderer and the judge must name the SAME committed artifact.
+   */
+  readonly advisor?: string;
 }
 
 export function parseJudgeArgs(argv: readonly string[]): JudgeArgs {
@@ -1485,6 +1493,7 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeArgs {
   let cache: string | false | undefined;
   let maxCalls: number | undefined;
   let sample: number | undefined;
+  let advisor: string | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index] as string;
     if (flag === '--json') {
@@ -1514,7 +1523,8 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeArgs {
       flag === '--abort-after' ||
       flag === '--cache' ||
       flag === '--max-calls' ||
-      flag === '--sample'
+      flag === '--sample' ||
+      flag === '--advisor'
     ) {
       const value = argv[index + 1];
       if (value === undefined || value.startsWith('--')) throw new Error(`${flag} needs a value`);
@@ -1540,6 +1550,7 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeArgs {
       else if (flag === '--artifact') artifact = value;
       else if (flag === '--render') render = value;
       else if (flag === '--endpoint') endpoint = value;
+      else if (flag === '--advisor') advisor = value;
       else png = value;
       index += 1;
       continue;
@@ -1547,7 +1558,7 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeArgs {
     throw new Error(
       `unknown argument ${flag}: this command grades the charts the renderer drew, and takes --json, --png <dir>, ` +
         `--render <path>, --artifact <path>, --limit <n>, --sample <n>, --endpoint <name>, --concurrency <n>, ` +
-        `--think on|off, --cache <dir>, --no-cache, --max-calls <n> and --probe-only`,
+        `--think on|off, --cache <dir>, --no-cache, --max-calls <n>, --advisor <path> and --probe-only`,
     );
   }
   return {
@@ -1565,6 +1576,7 @@ export function parseJudgeArgs(argv: readonly string[]): JudgeArgs {
     ...(cache === undefined ? {} : { cache }),
     ...(maxCalls === undefined ? {} : { maxCalls }),
     ...(sample === undefined ? {} : { sample }),
+    ...(advisor === undefined ? {} : { advisor }),
   };
 }
 
@@ -1927,7 +1939,29 @@ export async function entryJudge(
     const { corpus, source, path } = await loadText2Vis(options.load);
     log(`text2vis: ${source} ${path}`);
     const allInputs = profileInputs(corpus).filter((input) => familyOfLabel(input.label) !== undefined);
-    const allCharts = chartJobs(allInputs);
+    // Rebuild the chart space the RENDERER used, not the default one. The renderer writes an
+    // advisor artifact with `chartJobsWithAdvisor`; compiling a mark the advisor chose can fail on
+    // rows the rule renderer drew, so the two artifacts have different chart counts. If the judge
+    // rebuilt with the default `chartJobs` it would look for PNGs that were never written and the
+    // `renderScope` guard would refuse the pair (dispatch 46679382633). With no `--advisor` this is
+    // exactly `chartJobs` — byte-for-byte the path every published floor was taken with.
+    let advisorFn: ReturnType<typeof choicesAdvisor> | undefined;
+    if (args.advisor !== undefined) {
+      const { readFile } = await import('node:fs/promises');
+      const cached = JSON.parse(await readFile(args.advisor, 'utf8')) as { readonly choices?: readonly (string | null)[] };
+      if (!Array.isArray(cached.choices)) {
+        throw new Error(`judge: ${args.advisor} has no choices array; expected the artifact the renderer used`);
+      }
+      if (cached.choices.length !== allInputs.length) {
+        throw new Error(
+          `judge: ${args.advisor} has ${String(cached.choices.length)} choices but the corpus has ${String(allInputs.length)} scored rows`,
+        );
+      }
+      advisorFn = choicesAdvisor(allInputs, cached.choices);
+    }
+    const chartsFor = (rows: readonly ProfileInput[]): ChartJobs =>
+      advisorFn === undefined ? chartJobs(rows) : chartJobsWithAdvisor(rows, advisorFn);
+    const allCharts = chartsFor(allInputs);
     // Decide which row set the artifact covers *before* building jobs. A full-corpus render keeps
     // every row; a competitor's declared prefix bounds the corpus first, so chartJobs numbers the
     // jobs on the same rows the competitor drew and its failure ids still join on them. Checking
@@ -1941,7 +1975,7 @@ export async function entryJudge(
       limit: args.limit,
     });
     const inputs = scope.partial ? allInputs.slice(0, scope.rows) : allInputs;
-    const charts = scope.partial ? chartJobs(inputs) : allCharts;
+    const charts = scope.partial ? chartsFor(inputs) : allCharts;
     const { jobs, skipped } = judgeJobs(inputs, charts, render.failed, args.png);
     if (scope.partial) {
       log(`text2vis: render artifact covers a declared prefix of ${String(scope.rows)} rows (${String(render.rendered)} drawn + ${String(render.failed.length)} failed)`);

@@ -59,6 +59,45 @@ pass unchanged, so historical floors and the nine leaderboards do not move.
 When the advisor names a mark the table cannot draw, the product's own IR is kept (the same fallback
 `assistedChartIR` makes, without a second model question); a name off the mark roster is no advice.
 
+### 2b. Dispatching the advisor judge, and why the artifact had to be committed
+
+Building the instrument was not the same as being able to use it. Round 244 found three reasons a
+`text2vis-judge` dispatch could not have scored the advisor form, and fixed each before paying for a
+single call:
+
+1. The cached LLM choices lived in `eval/out/text2vis-llm.json`, which is **not tracked** — a GitHub
+   runner checks out the repository, so it never had the file. The choices are now committed as
+   `eval/baseline/text2vis-advisor-choices.json`, a top-level `{choices, provenance}` document taken
+   from the `deepseek-reasoner:mark` arm (the stronger of the two cached readers, 59.52% top-1 versus
+   58.57%). The cache's nested `arms[]` shape is not what `--advisor` reads.
+2. `text2vis-judge.yml` had no advisor input and drew every chart with a hardcoded command. It now
+   declares `advisor` (default `none`, option `cached-reasoner`) and injects
+   `--advisor eval/baseline/text2vis-advisor-choices.json` only on an explicit opt-in. With `none`
+   the executed render command is byte-for-byte the original line, so no published floor moves.
+3. `choices[i]` names a mark for the *i-th scored row*, so a corpus that gained and lost a row keeps
+   the length while shifting every answer. `tools/check-text2vis-advisor.ts` runs before any figure
+   is drawn and fails closed when the artifact's recorded roster no longer matches the corpus, when
+   the length differs, or when a choice names a mark off the roster. Its `--self-test` proves all
+   three refusals locally without a corpus or a key; `--self-test-mismatch` exists so a test can
+   assert the roster refusal is a real exit, not a decoration.
+
+To grade the advisor form on the same rows as the two existing arms, dispatch the judge with the
+same instrument and window that produced them — `glm-4.6v`, `think=default` (the LIDA and rule arms
+left `thinking` undeclared), `limit=100`, `secret_name=ZHIPU_API_KEY` — plus `advisor=cached-reasoner`:
+
+```
+gh workflow run text2vis-judge.yml --ref master \
+  -f purpose=iteration -f model=glm-4.6v -f think=default -f limit=100 \
+  -f advisor=cached-reasoner -f secret_name=ZHIPU_API_KEY
+```
+
+The three arms are then comparable within row: the rule arm (`46468322419`, correctness 1.82), LIDA
+(`46279240493`, correctness 4.53) and the advisor form from this dispatch. A `purpose=iteration`
+reading is declared a paired delta on the cheap instrument, not a floor candidate, so it is not
+compared against the `glm-4.5v` full-corpus floor. Rendering is zero-call; the only spend is the
+vision judge's per-row call (~¥0.30 for 100 rows), paid once and recorded as a baseline rather than
+re-run on every commit.
+
 ## 3. Reading the same-model gap without fabricating mechanisms
 
 The first completed same-model reading of OpenSearch-SQL (`eaed67e8`, `deepseek-chat`) is kept as a
