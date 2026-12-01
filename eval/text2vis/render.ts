@@ -28,7 +28,13 @@
  * is time, and the report carries that too: the p50 and p95 of a single figure, which is the number a
  * caller asking "can this run per request" actually needs.
  */
-import { compileToMatplotlib, recommendChart, toChartIR, type RecommendableMark } from '@agentix-e/nl2charts-chart';
+import {
+  compileToMatplotlib,
+  RECOMMENDABLE_MARKS,
+  recommendChart,
+  toChartIR,
+  type RecommendableMark,
+} from '@agentix-e/nl2charts-chart';
 import type { ChartIR } from '@agentix-e/nl2charts-spec';
 import { Nl2ChartsError } from '@agentix-e/nl2charts-spec';
 import { applyExitCode, isEntry, loadText2Vis, type LoadOptions } from './dataset.js';
@@ -99,6 +105,51 @@ export function messageOf(error: unknown): string {
  * otherwise be about a recommender the product does not ship.
  */
 export function chartJobs(rows: readonly ProfileInput[]): ChartJobs {
+  return buildChartJobs(rows, undefined);
+}
+
+/** A synchronous mark decision, or undefined for "no advice" — cached, never a model call. */
+export type CachedAdvisor = (question: string) => string | undefined;
+
+/**
+ * The opt-in judge rendering path: the same charts, with a cached choice deciding the mark.
+ *
+ * The judge's historical number described the product's default rule-based form, because this
+ * module only ever asked `recommendChart`. The product also ships a stronger opt-in form — an LLM
+ * advisor names the mark — but the judge could not measure it. This function threads a *cached*
+ * advisor through the same compilation, so the judge can score that form on the same rows with the
+ * same grader and zero model calls. When `advisor` is undefined it is exactly `chartJobs`, so the
+ * default path (and every historical floor) is byte-for-byte unchanged.
+ */
+export function chartJobsWithAdvisor(rows: readonly ProfileInput[], advisor: CachedAdvisor | undefined): ChartJobs {
+  return buildChartJobs(rows, advisor);
+}
+
+/**
+ * Build a synchronous advisor over cached choices, guarded by the question it is asked.
+ *
+ * Positional like ship.ts's `artifactAdvisor`: a choice belongs to the row at the same index, and a
+ * question that is not that row is a refusal rather than a plausible wrong answer. `null` choices
+ * are "no advice". The length guard turns a truncated cache into a named failure instead of a chart
+ * population that silently lost its tail.
+ */
+export function choicesAdvisor(rows: readonly ProfileInput[], choices: readonly (string | null)[]): CachedAdvisor {
+  if (choices.length !== rows.length) {
+    throw new Error(
+      `text2vis render: cached choices have ${String(choices.length)} entries but the corpus has ${String(rows.length)} rows`,
+    );
+  }
+  const byQuestion = new Map<string, string | null>();
+  rows.forEach((row, index) => byQuestion.set(row.prompt, choices[index] ?? null));
+  return (question: string): string | undefined => {
+    if (!byQuestion.has(question)) {
+      throw new Error(`text2vis render: "${question}" is not in the cached choice population`);
+    }
+    return byQuestion.get(question) ?? undefined;
+  };
+}
+
+function buildChartJobs(rows: readonly ProfileInput[], advisor: CachedAdvisor | undefined): ChartJobs {
   const jobs: ChartJob[] = [];
   const refusals: ChartRefusal[] = [];
   rows.forEach((row, index) => {
@@ -129,7 +180,7 @@ export function chartJobs(rows: readonly ProfileInput[]): ChartJobs {
     // it. An exception from it is a defect in the product and belongs in the reading as a failure.
     // `set.columns` because the table's order is what the query selected, and a record's key order
     // is not: a year column named `2016` enumerates first and became the category axis of 389 rows.
-    const ir: ChartIR = toChartIR(row.prompt, typed, { columns: set.columns });
+    const ir = buildIR(row.prompt, typed, set.columns, advisor);
     try {
       // The mark the figure was drawn as, not the one the recommender ranked first: for a melted
       // table they are two different facts, and the report is a table about figures.
@@ -141,6 +192,31 @@ export function chartJobs(rows: readonly ProfileInput[]): ChartJobs {
     }
   });
   return { jobs, refusals };
+}
+
+/**
+ * Choose the IR: the product's, unless a cached advisor named a mark this table can draw.
+ *
+ * No advisor is the original single call, byte for byte. With one, a named mark on the roster is
+ * attempted with `toChartIR(..., { mark })`, and a table that refuses it keeps the product's IR —
+ * the same fallback `assistedChartIR` makes, without the second model question (the choice was
+ * already bought and cached). A name off the roster is not a mark and is treated as no advice.
+ */
+function buildIR(
+  question: string,
+  rows: readonly Readonly<Record<string, unknown>>[],
+  columns: readonly string[] | undefined,
+  advisor: CachedAdvisor | undefined,
+): ChartIR {
+  const product = toChartIR(question, rows, { columns });
+  if (advisor === undefined) return product;
+  const named = advisor(question);
+  if (named === undefined || !RECOMMENDABLE_MARKS.includes(named as RecommendableMark)) return product;
+  try {
+    return toChartIR(question, rows, { columns, mark: named as RecommendableMark });
+  } catch {
+    return product;
+  }
 }
 
 /** One mark's line in the report. */
@@ -380,6 +456,8 @@ export async function renderJobs(
 
 export interface RenderArgs {
   readonly artifact?: string;
+  /** Path to a cached-choices JSON artifact; when present the judge renders the opt-in advisor form. */
+  readonly advisor?: string;
   readonly outDir: string;
   readonly keep: boolean;
   readonly json: boolean;
@@ -387,6 +465,7 @@ export interface RenderArgs {
 
 export function parseRenderArgs(argv: readonly string[]): RenderArgs {
   let artifact: string | undefined;
+  let advisor: string | undefined;
   let outDir = 'eval/.cache/text2vis/png';
   let keep = false;
   let json = false;
@@ -400,17 +479,24 @@ export function parseRenderArgs(argv: readonly string[]): RenderArgs {
       keep = true;
       continue;
     }
-    if (flag === '--artifact' || flag === '--out') {
+    if (flag === '--artifact' || flag === '--out' || flag === '--advisor') {
       const value = argv[index + 1];
       if (value === undefined || value.startsWith('--')) throw new Error(`${flag} needs a path`);
       if (flag === '--artifact') artifact = value;
+      else if (flag === '--advisor') advisor = value;
       else outDir = value;
       index += 1;
       continue;
     }
-    throw new Error(`unknown argument ${flag}: this command renders the product's charts, and takes --json, --keep, --artifact <path> and --out <dir>`);
+    throw new Error(`unknown argument ${flag}: this command renders the product's charts, and takes --json, --keep, --artifact <path>, --advisor <path> and --out <dir>`);
   }
-  return { outDir, keep, json, ...(artifact === undefined ? {} : { artifact }) };
+  return {
+    outDir,
+    keep,
+    json,
+    ...(artifact === undefined ? {} : { artifact }),
+    ...(advisor === undefined ? {} : { advisor }),
+  };
 }
 
 /** The lines the log prints, one fact each. */
@@ -459,7 +545,19 @@ export async function entryRender(
     // The denominator is the rows the corpus labels with a chart family — the same set `profile.ts`
     // scores — because a row whose label names no chart has nothing for a figure to be right about.
     const inputs = profileInputs(corpus).filter((input) => familyOfLabel(input.label) !== undefined);
-    const { jobs, refusals } = chartJobs(inputs);
+    // `--advisor` is off by default: `choicesAdvisor(undefined)` would be a new code path on every
+    // run. Only an explicit cached artifact builds an advisor, so the historical default rendering
+    // and all nine leaderboards stay byte-for-byte unchanged.
+    let advisor: CachedAdvisor | undefined;
+    if (args.advisor !== undefined) {
+      const { readFile } = await import('node:fs/promises');
+      const cached = JSON.parse(await readFile(args.advisor, 'utf8')) as { readonly choices?: readonly (string | null)[] };
+      if (!Array.isArray(cached.choices)) {
+        throw new Error(`${args.advisor} has no choices array; expected a cached LLM-choices artifact`);
+      }
+      advisor = choicesAdvisor(inputs, cached.choices);
+    }
+    const { jobs, refusals } = chartJobsWithAdvisor(inputs, advisor);
     const { mkdir, rm } = await import('node:fs/promises');
     await mkdir(args.outDir, { recursive: true });
     // The two seams are passed through rather than spread conditionally: `renderJobs` defaults each

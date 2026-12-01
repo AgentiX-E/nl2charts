@@ -237,6 +237,15 @@ jobs:
             };
             fs.writeFileSync(`eval/out/competitors/${process.env.COMPETITOR}-coordinates.json`, `${JSON.stringify(coordinates, null, 2)}\n`);
           '
+      - name: Fail fast if the two arms would score different question sets
+        # Round 242: our arm ran 498 while these coordinates declared 346, so score.ts could only
+        # print NOT COMPARABLE -- after the 55-minute BGE index and a thousand model calls. Refuse
+        # here, in seconds, before the expensive stage. The two sides hash by set, so order and
+        # duplicates cannot fake agreement.
+        run: |
+          node tools/check-competitor-alignment.mjs \
+            --ours eval/out/bird-eval.json \
+            --coordinates "eval/out/competitors/${COMPETITOR}-coordinates.json"
       - name: Run the competitor's pipeline
         run: bash .github/competitors/${{ inputs.competitor }}.sh
       - name: Score its statements with our executor and our judge
