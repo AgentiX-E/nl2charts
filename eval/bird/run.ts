@@ -6178,6 +6178,17 @@ export function resolveSettings(
       ? env.BIRD_DBS
       : (fromManifest.length > 0 ? fromManifest : databasesFromQuestions(layout.questionsFile)).join(',');
   const capabilities = parseCapabilityOverrides(env.BIRD_CAPABILITIES, 'BIRD_CAPABILITIES');
+  // A competitor's subset is cut by subset.ts with the same BIRD_EXCLUDE_DBS this runner reads.
+  // When a dispatch excludes a database, our arm must exclude it too: otherwise ours answers the
+  // full split while the coordinates name the smaller subset, score.ts refuses the pair as NOT
+  // COMPARABLE, and an hours-long competitor run yields no number. Trim and de-blank exactly as
+  // subset.ts does, so "a, b" and "a,b" name the same exclusion.
+  const excluded = new Set(
+    (env.BIRD_EXCLUDE_DBS ?? '')
+      .split(',')
+      .map((name) => name.trim())
+      .filter((name) => name.length > 0),
+  );
   return {
     ...(capabilities === undefined ? {} : { capabilities }),
     layout,
@@ -6187,7 +6198,7 @@ export function resolveSettings(
     dbs: databaseList
       .split(',')
       .map((name) => name.trim())
-      .filter(Boolean),
+      .filter((name) => name.length > 0 && !excluded.has(name)),
     // Default chain: baseline, the two definition sources, the synthesized one
     // with the dataset hint, and last round's best arm as the ceiling reference.
     // `BIRD_AA=<arm>` appends the same arm a second time under a `#2` name. The delta

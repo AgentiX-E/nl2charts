@@ -183,6 +183,23 @@ describe('which databases a run covers', () => {  it('reports no databases rathe
     // run then says "no questions for " instead of failing inside the loader.
     expect(empty.dbs).toEqual([]);
   });
+
+  it('drops the databases a competitor subset excluded, so our arm answers the same questions', () => {
+    // A dispatch that cuts a competitor's subset with --exclude-dbs must cut ours the same way.
+    // Without this, ours answered the full split while the coordinates named the smaller subset,
+    // score.ts refused the comparison as NOT COMPARABLE, and an hours-long run produced no paired
+    // number. The exclusion is trimmed like BIRD_DBS so "a, b" and "a,b" exclude the same pair.
+    const settings = resolveSettings(
+      { BIRD_DBS: 'a, b, c ,d', BIRD_EXCLUDE_DBS: ' b ,,c' },
+      [],
+      '/repo',
+    );
+    expect(settings.dbs).toEqual(['a', 'd']);
+    // No exclusion declared is the whole list, byte-for-byte today's behaviour.
+    expect(resolveSettings({ BIRD_DBS: 'a,b' }, [], '/repo').dbs).toEqual(['a', 'b']);
+    // Excluding every database is a real request for an empty run, not a silent whole split.
+    expect(resolveSettings({ BIRD_DBS: 'a,b', BIRD_EXCLUDE_DBS: 'a,b' }, [], '/repo').dbs).toEqual([]);
+  });
 });
 
 describe('what a run was told to do', () => {

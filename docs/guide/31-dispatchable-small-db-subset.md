@@ -186,8 +186,14 @@ without inventing a defect where the mechanism is sound. Three audits ran and fo
    different from an explicit `false`. Two arms graded by different rulers cannot be read as a
    delta without tripping it.
 3. **Pairing root.** `competitors.yml` cuts one subset file (`subset.ts`, with the round-236
-   `--exclude-dbs` filter) and hands that same file to our arm (`:217`) and to the competitor's
-   id-map (`:242`). The two BIRD arms answer the same questions; there is no silent re-sampling.
+   `--exclude-dbs` filter) and hands that same file to the competitor's id-map (`:242`). Our arm
+   does *not* read that file: it runs `pnpm bench:bird` (`:217`), which re-samples the split through
+   `resolveSettings`. The pairing therefore holds only if the two cutters agree. Round 242 found
+   they did not when `exclude_dbs` was set — `run.ts` read `BIRD_LIMIT`/`BIRD_DBS` but not
+   `BIRD_EXCLUDE_DBS`, so ours answered all 498 questions while the coordinates named 346 and
+   `score.ts` refused the pair as `NOT COMPARABLE`. `resolveSettings` now reads `BIRD_EXCLUDE_DBS`
+   with the same trim/de-blank as `subset.ts`; the two arms again sample the same ids. See
+   "Round 242" below.
 
 ### The one action worth its cost: a real paired Text2Viz reading
 
@@ -260,6 +266,46 @@ the pin against its manifest found `langgraph` as the only genuinely missing one
 available in the runner. A red-first test pins that the install supplies `langgraph`, keeps the
 pin's own `-r requirements.txt`, and scopes the extra install to this competitor. `full` is
 re-dispatched on the fix; no number is claimed before it returns.
+
+## Round 242: the two cutters must agree, or an hours-long run scores nothing
+
+The pairing root above is a real invariant, not a comment. When the round-241 adapter fix was
+dispatched as `46585379630`, the pipeline itself ran correctly: preflight passed, no `NoneType`
+errors, the 21-candidate vote fired (`votes:[21,21,21] max vote: 21`), and 321 of 346 questions
+were processed before the six-hour GitHub job cap cancelled the job. Yet the `Score` step could
+never have produced a number. `subset.ts` cut the competitor's 346 questions with
+`BIRD_EXCLUDE_DBS=card_games,codebase_community,european_football_2`, and wrote those 346 ids into
+the coordinates; but `eval/bird/run.ts`, which our arm runs via `pnpm bench:bird`, never read that
+variable — it sampled from all eleven databases (498 questions). `score.ts` compares the two id
+sets, found 346 against 498, and refused: `NOT COMPARABLE — a sample that is easier for one
+pipeline`. Every `exclude_dbs` dispatch had this latent defect; none could have been scored.
+
+The fix is one invariant enforced in two places: `resolveSettings` now trims and de-blanks
+`BIRD_EXCLUDE_DBS` exactly as `subset.ts` does and removes those databases from `dbs`. Three
+red-first tests pin it (a mixed exclusion list, a blank list that is a no-op, and excluding every
+database yielding an empty run — never a silent whole split). A real-data check confirms the
+repaired arm samples the same 346 ids as the coordinates (hash `753fe1ea7653e21c`), with no
+difference in either direction.
+
+The 320 voted statements were recovered verbatim from the job log (each `Processing task:` block
+has exactly one `SQL vote is:` line; three samples were byte-checked against the log) and scored by
+this repository's own `score.ts` against the aligned ours report. Result, saved as
+`eval/baseline/opensearch-sql-minidev.json` and pinned by `test/opensearch-baseline.test.ts`:
+
+| arm | EX on the 346-question subset | paired cells |
+|---|---|---|
+| OpenSearch-SQL `eaed67e8` @ `deepseek-chat` | **67.05%** (232/346; 320 answered) | competitor-only 50 |
+| our `metadata+evidence` @ `deepseek-chat` | 58.38% (202/346) | ours-only 20 |
+
+The competitor leads by **8.67pp** (delta `oursOnly − competitorOnly` = −8.67pp because
+`score.ts` defines delta as ours minus theirs; McNemar p=0.0004, MDE 6.77pp — a resolvable size,
+not noise). Read the sign carefully: a negative delta means **our arm is behind**. `test/
+opensearch-baseline.test.ts` pins that reading. Honest boundaries: 26 questions were unfinished
+at the job cap and counted wrong on both sides, so 67.05% is a lower bound for the competitor
+(its answered-set accuracy is 72.5%); and this is a baseline recovered from logs, not an official
+published number — a run that finishes all 346 would be required for that. The main leaderboard
+(BIRD dev 65.93) does not move. No competitor was re-dispatched: the six-hour cap cannot finish
+346 questions and re-running it would spend the rival's cost again for no new information.
 
 ## Acceptance
 
