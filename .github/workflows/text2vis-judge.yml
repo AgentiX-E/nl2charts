@@ -115,6 +115,21 @@ on:
         required: true
         default: '0'
         type: string
+      advisor:
+        # The opt-in product form the judge could not previously see: r238b's 1.72 described the
+        # default rule renderer, because `render.ts` hardcoded `recommendChart`. The strongest form
+        # is a cached LLM choice deciding the mark. It is opt-in because the default path is what
+        # every published floor and all nine leaderboards were taken with — changing it silently
+        # would move numbers nobody authorised. `none` keeps the executed render command byte-for-
+        # byte identical; `cached-reasoner` injects the committed choices artifact. The guard step
+        # below refuses a stale artifact before the first paid call if the corpus no longer matches.
+        description: 'Render the opt-in advisor form from committed cached choices (none = the default rule renderer)'
+        required: true
+        default: 'none'
+        type: choice
+        options:
+          - none
+          - cached-reasoner
 
 permissions:
   contents: read
@@ -225,8 +240,19 @@ jobs:
           python-version: '3.12'
       - name: Install the renderer's one dependency
         run: python3 -m pip install --quiet 'matplotlib==3.10.8'
+      # Only the opt-in advisor form needs this guard, and it runs before any figure is drawn or any
+      # call is bought: a choices artifact whose roster no longer matches this corpus would attach
+      # the wrong mark to the wrong question and buy a false reading. Fail here at zero cost.
+      - name: Guard the advisor choices against this corpus
+        if: inputs.advisor != 'none'
+        run: pnpm exec tsx tools/check-text2vis-advisor.ts --artifact eval/baseline/text2vis-advisor-choices.json --cache eval/.cache/text2vis
       - name: Draw every chart, and keep the pictures
-        run: pnpm bench:text2vis:render --artifact eval/out/text2vis-render.json --keep
+        # The default command is byte-for-byte the one the floors were taken with: `ADVISOR` is empty
+        # unless the dispatch explicitly opts in, and the shell then executes exactly the old line.
+        run: |
+          ADVISOR=""
+          if [ "${{ inputs.advisor }}" != "none" ]; then ADVISOR="--advisor eval/baseline/text2vis-advisor-choices.json"; fi
+          pnpm bench:text2vis:render --artifact eval/out/text2vis-render.json --keep $ADVISOR
 
       # The eleven readings before this round each re-graded every figure, including the ~1,280 whose
       # bytes and question had not changed since the reading before — twelve full readings in two days.
