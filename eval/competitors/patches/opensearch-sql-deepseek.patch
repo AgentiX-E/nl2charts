@@ -1,23 +1,29 @@
 # Adapter for OpenSearch-AI/OpenSearch-SQL @ eaed67e84d8cdeb4187812a9c85528bb03914f7d.
 #
-# One hunk, and it is not about the method under test. OpenSearch-SQL addresses its LLM through
-# `gpt_req.get_ans`, which hard-codes an empty url and an empty key; the authors expect a reader to
-# fill those in. This adapter moves the endpoint, the key and the model name to the environment —
-# the same three coordinates every other competitor adapter moves — so the pipeline runs against
-# this repository's DeepSeek endpoint on the same questions as our own arm.
+# Five hunks, all about *how a request is addressed* -- none about the method under test. This
+# adapter had never actually run: 46274770789, 46458968758, 46475719032 and 46520505751 all
+# failed. The fourth logged 346x `AttributeError: 'NoneType' object has no attribute 'get_ans'`:
+# every node's model_chose returned None. The defects, each found in a real log or a local
+# reproduction against the pinned code, are fixed here:
+#   1. run_main.sh writes `"engine": "'${engine1}'"`, so the engine arrives quote-wrapped and
+#      `deepseek-chat` is not the exact `deepseek` that model_chose special-cased -> None.
+#   2. request() posted to the bare base url `https://api.deepseek.com/v1` (path `/v1` in the log),
+#      not the `/v1/chat/completions` endpoint the OpenAI-compatible API serves.
+#   3. Authorization was the bare key; DeepSeek requires `Bearer <key>`.
+#   4. candidate_generate asks for `n=21, single=False`; DeepSeek has no batched `n`, so the
+#      adapter fans out into n single calls and reassembles `choices` -- the 21-candidate vote
+#      stays byte-for-byte the same method.
+#   5. the retry handler referenced `res` before assignment, masking every first-attempt failure
+#      as UnboundLocalError; it now raises a clear error after retries are exhausted.
 #
 # Everything that makes OpenSearch-SQL the strongest training-free Text2SQL system is untouched:
-# the eight pipeline nodes, the self-taught Query-CoT-SQL few-shots, the SQL-Like intermediate
-# language, the three alignment checks, the 21-candidate generation, the BGE value retrieval and
-# the result-set vote all stay exactly as published. Only where a request is *addressed* changes,
-# because that is the coordinate this comparison holds fixed rather than the method it varies.
-#
-# The engine name in run/run_main.sh is rewritten to `deepseek-chat` by the runner script, not by
+# the eight pipeline nodes, self-taught CoT few-shots, SQL-Like language, three alignment checks,
+# 21 candidates, BGE value retrieval and the result-set vote all stay exactly as published.
+# The engine name in run/run_main.sh is rewritten to `${LLM_MODEL}` by the runner script, not by
 # this patch, for the same reason the model hook is a shell substitution elsewhere: the model name
 # is a coordinate, and keeping it in one place makes it auditable from the dispatch.
 #
 diff --git a/src/llm/model.py b/src/llm/model.py
-index 2cf172c..5242d09 100644
 --- a/src/llm/model.py
 +++ b/src/llm/model.py
 @@ -1,4 +1,5 @@
@@ -26,24 +32,88 @@ index 2cf172c..5242d09 100644
  import dashscope
  import torch
  import json
-@@ -83,14 +84,16 @@ class gpt_req(req):
+@@ -6,6 +7,15 @@
+ from runner.logger import Logger
+ from llm.prompts import prompts_fewshot_parse
+ def model_chose(step,model="gpt-4 32K"):
++    # Adapter: run_main.sh embeds the engine as `"engine": "'${engine1}'"`, so the value
++    # arrives quote-wrapped, and our model is `deepseek-chat` -- not the literal `deepseek`
++    # this branch special-cases. Strip the quotes and route our OpenAI-compatible DeepSeek
++    # model to gpt_req, whose request() below reads endpoint/key/model from the environment.
++    # The pinned `deep_seek` class hard-codes a different model and an empty key, so it
++    # cannot carry our model coordinate. Choosing a requester class is addressing, not method.
++    model = model.strip().strip("'\"")
++    if model.startswith("deepseek"):
++        return gpt_req(step, model)
+     if model.startswith("gpt") or model.startswith("claude35_sonnet") or model.startswith("gemini"):
+         return gpt_req(step,model)
+     if model == "deepseek":
+@@ -44,6 +54,13 @@
+         return t + "#SELECT:" + s + "#values:" + v
+ 
+ def request(url,model,messages,temperature,top_p,n,key,**k):
++    # Adapter: OPENAI_BASE_URL is a base url with no path; the OpenAI-compatible endpoint is
++    # <base>/chat/completions and the API requires a Bearer token. The pin posted to the bare
++    # base url (log: path `/v1`) with a bare key -- see runs 46475719032 and 46520505751.
++    if not url.rstrip("/").endswith("/chat/completions"):
++        url = url.rstrip("/") + "/chat/completions"
++    if key and not key.startswith("Bearer "):
++        key = "Bearer " + key
+     res = requests.post(
+                 url=
+                 url,
+@@ -80,18 +97,31 @@
+ 
+     def get_ans(self, messages, temperature=0.0, top_p=None,n=1,single=True,**k):
+         count = 0
++        res = None
++        response_clean = None
          while count < 50:
              # print(messages) #保存prompt和答案
              try:
-+                # Adapter: the endpoint, key and model name are the model coordinate, held
-+                # fixed by the environment so this comparison isolates the pipeline. Nothing
-+                # in the pipeline nodes, prompts or sampling counts is touched.
-                 res = request(
+-                res = request(
 -                url=
 -                "",
 -                model=self.model,
-+                url=os.getenv("OPENAI_BASE_URL", ""),
-+                model=os.getenv("LLM_MODEL", self.model),
-                 messages= messages,
-                 temperature=temperature,
-                 top_p=top_p,
+-                messages= messages,
+-                temperature=temperature,
+-                top_p=top_p,
 -                n=n,key="",
-+                n=n,key=os.getenv("OPENAI_API_KEY", ""),
-                     **k)
+-                    **k)
++                # Adapter: the endpoint, key and model are the coordinates, held in the
++                # environment. DeepSeek serves no batched `n>1`; fan out into n single-choice
++                # calls and reassemble `choices` (with summed usage) so candidate_generate's
++                # 21-candidate vote stays the same method, only addressed through our endpoint.
++                choices_all = []
++                usage = {"prompt_tokens": 0, "completion_tokens": 0}
++                for _ in range(n):
++                    one = request(
++                        url=os.getenv("OPENAI_BASE_URL", ""),
++                        model=os.getenv("LLM_MODEL", self.model),
++                        messages=messages,
++                        temperature=temperature,
++                        top_p=top_p,
++                        n=1,
++                        key=os.getenv("OPENAI_API_KEY", ""),
++                        **k)
++                    choices_all.extend(one["choices"])
++                    usage["prompt_tokens"] += one["usage"]["prompt_tokens"]
++                    usage["completion_tokens"] += one["usage"]["completion_tokens"]
++                res = {"choices": choices_all, "usage": usage}
                  if n==1 and single:
                      response_clean = res["choices"][0]["message"]["content"]
+                 else:
+@@ -104,8 +134,11 @@
+             except Exception as e:
+                 count += 1
+                 time.sleep(2)
+-                # print(messages)
+-                print(e, count, self.Cost,res)
++                # Adapter: the pin referenced `res` before assignment here, turning every
++                # first-attempt failure into UnboundLocalError that masked the real cause.
++                print(e, count, self.Cost)
++        if res is None:
++            raise RuntimeError(f"{self.step}: no response after {count} attempts (endpoint/credentials)")
+ 
+         self.Cost += res["usage"]['prompt_tokens'] / 1000 * 0.042 + res[
+             "usage"]["completion_tokens"] / 1000 * 0.126

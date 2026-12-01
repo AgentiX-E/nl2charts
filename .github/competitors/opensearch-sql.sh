@@ -83,6 +83,13 @@ test -s Bird/fewshot/questions.json || {
   exit 1
 }
 
+# Fail fast on the adapter before the 55-minute BGE index. Four dispatches (46274770789,
+# 46458968758, 46475719032, 46520505751) each spent that index only to die in the pipeline because
+# `model_chose` returned None / the endpoint path or Bearer key was wrong / batched n was unsupported.
+# Three tiny real calls here pin routing, endpoint, credentials and the n fan-out; a regression now
+# fails in seconds with a named stage instead of an hour in and 346 dead nodes.
+python3 "${HERE}/.github/competitors/opensearch-preflight.py"
+
 # Value embeddings are a BGE index over the subset's databases — part of their method, built with
 # their own script. The pin carries no model weights (only the `bge/` placeholder path), so fetch
 # the model this pipeline publishes with and pin it by name; a different encoder would be a
