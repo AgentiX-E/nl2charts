@@ -3,7 +3,13 @@
   "levers": [
     {
       "id": "backbone-wide",
-      "aliases": ["deepseek-v4-pro", "wide-base", "S1-b", "S1-d", "stronger-model"],
+      "aliases": [
+        "deepseek-v4-pro",
+        "wide-base",
+        "S1-b",
+        "S1-d",
+        "stronger-model"
+      ],
       "domain": "text2sql",
       "verdict": "closed",
       "evidence": "45090651019; S1-b run 42250903916",
@@ -11,7 +17,18 @@
     },
     {
       "id": "cross-vendor",
-      "aliases": ["vendor-switch", "second-provider", "zhipu-second", "glm-second", "glm-4-flash", "glm-4.5", "glm-4.6", "cross-model-pool", "select-cross", "another-provider"],
+      "aliases": [
+        "vendor-switch",
+        "second-provider",
+        "zhipu-second",
+        "glm-second",
+        "glm-4-flash",
+        "glm-4.5",
+        "glm-4.6",
+        "cross-model-pool",
+        "select-cross",
+        "another-provider"
+      ],
       "domain": "text2sql",
       "verdict": "closed",
       "evidence": "40817333043; 42733442619; 40792849132",
@@ -19,7 +36,11 @@
     },
     {
       "id": "decoding-mode",
-      "aliases": ["reasoner-vs-chat", "thinking-mode", "deepseek-reasoner"],
+      "aliases": [
+        "reasoner-vs-chat",
+        "thinking-mode",
+        "deepseek-reasoner"
+      ],
       "domain": "text2sql",
       "verdict": "closed",
       "evidence": "41366778872; 45090651019 thinking pair",
@@ -27,7 +48,12 @@
     },
     {
       "id": "synthetic-examples",
-      "aliases": ["macsql-bird-os", "online-synthetic", "OS-CoT", "chase-synthetic-examples"],
+      "aliases": [
+        "macsql-bird-os",
+        "online-synthetic",
+        "OS-CoT",
+        "chase-synthetic-examples"
+      ],
       "domain": "text2sql",
       "verdict": "closed",
       "evidence": "45040430602",
@@ -35,7 +61,11 @@
     },
     {
       "id": "corpus-compound",
-      "aliases": ["samples-plus-rows", "value-and-row-blocks", "inline+evidence+samples-wide+rows"],
+      "aliases": [
+        "samples-plus-rows",
+        "value-and-row-blocks",
+        "inline+evidence+samples-wide+rows"
+      ],
       "domain": "text2sql",
       "verdict": "closed",
       "evidence": "45117268824; 43579551678; 43198451668",
@@ -43,7 +73,12 @@
     },
     {
       "id": "candidate-pool-width",
-      "aliases": ["more-candidates", "21-candidates", "pool-3-to-6", "pool-6-to-9"],
+      "aliases": [
+        "more-candidates",
+        "21-candidates",
+        "pool-3-to-6",
+        "pool-6-to-9"
+      ],
       "domain": "text2sql",
       "verdict": "closed",
       "evidence": "pool.ts union analysis; 41366778872",
@@ -51,7 +86,11 @@
     },
     {
       "id": "selector-redesign",
-      "aliases": ["better-selector", "pairwise-selector", "llm-select-card"],
+      "aliases": [
+        "better-selector",
+        "pairwise-selector",
+        "llm-select-card"
+      ],
       "domain": "text2sql",
       "verdict": "closed",
       "evidence": "41190457163; 41366778872",
@@ -59,15 +98,25 @@
     },
     {
       "id": "opensearch-mechanisms",
-      "aliases": ["opensearch-sql", "self-taught-cot", "sql-like", "result-set-vote", "column-retrieval"],
+      "aliases": [
+        "opensearch-sql",
+        "self-taught-cot",
+        "sql-like",
+        "result-set-vote",
+        "column-retrieval"
+      ],
       "domain": "text2sql",
       "verdict": "closed",
-      "evidence": "guide 27 source audit; eval/baseline/opensearch-sql-minidev.json",
-      "reason": "Round 249 corrected the reading that closed this lever. The original 8.67pp same-model gap (46585379630) paired their loaded 8-node pipeline against our metadata+evidence weak arm — zero mechanisms on our side — so it could not support 'mechanisms exhausted' (tools/audit-arm-parity.mjs, guide 37). A fair re-reading on the same locked 346 questions (dispatch 46815380900, eval/baseline/opensearch-arm-parity.json) put our 9-candidate pool + result-set vote arm at 61.56% vs their 67.05%: the gap shrank 3.18pp to 5.49pp when the mechanisms were actually installed, and the residual sits inside this run's 6.43pp MDE (significant sign, unresolved size). The pool held a correct answer on 242/346 (69.9% ceiling) with 88% aggregation conversion, so the remaining lever is the strong aggregator (askdata-shape alignment linker, still un-dispatched), not more candidates. The competitor is not re-dispatched (rule 15); the mechanism verdict is now evidence-backed rather than assumed."
+      "evidence": "guide 27 source audit; eval/baseline/opensearch-sql-minidev.json; eval/baseline/opensearch-arm-parity.json; eval/baseline/opensearch-askdata-parity.json",
+      "reason": "Both full-loaded arms are now measured on the locked 346-question coordinate against the recorded OpenSearch-SQL lower bound of 67.05% (competitor not re-dispatched, rule 15). The original 8.67pp gap (46585379630) was a weak-arm artifact: our side ran metadata+evidence, zero mechanisms (tools/audit-arm-parity.mjs, guide 37). Round 249 (dispatch 46815380900, opensearch-arm-parity.json): 9-candidate pool + result-set vote = 61.56% (213/346), -5.49pp (p=0.0226, MDE 6.43pp) — gap shrank 3.18pp when mechanisms were actually installed. Round 250 (dispatch 46822714694, opensearch-askdata-parity.json): the 5-variant alignment linker = 58.96% (204/346), -8.09pp (p=0.0009, MDE 6.68pp) — a resolved-size negative, worse than the cheaper arm. Decomposition: the linker narrowed the pool ceiling 69.9%->63.0% (242->218) even though its aggregation conversion rose 88.0%->93.6%; the ceiling loss outweighs the conversion gain. The bottleneck is the joint of a deep pool AND a strong aggregator, not either alone. Neither arm closes the residual at this sample size; it is generation/demonstrations/backbone, not an unread mechanism. No SOTA claim."
     },
     {
       "id": "optional-advisor-parity",
-      "aliases": ["opt-in-advisor", "chart-choice-advisor", "lida-parity"],
+      "aliases": [
+        "opt-in-advisor",
+        "chart-choice-advisor",
+        "lida-parity"
+      ],
       "domain": "text2viz",
       "verdict": "closed",
       "evidence": "46685441214; eval/baseline/text2vis-advisor-pair.json",

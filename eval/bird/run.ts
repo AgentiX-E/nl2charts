@@ -6079,6 +6079,11 @@ export interface BirdSettings {
    * being carried into the artifact as if the split had that many questions.
    */
   readonly limit: number | undefined;
+  /**
+   * Databases cut from the split by `BIRD_EXCLUDE_DBS`, declared so the floor gate can tell a
+   * competitor-aligned subset from a run that lost questions. Empty for a full-split run.
+   */
+  readonly excludedDatabases: readonly string[];
   readonly concurrency: number;
   readonly dbs: readonly string[];
   readonly arms: readonly string[];
@@ -6194,6 +6199,7 @@ export function resolveSettings(
     layout,
     dryRun: argv.includes('--dry-run'),
     limit: parseLimit(env.BIRD_LIMIT),
+    excludedDatabases: [...excluded].sort(),
     concurrency: Number(env.BIRD_CONCURRENCY ?? 8),
     dbs: databaseList
       .split(',')
@@ -7970,6 +7976,10 @@ export function baseReport(prepared: PreparedRun, provenance: Provenance = {}): 
       rows: shape.rows,
       available: questions.length,
       repeats: shape.repeats.map((repeat) => repeat.id),
+      // A database-exclusion subset is declared by name. The floor gate reads it to tell a
+      // competitor-aligned subset (requested == available by construction) from a run that
+      // silently lost questions, so the exclusion is a declaration rather than an inference.
+      ...(settings.excludedDatabases.length > 0 ? { excludedDatabases: settings.excludedDatabases } : {}),
       // What the run asked for, resolved against the file it read: equal to `available` when the
       // caller named no size. It used to be the unresolved declaration — which the default made
       // 500 on a 498-question split, so every push declared a request for two questions that do

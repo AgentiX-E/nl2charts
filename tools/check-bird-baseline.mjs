@@ -133,10 +133,18 @@ export function compare(report, baseline) {
     // the subset: an undeclared shortfall is a changed sample, which is the case below.
     const asked = report?.selection?.requested;
     const total = report?.selection?.available;
-    const subset = typeof asked === 'number' && typeof total === 'number' && asked < total;
+    // A database-exclusion subset is declared by name, not inferred from a short sample: the
+    // competitor coordinates cut three databases with no limit, so `requested == available` and
+    // the limit-based test below cannot see it. Reading the declaration keeps the rule honest —
+    // an artifact that lost questions without declaring them is still a changed sample (r249).
+    const excludedDbs = report?.selection?.excludedDatabases;
+    const declaredExclude = Array.isArray(excludedDbs) && excludedDbs.length > 0;
+    const subset = declaredExclude || (typeof asked === 'number' && typeof total === 'number' && asked < total);
     if (subset) {
       notes.push(
-        `BIRD1: this run asked for ${String(asked)} of ${String(total)} ${split} questions, so its corpus (${String(corpus.digest)}) is a digest of that subset and is not compared with the pin for ${split}`,
+        declaredExclude
+          ? `BIRD1: this run excluded databases (${excludedDbs.join(', ')}), so its corpus (${String(corpus.digest)}) is a digest of that subset and is not compared with the pin for ${split}`
+          : `BIRD1: this run asked for ${String(asked)} of ${String(total)} ${split} questions, so its corpus (${String(corpus.digest)}) is a digest of that subset and is not compared with the pin for ${split}`,
       );
     } else {
       issues.push(
@@ -266,7 +274,11 @@ export function compare(report, baseline) {
   // gets the strict check, because there is nothing to read.
   const requested = report?.selection?.requested;
   const available = report?.selection?.available;
-  let declaredSubset = false;
+  // A declared database-exclusion subset is a declared subset for the sample-size check too:
+  // excluding three of eleven databases makes `requested == available` by construction, so the
+  // limit-based signal below is silent. The floor is switched off, never weakened or passed through.
+  const excludedDbsForSample = report?.selection?.excludedDatabases;
+  let declaredSubset = Array.isArray(excludedDbsForSample) && excludedDbsForSample.length > 0;
   if (requested !== undefined) {
     if (typeof requested !== 'number' || !(requested > 0)) {
       issues.push(`BIRD1: selection.requested is ${JSON.stringify(requested)}, which is not a sample size`);
@@ -1119,6 +1131,54 @@ function selfTest() {
   const nonNumeric = compare(subsetReport({ selection: { scored: 298, available: 500, requested: 'all', split: 'minidev' } }), bigSample);
   if (!nonNumeric.issues.some((issue) => issue.includes('not a sample size'))) {
     issues.push('BIRD1 accepts a sample declaration that is not a number');
+  }
+
+  // A database-exclusion subset (r249/r250). The competitor coordinates are cut by excluding
+  // three databases, so `requested == available == 346` — no limit sampling happened — yet the
+  // corpus digest and the sample size both differ from the full-split pin. The artifact declares
+  // its excluded databases; that declaration must switch off the corpus pin and the full-sample
+  // check out loud, without switching off the arms' own quality floors.
+  const excludeBaseline = { ...bigSample, corpus: { minidev: 'full-split-digest' } };
+  const excludeSubset = (arms, extra = {}) => ({
+    selection: {
+      scored: 346, available: 346, requested: 346, split: 'minidev',
+      excludedDatabases: ['card_games', 'codebase_community', 'european_football_2'],
+      ...extra,
+    },
+    model: 'deepseek-chat',
+    run,
+    armsRequested: ['names', 'inline'],
+    arms,
+    corpus: { digest: 'subset-digest', rows: 348, questions: 346 },
+  });
+  const excludeClean = compare(
+    excludeSubset([arm('names', 180, 346), arm('inline', 190, 346)]),
+    excludeBaseline,
+  );
+  if (excludeClean.issues.some((i) => i.includes('corpus') || i.includes('sample changed'))) {
+    issues.push('BIRD1 fails a declared database-exclusion subset for its corpus or sample size');
+  }
+  if (!excludeClean.notes.some((n) => n.includes('excluded database'))) {
+    issues.push('BIRD1 does not say that a database-exclusion subset was left uncompared');
+  }
+  // The declaration is treated exactly like a declared limit subset: the full-split floor is
+  // uncalibrated for 346 questions, so it is switched off out loud rather than enforced or
+  // silently passed. No double standard — a declared exclusion gets the same honest "no floor"
+  // note a declared sample subset gets, and the readout still lives in the paired artifact.
+  const excludeWeak = compare(
+    excludeSubset([arm('names', 30, 346), arm('inline', 190, 346)]),
+    excludeBaseline,
+  );
+  if (!excludeWeak.notes.some((note) => note.includes('no accuracy floor was enforced'))) {
+    issues.push('BIRD1 does not say that a database-exclusion subset left its full-split floor unenforced');
+  }
+  // Without the declaration the same artifact is an undeclared changed sample, as before.
+  const noDeclaration = compare(
+    excludeSubset([arm('names', 180, 346), arm('inline', 190, 346)], { excludedDatabases: undefined }),
+    excludeBaseline,
+  );
+  if (!noDeclaration.issues.some((i) => i.includes('sample changed'))) {
+    issues.push('BIRD1 accepts a shrunken sample that declared no database exclusion');
   }
 
   // A report that names two splits. Every dev artifact said mini_dev_sqlite at the top

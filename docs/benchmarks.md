@@ -23324,3 +23324,40 @@ Pool arithmetic explains the residue: the 9-candidate pool held a correct statem
 prize is a stronger aggregator (the `askdata-shape` alignment linker, still un-dispatched) rather
 than more candidates. Cost of this arm: 9 calls/case × 346, within the authorised envelope. No
 SOTA claim; the leaderboard numbers are untouched.
+
+#### Readout (run 46822714694, artifact `eval/baseline/opensearch-askdata-parity.json`)
+
+The second pre-registered full-loaded arm, `askdata-shape` (the five-variant schema-alignment
+linker, 8.29 calls/case), ran on the same locked 346-question coordinate. Its cases are
+question-for-question identical to the baseline (set diff 0), `baseFingerprint 170d0beaa768594b`
+matches, and the score was recomputed with this repository's own oracle and judge over the
+competitor's recorded predictions (no model call, rule 15).
+
+| arm | EX on 346 | ceiling (pool-contained) | aggregation conversion | paired vs competitor | p | MDE |
+| --- | --- | --- | --- | --- | --- | --- |
+| competitor OpenSearch-SQL (loaded) | 67.05% (232/346) | — | — | — | — | — |
+| ours `metadata+evidence` (zero mechanisms) | 58.38% | — | — | −8.67pp | 0.0004 | 6.77pp |
+| ours `select-mixed-rule-spread3` (9-candidate + vote) | 61.56% (213/346) | 69.9% (242/346) | 88.0% | −5.49pp | 0.0226 | 6.43pp |
+| ours `askdata-shape` (5-variant alignment linker) | **58.96% (204/346)** | **63.0% (218/346)** | **93.6%** | **−8.09pp** | 0.0009 | 6.68pp |
+
+**The pre-registered third row applies: this is a resolved-size negative.** The "strong" alignment
+linker scored *below* both the competitor (−8.09pp, p=0.0009, |delta|>MDE) and the cheaper
+weak-aggregator arm from round 249 (−5.49pp). It is not adopted.
+
+The mechanism decomposition is the finding, not just the sign. `askdata-shape`'s aggregator is
+genuinely better — it converted 93.6% of pool-contained answers (204/218) against `spread3`'s 88.0%
+(213/242) — but its five-variant linker **narrowed the candidate pool** from 69.9% to 63.0% ceiling
+(242→218 questions with a correct statement). The 24-question ceiling loss outweighs the conversion
+gain, so the net is negative. This corrects round 249's working hypothesis: the bottleneck is not
+the aggregator alone but the *joint* of a deep pool and a strong aggregator; strengthening one while
+shrinking the other is a net loss. It also matches this repository's own AskData audit: the linker
+that reproduces the paper's shape reproduces the linking recall but not the score, because the
+paper's score lives in eight retrieved demonstrations and template fusion that the paper does not
+publish — and a precision-leaning field union here cuts recall below the wide pool.
+
+Practical conclusion: the cheapest arm that reached the best *mechanism-family* score is
+`select-mixed-rule-spread3` (61.56%, −5.49pp, 9 calls), not the linker. Both full-loaded arms are now
+measured; neither closes the 5.49pp gap to the competitor's lower bound at this sample size. The
+residual is generation/demonstrations/backbone, stated as a negative with its artifact — not an
+unread mechanism and not a SOTA claim. No leaderboard number moved. Cost of this arm: 8.29 calls ×
+346, within the authorised envelope. The competitor was not re-dispatched (rule 15).
