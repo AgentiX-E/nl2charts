@@ -418,6 +418,8 @@ export async function entryGenerate(
   }
 }
 
-void entryGenerate(process.argv[1], import.meta.url, (line) => process.stdout.write(`${line}\n`)).then((code) => {
+void entryGenerate(process.argv[1], import.meta.url, (line) => process.stdout.write(`${line}\n`), {
+  argv: process.argv.slice(2),
+}).then((code) => {
   applyExitCode(code, process);
 });

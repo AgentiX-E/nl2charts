@@ -374,3 +374,31 @@ describe('generation command — remaining guards', () => {
     }
   });
 });
+
+import { execFileSync } from 'node:child_process';
+
+describe('generate CLI wiring', () => {
+  it('passes process.argv to the entry: a live command reaches the key check, not the parser', () => {
+    // Regression guard for round 251: the top-level call originally omitted `argv: process.argv.slice(2)`,
+    // so a real dispatch parsed an empty argv and died with "needs --artifact" before doing any work.
+    // With no key in the environment the command must instead reach the no-key refusal.
+    let out = '';
+    try {
+      execFileSync(
+        'node',
+        ['--import', 'tsx', 'eval/text2vis/generate.ts', '--artifact', '/tmp/gen-argwiring.json', '--limit', '1'],
+        {
+          cwd: resolve('.'),
+          env: { ...process.env, LLM_API_KEY: '', DEEPSEEK_API_KEY: '' },
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        },
+      );
+    } catch (error) {
+      const failure = error as { stdout?: string; stderr?: string };
+      out = `${failure.stdout ?? ''}\n${failure.stderr ?? ''}`;
+    }
+    expect(out).toContain('no key');
+    expect(out).not.toContain('needs --artifact');
+  });
+});
