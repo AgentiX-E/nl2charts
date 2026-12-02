@@ -2,7 +2,7 @@
   "note": "Per-file eval coverage. Enforced by tools/check-eval-coverage.mjs: a number may rise freely and may only fall with an explicit, reviewed edit. `target` is the standard every file must reach before eval/ joins the main gate.",
   "target": 95,
   "tolerancePp": 0.2,
-  "measuredAt": "2026-11-29",
+  "measuredAt": "2026-12-02",
   "totals": {
     "lines": 99.63,
     "statements": 99.63,
@@ -146,7 +146,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 98.27
+      "branches": 98.3
     },
     "eval/bird/conditions.ts": {
       "lines": 99.39,
@@ -620,7 +620,7 @@
       "lines": 99.17,
       "statements": 99.17,
       "functions": 100,
-      "branches": 95.93
+      "branches": 95.96
     },
     "eval/competitors/predictions.ts": {
       "lines": 100,
@@ -850,6 +850,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/text2vis/generate.ts": {
+      "lines": 96.23,
+      "statements": 96.23,
+      "functions": 100,
+      "branches": 95.19
+    },
     "eval/text2vis/judge-cache.ts": {
       "lines": 100,
       "statements": 100,
@@ -880,11 +886,17 @@
       "functions": 100,
       "branches": 99.45
     },
+    "eval/text2vis/render-generated.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 96.07
+    },
     "eval/text2vis/render.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 95.96
+      "branches": 97.5
     },
     "eval/text2vis/repair.ts": {
       "lines": 100,
@@ -958,5 +970,43 @@
       "functions": 100,
       "branches": 97.22
     }
-  }
+  },
+  "regressions": [
+    {
+      "at": "2026-12-02",
+      "reason": "round 251: generation CLI entry added (load/provider seams); ratio dips but all four dimensions remain >=95% (96.23/96.23/100/95.19), absolute covered lines rose. New render-generated.ts recorded at 100/100/100/100.",
+      "drops": [
+        {
+          "file": "eval/text2vis/generate.ts",
+          "dimension": "lines",
+          "before": 98.59,
+          "after": 96.23
+        },
+        {
+          "file": "eval/text2vis/generate.ts",
+          "dimension": "statements",
+          "before": 98.59,
+          "after": 96.23
+        },
+        {
+          "file": "eval/text2vis/generate.ts",
+          "dimension": "branches",
+          "before": 98.24,
+          "after": 95.19
+        }
+      ]
+    },
+    {
+      "at": "2026-12-02",
+      "reason": "round 251: render-generated CLI entry added with real-worker test; render-generated.ts recorded at 100/100/100/96.07.",
+      "drops": [
+        {
+          "file": "eval/text2vis/render-generated.ts",
+          "dimension": "branches",
+          "before": 100,
+          "after": 96.07
+        }
+      ]
+    }
+  ]
 }

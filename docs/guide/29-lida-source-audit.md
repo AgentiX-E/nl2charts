@@ -45,6 +45,12 @@ takes a non-empty tuple type `[number, ...number[]]` (`judge.ts:764`) so an empt
 its own comment records that this was a defect removed from two report fields. No new confirmed
 instance exists, so none is invented.
 
+> **Revision (round 251).** The "zero LLM" landing gate applied below was a Text2SQL cost rule
+> carried into a Text2Viz path that standing rule 16 explicitly opens to models. Round 251 shipped
+> the generation mechanism this audit declined to land, behind a static allowlist: see
+> [guide 39](39-generation-arm.md). The five-mechanism three-state table below still describes the
+> other components accurately; only the blanket refusal of the generation arm is revised.
+
 ## What this establishes
 
 Reading the source removes the last "we have not read the Text2Viz leader" excuse without changing

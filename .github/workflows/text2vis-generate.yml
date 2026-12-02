@@ -1,0 +1,140 @@
+name: text2vis-generate
+
+# The generation arm, from a question and a result set to a graded figure (round 251).
+#
+# This is the mechanism r234 refused under a "zero LLM" gate that standing instruction 16 authorises:
+# LIDA asks a model for a complete plotting program and runs it. Three steps, one dispatch, each with
+# a distinct cost and a distinct failure:
+#
+# 1. generate (DEEPSEEK_API_KEY, text): one program per row, behind a static allowlist;
+# 2. render-generated (no model): the programs run in `render_worker.py`, skips become failures so the
+#    judge's `rendered + failed` scope stays aligned;
+# 3. judge (ZHIPU_API_KEY, vision): the same grader, same rows, same decode as the advisor pair.
+#
+# Dispatch-only and never on `push`: it spends a text call per row and a vision call per drawn figure,
+# and a number is a record, not a test. The competitor is not re-run — only our arm is graded here,
+# and the readout pairs it against the committed LIDA/advisor verdicts on the same 100-row window.
+#
+# Like `text2vis-judge.yml`, the iteration instrument grades on `glm-4.6v` with decode off: a paired
+# delta within row, never a floor. `--limit` matches the generation window so the judge's partial
+# scope pairs exactly the rows the arm drew.
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Generate and grade only the first N scored rows (0 = all)'
+        required: true
+        default: '100'
+        type: string
+      concurrency:
+        description: 'Calls in flight for generation (chat tier)'
+        required: true
+        default: '6'
+        type: string
+      judge_concurrency:
+        description: 'Calls in flight for the vision grader'
+        required: true
+        default: '6'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: text2vis-generate
+  cancel-in-progress: false
+
+jobs:
+  arm:
+    name: generate, render, and grade one arm
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      LLM_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      LLM_BASE_URL: https://api.deepseek.com
+      LLM_MODEL: deepseek-chat
+      VISION_KEY: ${{ secrets.ZHIPU_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the renderer's one dependency
+        run: python3 -m pip install --quiet 'matplotlib==3.10.8'
+
+      - name: Cache the corpus
+        uses: actions/cache@v4
+        with:
+          path: eval/.cache/text2vis/*.csv
+          key: text2vis-corpus-v1
+
+      # One program per row. `--limit` is applied before the ask, so the artifact's ids are exactly
+      # the first N scored rows — the same population `chartJobs` rebuilds for the judge.
+      - name: Generate one plotting program per row
+        run: |
+          LIMIT=""
+          if [ "${{ inputs.limit }}" != "0" ]; then LIMIT="--limit ${{ inputs.limit }}"; fi
+          pnpm bench:text2vis:generate --artifact eval/out/text2vis-generate.json $LIMIT
+
+      - name: Render the generated programs
+        run: pnpm bench:text2vis:render:generated --generation eval/out/text2vis-generate.json --artifact eval/out/text2vis-render-generated.json --out eval/.cache/text2vis/png-generated
+
+      # The judge needs the corpus to rebuild the job space, so score it in this run. The render
+      # artifact's rendered+failed equals the generation window; `--limit` the same N selects that
+      # prefix, and a skip (booked as a failure) is subtracted, not silently dropped.
+      - name: Score the corpus for the job space
+        run: pnpm bench:text2vis:profile --artifact eval/out/text2vis-profile.json
+
+      - name: Name the figures this run grades
+        id: figures
+        run: echo "digest=$(sha256sum eval/.cache/text2vis/*.csv 2>/dev/null | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep answers already paid for
+        uses: actions/cache@v4
+        with:
+          path: eval/.cache/judge
+          key: text2vis-judge-glm-4.6v-off-${{ steps.figures.outputs.digest }}-${{ hashFiles('eval/text2vis/judge.ts', 'eval/text2vis/render.ts', 'eval/text2vis/generate.ts', 'eval/text2vis/render-generated.ts', '.github/workflows/text2vis-generate.yml') }}
+          restore-keys: |
+            text2vis-judge-glm-4.6v-off-${{ steps.figures.outputs.digest }}-
+
+      - name: Ask the endpoint to place four colours
+        env:
+          LLM_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+          LLM_MODEL: glm-4.6v
+          LLM_BASE_URL: https://open.bigmodel.cn/api/paas/v4
+        run: pnpm bench:text2vis:judge --probe-only
+
+      - name: Grade the generated figures
+        env:
+          LLM_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+          LLM_MODEL: glm-4.6v
+          LLM_BASE_URL: https://open.bigmodel.cn/api/paas/v4
+        run: |
+          LIMIT=""
+          if [ "${{ inputs.limit }}" != "0" ]; then LIMIT="--limit ${{ inputs.limit }}"; fi
+          pnpm bench:text2vis:judge \
+            --render eval/out/text2vis-render-generated.json \
+            --png eval/.cache/text2vis/png-generated \
+            --artifact eval/out/text2vis-judge-generated.json \
+            --concurrency "${{ inputs.judge_concurrency }}" \
+            --think off $LIMIT
+
+      - name: Upload the reading
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: text2vis-generate
+          path: |
+            eval/out/text2vis-generate.json
+            eval/out/text2vis-render-generated.json
+            eval/out/text2vis-judge-generated.json
+            eval/out/text2vis-profile.json
+          if-no-files-found: warn
+          retention-days: 30

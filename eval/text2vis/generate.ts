@@ -1,0 +1,423 @@
+/**
+ * The generation arm: a model writes the plotting program, not us (round 251).
+ *
+ * LIDA's `VizGenerator` (pinned at `d892e20`, MIT, training-free) sends a dataset summary and a goal
+ * to a text model and asks for a *complete Python program*, scaffolded from a template; its
+ * `ChartExecutor` then runs that program with `exec` and saves the figure. Up to r250 this repository
+ * had no such arm — it always chose a mark and compiled its own `ChartIR` to matplotlib — so the
+ * generation half of the 49pp gap to Step-NL2VIS was never priced. Standing instruction 16 authorises
+ * an LLM/Agent arm for Text2Viz, and instruction 1 asks us to reproduce a leading competitor's
+ * mechanism. This file is that mechanism, minus the risk.
+ *
+ * ## Why there is an allowlist and LIDA has none
+ *
+ * LIDA calls `exec(code)` on raw model output. That is acceptable inside its notebook demo and not
+ * acceptable on a runner that holds an organisation's keys. Here the model's program crosses a static
+ * allowlist before it ever reaches `render_worker.py`, which itself uses `exec` but on code this
+ * repository emitted. The allowlist is deliberately small — matplotlib, pandas, numpy and the literal
+ * plot calls — because the corpus asks for bars, lines, scatters and pies, and nothing in it needs
+ * `os`, `sys`, `socket`, `open`, `eval`, `exec`, `__import__` or a dunder chain. A refusal is returned
+ * as data with a reason; it never throws, so one hostile row cannot take the reading down.
+ *
+ * ## What this file is not
+ *
+ * It does not call a model and does not run Python. It builds the two messages, reads the reply,
+ * and guards the code. The call is made by the workflow (`text2vis-generate.yml`, paid, dispatch-only)
+ * and the run by the existing `render_worker.py`. Keeping the three apart is what lets every one of
+ * them be tested without a key, and lets the default zero-model path stay byte-for-byte unchanged.
+ */
+import { applyExitCode } from './dataset.js';
+
+/** The two messages sent for one row, in the shape every provider in this repository takes. */
+export interface GenerationPrompt {
+  readonly system: string;
+  readonly user: string;
+}
+
+/**
+ * The system turn. It mirrors LIDA's system prompt in shape — a skilled assistant, a plan first,
+ * best practices, correct fields — but is rewritten so it names the one library this runner can
+ * execute and the one exit the renderer watches for (`plt.show()`).
+ */
+export const GENERATION_SYSTEM = [
+  'You are a skilled data analyst who writes correct matplotlib code.',
+  'Write a brief plan, then a complete Python program that answers the question from the given data.',
+  'Use only fields that appear in the data. Choose the chart type that best answers the question.',
+  'Apply the correct transformation and encoding, and label the axes so the figure is legible.',
+  'Return a FULL Python program enclosed in ```python fences, starting with an import statement.',
+  'The program must end with plt.show(). Do not add any explanation after the code.',
+].join('\n');
+
+/** The modules a generated program may import. Everything else is refused before `exec`. */
+export const ALLOWED_IMPORTS: readonly string[] = [
+  'matplotlib',
+  'matplotlib.pyplot',
+  'pandas',
+  'numpy',
+];
+
+/** Bare names whose presence anywhere in the source is a refusal, with the reason each one earns. */
+const FORBIDDEN_NAMES: readonly (readonly [RegExp, string])[] = [
+  [/\b__import__\b/, 'dynamic import __import__ is not allowed'],
+  [/\beval\s*\(/, 'eval() is not allowed'],
+  [/\bexec\s*\(/, 'exec() is not allowed'],
+  [/\bopen\s*\(/, 'open() is not allowed'],
+  [/\bcompile\s*\(/, 'compile() is not allowed'],
+  [/\b__\w+__\b/, 'dunder attribute access is not allowed'],
+  [/\b(?:os|sys|subprocess|socket|requests|urllib|shutil|pathlib|pickle|ctypes)\b/, 'a system or network module is not allowed'],
+];
+
+/**
+ * Build the two messages for one row.
+ *
+ * `question` and `data` are embedded verbatim: the model has to answer *this* question over *this*
+ * result set, and any summarisation here would be a second, unaudited transformation. The system turn
+ * is a constant so a provider's prefix cache can discount all 94 rows of a paired run.
+ */
+export function buildGenerationPrompt(question: string, data: string): GenerationPrompt {
+  return {
+    system: GENERATION_SYSTEM,
+    user: [
+      'Question:',
+      question,
+      '',
+      'Data (CSV, first row is the header):',
+      data,
+    ].join('\n'),
+  };
+}
+
+/** A code block, extracted with its fence removed and no surrounding prose. */
+export function readGeneratedCode(reply: string): string | undefined {
+  const fenced = /```(?:python|py)?\s*\n([\s\S]*?)```/i.exec(reply);
+  const body = fenced === null ? reply : fenced[1] as string;
+  const importAt = body.search(/^\s*(?:import|from)\s/m);
+  // The slice always starts with the import the search just found, so it cannot be empty; a
+  // trailing `|| undefined` here would be a branch no reply reaches.
+  if (importAt === -1) return undefined;
+  return body.slice(importAt).replace(/\s+$/, '');
+}
+
+export interface AllowlistVerdict {
+  readonly ok: boolean;
+  readonly reason?: string;
+}
+
+/**
+ * The static guard. Pure and synchronous: it reads the source, never runs it.
+ *
+ * Order matters. A missing `plt.show()` is checked last so a program that both imports `os` and
+ * never shows is reported for the dangerous import first — the reason a reader needs is the one
+ * that would have stopped the program, not the one that would only have produced no picture.
+ */
+export function staticAllowlist(code: string): AllowlistVerdict {
+  for (const pattern of FORBIDDEN_NAMES) {
+    if (pattern[0].test(code)) return { ok: false, reason: pattern[1] };
+  }
+  for (const line of code.split('\n')) {
+    const match = /^\s*(?:import|from)\s+([A-Za-z_][\w.]*)/.exec(line);
+    if (match === null) continue;
+    const module = match[1] as string;
+    if (!ALLOWED_IMPORTS.some((allowed) => module === allowed || module.startsWith(`${allowed}.`))) {
+      return { ok: false, reason: `import of ${module} is not allowed` };
+    }
+  }
+  if (!/\bplt\.show\s*\(/.test(code)) {
+    return { ok: false, reason: 'the program never calls plt.show(), so the renderer would save nothing' };
+  }
+  return { ok: true };
+}
+
+export interface GeneratedCode {
+  readonly kind: 'code';
+  readonly code: string;
+}
+
+export interface GeneratedSkip {
+  readonly kind: 'skip';
+  readonly reason: string;
+}
+
+export type GenerationVerdict = GeneratedCode | GeneratedSkip;
+
+/**
+ * Turn one model reply into one row's verdict.
+ *
+ * Unreadable and refused replies are skips, not exceptions: a paired run grades the rows that drew,
+ * and publishes the skips beside them so a reader can see what the arm failed to produce. This is the
+ * same "a failure is a line of the report" rule the renderer applies to a Python exception.
+ */
+export function classifyGeneration(reply: string): GenerationVerdict {
+  const code = readGeneratedCode(reply);
+  if (code === undefined) return { kind: 'skip', reason: 'unreadable: no import-led program in the reply' };
+  const verdict = staticAllowlist(code);
+  if (!verdict.ok) return { kind: 'skip', reason: verdict.reason as string };
+  return { kind: 'code', code };
+}
+
+/** One row's generation, as the artifact records it. */
+export interface GeneratedRow {
+  readonly id: string;
+  readonly question: string;
+  readonly label: string;
+  readonly verdict: GenerationVerdict;
+  /** A provider whose reply was cut is a truncated answer, not a program; the run refuses to publish. */
+  readonly truncated: boolean;
+}
+
+/** The artifact a generation dispatch writes, and the readout recomputes. */
+export interface GenerationReport {
+  readonly kind: 'text2vis-generation-arm';
+  readonly model: string;
+  readonly window: string;
+  readonly rows: readonly GeneratedRow[];
+  readonly usage: {
+    readonly calls: number;
+    readonly promptTokens: number;
+    readonly completionTokens: number;
+  };
+}
+
+/** Bounded parallelism, identical to `llm.ts:pool` — two copies would be two wall clocks. */
+export async function pool<T, R>(items: readonly T[], limit: number, worker: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const runners = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
+    for (;;) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= items.length) return;
+      results[index] = await worker(items[index] as T);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
+/**
+ * Ask the model for one program per row. The provider is injected so the whole arm runs against a
+ * `createReplayProvider` in CI and against an HTTP provider on the runner — the same code, no mock.
+ *
+ * A call that throws is a skip with the reason, never a crash: one unreachable row cannot take the
+ * reading down. A `length` finish reason is marked truncated and the caller refuses to publish,
+ * because a cut program is not a program (the same rule the choice arm learned at 96 tokens).
+ */
+export async function generateArm(
+  provider: {
+    readonly model: string;
+    complete(request: {
+      messages: readonly { readonly role: 'system' | 'user'; readonly content: string }[];
+      maxTokens?: number;
+      temperature?: number;
+    }): Promise<{
+      text: string;
+      finishReason?: string;
+      usage?: { promptTokens?: number; completionTokens?: number };
+    }>;
+  },
+  rows: readonly { readonly id: string; readonly question: string; readonly label: string; readonly data: string }[],
+  options: { readonly concurrency?: number; readonly maxTokens?: number } = {},
+): Promise<GenerationReport> {
+  const concurrency = options.concurrency ?? 6;
+  let promptTokens = 0;
+  let completionTokens = 0;
+  let calls = 0;
+  const generated = await pool(rows, concurrency, async (row) => {
+    const prompt = buildGenerationPrompt(row.question, row.data);
+    const messages: readonly { readonly role: 'system' | 'user'; readonly content: string }[] = [
+      { role: 'system', content: prompt.system },
+      { role: 'user', content: prompt.user },
+    ];
+    calls += 1;
+    let reply;
+    try {
+      reply = await provider.complete({
+        messages,
+        ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
+        temperature: 0,
+      });
+    } catch {
+      return { id: row.id, question: row.question, label: row.label, verdict: { kind: 'skip' as const, reason: 'call failed' }, truncated: false };
+    }
+    promptTokens += reply.usage?.promptTokens ?? 0;
+    completionTokens += reply.usage?.completionTokens ?? 0;
+    const truncated = reply.finishReason === 'length';
+    const verdict = truncated
+      ? ({ kind: 'skip' as const, reason: 'truncated: reply cut at the token cap' } as GenerationVerdict)
+      : classifyGeneration(reply.text);
+    return { id: row.id, question: row.question, label: row.label, verdict, truncated };
+  });
+  return {
+    kind: 'text2vis-generation-arm',
+    model: provider.model,
+    window: `first ${String(rows.length)} questions`,
+    rows: generated,
+    usage: { calls, promptTokens, completionTokens },
+  };
+}
+
+/** The shape assertion the readout and the workflow both run before trusting an artifact. */
+export function assertGenerationReport(report: GenerationReport): void {
+  if (report.kind !== 'text2vis-generation-arm') throw new Error('generation: not a generation report');
+  if (report.rows.length === 0) throw new Error('generation: an empty arm is not a reading');
+  const ids = new Set(report.rows.map((row) => row.id));
+  if (ids.size !== report.rows.length) throw new Error('generation: duplicate row ids');
+  for (const row of report.rows) {
+    if (row.verdict.kind === 'code' && !staticAllowlist(row.verdict.code).ok) {
+      throw new Error(`generation: row ${row.id} kept code the allowlist refuses`);
+    }
+  }
+}
+
+/** What a generation arm paid, in rows that drew and rows that were skipped. */
+export function summarizeGeneration(report: GenerationReport): {
+  readonly total: number;
+  readonly coded: number;
+  readonly skipped: number;
+  readonly truncated: number;
+} {
+  return {
+    total: report.rows.length,
+    coded: report.rows.filter((row) => row.verdict.kind === 'code').length,
+    skipped: report.rows.filter((row) => row.verdict.kind === 'skip').length,
+    truncated: report.rows.filter((row) => row.truncated).length,
+  };
+}
+
+/** Args for the generation command. `--limit` bounds a paired smoke run to a scored prefix. */
+export interface GenerateArgs {
+  readonly artifact: string;
+  readonly limit?: number;
+}
+
+export function parseGenerateArgs(argv: readonly string[]): GenerateArgs {
+  let artifact: string | undefined;
+  let limit: number | undefined;
+  for (let index = 0; index < argv.length; index += 1) {
+    const flag = argv[index] as string;
+    if (flag === '--artifact' || flag === '--limit') {
+      const value = argv[index + 1];
+      if (value === undefined || value.startsWith('--')) throw new Error(`${flag} needs a value`);
+      if (flag === '--artifact') artifact = value;
+      else {
+        const n = Number(value);
+        if (!Number.isInteger(n) || n < 0) throw new Error(`--limit needs a non-negative integer, got ${value}`);
+        limit = n;
+      }
+      index += 1;
+      continue;
+    }
+    throw new Error(`unknown argument ${flag}: generation takes --artifact <path> [--limit <n>]`);
+  }
+  if (artifact === undefined) throw new Error('generation needs --artifact <path>');
+  return { artifact, ...(limit === undefined ? {} : { limit }) };
+}
+
+export interface GenerationRowInput {
+  readonly id: string;
+  readonly question: string;
+  readonly label: string;
+  readonly data: string;
+}
+
+export interface GenerateEntryOptions {
+  readonly argv?: readonly string[];
+  readonly env?: Record<string, string | undefined>;
+  /** Scored rows; injected in tests. */
+  readonly rows?: readonly GenerationRowInput[];
+  /** Provider; injected in tests with a replay provider. */
+  readonly provider?: Parameters<typeof generateArm>[0];
+}
+
+/**
+ * Map a parsed corpus to the scored rows the arm asks, dropping labels the caller's family test
+ * refuses. `isScored` is injected rather than importing `rule.ts`, so this module stays a pure leaf
+ * and the family rule — which is the corpus's, not the generation arm's — is named at the call site.
+ */
+export function scoredGenerationRows(
+  corpus: {
+    readonly rows: readonly { readonly prompt: string; readonly chartType: string; readonly raw: Record<string, string | undefined> }[];
+  },
+  isScored: (label: string) => boolean,
+): readonly GenerationRowInput[] {
+  return corpus.rows
+    .filter((row) => isScored(row.chartType))
+    .map((row, index) => ({
+      id: String(index),
+      question: row.prompt,
+      label: row.chartType,
+      data: row.raw['Table Data'] ?? '',
+    }));
+}
+
+/**
+ * The provider a dispatch builds from its environment. Kept separate so the no-key refusal and the
+ * endpoint defaults are testable without a real key — a test never reaches a network here.
+ */
+export function buildGenerationProvider(
+  env: Record<string, string | undefined>,
+  createHttpProvider: (options: { baseUrl: string; apiKey: string; model: string }) => Parameters<typeof generateArm>[0],
+): Parameters<typeof generateArm>[0] {
+  const key = env.LLM_API_KEY ?? env.DEEPSEEK_API_KEY;
+  if (key === undefined || key === '') {
+    throw new Error('text2vis generate: no key. Set LLM_API_KEY or DEEPSEEK_API_KEY in the environment, never in the repository');
+  }
+  return createHttpProvider({
+    baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com',
+    apiKey: key,
+    model: env.LLM_MODEL ?? 'deepseek-chat',
+  });
+}
+
+/**
+ * The generation command. Writes one generation artifact; rendering and grading are separate steps
+ * so each can be run and priced on its own. A dispatch without a key is refused before any work.
+ */
+export async function entryGenerate(
+  argv1: string | undefined,
+  moduleUrl: string,
+  log: (line: string) => void,
+  options: GenerateEntryOptions = {},
+): Promise<number | undefined> {
+  if (argv1 === undefined) return undefined;
+  const { isEntry } = await import('./dataset.js');
+  if (!isEntry(argv1, moduleUrl)) return undefined;
+  try {
+    const args = parseGenerateArgs(options.argv ?? []);
+    const env = options.env ?? process.env;
+    let rows = options.rows;
+    if (rows === undefined) {
+      const { loadText2Vis } = await import('./dataset.js');
+      const { familyOfLabel } = await import('./rule.js');
+      const { corpus, source, path } = await loadText2Vis();
+      log(`text2vis generate: ${source} ${path}`);
+      rows = scoredGenerationRows(corpus, (label) => familyOfLabel(label) !== undefined);
+    }
+    const selected = args.limit === undefined ? rows : rows.slice(0, args.limit);
+    let provider = options.provider;
+    if (provider === undefined) {
+      const { createHttpProvider } = await import('@agentix-e/nl2charts-ai');
+      provider = buildGenerationProvider(env, createHttpProvider);
+    }
+    const report = await generateArm(provider as Parameters<typeof generateArm>[0], selected);
+    assertGenerationReport(report);
+    const summary = summarizeGeneration(report);
+    if (summary.truncated > 0) {
+      throw new Error(`text2vis generate: ${String(summary.truncated)} replies were cut at the token cap; refusing to publish a partial program`);
+    }
+    const { mkdir, writeFile, rename } = await import('node:fs/promises');
+    const { dirname } = await import('node:path');
+    await mkdir(dirname(args.artifact), { recursive: true });
+    await writeFile(`${args.artifact}.part`, `${JSON.stringify(report, null, 2)}\n`);
+    await rename(`${args.artifact}.part`, args.artifact);
+    log(`text2vis generate: ${JSON.stringify(summary)} → ${args.artifact}`);
+    return 0;
+  } catch (error) {
+    log(`text2vis generate: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
+}
+
+void entryGenerate(process.argv[1], import.meta.url, (line) => process.stdout.write(`${line}\n`)).then((code) => {
+  applyExitCode(code, process);
+});
