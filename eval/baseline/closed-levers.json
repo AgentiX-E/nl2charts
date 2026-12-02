@@ -63,7 +63,7 @@
       "domain": "text2sql",
       "verdict": "closed",
       "evidence": "guide 27 source audit; eval/baseline/opensearch-sql-minidev.json",
-      "reason": "All five named OpenSearch-SQL mechanisms are ported or priced here. Its same-model 8.67pp edge (p=0.0004) is a generation/retrieval + backbone-cost decision, not an unread mechanism. Do not re-run for a number already held (rule 15)."
+      "reason": "Round 249 corrected the reading that closed this lever. The original 8.67pp same-model gap (46585379630) paired their loaded 8-node pipeline against our metadata+evidence weak arm — zero mechanisms on our side — so it could not support 'mechanisms exhausted' (tools/audit-arm-parity.mjs, guide 37). A fair re-reading on the same locked 346 questions (dispatch 46815380900, eval/baseline/opensearch-arm-parity.json) put our 9-candidate pool + result-set vote arm at 61.56% vs their 67.05%: the gap shrank 3.18pp to 5.49pp when the mechanisms were actually installed, and the residual sits inside this run's 6.43pp MDE (significant sign, unresolved size). The pool held a correct answer on 242/346 (69.9% ceiling) with 88% aggregation conversion, so the remaining lever is the strong aggregator (askdata-shape alignment linker, still un-dispatched), not more candidates. The competitor is not re-dispatched (rule 15); the mechanism verdict is now evidence-backed rather than assumed."
     },
     {
       "id": "optional-advisor-parity",

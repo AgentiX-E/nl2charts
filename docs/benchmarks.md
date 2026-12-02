@@ -23299,3 +23299,28 @@ A reading is reportable only if its own artifact passes the alignment guard (sam
 `753fe1ea7653e21c`) and the 26-question tail is named. No number is claimed before the dispatch
 returns. Cost: ~¥46 for both arms at 346 questions (17 calls/case, deepseek-chat, 1.5× safety),
 inside the authorised ¥80–150 envelope.
+
+#### Readout (run 46815380900, artifact `eval/baseline/opensearch-arm-parity.json`)
+
+The dispatch ran one arm, `select-mixed-rule-spread3` (9 candidates, result-set grouping, `shortest`
+free rule), on the locked 346-question coordinate. Its own cases are question-for-question identical
+to the baseline's 346 ids (set diff 0), `baseFingerprint 170d0beaa768594b` matches, and the score
+was recomputed with this repository's own `oracle.py` and `judgeOfficial` over the competitor's
+recorded predictions (`tools`: `eval/competitors/score.ts`, no model call). Result:
+
+| arm | EX on the same 346 | paired vs competitor | p | MDE |
+| --- | --- | --- | --- | --- |
+| competitor OpenSearch-SQL (loaded) | 67.05% (232/346) | — | — | — |
+| ours `metadata+evidence` (original baseline, zero mechanisms) | 58.38% | −8.67pp | 0.0004 | 6.77pp |
+| ours `select-mixed-rule-spread3` (9-candidate pool + vote) | **61.56% (213/346)** | **−5.49pp** | 0.0226 | 6.43pp |
+
+The pre-registered row that applies: **the gap shrank 3.18pp when the mechanisms were actually
+installed** — the user's objection was correct, the earlier "mechanisms exhausted" conclusion was
+drawn from a weak arm. The residual 5.49pp is inside this run's 6.43pp MDE (`resolves: false`,
+`needed: 1850`): the sign is significant (p=0.0226) but the size is not resolved at 346 questions.
+Pool arithmetic explains the residue: the 9-candidate pool held a correct statement on 242/346
+(69.9% ceiling, close to the competitor's 67.05%) while the result-set aggregator returned 213
+(88% conversion) — the same weak-aggregator pattern the depth ledger predicted. The remaining
+prize is a stronger aggregator (the `askdata-shape` alignment linker, still un-dispatched) rather
+than more candidates. Cost of this arm: 9 calls/case × 346, within the authorised envelope. No
+SOTA claim; the leaderboard numbers are untouched.
