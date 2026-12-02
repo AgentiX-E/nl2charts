@@ -49,11 +49,32 @@ export const GENERATION_SYSTEM = [
 ].join('\n');
 
 /** The modules a generated program may import. Everything else is refused before `exec`. */
+/**
+ * Third-party Python modules a generated program may import that are NOT in the worker's base
+ * interpreter and must be pip-installed on the runner. `io`/`csv`/`itertools`/`math`/`statistics`/
+ * `collections`/`datetime` are stdlib and need no install. Kept beside the allowlist so a widened
+ * module list and the runner's install step cannot drift — round 251 widened neither but the runner
+ * installed only matplotlib, dropping 23 valid programs for a missing pandas.
+ */
+export const RUNTIME_PYTHON_MODULES: readonly string[] = ['matplotlib', 'pandas', 'numpy', 'scipy'];
+
 export const ALLOWED_IMPORTS: readonly string[] = [
   'matplotlib',
   'matplotlib.pyplot',
   'pandas',
   'numpy',
+  // In-memory data helpers LIDA's own generator uses to parse the embedded CSV and to shape the
+  // frame before plotting. Round 251's narrower list silently skipped a third of the corpus. These
+  // modules have no file or network surface when used as below; the dangerous members of `io` are
+  // refused by name in FORBIDDEN_NAMES.
+  'io',
+  'csv',
+  'itertools',
+  'math',
+  'statistics',
+  'collections',
+  'datetime',
+  'scipy',
 ];
 
 /** Bare names whose presence anywhere in the source is a refusal, with the reason each one earns. */
@@ -65,6 +86,10 @@ const FORBIDDEN_NAMES: readonly (readonly [RegExp, string])[] = [
   [/\bcompile\s*\(/, 'compile() is not allowed'],
   [/\b__\w+__\b/, 'dunder attribute access is not allowed'],
   [/\b(?:os|sys|subprocess|socket|requests|urllib|shutil|pathlib|pickle|ctypes)\b/, 'a system or network module is not allowed'],
+  // `io` is allowed only as the in-memory StringIO/BytesIO helper. Its file-facing members would
+  // otherwise turn a widened module list into filesystem access, which is the one thing the
+  // allowlist exists to keep out.
+  [/\bio\s*\.\s*(?:open|FileIO|open_code)\b/, 'file IO through io is not allowed'],
 ];
 
 /**

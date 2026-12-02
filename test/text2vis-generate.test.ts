@@ -20,6 +20,7 @@ import {
   buildGenerationPrompt,
   classifyGeneration,
   generateArm,
+  RUNTIME_PYTHON_MODULES,
   readGeneratedCode,
   staticAllowlist,
   summarizeGeneration,
@@ -85,6 +86,15 @@ describe('staticAllowlist — the guard between model output and exec', () => {
     expect(ok('import pandas as pd\nimport numpy as np\nimport matplotlib.pyplot as plt\nplt.show()')).toBe(true);
   });
 
+  it('admits the in-memory data helpers LIDA itself uses to parse embedded CSV', () => {
+    // LIDA's own generator reads its embedded data with `pd.read_csv(io.StringIO(raw))` (see
+    // .github/competitors/lida-generate.py:54). Round 251's allowlist refused io/csv/itertools and
+    // silently skipped 32 of 100 rows for this reason — an engineering defect, not a LIDA gap.
+    expect(ok('import io\nimport pandas as pd\ndf = pd.read_csv(io.StringIO("a,b\\n1,2"))\nimport matplotlib.pyplot as plt\nplt.show()')).toBe(true);
+    expect(ok('import csv\nimport itertools\nimport matplotlib.pyplot as plt\nplt.show()')).toBe(true);
+    expect(ok('import scipy.stats\nimport matplotlib.pyplot as plt\nplt.show()')).toBe(true);
+  });
+
   const refused: readonly [string, string][] = [
     ['os import', 'import os\nplt.show()'],
     ['subprocess import', 'import subprocess\nsubprocess.run(["ls"])\nplt.show()'],
@@ -96,6 +106,10 @@ describe('staticAllowlist — the guard between model output and exec', () => {
     ['dunder access', 'import matplotlib.pyplot as plt\nplt.x = ().__class__.__bases__\nplt.show()'],
     ['dynamic import', '__import__("os")\nplt.show()'],
     ['no plt.show', 'import matplotlib.pyplot as plt\nplt.bar([1], [2])'],
+    // `io` is admitted only as the in-memory StringIO helper. File IO through it is still a refusal —
+    // widening the module list must not widen the sandbox to the filesystem.
+    ['io.open is file IO', 'import io\nio.open("/etc/passwd")\nimport matplotlib.pyplot as plt\nplt.show()'],
+    ['io.FileIO is file IO', 'import io\nio.FileIO("/etc/passwd")\nimport matplotlib.pyplot as plt\nplt.show()'],
   ];
   for (const [label, code] of refused) {
     it(`refuses ${label} with a named reason`, () => {
@@ -400,5 +414,24 @@ describe('generate CLI wiring', () => {
     }
     expect(out).toContain('no key');
     expect(out).not.toContain('needs --artifact');
+  });
+});
+
+describe('the runner installs every module the allowlist needs', () => {
+  it('the generate workflow pip-installs all non-stdlib modules a generated program may import', () => {
+    // Round 251's workflow installed only matplotlib while the allowlist admitted pandas/numpy:
+    // 23 of 63 valid programs failed on the runner with ModuleNotFoundError and rendered fine
+    // locally. The workflow text and the allowlist must come from the same list; this test is the
+    // seam that keeps a future widened import from silently dropping rows again.
+    const workflow = readFileSync(resolve('.', '.github/workflows/text2vis-generate.yml'), 'utf8');
+    const install = (workflow.match(/pip install[^\n]*/g) ?? []).join(' ');
+    for (const module of RUNTIME_PYTHON_MODULES) {
+      expect(install, `runner must install ${module}, which the allowlist admits`).toContain(module);
+    }
+    // And the judge coordinate must match the LIDA/advisor baseline (default decode), not r251's
+    // `--think off`, or the paired delta compares two different instruments. Check command lines
+    // only: the rationale comment legitimately quotes the old flag.
+    const commands = workflow.split('\n').filter((line) => !line.trimStart().startsWith('#')).join('\n');
+    expect(commands).not.toContain('--think off');
   });
 });

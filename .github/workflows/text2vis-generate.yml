@@ -15,9 +15,12 @@ name: text2vis-generate
 # and a number is a record, not a test. The competitor is not re-run — only our arm is graded here,
 # and the readout pairs it against the committed LIDA/advisor verdicts on the same 100-row window.
 #
-# Like `text2vis-judge.yml`, the iteration instrument grades on `glm-4.6v` with decode off: a paired
-# delta within row, never a floor. `--limit` matches the generation window so the judge's partial
-# scope pairs exactly the rows the arm drew.
+# Like `text2vis-judge.yml`, the iteration instrument grades on `glm-4.6v` at the endpoint's default
+# decode (the coordinate the LIDA/advisor baselines were taken at — r251 mistakenly wrote "decode
+# off" here and passed `--think off`, which put this arm on a different ruler). A paired delta within
+# row, never a floor. `--limit` matches the generation window so the judge's partial scope pairs
+# exactly the rows the arm drew. The cache key carries the decode mode so a coordinate change can
+# never reuse answers bought under the other one.
 
 on:
   workflow_dispatch:
@@ -66,8 +69,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install the renderer's one dependency
-        run: python3 -m pip install --quiet 'matplotlib==3.10.8'
+      # The generated programs are executed by render_worker.py, so every module the allowlist
+      # admits must be importable here. Round 251 installed only matplotlib: 23 of 63 valid programs
+      # imported pandas and failed on the runner while rendering fine locally — an engineering gap,
+      # not a LIDA result. Keep this list in sync with ALLOWED_IMPORTS in eval/text2vis/generate.ts.
+      - name: Install the modules generated programs may import
+        run: python3 -m pip install --quiet 'matplotlib==3.10.8' 'pandas==2.2.3' 'numpy==2.1.3' 'scipy==1.14.1'
 
       - name: Cache the corpus
         uses: actions/cache@v4
@@ -100,9 +107,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: eval/.cache/judge
-          key: text2vis-judge-glm-4.6v-off-${{ steps.figures.outputs.digest }}-${{ hashFiles('eval/text2vis/judge.ts', 'eval/text2vis/render.ts', 'eval/text2vis/generate.ts', 'eval/text2vis/render-generated.ts', '.github/workflows/text2vis-generate.yml') }}
+          key: text2vis-judge-glm-4.6v-default-${{ steps.figures.outputs.digest }}-${{ hashFiles('eval/text2vis/judge.ts', 'eval/text2vis/render.ts', 'eval/text2vis/generate.ts', 'eval/text2vis/render-generated.ts', '.github/workflows/text2vis-generate.yml') }}
           restore-keys: |
-            text2vis-judge-glm-4.6v-off-${{ steps.figures.outputs.digest }}-
+            text2vis-judge-glm-4.6v-default-${{ steps.figures.outputs.digest }}-
 
       - name: Ask the endpoint to place four colours
         env:
@@ -124,7 +131,7 @@ jobs:
             --png eval/.cache/text2vis/png-generated \
             --artifact eval/out/text2vis-judge-generated.json \
             --concurrency "${{ inputs.judge_concurrency }}" \
-            --think off $LIMIT
+            $LIMIT
 
       - name: Upload the reading
         if: always()

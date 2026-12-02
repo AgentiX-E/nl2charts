@@ -122,11 +122,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      # The vitest suite spawns eval/text2vis/render_worker.py, which imports matplotlib at module
-      # load. Without this the two real-worker tests fail with code 1 on the runner while every
-      # injected-seam test stays green — a gap a local gate:all with matplotlib on PATH hides.
-      - name: Install the renderer dependency
-        run: python3 -m pip install --quiet 'matplotlib==3.10.8'
+      # The vitest suite spawns two Python programs at test time: eval/text2vis/render_worker.py
+      # imports matplotlib, and the pinned OpenSearch-SQL model.py imports requests. Both are on a
+      # developer's machine but absent from a fresh runner, so these tests fail with code 1 there
+      # while every injected-seam test stays green — a gap a local gate:all hides.
+      - name: Install the Python dependencies the tests spawn
+        run: python3 -m pip install --quiet 'matplotlib==3.10.8' requests
       - run: pnpm install --frozen-lockfile
       - name: Typecheck
         run: pnpm typecheck

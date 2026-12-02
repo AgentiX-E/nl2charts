@@ -47,6 +47,13 @@ const ROOT = resolve(new URL('..', import.meta.url).pathname);
  */
 export const MUTABLE_STORES = ['eval/.cache/text2vis/llm-choices', 'eval/.cache/judge'];
 
+/**
+ * Python modules the vitest suite spawns a fresh interpreter to import. A coverage job must install
+ * all of them; a developer's machine has them, a runner does not. Kept here (not in prose) so the
+ * rule and the CI job are checked against the same list.
+ */
+export const SPAWNED_PYTHON_MODULES = ['matplotlib', 'requests'];
+
 /** Job names, in file order, with the line each one starts on. */
 export function jobsOf(lines) {
   const jobs = [];
@@ -392,21 +399,24 @@ export function check(yaml, file) {
         });
       }
     }
-    // Rule 7: the vitest suite spawns `render_worker.py`, which imports matplotlib at module load.
-    // A job that runs the whole coverage suite therefore needs that dependency installed, or the
-    // two real-worker tests fail with code 1 while every injected-seam test stays green — which is
-    // exactly how run 46885713366 went red on a local `gate:all` that had matplotlib on PATH. The
-    // benchmark workflows install it; this rule makes the unit-test job do the same rather than
-    // learning the gap from a CI failure after the push.
+    // Rule 7: the vitest suite spawns Python programs — `render_worker.py` imports matplotlib and
+    // the pinned OpenSearch-SQL `model.py` imports requests. A job running the whole coverage suite
+    // needs every such module installed, or those tests fail with code 1 on the runner while every
+    // injected-seam test stays green and a local gate:all (deps on PATH) is green. Runs 46885713366
+    // (matplotlib) and 46892738924 (requests) both went red this way; the rule keeps the list in one
+    // place so the next spawned dependency is added here, not learned from a failed push.
     const body = lines.slice(job.start, job.end).join('\n');
-    if (/pnpm test:coverage(?!\s*--self-test)/.test(body) && !/\bmatplotlib\b/.test(body)) {
-      const at = lines.findIndex((line, index) => index >= job.start && index < job.end && /pnpm test:coverage/.test(line));
-      issues.push({
-        file,
-        line: at + 1,
-        rule: 'missing-render-dependency',
-        message: `job "${job.name}" runs pnpm test:coverage, whose suite spawns render_worker.py (it imports matplotlib); install matplotlib in this job or the real-worker tests fail only on the runner`,
-      });
+    if (/pnpm test:coverage(?!\s*--self-test)/.test(body)) {
+      for (const module of SPAWNED_PYTHON_MODULES) {
+        if (new RegExp(`\\b${module}\\b`).test(body)) continue;
+        const at = lines.findIndex((line, index) => index >= job.start && index < job.end && /pnpm test:coverage/.test(line));
+        issues.push({
+          file,
+          line: at + 1,
+          rule: 'missing-render-dependency',
+          message: `job "${job.name}" runs pnpm test:coverage, whose suite spawns a Python program importing ${module}; install ${module} in this job or those tests fail only on the runner`,
+        });
+      }
     }
   }
   return issues;
@@ -450,18 +460,26 @@ function selfTest() {
     issues.push('an undeclared input was not reported');
   }
 
-  // Rule 7, in both directions. A coverage job that spawns render_worker.py without installing
-  // matplotlib passes locally (where it is on PATH) and fails only on the runner; the checker must
-  // name it, and must stay quiet once the dependency is declared.
+  // Rule 7, in both directions. A coverage job that spawns a Python program without installing its
+  // modules passes locally (where they are on PATH) and fails only on the runner; the checker must
+  // name every missing module, and stay quiet once all of them are declared.
   const coverageJob = 'on: push\njobs:\n  quality:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pnpm test:coverage\n';
-  if (!check(coverageJob, 'r.yml').some((issue) => issue.rule === 'missing-render-dependency')) {
-    issues.push('a coverage job missing the render dependency was not reported');
+  const missingAll = check(coverageJob, 'r.yml').filter((issue) => issue.rule === 'missing-render-dependency');
+  if (missingAll.length !== SPAWNED_PYTHON_MODULES.length) {
+    issues.push('a coverage job missing the spawned Python dependencies was not fully reported');
   }
-  const withMatplotlib = coverageJob.replace(
+  const withOne = coverageJob.replace(
     '      - run: pnpm test:coverage',
     "      - run: python3 -m pip install 'matplotlib==3.10.8'\n      - run: pnpm test:coverage",
   );
-  if (check(withMatplotlib, 's.yml').length !== 0) issues.push('a coverage job with matplotlib was reported');
+  if (!check(withOne, 's.yml').some((issue) => issue.message.includes('requests'))) {
+    issues.push('a coverage job missing only the second spawned module was not reported');
+  }
+  const withAll = coverageJob.replace(
+    '      - run: pnpm test:coverage',
+    "      - run: python3 -m pip install 'matplotlib==3.10.8' requests\n      - run: pnpm test:coverage",
+  );
+  if (check(withAll, 't.yml').length !== 0) issues.push('a coverage job with all spawned modules was reported');
 
   // A file with no `workflow_dispatch` cannot declare inputs at all, and saying so is the whole
   // difference between "the input is missing" and "this workflow is not dispatchable".
