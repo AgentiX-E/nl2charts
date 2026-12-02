@@ -40,6 +40,16 @@ on:
         required: true
         default: '6'
         type: string
+      ablate:
+        description: 'Withhold one prompt mechanism (reverse ablation); none = the full main arm'
+        required: false
+        default: 'none'
+        type: choice
+        options:
+          - none
+          - goal
+          - data
+          - scaffold
 
 permissions:
   contents: read
@@ -82,13 +92,25 @@ jobs:
           path: eval/.cache/text2vis/*.csv
           key: text2vis-corpus-v1
 
+      # Flatten the ablation label through a step output: workflow rule 5 forbids interpolating a
+      # raw dispatch input into a cache key, and the same slug names this variant's artifacts so a
+      # three-variant ablation uploads three distinct reading sets instead of overwriting one.
+      - name: Name this arm's variant
+        id: variant
+        run: |
+          ABLATE="${{ inputs.ablate }}"
+          if [ "$ABLATE" = "none" ]; then echo "slug=full" >> "$GITHUB_OUTPUT"; else echo "slug=$ABLATE" >> "$GITHUB_OUTPUT"; fi
+
       # One program per row. `--limit` is applied before the ask, so the artifact's ids are exactly
-      # the first N scored rows — the same population `chartJobs` rebuilds for the judge.
+      # the first N scored rows — the same population `chartJobs` rebuilds for the judge. A variant
+      # dispatches the same rows through `buildAblatedPrompt`, so only the withheld mechanism differs.
       - name: Generate one plotting program per row
         run: |
           LIMIT=""
           if [ "${{ inputs.limit }}" != "0" ]; then LIMIT="--limit ${{ inputs.limit }}"; fi
-          pnpm bench:text2vis:generate --artifact eval/out/text2vis-generate.json $LIMIT
+          ABLATE=""
+          if [ "${{ inputs.ablate }}" != "none" ]; then ABLATE="--ablate ${{ inputs.ablate }}"; fi
+          pnpm bench:text2vis:generate --artifact eval/out/text2vis-generate.json $LIMIT $ABLATE
 
       - name: Render the generated programs
         run: pnpm bench:text2vis:render:generated --generation eval/out/text2vis-generate.json --artifact eval/out/text2vis-render-generated.json --out eval/.cache/text2vis/png-generated
@@ -107,9 +129,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: eval/.cache/judge
-          key: text2vis-judge-glm-4.6v-default-${{ steps.figures.outputs.digest }}-${{ hashFiles('eval/text2vis/judge.ts', 'eval/text2vis/render.ts', 'eval/text2vis/generate.ts', 'eval/text2vis/render-generated.ts', '.github/workflows/text2vis-generate.yml') }}
+          key: text2vis-judge-glm-4.6v-default-${{ steps.variant.outputs.slug }}-${{ steps.figures.outputs.digest }}-${{ hashFiles('eval/text2vis/judge.ts', 'eval/text2vis/render.ts', 'eval/text2vis/generate.ts', 'eval/text2vis/render-generated.ts', '.github/workflows/text2vis-generate.yml') }}
           restore-keys: |
-            text2vis-judge-glm-4.6v-default-${{ steps.figures.outputs.digest }}-
+            text2vis-judge-glm-4.6v-default-${{ steps.variant.outputs.slug }}-${{ steps.figures.outputs.digest }}-
 
       - name: Ask the endpoint to place four colours
         env:
@@ -137,7 +159,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: text2vis-generate
+          name: text2vis-generate-${{ steps.variant.outputs.slug }}
           path: |
             eval/out/text2vis-generate.json
             eval/out/text2vis-render-generated.json

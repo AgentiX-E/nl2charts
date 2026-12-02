@@ -190,7 +190,7 @@ describe('generateArm — the whole arm against an injected provider', () => {
   });
 
   it('asserts shape: rejects an empty arm and a duplicate id', async () => {
-    expect(() => assertGenerationReport({ kind: 'text2vis-generation-arm', model: 'x', window: 'first 0', rows: [], usage: { calls: 0, promptTokens: 0, completionTokens: 0 } })).toThrow(/empty/);
+    expect(() => assertGenerationReport({ kind: 'text2vis-generation-arm', model: 'x', window: 'first 0', ablated: 'full', rows: [], usage: { calls: 0, promptTokens: 0, completionTokens: 0 } })).toThrow(/empty/);
     const dup = await generateArm(provider, [rows[0] as typeof rows[number], rows[0] as typeof rows[number]]);
     expect(() => assertGenerationReport(dup)).toThrow(/duplicate/);
   });
@@ -224,7 +224,7 @@ describe('generation arm — the remaining guards', () => {
 
   it('assert refuses a report that kept code the allowlist now rejects', () => {
     const bad = {
-      kind: 'text2vis-generation-arm', model: 'm', window: 'first 1',
+      kind: 'text2vis-generation-arm', model: 'm', window: 'first 1', ablated: 'full',
       rows: [{ id: '0', question: 'q', label: 'Bar Chart', verdict: { kind: 'code', code: 'import os\nos.system("x")' }, truncated: false }],
       usage: { calls: 1, promptTokens: 0, completionTokens: 0 },
     } as Parameters<typeof assertGenerationReport>[0];

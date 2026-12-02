@@ -24,29 +24,30 @@
  * This module is pure — no network, no filesystem on import — so a reviewer can recompute every
  * claim from a committed artifact with no key and no paid call.
  */
-import { buildGenerationPrompt, type GenerationPrompt } from './generate.js';
+import {
+  buildAblatedPrompt,
+  buildGenerationPrompt,
+  ABLATION_MECHANISMS,
+  PROMPT_ABLATION_MECHANISMS,
+  type AblationMechanism,
+  type GenerationPrompt,
+} from './generate.js';
 
-/** The four mechanisms, in the order a reverse ablation removes them. */
-export const ABLATION_MECHANISMS = ['goal', 'data', 'guard', 'scaffold'] as const;
-export type AblationMechanism = (typeof ABLATION_MECHANISMS)[number];
+// Re-exported so the offline pricer's public API is unchanged for its existing readers. The bytes
+// and the mechanism names now live in generate.ts, the leaf both the paid runner and this module
+// import — one source of truth, so a paid variant and a priced variant can never drift apart.
+export { ABLATION_MECHANISMS, type AblationMechanism } from './generate.js';
 
 /** Mechanisms whose whole effect lives in the prompt and can be removed by rewriting it. */
-const PROMPT_MECHANISMS: readonly AblationMechanism[] = ['goal', 'data', 'scaffold'];
-
-const GOAL_SENTENCE = 'Write a brief plan, then a complete Python program that answers the question from the given data.';
-const GOAL_ABLATED = 'Write a complete Python program that answers the question from the given data.';
-const SCAFFOLD_FENCES = '\nReturn a FULL Python program enclosed in ```python fences, starting with an import statement.';
-const SCAFFOLD_SHOW = '\nThe program must end with plt.show(). Do not add any explanation after the code.';
-const DATA_MARKER = '\nData (CSV, first row is the header):\n';
-const DATA_ABLATED = '\nData: not provided — the data is unavailable, do not read any file.';
+const PROMPT_MECHANISMS: readonly AblationMechanism[] = PROMPT_ABLATION_MECHANISMS;
 
 /**
  * Remove exactly the named mechanisms from a generation prompt, leaving every other byte intact.
  *
- * `guard` is a runtime mechanism and does not change the prompt: passing it is a no-op here, priced
- * instead by `guardAction` from the artifact. The transform is deliberately conservative — it
- * refuses to guess when the base prompt's expected sentence is absent, so a future edit to
- * `buildGenerationPrompt` cannot silently turn an ablation into a no-op that is still reported.
+ * Delegates to the runner's `buildAblatedPrompt`. `guard` is a runtime mechanism and does not change
+ * the prompt: passing it is a no-op here, priced instead by `guardAction` from the artifact.
+ * `injectedBase` is a seam for the "the base prompt moved" guards: a reviewer can supply a prompt
+ * whose sentences were renamed and verify the transform refuses instead of silently no-oping.
  */
 export function ablatePrompt(
   question: string,
@@ -54,28 +55,7 @@ export function ablatePrompt(
   removed: readonly AblationMechanism[],
   injectedBase?: GenerationPrompt,
 ): GenerationPrompt {
-  // `injectedBase` is a seam for the "the base prompt moved" guards below: a reviewer can supply a
-  // prompt whose sentences were renamed and verify the transform refuses instead of silently
-  // no-oping. It never changes the default path, which is the real generated prompt.
-  const base = injectedBase ?? buildGenerationPrompt(question, data);
-  let system = base.system;
-  let user = base.user;
-  if (removed.includes('goal')) {
-    if (!system.includes(GOAL_SENTENCE)) throw new Error('ablation: the goal sentence moved; cannot remove it byte-exactly');
-    system = system.replace(GOAL_SENTENCE, GOAL_ABLATED);
-  }
-  if (removed.includes('scaffold')) {
-    if (!system.includes(SCAFFOLD_FENCES) || !system.includes(SCAFFOLD_SHOW)) {
-      throw new Error('ablation: the scaffold contract moved; cannot remove it byte-exactly');
-    }
-    system = system.replace(SCAFFOLD_FENCES, '').replace(SCAFFOLD_SHOW, '');
-  }
-  if (removed.includes('data')) {
-    const at = user.indexOf(DATA_MARKER);
-    if (at === -1) throw new Error('ablation: the data block moved; cannot withhold it byte-exactly');
-    user = `${user.slice(0, at)}${DATA_ABLATED}`;
-  }
-  return { system, user };
+  return buildAblatedPrompt(injectedBase ?? buildGenerationPrompt(question, data), removed);
 }
 
 /**

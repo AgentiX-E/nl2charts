@@ -112,6 +112,57 @@ export function buildGenerationPrompt(question: string, data: string): Generatio
   };
 }
 
+/**
+ * The four removable mechanisms of the generation arm, named after the LIDA part each came from.
+ * Kept here — in the leaf the runner and the offline pricer both import — so a mechanism name and
+ * the exact bytes that remove it have a single source of truth. Round 255 defined these in the
+ * offline pricer alone; the paid runner could not see them and would have re-bought the full prompt
+ * three times under three "ablated" labels (a paid no-op). See generation-ablation.ts for pricing.
+ */
+export const ABLATION_MECHANISMS = ['goal', 'data', 'guard', 'scaffold'] as const;
+export type AblationMechanism = (typeof ABLATION_MECHANISMS)[number];
+/** The three mechanisms whose whole effect lives in the prompt; `guard` is a runtime allowlist. */
+export const PROMPT_ABLATION_MECHANISMS = ['goal', 'data', 'scaffold'] as const;
+
+const GOAL_SENTENCE = 'Write a brief plan, then a complete Python program that answers the question from the given data.';
+const GOAL_ABLATED = 'Write a complete Python program that answers the question from the given data.';
+const SCAFFOLD_FENCES = '\nReturn a FULL Python program enclosed in ```python fences, starting with an import statement.';
+const SCAFFOLD_SHOW = '\nThe program must end with plt.show(). Do not add any explanation after the code.';
+const DATA_MARKER = '\nData (CSV, first row is the header):\n';
+const DATA_ABLATED = '\nData: not provided — the data is unavailable, do not read any file.';
+
+/**
+ * Remove exactly the named mechanisms from a generated prompt, leaving every other byte intact.
+ *
+ * The transform refuses to guess: if the expected sentence is absent from `base`, it throws rather
+ * than silently returning an unchanged prompt that a readout would mislabel as an ablation. The
+ * offline pricer (`generation-ablation.ts:ablatePrompt`) delegates here, so a paid variant and the
+ * priced variant are literally the same function — not two copies that can drift apart.
+ */
+export function buildAblatedPrompt(
+  base: GenerationPrompt,
+  removed: readonly AblationMechanism[],
+): GenerationPrompt {
+  let system = base.system;
+  let user = base.user;
+  if (removed.includes('goal')) {
+    if (!system.includes(GOAL_SENTENCE)) throw new Error('ablation: the goal sentence moved; cannot remove it byte-exactly');
+    system = system.replace(GOAL_SENTENCE, GOAL_ABLATED);
+  }
+  if (removed.includes('scaffold')) {
+    if (!system.includes(SCAFFOLD_FENCES) || !system.includes(SCAFFOLD_SHOW)) {
+      throw new Error('ablation: the scaffold contract moved; cannot remove it byte-exactly');
+    }
+    system = system.replace(SCAFFOLD_FENCES, '').replace(SCAFFOLD_SHOW, '');
+  }
+  if (removed.includes('data')) {
+    const at = user.indexOf(DATA_MARKER);
+    if (at === -1) throw new Error('ablation: the data block moved; cannot withhold it byte-exactly');
+    user = `${user.slice(0, at)}${DATA_ABLATED}`;
+  }
+  return { system, user };
+}
+
 /** A code block, extracted with its fence removed and no surrounding prose. */
 export function readGeneratedCode(reply: string): string | undefined {
   const fenced = /```(?:python|py)?\s*\n([\s\S]*?)```/i.exec(reply);
@@ -195,6 +246,8 @@ export interface GenerationReport {
   readonly kind: 'text2vis-generation-arm';
   readonly model: string;
   readonly window: string;
+  /** `full` for the main arm, or the single mechanism withheld in an ablation variant. */
+  readonly ablated: AblationMechanism | 'full';
   readonly rows: readonly GeneratedRow[];
   readonly usage: {
     readonly calls: number;
@@ -241,14 +294,15 @@ export async function generateArm(
     }>;
   },
   rows: readonly { readonly id: string; readonly question: string; readonly label: string; readonly data: string }[],
-  options: { readonly concurrency?: number; readonly maxTokens?: number } = {},
+  options: { readonly concurrency?: number; readonly maxTokens?: number; readonly ablate?: AblationMechanism } = {},
 ): Promise<GenerationReport> {
   const concurrency = options.concurrency ?? 6;
+  const removed = options.ablate === undefined ? [] : [options.ablate];
   let promptTokens = 0;
   let completionTokens = 0;
   let calls = 0;
   const generated = await pool(rows, concurrency, async (row) => {
-    const prompt = buildGenerationPrompt(row.question, row.data);
+    const prompt = buildAblatedPrompt(buildGenerationPrompt(row.question, row.data), removed);
     const messages: readonly { readonly role: 'system' | 'user'; readonly content: string }[] = [
       { role: 'system', content: prompt.system },
       { role: 'user', content: prompt.user },
@@ -276,6 +330,7 @@ export async function generateArm(
     kind: 'text2vis-generation-arm',
     model: provider.model,
     window: `first ${String(rows.length)} questions`,
+    ablated: options.ablate ?? 'full',
     rows: generated,
     usage: { calls, promptTokens, completionTokens },
   };
@@ -309,33 +364,42 @@ export function summarizeGeneration(report: GenerationReport): {
   };
 }
 
-/** Args for the generation command. `--limit` bounds a paired smoke run to a scored prefix. */
+/** Args for the generation command. `--limit` bounds a paired smoke run; `--ablate` selects a variant. */
 export interface GenerateArgs {
   readonly artifact: string;
   readonly limit?: number;
+  readonly ablate?: AblationMechanism;
 }
 
 export function parseGenerateArgs(argv: readonly string[]): GenerateArgs {
   let artifact: string | undefined;
   let limit: number | undefined;
+  let ablate: AblationMechanism | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index] as string;
-    if (flag === '--artifact' || flag === '--limit') {
+    if (flag === '--artifact' || flag === '--limit' || flag === '--ablate') {
       const value = argv[index + 1];
       if (value === undefined || value.startsWith('--')) throw new Error(`${flag} needs a value`);
       if (flag === '--artifact') artifact = value;
-      else {
+      else if (flag === '--limit') {
         const n = Number(value);
         if (!Number.isInteger(n) || n < 0) throw new Error(`--limit needs a non-negative integer, got ${value}`);
         limit = n;
+      } else {
+        // `guard` is a runtime allowlist, not a prompt layer: it cannot be withheld by rewriting the
+        // prompt, so an ablation dispatch must not accept it (its action is priced offline instead).
+        if (!PROMPT_ABLATION_MECHANISMS.includes(value as (typeof PROMPT_ABLATION_MECHANISMS)[number])) {
+          throw new Error(`--ablate needs one of ${PROMPT_ABLATION_MECHANISMS.join(', ')}, got ${value}`);
+        }
+        ablate = value as AblationMechanism;
       }
       index += 1;
       continue;
     }
-    throw new Error(`unknown argument ${flag}: generation takes --artifact <path> [--limit <n>]`);
+    throw new Error(`unknown argument ${flag}: generation takes --artifact <path> [--limit <n>] [--ablate <mechanism>]`);
   }
   if (artifact === undefined) throw new Error('generation needs --artifact <path>');
-  return { artifact, ...(limit === undefined ? {} : { limit }) };
+  return { artifact, ...(limit === undefined ? {} : { limit }), ...(ablate === undefined ? {} : { ablate }) };
 }
 
 export interface GenerationRowInput {
@@ -424,7 +488,9 @@ export async function entryGenerate(
       const { createHttpProvider } = await import('@agentix-e/nl2charts-ai');
       provider = buildGenerationProvider(env, createHttpProvider);
     }
-    const report = await generateArm(provider as Parameters<typeof generateArm>[0], selected);
+    const report = await generateArm(provider as Parameters<typeof generateArm>[0], selected, {
+      ...(args.ablate === undefined ? {} : { ablate: args.ablate }),
+    });
     assertGenerationReport(report);
     const summary = summarizeGeneration(report);
     if (summary.truncated > 0) {
