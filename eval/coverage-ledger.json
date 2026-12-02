@@ -854,7 +854,13 @@
       "lines": 96.41,
       "statements": 96.41,
       "functions": 100,
-      "branches": 95.19
+      "branches": 95.32
+    },
+    "eval/text2vis/generation-ablation.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
     },
     "eval/text2vis/generation-readout.ts": {
       "lines": 100,
