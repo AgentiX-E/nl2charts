@@ -851,10 +851,16 @@
       "branches": 100
     },
     "eval/text2vis/generate.ts": {
-      "lines": 96.23,
-      "statements": 96.23,
+      "lines": 96.41,
+      "statements": 96.41,
       "functions": 100,
       "branches": 95.19
+    },
+    "eval/text2vis/generation-readout.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
     },
     "eval/text2vis/judge-cache.ts": {
       "lines": 100,
@@ -896,7 +902,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 97.5
+      "branches": 97.54
     },
     "eval/text2vis/repair.ts": {
       "lines": 100,
@@ -970,43 +976,5 @@
       "functions": 100,
       "branches": 97.22
     }
-  },
-  "regressions": [
-    {
-      "at": "2026-12-02",
-      "reason": "round 251: generation CLI entry added (load/provider seams); ratio dips but all four dimensions remain >=95% (96.23/96.23/100/95.19), absolute covered lines rose. New render-generated.ts recorded at 100/100/100/100.",
-      "drops": [
-        {
-          "file": "eval/text2vis/generate.ts",
-          "dimension": "lines",
-          "before": 98.59,
-          "after": 96.23
-        },
-        {
-          "file": "eval/text2vis/generate.ts",
-          "dimension": "statements",
-          "before": 98.59,
-          "after": 96.23
-        },
-        {
-          "file": "eval/text2vis/generate.ts",
-          "dimension": "branches",
-          "before": 98.24,
-          "after": 95.19
-        }
-      ]
-    },
-    {
-      "at": "2026-12-02",
-      "reason": "round 251: render-generated CLI entry added with real-worker test; render-generated.ts recorded at 100/100/100/96.07.",
-      "drops": [
-        {
-          "file": "eval/text2vis/render-generated.ts",
-          "dimension": "branches",
-          "before": 100,
-          "after": 96.07
-        }
-      ]
-    }
-  ]
+  }
 }
