@@ -20,6 +20,8 @@ export interface LeverVerdict {
   reason: string;
 }
 
+export function normalizeName(name: string): string;
+
 export function validateRegistry(registry: LeverRegistry): string[];
 
 export function assertNotClosed(name: string, registry: LeverRegistry): LeverVerdict;

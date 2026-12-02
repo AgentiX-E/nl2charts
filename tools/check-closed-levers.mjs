@@ -24,6 +24,22 @@ const REGISTRY = resolve(ROOT, 'eval/baseline/closed-levers.json');
 const DOMAINS = ['text2sql', 'text2viz'];
 const VERDICTS = ['closed', 'open'];
 
+/**
+ * One canonical spelling for a lever, applied to ids, aliases and lookups alike. A dispatch
+ * must not be able to reopen a closed lever by capitalizing it, padding it or swapping its
+ * separators — "Cross-Vendor", "CROSS-VENDOR", " cross-vendor " and "cross_vendor" are all the
+ * same lever. Folding every non-alphanumeric run to '-' covers the spelling drift seen in the
+ * wild without pretending the registry is a permission system: a genuinely new name still
+ * resolves to nothing and passes as unregistered.
+ */
+export function normalizeName(name) {
+  return String(name)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
 /** Structural completeness of the registry. Any violation is an issue, never a fall-through. */
 export function validateRegistry(registry) {
   const issues = [];
@@ -32,12 +48,14 @@ export function validateRegistry(registry) {
   }
   const ids = new Set();
   const aliases = new Map();
-  // Collect every id first. An alias declared by an earlier lever may collide with an id
-  // declared by a later one; checking ids incrementally misses exactly that case, which is
-  // why the first draft let an alias shadow a closed lever's id and pass validation.
+  // Collect every id first, on normalized keys. An alias declared by an earlier lever may
+  // collide with an id declared by a later one; checking ids incrementally misses exactly that
+  // case, which is why the first draft let an alias shadow a closed lever's id and pass
+  // validation. Normalization is applied here too so "cross_vendor" cannot sidestep the
+  // collision check against an id spelled "cross-vendor".
   for (const lever of registry.levers) {
     if (lever && typeof lever === 'object' && typeof lever.id === 'string' && lever.id.trim() !== '') {
-      ids.add(lever.id);
+      ids.add(normalizeName(lever.id));
     }
   }
   const seenIds = new Set();
@@ -49,10 +67,12 @@ export function validateRegistry(registry) {
     }
     if (typeof lever.id !== 'string' || lever.id.trim() === '') {
       issues.push(`CLOSED-LEVERS: ${at} has no id`);
-    } else if (seenIds.has(lever.id)) {
+    } else if (seenIds.has(normalizeName(lever.id))) {
       issues.push(`CLOSED-LEVERS: duplicate id ${lever.id}`);
     }
-    seenIds.add(lever.id);
+    if (typeof lever.id === 'string' && lever.id.trim() !== '') {
+      seenIds.add(normalizeName(lever.id));
+    }
     if (!DOMAINS.includes(lever.domain)) {
       issues.push(`CLOSED-LEVERS: ${at} has unknown domain ${JSON.stringify(lever.domain)}`);
     }
@@ -76,13 +96,14 @@ export function validateRegistry(registry) {
             issues.push(`CLOSED-LEVERS: ${at} has an empty alias`);
             continue;
           }
-          if (ids.has(alias)) {
+          const key = normalizeName(alias);
+          if (ids.has(key)) {
             issues.push(`CLOSED-LEVERS: alias ${alias} collides with a lever id`);
           }
-          if (aliases.has(alias)) {
+          if (aliases.has(key)) {
             issues.push(`CLOSED-LEVERS: alias ${alias} is declared twice`);
           }
-          aliases.set(alias, lever.id);
+          aliases.set(key, lever.id);
         }
       }
     }
@@ -90,13 +111,16 @@ export function validateRegistry(registry) {
   return issues;
 }
 
-/** Resolve an id through its own id or a declared alias. */
+/** Resolve an id through its own id or a declared alias, on normalized keys. */
 function resolveLever(name, registry) {
+  const key = normalizeName(name);
   for (const lever of registry.levers) {
-    if (lever.id === name) return lever;
+    if (lever.id && normalizeName(lever.id) === key) return lever;
   }
   for (const lever of registry.levers) {
-    if (Array.isArray(lever.aliases) && lever.aliases.includes(name)) return lever;
+    if (Array.isArray(lever.aliases) && lever.aliases.some((a) => normalizeName(a) === key)) {
+      return lever;
+    }
   }
   return undefined;
 }
@@ -147,6 +171,15 @@ function selfTest() {
   }
   const aliased = { levers: [mk({ aliases: ['alias-x'] })] };
   if (assertNotClosed('alias-x', aliased).allowed) issues.push('self-test: a closed alias was allowed');
+  if (assertNotClosed('Alias_X', aliased).allowed) {
+    issues.push('self-test: a respelled closed alias was allowed');
+  }
+  if (assertNotClosed(' CROSS-VENDOR ', { levers: [mk({ id: 'cross-vendor' })] }).allowed) {
+    issues.push('self-test: a respelled closed id was allowed');
+  }
+  if (validateRegistry({ levers: [mk({ aliases: ['cross_vendor'] }), mk({ id: 'cross-vendor' })] }).length === 0) {
+    issues.push('self-test: a normalized alias/id collision was not reported');
+  }
   return issues;
 }
 
@@ -171,7 +204,7 @@ if (process.argv[2] === '--self-test') {
   const issues = selfTest();
   for (const issue of issues) console.error(issue);
   if (issues.length > 0) process.exit(1);
-  console.log('closed-lever self-test: no evidence, no reason, duplicate id, unknown verdict, unknown domain, alias collision, closed refusal, open pass, unknown-flag and alias resolution all behave');
+  console.log('closed-lever self-test: no evidence, no reason, duplicate id, unknown verdict, unknown domain, alias collision, normalized alias/id collision, closed refusal, respelled id/alias refusal, open pass, unknown-flag and alias resolution all behave');
 } else if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
   main();
 }

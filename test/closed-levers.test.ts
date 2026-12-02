@@ -157,3 +157,51 @@ describe('the shipped registry closes routes the team keeps re-proposing', () =>
     expect(verdict.reason).toMatch(/capabilit/i);
   });
 });
+
+/**
+ * Round 248 found a second live hole in the same guard. `resolveLever` compared names with
+ * exact string equality, so a dispatch could re-propose a closed lever merely by respelling it:
+ * "Cross-Vendor", "CROSS-VENDOR", " cross-vendor ", "cross_vendor" and "cross vendor" were all
+ * reported as unregistered and waved through. A memory that capitalization can evade is not a
+ * memory — it reopens exactly the ¥110-class route the registry exists to keep shut. These tests
+ * pin one normalization (trim, lowercase, fold every non-alphanumeric run to '-') applied to ids,
+ * aliases and lookups alike, and the collision check moved onto the same normalized keys so the
+ * fix cannot create a shadowed verdict.
+ */
+describe('a closed lever cannot be evaded by respelling its name', () => {
+  const shipped = shippedRegistry();
+
+  it.each([
+    'Cross-Vendor',
+    'CROSS-VENDOR',
+    ' cross-vendor ',
+    'cross_vendor',
+    'cross vendor',
+  ])('refuses %s as the closed cross-vendor route', (name) => {
+    const verdict = assertNotClosed(name, shipped);
+    expect(verdict.allowed).toBe(false);
+    expect(verdict.unregistered).toBe(false);
+  });
+
+  it.each([
+    'DeepSeek-V4-Pro',
+    'MACSQL_BIRD_OS',
+    ' self-taught-CoT ',
+  ])('refuses %s as a respelled alias of a closed lever', (name) => {
+    expect(assertNotClosed(name, shipped).allowed).toBe(false);
+  });
+
+  it('still passes a genuinely new, unrelated mechanism', () => {
+    const verdict = assertNotClosed('gradient-free-annealing-optimizer', shipped);
+    expect(verdict.allowed).toBe(true);
+    expect(verdict.unregistered).toBe(true);
+  });
+
+  it('reports a normalized alias/id collision as an issue', () => {
+    const colliding = registry([
+      entry({ aliases: ['cross_vendor'] }),
+      entry({ id: 'cross-vendor', evidence: 'x', reason: 'y' }),
+    ]);
+    expect(validateRegistry(colliding).join(' ')).toMatch(/alias|collision/i);
+  });
+});
