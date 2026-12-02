@@ -987,6 +987,12 @@
       "statements": 97.59,
       "functions": 100,
       "branches": 97.22
+    },
+    "eval/text2vis/generation-repair.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 97.22
     }
   }
 }
