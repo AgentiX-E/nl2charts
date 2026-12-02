@@ -16,8 +16,17 @@ Agg is chosen rather than the default backend because this process has no displa
 backend on a machine without one is a source of failures that say nothing about the chart. `show` is
 patched rather than appended to, because the emitted source calls it and a second saver would write
 the same file twice.
+
+The program's own stdout is captured during `exec`. The generation arm feeds LLM-written source to
+this same worker, and a `print()` in that source would otherwise share the pipe carrying the JSON
+verdicts; the reader parses that pipe line by line as JSON. Capturing stdout keeps the protocol clean
+without weakening the sandbox: the static allowlist already blocks `os.write(1, ...)`, so the Python
+level stream is the only channel a generated program realistically has, and the verdict is written in
+`main()` after this context has exited.
 """
 
+import contextlib
+import io
 import json
 import os
 import sys
@@ -44,7 +53,10 @@ def render(job):
 
     plt.show = saver
     try:
-        exec(compile(job["code"], f"<chart {job['id']}>", "exec"), {"__name__": "__chart__"})
+        # The verdict travels on stdout, so the program must not: a single print() from generated
+        # code used to make the reader JSON.parse prose as a verdict and abort the whole batch.
+        with contextlib.redirect_stdout(io.StringIO()):
+            exec(compile(job["code"], f"<chart {job['id']}>", "exec"), {"__name__": "__chart__"})
     finally:
         # Every figure is closed, so a job that leaked one cannot tint the next job's picture.
         plt.close("all")

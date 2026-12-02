@@ -209,6 +209,37 @@ describe('render-generated command — real filesystem defaults', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('a generated program that prints keeps the worker line protocol clean', async () => {
+    // The generation arm feeds LLM-written code to the shared worker. A print() in that code used to
+    // land on the same stdout the worker uses for its JSON verdicts; render.ts then JSON.parse'd the
+    // prose as a verdict and the whole batch crashed. The worker must capture the program's stdout
+    // so that only verdicts ever leave it. The static allowlist already blocks os.write(1, ...), so
+    // redirecting sys.stdout closes the realistic channel without weakening the sandbox.
+    const root = mkdtempSync(join(tmpdir(), 'nl2charts-rgen-print-'));
+    const genPath = join(root, 'gen.json');
+    const artifact = join(root, 'render.json');
+    const code0 = [
+      'import matplotlib.pyplot as plt',
+      'print("Percentage increase from first to third child: 48.77%")',
+      'plt.bar(["a","b"],[1,2])',
+      'plt.show()',
+    ].join('\n');
+    writeFileSync(genPath, JSON.stringify({
+      ...generation,
+      rows: [{ id: '0', question: 'Bar', label: 'Bar Chart', verdict: { kind: 'code', code: code0 }, truncated: false }],
+    }));
+    try {
+      const code = await entryRenderGenerated(ENTRY, MODULE_URL, () => {}, {
+        argv: ['--generation', genPath, '--artifact', artifact, '--out', join(root, 'png')],
+      });
+      expect(code).toBe(0);
+      const report = JSON.parse(readFileSync(artifact, 'utf8'));
+      expect(report).toMatchObject({ rendered: 1, failed: 0 });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 import { renderScope } from '../eval/text2vis/judge.js';
