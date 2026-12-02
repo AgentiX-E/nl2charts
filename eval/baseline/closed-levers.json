@@ -10,6 +10,14 @@
       "reason": "deepseek-v4-pro (5.6x width) scored -2.09pp at the frontier prompt macsql-bird-os (63.64% vs 66.58%, p=0.341) for ¥110.08 (39x the shipped route). S1-b showed +3.13pp on the 58.2% inline+evidence arm, but that gain did not transfer to the shipped frontier. The registered criterion was >= +2.30pp with p<0.05; a negative reading cannot satisfy it. Base-model route closed."
     },
     {
+      "id": "cross-vendor",
+      "aliases": ["vendor-switch", "second-provider", "zhipu-second", "glm-second", "glm-4-flash", "glm-4.5", "glm-4.6", "cross-model-pool", "select-cross", "another-provider"],
+      "domain": "text2sql",
+      "verdict": "closed",
+      "evidence": "40817333043; 42733442619; 40792849132",
+      "reason": "Switching to a second vendor was measured on all 1,532 dev questions: glm-4-flash as @second raised the ceiling by 2.7pp (1,018 vs 977) but the selector buried it — -1.11pp accuracy (p=0.0498), the same sign as the same-vendor control (-0.78pp). The loss is a candidate the prompts were not written for, not which company wrote it. The reasoning endpoint only becomes measurable when declared {family:'reasoning', thinkingSwitch:true, maxOutputTokens:16384}: run 42733442619 cut empty replies from 14/28 (50%) to 0/150 — a capability declaration, not a bigger model. glm-4.5 is quota-blocked (429) on this account. Round 245 and 246 both re-proposed this route; it is closed."
+    },
+    {
       "id": "decoding-mode",
       "aliases": ["reasoner-vs-chat", "thinking-mode", "deepseek-reasoner"],
       "domain": "text2sql",

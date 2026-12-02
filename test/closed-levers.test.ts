@@ -12,6 +12,7 @@
  * malformed entry is an issue rather than a silent fall-through. Nothing here mocks a model;
  * the registry is data and the assertions are arithmetic over that data.
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   type LeverEntry,
@@ -19,6 +20,9 @@ import {
   assertNotClosed,
   validateRegistry,
 } from '../tools/check-closed-levers.mjs';
+
+const shippedRegistry = (): LeverRegistry =>
+  JSON.parse(readFileSync(new URL('../eval/baseline/closed-levers.json', import.meta.url), 'utf8'));
 
 const entry = (over: Partial<LeverEntry> = {}): LeverEntry => ({
   id: 'backbone-wide',
@@ -111,5 +115,45 @@ describe('a dispatch naming a closed lever is refused before it spends', () => {
       entry({ id: 'synthetic-examples', evidence: 'x', reason: 'y' }),
     ]);
     expect(validateRegistry(colliding).join(' ')).toMatch(/alias/i);
+  });
+});
+
+/**
+ * Round 247 found a live hole in the shipped registry. Rounds 245 and 246 both re-proposed
+ * "switch to another vendor / a stronger second provider" as the next paid step, and the guard
+ * let it through: the cross-vendor route was never registered even though run `40817333043`
+ * measured it (−1.11pp, selector buried a +2.7pp ceiling) and `42733442619` showed its reasoning
+ * endpoint only works under an explicit capability declaration. A guard that misses the exact
+ * lever the team keeps re-proposing is a guard that did not close the root cause. These tests
+ * pin that every spelling of that route now resolves to a closed verdict.
+ */
+describe('the shipped registry closes routes the team keeps re-proposing', () => {
+  const shipped = shippedRegistry();
+
+  it('is structurally valid as shipped', () => {
+    expect(validateRegistry(shipped)).toEqual([]);
+  });
+
+  it.each([
+    'cross-vendor',
+    'vendor-switch',
+    'second-provider',
+    'zhipu-second',
+    'glm-second',
+    'cross-model-pool',
+  ])('resolves %s to a closed cross-vendor verdict', (name) => {
+    const verdict = assertNotClosed(name, shipped);
+    expect(verdict.allowed).toBe(false);
+    expect(verdict.unregistered).toBe(false);
+  });
+
+  it('quotes the cross-vendor evidence run in the refusal', () => {
+    const verdict = assertNotClosed('cross-vendor', shipped);
+    expect(verdict.reason).toMatch(/40817333043/);
+  });
+
+  it('records that the reasoning endpoint needed a capability declaration, not a bigger budget', () => {
+    const verdict = assertNotClosed('cross-vendor', shipped);
+    expect(verdict.reason).toMatch(/capabilit/i);
   });
 });
