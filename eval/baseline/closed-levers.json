@@ -1,0 +1,69 @@
+{
+  "note": "A machine-readable memory of experiments that were run and closed, so a later round cannot re-propose one as 'the next paid step'. Round 245 did exactly that for the backbone, proposing a ¥110-class dispatch that rounds 241 (S1-b) and 243 (45090651019) had already answered negatively. Every entry here points to the artifact that closed it; the prose ledger is docs/benchmarks.md and docs/guide/27,30. A lever is closed only when a run settled it, never when it was merely expensive. Adding an entry requires its evidence run id and the reason, so 'we decided not to' cannot masquerade as 'we measured and it failed'.",
+  "levers": [
+    {
+      "id": "backbone-wide",
+      "aliases": ["deepseek-v4-pro", "wide-base", "S1-b", "S1-d", "stronger-model"],
+      "domain": "text2sql",
+      "verdict": "closed",
+      "evidence": "45090651019; S1-b run 42250903916",
+      "reason": "deepseek-v4-pro (5.6x width) scored -2.09pp at the frontier prompt macsql-bird-os (63.64% vs 66.58%, p=0.341) for ¥110.08 (39x the shipped route). S1-b showed +3.13pp on the 58.2% inline+evidence arm, but that gain did not transfer to the shipped frontier. The registered criterion was >= +2.30pp with p<0.05; a negative reading cannot satisfy it. Base-model route closed."
+    },
+    {
+      "id": "decoding-mode",
+      "aliases": ["reasoner-vs-chat", "thinking-mode", "deepseek-reasoner"],
+      "domain": "text2sql",
+      "verdict": "closed",
+      "evidence": "41366778872; 45090651019 thinking pair",
+      "reason": "deepseek-reasoner and deepseek-chat are two decoding modes of one base model, not two sizes. Thinking bought +1.37pp (macsql-prompt, p=0.112) and +0.85pp (macsql-bird-os, p=0.341): a direction, not a reading. The real strong/weak contrast is width, which is closed separately."
+    },
+    {
+      "id": "synthetic-examples",
+      "aliases": ["macsql-bird-os", "online-synthetic", "OS-CoT", "chase-synthetic-examples"],
+      "domain": "text2sql",
+      "verdict": "closed",
+      "evidence": "45040430602",
+      "reason": "CHASE-SQL's strongest single path (+10.27pp in the paper) was dispatched as macsql-bird-os, examples written once per database and cached (11 synthesis calls). It is the current frontier at 66.58% (1020/1532). The mechanism is shipped, not pending."
+    },
+    {
+      "id": "corpus-compound",
+      "aliases": ["samples-plus-rows", "value-and-row-blocks", "inline+evidence+samples-wide+rows"],
+      "domain": "text2sql",
+      "verdict": "closed",
+      "evidence": "45117268824; 43579551678; 43198451668",
+      "reason": "The value block pays alone (+2.02pp, p=0.0035) and the row block does not (+0.33pp). Their compound's ceiling is 1020/1532, exactly what macsql-bird-os already answers: +0.00pp of headroom, and the parent template has no slot for the second block. Withdrawn before its ~¥8 spend."
+    },
+    {
+      "id": "candidate-pool-width",
+      "aliases": ["more-candidates", "21-candidates", "pool-3-to-6", "pool-6-to-9"],
+      "domain": "text2sql",
+      "verdict": "closed",
+      "evidence": "pool.ts union analysis; 41366778872",
+      "reason": "Widening the pool raises the ceiling but not the score; conversion sits at 92-95% of ceiling for every measured rule and selector. The residual (8.0% here vs 10.4% in CHASE-SQL) is a corpus property, not a call budget."
+    },
+    {
+      "id": "selector-redesign",
+      "aliases": ["better-selector", "pairwise-selector", "llm-select-card"],
+      "domain": "text2sql",
+      "verdict": "closed",
+      "evidence": "41190457163; 41366778872",
+      "reason": "Three rounds of selectors land at 92-95% of ceiling. The fine-tuned selector the papers cite is a trained model this training-free project does not have; an LLM card cut measured -5.65pp (p=0.0020) and is kept as an ablation reference."
+    },
+    {
+      "id": "opensearch-mechanisms",
+      "aliases": ["opensearch-sql", "self-taught-cot", "sql-like", "result-set-vote", "column-retrieval"],
+      "domain": "text2sql",
+      "verdict": "closed",
+      "evidence": "guide 27 source audit; eval/baseline/opensearch-sql-minidev.json",
+      "reason": "All five named OpenSearch-SQL mechanisms are ported or priced here. Its same-model 8.67pp edge (p=0.0004) is a generation/retrieval + backbone-cost decision, not an unread mechanism. Do not re-run for a number already held (rule 15)."
+    },
+    {
+      "id": "optional-advisor-parity",
+      "aliases": ["opt-in-advisor", "chart-choice-advisor", "lida-parity"],
+      "domain": "text2viz",
+      "verdict": "closed",
+      "evidence": "46685441214; eval/baseline/text2vis-advisor-pair.json",
+      "reason": "The product's opt-in advisor reached LIDA parity at correctness level on the same ruler (4.04 vs 4.53, t=-0.76, p=0.62, not significant); rule-based loses by 2.81pp (t=-5.41, reproducing r238b). The r238b gap is explained by the selection mechanism and closed. Default stays zero-model; leaderboards frozen."
+    }
+  ]
+}
