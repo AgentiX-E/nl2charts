@@ -1,0 +1,1391 @@
+{
+  "dimensions": [
+    "chart_correctness",
+    "readability"
+  ],
+  "grader": {
+    "endpoint": "zhipu",
+    "model": "glm-4.6v"
+  },
+  "scored": 100,
+  "charts": 98,
+  "judged": 98,
+  "failed": 0,
+  "notSelected": 0,
+  "skipped": 2,
+  "means": {
+    "chart_correctness": 6.95,
+    "readability": 8.77
+  },
+  "byMark": [
+    {
+      "mark": "bar",
+      "rows": 37,
+      "judged": 37,
+      "chart_correctness": 7.97,
+      "readability": 9.03
+    },
+    {
+      "mark": "line",
+      "rows": 32,
+      "judged": 32,
+      "chart_correctness": 5.31,
+      "readability": 8.22
+    },
+    {
+      "mark": "pie",
+      "rows": 19,
+      "judged": 19,
+      "chart_correctness": 8.37,
+      "readability": 8.84
+    },
+    {
+      "mark": "boxplot",
+      "rows": 10,
+      "judged": 10,
+      "chart_correctness": 5.7,
+      "readability": 9.4
+    }
+  ],
+  "calls": 98,
+  "cached": 0,
+  "saved": {
+    "prompt": 0,
+    "completion": 0,
+    "reasoning": 0,
+    "reported": 0
+  },
+  "bill": {
+    "yuan": 0.24611,
+    "savedYuan": 0
+  },
+  "callsPerRow": 1,
+  "failures": [],
+  "failedByKind": {
+    "truncated": 0,
+    "unreadable": 0,
+    "refused": 0,
+    "unavailable": 0,
+    "invalid-response": 0,
+    "call-failed": 0
+  },
+  "tokens": {
+    "prompt": 92918,
+    "completion": 51064,
+    "reasoning": 49058,
+    "reported": 98
+  },
+  "histogram": {
+    "chart_correctness": [
+      29,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      2,
+      2,
+      64
+    ],
+    "readability": [
+      8,
+      0,
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+      10,
+      10,
+      68
+    ],
+    "off": {
+      "chart_correctness": 0,
+      "readability": 0
+    }
+  },
+  "verdicts": [
+    {
+      "id": "0",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1160,
+        "completionTokens": 535,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 516
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 15832
+    },
+    {
+      "id": "1",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 847,
+        "completionTokens": 196,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 177
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 5242
+    },
+    {
+      "id": "2",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 853,
+        "completionTokens": 148,
+        "cachedPromptTokens": 214,
+        "reasoningTokens": 127
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 2816
+    },
+    {
+      "id": "3",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 851,
+        "completionTokens": 130,
+        "cachedPromptTokens": 259,
+        "reasoningTokens": 111
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 2568
+    },
+    {
+      "id": "4",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1362,
+        "completionTokens": 465,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 444
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 11405
+    },
+    {
+      "id": "5",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 923,
+        "completionTokens": 216,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 195
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 6687
+    },
+    {
+      "id": "6",
+      "chart_correctness": 0,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1003,
+        "completionTokens": 470,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 449
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 10}",
+      "ms": 10341
+    },
+    {
+      "id": "8",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1593,
+        "completionTokens": 1673,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 1654
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 22918
+    },
+    {
+      "id": "9",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 777,
+        "completionTokens": 179,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 158
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 2548
+    },
+    {
+      "id": "10",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 850,
+        "completionTokens": 182,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 161
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 3513
+    },
+    {
+      "id": "11",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 807,
+        "completionTokens": 231,
+        "cachedPromptTokens": 291,
+        "reasoningTokens": 210
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 3419
+    },
+    {
+      "id": "12",
+      "chart_correctness": 0,
+      "readability": 2,
+      "usage": {
+        "promptTokens": 608,
+        "completionTokens": 696,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 675
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 2}",
+      "ms": 16606
+    },
+    {
+      "id": "13",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 829,
+        "completionTokens": 169,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 150
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 2511
+    },
+    {
+      "id": "14",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 852,
+        "completionTokens": 171,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 150
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 2475
+    },
+    {
+      "id": "15",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 812,
+        "completionTokens": 228,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 209
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 5203
+    },
+    {
+      "id": "16",
+      "chart_correctness": 0,
+      "readability": 0,
+      "usage": {
+        "promptTokens": 768,
+        "completionTokens": 398,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 379
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 0}",
+      "ms": 6270
+    },
+    {
+      "id": "17",
+      "chart_correctness": 0,
+      "readability": 0,
+      "usage": {
+        "promptTokens": 656,
+        "completionTokens": 193,
+        "cachedPromptTokens": 205,
+        "reasoningTokens": 172
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 0}",
+      "ms": 5599
+    },
+    {
+      "id": "18",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 938,
+        "completionTokens": 273,
+        "cachedPromptTokens": 205,
+        "reasoningTokens": 252
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 8185
+    },
+    {
+      "id": "19",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 853,
+        "completionTokens": 225,
+        "cachedPromptTokens": 205,
+        "reasoningTokens": 204
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 8420
+    },
+    {
+      "id": "20",
+      "chart_correctness": 0,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1166,
+        "completionTokens": 1111,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 1092
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 10}",
+      "ms": 27706
+    },
+    {
+      "id": "21",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 853,
+        "completionTokens": 161,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 142
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 2826
+    },
+    {
+      "id": "22",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1162,
+        "completionTokens": 162,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 141
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 3086
+    },
+    {
+      "id": "23",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 872,
+        "completionTokens": 186,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 165
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 4048
+    },
+    {
+      "id": "24",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 929,
+        "completionTokens": 226,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 207
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 3023
+    },
+    {
+      "id": "25",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 856,
+        "completionTokens": 215,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 194
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 3866
+    },
+    {
+      "id": "26",
+      "chart_correctness": 0,
+      "readability": 0,
+      "usage": {
+        "promptTokens": 509,
+        "completionTokens": 183,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 162
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 0}",
+      "ms": 3295
+    },
+    {
+      "id": "27",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1266,
+        "completionTokens": 415,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 394
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 5223
+    },
+    {
+      "id": "28",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 849,
+        "completionTokens": 1089,
+        "cachedPromptTokens": 205,
+        "reasoningTokens": 1068
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 27001
+    },
+    {
+      "id": "29",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 871,
+        "completionTokens": 188,
+        "cachedPromptTokens": 208,
+        "reasoningTokens": 167
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 3145
+    },
+    {
+      "id": "30",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1180,
+        "completionTokens": 196,
+        "cachedPromptTokens": 280,
+        "reasoningTokens": 175
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 4254
+    },
+    {
+      "id": "32",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 921,
+        "completionTokens": 190,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 169
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 4908
+    },
+    {
+      "id": "33",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1172,
+        "completionTokens": 163,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 144
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 3459
+    },
+    {
+      "id": "34",
+      "chart_correctness": 0,
+      "readability": 0,
+      "usage": {
+        "promptTokens": 585,
+        "completionTokens": 313,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 292
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 0}",
+      "ms": 8264
+    },
+    {
+      "id": "35",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1165,
+        "completionTokens": 257,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 236
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 5134
+    },
+    {
+      "id": "36",
+      "chart_correctness": 0,
+      "readability": 0,
+      "usage": {
+        "promptTokens": 652,
+        "completionTokens": 670,
+        "cachedPromptTokens": 205,
+        "reasoningTokens": 649
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 0}",
+      "ms": 12535
+    },
+    {
+      "id": "37",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 696,
+        "completionTokens": 179,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 160
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 3898
+    },
+    {
+      "id": "38",
+      "chart_correctness": 10,
+      "readability": 9,
+      "usage": {
+        "promptTokens": 1169,
+        "completionTokens": 936,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 915
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 9}",
+      "ms": 23119
+    },
+    {
+      "id": "39",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1358,
+        "completionTokens": 262,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 241
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 5255
+    },
+    {
+      "id": "40",
+      "chart_correctness": 0,
+      "readability": 0,
+      "usage": {
+        "promptTokens": 683,
+        "completionTokens": 222,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 201
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 0}",
+      "ms": 8320
+    },
+    {
+      "id": "41",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1463,
+        "completionTokens": 218,
+        "cachedPromptTokens": 205,
+        "reasoningTokens": 199
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 5416
+    },
+    {
+      "id": "42",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1159,
+        "completionTokens": 157,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 136
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 4414
+    },
+    {
+      "id": "43",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 936,
+        "completionTokens": 206,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 185
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 5786
+    },
+    {
+      "id": "44",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 784,
+        "completionTokens": 226,
+        "cachedPromptTokens": 268,
+        "reasoningTokens": 205
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 3978
+    },
+    {
+      "id": "45",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 873,
+        "completionTokens": 839,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 818
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 14581
+    },
+    {
+      "id": "46",
+      "chart_correctness": 0,
+      "readability": 9,
+      "usage": {
+        "promptTokens": 1159,
+        "completionTokens": 640,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 621
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 9}",
+      "ms": 10424
+    },
+    {
+      "id": "47",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 791,
+        "completionTokens": 201,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 180
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 2690
+    },
+    {
+      "id": "48",
+      "chart_correctness": 0,
+      "readability": 8,
+      "usage": {
+        "promptTokens": 1164,
+        "completionTokens": 703,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 684
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 8}",
+      "ms": 15516
+    },
+    {
+      "id": "49",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1179,
+        "completionTokens": 248,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 229
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 6604
+    },
+    {
+      "id": "50",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 859,
+        "completionTokens": 371,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 352
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 9958
+    },
+    {
+      "id": "51",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 853,
+        "completionTokens": 433,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 412
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 9094
+    },
+    {
+      "id": "52",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 845,
+        "completionTokens": 217,
+        "cachedPromptTokens": 205,
+        "reasoningTokens": 196
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 4704
+    },
+    {
+      "id": "53",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 845,
+        "completionTokens": 536,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 515
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 6651
+    },
+    {
+      "id": "54",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 854,
+        "completionTokens": 230,
+        "cachedPromptTokens": 262,
+        "reasoningTokens": 209
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 5508
+    },
+    {
+      "id": "55",
+      "chart_correctness": 0,
+      "readability": 8,
+      "usage": {
+        "promptTokens": 1159,
+        "completionTokens": 708,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 687
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 8}",
+      "ms": 15303
+    },
+    {
+      "id": "56",
+      "chart_correctness": 0,
+      "readability": 8,
+      "usage": {
+        "promptTokens": 643,
+        "completionTokens": 408,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 387
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 8}",
+      "ms": 7091
+    },
+    {
+      "id": "57",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1338,
+        "completionTokens": 218,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 197
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 4498
+    },
+    {
+      "id": "58",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 849,
+        "completionTokens": 226,
+        "cachedPromptTokens": 257,
+        "reasoningTokens": 205
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 4232
+    },
+    {
+      "id": "59",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 920,
+        "completionTokens": 288,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 267
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 5914
+    },
+    {
+      "id": "60",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 867,
+        "completionTokens": 201,
+        "cachedPromptTokens": 207,
+        "reasoningTokens": 182
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 3210
+    },
+    {
+      "id": "61",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1163,
+        "completionTokens": 182,
+        "cachedPromptTokens": 205,
+        "reasoningTokens": 163
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 4613
+    },
+    {
+      "id": "62",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 850,
+        "completionTokens": 208,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 187
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 4985
+    },
+    {
+      "id": "63",
+      "chart_correctness": 0,
+      "readability": 0,
+      "usage": {
+        "promptTokens": 597,
+        "completionTokens": 879,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 858
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 0}",
+      "ms": 19551
+    },
+    {
+      "id": "64",
+      "chart_correctness": 0,
+      "readability": 9,
+      "usage": {
+        "promptTokens": 871,
+        "completionTokens": 1482,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 1463
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 9}",
+      "ms": 33319
+    },
+    {
+      "id": "65",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1359,
+        "completionTokens": 210,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 189
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 3941
+    },
+    {
+      "id": "66",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1167,
+        "completionTokens": 176,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 155
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 3616
+    },
+    {
+      "id": "67",
+      "chart_correctness": 0,
+      "readability": 8,
+      "usage": {
+        "promptTokens": 731,
+        "completionTokens": 811,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 790
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 8}",
+      "ms": 12824
+    },
+    {
+      "id": "68",
+      "chart_correctness": 0,
+      "readability": 7,
+      "usage": {
+        "promptTokens": 870,
+        "completionTokens": 867,
+        "cachedPromptTokens": 207,
+        "reasoningTokens": 846
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 7}",
+      "ms": 15214
+    },
+    {
+      "id": "69",
+      "chart_correctness": 0,
+      "readability": 0,
+      "usage": {
+        "promptTokens": 868,
+        "completionTokens": 165,
+        "cachedPromptTokens": 207,
+        "reasoningTokens": 144
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 0}",
+      "ms": 2372
+    },
+    {
+      "id": "70",
+      "chart_correctness": 0,
+      "readability": 8,
+      "usage": {
+        "promptTokens": 1181,
+        "completionTokens": 293,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 272
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 8}",
+      "ms": 5429
+    },
+    {
+      "id": "71",
+      "chart_correctness": 7,
+      "readability": 9,
+      "usage": {
+        "promptTokens": 1358,
+        "completionTokens": 1884,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 1863
+      },
+      "reply": "{\"chart_correctness\": 7, \"readability\": 9}",
+      "ms": 36243
+    },
+    {
+      "id": "72",
+      "chart_correctness": 8,
+      "readability": 9,
+      "usage": {
+        "promptTokens": 865,
+        "completionTokens": 1824,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 1803
+      },
+      "reply": "{\"chart_correctness\": 8, \"readability\": 9}",
+      "ms": 26381
+    },
+    {
+      "id": "73",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1167,
+        "completionTokens": 164,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 143
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 3173
+    },
+    {
+      "id": "74",
+      "chart_correctness": 9,
+      "readability": 9,
+      "usage": {
+        "promptTokens": 954,
+        "completionTokens": 2290,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 2271
+      },
+      "reply": "{\"chart_correctness\": 9, \"readability\": 9}",
+      "ms": 45333
+    },
+    {
+      "id": "75",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 893,
+        "completionTokens": 751,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 730
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 10594
+    },
+    {
+      "id": "76",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 869,
+        "completionTokens": 180,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 159
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 4022
+    },
+    {
+      "id": "77",
+      "chart_correctness": 0,
+      "readability": 8,
+      "usage": {
+        "promptTokens": 1160,
+        "completionTokens": 360,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 339
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 8}",
+      "ms": 6016
+    },
+    {
+      "id": "78",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1173,
+        "completionTokens": 213,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 192
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 3749
+    },
+    {
+      "id": "79",
+      "chart_correctness": 0,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 623,
+        "completionTokens": 2319,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 2300
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 10}",
+      "ms": 56887
+    },
+    {
+      "id": "80",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 947,
+        "completionTokens": 183,
+        "cachedPromptTokens": 207,
+        "reasoningTokens": 162
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 3745
+    },
+    {
+      "id": "81",
+      "chart_correctness": 0,
+      "readability": 8,
+      "usage": {
+        "promptTokens": 857,
+        "completionTokens": 504,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 485
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 8}",
+      "ms": 5570
+    },
+    {
+      "id": "82",
+      "chart_correctness": 9,
+      "readability": 9,
+      "usage": {
+        "promptTokens": 846,
+        "completionTokens": 2448,
+        "cachedPromptTokens": 205,
+        "reasoningTokens": 2427
+      },
+      "reply": "{\"chart_correctness\": 9, \"readability\": 9}",
+      "ms": 22824
+    },
+    {
+      "id": "83",
+      "chart_correctness": 0,
+      "readability": 8,
+      "usage": {
+        "promptTokens": 925,
+        "completionTokens": 771,
+        "cachedPromptTokens": 207,
+        "reasoningTokens": 752
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 8}",
+      "ms": 19712
+    },
+    {
+      "id": "84",
+      "chart_correctness": 8,
+      "readability": 9,
+      "usage": {
+        "promptTokens": 876,
+        "completionTokens": 1049,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 1028
+      },
+      "reply": "{\"chart_correctness\": 8, \"readability\": 9}",
+      "ms": 11483
+    },
+    {
+      "id": "85",
+      "chart_correctness": 0,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 511,
+        "completionTokens": 641,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 620
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 10}",
+      "ms": 12260
+    },
+    {
+      "id": "86",
+      "chart_correctness": 0,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 604,
+        "completionTokens": 1083,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 1062
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 10}",
+      "ms": 23935
+    },
+    {
+      "id": "87",
+      "chart_correctness": 0,
+      "readability": 8,
+      "usage": {
+        "promptTokens": 1175,
+        "completionTokens": 781,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 760
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 8}",
+      "ms": 16836
+    },
+    {
+      "id": "88",
+      "chart_correctness": 0,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 607,
+        "completionTokens": 1797,
+        "cachedPromptTokens": 259,
+        "reasoningTokens": 1778
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 10}",
+      "ms": 36497
+    },
+    {
+      "id": "89",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 730,
+        "completionTokens": 183,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 162
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 2267
+    },
+    {
+      "id": "90",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 796,
+        "completionTokens": 309,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 288
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 8928
+    },
+    {
+      "id": "91",
+      "chart_correctness": 0,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1157,
+        "completionTokens": 1505,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 1486
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 10}",
+      "ms": 21166
+    },
+    {
+      "id": "92",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 871,
+        "completionTokens": 195,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 174
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 2804
+    },
+    {
+      "id": "93",
+      "chart_correctness": 10,
+      "readability": 9,
+      "usage": {
+        "promptTokens": 979,
+        "completionTokens": 381,
+        "cachedPromptTokens": 206,
+        "reasoningTokens": 360
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 9}",
+      "ms": 5182
+    },
+    {
+      "id": "94",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 990,
+        "completionTokens": 196,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 175
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 4215
+    },
+    {
+      "id": "95",
+      "chart_correctness": 10,
+      "readability": 9,
+      "usage": {
+        "promptTokens": 997,
+        "completionTokens": 674,
+        "cachedPromptTokens": 207,
+        "reasoningTokens": 653
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 9}",
+      "ms": 11457
+    },
+    {
+      "id": "96",
+      "chart_correctness": 0,
+      "readability": 8,
+      "usage": {
+        "promptTokens": 1197,
+        "completionTokens": 813,
+        "cachedPromptTokens": 205,
+        "reasoningTokens": 792
+      },
+      "reply": "{\"chart_correctness\": 0, \"readability\": 8}",
+      "ms": 18987
+    },
+    {
+      "id": "97",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 986,
+        "completionTokens": 171,
+        "cachedPromptTokens": 205,
+        "reasoningTokens": 150
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 5564
+    },
+    {
+      "id": "98",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1169,
+        "completionTokens": 240,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 219
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 5332
+    },
+    {
+      "id": "99",
+      "chart_correctness": 10,
+      "readability": 10,
+      "usage": {
+        "promptTokens": 1183,
+        "completionTokens": 506,
+        "cachedPromptTokens": 204,
+        "reasoningTokens": 485
+      },
+      "reply": "{\"chart_correctness\": 10, \"readability\": 10}",
+      "ms": 11254
+    }
+  ],
+  "probe": {
+    "answer": "red blue yellow green",
+    "asked": true,
+    "seen": true
+  }
+}

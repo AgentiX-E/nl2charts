@@ -1,0 +1,93 @@
+{
+  "kind": "text2vis-ablation-readout",
+  "instrument": {
+    "full": "eval/baseline/text2vis-generation-pair.json",
+    "variants": {
+      "goal": "eval/baseline/text2vis-ablation/goal-judge.json",
+      "data": "eval/baseline/text2vis-ablation/data-judge.json",
+      "scaffold": "eval/baseline/text2vis-ablation/scaffold-judge.json"
+    },
+    "scored": 100
+  },
+  "config": {
+    "alpha": 0.05,
+    "mde": 2
+  },
+  "deltas": [
+    {
+      "mechanism": "goal",
+      "n": 86,
+      "meanDiff": -0.407,
+      "sd": 3.7554,
+      "t": -1.005,
+      "mcnemar": {
+        "firstOnly": 5,
+        "secondOnly": 9,
+        "p": 0.42395
+      }
+    },
+    {
+      "mechanism": "data",
+      "n": 91,
+      "meanDiff": 1.1319,
+      "sd": 4.4452,
+      "t": 2.429,
+      "mcnemar": {
+        "firstOnly": 15,
+        "secondOnly": 5,
+        "p": 0.041389
+      }
+    },
+    {
+      "mechanism": "scaffold",
+      "n": 77,
+      "meanDiff": -0.3636,
+      "sd": 3.0388,
+      "t": -1.05,
+      "mcnemar": {
+        "firstOnly": 3,
+        "secondOnly": 6,
+        "p": 0.507813
+      }
+    }
+  ],
+  "fullWindow": [
+    {
+      "mechanism": "goal",
+      "n": 100,
+      "meanDiff": -0.25,
+      "sd": 4.5713,
+      "t": -0.5469,
+      "mcnemar": {
+        "firstOnly": 10,
+        "secondOnly": 13,
+        "p": 0.677639
+      }
+    },
+    {
+      "mechanism": "data",
+      "n": 100,
+      "meanDiff": 0.56,
+      "sd": 4.829,
+      "t": 1.1597,
+      "mcnemar": {
+        "firstOnly": 15,
+        "secondOnly": 10,
+        "p": 0.424356
+      }
+    },
+    {
+      "mechanism": "scaffold",
+      "n": 100,
+      "meanDiff": 0.42,
+      "sd": 4.2573,
+      "t": 0.9865,
+      "mcnemar": {
+        "firstOnly": 12,
+        "secondOnly": 8,
+        "p": 0.503445
+      }
+    }
+  ],
+  "minimum": []
+}
