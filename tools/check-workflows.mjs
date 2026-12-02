@@ -392,6 +392,22 @@ export function check(yaml, file) {
         });
       }
     }
+    // Rule 7: the vitest suite spawns `render_worker.py`, which imports matplotlib at module load.
+    // A job that runs the whole coverage suite therefore needs that dependency installed, or the
+    // two real-worker tests fail with code 1 while every injected-seam test stays green — which is
+    // exactly how run 46885713366 went red on a local `gate:all` that had matplotlib on PATH. The
+    // benchmark workflows install it; this rule makes the unit-test job do the same rather than
+    // learning the gap from a CI failure after the push.
+    const body = lines.slice(job.start, job.end).join('\n');
+    if (/pnpm test:coverage(?!\s*--self-test)/.test(body) && !/\bmatplotlib\b/.test(body)) {
+      const at = lines.findIndex((line, index) => index >= job.start && index < job.end && /pnpm test:coverage/.test(line));
+      issues.push({
+        file,
+        line: at + 1,
+        rule: 'missing-render-dependency',
+        message: `job "${job.name}" runs pnpm test:coverage, whose suite spawns render_worker.py (it imports matplotlib); install matplotlib in this job or the real-worker tests fail only on the runner`,
+      });
+    }
   }
   return issues;
 }
@@ -433,6 +449,19 @@ function selfTest() {
   if (!check(undeclaredInput, 'c.yml').some((issue) => issue.rule === 'undeclared-input')) {
     issues.push('an undeclared input was not reported');
   }
+
+  // Rule 7, in both directions. A coverage job that spawns render_worker.py without installing
+  // matplotlib passes locally (where it is on PATH) and fails only on the runner; the checker must
+  // name it, and must stay quiet once the dependency is declared.
+  const coverageJob = 'on: push\njobs:\n  quality:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pnpm test:coverage\n';
+  if (!check(coverageJob, 'r.yml').some((issue) => issue.rule === 'missing-render-dependency')) {
+    issues.push('a coverage job missing the render dependency was not reported');
+  }
+  const withMatplotlib = coverageJob.replace(
+    '      - run: pnpm test:coverage',
+    "      - run: python3 -m pip install 'matplotlib==3.10.8'\n      - run: pnpm test:coverage",
+  );
+  if (check(withMatplotlib, 's.yml').length !== 0) issues.push('a coverage job with matplotlib was reported');
 
   // A file with no `workflow_dispatch` cannot declare inputs at all, and saying so is the whole
   // difference between "the input is missing" and "this workflow is not dispatchable".

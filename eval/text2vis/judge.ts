@@ -1623,11 +1623,21 @@ export async function readRender(path: string): Promise<{ readonly failed: reado
   } catch {
     throw new Error(`judge: no render artifact at ${path}: run the renderer with --keep first`);
   }
-  const parsed = JSON.parse(text) as { readonly rendered?: unknown; readonly failed?: unknown; readonly failures?: readonly { readonly id?: unknown }[] };
+  const parsed = JSON.parse(text) as {
+    readonly rendered?: unknown;
+    readonly failed?: unknown;
+    readonly failures?: readonly { readonly id?: unknown }[];
+    readonly failedIds?: unknown;
+  };
   if (typeof parsed.rendered !== 'number' || typeof parsed.failed !== 'number' || !Array.isArray(parsed.failures)) {
     throw new Error(`judge: ${path} is not a render report: it has no rendered/failed/failures`);
   }
-  const failed = parsed.failures.map((failure) => String(failure.id));
+  // New reports carry every failed id in `failedIds`; `failures` keeps only the first few messages
+  // for a reader. Older reports have no `failedIds`, so fall back to the message list — those were
+  // written by a renderer whose failures were always below the cap, so the lists agree there.
+  const failed = Array.isArray(parsed.failedIds)
+    ? parsed.failedIds.map((id) => String(id))
+    : parsed.failures.map((failure) => String(failure.id));
   if (failed.length !== parsed.failed) throw new Error(`judge: ${path} reports ${String(parsed.failed)} failures and lists ${String(failed.length)}`);
   return { failed, rendered: parsed.rendered };
 }

@@ -128,6 +128,17 @@ describe('the arithmetic a render report is checked against', () => {
     expect(report.failures).toHaveLength(10);
   });
 
+  it('keeps every failed id even when the messages are capped — the judge aligns on all of them', () => {
+    // The generation arm can fail most rows (a refusal booked as a failing job). The judge rebuilds
+    // its graded scope from the failed ids, so a cap that hides id 10 loses those rows from the
+    // denominator even though the report still counts them. Messages stay capped for a human; ids
+    // must be complete for the machine. This is the r251 bug run 46886230914 hit: 61 failed, 10 listed.
+    const many: ChartJobs = { jobs: Array.from({ length: 12 }, (_, index) => job(String(index))), refusals: [] };
+    const report = summarize(12, many, many.jobs.map((entry) => verdict(entry.id, { ok: false, error: 'E' })));
+    expect(report.failedIds).toHaveLength(12);
+    expect(report.failedIds).toEqual(many.jobs.map((entry) => entry.id));
+  });
+
   it('counts a verdict that reported no timing, because a verdict is about the file', () => {
     // A worker that does not measure is still a worker that drew: the counters must not depend on an
     // optional field, or a thinner protocol silently reads as fewer charts.
@@ -176,6 +187,7 @@ describe('the render report refusing to publish what does not add up', () => {
     byMark: [{ mark: 'bar', rows: 2, rendered: 2, refused: 0, declined: 0, failed: 0 }],
     refusalCodes: [],
     failures: [],
+    failedIds: [],
     latency: { p50: 0, p95: 0, max: 0 },
     bytes: { p50: 0, p95: 0, total: 0 },
     ...overrides,
@@ -187,6 +199,14 @@ describe('the render report refusing to publish what does not add up', () => {
 
   it('refuses a report where a row fell out of the counters', () => {
     expect(() => assertRenderReport(base({ rendered: 1 }))).toThrow(/not 2 scored/);
+  });
+
+  it('refuses a report whose failed ids are fewer than the failures it counts', () => {
+    // The judge rebuilds its graded scope from failedIds; a short list drops rows from the
+    // denominator without changing the count. Refuse that at the point the report is made.
+    expect(() =>
+      assertRenderReport(base({ failed: 1, rendered: 1, failedIds: [], failures: [{ id: '0', mark: 'bar', error: 'E' }] })),
+    ).toThrow(/1 charts failed but 0 failed ids/);
   });
 
   it('refuses a mark line that does not add up to its own rows', () => {
@@ -344,6 +364,7 @@ describe('the render command line', () => {
       ],
       refusalCodes: [{ code: 'NL2C_E_NOT_SUPPORTED', n: 1 }],
       failures: [{ id: '0', mark: 'bar', error: 'ValueError: boom' }],
+      failedIds: ['0'],
       latency: { p50: 12, p95: 30, max: 30 },
       bytes: { p50: 1_000, p95: 2_000, total: 1_048_576 },
     };

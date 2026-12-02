@@ -242,6 +242,12 @@ export interface RenderReport {
   readonly refusalCodes: readonly { readonly code: string; readonly n: number }[];
   /** The first few failures, with their messages: enough to name the defect, not the whole log. */
   readonly failures: readonly { readonly id: string; readonly mark: string; readonly error: string }[];
+  /**
+   * Every failed row id, uncapped. The judge rebuilds its graded scope from this set, so a report
+   * may cap `failures` for a reader but must never hide a failed row from the machine that aligns
+   * it. Kept separate from `failures` because the messages are the expensive, unbounded part.
+   */
+  readonly failedIds: readonly string[];
   /** Milliseconds per figure, as the worker measured them. */
   readonly latency: { readonly p50: number; readonly p95: number; readonly max: number };
   /** Bytes per PNG, which is what a caller pays to keep one. */
@@ -275,6 +281,7 @@ export function summarize(
   };
   const verdictOf = new Map(verdicts.map((verdict) => [verdict.id, verdict]));
   const failures: { id: string; mark: string; error: string }[] = [];
+  const failedIds: string[] = [];
   const latencies: number[] = [];
   const sizes: number[] = [];
   let rendered = 0;
@@ -295,6 +302,9 @@ export function summarize(
     }
     entry.failed += 1;
     failed += 1;
+    // The id is cheap and the judge needs every one of them; the message is the part that grows with
+    // the emitter bug, so only the first few are kept for a reader.
+    failedIds.push(job.id);
     if (failures.length < FAILURES_KEPT) {
       failures.push({ id: job.id, mark: job.mark, error: verdict.error ?? 'no message' });
     }
@@ -324,6 +334,7 @@ export function summarize(
       .map(([code, n]) => ({ code, n }))
       .sort((left, right) => right.n - left.n),
     failures,
+    failedIds,
     latency: [...latencies].length === 0 ? { p50: 0, p95: 0, max: 0 } : percentiles(latencies),
     bytes: {
       p50: sizes.length === 0 ? 0 : percentiles(sizes).p50,
@@ -364,6 +375,13 @@ export function assertRenderReport(report: RenderReport): void {
   }
   if (report.failed > 0 && report.failures.length === 0) {
     throw new Error(`render report: ${String(report.failed)} charts failed and not one message was kept`);
+  }
+  // The machine-readable ids are uncapped and must match the failure count exactly: the judge
+  // rebuilds its graded scope from them, and a short list silently drops rows from the denominator.
+  if (report.failedIds.length !== report.failed) {
+    throw new Error(
+      `render report: ${String(report.failed)} charts failed but ${String(report.failedIds.length)} failed ids were kept`,
+    );
   }
 }
 

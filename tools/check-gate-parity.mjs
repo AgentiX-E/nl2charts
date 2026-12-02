@@ -10,7 +10,9 @@
  *
  * This compares the two lists by expanding `pnpm <script>` into the commands it runs, and fails
  * when CI runs something the aggregate does not. Install steps are exempt: they are setup, not
- * checks, and CI's frozen lockfile install is not something a working tree should redo.
+ * checks. CI's frozen lockfile install is not something a working tree should redo, and neither is
+ * the `python3 -m pip install matplotlib` the renderer's tests need on a runner — a local gate runs
+ * against the interpreter already on PATH. Both are environment setup, never measurements.
  *
  * Usage: node tools/check-gate-parity.mjs [--self-test]
  */
@@ -19,7 +21,7 @@ import { resolve } from 'node:path';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
 /** Setup, not a check. Anything else CI runs must be in the aggregate. */
-const EXEMPT = [/^pnpm install\b/];
+const EXEMPT = [/^pnpm install\b/, /^python3 -m pip install\b/];
 
 /**
  * Split a shell chain and expand `pnpm <script>` to the script's own chain.
@@ -88,6 +90,17 @@ function selfTest() {
   // The other job is not the aggregate's business; only `quality` is compared.
   if (ok.checked !== 2) issues.push(`the job filter is wrong: ${String(ok.checked)} commands checked`);
 
+  // A pip install is setup like the pnpm install above: it must not be demanded of the local gate,
+  // but a real check step beside it must still be compared.
+  const withSetup = parity({
+    scripts,
+    yaml: yaml.replace(
+      '      - run: pnpm typecheck',
+      "      - run: python3 -m pip install --quiet 'matplotlib==3.10.8'\n      - run: pnpm typecheck",
+    ),
+  });
+  if (withSetup.missing.length !== 0) issues.push(`an install step was demanded of the local gate (${withSetup.missing.join(', ')})`);
+
   const gap = parity({ scripts: { ...scripts, 'gate:all': 'pnpm typecheck' }, yaml });
   if (!gap.missing.includes('node tools/b.mjs')) {
     issues.push('a command CI runs and the aggregate does not is accepted');
@@ -108,7 +121,7 @@ if (process.argv[2] === '--self-test') {
   const issues = selfTest();
   for (const issue of issues) console.error(issue);
   if (issues.length > 0) process.exit(1);
-  console.log('gate parity self-test: a covered job passes, a missing command fails, aliases expand and self-reference is depth-limited');
+  console.log('gate parity self-test: a covered job passes, a missing command fails, install steps are exempt, aliases expand and self-reference is depth-limited');
 } else {
   const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8'));
   const yaml = readFileSync(resolve(ROOT, '.github/workflows/ci.yml'), 'utf8');

@@ -119,6 +119,14 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The vitest suite spawns eval/text2vis/render_worker.py, which imports matplotlib at module
+      # load. Without this the two real-worker tests fail with code 1 on the runner while every
+      # injected-seam test stays green — a gap a local gate:all with matplotlib on PATH hides.
+      - name: Install the renderer dependency
+        run: python3 -m pip install --quiet 'matplotlib==3.10.8'
       - run: pnpm install --frozen-lockfile
       - name: Typecheck
         run: pnpm typecheck

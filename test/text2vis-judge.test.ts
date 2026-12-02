@@ -1400,6 +1400,19 @@ describe('the render artifact the denominator comes from', () => {
     expect(await readRender(path)).toEqual({ failed: ['7'], rendered: 2 });
   });
 
+  it('reads all failed ids from failedIds even when the human-readable messages are capped', async () => {
+    // A generation arm can fail dozens of rows while keeping only ten messages. The judge needs the
+    // complete id set to align the graded scope; reading it from the capped `failures` lost 51 of 61
+    // rows on run 46886230914. New artifacts carry `failedIds`; read that first.
+    const path = write('capped.json', JSON.stringify({
+      rendered: 1,
+      failed: 3,
+      failures: [{ id: '1', mark: 'bar', error: 'E' }],
+      failedIds: ['1', '4', '9'],
+    }));
+    expect(await readRender(path)).toEqual({ failed: ['1', '4', '9'], rendered: 1 });
+  });
+
   it('says what to do when there is no artifact, instead of grading nothing', async () => {
     await expect(readRender(join(dir, 'absent.json'))).rejects.toThrow(/run the renderer with --keep first/);
   });
