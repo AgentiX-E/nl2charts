@@ -23256,3 +23256,46 @@ Zero calls, zero execution: the artifact holds both statements, and the manifest
   one; `reach` already showed every table arrived.
 - **The kinds are relations, not explanations.** `distant` says the schema offers no path within two
   hops, and a join through a subquery's own aggregate might still have been the right answer.
+
+### Round 248: a fair arm-parity reading of the 8.67pp OpenSearch-SQL gap (pre-registered)
+
+The 8.67pp same-model gap (`eval/baseline/opensearch-sql-minidev.json`, run `46585379630`) was
+recorded with OUR arm set to `metadata+evidence` — a single prompt, one call, none of the five
+OpenSearch-SQL mechanisms switched on — against the competitor's fully loaded eight-node pipeline
+(21 candidates, result-set vote, three alignments, self-taught CoT, SQL-Like, BGE value retrieval).
+`tools/audit-arm-parity.mjs` proves the arms were not at parity, so that number is a scale, not a
+mechanism verdict: it cannot support "we ported the mechanisms and still lose". This section
+registers the criterion for the fair re-reading BEFORE the dispatch, so the result cannot be read
+to fit a conclusion.
+
+**Coordinates, locked and verified locally:** `split=minidev`, `exclude_dbs=card_games,
+codebase_community,european_football_2`, `limit` blank — 346 questions, question-set hash
+`753fe1ea7653e21c`, byte-identical to the baseline's 346 ids (diff 0). `model=deepseek-chat`,
+endpoint and judge held fixed. `bird-model.yml` now carries `exclude_dbs` so OUR arms can be
+scored on this subset without re-buying the competitor pipeline (rule 15: the rival number is a
+recorded baseline, not a re-run).
+
+**Our full-loaded arms, each one lever off a measured parent:**
+- `select-mixed-rule-spread3` — 9 candidates over three prompt families, result-set grouping,
+  `shortest` free rule. This is the "deep pool + result-set vote" half. The recorded pool curve
+  (run `43473626220`, rebuilt by subset) is 3→64.92%, 6→68.55%, 9→69.96%, 12→71.33% ceiling,
+  with majority-by-result flat at ~59–60%: depth buys the pool, the weak aggregator threw it away.
+- `askdata-shape` — the leader's five-variant alignment linker on our own pool, 8 calls a case,
+  with its own pre-registered bars at §"The replication arm, its price, and its bars". This is the
+  "strong aggregator / alignment" half that OpenSearch-SQL's alignment nodes represent.
+
+**The criterion (registered now, unchanged after the run).** Compare each full-loaded arm's EX on
+these 346 questions against the recorded competitor EX of 67.05% (itself a lower bound: 26 questions
+unfinished at the job cap counted wrong on both sides), paired by question id with this repo's
+`score.ts`:
+
+| paired reading vs competitor | verdict |
+| --- | --- |
+| ours ≥ 67.05%, paired p < 0.05 at the split's 2.78pp MDE | arm-parity closes the mechanism gap: the loaded chain reproduces the leader on our model; adopt the cheapest arm that reaches it |
+| ours within 2.78pp below 67.05% (MDE) | at parity within resolution: the gap was the arm, not an unread mechanism |
+| ours > 2.78pp below 67.05% | depth+alignment on our prompts does not transfer the leader's score; the remaining gap is generation/demonstrations/backbone, stated as a negative with its artifact |
+
+A reading is reportable only if its own artifact passes the alignment guard (same 346 ids, hash
+`753fe1ea7653e21c`) and the 26-question tail is named. No number is claimed before the dispatch
+returns. Cost: ~¥46 for both arms at 346 questions (17 calls/case, deepseek-chat, 1.5× safety),
+inside the authorised ¥80–150 envelope.

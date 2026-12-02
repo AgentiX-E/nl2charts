@@ -44,6 +44,15 @@ on:
         description: Questions to score (blank = the whole split)
         required: false
         default: ''
+      exclude_dbs:
+        description: Comma-separated databases to drop from the scored subset (blank = all databases). Set this to pair an arm against a competitor reading cut on the same subset.
+        required: false
+        # Empty by default so an existing dispatch keeps the whole split byte for byte. The
+        # 8.67pp OpenSearch-SQL baseline was cut on 346 questions by excluding three expensive
+        # databases (hash 753fe1ea7653e21c); a parity dispatch of our own arms must use the same
+        # cut or the two reports cannot be paired. `eval/bird/run.ts` reads BIRD_EXCLUDE_DBS with
+        # the same trim/de-blank as `eval/competitors/subset.ts`, so the two sides agree by set.
+        default: ''
       split:
         # A choice rather than a string, because the value is in a cache key: `competitors.yml`
         # declares the same two values the same way, and a free-text input is one comma away from
@@ -123,6 +132,7 @@ jobs:
       BIRD_ARMS: ${{ inputs.arms }}
       BIRD_AA: ${{ inputs.aa }}
       BIRD_SPLIT: ${{ inputs.split }}
+      BIRD_EXCLUDE_DBS: ${{ inputs.exclude_dbs }}
       # Not eight: a different endpoint has a different rate limit, and a throttled run
       # measures the queue. The provider retries 429 with backoff on top of this.
       BIRD_CONCURRENCY: ${{ inputs.concurrency }}

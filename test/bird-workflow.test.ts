@@ -377,6 +377,29 @@ describe('the vehicle for a one-arm run is the one that names no arm', () => {
     expect(named).toEqual([]);
   });
 
+  /**
+   * Round 248 (arm-parity audit): the 8.67pp same-model OpenSearch-SQL reading paired their
+   * loaded pipeline against our `metadata+evidence` weak arm. A fair re-reading must score our
+   * full-loaded arms on the SAME question subset, which is cut by excluding the three expensive
+   * databases (`card_games`, `codebase_community`, `european_football_2`, hash 753fe1ea7653e21c).
+   * `competitors.yml` already carries `exclude_dbs`, but `bird-model.yml` — the workflow that
+   * runs OUR arms without re-buying the competitor pipeline — did not. Without it, a parity
+   * dispatch scores 498 questions and cannot be paired with the 346-question baseline. These
+   * tests pin that the input exists and reaches `BIRD_EXCLUDE_DBS`, with an empty default so no
+   * existing dispatch changes its question set.
+   */
+  it('takes exclude_dbs from the dispatch and passes it to the runner', () => {
+    expect(model).toMatch(/exclude_dbs:/);
+    expect(envValue(model, 'BIRD_EXCLUDE_DBS')).toContain('inputs.exclude_dbs');
+    // Empty default: a dispatch that does not opt in keeps the whole split, byte for byte.
+    const lines = model.split('\n');
+    const idx = lines.findIndex((row) => /^\s+exclude_dbs:\s*$/.test(row));
+    expect(idx).toBeGreaterThanOrEqual(0);
+    const block = lines.slice(idx, idx + 14).join('\n');
+    expect(block).toMatch(/default:\s*''/);
+    expect(block).toMatch(/database/i);
+  });
+
   it('leaves ci.yml as the chain audit, which is why the input was withdrawn', () => {
     // Not a wish: the count is the reason the `arms` input does not belong here. If a later round
     // makes these steps tolerate an absent arm, this test and the decision it records both change.
