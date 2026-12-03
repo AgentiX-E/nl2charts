@@ -175,4 +175,33 @@ describe('render worker refuses disk-reading members of allowlisted modules', ()
       + 'a = np.array([1, 2])\nplt.bar([0, 1], a)\nplt.show()\n');
     expect(v.ok).toBe(true);
   });
+
+  /**
+   * Round 261: r260 collected only `ImportFrom` aliases, so a reader bound by plain assignment
+   * (`f = pd.read_csv`) is spelled `f(...)` at the call site — no attribute, no import alias — and
+   * slipped past the name check, leaking a runner file's bytes through the verdict error again.
+   * Both directions are pinned: every assignment-bound alias on a disk path is refused, while the
+   * same alias parsing an in-memory StringIO (the LIDA path) still renders.
+   */
+  it('refuses assignment-bound reader aliases on a disk path but admits their in-memory use', () => {
+    const hostile: readonly (readonly [string, string])[] = [
+      ['assign from attribute',
+        `import pandas as pd\nf = pd.read_csv\nv = f(${q(marker)})\nraise RuntimeError("LEAK:" + repr(v))${SHOW}`],
+      ['chained assign',
+        `import pandas as pd\nf = pd.read_csv\ng = f\nv = g(${q(marker)})\nraise RuntimeError("LEAK:" + repr(v))${SHOW}`],
+      ['assign from from-import',
+        `from pandas import read_csv\nf = read_csv\nv = f(${q(marker)})\nraise RuntimeError("LEAK:" + repr(v))${SHOW}`],
+    ];
+    const verdicts = renderBatch(hostile.map(([, code]) => code));
+    hostile.forEach(([label], i) => {
+      const v = verdicts[i] as { ok: boolean; error?: string };
+      expect(v.ok, label).toBe(false);
+      expect(v.error ?? '', label).toMatch(/not allowed|sandbox/i);
+      expect(v.error ?? '', label).not.toContain(SECRET);
+    });
+    const legit = render('import pandas as pd\nimport io\nf = pd.read_csv\n'
+      + 'df = f(io.StringIO("a,b\\n1,2"))\nimport matplotlib.pyplot as plt\n'
+      + 'plt.bar([1], [2])\nplt.show()\n');
+    expect(legit.ok).toBe(true);
+  });
 });

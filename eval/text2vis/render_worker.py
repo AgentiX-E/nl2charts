@@ -196,11 +196,16 @@ def _reject_dangerous_attributes(code):
         tree = ast.parse(code)
     except SyntaxError:
         return  # compile() below reports the real syntax error with its line number.
-    # A `from pandas import read_csv as rc` call is spelled `rc(...)`, so the member name is not
-    # visible at the call site. Collect the local names file-facing members are bound to first, so
-    # the call check below sees them regardless of AST traversal order.
+    # A file-facing member bound to a local name is called by that local name, so its member name
+    # is invisible at the call site. Round 260 covered `from pandas import read_csv as rc`; round
+    # 261 found plain assignment (`f = pd.read_csv; f(path)`) and chained assignment (`g = f`)
+    # still leaked a runner file's bytes. Collect every local binding to a reader/writer and close
+    # over chains, so the call check below sees the capability regardless of how it was renamed.
+    # This is capability propagation (what a name holds), not a spelling denylist: the alias set
+    # only grows from the members themselves or from names already known to hold one.
     reader_names = set(_FILE_READERS)
     writer_names = set(_FILE_WRITERS)
+    # Import aliases first, so a later `f = rc` chain starts from the imported local name.
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             for alias in node.names:
@@ -209,6 +214,20 @@ def _reject_dangerous_attributes(code):
                     reader_names.add(local)
                 if alias.name in _FILE_WRITERS:
                     writer_names.add(local)
+    # Close over assignment chains to a fixed point: `f = pd.read_csv`, `g = f`, `g(path)`.
+    assignments = [(node.targets, node.value) for node in ast.walk(tree) if isinstance(node, ast.Assign)]
+    changed = True
+    while changed:
+        changed = False
+        for targets, value in assignments:
+            bound = _member_name(value)
+            if bound not in reader_names and bound not in writer_names:
+                continue
+            names = reader_names if bound in reader_names else writer_names
+            for target in targets:
+                if isinstance(target, ast.Name) and target.id not in names:
+                    names.add(target.id)
+                    changed = True
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and (
             node.attr.startswith("__") or node.attr in _DANGEROUS_ATTRIBUTES
@@ -313,6 +332,10 @@ def _self_test():
         'from pandas import read_csv\nread_csv("/etc/passwd")\nplt.show()\n',
         'import numpy as np\nnp.fromfile("/etc/passwd", dtype=np.uint8)\nplt.show()\n',
         'import matplotlib.pyplot as plt\nimport numpy as np\nnp.load("/etc/passwd")\nplt.show()\n',
+        # Round 261: a file-facing member bound by assignment is called by its local name, so the
+        # member name is invisible at the call site. The alias must inherit the reader capability.
+        'import pandas as pd\nf = pd.read_csv\nf("/etc/passwd")\nplt.show()\n',
+        'import pandas as pd\nf = pd.read_csv\ng = f\ng("/etc/passwd")\nplt.show()\n',
     ]
     def verdict_for(code, png):
         # render() raises on a refusal; main() turns that into a line of the report. The self-test
