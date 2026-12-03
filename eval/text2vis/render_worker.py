@@ -214,8 +214,11 @@ def _self_test():
     good = [
         'import matplotlib.pyplot as plt\nplt.rcParams["text.parse_math"] = False\n'
         'labels = ["a", "b"]\nvalues = list(range(len(labels)))\nplt.bar(values, [1, 2])\nplt.show()\n',
-        'import io\nimport pandas as pd\nimport matplotlib.pyplot as plt\n'
-        'df = pd.read_csv(io.StringIO("a,b\\n1,2"))\nplt.bar(df.a, df.b)\nplt.show()\n',
+        # csv + io.StringIO prove the in-memory CSV-parse path without pandas, which the quality
+        # runner does not install (the paid generate workflow installs pandas separately).
+        'import io\nimport csv\nimport matplotlib.pyplot as plt\n'
+        'rows = list(csv.reader(io.StringIO("a,b\\n1,2")))\n'
+        'plt.bar([1, 2], [int(rows[1][0]), int(rows[1][1])])\nplt.show()\n',
         'from io import StringIO\nimport matplotlib.pyplot as plt\n'
         'x = StringIO("1,2")\nplt.bar([1], [2])\nplt.show()\n',
     ]

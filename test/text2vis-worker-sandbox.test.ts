@@ -50,8 +50,12 @@ describe('render worker second isolation layer', () => {
   });
 
   it('renders an LIDA-style program that parses embedded CSV with io.StringIO', () => {
-    const v = render('import io\nimport pandas as pd\nimport matplotlib.pyplot as plt\n'
-      + 'df = pd.read_csv(io.StringIO("a,b\\n1,2"))\nplt.bar(df.a, df.b)\nplt.show()\n');
+    // csv + io.StringIO are both on the allowlist and ship with the interpreter, so this proves
+    // the in-memory CSV-parse path on the quality runner too — which installs matplotlib but not
+    // pandas (the paid generate workflow installs pandas separately).
+    const v = render('import io\nimport csv\nimport matplotlib.pyplot as plt\n'
+      + 'rows = list(csv.reader(io.StringIO("a,b\\n1,2")))\n'
+      + 'plt.bar([1, 2], [int(rows[1][0]), int(rows[1][1])])\nplt.show()\n');
     expect(v.ok).toBe(true);
   });
 
