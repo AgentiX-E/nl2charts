@@ -133,24 +133,98 @@ _DANGEROUS_ATTRIBUTES = frozenset({
     "builtins", "importlib", "open", "eval", "exec", "compile",
 })
 
+# An allowlisted module is not a filesystem capability grant. `pandas`, `numpy` and `scipy` are on
+# the import allowlist because a chart uses their in-memory data shapes, but each also exposes
+# members that read or write a path off disk. Round 260 confirmed `pd.read_csv(path)` exfiltrated
+# a runner file through the verdict error even with builtins restricted: these members have no
+# dunder and are not system-module names, so the round-259 attribute check could not see them.
+#
+# The boundary is on the ARGUMENT, not the member name. LIDA's own generator legitimately parses
+# embedded CSV with `pd.read_csv(io.StringIO(raw))` (see .github/competitors/lida-generate.py); a
+# blanket member-name refusal broke that path and silently skipped rows in round 251. So a reader
+# is admitted only when its first argument is an in-memory buffer (`StringIO`/`BytesIO`), and
+# refused when handed a string path, a variable, or anything else that could name a file. Writers
+# have no legitimate in-memory use in a chart and are refused unconditionally. This is a capability
+# allowlist on data sources — the bytes come from the program, never the runner's disk.
+_FILE_READERS = frozenset({
+    "read_csv", "read_table", "read_json", "read_html", "read_xml", "read_excel",
+    "read_parquet", "read_feather", "read_hdf", "read_pickle", "read_sql",
+    "read_sql_query", "read_sql_table", "read_stata", "read_sas", "read_fwf",
+    "fromfile", "loadtxt", "genfromtxt", "load", "loadmat",
+})
+_FILE_WRITERS = frozenset({
+    "to_csv", "to_excel", "to_json", "to_hdf", "to_parquet", "to_feather",
+    "to_pickle", "to_stata", "to_sql", "save", "savetxt", "savez",
+    "savez_compressed", "memmap", "savemat", "whosmat",
+})
+_MEMORY_BUFFER_NAMES = frozenset({"StringIO", "BytesIO"})
+
+
+def _is_memory_buffer(node):
+    """True when `node` constructs an in-memory StringIO/BytesIO (no filesystem involved)."""
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in _MEMORY_BUFFER_NAMES
+    ) or (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in _MEMORY_BUFFER_NAMES
+    )
+
+
+def _member_name(node):
+    """The called member for `obj.member(...)` or a bare `member(...)`, else None."""
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if isinstance(node, ast.Name):
+        return node.id
+    return None
+
 
 def _reject_dangerous_attributes(code):
-    """Refuse attribute accesses that name a system module or capability, including dunder walks.
+    """Refuse dunder/system walks and disk I/O through allowlisted modules, before exec.
 
-    A compiled chart uses only `plt.*`, `df.*`, `np.*` and data attributes. Any attribute whose
-    name is a dunder (`__class__`, `__subclasses__`, `__globals__`, ...) or a system capability is
-    a walk toward an object the allowlist never granted. Refusing the whole program is deliberate:
-    a partial run that saved a figure before the walk would hide the violation behind a green verdict.
+    A compiled chart uses only `plt.*`, `df.*`, `np.*` and data attributes. Dunder attributes and
+    system capabilities are always walks toward an object the allowlist never granted. A
+    file-facing member is refused unless it is a reader whose first argument is an in-memory
+    buffer, so a chart can still parse its embedded CSV the way LIDA does. Refusing the whole
+    program (rather than running partly and saving a figure) keeps a violation from hiding behind
+    a green verdict.
     """
     try:
         tree = ast.parse(code)
     except SyntaxError:
         return  # compile() below reports the real syntax error with its line number.
+    # A `from pandas import read_csv as rc` call is spelled `rc(...)`, so the member name is not
+    # visible at the call site. Collect the local names file-facing members are bound to first, so
+    # the call check below sees them regardless of AST traversal order.
+    reader_names = set(_FILE_READERS)
+    writer_names = set(_FILE_WRITERS)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                local = alias.asname or alias.name
+                if alias.name in _FILE_READERS:
+                    reader_names.add(local)
+                if alias.name in _FILE_WRITERS:
+                    writer_names.add(local)
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and (
             node.attr.startswith("__") or node.attr in _DANGEROUS_ATTRIBUTES
         ):
             raise ValueError("attribute %r is not allowed in the chart sandbox" % node.attr)
+        if not isinstance(node, ast.Call):
+            continue
+        name = _member_name(node.func)
+        if name in writer_names:
+            raise ValueError("file writer %r is not allowed in the chart sandbox" % name)
+        if name in reader_names:
+            first = node.args[0] if node.args else None
+            if not _is_memory_buffer(first):
+                raise ValueError(
+                    "reader %r may only parse an in-memory StringIO/BytesIO in the chart sandbox" % name
+                )
 
 
 def _validate(code):
@@ -233,6 +307,12 @@ def _self_test():
         'import matplotlib.pyplot as plt\nx = eval("1+1")\nplt.show()\n',
         'import matplotlib.pyplot as plt\nplt.sys.modules["os"]\nplt.show()\n',
         'import matplotlib.pyplot as plt\n(1).__class__.__mro__\nplt.show()\n',
+        # Round 260: an allowlisted module is not a disk-read grant. `pd.read_csv` really read a
+        # runner file and leaked its bytes through the verdict error before this layer existed.
+        'import pandas as pd\npd.read_csv("/etc/passwd")\nplt.show()\n',
+        'from pandas import read_csv\nread_csv("/etc/passwd")\nplt.show()\n',
+        'import numpy as np\nnp.fromfile("/etc/passwd", dtype=np.uint8)\nplt.show()\n',
+        'import matplotlib.pyplot as plt\nimport numpy as np\nnp.load("/etc/passwd")\nplt.show()\n',
     ]
     def verdict_for(code, png):
         # render() raises on a refusal; main() turns that into a line of the report. The self-test

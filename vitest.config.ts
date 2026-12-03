@@ -8,6 +8,13 @@ export default defineConfig({
     environment: 'node',
     testTimeout: 30_000,
     hookTimeout: 30_000,
+    // Bound worker parallelism. The suite spawns real Python renderer processes in a few files;
+    // with the default (one worker per CPU) the main thread's `onTaskUpdate` RPC queue can exceed
+    // vitest's internal timeout under load, which surfaced as intermittent "Unhandled Error" even
+    // when every test passed. Four workers still run the suite concurrently but keeps the RPC
+    // queue — and the number of simultaneous matplotlib imports — within a stable bound.
+    maxWorkers: 4,
+    minWorkers: 2,
     coverage: {
       provider: 'v8',
       reporter: ['text-summary', 'json-summary', 'json'],

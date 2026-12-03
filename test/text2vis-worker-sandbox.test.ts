@@ -29,12 +29,28 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 /** Run one job through the real worker and return its verdict line. */
 function render(code: string): { ok: boolean; error?: string; bytes?: number } {
-  const png = join(root, `${Math.random().toString(36).slice(2)}.png`);
-  const job = JSON.stringify({ id: '0', png, code });
-  const out = execFileSync('python3', [WORKER], { input: `${job}\n`, encoding: 'utf8', timeout: 30_000 });
+  const results = renderBatch([code]);
+  expect(results).toHaveLength(1);
+  return results[0] as { ok: boolean; error?: string; bytes?: number };
+}
+
+/**
+ * Run several jobs through ONE worker process. The worker's main() reads one JSON job per stdin
+ * line, so a batch of hostile programs costs one spawn, not one spawn each. Keeping the round-260
+ * refusal cases in a single process holds the suite's Python spawn count near the round-259 baseline
+ * — an earlier version spawned one process per assertion and pushed vitest's worker RPC past its
+ * `onTaskUpdate` timeout under the full gate's parallelism.
+ */
+function renderBatch(codes: readonly string[]): readonly { ok: boolean; error?: string; bytes?: number }[] {
+  const jobs = codes.map((code, i) => JSON.stringify({
+    id: String(i),
+    png: join(root, `${Math.random().toString(36).slice(2)}.png`),
+    code,
+  }));
+  const out = execFileSync('python3', [WORKER], { input: `${jobs.join('\n')}\n`, encoding: 'utf8', timeout: 30_000 });
   const lines = out.trim().split('\n').filter((l) => l.trim() !== '');
-  expect(lines).toHaveLength(1);
-  return JSON.parse(lines[0] as string) as { ok: boolean; error?: string; bytes?: number };
+  expect(lines).toHaveLength(codes.length);
+  return lines.map((line) => JSON.parse(line) as { ok: boolean; error?: string; bytes?: number });
 }
 
 const SHOW = '\nimport matplotlib.pyplot as plt\nplt.bar([1], [2])\nplt.show()\n';
@@ -114,5 +130,49 @@ describe('render worker second isolation layer', () => {
     const v = render(`x = getattr(globals(), "x")${SHOW}`);
     expect(v.ok).toBe(false);
     expect(v.error ?? '').not.toContain(SECRET);
+  });
+});
+
+/**
+ * Round 260: an allowlisted module is not a filesystem capability grant. `pandas`, `numpy` and
+ * `scipy` are on the import allowlist because a chart needs their in-memory data shapes, but they
+ * also expose members that read a path off disk (`read_csv`, `fromfile`, `load`, ...). Round 259's
+ * builtin restriction and dunder/system attribute check do not see them: `pd.read_csv(path)` has
+ * no dunder and `read_csv` is not a system module name. These tests inject directly into the real
+ * worker and assert the *sandbox* refused the program — not merely that it failed — so they go red
+ * whether pandas happens to be installed (the bytes leak) or not (a bare ModuleNotFoundError).
+ */
+describe('render worker refuses disk-reading members of allowlisted modules', () => {
+  const readers: readonly (readonly [string, string])[] = [
+    ['pandas', 'read_csv'],
+    ['pandas', 'read_excel'],
+    ['numpy', 'fromfile'],
+    ['numpy', 'loadtxt'],
+    ['numpy', 'load'],
+    ['scipy.io', 'loadmat'],
+  ];
+  // One process, eight hostile programs: each is a separate job on the worker's line protocol.
+  it('refuses every disk-read vector, including aliased and bare from-imports', () => {
+    const cases: readonly (readonly [string, string])[] = [
+      ...readers.map(([module, member]): readonly [string, string] => [
+        `${module}.${member}`,
+        `import ${module} as m\nv = m.${member}(${q(marker)})\nraise RuntimeError("LEAK:" + repr(v))${SHOW}`,
+      ]),
+      ['aliased from-import', `from pandas import read_csv as rc\nv = rc(${q(marker)})\nraise RuntimeError("LEAK:" + repr(v))${SHOW}`],
+      ['bare from-import', `from pandas import read_csv\nv = read_csv(${q(marker)})\nraise RuntimeError("LEAK:" + repr(v))${SHOW}`],
+    ];
+    const verdicts = renderBatch(cases.map(([, code]) => code));
+    cases.forEach(([label], i) => {
+      const v = verdicts[i] as { ok: boolean; error?: string };
+      expect(v.ok, label).toBe(false);
+      expect(v.error ?? '', label).toMatch(/not allowed|sandbox/i);
+      expect(v.error ?? '', label).not.toContain(SECRET);
+    });
+  });
+
+  it('still admits in-memory numpy array construction after the file-facing refusal', () => {
+    const v = render('import numpy as np\nimport matplotlib.pyplot as plt\n'
+      + 'a = np.array([1, 2])\nplt.bar([0, 1], a)\nplt.show()\n');
+    expect(v.ok).toBe(true);
   });
 });
