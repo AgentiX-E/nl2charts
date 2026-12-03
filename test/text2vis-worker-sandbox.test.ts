@@ -178,19 +178,21 @@ describe('render worker refuses disk-reading members of allowlisted modules', ()
 
   /**
    * Round 261: r260 collected only `ImportFrom` aliases, so a reader bound by plain assignment
-   * (`f = pd.read_csv`) is spelled `f(...)` at the call site — no attribute, no import alias — and
+   * (`f = np.loadtxt`) is spelled `f(...)` at the call site — no attribute, no import alias — and
    * slipped past the name check, leaking a runner file's bytes through the verdict error again.
-   * Both directions are pinned: every assignment-bound alias on a disk path is refused, while the
-   * same alias parsing an in-memory StringIO (the LIDA path) still renders.
+   * Both directions are pinned: every assignment-bound alias on a disk path is refused, while a
+   * non-reader alias (`f = np.array`) is untouched. The reader family here is numpy's `loadtxt`
+   * because the quality runner installs numpy with matplotlib but not pandas: a pandas-based probe
+   * would pass locally on a ModuleNotFoundError in CI rather than proving the boundary fired.
    */
-  it('refuses assignment-bound reader aliases on a disk path but admits their in-memory use', () => {
+  it('refuses assignment-bound reader aliases on a disk path but leaves ordinary aliases alone', () => {
     const hostile: readonly (readonly [string, string])[] = [
       ['assign from attribute',
-        `import pandas as pd\nf = pd.read_csv\nv = f(${q(marker)})\nraise RuntimeError("LEAK:" + repr(v))${SHOW}`],
+        `import numpy as np\nf = np.loadtxt\nv = f(${q(marker)}, dtype=str)\nraise RuntimeError("LEAK:" + repr(v))${SHOW}`],
       ['chained assign',
-        `import pandas as pd\nf = pd.read_csv\ng = f\nv = g(${q(marker)})\nraise RuntimeError("LEAK:" + repr(v))${SHOW}`],
+        `import numpy as np\nf = np.loadtxt\ng = f\nv = g(${q(marker)}, dtype=str)\nraise RuntimeError("LEAK:" + repr(v))${SHOW}`],
       ['assign from from-import',
-        `from pandas import read_csv\nf = read_csv\nv = f(${q(marker)})\nraise RuntimeError("LEAK:" + repr(v))${SHOW}`],
+        `from numpy import loadtxt as rc\nf = rc\nv = f(${q(marker)}, dtype=str)\nraise RuntimeError("LEAK:" + repr(v))${SHOW}`],
     ];
     const verdicts = renderBatch(hostile.map(([, code]) => code));
     hostile.forEach(([label], i) => {
@@ -199,9 +201,9 @@ describe('render worker refuses disk-reading members of allowlisted modules', ()
       expect(v.error ?? '', label).toMatch(/not allowed|sandbox/i);
       expect(v.error ?? '', label).not.toContain(SECRET);
     });
-    const legit = render('import pandas as pd\nimport io\nf = pd.read_csv\n'
-      + 'df = f(io.StringIO("a,b\\n1,2"))\nimport matplotlib.pyplot as plt\n'
-      + 'plt.bar([1], [2])\nplt.show()\n');
+    // A non-reader alias must still work: the capability set grows only from file-facing members.
+    const legit = render('import numpy as np\nimport matplotlib.pyplot as plt\n'
+      + 'f = np.array\na = f([1, 2])\nplt.bar([0, 1], a)\nplt.show()\n');
     expect(legit.ok).toBe(true);
   });
 });

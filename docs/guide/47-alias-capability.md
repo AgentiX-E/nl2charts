@@ -53,7 +53,12 @@ and the worker remains the last boundary that cannot be renamed around.
 
 One red-first test injects the real worker process with no mock. It failed before the fix with real
 byte leakage across three vectors — assignment from an attribute, chained assignment, and a
-from-import then assignment — and passes after, while the legitimate alias parse still renders.
-`render_worker.py --self-test` grows from 3 admitted / 11 refused to 3 admitted / 13 refused and is
-wired into `gate:all`. The committed r254 artifact, the 8.10 / 7.37 readings, all nine leaderboards
-and the cost ledger are byte-for-byte unchanged: no dispatch, zero cost, no leaderboard moved.
+from-import then assignment — and passes after, while an ordinary non-reader alias still renders.
+The vectors use `numpy.loadtxt` (a reader on the list) rather than `pandas.read_csv`: the quality
+runner installs numpy with matplotlib but not pandas, so a pandas probe would "pass" in CI on a
+ModuleNotFoundError rather than proving the boundary fired. Against the pre-fix worker the numpy
+probe really returned the marker bytes (`LEAK:array('...')`); after the fix all three are refused
+with a named sandbox reason. `render_worker.py --self-test` grows from 3 admitted / 11 refused to
+3 admitted / 13 refused and is wired into `gate:all`. The committed r254 artifact, the 8.10 / 7.37
+readings, all nine leaderboards and the cost ledger are byte-for-byte unchanged: no dispatch, zero
+cost, no leaderboard moved.
