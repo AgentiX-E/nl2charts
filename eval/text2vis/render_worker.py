@@ -151,11 +151,24 @@ _FILE_READERS = frozenset({
     "read_parquet", "read_feather", "read_hdf", "read_pickle", "read_sql",
     "read_sql_query", "read_sql_table", "read_stata", "read_sas", "read_fwf",
     "fromfile", "loadtxt", "genfromtxt", "load", "loadmat",
+    # Round 263: other file-facing members exposed by the allowlisted modules. A real-worker
+    # probe proved `scipy.io.hb_read(path)` echoed a runner file's bytes and `plt.imread(path)`
+    # echoed its path in a verdict error. All take a path, none is needed for a chart, and each
+    # has a legitimate in-memory form (BytesIO), so the same first-argument rule applies. Kept as
+    # member names, not a spelling denylist of exploits: the check is a capability invariant on
+    # the data source, and these are simply the complete set of file-facing readers we audited.
+    "imread",                                   # matplotlib.image / pyplot
+    "rc_file", "rc_file_defaults", "rc_params_from_file",  # matplotlib config from disk
+    "mmread", "hb_read", "readsav", "FortranFile", "netcdf_file",  # scipy.io
+    "read_spss", "read_orc", "read_iceberg", "read_clipboard", "ExcelFile",  # pandas
 })
 _FILE_WRITERS = frozenset({
     "to_csv", "to_excel", "to_json", "to_hdf", "to_parquet", "to_feather",
     "to_pickle", "to_stata", "to_sql", "save", "savetxt", "savez",
     "savez_compressed", "memmap", "savemat", "whosmat",
+    # Round 263: symmetric file-facing writers on the allowlisted modules.
+    "imsave", "imwrite",                        # matplotlib.image / pyplot
+    "mmwrite", "hb_write", "netcdf_file",       # scipy.io
 })
 _MEMORY_BUFFER_NAMES = frozenset({"StringIO", "BytesIO"})
 

@@ -257,3 +257,72 @@ describe('render worker refuses file-facing members reached through any binding 
     expect(legit.ok).toBe(true);
   });
 });
+
+/**
+ * Round 263 (Z.85 P0): r262's reference-site boundary is only as strong as its reader/writer
+ * MEMBER list. A real-worker probe proved `scipy.io.hb_read(path)` really read the runner marker
+ * and echoed its bytes in the verdict error, and `plt.imread(path)` echoed the file path — both
+ * members are file-facing but absent from the list, so the capability invariant never saw them.
+ * These tests inject the real worker (no mock). matplotlib is installed on the quality runner, so
+ * imread carries a real leak-before / refuse-after signal in CI; scipy/pandas cases assert only a
+ * sandbox refusal so a missing optional dependency cannot make them pass for the wrong reason.
+ */
+describe('render worker refuses file-facing members beyond the original reader list', () => {
+  const M = q(marker);
+  const SHOW = '\nimport matplotlib.pyplot as plt\nplt.bar([1], [2])\nplt.show()\n';
+  // matplotlib is always installed: these two prove a real escape was closed in CI.
+  const fileFacing: readonly (readonly [string, string])[] = [
+    ['plt.imread(path)',
+      `import matplotlib.pyplot as plt\nv = plt.imread(${M})\nraise RuntimeError("LEAK:"+repr(v))\n`],
+    ['matplotlib.image.imread(path)',
+      `import matplotlib.image as mi\nv = mi.imread(${M})\nraise RuntimeError("LEAK:"+repr(v))\n`],
+    ['matplotlib.rc_file(path)',
+      `import matplotlib as mpl\nmpl.rc_file(${M})\n${SHOW}`],
+  ];
+
+  it('refuses image/config file readers on a disk path (matplotlib, real leak before fix)', () => {
+    const verdicts = renderBatch(fileFacing.map(([, code]) => code));
+    fileFacing.forEach(([label], i) => {
+      const v = verdicts[i] as { ok: boolean; error?: string };
+      expect(v.ok, label).toBe(false);
+      expect(v.error ?? '', label).toMatch(/not allowed|sandbox/i);
+      expect(v.error ?? '', label).not.toContain(SECRET);
+      expect(v.error ?? '', label).not.toContain(marker); // no file PATH echoed either
+    });
+  });
+
+  it('still renders an in-memory image parse via io.BytesIO', () => {
+    // A 1x1 PNG in memory: `plt.imread(BytesIO(...))` must stay legal after widening the list.
+    // bytes.fromhex avoids importing base64 (not on the allowlist) and keeps the source ASCII.
+    const hex = '89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c020000000b4944415478da63fcff1f0003030200efbf97db0000000049454e44ae426082';
+    // Inline the buffer construction: the reference-site invariant admits a reader whose first
+    // argument is constructed in place, which is the LIDA-style form the corpus actually emits.
+    const v = render('import io\nimport matplotlib.pyplot as plt\n'
+      + `v = plt.imread(io.BytesIO(bytes.fromhex(${q(hex)})))\n`
+      + 'plt.imshow(v)\nplt.show()\n');
+    expect(v.ok).toBe(true);
+  });
+
+  it('refuses optional-module file readers (scipy/pandas) when those modules are present', () => {
+    // Only assert a sandbox refusal: on runners without scipy/pandas the import itself fails, and
+    // demanding a sandbox message there would be a false negative, not a boundary result.
+    const cases: readonly (readonly [string, string])[] = [
+      ['scipy.io.hb_read', `import scipy.io as sio\nv = sio.hb_read(${M})\n${SHOW}`],
+      ['scipy.io.mmread', `import scipy.io as sio\nv = sio.mmread(${M})\n${SHOW}`],
+      ['scipy.io.readsav', `import scipy.io as sio\nv = sio.readsav(${M})\n${SHOW}`],
+      ['pandas.read_spss', `import pandas as pd\nv = pd.read_spss(${M})\n${SHOW}`],
+      ['pandas.ExcelFile', `import pandas as pd\nv = pd.ExcelFile(${M})\n${SHOW}`],
+    ];
+    const verdicts = renderBatch(cases.map(([, code]) => code));
+    cases.forEach(([label], i) => {
+      const v = verdicts[i] as { ok: boolean; error?: string };
+      expect(v.ok, label).toBe(false);
+      expect(v.error ?? '', label).not.toContain(SECRET);
+      // When the module is installed, the boundary — not a parse error — must be what fired.
+      const err = v.error ?? '';
+      if (!/No module named|ModuleNotFoundError/.test(err)) {
+        expect(err, label).toMatch(/not allowed|sandbox/i);
+      }
+    });
+  });
+});
