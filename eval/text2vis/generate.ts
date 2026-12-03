@@ -97,6 +97,11 @@ const FORBIDDEN_NAMES: readonly (readonly [RegExp, string])[] = [
   // 'open')` looks the member up at runtime, past any textual name check, and `setattr`/`delattr`/
   // `vars` are the same class of indirection over an admitted module object.
   [/\b(?:getattr|setattr|delattr|vars)\s*\(/, 'dynamic attribute access is not allowed'],
+  // Round 259. The first layer refuses the namespace primitives by name so a hostile row is a
+  // cheap skip before it ever reaches the worker. A name built at runtime (globals()["__bui"+
+  // "ltins__"]) still evades any textual check, which is why render_worker.py is the authoritative
+  // second layer — this entry is defence in depth, not the boundary itself.
+  [/\b(?:globals|locals)\s*\(/, 'namespace access globals()/locals() is not allowed'],
 ];
 
 /**

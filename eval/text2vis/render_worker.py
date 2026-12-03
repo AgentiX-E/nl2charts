@@ -20,23 +20,146 @@ the same file twice.
 The program's own stdout is captured during `exec`. The generation arm feeds LLM-written source to
 this same worker, and a `print()` in that source would otherwise share the pipe carrying the JSON
 verdicts; the reader parses that pipe line by line as JSON. Capturing stdout keeps the protocol clean
-without weakening the sandbox: the static allowlist already blocks `os.write(1, ...)`, so the Python
-level stream is the only channel a generated program realistically has, and the verdict is written in
-`main()` after this context has exited.
+without weakening the sandbox: the executed source cannot reach the process's stdout handle through
+the restricted builtins below, and the verdict is written in `main()` after this context has exited.
+
+## Why exec needs a second isolation layer (round 259)
+
+`generate.ts`'s static allowlist is the first layer: it refuses dangerous names in the text a model
+wrote. But a source-text check cannot see a name assembled at runtime — `globals()["__bui"+"ltins__"]`
+has no literal dunder, and `io.open` is an attribute of an *allowlisted* module. Round 259 confirmed
+that such a program reached this worker and that `exec` handed it the interpreter's full builtins, so
+it read the runner's filesystem and returned the bytes in a verdict error string. A textual guard
+alone cannot close that hole: the worker that actually calls `exec` must constrain the environment
+`exec` sees. This file is that second layer.
+
+The construction below gives the executed source only the builtins a chart program legitimately
+uses, a guarded `__import__` restricted to the same module allowlist as the first layer, and an `io`
+module whose file-facing members are removed. It is deliberately a capability allowlist, not a
+denylist of today's exploits, so a new spelling of `open` does not reopen the sandbox. Legitimate
+compiler output (bars, lines, scatters, `range`/`len`/list literals) and LIDA-style programs that
+parse embedded CSV with `io.StringIO` keep working — verified by `render_worker.py --self-test`.
+
+This is a defence-in-depth boundary for a benchmark runner, not a general Python sandbox: the
+executed code still shares this process. It removes the file/process/introspection capabilities the
+chart task never needs, which is what the first layer assumed but could not enforce on its own.
 """
 
+import ast
+import builtins
 import contextlib
-import io
+import io as _stdlib_io
 import json
 import os
 import sys
 import time
+import types
 
 import matplotlib
 
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt  # noqa: E402  (after `use`, which must come first)
+
+
+# Modules a generated chart program may import. This mirrors generate.ts ALLOWED_IMPORTS: the first
+# layer refuses an import of anything else in source text, and the guarded __import__ below is the
+# second layer that enforces the same set at runtime. Kept as a list of top-level names because a
+# dotted import (`matplotlib.pyplot`) resolves its root here.
+_ALLOWED_IMPORTS = frozenset({
+    "matplotlib", "pandas", "numpy", "scipy",
+    "io", "csv", "itertools", "math", "statistics", "collections", "datetime",
+})
+
+# The in-memory io surface a chart program needs to parse embedded CSV. `open`, `FileIO`,
+# `open_code`, `TextIOWrapper` and the raw file classes are deliberately absent: an allowlisted
+# `io` module must not be a back door to the filesystem (round 258's aliased from-import bypass).
+_IO_IN_MEMORY_NAMES = (
+    "StringIO", "BytesIO", "IncrementalNewlineDecoder", "IOBase", "TextIOBase",
+    "BufferedIOBase", "RawIOBase", "BlockingIOError", "UnsupportedOperation",
+    "DEFAULT_BUFFER_SIZE", "SEEK_SET", "SEEK_CUR", "SEEK_END",
+)
+
+
+def _make_safe_io():
+    """A module-like io exposing only in-memory helpers; file-facing members are withheld."""
+    module = types.ModuleType("io")
+    for name in _IO_IN_MEMORY_NAMES:
+        value = getattr(_stdlib_io, name, None)
+        if value is not None:
+            setattr(module, name, value)
+    return module
+
+
+_SAFE_IO = _make_safe_io()
+_REAL_IMPORT = builtins.__import__
+
+
+def _guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
+    """Only allowlisted top-level modules may be imported by executed source."""
+    root = name.split(".", 1)[0] if name else ""
+    if level != 0 or root not in _ALLOWED_IMPORTS:
+        raise ImportError("import of %r is not allowed in the chart sandbox" % name)
+    if root == "io":
+        # `from io import open` / `import io; io.open(...)` must fail even though `io` itself is
+        # allowed for StringIO. Returning the scrubbed module resolves the name at import time.
+        if fromlist:
+            for member in fromlist:
+                if not hasattr(_SAFE_IO, member):
+                    raise ImportError("from io import %r is not allowed in the chart sandbox" % member)
+        return _SAFE_IO
+    return _REAL_IMPORT(name, globals, locals, fromlist, level)
+
+
+# Capabilities a chart program never needs. Removing them from exec's builtins closes the runtime
+# reconstruction of a dangerous name: without `globals`/`vars`/`locals` there is no namespace to
+# index with a string-built key, and without `getattr` there is no way to fetch an attribute by a
+# computed name. `eval`/`exec`/`compile` are removed so source cannot escalate through code strings;
+# `open`/`input` so it cannot touch the filesystem or the JSON stdin protocol.
+_REMOVED_BUILTINS = frozenset({
+    "open", "eval", "exec", "compile", "getattr", "setattr", "delattr",
+    "vars", "globals", "locals", "breakpoint", "input", "__import__",
+})
+
+_SAFE_BUILTINS = {k: v for k, v in vars(builtins).items() if k not in _REMOVED_BUILTINS}
+_SAFE_BUILTINS["__import__"] = _guarded_import
+
+
+# Attribute walks that reach a banned object through an allowed module. matplotlib re-exports
+# `os`/`sys`/`subprocess`/`shutil` and pyplot re-exports `sys`, so an attribute check on imported
+# names alone is not enough; the executed source's AST is checked for these before running.
+_DANGEROUS_ATTRIBUTES = frozenset({
+    "os", "sys", "subprocess", "socket", "shutil", "pathlib", "pickle", "ctypes",
+    "builtins", "importlib", "open", "eval", "exec", "compile",
+})
+
+
+def _reject_dangerous_attributes(code):
+    """Refuse attribute accesses that name a system module or capability, including dunder walks.
+
+    A compiled chart uses only `plt.*`, `df.*`, `np.*` and data attributes. Any attribute whose
+    name is a dunder (`__class__`, `__subclasses__`, `__globals__`, ...) or a system capability is
+    a walk toward an object the allowlist never granted. Refusing the whole program is deliberate:
+    a partial run that saved a figure before the walk would hide the violation behind a green verdict.
+    """
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return  # compile() below reports the real syntax error with its line number.
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and (
+            node.attr.startswith("__") or node.attr in _DANGEROUS_ATTRIBUTES
+        ):
+            raise ValueError("attribute %r is not allowed in the chart sandbox" % node.attr)
+
+
+def _validate(code):
+    """Reject programs whose static shape is a capability walk before exec sees them."""
+    _reject_dangerous_attributes(code)
+
+
+def _safe_globals(job_id):
+    return {"__name__": "__chart__", "__builtins__": _SAFE_BUILTINS}
 
 
 def render(job):
@@ -53,10 +176,11 @@ def render(job):
 
     plt.show = saver
     try:
+        _validate(job["code"])
         # The verdict travels on stdout, so the program must not: a single print() from generated
         # code used to make the reader JSON.parse prose as a verdict and abort the whole batch.
-        with contextlib.redirect_stdout(io.StringIO()):
-            exec(compile(job["code"], f"<chart {job['id']}>", "exec"), {"__name__": "__chart__"})
+        with contextlib.redirect_stdout(_stdlib_io.StringIO()):
+            exec(compile(job["code"], f"<chart {job['id']}>", "exec"), _safe_globals(job["id"]))
     finally:
         # Every figure is closed, so a job that leaked one cannot tint the next job's picture.
         plt.close("all")
@@ -83,5 +207,52 @@ def main():
         sys.stdout.flush()
 
 
+def _self_test():
+    """Prove the sandbox admits real chart programs and refuses capability walks, with no mocks."""
+    import tempfile
+
+    good = [
+        'import matplotlib.pyplot as plt\nplt.rcParams["text.parse_math"] = False\n'
+        'labels = ["a", "b"]\nvalues = list(range(len(labels)))\nplt.bar(values, [1, 2])\nplt.show()\n',
+        'import io\nimport pandas as pd\nimport matplotlib.pyplot as plt\n'
+        'df = pd.read_csv(io.StringIO("a,b\\n1,2"))\nplt.bar(df.a, df.b)\nplt.show()\n',
+        'from io import StringIO\nimport matplotlib.pyplot as plt\n'
+        'x = StringIO("1,2")\nplt.bar([1], [2])\nplt.show()\n',
+    ]
+    # Each hostile program attempts a capability the chart task never needs; none may produce a
+    # figure. We assert the verdict is not ok, rather than a fixed exception string.
+    hostile = [
+        'import matplotlib.pyplot as plt\n'
+        'b = globals()["__bui" + "ltins__"]\nb["op" + "en"]("/etc/passwd")\nplt.show()\n',
+        'from io import *\nimport matplotlib.pyplot as plt\nopen("/etc/passwd")\nplt.show()\n',
+        'import io\nimport matplotlib.pyplot as plt\nio.open("/etc/passwd")\nplt.show()\n',
+        'import os\nimport matplotlib.pyplot as plt\nplt.show()\n',
+        'import matplotlib.pyplot as plt\nx = eval("1+1")\nplt.show()\n',
+        'import matplotlib.pyplot as plt\nplt.sys.modules["os"]\nplt.show()\n',
+        'import matplotlib.pyplot as plt\n(1).__class__.__mro__\nplt.show()\n',
+    ]
+    def verdict_for(code, png):
+        # render() raises on a refusal; main() turns that into a line of the report. The self-test
+        # reproduces that boundary so "refused" and "crashed" are both counted as not-admitted.
+        try:
+            return render({"id": "selftest", "png": png, "code": code})
+        except Exception as error:  # noqa: BLE001  (a refusal is the expected outcome here)
+            return {"ok": False, "error": "%s: %s" % (type(error).__name__, error)}
+
+    with tempfile.TemporaryDirectory(prefix="nl2charts-selftest-") as d:
+        for i, code in enumerate(good):
+            verdict = verdict_for(code, os.path.join(d, f"g{i}.png"))
+            if not verdict["ok"]:
+                raise AssertionError("self-test: legitimate program %d refused: %s" % (i, verdict))
+        for i, code in enumerate(hostile, start=len(good)):
+            verdict = verdict_for(code, os.path.join(d, f"h{i}.png"))
+            if verdict["ok"]:
+                raise AssertionError("self-test: hostile program %d was admitted" % i)
+    sys.stdout.write("render_worker self-test: %d admitted, %d refused\n" % (len(good), len(hostile)))
+
+
 if __name__ == "__main__":
-    main()
+    if "--self-test" in sys.argv:
+        _self_test()
+    else:
+        main()

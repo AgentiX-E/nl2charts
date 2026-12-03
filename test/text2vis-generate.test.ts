@@ -130,6 +130,10 @@ describe('staticAllowlist — the guard between model output and exec', () => {
     ['setattr dynamic access', 'import io\nsetattr(io, "x", 1)\nimport matplotlib.pyplot as plt\nplt.show()'],
     ['delattr dynamic access', 'import io\ndelattr(io, "x")\nimport matplotlib.pyplot as plt\nplt.show()'],
     ['vars dynamic access', 'import io\nvars(io)\nimport matplotlib.pyplot as plt\nplt.show()'],
+    // Round 259: namespace primitives are refused at the first layer too, while render_worker.py
+    // stays authoritative for names assembled at runtime that no textual check can see.
+    ['globals namespace access', 'globals()["__bui" + "ltins__"]\nimport matplotlib.pyplot as plt\nplt.show()'],
+    ['locals namespace access', 'locals()\nimport matplotlib.pyplot as plt\nplt.show()'],
   ];
   for (const [label, code] of refused) {
     it(`refuses ${label} with a named reason`, () => {
