@@ -90,7 +90,25 @@ const FORBIDDEN_NAMES: readonly (readonly [RegExp, string])[] = [
   // otherwise turn a widened module list into filesystem access, which is the one thing the
   // allowlist exists to keep out.
   [/\bio\s*\.\s*(?:open|FileIO|open_code)\b/, 'file IO through io is not allowed'],
+  // Round 258. A name-based guard is only as strong as its ability to see the name that will be
+  // called. `from io import open as f` binds the file-opener to `f`, so neither the `open(` pattern
+  // nor the `io.open` pattern fires while `f("/etc/passwd")` still reads the filesystem. The member
+  // check below closes that door; these reflection primitives close the other one — `getattr(io,
+  // 'open')` looks the member up at runtime, past any textual name check, and `setattr`/`delattr`/
+  // `vars` are the same class of indirection over an admitted module object.
+  [/\b(?:getattr|setattr|delattr|vars)\s*\(/, 'dynamic attribute access is not allowed'],
 ];
+
+/**
+ * Member names that may not be bound by a `from io import NAME` statement (round 258).
+ *
+ * `io` is admitted for the in-memory `StringIO`/`BytesIO` helper LIDA uses to parse embedded CSV.
+ * Its three file-facing members open the real filesystem. The module-level allowlist cannot see a
+ * member alias, so each imported name is checked against this set; a star import is refused whole
+ * because it binds every member, including these. Kept beside `ALLOWED_IMPORTS` so widening the
+ * module list cannot silently widen the sandbox to the filesystem.
+ */
+const FORBIDDEN_IO_MEMBERS: readonly string[] = ['open', 'FileIO', 'open_code'];
 
 /**
  * Build the two messages for one row.
@@ -185,6 +203,12 @@ export interface AllowlistVerdict {
  * Order matters. A missing `plt.show()` is checked last so a program that both imports `os` and
  * never shows is reported for the dangerous import first — the reason a reader needs is the one
  * that would have stopped the program, not the one that would only have produced no picture.
+ *
+ * Round 258 closes two aliasing holes that let `io`'s file-facing members reach `exec`: a
+ * `from io import open as f` member alias (the module passes the allowlist, the member did not get
+ * checked) and runtime reflection (`getattr(io, 'open')`, which has no textual `open(` to match).
+ * Both are refused with a named reason; the in-memory `io.StringIO` helper and ordinary `from`
+ * imports of other allowlisted modules remain admitted.
  */
 export function staticAllowlist(code: string): AllowlistVerdict {
   for (const pattern of FORBIDDEN_NAMES) {
@@ -196,6 +220,22 @@ export function staticAllowlist(code: string): AllowlistVerdict {
     const module = match[1] as string;
     if (!ALLOWED_IMPORTS.some((allowed) => module === allowed || module.startsWith(`${allowed}.`))) {
       return { ok: false, reason: `import of ${module} is not allowed` };
+    }
+    // A `from` import binds names under the module's authority. The module check above cannot see
+    // which names it grants, so inspect them: an aliased `io.open` is still `io.open`, and a star
+    // import grants every member at once. Both reached `exec` before round 258.
+    const fromMatch = /^\s*from\s+[A-Za-z_][\w.]*\s+import\s+(.+)$/.exec(line);
+    if (fromMatch !== null) {
+      const members = (fromMatch[1] as string).trim();
+      if (members === '*') {
+        return { ok: false, reason: 'a star import binds every member of the module, including file IO' };
+      }
+      for (const part of members.split(',')) {
+        const name = part.trim().split(/\s+as\s+/)[0]!.trim();
+        if (FORBIDDEN_IO_MEMBERS.includes(name)) {
+          return { ok: false, reason: `from-import of ${name} is not allowed` };
+        }
+      }
     }
   }
   if (!/\bplt\.show\s*\(/.test(code)) {

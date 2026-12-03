@@ -95,6 +95,15 @@ describe('staticAllowlist — the guard between model output and exec', () => {
     expect(ok('import scipy.stats\nimport matplotlib.pyplot as plt\nplt.show()')).toBe(true);
   });
 
+  it('admits from-imports of in-memory helpers and legitimate modules (round 258 regression)', () => {
+    // The alias fix must refuse only the file-facing members of io, not the in-memory ones or
+    // ordinary from-imports the model may legitimately write. No committed generated code used
+    // these, but a valid future program must not be rejected by an over-broad guard.
+    expect(ok('from io import StringIO as S\nimport pandas as pd\ndf = pd.read_csv(S("a,b\\n1,2"))\nimport matplotlib.pyplot as plt\nplt.show()')).toBe(true);
+    expect(ok('from matplotlib import pyplot as plt\nplt.plot([1], [2])\nplt.show()')).toBe(true);
+    expect(ok('from collections import Counter\nimport matplotlib.pyplot as plt\nplt.show()')).toBe(true);
+  });
+
   const refused: readonly [string, string][] = [
     ['os import', 'import os\nplt.show()'],
     ['subprocess import', 'import subprocess\nsubprocess.run(["ls"])\nplt.show()'],
@@ -110,6 +119,17 @@ describe('staticAllowlist — the guard between model output and exec', () => {
     // widening the module list must not widen the sandbox to the filesystem.
     ['io.open is file IO', 'import io\nio.open("/etc/passwd")\nimport matplotlib.pyplot as plt\nplt.show()'],
     ['io.FileIO is file IO', 'import io\nio.FileIO("/etc/passwd")\nimport matplotlib.pyplot as plt\nplt.show()'],
+    // Round 258: the module-only import check let the file-facing members of `io` through under
+    // an alias. `from io import open as f` binds `f`, so the `open(` call-pattern never fires, yet
+    // `f` still reads the filesystem. The guard's own comment claims this path is closed.
+    ['aliased from-import of io.open', 'from io import open as f\nf("/etc/passwd")\nimport matplotlib.pyplot as plt\nplt.show()'],
+    ['from-import of io.FileIO', 'from io import FileIO as F\nF("/etc/passwd")\nimport matplotlib.pyplot as plt\nplt.show()'],
+    ['bare from-import of io.open_code', 'from io import open_code\nimport matplotlib.pyplot as plt\nplt.show()'],
+    ['star import binds file IO', 'from io import *\nimport matplotlib.pyplot as plt\nplt.show()'],
+    ['dynamic attribute access recovers open', 'import io\ngetattr(io, "open")("/etc/passwd")\nimport matplotlib.pyplot as plt\nplt.show()'],
+    ['setattr dynamic access', 'import io\nsetattr(io, "x", 1)\nimport matplotlib.pyplot as plt\nplt.show()'],
+    ['delattr dynamic access', 'import io\ndelattr(io, "x")\nimport matplotlib.pyplot as plt\nplt.show()'],
+    ['vars dynamic access', 'import io\nvars(io)\nimport matplotlib.pyplot as plt\nplt.show()'],
   ];
   for (const [label, code] of refused) {
     it(`refuses ${label} with a named reason`, () => {

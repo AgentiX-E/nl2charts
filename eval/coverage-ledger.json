@@ -851,10 +851,10 @@
       "branches": 100
     },
     "eval/text2vis/generate.ts": {
-      "lines": 96.91,
-      "statements": 96.91,
+      "lines": 97.06,
+      "statements": 97.06,
       "functions": 100,
-      "branches": 96.4
+      "branches": 96.55
     },
     "eval/text2vis/generation-ablation-readout.ts": {
       "lines": 100,
