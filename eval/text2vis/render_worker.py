@@ -191,59 +191,88 @@ def _reject_dangerous_attributes(code):
     buffer, so a chart can still parse its embedded CSV the way LIDA does. Refusing the whole
     program (rather than running partly and saving a figure) keeps a violation from hiding behind
     a green verdict.
+
+    ## Why the boundary sits at the REFERENCE, not the call site (round 262)
+
+    Rounds 260/261 tracked reader names at the call site and grew the set through import aliases
+    and assignment chains. That strategy is not closed: a reader object can be reached through
+    any binding form — `:=`, annotated assignment, a `for`/comprehension target, a dict value,
+    a function parameter, a lambda default, a `return`, a `with ... as` target — and then invoked
+    by a name the call-site set never saw. Round 262 proved a walrus-bound `np.loadtxt` really
+    read the runner's marker file and leaked its bytes through the verdict error.
+
+    The fix moves the check to the reference itself. A file-facing member may be *mentioned* only
+    as the function of a call whose first argument is an in-memory `StringIO`/`BytesIO`. Every
+    other mention — whatever binding carries it — is refused. This is a positive capability
+    invariant ("the only legal appearance of a file reader is `reader(memory_buffer)`"), not a
+    denylist of binding spellings, so a new binding form cannot reopen the hole. Legitimate
+    `f(io.StringIO(raw))` and `np.loadtxt(io.StringIO(...))` still render; LIDA's embedded-CSV
+    parse is preserved.
     """
     try:
         tree = ast.parse(code)
     except SyntaxError:
         return  # compile() below reports the real syntax error with its line number.
-    # A file-facing member bound to a local name is called by that local name, so its member name
-    # is invisible at the call site. Round 260 covered `from pandas import read_csv as rc`; round
-    # 261 found plain assignment (`f = pd.read_csv; f(path)`) and chained assignment (`g = f`)
-    # still leaked a runner file's bytes. Collect every local binding to a reader/writer and close
-    # over chains, so the call check below sees the capability regardless of how it was renamed.
-    # This is capability propagation (what a name holds), not a spelling denylist: the alias set
-    # only grows from the members themselves or from names already known to hold one.
-    reader_names = set(_FILE_READERS)
-    writer_names = set(_FILE_WRITERS)
-    # Import aliases first, so a later `f = rc` chain starts from the imported local name.
+
+    # A bare name can only be recognised as a capability through the local names a from-import
+    # gives to file-facing members; attributes are caught directly by their `attr` below.
+    import_reader_locals = set()
+    import_writer_locals = set()
+    has_star_import = False
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             for alias in node.names:
+                if alias.name == "*":
+                    has_star_import = True
+                    continue
                 local = alias.asname or alias.name
                 if alias.name in _FILE_READERS:
-                    reader_names.add(local)
+                    import_reader_locals.add(local)
                 if alias.name in _FILE_WRITERS:
-                    writer_names.add(local)
-    # Close over assignment chains to a fixed point: `f = pd.read_csv`, `g = f`, `g(path)`.
-    assignments = [(node.targets, node.value) for node in ast.walk(tree) if isinstance(node, ast.Assign)]
-    changed = True
-    while changed:
-        changed = False
-        for targets, value in assignments:
-            bound = _member_name(value)
-            if bound not in reader_names and bound not in writer_names:
-                continue
-            names = reader_names if bound in reader_names else writer_names
-            for target in targets:
-                if isinstance(target, ast.Name) and target.id not in names:
-                    names.add(target.id)
-                    changed = True
+                    import_writer_locals.add(local)
+    # `from numpy import *` gives the reader member names to the local namespace under their own
+    # spelling, but the AST cannot show which names a star brought in. Only when a star import is
+    # present do we treat those exact member names as bare-name capabilities; an ordinary variable
+    # named `load`/`save` in a star-free chart is left alone (no collateral refusal).
+    if has_star_import:
+        import_reader_locals.update(_FILE_READERS)
+        import_writer_locals.update(_FILE_WRITERS)
+
+    # The one legal appearance of a file reader: CALL(func, first_arg=StringIO/BytesIO). Record
+    # the exact `func` node ids so a reference is checked by identity, whatever binding carries it.
+    legal_reader_funcs = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and node.args and _is_memory_buffer(node.args[0]):
+            func = node.func
+            if _member_name(func) in _FILE_READERS or (
+                isinstance(func, ast.Name) and func.id in import_reader_locals
+            ):
+                legal_reader_funcs.add(id(func))
+
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and (
             node.attr.startswith("__") or node.attr in _DANGEROUS_ATTRIBUTES
         ):
             raise ValueError("attribute %r is not allowed in the chart sandbox" % node.attr)
-        if not isinstance(node, ast.Call):
-            continue
-        name = _member_name(node.func)
-        if name in writer_names:
-            raise ValueError("file writer %r is not allowed in the chart sandbox" % name)
-        if name in reader_names:
-            first = node.args[0] if node.args else None
-            if not _is_memory_buffer(first):
-                raise ValueError(
-                    "reader %r may only parse an in-memory StringIO/BytesIO in the chart sandbox" % name
-                )
+        # Classify the reference: an attribute by its member name, a bare name by the from-import
+        # alias set. Writers have no in-memory use — any mention is refused. A reader is legal only
+        # as the func node of an in-memory-buffer call; every other capture (assignment, walrus,
+        # for/comprehension target, dict value, parameter, lambda default, return, with-as) is a
+        # different node id and is refused the moment the reader object would be taken.
+        writer_ref = isinstance(node, ast.Attribute) and node.attr in _FILE_WRITERS
+        reader_ref = isinstance(node, ast.Attribute) and node.attr in _FILE_READERS
+        if isinstance(node, ast.Name):
+            # A bare name is a file capability when a from-import bound it (including the member
+            # names a star import brought in), or when it is an alias bound to one.
+            writer_ref = node.id in import_writer_locals
+            reader_ref = node.id in import_reader_locals
+        if writer_ref:
+            raise ValueError("file writer is not allowed in the chart sandbox")
+        if reader_ref and id(node) not in legal_reader_funcs:
+            raise ValueError(
+                "a file reader may only be called directly on an in-memory "
+                "StringIO/BytesIO in the chart sandbox"
+            )
 
 
 def _validate(code):

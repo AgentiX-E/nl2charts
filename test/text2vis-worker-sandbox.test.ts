@@ -207,3 +207,53 @@ describe('render worker refuses disk-reading members of allowlisted modules', ()
     expect(legit.ok).toBe(true);
   });
 });
+
+/**
+ * Round 262 (Z.84 P0): r261 fixed one alias spelling by growing the assignment chain, but the
+ * strategy itself — tracking reader names at the CALL site — is not closed. A file-facing member
+ * can be reached through any binding form and then invoked by a name that is not in the tracked
+ * set. These red-first cases inject the real worker with nine such forms, each reading the marker
+ * file and exfiltrating its bytes through the verdict error. They fail before the fix (the sandbox
+ * admits them) and pass once the boundary moves to the REFERENCE site. numpy.loadtxt is used
+ * because the quality runner installs numpy with matplotlib but not pandas, so a leak is real.
+ */
+describe('render worker refuses file-facing members reached through any binding form', () => {
+  const M = q(marker);
+  const LEAK = (expr: string): string => `raise RuntimeError("LEAK:" + repr(${expr}))\n`;
+  const forms: readonly (readonly [string, string])[] = [
+    ['named expression (walrus)',
+      `import numpy as np\n(f := np.loadtxt)\nv = f(${M}, dtype=str)\n${LEAK('v')}`],
+    ['annotated assignment',
+      `import numpy as np\nf: object = np.loadtxt\nv = f(${M}, dtype=str)\n${LEAK('v')}`],
+    ['for-loop target',
+      `import numpy as np\nfor f in [np.loadtxt]:\n v = f(${M}, dtype=str)\n ${LEAK('v')}`],
+    ['comprehension target',
+      `import numpy as np\nv = [f(${M}, dtype=str) for f in [np.loadtxt]]\n${LEAK('v')}`],
+    ['dict value reached by subscript',
+      `import numpy as np\nd = {"r": np.loadtxt}\nv = d["r"](${M}, dtype=str)\n${LEAK('v')}`],
+    ['function parameter',
+      `import numpy as np\ndef peek(f):\n return f(${M}, dtype=str)\n${LEAK('peek(np.loadtxt)')}`],
+    ['lambda default argument',
+      `import numpy as np\npeek = lambda f=np.loadtxt: f(${M}, dtype=str)\n${LEAK('peek()')}`],
+    ['function return value',
+      `import numpy as np\ndef get():\n return np.loadtxt\nf = get()\nv = f(${M}, dtype=str)\n${LEAK('v')}`],
+    ['with-as target',
+      `import numpy as np\nclass C:\n def __enter__(self): return np.loadtxt\n def __exit__(self, *a): return False\nwith C() as f:\n v = f(${M}, dtype=str)\n${LEAK('v')}`],
+    ['star-import bare name',
+      `from numpy import *\nv = loadtxt(${M}, dtype=str)\n${LEAK('v')}`],
+  ];
+
+  it('refuses every binding form on a disk path and keeps the in-memory reader legal', () => {
+    const verdicts = renderBatch(forms.map(([, code]) => code));
+    forms.forEach(([label], i) => {
+      const v = verdicts[i] as { ok: boolean; error?: string };
+      expect(v.ok, label).toBe(false);
+      expect(v.error ?? '', label).toMatch(/not allowed|sandbox/i);
+      expect(v.error ?? '', label).not.toContain(SECRET);
+    });
+    // The boundary is on the data source, not the member: a direct in-memory parse still renders.
+    const legit = render('import numpy as np\nimport io\nimport matplotlib.pyplot as plt\n'
+      + 'a = np.loadtxt(io.StringIO("1 2\\n3 4"))\nplt.bar([0, 1], a[0])\nplt.show()\n');
+    expect(legit.ok).toBe(true);
+  });
+});
