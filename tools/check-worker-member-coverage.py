@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Keep the chart worker's file-facing member lists equal to the audited signature surface.
+
+Round 263 widened ``_FILE_READERS``/``_FILE_WRITERS`` by KEYWORD-guessing member names
+(read/load/imread). Round 264 showed that method is not complete: ``numpy.fromregex`` and
+``numpy.lib.format.open_memmap`` read a path yet contain none of those keywords, and a real
+worker probe echoed a runner file's bytes through them. Fixing the leak by adding two more names
+is not a root fix — the next library version (or the next audited module) reopens the same hole.
+
+The root fix is to make completeness MEASURABLE: this tool enumerates, via ``inspect.signature``,
+every public callable on the allowlisted modules whose FIRST parameter is named as a file/path
+handle, and asserts each is present in the worker's reader or writer set. Any name the worker
+does not know about fails the gate, so a future widening of a module's surface cannot silently
+become a filesystem escape. It is a coverage check on the allowlist, not a runtime sandbox.
+
+``io`` is intentionally excluded: its file-facing members are withheld at IMPORT time by
+``_make_safe_io``/``_guarded_import`` (round 258), so it is defended by a different layer and its
+``open(file)``/``TextIOWrapper(buffer)`` signatures are not member-name capabilities here.
+
+Modules absent on a runner (e.g. scipy/pandas on the CI quality image) are skipped, not failed —
+the check covers the surface actually installed, and the worker tests assert sandbox refusal for
+the optional members when they ARE present. Missing modules are reported for transparency.
+
+Usage:
+    python3 tools/check-worker-member-coverage.py            # gate mode
+    python3 tools/check-worker-member-coverage.py --self-test
+"""
+from __future__ import annotations
+
+import ast
+import importlib
+import inspect
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WORKER = ROOT / "eval" / "text2vis" / "render_worker.py"
+
+# Root modules whose public members are available to an executed chart program. Mirrors
+# render_worker.py _ALLOWED_IMPORTS and generate.ts ALLOWED_IMPORTS; `io` excluded (import scrub).
+MODULES = (
+    "numpy", "numpy.lib.format", "scipy.io", "pandas",
+    "matplotlib", "matplotlib.image", "matplotlib.font_manager", "csv",
+)
+
+# A first parameter named like a file/path handle. Narrower than "any param" — a reader that
+# takes a path as its FIRST argument is the exfiltration shape the verdict-error channel exposes.
+_PATH_PARAM = ("file", "path", "fname", "filename")
+
+
+def worker_sets() -> tuple[set[str], set[str], set[str]]:
+    """Parse the worker's frozensets without importing it (no side effects, no deps)."""
+    tree = ast.parse(WORKER.read_text(encoding="utf-8"))
+
+    def literal(var: str) -> set[str]:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == var for t in node.targets
+            ):
+                value = node.value
+                container = value.args[0] if isinstance(value, ast.Call) and value.args else value
+                if isinstance(container, ast.Set):
+                    return {
+                        e.value for e in container.elts
+                        if isinstance(e, ast.Constant) and isinstance(e.value, str)
+                    }
+        return set()
+
+    return literal("_FILE_READERS"), literal("_FILE_WRITERS"), literal("_DANGEROUS_ATTRIBUTES")
+
+
+def surface(covered: set[str]) -> tuple[list[str], list[str], list[str]]:
+    """Return (uncovered members as 'mod.name(param)', scanned modules, skipped modules)."""
+    uncovered: list[str] = []
+    scanned: list[str] = []
+    skipped: list[str] = []
+    for mod_name in MODULES:
+        try:
+            module = importlib.import_module(mod_name)
+        except Exception:  # a module not installed on this runner is not a coverage failure
+            skipped.append(mod_name)
+            continue
+        scanned.append(mod_name)
+        for name in dir(module):
+            if name.startswith("_") or name in covered:
+                continue
+            obj = getattr(module, name, None)
+            if not callable(obj):
+                continue
+            try:
+                params = list(inspect.signature(obj).parameters.values())
+            except (ValueError, TypeError):
+                continue
+            if not params:
+                continue
+            first = params[0].name.lower()
+            if any(key in first for key in _PATH_PARAM):
+                uncovered.append(f"{mod_name}.{name}({params[0].name})")
+    return sorted(uncovered), scanned, skipped
+
+
+def self_test() -> int:
+    issues: list[str] = []
+    readers, writers, danger = worker_sets()
+    covered = readers | writers | danger
+    if not readers or not writers:
+        issues.append("worker_sets() did not parse the reader/writer frozensets")
+    # The four members that motivated this tool must be covered.
+    for must in ("fromregex", "open_memmap", "hb_read", "imread"):
+        if must not in covered:
+            issues.append(f"known escape {must!r} is not covered")
+    # A deliberately tiny input to surface(): synthetic covered set should find numpy.fromregex.
+    fake = surface({"read_csv"})
+    if not any("numpy.fromregex" in item for item in fake[0]):
+        issues.append("surface() did not detect numpy.fromregex with a minimal covered set")
+    # With the real covered set, fromregex must NOT be reported (it is in the worker now).
+    real = surface(covered)
+    if any("numpy.fromregex" in item for item in real[0]):
+        issues.append("covered numpy.fromregex still reported as uncovered")
+    for issue in issues:
+        sys.stderr.write(f"self-test: {issue}\n")
+    sys.stdout.write(
+        f"worker member coverage self-test: {len(issues)} issue(s); "
+        f"readers={len(readers)} writers={len(writers)}\n"
+    )
+    return 1 if issues else 0
+
+
+def main() -> int:
+    if "--self-test" in sys.argv:
+        return self_test()
+    readers, writers, danger = worker_sets()
+    covered = readers | writers | danger
+    uncovered, scanned, skipped = surface(covered)
+    sys.stdout.write(
+        "worker member coverage: %d module(s) scanned, %d skipped, %d file-facing member(s) covered\n"
+        % (len(scanned), len(skipped), len(covered))
+    )
+    if skipped:
+        sys.stdout.write("  skipped (not installed): %s\n" % ", ".join(skipped))
+    if uncovered:
+        sys.stderr.write(
+            "  UNCOVERED file-path callables (add to _FILE_READERS/_FILE_WRITERS or justify an import-layer guard):\n"
+        )
+        for item in uncovered:
+            sys.stderr.write("    - %s\n" % item)
+        return 1
+    sys.stdout.write("  all signature-audited file-facing members are covered\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

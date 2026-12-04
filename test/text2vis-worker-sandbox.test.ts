@@ -326,3 +326,64 @@ describe('render worker refuses file-facing members beyond the original reader l
     });
   });
 });
+
+/**
+ * Round 264. A signature-surface audit of the allowlisted modules (numpy.lib.format,
+ * matplotlib.font_manager, pandas.io) found file-facing callables whose names do NOT contain
+ * the earlier read/load/imread keywords: `np.fromregex`, `np.lib.format.open_memmap`,
+ * `matplotlib.font_manager.json_load`, `pandas.ExcelWriter`, `pandas.HDFStore`. The keyword list
+ * r263 used to widen the reader set was not a complete enumeration of the file surface, so these
+ * slipped through the reference-site gate. Before the fix `np.fromregex(path)` echoed the runner
+ * file's bytes into the verdict error — the same live escape class as r263, via a different name.
+ */
+describe('render worker refuses file-facing callables found by signature-surface audit', () => {
+  const M = q(marker);
+  const SHOW = '\nimport matplotlib.pyplot as plt\nplt.bar([1], [2])\nplt.show()\n';
+  // numpy is always installed in CI: fromregex is a real "before: leaked / after: refused" signal.
+  const numpyProbes: readonly (readonly [string, string])[] = [
+    ['np.fromregex(path)',
+      `import numpy as np\nv = np.fromregex(${M}, r"(\\S+)", [("x", "U64")])\nraise RuntimeError("LEAK:"+repr(v))\n`],
+    ['np.lib.format.open_memmap(path)',
+      `import numpy.lib.format as nf\nv = nf.open_memmap(${M})\n${SHOW}`],
+    ['np.lib.format.read_array(path)',
+      `import numpy.lib.format as nf\nv = nf.read_array(${M})\n${SHOW}`],
+  ];
+  const optionalProbes: readonly (readonly [string, string])[] = [
+    ['matplotlib.font_manager.json_load(path)',
+      `from matplotlib import font_manager as fm\nv = fm.json_load(${M})\n${SHOW}`],
+    ['pandas.ExcelWriter(path)',
+      `import pandas as pd\nv = pd.ExcelWriter(${M})\n${SHOW}`],
+    ['pandas.HDFStore(path)',
+      `import pandas as pd\nv = pd.HDFStore(${M})\n${SHOW}`],
+  ];
+
+  it('refuses signature-audited numpy file readers on a disk path (real leak before fix)', () => {
+    const verdicts = renderBatch(numpyProbes.map(([, code]) => code));
+    numpyProbes.forEach(([label], i) => {
+      const v = verdicts[i] as { ok: boolean; error?: string };
+      expect(v.ok, label).toBe(false);
+      expect(v.error ?? '', label).toMatch(/not allowed|sandbox/i);
+      expect(v.error ?? '', label).not.toContain(SECRET);
+      expect(v.error ?? '', label).not.toContain(marker); // no file PATH echoed either
+    });
+  });
+
+  it('refuses signature-audited optional-module file readers when present', () => {
+    const verdicts = renderBatch(optionalProbes.map(([, code]) => code));
+    optionalProbes.forEach(([label], i) => {
+      const v = verdicts[i] as { ok: boolean; error?: string };
+      expect(v.ok, label).toBe(false);
+      expect(v.error ?? '', label).not.toContain(SECRET);
+      const err = v.error ?? '';
+      if (!/No module named|ModuleNotFoundError/.test(err)) {
+        expect(err, label).toMatch(/not allowed|sandbox/i);
+      }
+    });
+  });
+
+  it('still admits the in-memory numpy loadtxt path after widening the reader set', () => {
+    const v = render('import numpy as np\nimport io\nimport matplotlib.pyplot as plt\n'
+      + 'a = np.loadtxt(io.StringIO("1 2\\n3 4"))\nplt.bar([0, 1], a[0])\nplt.show()\n');
+    expect(v.ok).toBe(true);
+  });
+});

@@ -161,6 +161,16 @@ _FILE_READERS = frozenset({
     "rc_file", "rc_file_defaults", "rc_params_from_file",  # matplotlib config from disk
     "mmread", "hb_read", "readsav", "FortranFile", "netcdf_file",  # scipy.io
     "read_spss", "read_orc", "read_iceberg", "read_clipboard", "ExcelFile",  # pandas
+    # Round 264: a signature-surface audit (inspect.signature first-parameter name, not a keyword
+    # guess) found file readers whose names lack read/load/imread: a real-worker probe proved
+    # `np.fromregex(path)` echoed a runner file's bytes. `check-worker-member-coverage.py` now
+    # enumerates this surface on every gate run so the list cannot drift silently again.
+    "fromregex",                                          # numpy (first param: file)
+    "open_memmap", "read_array", "read_magic",             # numpy.lib.format (filename/fp)
+    "read_array_header_1_0", "read_array_header_2_0",
+    "json_load", "get_font", "findSystemFonts",            # matplotlib.font_manager
+    "afmFontProperty", "is_opentype_cff_font", "FontEntry",
+    "thumbnail",                                          # matplotlib.image (infile)
 })
 _FILE_WRITERS = frozenset({
     "to_csv", "to_excel", "to_json", "to_hdf", "to_parquet", "to_feather",
@@ -169,6 +179,10 @@ _FILE_WRITERS = frozenset({
     # Round 263: symmetric file-facing writers on the allowlisted modules.
     "imsave", "imwrite",                        # matplotlib.image / pyplot
     "mmwrite", "hb_write", "netcdf_file",       # scipy.io
+    # Round 264: symmetric writers from the signature-surface audit.
+    "ExcelWriter", "HDFStore",                  # pandas (path)
+    "write_array", "write_array_header_1_0", "write_array_header_2_0",  # numpy.lib.format
+    "json_dump",                                # matplotlib.font_manager
 })
 _MEMORY_BUFFER_NAMES = frozenset({"StringIO", "BytesIO"})
 

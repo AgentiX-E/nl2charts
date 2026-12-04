@@ -146,6 +146,12 @@ jobs:
       # it against a real socket rather than a stubbed `net` module.
       - name: Database probe self-test
         run: node tools/local-db.mjs --self-test
+      # The worker's file-facing member lists are a capability boundary, but a keyword guess in
+      # round 263 missed numpy.fromregex/open_memmap and a real worker probe exfiltrated a file.
+      # This check enumerates the allowlisted modules' file-path callables by signature and fails
+      # if any is not in the worker's reader/writer sets, so the list cannot drift into an escape.
+      - name: Worker file-facing member coverage (signature-surface audit)
+        run: pnpm gate:worker-coverage
       # The packages are measured and the harness that produces every published number was
       # not, so its coverage could only go down. This is not a threshold — `eval/` is at 64%
       # and a 95% red would be red for months — it is a ratchet against a committed ledger:
