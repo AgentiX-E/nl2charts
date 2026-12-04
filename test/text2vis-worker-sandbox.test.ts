@@ -490,7 +490,10 @@ describe('render worker refuses file handles reached through dotted sub-module i
       `import matplotlib.cm as cm\nimport matplotlib.pyplot as plt${SHOW.slice(SHOW.indexOf('\n'))}`,
       `from matplotlib import cm\nimport matplotlib.pyplot as plt${SHOW.slice(SHOW.indexOf('\n'))}`,
       `import numpy.lib.format as nf${SHOW}`,
-      `from scipy import stats${SHOW}`,
+      // Use a stdlib member (collections is allowlisted and in the corpus), not `from scipy import
+      // stats`: the quality runner installs only matplotlib + numpy, so scipy is absent there and a
+      // ModuleNotFoundError would make this "legitimate import" case fail for the wrong reason.
+      `from collections import Counter${SHOW}`,
     ];
     const verdicts = renderBatch(legit.map((code) => `${code}\n`));
     verdicts.forEach((v, i) => {
