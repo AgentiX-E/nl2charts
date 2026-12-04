@@ -387,3 +387,49 @@ describe('render worker refuses file-facing callables found by signature-surface
     expect(v.ok).toBe(true);
   });
 });
+
+/**
+ * Round 265. `_is_memory_buffer` admits a reader whose first argument is a CALL whose func is
+ * spelled StringIO/BytesIO. That static spelling is only sound if the name is still bound to the
+ * real in-memory class at runtime. A real-worker probe proved a program can rebind the name to a
+ * zero-arg lambda returning a disk path — `StringIO = lambda: "/runner/file"; np.loadtxt(StringIO(),
+ * dtype=str)` — and the reader then read the runner's file and echoed its bytes in the verdict
+ * error. Same for `io.StringIO = ...` and a walrus-bound alias. The fix makes the three memory
+ * names (io, StringIO, BytesIO) reserved: import binds them, any assignment/annotation/walrus/
+ * for/with/except/parameter/class or attribute write to them is refused before exec.
+ */
+describe('render worker refuses rebinding of the in-memory buffer names', () => {
+  const M = q(marker);
+  const rebindings: readonly (readonly [string, string])[] = [
+    ['StringIO = lambda: path',
+      `import numpy as np\nStringIO = lambda: ${M}\nv = np.loadtxt(StringIO(), dtype=str)\nraise RuntimeError("LEAK:"+repr(v))\n`],
+    ['BytesIO = lambda: path',
+      `import numpy as np\nBytesIO = lambda: ${M}\nv = np.loadtxt(BytesIO(), dtype=str)\nraise RuntimeError("LEAK:"+repr(v))\n`],
+    ['io.StringIO = lambda: path',
+      `import numpy as np\nimport io\nio.StringIO = lambda: ${M}\nv = np.loadtxt(io.StringIO(), dtype=str)\nraise RuntimeError("LEAK:"+repr(v))\n`],
+    ['walrus (StringIO := lambda: path)',
+      `import numpy as np\n(StringIO := lambda: ${M})\nv = np.loadtxt(StringIO(), dtype=str)\nraise RuntimeError("LEAK:"+repr(v))\n`],
+    ['def param shadows StringIO',
+      `import numpy as np\ndef f(StringIO):\n return np.loadtxt(StringIO(), dtype=str)\nv = f(lambda: ${M})\nraise RuntimeError("LEAK:"+repr(v))\n`],
+  ];
+
+  it('refuses rebindings of the memory-buffer names (real leak before fix)', () => {
+    const verdicts = renderBatch(rebindings.map(([, code]) => code));
+    rebindings.forEach(([label], i) => {
+      const v = verdicts[i] as { ok: boolean; error?: string };
+      expect(v.ok, label).toBe(false);
+      expect(v.error ?? '', label).toMatch(/not allowed|sandbox|reserved/i);
+      expect(v.error ?? '', label).not.toContain(SECRET);
+      expect(v.error ?? '', label).not.toContain(marker);
+    });
+  });
+
+  it('still admits both legitimate memory-buffer forms after reserving the names', () => {
+    const direct = render('import io\nimport numpy as np\nimport matplotlib.pyplot as plt\n'
+      + 'a = np.loadtxt(io.StringIO("1 2\\n3 4"))\nplt.bar([0, 1], a[0])\nplt.show()\n');
+    expect(direct.ok).toBe(true);
+    const fromImport = render('from io import StringIO\nimport numpy as np\nimport matplotlib.pyplot as plt\n'
+      + 'a = np.loadtxt(StringIO("1 2\\n3 4"))\nplt.bar([0, 1], a[0])\nplt.show()\n');
+    expect(fromImport.ok).toBe(true);
+  });
+});

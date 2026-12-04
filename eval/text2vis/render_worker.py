@@ -81,13 +81,33 @@ _IO_IN_MEMORY_NAMES = (
 )
 
 
+class _FrozenIOModule(types.ModuleType):
+    """An io facade whose in-memory helpers cannot be rebound from executed source.
+
+    Rounds 260-264 check a reader's first argument in the AST by spelling: a call whose func is
+    named StringIO/BytesIO is treated as an in-memory buffer. That is only sound if the name still
+    resolves to the real class at runtime. A real-worker probe proved `io.StringIO = lambda: path;
+    np.loadtxt(io.StringIO(), dtype=str)` read the runner's file. Freezing the facade makes the
+    attribute form a runtime refusal, not a spellcheck that can be rewritten away.
+    """
+
+    def __setattr__(self, name, value):
+        if name.startswith("__") and not hasattr(self, name):
+            object.__setattr__(self, name, value)
+            return
+        raise AttributeError("cannot rebind reserved %r on the in-memory io module" % name)
+
+    def __delattr__(self, name):
+        raise AttributeError("cannot delete reserved %r on the in-memory io module" % name)
+
+
 def _make_safe_io():
     """A module-like io exposing only in-memory helpers; file-facing members are withheld."""
-    module = types.ModuleType("io")
+    module = _FrozenIOModule("io")
     for name in _IO_IN_MEMORY_NAMES:
         value = getattr(_stdlib_io, name, None)
         if value is not None:
-            setattr(module, name, value)
+            object.__setattr__(module, name, value)
     return module
 
 
@@ -185,6 +205,61 @@ _FILE_WRITERS = frozenset({
     "json_dump",                                # matplotlib.font_manager
 })
 _MEMORY_BUFFER_NAMES = frozenset({"StringIO", "BytesIO"})
+# Names that must keep denoting the real in-memory io helpers. `_is_memory_buffer` admits a reader
+# by the SPELLING of its first argument's callee, so if one of these names is rebound to "a lambda
+# returning a path", the static check passes while the reader reads the runner's disk. Round 265
+# proved that escape. These three names are reserved: an import may bind them to the real classes,
+# but no assignment, parameter, comprehension target or attribute write may redefine them.
+_RESERVED_IO_NAMES = _MEMORY_BUFFER_NAMES | {"io"}
+
+
+def _reject_reserved_io_bindings(tree):
+    """Refuse every binding of io/StringIO/BytesIO except the sanctioned import forms.
+
+    This is a positive invariant over ALL binding shapes at once (Name in Store, arg, alias,
+    except name, class name, global/nonlocal, attribute write) rather than a list of the shapes a
+    probe happened to use — the r262 lesson was that enumerating binding forms is never closed.
+    The two sanctioned imports are `import io` and `from io import StringIO[/BytesIO]`; an alias
+    (`import numpy as io`, `from numpy import loadtxt as StringIO`) rebinds the reserved name to a
+    foreign object and is refused.
+    """
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                bound = alias.asname or alias.name.split(".", 1)[0]
+                if alias.asname is None and bound == "io":
+                    continue  # plain `import io`
+                if bound in _RESERVED_IO_NAMES:
+                    raise ValueError("reserved in-memory io name %r may not be rebound" % bound)
+        elif isinstance(node, ast.ImportFrom):
+            if node.module == "io":
+                for alias in node.names:
+                    bound = alias.asname or alias.name
+                    # `from io import StringIO/BytesIO[/as alias]` binds a real in-memory helper.
+                    # An `as io` alias would shadow the module — refuse it.
+                    if alias.name not in _MEMORY_BUFFER_NAMES or bound == "io":
+                        raise ValueError("only StringIO/BytesIO may be imported from io")
+                continue
+            for alias in node.names:
+                bound = alias.asname or alias.name
+                if bound in _RESERVED_IO_NAMES:
+                    raise ValueError("reserved in-memory io name %r may not be rebound" % bound)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            if node.id in _RESERVED_IO_NAMES:
+                raise ValueError("reserved in-memory io name %r may not be assigned" % node.id)
+        elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store):
+            if node.attr in _RESERVED_IO_NAMES:
+                raise ValueError("reserved in-memory io member %r may not be assigned" % node.attr)
+        elif isinstance(node, ast.arg) and node.arg in _RESERVED_IO_NAMES:
+            raise ValueError("reserved in-memory io name %r may not be a parameter" % node.arg)
+        elif isinstance(node, ast.ExceptHandler) and node.name in _RESERVED_IO_NAMES:
+            raise ValueError("reserved in-memory io name %r may not be an exception target" % node.name)
+        elif isinstance(node, ast.ClassDef) and node.name in _RESERVED_IO_NAMES:
+            raise ValueError("reserved in-memory io name %r may not be a class name" % node.name)
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            for name in node.names:
+                if name in _RESERVED_IO_NAMES:
+                    raise ValueError("reserved in-memory io name %r may not be redeclared" % name)
 
 
 def _is_memory_buffer(node):
@@ -240,6 +315,8 @@ def _reject_dangerous_attributes(code):
         tree = ast.parse(code)
     except SyntaxError:
         return  # compile() below reports the real syntax error with its line number.
+
+    _reject_reserved_io_bindings(tree)
 
     # A bare name can only be recognised as a capability through the local names a from-import
     # gives to file-facing members; attributes are caught directly by their `attr` below.
