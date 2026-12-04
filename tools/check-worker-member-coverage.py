@@ -36,16 +36,50 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 WORKER = ROOT / "eval" / "text2vis" / "render_worker.py"
 
-# Root modules whose public members are available to an executed chart program. Mirrors
-# render_worker.py _ALLOWED_IMPORTS and generate.ts ALLOWED_IMPORTS; `io` excluded (import scrub).
-MODULES = (
-    "numpy", "numpy.lib.format", "scipy.io", "pandas",
-    "matplotlib", "matplotlib.image", "matplotlib.font_manager", "csv",
-)
+# Every module path an executed chart program can reach. Since round 266 the worker enforces an
+# EXACT dotted-import allowlist (`_SAFE_MODULE_PATHS`), so this tool must scan precisely that set —
+# not a hand-maintained list of eight modules. Deriving MODULES from the worker's own allowlist keeps
+# the two in lockstep: adding a sub-module to the worker without auditing its file-facing members
+# fails here, and a scanned module the worker no longer admits is a stale entry worth removing.
+#
+# `io` is excluded because its file-facing members are withheld at import time by `_make_safe_io`
+# (round 258), a different layer. `numpy.lib` is a pure namespace package with no own callables;
+# it is kept because it is the parent of numpy.lib.format and must remain importable.
+
+
+def _worker_safe_paths() -> set[str]:
+    """Parse the worker's `_SAFE_MODULE_PATHS` frozenset without importing it (no side effects)."""
+    tree = ast.parse(WORKER.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "_SAFE_MODULE_PATHS" for t in node.targets
+        ):
+            value = node.value
+            container = value.args[0] if isinstance(value, ast.Call) and value.args else value
+            if isinstance(container, (ast.Set, ast.Tuple, ast.List)):
+                return {
+                    e.value for e in container.elts
+                    if isinstance(e, ast.Constant) and isinstance(e.value, str)
+                }
+    return set()
+
+
+MODULES = tuple(sorted(m for m in _worker_safe_paths() if m.split(".", 1)[0] != "io"))
 
 # A first parameter named like a file/path handle. Narrower than "any param" — a reader that
 # takes a path as its FIRST argument is the exfiltration shape the verdict-error channel exposes.
 _PATH_PARAM = ("file", "path", "fname", "filename")
+# Bare `path`/`paths` on matplotlib's geometry API (PathPatch, TransformedPath, split_path_inout)
+# is a Path OBJECT, not a filesystem path — flagging it would be a false positive that forces a
+# legitimate chart member into the reader list. These exact names are geometry, not file handles;
+# every real file entry found in the audit uses a compound name (destpath, path_or_buf, filepath,
+# fname, file_name, infile, ...), which still matches _PATH_PARAM below.
+_GEOMETRY_PARAMS = frozenset({"path", "paths", "path_effects"})
+
+
+def _is_file_param(name: str) -> bool:
+    lowered = name.lower()
+    return lowered not in _GEOMETRY_PARAMS and any(key in lowered for key in _PATH_PARAM)
 
 
 def worker_sets() -> tuple[set[str], set[str], set[str]]:
@@ -93,8 +127,7 @@ def surface(covered: set[str]) -> tuple[list[str], list[str], list[str]]:
                 continue
             if not params:
                 continue
-            first = params[0].name.lower()
-            if any(key in first for key in _PATH_PARAM):
+            if _is_file_param(params[0].name):
                 uncovered.append(f"{mod_name}.{name}({params[0].name})")
     return sorted(uncovered), scanned, skipped
 
@@ -109,6 +142,28 @@ def self_test() -> int:
     for must in ("fromregex", "open_memmap", "hb_read", "imread"):
         if must not in covered:
             issues.append(f"known escape {must!r} is not covered")
+    # Round 266: the import-path allowlist is the primary boundary. The tool must derive its scan
+    # set from the worker's own _SAFE_MODULE_PATHS, and the known dangerous children that leaked a
+    # runner file must NOT be in it (otherwise the import boundary regressed).
+    paths = _worker_safe_paths()
+    if len(paths) < 15:
+        issues.append(f"_SAFE_MODULE_PATHS parsed only {len(paths)} entries; expected the full set")
+    for leaked in ("matplotlib.cbook", "pandas.io.common", "numpy.lib.npyio"):
+        if leaked in paths:
+            issues.append(f"dangerous sub-module {leaked!r} is importable again")
+    for legit in ("matplotlib.pyplot", "matplotlib.cm", "scipy.stats", "numpy.lib.format"):
+        if legit not in paths:
+            issues.append(f"corpus sub-module {legit!r} missing from the allowlist")
+    if not all(m in paths for m in MODULES):
+        issues.append("MODULES drifted from _SAFE_MODULE_PATHS")
+    # Geometry `path` is not a file handle: these params must not be flagged (no false positives
+    # forcing legitimate chart members onto the reader list).
+    for geom in ("path", "paths", "path_effects"):
+        if _is_file_param(geom):
+            issues.append(f"geometry param {geom!r} misclassified as a file path")
+    for real_file in ("destpath", "path_or_buf", "fname", "filepath_or_buffer"):
+        if not _is_file_param(real_file):
+            issues.append(f"file param {real_file!r} not classified as a file path")
     # A deliberately tiny input to surface(): synthetic covered set should find numpy.fromregex.
     fake = surface({"read_csv"})
     if not any("numpy.fromregex" in item for item in fake[0]):

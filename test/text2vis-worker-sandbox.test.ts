@@ -433,3 +433,68 @@ describe('render worker refuses rebinding of the in-memory buffer names', () => 
     expect(fromImport.ok).toBe(true);
   });
 });
+
+/**
+ * Round 266 (Z.88 P0). The reference-site gate matches member-name strings on the AST, which is
+ * sound for a member of an allowlisted module — but `_guarded_import` admitted ANY dotted child of
+ * an allowlisted root (`import matplotlib.cbook`), so the file-facing members of those children
+ * (`to_filehandle`/`open_file_cm`/`get_sample_data`) were in no member list and read the runner's
+ * disk, echoing its bytes into the verdict error. These red-first cases inject the real worker:
+ * each leaks the marker before the fix and is refused after it. The import-layer cases prove the
+ * capability grant itself is closed, not just the three names a probe happened to find.
+ */
+describe('render worker refuses file handles reached through dotted sub-module imports', () => {
+  const M = q(marker);
+  const LEAK = (expr: string): string => `raise RuntimeError("LEAK:"+repr(${expr}))\n`;
+  const SHOW = '\nimport matplotlib.pyplot as plt\nplt.bar([1], [2])\nplt.show()\n';
+  const vectors: readonly (readonly [string, string])[] = [
+    ['cbook.to_filehandle',
+      `import matplotlib.cbook as cb\nfh = cb.to_filehandle(${M})\n${LEAK('fh.read()')}`],
+    ['from cbook import to_filehandle',
+      `from matplotlib.cbook import to_filehandle\nfh = to_filehandle(${M})\n${LEAK('fh.read()')}`],
+    ['cbook.open_file_cm',
+      `import matplotlib.cbook as cb\nwith cb.open_file_cm(${M}) as fh:\n ${LEAK('fh.read()')}`],
+    ['cbook.get_sample_data',
+      `import matplotlib.cbook as cb\nv = cb.get_sample_data(${M})\n${LEAK('v.read()')}`],
+  ];
+
+  it('refuses dotted-import file handles that were in no member list', () => {
+    const verdicts = renderBatch(vectors.map(([, code]) => code));
+    vectors.forEach(([label], i) => {
+      const v = verdicts[i] as { ok: boolean; error?: string };
+      expect(v.ok, label).toBe(false);
+      expect(v.error ?? '', label).not.toContain(SECRET);
+      expect(v.error ?? '', label).not.toContain(marker);
+    });
+  });
+
+  it('refuses the dotted import itself and the from-package sub-module form', () => {
+    const cases: readonly (readonly [string, string])[] = [
+      ['import matplotlib.cbook', `import matplotlib.cbook${SHOW}`],
+      ['from matplotlib import cbook', `from matplotlib import cbook${SHOW}`],
+      ['import pandas.io.common', `import pandas.io.common${SHOW}`],
+      ['import numpy.lib.npyio', `import numpy.lib.npyio${SHOW}`],
+    ];
+    const verdicts = renderBatch(cases.map(([, code]) => code));
+    cases.forEach(([label], i) => {
+      const v = verdicts[i] as { ok: boolean; error?: string };
+      expect(v.ok, label).toBe(false);
+      expect(v.error ?? '', label).toMatch(/not allowed|sandbox|import/i);
+    });
+  });
+
+  it('still admits every legitimate sub-module import the corpus and audit use', () => {
+    const legit: readonly string[] = [
+      `import matplotlib.pyplot as plt${SHOW.slice(SHOW.indexOf('\n'))}`,
+      `from matplotlib import pyplot as plt${SHOW.slice(SHOW.indexOf('\n'))}`,
+      `import matplotlib.cm as cm\nimport matplotlib.pyplot as plt${SHOW.slice(SHOW.indexOf('\n'))}`,
+      `from matplotlib import cm\nimport matplotlib.pyplot as plt${SHOW.slice(SHOW.indexOf('\n'))}`,
+      `import numpy.lib.format as nf${SHOW}`,
+      `from scipy import stats${SHOW}`,
+    ];
+    const verdicts = renderBatch(legit.map((code) => `${code}\n`));
+    verdicts.forEach((v, i) => {
+      expect(v.ok, `legitimate sub-module import ${i}`).toBe(true);
+    });
+  });
+});

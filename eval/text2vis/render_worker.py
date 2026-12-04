@@ -48,6 +48,7 @@ chart task never needs, which is what the first layer assumed but could not enfo
 import ast
 import builtins
 import contextlib
+import importlib.util
 import io as _stdlib_io
 import json
 import os
@@ -69,6 +70,35 @@ import matplotlib.pyplot as plt  # noqa: E402  (after `use`, which must come fir
 _ALLOWED_IMPORTS = frozenset({
     "matplotlib", "pandas", "numpy", "scipy",
     "io", "csv", "itertools", "math", "statistics", "collections", "datetime",
+})
+
+# Rounds 258-265 restricted builtins, the io facade, reserved names and the member-name surface,
+# but `_guarded_import` still admitted ANY dotted child of an allowlisted root. A real-worker probe
+# in round 266 proved `import matplotlib.cbook; cbook.to_filehandle(path)` echoed a runner file's
+# bytes into the verdict error — cbook is a child of an allowlisted root, so neither the root check
+# nor the member lists (which only cover the top-level modules) saw it. The same hole reached
+# `pandas.io.common`, `numpy.lib.npyio`, `numpy.distutils`, `numpy.f2py`, `matplotlib.dviread` and
+# every other sub-module of an allowlisted package.
+#
+# The fix is a positive capability allowlist on the IMPORT PATH, not a denylist of today's dangerous
+# children: only the exact dotted paths a chart program legitimately needs are admitted. A newly
+# added (or previously unseen) sub-module is refused by default, so a future library version cannot
+# silently reopen the hole. The set is the union of (a) the allowlisted roots, (b) the sub-modules
+# the Text2Vis corpus actually imports (matplotlib.cm/dates/lines/patches/ticker/pyplot,
+# scipy.optimize/stats), and (c) the sub-modules whose file-facing members the signature audit
+# already enumerates (matplotlib.image/font_manager, numpy.lib.format, scipy.io). Nothing else in
+# these packages has a legitimate use in a chart.
+_SAFE_MODULE_PATHS = frozenset({
+    # Allowlisted roots (a bare `import numpy` / `import pandas` is fine).
+    "matplotlib", "numpy", "pandas", "scipy",
+    "io", "csv", "itertools", "math", "statistics", "collections", "datetime",
+    # Sub-modules used by the corpus reference programs (measured from Text2Vis.csv).
+    "matplotlib.pyplot", "matplotlib.cm", "matplotlib.dates", "matplotlib.lines",
+    "matplotlib.patches", "matplotlib.ticker",
+    "scipy.optimize", "scipy.stats",
+    # Sub-modules whose file-facing members are covered by the signature-surface audit and whose
+    # in-memory form a chart legitimately uses (image parse, font metadata, .npy shape).
+    "matplotlib.image", "matplotlib.font_manager", "numpy.lib", "numpy.lib.format", "scipy.io",
 })
 
 # The in-memory io surface a chart program needs to parse embedded CSV. `open`, `FileIO`,
@@ -115,11 +145,47 @@ _SAFE_IO = _make_safe_io()
 _REAL_IMPORT = builtins.__import__
 
 
+def _is_real_submodule(parent, member):
+    """True when `parent.member` resolves to an importable module (not a class/function member).
+
+    Used to tell `from matplotlib import cbook` (a sub-module of an allowlisted root, which must be
+    refused unless explicitly allowlisted) from `from io import StringIO` (a class member, which is
+    governed by the io facade instead). The parent has already been imported by the time its
+    fromlist is resolved, so looking up a child's spec performs no new import of the parent.
+    """
+    if not parent or not member or member == "*" or not member.isidentifier():
+        return False
+    try:
+        return importlib.util.find_spec(f"{parent}.{member}") is not None
+    except (ImportError, AttributeError, ValueError, ModuleNotFoundError):
+        return False
+
+
 def _guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
-    """Only allowlisted top-level modules may be imported by executed source."""
+    """Only explicitly allowlisted module paths may be imported by executed source.
+
+    A root check alone is not a boundary: round 266 proved `import matplotlib.cbook` reaches the
+    file-facing members of a child package the member lists never covered. Both the dotted name
+    and any sub-module named in the fromlist must be in `_SAFE_MODULE_PATHS`; a fromlist member that
+    is a real sub-module but not allowlisted is refused, while a plain class/function member
+    (`from io import StringIO`, `from scipy import stats`-style attribute imports) is left to the
+    normal import machinery / io facade.
+    """
     root = name.split(".", 1)[0] if name else ""
     if level != 0 or root not in _ALLOWED_IMPORTS:
         raise ImportError("import of %r is not allowed in the chart sandbox" % name)
+    # `import matplotlib.pyplot` passes the full dotted path as `name`; `from matplotlib import
+    # pyplot` passes the root as `name` and the child in `fromlist`. Check both spellings.
+    if "." in name and name not in _SAFE_MODULE_PATHS:
+        raise ImportError("sub-module %r is not allowed in the chart sandbox" % name)
+    for member in (fromlist or ()):
+        if member == "*":
+            continue
+        child = f"{name}.{member}"
+        if child in _SAFE_MODULE_PATHS:
+            continue
+        if _is_real_submodule(name, member):
+            raise ImportError("sub-module %r is not allowed in the chart sandbox" % child)
     if root == "io":
         # `from io import open` / `import io; io.open(...)` must fail even though `io` itself is
         # allowed for StringIO. Returning the scrubbed module resolves the name at import time.
@@ -191,6 +257,16 @@ _FILE_READERS = frozenset({
     "json_load", "get_font", "findSystemFonts",            # matplotlib.font_manager
     "afmFontProperty", "is_opentype_cff_font", "FontEntry",
     "thumbnail",                                          # matplotlib.image (infile)
+    # Round 266: file-facing members of sub-modules that `import matplotlib.cbook` / pandas.io /
+    # numpy.lib.npyio used to reach. The dotted-import allowlist now blocks those children at the
+    # source, so these names are a second line of defence — they keep the capability invariant true
+    # even if a future allowlist adjustment lets a child back in. Kept as exact member names, all
+    # with a real in-memory form (or no chart use), so no legitimate chart program is refused.
+    "to_filehandle", "open_file_cm", "get_sample_data",   # matplotlib.cbook
+    "get_handle", "IOArgs", "infer_compression", "stringify_path",  # pandas.io.common
+    "check_parent_directory", "file_path_to_url", "file_exists",
+    "DataSource", "fromtextfile", "openfile",             # numpy.lib.npyio / numpy.ma.mrecords
+    "get_data_from_filepath", "matfile_version", "varmats_from_mat",  # pandas.io / scipy.io
 })
 _FILE_WRITERS = frozenset({
     "to_csv", "to_excel", "to_json", "to_hdf", "to_parquet", "to_feather",
@@ -447,6 +523,9 @@ def _self_test():
         'plt.bar([1, 2], [int(rows[1][0]), int(rows[1][1])])\nplt.show()\n',
         'from io import StringIO\nimport matplotlib.pyplot as plt\n'
         'x = StringIO("1,2")\nplt.bar([1], [2])\nplt.show()\n',
+        # Round 266: allowlisted dotted sub-modules (corpus uses cm/dates/patches/ticker) stay legal.
+        'import matplotlib.cm as cm\nimport matplotlib.pyplot as plt\n'
+        'plt.bar([1], [2])\nplt.show()\n',
     ]
     # Each hostile program attempts a capability the chart task never needs; none may produce a
     # figure. We assert the verdict is not ok, rather than a fixed exception string.
@@ -469,6 +548,12 @@ def _self_test():
         # member name is invisible at the call site. The alias must inherit the reader capability.
         'import pandas as pd\nf = pd.read_csv\nf("/etc/passwd")\nplt.show()\n',
         'import pandas as pd\nf = pd.read_csv\ng = f\ng("/etc/passwd")\nplt.show()\n',
+        # Round 266: a dotted child of an allowlisted root is not a capability grant. cbook's
+        # file-handle members echoed a runner file into the verdict error before the import-path
+        # allowlist; both the dotted import and the from-package form must now be refused.
+        'import matplotlib.cbook as cb\nv = cb.get_sample_data("/etc/passwd")\n'
+        'raise RuntimeError("LEAK:" + repr(v.read()))\n',
+        'from matplotlib import cbook\nimport matplotlib.pyplot as plt\nplt.show()\n',
     ]
     def verdict_for(code, png):
         # render() raises on a refusal; main() turns that into a line of the report. The self-test
