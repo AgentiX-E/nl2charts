@@ -82,6 +82,13 @@ describe('parseAction', () => {
   it('tolerates decoration around the action word', () => {
     expect(parseAction('**EXPLORE**')).toBe('EXPLORE');
     expect(parseAction('Action: SQL.')).toBe('SQL');
+
+    // Models frequently bold the action name and then append the query or a colon.
+    // The trailing `**` sits before the separator, not at the end of the string, so
+    // the outer trim regex cannot remove it — the action label must tolerate it.
+    expect(parseAction('**EXPLORE**: SELECT 1')).toBe('EXPLORE');
+    expect(parseAction('**EXPLORE** SELECT 1')).toBe('EXPLORE');
+    expect(parseAction('**REFINE**: try the other column')).toBe('REFINE');
   });
 
   it('exposes the exact four-action vocabulary', () => {
@@ -138,6 +145,25 @@ describe('explore (agentic loop)', () => {
     expect(result.confirmed).toBe(true);
     // Four model turns plus one exploratory execution happened, all attributed.
     expect(prompts).toHaveLength(4);
+  });
+
+  it('runs a markdown-bolded EXPLORE action all the way to the executor', async () => {
+    // A model that writes **EXPLORE**: <sql> must reach the executor exactly as a
+    // plain EXPLORE does; parseAction alone succeeding is not enough — the loop's
+    // extracted payload must be the query, not the decoration.
+    const { provider } = recordingProvider([
+      '**EXPLORE**: SELECT DISTINCT status FROM orders',
+      'CONFIRM',
+    ]);
+    const executor = tableExecutor([['0'], ['1']], ['status']);
+    const result = await explore({
+      question: 'q',
+      provider,
+      execute: executor.execute,
+      maxSteps: 8,
+    });
+    expect(result.steps.map((step) => step.action)).toEqual(['EXPLORE', 'CONFIRM']);
+    expect(executor.queries).toEqual(['SELECT DISTINCT status FROM orders']);
   });
 
   it('stops at CONFIRM and does not run extra turns', async () => {

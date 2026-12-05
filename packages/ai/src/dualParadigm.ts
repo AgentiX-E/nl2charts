@@ -63,7 +63,14 @@ export function normalizeCell(value: unknown): NormalizedCell {
   // A numeric string is one value with a number; a word like "12abc" is a string.
   if (text.length > 0) {
     const parsed = Number(text);
-    if (Number.isFinite(parsed)) return round(parsed);
+    if (Number.isFinite(parsed)) {
+      // An integer string beyond 2^53 cannot survive a double round-trip: Number()
+      // folds 9007199254740993 into 9007199254740992. Keep such spellings as text
+      // so two distinct large results are not scored as a full match. Safe integers
+      // and decimals keep the DPC decimal→float convergence.
+      if (Number.isInteger(parsed) && !Number.isSafeInteger(parsed)) return text;
+      return round(parsed);
+    }
   }
   return text;
 }
@@ -123,6 +130,11 @@ export function rowSimilarity(left: readonly unknown[], right: readonly unknown[
   if (width === 0) return 1;
   let matching = 0;
   for (let column = 0; column < width; column += 1) {
+    // A column beyond either row's end is *absent*, not an explicit null. Reading it
+    // as `undefined` and normalising that to null would make a dropped column match a
+    // real NULL cell and hand a false full score to a narrower row. Absence is always
+    // a mismatch; only two columns that both exist may agree after normalisation.
+    if (column >= left.length || column >= right.length) continue;
     if (normalizeCell(left[column]) === normalizeCell(right[column])) matching += 1;
   }
   return matching / width;

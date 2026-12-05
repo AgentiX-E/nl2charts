@@ -31,6 +31,17 @@ describe('normalizeCell', () => {
     expect(normalizeCell('12abc')).toBe('12abc');
   });
 
+  it('keeps integers beyond the safe range distinct instead of losing precision', () => {
+    // Number() rounds 9007199254740993 and 9007199254740992 to the same double.
+    // SUM/ID columns in a result set can exceed 2^53; folding them together would
+    // score two different answers as a full match.
+    expect(normalizeCell('9007199254740993')).not.toBe(normalizeCell('9007199254740992'));
+    expect(normalizeCell('9223372036854775807')).not.toBe(normalizeCell('9223372036854775806'));
+    // Safe integers still converge with their string spelling.
+    expect(normalizeCell('9007199254740991')).toBe(normalizeCell(9007199254740991));
+    expect(rowSimilarity(['9007199254740993'], ['9007199254740992'])).toBe(0);
+  });
+
   it('folds every spelling of absence onto one null', () => {
     expect(normalizeCell(null)).toBeNull();
     expect(normalizeCell(undefined)).toBeNull();
@@ -106,6 +117,18 @@ describe('rowSimilarity', () => {
 
   it('counts columns missing from the narrower row as mismatches', () => {
     expect(rowSimilarity([1, 2, 3], [1, 2])).toBeCloseTo(2 / 3);
+  });
+
+  it('does not let a missing column masquerade as an explicit null', () => {
+    // A column present on only one side is a mismatch, even when that side's value
+    // normalises to null. Otherwise [1, <missing>] would score 1 against [1, null],
+    // handing a false full match to a row that dropped a column.
+    expect(rowSimilarity([1, null], [1])).toBeCloseTo(0.5);
+    expect(rowSimilarity([1], [1, null])).toBeCloseTo(0.5);
+  });
+
+  it('does not let a missing column match a NaN-normalised null', () => {
+    expect(rowSimilarity([1, NaN], [1])).toBeCloseTo(0.5);
   });
 
   it('treats two empty rows as fully similar rather than dividing by zero', () => {

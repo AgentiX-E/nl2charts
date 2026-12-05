@@ -55,10 +55,14 @@ export interface ExploreStep {
  * sentence that merely mentions "SQL" mid-thought is never read as a command.
  */
 const ACTION_LABEL = '(?:action\\s*[:#\\-–—]\\s*)?';
+// A model often bolds the action word — `**EXPLORE**: <sql>` — so the `**` sits
+// after the word and before the separator, where the outer trim cannot reach it.
+// Tolerate trailing markdown emphasis on the word itself, still anchored.
+const ACTION_DECOR = '[*_]*';
 
 export function parseAction(text: string): ExploreAction | null {
   const cleaned = text.trim().replace(/^[*_`#\s]+|[*_`#\s.]+$/g, '');
-  const match = new RegExp(`^${ACTION_LABEL}(EXPLORE|REFINE|SQL|CONFIRM)(?:\\s*[:#\\-–—]\\s*|\\s+|$)`, 'i').exec(cleaned);
+  const match = new RegExp(`^${ACTION_LABEL}(EXPLORE|REFINE|SQL|CONFIRM)${ACTION_DECOR}(?:\\s*[:#\\-–—]\\s*|\\s+|$)`, 'i').exec(cleaned);
   if (match === null) return null;
   return match[1]?.toUpperCase() as ExploreAction;
 }
@@ -66,7 +70,7 @@ export function parseAction(text: string): ExploreAction | null {
 /** What an EXPLORE action carries after its label: the exploratory query. */
 function payload(text: string): string {
   const cleaned = text.trim().replace(/^[*_`#\s]+|[*_`#\s.]+$/g, '');
-  return cleaned.replace(new RegExp(`^${ACTION_LABEL}(EXPLORE|REFINE|SQL|CONFIRM)\\s*[:#\\-–—]?\\s*`, 'i'), '').trim();
+  return cleaned.replace(new RegExp(`^${ACTION_LABEL}(EXPLORE|REFINE|SQL|CONFIRM)${ACTION_DECOR}\\s*[:#\\-–—]?\\s*`, 'i'), '').trim();
 }
 
 /** Build the prompt that asks the model for its next action. */
