@@ -392,7 +392,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 97.95
+      "branches": 98
     },
     "eval/bird/produce-run.ts": {
       "lines": 98.59,

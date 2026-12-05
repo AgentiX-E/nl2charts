@@ -229,6 +229,29 @@ describe('produceDpcArtifact', () => {
       }),
     ).rejects.toThrow('candidatesPerQuestion >= 1');
   });
+
+  it('draws candidates at increasing temperatures so the pool is diverse', async () => {
+    const temperatures: (number | null | undefined)[] = [];
+    const provider: LlmProvider = {
+      id: 'recording', model: 'r-1',
+      async complete(request) {
+        temperatures.push(request.temperature);
+        return { text: 'SELECT 1', model: 'r-1' };
+      },
+    };
+    const execute = keyedExecutor({ 'SELECT 1': [[1]] });
+    await produceDpcArtifact({
+      questions: [question()],
+      provider,
+      execute: execute.run,
+      reference: async () => [[1]],
+      candidatesPerQuestion: 3,
+      recordedAt: '2026-12-05T00:00:00.000Z',
+    });
+    // First candidate is the deterministic shipped draw; later ones are sampled
+    // hotter so a training-free consistency selector has a real pool to choose from.
+    expect(temperatures).toEqual([0, 0.4, 0.8]);
+  });
 });
 
 describe('produceApexArtifact', () => {

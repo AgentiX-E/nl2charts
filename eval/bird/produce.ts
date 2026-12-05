@@ -123,6 +123,19 @@ export function judgeRows(
   return judgeOfficial(gold, rows) === 'match';
 }
 
+/**
+ * Temperature for candidate `index` (0-based).
+ *
+ * The first draw is the shipped arm's deterministic answer (temperature 0). Later
+ * draws are progressively hotter so the pool is genuinely diverse: drawing N
+ * candidates from one prompt at temperature 0 returns the same statement N times,
+ * which gives a training-free consistency selector nothing to choose from. The
+ * ceiling of 1.0 keeps the request sane for any candidate count.
+ */
+export function candidateTemperature(index: number): number {
+  return Math.min(0.4 * index, 1);
+}
+
 async function drawCandidate(
   question: ProduceQuestion,
   provider: LlmProvider,
@@ -165,7 +178,7 @@ export async function produceDpcArtifact(options: ProduceDpcOptions): Promise<Dp
     if (reference.length === 0) continue;
     const candidates: DpcCandidate[] = [];
     for (let index = 0; index < options.candidatesPerQuestion; index += 1) {
-      const candidate = await drawCandidate(question, options.provider, options.execute, 0);
+      const candidate = await drawCandidate(question, options.provider, options.execute, candidateTemperature(index));
       if (candidate !== null) candidates.push(candidate);
     }
     if (candidates.length === 0) continue;
