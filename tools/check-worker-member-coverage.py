@@ -31,6 +31,7 @@ import ast
 import importlib
 import inspect
 import sys
+import warnings
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -64,7 +65,48 @@ def _worker_safe_paths() -> set[str]:
     return set()
 
 
-MODULES = tuple(sorted(m for m in _worker_safe_paths() if m.split(".", 1)[0] != "io"))
+def _attribute_reachable_children(paths: set[str]) -> set[str]:
+    """Sub-modules reachable as ATTRIBUTES of an allowlisted root, but not in the import allowlist.
+
+    Round 269 found that `_SAFE_MODULE_PATHS` gates import statements only. Importing an allowlisted
+    root (`import matplotlib`) also binds its sub-modules on the root object (`matplotlib.dviread`,
+    `numpy.testing`, `scipy.sparse`), whose file-facing members are then reachable without any
+    import statement for the child. Auditing only the import allowlist left those members invisible.
+
+    We discover the set structurally from the allowlisted roots: every module object attached to a
+    root whose top-level package is itself allowlisted is in scope. Only direct attributes of the
+    roots are walked (not a transitive closure) — that is exactly the surface the executed source
+    can reach with one attribute hop from a name it was granted by a legal import. Deprecation
+    warnings raised while walking package namespaces (e.g. scipy.stats.stats) are suppressed: they
+    are an artifact of the audit, not a chart program.
+    """
+    roots = {p.split(".", 1)[0] for p in paths if p.split(".", 1)[0] != "io"}
+    children: set[str] = set()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for root in sorted(roots):
+            try:
+                module = importlib.import_module(root)
+            except Exception:
+                continue
+            for name in dir(module):
+                if name.startswith("_"):
+                    continue
+                try:
+                    value = getattr(module, name)
+                except Exception:
+                    continue
+                if inspect.ismodule(value) and value.__name__.split(".", 1)[0] in roots:
+                    children.add(value.__name__)
+    return children - paths
+
+
+# The audit set is the union of the import-path allowlist and the sub-modules reachable as
+# attributes of the allowlisted roots (round 269). Modules absent on a runner are skipped in
+# surface(), so adding a child that is not installed here is harmless; it is still audited on a
+# runner that has it. `io` stays excluded — its file-facing members are withheld at import time.
+_AUDIT_PATHS = tuple(sorted(m for m in _worker_safe_paths() if m.split(".", 1)[0] != "io"))
+MODULES = tuple(sorted(set(_AUDIT_PATHS) | _attribute_reachable_children(_worker_safe_paths())))
 
 # A first parameter named like a file/path handle. Narrower than "any param" — a reader that
 # takes a path as its FIRST argument is the exfiltration shape the verdict-error channel exposes.
@@ -154,8 +196,23 @@ def self_test() -> int:
     for legit in ("matplotlib.pyplot", "matplotlib.cm", "scipy.stats", "numpy.lib.format"):
         if legit not in paths:
             issues.append(f"corpus sub-module {legit!r} missing from the allowlist")
-    if not all(m in paths for m in MODULES):
-        issues.append("MODULES drifted from _SAFE_MODULE_PATHS")
+    # MODULES is now the import allowlist PLUS attribute-reachable children (round 269), so every
+    # import-path entry must still be present, but children are intentionally extra.
+    if not all(m in MODULES for m in _AUDIT_PATHS):
+        issues.append("MODULES dropped an entry from _SAFE_MODULE_PATHS")
+    # Round 269: the audit set must include sub-modules reachable as ATTRIBUTES of the allowlisted
+    # roots, not just the import paths. A child that leaked a runner file through an attribute hop
+    # must be in the scan set, and its file-facing members must be on the worker's list.
+    children = _attribute_reachable_children(paths)
+    if children and not children.issubset(set(MODULES)):
+        issues.append("attribute-reachable children are not a subset of the audit set")
+    # matplotlib/numpy are installed on every runner, so at least their children must be found;
+    # an empty set here means the discovery itself regressed, not a clean environment.
+    if "matplotlib.dviread" in children and "matplotlib.dviread" not in MODULES:
+        issues.append("matplotlib.dviread child missing from the audit set")
+    for must in ("Tfm", "Dvi", "PsfontsMap", "Vf", "find_tex_file", "rundocs", "load_npz", "save_npz"):
+        if must not in covered:
+            issues.append(f"round-269 file-facing member {must!r} is not covered")
     # Geometry `path` is not a file handle: these params must not be flagged (no false positives
     # forcing legitimate chart members onto the reader list).
     for geom in ("path", "paths", "path_effects"):

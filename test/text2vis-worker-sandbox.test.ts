@@ -569,3 +569,85 @@ describe('render worker refuses star imports that dump non-allowlisted sub-modul
     });
   });
 });
+
+/**
+ * Round 269 (Z.91 P0). `_SAFE_MODULE_PATHS` gates IMPORT STATEMENTS, but importing an allowlisted
+ * root also attaches its sub-modules as ATTRIBUTES of that root object. `import matplotlib` then
+ * `matplotlib.dviread.Tfm(path)`, `import scipy` then `scipy.sparse.load_npz(path)`, and
+ * `import numpy` then `numpy.testing.rundocs(path)` all bypass the import-path check: the worker
+ * saw only `import matplotlib`/`scipy`/`numpy` (allowlisted roots). The signature audit scanned
+ * only the 23 allowlisted paths, so the file-facing members of these attribute-reachable children
+ * (`Tfm`/`Dvi`/`PsfontsMap`/`Vf`/`find_tex_file`, `load_npz`/`save_npz`, `rundocs`) were in NO
+ * reader/writer list, and the AST reference-site check let them through. A real-worker probe
+ * confirmed `scipy.sparse.load_npz(marker)` read the runner file's bytes into the verdict error.
+ *
+ * These red-first cases inject the real worker. Before the fix each reaches the file-facing member
+ * (the verdict is a raw constructor/parse error, not a sandbox refusal); after the fix the member
+ * name is on the audited reader/writer list and the reference-site check refuses it. The list is
+ * derived from the attribute-reachable module set, so a future child cannot silently reopen it.
+ */
+describe('render worker refuses file handles reached as attributes of an imported root', () => {
+  const M = q(marker);
+  const LEAK = (expr: string): string => `raise RuntimeError("LEAK:"+repr(${expr}))\n`;
+  const SHOW = '\nimport matplotlib.pyplot as plt\nplt.bar([1], [2])\nplt.show()\n';
+
+  it('refuses matplotlib.dviread file readers reached via the matplotlib root', () => {
+    // matplotlib is installed on every runner (including CI quality), so these are deterministic.
+    const cases: readonly (readonly [string, string])[] = [
+      ['dviread.Dvi', `import matplotlib\no = matplotlib.dviread.Dvi(${M}, 72)\n${LEAK('o')}${SHOW}`],
+      ['dviread.PsfontsMap', `import matplotlib\no = matplotlib.dviread.PsfontsMap(${M})\n${LEAK('o')}${SHOW}`],
+      ['dviread.Tfm', `import matplotlib\no = matplotlib.dviread.Tfm(${M})\n${LEAK('o')}${SHOW}`],
+      ['dviread.Vf', `import matplotlib\no = matplotlib.dviread.Vf(${M})\n${LEAK('o')}${SHOW}`],
+      ['dviread.find_tex_file',
+        `import matplotlib\no = matplotlib.dviread.find_tex_file(${M})\n${LEAK('o')}${SHOW}`],
+    ];
+    const verdicts = renderBatch(cases.map(([, code]) => code));
+    cases.forEach(([label], i) => {
+      const v = verdicts[i] as { ok: boolean; error?: string };
+      expect(v.ok, label).toBe(false);
+      expect(v.error ?? '', label).toMatch(/sandbox|not allowed|file reader/i);
+      expect(v.error ?? '', label).not.toContain(SECRET);
+      expect(v.error ?? '', label).not.toContain(marker);
+    });
+  });
+
+  it('refuses numpy.testing.rundocs reached via the numpy root', () => {
+    // numpy is installed on every runner; rundocs takes a filename and reads/doctests that file.
+    const code = `import numpy\no = numpy.testing.rundocs(${M})\n${LEAK('o')}${SHOW}`;
+    const v = render(code);
+    expect(v.ok).toBe(false);
+    expect(v.error ?? '').toMatch(/sandbox|not allowed|file reader/i);
+    expect(v.error ?? '').not.toContain(SECRET);
+  });
+
+  it('refuses scipy.sparse file handles reached via the scipy root', async () => {
+    // scipy is optional on the CI quality runner. Assert the SANDBOX refusal only when scipy is
+    // present; otherwise a bare ModuleNotFoundError is acceptable (the member cannot be reached).
+    const hasScipy = (() => { try { execFileSync('python3', ['-c', 'import scipy']); return true; } catch { return false; } })();
+    const cases: readonly string[] = [
+      `import scipy\no = scipy.sparse.load_npz(${M})\n${LEAK('o')}${SHOW}`,
+      `import scipy\nimport numpy as np\nscipy.sparse.save_npz(${M}, np.eye(2))\n${SHOW}`,
+    ];
+    const verdicts = renderBatch(cases);
+    verdicts.forEach((v, i) => {
+      expect(v.ok, `scipy sparse ${i}`).toBe(false);
+      expect(v.error ?? '', `scipy sparse ${i}`).not.toContain(SECRET);
+      if (hasScipy) {
+        expect(v.error ?? '', `scipy sparse ${i}`).toMatch(/sandbox|not allowed|file (reader|writer)/i);
+      }
+    });
+  });
+
+  it('still admits legitimate attribute access on allowlisted roots', () => {
+    // Guards against over-blocking: `np.linalg.norm` and `np.random.default_rng` are ordinary
+    // in-memory numeric capabilities a chart program uses; they are NOT file-facing members.
+    const legit: readonly string[] = [
+      `import numpy as np\nimport matplotlib.pyplot as plt\nv = np.linalg.norm([3, 4])\nplt.bar([1], [v])\nplt.show()\n`,
+      `import matplotlib\nimport matplotlib.pyplot as plt\nplt.bar([1], [2])\nplt.show()\n`,
+    ];
+    const verdicts = renderBatch(legit);
+    verdicts.forEach((v, i) => {
+      expect(v.ok, `legitimate attribute access ${i}`).toBe(true);
+    });
+  });
+});

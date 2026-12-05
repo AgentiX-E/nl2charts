@@ -95,6 +95,15 @@ _ALLOWED_IMPORTS = frozenset({
 # no list. A real-worker probe proved load_npz read a runner file's bytes and save_npz wrote to the
 # runner disk. The corpus uses zero star imports, so all `from X import *` are now refused at the
 # import — a namespace dump is never a legitimate chart capability.
+#
+# Round 269 closed the last facet of that boundary: `_SAFE_MODULE_PATHS` gates IMPORT STATEMENTS,
+# but importing an allowlisted root also binds its sub-modules as ATTRIBUTES on the root object.
+# `import scipy; scipy.sparse.load_npz(path)`, `import numpy; numpy.testing.rundocs(path)` and
+# `import matplotlib; matplotlib.dviread.Tfm(path)` present the worker with only an allowlisted
+# root at import time, yet reach file-facing members of children the path allowlist withholds. The
+# AST reference-site check is member-name based, so those members are now enumerated in
+# `_FILE_READERS`/`_FILE_WRITERS`, and `check-worker-member-coverage.py` scans the attribute-reachable
+# child set — not just the import paths — to keep that list complete against future library versions.
 _SAFE_MODULE_PATHS = frozenset({
     # Allowlisted roots (a bare `import numpy` / `import pandas` is fine).
     "matplotlib", "numpy", "pandas", "scipy",
@@ -286,6 +295,19 @@ _FILE_READERS = frozenset({
     "check_parent_directory", "file_path_to_url", "file_exists",
     "DataSource", "fromtextfile", "openfile",             # numpy.lib.npyio / numpy.ma.mrecords
     "get_data_from_filepath", "matfile_version", "varmats_from_mat",  # pandas.io / scipy.io
+    # Round 269: `_SAFE_MODULE_PATHS` gates import statements, but importing an allowlisted root
+    # also attaches its sub-modules as ATTRIBUTES of that root object. `import matplotlib` then
+    # `matplotlib.dviread.Tfm(path)` / `Dvi` / `PsfontsMap` / `Vf` / `find_tex_file`, `import numpy`
+    # then `numpy.testing.rundocs(path)`, and `import scipy` then `scipy.sparse.load_npz(path)` all
+    # bypass the import-path check: the worker sees only the allowlisted root. A real-worker probe
+    # proved `scipy.sparse.load_npz(marker)` read the runner file's bytes into the verdict error.
+    # These members read a path, have no in-memory chart use, and are now covered by the same
+    # reference-site check as every other reader. `check-worker-member-coverage.py` derives its
+    # scan set from the attribute-reachable child modules, so a future child cannot silently
+    # reopen this surface.
+    "Dvi", "PsfontsMap", "Tfm", "Vf", "find_tex_file",  # matplotlib.dviread
+    "rundocs",                                          # numpy.testing
+    "load_npz",                                         # scipy.sparse
 })
 _FILE_WRITERS = frozenset({
     "to_csv", "to_excel", "to_json", "to_hdf", "to_parquet", "to_feather",
@@ -298,6 +320,7 @@ _FILE_WRITERS = frozenset({
     "ExcelWriter", "HDFStore",                  # pandas (path)
     "write_array", "write_array_header_1_0", "write_array_header_2_0",  # numpy.lib.format
     "json_dump",                                # matplotlib.font_manager
+    "save_npz",                                 # scipy.sparse (round 269, attribute-reachable child)
 })
 _MEMORY_BUFFER_NAMES = frozenset({"StringIO", "BytesIO"})
 # Names that must keep denoting the real in-memory io helpers. `_is_memory_buffer` admits a reader
@@ -579,6 +602,11 @@ def _self_test():
         'from numpy import *\nimport matplotlib.pyplot as plt\nplt.show()\n',
         'from matplotlib.pyplot import *\nplt.bar([1], [2])\nplt.show()\n',
         'from collections import *\nimport matplotlib.pyplot as plt\nplt.show()\n',
+        # Round 269: a sub-module reached as an ATTRIBUTE of an allowlisted root bypasses the
+        # import-path check. matplotlib is always installed, so this case is CI-safe. Its
+        # dviread.Tfm filename member is now an audited file reader and must be refused.
+        'import matplotlib\nmatplotlib.dviread.Tfm("/etc/passwd")\n'
+        'import matplotlib.pyplot as plt\nplt.show()\n',
     ]
     def verdict_for(code, png):
         # render() raises on a refusal; main() turns that into a line of the report. The self-test
