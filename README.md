@@ -217,6 +217,7 @@ Every push runs the same gates locally and in CI:
 - [Glossary](docs/glossary.md)
 - [Benchmarks and ablations](docs/benchmarks.md)
 - [What a reading costs](docs/cost.md) — the ledger, the store that makes a second reading nearly free, and the rules that keep a bill from arriving as a surprise
+- [Publishing the packages with OIDC](docs/guide/58-oidc-release.md) — the eight packages, the one-time npmjs.com trusted-publisher setup, and the tag/manual-dry-run release path
 
 ## License
 

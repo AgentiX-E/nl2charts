@@ -1,0 +1,162 @@
+name: Release
+
+# Publish the eight @agentix-e/nl2charts-* packages to npm with OIDC trusted publishing.
+# No token is stored in this repository: `id-token: write` gives the job a short-lived OIDC
+# identity that npm trusts once the package's trusted-publisher is configured on npmjs.com
+# for owner/repo and this workflow file. Mirrors AgentiX-E/timesfm-ts's release job.
+#
+# Two ways in:
+#   * push a v* tag — the normal release path;
+#   * workflow_dispatch with dry_run=true — verify gates + tarballs without contacting npm.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Verify gates and tarballs only; do not publish'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  quality:
+    name: quality gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nl2charts_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: nl2charts_test
+          MYSQL_USER: analyst
+          MYSQL_PASSWORD: s3cret
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uanalyst -ps3cret"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PG_TEST_URL: postgres://postgres:postgres@localhost:5432/nl2charts_test
+      MYSQL_TEST_URL: mysql://analyst:s3cret@127.0.0.1:3306/nl2charts_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the Python dependencies the tests spawn
+        run: python3 -m pip install --quiet 'matplotlib==3.10.8' requests
+      - run: pnpm install --frozen-lockfile
+      - name: Full quality gate
+        run: pnpm gate:all
+
+  publish-npm:
+    name: publish to npm (OIDC)
+    needs: quality
+    if: ${{ !cancelled() && needs.quality.result == 'success' && !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      # npm 11.x (bundled with Node 24) supports OIDC provenance signing natively; npm 10 on
+      # Node 22 falls back to an .npmrc authToken and fails with E404 after signing.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+      - name: Publish packages (skip versions already on npm)
+        run: |
+          set -euo pipefail
+          for pkg in ai chart core devkit mcp node spec studio; do
+            cd "packages/${pkg}"
+            PKG_NAME=$(node -p "require('./package.json').name")
+            PKG_VER=$(node -p "require('./package.json').version")
+            cd ../..
+            if npm view "${PKG_NAME}@${PKG_VER}" version >/dev/null 2>&1; then
+              echo "skip ${PKG_NAME}@${PKG_VER}: already published"
+              continue
+            fi
+            npm publish "./packages/${pkg}" --access public --provenance
+          done
+
+      - name: Publish summary
+        run: |
+          {
+            echo "### npm packages"
+            echo "| package | version |"
+            echo "|---|---|"
+            for pkg in ai chart core devkit mcp node spec studio; do
+              name=$(node -p "require('./packages/${pkg}/package.json').name")
+              version=$(node -p "require('./packages/${pkg}/package.json').version")
+              echo "| \`${name}\` | ${version} |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  verify-tarballs:
+    name: verify tarballs (dry run)
+    needs: quality
+    if: ${{ !cancelled() && needs.quality.result == 'success' && inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Pack all packages
+        run: pnpm -r pack --pack-destination /tmp/nl2charts-packs
+      - name: Confirm every tarball carries README and LICENSE
+        run: |
+          set -euo pipefail
+          count=0
+          for tgz in /tmp/nl2charts-packs/*.tgz; do
+            tar -tzf "$tgz" | grep -q 'package/README.md'
+            tar -tzf "$tgz" | grep -q 'package/LICENSE'
+            count=$((count + 1))
+          done
+          echo "verified ${count} tarballs (README + LICENSE present)"
