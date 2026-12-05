@@ -20,13 +20,14 @@ import { createHttpProvider } from '@agentix-e/nl2charts-ai';
 import { loadQuestions, loadTables } from './data.js';
 import type { BirdQuestion, BirdTable } from './data.js';
 import { createOracle } from './oracle.js';
+import { deriveSecondParadigmReference } from './secondParadigm.js';
 import {
   produceApexArtifact,
   produceDpcArtifact,
   toProduceQuestions,
 } from './produce.js';
-import type { ProduceExecutor, ProduceQuestion } from './produce.js';
-import type { DpcArtifact } from './dpc.js';
+import type { ProduceExecutor, ProduceQuestion, ProduceReference } from './produce.js';
+import type { DpcArtifact, DpcReferenceSource } from './dpc.js';
 import type { ApexArtifact } from './apex.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -42,6 +43,8 @@ export interface ProducerConfig {
   readonly maxSteps: number;
   readonly recordedAt: string;
   readonly dataset: string;
+  /** `gold` (calibration upper bound, default) or `derived` (product-reachable). */
+  readonly referenceMode?: DpcReferenceSource;
 }
 
 /** Parse the CLI flags. Returns a config or throws on a missing required flag. */
@@ -63,6 +66,7 @@ export function parseProducerArgs(argv: readonly string[]): ProducerConfig {
     const parsed = Number(raw);
     return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
   };
+  const mode = flag('--reference-mode');
   return {
     questionsFile,
     tablesFile,
@@ -73,15 +77,42 @@ export function parseProducerArgs(argv: readonly string[]): ProducerConfig {
     maxSteps: integer('--max-steps', 6),
     recordedAt: flag('--recorded-at') ?? new Date().toISOString(),
     dataset: flag('--dataset') ?? 'bird-minidev',
+    referenceMode: mode === 'derived' ? 'derived' : 'gold',
   };
 }
 
 /** Build the authority-result function by executing each question's gold SQL. */
-export function referenceFromGold(execute: ProduceExecutor) {
+export function referenceFromGold(execute: ProduceExecutor): ProduceReference {
   return async (question: ProduceQuestion): Promise<readonly (readonly unknown[])[]> => {
     const result = await execute(question.db, question.goldSql);
     return result.ok ? result.rows : [];
   };
+}
+
+/**
+ * Build a product-reachable reference through independent recomputation.
+ *
+ * Unlike `referenceFromGold` this never reads the gold statement: it asks the
+ * injected provider for a fresh statement from schema + evidence alone, runs it
+ * on the real data, and uses the resulting rows. A product can reproduce the
+ * same reference on its own data, which is what removes the experiment/product
+ * split. Kept as an opt-in mode so the shipped calibration numbers stay stable.
+ */
+export function referenceFromDerivation(
+  provider: LlmProvider,
+  execute: ProduceExecutor,
+  options: { maxAttempts?: number; temperature?: number | null } = {},
+): ProduceReference {
+  return async (question: ProduceQuestion): Promise<readonly (readonly unknown[])[]> =>
+    deriveSecondParadigmReference({
+      question: question.question,
+      schema: question.schema,
+      evidence: question.evidence,
+      provider,
+      execute,
+      db: question.db,
+      ...options,
+    });
 }
 
 /** Everything with side effects, injected so the assembly can be tested in-process. */
@@ -107,15 +138,20 @@ export async function buildProducer(
     questions.map((row) => [row.question_id, []]),
   );
   const prepared = toProduceQuestions(questions, tables, eligibility, config.limit);
+  const derived = (config.referenceMode ?? 'gold') === 'derived';
+  const reference = derived
+    ? referenceFromDerivation(deps.provider, deps.execute)
+    : referenceFromGold(deps.execute);
 
   const dpc = await produceDpcArtifact({
     questions: prepared,
     provider: deps.provider,
     execute: deps.execute,
-    reference: referenceFromGold(deps.execute),
+    reference,
     candidatesPerQuestion: config.candidates,
     recordedAt: config.recordedAt,
     dataset: config.dataset,
+    referenceSource: derived ? 'derived' : 'gold',
   });
   const apex = await produceApexArtifact({
     questions: prepared,

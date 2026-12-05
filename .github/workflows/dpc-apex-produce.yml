@@ -42,6 +42,14 @@ on:
         description: 'SQL candidates per question for DPC'
         required: false
         default: '3'
+      reference_mode:
+        description: 'gold (calibration upper bound, uses gold SQL) or derived (independent recomputation, product-reachable)'
+        required: false
+        type: choice
+        default: 'gold'
+        options:
+          - gold
+          - derived
       max_steps:
         description: 'APEX exploration step ceiling'
         required: false
@@ -78,6 +86,7 @@ jobs:
       BIRD_SPLIT: ${{ inputs.split }}
       BIRD_LIMIT: ${{ inputs.limit }}
       BIRD_CANDIDATES: ${{ inputs.candidates }}
+      BIRD_REFERENCE_MODE: ${{ inputs.reference_mode }}
       BIRD_MAX_STEPS: ${{ inputs.max_steps }}
     steps:
       - uses: actions/checkout@v4
@@ -99,18 +108,22 @@ jobs:
 
       # The producer pays one shipped baseline call plus N candidate calls per
       # question for DPC, and one baseline plus up to max_steps calls for APEX.
-      # The spend gate prices a single arm per question; the call count here is
-      # the true upper bound so an under-priced multi-draw dispatch cannot pass.
+      # In `derived` mode DPC also pays one independent-recomputation call per
+      # question (up to maxAttempts) because the reference is no longer the gold
+      # statement — that is the product-reachable half. The spend gate prices a
+      # single arm per question; the count here is the true upper bound so an
+      # under-priced multi-draw dispatch cannot pass.
       - name: What this dispatch is allowed to spend
         env:
           QUESTIONS: ${{ inputs.limit != '' && inputs.limit || '1534' }}
           DPC_CALLS: ${{ inputs.candidates }}
           APEX_CALLS: ${{ inputs.max_steps }}
+          REF_CALLS: ${{ inputs.reference_mode == 'derived' && 1 || 0 }}
           ACCEPT_COST: ${{ inputs.accept_cost }}
         run: |
           Q="$QUESTIONS"
-          CALLS=$((Q * (1 + DPC_CALLS + 1 + APEX_CALLS)))
-          echo "spend: $Q question(s) x (2 baseline + $DPC_CALLS DPC + $APEX_CALLS APEX) = $CALLS call(s) upper bound"
+          CALLS=$((Q * (1 + DPC_CALLS + REF_CALLS + 1 + APEX_CALLS)))
+          echo "spend: $Q question(s) x (1 baseline + $DPC_CALLS DPC + $REF_CALLS derived-reference + 1 baseline + $APEX_CALLS APEX) = $CALLS call(s) upper bound"
           if [ -n "$ACCEPT_COST" ]; then
             pnpm bench:spend --model "$LLM_MODEL" --limit "$CALLS" --accept-cost "$ACCEPT_COST"
           else
@@ -148,6 +161,7 @@ jobs:
             --apex-out eval/out/apex-artifact.json \
             --limit "$BIRD_LIMIT" \
             --candidates "$BIRD_CANDIDATES" \
+            --reference-mode "$BIRD_REFERENCE_MODE" \
             --max-steps "$BIRD_MAX_STEPS" \
             --dataset "bird-$BIRD_SPLIT"
 

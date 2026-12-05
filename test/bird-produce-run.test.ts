@@ -211,6 +211,60 @@ describe('main', () => {
   });
 });
 
+describe('reference mode', () => {
+  it('defaults to gold and parses --reference-mode derived', () => {
+    const base = ['--questions', 'q.json', '--dpc-out', 'd.json', '--apex-out', 'a.json'];
+    expect(parseProducerArgs(base).referenceMode).toBe('gold');
+    expect(parseProducerArgs([...base, '--reference-mode', 'derived']).referenceMode).toBe('derived');
+  });
+
+  it('falls back to gold for an unknown reference mode', () => {
+    const cfg = parseProducerArgs([
+      '--questions', 'q.json', '--dpc-out', 'd.json', '--apex-out', 'a.json',
+      '--reference-mode', 'bogus',
+    ]);
+    expect(cfg.referenceMode).toBe('gold');
+  });
+
+  it('referenceFromDerivation uses the provider and executor, never the gold SQL', async () => {
+    const { referenceFromDerivation } = await import('../eval/bird/produce-run.js');
+    const oracle = memOracle([[3]]);
+    const provider = scriptedProvider(['```sql\nSELECT 8\n```']);
+    const derive = referenceFromDerivation(provider, oracle.run, { maxAttempts: 2 });
+    const out = await derive({
+      id: '1', db: 'db1', question: 'Q', evidence: '', schema: 't(a)', goldSql: 'SELECT GOLD', goldRows: [[3]],
+    });
+    // The derived statement is SELECT 8 -> [[9]] in memOracle; gold would be [[3]].
+    expect(out).toEqual([[9]]);
+    expect(out).not.toEqual([[3]]);
+  });
+
+  it('buildProducer records the reference source on the artifact', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'produce-src-'));
+    const oracle = memOracle([[3]]);
+    const provider = scriptedProvider([
+      'SELECT 8', 'SELECT 8', 'SELECT 8',
+      'SELECT 8', 'EXPLORE: SELECT GOLD', 'SQL: SELECT 8', 'CONFIRM',
+    ]);
+    const deps: ProducerDeps = {
+      provider,
+      execute: oracle.run,
+      loadQuestions: () => rows,
+      loadTables: () => tables,
+      write: () => {},
+    };
+    const result = await buildProducer(
+      {
+        questionsFile: 'i', tablesFile: 'i', dpcOut: join(dir, 'd'), apexOut: join(dir, 'a'),
+        limit: 1, candidates: 3, maxSteps: 6, recordedAt: 'T', dataset: 'bird-minidev',
+        referenceMode: 'derived',
+      },
+      deps,
+    );
+    expect(result.dpc.referenceSource).toBe('derived');
+  });
+});
+
 describe('referenceFromGold', () => {
   it('executes the gold statement to build an independent authority result', async () => {
     const oracle = memOracle([[3]]);

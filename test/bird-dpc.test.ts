@@ -205,6 +205,29 @@ describe('runDpc + reporting', () => {
     dpcCase({ id: 'tie', shipped: 'SELECT 1, "a"' }),
   ];
 
+  describe('reference source', () => {
+    function withSource(source: 'gold' | 'derived'): DpcArtifact {
+      return { ...artifact(cases), referenceSource: source };
+    }
+
+    it('propagates the reference source into the readout and renders it in the table', () => {
+      const derived = runDpc(withSource('derived'));
+      expect(derived.referenceSource).toBe('derived');
+      expect(dpcTable(derived).some((line) => /reference\s*source.*derived/i.test(line))).toBe(true);
+    });
+
+    it('labels a gold-anchored readout as a calibration upper bound, not a product signal', () => {
+      const gold = runDpc(withSource('gold'));
+      expect(gold.referenceSource).toBe('gold');
+      const header = dpcTable(gold).find((line) => /reference\s*source/i.test(line)) ?? '';
+      expect(header.toLowerCase()).toContain('calibration');
+    });
+
+    it('defaults to gold when an old artifact has no source field', () => {
+      expect(runDpc(artifact(cases)).referenceSource).toBe('gold');
+    });
+  });
+
   it('aggregates wins, losses, ties and the paired net', () => {
     const readout = runDpc(artifact(cases));
     expect(readout.wins).toBe(1);

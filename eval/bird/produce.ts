@@ -28,7 +28,7 @@ import type { ExploreStep } from '@agentix-e/nl2charts-ai';
 import { judgeOfficial } from '@agentix-e/nl2charts-devkit';
 import { buildSchema } from './data.js';
 import type { BirdQuestion, BirdTable } from './data.js';
-import type { DpcArtifact, DpcCandidate, DpcCase } from './dpc.js';
+import type { DpcArtifact, DpcCandidate, DpcCase, DpcReferenceSource } from './dpc.js';
 import type { ApexArtifact, ApexTrace } from './apex.js';
 
 /** One question the producer must turn into candidates and a trace. */
@@ -165,6 +165,8 @@ export interface ProduceDpcOptions {
   readonly candidatesPerQuestion: number;
   readonly recordedAt: string;
   readonly dataset?: string;
+  /** Where the injected reference came from; recorded so the readout can label its credibility. */
+  readonly referenceSource?: DpcReferenceSource;
 }
 
 /** Build a DPC artifact whose candidates carry rows that really executed. */
@@ -194,6 +196,7 @@ export async function produceDpcArtifact(options: ProduceDpcOptions): Promise<Dp
     dataset: options.dataset ?? 'bird-minidev',
     recordedAt: options.recordedAt,
     cases,
+    ...(options.referenceSource === undefined ? {} : { referenceSource: options.referenceSource }),
   };
 }
 

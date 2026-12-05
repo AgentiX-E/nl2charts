@@ -215,10 +215,10 @@
       "branches": 98.42
     },
     "eval/bird/dpc.ts": {
-      "lines": 98.21,
-      "statements": 98.21,
+      "lines": 98.29,
+      "statements": 98.29,
       "functions": 100,
-      "branches": 95.65
+      "branches": 95.83
     },
     "eval/bird/drift.ts": {
       "lines": 98.85,
@@ -388,17 +388,17 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/bird/produce-run.ts": {
+      "lines": 98.79,
+      "statements": 98.79,
+      "functions": 100,
+      "branches": 98.18
+    },
     "eval/bird/produce.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 98
-    },
-    "eval/bird/produce-run.ts": {
-      "lines": 98.59,
-      "statements": 98.59,
-      "functions": 100,
-      "branches": 97.82
+      "branches": 98.07
     },
     "eval/bird/profile.ts": {
       "lines": 100,
@@ -513,6 +513,12 @@
       "statements": 100,
       "functions": 100,
       "branches": 100
+    },
+    "eval/bird/secondParadigm.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 95.45
     },
     "eval/bird/selectivity.ts": {
       "lines": 99.33,

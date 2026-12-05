@@ -36,12 +36,24 @@ export interface DpcCase {
   readonly shipped: string;
 }
 
+/**
+ * Where the independent reference came from.
+ *
+ * `gold` executes the gold statement: it is a calibration upper bound and is NOT
+ * reachable by a product, which has no gold statement to run. `derived` re-derives
+ * the answer independently from schema + evidence through an injected provider and
+ * executor, which a product CAN reproduce on its own data. Artifacts predating this
+ * field are treated as `gold`, so the number never silently rises in credibility.
+ */
+export type DpcReferenceSource = 'gold' | 'derived';
+
 /** The artifact a credentialed arm writes. */
 export interface DpcArtifact {
   readonly kind: 'bird-dpc';
   readonly dataset: string;
   readonly recordedAt: string;
   readonly cases: readonly DpcCase[];
+  readonly referenceSource?: DpcReferenceSource;
 }
 
 /** One per-question readout row. */
@@ -57,6 +69,8 @@ export interface DpcReadoutRow {
 /** The paired readout. */
 export interface DpcReadout {
   readonly dataset: string;
+  /** Where the reference came from; old artifacts read as `gold`. */
+  readonly referenceSource: DpcReferenceSource;
   readonly cases: number;
   readonly wins: number;
   readonly losses: number;
@@ -127,6 +141,7 @@ export function runDpc(artifact: DpcArtifact): DpcReadout {
   const ties = rows.filter((row) => row.gain === 0).length;
   return {
     dataset: artifact.dataset,
+    referenceSource: artifact.referenceSource ?? 'gold',
     cases: rows.length,
     wins,
     losses,
@@ -146,8 +161,14 @@ export function dpcProblems(readout: DpcReadout): string[] {
 
 /** Render the readout as lines of text. */
 export function dpcTable(readout: DpcReadout): string[] {
+  // Name the reference source so a reader can never mistake a gold-anchored
+  // calibration number for a signal the product can reproduce.
+  const source = readout.referenceSource === 'derived'
+    ? 'derived (product-reachable)'
+    : 'gold (calibration upper bound, NOT product-reachable)';
   const lines = [
     `DPC re-ranking · ${readout.dataset}`,
+    `reference source: ${source}`,
     `cases: ${String(readout.cases)}  wins: ${String(readout.wins)}  losses: ${String(readout.losses)}  ties: ${String(readout.ties)}`,
     `paired net: ${readout.net >= 0 ? '+' : ''}${String(readout.net)} (DPC minus shipped)`,
     '',
