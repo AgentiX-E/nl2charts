@@ -49,6 +49,7 @@ import ast
 import builtins
 import contextlib
 import importlib.util
+import inspect
 import io as _stdlib_io
 import json
 import os
@@ -161,6 +162,70 @@ _SAFE_IO = _make_safe_io()
 _REAL_IMPORT = builtins.__import__
 
 
+# Round 271: an allowlisted root re-exports STANDARD-LIBRARY modules as attributes. matplotlib /
+# pyplot expose logging, inspect, tempfile, contextlib, functools; statistics exposes random/numbers;
+# csv exposes re. Rounds 266-270 gated import paths, star dumps, attribute child-modules and
+# from-import NAMES — none inspected what a module-valued attribute RESOLVES to. A real-worker probe
+# proved `plt.logging.FileHandler(path)` wrote the runner disk, `plt.inspect.getsourcefile` read
+# runner paths and `from matplotlib import tempfile` handed a module to exec. Rather than list every
+# re-export name (which collides with legitimate members — `np.random`, `df.copy()`), this is a
+# positive invariant on the resolved object: a module attribute whose top level is OFF the allowlist
+# is refused. The guard is a shallow proxy: exec sees the proxy, the worker keeps the real module, so
+# matplotlib's own module-level `inspect`/`logging` names are untouched (deleting them broke plotting).
+class _GuardedModule(types.ModuleType):
+    """A proxy over an allowlisted module that withholds off-allowlist module re-exports.
+
+    Attribute reads are delegated to the wrapped module at access time (not copied at wrap time),
+    so the worker's `plt.show = saver` patch — installed per render, on the real module — is visible
+    to exec through this proxy. Only module-valued results are filtered; everything else is the
+    real object, so function/class identity and method binding are unchanged.
+    """
+
+    def __getattribute__(self, name):
+        if name == "_guarded_target":
+            return object.__getattribute__(self, name)
+        value = getattr(object.__getattribute__(self, "_guarded_target"), name)
+        if inspect.ismodule(value):
+            if value.__name__.split(".", 1)[0] not in _ALLOWED_IMPORTS:
+                raise AttributeError(
+                    "re-exported module %r is not allowed in the chart sandbox" % name
+                )
+            # A same-allowlist child (matplotlib.pyplot, numpy.linalg) is itself proxied, so a
+            # two-hop walk (`matplotlib.pyplot.logging`) cannot step past the guard on hop one.
+            return _guarded_module(value)
+        return value
+
+
+_GUARDED_MODULES = {}
+
+
+def _guarded_module(mod):
+    """Return a cached delegating proxy for `mod` (never wrap twice)."""
+    key = id(mod)
+    proxy = _GUARDED_MODULES.get(key)
+    if proxy is None:
+        proxy = _GuardedModule(mod.__name__)
+        object.__setattr__(proxy, "_guarded_target", mod)
+        _GUARDED_MODULES[key] = proxy
+    return proxy
+
+
+def _is_foreign_module_export(parent, member):
+    """True when `parent.member` is a module whose top level is off the allowlist.
+
+    Round 271: an allowlisted root re-exports stdlib modules (`matplotlib.logging`,
+    `statistics.random`, `csv.re`). These are not sub-modules (`find_spec` is None) and not dunders,
+    so rounds 266-270's import checks admitted them. A chart never needs a stdlib module handed to
+    it through an allowlisted package, so this is a positive invariant on the resolved object.
+    """
+    try:
+        mod = importlib.import_module(parent)
+        value = getattr(mod, member)
+    except (ImportError, AttributeError, ValueError, ModuleNotFoundError):
+        return False
+    return inspect.ismodule(value) and value.__name__.split(".", 1)[0] not in _ALLOWED_IMPORTS
+
+
 def _is_real_submodule(parent, member):
     """True when `parent.member` resolves to an importable module (not a class/function member).
 
@@ -215,6 +280,11 @@ def _guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
         # they were admitted as ordinary "class members". Refuse them at the runtime boundary too.
         if _is_forbidden_import_name(member):
             raise ImportError("import of %r from %r is not allowed in the chart sandbox" % (member, name))
+        # Round 271: `from matplotlib import logging` / `from matplotlib.pyplot import tempfile`
+        # hands a stdlib module to exec. It is neither a sub-module nor a dunder, so the checks
+        # above miss it; refuse any from-import member that resolves to an off-allowlist module.
+        if _is_foreign_module_export(name, member):
+            raise ImportError("import of re-exported module %r from %r is not allowed in the chart sandbox" % (member, name))
         child = f"{name}.{member}"
         if child in _SAFE_MODULE_PATHS:
             continue
@@ -228,7 +298,13 @@ def _guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
                 if not hasattr(_SAFE_IO, member):
                     raise ImportError("from io import %r is not allowed in the chart sandbox" % member)
         return _SAFE_IO
-    return _REAL_IMPORT(name, globals, locals, fromlist, level)
+    module = _REAL_IMPORT(name, globals, locals, fromlist, level)
+    # Round 271: exec must see the guarded proxy, never the raw module. `import matplotlib.pyplot
+    # as plt` and `from matplotlib import pyplot` both land here; wrapping the returned module
+    # closes `plt.logging` / `pyplot.inspect` without touching the worker's own module objects.
+    if inspect.ismodule(module):
+        return _guarded_module(module)
+    return module
 
 
 # Capabilities a chart program never needs. Removing them from exec's builtins closes the runtime
@@ -651,6 +727,16 @@ def _self_test():
         'from matplotlib import sys as s\n'
         'raise RuntimeError("LEAK:" + repr(s))\n',
         '__import__("matplotlib", fromlist=["os"])\n'
+        'import matplotlib.pyplot as plt\nplt.show()\n',
+        # Round 271: allowlisted roots re-export stdlib modules as attributes. matplotlib/pyplot
+        # (always installed) expose logging/inspect/tempfile; a real-worker probe proved
+        # `plt.logging.FileHandler(path)` wrote a runner file. exec-visible modules are now guarded
+        # proxies that refuse any attribute resolving to an off-allowlist module.
+        'import matplotlib.pyplot as plt\nx = plt.logging.FileHandler\n'
+        'import matplotlib.pyplot as plt\nplt.show()\n',
+        'import matplotlib\nx = matplotlib.tempfile\n'
+        'import matplotlib.pyplot as plt\nplt.show()\n',
+        'from matplotlib.pyplot import logging as L\n'
         'import matplotlib.pyplot as plt\nplt.show()\n',
     ]
     def verdict_for(code, png):

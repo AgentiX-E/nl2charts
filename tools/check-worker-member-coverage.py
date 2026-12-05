@@ -213,6 +213,17 @@ def self_test() -> int:
     for must in ("Tfm", "Dvi", "PsfontsMap", "Vf", "find_tex_file", "rundocs", "load_npz", "save_npz"):
         if must not in covered:
             issues.append(f"round-269 file-facing member {must!r} is not covered")
+    # Round 271: stdlib modules re-exported as attributes of an allowlisted root (matplotlib.logging,
+    # statistics.random, csv.re) evade every name-based check — `np.random` is a legitimate same-package
+    # member, so the names cannot simply be denied. The worker gates the RESOLVED object instead: an
+    # exec-visible module is a _GuardedModule proxy that refuses attribute values whose top level is
+    # off the allowlist, and the from-import path calls _is_foreign_module_export. Assert the guard
+    # is present in source (the tool parses, not imports, the worker), so a future removal of this
+    # layer — which no signature audit would catch — fails the gate.
+    source = WORKER.read_text(encoding="utf-8")
+    for guard in ("_GuardedModule", "_guarded_module", "_is_foreign_module_export"):
+        if guard not in source:
+            issues.append(f"round-271 re-export guard {guard!r} missing from the worker")
     # Geometry `path` is not a file handle: these params must not be flagged (no false positives
     # forcing legitimate chart members onto the reader list).
     for geom in ("path", "paths", "path_effects"):

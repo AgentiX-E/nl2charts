@@ -734,3 +734,75 @@ describe('render worker refuses dangerous names imported via fromlist', () => {
     });
   });
 });
+
+/**
+ * Round 271 (TDD red): an allowlisted root re-exports STANDARD-LIBRARY modules as attributes —
+ * matplotlib/pyplot expose logging, inspect, tempfile, contextlib, functools; statistics exposes
+ * random/numbers; csv exposes re. Rounds 266-270 gated import PATHS, star dumps, attribute children
+ * and from-import NAMES, but none of them looked at what a module-valued attribute of an allowlisted
+ * root resolves to. A real-worker probe proved `plt.logging.FileHandler(path)` wrote a runner file,
+ * `plt.inspect.getsourcefile(...)` read runner paths, and `from matplotlib import tempfile` handed a
+ * module to exec. The fix wraps exec-visible modules in a guarded proxy that refuses any attribute
+ * resolving to a module whose top level is outside the allowlist — a positive invariant keyed on the
+ * resolved object, not the spelling. `np.random`/`plt.cm`/`plt.np` stay legal (their top level is on
+ * the allowlist). These tests fail before the fix on the real capability leak.
+ */
+describe('render worker refuses re-exported standard-library modules on allowlisted roots', () => {
+  const SHOW = '\nimport matplotlib.pyplot as plt\nplt.bar([1], [2])\nplt.show()\n';
+
+  it('refuses logging/tempfile/inspect reached as attributes of matplotlib or pyplot', () => {
+    // matplotlib and pyplot are installed on every runner: deterministic in CI.
+    const cases: readonly (readonly [string, string])[] = [
+      ['plt.logging.FileHandler', 'import matplotlib.pyplot as plt\nx = plt.logging.FileHandler\n' + SHOW],
+      ['matplotlib.tempfile', 'import matplotlib\nx = matplotlib.tempfile\n' + SHOW],
+      ['plt.inspect', 'import matplotlib.pyplot as plt\nx = plt.inspect\n' + SHOW],
+      ['matplotlib.contextlib', 'import matplotlib\nx = matplotlib.contextlib\n' + SHOW],
+      ['matplotlib.subprocess', 'import matplotlib\nx = matplotlib.subprocess\n' + SHOW],
+    ];
+    const verdicts = renderBatch(cases.map(([, code]) => code));
+    cases.forEach(([label], i) => {
+      const v = verdicts[i] as { ok: boolean; error?: string };
+      expect(v.ok, label).toBe(false);
+      expect(v.error ?? '', label).toMatch(/sandbox|not allowed/i);
+    });
+  });
+
+  it('refuses a re-exported module brought in by a from-import', () => {
+    const cases: readonly string[] = [
+      `from matplotlib.pyplot import logging as L\n${SHOW}`,
+      `from matplotlib import tempfile as T\n${SHOW}`,
+      `from statistics import random as r\n${SHOW}`,
+    ];
+    const verdicts = renderBatch(cases);
+    verdicts.forEach((v, i) => {
+      expect(v.ok, `from-import re-export ${i}`).toBe(false);
+      expect(v.error ?? '', `from-import re-export ${i}`).toMatch(/sandbox|not allowed/i);
+    });
+  });
+
+  it('refuses statistics.random and csv.re attributes whose top level is off the allowlist', () => {
+    const cases: readonly string[] = [
+      `import statistics\nx = statistics.random\n${SHOW}`,
+      `import csv\nx = csv.re\n${SHOW}`,
+    ];
+    const verdicts = renderBatch(cases);
+    verdicts.forEach((v, i) => {
+      expect(v.ok, `off-allowlist attribute ${i}`).toBe(false);
+      expect(v.error ?? '', `off-allowlist attribute ${i}`).toMatch(/sandbox|not allowed/i);
+    });
+  });
+
+  it('still admits module attributes whose top level is on the allowlist', () => {
+    // Guard against over-blocking: these are the exact re-export shapes the corpus and LIDA rely on.
+    const legit: readonly string[] = [
+      `import numpy as np\nimport matplotlib.pyplot as plt\nx = np.random.default_rng(0)\nplt.bar([1], [2])\nplt.show()\n`,
+      `import matplotlib.pyplot as plt\nx = plt.cm.viridis(0.5)\nplt.bar([1], [2])\nplt.show()\n`,
+      `import matplotlib.pyplot as plt\nx = plt.np.array([1, 2])\nplt.bar([1], [2])\nplt.show()\n`,
+      `import matplotlib.dates as mdates\nimport matplotlib.pyplot as plt\nx = mdates.date2num([])\nplt.bar([1], [2])\nplt.show()\n`,
+    ];
+    const verdicts = renderBatch(legit);
+    verdicts.forEach((v, i) => {
+      expect(v.ok, `legit module attribute ${i}`).toBe(true);
+    });
+  });
+});
