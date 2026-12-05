@@ -6,7 +6,7 @@ The eight packages share one version and pass every build, test and quality gate
 same as being publishable. A workspace can be fully green and still fail at `npm publish`, or
 publish a package a user cannot evaluate:
 
-- `workspace:*` is a pnpm protocol, not a version the npm registry understands — it must be
+- `workspace:*` is a workspace protocol, not a version the npm registry understands — it must be
   rewritten to a concrete version at pack time;
 - a scoped package (`@agentix-e/...`) defaults to restricted access, so an explicit
   `publishConfig.access: public` is required or the publish fails;
