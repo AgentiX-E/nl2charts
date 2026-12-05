@@ -1,0 +1,276 @@
+# nl2charts Usage Documentation
+
+> TypeScript toolkit that turns **rows into charts** and **questions into guarded SQL**.
+> No model is required at runtime; natural language is an optional package.
+
+---
+
+## Table of Contents
+
+1. [Overview](#1-overview)
+2. [Installation](#2-installation)
+3. [Your first chart](#3-your-first-chart)
+4. [Your first guarded query](#4-your-first-guarded-query)
+5. [Natural-language to SQL](#5-natural-language-to-sql)
+6. [Candidate selection: DPC and APEX](#6-candidate-selection-dpc-and-apex)
+7. [Semantic layer and metrics](#7-semantic-layer-and-metrics)
+8. [Connectors](#8-connectors)
+9. [Configuration reference](#9-configuration-reference)
+10. [MCP, validation and contract tests](#10-mcp-validation-and-contract-tests)
+11. [Troubleshooting](#11-troubleshooting)
+12. [Further reading](#12-further-reading)
+
+---
+
+## 1. Overview
+
+nl2charts is eight small packages with one rule: **the runtime does not need a model**.
+`core` executes SQL behind a lexical guard and returns canonical rows; `chart` profiles
+those rows and compiles them to a chart. Only if you want questions answered in natural
+language do you install `ai`, and you bring your own provider — nl2charts names no LLM
+vendor.
+
+```
+Question ──[ai: prompt → SQL]──▶ SQL ──[core: guard → engine]──▶ rows
+                                                                  │
+                                                    [chart: profile → lint → compile]
+                                                                  │
+                                                             ECharts / SVG / matplotlib
+```
+
+Two failure codes are worth knowing up front: a statement the guard bans is
+`NL2C_E_GUARD_REJECTED`, while a reply that was never a statement is a `shape:` failure
+on `NL2C_E_ENGINE_FAILED`. They have opposite fixes and are deliberately not one code.
+
+## 2. Installation
+
+Install only what you use. The runtime path needs `spec`, `core` and (for engines) `node`;
+`chart` is for rendering; `ai` is opt-in.
+
+```bash
+npm install @agentix-e/nl2charts-spec @agentix-e/nl2charts-core @agentix-e/nl2charts-node
+npm install @agentix-e/nl2charts-chart          # rendering
+npm install @agentix-e/nl2charts-ai             # optional: natural language
+npm install @agentix-e/nl2charts-studio @agentix-e/nl2charts-mcp @agentix-e/nl2charts-devkit  # optional tools
+```
+
+Node.js ≥ 22 is required. The eight packages are published under `@agentix-e`, all at
+version `1.0.0` with public access.
+
+| Package | Use |
+|---|---|
+| `@agentix-e/nl2charts-spec` | Contract types, JSON Schema, error codes |
+| `@agentix-e/nl2charts-core` | Guarded SQL runner, metric compiler (`/semantic`) |
+| `@agentix-e/nl2charts-node` | DuckDB / SQLite / PostgreSQL / MySQL engines, file cache |
+| `@agentix-e/nl2charts-chart` | Profiling, lint, candidate marks, ECharts/matplotlib compile |
+| `@agentix-e/nl2charts-ai` | Prompting, schema linking, repair loop, DPC/APEX cores |
+| `@agentix-e/nl2charts-studio` | Model validation |
+| `@agentix-e/nl2charts-mcp` | MCP tools over stdio |
+| `@agentix-e/nl2charts-devkit` | Contract suites and golden cases |
+
+## 3. Your first chart
+
+No model, no database — start with rows.
+
+```ts
+import { profileRows, enumerateCandidates, lint, compileToECharts } from '@agentix-e/nl2charts-chart';
+import { parseChartIR } from '@agentix-e/nl2charts-spec';
+import * as echarts from 'echarts';
+
+const rows = [
+  { month: '2026-01-01', revenue: 120 },
+  { month: '2026-02-01', revenue: 150 },
+];
+
+const profiles = profileRows(rows);
+const [best] = enumerateCandidates(profiles);       // { mark: 'line', ... }
+
+const ir = parseChartIR({
+  version: '3.0',
+  mark: best.mark,
+  encoding: {
+    x: { field: 'month', type: 'temporal' },
+    y: { field: 'revenue', type: 'quantitative', aggregate: 'sum' },
+  },
+  data: rows,
+  title: 'Revenue by month',
+  alt: 'Revenue rises from 120 in January to 150 in February.',
+});
+
+const issues = lint(ir);                             // 14 rules; errors block rendering
+const chart = echarts.init(null, null, { renderer: 'svg', ssr: true, width: 640, height: 400 });
+chart.setOption(compileToECharts(ir));
+const svg = chart.renderToSVGString();
+```
+
+Use `supportOf(ir)` to check drawability per mark with reasons, and `recommendChart(question,
+profiles)` to choose a mark from the question with zero model calls. An LLM advisor is
+available as an explicit opt-in via `assistedChartIR(..., { advisor })`.
+
+## 4. Your first guarded query
+
+An engine is just an object; `createRunner` wraps it with the read-only guard.
+
+```ts
+import { createRunner } from '@agentix-e/nl2charts-core';
+import { createSqliteEngine } from '@agentix-e/nl2charts-node';
+
+const engine = await createSqliteEngine({ path: './data.db' });
+const runner = createRunner({ engine, maxRows: 10_000, timeoutMs: 5_000 });
+
+const result = await runner.sql('SELECT month, revenue FROM sales ORDER BY month');
+// result.columns        — column names
+// result.rows           — canonical row objects
+// result.rowCount       — rows returned
+// result.truncated      — row cap hit
+// result.provenance     — trace/span information
+
+await runner.close();
+```
+
+The guard inspects the statement **before** the engine sees it. It refuses what it cannot
+classify rather than rewriting it, so a statement that is rejected never reaches the
+database. Stream large results with `runner.stream(sql)`.
+
+## 5. Natural-language to SQL
+
+`ai` turns a question into guarded SQL through an injected provider. Bring any provider
+that implements `LlmProvider` (`complete(request)`), or use the HTTP provider.
+
+```ts
+import { createHttpProvider, createPipeline } from '@agentix-e/nl2charts-ai';
+
+const provider = createHttpProvider({
+  baseUrl: process.env.LLM_BASE_URL!,      // your endpoint, from the environment
+  apiKey: process.env.LLM_API_KEY,          // never hard-coded, never committed
+  model: 'your-model',
+});
+
+const pipeline = createPipeline({ provider, maxRepairs: 3, topK: 12 });
+const answer = await pipeline.ask({
+  question: 'How many completed orders were there last month?',
+  schema: 'orders(id, status, created_at)',
+});
+// answer.sql      — the statement
+// answer.result   — rows when executed
+// answer.repairs  — repair turns used
+```
+
+`createPipeline` uses three repair turns: a diagnosis that names the invented identifier
+is actionable where a single generic sentence was not. Schema linking, value grounding
+and an optional interpretation turn are all provider-agnostic and opt-in. See
+[guide 05](guide/05-natural-language.md) and [guide 10](guide/10-evidence.md).
+
+## 6. Candidate selection: DPC and APEX
+
+When several candidates run successfully, choose by agreement with an independent
+reference rather than by self-consensus.
+
+```ts
+import { normalizeCell, bsF1, rankCandidates, explore } from '@agentix-e/nl2charts-ai';
+
+// DPC: rank executed candidates against a second-paradigm reference result.
+const chosen = rankCandidates(referenceRows, candidates.map((c) => ({ sql: c.sql, rows: c.rows })));
+const agreement = bsF1(chosenRows, referenceRows).f1;
+
+// APEX: a bounded Hypothesis-Verification loop over your provider and executor.
+const trace = await explore({
+  question: 'Which status code means completed?',
+  provider,
+  execute: async (sql) => {
+    const r = await runner.sql(sql);
+    return { sql, rows: r.rows, text: JSON.stringify(r.rows.slice(0, 3)) };
+  },
+  maxSteps: 8,
+});
+```
+
+DPC normalizes values, aligns rows by optimal matching, and scores bipartite-set F1;
+APEX runs EXPLORE/REFINE/SQL/CONFIRM with only EXPLORE reaching the executor and a hard
+`maxSteps` ceiling. Neither claims an accuracy locally — see
+[guide 59](guide/59-dpc-dual-paradigm.md) and [guide 60](guide/60-apex-exploration.md).
+
+## 7. Semantic layer and metrics
+
+Define metrics once and compile them to SQL through a four-stage pipeline
+(Plan → Optimize → Lower → Render).
+
+```ts
+import { compileQuery } from '@agentix-e/nl2charts-core/semantic';
+
+const { sql } = compileQuery({ metrics: ['revenue'] }, model);
+```
+
+Model documents can be checked before deployment with
+`validateModel(model)` from `@agentix-e/nl2charts-studio`. See
+[guide 06](guide/06-semantic-layer.md) and [guide 08](guide/08-semantic-compiler.md).
+
+## 8. Connectors
+
+`@agentix-e/nl2charts-node` ships real, integration-tested engines:
+
+| Engine | Factory | Notes |
+|---|---|---|
+| DuckDB | `createDuckDbEngine()` | native, with file cache |
+| SQLite | `createSqliteEngine({ path })` | file-backed |
+| PostgreSQL | `createPostgresEngine(...)` | integration suite gated on `PG_TEST_URL` |
+| MySQL | `createMysqlEngine(...)` | integration suite gated on `MYSQL_TEST_URL` |
+
+`CONNECTORS` / `connectorFor` describe what each engine promises; `redactConnection`
+keeps credentials out of logs, and `requiresWrite` flags connectors that can mutate.
+See [guide 12](guide/12-connectors.md).
+
+## 9. Configuration reference
+
+| Option | Where | Default | Meaning |
+|---|---|---|---|
+| `maxRows` | `createRunner` | `10000` | row cap before `truncated` |
+| `timeoutMs` | `createRunner` | none | query deadline |
+| `policy` | `createRunner` | `DEFAULT_POLICY` | guard rule set |
+| `onSpan` | `createRunner` | none | observability sink (never throws into the query) |
+| `maxRepairs` | `createPipeline` | `3` | diagnose-and-retry turns |
+| `topK` | `createPipeline` | `12` | candidates considered |
+| `temperature` | `createPipeline` / `explore` | `0` | `undefined` = default zero; `null` = omit the field |
+| `maxSteps` | `explore` | required | hard loop ceiling |
+
+`limit` and `signal` can be passed per `runner.sql(text, { limit, signal })` call.
+
+## 10. MCP, validation and contract tests
+
+- **MCP**: `attachStreams(server, input, write)` exposes tools that speak metrics over stdio.
+- **Validation**: `validateModel(model)` returns `Diagnostic[]` for a model document.
+- **Contract tests**: `runContractSuite(runner, cases)` from `devkit` runs golden cases
+  against any runner.
+
+## 11. Troubleshooting
+
+### `NL2C_E_GUARD_REJECTED`
+The statement was banned by the guard before execution. Fix the **statement** (remove the
+disallowed construct); do not change the engine.
+
+### `NL2C_E_ENGINE_FAILED` with a `shape:` reason
+The reply was not a statement — the model wrote prose or a fenced block the reader could
+not parse. Fix the **prompt or format profile**, not the SQL.
+
+### Engine refused a valid-looking statement
+Dialect mismatch. Check the connector's promised dialect with `connectorFor` and normalize
+spellings (`<>`, casts) before execution — see [guide 12](guide/12-connectors.md).
+
+### Integration suites skipped locally
+PostgreSQL/MySQL coverage suites are gated on `PG_TEST_URL` / `MYSQL_TEST_URL`. Start the
+local services with the repository's `db:up` script and export the URLs CI uses, or the
+coverage gate will report a partial run.
+
+### An accuracy number changed between two runs
+Repeated arms on this corpus move by up to ±6.2pp. Read paired, within-run differences
+and the resolution stated in [benchmarks.md](benchmarks.md) before attributing a delta
+to a mechanism.
+
+## 12. Further reading
+
+- [Concepts](guide/01-concepts.md) · [Installation](guide/02-installation.md) ·
+  [Production checklist](guide/07-production.md) · [Architecture](architecture.md)
+- [Benchmarks and ablations](benchmarks.md) · [What a reading costs](cost.md) ·
+  [Glossary](glossary.md)
+- [DPC candidate selection](guide/59-dpc-dual-paradigm.md) ·
+  [APEX agentic exploration](guide/60-apex-exploration.md)

@@ -2,7 +2,7 @@
   "note": "Per-file eval coverage. Enforced by tools/check-eval-coverage.mjs: a number may rise freely and may only fall with an explicit, reviewed edit. `target` is the standard every file must reach before eval/ joins the main gate.",
   "target": 95,
   "tolerancePp": 0.2,
-  "measuredAt": "2026-12-02",
+  "measuredAt": "2026-12-05",
   "totals": {
     "lines": 99.63,
     "statements": 99.63,
@@ -69,6 +69,12 @@
       "statements": 100,
       "functions": 100,
       "branches": 97.5
+    },
+    "eval/bird/apex.ts": {
+      "lines": 98.14,
+      "statements": 98.14,
+      "functions": 100,
+      "branches": 95.31
     },
     "eval/bird/artifact.ts": {
       "lines": 100,
@@ -207,6 +213,12 @@
       "statements": 100,
       "functions": 100,
       "branches": 98.42
+    },
+    "eval/bird/dpc.ts": {
+      "lines": 98.21,
+      "statements": 98.21,
+      "functions": 100,
+      "branches": 95.65
     },
     "eval/bird/drift.ts": {
       "lines": 98.85,
@@ -874,6 +886,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/text2vis/generation-repair.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 97.22
+    },
     "eval/text2vis/judge-cache.ts": {
       "lines": 100,
       "statements": 100,
@@ -985,12 +1003,6 @@
     "eval/zero-llm-recall.ts": {
       "lines": 97.59,
       "statements": 97.59,
-      "functions": 100,
-      "branches": 97.22
-    },
-    "eval/text2vis/generation-repair.ts": {
-      "lines": 100,
-      "statements": 100,
       "functions": 100,
       "branches": 97.22
     }

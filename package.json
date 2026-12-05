@@ -73,6 +73,8 @@
     "bench:bird:diagnose": "tsx eval/bird/diagnose-corpus.ts",
     "bench:bird:channel": "tsx eval/bird/channel.ts",
     "bench:bird:gap": "tsx eval/bird/gap.ts",
+    "bench:bird:dpc": "tsx eval/bird/dpc.ts",
+    "bench:bird:apex": "tsx eval/bird/apex.ts",
     "bench:bird:condition-gate": "tsx eval/bird/condition-gate.ts",
     "bench:bird:gap:values": "tsx eval/bird/values-gap.ts",
     "bench:bird:price": "tsx eval/bird/value-pricing.ts",
@@ -155,7 +157,8 @@
     "bench:nvbench2:diff": "python3 eval/nvbench2/diff.py --cache eval/.cache/nvbench2",
     "bench:nvbench2:compare": "tsx eval/nvbench2/compare.ts",
     "bench:bird:align": "tsx eval/bird/align-replay-run.ts",
-    "gate:closed-levers": "node tools/check-closed-levers.mjs"
+    "gate:closed-levers": "node tools/check-closed-levers.mjs",
+    "site:build": "node tools/prepare-pages.mjs && node tools/prepare-pages.mjs --self-test"
   },
   "devDependencies": {
     "@agentix-e/nl2charts-ai": "workspace:*",

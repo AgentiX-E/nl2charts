@@ -168,7 +168,7 @@ Every push runs the same gates locally and in CI:
 | Coverage | ≥95% statements, branches, functions and lines **per package** |
 | Layering | 8 packages, no forbidden dependency edge, `devkit` never a production dependency |
 | Platform | `core`'s browser graph contains no `node:`, driver or `ai` import; declarations leak no driver types (PLT1–PLT7, with 7 mutation tests) |
-| API surface | An export that disappears fails the build (606 symbols snapshotted) |
+| API surface | An export that disappears fails the build (627 symbols snapshotted) |
 | Gate parity | `gate:all` runs every check command the quality job runs, expanded through the scripts |
 | Budgets | gzip size ceilings per package |
 | Benchmark | Oracle must score 100%, empty predictor 0%, or the run fails |
@@ -179,6 +179,7 @@ Every push runs the same gates locally and in CI:
 
 ## Documentation
 
+- [Usage documentation](docs/USAGE.md) — the complete, structured guide: install, first chart, guarded query, natural language, DPC/APEX selection, semantic layer, connectors, API reference, troubleshooting
 - [Concepts](docs/guide/01-concepts.md) — the mental model in ten minutes
 - [Installation](docs/guide/02-installation.md)
 - [Your first chart](docs/guide/03-first-chart.md)
@@ -218,6 +219,8 @@ Every push runs the same gates locally and in CI:
 - [Benchmarks and ablations](docs/benchmarks.md)
 - [What a reading costs](docs/cost.md) — the ledger, the store that makes a second reading nearly free, and the rules that keep a bill from arriving as a surprise
 - [Publishing the packages with OIDC](docs/guide/58-oidc-release.md) — the eight packages, the one-time npmjs.com trusted-publisher setup, and the tag/manual-dry-run release path
+- [DPC candidate selection](docs/guide/59-dpc-dual-paradigm.md) — normalize, align rows by optimal matching, and rank SQL candidates by bipartite-set F1 against an independent reference
+- [APEX agentic exploration](docs/guide/60-apex-exploration.md) — the provider-agnostic EXPLORE/REFINE/SQL/CONFIRM Hypothesis-Verification loop and its paired readout
 
 ## License
 

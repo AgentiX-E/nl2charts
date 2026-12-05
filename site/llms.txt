@@ -1,0 +1,33 @@
+# nl2charts
+
+> TypeScript toolkit that turns rows into charts and questions into guarded SQL. The runtime needs no model; natural language lives in an optional, provider-agnostic package.
+
+Eight npm packages under `@agentix-e`, all v1.0.0, Apache-2.0:
+- `@agentix-e/nl2charts-spec` — contract types, JSON Schema, error codes
+- `@agentix-e/nl2charts-core` — guarded SQL runner, semantic metric compiler
+- `@agentix-e/nl2charts-node` — DuckDB / SQLite / PostgreSQL / MySQL engines, file cache
+- `@agentix-e/nl2charts-chart` — profiling, lint, 22 chart types, ECharts/matplotlib compile
+- `@agentix-e/nl2charts-ai` — NL pipeline, schema linking, repair, DPC/APEX cores
+- `@agentix-e/nl2charts-studio` — model validation
+- `@agentix-e/nl2charts-mcp` — MCP tools over stdio
+- `@agentix-e/nl2charts-devkit` — contract suites and golden cases
+
+## Documentation
+
+- [Usage documentation](https://github.com/AgentiX-E/nl2charts/blob/master/docs/USAGE.md): complete structured guide — install, first chart, guarded query, NL to SQL, DPC/APEX selection, semantic layer, connectors, API reference, troubleshooting.
+- [Concepts](https://github.com/AgentiX-E/nl2charts/blob/master/docs/guide/01-concepts.md): mental model and the two failure codes.
+- [Installation](https://github.com/AgentiX-E/nl2charts/blob/master/docs/guide/02-installation.md)
+- [DPC candidate selection](https://github.com/AgentiX-E/nl2charts/blob/master/docs/guide/59-dpc-dual-paradigm.md): normalize, optimal row alignment, bipartite-set F1.
+- [APEX agentic exploration](https://github.com/AgentiX-E/nl2charts/blob/master/docs/guide/60-apex-exploration.md): bounded EXPLORE/REFINE/SQL/CONFIRM loop.
+- [Benchmarks and ablations](https://github.com/AgentiX-E/nl2charts/blob/master/docs/benchmarks.md): BIRD, Spider, WikiSQL, Text2Viz — paired readings and their resolution.
+- [What a reading costs](https://github.com/AgentiX-E/nl2charts/blob/master/docs/cost.md): the priced ledger.
+- [Architecture](https://github.com/AgentiX-E/nl2charts/blob/master/docs/architecture.md)
+- [Glossary](https://github.com/AgentiX-E/nl2charts/blob/master/docs/glossary.md)
+
+## Key facts
+
+- The guard refuses what it cannot classify; it never rewrites. Read-only is enforced before the engine sees a statement.
+- A guard refusal (`NL2C_E_GUARD_REJECTED`) and a non-statement reply (`shape:` on `NL2C_E_ENGINE_FAILED`) have opposite fixes.
+- `ai` depends only on `core` and `spec` — the dependency graph stays acyclic.
+- DPC and APEX are provider-agnostic; no LLM vendor is named in the runtime code.
+- Benchmarks run in repository workflows; baselines are pinned to model fingerprints.

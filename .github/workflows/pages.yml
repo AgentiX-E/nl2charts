@@ -1,0 +1,85 @@
+name: Pages
+
+# Product homepage and user documentation for nl2charts.
+#
+# `site/index.html` is the hand-crafted marketing homepage; `tools/prepare-pages.mjs`
+# assembles it together with the usage guide and every `docs/guide/*.md` so the links
+# on the homepage resolve on the published site. The deploy job runs only on master
+# and on manual dispatch — never on a pull request — and only after the build of the
+# site succeeds. No credential is stored: GitHub's OIDC token publishes the artifact.
+#
+# A transient deploy-pages failure is retried once, because the GitHub Pages API is
+# occasionally unavailable immediately after an artifact upload; a second failure is
+# reported honestly rather than swallowed.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'site/**'
+      - 'docs/**'
+      - 'tools/prepare-pages.mjs'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Assemble site
+        run: node tools/prepare-pages.mjs && node tools/prepare-pages.mjs --self-test
+
+      - name: Upload site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .pages-build
+
+  deploy:
+    name: deploy
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.collect.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deploy1
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - name: Retry deploy (transient error)
+        id: deploy2
+        if: steps.deploy1.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+
+      - name: Collect page URL
+        id: collect
+        if: always()
+        run: |
+          if [ "${{ steps.deploy1.outcome }}" = "success" ]; then
+            echo "page_url=${{ steps.deploy1.outputs.page_url }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ steps.deploy2.outcome }}" = "success" ]; then
+            echo "page_url=${{ steps.deploy2.outputs.page_url }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "Page deployment failed after retry" >&2
+            exit 1
+          fi

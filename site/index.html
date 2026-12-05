@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>nl2charts — Rows to Charts, Questions to Guarded SQL</title>
+    <meta
+      name="description"
+      content="nl2charts is a TypeScript toolkit that turns rows into charts and questions into guarded SQL. Eight npm packages, a read-only SQL guard, 22 chart types, a provider-agnostic natural-language pipeline, and reproducible BIRD/Spider/Text2Viz benchmarks. No model required at runtime."
+    />
+    <meta
+      name="keywords"
+      content="text-to-sql, text2sql, chart, visualization, echarts, duckdb, sqlite, typescript, nodejs, sql guard, nl2charts, BIRD, Spider, MCP"
+    />
+    <meta name="author" content="AgentiX-E" />
+    <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
+    <link rel="canonical" href="https://agentix-e.github.io/nl2charts/" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://agentix-e.github.io/nl2charts/" />
+    <meta property="og:title" content="nl2charts — Rows to Charts, Questions to Guarded SQL" />
+    <meta
+      property="og:description"
+      content="A TypeScript toolkit: guarded SQL execution, 22 chart types, and a provider-agnostic natural-language pipeline. No model at runtime."
+    />
+    <meta property="og:site_name" content="nl2charts" />
+    <meta property="og:locale" content="en_US" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="nl2charts — Rows to Charts, Questions to Guarded SQL" />
+    <meta
+      name="twitter:description"
+      content="Guarded SQL, 22 chart types, provider-agnostic NL pipeline. Eight npm packages, no runtime model."
+    />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareSourceCode",
+        "name": "nl2charts",
+        "description": "TypeScript toolkit that turns rows into charts and questions into guarded SQL.",
+        "url": "https://github.com/AgentiX-E/nl2charts",
+        "codeRepository": "https://github.com/AgentiX-E/nl2charts",
+        "programmingLanguage": "TypeScript",
+        "runtimePlatform": ["Node.js"],
+        "license": "https://github.com/AgentiX-E/nl2charts/blob/master/LICENSE",
+        "author": { "@type": "Organization", "name": "AgentiX-E", "url": "https://github.com/AgentiX-E" },
+        "applicationCategory": "Data Visualization",
+        "operatingSystem": "Linux, macOS, Windows",
+        "version": "1.0.0",
+        "softwareVersion": "1.0.0"
+      }
+    </script>
+
+    <style>
+      :root {
+        --bg: #fafbfc;
+        --fg: #1a1a2e;
+        --muted: #5b6472;
+        --accent: #1d4ed8;
+        --accent-soft: #eff4ff;
+        --card-bg: #ffffff;
+        --border: #e5e7eb;
+        --code-bg: #0f172a;
+        --code-fg: #e2e8f0;
+        --green: #15803d;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0b1220;
+          --fg: #e6edf6;
+          --muted: #9aa7b8;
+          --accent: #7aa2ff;
+          --accent-soft: #16213a;
+          --card-bg: #121c2e;
+          --border: #26344a;
+          --code-bg: #050b16;
+          --code-fg: #d7e2f2;
+          --green: #4ade80;
+        }
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        line-height: 1.65;
+        color: var(--fg);
+        background: var(--bg);
+      }
+      .wrap { max-width: 920px; margin: 0 auto; padding: 0 1.5rem; }
+      header { padding: 3.5rem 0 1.5rem; text-align: center; }
+      h1 { font-size: 2.5rem; letter-spacing: -0.02em; }
+      h1 .grad { color: var(--accent); }
+      .tagline { color: var(--muted); font-size: 1.1rem; margin-top: 0.75rem; }
+      .badges { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: center; margin: 1.25rem 0; }
+      .badges img { height: 20px; }
+      .cta { display: flex; gap: 0.75rem; justify-content: center; flex-wrap: wrap; margin-top: 1.5rem; }
+      .btn {
+        display: inline-block; padding: 0.7rem 1.4rem; border-radius: 8px;
+        font-weight: 600; text-decoration: none; border: 1px solid transparent;
+      }
+      .btn-primary { background: var(--accent); color: #fff; }
+      .btn-primary:hover { filter: brightness(1.08); }
+      .btn-ghost { border-color: var(--border); color: var(--fg); background: var(--card-bg); }
+      section { padding: 1.75rem 0; border-top: 1px solid var(--border); }
+      h2 { font-size: 1.5rem; margin-bottom: 1rem; }
+      h3 { font-size: 1.12rem; margin-bottom: 0.4rem; }
+      p { color: var(--muted); margin: 0.5rem 0; }
+      .lead { color: var(--fg); }
+      .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; }
+      @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } }
+      .card {
+        background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px;
+        padding: 1.25rem 1.35rem;
+      }
+      .card a { color: var(--accent); text-decoration: none; }
+      .card a:hover { text-decoration: underline; }
+      .feature .icon { font-size: 1.4rem; }
+      .feature p { font-size: 0.94rem; }
+      pre {
+        background: var(--code-bg); color: var(--code-fg); padding: 1rem 1.2rem;
+        border-radius: 10px; overflow-x: auto; font-size: 0.86rem; line-height: 1.55;
+        margin: 0.75rem 0;
+      }
+      code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+      table { width: 100%; border-collapse: collapse; font-size: 0.92rem; margin-top: 0.5rem; }
+      th, td { text-align: left; padding: 0.6rem 0.7rem; border-bottom: 1px solid var(--border); }
+      th { color: var(--fg); }
+      td { color: var(--muted); }
+      .pill {
+        display: inline-block; font-size: 0.75rem; padding: 0.1rem 0.55rem; border-radius: 999px;
+        background: var(--accent-soft); color: var(--accent); font-weight: 600;
+      }
+      .flow {
+        background: var(--code-bg); color: var(--code-fg); padding: 1.1rem 1.2rem;
+        border-radius: 10px; font-family: ui-monospace, monospace; font-size: 0.84rem;
+        overflow-x: auto; white-space: pre;
+      }
+      .note {
+        border-left: 3px solid var(--accent); background: var(--accent-soft);
+        padding: 0.8rem 1rem; border-radius: 0 8px 8px 0; font-size: 0.9rem; margin-top: 1rem;
+      }
+      footer {
+        text-align: center; color: var(--muted); font-size: 0.85rem;
+        padding: 2rem 0 3rem; border-top: 1px solid var(--border); margin-top: 1rem;
+      }
+      footer a { color: var(--accent); text-decoration: none; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <h1>nl<span class="grad">2charts</span></h1>
+        <p class="tagline">
+          Rows to charts. Questions to <strong>guarded</strong> SQL.<br />
+          A TypeScript toolkit where the runtime needs no model.
+        </p>
+        <div class="badges">
+          <a href="https://github.com/AgentiX-E/nl2charts/actions/workflows/ci.yml"
+            ><img src="https://github.com/AgentiX-E/nl2charts/actions/workflows/ci.yml/badge.svg" alt="CI"
+          /></a>
+          <a href="https://www.npmjs.com/package/@agentix-e/nl2charts-core"
+            ><img src="https://img.shields.io/npm/v/@agentix-e/nl2charts-core?color=blue" alt="npm"
+          /></a>
+          <img src="https://img.shields.io/badge/coverage-%3E%3D95%25-brightgreen" alt="Coverage" />
+          <img src="https://img.shields.io/badge/TypeScript-5.7-blue" alt="TypeScript" />
+          <img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License" />
+        </div>
+        <div class="cta">
+          <a class="btn btn-primary" href="#quickstart">Quick start</a>
+          <a class="btn btn-ghost" href="USAGE.md">Full usage guide</a>
+          <a class="btn btn-ghost" href="https://github.com/AgentiX-E/nl2charts">Source on GitHub</a>
+        </div>
+      </header>
+
+      <section id="why">
+        <h2>Why nl2charts</h2>
+        <p class="lead">
+          Most text-to-SQL tools put a model in the critical path. nl2charts draws a hard line:
+          execution, guarding and rendering are deterministic and model-free; natural language
+          is a separate package you install only if you want it.
+        </p>
+        <div class="grid" style="margin-top: 1rem">
+          <div class="card feature">
+            <div class="icon">🛡️</div>
+            <h3>Guarded by construction</h3>
+            <p>Every statement passes a lexical guard before the engine sees it. What cannot be
+              classified is refused, not rewritten — read-only is enforced at the boundary.</p>
+          </div>
+          <div class="card feature">
+            <div class="icon">⚙️</div>
+            <h3>No model at runtime</h3>
+            <p><code>core</code> runs SQL and returns canonical rows; <code>chart</code> renders them.
+              Install <code>ai</code> only for questions, and bring any provider you like.</p>
+          </div>
+          <div class="card feature">
+            <div class="icon">📊</div>
+            <h3>22 chart types, explained</h3>
+            <p>Profile rows, lint a chart IR against 14 rules, and compile to ECharts or matplotlib.
+              Every drawability verdict comes with reasons.</p>
+          </div>
+          <div class="card feature">
+            <div class="icon">🔌</div>
+            <h3>Provider-agnostic by design</h3>
+            <p>The NL pipeline, candidate selection and exploration loop depend on an
+              <code>LlmProvider</code> interface, never a vendor — swap models without rewriting code.</p>
+          </div>
+          <div class="card feature">
+            <div class="icon">🧮</div>
+            <h3>Semantic compiler</h3>
+            <p>Define metrics once. A four-stage Plan → Optimize → Lower → Render compiler turns
+              them into SQL with an explainable plan.</p>
+          </div>
+          <div class="card feature">
+            <div class="icon">🧪</div>
+            <h3>Reproducible, honest benchmarks</h3>
+            <p>BIRD, Spider, WikiSQL and Text2Viz harnesses with paired readings, priced prompts,
+              coverage gates and baselines pinned to model fingerprints.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="quickstart">
+        <h2>Quick start</h2>
+        <h3>Rows to a chart — no model, no database</h3>
+        <pre><code>import { profileRows, enumerateCandidates, lint, compileToECharts } from '@agentix-e/nl2charts-chart';
+import { parseChartIR } from '@agentix-e/nl2charts-spec';
+
+const profiles = profileRows(rows);
+const [best] = enumerateCandidates(profiles);
+const ir = parseChartIR({
+  version: '3.0', mark: best.mark,
+  encoding: {
+    x: { field: 'month', type: 'temporal' },
+    y: { field: 'revenue', type: 'quantitative', aggregate: 'sum' },
+  },
+  data: rows,
+});
+const issues = lint(ir);              // errors block rendering
+chart.setOption(compileToECharts(ir));</code></pre>
+
+        <h3>Guarded SQL — an engine behind one runner</h3>
+        <pre><code>import { createRunner } from '@agentix-e/nl2charts-core';
+import { createSqliteEngine } from '@agentix-e/nl2charts-node';
+
+const runner = createRunner({ engine: await createSqliteEngine({ path: './data.db' }) });
+const result = await runner.sql('SELECT month, revenue FROM sales ORDER BY month');
+// result.rows · result.columns · result.provenance · result.truncated
+await runner.close();</code></pre>
+
+        <h3>Questions to SQL — opt-in, any provider</h3>
+        <pre><code>import { createHttpProvider, createPipeline } from '@agentix-e/nl2charts-ai';
+
+const provider = createHttpProvider({
+  baseUrl: process.env.LLM_BASE_URL!, apiKey: process.env.LLM_API_KEY, model: 'your-model',
+});
+const pipeline = createPipeline({ provider });
+const answer = await pipeline.ask({ question: 'How many completed orders?', schema: 'orders(...)' });</code></pre>
+        <div class="note">
+          Credentials stay in the environment — never in code, never committed. Full walkthrough:
+          <a href="USAGE.md">Usage documentation</a>.
+        </div>
+      </section>
+
+      <section id="packages">
+        <h2>Eight packages, use only what you need</h2>
+        <table>
+          <thead><tr><th>Package</th><th>Purpose</th></tr></thead>
+          <tbody>
+            <tr><td><code>@agentix-e/nl2charts-spec</code></td><td>Contract types, JSON Schema, error codes</td></tr>
+            <tr><td><code>@agentix-e/nl2charts-core</code></td><td>Guarded SQL runner and semantic metric compiler</td></tr>
+            <tr><td><code>@agentix-e/nl2charts-node</code></td><td>DuckDB / SQLite / PostgreSQL / MySQL engines, file cache</td></tr>
+            <tr><td><code>@agentix-e/nl2charts-chart</code></td><td>Profiling, lint, mark recommendation, ECharts/matplotlib compile</td></tr>
+            <tr><td><code>@agentix-e/nl2charts-ai</code></td><td>NL pipeline, schema linking, repair, DPC/APEX cores</td></tr>
+            <tr><td><code>@agentix-e/nl2charts-studio</code></td><td>Model validation</td></tr>
+            <tr><td><code>@agentix-e/nl2charts-mcp</code></td><td>MCP tools over stdio</td></tr>
+            <tr><td><code>@agentix-e/nl2charts-devkit</code></td><td>Contract suites and golden cases</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="architecture">
+        <h2>How it fits together</h2>
+        <div class="flow">Question ──[ai: prompt → SQL]──▶ SQL ──[core: guard → engine]──▶ canonical rows
+                                                                 │
+                                                   [chart: profile → lint → compile]
+                                                                 │
+                                                        ECharts · SVG · matplotlib</div>
+        <p style="margin-top: 0.8rem">
+          Candidate selection is a first-class, provider-agnostic step: DPC ranks executed
+          candidates by bipartite-set F1 against an independent reference, and APEX runs a
+          bounded Hypothesis-Verification loop over real data.
+        </p>
+      </section>
+
+      <section id="docs">
+        <h2>Documentation</h2>
+        <div class="grid">
+          <div class="card"><h3><a href="USAGE.md">📘 Usage documentation</a></h3>
+            <p>Complete structured guide: install, first chart, guarded query, NL to SQL, DPC/APEX,
+              semantic layer, connectors, configuration and troubleshooting.</p></div>
+          <div class="card"><h3><a href="https://github.com/AgentiX-E/nl2charts/blob/master/docs/guide/01-concepts.md">🧭 Concepts</a></h3>
+            <p>The mental model in ten minutes, including why a guard refusal and a shape failure
+              are different answers.</p></div>
+          <div class="card"><h3><a href="https://github.com/AgentiX-E/nl2charts/blob/master/docs/guide/59-dpc-dual-paradigm.md">🔍 DPC selection</a></h3>
+            <p>Normalize, align rows by optimal matching, and rank SQL candidates by agreement.</p></div>
+          <div class="card"><h3><a href="https://github.com/AgentiX-E/nl2charts/blob/master/docs/guide/60-apex-exploration.md">🧠 APEX exploration</a></h3>
+            <p>The provider-agnostic EXPLORE/REFINE/SQL/CONFIRM loop and its paired readout.</p></div>
+          <div class="card"><h3><a href="https://github.com/AgentiX-E/nl2charts/blob/master/docs/benchmarks.md">📊 Benchmarks</a></h3>
+            <p>BIRD, Spider, WikiSQL and Text2Viz readings — what the numbers do and do not mean.</p></div>
+          <div class="card"><h3><a href="https://github.com/AgentiX-E/nl2charts/blob/master/docs/architecture.md">🏗️ Architecture</a></h3>
+            <p>Package layering, data flow and the design decisions behind the guard.</p></div>
+        </div>
+      </section>
+
+      <section id="quality">
+        <h2>Built for reproducibility</h2>
+        <p class="lead">
+          Every published number comes from the repository's harnesses, not a one-off script.
+          Coverage is measured at ≥95% on all four dimensions, benchmarks are gated against
+          baseline floors, and an arm whose model fingerprint drifts fails instead of being
+          pooled with older readings.
+        </p>
+        <div class="grid" style="margin-top: 1rem">
+          <div class="card"><span class="pill">≥95%</span><h3 style="margin-top:0.6rem">Four-dimension coverage</h3>
+            <p>Statements, branches, functions and lines — with real integration tests, no mocks.</p></div>
+          <div class="card"><span class="pill">0.0% ASR</span><h3 style="margin-top:0.6rem">Guard red-team</h3>
+            <p>29 attacks, 0 successful, 0 of 10 legitimate questions refused.</p></div>
+          <div class="card"><span class="pill">Paired</span><h3 style="margin-top:0.6rem">Honest deltas</h3>
+            <p>Within-run paired readings, McNemar intervals and stated run-to-run resolution.</p></div>
+          <div class="card"><span class="pill">OIDC</span><h3 style="margin-top:0.6rem">Provenance publishing</h3>
+            <p>Eight packages published with npm trusted publishing — no stored token.</p></div>
+        </div>
+      </section>
+
+      <footer>
+        <strong>nl2charts v1.0.0</strong> ·
+        <a href="https://github.com/AgentiX-E/nl2charts">GitHub</a> ·
+        <a href="https://www.npmjs.com/search?q=%40agentix-e%2Fnl2charts">npm</a> ·
+        <a href="https://github.com/AgentiX-E/nl2charts/blob/master/LICENSE">Apache-2.0</a>
+      </footer>
+    </div>
+  </body>
+</html>

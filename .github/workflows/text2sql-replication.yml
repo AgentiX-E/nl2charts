@@ -1,0 +1,72 @@
+name: text2sql replication readouts
+
+# DPC and APEX-SQL readouts over *recorded* artifacts.
+#
+# The two mechanisms this workflow scores are replications, not claims:
+#   - DPC (Dual-Paradigm Consistency) re-ranks SQL candidates by bipartite-set F1
+#     against an independent second-paradigm reference result.
+#   - APEX-SQL's agentic exploration runs a bounded Hypothesis-Verification loop
+#     (EXPLORE/REFINE/SQL/CONFIRM) over an injected provider and executor.
+#
+# Their deterministic cores live in `@agentix-e/nl2charts-ai` and are covered to
+# >=95% on all four dimensions by real unit tests. The model-driven half that builds
+# the reference program and the exploration trace is a credentialed producer; it
+# writes an artifact carrying real rows and traces. This workflow scores that
+# artifact and prints the paired difference against the shipped arm — a finding is
+# never silently adopted as a mechanism, which is the repository's adoption rule.
+#
+# Dispatch-only: a number that moves with the model or the prompt is not spent on
+# every push. The producer artifact is supplied by dispatch; no accuracy is invented
+# here, and a missing or malformed artifact fails the run rather than reporting zero.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dpc_artifact:
+        description: 'Repository-relative path to a DPC artifact (candidates with real result rows)'
+        required: false
+        default: ''
+        type: string
+      apex_artifact:
+        description: 'Repository-relative path to an APEX exploration-trace artifact'
+        required: false
+        default: ''
+        type: string
+
+jobs:
+  readouts:
+    name: DPC + APEX paired readouts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build
+
+      - name: DPC re-ranking readout
+        if: inputs.dpc_artifact != ''
+        run: pnpm bench:bird:dpc -- --in ${{ inputs.dpc_artifact }} --out eval/out/dpc-readout.json
+
+      - name: APEX exploration readout
+        if: inputs.apex_artifact != ''
+        run: pnpm bench:bird:apex -- --in ${{ inputs.apex_artifact }} --out eval/out/apex-readout.json
+
+      - name: Upload readouts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: replication-readouts
+          path: eval/out/*-readout.json
+          if-no-files-found: warn
+          retention-days: 14

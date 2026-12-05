@@ -67,6 +67,10 @@ export { classifyFailure, diagnoseFailure, readEngineError, resolveAliases } fro
 export type { Diagnosis, EngineErrorFields, FailureClass } from './diagnose.js';
 export { applySelection, buildPairwisePrompt, buildReconcilePrompt, buildSelectionPrompt, chooseCandidate, chooseCandidateByRule, chooseCandidatePairwise, parseChoiceToken, parsePairwise, parseReasonedChoice, parseSelection, resultGroups, SELECTION_RULES, toCandidate } from './select.js';
 export type { Candidate, ExecutedCandidate, ResultGroup, SelectionDecision, SelectionPromptOptions, SelectionRule } from './select.js';
+export { alignRows, bsF1, canonicalRowKey, normalizeCell, rankCandidates, rowSimilarity } from './dualParadigm.js';
+export type { BsF1Result, DualCandidate, DualRanking, NormalizedCell, RowMatch } from './dualParadigm.js';
+export { ACTIONS, buildExplorationPrompt, explore, parseAction } from './explore.js';
+export type { ExploreAction, ExploreOptions, ExploreReason, ExploreResult, ExploreStep, ExplorationObservation } from './explore.js';
 export { formatProfile, replyShape } from './format.js';
 export type { Compliance, FormatProfile, ReplyShape } from './format.js';
 export { DEFAULT_STRATEGY, MIN_OBSERVATIONS, STRATEGIES, admissible, chooseStrategy, createObserver, probeProtocol, strategy, wilson } from './adapt.js';
