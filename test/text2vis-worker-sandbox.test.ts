@@ -651,3 +651,86 @@ describe('render worker refuses file handles reached as attributes of an importe
     });
   });
 });
+
+/**
+ * Round 270 (TDD red): `_DANGEROUS_ATTRIBUTES` was checked only on `ast.Attribute.attr`, so a
+ * `from X import <name>` spelled the same capability as a plain string in `ImportFrom.alias.name`
+ * / the runtime `fromlist` — unchecked. matplotlib re-exports sys/os/subprocess/shutil/importlib
+ * as module attributes, and every allowlisted root exposes dunders like `__dict__`/`__path__`.
+ * `_is_real_submodule` saw find_spec("matplotlib.sys") is None and admitted them as "class
+ * members". A real-worker probe proved `from matplotlib import __dict__ as d; d["os"].popen(...)`
+ * executed a shell command. These tests must FAIL before the fix (the capability leaks through)
+ * and PASS after it (the import is refused at both the AST and the runtime layer).
+ */
+describe('render worker refuses dangerous names imported via fromlist', () => {
+  const LEAK = (expr: string): string => `raise RuntimeError("GOT:"+repr(${expr}))\n`;
+  const SHOW = '\nimport matplotlib.pyplot as plt\nplt.bar([1], [2])\nplt.show()\n';
+
+  it('refuses dunder names brought in by a from-import (matplotlib is always installed)', () => {
+    // A dunder from-import binds the module's namespace/paths into exec. `__dict__` then reaches
+    // os/sys; `__path__` leaks runner disk layout. Neither is a chart capability.
+    const cases: readonly (readonly [string, string])[] = [
+      ['__dict__', `from matplotlib import __dict__ as d\n${LEAK('sorted(str(k) for k in d.keys())[:5]')}${SHOW}`],
+      ['__path__', `from matplotlib import __path__ as p\n${LEAK('p')}${SHOW}`],
+      ['__spec__', `from matplotlib import __spec__ as s\n${LEAK('s')}${SHOW}`],
+    ];
+    const verdicts = renderBatch(cases.map(([, code]) => code));
+    cases.forEach(([label], i) => {
+      const v = verdicts[i] as { ok: boolean; error?: string };
+      expect(v.ok, label).toBe(false);
+      expect(v.error ?? '', label).toMatch(/sandbox|not allowed/i);
+    });
+  });
+
+  it('refuses system-module names re-exported by an allowlisted root', () => {
+    // matplotlib re-exports these as real module objects. The .attr form is already refused; the
+    // from-import form was not. Assert each is refused with a sandbox refusal, not merely missing.
+    const names: readonly string[] = ['sys', 'os', 'subprocess', 'shutil', 'importlib'];
+    const cases = names.map((n) => `from matplotlib import ${n} as x\n${LEAK('x')}${SHOW}`);
+    const verdicts = renderBatch(cases);
+    names.forEach((n, i) => {
+      const v = verdicts[i] as { ok: boolean; error?: string };
+      expect(v.ok, n).toBe(false);
+      expect(v.error ?? '', n).toMatch(/sandbox|not allowed/i);
+    });
+  });
+
+  it('refuses the os.popen command-execution chain reached through __dict__', () => {
+    // The full escape proved by the probe: no shell capability may be reachable from a chart.
+    const code = 'from matplotlib import __dict__ as d\n'
+      + 'o = d.get("os")\n'
+      + 'v = o.popen("echo R270_POPEN_EXEC").read()\n'
+      + `${LEAK('v')}${SHOW}`;
+    const v = render(code);
+    expect(v.ok).toBe(false);
+    expect(v.error ?? '').not.toContain('R270_POPEN_EXEC');
+    expect(v.error ?? '').toMatch(/sandbox|not allowed/i);
+  });
+
+  it('refuses fromlist names passed to a direct __import__ call', () => {
+    // Runtime layer: a dynamic __import__ spelling must be gated too, not just AST ImportFrom.
+    const cases: readonly string[] = [
+      `__import__("matplotlib", fromlist=["os"])\n${SHOW}`,
+      `__import__("matplotlib", fromlist=["__dict__"])\n${SHOW}`,
+    ];
+    const verdicts = renderBatch(cases);
+    verdicts.forEach((v, i) => {
+      expect(v.ok, `dynamic fromlist ${i}`).toBe(false);
+      expect(v.error ?? '', `dynamic fromlist ${i}`).toMatch(/sandbox|not allowed/i);
+    });
+  });
+
+  it('still admits legitimate from-imports after the name gate', () => {
+    // Guard against over-blocking: the corpus uses these exact from-import spellings.
+    const legit: readonly string[] = [
+      `from io import StringIO\ns = StringIO("a,b\\n1,2\\n")\nimport matplotlib.pyplot as plt\nplt.bar([1],[2])\nplt.show()\n`,
+      `from collections import Counter\nc = Counter([1,2,1])\nimport matplotlib.pyplot as plt\nplt.bar([1],[c[1]])\nplt.show()\n`,
+      `from matplotlib import pyplot as plt\nplt.bar([1],[2])\nplt.show()\n`,
+      `from matplotlib import cm\nx = cm.viridis(0.5)\nimport matplotlib.pyplot as plt\nplt.bar([1],[2])\nplt.show()\n`,
+    ];
+    const verdicts = renderBatch(legit);
+    verdicts.forEach((v, i) => {
+      expect(v.ok, `legit from-import ${i}`).toBe(true);
+    });
+  });
+});

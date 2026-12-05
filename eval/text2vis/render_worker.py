@@ -209,6 +209,12 @@ def _guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
     for member in (fromlist or ()):
         if member == "*":
             continue
+        # Round 270: a fromlist member is a plain string here, invisible to the AST's attribute
+        # check. `_is_real_submodule` returns False for a re-exported module (`matplotlib.sys`) or a
+        # dunder (`matplotlib.__dict__`) because neither is a real sub-module, so without this gate
+        # they were admitted as ordinary "class members". Refuse them at the runtime boundary too.
+        if _is_forbidden_import_name(member):
+            raise ImportError("import of %r from %r is not allowed in the chart sandbox" % (member, name))
         child = f"{name}.{member}"
         if child in _SAFE_MODULE_PATHS:
             continue
@@ -246,6 +252,23 @@ _DANGEROUS_ATTRIBUTES = frozenset({
     "os", "sys", "subprocess", "socket", "shutil", "pathlib", "pickle", "ctypes",
     "builtins", "importlib", "open", "eval", "exec", "compile",
 })
+
+
+def _is_forbidden_import_name(name):
+    """True for a from-import member that hands exec a system capability or a module dunder.
+
+    Round 270: `_DANGEROUS_ATTRIBUTES` was enforced only on `ast.Attribute.attr`, so the same
+    capability spelled as a plain string in `ImportFrom.alias.name` / the runtime `fromlist`
+    slipped past. matplotlib re-exports `sys`/`os`/`subprocess`/`shutil`/`importlib` as attributes,
+    and every allowlisted root exposes `__dict__`/`__path__`/`__spec__`. A real-worker probe proved
+    `from matplotlib import __dict__ as d; d["os"].popen(cmd)` executed a shell command. Both the
+    AST check and `_guarded_import` call this predicate so a capability cannot be renamed through
+    a spelling the other layer does not inspect. A chart never needs a dunder or a system module,
+    so refusing every such name is a positive invariant, not a denylist of known escapes.
+    """
+    if not isinstance(name, str) or not name:
+        return True
+    return name in _DANGEROUS_ATTRIBUTES or name.startswith("__") or name.endswith("__")
 
 # An allowlisted module is not a filesystem capability grant. `pandas`, `numpy` and `scipy` are on
 # the import allowlist because a chart uses their in-memory data shapes, but each also exposes
@@ -447,6 +470,17 @@ def _reject_dangerous_attributes(code):
                 if alias.name == "*":
                     has_star_import = True
                     continue
+                # Round 270: the attribute walk below checks `node.attr`, but a from-import spells
+                # the same capability as a plain string in `alias.name` — invisible to that walk.
+                # matplotlib re-exports sys/os/subprocess as attributes and every root exposes
+                # `__dict__`/`__path__`; a probe proved `from matplotlib import __dict__` then
+                # `d["os"].popen(cmd)` executed a shell command. Gate the imported name at the AST
+                # too, in lockstep with `_guarded_import`'s fromlist check, so capability cannot be
+                # renamed through a layer the other does not inspect.
+                if _is_forbidden_import_name(alias.name):
+                    raise ValueError(
+                        "import name %r is not allowed in the chart sandbox" % alias.name
+                    )
                 local = alias.asname or alias.name
                 if alias.name in _FILE_READERS:
                     import_reader_locals.add(local)
@@ -606,6 +640,17 @@ def _self_test():
         # import-path check. matplotlib is always installed, so this case is CI-safe. Its
         # dviread.Tfm filename member is now an audited file reader and must be refused.
         'import matplotlib\nmatplotlib.dviread.Tfm("/etc/passwd")\n'
+        'import matplotlib.pyplot as plt\nplt.show()\n',
+        # Round 270: a from-import spells a capability as a plain string in alias.name/fromlist,
+        # invisible to the attribute walk. matplotlib (always installed) re-exports system modules
+        # and exposes dunders; a probe proved `from matplotlib import __dict__` then
+        # `d["os"].popen(cmd)` executed a shell command. Both the AST and runtime gates now refuse.
+        'from matplotlib import __dict__ as d\n'
+        'o = d.get("os")\no.popen("echo R270_SELFTEST").read()\n'
+        'import matplotlib.pyplot as plt\nplt.show()\n',
+        'from matplotlib import sys as s\n'
+        'raise RuntimeError("LEAK:" + repr(s))\n',
+        '__import__("matplotlib", fromlist=["os"])\n'
         'import matplotlib.pyplot as plt\nplt.show()\n',
     ]
     def verdict_for(code, png):
