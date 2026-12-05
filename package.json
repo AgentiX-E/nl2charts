@@ -75,6 +75,7 @@
     "bench:bird:gap": "tsx eval/bird/gap.ts",
     "bench:bird:dpc": "tsx eval/bird/dpc.ts",
     "bench:bird:apex": "tsx eval/bird/apex.ts",
+    "bench:bird:produce": "tsx eval/bird/produce-run.ts",
     "bench:bird:condition-gate": "tsx eval/bird/condition-gate.ts",
     "bench:bird:gap:values": "tsx eval/bird/values-gap.ts",
     "bench:bird:price": "tsx eval/bird/value-pricing.ts",

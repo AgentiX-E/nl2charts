@@ -221,6 +221,7 @@ Every push runs the same gates locally and in CI:
 - [Publishing the packages with OIDC](docs/guide/58-oidc-release.md) — the eight packages, the one-time npmjs.com trusted-publisher setup, and the tag/manual-dry-run release path
 - [DPC candidate selection](docs/guide/59-dpc-dual-paradigm.md) — normalize, align rows by optimal matching, and rank SQL candidates by bipartite-set F1 against an independent reference
 - [APEX agentic exploration](docs/guide/60-apex-exploration.md) — the provider-agnostic EXPLORE/REFINE/SQL/CONFIRM Hypothesis-Verification loop and its paired readout
+- [Producing credentialed DPC/APEX artifacts](docs/guide/61-dpc-apex-producer.md) — the dispatched producer that executes real candidates and gold rows, prices the run, and feeds the paired readouts
 
 ## License
 

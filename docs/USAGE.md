@@ -273,4 +273,5 @@ to a mechanism.
 - [Benchmarks and ablations](benchmarks.md) · [What a reading costs](cost.md) ·
   [Glossary](glossary.md)
 - [DPC candidate selection](guide/59-dpc-dual-paradigm.md) ·
-  [APEX agentic exploration](guide/60-apex-exploration.md)
+  [APEX agentic exploration](guide/60-apex-exploration.md) ·
+  [Producing DPC/APEX artifacts](guide/61-dpc-apex-producer.md)

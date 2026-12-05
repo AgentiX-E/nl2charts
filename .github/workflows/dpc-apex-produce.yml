@@ -1,0 +1,168 @@
+name: dpc apex produce
+
+# Credentialed producer for the DPC and APEX-SQL replications.
+#
+# The two readouts (`text2sql-replication.yml`) score *recorded* artifacts but never
+# produce one: the candidate rows and exploration traces they need can only come
+# from real model calls and real SQLite execution. This workflow is that producer.
+# It is dispatch-only — a run that spends tokens and executes the split is never
+# put on every push — and it is the only place a credential reaches the producer.
+#
+# What it does, in order:
+#   1. price the dispatch before spending it (the same `bench:spend` gate every
+#      other paid workflow binds to), with a hard call count from limit × arms;
+#   2. fetch the public BIRD split into the cache (a download, not a purchase);
+#   3. preflight the endpoint before the first real question;
+#   4. run the producer: for each question draw N SQL candidates, execute them and
+#      the gold against the real database, and run a bounded APEX loop;
+#   5. score both artifacts with the paired readouts;
+#   6. upload the artifacts and readouts so a later dispatch can re-read them.
+#
+# No accuracy is invented here. The readouts print a paired net against the
+# shipped arm and label it a finding; adopting a mechanism stays a separate,
+# evidence-gated decision. No credential is stored: the key comes from an org
+# secret and reaches the process only as an environment variable.
+
+on:
+  workflow_dispatch:
+    inputs:
+      split:
+        description: 'minidev or dev (dev is the leaderboard split)'
+        required: false
+        type: choice
+        default: minidev
+        options:
+          - minidev
+          - dev
+      limit:
+        description: 'Questions to produce (blank = whole split). Keep small when pricing a first run.'
+        required: false
+        default: '20'
+      candidates:
+        description: 'SQL candidates per question for DPC'
+        required: false
+        default: '3'
+      max_steps:
+        description: 'APEX exploration step ceiling'
+        required: false
+        default: '6'
+      model:
+        description: 'Model name at the endpoint'
+        required: false
+        default: 'deepseek-chat'
+      base_url:
+        description: 'OpenAI-compatible base URL'
+        required: false
+        default: 'https://api.deepseek.com/v1'
+      secret_name:
+        description: 'Org secret holding the key'
+        required: false
+        default: 'DEEPSEEK_API_KEY'
+      accept_cost:
+        description: 'Stated cost ceiling in CNY for this dispatch (blank = use the gate default)'
+        required: false
+        default: ''
+
+jobs:
+  produce:
+    name: DPC + APEX producer (${{ inputs.split }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    concurrency:
+      group: bird-eval-${{ inputs.secret_name }}
+      cancel-in-progress: false
+    env:
+      LLM_API_KEY: ${{ secrets[inputs.secret_name] }}
+      LLM_BASE_URL: ${{ inputs.base_url }}
+      LLM_MODEL: ${{ inputs.model }}
+      BIRD_SPLIT: ${{ inputs.split }}
+      BIRD_LIMIT: ${{ inputs.limit }}
+      BIRD_CANDIDATES: ${{ inputs.candidates }}
+      BIRD_MAX_STEPS: ${{ inputs.max_steps }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+      # The producer pays one shipped baseline call plus N candidate calls per
+      # question for DPC, and one baseline plus up to max_steps calls for APEX.
+      # The spend gate prices a single arm per question; the call count here is
+      # the true upper bound so an under-priced multi-draw dispatch cannot pass.
+      - name: What this dispatch is allowed to spend
+        env:
+          QUESTIONS: ${{ inputs.limit != '' && inputs.limit || '1534' }}
+          DPC_CALLS: ${{ inputs.candidates }}
+          APEX_CALLS: ${{ inputs.max_steps }}
+          ACCEPT_COST: ${{ inputs.accept_cost }}
+        run: |
+          Q="$QUESTIONS"
+          CALLS=$((Q * (1 + DPC_CALLS + 1 + APEX_CALLS)))
+          echo "spend: $Q question(s) x (2 baseline + $DPC_CALLS DPC + $APEX_CALLS APEX) = $CALLS call(s) upper bound"
+          if [ -n "$ACCEPT_COST" ]; then
+            pnpm bench:spend --model "$LLM_MODEL" --limit "$CALLS" --accept-cost "$ACCEPT_COST"
+          else
+            pnpm bench:spend --model "$LLM_MODEL" --limit "$CALLS"
+          fi
+
+      - name: Cache the split
+        uses: actions/cache@v4
+        with:
+          path: eval/.cache/bird/${{ inputs.split }}
+          key: bird-${{ inputs.split }}-20240627-${{ runner.os }}
+
+      - name: Fetch the split (no-op when the cache is warm)
+        run: pnpm bench:bird:fetch
+
+      - name: Provider preflight
+        run: pnpm eval:preflight
+
+      - name: Produce DPC and APEX artifacts
+        env:
+          MINIDEV_DIR: eval/.cache/bird/minidev/MINIDEV
+          DEV_DIR: eval/.cache/bird/dev/dev_20240627
+        run: |
+          if [ "$BIRD_SPLIT" = "dev" ]; then
+            DATA="$DEV_DIR"
+            QUESTIONS="$DATA/dev.json"
+          else
+            DATA="$MINIDEV_DIR"
+            QUESTIONS="$DATA/mini_dev_sqlite.json"
+          fi
+          pnpm bench:bird:produce \
+            --questions "$QUESTIONS" \
+            --tables "$DATA/dev_tables.json" \
+            --dpc-out eval/out/dpc-artifact.json \
+            --apex-out eval/out/apex-artifact.json \
+            --limit "$BIRD_LIMIT" \
+            --candidates "$BIRD_CANDIDATES" \
+            --max-steps "$BIRD_MAX_STEPS" \
+            --dataset "bird-$BIRD_SPLIT"
+
+      - name: DPC paired readout
+        run: pnpm bench:bird:dpc -- --in eval/out/dpc-artifact.json --out eval/out/dpc-readout.json
+
+      - name: APEX paired readout
+        run: pnpm bench:bird:apex -- --in eval/out/apex-artifact.json --out eval/out/apex-readout.json
+
+      - name: Upload artifacts and readouts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dpc-apex-replication-${{ inputs.split }}
+          path: |
+            eval/out/dpc-artifact.json
+            eval/out/apex-artifact.json
+            eval/out/dpc-readout.json
+            eval/out/apex-readout.json
+          if-no-files-found: warn
+          retention-days: 30

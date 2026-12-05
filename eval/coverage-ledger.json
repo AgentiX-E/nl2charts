@@ -388,6 +388,18 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/bird/produce.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 97.95
+    },
+    "eval/bird/produce-run.ts": {
+      "lines": 98.56,
+      "statements": 98.56,
+      "functions": 100,
+      "branches": 97.82
+    },
     "eval/bird/profile.ts": {
       "lines": 100,
       "statements": 100,
