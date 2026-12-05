@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "Contract types and schemas shared by every nl2charts package.",
   "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

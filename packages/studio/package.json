@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "Model validation core for the semantic layer editor. Deliberately UI-free.",
   "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

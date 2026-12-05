@@ -152,6 +152,11 @@ jobs:
       # if any is not in the worker's reader/writer sets, so the list cannot drift into an escape.
       - name: Worker file-facing member coverage (signature-surface audit)
         run: pnpm gate:worker-coverage
+      # A build can be fully green and still not publish: workspace protocol must resolve, a
+      # scoped package needs explicit public access, and a tarball without README/license ships
+      # a package a user cannot evaluate. Checked without contacting the registry.
+      - name: npm publication readiness (PUB1-PUB8)
+        run: pnpm gate:npm-publish
       # The packages are measured and the harness that produces every published number was
       # not, so its coverage could only go down. This is not a threshold — `eval/` is at 64%
       # and a 95% red would be red for months — it is a ratchet against a committed ledger:
