@@ -28,8 +28,8 @@ import {
 import type { ProduceExecutor, ProduceQuestion } from './produce.js';
 import type { DpcArtifact } from './dpc.js';
 import type { ApexArtifact } from './apex.js';
-import { writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export interface ProducerConfig {
@@ -156,7 +156,10 @@ const defaultFactories: ProductionFactories = {
     resolve('eval/bird/oracle.py'),
     env.BIRD_DATABASES ?? 'eval/.cache/bird/minidev/MINIDEV/dev_databases',
   ),
-  write: (path, data) => writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`),
+  write: (path, data) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
+  },
 };
 
 /** Construct the production dependencies from the deployment environment. */

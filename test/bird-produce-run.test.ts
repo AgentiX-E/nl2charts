@@ -136,6 +136,12 @@ describe('productionDeps', () => {
     expect(deps.provider.model).toBe('deepseek-chat');
     deps.write(out, { ok: true });
     expect(JSON.parse(readFileSync(out, 'utf8'))).toEqual({ ok: true });
+    // The production writer must create its parent directory: in CI eval/out/
+    // does not exist on a fresh checkout, and a bare writeFileSync fails ENOENT
+    // after every model call has already been paid for.
+    const nested = join(dir, 'nested', 'deeper', 'artifact.json');
+    deps.write(nested, { ok: 2 });
+    expect(JSON.parse(readFileSync(nested, 'utf8'))).toEqual({ ok: 2 });
     await close();
   });
 
