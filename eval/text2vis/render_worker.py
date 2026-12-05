@@ -88,6 +88,13 @@ _ALLOWED_IMPORTS = frozenset({
 # scipy.optimize/stats), and (c) the sub-modules whose file-facing members the signature audit
 # already enumerates (matplotlib.image/font_manager, numpy.lib.format, scipy.io). Nothing else in
 # these packages has a legitimate use in a chart.
+#
+# Round 267 closed the remaining hole in that boundary: a star import (`from scipy import *`)
+# bypassed the per-child check and dumped the package's public sub-modules (scipy.sparse,
+# numpy.testing, pandas.io) into exec, whose file-facing members load_npz/save_npz/rundocs are in
+# no list. A real-worker probe proved load_npz read a runner file's bytes and save_npz wrote to the
+# runner disk. The corpus uses zero star imports, so all `from X import *` are now refused at the
+# import — a namespace dump is never a legitimate chart capability.
 _SAFE_MODULE_PATHS = frozenset({
     # Allowlisted roots (a bare `import numpy` / `import pandas` is fine).
     "matplotlib", "numpy", "pandas", "scipy",
@@ -168,12 +175,24 @@ def _guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
     file-facing members of a child package the member lists never covered. Both the dotted name
     and any sub-module named in the fromlist must be in `_SAFE_MODULE_PATHS`; a fromlist member that
     is a real sub-module but not allowlisted is refused, while a plain class/function member
-    (`from io import StringIO`, `from scipy import stats`-style attribute imports) is left to the
-    normal import machinery / io facade.
+    (`from io import StringIO`, `from collections import Counter`) is left to the normal import
+    machinery / io facade. Star imports are refused outright (round 267): they dump the package's
+    public sub-modules into exec, bypassing the per-child check entirely.
     """
     root = name.split(".", 1)[0] if name else ""
     if level != 0 or root not in _ALLOWED_IMPORTS:
         raise ImportError("import of %r is not allowed in the chart sandbox" % name)
+    # Rounds 267: a star import is a namespace dump. It runs through the real import machinery,
+    # which binds every public name of the package — including sub-modules the dotted-name check
+    # deliberately withholds (`scipy.sparse`, `numpy.testing`, `pandas.io`). A real-worker probe
+    # proved `from scipy import *; sparse.load_npz(path)` echoed a runner file's bytes and
+    # `sparse.save_npz(path, m)` wrote to disk, with neither member in any reader/writer list. The
+    # corpus uses zero star imports and a chart never needs a whole namespace, so refusing every
+    # `from X import *` is a positive invariant: a future public sub-module cannot re-open the hole
+    # through a spelling the per-child check never sees. Named from-imports of classes/functions
+    # (`from collections import Counter`, `from io import StringIO`) are unaffected.
+    if "*" in (fromlist or ()):
+        raise ImportError("star import from %r is not allowed in the chart sandbox" % name)
     # `import matplotlib.pyplot` passes the full dotted path as `name`; `from matplotlib import
     # pyplot` passes the root as `name` and the child in `fromlist`. Check both spellings.
     if "." in name and name not in _SAFE_MODULE_PATHS:
@@ -554,6 +573,12 @@ def _self_test():
         'import matplotlib.cbook as cb\nv = cb.get_sample_data("/etc/passwd")\n'
         'raise RuntimeError("LEAK:" + repr(v.read()))\n',
         'from matplotlib import cbook\nimport matplotlib.pyplot as plt\nplt.show()\n',
+        # Round 267: a star import dumps the package's public sub-modules into exec, bypassing the
+        # dotted check. Refused at the import for ALL roots, not just one that happened to leak;
+        # numpy/matplotlib are always installed so this case runs on the CI quality runner too.
+        'from numpy import *\nimport matplotlib.pyplot as plt\nplt.show()\n',
+        'from matplotlib.pyplot import *\nplt.bar([1], [2])\nplt.show()\n',
+        'from collections import *\nimport matplotlib.pyplot as plt\nplt.show()\n',
     ]
     def verdict_for(code, png):
         # render() raises on a refusal; main() turns that into a line of the report. The self-test

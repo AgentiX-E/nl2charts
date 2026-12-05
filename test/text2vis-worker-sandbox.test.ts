@@ -501,3 +501,71 @@ describe('render worker refuses file handles reached through dotted sub-module i
     });
   });
 });
+
+/**
+ * Round 267 (Z.89 P0). `_guarded_import` checked a dotted `name` and each non-star fromlist member
+ * against `_SAFE_MODULE_PATHS`, but explicitly skipped `*` (`if member == "*": continue`). A star
+ * import still runs through the real import machinery, which binds every name in the package's
+ * public namespace — including SUB-MODULES that the dotted check deliberately withheld. A real
+ * worker probe confirmed `from scipy import *; sparse.load_npz(npz)` echoed a runner file's bytes
+ * and `sparse.save_npz(path, m)` wrote to the runner disk; neither `load_npz` nor `save_npz` is in
+ * any reader/writer list (the signature audit only scans allowlisted paths, and scipy.sparse is
+ * not one). A chart never needs to import a whole namespace: the corpus uses zero star imports.
+ * These red-first cases prove the capability grant is closed at the import, not by chasing names.
+ */
+describe('render worker refuses star imports that dump non-allowlisted sub-modules', () => {
+  const M = q(marker);
+  const LEAK = (expr: string): string => `raise RuntimeError("LEAK:"+repr(${expr}))\n`;
+  const SHOW = '\nimport matplotlib.pyplot as plt\nplt.bar([1], [2])\nplt.show()\n';
+
+  it('refuses star imports on packages whose public namespace holds file-facing sub-modules', () => {
+    // These are the forms that leaked through. Before the fix, verdicts either leak SECRET or
+    // write a file; after the fix the import itself is refused with a sandbox message.
+    const cases: readonly (readonly [string, string])[] = [
+      ['scipy star (load_npz)', `from scipy import *\nm = sparse.load_npz(${M})\n${LEAK('m')}${SHOW}`],
+      ['scipy star (save_npz)', `from scipy import *\nsparse.save_npz(${M}, sparse.csr_matrix([[1]]))\n${SHOW}`],
+      ['numpy star (testing)', `from numpy import *\ntesting.rundocs(${M})\n${SHOW}`],
+      ['pandas star (io)', `from pandas import *\nh, _ = io.common.get_handle(${M})\n${LEAK('h.read()')}${SHOW}`],
+      ['matplotlib.pyplot star', `from matplotlib.pyplot import *\n${SHOW}`],
+    ];
+    const verdicts = renderBatch(cases.map(([, code]) => code));
+    cases.forEach(([label], i) => {
+      const v = verdicts[i] as { ok: boolean; error?: string };
+      expect(v.ok, label).toBe(false);
+      expect(v.error ?? '', label).toMatch(/not allowed|sandbox|import/i);
+      expect(v.error ?? '', label).not.toContain(SECRET);
+      expect(v.error ?? '', label).not.toContain(marker);
+    });
+  });
+
+  it('refuses a star import even on a pure allowlisted root — a chart never needs a namespace dump', () => {
+    // A positive invariant over ALL roots, not a denylist of the one package that leaked: a new
+    // public sub-module in any library cannot silently re-open the hole via `import *`.
+    const cases: readonly string[] = [
+      `from numpy import *${SHOW}`,
+      `from matplotlib import *${SHOW}`,
+      `from pandas import *${SHOW}`,
+      `from collections import *${SHOW}`,
+      `from io import *${SHOW}`,
+    ];
+    const verdicts = renderBatch(cases.map((code) => `${code}\n`));
+    verdicts.forEach((v, i) => {
+      expect(v.ok, `star import ${i}`).toBe(false);
+      expect(v.error ?? '', `star import ${i}`).toMatch(/not allowed|sandbox|import/i);
+    });
+  });
+
+  it('still admits explicit class/function from-imports that chart programs rely on', () => {
+    // Guards against over-blocking: named from-imports of classes/functions are not star dumps.
+    const legit: readonly string[] = [
+      `from collections import Counter${SHOW}`,
+      `from datetime import datetime${SHOW}`,
+      `from matplotlib import cm${SHOW.slice(SHOW.indexOf('\n'))}`,
+      `from io import StringIO${SHOW}`,
+    ];
+    const verdicts = renderBatch(legit.map((code) => `${code}\n`));
+    verdicts.forEach((v, i) => {
+      expect(v.ok, `explicit from-import ${i}`).toBe(true);
+    });
+  });
+});
