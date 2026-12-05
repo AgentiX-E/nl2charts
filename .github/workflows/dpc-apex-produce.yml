@@ -84,7 +84,10 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          # Must match packageManager exactly: pnpm/action-setup@v4 refuses a
+          # major-only "10" when package.json pins pnpm@10.28.2 (the first
+          # dispatch died here before spending a token).
+          version: 10.28.2
 
       - uses: actions/setup-node@v4
         with:

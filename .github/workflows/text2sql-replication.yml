@@ -43,7 +43,9 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          # Match packageManager exactly: pnpm/action-setup@v4 refuses a major-only
+          # version before any step runs (same failure that hit dpc-apex-produce).
+          version: 10.28.2
 
       - uses: actions/setup-node@v4
         with:

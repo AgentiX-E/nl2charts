@@ -37,6 +37,9 @@ import { join, resolve } from 'node:path';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
 
+/** The pnpm pin from package.json, read once so rule 8 and the manifest cannot disagree. */
+const packageManagerText = readFileSync(join(ROOT, 'package.json'), 'utf8');
+
 /**
  * The directories this repository writes into, where an entry is bought rather than downloaded.
  *
@@ -399,13 +402,35 @@ export function check(yaml, file) {
         });
       }
     }
+    const body = lines.slice(job.start, job.end).join('\n');
+    // Rule 8: pnpm/action-setup@v4 compares its `version:` against packageManager and refuses the
+    // file before any step runs when they differ. A major-only "10" is not "10.28.2": the first
+    // dispatch of dpc-apex-produce died here with "Multiple versions of pnpm specified" before a
+    // single token was spent, a failure no YAML parser reports. Read the pin from package.json so
+    // the rule and the manifest cannot disagree.
+    if (/pnpm\/action-setup@v4/.test(body)) {
+      const manager = /"packageManager"\s*:\s*"pnpm@([^"]+)"/.exec(packageManagerText)?.[1];
+      if (manager !== undefined) {
+        const version = /(?:^|\n)\s*version:\s*([^\s#]+)/.exec(body)?.[1];
+        if (version !== undefined && version !== manager) {
+          const at = lines.findIndex(
+            (line, index) => index >= job.start && index < job.end && /version:\s*\S/.test(line),
+          );
+          issues.push({
+            file,
+            line: at + 1,
+            rule: 'pnpm-version-mismatch',
+            message: `job "${job.name}" pins pnpm/action-setup to ${version} but packageManager is pnpm@${manager}; pnpm/action-setup@v4 refuses the file before any step runs`,
+          });
+        }
+      }
+    }
     // Rule 7: the vitest suite spawns Python programs — `render_worker.py` imports matplotlib and
     // the pinned OpenSearch-SQL `model.py` imports requests. A job running the whole coverage suite
     // needs every such module installed, or those tests fail with code 1 on the runner while every
     // injected-seam test stays green and a local gate:all (deps on PATH) is green. Runs 46885713366
     // (matplotlib) and 46892738924 (requests) both went red this way; the rule keeps the list in one
     // place so the next spawned dependency is added here, not learned from a failed push.
-    const body = lines.slice(job.start, job.end).join('\n');
     if (/pnpm test:coverage(?!\s*--self-test)/.test(body)) {
       for (const module of SPAWNED_PYTHON_MODULES) {
         if (new RegExp(`\\b${module}\\b`).test(body)) continue;
@@ -600,8 +625,21 @@ function selfTest() {
     issues.push('the same key in two nested blocks was reported as a duplicate');
   }
 
+  // Rule 8: pnpm/action-setup@v4 refuses a version that differs from packageManager.
+  const pinned = readFileSync(join(ROOT, 'package.json'), 'utf8');
+  const manager = /"packageManager"\s*:\s*"pnpm@([^"]+)"/.exec(pinned)?.[1];
+  const exact = `      - uses: pnpm/action-setup@v4\n        with:\n          version: ${manager ?? '10.28.2'}`;
+  const matchingPnpm = `${ok.replace('        run: echo hi', `${exact}\n        run: echo hi`)}`;
+  if (check(matchingPnpm, 'pnpm-ok.yml').some((issue) => issue.rule === 'pnpm-version-mismatch')) {
+    issues.push('a pnpm setup pinned to packageManager was reported as a mismatch');
+  }
+  const mismatchedPnpm = ok.replace('        run: echo hi', '      - uses: pnpm/action-setup@v4\n        with:\n          version: 10\n        run: echo hi');
+  if (!check(mismatchedPnpm, 'pnpm-bad.yml').some((issue) => issue.rule === 'pnpm-version-mismatch')) {
+    issues.push('a pnpm setup pinned to a major version instead of packageManager was not reported');
+  }
+
   for (const issue of issues) console.error(`self-test: ${issue}`);
-  console.log(`check-workflows: ${String(20 - issues.length)}/20 self-checks passed`);
+  console.log(`check-workflows: ${String(22 - issues.length)}/22 self-checks passed`);
   return issues.length === 0 ? 0 : 1;
 }
 
