@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { inspectGraphStatement } from '../src/graph-engines.js';
+import { graphStatementHead, sparqlProjection } from '../src/statement-guard.js';
 
 // The guard is a lexer, not a regex. Each case below is a statement a real caller writes and
 // that a correct SPARQL/Cypher lexer must classify by token class, not by substring: a prefixed
@@ -223,5 +224,61 @@ describe('inspectGraphStatement — lexical edges', () => {
       reason: 'banned-keyword',
       detail: 'banned word: set',
     });
+  });
+});
+
+
+// The head and the projection are what the SPARQL adapter needs in order to know the result shape
+// and the column set. Both are read by the same lexer as the guard, so a word inside a string or
+// an IRI cannot become a column name.
+describe('graphStatementHead — the word that decides the result shape', () => {
+  it('skips a prologue to reach the head', () => {
+    expect(graphStatementHead('PREFIX ex: <http://ex/> SELECT ?s WHERE { ?s ex:p ?o }', 'sparql')).toBe('SELECT');
+    expect(graphStatementHead('BASE <http://ex/> CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }', 'sparql')).toBe('CONSTRUCT');
+  });
+
+  it('reports the head in upper case whatever the statement used', () => {
+    expect(graphStatementHead('construct { ?s ?p ?o } where { ?s ?p ?o }', 'sparql')).toBe('CONSTRUCT');
+    expect(graphStatementHead('match (n) return n', 'cypher')).toBe('MATCH');
+  });
+
+  it('has no head for an empty text', () => {
+    expect(graphStatementHead('   ', 'cypher')).toBeUndefined();
+  });
+});
+
+describe('sparqlProjection — the columns a SELECT names', () => {
+  it('reads the variables in the order the projection names them', () => {
+    expect(sparqlProjection('SELECT ?s ?o WHERE { ?s ?p ?o }')).toEqual(['s', 'o']);
+  });
+
+  it('reads an aggregate alias as its own column, not the variables inside the expression', () => {
+    expect(sparqlProjection('SELECT ?c (COUNT(?s) AS ?n) WHERE { ?s ?p ?c } GROUP BY ?c')).toEqual(['c', 'n']);
+  });
+
+  it('honours DISTINCT and REDUCED before the projection', () => {
+    expect(sparqlProjection('SELECT DISTINCT ?c WHERE { ?s ?p ?c }')).toEqual(['c']);
+    expect(sparqlProjection('SELECT REDUCED ?c WHERE { ?s ?p ?c }')).toEqual(['c']);
+  });
+
+  it('reads a projection that follows a prologue', () => {
+    expect(sparqlProjection('PREFIX ex: <http://ex/> SELECT ?s WHERE { ?s ex:p ?o }')).toEqual(['s']);
+  });
+
+  it('has no named projection for SELECT *', () => {
+    expect(sparqlProjection('SELECT * WHERE { ?s ?p ?o }')).toBeUndefined();
+  });
+
+  it('has no named projection for a statement that is not a SELECT', () => {
+    expect(sparqlProjection('ASK { ?s ?p ?o }')).toBeUndefined();
+    expect(sparqlProjection('CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }')).toBeUndefined();
+    expect(sparqlProjection('MATCH (n) RETURN n')).toBeUndefined();
+  });
+
+  it('stops reading when an alias expression is unterminated', () => {
+    // Truncated text reaches the adapter only through a caller that built it by hand; the reader
+    // returns what it has instead of throwing, and the engine reports the syntax error itself.
+    expect(sparqlProjection('SELECT (COUNT(?s) AS ?n')).toBeUndefined();
+    expect(sparqlProjection('SELECT ?s ?o')).toEqual(['s', 'o']);
   });
 });

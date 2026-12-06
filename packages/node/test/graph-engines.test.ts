@@ -480,12 +480,15 @@ describe('createSparqlEngine — failure and shape edges', () => {
     }
   });
 
-  it('returns an empty table for a SELECT that matches nothing', async () => {
+  it('returns an empty table for a SELECT that matches nothing, with the column it projected', async () => {
     const engine = await createSparqlEngine({ data: [NT], format: 'nt' });
     try {
       const result = await engine.run('SELECT ?s WHERE { ?s <http://ex/missing> ?o }');
       expect(result.rows).toEqual([]);
-      expect(result.columns).toEqual([]);
+      // The projection names the column whether or not a row arrives. An empty result with no
+      // columns cannot say what was asked for, and `classifyEnvelope` decides EMPTY from the row
+      // count before it looks at the width, so this changes no kind.
+      expect(result.columns).toEqual(['s']);
     } finally {
       await engine.close();
     }
@@ -591,6 +594,208 @@ describe('the guard explains an unclassifiable head at the engine door', () => {
         code: 'NL2C_E_GUARD_REJECTED',
         message: expect.stringContaining('unclassified-statement'),
       });
+    } finally {
+      await engine.close();
+    }
+  });
+});
+
+// A SPARQL solution omits a variable it leaves unbound, so "the columns are the keys of the
+// first row" is a statement about row order, not about the projection. Measured before the
+// fix: `SELECT ?s ?c … OPTIONAL { ?s <http://ex/country> ?c }` returned one column named `s`,
+// and every row that *did* bind `c` lost it. The columns now come from the projection — read
+// by the same lexer the guard uses — unioned with whatever the rows actually bound.
+describe('the SPARQL column set comes from the projection, not from the first row', () => {
+  const DATA = [
+    '<http://ex/bj> <http://ex/label> "Beijing" .',
+    '<http://ex/bj> <http://ex/pop> "2154" .',
+    '<http://ex/sh> <http://ex/label> "Shanghai" .',
+    '<http://ex/sh> <http://ex/pop> "2487" .',
+    '<http://ex/cn> <http://ex/label> "China" .',
+  ];
+
+  it('keeps a projected column that no solution binds', async () => {
+    const engine = await createSparqlEngine({ data: DATA });
+    try {
+      const result = await engine.run('SELECT ?s ?c WHERE { ?s <http://ex/label> ?n OPTIONAL { ?s <http://ex/nothing> ?c } }');
+      expect(result.columns).toEqual(['s', 'c']);
+      expect(result.rows.every((row) => row['c'] === null)).toBe(true);
+      expect(result.rows.length).toBe(3);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('keeps a column that only the later solutions bind, in projection order', async () => {
+    const engine = await createSparqlEngine({ data: DATA });
+    try {
+      // `ORDER BY ?c` puts the unbound solutions first, which is the order that used to decide
+      // the column set and silently drop `c` from every row that had it.
+      const result = await engine.run(
+        'SELECT ?s ?c WHERE { ?s <http://ex/label> ?n OPTIONAL { ?s <http://ex/pop> ?c } } ORDER BY ?c',
+      );
+      expect(result.columns).toEqual(['s', 'c']);
+      expect(result.rows.map((row) => row['c'])).toEqual([null, '2154', '2487']);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('keeps an aggregate alias in the position the projection puts it', async () => {
+    const engine = await createSparqlEngine({ data: DATA });
+    try {
+      const result = await engine.run(
+        'SELECT ?s (COUNT(?n) AS ?labels) WHERE { ?s <http://ex/label> ?n } GROUP BY ?s',
+      );
+      expect(result.columns).toEqual(['s', 'labels']);
+      expect(result.rows.length).toBe(3);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('takes every bound variable for SELECT *', async () => {
+    const engine = await createSparqlEngine({ data: DATA });
+    try {
+      const result = await engine.run('SELECT * WHERE { ?s <http://ex/pop> ?o }');
+      expect([...result.columns].sort()).toEqual(['o', 's']);
+    } finally {
+      await engine.close();
+    }
+  });
+});
+
+// `store.query` returns a binding table for SELECT/ASK and a quad list for CONSTRUCT/DESCRIBE.
+// The adapter iterated every element as a binding map, so a CONSTRUCT threw
+// `TypeError: binding.keys is not a function` — a raw JavaScript error escaping the typed error
+// surface, in the one result shape the contract has a `triples` field for.
+describe('CONSTRUCT and DESCRIBE produce triples rather than a TypeError', () => {
+  const DATA = [
+    '<http://ex/bj> <http://ex/label> "Beijing" .',
+    '<http://ex/sh> <http://ex/label> "Shanghai" .',
+  ];
+
+  it('projects a CONSTRUCT as subject/predicate/object triples', async () => {
+    const engine = await createSparqlEngine({ data: DATA });
+    try {
+      const result = await engine.run('CONSTRUCT { ?s <http://ex/name> ?n } WHERE { ?s <http://ex/label> ?n }');
+      expect(result.rows).toEqual([]);
+      // Quad order is the store's, not the query's: SPARQL promises a solution sequence only
+      // for a SELECT with ORDER BY, and a CONSTRUCT is a set.
+      expect([...(result.triples ?? [])].sort()).toEqual([
+        ['http://ex/bj', 'http://ex/name', 'Beijing'],
+        ['http://ex/sh', 'http://ex/name', 'Shanghai'],
+      ]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('projects a DESCRIBE as triples about the resource', async () => {
+    const engine = await createSparqlEngine({ data: DATA });
+    try {
+      const result = await engine.run('DESCRIBE <http://ex/bj>');
+      expect(result.triples).toEqual([['http://ex/bj', 'http://ex/label', 'Beijing']]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('reports an empty CONSTRUCT as no triples rather than no columns', async () => {
+    const engine = await createSparqlEngine({ data: DATA });
+    try {
+      const result = await engine.run('CONSTRUCT { ?s <http://ex/x> ?o } WHERE { ?s <http://ex/nothing> ?o }');
+      expect(result.triples).toEqual([]);
+      expect(result.columns).toEqual([]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('hands the classifier a graph through envelopeOf', async () => {
+    const engine = await createSparqlEngine({ data: DATA });
+    try {
+      const envelope = envelopeOf(await engine.run('CONSTRUCT { ?s <http://ex/name> ?n } WHERE { ?s <http://ex/label> ?n }'));
+      expect(envelope.form).toBe('triples');
+      expect(envelope.triples?.length).toBe(2);
+      expect(envelope.rows).toEqual([]);
+    } finally {
+      await engine.close();
+    }
+  });
+});
+
+// Kuzu has no multi-label node pattern: it reads `(:City:Country)` as a union and returns a row
+// for every node of either label. Measured: 5 rows where openCypher says 0 (no node carries both
+// labels). A silently wrong answer is worse than a refusal, so the door refuses it by name.
+describe('a multi-label pattern is refused instead of answered as a union', () => {
+  it('refuses (:City:Country) and names both labels', async () => {
+    const engine = await createCypherEngine({
+      nodes: [
+        { id: 'bj', labels: ['City'], props: { name: 'Beijing' } },
+        { id: 'cn', labels: ['Country'], props: { name: 'China' } },
+      ],
+      edges: [],
+    });
+    try {
+      await expect(engine.run('MATCH (c:City:Country) RETURN c.id AS id')).rejects.toMatchObject({
+        code: 'NL2C_E_NOT_SUPPORTED',
+        message: expect.stringContaining('City'),
+      });
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('reads a backtick label as a label too', async () => {
+    const engine = await createCypherEngine({
+      nodes: [{ id: 'bj', labels: ['City'], props: {} }],
+      edges: [],
+    });
+    try {
+      await expect(engine.run('MATCH (c:`City`:`Country`) RETURN c.id AS id')).rejects.toMatchObject({
+        code: 'NL2C_E_NOT_SUPPORTED',
+      });
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('does not read a map key as a label', async () => {
+    // `{id: 'bj'}` carries a colon inside braces. That is a property key, and a check that cannot
+    // tell it from a label would refuse the most common pattern in the language.
+    const engine = await createCypherEngine({
+      nodes: [{ id: 'bj', labels: ['City'], props: { name: 'Beijing' } }],
+      edges: [],
+    });
+    try {
+      expect((await engine.run("MATCH (c:City {id: 'bj'}) RETURN c.name AS name")).rows).toEqual([
+        { name: 'Beijing' },
+      ]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('still accepts one label and a relationship type alternation', async () => {
+    const engine = await createCypherEngine({
+      nodes: [
+        { id: 'bj', labels: ['City'], props: { name: 'Beijing' } },
+        { id: 'sh', labels: ['City'], props: { name: 'Shanghai' } },
+      ],
+      edges: [
+        { from: 'bj', to: 'sh', type: 'NEAR' },
+        { from: 'bj', to: 'sh', type: 'FAR' },
+      ],
+    });
+    try {
+      expect((await engine.run('MATCH (c:City) RETURN c.id AS id')).rows.length).toBe(2);
+      // Alternation is a real union in openCypher, and Kuzu implements it as one, so it stays
+      // accepted; only a multi-*label* node pattern is refused.
+      expect((await engine.run('MATCH (a:City)-[:NEAR|FAR]->(b:City) RETURN a.id AS id')).rows).toEqual([
+        { id: 'bj' },
+        { id: 'bj' },
+      ]);
     } finally {
       await engine.close();
     }

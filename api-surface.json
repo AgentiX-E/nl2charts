@@ -573,6 +573,8 @@
     "ontologySchemaOf",
     "type CypherEngineOptions",
     "type GraphDialect",
+    "type GraphEngine",
+    "type GraphRunResult",
     "type GraphValue",
     "type GraphVerdict",
     "type SparqlEngineOptions"

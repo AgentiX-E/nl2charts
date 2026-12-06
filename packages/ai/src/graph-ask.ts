@@ -101,8 +101,17 @@ export function renderText(kind: ResultKind, envelope: ResultEnvelope): string {
       return `Chart of ${plural(envelope.rows.length, 'point')} across ${envelope.columns.join(' and ')}.`;
     case 'TABLE':
       return `Table of ${plural(envelope.rows.length, 'row')} and ${plural(envelope.columns.length, 'column')}: ${envelope.columns.join(', ')}.`;
-    case 'GRAPH':
-      return `Graph of ${plural(envelope.rows.length, 'node')} and ${plural(envelope.triples?.length ?? 0, 'edge')}.`;
+    case 'GRAPH': {
+      // A graph that arrived as triples has no rows, so counting rows would report "0 nodes and
+      // 5 edges". The subjects of those triples are the resources the query returned, which is
+      // the same thing a rows-shaped graph counts; objects are not counted because a literal is
+      // not a node.
+      const nodes =
+        envelope.rows.length > 0
+          ? envelope.rows.length
+          : new Set((envelope.triples ?? []).map((triple) => triple[0])).size;
+      return `Graph of ${plural(nodes, 'node')} and ${plural(envelope.triples?.length ?? 0, 'edge')}.`;
+    }
     case 'EMPTY':
       return 'The query ran and returned no rows.';
   }

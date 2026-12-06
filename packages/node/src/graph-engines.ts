@@ -17,10 +17,17 @@
  * reaching into a freed handle, because a caller that double-closes is a real caller.
  */
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
-import type { Engine, EngineResult } from '@agentix-e/nl2charts-core';
+import type { Engine, EngineResult, RunOptions } from '@agentix-e/nl2charts-core';
 import type { GraphSchema, OntologySchema, ResultEnvelope } from '@agentix-e/nl2charts-spec';
 import { readDriverError } from './engine-error.js';
-import { describeVerdict, inspectGraphStatement, type GraphDialect } from './statement-guard.js';
+import { cypherUnsupported } from './cypher-limits.js';
+import {
+  describeVerdict,
+  graphStatementHead,
+  inspectGraphStatement,
+  sparqlProjection,
+  type GraphDialect,
+} from './statement-guard.js';
 
 /** The dialects the guard understands; a statement is inspected against one of them. */
 export type { GraphDialect, GraphVerdict } from './statement-guard.js';
@@ -50,23 +57,37 @@ export function normalizeValue(value: unknown): GraphValue {
 }
 
 /**
+ * An engine result that may carry triples.
+ *
+ * `EngineResult` is the SQL contract — `columns` and `rows` — and a graph statement is a `run()`
+ * argument on the same port. A `CONSTRUCT` has neither: it has triples. Widening `EngineResult`
+ * itself would put a graph field on every SQL engine, so the extra shape lives in this subtype
+ * and only the graph engines return it.
+ */
+export interface GraphRunResult extends EngineResult {
+  readonly triples?: readonly (readonly [string, string, string])[];
+}
+
+/** A graph engine: an `Engine` whose result may be a triple set rather than a binding table. */
+export interface GraphEngine extends Engine {
+  run(statement: string, options?: RunOptions): Promise<GraphRunResult>;
+}
+
+/**
  * Project an engine result onto the port's `ResultEnvelope`.
  *
- * The engine speaks records — a row is an object keyed by variable — while the port contract
- * speaks tuples, a row aligned with `columns`. The translation lives in the adapter package and
- * not in `spec` so the contract keeps one shape: a graph result whose columns are unnamed (a
- * CONSTRUCT, a path) still has somewhere to put its values. Column order is the engine's, so a
- * projection cannot silently reorder a series into a table.
+ * Two shapes travel here. A binding table becomes `form: 'rows'` with one tuple per row, aligned
+ * with `columns`. A `CONSTRUCT` or `DESCRIBE` becomes `form: 'triples'` — the only shape that lets
+ * the classifier see a graph, because `classifyEnvelope` reads `triples` before it counts columns.
+ * Flattening a quad list into a three-column table would answer "a table of subject/predicate/
+ * object" to a question that asked for a graph.
  */
-export function envelopeOf(result: {
-  readonly columns: readonly string[];
-  readonly rows: readonly Readonly<Record<string, unknown>>[];
-}): ResultEnvelope {
-  return {
-    form: 'rows',
-    columns: result.columns,
-    rows: result.rows.map((row) => result.columns.map((column) => row[column])),
-  };
+export function envelopeOf(result: GraphRunResult): ResultEnvelope {
+  const rows = result.rows.map((row) => result.columns.map((column) => row[column]));
+  if (result.triples !== undefined) {
+    return { form: 'triples', columns: result.columns, rows, triples: result.triples };
+  }
+  return { form: 'rows', columns: result.columns, rows };
 }
 
 const CLOSED_CODE = 'NL2C_E_ENGINE_UNAVAILABLE';
@@ -90,14 +111,31 @@ function assertReadOnly(query: string, dialect: GraphDialect): void {
     'NL2C_E_GUARD_REJECTED',
     `refused a ${dialect} statement: ${describeVerdict(verdict)}`,
     undefined,
-    { engine: dialect },
+    // The reason travels as a field, not only inside the sentence: a caller that branches on it
+    // should not have to match prose, and the conformance corpus asserts it by name.
+    { engine: dialect, reason: verdict.reason, detail: verdict.detail },
   );
 }
+
+/** An RDF term as this adapter reads it: only the lexical value travels. */
+interface OxigraphTerm {
+  readonly value: string;
+}
+
+/** One quad, as `CONSTRUCT` and `DESCRIBE` return them. */
+interface OxigraphQuad {
+  readonly subject: OxigraphTerm;
+  readonly predicate: OxigraphTerm;
+  readonly object: OxigraphTerm;
+}
+
+/** Every shape `Store.query` returns: a boolean, a binding table, or a quad list. */
+type OxigraphResult = boolean | Iterable<Map<string, OxigraphTerm>> | Iterable<OxigraphQuad>;
 
 /** The minimal shape of an Oxigraph store this adapter uses. */
 interface OxigraphStore {
   load: (data: string, options: { format: string; base_iri?: string }) => void;
-  query: (query: string) => Iterable<Map<string, { value: string }>> | boolean;
+  query: (query: string) => OxigraphResult;
   free?: () => void;
 }
 
@@ -115,7 +153,7 @@ export interface SparqlEngineOptions {
  * by variable; ASK returns a single `ask` boolean row. A parse error is a typed
  * `NL2C_E_ENGINE_FAILED`, never a raw WASM exception.
  */
-export async function createSparqlEngine(options: SparqlEngineOptions): Promise<Engine> {
+export async function createSparqlEngine(options: SparqlEngineOptions): Promise<GraphEngine> {
   const oxigraph = (await import('oxigraph')) as unknown as { Store: new () => OxigraphStore };
   const store = new oxigraph.Store();
   const format = 'application/n-quads';
@@ -133,10 +171,10 @@ export async function createSparqlEngine(options: SparqlEngineOptions): Promise<
     id: 'sparql-oxigraph',
     dialect: 'sparql',
     streaming: false,
-    async run(query: string): Promise<EngineResult> {
+    async run(query: string): Promise<GraphRunResult> {
       if (closed) refuse('the SPARQL engine is closed');
       assertReadOnly(query, 'sparql');
-      let raw: Iterable<Map<string, { value: string }>> | boolean;
+      let raw: OxigraphResult;
       try {
         raw = store.query(query);
       } catch (error) {
@@ -148,13 +186,37 @@ export async function createSparqlEngine(options: SparqlEngineOptions): Promise<
       if (typeof raw === 'boolean') {
         return { columns: ['ask'], rows: [{ ask: raw }] };
       }
+      // The head decides the shape, not the value: an empty result is `[]` for a `SELECT` and for
+      // a `CONSTRUCT` alike, so guessing from the payload would report an empty graph as an empty
+      // table. Every branch below is reached by its own head word.
+      const head = graphStatementHead(query, 'sparql');
+      if (head === 'CONSTRUCT' || head === 'DESCRIBE') {
+        const triples = [...(raw as Iterable<OxigraphQuad>)].map(
+          (quad) => [quad.subject.value, quad.predicate.value, quad.object.value] as const,
+        );
+        return { columns: [], rows: [], triples };
+      }
+      // Columns come from the projection, then from whatever a row binds beyond it. A solution
+      // omits a variable it leaves unbound, so the first row's keys are a fact about solution
+      // order; the projection is the only place that names a column unconditionally.
+      const columns = [...(sparqlProjection(query) ?? [])];
+      const known = new Set(columns);
       const rows: Record<string, GraphValue>[] = [];
-      let columns: string[] = [];
-      for (const binding of raw) {
-        if (columns.length === 0) columns = [...binding.keys()];
+      for (const binding of raw as Iterable<Map<string, OxigraphTerm>>) {
         const row: Record<string, GraphValue> = {};
-        for (const [variable, term] of binding) row[variable] = term.value;
+        for (const [variable, term] of binding) {
+          row[variable] = term.value;
+          if (!known.has(variable)) {
+            known.add(variable);
+            columns.push(variable);
+          }
+        }
         rows.push(row);
+      }
+      for (const row of rows) {
+        for (const column of columns) {
+          if (!(column in row)) row[column] = null;
+        }
       }
       return { columns, rows };
     },
@@ -227,7 +289,7 @@ function literal(value: unknown): string {
  * `QueryResult`; reading it with the async `getAll()` is what yields rows. Values are
  * normalized so a BigInt id becomes a JSON-safe number or string.
  */
-export async function createCypherEngine(options: CypherEngineOptions): Promise<Engine> {
+export async function createCypherEngine(options: CypherEngineOptions): Promise<GraphEngine> {
   const kuzu = (await import('kuzu')) as unknown as {
     Database: new (path: string) => KuzuDatabase;
     Connection: new (database: KuzuDatabase) => KuzuConnection;
@@ -251,9 +313,16 @@ export async function createCypherEngine(options: CypherEngineOptions): Promise<
     id: 'cypher-kuzu',
     dialect: 'cypher',
     streaming: false,
-    async run(query: string): Promise<EngineResult> {
+    async run(query: string): Promise<GraphRunResult> {
       if (closed) refuse('the Cypher engine is closed');
       assertReadOnly(query, 'cypher');
+      const unsupported = cypherUnsupported(query);
+      if (unsupported !== undefined) {
+        throw toNl2ChartsError('NL2C_E_NOT_SUPPORTED', unsupported.message, undefined, {
+          engine: 'cypher',
+          construct: unsupported.construct,
+        });
+      }
       let result: KuzuQueryResult | KuzuQueryResult[];
       try {
         result = await connection.query(query);

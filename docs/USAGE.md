@@ -279,10 +279,44 @@ Four things are worth knowing before you deploy this:
    no Cypher engine does not advertise one.
 
 The engines are embedded references over a fixture: Oxigraph for SPARQL 1.1 and Kuzu for
-Cypher, both loaded with `import()` so neither reaches a browser bundle or a SQL-only
-install. They are a controlled subset of the dialects, not a conformance claim; anything
-outside the subset is a named refusal. See `docs/design-contracts.md` for the capability
-boundaries and `packages/devkit/src/graph-golden.ts` for the cases a deployment can replay.
+Cypher, both loaded with `import()` so neither reaches a browser bundle or a SQL-only install.
+
+### 9.1 What the engines execute, measured
+
+The supported subset is a table with a verdict per row, not a sentence. 95 statements run against
+the real engines in `packages/node/test/graph-conformance.test.ts`; each one carries what the
+pipeline promises for it, and the test fails if a form stops answering or starts answering when it
+is supposed to be refused.
+
+| Promise | SPARQL (Oxigraph 0.5.13) | Cypher (Kuzu 0.11.3) |
+|---|---|---|
+| Answers | 40 forms: `PREFIX`/`BASE`, `FILTER` with a comparison, `regex` or `IN`, `OPTIONAL` including a nested one, `UNION`, `MINUS`, `BIND`, `VALUES`, `GROUP BY` with `COUNT`/`SUM`/`AVG`/`GROUP_CONCAT`, `HAVING`, `ORDER BY` with `LIMIT`/`OFFSET`, `DISTINCT`/`REDUCED`, a subquery, property paths (`+`, `*`, `/`, `^`), `EXISTS`/`NOT EXISTS`, `ASK`, `CONSTRUCT`, `DESCRIBE`, `lang`, `str`, an alias expression, a typed literal, `a` | 36 forms: `MATCH` with a label or property map, directed, undirected and variable-length relationships, type alternation, `WHERE` with a comparison, `AND`/`OR`/`NOT`, `STARTS WITH`, `CONTAINS` or `IN`, `DISTINCT`, `ORDER BY` with `SKIP`/`LIMIT`, `count`/`sum`/`avg`/`min`/`max`/`collect`, implicit grouping, `WITH … WHERE`, `UNWIND`, `OPTIONAL MATCH`, `CASE`, `EXISTS { … }`, `labels()`, `label()`, string and arithmetic functions, list index and `size()` |
+| Refused at the door | 6 forms: `INSERT DATA`, `DELETE`, `CLEAR`, a write behind a `PREFIX`, a write as a second statement, an unclassifiable head | 9 forms: `CREATE`, `MERGE`, `DELETE`, `DETACH DELETE`, `SET`, `REMOVE`, `CALL`, a write as a second statement, `EXPLAIN` |
+| Typed engine error | — | 3 forms: an unknown property, `type(r)`, `properties(n)` — all `NL2C_E_ENGINE_FAILED`, with the binder's own message |
+| Refused as unsupported | — | 1 form: a multi-label node pattern, for the reason below |
+
+Three constructs answer something openCypher does not say. None of them throws, none is empty,
+and each is pinned by a test that spells out the observed value, so a future Kuzu that behaves
+differently fails the suite instead of quietly changing an answer:
+
+| Written | openCypher | Kuzu 0.11.3 |
+|---|---|---|
+| `substring("Beijing", 0, 3)` | `"Bei"` — counted from 0 | `""` — counted from 1 |
+| `id(c)` | the node's identity | `{ offset, table }` — an internal offset |
+| `RETURN r` (a relationship) | the relationship | `{ _src, _dst, _label, _id, … }` — the internal structure |
+
+A multi-label pattern is refused rather than executed. `(:City:Country)` means "carries both
+labels" — on the conformance fixture, no rows — and Kuzu answers it as a union: measured 3 rows for
+`(:Country:City)`, 2 for `(:City:Country)`, on a graph where no node carries both. A wrong row count
+with no sign of being wrong is worse than a refusal, so the adapter throws
+`NL2C_E_NOT_SUPPORTED` and names both labels. `(:A|B)` on a *relationship* is a union by
+definition and is accepted.
+
+A `CONSTRUCT` or `DESCRIBE` travels as triples rather than as a table, which is what makes
+`kind: 'GRAPH'` reachable: `envelopeOf` sets `form: 'triples'`, the classifier reads `triples`
+before it counts columns, and the text card counts the subjects as nodes. See
+`docs/design-contracts.md` for the capability boundaries and
+`packages/devkit/src/graph-golden.ts` for the cases a deployment can replay.
 
 ## 10. Presenting charts in a host
 

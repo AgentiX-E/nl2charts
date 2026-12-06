@@ -57,6 +57,20 @@ interface Token {
   readonly end: number;
 }
 
+/** One token as the lexer produces it, readable by an adapter that checks its own limits. */
+export type GraphToken = Token;
+
+/**
+ * The lexer itself.
+ *
+ * Exposed for the same reason `inspectGraphStatement` reads token classes rather than characters:
+ * a dialect adapter that needs to know whether a word is a keyword or a label must not write a
+ * second scanner and disagree with this one. `cypher-limits` is the only caller.
+ */
+export function tokenizeGraphStatement(query: string, dialect: GraphDialect): readonly GraphToken[] {
+  return tokenize(query, dialect);
+}
+
 const SPACE = /\s/;
 const NAME_START = /[A-Za-z_]/;
 const NAME_PART = /[A-Za-z0-9_]/;
@@ -320,4 +334,88 @@ export function inspectGraphStatement(query: string, dialect: GraphDialect): Gra
 /** One line explaining a refusal, used as the error's message. */
 export function describeVerdict(verdict: GraphRefusal): string {
   return verdict.detail ?? verdict.reason;
+}
+
+/**
+ * The head word of a statement, after any SPARQL prologue.
+ *
+ * The engine needs it to know which result shape to expect: Oxigraph returns a binding table
+ * for `SELECT`, a boolean for `ASK`, and a quad list for `CONSTRUCT`/`DESCRIBE` — and an empty
+ * result set is `[]` in both of the last two shapes, so the shape cannot be inferred from the
+ * value. Reading the head is the only way to tell an empty table from an empty graph.
+ */
+export function graphStatementHead(query: string, dialect: GraphDialect): string | undefined {
+  const tokens = tokenize(query, dialect);
+  const head = tokens[headIndex(tokens, dialect)];
+  return head?.kind === 'word' ? head.text.toUpperCase() : undefined;
+}
+
+/** The token after `open` that closes it, or `-1` when the text ends first. */
+function matchingParen(tokens: readonly Token[], open: number): number {
+  let depth = 0;
+  for (let index = open; index < tokens.length; index += 1) {
+    const token = tokens[index] as Token;
+    if (token.kind !== 'punct') continue;
+    if (token.text === '(') depth += 1;
+    else if (token.text === ')') {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The variables a `SELECT` projects, in the order it names them.
+ *
+ * A SPARQL solution omits a variable it leaves unbound, so the keys of the first row are a
+ * statement about solution order, not about the projection. Measured: `SELECT ?s ?c … OPTIONAL
+ * { ?s <…> ?c }` returned one column named `s`, and every row that did bind `c` lost it — the
+ * values were there and the column was not. The projection is the only place that names a column
+ * unconditionally, so it is read here, by the same lexer the guard uses.
+ *
+ * `undefined` means "no named projection": the statement is not a `SELECT`, or it projects `*`,
+ * in which case the columns can only come from the rows.
+ */
+export function sparqlProjection(query: string): readonly string[] | undefined {
+  const tokens = tokenize(query, 'sparql');
+  const head = headIndex(tokens, 'sparql');
+  const keyword = tokens[head];
+  if (keyword?.kind !== 'word' || keyword.text.toUpperCase() !== 'SELECT') return undefined;
+
+  let index = head + 1;
+  const modifier = tokens[index];
+  if (modifier?.kind === 'word') {
+    const word = modifier.text.toUpperCase();
+    if (word === 'DISTINCT' || word === 'REDUCED') index += 1;
+  }
+
+  const variables: string[] = [];
+  while (index < tokens.length) {
+    const token = tokens[index] as Token;
+    if (token.kind === 'variable') {
+      variables.push(token.text.slice(1));
+      index += 1;
+      continue;
+    }
+    if (token.kind === 'punct' && token.text === '*') return undefined;
+    if (token.kind === 'punct' && token.text === '(') {
+      const close = matchingParen(tokens, index);
+      if (close < 0) break;
+      // `( … AS ?alias )` names the column after `AS`; the variables inside the expression are
+      // inputs, not projected columns.
+      let alias: string | undefined;
+      for (let inner = index + 1; inner < close; inner += 1) {
+        const current = tokens[inner] as Token;
+        if (current.kind !== 'word' || current.text.toUpperCase() !== 'AS') continue;
+        const next = tokens[inner + 1];
+        if (next?.kind === 'variable') alias = next.text.slice(1);
+      }
+      if (alias !== undefined) variables.push(alias);
+      index = close + 1;
+      continue;
+    }
+    break;
+  }
+  return variables.length > 0 ? variables : undefined;
 }

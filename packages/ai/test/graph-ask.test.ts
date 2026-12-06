@@ -145,6 +145,21 @@ describe('renderText — a text card for every kind', () => {
     expect(renderText('GRAPH', envelope)).toBe('Graph of 1 node and 2 edges.');
   });
 
+  it('counts the subjects of a triples-only graph as its nodes', () => {
+    // A CONSTRUCT arrives as triples with no rows; counting rows reported "0 nodes and 5 edges",
+    // which is a graph with edges and no endpoints.
+    const envelope: ResultEnvelope = {
+      form: 'triples',
+      columns: [],
+      rows: [],
+      triples: [
+        ['http://ex/bj', 'http://ex/name', 'Beijing'],
+        ['http://ex/sh', 'http://ex/name', 'Shanghai'],
+      ],
+    };
+    expect(renderText('GRAPH', envelope)).toBe('Graph of 2 nodes and 2 edges.');
+  });
+
   it('counts no edges when the envelope carries entities only', () => {
     const envelope: ResultEnvelope = { form: 'graph', columns: ['n'], rows: [['City']], entities: ['City'] };
     expect(renderText('GRAPH', envelope)).toBe('Graph of 1 node and 0 edges.');

@@ -102,13 +102,19 @@ Where each capability is shipped, in this repository:
 | CAP-3 presentation | `packages/ai/src/graph-ask.ts`, `packages/spec/src/graph.ts` | the answer's kind is read from the observed envelope; `SERIES`/`GRAPH` render an image, the other four kinds a text card |
 | CAP-4 QA | `packages/ai/src/graph-ask.ts` (`createGraphAsk`) and `packages/mcp/src/graph-tools.ts` (`ask_sparql`, `ask_cypher`) | one `ask()`, one answer shape; the tools are listed only for the languages a registered port actually speaks |
 | goldens | `packages/devkit/src/graph-golden.ts` | eight cases with a canonical FNV-1a fingerprint, including two negative controls (an empty result and an out-of-domain question) |
+| conformance | `packages/node/test/graph-conformance.test.ts` | 95 statements with a verdict each — 76 answers, 15 door refusals, 3 typed engine errors, 1 unsupported — run against the real engines, plus a sentinel read that proves no refusal changed the store |
 
-One hundred and seventy tests cover these modules (39 engine, 32 generator, 41
-`ask()`, 24 tool, 21 golden, 11 contract, 2 process-exit), and every graph module
-is at **100% of all four coverage dimensions**. The subpaths exist so a
-deployment that only writes SQL ships neither a parser nor a driver: `spec`
-holds the contract, `node` holds the engines, `ai` holds generation and
-orchestration, and no top-level package was added for graph query at all.
+Two hundred and forty-seven tests cover these modules (60 engine, 45 statement
+guard, 10 conformance, 2 process-exit, 32 generator, 42 `ask()`, 24 tool, 21
+golden, 11 contract), and every graph module is at **100% of all four coverage
+dimensions**. The conformance table is the part that answers "is this a subset of
+the dialect or a claim about it": 40 SPARQL forms and 36 Cypher forms answer, 15
+are refused at the door, 3 raise a typed engine error and one is unsupported.
+
+The subpaths exist so a deployment that only writes SQL ships neither a parser nor
+a driver: `spec` holds the contract, `node` holds the engines, `ai` holds
+generation and orchestration, and no top-level package was added for graph query
+at all.
 
 The five-layer pipeline:
 

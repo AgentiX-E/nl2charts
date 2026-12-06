@@ -234,6 +234,37 @@ writes nothing and is accepted, `MATCH …; CREATE …` is refused on its second
 statement — which keeps the multi-result-set release path reachable instead of
 leaving it as dead code standing behind the SIGSEGV fix above.
 
+### Two result shapes, and a subset that is measured
+
+A graph statement does not always produce a binding table. `SELECT` does; `ASK` produces a
+boolean; `CONSTRUCT` and `DESCRIBE` produce quads. The adapter treated every element as a
+binding map, so a `CONSTRUCT` threw `TypeError: binding.keys is not a function` — a raw
+JavaScript error escaping the typed error surface, in the one shape the envelope's `triples`
+field exists for. And because an empty result is `[]` for a `SELECT` and for a `CONSTRUCT`
+alike, the shape cannot be inferred from the payload: `graphStatementHead` reads the head word
+and each branch below it is reached by its own head.
+
+The column set has the same problem in the other direction. A SPARQL solution omits a variable
+it leaves unbound, so "the keys of the first row" is a fact about solution order: measured, a
+`SELECT ?s ?c … OPTIONAL { … }` returned one column named `s` and dropped `c` from every row
+that bound it. Columns now come from `sparqlProjection` — read by the same lexer the guard uses
+— unioned with whatever the rows bind, and a projected variable no row binds is a `null` cell
+rather than an absent column.
+
+What the subset *is* stopped being a sentence. `packages/node/test/graph-conformance.test.ts`
+runs 95 statements against the real engines with a verdict per statement — answers (76), refused
+at the door (15), typed engine error (3), unsupported by this adapter (1) — and a sentinel read
+afterwards proves the store is unchanged by every refusal. Two rows of that corpus are the
+reason it exists: `CONSTRUCT` threw, and a multi-label pattern answers. `(:City:Country)` is an
+intersection in openCypher and a union in Kuzu — 3 and 2 rows for the two label orders on a graph
+where no node carries both — so it is refused with `NL2C_E_NOT_SUPPORTED` instead of answered.
+
+Three differences this engine has cannot be refused, because they are syntax the language
+shares: `substring` counts from 1 where openCypher counts from 0, `id(n)` returns an internal
+offset, and a bare relationship projects the engine's struct. None throws and none is empty, so
+each is pinned by a test that spells out the observed value: a difference that is documented but
+never re-measured is a rumour.
+
 ## Evaluation
 
 Three harnesses, each with a control that must fail if the harness is wrong:
