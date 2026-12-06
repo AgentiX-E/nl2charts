@@ -1,0 +1,315 @@
+/**
+ * L5 orchestration: one `ask()` entry point over generate → execute → classify → render.
+ *
+ * The five layers are transparent to a caller. What is not transparent is how the answer
+ * was reached, so the `Answer` carries `evidence` naming the generator rule, the rule that
+ * classified the result, the kind the generator *declared* and the kind the result was
+ * *observed* to be. Those last two are kept apart because agreement between them is a fact
+ * about this answer, not a property of the design: a declared SERIES that executes to one
+ * boolean cell is answered as a boolean and the disagreement stays on the record.
+ *
+ * Three decisions are load-bearing:
+ *
+ * 1. **A refusal is an answer.** An unsupported question, an empty result, a port that is
+ *    not a port — each returns `status: 'REJECTED'` with a code from the closed set. A tool
+ *    that threw would make every caller wrap the same try/catch, and the difference between
+ *    "no rows" and "did not understand" would be lost in prose.
+ * 2. **The kind is observed, never declared.** Classification reads the envelope. `EMPTY` is
+ *    decided before any column arithmetic, so a two-column result with no rows is a refusal
+ *    rather than an empty chart.
+ * 3. **Rendering is a port, not a dependency.** `ai` may not import `chart` (the presentation
+ *    stack is not part of a pure-logic package), so an image is drawn only when the host
+ *    injects a renderer. Without one the answer is still complete: the text card is what
+ *    every kind gets, and the image is the optional second form.
+ */
+import { isImageKind, isNl2ChartsError, portShapeProblems } from '@agentix-e/nl2charts-spec';
+import type {
+  AnswerEvidence,
+  Classification,
+  ErrorCode,
+  GraphAnswer,
+  GraphAnswerRefused,
+  GraphDbPort,
+  GraphPlan,
+  GraphSchema,
+  OntologyDbPort,
+  OntologySchema,
+  ResultEnvelope,
+  ResultKind,
+} from '@agentix-e/nl2charts-spec';
+import { generateCypherPlan, generateSparqlPlan } from './graph-generate.js';
+
+/** The ceiling on rows an answer may return when the host names none. */
+const DEFAULT_MAX_ROWS = 1000;
+
+/**
+ * Classify an executed result.
+ *
+ * Order is the contract: the wire form first, then triples, then entities, then emptiness,
+ * then shape. `no-columns` precedes any width arithmetic so a malformed envelope is an
+ * empty answer rather than a table of nothing, and a single boolean cell is a BOOLEAN even
+ * though its shape is indistinguishable from a SCALAR — the value decides, not the width.
+ */
+export function classifyEnvelope(envelope: ResultEnvelope): Classification {
+  if (envelope.form === 'boolean') return { kind: 'BOOLEAN', rule: 'boolean-form' };
+  if (envelope.triples !== undefined && envelope.triples.length > 0) return { kind: 'GRAPH', rule: 'graph-triples' };
+  if (envelope.rows.length === 0 && envelope.entities !== undefined && envelope.entities.length > 0) {
+    return { kind: 'GRAPH', rule: 'graph-entities' };
+  }
+  if (envelope.rows.length === 0) return { kind: 'EMPTY', rule: 'empty-rows' };
+  if (envelope.columns.length === 0) return { kind: 'EMPTY', rule: 'no-columns' };
+  if (envelope.rows.length === 1 && envelope.columns.length === 1) {
+    const booleanCell = envelope.rows.some((row) => typeof row[0] === 'boolean');
+    return booleanCell ? { kind: 'BOOLEAN', rule: 'boolean-cell' } : { kind: 'SCALAR', rule: 'scalar-cell' };
+  }
+  if (envelope.columns.length === 2) return { kind: 'SERIES', rule: 'series-two-columns' };
+  if (envelope.columns.length > 2) return { kind: 'TABLE', rule: 'table-multi-column' };
+  return { kind: 'TABLE', rule: 'table-single-column' };
+}
+
+/** `3 rows`, `1 row` — a count is read by a person, so the noun agrees with it. */
+function plural(count: number, noun: string): string {
+  return `${count} ${count === 1 ? noun : `${noun}s`}`;
+}
+
+/**
+ * The number as a reader should see it: an integer stays an integer, a decimal keeps three
+ * places, and a `bigint` becomes digits rather than throwing (the classic way a graph answer
+ * dies is a count that arrived as `BigInt` and met `JSON.stringify`).
+ */
+function formatScalar(value: unknown): string {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(3)));
+  }
+  if (typeof value === 'bigint') return value.toString();
+  if (typeof value === 'string') return value;
+  return 'unknown';
+}
+
+/**
+ * The text card for every kind. This is the part of an answer that always exists: a SERIES
+ * with no renderer still tells the reader how many points came back and over which columns.
+ */
+export function renderText(kind: ResultKind, envelope: ResultEnvelope): string {
+  const cells = envelope.rows.map((row) => row[0]);
+  switch (kind) {
+    case 'BOOLEAN':
+      return cells[0] ? 'The answer is yes.' : 'The answer is no.';
+    case 'SCALAR':
+      return `The answer is ${formatScalar(cells[0])}.`;
+    case 'SERIES':
+      return `Chart of ${plural(envelope.rows.length, 'point')} across ${envelope.columns.join(' and ')}.`;
+    case 'TABLE':
+      return `Table of ${plural(envelope.rows.length, 'row')} and ${plural(envelope.columns.length, 'column')}: ${envelope.columns.join(', ')}.`;
+    case 'GRAPH':
+      return `Graph of ${plural(envelope.rows.length, 'node')} and ${plural(envelope.triples?.length ?? 0, 'edge')}.`;
+    case 'EMPTY':
+      return 'The query ran and returned no rows.';
+  }
+}
+
+/** A host-supplied image step. Returning nothing is allowed: not every SERIES is drawable. */
+export interface GraphRenderer {
+  render(kind: ResultKind, envelope: ResultEnvelope): string | undefined;
+}
+
+export interface GraphAskOptions {
+  /** The backends this deployment may reach. Only an allow-list: a port carries no privilege. */
+  readonly ports: readonly (GraphDbPort | OntologyDbPort)[];
+  /** Row ceiling for the returned answer. Defaults to 1000. */
+  readonly maxRows?: number;
+  readonly render?: GraphRenderer;
+}
+
+export interface GraphAskRequest {
+  /** Which port to use. Required only when more than one is registered. */
+  readonly backend?: string;
+}
+
+export interface GraphAsk {
+  ask(question: string, request?: GraphAskRequest): Promise<GraphAnswer>;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** A refusal, built in one place so every rejected answer is shaped the same way. */
+function refuse(
+  question: string,
+  backend: string,
+  errorCode: ErrorCode,
+  text: string,
+  reached: { query?: string; kind?: ResultKind; evidence?: Partial<AnswerEvidence> } = {},
+): GraphAnswerRefused {
+  return {
+    status: 'REJECTED',
+    question,
+    backend,
+    errorCode,
+    text,
+    ...(reached.query === undefined ? {} : { query: reached.query }),
+    ...(reached.kind === undefined ? {} : { kind: reached.kind }),
+    evidence: { question, backend, ...reached.evidence },
+  };
+}
+
+/** Which port to run against, or a refusal naming the ones that exist. */
+function selectPort(
+  ports: readonly (GraphDbPort | OntologyDbPort)[],
+  backend: string | undefined,
+  question: string,
+): GraphDbPort | OntologyDbPort | GraphAnswerRefused {
+  const available = ports.map((candidate) => candidate.name).join(', ');
+  if (backend === undefined) {
+    // One port needs no name; two ports with no name would be a coin flip, and a coin flip is
+    // how two deployments end up disagreeing about the same question.
+    if (ports.length === 1) return ports[0] as GraphDbPort | OntologyDbPort;
+    return refuse(question, '', 'NL2C_E_INVALID_INPUT', `name a backend: this deployment has ${available || 'none'}`);
+  }
+  const match = ports.find((candidate) => candidate.name === backend);
+  if (match === undefined) {
+    return refuse(question, backend, 'NL2C_E_INVALID_INPUT', `no backend named ${backend}; available: ${available}`);
+  }
+  return match;
+}
+
+function isRefused(value: unknown): value is GraphAnswerRefused {
+  return typeof value === 'object' && value !== null && 'status' in value && value.status === 'REJECTED';
+}
+
+/** Whether a port returned something an envelope can be read from at all. */
+function envelopeProblems(value: unknown): readonly string[] {
+  if (typeof value !== 'object' || value === null) return ['envelope is not an object'];
+  const record = value as Partial<ResultEnvelope>;
+  const problems: string[] = [];
+  if (!Array.isArray(record.columns)) problems.push('columns');
+  if (!Array.isArray(record.rows)) problems.push('rows');
+  return problems;
+}
+
+/** The plan for a port, chosen by the executor the port exposes. */
+function planFor(port: GraphDbPort | OntologyDbPort, question: string): GraphPlan {
+  return typeof (port as GraphDbPort).cypher === 'function'
+    ? generateCypherPlan(question, port.schema as GraphSchema)
+    : generateSparqlPlan(question, (port as OntologyDbPort).schema as OntologySchema);
+}
+
+/**
+ * Build the single entry point.
+ *
+ * `ask()` never throws: a generator that cannot place the question, an engine that fails, a
+ * port that is not a port and an envelope that is not an envelope all come back as refusals
+ * with codes from the closed set, which is what lets an MCP tool return a result instead of
+ * an error response.
+ */
+export function createGraphAsk(options: GraphAskOptions): GraphAsk {
+  const maxRows = options.maxRows ?? DEFAULT_MAX_ROWS;
+  return {
+    async ask(question, request = {}) {
+      const chosen = selectPort(options.ports, request.backend, question);
+      if (isRefused(chosen)) return chosen;
+      const backend = chosen.name;
+
+      // The boundary allow-list, first gate: a port that is not exactly
+      // `{ name, schema, one executor }` is refused before any statement exists.
+      const portProblems = portShapeProblems(chosen);
+      if (portProblems.length > 0) {
+        return refuse(
+          question,
+          backend,
+          'NL2C_E_CONTRACT_VIOLATION',
+          `the ${backend} port is not a graph port: ${portProblems.join(', ')}`,
+        );
+      }
+
+      let plan: GraphPlan;
+      try {
+        plan = planFor(chosen, question);
+      } catch (error) {
+        // A question the vocabulary cannot place is this capability's normal negative outcome,
+        // so it is reported as such rather than as a failure of the deployment. Anything else
+        // thrown while reading the schema is the caller's mistake — the schema is their data.
+        const unsupported = isNl2ChartsError(error) && error.code === 'NL2C_E_NOT_SUPPORTED';
+        return refuse(
+          question,
+          backend,
+          unsupported ? 'NL2C_E_UNSUPPORTED_QUESTION' : 'NL2C_E_INVALID_INPUT',
+          messageOf(error),
+        );
+      }
+
+      let envelope: ResultEnvelope;
+      try {
+        envelope = await (typeof (chosen as GraphDbPort).cypher === 'function'
+          ? (chosen as GraphDbPort).cypher(plan.query)
+          : (chosen as OntologyDbPort).sparql(plan.query));
+      } catch (error) {
+        // The reader must be able to tell "the engine timed out" from "the question is out of
+        // scope": the engine's own code is carried through when it has one.
+        return refuse(
+          question,
+          backend,
+          isNl2ChartsError(error) ? error.code : 'NL2C_E_ENGINE_FAILED',
+          messageOf(error),
+          { query: plan.query },
+        );
+      }
+
+      const malformed = envelopeProblems(envelope);
+      if (malformed.length > 0) {
+        return refuse(
+          question,
+          backend,
+          'NL2C_E_CONTRACT_VIOLATION',
+          `the ${backend} port returned no usable envelope: ${malformed.join(', ')}`,
+          { query: plan.query },
+        );
+      }
+
+      // Classify what came back, before the row cap: a cap that fired first would turn a
+      // truncated table into a series and a truncated series into a chart of the cap.
+      const observed = classifyEnvelope(envelope);
+      const capped = envelope.rows.length > maxRows ? { ...envelope, rows: envelope.rows.slice(0, maxRows) } : envelope;
+      const text = renderText(observed.kind, capped);
+      const evidence: AnswerEvidence = {
+        question,
+        backend,
+        query: plan.query,
+        intent: plan.intent,
+        // The rule id *is* the intent in this generator; naming both keeps a reading of the
+        // evidence self-describing when a future generator separates them.
+        generatorRule: plan.intent,
+        classifyRule: observed.rule,
+        declaredKind: plan.expectedKind,
+        kindFromObservation: observed.kind,
+        rowCount: capped.rows.length,
+        truncated: capped.rows.length < envelope.rows.length,
+        ...(envelope.sidecar === undefined ? {} : { sidecar: envelope.sidecar }),
+      };
+
+      if (observed.kind === 'EMPTY') {
+        return refuse(question, backend, 'NL2C_E_EMPTY_RESULT', text, {
+          query: plan.query,
+          kind: 'EMPTY',
+          evidence,
+        });
+      }
+
+      // The image is drawn only for an image kind and only when the host can draw it. The
+      // renderer sees the capped envelope, so what it draws is what the reader is told about.
+      const image = isImageKind(observed.kind) ? options.render?.render(observed.kind, capped) : undefined;
+
+      return {
+        status: 'OK',
+        question,
+        backend,
+        query: plan.query,
+        kind: observed.kind,
+        text,
+        evidence,
+        ...(image === undefined ? {} : { image }),
+      };
+    },
+  };
+}

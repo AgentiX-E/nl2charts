@@ -29,6 +29,25 @@ export const ERROR_CODES = [
   'NL2C_E_LLM_TRUNCATED',
   'NL2C_E_CONTRACT_VIOLATION',
   'NL2C_E_NOT_SUPPORTED',
+  /**
+   * The statement ran and returned nothing.
+   *
+   * A separate code because the repair is different in kind from `NL2C_E_NOT_SUPPORTED`: an
+   * unsupported question needs a better vocabulary, an empty result needs a look at the data.
+   * Reporting an empty result as an answer would turn "the query matched nothing" into "the
+   * answer is nothing", which is the failure mode the graph pipeline's negative controls exist
+   * to catch.
+   */
+  'NL2C_E_EMPTY_RESULT',
+  /**
+   * The question is outside the capability domain — no vocabulary in the schema names it.
+   *
+   * The generator throws `NL2C_E_NOT_SUPPORTED`; a caller that answers end to end reports this
+   * code instead, because from outside the pipeline "the generator had no rule" and "the
+   * question asked for something this deployment cannot do" are the same fact, and a client
+   * branching on it should not have to know which layer refused.
+   */
+  'NL2C_E_UNSUPPORTED_QUESTION',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

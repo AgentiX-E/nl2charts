@@ -1,0 +1,216 @@
+/**
+ * Frozen contract for the graph-query input side (SPARQL / OWL / Cypher).
+ *
+ * This module is the bottom of the import graph, like the rest of `spec`: it holds
+ * value objects and port shapes only and names no backend. Its one import is the
+ * error-code union next door, so a refusal cannot be spelled with a string the closed
+ * set does not contain. A generator, a local reference engine and a remote adapter all
+ * agree on these types, so an answer produced by one backend is shaped like an answer
+ * produced by another.
+ *
+ * The contract is intentionally conservative. A lexically safe query is not a
+ * semantically safe one; the port carries no privilege, and the four security gates
+ * (boundary allow-list, lexical guard, execution constraints, presentation numeric
+ * gate) are the layers that keep a read-only promise. Nothing here rewrites a query.
+ */
+import type { ErrorCode } from './errors.js';
+
+/**
+ * The closed set of result shapes a graph query can produce.
+ *
+ * The kind is decided from the *observed* execution result, not from the generator's
+ * declared `expectedKind`: a declared TABLE that executes to zero rows is an EMPTY
+ * refusal, never a fabricated table. SERIES and GRAPH render an image; the other four
+ * render a text card.
+ */
+export const RESULT_KINDS = ['BOOLEAN', 'GRAPH', 'SCALAR', 'SERIES', 'TABLE', 'EMPTY'] as const;
+export type ResultKind = (typeof RESULT_KINDS)[number];
+
+/** Whether a kind renders a real image (`SERIES`/`GRAPH`) rather than a text card. */
+export function isImageKind(kind: ResultKind): boolean {
+  return kind === 'SERIES' || kind === 'GRAPH';
+}
+
+/** The fixed semirings a graph-algebra executor may evaluate over. */
+export const FIXED_SEMIRINGS = ['LOR_LAND', 'MIN_PLUS', 'PLUS_TIMES'] as const;
+export type FixedSemiring = (typeof FIXED_SEMIRINGS)[number];
+
+/**
+ * A semiring as a pure value object: `(zero, one, mul, add)`. `mul` distributes over
+ * `add`, `zero` annihilates `mul` and `one` is neutral for it. Kept as values rather
+ * than methods so a semiring is data a caller can register and a test can compare.
+ */
+export interface Semiring<T> {
+  readonly name: string;
+  readonly zero: T;
+  readonly one: T;
+  readonly mul: (left: T, right: T) => T;
+  readonly add: (left: T, right: T) => T;
+}
+
+/** A property of a graph schema. `numeric` marks the measures a generator may aggregate. */
+export interface SchemaProperty {
+  readonly name: string;
+  readonly numeric: boolean;
+  readonly aliases?: readonly string[];
+}
+
+/** The vocabulary a Cypher generator may use. Nothing outside it may be emitted. */
+export interface GraphSchema {
+  readonly name: string;
+  readonly labels: readonly string[];
+  readonly relationshipTypes: readonly string[];
+  readonly properties: readonly SchemaProperty[];
+}
+
+/** The vocabulary a SPARQL generator may use: classes, predicates and entities. */
+export interface OntologySchema {
+  readonly name: string;
+  readonly classes: readonly string[];
+  readonly predicates: readonly SchemaProperty[];
+}
+
+/** A generated Cypher query plus the intent and the kind the generator expects to observe. */
+export interface CypherPlan {
+  readonly dialect: 'cypher';
+  readonly query: string;
+  readonly intent: string;
+  readonly expectedKind: ResultKind;
+  readonly slots: Readonly<Record<string, string>>;
+}
+
+/** A generated SPARQL query plus the intent and the kind the generator expects to observe. */
+export interface SparqlPlan {
+  readonly dialect: 'sparql';
+  readonly query: string;
+  readonly intent: string;
+  readonly expectedKind: ResultKind;
+  readonly slots: Readonly<Record<string, string>>;
+}
+
+/** Either plan; the dialect discriminates which port executes it. */
+export type GraphPlan = CypherPlan | SparqlPlan;
+
+/**
+ * The normalized result envelope every backend must produce.
+ *
+ * `form` names the wire shape a decoder read (e.g. `rows`, `records`, `graph`); the
+ * rest is the common projection. `sidecar` carries routing and generation metadata off
+ * the top level so a decoder never has to pollute the rows to report how it read them.
+ */
+export interface ResultEnvelope {
+  readonly form: string;
+  readonly columns: readonly string[];
+  readonly rows: readonly (readonly unknown[])[];
+  readonly entities?: readonly string[];
+  readonly triples?: readonly (readonly [string, string, string])[];
+  readonly stats?: Readonly<Record<string, number>>;
+  readonly sidecar?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * The engine a graph answer is executed against.
+ *
+ * Exactly the members the pipeline reads, so a controlled-subset executor, an embedded
+ * engine and a remote adapter are interchangeable. A port carries no privilege of its
+ * own; a read-only account, a row cap and a timeout live at the execution boundary.
+ */
+export interface GraphDbPort {
+  readonly name: string;
+  readonly schema: GraphSchema;
+  cypher(query: string): Promise<ResultEnvelope>;
+}
+
+/** The ontology port: the SPARQL counterpart of {@link GraphDbPort}. */
+export interface OntologyDbPort {
+  readonly name: string;
+  readonly schema: OntologySchema;
+  sparql(query: string): Promise<ResultEnvelope>;
+}
+
+/** A named decision rule that produced a classification, so a reading can be replayed. */
+export interface Classification {
+  readonly kind: ResultKind;
+  readonly rule: string;
+}
+
+/** The two terminal states of an answer. A refusal is an answer, not an exception. */
+export const ANSWER_STATUSES = ['OK', 'REJECTED'] as const;
+export type AnswerStatus = (typeof ANSWER_STATUSES)[number];
+
+/**
+ * Evidence attached to every answer, so a reading can be replayed rather than trusted.
+ *
+ * `declaredKind` and `kindFromObservation` are kept apart on purpose: the generator
+ * declares what it expects, the classification reads what came back, and an answer whose
+ * two kinds disagree is the one case where the pipeline did not do what it said. Collapsing
+ * them into one field would make that disagreement unrepresentable.
+ *
+ * Everything a refusal never reached is optional: a question the generator refused has no
+ * query, no rule and no row count, and a required field filled with `''` would be a
+ * statement about an execution that never happened.
+ */
+export interface AnswerEvidence {
+  readonly question: string;
+  readonly backend: string;
+  readonly query?: string;
+  readonly intent?: string;
+  readonly generatorRule?: string;
+  readonly classifyRule?: string;
+  readonly declaredKind?: ResultKind;
+  readonly kindFromObservation?: ResultKind;
+  readonly rowCount?: number;
+  readonly truncated?: boolean;
+  readonly sidecar?: Readonly<Record<string, unknown>>;
+}
+
+/** The part of an answer both states share: what was asked, where, and what it reads as. */
+export interface GraphAnswerBase {
+  readonly question: string;
+  readonly backend: string;
+  readonly text: string;
+  readonly evidence: AnswerEvidence;
+}
+
+/** An executed answer. `kind` here is the observed kind, never the declared one. */
+export interface GraphAnswerOk extends GraphAnswerBase {
+  readonly status: 'OK';
+  readonly query: string;
+  readonly kind: ResultKind;
+  readonly image?: string;
+}
+
+/**
+ * A named refusal. `kind` is present only when the result was observed to be empty — the
+ * one refusal the pipeline made after executing, and therefore the only one it has a
+ * shape to report.
+ */
+export interface GraphAnswerRefused extends GraphAnswerBase {
+  readonly status: 'REJECTED';
+  readonly errorCode: ErrorCode;
+  readonly query?: string;
+  readonly kind?: ResultKind;
+}
+
+/**
+ * The single value `ask()` returns: a union of answered and refused, so a caller that
+ * reads `kind` has already proven the answer was executed.
+ */
+export type GraphAnswer = GraphAnswerOk | GraphAnswerRefused;
+
+/**
+ * The port shape guard: a port must be exactly `{ name, schema, cypher }` or
+ * `{ name, schema, sparql }`. Returning the missing members lets a caller refuse a
+ * malformed port with a named code instead of failing on `undefined.query`.
+ */
+export function portShapeProblems(port: unknown): readonly string[] {
+  if (typeof port !== 'object' || port === null) return ['port is not an object'];
+  const record = port as Record<string, unknown>;
+  const problems: string[] = [];
+  if (typeof record['name'] !== 'string' || record['name'].length === 0) problems.push('name');
+  if (typeof record['schema'] !== 'object' || record['schema'] === null) problems.push('schema');
+  const hasCypher = typeof record['cypher'] === 'function';
+  const hasSparql = typeof record['sparql'] === 'function';
+  if (hasCypher === hasSparql) problems.push('exactly one of cypher/sparql');
+  return problems;
+}

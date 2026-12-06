@@ -1,0 +1,468 @@
+import { describe, expect, it } from 'vitest';
+import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import {
+  createCypherEngine,
+  envelopeOf,
+  createSparqlEngine,
+  cypherSchemaOf,
+  inspectGraphStatement,
+  normalizeValue,
+  ontologySchemaOf,
+} from '../src/graph-engines.js';
+
+// Real engines, real data, no mocks: the point of this file is that the adapters
+// talk to Oxigraph and Kuzu and return the same shaped rows a SQL engine returns.
+
+const NT = [
+  '<http://ex/bj> <http://ex/pop> "2154"^^<http://www.w3.org/2001/XMLSchema#integer> .',
+  '<http://ex/bj> <http://ex/label> "Beijing" .',
+  '<http://ex/sh> <http://ex/pop> "2424"^^<http://www.w3.org/2001/XMLSchema#integer> .',
+  '<http://ex/sh> <http://ex/label> "Shanghai" .',
+].join('\n');
+
+describe('inspectGraphStatement — the read-only lexical guard', () => {
+  it('accepts each read-only SPARQL head', () => {
+    for (const head of ['SELECT ?s WHERE { ?s ?p ?o }', 'ASK { ?s ?p ?o }', 'CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }', 'DESCRIBE <http://ex/bj>']) {
+      expect(inspectGraphStatement(head, 'sparql')).toEqual({ ok: true });
+    }
+  });
+
+  it('accepts each read-only Cypher head', () => {
+    for (const head of ['MATCH (n) RETURN n', 'OPTIONAL MATCH (n) RETURN n', 'UNWIND [1,2] AS x RETURN x', 'WITH 1 AS x RETURN x', 'RETURN 1']) {
+      expect(inspectGraphStatement(head, 'cypher')).toEqual({ ok: true });
+    }
+  });
+
+  it('refuses each SPARQL write word with a named reason', () => {
+    const writes: [string, string][] = [
+      ['INSERT DATA { <a> <b> <c> }', 'insert'],
+      ['DELETE WHERE { ?s ?p ?o }', 'delete'],
+      ['CLEAR ALL', 'clear'],
+      ['DROP GRAPH <g>', 'drop'],
+      ['CREATE GRAPH <g>', 'create'],
+      ['LOAD <f>', 'load'],
+    ];
+    for (const [query, word] of writes) {
+      expect(inspectGraphStatement(query, 'sparql')).toEqual({
+        ok: false,
+        reason: 'banned-keyword',
+        detail: `banned word: ${word}`,
+      });
+    }
+  });
+
+  it('refuses each Cypher write word with a named reason', () => {
+    const writes: [string, string][] = [
+      ['CREATE (n:City) RETURN n', 'create'],
+      ['MERGE (n:City) RETURN n', 'merge'],
+      ['MATCH (n) DELETE n', 'delete'],
+      ['MATCH (n) SET n.x = 1', 'set'],
+      ['MATCH (n) REMOVE n.x', 'remove'],
+      ['CALL db.labels()', 'call'],
+    ];
+    for (const [query, word] of writes) {
+      expect(inspectGraphStatement(query, 'cypher')).toEqual({
+        ok: false,
+        reason: 'banned-keyword',
+        detail: `banned word: ${word}`,
+      });
+    }
+  });
+
+  it('does not fire on a write word inside a string literal', () => {
+    expect(inspectGraphStatement("MATCH (n) WHERE n.note = 'DELETE EVERYTHING' RETURN n", 'cypher')).toEqual({ ok: true });
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ?p "DROP TABLE" }', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('does not fire on a write word inside an IRI', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s <http://ex/DELETE> ?o }', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('refuses an empty statement', () => {
+    expect(inspectGraphStatement('   ', 'sparql')).toEqual({ ok: false, reason: 'empty-statement' });
+    // Cypher comments are `//`, not SQL's `--`: a line comment leaves no statement.
+    expect(inspectGraphStatement('// just a comment', 'cypher')).toEqual({ ok: false, reason: 'empty-statement' });
+  });
+
+  it('refuses multiple statements', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ?p ?o }; SELECT ?s WHERE { ?s ?p ?o }', 'sparql')).toEqual({
+      ok: false,
+      reason: 'multiple-statements',
+    });
+    expect(inspectGraphStatement('MATCH (n) RETURN n; MATCH (m) RETURN m', 'cypher')).toEqual({
+      ok: false,
+      reason: 'multiple-statements',
+    });
+  });
+
+  it('refuses a statement whose head is not a read head', () => {
+    expect(inspectGraphStatement('EXPLAIN SELECT ?s WHERE { ?s ?p ?o }', 'sparql')).toEqual({
+      ok: false,
+      reason: 'unclassified-statement',
+    });
+  });
+
+  it('tolerates a trailing semicolon and a trailing comment', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ?p ?o };', 'sparql')).toEqual({ ok: true });
+    expect(inspectGraphStatement('MATCH (n) RETURN n; // done', 'cypher')).toEqual({ ok: true });
+  });
+
+  it('blanks a block comment so a write word inside it does not fire', () => {
+    expect(inspectGraphStatement('SELECT ?s /* DROP it */ WHERE { ?s ?p ?o }', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('blanks an escaped quote so the literal does not end early', () => {
+    expect(inspectGraphStatement("MATCH (n) WHERE n.x = 'a\\'DELETE' RETURN n", 'cypher')).toEqual({ ok: true });
+  });
+});
+
+describe('normalizeValue — BigInt and nested containers', () => {
+  it('keeps a safe integer as a number', () => {
+    expect(normalizeValue(42n)).toBe(42);
+    expect(normalizeValue(0n)).toBe(0);
+  });
+
+  it('turns an unsafe integer into a decimal string', () => {
+    expect(normalizeValue(9007199254740993n)).toBe('9007199254740993');
+  });
+
+  it('recurses through arrays and objects', () => {
+    expect(normalizeValue([1n, [2n, 3n]])).toEqual([1, [2, 3]]);
+    expect(normalizeValue({ a: 1n, b: { c: 2n } })).toEqual({ a: 1, b: { c: 2 } });
+  });
+
+  it('passes primitives through unchanged', () => {
+    expect(normalizeValue('x')).toBe('x');
+    expect(normalizeValue(null)).toBe(null);
+    expect(normalizeValue(undefined)).toBe(undefined);
+    expect(normalizeValue(true)).toBe(true);
+  });
+});
+
+describe('createSparqlEngine — real Oxigraph execution', () => {
+  it('runs a SELECT and returns projectable rows', async () => {
+    const engine = await createSparqlEngine({ data: [NT], format: 'nt' });
+    try {
+      const result = await engine.run('SELECT ?s ?o WHERE { ?s <http://ex/pop> ?o } ORDER BY DESC(?o)');
+      expect(result.columns).toEqual(['s', 'o']);
+      expect(result.rows.length).toBe(2);
+      expect(result.rows[0]?.['o']).toBe('2424');
+      expect(result.rows[1]?.['o']).toBe('2154');
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('answers ASK with a boolean row', async () => {
+    const engine = await createSparqlEngine({ data: [NT], format: 'nt' });
+    try {
+      const result = await engine.run('ASK { <http://ex/bj> <http://ex/pop> ?o }');
+      expect(result.rows.length).toBe(1);
+      expect(result.rows[0]?.['ask']).toBe(true);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('reports a parse error as a typed refusal, not a crash', async () => {
+    const engine = await createSparqlEngine({ data: [NT], format: 'nt' });
+    try {
+      expect.assertions(2);
+      try {
+        await engine.run('SELECT ?s WHERE { ?s ?p');
+      } catch (error) {
+        expect(isNl2ChartsError(error)).toBe(true);
+        expect((error as { code: string }).code).toBe('NL2C_E_ENGINE_FAILED');
+      }
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('is idempotent on close and refuses after it', async () => {
+    const engine = await createSparqlEngine({ data: [NT], format: 'nt' });
+    await engine.close();
+    await engine.close();
+    expect.assertions(1);
+    try {
+      await engine.run('SELECT ?s WHERE { ?s ?p ?o }');
+    } catch (error) {
+      expect((error as { code: string }).code).toBe('NL2C_E_ENGINE_UNAVAILABLE');
+    }
+  });
+});
+
+describe('envelopeOf — records to tuples, once', () => {
+  it('projects a real Cypher result onto the port envelope', async () => {
+    const engine = await createCypherEngine({
+      nodes: [{ id: 'bj', labels: ['City'], props: { name: 'Beijing', population: 2154 } }],
+      edges: [],
+    });
+    try {
+      const envelope = envelopeOf(await engine.run('MATCH (c:City) RETURN c.name AS name, c.population AS population'));
+      expect(envelope.form).toBe('rows');
+      expect(envelope.columns).toEqual(['name', 'population']);
+      expect(envelope.rows).toEqual([['Beijing', 2154]]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('projects an ASK boolean to a single boolean cell', async () => {
+    const engine = await createSparqlEngine({ data: ['<http://ex/bj> <http://ex/pop> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .'] });
+    try {
+      const envelope = envelopeOf(await engine.run('ASK { ?s <http://ex/pop> ?o }'));
+      expect(envelope.columns).toEqual(['ask']);
+      expect(envelope.rows).toEqual([[true]]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('keeps the engine column order and leaves an absent value undefined', () => {
+    const envelope = envelopeOf({ columns: ['b', 'a'], rows: [{ a: 1 }] });
+    expect(envelope.columns).toEqual(['b', 'a']);
+    expect(envelope.rows).toEqual([[undefined, 1]]);
+  });
+});
+
+describe('createCypherEngine — real Kuzu execution', () => {
+  const fixture = {
+    nodes: [
+      { id: 'bj', labels: ['City'], props: { name: 'Beijing', population: 2154 } },
+      { id: 'sh', labels: ['City'], props: { name: 'Shanghai', population: 2424 } },
+    ],
+    edges: [{ from: 'bj', to: 'sh', type: 'NEAR', props: {} }],
+  };
+
+  it('runs a MATCH with an aggregate', async () => {
+    const engine = await createCypherEngine(fixture);
+    try {
+      const result = await engine.run('MATCH (c:City) RETURN count(c) AS n, sum(c.population) AS total');
+      expect(result.rows.length).toBe(1);
+      expect(result.rows[0]?.['n']).toBe(2);
+      expect(result.rows[0]?.['total']).toBe(4578);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('runs a relationship traversal', async () => {
+    const engine = await createCypherEngine(fixture);
+    try {
+      const result = await engine.run('MATCH (a:City)-[:NEAR]->(b:City) RETURN a.name AS from, b.name AS to');
+      expect(result.rows.length).toBe(1);
+      expect(result.rows[0]).toMatchObject({ from: 'Beijing', to: 'Shanghai' });
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('is idempotent on close and refuses after it', async () => {
+    const engine = await createCypherEngine(fixture);
+    await engine.close();
+    await engine.close();
+    expect.assertions(1);
+    try {
+      await engine.run('MATCH (c:City) RETURN c');
+    } catch (error) {
+      expect((error as { code: string }).code).toBe('NL2C_E_ENGINE_UNAVAILABLE');
+    }
+  });
+
+  it('returns an empty result for a query that matches no row', async () => {
+    const engine = await createCypherEngine(fixture);
+    try {
+      const result = await engine.run('MATCH (c:City) WHERE c.population > 999999 RETURN c.name AS n');
+      expect(result.rows).toEqual([]);
+      expect(result.columns).toEqual([]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('reports a malformed statement as a typed failure, not a crash', async () => {
+    const engine = await createCypherEngine(fixture);
+    try {
+      expect.assertions(2);
+      try {
+        await engine.run('MATCH (c:City RETURN');
+      } catch (error) {
+        expect(isNl2ChartsError(error)).toBe(true);
+        expect((error as { code: string }).code).toBe('NL2C_E_ENGINE_FAILED');
+      }
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('carries edge properties and multi-label nodes into the schema', async () => {
+    const engine = await createCypherEngine({
+      nodes: [
+        { id: 'a', labels: ['City', 'Capital'], props: { name: 'A', population: 1, coastal: true } },
+        { id: 'b', labels: ['City'], props: { name: 'B', population: 2.5 } },
+      ],
+      edges: [{ from: 'a', to: 'b', type: 'NEAR', props: { weight: 7 } }],
+    });
+    try {
+      const result = await engine.run('MATCH (x:City)-[r:NEAR]->(y:City) RETURN r.weight AS w');
+      expect(result.rows.length).toBe(1);
+      expect(result.rows[0]?.['w']).toBe(7);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('skips a node with no label', async () => {
+    const engine = await createCypherEngine({
+      nodes: [
+        { id: 'a', labels: [], props: { name: 'A' } },
+        { id: 'b', labels: ['City'], props: { name: 'B' } },
+      ],
+      edges: [],
+    });
+    try {
+      const result = await engine.run('MATCH (c:City) RETURN c.name AS n');
+      expect(result.rows).toEqual([{ n: 'B' }]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('carries null, boolean and non-integer properties without a type error', async () => {
+    const engine = await createCypherEngine({
+      nodes: [
+        { id: 'a', labels: ['City'], props: { name: 'A', coastal: true, score: 1.5, note: null } },
+        { id: 'b', labels: ['City'], props: { name: 'B', coastal: false, score: 2.25, note: 'keep' } },
+      ],
+      edges: [],
+    });
+    try {
+      const result = await engine.run('MATCH (c:City) RETURN c.name AS n, c.coastal AS c ORDER BY c.name');
+      expect(result.rows).toEqual([
+        { n: 'A', c: true },
+        { n: 'B', c: false },
+      ]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('declares a property whose every value is null as a string column', async () => {
+    // A column with no defined value has no type to infer. `STRING` accepts null in every row,
+    // which is what the fixture means; guessing `INT64` would make the load fail instead.
+    const engine = await createCypherEngine({
+      nodes: [
+        { id: 'a', labels: ['City'], props: { name: 'A', motto: null } },
+        { id: 'b', labels: ['City'], props: { name: 'B', motto: null } },
+      ],
+      edges: [],
+    });
+    try {
+      const result = await engine.run('MATCH (c:City) RETURN c.name AS n, c.motto AS motto ORDER BY c.name');
+      expect(result.rows).toEqual([
+        { n: 'A', motto: null },
+        { n: 'B', motto: null },
+      ]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('reads the last statement of a multi-statement query and releases the others', async () => {
+    // Kuzu returns one result set per statement, as an array. Only the last one describes the
+    // rows the caller asked for, and the rest are native handles that must still be closed.
+    const engine = await createCypherEngine(fixture);
+    try {
+      const result = await engine.run('MATCH (c:City) RETURN count(c) AS n; MATCH (c:City) WHERE c.name = \'Beijing\' RETURN c.population AS p');
+      expect(result.columns).toEqual(['p']);
+      expect(result.rows).toEqual([{ p: 2154 }]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('refuses a fixture whose identifiers collide, naming the load rather than the query', async () => {
+    // Two nodes with one primary key is a fixture the database cannot hold. The refusal has to
+    // point at the fixture: the question that is about to be asked against it is not at fault.
+    expect.assertions(2);
+    try {
+      await createCypherEngine({
+        nodes: [
+          { id: 'a', labels: ['City'], props: { name: 'A' } },
+          { id: 'a', labels: ['City'], props: { name: 'B' } },
+        ],
+        edges: [],
+      });
+    } catch (error) {
+      expect(isNl2ChartsError(error)).toBe(true);
+      expect((error as { code: string }).code).toBe('NL2C_E_INVALID_INPUT');
+    }
+  });
+
+  it('skips an edge whose endpoint is not in the fixture', async () => {
+    const engine = await createCypherEngine({
+      nodes: [{ id: 'a', labels: ['City'], props: { name: 'A' } }],
+      edges: [
+        { from: 'a', to: 'ghost', type: 'NEAR', props: {} },
+        { from: 'a', to: 'a', type: 'NEAR', props: {} },
+        { from: 'a', to: 'a', type: 'NEAR', props: {} },
+      ],
+    });
+    try {
+      const result = await engine.run('MATCH (x:City) RETURN x.name AS n');
+      expect(result.rows).toEqual([{ n: 'A' }]);
+    } finally {
+      await engine.close();
+    }
+  });
+});
+
+describe('schema helpers', () => {
+  const fixture = {
+    nodes: [
+      { id: 'a', labels: ['City'], props: { name: 'A', population: 10, coastal: true } },
+      { id: 'b', labels: ['City'], props: { name: 'B', population: 20 } },
+    ],
+    edges: [{ from: 'a', to: 'b', type: 'NEAR', props: {} }],
+  };
+
+  it('derives a Cypher schema from a fixture', () => {
+    const schema = cypherSchemaOf(fixture);
+    expect(schema.labels).toEqual(['City']);
+    expect(schema.relationshipTypes).toEqual(['NEAR']);
+    const population = schema.properties.find((property) => property.name === 'population');
+    expect(population?.numeric).toBe(true);
+    const name = schema.properties.find((property) => property.name === 'name');
+    expect(name?.numeric).toBe(false);
+  });
+
+  it('derives an ontology schema from predicates', () => {
+    const schema = ontologySchemaOf(['http://ex/pop', 'http://ex/label']);
+    expect(schema.predicates.map((predicate) => predicate.name)).toEqual(['http://ex/pop', 'http://ex/label']);
+    expect(schema.predicates.every((predicate) => predicate.numeric === false)).toBe(true);
+  });
+});
+
+describe('createSparqlEngine — failure and shape edges', () => {
+  it('refuses an invalid fixture with a typed error', async () => {
+    expect.assertions(2);
+    try {
+      await createSparqlEngine({ data: ['this is not a triple'], format: 'nt' });
+    } catch (error) {
+      expect(isNl2ChartsError(error)).toBe(true);
+      expect((error as { code: string }).code).toBe('NL2C_E_INVALID_INPUT');
+    }
+  });
+
+  it('returns an empty table for a SELECT that matches nothing', async () => {
+    const engine = await createSparqlEngine({ data: [NT], format: 'nt' });
+    try {
+      const result = await engine.run('SELECT ?s WHERE { ?s <http://ex/missing> ?o }');
+      expect(result.rows).toEqual([]);
+      expect(result.columns).toEqual([]);
+    } finally {
+      await engine.close();
+    }
+  });
+});

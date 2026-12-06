@@ -86,3 +86,6 @@ export type { DomainReaderOptions, DomainRunner, ReadDomain } from './domain.js'
 export { CLAUSE_WORDS, codeOnly, definesOwnName, enclosedBy, ignoredRegions, readIdentifier, regionAt, skipSpace, tableRefs } from './sql-lex.js';
 export type { Region, RegionKind, TableRef } from './sql-lex.js';
 export type { NullOrderGuard } from './null-order.js';
+export { classifyEnvelope, createGraphAsk, renderText } from './graph-ask.js';
+export type { GraphAsk, GraphAskOptions, GraphAskRequest, GraphRenderer } from './graph-ask.js';
+export { generateCypherPlan, generateSparqlPlan } from './graph-generate.js';

@@ -3,3 +3,8 @@ packages:
 
 onlyBuiltDependencies:
   - esbuild
+  # kuzu ships prebuilt native binaries but assembles its JS entry (index.mjs) from an
+  # `install` script. pnpm skips lifecycle scripts by default, so without this line a
+  # clean CI install leaves `kuzu` unimportable while a developer machine that ran the
+  # script passes — exactly the local-pass/CI-fail drift this repository forbids.
+  - kuzu

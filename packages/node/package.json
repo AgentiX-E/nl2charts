@@ -30,6 +30,11 @@
       "types": "./dist/sqlite.d.ts",
       "import": "./dist/sqlite.js",
       "require": "./dist/sqlite.cjs"
+    },
+    "./graph": {
+      "types": "./dist/graph-engines.d.ts",
+      "import": "./dist/graph-engines.js",
+      "require": "./dist/graph-engines.cjs"
     }
   },
   "files": [
@@ -37,14 +42,16 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsup src/index.ts src/duckdb.ts src/cache.ts src/sqlite.ts --format esm,cjs --dts --clean"
+    "build": "tsup src/index.ts src/duckdb.ts src/cache.ts src/sqlite.ts src/graph-engines.ts --format esm,cjs --dts --clean"
   },
   "dependencies": {
     "@agentix-e/nl2charts-core": "workspace:*",
     "@agentix-e/nl2charts-spec": "workspace:*",
     "@duckdb/node-api": "1.5.6-r.1",
     "mysql2": "3.24.6",
-    "pg": "8.13.1"
+    "pg": "8.13.1",
+    "oxigraph": "0.5.13",
+    "kuzu": "0.11.3"
   },
   "devDependencies": {
     "@types/pg": "8.11.10"

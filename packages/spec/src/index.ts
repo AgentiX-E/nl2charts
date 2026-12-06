@@ -18,3 +18,31 @@ export { ERROR_CODES, Nl2ChartsError, isNl2ChartsError, toNl2ChartsError } from 
 export type { ErrorCode, ErrorDetail } from './errors.js';
 export { chartIrJsonSchema } from './jsonschema.js';
 export type { SpanEvent } from './span.js';
+export {
+  ANSWER_STATUSES,
+  FIXED_SEMIRINGS,
+  RESULT_KINDS,
+  isImageKind,
+  portShapeProblems,
+} from './graph.js';
+export type {
+  AnswerEvidence,
+  AnswerStatus,
+  Classification,
+  CypherPlan,
+  FixedSemiring,
+  GraphAnswer,
+  GraphAnswerBase,
+  GraphAnswerOk,
+  GraphAnswerRefused,
+  GraphDbPort,
+  GraphPlan,
+  GraphSchema,
+  OntologyDbPort,
+  OntologySchema,
+  ResultEnvelope,
+  ResultKind,
+  SchemaProperty,
+  Semiring,
+  SparqlPlan,
+} from './graph.js';

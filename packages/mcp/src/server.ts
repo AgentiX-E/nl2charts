@@ -5,6 +5,8 @@ import { encodeMessage } from './jsonrpc.js';
 import { ASK_TOOL, askQuestion } from './ask.js';
 import type { AskOptions } from './ask.js';
 import { SEMANTIC_TOOLS, explainMetric, runQueryMetric } from './semantic.js';
+import { askGraph, graphToolsFor } from './graph-tools.js';
+import type { GraphToolOptions } from './graph-tools.js';
 import type { ToolFailure } from './semantic.js';
 
 export interface ToolDefinition {
@@ -26,6 +28,15 @@ export interface McpServerOptions {
    * list is built from the same value that dispatches the call so the two cannot disagree.
    */
   readonly ask?: AskOptions;
+  /**
+   * The graph backends this deployment may reach, when it has any.
+   *
+   * Absent means the server offers no graph tool — a server with no SPARQL endpoint must not
+   * advertise `ask_sparql`. Present means the two tools are listed per the languages the
+   * ports actually speak: `ask_sparql` needs a port with `sparql`, `ask_cypher` a port with
+   * `cypher`, and the list is built from the same value that dispatches the call.
+   */
+  readonly graph?: GraphToolOptions;
 }
 
 const BASE_TOOLS: readonly ToolDefinition[] = [
@@ -56,8 +67,11 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
  * same `options` the dispatcher reads, which is the property a second array would lose.
  */
 export function toolsFor(options: McpServerOptions): readonly ToolDefinition[] {
-  if (options.ask === undefined) return BASE_TOOLS;
-  return [BASE_TOOLS[0] as ToolDefinition, ASK_TOOL, ...BASE_TOOLS.slice(1)];
+  const tools: ToolDefinition[] = [BASE_TOOLS[0] as ToolDefinition];
+  if (options.ask !== undefined) tools.push(ASK_TOOL);
+  tools.push(...BASE_TOOLS.slice(1));
+  if (options.graph !== undefined) tools.push(...graphToolsFor(options.graph.ports));
+  return tools;
 }
 
 /** A tool error becomes a JSON-RPC error, never a thrown exception. */
@@ -110,6 +124,14 @@ export function createMcpServer(options: McpServerOptions): {
     }
     if (toolName === 'explain_metric') {
       const payload = explainMetric(args);
+      if (isFailure(payload)) return failureResponse(id, payload);
+      return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }], isError: false } };
+    }
+    if (toolName === 'ask_sparql' || toolName === 'ask_cypher') {
+      // Unreachable while the list is built from `options`, and checked anyway: a client may
+      // call a tool it never listed, and this reads better than `unknown tool`.
+      if (options.graph === undefined) return errorResponse(id, -32602, `${toolName} requires a registered graph backend`);
+      const payload = await askGraph(options.graph, args, toolName === 'ask_sparql' ? 'sparql' : 'cypher');
       if (isFailure(payload)) return failureResponse(id, payload);
       return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }], isError: false } };
     }

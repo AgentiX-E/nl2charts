@@ -8,3 +8,18 @@ export { judgeOfficial, judgeOfficialResult, judgeStrict, judgeStrictResult, res
 export type { MatchReason, SqlResultSet, Tuple } from './judge.js';
 export { majorityResult } from './vote.js';
 export type { Majority } from './vote.js';
+export {
+  GRAPH_GOLDEN_CASES,
+  GRAPH_GOLDEN_FIXTURE,
+  formatGoldenReport,
+  goldenProblems,
+  graphGoldenHash,
+  runGraphGolden,
+} from './graph-golden.js';
+export type {
+  GraphGoldenCase,
+  GraphGoldenDialect,
+  GraphGoldenExpectation,
+  GraphGoldenPorts,
+  GraphGoldenReading,
+} from './graph-golden.js';

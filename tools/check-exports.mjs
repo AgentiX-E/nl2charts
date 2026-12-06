@@ -29,11 +29,13 @@ import { assertBuilt } from './stale-build.mjs';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
 const SNAPSHOT = join(ROOT, 'api-surface.json');
-const PACKAGES = ['spec', 'core', 'ai', 'node', 'chart', 'mcp', 'studio', 'devkit'];
+const PACKAGES = ['spec', 'core', 'ai', 'node', 'chart', 'mcp', 'studio', 'devkit', 'openui'];
 const SUBPATHS = {
+  spec: { present: 'present.d.ts' },
   core: { guard: 'guard.d.ts', normalize: 'normalize.d.ts', negotiate: 'negotiate.d.ts', semantic: 'semantic/index.d.ts' },
-  ai: { linking: 'linking.d.ts', llm: 'provider.d.ts' },
-  node: { duckdb: 'duckdb.d.ts', cache: 'cache.d.ts' },
+  ai: { linking: 'linking.d.ts', llm: 'provider.d.ts', graph: 'graph.d.ts' },
+  node: { duckdb: 'duckdb.d.ts', cache: 'cache.d.ts', graph: 'graph-engines.d.ts' },
+  openui: { react: 'react.d.ts' },
 };
 
 export function extractExports(dts) {
