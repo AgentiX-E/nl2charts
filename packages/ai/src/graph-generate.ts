@@ -38,18 +38,20 @@ function labelNamed(question: string, schema: GraphSchema): string | undefined {
  *
  * "cities" must reach the label "City" or a generator that reads its vocabulary from
  * the schema would refuse the most ordinary question. The match is a whole word (or its
- * `+s` / `+es` / `y→ies` plural), never a substring, so "capability" does not match "cap".
+ * `+s` / `+es` / `y→ies` plural), never a substring.
+ *
+ * The whole-word rule is not decoration: until round 288 the first line of this function was
+ * `lower.includes(word)`, which made "velocity" name the label `City` (v-e-l-o-**city**),
+ * "capability" name `Cap`, and "popular" name the predicate `population`. Each of those produced
+ * a confident query about a different question than the one asked — no refusal, no empty result,
+ * nothing a status could notice. A generator whose vocabulary test is a substring test answers
+ * questions it did not understand and says so nowhere.
  */
 function namesWord(question: string, word: string): boolean {
-  const lower = question.toLowerCase();
-  if (lower.includes(word.toLowerCase())) return true;
-  const stem = word.toLowerCase();
-  const plural = stem.endsWith('y') ? `${stem.slice(0, -1)}ies` : `${stem}s`;
-  const esForm = `${stem}es`;
-  return (
-    new RegExp(`\\b${escapeRegExp(plural)}\\b`, 'u').test(lower) ||
-    new RegExp(`\\b${escapeRegExp(esForm)}\\b`, 'u').test(lower)
-  );
+  const lower = word.toLowerCase();
+  const plural = lower.endsWith('y') ? `${lower.slice(0, -1)}ies` : `${lower}s`;
+  const forms = [lower, plural, `${lower}es`];
+  return new RegExp(`\\b(?:${forms.map(escapeRegExp).join('|')})\\b`, 'u').test(question.toLowerCase());
 }
 
 /** The measures a schema offers. A table needs two; a series needs one. */
@@ -59,9 +61,8 @@ function measuresOf(schema: GraphSchema): readonly SchemaProperty[] {
 
 /** The numeric property a question names, or the first numeric one. */
 function numericNamed(question: string, schema: GraphSchema): string | undefined {
-  const lower = question.toLowerCase();
   const numeric = schema.properties.filter((property) => property.numeric);
-  return numeric.find((property) => lower.includes(property.name.toLowerCase()))?.name ?? numeric[0]?.name;
+  return numeric.find((property) => namesWord(question, property.name))?.name ?? numeric[0]?.name;
 }
 
 function escapeRegExp(text: string): string {
@@ -212,7 +213,11 @@ interface SparqlRule {
 
 const SPARQL_RULES: readonly SparqlRule[] = [
   {
-    id: 'ASK_CAPITAL',
+    // Named for what it does: it asks whether any triple carries the named predicate. The
+    // original name (`ASK_CAPITAL`) described the one question it was written for, which is how
+    // a rule ends up looking narrower than it is — and how a golden set ends up with a case for a
+    // rule that no longer exists.
+    id: 'ASK_PREDICATE',
     matches: (question) => ASK_WORDS.test(question),
     build: (question, schema) => {
       const predicate = propertyNamed(question, schema) ?? refuse(question, schema, 'predicate');
@@ -253,6 +258,19 @@ const SPARQL_RULES: readonly SparqlRule[] = [
 ];
 
 /**
+ * The local name of an IRI: what follows the last `/` or `#`.
+ *
+ * A schema may spell a predicate as a full IRI or as a bare local name, and both are legitimate:
+ * `http://ex/population` and `http://example.org/onto#population` are the same word to a reader.
+ * Splitting on `/` alone left `onto#population` as the word to look for, so a vocabulary using
+ * the fragment form was unnameable — every question about it refused.
+ */
+function localName(predicate: string): string {
+  const cut = Math.max(predicate.lastIndexOf('/'), predicate.lastIndexOf('#'));
+  return cut === -1 ? predicate : predicate.slice(cut + 1);
+}
+
+/**
  * The predicate a question names, or none.
  *
  * A generator that reads its vocabulary from the schema must refuse a question that
@@ -262,10 +280,10 @@ const SPARQL_RULES: readonly SparqlRule[] = [
  * (`population` for `http://ex/population`) so an IRI is not required in the question.
  */
 function propertyNamed(question: string, schema: OntologySchema): string | undefined {
-  return schema.predicates.find((predicate) => {
-    const local = predicate.name.includes('/') ? predicate.name.slice(predicate.name.lastIndexOf('/') + 1) : predicate.name;
-    return namesWord(question, local) || namesWord(question, predicate.name);
-  })?.name;
+  // One call, not two. The second used to search the question for the whole IRI, which no
+  // question contains when the name has a `/` and which is the same search as the first when it
+  // does not — a branch that could never change an answer.
+  return schema.predicates.find((predicate) => namesWord(question, localName(predicate.name)))?.name;
 }
 
 /**
@@ -283,4 +301,21 @@ export function generateSparqlPlan(question: string, schema: OntologySchema): Sp
     expectedKind: built.kind,
     slots: built.slots,
   };
+}
+
+/** The dialects a generator rule list belongs to. */
+export type GraphGenerationDialect = 'cypher' | 'sparql';
+
+/**
+ * The intent ids a generator can emit for a dialect, in the order it tries them.
+ *
+ * This exists for one question that coverage cannot answer: *is every rule asked?* A rule is a
+ * predicate over questions, and a rule that no question ever reaches is invisible to a line, a
+ * branch and a function count — it looks exactly like a rule that works. Round 287 shipped a
+ * catch-all that declared `GRAPH` while observing `TABLE` on every call it ever received, and it
+ * received none from the golden set. The gate in `devkit` reads this list and requires a case per
+ * entry, so adding a rule without a case is a red build rather than a claim nobody tested.
+ */
+export function graphGeneratorRules(dialect: GraphGenerationDialect): readonly string[] {
+  return (dialect === 'cypher' ? CYPHER_RULES : SPARQL_RULES).map((rule) => rule.id);
 }

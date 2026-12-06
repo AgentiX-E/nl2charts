@@ -156,7 +156,11 @@ export interface SparqlEngineOptions {
 export async function createSparqlEngine(options: SparqlEngineOptions): Promise<GraphEngine> {
   const oxigraph = (await import('oxigraph')) as unknown as { Store: new () => OxigraphStore };
   const store = new oxigraph.Store();
-  const format = 'application/n-quads';
+  // The declared format is the parser the caller asked for, not a hint. It used to be ignored —
+  // every store loaded as N-Quads, which parses N-Triples and quads alike — so a fixture that
+  // named a graph loaded as a named graph even when the caller said `nt`, and a caller relying on
+  // the stricter parser to reject a malformed fixture was relying on nothing.
+  const format = options.format === 'nt' ? 'application/n-triples' : 'application/n-quads';
   try {
     store.load(options.data.join('\n'), { format, base_iri: 'http://ex/' });
   } catch (error) {

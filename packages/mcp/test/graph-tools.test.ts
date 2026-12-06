@@ -18,9 +18,12 @@ const FIXTURE = {
   edges: [{ from: 'bj', to: 'sh', type: 'NEAR', props: {} }],
 };
 
+// The predicate is spelled the way the questions ask for it. It used to be `pop`, and the two
+// questions below said "population" — they matched because the generator searched for `pop` inside
+// `population`, which is the same rule that read "velocity" as the label `City` (round 288).
 const TRIPLES = [
-  '<http://ex/bj> <http://ex/pop> "2154"^^<http://www.w3.org/2001/XMLSchema#integer> .',
-  '<http://ex/sh> <http://ex/pop> "2424"^^<http://www.w3.org/2001/XMLSchema#integer> .',
+  '<http://ex/bj> <http://ex/population> "2154"^^<http://www.w3.org/2001/XMLSchema#integer> .',
+  '<http://ex/sh> <http://ex/population> "2424"^^<http://www.w3.org/2001/XMLSchema#integer> .',
 ];
 
 let graph: Engine;
@@ -35,7 +38,7 @@ beforeAll(async () => {
   triples = await createSparqlEngine({ data: TRIPLES });
   sparql = {
     name: 'oxigraph',
-    schema: ontologySchemaOf(['http://ex/pop'], 'geo'),
+    schema: ontologySchemaOf(['http://ex/population'], 'geo'),
     sparql: async (query: string) => envelopeOf(await triples.run(query)),
   };
   sqlEngine = await createSqliteEngine({ path: ':memory:', readOnly: false });

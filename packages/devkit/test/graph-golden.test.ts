@@ -6,6 +6,7 @@ import {
   goldenProblems,
   graphGoldenHash,
   runGraphGolden,
+  uncoveredRules,
 } from '../src/graph-golden.js';
 import type { GraphGoldenCase, GraphGoldenReading } from '../src/graph-golden.js';
 
@@ -36,6 +37,17 @@ const ENTITY_TUPLES = [
 ];
 
 const RECORDED: Readonly<Record<string, ResultEnvelope>> = {
+  'is there population data for cities?': { form: 'rows', columns: ['ask'], rows: [[true]] },
+  'show population of each city': {
+    form: 'rows',
+    columns: ['s', 'o'],
+    rows: [
+      ['http://ex/bj', '2154'],
+      ['http://ex/sh', '2487'],
+      ['http://ex/sz', '1756'],
+      ['http://ex/cd', '2094'],
+    ],
+  },
   cities: { form: 'rows', columns: ['label', 'name', 'population'], rows: ENTITY_TUPLES },
   'show each city population': { form: 'rows', columns: ['category', 'value'], rows: CITY_TUPLES },
   'list city name, population and area': { form: 'rows', columns: ['name', 'population', 'area'], rows: CITY_MEASURES },
@@ -70,12 +82,9 @@ function portFor(golden: GraphGoldenCase): GraphDbPort | OntologyDbPort | undefi
       schema: {
         name: 'geo',
         classes: ['City'],
-        predicates: [
-          { name: 'http://ex/pop', numeric: false },
-          { name: 'http://ex/population', numeric: false },
-        ],
+        predicates: [{ name: 'http://ex/population', numeric: false }],
       },
-      sparql: async () => ({ form: 'rows', columns: ['count'], rows: [[4]] }),
+      sparql: async () => RECORDED[golden.question] ?? { form: 'rows', columns: ['count'], rows: [[4]] },
     };
   }
   return cypherPort('kuzu', RECORDED[golden.question] ?? EMPTY_ENVELOPE);
@@ -126,11 +135,44 @@ describe('GRAPH_GOLDEN_CASES — the set itself', () => {
   });
 });
 
+// Coverage percentages cannot see a rule that no question ever reaches: an unreachable rule is a
+// line that never runs, and a rule that runs for every question looks identical to one that runs
+// for the right ones. Round 287 shipped a catch-all whose declaration disagreed with its own
+// observation on every call it received, and it received none — 9,261 green tests, four coverage
+// dimensions at 99.59% or better, and a rule nobody had asked.
+describe('uncoveredRules — every generator rule must be asked by at least one case', () => {
+  it('finds no uncovered rule in the shipped set', () => {
+    expect(uncoveredRules()).toEqual([]);
+  });
+
+  it('names a rule whose only case was removed', () => {
+    const without = GRAPH_GOLDEN_CASES.filter((golden) => golden.id !== 'cypher-boolean-relation');
+    expect(uncoveredRules(without)).toEqual([{ dialect: 'cypher', rule: 'ASK_RELATIONSHIP' }]);
+  });
+
+  it('names every rule of a dialect that lost all of its cases, in the order the generator tries them', () => {
+    const cypherOnly = GRAPH_GOLDEN_CASES.filter((golden) => golden.dialect === 'cypher');
+    expect(uncoveredRules(cypherOnly)).toEqual([
+      { dialect: 'sparql', rule: 'ASK_PREDICATE' },
+      { dialect: 'sparql', rule: 'COUNT_CLASS' },
+      { dialect: 'sparql', rule: 'PROPERTY_QUERY' },
+    ]);
+  });
+
+  it('counts a case that reached a rule and was refused for an empty result as coverage', () => {
+    // The empty control never answers, but it did generate a plan through SERIES_SINGLE_MEASURE.
+    // A gate that counted only answered cases would demand a second case for a rule that is
+    // already exercised, which is how a gate teaches people to add cases nobody reads.
+    const withoutSeriesAnswer = GRAPH_GOLDEN_CASES.filter((golden) => golden.id !== 'cypher-series-population');
+    expect(uncoveredRules(withoutSeriesAnswer)).toEqual([]);
+  });
+});
+
 describe('runGraphGolden — the shipped expectations are what the pipeline produces', () => {
   it('matches every case when the readings come from the fixture corpus', async () => {
     const readings = await runGraphGolden(portFor);
     expect(goldenProblems(readings)).toEqual([]);
-    expect(formatGoldenReport(readings, [])).toBe('graph golden: 9/9 cases match');
+    expect(formatGoldenReport(readings, [])).toBe('graph golden: 11/11 cases match');
   });
 
   it('reads each case through the dialect its port speaks', async () => {
@@ -142,7 +184,10 @@ describe('runGraphGolden — the shipped expectations are what the pipeline prod
   it('skips the cases a single-language deployment cannot run', async () => {
     const onlyCypher = [cypherPort('kuzu', RECORDED['how many cities are there?'] as ResultEnvelope)];
     const readings = await runGraphGolden(onlyCypher);
-    expect(readings.at(-1)).toEqual({ id: 'sparql-scalar-count', status: 'SKIPPED' });
+    const skipped = readings.filter((reading) => reading.status === 'SKIPPED');
+    expect(skipped.map((reading) => reading.id)).toEqual(
+      GRAPH_GOLDEN_CASES.filter((golden) => golden.dialect === 'sparql').map((golden) => golden.id),
+    );
     expect(goldenProblems(readings)).toContain('sparql-scalar-count: no sparql port registered');
   });
 });
@@ -156,6 +201,7 @@ describe('goldenProblems — drift is reported with the case that drifted', () =
         {
           id: 'cypher-series-population',
           status: 'OK',
+          intent: 'SERIES_SINGLE_MEASURE',
           kind: 'TABLE',
           text: 'Chart of 4 points across category and value.',
           query: 'MATCH (n:City) RETURN n.category AS category, n.population AS value',
@@ -173,7 +219,15 @@ describe('goldenProblems — drift is reported with the case that drifted', () =
 
   it('names an error-code drift', () => {
     const problems = goldenProblems(
-      [{ id: 'cypher-empty-refusal', status: 'REJECTED', kind: 'EMPTY', errorCode: 'NL2C_E_NOT_SUPPORTED' }],
+      [
+        {
+          id: 'cypher-empty-refusal',
+          status: 'REJECTED',
+          intent: 'SERIES_SINGLE_MEASURE',
+          kind: 'EMPTY',
+          errorCode: 'NL2C_E_NOT_SUPPORTED',
+        },
+      ],
       one('cypher-empty-refusal'),
     );
     expect(problems).toEqual(['cypher-empty-refusal: errorCode expected NL2C_E_EMPTY_RESULT, got NL2C_E_NOT_SUPPORTED']);
@@ -181,22 +235,71 @@ describe('goldenProblems — drift is reported with the case that drifted', () =
 
   it('names a text drift with both strings', () => {
     const problems = goldenProblems(
-      [{ id: 'cypher-scalar-count', status: 'OK', kind: 'SCALAR', text: 'The answer is 5.', query: 'MATCH (n:City) RETURN count(n) AS count' }],
+      [
+        {
+          id: 'cypher-scalar-count',
+          status: 'OK',
+          intent: 'COUNT_CLASS',
+          kind: 'SCALAR',
+          text: 'The answer is 5.',
+          query: 'MATCH (n:City) RETURN count(n) AS count',
+        },
+      ],
       one('cypher-scalar-count'),
     );
     expect(problems).toEqual(['cypher-scalar-count: text expected "The answer is 4.", got "The answer is 5."']);
   });
 
+  it('names the rule that actually answered, when it is not the rule the case pins', () => {
+    // The case still passes status, kind, text and query; only the rule differs. That is exactly
+    // how a case silently stops testing what it was written for — a rule reordered above it takes
+    // the question, the expectation still holds, and the rule it was written for is never tried.
+    const problems = goldenProblems(
+      [
+        {
+          id: 'cypher-scalar-count',
+          status: 'OK',
+          kind: 'SCALAR',
+          text: 'The answer is 4.',
+          query: 'MATCH (n:City) RETURN count(n) AS count',
+          intent: 'PROPERTY_QUERY',
+        },
+      ],
+      one('cypher-scalar-count'),
+    );
+    expect(problems).toEqual(['cypher-scalar-count: intent expected COUNT_CLASS, answered by PROPERTY_QUERY']);
+  });
+
+  it('names a case that produced no rule at all', () => {
+    const problems = goldenProblems(
+      [{ id: 'cypher-scalar-count', status: 'OK', kind: 'SCALAR', text: 'The answer is 4.', query: 'MATCH (n:City) RETURN count(n) AS count' }],
+      one('cypher-scalar-count'),
+    );
+    expect(problems).toEqual(['cypher-scalar-count: intent expected COUNT_CLASS, answered by no rule']);
+  });
+
   it('names a missing query fragment', () => {
     const problems = goldenProblems(
-      [{ id: 'cypher-scalar-count', status: 'OK', kind: 'SCALAR', text: 'The answer is 4.', query: 'MATCH (c:Town) RETURN count(c) AS count' }],
+      [
+        {
+          id: 'cypher-scalar-count',
+          status: 'OK',
+          intent: 'COUNT_CLASS',
+          kind: 'SCALAR',
+          text: 'The answer is 4.',
+          query: 'MATCH (c:Town) RETURN count(c) AS count',
+        },
+      ],
       one('cypher-scalar-count'),
     );
     expect(problems).toEqual(['cypher-scalar-count: query does not contain "count(n)"']);
   });
 
   it('names a reading with no query at all', () => {
-    const problems = goldenProblems([{ id: 'cypher-scalar-count', status: 'OK', kind: 'SCALAR', text: 'The answer is 4.' }], one('cypher-scalar-count'));
+    const problems = goldenProblems(
+      [{ id: 'cypher-scalar-count', status: 'OK', intent: 'COUNT_CLASS', kind: 'SCALAR', text: 'The answer is 4.' }],
+      one('cypher-scalar-count'),
+    );
     expect(problems).toEqual(['cypher-scalar-count: query does not contain "count(n)"']);
   });
 

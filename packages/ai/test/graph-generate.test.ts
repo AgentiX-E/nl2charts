@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { GraphSchema, OntologySchema } from '@agentix-e/nl2charts-spec';
-import { generateCypherPlan, generateSparqlPlan } from '../src/graph-generate.js';
+import { generateCypherPlan, generateSparqlPlan, graphGeneratorRules } from '../src/graph-generate.js';
 
 const GRAPH: GraphSchema = {
   name: 'city',
@@ -219,7 +219,7 @@ describe('generateSparqlPlan — schema-driven generation', () => {
 
   it('asks a boolean question', () => {
     const plan = generateSparqlPlan('is there any population data?', ONTO);
-    expect(plan.intent).toBe('ASK_CAPITAL');
+    expect(plan.intent).toBe('ASK_PREDICATE');
     expect(plan.query.startsWith('ASK')).toBe(true);
     expect(plan.expectedKind).toBe('BOOLEAN');
   });
@@ -275,5 +275,92 @@ describe('generateSparqlPlan — schema-driven generation', () => {
     const plan = generateSparqlPlan('list the population of every record', bare);
     expect(plan.intent).toBe('PROPERTY_QUERY');
     expect(plan.query).toContain('<population>');
+  });
+
+  it('matches a predicate declared with a fragment, where the local name follows #', () => {
+    // Splitting on `/` alone leaves `onto#population` as the word to look for, so a vocabulary
+    // written in the fragment form is unnameable and every question about it refuses.
+    const fragmented: OntologySchema = {
+      name: 'onto',
+      classes: [],
+      predicates: [{ name: 'http://example.org/onto#population', numeric: true }],
+    };
+    const plan = generateSparqlPlan('describe the population', fragmented);
+    expect(plan.intent).toBe('PROPERTY_QUERY');
+    expect(plan.query).toContain('http://example.org/onto#population');
+  });
+});
+
+// A schema word is matched as a word. Until round 288 the match began with `includes`, so
+// "velocity" reached the label `City` (v-e-l-o-**city**) and a question about speed was answered
+// with a table of cities: no refusal, no empty result, a confident answer to a different question.
+// The docstring above `namesWord` already promised whole-word matching; the code did not keep it,
+// and no test asked.
+describe('schema vocabulary — a word matches a word, not a substring', () => {
+  it('does not read "velocity" as the label City', () => {
+    expect(refusalOf(() => generateCypherPlan('what is the velocity of each item', GRAPH))).toBe('NL2C_E_NOT_SUPPORTED');
+  });
+
+  it('does not read "capability" as the label Cap', () => {
+    const caps: GraphSchema = { ...GRAPH, labels: ['Cap'] };
+    expect(refusalOf(() => generateCypherPlan('what is the capability of the system', caps))).toBe(
+      'NL2C_E_NOT_SUPPORTED',
+    );
+  });
+
+  it('does not read "popular" as the predicate population', () => {
+    expect(refusalOf(() => generateSparqlPlan('how many popular records are there?', ONTO))).toBe(
+      'NL2C_E_NOT_SUPPORTED',
+    );
+  });
+
+  it('does not read "popularity" as the measure pop', () => {
+    // Two numerics, so the fallback is visible: `area` is first and `pop` is second. A substring
+    // match picked the second one; a word match picks neither and the schema's default stands.
+    const measured: GraphSchema = {
+      ...GRAPH,
+      properties: [
+        { name: 'name', numeric: false },
+        { name: 'area', numeric: true },
+        { name: 'pop', numeric: true },
+      ],
+    };
+    const plan = generateCypherPlan('what is the total popularity of cities?', measured);
+    expect(plan.query).toContain('sum(n.area)');
+  });
+
+  it('still reads a regular plural, a y→ies plural and an exact word', () => {
+    expect(generateCypherPlan('how many cities are there?', GRAPH).intent).toBe('COUNT_CLASS');
+    expect(generateCypherPlan('how many city records are there?', GRAPH).intent).toBe('COUNT_CLASS');
+    expect(generateCypherPlan('what is the total population of cities?', GRAPH).query).toContain('sum(n.population)');
+    const city: GraphSchema = { ...GRAPH, labels: ['City'], properties: [{ name: 'name', numeric: false }, { name: 'pop', numeric: true }] };
+    expect(generateCypherPlan('what is the total pop of cities?', city).query).toContain('sum(n.pop)');
+  });
+});
+
+// The list the golden gate reads. It is pinned as a literal because adding a rule is a change to
+// the capability's surface: a new intent must arrive with a case that exercises it, and this line
+// is where that requirement becomes visible instead of being discovered by reading `matches`.
+describe('graphGeneratorRules — the intents a generator can emit', () => {
+  it('names every Cypher rule, in the order it is tried', () => {
+    expect(graphGeneratorRules('cypher')).toEqual([
+      'ASK_RELATIONSHIP',
+      'COUNT_CLASS',
+      'SUM_PROPERTY',
+      'TABLE_MULTI_MEASURE',
+      'SERIES_SINGLE_MEASURE',
+      'PROPERTY_QUERY',
+    ]);
+  });
+
+  it('names every SPARQL rule, in the order it is tried', () => {
+    expect(graphGeneratorRules('sparql')).toEqual(['ASK_PREDICATE', 'COUNT_CLASS', 'PROPERTY_QUERY']);
+  });
+
+  it('ends each list with the catch-all, so the last rule claims every remaining question', () => {
+    for (const dialect of ['cypher', 'sparql'] as const) {
+      const rules = graphGeneratorRules(dialect);
+      expect(rules[rules.length - 1]).toBe('PROPERTY_QUERY');
+    }
   });
 });

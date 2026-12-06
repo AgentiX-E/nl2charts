@@ -283,16 +283,18 @@ Cypher, both loaded with `import()` so neither reaches a browser bundle or a SQL
 
 ### 9.1 What the engines execute, measured
 
-The supported subset is a table with a verdict per row, not a sentence. 95 statements run against
+The supported subset is a table with a verdict per row, not a sentence. 100 statements run against
 the real engines in `packages/node/test/graph-conformance.test.ts`; each one carries what the
 pipeline promises for it, and the test fails if a form stops answering or starts answering when it
-is supposed to be refused.
+is supposed to be refused. **No row is a blank**: the five forms an earlier report listed as
+unmeasured — `FROM`, `FROM NAMED`, `GRAPH`, `SERVICE`, `WITH` — now have verdicts, because the
+fixture carries one quad in a named graph and the engine can therefore be asked.
 
 | Promise | SPARQL (Oxigraph 0.5.13) | Cypher (Kuzu 0.11.3) |
 |---|---|---|
-| Answers | 40 forms: `PREFIX`/`BASE`, `FILTER` with a comparison, `regex` or `IN`, `OPTIONAL` including a nested one, `UNION`, `MINUS`, `BIND`, `VALUES`, `GROUP BY` with `COUNT`/`SUM`/`AVG`/`GROUP_CONCAT`, `HAVING`, `ORDER BY` with `LIMIT`/`OFFSET`, `DISTINCT`/`REDUCED`, a subquery, property paths (`+`, `*`, `/`, `^`), `EXISTS`/`NOT EXISTS`, `ASK`, `CONSTRUCT`, `DESCRIBE`, `lang`, `str`, an alias expression, a typed literal, `a` | 36 forms: `MATCH` with a label or property map, directed, undirected and variable-length relationships, type alternation, `WHERE` with a comparison, `AND`/`OR`/`NOT`, `STARTS WITH`, `CONTAINS` or `IN`, `DISTINCT`, `ORDER BY` with `SKIP`/`LIMIT`, `count`/`sum`/`avg`/`min`/`max`/`collect`, implicit grouping, `WITH … WHERE`, `UNWIND`, `OPTIONAL MATCH`, `CASE`, `EXISTS { … }`, `labels()`, `label()`, string and arithmetic functions, list index and `size()` |
-| Refused at the door | 6 forms: `INSERT DATA`, `DELETE`, `CLEAR`, a write behind a `PREFIX`, a write as a second statement, an unclassifiable head | 9 forms: `CREATE`, `MERGE`, `DELETE`, `DETACH DELETE`, `SET`, `REMOVE`, `CALL`, a write as a second statement, `EXPLAIN` |
-| Typed engine error | — | 3 forms: an unknown property, `type(r)`, `properties(n)` — all `NL2C_E_ENGINE_FAILED`, with the binder's own message |
+| Answers | 43 forms: `FROM`, `FROM NAMED`, `GRAPH` over a named graph, `PREFIX`/`BASE`, `FILTER` with a comparison, `regex` or `IN`, `OPTIONAL` including a nested one, `UNION`, `MINUS`, `BIND`, `VALUES`, `GROUP BY` with `COUNT`/`SUM`/`AVG`/`GROUP_CONCAT`, `HAVING`, `ORDER BY` with `LIMIT`/`OFFSET`, `DISTINCT`/`REDUCED`, a subquery, property paths (`+`, `*`, `/`, `^`), `EXISTS`/`NOT EXISTS`, `ASK`, `CONSTRUCT`, `DESCRIBE`, `lang`, `str`, an alias expression, a typed literal, `a` | 36 forms: `MATCH` with a label or property map, directed, undirected and variable-length relationships, type alternation, `WHERE` with a comparison, `AND`/`OR`/`NOT`, `STARTS WITH`, `CONTAINS` or `IN`, `DISTINCT`, `ORDER BY` with `SKIP`/`LIMIT`, `count`/`sum`/`avg`/`min`/`max`/`collect`, implicit grouping, `WITH … WHERE`, `UNWIND`, `OPTIONAL MATCH`, `CASE`, `EXISTS { … }`, `labels()`, `label()`, string and arithmetic functions, list index and `size()` |
+| Refused at the door | 7 forms: `INSERT DATA`, `DELETE`, `CLEAR`, `WITH … DELETE`, a write behind a `PREFIX`, a write as a second statement, an unclassifiable head | 9 forms: `CREATE`, `MERGE`, `DELETE`, `DETACH DELETE`, `SET`, `REMOVE`, `CALL`, a write as a second statement, `EXPLAIN` |
+| Typed engine error | 1 form: `SERVICE` — `NL2C_E_ENGINE_FAILED`, "The service … is not supported"; a federated plan needs an endpoint this in-process store does not have | 3 forms: an unknown property, `type(r)`, `properties(n)` — all `NL2C_E_ENGINE_FAILED`, with the binder's own message |
 | Refused as unsupported | — | 1 form: a multi-label node pattern, for the reason below |
 
 Three constructs answer something openCypher does not say. None of them throws, none is empty,
@@ -311,6 +313,18 @@ labels" — on the conformance fixture, no rows — and Kuzu answers it as a uni
 with no sign of being wrong is worse than a refusal, so the adapter throws
 `NL2C_E_NOT_SUPPORTED` and names both labels. `(:A|B)` on a *relationship* is a union by
 definition and is accepted.
+
+The generator's vocabulary match is a **word** match, not a substring match. This is a correctness
+rule, not a nicety: `includes` made "velocity" name the label `City` (v-e-l-o-**city**),
+"capability" name `Cap`, and "popular" name the predicate `population`, so a question about speed
+was answered with a table of cities — a wrong answer with no refusal, no empty result and nothing a
+status could notice. A regular plural still matches (`cities`, `y→ies`, `+es`), and an IRI is read
+by its local name, after the last `/` **or** `#`.
+
+Every rule in that table is asked by at least one golden case, and a build fails if one is not: a
+rule is a predicate over questions, so a rule no question reaches runs zero times, and zero times
+does not appear in any coverage percentage. See `uncoveredRules` in
+`packages/devkit/src/graph-golden.ts`.
 
 A `CONSTRUCT` or `DESCRIBE` travels as triples rather than as a table, which is what makes
 `kind: 'GRAPH'` reachable: `envelopeOf` sets `form: 'triples'`, the classifier reads `triples`

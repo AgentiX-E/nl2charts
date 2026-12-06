@@ -89,6 +89,15 @@ export const CONFORMANCE_FIXTURE = {
     `<http://ex/jp> <${RDF}type> <http://ex/Country> .`,
     '<http://ex/bj> <http://ex/sister> <http://ex/tk> .',
   ],
+  /**
+   * One quad that names a graph.
+   *
+   * It is what makes `FROM`, `FROM NAMED` and `GRAPH` measurable instead of "not applicable": the
+   * forms are not exotic, they are dataset forms, and a store that holds a named graph can answer
+   * them. Nothing in the default graph changes — a default-graph query cannot see a named graph —
+   * so every count above stays what it was, and the sentinel counts both graphs to prove it.
+   */
+  quads: [`<http://ex/par> <http://ex/pop> "999"^^<${XSD}integer> <http://ex/g1> .`],
 };
 
 /** The five resources that carry a name: three cities and two countries. */
@@ -179,6 +188,12 @@ export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
     statement: 'SELECT ?s WHERE { ?s <http://ex/pop> ?o BIND(?o * 2 AS ?d) FILTER(?d > 4400) }' },
   { id: 'sparql/empty-result', dialect: 'sparql', verdict: 'answers', rows: 0, source: `${SPARQL_QUERY_LANGUAGE}, Graph Patterns`,
     statement: 'SELECT ?s WHERE { ?s <http://ex/nothing> ?o }' },
+  { id: 'sparql/from', dialect: 'sparql', verdict: 'answers', rows: 1, source: `${SPARQL_QUERY_LANGUAGE}, Specifying RDF Datasets`,
+    statement: 'SELECT ?s ?o FROM <http://ex/g1> WHERE { ?s <http://ex/pop> ?o }' },
+  { id: 'sparql/from-named', dialect: 'sparql', verdict: 'answers', rows: 1, source: `${SPARQL_QUERY_LANGUAGE}, Specifying RDF Datasets`,
+    statement: 'SELECT ?g ?s FROM NAMED <http://ex/g1> WHERE { GRAPH ?g { ?s <http://ex/pop> ?o } }' },
+  { id: 'sparql/graph', dialect: 'sparql', verdict: 'answers', rows: 1, source: `${SPARQL_QUERY_LANGUAGE}, Graph Patterns`,
+    statement: 'SELECT ?g ?s WHERE { GRAPH ?g { ?s <http://ex/pop> ?o } }' },
 
   // ── SPARQL, refused at the door ─────────────────────────────────────────────────────────────
   { id: 'sparql/insert', dialect: 'sparql', verdict: 'refused', code: 'banned-keyword', source: 'SPARQL 1.1 Update',
@@ -193,6 +208,13 @@ export const CONFORMANCE_CASES: readonly ConformanceCase[] = [
     statement: 'SELECT ?s WHERE { ?s ?p ?o }; CLEAR ALL' },
   { id: 'sparql/unclassifiable-head', dialect: 'sparql', verdict: 'refused', code: 'unclassified-statement', source: 'this adapter, by design',
     statement: 'VALUES ?x { 1 }' },
+  { id: 'sparql/with', dialect: 'sparql', verdict: 'refused', code: 'banned-keyword', source: 'SPARQL 1.1 Update, WITH',
+    statement: 'WITH <http://ex/g1> DELETE { ?s <http://ex/pop> ?o } WHERE { ?s <http://ex/pop> ?o }' },
+
+  // ── SPARQL, refused by the engine with a typed error ───────────────────────────────────────
+  { id: 'sparql/service', dialect: 'sparql', verdict: 'error', code: 'NL2C_E_ENGINE_FAILED',
+    source: 'SPARQL 1.1 Federated Query, SERVICE — unimplemented in this engine',
+    statement: 'SELECT * WHERE { SERVICE <http://example.org/sparql> { ?s ?p ?o } }' },
 
   // ── Cypher, answered ────────────────────────────────────────────────────────────────────────
   { id: 'cypher/match-node', dialect: 'cypher', verdict: 'answers', rows: 3, source: `${CYPHER_TCK}, clauses/match`,

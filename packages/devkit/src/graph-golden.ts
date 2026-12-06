@@ -11,7 +11,7 @@
  * `node` (PLT4). A host feeds the same nodes and triples to whatever engine it runs; the
  * expectations below are the readings that fixture produces.
  */
-import { createGraphAsk } from '@agentix-e/nl2charts-ai/graph';
+import { createGraphAsk, graphGeneratorRules } from '@agentix-e/nl2charts-ai/graph';
 import type { GraphDbPort, OntologyDbPort, ResultKind } from '@agentix-e/nl2charts-spec';
 
 export type GraphGoldenDialect = 'sparql' | 'cypher';
@@ -35,15 +35,27 @@ export const GRAPH_GOLDEN_FIXTURE = {
     { from: 'sh', to: 'sz', type: 'NEAR', props: {} },
   ],
   triples: [
-    '<http://ex/bj> <http://ex/pop> "2154"^^<http://www.w3.org/2001/XMLSchema#integer> .',
-    '<http://ex/sh> <http://ex/pop> "2487"^^<http://www.w3.org/2001/XMLSchema#integer> .',
-    '<http://ex/sz> <http://ex/pop> "1756"^^<http://www.w3.org/2001/XMLSchema#integer> .',
-    '<http://ex/cd> <http://ex/pop> "2094"^^<http://www.w3.org/2001/XMLSchema#integer> .',
+    '<http://ex/bj> <http://ex/population> "2154"^^<http://www.w3.org/2001/XMLSchema#integer> .',
+    '<http://ex/sh> <http://ex/population> "2487"^^<http://www.w3.org/2001/XMLSchema#integer> .',
+    '<http://ex/sz> <http://ex/population> "1756"^^<http://www.w3.org/2001/XMLSchema#integer> .',
+    '<http://ex/cd> <http://ex/population> "2094"^^<http://www.w3.org/2001/XMLSchema#integer> .',
   ],
 } as const;
 
 export interface GraphGoldenExpectation {
   readonly status: 'OK' | 'REJECTED';
+  /**
+   * The generator rule that must produce this case, where one does.
+   *
+   * This is the difference between a case and a *test of a rule*. Nine cases passed while two of
+   * the nine rules had none, and nothing could say so: the case list did not name rules, so
+   * coverage of the rule table was not a quantity anyone could compute. Pinning the rule also
+   * catches the quieter failure — a case that still passes status, kind, text and query because a
+   * rule reordered above it now claims the question.
+   *
+   * Absent when the generator refuses before a plan exists: an unsupported question has no rule.
+   */
+  readonly intent?: string;
   /** The observed kind. Absent means the case expects a refusal before execution. */
   readonly kind?: ResultKind;
   readonly errorCode?: string;
@@ -61,17 +73,20 @@ export interface GraphGoldenCase {
 }
 
 /**
- * Nine cases, of which two are deliberate negative controls.
+ * Eleven cases: nine that answer, two deliberate negative controls, and every rule asked.
  *
  * The controls matter more than the positive cases: a pipeline that answers "nothing" for an
  * empty result and a fabricated table for a question it cannot place would pass every positive
  * case in this list.
  *
- * The ninth case is the catch-all rule. It had no case until round 287, and it was wrong in the
- * one way a golden set exists to catch: `PROPERTY_QUERY` declared `GRAPH` while `RETURN n`
- * observes a one-column table of engine structs, so `declaredKind` and `kindFromObservation`
- * disagreed on every question that reached it — the disagreement the pipeline records and calls a
- * defect, invisible because no case ever asked.
+ * Two of the eleven exist because of round 287 and round 288, in that order. Round 287 found the
+ * catch-all wrong in the one way a golden set exists to catch: `PROPERTY_QUERY` declared `GRAPH`
+ * while `RETURN n` observes a one-column table of engine structs, so `declaredKind` and
+ * `kindFromObservation` disagreed on every question that reached it — invisible because no case
+ * ever asked. Round 288 asked the question that finding leaves behind — *which rules have no
+ * case?* — and the answer was two of the three SPARQL rules: the `ASK` rule and the SPARQL
+ * catch-all. Neither was wrong; both were unmeasured, which is the state a rule reaches before it
+ * becomes wrong.
  */
 export const GRAPH_GOLDEN_CASES: readonly GraphGoldenCase[] = [
   {
@@ -80,6 +95,7 @@ export const GRAPH_GOLDEN_CASES: readonly GraphGoldenCase[] = [
     dialect: 'cypher',
     expect: {
       status: 'OK',
+      intent: 'SERIES_SINGLE_MEASURE',
       kind: 'SERIES',
       text: 'Chart of 4 points across category and value.',
       queryContains: 'n.population AS value',
@@ -91,6 +107,7 @@ export const GRAPH_GOLDEN_CASES: readonly GraphGoldenCase[] = [
     dialect: 'cypher',
     expect: {
       status: 'OK',
+      intent: 'TABLE_MULTI_MEASURE',
       kind: 'TABLE',
       text: 'Table of 4 rows and 3 columns: name, population, area.',
       queryContains: 'n.name AS name',
@@ -100,25 +117,27 @@ export const GRAPH_GOLDEN_CASES: readonly GraphGoldenCase[] = [
     id: 'cypher-scalar-count',
     question: 'how many cities are there?',
     dialect: 'cypher',
-    expect: { status: 'OK', kind: 'SCALAR', text: 'The answer is 4.', queryContains: 'count(n)' },
+    expect: { status: 'OK', intent: 'COUNT_CLASS', kind: 'SCALAR', text: 'The answer is 4.', queryContains: 'count(n)' },
   },
   {
     id: 'cypher-scalar-sum',
     question: 'what is the total population of cities?',
     dialect: 'cypher',
-    expect: { status: 'OK', kind: 'SCALAR', text: 'The answer is 8491.', queryContains: 'sum(n.population)' },
+    expect: { status: 'OK', intent: 'SUM_PROPERTY', kind: 'SCALAR', text: 'The answer is 8491.', queryContains: 'sum(n.population)' },
   },
   {
     id: 'cypher-boolean-relation',
     question: 'is there a near relationship between cities?',
     dialect: 'cypher',
-    expect: { status: 'OK', kind: 'BOOLEAN', text: 'The answer is yes.', queryContains: 'count(r) > 0' },
+    expect: { status: 'OK', intent: 'ASK_RELATIONSHIP', kind: 'BOOLEAN', text: 'The answer is yes.', queryContains: 'count(r) > 0' },
   },
   {
     id: 'cypher-empty-refusal',
     question: 'show each city population',
     dialect: 'cypher',
-    expect: { status: 'REJECTED', kind: 'EMPTY', errorCode: 'NL2C_E_EMPTY_RESULT' },
+    // A refusal that still reached a rule: the plan existed, the corpus was empty. Coverage counts
+    // it, because the rule was tried — it is the answer that did not exist, not the vocabulary.
+    expect: { status: 'REJECTED', intent: 'SERIES_SINGLE_MEASURE', kind: 'EMPTY', errorCode: 'NL2C_E_EMPTY_RESULT' },
   },
   {
     id: 'cypher-unsupported',
@@ -134,6 +153,7 @@ export const GRAPH_GOLDEN_CASES: readonly GraphGoldenCase[] = [
     // observation is TABLE whatever the schema declares beyond the first name and measure.
     expect: {
       status: 'OK',
+      intent: 'PROPERTY_QUERY',
       kind: 'TABLE',
       text: 'Table of 4 rows and 3 columns: label, name, population.',
       queryContains: 'labels(n) AS label',
@@ -143,7 +163,39 @@ export const GRAPH_GOLDEN_CASES: readonly GraphGoldenCase[] = [
     id: 'sparql-scalar-count',
     question: 'how many population records are there?',
     dialect: 'sparql',
-    expect: { status: 'OK', kind: 'SCALAR', text: 'The answer is 4.', queryContains: 'http://ex/pop' },
+    expect: { status: 'OK', intent: 'COUNT_CLASS', kind: 'SCALAR', text: 'The answer is 4.', queryContains: 'COUNT(?s)' },
+  },
+  {
+    // The ASK rule. An `ASK` is the one form whose answer is not a row: Oxigraph returns a bare
+    // boolean, the adapter turns it into a one-cell row, and the classifier reads a boolean cell.
+    // Without a case, the rule was reachable in principle and unmeasured in fact — and the shape it
+    // produces (`boolean-cell`, not `boolean-form`) is the fact a reader would most likely get
+    // wrong when reasoning about it from the code.
+    id: 'sparql-boolean-ask',
+    question: 'is there population data for cities?',
+    dialect: 'sparql',
+    expect: {
+      status: 'OK',
+      intent: 'ASK_PREDICATE',
+      kind: 'BOOLEAN',
+      text: 'The answer is yes.',
+      queryContains: 'ASK {',
+    },
+  },
+  {
+    // The SPARQL catch-all: two columns, so the observation is SERIES whatever the schema declares
+    // beyond the named predicate. It is the same width argument as the Cypher catch-all, on the
+    // one dialect where the width is fixed by the projection rather than chosen by the rule.
+    id: 'sparql-series-property',
+    question: 'show population of each city',
+    dialect: 'sparql',
+    expect: {
+      status: 'OK',
+      intent: 'PROPERTY_QUERY',
+      kind: 'SERIES',
+      text: 'Chart of 4 points across s and o.',
+      queryContains: 'SELECT ?s ?o',
+    },
   },
 ];
 
@@ -162,6 +214,7 @@ export function graphGoldenHash(cases: readonly GraphGoldenCase[] = GRAPH_GOLDEN
         golden.dialect,
         golden.question,
         golden.expect.status,
+        golden.expect.intent ?? '',
         golden.expect.kind ?? '',
         golden.expect.errorCode ?? '',
         golden.expect.text ?? '',
@@ -181,6 +234,8 @@ export function graphGoldenHash(cases: readonly GraphGoldenCase[] = GRAPH_GOLDEN
 export interface GraphGoldenReading {
   readonly id: string;
   readonly status: 'OK' | 'REJECTED' | 'SKIPPED';
+  /** The rule the pipeline recorded, so a reading can be compared with the rule a case pins. */
+  readonly intent?: string;
   readonly kind?: ResultKind;
   readonly errorCode?: string;
   readonly text?: string;
@@ -227,6 +282,7 @@ export async function runGraphGolden(
     readings.push({
       id: golden.id,
       status: answer.status,
+      ...(answer.evidence.generatorRule === undefined ? {} : { intent: answer.evidence.generatorRule }),
       ...(answer.kind === undefined ? {} : { kind: answer.kind }),
       ...(answer.status === 'REJECTED' ? { errorCode: answer.errorCode } : {}),
       text: answer.text,
@@ -234,6 +290,35 @@ export async function runGraphGolden(
     });
   }
   return readings;
+}
+
+/** A rule that no case asks, with the dialect whose generator owns it. */
+export interface UncoveredRule {
+  readonly dialect: GraphGoldenDialect;
+  readonly rule: string;
+}
+
+/**
+ * The rules no case asks, in the order the generators try them.
+ *
+ * This is the gate line coverage cannot draw. A rule is a predicate over questions, so a rule that
+ * no case reaches costs nothing in any of the four coverage dimensions — it is a function that ran
+ * zero times, and zero times is not a percentage. Round 287 paid for the omission once: the
+ * catch-all declared a kind it could never observe, and the golden set had never asked it.
+ *
+ * Computed from the cases rather than from readings, so it holds for a deployment with no engine:
+ * `expect.intent` is a statement about which rule a case is *for*, and `goldenProblems` is what
+ * checks that the pipeline agrees.
+ */
+export function uncoveredRules(cases: readonly GraphGoldenCase[] = GRAPH_GOLDEN_CASES): readonly UncoveredRule[] {
+  const uncovered: UncoveredRule[] = [];
+  for (const dialect of ['cypher', 'sparql'] as const) {
+    const asked = new Set(cases.filter((golden) => golden.dialect === dialect).map((golden) => golden.expect.intent));
+    for (const rule of graphGeneratorRules(dialect)) {
+      if (!asked.has(rule)) uncovered.push({ dialect, rule });
+    }
+  }
+  return uncovered;
 }
 
 /** Everything a reading got wrong, as sentences a report can print. */
@@ -259,6 +344,9 @@ export function goldenProblems(
     }
     if (golden.expect.kind !== undefined && reading.kind !== golden.expect.kind) {
       problems.push(`${golden.id}: kind expected ${golden.expect.kind}, got ${reading.kind ?? 'none'}`);
+    }
+    if (golden.expect.intent !== undefined && reading.intent !== golden.expect.intent) {
+      problems.push(`${golden.id}: intent expected ${golden.expect.intent}, answered by ${reading.intent ?? 'no rule'}`);
     }
     if (golden.expect.errorCode !== undefined && reading.errorCode !== golden.expect.errorCode) {
       problems.push(`${golden.id}: errorCode expected ${golden.expect.errorCode}, got ${reading.errorCode ?? 'none'}`);

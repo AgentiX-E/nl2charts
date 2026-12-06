@@ -19,6 +19,9 @@ import {
 // and the corpus's own write statements are refused before they reach it, which the sentinel at
 // the end of each run proves rather than assumes.
 
+/** The fixture as one document: the default graph's triples, then the quad that names a graph. */
+const SPARQL_DATA = [...CONFORMANCE_FIXTURE.triples, ...CONFORMANCE_FIXTURE.quads];
+
 interface Mismatch {
   readonly id: string;
   readonly expected: string;
@@ -91,14 +94,16 @@ function casesFor(dialect: 'sparql' | 'cypher'): readonly ConformanceCase[] {
 // The sentinels: what the store must still hold after every refused statement has been tried on
 // it. A guard that is documented but not called passes every refusal test in this file by making
 // the refusal unreachable, and the only way to see that is to look at the data afterwards.
-const SPARQL_SENTINEL = 'SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }';
-const SPARQL_TRIPLE_COUNT = 23;
+// The whole store, not just the default graph: the fixture now carries one quad in a named graph,
+// so a sentinel that counted the default graph alone would not see a write that landed in one.
+const SPARQL_SENTINEL = 'SELECT (COUNT(*) AS ?n) WHERE { { ?s ?p ?o } UNION { GRAPH ?g { ?s ?p ?o } } }';
+const SPARQL_TRIPLE_COUNT = 24;
 const CYPHER_SENTINEL = 'MATCH (c:City) RETURN count(c) AS cities';
 const CYPHER_CITY_COUNT = 3;
 
 describe('SPARQL conformance', () => {
   it('answers, refuses or rejects every case exactly as the corpus says', async () => {
-    const engine = await createSparqlEngine({ data: CONFORMANCE_FIXTURE.triples, format: 'nt' });
+    const engine = await createSparqlEngine({ data: SPARQL_DATA, format: 'nq' });
     try {
       const mismatches: Mismatch[] = [];
       for (const item of casesFor('sparql')) {
@@ -112,7 +117,7 @@ describe('SPARQL conformance', () => {
   });
 
   it('leaves the store untouched after every refused statement', async () => {
-    const engine = await createSparqlEngine({ data: CONFORMANCE_FIXTURE.triples, format: 'nt' });
+    const engine = await createSparqlEngine({ data: SPARQL_DATA, format: 'nq' });
     try {
       for (const item of casesFor('sparql')) await check(engine, item);
       const after = await engine.run(SPARQL_SENTINEL);
@@ -170,6 +175,16 @@ describe('the corpus itself', () => {
   it('names where every form comes from', () => {
     for (const item of CONFORMANCE_CASES) expect(item.source.length).toBeGreaterThan(8);
   });
+
+  it('gives the five forms the last report left blank a verdict of their own', () => {
+    // The round-287 report listed these as uncovered and said they should be marked "not
+    // applicable rather than left empty". Measuring them was better than marking them: four of the
+    // five run, and the fifth fails in the engine with a typed error rather than a blank.
+    const ids = new Set(CONFORMANCE_CASES.map((item) => item.id));
+    for (const id of ['sparql/from', 'sparql/from-named', 'sparql/graph', 'sparql/service', 'sparql/with']) {
+      expect(ids.has(id)).toBe(true);
+    }
+  });
 });
 
 // Three constructs run and answer something openCypher would not. They are pinned here rather than
@@ -211,7 +226,7 @@ describe('the three silent differences from openCypher, pinned', () => {
   });
 
   it('still reports a graph through envelopeOf for the shapes that are triples', async () => {
-    const engine = await createSparqlEngine({ data: CONFORMANCE_FIXTURE.triples, format: 'nt' });
+    const engine = await createSparqlEngine({ data: SPARQL_DATA, format: 'nq' });
     try {
       const envelope = envelopeOf(await engine.run('CONSTRUCT { ?s <http://ex/name2> ?n } WHERE { ?s <http://ex/name> ?n }'));
       expect(envelope.form).toBe('triples');

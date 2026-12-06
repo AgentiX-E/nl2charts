@@ -13,6 +13,14 @@ import {
 // Real engines, real data, no mocks: the point of this file is that the adapters
 // talk to Oxigraph and Kuzu and return the same shaped rows a SQL engine returns.
 
+/** `GRAPH_GOLDEN_FIXTURE` (devkit), restated: four cities, one measure each, as triples. */
+const GOLDEN_NT = [
+  '<http://ex/bj> <http://ex/population> "2154"^^<http://www.w3.org/2001/XMLSchema#integer> .',
+  '<http://ex/sh> <http://ex/population> "2487"^^<http://www.w3.org/2001/XMLSchema#integer> .',
+  '<http://ex/sz> <http://ex/population> "1756"^^<http://www.w3.org/2001/XMLSchema#integer> .',
+  '<http://ex/cd> <http://ex/population> "2094"^^<http://www.w3.org/2001/XMLSchema#integer> .',
+];
+
 const NT = [
   '<http://ex/bj> <http://ex/pop> "2154"^^<http://www.w3.org/2001/XMLSchema#integer> .',
   '<http://ex/bj> <http://ex/label> "Beijing" .',
@@ -228,6 +236,53 @@ describe('envelopeOf — records to tuples, once', () => {
       expect(envelope.form).toBe('rows');
       expect(envelope.columns).toEqual(['name', 'population']);
       expect(envelope.rows).toEqual([['Beijing', 2154]]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  // The readings the golden set pins, taken from a real store rather than copied from a comment.
+  // `devkit` cannot import an engine (PLT4) and this package cannot import the pipeline, so the
+  // proof is two steps by construction: this test pins what Oxigraph returns for the statements
+  // the generator emits over `GRAPH_GOLDEN_FIXTURE`, and the golden replay pins what the pipeline
+  // makes of that envelope. Neither half can drift without a red test.
+  it('reads the golden ASK case as one boolean cell', async () => {
+    const engine = await createSparqlEngine({ data: GOLDEN_NT, format: 'nt' });
+    try {
+      const envelope = envelopeOf(await engine.run('ASK { ?s <http://ex/population> ?o }'));
+      expect(envelope.columns).toEqual(['ask']);
+      expect(envelope.rows).toEqual([[true]]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('reads the golden property case as two columns over four rows', async () => {
+    const engine = await createSparqlEngine({ data: GOLDEN_NT, format: 'nt' });
+    try {
+      const envelope = envelopeOf(await engine.run('SELECT ?s ?o WHERE { ?s <http://ex/population> ?o }'));
+      expect(envelope.columns).toEqual(['s', 'o']);
+      expect(envelope.rows.length).toBe(4);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('honours the declared format, so an N-Triples fixture cannot smuggle a named graph', async () => {
+    // The option was declared and never read: every store loaded as N-Quads, which parses
+    // N-Triples and quads alike. A caller asking for N-Triples was therefore given a parser that
+    // accepts a fourth term, and a fixture that names a graph silently became a named graph.
+    const quad = '<http://ex/bj> <http://ex/pop> "1"^^<http://www.w3.org/2001/XMLSchema#integer> <http://ex/g1> .';
+    expect.assertions(3);
+    try {
+      await createSparqlEngine({ data: [quad], format: 'nt' });
+    } catch (error) {
+      expect(isNl2ChartsError(error)).toBe(true);
+      expect((error as { code: string }).code).toBe('NL2C_E_INVALID_INPUT');
+    }
+    const engine = await createSparqlEngine({ data: [quad], format: 'nq' });
+    try {
+      expect((await engine.run('SELECT ?s WHERE { GRAPH <http://ex/g1> { ?s ?p ?o } }')).rows.length).toBe(1);
     } finally {
       await engine.close();
     }

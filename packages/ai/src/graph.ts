@@ -6,6 +6,7 @@
  * deployment that only speaks SPARQL should not import a column linker. Both modules are
  * pure: no driver, no transport, no model SDK.
  */
-export { generateCypherPlan, generateSparqlPlan } from './graph-generate.js';
+export { generateCypherPlan, generateSparqlPlan, graphGeneratorRules } from './graph-generate.js';
+export type { GraphGenerationDialect } from './graph-generate.js';
 export { classifyEnvelope, createGraphAsk, renderText } from './graph-ask.js';
 export type { GraphAsk, GraphAskOptions, GraphAskRequest, GraphRenderer } from './graph-ask.js';

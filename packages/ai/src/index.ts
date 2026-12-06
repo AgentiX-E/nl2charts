@@ -88,4 +88,5 @@ export type { Region, RegionKind, TableRef } from './sql-lex.js';
 export type { NullOrderGuard } from './null-order.js';
 export { classifyEnvelope, createGraphAsk, renderText } from './graph-ask.js';
 export type { GraphAsk, GraphAskOptions, GraphAskRequest, GraphRenderer } from './graph-ask.js';
-export { generateCypherPlan, generateSparqlPlan } from './graph-generate.js';
+export { generateCypherPlan, generateSparqlPlan, graphGeneratorRules } from './graph-generate.js';
+export type { GraphGenerationDialect } from './graph-generate.js';

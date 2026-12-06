@@ -273,6 +273,23 @@ golden set never asked one — which is the shape a green build hides best. The 
 table whose width it controls (`labels(n)`, the schema's first name, its first measure), because
 the classifier reads width: a rule that does not control its width cannot declare a kind.
 
+That defect has a second lesson, and it is the one this round acted on: the case list could not say
+*which rules have no case*. Nine cases passed while two of the nine rules had none — the SPARQL
+`ASK` rule and the SPARQL catch-all — and nothing could report it, because a case did not name the
+rule it was for. A rule is a predicate over questions, so a rule no question reaches runs zero
+times, and zero times is not a percentage: the four coverage dimensions were 99.59/98.37/100/99.59
+while two rules were unexercised. Every case now pins `expect.intent`, every reading records the
+intent the pipeline actually used, and `uncoveredRules` compares the two sets against
+`graphGeneratorRules(dialect)`. A case that still passes status, kind, text and query because a
+rule reordered above it now claims the question is reported as *answered by a different rule* —
+the quieter way a case stops testing what it was written for.
+
+The same round closed the matching rule underneath generation: `namesWord` began with `includes`,
+so "velocity" named the label `City` (v-e-l-o-**city**) and a question about speed was answered
+with a table of cities. The docstring had promised whole-word matching since the rule was written;
+the code did not keep it, and no test asked. A vocabulary test that is a substring test answers
+questions it did not understand and says so nowhere.
+
 ## Evaluation
 
 Three harnesses, each with a control that must fail if the harness is wrong:

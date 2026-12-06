@@ -15,6 +15,7 @@ export {
   goldenProblems,
   graphGoldenHash,
   runGraphGolden,
+  uncoveredRules,
 } from './graph-golden.js';
 export type {
   GraphGoldenCase,
@@ -22,4 +23,5 @@ export type {
   GraphGoldenExpectation,
   GraphGoldenPorts,
   GraphGoldenReading,
+  UncoveredRule,
 } from './graph-golden.js';
