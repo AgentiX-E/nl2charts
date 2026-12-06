@@ -226,6 +226,13 @@ is bounded on purpose: a map needs geometry no result set carries, a tree needs 
 hierarchy a flat table does not describe, and a custom series needs a `renderItem`
 function that cannot travel in a contract. Those stay hand-specified.
 
+For a candlestick, the four numbers can also carry Chinese column names: `开盘价`,
+`收盘价`, `最低价`, `最高价` are matched to `open`, `close`, `low`, `high` by exact
+name, so a Chinese question over a Chinese-named result set still draws a candle
+in the right order — not the table's column order, which would invert its colours
+and wick. English and mixed column names are matched the same way, and a name such
+as `开盘成交量` is never mistaken for an open price.
+
 To go straight to a renderable contract, use `toChartIR`. It picks the winner,
 orders tuple columns the way the renderer reads them (a candlestick is
 `[open, close, low, high]`, not "the first four numbers"), fills the title with the

@@ -553,6 +553,38 @@ describe('turning a recommendation into a chart the compiler accepts', () => {
     expect(toChartIR('股票K线走势', ohlc).mark).toBe('candlestick');
   });
 
+  it('orders a Chinese-named OHLC tuple by meaning, not by result-set column order', () => {
+    // A Chinese K-line question is a shipped promise (volatility cue). When the result set carries
+    // Chinese column names, matching only the English spellings fails and the tuple falls back to
+    // result-set order. The renderer reads y as [open, close, low, high] by index and colours a
+    // candle by close >= open — so a fallback paints every candle backwards and inverts the wick.
+    const zh = rows({
+      日期: ['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05', '2026-01-06'],
+      最高价: [12, 13, 13, 14.5, 16, 16.5],
+      最低价: [9, 10.5, 10, 12.5, 14, 14.5],
+      开盘价: [10, 11, 12, 13, 14.5, 15],
+      收盘价: [11, 12.5, 11, 14, 15.5, 16],
+    });
+    const ir = toChartIR('股票K线走势', zh);
+    expect(ir.mark).toBe('candlestick');
+    const y = Array.isArray(ir.encoding.y) ? ir.encoding.y : [ir.encoding.y];
+    expect(y.map((ref) => ref?.field)).toEqual(['开盘价', '收盘价', '最低价', '最高价']);
+  });
+
+  it('orders a mixed English/Chinese OHLC tuple by meaning', () => {
+    const mixed = rows({
+      day: ['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05', '2026-01-06'],
+      high: [12, 13, 13, 14.5, 16, 16.5],
+      最低价: [9, 10.5, 10, 12.5, 14, 14.5],
+      open: [10, 11, 12, 13, 14.5, 15],
+      收盘价: [11, 12.5, 11, 14, 15.5, 16],
+    });
+    const ir = toChartIR('K线图', mixed);
+    expect(ir.mark).toBe('candlestick');
+    const y = Array.isArray(ir.encoding.y) ? ir.encoding.y : [ir.encoding.y];
+    expect(y.map((ref) => ref?.field)).toEqual(['open', '收盘价', '最低价', 'high']);
+  });
+
   it('reads the row order as the axis when every row is its own period', () => {
     // The corpus asks for a candlestick over `Day 1 … Day 7`, and the profiler types that column
     // `nominal`: `Day 7` is not a date and guessing that it means one would be a fiction. The picture

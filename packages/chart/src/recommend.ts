@@ -1013,25 +1013,56 @@ function widest(profiles: readonly FieldProfile[]): FieldProfile | undefined {
   return [...profiles].sort((left, right) => span(right) - span(left) || left.name.localeCompare(right.name))[0];
 }
 
+/** Canonical field names a tuple mark reads, in the renderer's reading order. */
 const TUPLE_NAMES: Readonly<Record<'boxplot' | 'candlestick', readonly string[]>> = {
   boxplot: ['min', 'q1', 'median', 'q3', 'max'],
   candlestick: ['open', 'close', 'low', 'high'],
 };
 
 /**
- * The five (or four) columns a tuple mark reads, in the order the renderer reads
- * them. A candlestick is `[open, close, lowest, highest]` and a boxplot is
- * `[min, q1, median, q3, max]`; taking the first four numeric columns instead would
- * draw a picture whose shape depends on the order of the result set's columns.
+ * Chinese aliases for the candlestick tuple, keyed by canonical name.
+ *
+ * The `volatility` cue answers a Chinese K-line question, and the result set behind a Chinese
+ * question names its columns in Chinese. Matching English alone used to fall back to result-set
+ * order, which paints every candle backwards: the renderer reads `y` by index as
+ * `[open, close, low, high]`, so a wrong order is a wrong picture, not a cosmetic one. Only the
+ * candlestick is carried here because it is the mark the Chinese cue promises; the other tuple
+ * marks keep their English-only reading, and an unmatched slot still falls through to the remaining
+ * measures as before — English and mixed cases are byte for byte unchanged.
+ *
+ * Exact aliases, not substrings — `开盘成交量` must never be mistaken for an open price — and only
+ * the two common spellings (short form and the form ending in `价`) are carried.
+ */
+const TUPLE_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  open: ['开盘', '开盘价'],
+  close: ['收盘', '收盘价'],
+  low: ['最低', '最低价'],
+  high: ['最高', '最高价'],
+};
+
+/**
+ * The five (or four) columns a tuple mark reads, in the order the renderer reads them. A candlestick
+ * is `[open, close, low, high]` and a boxplot is `[min, q1, median, q3, max]`; taking the columns in
+ * table order instead would draw a picture whose shape depends on the order of the result set.
+ *
+ * Each slot is filled by an exact canonical-or-alias match, and a column already taken by an earlier
+ * slot is never reused, so two spellings of one real column cannot fill two positions of one tuple.
  */
 function tupleColumns(profiles: readonly FieldProfile[], mark: 'boxplot' | 'candlestick'): FieldProfile[] {
   const measures = profiles.filter((profile) => profile.type === 'quantitative');
-  const wanted = TUPLE_NAMES[mark];
-  const named = wanted
-    .map((name) => measures.find((profile) => profile.name.toLowerCase() === name))
-    .filter((profile): profile is FieldProfile => profile !== undefined);
-  const rest = measures.filter((profile) => !named.includes(profile));
-  return [...named, ...rest].slice(0, wanted.length);
+  const used = new Set<FieldProfile>();
+  const names = TUPLE_NAMES[mark];
+  const named = names.flatMap((name) => {
+    const aliases = [name, ...(TUPLE_ALIASES[name] ?? [])];
+    const found = measures.find(
+      (profile) => !used.has(profile) && aliases.some((alias) => profile.name.toLowerCase() === alias),
+    );
+    if (found === undefined) return [];
+    used.add(found);
+    return [found];
+  });
+  const rest = measures.filter((profile) => !used.has(profile));
+  return [...named, ...rest].slice(0, names.length);
 }
 
 /** Drop the channels a mark does not read, so the contract sees only keys that carry a field. */
