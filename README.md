@@ -214,6 +214,7 @@ Every push runs the same gates locally and in CI:
 - [Changelog](CHANGELOG.md)
 - [Production checklist](docs/guide/07-production.md)
 - [Architecture](docs/architecture.md)
+- [Design contracts and extension boundaries](docs/design-contracts.md) — the evidence tiers, the shipped layering, and the graph-query / presentation-adapter contracts; what is measured here versus blueprint (recorded) from an external POC
 - [Decisions](docs/adr/0002-priced-promotion.md) — why a promoted prompt is a priced decision, and what the tariff replaced
 - [Glossary](docs/glossary.md)
 - [Benchmarks and ablations](docs/benchmarks.md)

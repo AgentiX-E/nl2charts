@@ -585,6 +585,39 @@ describe('turning a recommendation into a chart the compiler accepts', () => {
     expect(y.map((ref) => ref?.field)).toEqual(['open', '收盘价', '最低价', 'high']);
   });
 
+  it('orders a Chinese-named five-number tuple by meaning, not by result-set column order', () => {
+    // A boxplot reads y by index as [min, q1, median, q3, max] (matplotlib.ts). A result set whose
+    // five summary columns are named in Chinese matched none of the English canonical names, so
+    // tupleColumns fell back to result-set order — the whiskers and the median were drawn from the
+    // wrong columns, i.e. the box stated the opposite of the data. Same root cause as the candlestick
+    // fix: the tuple slots need exact Chinese aliases as well as the English canonical names.
+    const zh = rows({
+      最大值: [90, 91, 92],
+      中位数: [50, 51, 52],
+      最小值: [10, 11, 12],
+      上四分位数: [70, 71, 72],
+      下四分位数: [30, 31, 32],
+    });
+    const ir = toChartIR('box plot of five numbers', zh);
+    expect(ir.mark).toBe('boxplot');
+    const y = Array.isArray(ir.encoding.y) ? ir.encoding.y : [ir.encoding.y];
+    expect(y.map((ref) => ref?.field)).toEqual(['最小值', '下四分位数', '中位数', '上四分位数', '最大值']);
+  });
+
+  it('orders a mixed English/Chinese five-number tuple by meaning', () => {
+    const mixed = rows({
+      max: [90, 91, 92],
+      中位数: [50, 51, 52],
+      min: [10, 11, 12],
+      q3: [70, 71, 72],
+      下四分位数: [30, 31, 32],
+    });
+    const ir = toChartIR('box plot of five numbers', mixed);
+    expect(ir.mark).toBe('boxplot');
+    const y = Array.isArray(ir.encoding.y) ? ir.encoding.y : [ir.encoding.y];
+    expect(y.map((ref) => ref?.field)).toEqual(['min', '下四分位数', '中位数', 'q3', 'max']);
+  });
+
   it('reads the row order as the axis when every row is its own period', () => {
     // The corpus asks for a candlestick over `Day 1 … Day 7`, and the profiler types that column
     // `nominal`: `Day 7` is not a date and guessing that it means one would be a fiction. The picture

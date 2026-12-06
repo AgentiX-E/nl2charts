@@ -233,10 +233,17 @@ in the right order — not the table's column order, which would invert its colo
 and wick. English and mixed column names are matched the same way, and a name such
 as `开盘成交量` is never mistaken for an open price.
 
+The same rule applies to a boxplot. The renderer reads its five numbers as
+`[min, q1, median, q3, max]`, so a summary table named `最小值`, `下四分位数`,
+`中位数`, `上四分位数`, `最大值` is matched by exact name into that order rather
+than the table's column order — which would put the whiskers and median in the
+wrong places. English and mixed names work the same way.
+
 To go straight to a renderable contract, use `toChartIR`. It picks the winner,
 orders tuple columns the way the renderer reads them (a candlestick is
-`[open, close, low, high]`, not "the first four numbers"), fills the title with the
-question and the alt text with the mark and row count:
+`[open, close, low, high]`, a boxplot `[min, q1, median, q3, max]`, not "the first
+numbers"), fills the title with the question and the alt text with the mark and
+row count:
 
 ```ts
 import { toChartIR } from '@agentix-e/nl2charts-chart';

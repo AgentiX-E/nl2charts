@@ -1,0 +1,192 @@
+# Design contracts and extension boundaries
+
+This document records the *design contracts* that govern nl2charts and the two
+extension surfaces planned around the shipped kernel. It is a high-level
+architecture document: it explains what the contracts promise, what is shipped
+today, and what is a blueprint whose proof lives outside this repository. It is
+not a claim that every capability below is implemented here.
+
+## Evidence contract
+
+Every statement in this document and in the internal design plans is anchored to
+one of three tiers, in descending authority:
+
+| Tier | Meaning |
+| --- | --- |
+| **Measured** | Produced by a command run against *this* repository's source and build, reproducible here. |
+| **Verified** | Confirmed from a first-party source (specification, official docs, paper, official repo) and cited. |
+| **Recorded** | A reading produced in another environment (a proof-of-concept workspace), kept as method + criterion, not as this repository's result. |
+
+Measured outranks Verified outranks Recorded. A capability that cannot reach at
+least one tier is written as a step with a decidable acceptance command, never
+as an accomplished fact. This is why the graph-query and presentation-adapter
+sections below are labelled **blueprint (recorded)**: their POC workspaces are
+not part of this repository, so their numbers are not repeated here as ours.
+
+## Product definition
+
+nl2charts is an *on-demand, composable, trusted chart kernel*: structured query
+results are compiled into a deterministic chart IR, then a pure function
+compiles the IR into a renderable chart configuration. The model's job stops at
+posing the question, choosing controlled parameters, and editing a presentation
+description — it never writes a data value. Three invariants run through the
+whole design:
+
+1. **Trusted** — numeric gates, server-side mark arbitration, four security
+   gates, SSR structural acceptance and audit traces keep the model from
+   writing a single number into a chart.
+2. **Composable** — the core packages carry no UI-framework dependency; a
+   presentation adapter plugs in as an optional peer without changing the core
+   import graph.
+3. **Verifiable** — "strongest" means reproducible, CI-able and third-party
+   checkable, not an absolute score that needs fine-tuning.
+
+## Shipped layering (measured here)
+
+```
+T0  contract     spec
+T1  runtime      core      ai        node      chart
+T2  access       mcp       studio
+T3  development  devkit
+```
+
+Eight packages share one version. `spec` depends only on `zod`; `core` depends
+only on `spec`; `ai` and `node` depend on `core`; `chart` is a pure function
+library over `spec`; `mcp` and `studio` are entry points; `devkit` is
+test-only. The forbidden edges (`spec → anything`, `core → node/ai/chart`,
+`chart → core/ai/node/mcp`, production → `devkit`, `studio → core`) are enforced
+by `tools/check-layering.mjs`. The current build has 22 closed `series` types,
+22 `MARKS`, 15 `LINT_RULES` and contract version `3.0` — all readable from
+source.
+
+## Extension contract A — graph-query input side (blueprint, recorded)
+
+Graph query (SPARQL / OWL / Cypher) is an *input-side* extension: it replaces the
+generate-and-execute leg of the pipeline and reuses the same ChartIR compile and
+render stack. Four capabilities define it:
+
+| Capability | Promise |
+| --- | --- |
+| CAP-1 NL → graph query | Schema-driven generation; vocabulary comes only from the schema; failure is a named refusal. |
+| CAP-2 Generic graph connection | A frozen port connects any RDF store or graph database; core carries no backend identifier. |
+| CAP-3 Result-type-driven presentation | The *observed execution result*, not the generator's declared kind, chooses text or a real image. |
+| CAP-4 Natural-language QA | A single `ask()` entry point chains generate → execute → classify → render with evidence and named error codes. |
+
+"Support" is judged on five layers so coverage is never overstated: (A)
+generation, (A′) registry extension, (B) local reference execution, (C)
+delegated backend, (D) presentation. A local reference executor is a controlled
+subset, not a full SPARQL 1.1 or openCypher dialect; anything outside the set is
+named-refused, and production execution delegates to a backend that passes the
+authoritative conformance suite.
+
+The five-layer pipeline:
+
+```
+L0  natural-language question
+L1  generate  → SparqlPlan / CypherPlan { query, intent, expectedKind, slots }
+L2  execute   → port.query(plan.query) → normalized result envelope
+L3  classify  → observed ResultKind + the rule id that decided it
+L4  present   → router.render(kind, envelope) → text + optional SVG
+L5  orchestrate → ask() → Answer { text, image?, status, errorCode, evidence }
+```
+
+`ResultKind` is a closed set: `BOOLEAN | GRAPH | SCALAR | SERIES | TABLE | EMPTY`.
+`SERIES` and `GRAPH` render an image; `BOOLEAN / SCALAR / TABLE / EMPTY` render
+a text card. Classification reads the envelope, not the declared kind — an
+empty result behind a declared `TABLE` is a named refusal, never a fabricated
+table. Rendering is deterministic: global instance ids are normalized and force
+layouts are replaced by a deterministic circular/ polar layout, so the same
+option renders to equal bytes twice.
+
+### Four security gates (contract)
+
+1. **Boundary allow-list** — only `metric/dimensions/grain/range/filters` are
+   accepted; `sql/url/raw/script` and any free-form statement field are refused.
+2. **Lexical guard** — a read-only statement head allow-list, checked before
+   execution. SPARQL write words (`INSERT/DELETE/CLEAR/DROP/CREATE/COPY/MOVE/
+   ADD/LOAD`) and Cypher write words (`CREATE/MERGE/DELETE/DETACH/SET/REMOVE/
+   DROP/CALL/FOREACH`) are refused, not rewritten; repeated statement heads are
+   `multiple-statements`. Keywords inside string literals are stripped first.
+3. **Execution constraints** — parameterized queries, a read-only account, a
+   row cap and a timeout; backend failures map to a named code.
+4. **Presentation numeric gate** — an AST walk rejects numeric literals inside
+   data-bearing component calls, so the model names data but cannot write it.
+
+A lexical guard is not a semantic sandbox. An in-scope but over-privileged query
+is stopped by the boundary gate, the read-only account, the row cap and the
+timeout — never by trusting the guard alone.
+
+## Extension contract B — optional presentation adapter (blueprint, recorded)
+
+An optional presentation adapter (e.g. a generative-UI host projection) is a
+*driven adapter and anti-corruption layer*. It translates the presentation
+port to and from host-protocol component props, tool specs, action specs and
+structured error codes. It does not call a model, touch the DOM, render a
+component, hold UI state or issue IO; the mark decision, the guard, semantic
+compilation and provenance stay in `core`/`chart`.
+
+The isolation property is measurable: a core-import-graph hash that covers only
+core→core edges must be unchanged before and after adding the adapter, and no
+core package may depend on the adapter. The adapter's direct dependencies are an
+AST parser plus the three core packages; UI frameworks are optional peers, so a
+non-React host does not install React. This keeps the extension a leaf that
+cannot pull a UI runtime into a SQL-only user's install.
+
+## Verification method
+
+Thirteen rules (V1–V13) bind every claim: no conclusion without an experiment;
+record the A/A noise floor before judging an A/B; report effect size and CI, not
+just p; reproduce across at least three independent runs; ignore row order and
+duplicates but not column order; vendor self-reports are magnitude references
+only; no byte snapshots for SSR (self-incrementing class names make them
+useless); zero structural allowance but semantic over-reach refused at the
+boundary; `all:true` four-dimension coverage with no mocks; mutation survivors
+exempt only in writing; no skip / `continue-on-error`; fixtures decoupled from
+readers; and anything not measurable locally is written as a gated criterion.
+
+Five additional rulers: M1 iterative NL→chart/SQL correctness (Turn Pass,
+TP@5, APR), M2 lint recall *and* false-positive rate together, M3 compiler
+determinism plus non-lying alt text, M4 zero model round-trips on an interaction
+path, M5 cost per successful episode. A result is called an improvement only
+when the paired A/B confidence lower bound exceeds the A/A upper bound;
+otherwise it is `no-measurable-difference`.
+
+## Authoritative evaluations
+
+| Area | Authoritative sets | Status in this repository |
+| --- | --- | --- |
+| Text2SQL | WikiSQL, Spider (EM/EX), BIRD (EX / R-VES) | Wired, numbers recorded in `docs/benchmarks.md` |
+| Text2Viz | nvBench 2.0, Text2Vis, VisCodeBench, ChartQA/PlotQA/ChartX | Wired, numbers recorded |
+| Generative UI | OpenUI Gen UI Bench, EvoGenUI-Bench | Blueprint; local harness recorded externally |
+| Graph query | W3C SPARQL 1.1 conformance, Jena suite, RDF 1.1/SHACL/OWL 2, openCypher TCK, LDBC SNB, Graphalytics/GAP, QALD-9, LC-QuAD 1.0/2.0, CypherBench, SynthCypher, Spider4SSC | Blueprint; authoritative criteria only, no local harness here |
+
+The graph-query criteria are exact and binary (e.g. QALD F1 and SPARQL semantic
+equivalence by complexity tier; CypherBench `EX_CB`, executable rate and PSJS;
+LDBC SNB per-query correctness with p99 within 1.5× of baseline; three semirings
+`LOR_LAND / MIN_PLUS / PLUS_TIMES` with `MIN_PLUS` shortest path diffing to zero
+against pointer-chasing BFS). They are production gates, not local claims.
+
+## Competitor decisions
+
+- **Flint (`flint-chart`)** — not adopted as a default dependency (recorded
+  reading: a question-blind `recommendChartTypes` at 21.11% top-1 versus this
+  project's question-aware `profile.ts` at 41.39% on the same 1,464 rows; a
+  15.6 MB / 645-file tarball against a package that otherwise needs only
+  `spec`). Four hard re-evaluation switches are recorded; none is currently
+  met.
+- **Data Formulator (DF2, arXiv:2408.16119)** — the upper-layer paradigm is
+  studied; 24 structures/interaction contracts are slated for replication
+  (field semantics, content-addressed recoverable context, branchable threads
+  and recipes, style/data-encoding decoupling), 13 design shapes are borrowed,
+  9 are deliberately not replicated. DF-specific chart types are not copied.
+
+## Current status and gap
+
+Measured in this repository: eight packages, no graph-query engine or adapter,
+no presentation-adapter package, no local explorer, no A06/A07 harness. The
+POC workspaces described in the blueprint (openui/sparql/cypher labs, explorer,
+bench) are not present here; their digests are **Recorded**, not ours. Shipping
+any extension above therefore requires a reviewed decision to add packages and
+dependencies (notably WASM/native graph engines) and to price the bundle — it is
+not a documentation-only change. See the internal design and progress documents
+for the staged plan and the gap analysis.

@@ -1031,13 +1031,21 @@ const TUPLE_NAMES: Readonly<Record<'boxplot' | 'candlestick', readonly string[]>
  * measures as before — English and mixed cases are byte for byte unchanged.
  *
  * Exact aliases, not substrings — `开盘成交量` must never be mistaken for an open price — and only
- * the two common spellings (short form and the form ending in `价`) are carried.
+ * the two common spellings (short form and the form ending in `价`) are carried. The boxplot slots
+ * carry the same treatment: a five-number summary whose columns are named in Chinese falls back to
+ * result-set order without them, and the renderer reads y by index as [min, q1, median, q3, max], so
+ * the box would misstate the data. English and mixed names stay byte-for-byte unchanged.
  */
 const TUPLE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   open: ['开盘', '开盘价'],
   close: ['收盘', '收盘价'],
   low: ['最低', '最低价'],
   high: ['最高', '最高价'],
+  min: ['最小值', '最小'],
+  q1: ['下四分位数', '下四分位'],
+  median: ['中位数', '中位', '中值'],
+  q3: ['上四分位数', '上四分位'],
+  max: ['最大值', '最大'],
 };
 
 /**
