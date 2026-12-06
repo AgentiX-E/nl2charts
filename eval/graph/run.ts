@@ -137,10 +137,13 @@ export async function runArm(
   // schema, engine, comparison, pricing — is the same one a live dispatch takes.
   const provider = options.provider ?? providerOf(arm, env, model);
   const delegate = provider === undefined ? undefined : createGraphLlmGenerator({ provider });
+  // The arm names the strategy explicitly. The product default is `llm-first` since round 290, so a
+  // runner that relied on the default would have measured the same arm twice under two names — the
+  // failure a paired reading exists to avoid, arriving from the side nobody checks.
   const ask = createGraphAsk({
     ports: [port],
     ...(delegate === undefined ? {} : { delegate }),
-    ...(arm === 'llm' ? { strategy: 'llm-first' as const } : {}),
+    ...(delegate === undefined ? {} : { strategy: arm === 'llm' ? ('llm-first' as const) : ('rules-first' as const) }),
   });
 
   const readings: CaseReading[] = [];

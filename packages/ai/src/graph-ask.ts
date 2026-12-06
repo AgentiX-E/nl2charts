@@ -131,16 +131,21 @@ export interface GraphAskOptions {
   readonly maxRows?: number;
   readonly render?: GraphRenderer;
   /**
-   * A model that can write the statement a rule could not place.
+   * A model that can write the statement a rule could not place — or, by default, every statement.
    *
-   * Optional, and second by default: the rule table is free and deterministic, so it answers
-   * first, and a call is spent only on the questions it refuses. `llm-first` exists for the
-   * opposite claim — that a model is better on *every* question — which is a claim to measure,
-   * not to assume. Both strategies are one option so an ablation is one field.
+   * `llm-first` is the default because it was measured: on the twenty LDBC questions in
+   * `eval/graph/`, `rules-first` answered 5 and `llm-first` answered 13. The rule table does not
+   * only answer the questions it understands — it also answers some it does not, with a plausible
+   * table about a different question, and a generator that never refuses cannot be corrected by the
+   * thing behind it. `rules-first` remains a supported strategy for a deployment that will not spend
+   * a call, and it is the arm that prices what the rules are worth on their own.
+   *
+   * Without a delegate the two strategies are the same, so a SQL-only or model-free deployment is
+   * unaffected by this default.
    */
   readonly delegate?: GraphLlmGenerator;
-  /** `rules-first` (default) or `llm-first`. Without a delegate the two are the same. */
-  readonly strategy?: 'rules-first' | 'llm-first';
+  /** `llm-first` (default) or `rules-first`. Without a delegate the two are the same. */
+  readonly strategy?: 'llm-first' | 'rules-first';
 }
 
 export interface GraphAskRequest {
@@ -300,7 +305,7 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
 
       let chosenPlan: ChosenPlan;
       try {
-        chosenPlan = await choosePlan(chosen, question, options.delegate, options.strategy ?? 'rules-first');
+        chosenPlan = await choosePlan(chosen, question, options.delegate, options.strategy ?? 'llm-first');
       } catch (error) {
         // A question the vocabulary cannot place is this capability's normal negative outcome,
         // so it is reported as such rather than as a failure of the deployment. Anything else

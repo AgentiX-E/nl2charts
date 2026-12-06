@@ -381,22 +381,28 @@ const provider = createHttpProvider({
 const ask = createGraphAsk({
   ports: [port],
   delegate: createGraphLlmGenerator({ provider }),
-  // 'rules-first' (default) or 'llm-first'
-  strategy: 'rules-first',
+  // 'llm-first' is the default; 'rules-first' spends a call only on a refusal.
+  strategy: 'llm-first',
 });
 ```
 
-**Three arms, one option.** `rules-first` spends a call only on the questions the rule table
-refuses — the cost of a deployment is bounded by how often that happens, and a rule that answers
-costs nothing. `llm-first` asks the model on every question; it exists because "a model is better
-everywhere" is a claim to measure, not to assume. `bench:graph` runs all three against the same
-twenty questions:
+**Three arms, one option — and the default is the one that measured better.** `llm-first` asks the
+model on every question. `rules-first` asks it only when the rule table refuses, which sounds like
+the cheaper design until it is measured: the rule table does not only answer questions it
+understands, it also answers some it does not, with a plausible table about a different question —
+and a generator that answers rather than refuses cannot be corrected by the model behind it.
+`bench:graph` runs all three against the same twenty questions:
 
 ```
-rules:      3/20 agree, 11 answered, 0+0 tokens, ¥0.0000
-rules-llm: ...
-llm:       ...
+rules:      3/20 agree, 17 answered, 0+0 tokens,      ¥0.0000
+rules-llm:  5/20 agree, 20 answered, 1,966+238 tokens, ¥0.0058
+llm:       13/20 agree, 17 answered, 13,167+1,644 tokens, ¥0.039
 ```
+
+That is the whole argument for the default in three lines: the cheap-looking arm spends nothing
+and gets a third of the answers, and the arm that asks first costs two fen per question on this
+corpus. `rules-first` remains supported for a deployment that will not spend a call, and without a
+delegate both strategies are the same — a model-free deployment is unaffected.
 
 **What the model may not do.** A delegated reply is checked before it is executed: it must be one
 statement, it must be read-only (`CREATE`, `MERGE`, `DELETE`, `SET`, `DROP`, `CALL`, SPARQL

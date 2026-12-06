@@ -23,10 +23,14 @@ is asked.
   deliberately not re-checked: the engine's binder already names the table that does not exist, and a
   second word list in `ai` would be the weaker copy of the schema — the same mistake round 289 found
   in the fixture loader, made from the other side.
-- **`createGraphAsk({ delegate, strategy })`** decides when the model is reached. `rules-first`
-  (the default) spends a call only on a question the rule table refuses; `llm-first` spends one on
-  every question. Both are one option because "the model is better everywhere" is a claim to measure
-  rather than assume, and the two arms are what measures it.
+- **`createGraphAsk({ delegate, strategy })`** decides when the model is reached. The default is
+  **`llm-first`**, and that default is a measurement rather than a preference: on the twenty LDBC
+  questions in `eval/graph/`, `rules-first` agreed with the human query **5 times** and `llm-first`
+  **13**, for ¥0.0058 against ¥0.039 a run. The rule table does not only answer questions it
+  understands — it also answers some it does not, with a plausible table about a different question,
+  and a generator that answers rather than refuses cannot be corrected by the model behind it.
+  `rules-first` remains supported for a deployment that will not spend a call; without a delegate
+  the two strategies are identical, so a model-free deployment is unaffected.
 - **Every answer now says where its statement came from, and what it cost**: `evidence.generation`
   is `{ source: 'rule' }` or `{ source: 'llm', promptTokens, completionTokens }`. The token fields
   are absent, not zero, when nothing was measured — and they are present on a refusal too, because a
@@ -63,6 +67,11 @@ is asked.
   `ID`, which makes this the spelling a real fixture arrives with. It is now refused before Kuzu sees
   the fixture, with the node and the property in the message.
 
+**Text2Cypher reading** (twenty questions, self-contained fixture, DeepSeek `deepseek-chat`):
+**rules 3/20 · ¥0**, **rules-llm 5/20 · ¥0.0058**, **llm-first 13/20 · ¥0.039**. Two of the rule
+arm's three passes are yes/no coincidences that a constant "yes" would also have earned, which is
+why the corpus carries both answers; the rule arm's honest score is 1/20.
+
 **Measured:** **9,372 tests pass with 0 skipped** (321 files, real PostgreSQL 16 and MariaDB 10.11);
 global **99.59 / 98.37 / 100 / 99.59** statements / branches / functions / lines over 41,438
 statements; 9/9 packages at or above 95% on all four dimensions; eval coverage 172/172 files at
@@ -70,10 +79,8 @@ target (99.59 / 98.37 / 100 / 99.59); `gate:all` exit 0. The four changed graph 
 100/100/100/100 (`graph-llm`, `graph-generate`, `graph-engines`) and 99.24/100/100/100
 (`graph-ask`, one implicit v8 branch in a three-way node count). Bundle: `ai` 124,361 → **129,401** B
 gzip (budget 124,600 → 130,000), `node` 29,510 → **29,727** B (budget 29,600 → 29,800), `spec`
-unchanged at 10,550 (10,700). API surface 809 → **818** symbols. Text2Cypher reading (twenty
-questions, self-contained fixture): **rules 3/20, ¥0** — two of the three passes are yes/no
-coincidences a constant "yes" answer would also have earned, which is why the corpus carries both
-answers and why the number is a floor rather than a result.
+unchanged at 10,550 (10,700). API surface 809 → **818** symbols. The arm readings above
+are from run [47696379335](https://github.com/AgentiX-E/nl2charts/actions/runs/47696379335).
 
 ### Fixed (round 289) — a schema word is data: six ways the fixture and the generator wrote the caller's vocabulary as syntax
 

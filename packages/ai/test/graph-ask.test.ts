@@ -407,9 +407,10 @@ describe('delegation — the rules answer what they can, and the model answers t
     };
   }
 
-  it('does not spend a call when a rule can place the question', async () => {
+  it('does not spend a call when a rule can place the question, in the arm that asks rules first', async () => {
     const ask = createGraphAsk({
       ports: [port(() => COUNTED)],
+      strategy: 'rules-first',
       delegate: delegate({ query: 'MATCH (x) RETURN 1', kind: 'SCALAR' }),
     });
     const answer = executed(await ask.ask('how many cities are there?'));
@@ -420,6 +421,7 @@ describe('delegation — the rules answer what they can, and the model answers t
   it('delegates a question the vocabulary cannot place, and records what it cost', async () => {
     const ask = createGraphAsk({
       ports: [port(() => SERIES)],
+      strategy: 'rules-first',
       delegate: delegate({ query: 'MATCH (p:`Person`)-[:`KNOWS`]->(q) RETURN p.`name` AS `a`, q.`name` AS `b`', kind: 'SERIES' }, 512, 96),
     });
     const answer = executed(await ask.ask('who knows whom in the network?'));
@@ -428,10 +430,12 @@ describe('delegation — the rules answer what they can, and the model answers t
     expect(answer.evidence.generation).toEqual({ source: 'llm', promptTokens: 512, completionTokens: 96 });
   });
 
-  it('llm-first asks the model even when a rule would have placed the question', async () => {
+  it('the default asks the model even when a rule would have placed the question', async () => {
+    // Measured, round 290: on twenty LDBC questions `rules-first` answered 5 and `llm-first` 13.
+    // The rule table answers questions it did not understand as well as ones it did, and a
+    // generator that answers rather than refuses cannot be corrected by the model behind it.
     const ask = createGraphAsk({
       ports: [port(() => SERIES)],
-      strategy: 'llm-first',
       delegate: delegate({ query: 'MATCH (n:`City`) RETURN n.`name` AS `a`, n.`population` AS `b`', kind: 'SERIES' }),
     });
     const answer = executed(await ask.ask('how many cities are there?'));

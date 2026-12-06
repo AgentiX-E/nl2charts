@@ -293,11 +293,13 @@ questions it did not understand and says so nowhere.
 **A rule table is a floor, not a ceiling.** The deterministic generator answers the questions its
 nine rules were written for and refuses the rest, and a refusal is where a model can be asked:
 `createGraphLlmGenerator({ provider })` turns the question plus the schema's DDL into a plan, and
-`delegate` on `createGraphAsk` decides when it is reached. `rules-first` spends a call only on a
-refusal; `llm-first` spends one on every question. Which of the two a deployment should ship is a
-measurement, not a preference, so `eval/graph/` runs all three arms — rules, rules-then-llm,
-llm-first — against the same twenty human questions from the LDBC corpus and compares results
-rather than strings.
+`delegate` on `createGraphAsk` decides when it is reached. `llm-first` — the default — spends one call per
+question; `rules-first` spends one only on a refusal. Which of the two a deployment should ship was
+measured rather than assumed: `eval/graph/` runs all three arms — rules, rules-then-llm, llm-first —
+against the same twenty human questions from the LDBC corpus and compares results rather than
+strings. `rules-first` agreed 5 times, `llm-first` 13, for ¥0.0058 against ¥0.039. The rule table's
+cost is not only the calls it saves; it is also the questions it answers wrongly with confidence,
+which the model behind it then never sees.
 
 The delegated plan is checked before it is executed: one statement, read-only, and a kind the
 classifier can observe. Vocabulary is deliberately *not* checked here. The engine's binder already
