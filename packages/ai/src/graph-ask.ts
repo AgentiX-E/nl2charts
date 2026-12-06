@@ -38,6 +38,7 @@ import type {
   ResultKind,
 } from '@agentix-e/nl2charts-spec';
 import { generateCypherPlan, generateSparqlPlan } from './graph-generate.js';
+import type { GraphLlmGenerator } from './graph-llm.js';
 
 /** The ceiling on rows an answer may return when the host names none. */
 const DEFAULT_MAX_ROWS = 1000;
@@ -102,14 +103,15 @@ export function renderText(kind: ResultKind, envelope: ResultEnvelope): string {
     case 'TABLE':
       return `Table of ${plural(envelope.rows.length, 'row')} and ${plural(envelope.columns.length, 'column')}: ${envelope.columns.join(', ')}.`;
     case 'GRAPH': {
-      // A graph that arrived as triples has no rows, so counting rows would report "0 nodes and
-      // 5 edges". The subjects of those triples are the resources the query returned, which is
-      // the same thing a rows-shaped graph counts; objects are not counted because a literal is
-      // not a node.
-      const nodes =
-        envelope.rows.length > 0
-          ? envelope.rows.length
-          : new Set((envelope.triples ?? []).map((triple) => triple[0])).size;
+      // Three ways a graph arrives, and the count must be about the one it arrived as. Triples have
+      // no rows, so counting rows would report "0 nodes and 5 edges"; a list of entities has no
+      // triples, so counting subjects would report "0 nodes" about the exact shape the classifier
+      // read as a graph. Only when both are absent are the rows themselves the nodes.
+      const entities = envelope.entities ?? [];
+      let nodes = envelope.rows.length;
+      if (nodes === 0) {
+        nodes = entities.length > 0 ? entities.length : new Set((envelope.triples ?? []).map((triple) => triple[0])).size;
+      }
       return `Graph of ${plural(nodes, 'node')} and ${plural(envelope.triples?.length ?? 0, 'edge')}.`;
     }
     case 'EMPTY':
@@ -128,6 +130,17 @@ export interface GraphAskOptions {
   /** Row ceiling for the returned answer. Defaults to 1000. */
   readonly maxRows?: number;
   readonly render?: GraphRenderer;
+  /**
+   * A model that can write the statement a rule could not place.
+   *
+   * Optional, and second by default: the rule table is free and deterministic, so it answers
+   * first, and a call is spent only on the questions it refuses. `llm-first` exists for the
+   * opposite claim — that a model is better on *every* question — which is a claim to measure,
+   * not to assume. Both strategies are one option so an ablation is one field.
+   */
+  readonly delegate?: GraphLlmGenerator;
+  /** `rules-first` (default) or `llm-first`. Without a delegate the two are the same. */
+  readonly strategy?: 'rules-first' | 'llm-first';
 }
 
 export interface GraphAskRequest {
@@ -198,10 +211,63 @@ function envelopeProblems(value: unknown): readonly string[] {
 }
 
 /** The plan for a port, chosen by the executor the port exposes. */
-function planFor(port: GraphDbPort | OntologyDbPort, question: string): GraphPlan {
+function rulePlan(port: GraphDbPort | OntologyDbPort, question: string): GraphPlan {
   return typeof (port as GraphDbPort).cypher === 'function'
     ? generateCypherPlan(question, port.schema as GraphSchema)
     : generateSparqlPlan(question, (port as OntologyDbPort).schema as OntologySchema);
+}
+
+/** The dialect a port speaks, read from the executor it exposes rather than from a flag. */
+function dialectOf(port: GraphDbPort | OntologyDbPort): 'cypher' | 'sparql' {
+  return typeof (port as GraphDbPort).cypher === 'function' ? 'cypher' : 'sparql';
+}
+
+/** A plan plus the provenance the answer must carry: which generator wrote it, and at what price. */
+interface ChosenPlan {
+  readonly plan: GraphPlan;
+  readonly generation: NonNullable<AnswerEvidence['generation']>;
+}
+
+/**
+ * Which generator writes the statement.
+ *
+ * `rules-first` is the default because the rule table costs nothing and a call that is not made
+ * cannot be billed twice. The delegate is reached only on the error the generator uses for "this
+ * question names nothing in my schema" — any other failure is the caller's schema being malformed,
+ * and asking a model to paper over it would hide the mistake in a plausible query.
+ *
+ * `llm-first` is the ablation arm: it exists so "the model is better everywhere" can be tested on
+ * the same corpus rather than argued about. It still falls back to the rules when no delegate is
+ * injected, because a deployment that named the strategy but supplied no model is a configuration
+ * mistake that should not turn every question into a refusal.
+ */
+async function choosePlan(
+  port: GraphDbPort | OntologyDbPort,
+  question: string,
+  delegate: GraphLlmGenerator | undefined,
+  strategy: 'rules-first' | 'llm-first',
+): Promise<ChosenPlan> {
+  const delegated = async (): Promise<ChosenPlan> => {
+    // `delegate` is proven non-undefined by every call site below, which is the branch that would
+    // otherwise be unreachable.
+    const result = await (delegate as GraphLlmGenerator).plan(dialectOf(port), question, port.schema);
+    return {
+      plan: result.plan,
+      generation: {
+        source: 'llm',
+        ...(result.usage === undefined
+          ? {}
+          : { promptTokens: result.usage.promptTokens, completionTokens: result.usage.completionTokens }),
+      },
+    };
+  };
+  if (delegate !== undefined && strategy === 'llm-first') return delegated();
+  try {
+    return { plan: rulePlan(port, question), generation: { source: 'rule' } };
+  } catch (error) {
+    if (delegate === undefined || !(isNl2ChartsError(error) && error.code === 'NL2C_E_NOT_SUPPORTED')) throw error;
+    return delegated();
+  }
 }
 
 /**
@@ -232,9 +298,9 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
         );
       }
 
-      let plan: GraphPlan;
+      let chosenPlan: ChosenPlan;
       try {
-        plan = planFor(chosen, question);
+        chosenPlan = await choosePlan(chosen, question, options.delegate, options.strategy ?? 'rules-first');
       } catch (error) {
         // A question the vocabulary cannot place is this capability's normal negative outcome,
         // so it is reported as such rather than as a failure of the deployment. Anything else
@@ -243,10 +309,11 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
         return refuse(
           question,
           backend,
-          unsupported ? 'NL2C_E_UNSUPPORTED_QUESTION' : 'NL2C_E_INVALID_INPUT',
+          unsupported ? 'NL2C_E_UNSUPPORTED_QUESTION' : isNl2ChartsError(error) ? error.code : 'NL2C_E_INVALID_INPUT',
           messageOf(error),
         );
       }
+      const plan = chosenPlan.plan;
 
       let envelope: ResultEnvelope;
       try {
@@ -261,7 +328,7 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
           backend,
           isNl2ChartsError(error) ? error.code : 'NL2C_E_ENGINE_FAILED',
           messageOf(error),
-          { query: plan.query },
+          { query: plan.query, evidence: { generation: chosenPlan.generation } },
         );
       }
 
@@ -272,7 +339,7 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
           backend,
           'NL2C_E_CONTRACT_VIOLATION',
           `the ${backend} port returned no usable envelope: ${malformed.join(', ')}`,
-          { query: plan.query },
+          { query: plan.query, evidence: { generation: chosenPlan.generation } },
         );
       }
 
@@ -294,6 +361,7 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
         kindFromObservation: observed.kind,
         rowCount: capped.rows.length,
         truncated: capped.rows.length < envelope.rows.length,
+        generation: chosenPlan.generation,
         ...(envelope.sidecar === undefined ? {} : { sidecar: envelope.sidecar }),
       };
 

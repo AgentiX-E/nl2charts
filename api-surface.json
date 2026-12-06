@@ -524,14 +524,23 @@
   "ai/graph": [
     "classifyEnvelope",
     "createGraphAsk",
+    "createGraphLlmGenerator",
     "generateCypherPlan",
     "generateSparqlPlan",
     "graphGeneratorRules",
+    "isReadOnlyCypher",
+    "isReadOnlySparql",
+    "planFromReply",
     "renderText",
+    "schemaDdl",
+    "type DelegatedDialect",
+    "type DelegatedPlan",
     "type GraphAsk",
     "type GraphAskOptions",
     "type GraphAskRequest",
     "type GraphGenerationDialect",
+    "type GraphLlmGenerator",
+    "type GraphLlmOptions",
     "type GraphRenderer"
   ],
   "node": [

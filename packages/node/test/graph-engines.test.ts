@@ -62,6 +62,15 @@ describe('identifier quoting — the fixture is data, the grammar is not', () =>
     ).rejects.toThrow(/node bj declares a property named id/);
   });
 
+  it('refuses the upper-case spelling too, because the engine compares names without case', async () => {
+    // Measured: `props: { ID: 1 }` reached Kuzu as "Duplicated column name: ID, column name must be
+    // unique" — a true sentence that does not name the node. LDBC spells its key `ID`, so this is
+    // the spelling a real fixture arrives with.
+    await expect(
+      createCypherEngine({ nodes: [{ id: 'p', labels: ['Person'], props: { ID: 1, name: 'A' } }], edges: [] }),
+    ).rejects.toThrow(/node p declares a property named ID/);
+  });
+
   it('refuses an identifier a backtick cannot name, rather than emitting a different one', async () => {
     await expect(
       createCypherEngine({ nodes: [{ id: 'x', labels: ['We`ird'], props: { name: 'A' } }], edges: [] }),
@@ -116,6 +125,20 @@ describe('identifier quoting — the fixture is data, the grammar is not', () =>
     } finally {
       await engine.close();
     }
+  });
+
+  it('reports which labels each property appears on', () => {
+    const schema = cypherSchemaOf({
+      nodes: [
+        { id: 'a', labels: ['Person'], props: { name: 'A', age: 3 } },
+        { id: 'b', labels: ['Post'], props: { name: 'B' } },
+      ],
+      edges: [],
+    });
+    expect(schema.properties).toEqual([
+      { name: 'name', numeric: false, labels: ['Person', 'Post'] },
+      { name: 'age', numeric: true, labels: ['Person'] },
+    ]);
   });
 
   it('keeps the node key addressable as id, so an edge endpoint stays a readable name', async () => {

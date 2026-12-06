@@ -394,3 +394,166 @@ describe('createGraphAsk — L5 orchestration', () => {
     expect(answer.errorCode).toBe('NL2C_E_CONTRACT_VIOLATION');
   });
 });
+
+describe('delegation — the rules answer what they can, and the model answers the rest', () => {
+  /** A delegated generator a test can point at one plan; it is the injection point, not a mock. */
+  function delegate(plan: { query: string; kind: 'SERIES' | 'TABLE' | 'SCALAR' | 'BOOLEAN' | 'GRAPH' | 'EMPTY' }, promptTokens = 40, completionTokens = 12) {
+    return {
+      plan: async (dialect: 'cypher' | 'sparql', question: string) => ({
+        plan: { dialect, query: plan.query, intent: 'LLM', expectedKind: plan.kind, slots: {} },
+        usage: { promptTokens, completionTokens },
+        prompt: question,
+      }),
+    };
+  }
+
+  it('does not spend a call when a rule can place the question', async () => {
+    const ask = createGraphAsk({
+      ports: [port(() => COUNTED)],
+      delegate: delegate({ query: 'MATCH (x) RETURN 1', kind: 'SCALAR' }),
+    });
+    const answer = executed(await ask.ask('how many cities are there?'));
+    expect(answer.query).toContain('count(');
+    expect(answer.evidence.generation).toEqual({ source: 'rule' });
+  });
+
+  it('delegates a question the vocabulary cannot place, and records what it cost', async () => {
+    const ask = createGraphAsk({
+      ports: [port(() => SERIES)],
+      delegate: delegate({ query: 'MATCH (p:`Person`)-[:`KNOWS`]->(q) RETURN p.`name` AS `a`, q.`name` AS `b`', kind: 'SERIES' }, 512, 96),
+    });
+    const answer = executed(await ask.ask('who knows whom in the network?'));
+    expect(answer.query).toContain('`Person`');
+    expect(answer.evidence.generatorRule).toBe('LLM');
+    expect(answer.evidence.generation).toEqual({ source: 'llm', promptTokens: 512, completionTokens: 96 });
+  });
+
+  it('llm-first asks the model even when a rule would have placed the question', async () => {
+    const ask = createGraphAsk({
+      ports: [port(() => SERIES)],
+      strategy: 'llm-first',
+      delegate: delegate({ query: 'MATCH (n:`City`) RETURN n.`name` AS `a`, n.`population` AS `b`', kind: 'SERIES' }),
+    });
+    const answer = executed(await ask.ask('how many cities are there?'));
+    expect(answer.query).toBe('MATCH (n:`City`) RETURN n.`name` AS `a`, n.`population` AS `b`');
+    expect(answer.evidence.generation?.source).toBe('llm');
+  });
+
+  it('llm-first without a delegate falls back to the rules rather than refusing everything', async () => {
+    const ask = createGraphAsk({ ports: [port(() => COUNTED)], strategy: 'llm-first' });
+    const answer = executed(await ask.ask('how many cities are there?'));
+    expect(answer.evidence.generation).toEqual({ source: 'rule' });
+  });
+
+  it('a delegated refusal is a refusal, not a thrown error', async () => {
+    const ask = createGraphAsk({
+      ports: [port(() => COUNTED)],
+      delegate: {
+        plan: async () => {
+          throw new Nl2ChartsError('NL2C_E_NOT_SUPPORTED', 'no path through the schema');
+        },
+      },
+    });
+    const answer = await ask.ask('who is the tallest dragon?');
+    if (answer.status !== 'REJECTED') throw new Error('unreachable');
+    expect(answer.errorCode).toBe('NL2C_E_UNSUPPORTED_QUESTION');
+    expect(answer.text).toContain('no path through the schema');
+  });
+
+  it('an unreachable provider is reported as unavailable', async () => {
+    const ask = createGraphAsk({
+      ports: [port(() => COUNTED)],
+      delegate: {
+        plan: async () => {
+          throw new Nl2ChartsError('NL2C_E_LLM_UNAVAILABLE', 'the endpoint said 401');
+        },
+      },
+    });
+    const answer = await ask.ask('who is the tallest dragon?');
+    if (answer.status !== 'REJECTED') throw new Error('unreachable');
+    expect(answer.errorCode).toBe('NL2C_E_LLM_UNAVAILABLE');
+  });
+});
+
+describe('renderText — a graph answer without triples still counts its nodes', () => {
+  it('counts rows as nodes when the engine reported entities and no triples', async () => {
+    const ask = createGraphAsk({
+      ports: [
+        {
+          name: 'entities',
+          schema: GRAPH,
+          cypher: async () => ({ form: 'graph', columns: [], rows: [], entities: ['bj', 'sh'] }),
+        },
+      ],
+    });
+    const answer = executed(await ask.ask('how many cities are there?'));
+    expect(answer.kind).toBe('GRAPH');
+    expect(answer.text).toBe('Graph of 2 nodes and 0 edges.');
+  });
+});
+
+describe('delegation — the SPARQL side reaches the same path', () => {
+  it('delegates a SPARQL question to a model when the ontology has no word for it', async () => {
+    const ask = createGraphAsk({
+      ports: [ontologyPort(() => rows(['s', 'o'], [['http://ex/a', 'Beijing']]))],
+      delegate: {
+        plan: async (dialect, question) => ({
+          plan: {
+            dialect,
+            query: 'SELECT ?s ?o WHERE { ?s <http://ex/label> ?o }',
+            intent: 'LLM',
+            expectedKind: 'SERIES',
+            slots: {},
+          },
+          usage: { promptTokens: 30, completionTokens: 9 },
+          prompt: question,
+        }),
+      },
+    });
+    const answer = executed(await ask.ask('who is labelled what?'));
+    expect(answer.query).toContain('<http://ex/label>');
+    expect(answer.evidence.generation).toEqual({ source: 'llm', promptTokens: 30, completionTokens: 9 });
+  });
+});
+
+describe('renderText — a triples answer counts subjects, not rows', () => {
+  it('reports the subjects of the triples as nodes', async () => {
+    const ask = createGraphAsk({
+      ports: [
+        {
+          name: 'triples',
+          schema: GRAPH,
+          cypher: async () => ({
+            form: 'graph',
+            columns: [],
+            rows: [],
+            triples: [
+              ['http://ex/bj', 'http://ex/near', 'http://ex/sh'],
+              ['http://ex/sh', 'http://ex/near', 'http://ex/sz'],
+            ],
+          }),
+        },
+      ],
+    });
+    const answer = executed(await ask.ask('how many cities are there?'));
+    expect(answer.text).toBe('Graph of 2 nodes and 2 edges.');
+  });
+});
+
+describe('delegation — an endpoint that reports no usage is not charged zero', () => {
+  it('records the source and omits the token fields', async () => {
+    const ask = createGraphAsk({
+      ports: [port(() => SERIES)],
+      delegate: {
+        plan: async (dialect) => ({
+          plan: { dialect, query: 'MATCH (n:`City`) RETURN n.`name` AS `a`, n.`population` AS `b`', intent: 'LLM', expectedKind: 'SERIES', slots: {} },
+          prompt: 'q',
+        }),
+      },
+    });
+    const answer = executed(await ask.ask('who lives where?'));
+    // `{ source: 'llm' }` and `{ source: 'llm', promptTokens: 0 }` are different claims: the first
+    // says nothing was measured, the second says a measured amount was nothing.
+    expect(answer.evidence.generation).toEqual({ source: 'llm' });
+  });
+});

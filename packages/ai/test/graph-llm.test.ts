@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import type { GraphSchema, OntologySchema } from '@agentix-e/nl2charts-spec';
+import { createReplayProvider } from '../src/replay.js';
+import {
+  createGraphLlmGenerator,
+  isReadOnlyCypher,
+  isReadOnlySparql,
+  jsonObjectIn,
+  planFromReply,
+  schemaDdl,
+  singleStatement,
+  withoutLiterals,
+} from '../src/graph-llm.js';
+
+const GRAPH: GraphSchema = {
+  name: 'ldbc',
+  labels: ['Person', 'Post'],
+  relationshipTypes: ['postHasCreator'],
+  properties: [
+    { name: 'firstName', numeric: false },
+    { name: 'ID', numeric: true },
+  ],
+};
+
+const ONTO: OntologySchema = {
+  name: 'geo',
+  classes: [],
+  predicates: [
+    { name: 'http://ex/population', numeric: true },
+    { name: 'http://ex/name', numeric: false },
+  ],
+};
+
+function codeOf(run: () => unknown): string {
+  try {
+    run();
+  } catch (error) {
+    if (isNl2ChartsError(error)) return error.code;
+    throw error;
+  }
+  throw new Error('expected a refusal');
+}
+
+describe('withoutLiterals — the scan sees syntax, not values', () => {
+  it('blanks a single-quoted value so a word inside it is not a keyword', () => {
+    expect(withoutLiterals("MATCH (n) WHERE n.name = 'create drop' RETURN n")).toBe('MATCH (n) WHERE n.name =  RETURN n');
+  });
+
+  it('blanks a double-quoted value, which Cypher also accepts', () => {
+    expect(withoutLiterals('MATCH (n) WHERE n.name = "delete" RETURN n')).toBe('MATCH (n) WHERE n.name =  RETURN n');
+  });
+
+  it('treats an escaped quote as part of the value, not as the end of it', () => {
+    expect(withoutLiterals("RETURN 'a\\'b', n")).toBe('RETURN , n');
+  });
+});
+
+describe('singleStatement — one statement, and the trailing semicolon is punctuation', () => {
+  it('keeps the statement and drops a trailing semicolon', () => {
+    expect(singleStatement('MATCH (n) RETURN n;')).toBe('MATCH (n) RETURN n');
+  });
+
+  it('refuses two statements', () => {
+    expect(codeOf(() => singleStatement('MATCH (n) RETURN n; MATCH (m) RETURN m'))).toBe('NL2C_E_INVALID_INPUT');
+  });
+
+  it('does not count a semicolon inside a value as a statement boundary', () => {
+    expect(singleStatement("MATCH (n) WHERE n.c = 'a;b' RETURN n")).toBe("MATCH (n) WHERE n.c = 'a;b' RETURN n");
+  });
+
+  it('refuses an empty statement', () => {
+    expect(codeOf(() => singleStatement('  ;  '))).toBe('NL2C_E_INVALID_INPUT');
+  });
+});
+
+describe('read-only — a delegated query may not write', () => {
+  it('accepts a MATCH', () => {
+    expect(isReadOnlyCypher('MATCH (p:Person) RETURN p.firstName')).toBe(true);
+  });
+
+  it('refuses every write keyword', () => {
+    for (const statement of [
+      'CREATE (n:Person)',
+      'MERGE (n:Person {ID: 1})',
+      'MATCH (n) DETACH DELETE n',
+      'MATCH (n) SET n.ID = 1',
+      'MATCH (n) REMOVE n.ID',
+      'DROP TABLE Person',
+      'LOAD FROM "x.csv" RETURN *',
+      'CALL db.labels()',
+    ]) {
+      expect(isReadOnlyCypher(statement), statement).toBe(false);
+    }
+  });
+
+  it('does not refuse a value that happens to contain a keyword', () => {
+    expect(isReadOnlyCypher("MATCH (t:Tag) WHERE t.name = 'Create' RETURN t.name")).toBe(true);
+  });
+
+  it('accepts a PREFIXed SELECT', () => {
+    expect(isReadOnlySparql('PREFIX ex: <http://ex/> SELECT ?s WHERE { ?s ex:name ?o }')).toBe(true);
+  });
+
+  it('accepts ASK and CONSTRUCT', () => {
+    expect(isReadOnlySparql('ASK { ?s <http://ex/name> ?o }')).toBe(true);
+    expect(isReadOnlySparql('CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }')).toBe(true);
+  });
+
+  it('refuses every SPARQL update form', () => {
+    for (const statement of [
+      'INSERT DATA { <http://ex/a> <http://ex/name> "a" }',
+      'DELETE WHERE { ?s ?p ?o }',
+      'DROP GRAPH <http://ex/g>',
+      'LOAD <http://ex/data> INTO GRAPH <http://ex/g>',
+      'WITH <http://ex/g> DELETE { ?s ?p ?o }',
+    ]) {
+      expect(isReadOnlySparql(statement), statement).toBe(false);
+    }
+  });
+});
+
+describe('jsonObjectIn — a fence is formatting, a sentence is not a plan', () => {
+  it('finds the object inside a markdown fence', () => {
+    expect(jsonObjectIn('```json\n{"query":"RETURN 1","kind":"SCALAR"}\n```')).toEqual({
+      query: 'RETURN 1',
+      kind: 'SCALAR',
+    });
+  });
+
+  it('refuses a reply with no object', () => {
+    expect(codeOf(() => jsonObjectIn('MATCH (n) RETURN n'))).toBe('NL2C_E_INVALID_INPUT');
+  });
+
+  it('refuses a truncated object', () => {
+    expect(codeOf(() => jsonObjectIn('{"query": "RETURN 1"'))).toBe('NL2C_E_INVALID_INPUT');
+  });
+
+  it('refuses an array, which parses but is not a plan', () => {
+    expect(codeOf(() => jsonObjectIn('[]'))).toBe('NL2C_E_INVALID_INPUT');
+  });
+
+  it('refuses an object that is not JSON at all', () => {
+    expect(codeOf(() => jsonObjectIn('{query: RETURN 1}'))).toBe('NL2C_E_INVALID_INPUT');
+  });
+});
+
+describe('planFromReply — the two halves a plan needs', () => {
+  it('reads a query and a kind', () => {
+    expect(planFromReply('{"query":"MATCH (p:Person) RETURN p.ID","kind":"SERIES"}', 'cypher')).toEqual({
+      query: 'MATCH (p:Person) RETURN p.ID',
+      kind: 'SERIES',
+    });
+  });
+
+  it('refuses a missing query', () => {
+    expect(codeOf(() => planFromReply('{"kind":"SERIES"}', 'cypher'))).toBe('NL2C_E_INVALID_INPUT');
+  });
+
+  it('refuses an empty query', () => {
+    expect(codeOf(() => planFromReply('{"query":"   ","kind":"SERIES"}', 'cypher'))).toBe('NL2C_E_INVALID_INPUT');
+  });
+
+  it('refuses a kind the classifier could never observe', () => {
+    expect(codeOf(() => planFromReply('{"query":"RETURN 1","kind":"CHART"}', 'cypher'))).toBe('NL2C_E_INVALID_INPUT');
+  });
+
+  it('refuses a write in the reply', () => {
+    expect(codeOf(() => planFromReply('{"query":"CREATE (n:Person)","kind":"TABLE"}', 'cypher'))).toBe(
+      'NL2C_E_INVALID_INPUT',
+    );
+  });
+});
+
+describe('schemaDdl — the prompt and the fixture spell names the same way', () => {
+  it('quotes every Cypher name, so a keyword label survives', () => {
+    const order: GraphSchema = { ...GRAPH, labels: ['Order'], properties: [{ name: 'order', numeric: false }] };
+    const ddl = schemaDdl(order, 'cypher');
+    expect(ddl).toContain('CREATE NODE TABLE `Order`(`order` STRING)');
+    expect(ddl).toContain('CREATE REL TABLE `postHasCreator`(FROM `Order` TO `Order`)');
+  });
+
+  it("gives each table its own columns, not every column in the schema", () => {
+    const perLabel: GraphSchema = {
+      name: 'ldbc',
+      labels: ['Person', 'Post'],
+      relationshipTypes: ['postHasCreator'],
+      properties: [
+        { name: 'firstName', numeric: false, labels: ['Person'] },
+        { name: 'content', numeric: false, labels: ['Post'] },
+        { name: 'pid', numeric: true },
+      ],
+    };
+    const ddl = schemaDdl(perLabel, 'cypher');
+    expect(ddl).toContain('CREATE NODE TABLE `Person`(`firstName` STRING, `pid` DOUBLE)');
+    expect(ddl).toContain('CREATE NODE TABLE `Post`(`content` STRING, `pid` DOUBLE)');
+    expect(ddl).not.toContain('`Person`(`content`');
+  });
+
+  it('names the ontology predicates, numeric ones marked', () => {
+    const ddl = schemaDdl(ONTO, 'sparql');
+    expect(ddl).toContain('<http://ex/population> (numeric)');
+    expect(ddl).toContain('<http://ex/name>');
+  });
+});
+
+describe('createGraphLlmGenerator — a provider, measured', () => {
+  it('turns a reply into a plan and reports what it cost', async () => {
+    const provider = createReplayProvider([
+      { match: 'names of people who live in Glasgow', response: '{"query":"MATCH (p:Person) RETURN p.firstName","kind":"SERIES"}' },
+    ]);
+    const generator = createGraphLlmGenerator({ provider });
+    const delegated = await generator.plan('cypher', 'names of people who live in Glasgow', GRAPH);
+    expect(delegated.plan).toEqual({
+      dialect: 'cypher',
+      query: 'MATCH (p:Person) RETURN p.firstName',
+      intent: 'LLM',
+      expectedKind: 'SERIES',
+      slots: {},
+    });
+    expect(delegated.usage?.promptTokens).toBeGreaterThan(0);
+    expect(delegated.usage?.completionTokens).toBeGreaterThan(0);
+    expect(delegated.prompt).toContain('CREATE NODE TABLE `Person`');
+  });
+
+  it('the ablation arm carries no schema at all', async () => {
+    const provider = createReplayProvider([{ match: 'how many people', response: '{"query":"MATCH (p:Person) RETURN count(p)","kind":"SCALAR"}' }]);
+    const generator = createGraphLlmGenerator({ provider, withSchema: false });
+    const delegated = await generator.plan('cypher', 'how many people', GRAPH);
+    expect(delegated.prompt).not.toContain('CREATE NODE TABLE');
+    expect(delegated.prompt).toContain('how many people');
+  });
+
+  it('reports an unreachable provider as unavailable, not as a bad query', async () => {
+    const provider = createReplayProvider([]);
+    const generator = createGraphLlmGenerator({ provider });
+    await expect(generator.plan('cypher', 'anything', GRAPH)).rejects.toMatchObject({ code: 'NL2C_E_LLM_UNAVAILABLE' });
+  });
+
+  it('refuses an empty question before spending a call', async () => {
+    const provider = createReplayProvider([]);
+    const generator = createGraphLlmGenerator({ provider });
+    await expect(generator.plan('cypher', '  ', GRAPH)).rejects.toMatchObject({ code: 'NL2C_E_INVALID_INPUT' });
+  });
+
+  it('builds a SPARQL plan for a SPARQL dialect', async () => {
+    const provider = createReplayProvider([
+      { match: 'population', response: '{"query":"SELECT ?o WHERE { ?s <http://ex/population> ?o }","kind":"SERIES"}' },
+    ]);
+    const generator = createGraphLlmGenerator({ provider });
+    const delegated = await generator.plan('sparql', 'population', ONTO);
+    expect(delegated.plan.dialect).toBe('sparql');
+    expect(delegated.plan.query).toContain('<http://ex/population>');
+  });
+});

@@ -102,13 +102,16 @@ Where each capability is shipped, in this repository:
 | CAP-3 presentation | `packages/ai/src/graph-ask.ts`, `packages/spec/src/graph.ts` | the answer's kind is read from the observed envelope; `SERIES`/`GRAPH` render an image, the other four kinds a text card |
 | CAP-4 QA | `packages/ai/src/graph-ask.ts` (`createGraphAsk`) and `packages/mcp/src/graph-tools.ts` (`ask_sparql`, `ask_cypher`) | one `ask()`, one answer shape; the tools are listed only for the languages a registered port actually speaks |
 | identifiers | `packages/spec/src/graph.ts` | `quoteCypherIdentifier` — one function, called by the fixture loader and the generator, because a query is executable only if the table and the query were named the same way. Always quotes; refuses an empty name and a name containing a backtick, which Kuzu cannot escape |
+| delegation | `packages/ai/src/graph-llm.ts` (the `ai/graph` subpath) | a plan from any `LlmProvider`, checked before execution — one statement, read-only, a kind the classifier can observe — and priced: every answer carries `evidence.generation` (`source`, `promptTokens`, `completionTokens`) |
+| benchmark | `eval/graph/` (corpus + fixture + `run.ts`), `.github/workflows/graph-bench.yml` | twenty LDBC-shaped questions, three arms (rules, rules-then-llm, llm-first), execution agreement against the human query on one fixture; dispatch-only because two arms buy a call |
 | goldens | `packages/devkit/src/graph-golden.ts` | eleven cases with a canonical FNV-1a fingerprint, including two negative controls (an empty result and an out-of-domain question), one case per generator rule in both dialects, and `uncoveredRules`, which fails the build when a rule loses its last case |
 | conformance | `packages/node/test/graph-conformance.test.ts` | 100 statements with a verdict each — 79 answers, 16 door refusals, 4 typed engine errors, 1 unsupported — run against the real engines, plus a sentinel read over both the default and the named graph that proves no refusal changed the store |
 
-Two hundred and eighty-six tests cover these modules (70 engine, 45 statement
-guard, 11 conformance, 2 process-exit, 47 generator, 42 `ask()`, 26 tool, 27
-golden, 16 contract), and every graph module is at **100% of all four coverage
-dimensions**. The conformance table is the part that answers "is this a subset of
+Three hundred and fifty-nine tests cover these modules (72 engine, 45 statement
+guard, 11 conformance, 2 process-exit, 51 generator, 31 delegated generator, 52
+`ask()`, 26 tool, 27 golden, 16 contract, 15 benchmark runner, 11 corpus), and every
+graph module is at 100% of all four coverage dimensions except `graph-ask`
+(99.24% branches: one implicit v8 branch in a three-way node count). The conformance table is the part that answers "is this a subset of
 the dialect or a claim about it": 43 SPARQL forms and 36 Cypher forms answer, 16
 are refused at the door, 4 raise a typed engine error and one is unsupported — and
 no form in it is a blank.

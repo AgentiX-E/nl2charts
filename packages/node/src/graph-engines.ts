@@ -384,12 +384,17 @@ export async function createCypherEngine(options: CypherEngineOptions): Promise<
  */
 function assertNameable(options: CypherEngineOptions): void {
   for (const node of options.nodes) {
-    if (Object.hasOwn(node.props, 'id')) {
+    // Kuzu compares column names without case, so `ID` collides with the fixture's `id` key just as
+    // `id` does — and the engine's answer is "Duplicated column name: ID", a sentence about a column
+    // that does not name the node. LDBC's schema spells its identifier `ID`, so this is the spelling
+    // a real social-network fixture arrives with, not a hypothetical one.
+    const colliding = Object.keys(node.props).find((name) => name.toLowerCase() === 'id');
+    if (colliding !== undefined) {
       throw toNl2ChartsError(
         'NL2C_E_INVALID_INPUT',
-        `node ${node.id} declares a property named id, which is the fixture's node key`,
+        `node ${node.id} declares a property named ${colliding}, which collides with the fixture's node key id (Kuzu compares column names without case)`,
         undefined,
-        { engine: 'cypher', node: node.id },
+        { engine: 'cypher', node: node.id, property: colliding },
       );
     }
     for (const label of node.labels) quoteCypherIdentifier(label);
@@ -497,11 +502,17 @@ async function materialize(connection: KuzuConnection, options: CypherEngineOpti
 export function cypherSchemaOf(options: CypherEngineOptions): GraphSchema {
   const labels = new Set<string>();
   const relationships = new Set<string>();
-  const properties = new Map<string, boolean>();
+  const properties = new Map<string, { numeric: boolean; labels: Set<string> }>();
   for (const node of options.nodes) {
     for (const label of node.labels) labels.add(label);
     for (const [name, value] of Object.entries(node.props)) {
-      properties.set(name, properties.get(name) === true || typeof value === 'number');
+      const entry = properties.get(name) ?? { numeric: false, labels: new Set<string>() };
+      entry.numeric = entry.numeric || typeof value === 'number';
+      // The labels this property was actually seen on. The first version dropped them, so a
+      // generated DDL said every table had every column — a false description of the fixture that
+      // a model reads as schema and writes against.
+      for (const label of node.labels) entry.labels.add(label);
+      properties.set(name, entry);
     }
   }
   for (const edge of options.edges) relationships.add(edge.type);
@@ -509,7 +520,11 @@ export function cypherSchemaOf(options: CypherEngineOptions): GraphSchema {
     name: 'cypher-fixture',
     labels: [...labels],
     relationshipTypes: [...relationships],
-    properties: [...properties.entries()].map(([name, numeric]) => ({ name, numeric })),
+    properties: [...properties.entries()].map(([name, entry]) => ({
+      name,
+      numeric: entry.numeric,
+      labels: [...entry.labels].sort(),
+    })),
   };
 }
 

@@ -290,6 +290,33 @@ with a table of cities. The docstring had promised whole-word matching since the
 the code did not keep it, and no test asked. A vocabulary test that is a substring test answers
 questions it did not understand and says so nowhere.
 
+**A rule table is a floor, not a ceiling.** The deterministic generator answers the questions its
+nine rules were written for and refuses the rest, and a refusal is where a model can be asked:
+`createGraphLlmGenerator({ provider })` turns the question plus the schema's DDL into a plan, and
+`delegate` on `createGraphAsk` decides when it is reached. `rules-first` spends a call only on a
+refusal; `llm-first` spends one on every question. Which of the two a deployment should ship is a
+measurement, not a preference, so `eval/graph/` runs all three arms — rules, rules-then-llm,
+llm-first — against the same twenty human questions from the LDBC corpus and compares results
+rather than strings.
+
+The delegated plan is checked before it is executed: one statement, read-only, and a kind the
+classifier can observe. Vocabulary is deliberately *not* checked here. The engine's binder already
+names a table that does not exist, and a text-level word list in `ai` would be a second, weaker copy
+of the schema — the same mistake round 289 found in the fixture loader, made from the other side.
+
+Two defects fell out of wiring the arms up, and both were declarations that disagreed with what the
+pipeline observed:
+
+- `numericNamed` fell back to the schema's *first* numeric property when a question named none. "What
+  is the total of cities?" then returned a number about a column nobody mentioned — the same silent
+  wrong answer as the substring vocabulary test, one layer up. It now refuses, which is what the
+  SPARQL side had always done.
+- `envelopeOf` and `cypherSchemaOf` each dropped a fact. A graph that arrived as `entities` was
+  classified `GRAPH` and then rendered as "0 nodes", because the text card counted only rows and
+  triples. And a schema read off a fixture said every table had every column, so the generated DDL
+  claimed `Post` had a `firstName`. `SchemaProperty.labels` now carries the attribution; the prompt
+  and the tables agree, which is the only thing that makes a model's query executable.
+
 A layer below that one has the same shape: **the words in a schema are data, and the syntax around
 them is not.** Round 289 started from a probe — a node with a property called `order` — and Kuzu
 answered with a parser exception on `CREATE NODE TABLE … order INT64 …`. Four defects came out of

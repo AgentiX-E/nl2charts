@@ -59,10 +59,17 @@ function measuresOf(schema: GraphSchema): readonly SchemaProperty[] {
   return schema.properties.filter((property) => property.numeric);
 }
 
-/** The numeric property a question names, or the first numeric one. */
+/**
+ * The numeric property a question names, or none.
+ *
+ * The fallback to the schema's first measure was removed in round 290: "what is the total of
+ * cities?" has no answer that is about the question, and a rule that returned the first numeric
+ * column produced a number about a column nobody mentioned. That is the same failure the substring
+ * vocabulary test had — a confident answer to a different question — and the SPARQL side already
+ * refused it, so the two generators disagreed about what "unnamed" means.
+ */
 function numericNamed(question: string, schema: GraphSchema): string | undefined {
-  const numeric = schema.properties.filter((property) => property.numeric);
-  return numeric.find((property) => namesWord(question, property.name))?.name ?? numeric[0]?.name;
+  return schema.properties.filter((property) => property.numeric).find((property) => namesWord(question, property.name))?.name;
 }
 
 function escapeRegExp(text: string): string {
@@ -151,10 +158,15 @@ const CYPHER_RULES: readonly CypherRule[] = [
     build: (question, schema) => {
       const label = labelNamed(question, schema) ?? refuse(question, schema, 'label');
       const name = schema.properties.find((property) => !property.numeric)?.name;
-      // `matches` required two measures before this builder ran, so the tuple is what the schema
-      // has, not a hope: checking it again would be a branch no question can reach.
-      const [first, second] = measuresOf(schema) as readonly [SchemaProperty, SchemaProperty];
-      if (name === undefined) refuse(question, schema, 'a name and two measures');
+      // The two measures the question *names*, in schema order. `matches` only requires that the
+      // schema offers two, which is not the same claim: "list city name and area" offers two and
+      // names one, and projecting the other answers a question that was not asked.
+      const named = measuresOf(schema).filter((property) => namesWord(question, property.name));
+      if (name === undefined || named.length < 2) refuse(question, schema, 'two named measures');
+      // `named.length >= 2` was checked above, so both are present; indexing keeps the types
+      // honest without an assertion that claims more than the check did.
+      const first = named[0] as SchemaProperty;
+      const second = named[1] as SchemaProperty;
       return {
         query: `MATCH (n:${id(label)}) RETURN n.${id(name)} AS ${id(name)}, n.${id(first.name)} AS ${id(first.name)}, n.${id(second.name)} AS ${id(second.name)}`,
         kind: 'TABLE',

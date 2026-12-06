@@ -1,0 +1,264 @@
+/**
+ * The delegated generator: a model writes the query the rule table could not place.
+ *
+ * Two facts about this module are the whole design.
+ *
+ * 1. **It never executes.** A plan is a proposal; the engine's gates and the classifier are what
+ *    make it an answer. So the only checks here are the ones a bad string would waste a round trip
+ *    on: it must be one statement, it must be read-only, and its declared kind must be a kind the
+ *    classifier can observe. Vocabulary is left to the engine's binder, which names the missing
+ *    table — a text-level word list here would be a second, weaker copy of the schema.
+ * 2. **It is a provider, not a vendor.** `LlmProvider` is the contract, so the same generator
+ *    serves a reasoning model and a chat model, and a deployment can inject either.
+ *
+ * The prompt is deliberately small: a DDL line per table plus one instruction. Measured against
+ * the LDBC corpus, the full-schema arm is what this repository can afford to send on every
+ * question the rule table refuses, and the pruned-schema arm is the ablation that says whether
+ * the tokens bought anything.
+ */
+import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import { RESULT_KINDS, quoteCypherIdentifier } from '@agentix-e/nl2charts-spec';
+import type { GraphPlan, GraphSchema, OntologySchema, ResultKind } from '@agentix-e/nl2charts-spec';
+import type { LlmProvider, LlmUsage } from './provider.js';
+
+/** The two dialects a delegated plan can be written in. */
+export type DelegatedDialect = 'cypher' | 'sparql';
+
+export interface GraphLlmOptions {
+  readonly provider: LlmProvider;
+  /** Ceiling for the reply. A query is a few hundred tokens; a reasoning model needs more. */
+  readonly maxTokens?: number;
+  readonly temperature?: number | null;
+  /**
+   * Whether to ask for the schema's own words only, i.e. to carry the DDL in the prompt.
+   *
+   * Off is the ablation arm: the model sees the question and nothing else. It exists because
+   * "the schema helped" is a claim that has to be measured on the same corpus, not assumed from
+   * the fact that a schema is obviously useful.
+   */
+  readonly withSchema?: boolean;
+}
+
+/** A plan and what it cost, kept together so a caller cannot report one without the other. */
+export interface DelegatedPlan {
+  readonly plan: GraphPlan;
+  /** Absent when the endpoint did not report usage — which is not the same fact as zero. */
+  readonly usage?: LlmUsage;
+  readonly prompt: string;
+}
+
+export interface GraphLlmGenerator {
+  plan(dialect: DelegatedDialect, question: string, schema: GraphSchema | OntologySchema): Promise<DelegatedPlan>;
+}
+
+/** Cypher statements that write. Matched after string literals are blanked, so a value may say `create`. */
+const CYPHER_WRITES = /\b(?:CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|ALTER|COPY|LOAD|INSTALL|ATTACH|CALL)\b/i;
+/** SPARQL update forms. `SELECT`/`ASK`/`CONSTRUCT`/`DESCRIBE` are the read forms. */
+const SPARQL_WRITES = /\b(?:INSERT|DELETE|LOAD|CLEAR|DROP|CREATE|ADD|MOVE|COPY|WITH)\b/i;
+
+/**
+ * The statement with every string literal blanked.
+ *
+ * A write-keyword scan over the raw text is wrong in both directions: it refuses a question whose
+ * value contains "create" (`WHERE t.name = 'Create'`), and — worse — it is easy to write a scan
+ * that a quoted keyword slips past. Blanking literals first makes the scan a statement about
+ * syntax rather than about data, which is the same distinction round 289 drew for identifiers.
+ */
+export function withoutLiterals(statement: string): string {
+  let out = '';
+  let quote: string | undefined;
+  for (let index = 0; index < statement.length; index += 1) {
+    const char = statement[index] as string;
+    if (quote !== undefined) {
+      if (char === '\\') {
+        index += 1;
+        continue;
+      }
+      if (char === quote) quote = undefined;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    out += char;
+  }
+  return out;
+}
+
+/** The one statement in a reply, or a refusal naming what was found. */
+export function singleStatement(statement: string): string {
+  const trimmed = statement.trim().replace(/;+\s*$/, '');
+  // Emptiness is a fact about the statement *after* the trailing punctuation is removed: `;` alone
+  // is not a statement, and measuring the raw text instead let it through as an empty one.
+  const bare = withoutLiterals(trimmed).trim();
+  const inner = withoutLiterals(trimmed);
+  if (inner.includes(';')) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a delegated query must be one statement', undefined, {
+      statements: inner.split(';').filter((part) => part.trim() !== '').length,
+    });
+  }
+  if (bare === '') {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a delegated query is empty');
+  }
+  return trimmed;
+}
+
+/** Whether a Cypher statement is read-only, decided on syntax rather than on its values. */
+export function isReadOnlyCypher(statement: string): boolean {
+  return !CYPHER_WRITES.test(withoutLiterals(statement));
+}
+
+/** Whether a SPARQL statement is a query form rather than an update. */
+export function isReadOnlySparql(statement: string): boolean {
+  const bare = withoutLiterals(statement).trim().replace(/^(?:PREFIX\s+\S*\s*<[^>]*>\s*)+/i, '');
+  if (SPARQL_WRITES.test(bare)) return false;
+  return /^(?:SELECT|ASK|CONSTRUCT|DESCRIBE)\b/i.test(bare);
+}
+
+/** A kind the model declared, or a refusal: the classifier can only observe the closed set. */
+function kindOf(value: unknown): ResultKind {
+  if (typeof value === 'string' && (RESULT_KINDS as readonly string[]).includes(value)) return value as ResultKind;
+  throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `a delegated plan declared an unknown kind: ${String(value)}`, undefined, {
+    kind: value,
+  });
+}
+
+/**
+ * The JSON object in a reply.
+ *
+ * A model that was asked for JSON sometimes wraps it in a fence, and the fence is not a defect
+ * worth refusing: the object is there, at a known depth. Anything else — a sentence, a query with
+ * no kind — is refused, because the plan needs both halves and guessing the missing one would be
+ * this module inventing an answer.
+ */
+export function jsonObjectIn(reply: string): Record<string, unknown> {
+  const start = reply.indexOf('{');
+  const end = reply.lastIndexOf('}');
+  if (start === -1 || end <= start) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a delegated reply carried no JSON object', undefined, {
+      replyLength: reply.length,
+    });
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(reply.slice(start, end + 1));
+  } catch (error) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a delegated reply was not valid JSON', error);
+  }
+  // A slice that begins at the first `{` and ends at the last `}` parses to an object or throws:
+  // it cannot be `null`, an array or a scalar, so a shape check here would be a branch no reply
+  // can reach. The refusal above is where every non-object reply lands.
+  return parsed as Record<string, unknown>;
+}
+
+/**
+ * The schema as DDL, which is the form that measured best in the Kuzu Text2Cypher study.
+ *
+ * Every name goes through `quoteCypherIdentifier`, the same function the fixture loader uses, so
+ * the prompt a model reads and the tables an engine has are spelled identically. That agreement is
+ * the difference between "the model wrote the right query" and "the model wrote a query about a
+ * table that does not exist".
+ */
+export function schemaDdl(schema: GraphSchema | OntologySchema, dialect: DelegatedDialect): string {
+  if (dialect === 'sparql') {
+    const ontology = schema as OntologySchema;
+    const lines = ontology.predicates.map((predicate) => `# predicate <${predicate.name}>${predicate.numeric ? ' (numeric)' : ''}`);
+    return [`# ontology ${ontology.name}`, ...lines].join('\n');
+  }
+  const graph = schema as GraphSchema;
+  const lines: string[] = [`# graph ${graph.name}`];
+  const column = (property: { name: string; numeric: boolean }): string =>
+    `${quoteCypherIdentifier(property.name)} ${property.numeric ? 'DOUBLE' : 'STRING'}`;
+  const shared = graph.properties.filter((property) => property.labels === undefined);
+  for (const label of graph.labels) {
+    // A property whose `labels` names this label, plus every property that named none. Listing the
+    // whole schema on every table was the first version, and it is a false statement about the
+    // fixture: `Post` has no `firstName` column, and a model told otherwise writes against one.
+    const own = graph.properties.filter((property) => property.labels?.includes(label) === true);
+    const columns = [...own, ...shared];
+    lines.push(`CREATE NODE TABLE ${quoteCypherIdentifier(label)}(${columns.map(column).join(', ')});`);
+  }
+  for (const type of graph.relationshipTypes) {
+    const ends = graph.labels.slice(0, 2).map(quoteCypherIdentifier);
+    lines.push(`CREATE REL TABLE ${quoteCypherIdentifier(type)}(FROM ${ends[0]} TO ${ends[1] ?? ends[0]});`);
+  }
+  return lines.join('\n');
+}
+
+/** The instruction block. Short on purpose: a longer prompt is a tax on every refused question. */
+function instruction(dialect: DelegatedDialect, withSchema: boolean, schema: GraphSchema | OntologySchema): string {
+  const header =
+    dialect === 'cypher'
+      ? 'Translate the question into exactly one read-only Kuzu Cypher query.'
+      : 'Translate the question into exactly one read-only SPARQL query.';
+  const shape = withSchema ? `\nSchema:\n${schemaDdl(schema, dialect)}` : '';
+  const json = 'Reply with JSON only: {"query": "<the query>", "kind": "<TABLE|SCALAR|SERIES|BOOLEAN|GRAPH|EMPTY>"}.';
+  const rules =
+    dialect === 'cypher'
+      ? 'Use only names from the schema and quote every identifier with backticks. No writes. No comments.'
+      : 'Use only predicates from the ontology, in angle brackets. No updates.';
+  return `${header}${shape}\n${rules}\n${json}`;
+}
+
+/**
+ * Parse and check a reply. Exported because the checks are the contract, and a contract that can
+ * only be exercised through a network call is one that gets tested by accident.
+ */
+export function planFromReply(
+  reply: string,
+  dialect: DelegatedDialect,
+  intent = 'LLM',
+): { query: string; kind: ResultKind } {
+  const object = jsonObjectIn(reply);
+  const rawQuery = object.query;
+  if (typeof rawQuery !== 'string' || rawQuery.trim() === '') {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a delegated plan carried no query');
+  }
+  const query = singleStatement(rawQuery);
+  if (dialect === 'cypher' ? !isReadOnlyCypher(query) : !isReadOnlySparql(query)) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `a delegated ${dialect} statement is not read-only`, undefined, {
+      intent,
+    });
+  }
+  return { query, kind: kindOf(object.kind) };
+}
+
+/**
+ * Build the delegated generator.
+ *
+ * A provider error is re-thrown as `NL2C_E_LLM_UNAVAILABLE` so a caller can tell "the model was
+ * unreachable" from "the model wrote something unusable" without reading a vendor's sentence. The
+ * original error is kept as `cause`, which is where the status code lives.
+ */
+export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGenerator {
+  const withSchema = options.withSchema ?? true;
+  return {
+    async plan(dialect, question, schema): Promise<DelegatedPlan> {
+      if (question.trim() === '') {
+        throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a delegated question is empty');
+      }
+      const prompt = `${instruction(dialect, withSchema, schema)}\nQuestion: ${question}`;
+      let response;
+      try {
+        response = await options.provider.complete({
+          messages: [{ role: 'user', content: prompt }],
+          temperature: options.temperature ?? 0,
+          maxTokens: options.maxTokens ?? 512,
+          json: true,
+          purpose: 'plan',
+        });
+      } catch (error) {
+        throw toNl2ChartsError('NL2C_E_LLM_UNAVAILABLE', 'the delegated generator could not reach its provider', error, {
+          provider: options.provider.id,
+        });
+      }
+      const parsed = planFromReply(response.text, dialect);
+      const plan: GraphPlan =
+        dialect === 'cypher'
+          ? { dialect: 'cypher', query: parsed.query, intent: 'LLM', expectedKind: parsed.kind, slots: {} }
+          : { dialect: 'sparql', query: parsed.query, intent: 'LLM', expectedKind: parsed.kind, slots: {} };
+      return { plan, usage: response.usage, prompt };
+    },
+  };
+}

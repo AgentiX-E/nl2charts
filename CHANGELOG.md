@@ -6,6 +6,75 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 290) — a model behind the rule table, and the first Text2Cypher reading
+
+The deterministic generator is a floor. It answers the questions its nine rules were written for and
+refuses the rest, and until this round a refusal was the end of the pipeline. Now it is where a model
+is asked.
+
+- **`createGraphLlmGenerator({ provider })`** turns a question plus the schema's DDL into a plan, for
+  either dialect, through any `LlmProvider`. Three checks run before the statement reaches an engine,
+  and each is there because the alternative wastes a round trip on a string that cannot be one: the
+  reply must carry one statement, it must be read-only (`CREATE`, `MERGE`, `DELETE`, `DETACH`, `SET`,
+  `REMOVE`, `DROP`, `ALTER`, `COPY`, `LOAD`, `CALL`; SPARQL `INSERT`, `DELETE`, `LOAD`, `CLEAR`,
+  `DROP`, `ADD`, `MOVE`, `COPY`, `WITH … DELETE`), and its declared kind must be one the classifier
+  can observe. Write keywords are matched **after string literals are blanked**, so
+  `WHERE t.name = 'Create'` is a read and a quoted keyword cannot slip the scan. Vocabulary is
+  deliberately not re-checked: the engine's binder already names the table that does not exist, and a
+  second word list in `ai` would be the weaker copy of the schema — the same mistake round 289 found
+  in the fixture loader, made from the other side.
+- **`createGraphAsk({ delegate, strategy })`** decides when the model is reached. `rules-first`
+  (the default) spends a call only on a question the rule table refuses; `llm-first` spends one on
+  every question. Both are one option because "the model is better everywhere" is a claim to measure
+  rather than assume, and the two arms are what measures it.
+- **Every answer now says where its statement came from, and what it cost**: `evidence.generation`
+  is `{ source: 'rule' }` or `{ source: 'llm', promptTokens, completionTokens }`. The token fields
+  are absent, not zero, when nothing was measured — and they are present on a refusal too, because a
+  call that was made and then produced an unexecutable statement is still a call that was billed.
+- **`eval/graph/`** — the first Text2Cypher reading this repository has taken: twenty human questions
+  from the LDBC social-network corpus, a fixture containing every constant they name, and three arms
+  scored by **execution agreement** (the generated query and the human query run on the same graph
+  and their results compared) rather than by string similarity. Yes/no questions are compared by
+  their truth, because their annotations carry rows and a word ("Yes", "No"). `.github/workflows/graph-bench.yml`
+  is dispatch-only: two of the three arms buy a call per question.
+
+### Fixed (round 290) — four declarations that disagreed with what the pipeline observed
+
+- **An unnamed measure was guessed.** `numericNamed` fell back to the schema's *first* numeric
+  property, so "what is the total of cities?" answered with a number about a column nobody mentioned,
+  and "show each city" drew a series about it. The SPARQL side had always refused. Both now refuse:
+  an answer about a question that was not asked is the failure this generator exists to avoid, and
+  the fallback was the same shape as round 288's substring match — a plausible answer, no refusal,
+  nothing in the status to notice. `TABLE_MULTI_MEASURE` had the same defect in a second form: it
+  projected the schema's first two measures, so "list city name and area" produced a column the
+  question never named. It now projects the measures the question names and refuses when fewer than
+  two are named.
+- **A graph that arrived as entities was rendered as "0 nodes".** `classifyEnvelope` reads a non-empty
+  `entities` list as `GRAPH`, and `renderText` counted only rows and triples — so the one shape the
+  classifier had just recognised was described as empty. The text card now counts entities.
+- **`cypherSchemaOf` dropped which labels each property belongs to**, so a generated DDL said every
+  table had every column. `Post` has no `firstName`; a model told otherwise writes against a column
+  that does not exist and the engine answers with a binder error about the table. `SchemaProperty`
+  gained an optional `labels`, `cypherSchemaOf` fills it, and `schemaDdl` lists on each table only
+  its own columns plus the shared ones.
+- **The upper-case `ID` collided with the fixture's node key and surfaced as a binder sentence.**
+  Kuzu compares column names without case, so `props: { ID: 1 }` answered "Duplicated column name:
+  ID, column name must be unique" — true, and it does not name the node. LDBC spells its identifier
+  `ID`, which makes this the spelling a real fixture arrives with. It is now refused before Kuzu sees
+  the fixture, with the node and the property in the message.
+
+**Measured:** **9,372 tests pass with 0 skipped** (321 files, real PostgreSQL 16 and MariaDB 10.11);
+global **99.59 / 98.37 / 100 / 99.59** statements / branches / functions / lines over 41,438
+statements; 9/9 packages at or above 95% on all four dimensions; eval coverage 172/172 files at
+target (99.59 / 98.37 / 100 / 99.59); `gate:all` exit 0. The four changed graph modules read
+100/100/100/100 (`graph-llm`, `graph-generate`, `graph-engines`) and 99.24/100/100/100
+(`graph-ask`, one implicit v8 branch in a three-way node count). Bundle: `ai` 124,361 → **129,401** B
+gzip (budget 124,600 → 130,000), `node` 29,510 → **29,727** B (budget 29,600 → 29,800), `spec`
+unchanged at 10,550 (10,700). API surface 809 → **818** symbols. Text2Cypher reading (twenty
+questions, self-contained fixture): **rules 3/20, ¥0** — two of the three passes are yes/no
+coincidences a constant "yes" answer would also have earned, which is why the corpus carries both
+answers and why the number is a floor rather than a result.
+
 ### Fixed (round 289) — a schema word is data: six ways the fixture and the generator wrote the caller's vocabulary as syntax
 
 One probe produced all six. A fixture node with a property called `order` made Kuzu answer

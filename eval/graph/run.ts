@@ -1,0 +1,298 @@
+/**
+ * The Text2Cypher reading: twenty human questions, three generators, one graph.
+ *
+ * ## What is measured
+ *
+ * Execution agreement — the generated query and the human query are both run on the same fixture
+ * and their results are compared. Not string similarity to the human query: two different queries
+ * that return the same rows are the same answer, and a query that is textually close but returns a
+ * different set is a wrong answer that a similarity metric would reward.
+ *
+ * For a yes/no question the comparison is the truth of the result rather than its rows, because
+ * the human annotation answers those with rows and a word: "Is there a person in Paris interested
+ * in Cate_Blanchett?" is annotated with the empty result and the word "No". Comparing rows would
+ * mark every correct `count(x) > 0` answer wrong.
+ *
+ * ## The three arms
+ *
+ * - `rules` — the deterministic generator alone. Free, and the floor the model has to beat.
+ * - `rules-llm` — the same, with a model reached only when the rule table refuses the question.
+ *   The default the product ships, and the arm whose cost is bounded by how often a rule refuses.
+ * - `llm` — the model asked first on every question. The arm that tests "a model is better
+ *   everywhere", which is a claim worth measuring rather than assuming.
+ *
+ * ## Reproducing
+ *
+ *     pnpm tsx eval/graph/run.ts --arm rules
+ *     pnpm tsx eval/graph/run.ts --arm rules-llm --live
+ *     pnpm tsx eval/graph/run.ts --arm llm --live
+ *
+ * `--live` reads `DEEPSEEK_API_KEY` (or `LLM_API_KEY`) and `LLM_MODEL`, defaulting to
+ * `deepseek-chat`. Nothing but the two arms that name a model spends money, and the nineteen
+ * questions the rule table can place cost nothing in `rules-llm`.
+ */
+import { pathToFileURL } from 'node:url';
+import { cypherSchemaOf, createCypherEngine, envelopeOf } from '@agentix-e/nl2charts-node/graph';
+import type { GraphDbPort, ResultEnvelope } from '@agentix-e/nl2charts-spec';
+import { createGraphAsk, createGraphLlmGenerator } from '@agentix-e/nl2charts-ai/graph';
+import { createHttpProvider } from '@agentix-e/nl2charts-ai/llm';
+import type { LlmProvider } from '@agentix-e/nl2charts-ai/llm';
+import { billOf, formatYuan } from '../price.js';
+import { GRAPH_BENCH_CASES, GRAPH_BENCH_FIXTURE } from './corpus.js';
+import type { GraphBenchCase } from './corpus.js';
+
+export type GraphBenchArm = 'rules' | 'rules-llm' | 'llm';
+
+export interface CaseReading {
+  readonly id: string;
+  readonly category: GraphBenchCase['category'];
+  readonly question: string;
+  readonly outcome: 'passed' | 'failed' | 'rejected' | 'unexecutable';
+  readonly goldRows: number;
+  readonly predictedRows?: number;
+  readonly query?: string;
+  readonly kind?: string;
+  readonly errorCode?: string;
+  readonly error?: string;
+  readonly promptTokens?: number;
+  readonly completionTokens?: number;
+}
+
+export interface ArmReading {
+  readonly arm: GraphBenchArm;
+  readonly model?: string;
+  readonly cases: readonly CaseReading[];
+  readonly passed: number;
+  readonly total: number;
+  readonly answered: number;
+  readonly promptTokens: number;
+  readonly completionTokens: number;
+  readonly yuan?: number;
+  readonly byCategory: Readonly<Record<GraphBenchCase['category'], { passed: number; total: number }>>;
+}
+
+/** A cell as comparable text: a number, a string, a null and a structure each get one spelling. */
+function cellText(value: unknown): string {
+  if (value === null || value === undefined) return '∅';
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
+
+/**
+ * A result as a multiset of rows whose cells are in a fixed order.
+ *
+ * Row order and column order are both irrelevant to a question's meaning: "return name and
+ * population" and "return population and name" are the same answer, and an engine's row order is
+ * not a contract. Sorting both sides is what makes the comparison about the answer.
+ */
+export function canonicalRows(rows: readonly (readonly unknown[])[]): string {
+  return rows
+    .map((row) => row.map(cellText).sort().join('␟'))
+    .sort()
+    .join('␞');
+}
+
+/** Whether a result asserts its proposition: rows present, or a single `true`. */
+export function truthOf(rows: readonly (readonly unknown[])[]): boolean {
+  if (rows.length === 0) return false;
+  const first = rows[0] as readonly unknown[];
+  if (rows.length === 1 && first.length === 1 && typeof first[0] === 'boolean') return first[0];
+  return true;
+}
+
+/** Whether a reading agrees with the human answer. */
+export function agrees(bench: GraphBenchCase, gold: ResultEnvelope, predicted: ResultEnvelope): boolean {
+  if (bench.yesNo === true) return truthOf(gold.rows) === truthOf(predicted.rows);
+  return canonicalRows(gold.rows) === canonicalRows(predicted.rows);
+}
+
+/** The provider an arm names, or `undefined` for the arm that names none. */
+export function providerOf(arm: GraphBenchArm, env: NodeJS.ProcessEnv, model: string) {
+  if (arm === 'rules') return undefined;
+  const apiKey = env.DEEPSEEK_API_KEY ?? env.LLM_API_KEY;
+  if (apiKey === undefined || apiKey === '') {
+    throw new Error(`arm ${arm} needs DEEPSEEK_API_KEY (or LLM_API_KEY)`);
+  }
+  return createHttpProvider({
+    baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com/v1',
+    apiKey,
+    model,
+  });
+}
+
+/** Run one arm over the corpus. */
+export async function runArm(
+  arm: GraphBenchArm,
+  options: { readonly env?: NodeJS.ProcessEnv; readonly model?: string; readonly provider?: LlmProvider } = {},
+): Promise<ArmReading> {
+  const env = options.env ?? process.env;
+  const model = options.model ?? env.LLM_MODEL ?? 'deepseek-chat';
+  const engine = await createCypherEngine(GRAPH_BENCH_FIXTURE);
+  const schema = cypherSchemaOf(GRAPH_BENCH_FIXTURE);
+  // The port contract is an envelope, not the driver's row objects: a row that arrives as
+  // `{name: 'Beijing'}` and one that arrives as `['Beijing']` are the same row, and the classifier
+  // reads the first cell by position. Projecting here is what keeps one shape in the pipeline.
+  const port: GraphDbPort = { name: 'ldbc', schema, cypher: async (query) => envelopeOf(await engine.run(query)) };
+  // An injected provider is how the arms are tested without a network: the runner's own path —
+  // schema, engine, comparison, pricing — is the same one a live dispatch takes.
+  const provider = options.provider ?? providerOf(arm, env, model);
+  const delegate = provider === undefined ? undefined : createGraphLlmGenerator({ provider });
+  const ask = createGraphAsk({
+    ports: [port],
+    ...(delegate === undefined ? {} : { delegate }),
+    ...(arm === 'llm' ? { strategy: 'llm-first' as const } : {}),
+  });
+
+  const readings: CaseReading[] = [];
+  let promptTokens = 0;
+  let completionTokens = 0;
+  try {
+    for (const bench of GRAPH_BENCH_CASES) {
+      const gold = envelopeOf(await engine.run(bench.gold));
+      const answer = await ask.ask(bench.question);
+      const usage = answer.evidence.generation;
+      promptTokens += usage?.promptTokens ?? 0;
+      completionTokens += usage?.completionTokens ?? 0;
+      if (answer.status !== 'OK') {
+        // A statement the engine refused is not a question the generator refused. Folding the two
+        // into one column would let an arm that writes plausible-looking queries nobody can run
+        // read the same as an arm that honestly says it cannot place the question.
+        const outcome = answer.errorCode === 'NL2C_E_ENGINE_FAILED' ? 'unexecutable' : 'rejected';
+        readings.push({
+          id: bench.id,
+          category: bench.category,
+          question: bench.question,
+          outcome,
+          goldRows: gold.rows.length,
+          errorCode: answer.errorCode,
+          error: answer.text,
+          ...(usage?.promptTokens === undefined ? {} : { promptTokens: usage.promptTokens }),
+          ...(usage?.completionTokens === undefined ? {} : { completionTokens: usage.completionTokens }),
+        });
+        continue;
+      }
+      // The answer carries the statement, not its rows: a result is re-read so the comparison is
+      // between two executions of the same engine rather than between an answer and an envelope.
+      //
+      // No try/catch here, deliberately. `ask()` has already executed this exact statement — an
+      // answer of `OK` is proof that it ran — so a second execution that throws is the engine
+      // disagreeing with itself, which is a defect to surface rather than a case to count. The
+      // failure shape that *is* a reading, a statement the engine refused, arrives from `ask()` as
+      // `NL2C_E_ENGINE_FAILED` and is classified `unexecutable` above.
+      const predicted: ResultEnvelope = envelopeOf(await engine.run(answer.query));
+      readings.push({
+        id: bench.id,
+        category: bench.category,
+        question: bench.question,
+        outcome: agrees(bench, gold, predicted) ? 'passed' : 'failed',
+        goldRows: gold.rows.length,
+        predictedRows: predicted.rows.length,
+        query: answer.query,
+        kind: answer.kind,
+        ...(usage?.promptTokens === undefined ? {} : { promptTokens: usage.promptTokens }),
+        ...(usage?.completionTokens === undefined ? {} : { completionTokens: usage.completionTokens }),
+      });
+    }
+  } finally {
+    await engine.close();
+  }
+
+  const byCategory = {} as Record<GraphBenchCase['category'], { passed: number; total: number }>;
+  for (const bench of GRAPH_BENCH_CASES) {
+    const bucket = byCategory[bench.category] ?? { passed: 0, total: 0 };
+    bucket.total += 1;
+    byCategory[bench.category] = bucket;
+  }
+  for (const reading of readings) {
+    if (reading.outcome === 'passed') byCategory[reading.category].passed += 1;
+  }
+  const yuan =
+    arm === 'rules' ? 0 : billOf(model, { promptTokens, completionTokens });
+  return {
+    arm,
+    ...(arm === 'rules' ? {} : { model }),
+    cases: readings,
+    passed: readings.filter((reading) => reading.outcome === 'passed').length,
+    total: readings.length,
+    answered: readings.filter((reading) => reading.outcome !== 'rejected').length,
+    promptTokens,
+    completionTokens,
+    ...(yuan === undefined ? {} : { yuan }),
+    byCategory,
+  };
+}
+
+/** A table a person reads, and the JSON a report reads. */
+export function formatArm(reading: ArmReading): string {
+  const lines: string[] = [];
+  const cost = reading.yuan === undefined ? 'unpriced' : formatYuan(reading.yuan);
+  lines.push(
+    `${reading.arm}${reading.model === undefined ? '' : ` (${reading.model})`}: ` +
+      `${reading.passed}/${reading.total} agree, ${reading.answered} answered, ` +
+      `${reading.promptTokens}+${reading.completionTokens} tokens, ${cost}`,
+  );
+  for (const [category, bucket] of Object.entries(reading.byCategory)) {
+    lines.push(`  ${category.padEnd(12)} ${bucket.passed}/${bucket.total}`);
+  }
+  for (const item of reading.cases) {
+    const mark = item.outcome === 'passed' ? 'ok  ' : item.outcome === 'failed' ? 'miss' : item.outcome === 'rejected' ? 'ref ' : 'err ';
+    const detail = item.error === undefined ? '' : ` — ${item.error.split('\n')[0]}`;
+    lines.push(`  ${mark} ${item.id}${detail}`);
+  }
+  return lines.join('\n');
+}
+
+/** The arguments this runner accepts, parsed without a dependency. */
+export function parseArmArgs(argv: readonly string[]): { arm: GraphBenchArm; live: boolean; out?: string } {
+  let arm: GraphBenchArm = 'rules';
+  let live = false;
+  let out: string | undefined;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === '--arm') {
+      const value = argv[index + 1];
+      if (value !== 'rules' && value !== 'rules-llm' && value !== 'llm') {
+        throw new Error(`--arm takes rules, rules-llm or llm; got ${String(value)}`);
+      }
+      arm = value;
+      index += 1;
+    } else if (arg === '--live') {
+      live = true;
+    } else if (arg === '--out') {
+      out = argv[index + 1];
+      index += 1;
+    } else {
+      throw new Error(`unknown argument: ${String(arg)}`);
+    }
+  }
+  return { arm, live, ...(out === undefined ? {} : { out }) };
+}
+
+export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
+  const args = parseArmArgs(argv);
+  if (args.arm !== 'rules' && !args.live) {
+    throw new Error(`arm ${args.arm} names a model; pass --live to spend a call`);
+  }
+  const reading = await runArm(args.arm);
+  process.stdout.write(`${formatArm(reading)}\n`);
+  if (args.out !== undefined) {
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(args.out, `${JSON.stringify(reading, null, 2)}\n`);
+  }
+  return 0;
+}
+
+/**
+ * The entry point, as a function of the two facts that decide it.
+ *
+ * A module that runs its CLI at import time cannot be tested, and the first version did: every
+ * import of this file would have run a twenty-question benchmark. Naming the condition makes both
+ * of its answers reachable — a deployment passes its own argv and url, and a test passes both.
+ */
+export function isMain(entry: string | undefined, metaUrl: string): boolean {
+  return entry !== undefined && pathToFileURL(entry).href === metaUrl;
+}
+
+if (isMain(process.argv[1], import.meta.url)) {
+  process.exitCode = await main();
+}

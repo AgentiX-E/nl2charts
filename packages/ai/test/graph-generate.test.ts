@@ -166,10 +166,11 @@ describe('generateCypherPlan — degenerate schemas refuse rather than fabricate
     expect(refusalOf(() => generateCypherPlan('describe the city', namesOnly))).toBe('NL2C_E_NOT_SUPPORTED');
   });
 
-  it('falls back to the first numeric property when the question names none', () => {
-    const plan = generateCypherPlan('what is the total of cities?', GRAPH);
-    expect(plan.intent).toBe('SUM_PROPERTY');
-    expect(plan.query).toContain('sum(n.`population`)');
+  it('refuses a total when the question names no numeric property', () => {
+    // Round 290 removed the fallback: "total of cities" names no measure, and answering with the
+    // first numeric column is a number about a column nobody asked about. The refusal is the only
+    // answer that is about the question.
+    expect(refusalOf(() => generateCypherPlan('what is the total of cities?', GRAPH))).toBe('NL2C_E_NOT_SUPPORTED');
   });
 
   it('refuses a relationship question whose label is not in the schema', () => {
@@ -315,8 +316,9 @@ describe('schema vocabulary — a word matches a word, not a substring', () => {
   });
 
   it('does not read "popularity" as the measure pop', () => {
-    // Two numerics, so the fallback is visible: `area` is first and `pop` is second. A substring
-    // match picked the second one; a word match picks neither and the schema's default stands.
+    // A substring match read `pop` inside "popularity" and summed a column the question never
+    // named. A word match names neither measure, and since round 290 that is a refusal rather than
+    // a fallback to the first one — the failure the substring test used to hide behind.
     const measured: GraphSchema = {
       ...GRAPH,
       properties: [
@@ -325,8 +327,9 @@ describe('schema vocabulary — a word matches a word, not a substring', () => {
         { name: 'pop', numeric: true },
       ],
     };
-    const plan = generateCypherPlan('what is the total popularity of cities?', measured);
-    expect(plan.query).toContain('sum(n.`area`)');
+    expect(refusalOf(() => generateCypherPlan('what is the total popularity of cities?', measured))).toBe(
+      'NL2C_E_NOT_SUPPORTED',
+    );
   });
 
   it('still reads a regular plural, a y→ies plural and an exact word', () => {
@@ -443,5 +446,34 @@ describe('identifiers — a schema word is data, never syntax', () => {
     expect(generateCypherPlan('city facts', plain).query).toBe(
       'MATCH (n:`City`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`population` AS `population`',
     );
+  });
+});
+
+describe('an unnamed measure is not guessed', () => {
+  const MEASURED: GraphSchema = {
+    ...GRAPH,
+    properties: [...GRAPH.properties, { name: 'area', numeric: true }],
+  };
+
+  it('refuses a sum when the question names no numeric property', () => {
+    // The first version fell back to the schema's first measure, which answers "total of what?"
+    // with a number about a column the question never mentioned — a silent wrong answer of exactly
+    // the kind a schema-driven generator exists to avoid.
+    expect(() => generateCypherPlan('what is the total of cities?', MEASURED)).toThrow(/has no numeric property/);
+  });
+
+  it('refuses a series when the question names no numeric property', () => {
+    expect(() => generateCypherPlan('show each city', MEASURED)).toThrow(/has no/);
+  });
+
+  it('refuses a multi-measure table when only one measure is named', () => {
+    expect(() => generateCypherPlan('list city name and area', MEASURED)).toThrow(/has no/);
+  });
+
+  it('projects the measures the question names, and only those', () => {
+    const plan = generateCypherPlan('list city name, area and population', MEASURED);
+    expect(plan.intent).toBe('TABLE_MULTI_MEASURE');
+    expect(plan.query).toContain('n.`area`');
+    expect(plan.query).toContain('n.`population`');
   });
 });

@@ -361,6 +361,63 @@ before it counts columns, and the text card counts the subjects as nodes. See
 `docs/design-contracts.md` for the capability boundaries and
 `packages/devkit/src/graph-golden.ts` for the cases a deployment can replay.
 
+### 9.2 When the rule table cannot place the question
+
+The generator in §9 is a table of six Cypher rules and three SPARQL rules. It is deterministic,
+free, and narrow on purpose: its vocabulary comes from your schema, so it answers the questions
+that name a class and a measure, and refuses the rest. That refusal is a signal, not a dead end —
+`delegate` is where a model goes.
+
+```ts
+import { createHttpProvider } from '@agentix-e/nl2charts-ai/llm';
+import { createGraphAsk, createGraphLlmGenerator } from '@agentix-e/nl2charts-ai/graph';
+
+const provider = createHttpProvider({
+  baseUrl: 'https://api.deepseek.com/v1',
+  apiKey: process.env.DEEPSEEK_API_KEY,
+  model: 'deepseek-chat',
+});
+
+const ask = createGraphAsk({
+  ports: [port],
+  delegate: createGraphLlmGenerator({ provider }),
+  // 'rules-first' (default) or 'llm-first'
+  strategy: 'rules-first',
+});
+```
+
+**Three arms, one option.** `rules-first` spends a call only on the questions the rule table
+refuses — the cost of a deployment is bounded by how often that happens, and a rule that answers
+costs nothing. `llm-first` asks the model on every question; it exists because "a model is better
+everywhere" is a claim to measure, not to assume. `bench:graph` runs all three against the same
+twenty questions:
+
+```
+rules:      3/20 agree, 11 answered, 0+0 tokens, ¥0.0000
+rules-llm: ...
+llm:       ...
+```
+
+**What the model may not do.** A delegated reply is checked before it is executed: it must be one
+statement, it must be read-only (`CREATE`, `MERGE`, `DELETE`, `SET`, `DROP`, `CALL`, SPARQL
+`INSERT`/`DELETE`/`LOAD` and `WITH … DELETE` are refused), and its declared kind must be one the
+classifier can observe. A reply with no query, no kind, or a kind outside `RESULT_KINDS` is a
+refusal with `NL2C_E_INVALID_INPUT`, not a guess. A provider that cannot be reached is
+`NL2C_E_LLM_UNAVAILABLE`.
+
+**What it costs is on the answer.** Every answer carries `evidence.generation`:
+
+```ts
+{ source: 'llm', promptTokens: 412, completionTokens: 38 }
+{ source: 'rule' }   // no call was made; the token fields are absent rather than zero
+```
+
+**The prompt is the schema, spelled the way the tables are.** `schemaDdl` quotes every name with
+the same `quoteCypherIdentifier` the fixture loader uses, and lists on each table only the columns
+that table has — `SchemaProperty.labels` is what makes that possible. A prompt that claimed `Post`
+had a `firstName` would produce a query about a column that does not exist, and the engine's answer
+would be a binder error about the table rather than about the prompt that misled it.
+
 ## 10. Presenting charts in a host
 
 `@agentix-e/nl2charts-openui` is optional. It draws nothing: it translates the frozen port into

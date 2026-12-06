@@ -54,6 +54,15 @@ export interface SchemaProperty {
   readonly name: string;
   readonly numeric: boolean;
   readonly aliases?: readonly string[];
+  /**
+   * The labels this property actually appears on, when the schema knows.
+   *
+   * Absent means "every label", which is what a hand-written schema usually means. A schema read
+   * off a fixture can do better, and the difference matters to a prompt: a model told that `Post`
+   * has a `firstName` column will write a query about a column that does not exist, and the
+   * engine's answer is a binder error about a table rather than about the prompt that misled it.
+   */
+  readonly labels?: readonly string[];
 }
 
 /**
@@ -193,6 +202,19 @@ export interface AnswerEvidence {
   readonly kindFromObservation?: ResultKind;
   readonly rowCount?: number;
   readonly truncated?: boolean;
+  /**
+   * Where the statement came from, and what a model cost when it wrote it.
+   *
+   * The two are one field because a reading that says "an LLM answered" without saying what it
+   * spent is the reading this repository keeps having to reconstruct. `rule` means the
+   * deterministic generator placed the question and no call was made; the token counts are then
+   * absent rather than zero, because zero would claim a call that never happened.
+   */
+  readonly generation?: {
+    readonly source: 'rule' | 'llm';
+    readonly promptTokens?: number;
+    readonly completionTokens?: number;
+  };
   readonly sidecar?: Readonly<Record<string, unknown>>;
 }
 
