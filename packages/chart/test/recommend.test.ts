@@ -123,6 +123,15 @@ describe('reading chart cues out of the question', () => {
     expect(readCues('每月的销售趋势').map((cue) => cue.kind)).toEqual(['trend']);
   });
 
+  it('reads the K-line cue in Chinese regardless of the letter case the writer used', () => {
+    // `readCues` lowercases the whole question before matching, so a pattern that keeps an uppercase
+    // ASCII letter inside a Chinese phrase can never fire: neither "K线" nor "k线" survives as "K线".
+    // Both spellings must reach the volatility cue, the same as "open and close" and "开收盘" do.
+    expect(readCues('K线图').map((cue) => cue.kind)).toContain('volatility');
+    expect(readCues('股票K线走势').map((cue) => cue.kind)).toContain('volatility');
+    expect(readCues('股票k线走势').map((cue) => cue.kind)).toContain('volatility');
+  });
+
   it('reads the mark a question names, because a reader who says "pie chart" wants a pie', () => {
     // The gap the corpus found: Text2Vis questions say `plot these percentages ... on a line chart`,
     // and this table had no rule for it. A user who names a chart type is not asking for a
@@ -527,6 +536,21 @@ describe('turning a recommendation into a chart the compiler accepts', () => {
     expect(ir.mark).toBe('candlestick');
     const y = Array.isArray(ir.encoding.y) ? ir.encoding.y : [ir.encoding.y];
     expect(y.map((ref) => ref?.field)).toEqual(['open', 'close', 'low', 'high']);
+  });
+
+  it('draws a candlestick for a Chinese K-line question, not the default line', () => {
+    // End-to-end guard for the case bug: `readCues` lowercases the question, so a pattern written
+    // `K线` never fired and the same OHLC rows drew a `line`. The volatility cue now uses `k线`, so
+    // the Chinese spelling reaches the same mark the English "open and close" spelling reaches.
+    const ohlc = rows({
+      day: ['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05', '2026-01-06'],
+      open: [10, 11, 12, 13, 14.5, 15],
+      high: [12, 13, 13, 14.5, 16, 16.5],
+      low: [9, 10.5, 10, 12.5, 14, 14.5],
+      close: [11, 12.5, 11, 14, 15.5, 16],
+    });
+    expect(toChartIR('K线图', ohlc).mark).toBe('candlestick');
+    expect(toChartIR('股票K线走势', ohlc).mark).toBe('candlestick');
   });
 
   it('reads the row order as the axis when every row is its own period', () => {

@@ -237,7 +237,7 @@ export const CHART_CUES: readonly CueRule[] = [
   {
     kind: 'volatility',
     marks: ['candlestick', 'line'],
-    pattern: /\b(?:open and close|ohlc|candlestick|high and low|price range)\b|开收盘|K线/,
+    pattern: /\b(?:open and close|ohlc|candlestick|high and low|price range)\b|开收盘|k线/,
   },
 ];
 

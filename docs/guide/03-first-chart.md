@@ -215,6 +215,11 @@ Two properties make the answer auditable rather than persuasive:
   order of the mark list, which meant the answer to `Revenue for each month` was a
   bar because `bar` happens to be listed first.
 
+Cues are read case-insensitively, including the Chinese phrases: `readCues` lowercases the question
+before matching, so every pattern is written in lowercase. A Chinese question such as `K线图` or
+`股票K线走势` therefore fires the `volatility` cue and draws a candlestick, the same as
+`Daily open and close prices` or `开收盘价走势` does.
+
 Seven marks can be chosen this way on top of the original five: funnel, boxplot,
 candlestick, radar, parallel, gauge, and pie over a twelve-slice limit. The set
 is bounded on purpose: a map needs geometry no result set carries, a tree needs a

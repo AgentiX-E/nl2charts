@@ -6,6 +6,10 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 281) — a Chinese cue that could never fire, so "K线图" drew the wrong chart
+
+- **`readCues` lowercases the whole question before matching, but the `volatility` cue's Chinese pattern was written `K线` with an uppercase `K`. After lowercasing, neither `K线图` nor `股票K线走势` could ever match it, so a Chinese K-line question lost its only candlestick cue and drew a `line` instead. Fixed the pattern to lowercase `k线`.** This was the only uppercase ASCII letter in any cue pattern; a full scan of every Chinese-bearing regex in the package now finds none. Red-first TDD: a cue-level test (`K线图`, `股票K线走势`, and lowercase `k线` all reach `volatility`) and an end-to-end test (the same OHLC rows draw `candlestick` for the Chinese questions) failed before the fix and pass after — the same rows drew `line` before it, so the fix changes real output, not just an internal count. `recommend.test.ts` 94/94 green, tests 8822→8824. No LLM call, benchmark number, or cost figure changed; this is pure cue-tolerance for a question spelling the product already advertises support for. `gate:all` GATE_EXIT=0 (300 files / 8824 tests, chart package four dimensions at 100%, 169/169 eval files, coverage 99.59/98.37/100/99.59).
+
 ### Fixed (round 280) — two action-parsing gaps that made the frozen model's normal formatting end the exploration loop early
 
 - **Guide 60 promises `step 2: SQL.` is tolerated, but `parseAction` only recognised an `Action:` label — a `step N:` prefix was read as unreadable, ending the APEX loop after one turn.** Implemented the documented contract: the optional label now accepts `Action:` or `step N:` (anchored, digit-bounded, followed by a separator), and the payload reader shares the same class so it strips the same prefix. A sentence that merely mentions `step 2: SQL` mid-thought is still rejected — the match stays anchored to the start.
