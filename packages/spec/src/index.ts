@@ -41,6 +41,7 @@ export type {
   GraphSchema,
   OntologyDbPort,
   OntologyEntity,
+  OntologyPredicate,
   OntologySchema,
   RelationshipEnd,
   ResultEnvelope,

@@ -18,7 +18,14 @@
  */
 import { quoteCypherIdentifier, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { Engine, EngineResult, RunOptions } from '@agentix-e/nl2charts-core';
-import type { GraphSchema, OntologyEntity, OntologySchema, RelationshipEnd, ResultEnvelope } from '@agentix-e/nl2charts-spec';
+import type {
+  GraphSchema,
+  OntologyEntity,
+  OntologyPredicate,
+  OntologySchema,
+  RelationshipEnd,
+  ResultEnvelope,
+} from '@agentix-e/nl2charts-spec';
 import { readDriverError } from './engine-error.js';
 import { cypherUnsupported } from './cypher-limits.js';
 import {
@@ -547,7 +554,7 @@ export function cypherSchemaOf(options: CypherEngineOptions): GraphSchema {
 
 /** The ontology schema a generated SPARQL statement may draw its vocabulary from. */
 export function ontologySchemaOf(
-  predicates: readonly string[],
+  predicates: readonly (string | OntologyPredicate)[],
   name = 'ontology-fixture',
   entities: readonly OntologyEntity[] = [],
   classes: readonly string[] = [],
@@ -555,7 +562,9 @@ export function ontologySchemaOf(
   return {
     name,
     classes,
-    predicates: predicates.map((predicate) => ({ name: predicate, numeric: false })),
+    // A bare string is a predicate the caller knows the name of and nothing else about, which is
+    // the normal case for an endpoint whose update frequency makes an exact schema stale.
+    predicates: predicates.map((predicate) => (typeof predicate === 'string' ? { name: predicate, numeric: false } : predicate)),
     // Absent rather than empty when the caller declares none: a schema is also a statement about
     // what the store holds, and `entities: []` would claim it holds no individuals.
     ...(entities.length === 0 ? {} : { entities }),

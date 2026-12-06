@@ -222,7 +222,18 @@ export function jsonObjectIn(reply: string): Record<string, unknown> {
 export function schemaDdl(schema: GraphSchema | OntologySchema, dialect: DelegatedDialect): string {
   if (dialect === 'sparql') {
     const ontology = schema as OntologySchema;
-    const lines = ontology.predicates.map((predicate) => `# predicate <${predicate.name}>${predicate.numeric ? ' (numeric)' : ''}`);
+    // The range is written beside the name because a name does not say what it connects, and the
+    // reading paid for the lesson: asked for films directed by people born in the United Kingdom,
+    // the model wrote `?director <birthPlace> <country_UK>` — a person's birth place is a city, and
+    // the country is one hop further — so the query ran, returned nothing, and the arm was scored
+    // as a wrong answer. `from`/`to` are local class names because the class block above carries
+    // the IRIs; a range is read at a glance, not resolved.
+    const lines = ontology.predicates.map((predicate) => {
+      const numeric = predicate.numeric ? ' (numeric)' : '';
+      const from = predicate.from === undefined ? '' : ` from ${predicate.from.join('|')}`;
+      const to = predicate.to === undefined ? '' : ` to ${predicate.to.join('|')}`;
+      return `# predicate <${predicate.name}>${numeric}${from}${to}`;
+    });
     // Classes before individuals, because a class is what a count without a named member needs:
     // "how many films" has no constant to match, and until round 292 the ontology had a `classes`
     // field that no caller ever filled, so the question was inexpressible and the model answered

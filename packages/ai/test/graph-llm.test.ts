@@ -242,6 +242,21 @@ describe('schemaDdl — the prompt and the fixture spell names the same way', ()
     expect(ddl).not.toContain('`Person`(`content`');
   });
 
+  it('writes what a predicate connects, because a name does not say it', () => {
+    const withRange: OntologySchema = {
+      ...ONTO,
+      predicates: [
+        { name: 'http://ex/birthPlace', numeric: false, from: ['Person'], to: ['City'] },
+        { name: 'http://ex/population', numeric: true, from: ['City'] },
+      ],
+    };
+    const ddl = schemaDdl(withRange, 'sparql');
+    expect(ddl).toContain('# predicate <http://ex/birthPlace> from Person to City');
+    // A literal-valued predicate has no `to`, and saying nothing is the honest form: the object is
+    // not an individual, and `to` would have to name a class that does not exist.
+    expect(ddl).toContain('# predicate <http://ex/population> (numeric) from City');
+  });
+
   it('names the ontology predicates, numeric ones marked', () => {
     const ddl = schemaDdl(ONTO, 'sparql');
     expect(ddl).toContain('<http://ex/population> (numeric)');

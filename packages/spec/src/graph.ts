@@ -140,11 +140,26 @@ export interface OntologyEntity {
   readonly label: string;
 }
 
+/**
+ * A predicate, with the classes it runs between when the store knows them.
+ *
+ * A predicate name does not say what it connects, and a model that guesses writes
+ * `?person <birthPlace> <country_UK>` where the data has a city in between: the query runs, returns
+ * nothing, and the reading counts a refusal as the model failing to answer. The classes are the
+ * same fact for a predicate that `SchemaProperty.labels` is for a column.
+ */
+export interface OntologyPredicate extends SchemaProperty {
+  /** The classes this predicate has been seen on as a subject, when the store knows. */
+  readonly from?: readonly string[];
+  /** The classes it has been seen to reach, when it reaches a named individual rather than a literal. */
+  readonly to?: readonly string[];
+}
+
 /** The vocabulary a SPARQL generator may use: classes, predicates and entities. */
 export interface OntologySchema {
   readonly name: string;
   readonly classes: readonly string[];
-  readonly predicates: readonly SchemaProperty[];
+  readonly predicates: readonly OntologyPredicate[];
   /**
    * Individuals, for a store that can enumerate them.
    *

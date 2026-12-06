@@ -14,7 +14,15 @@
 import { describe, expect, it } from 'vitest';
 import { createSparqlEngine, envelopeOf, ontologySchemaOf } from '@agentix-e/nl2charts-node/graph';
 import { SPARQL_BENCH_CASES } from '../eval/graph/sparql-corpus.js';
-import { EX, RDF_TYPE, SPARQL_CLASS_IRIS, SPARQL_ENTITIES, SPARQL_FIXTURE, SPARQL_PREDICATE_IRIS } from '../eval/graph/sparql-fixture.js';
+import {
+  EX,
+  RDF_TYPE,
+  SPARQL_CLASS_IRIS,
+  SPARQL_ENTITIES,
+  SPARQL_FIXTURE,
+  SPARQL_PREDICATE_IRIS,
+  SPARQL_PREDICATE_SCHEMA,
+} from '../eval/graph/sparql-fixture.js';
 import { openSuite, parseArmArgs, resolverOf, runArm } from '../eval/graph/run.js';
 
 const CATEGORIES = ['exact', 'aggregation', 'boolean', 'multi-hop'] as const;
@@ -69,6 +77,20 @@ describe('the SPARQL corpus is a corpus', () => {
     }
   });
 
+  it('derives the range of every predicate from the triples, not from a table beside them', () => {
+    const byName = new Map(SPARQL_PREDICATE_SCHEMA.map((predicate) => [predicate.name, predicate]));
+    // The chain the model got wrong: a person's birth place is a city, and the country is one hop
+    // further. Both halves are in the schema now.
+    expect(byName.get(`${EX}birthPlace`)).toMatchObject({ from: ['Person'], to: ['City'] });
+    expect(byName.get(`${EX}country`)).toMatchObject({ from: ['City'], to: ['Country'] });
+    expect(byName.get(`${EX}director`)).toMatchObject({ from: ['Film'], to: ['Person'] });
+    // A literal-valued predicate reaches no individual, so it has no `to`.
+    expect(byName.get(`${EX}population`)?.to).toBeUndefined();
+    expect(byName.get(`${EX}population`)?.numeric).toBe(true);
+    // Every predicate the ontology declares is derived from at least one triple.
+    for (const predicate of SPARQL_PREDICATE_SCHEMA) expect(predicate.from?.length ?? 0).toBeGreaterThan(0);
+  });
+
   it('counts a class through the assertion, not through a proxy column', async () => {
     const bench = SPARQL_BENCH_CASES.find((candidate) => candidate.id === 'count-all-films');
     expect(bench).toBeDefined();
@@ -117,7 +139,7 @@ describe('openSuite', () => {
     try {
       expect(port).toHaveProperty('sparql');
       expect(port.schema).toEqual(
-        ontologySchemaOf(SPARQL_PREDICATE_IRIS, 'films-ontology', SPARQL_ENTITIES, SPARQL_CLASS_IRIS),
+        ontologySchemaOf(SPARQL_PREDICATE_SCHEMA, 'films-ontology', SPARQL_ENTITIES, SPARQL_CLASS_IRIS),
       );
       // The classes are the same kind of fact as the individuals: without them "how many films"
       // has no expression, and the reading before round 292 answered it about every individual.

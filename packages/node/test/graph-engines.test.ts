@@ -682,6 +682,16 @@ describe('schema helpers', () => {
     expect(schema.classes).toEqual([]);
   });
 
+  it('takes a predicate with the classes it runs between, unchanged', () => {
+    // The range is the store's knowledge, not the constructor's: a schema helper that dropped it
+    // would make the prompt unable to say that a birth place is a city.
+    const schema = ontologySchemaOf(['http://ex/name', { name: 'http://ex/birthPlace', numeric: false, from: ['Person'], to: ['City'] }]);
+    expect(schema.predicates).toEqual([
+      { name: 'http://ex/name', numeric: false },
+      { name: 'http://ex/birthPlace', numeric: false, from: ['Person'], to: ['City'] },
+    ]);
+  });
+
   it('takes the classes an ontology declares', () => {
     const schema = ontologySchemaOf(['http://ex/pop'], 'geo', [], ['http://ex/City']);
     expect(schema.classes).toEqual(['http://ex/City']);

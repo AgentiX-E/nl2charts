@@ -50,6 +50,7 @@
     "type GraphSchema",
     "type OntologyDbPort",
     "type OntologyEntity",
+    "type OntologyPredicate",
     "type OntologySchema",
     "type RelationshipEnd",
     "type ResultEnvelope",

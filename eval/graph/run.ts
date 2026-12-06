@@ -59,7 +59,7 @@ import { billOf, formatYuan } from '../price.js';
 import { GRAPH_BENCH_CASES, GRAPH_BENCH_FIXTURE } from './corpus.js';
 import type { GraphBenchCase } from './corpus.js';
 import { SPARQL_BENCH_CASES } from './sparql-corpus.js';
-import { SPARQL_CLASS_IRIS, SPARQL_ENTITIES, SPARQL_FIXTURE, SPARQL_PREDICATE_IRIS } from './sparql-fixture.js';
+import { SPARQL_CLASS_IRIS, SPARQL_ENTITIES, SPARQL_FIXTURE, SPARQL_PREDICATE_SCHEMA } from './sparql-fixture.js';
 
 export type GraphBenchArm = 'rules' | 'rules-llm' | 'llm' | 'llm-pruned';
 
@@ -189,7 +189,7 @@ export async function openSuite(suite: GraphBenchSuite): Promise<OpenSuite> {
     // Classes are in the vocabulary for the same reason the individuals are: "how many films"
     // names no individual, and an ontology that cannot assert `a <http://ex/Film>` cannot be asked
     // it. The list is derived from the same tables the triples are.
-    const schema = ontologySchemaOf(SPARQL_PREDICATE_IRIS, 'films-ontology', SPARQL_ENTITIES, SPARQL_CLASS_IRIS);
+    const schema = ontologySchemaOf(SPARQL_PREDICATE_SCHEMA, 'films-ontology', SPARQL_ENTITIES, SPARQL_CLASS_IRIS);
     return {
       engine,
       port: { name: 'films-ontology', schema, sparql: async (query) => envelopeOf(await engine.run(query)) },

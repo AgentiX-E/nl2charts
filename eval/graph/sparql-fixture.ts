@@ -25,7 +25,7 @@
  * country table spells differently, which produces a fixture that loads, answers, and silently
  * loses rows from every join that crosses the typo. Derived data cannot disagree with itself.
  */
-import type { OntologyEntity } from '@agentix-e/nl2charts-spec';
+import type { OntologyEntity, OntologyPredicate } from '@agentix-e/nl2charts-spec';
 
 export const EX = 'http://ex/';
 
@@ -245,3 +245,59 @@ export const SPARQL_CLASS_IRIS: readonly string[] = SPARQL_CLASSES.map((classNam
 
 /** The predicate IRIs, in the order the ontology declares them. */
 export const SPARQL_PREDICATE_IRIS: readonly string[] = SPARQL_PREDICATES.map((predicate) => `${EX}${predicate}`);
+
+/**
+ * One triple, as the fixture writes it: a subject, a predicate, and an IRI or a literal.
+ *
+ * The literal branch allows a language tag or a datatype, because the fixture writes `"Glasgow"@en`
+ * and `"2010"^^<…integer>`. A pattern that only accepted a bare literal matched none of those
+ * lines, which is how the first version of this derivation reported no range for every predicate
+ * whose object is a string.
+ */
+const TRIPLE = /^<([^>]+)> <([^>]+)> (?:<([^>]+)>|"[^"]*"(?:@[A-Za-z-]+|\^\^<[^>]+>)?) \.$/u;
+
+/** The local name of an IRI: `http://ex/Person` is `Person`. */
+function localName(iri: string): string {
+  return iri.startsWith(EX) ? iri.slice(EX.length) : iri;
+}
+
+/**
+ * The predicates with the classes they run between, read off the triples that were just built.
+ *
+ * A predicate name does not say what it connects, and the reading of the twenty questions showed
+ * what that costs: asked which films were directed by people born in the United Kingdom, the model
+ * wrote `?director <birthPlace> <country_UK>` — a person's birth place is a city, and the country
+ * is one hop further. The query ran, returned nothing, and the arm was scored as a wrong answer.
+ * The store knows the shapes; this is that knowledge in the form a prompt can carry.
+ *
+ * Derived rather than declared, because a hand-written range table is a second copy of the data
+ * and the two drift: `birthPlace` would still claim `City` after a person was added in a village.
+ * The class of each individual comes from the `rdf:type` triple the fixture already writes, so the
+ * ranges cannot disagree with the triples they describe.
+ */
+function buildPredicateSchema(): readonly OntologyPredicate[] {
+  const classOf = new Map<string, string>();
+  for (const line of SPARQL_FIXTURE) {
+    const match = TRIPLE.exec(line);
+    if (match?.[2] === RDF_TYPE && match[3] !== undefined) classOf.set(match[1] as string, localName(match[3]));
+  }
+  const from = new Map<string, Set<string>>();
+  const to = new Map<string, Set<string>>();
+  for (const line of SPARQL_FIXTURE) {
+    const match = TRIPLE.exec(line);
+    if (match === null || match[2] === RDF_TYPE) continue;
+    const predicate = localName(match[2] as string);
+    const subjectClass = classOf.get(match[1] as string);
+    if (subjectClass !== undefined) (from.get(predicate) ?? from.set(predicate, new Set()).get(predicate))?.add(subjectClass);
+    const objectClass = match[3] === undefined ? undefined : classOf.get(match[3]);
+    if (objectClass !== undefined) (to.get(predicate) ?? to.set(predicate, new Set()).get(predicate))?.add(objectClass);
+  }
+  return SPARQL_PREDICATES.map((predicate) => ({
+    name: `${EX}${predicate}`,
+    numeric: predicate === 'releaseYear' || predicate === 'population',
+    ...(from.has(predicate) ? { from: [...(from.get(predicate) as Set<string>)].sort() } : {}),
+    ...(to.has(predicate) ? { to: [...(to.get(predicate) as Set<string>)].sort() } : {}),
+  }));
+}
+
+export const SPARQL_PREDICATE_SCHEMA: readonly OntologyPredicate[] = buildPredicateSchema();
