@@ -276,7 +276,12 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   const reading = await runArm(args.arm);
   process.stdout.write(`${formatArm(reading)}\n`);
   if (args.out !== undefined) {
-    const { writeFile } = await import('node:fs/promises');
+    // The parent is created, because the one place this fails is the place it matters: a clean
+    // checkout has no `eval/out`, so the first CI dispatch wrote twenty readings and then died on
+    // the last line. A local run never sees it, which is the shape of a defect a workflow catches.
+    const { mkdir, writeFile } = await import('node:fs/promises');
+    const { dirname } = await import('node:path');
+    await mkdir(dirname(args.out), { recursive: true });
     await writeFile(args.out, `${JSON.stringify(reading, null, 2)}\n`);
   }
   return 0;

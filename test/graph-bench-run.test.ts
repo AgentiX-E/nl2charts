@@ -155,7 +155,9 @@ describe('main', () => {
   it('writes the reading it printed when an output path is given', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'graph-bench-'));
     try {
-      const out = join(dir, 'rules.json');
+      // A nested path, because a clean checkout has no `eval/out` and the first CI dispatch died
+      // writing into it.
+      const out = join(dir, 'nested', 'rules.json');
       expect(await main(['--arm', 'rules', '--out', out])).toBe(0);
       const written = JSON.parse(readFileSync(out, 'utf8')) as ArmReading;
       expect(written.arm).toBe('rules');
