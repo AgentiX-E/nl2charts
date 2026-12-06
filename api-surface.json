@@ -566,6 +566,7 @@
     "createCypherEngine",
     "createSparqlEngine",
     "cypherSchemaOf",
+    "describeVerdict",
     "envelopeOf",
     "inspectGraphStatement",
     "normalizeValue",

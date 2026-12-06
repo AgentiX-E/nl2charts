@@ -20,128 +20,11 @@ import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { Engine, EngineResult } from '@agentix-e/nl2charts-core';
 import type { GraphSchema, OntologySchema, ResultEnvelope } from '@agentix-e/nl2charts-spec';
 import { readDriverError } from './engine-error.js';
+import { describeVerdict, inspectGraphStatement, type GraphDialect } from './statement-guard.js';
 
 /** The dialects the guard understands; a statement is inspected against one of them. */
-export type GraphDialect = 'sparql' | 'cypher';
-
-/** The named refusals `inspectGraphStatement` returns. */
-export interface GraphVerdict {
-  readonly ok: boolean;
-  readonly reason?: 'empty-statement' | 'multiple-statements' | 'banned-keyword' | 'unclassified-statement';
-  readonly detail?: string;
-}
-
-const SPARQL_READ_HEADS = new Set(['SELECT', 'ASK', 'CONSTRUCT', 'DESCRIBE']);
-const CYPHER_READ_HEADS = new Set(['MATCH', 'OPTIONAL', 'UNWIND', 'WITH', 'RETURN']);
-const SPARQL_WRITE_WORDS = ['INSERT', 'DELETE', 'CLEAR', 'DROP', 'CREATE', 'COPY', 'MOVE', 'ADD', 'LOAD'];
-const CYPHER_WRITE_WORDS = ['CREATE', 'MERGE', 'DELETE', 'DETACH', 'SET', 'REMOVE', 'DROP', 'CALL', 'FOREACH', 'LOAD'];
-
-/** An IRI may contain `//` and a write word; it is neither a comment nor a keyword. */
-const IRI_RE = /^<[A-Za-z][A-Za-z0-9+.-]*:\/\/[^>\s]*>/;
-
-/**
- * Blank literals, comments and IRIs with spaces, preserving offsets.
- *
- * Keeping length means a keyword outside them keeps its position, and an IRI such as
- * `<http://ex/DELETE>` never reads as the keyword `DELETE`. Escaped quotes do not end a
- * literal; an unterminated literal consumes the rest, which the head check then refuses.
- */
-function blankProtected(src: string): string {
-  const out: string[] = [];
-  const blank = (count: number): void => {
-    for (let i = 0; i < count; i += 1) out.push(' ');
-  };
-  let index = 0;
-  while (index < src.length) {
-    const char = src.charAt(index);
-    if (char === '<') {
-      const iri = IRI_RE.exec(src.slice(index));
-      const token = iri?.[0];
-      if (token !== undefined) {
-        blank(token.length);
-        index += token.length;
-        continue;
-      }
-    }
-    if (char === '/' && src.charAt(index + 1) === '/') {
-      while (index < src.length && src.charAt(index) !== '\n') {
-        blank(1);
-        index += 1;
-      }
-      continue;
-    }
-    if (char === '/' && src.charAt(index + 1) === '*') {
-      blank(2);
-      index += 2;
-      while (index < src.length && !(src.charAt(index) === '*' && src.charAt(index + 1) === '/')) {
-        blank(1);
-        index += 1;
-      }
-      if (index < src.length) {
-        blank(2);
-        index += 2;
-      }
-      continue;
-    }
-    if (char === "'" || char === '"' || char === '`') {
-      const quote = char;
-      blank(1);
-      index += 1;
-      while (index < src.length) {
-        if (src.charAt(index) === '\\' && index + 1 < src.length) {
-          blank(2);
-          index += 2;
-          continue;
-        }
-        if (src.charAt(index) === quote) {
-          blank(1);
-          index += 1;
-          break;
-        }
-        blank(1);
-        index += 1;
-      }
-      continue;
-    }
-    out.push(char);
-    index += 1;
-  }
-  return out.join('');
-}
-
-/**
- * The read-only lexical gate for a graph statement.
- *
- * It never rewrites: anything it cannot classify as a single read statement is refused
- * with a named reason. It is a gate, not a sandbox — an over-privileged but read-only
- * statement is stopped by the row cap, the read-only account and the timeout, not by
- * trusting this function alone.
- */
-export function inspectGraphStatement(query: string, dialect: GraphDialect): GraphVerdict {
-  const clean = blankProtected(query);
-  const words = clean.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
-  if (words.length === 0) return { ok: false, reason: 'empty-statement' };
-
-  let separator = clean.indexOf(';');
-  while (separator >= 0) {
-    if (/[A-Za-z_][A-Za-z0-9_]*/.test(clean.slice(separator + 1))) {
-      return { ok: false, reason: 'multiple-statements' };
-    }
-    separator = clean.indexOf(';', separator + 1);
-  }
-
-  const writeWords = dialect === 'sparql' ? SPARQL_WRITE_WORDS : CYPHER_WRITE_WORDS;
-  const writeSet = new Set(writeWords);
-  for (const word of words) {
-    const upper = word.toUpperCase();
-    if (writeSet.has(upper)) return { ok: false, reason: 'banned-keyword', detail: `banned word: ${upper.toLowerCase()}` };
-  }
-
-  const head = String(words[0]).toUpperCase();
-  const readHeads = dialect === 'sparql' ? SPARQL_READ_HEADS : CYPHER_READ_HEADS;
-  if (!readHeads.has(head)) return { ok: false, reason: 'unclassified-statement' };
-  return { ok: true };
-}
+export type { GraphDialect, GraphVerdict } from './statement-guard.js';
+export { describeVerdict, inspectGraphStatement } from './statement-guard.js';
 
 /** A JSON value: what a decoded row cell or a normalized value may be. */
 export type GraphValue = string | number | boolean | null | undefined | readonly GraphValue[] | { readonly [key: string]: GraphValue };
@@ -192,6 +75,25 @@ function refuse(message: string, cause?: unknown): never {
   throw toNl2ChartsError(CLOSED_CODE, message, cause, { engine: 'graph' });
 }
 
+/**
+ * Refuse a statement that is not a single read, before it reaches a driver.
+ *
+ * This lives in `run` rather than in the caller. The first version documented "a read-only
+ * statement the caller has already gated" and no caller gated anything: `CREATE` and
+ * `DETACH DELETE` reached a real Kuzu database and changed it. A guarantee that every caller
+ * must remember is not a guarantee, so the gate is unbypassable at the only door there is.
+ */
+function assertReadOnly(query: string, dialect: GraphDialect): void {
+  const verdict = inspectGraphStatement(query, dialect);
+  if (verdict.ok) return;
+  throw toNl2ChartsError(
+    'NL2C_E_GUARD_REJECTED',
+    `refused a ${dialect} statement: ${describeVerdict(verdict)}`,
+    undefined,
+    { engine: dialect },
+  );
+}
+
 /** The minimal shape of an Oxigraph store this adapter uses. */
 interface OxigraphStore {
   load: (data: string, options: { format: string; base_iri?: string }) => void;
@@ -233,6 +135,7 @@ export async function createSparqlEngine(options: SparqlEngineOptions): Promise<
     streaming: false,
     async run(query: string): Promise<EngineResult> {
       if (closed) refuse('the SPARQL engine is closed');
+      assertReadOnly(query, 'sparql');
       let raw: Iterable<Map<string, { value: string }>> | boolean;
       try {
         raw = store.query(query);
@@ -350,6 +253,7 @@ export async function createCypherEngine(options: CypherEngineOptions): Promise<
     streaming: false,
     async run(query: string): Promise<EngineResult> {
       if (closed) refuse('the Cypher engine is closed');
+      assertReadOnly(query, 'cypher');
       let result: KuzuQueryResult | KuzuQueryResult[];
       try {
         result = await connection.query(query);

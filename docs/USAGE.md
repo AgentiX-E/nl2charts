@@ -16,10 +16,11 @@
 7. [Semantic layer and metrics](#7-semantic-layer-and-metrics)
 8. [Connectors](#8-connectors)
 9. [Graph queries: SPARQL and Cypher](#9-graph-queries-sparql-and-cypher)
-10. [Configuration reference](#10-configuration-reference)
-11. [MCP, validation and contract tests](#11-mcp-validation-and-contract-tests)
-12. [Troubleshooting](#12-troubleshooting)
-13. [Further reading](#13-further-reading)
+10. [Presenting charts in a host](#10-presenting-charts-in-a-host)
+11. [Configuration reference](#11-configuration-reference)
+12. [MCP, validation and contract tests](#12-mcp-validation-and-contract-tests)
+13. [Troubleshooting](#13-troubleshooting)
+14. [Further reading](#14-further-reading)
 
 ---
 
@@ -55,7 +56,7 @@ npm install @agentix-e/nl2charts-ai             # optional: natural language
 npm install @agentix-e/nl2charts-studio @agentix-e/nl2charts-mcp @agentix-e/nl2charts-devkit  # optional tools
 ```
 
-Node.js ≥ 22 is required. The eight packages are published under `@agentix-e`, all at
+Node.js ≥ 22 is required. The nine packages are published under `@agentix-e`, all at
 version `1.0.0` with public access.
 
 | Package | Use |
@@ -68,6 +69,7 @@ version `1.0.0` with public access.
 | `@agentix-e/nl2charts-studio` | Model validation |
 | `@agentix-e/nl2charts-mcp` | MCP tools over stdio |
 | `@agentix-e/nl2charts-devkit` | Contract suites and golden cases |
+| `@agentix-e/nl2charts-openui` | Optional generative-UI host adapter (see § 10) |
 
 ## 3. Your first chart
 
@@ -266,9 +268,12 @@ Four things are worth knowing before you deploy this:
    kind for its own bookkeeping, and the classifier then reads the observed envelope. A plan
    whose declaration disagrees with the observation is a defect in the plan — the golden set
    treats it as a failure rather than a preference.
-3. **Nothing is rewritten.** `inspectGraphStatement` refuses a write statement, an empty one,
-   a multi-statement string or an unclassifiable head, and names the reason. It is a gate, not
-   a sandbox: pair it with a read-only account, a row cap and a timeout.
+3. **Nothing is rewritten, and the gate is not optional.** `inspectGraphStatement` runs inside
+   `Engine.run`, so no caller has to remember it. It reads tokens, not text: `PREFIX … SELECT`,
+   `?s :p ?o ; :q ?r`, `ex:delete` and `?add` are all reads, while `CREATE`, `DETACH DELETE` and
+   `INSERT DATA` are refused with `NL2C_E_GUARD_REJECTED` before a driver sees them. `SELECT …;
+   SELECT …` is accepted and each statement is checked; `MATCH …; CREATE …` is refused on its
+   second. It is a gate, not a sandbox: pair it with a read-only account, a row cap and a timeout.
 4. **Servers, not imports, choose the tools.** `ask_sparql` and `ask_cypher` are listed by the
    MCP server only for the languages a registered port actually speaks, so a deployment with
    no Cypher engine does not advertise one.
@@ -279,7 +284,32 @@ install. They are a controlled subset of the dialects, not a conformance claim; 
 outside the subset is a named refusal. See `docs/design-contracts.md` for the capability
 boundaries and `packages/devkit/src/graph-golden.ts` for the cases a deployment can replay.
 
-## 10. Configuration reference
+## 10. Presenting charts in a host
+
+`@agentix-e/nl2charts-openui` is optional. It draws nothing: it translates the frozen port into
+the props a generative-UI host component expects, and refuses a program that names data by value.
+Install it only if you are rendering through such a host.
+
+```ts
+import { MARK_GROUPS, PRESENT_CONTRACT, compileChart, markGroupsCoverChart } from '@agentix-e/nl2charts-openui';
+
+const props = compileChart({ ir, theme: 'light' });
+// { mark: 'bar', title: '…', encoding: {…}, theme: 'light', series: [...] }
+
+markGroupsCoverChart();          // true: every mark the renderer draws is claimed by one group
+```
+
+Three rules make it an adapter rather than another renderer:
+
+1. **It decides nothing.** `compileChart` asks `chart` what to draw; the adapter reshapes the
+   answer. `MARK_GROUPS` comes from `spec`, so a host pins to one vocabulary instead of a copy.
+2. **A model may name data, never write it.** `numericValuesIn` walks an acorn AST and refuses a
+   numeric literal inside a data-bearing call (`Nl2Chart("q1", 2154)`), while numbers under
+   `encoding` are the data contract and stay allowed.
+3. **Nothing imports it.** It is a leaf — `check-layering` fails if a core package imports it —
+   so a deployment without a host adapter pays none of its 22,925 B gzip.
+
+## 11. Configuration reference
 
 | Option | Where | Default | Meaning |
 |---|---|---|---|
@@ -294,14 +324,14 @@ boundaries and `packages/devkit/src/graph-golden.ts` for the cases a deployment 
 
 `limit` and `signal` can be passed per `runner.sql(text, { limit, signal })` call.
 
-## 11. MCP, validation and contract tests
+## 12. MCP, validation and contract tests
 
 - **MCP**: `attachStreams(server, input, write)` exposes tools that speak metrics over stdio.
 - **Validation**: `validateModel(model)` returns `Diagnostic[]` for a model document.
 - **Contract tests**: `runContractSuite(runner, cases)` from `devkit` runs golden cases
   against any runner.
 
-## 12. Troubleshooting
+## 13. Troubleshooting
 
 ### `NL2C_E_GUARD_REJECTED`
 The statement was banned by the guard before execution. Fix the **statement** (remove the
@@ -310,6 +340,14 @@ disallowed construct); do not change the engine.
 ### `NL2C_E_ENGINE_FAILED` with a `shape:` reason
 The reply was not a statement — the model wrote prose or a fenced block the reader could
 not parse. Fix the **prompt or format profile**, not the SQL.
+
+### The gate refused a statement you believe is a read
+`NL2C_E_GUARD_REJECTED` names the reason. `banned-keyword` prints the word it matched, so
+`ex:delete` in a prefixed name is not the cause — check for a bare `CREATE`, `SET`, `DETACH` or
+`INSERT` in statement position. `unclassified-statement` means the head is not `SELECT`, `ASK`,
+`CONSTRUCT`, `DESCRIBE` (SPARQL) or `MATCH`, `OPTIONAL`, `UNWIND`, `WITH`, `RETURN` (Cypher):
+`EXPLAIN`, `PROFILE` and `CALL` are refused on purpose. The guard never rewrites; fix the
+statement.
 
 ### Engine refused a valid-looking statement
 Dialect mismatch. Check the connector's promised dialect with `connectorFor` and normalize
@@ -325,7 +363,7 @@ Repeated arms on this corpus move by up to ±6.2pp. Read paired, within-run diff
 and the resolution stated in [benchmarks.md](benchmarks.md) before attributing a delta
 to a mechanism.
 
-## 13. Further reading
+## 14. Further reading
 
 - [Concepts](guide/01-concepts.md) · [Installation](guide/02-installation.md) ·
   [Production checklist](guide/07-production.md) · [Architecture](architecture.md)

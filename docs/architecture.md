@@ -206,6 +206,34 @@ result set is invisible to an assertion: the run passes, then the process exits
 139. It was found at 15/15 reproduction, and the guard is mutation-checked —
 removing one `close()` makes both of its tests fail with `SIGSEGV`.
 
+### The gate is inside the engine, not in its callers
+
+`inspectGraphStatement` existed, was exported, had twelve tests and was called by
+nothing. `run` documented "a read-only statement the caller has already gated",
+and no caller gated: `CREATE` and `DETACH DELETE` reached a real Kuzu database
+and changed it — a node count measured at 1, then 2, then 0. A guarantee every
+caller must remember is not a guarantee, so `run` now refuses at the door with
+`NL2C_E_GUARD_REJECTED`.
+
+The same round turned the guard into a lexer. The first version matched keywords
+against the whole text after blanking literals and `<…>` IRIs, which cannot tell
+a token class from a substring:
+
+| written | is | the substring test said |
+| --- | --- | --- |
+| `PREFIX ex: <…> SELECT …` | a declared-prefix query | `unclassified-statement` |
+| `?s ex:p ?o ; ex:q ?r` | one group graph pattern | `multiple-statements` |
+| `ex:delete` | a prefixed name | `banned word: delete` |
+| `?add` | a variable | `banned word: add` |
+
+Every row is a query a caller writes, and the last two would refuse a legal one.
+The fix is eight token classes and a bracket depth, not a wider allow-list: the
+statements a caller may write are unbounded, the token classes are eight. The
+invariant is also per statement rather than per call — `SELECT …; SELECT …`
+writes nothing and is accepted, `MATCH …; CREATE …` is refused on its second
+statement — which keeps the multi-result-set release path reachable instead of
+leaving it as dead code standing behind the SIGSEGV fix above.
+
 ## Evaluation
 
 Three harnesses, each with a control that must fail if the harness is wrong:

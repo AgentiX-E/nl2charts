@@ -84,14 +84,29 @@ describe('inspectGraphStatement — the read-only lexical guard', () => {
     expect(inspectGraphStatement('// just a comment', 'cypher')).toEqual({ ok: false, reason: 'empty-statement' });
   });
 
-  it('refuses multiple statements', () => {
-    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ?p ?o }; SELECT ?s WHERE { ?s ?p ?o }', 'sparql')).toEqual({
+  it('refuses a write hidden behind a read in the same call', () => {
+    // The invariant is per statement, not per call: a second statement is checked as strictly as
+    // the first, so a read cannot smuggle an update past the guard.
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ?p ?o }; DELETE WHERE { ?s ?p ?o }', 'sparql')).toEqual({
       ok: false,
-      reason: 'multiple-statements',
+      reason: 'banned-keyword',
+      detail: 'banned word: delete',
     });
-    expect(inspectGraphStatement('MATCH (n) RETURN n; MATCH (m) RETURN m', 'cypher')).toEqual({
+    expect(inspectGraphStatement('MATCH (n) RETURN n; CREATE (m) RETURN m', 'cypher')).toEqual({
       ok: false,
-      reason: 'multiple-statements',
+      reason: 'banned-keyword',
+      detail: 'banned word: create',
+    });
+  });
+
+  it('accepts two reads in one call and classifies each head', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ?p ?o }; SELECT ?s WHERE { ?s ?p ?o }', 'sparql')).toEqual({
+      ok: true,
+    });
+    expect(inspectGraphStatement('MATCH (n) RETURN n; MATCH (m) RETURN m', 'cypher')).toEqual({ ok: true });
+    expect(inspectGraphStatement('MATCH (n) RETURN n; EXPLAIN MATCH (m) RETURN m', 'cypher')).toEqual({
+      ok: false,
+      reason: 'unclassified-statement',
     });
   });
 
@@ -107,8 +122,18 @@ describe('inspectGraphStatement — the read-only lexical guard', () => {
     expect(inspectGraphStatement('MATCH (n) RETURN n; // done', 'cypher')).toEqual({ ok: true });
   });
 
-  it('blanks a block comment so a write word inside it does not fire', () => {
-    expect(inspectGraphStatement('SELECT ?s /* DROP it */ WHERE { ?s ?p ?o }', 'sparql')).toEqual({ ok: true });
+  it('blanks a block comment in the dialect that has one', () => {
+    expect(inspectGraphStatement('MATCH (n) /* DROP it */ RETURN n', 'cypher')).toEqual({ ok: true });
+  });
+
+  it('does not read /* as a comment in SPARQL, which has none', () => {
+    // SPARQL 1.1 comments are `#` only. In `?s /* … */` the `/` is a path operator followed by
+    // the `*` quantifier, so `DROP` here is a real word and refusing it is correct.
+    expect(inspectGraphStatement('SELECT ?s /* DROP it */ WHERE { ?s ?p ?o }', 'sparql')).toEqual({
+      ok: false,
+      reason: 'banned-keyword',
+      detail: 'banned word: drop',
+    });
   });
 
   it('blanks an escaped quote so the literal does not end early', () => {
@@ -461,6 +486,111 @@ describe('createSparqlEngine — failure and shape edges', () => {
       const result = await engine.run('SELECT ?s WHERE { ?s <http://ex/missing> ?o }');
       expect(result.rows).toEqual([]);
       expect(result.columns).toEqual([]);
+    } finally {
+      await engine.close();
+    }
+  });
+});
+
+// The guard has to live inside `run`, not in a caller. The first version left it to "the caller
+// has already gated" and no caller ever did: `CREATE` and `DETACH DELETE` ran against a real Kuzu
+// database, which the probe in this round measured as a count going 1 -> 2 -> 0. These tests fail
+// if the wiring is removed, and they assert the store is unchanged, not merely that a throw happened.
+describe('the engines refuse a write at the door', () => {
+  it('refuses a Cypher CREATE and leaves the graph unchanged', async () => {
+    const engine = await createCypherEngine({
+      nodes: [{ id: 'bj', labels: ['City'], props: { name: 'Beijing' } }],
+      edges: [],
+    });
+    try {
+      const before = await engine.run('MATCH (c:City) RETURN count(c) AS n');
+      await expect(engine.run("CREATE (:City {id: 'sh'})")).rejects.toMatchObject({
+        code: 'NL2C_E_GUARD_REJECTED',
+      });
+      const after = await engine.run('MATCH (c:City) RETURN count(c) AS n');
+      expect(after.rows).toEqual(before.rows);
+      expect(after.rows[0]?.['n']).toBe(before.rows[0]?.['n']);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('refuses a Cypher DETACH DELETE and keeps every node', async () => {
+    const engine = await createCypherEngine({
+      nodes: [
+        { id: 'bj', labels: ['City'], props: { name: 'Beijing' } },
+        { id: 'sh', labels: ['City'], props: { name: 'Shanghai' } },
+      ],
+      edges: [],
+    });
+    try {
+      await expect(engine.run('MATCH (c:City) DETACH DELETE c')).rejects.toMatchObject({
+        code: 'NL2C_E_GUARD_REJECTED',
+      });
+      const after = await engine.run('MATCH (c:City) RETURN count(c) AS n');
+      expect(after.rows[0]?.['n']).toBe(2);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('refuses a SPARQL INSERT with the guard code rather than an engine failure', async () => {
+    const engine = await createSparqlEngine({ data: [NT], format: 'nt' });
+    try {
+      await expect(engine.run('INSERT DATA { <http://ex/x> <http://ex/p> "v" }')).rejects.toMatchObject({
+        code: 'NL2C_E_GUARD_REJECTED',
+      });
+      const after = await engine.run('SELECT ?s WHERE { ?s ?p ?o }');
+      expect(after.rows.length).toBe(4);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('refuses a SPARQL DELETE with the guard code', async () => {
+    const engine = await createSparqlEngine({ data: [NT], format: 'nt' });
+    try {
+      await expect(engine.run('DELETE WHERE { ?s ?p ?o }')).rejects.toMatchObject({
+        code: 'NL2C_E_GUARD_REJECTED',
+      });
+      const after = await engine.run('SELECT ?s WHERE { ?s ?p ?o }');
+      expect(after.rows.length).toBe(4);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('names the reason on the thrown error so a caller can explain the refusal', async () => {
+    const engine = await createCypherEngine({ nodes: [], edges: [] });
+    try {
+      await expect(engine.run('CREATE (:City)')).rejects.toMatchObject({
+        code: 'NL2C_E_GUARD_REJECTED',
+        message: expect.stringContaining('banned word: create'),
+      });
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('still runs a declared-prefix query end to end', async () => {
+    const engine = await createSparqlEngine({ data: [NT], format: 'nt' });
+    try {
+      const result = await engine.run('PREFIX ex: <http://ex/>\nSELECT ?o WHERE { ex:bj ex:pop ?o }');
+      expect(result.rows).toEqual([{ o: '2154' }]);
+    } finally {
+      await engine.close();
+    }
+  });
+});
+
+describe('the guard explains an unclassifiable head at the engine door', () => {
+  it('refuses EXPLAIN with the reason in the message', async () => {
+    const engine = await createCypherEngine({ nodes: [], edges: [] });
+    try {
+      await expect(engine.run('EXPLAIN MATCH (n) RETURN n')).rejects.toMatchObject({
+        code: 'NL2C_E_GUARD_REJECTED',
+        message: expect.stringContaining('unclassified-statement'),
+      });
     } finally {
       await engine.close();
     }

@@ -1,0 +1,323 @@
+/**
+ * Read-only statement guard for the graph engines.
+ *
+ * This is a lexer, not a regular expression. The first version matched keywords against the whole
+ * text and blanked strings and `<...>` IRIs first; it refused four legitimate queries because a
+ * substring test cannot tell these apart:
+ *
+ * | written | is | the substring test said |
+ * |---|---|---|
+ * | `PREFIX ex: <…> SELECT …` | a declared-prefix query | `unclassified-statement` |
+ * | `?s ex:p ?o ; ex:q ?r` | one group graph pattern | `multiple-statements` |
+ * | `ex:delete` | a prefixed name | `banned word: delete` |
+ * | `?add` | a variable | `banned word: add` |
+ *
+ * Each row is a query a caller writes. The fix is not a wider allow-list — an allow-list of
+ * statements is unbounded, while the token classes are eight. So the text is tokenised, and every
+ * decision below reads token classes and bracket depth rather than characters.
+ *
+ * The guard is deliberately conservative in one direction: it refuses `EXPLAIN`, `CALL` and
+ * `PROFILE`, which are read-only, because each can reach a planner or a procedure that this port
+ * does not model. A refusal is a refusal, not a rewrite; nothing here edits the statement.
+ */
+
+/** The dialects the guard understands; a statement is inspected against one of them. */
+export type GraphDialect = 'sparql' | 'cypher';
+
+/** A named refusal: the reason is required, so a caller never has to guess from `undefined`. */
+export interface GraphRefusal {
+  readonly ok: false;
+  readonly reason: 'empty-statement' | 'banned-keyword' | 'unclassified-statement';
+  readonly detail?: string;
+}
+
+/** The verdict on one statement: either it is a read, or it is refused for a named reason. */
+export type GraphVerdict = { readonly ok: true } | GraphRefusal;
+
+const SPARQL_READ_HEADS = new Set(['SELECT', 'ASK', 'CONSTRUCT', 'DESCRIBE']);
+const CYPHER_READ_HEADS = new Set(['MATCH', 'OPTIONAL', 'UNWIND', 'WITH', 'RETURN']);
+const SPARQL_WRITE_WORDS = new Set(['INSERT', 'DELETE', 'CLEAR', 'DROP', 'CREATE', 'COPY', 'MOVE', 'ADD', 'LOAD']);
+const CYPHER_WRITE_WORDS = new Set(['CREATE', 'MERGE', 'DELETE', 'DETACH', 'SET', 'REMOVE', 'DROP', 'CALL', 'FOREACH', 'LOAD']);
+
+/**
+ * The token classes the guard distinguishes.
+ *
+ * `prefixed` covers both `ex:local` and the default-prefix form `:local`; `quoted` is a Cypher
+ * backtick identifier; `variable` is `?x`, `$x` or a Cypher `$param`. A keyword can only be a
+ * `word`, which is what makes `ex:delete` and `?add` stop firing.
+ */
+type TokenKind = 'word' | 'quoted' | 'prefixed' | 'variable' | 'iri' | 'string' | 'number' | 'punct';
+
+interface Token {
+  readonly kind: TokenKind;
+  readonly text: string;
+  /** Offset of the first character, so adjacency (`n.set`) is observable. */
+  readonly at: number;
+  /** Offset one past the last character. */
+  readonly end: number;
+}
+
+const SPACE = /\s/;
+const NAME_START = /[A-Za-z_]/;
+const NAME_PART = /[A-Za-z0-9_]/;
+const DIGIT = /[0-9]/;
+/** Characters an IRIREF may not contain (SPARQL 1.1 §19.8), plus the space class. */
+const IRI_STOP = new Set(['<', '>', '"', '{', '}', '|', '^', '`']);
+
+function isNameStart(char: string | undefined): boolean {
+  return char !== undefined && NAME_START.test(char);
+}
+
+function scanName(src: string, start: number): number {
+  let index = start + 1;
+  while (index < src.length && NAME_PART.test(src.charAt(index))) index += 1;
+  return index;
+}
+
+/** End offset of the line comment starting at `start`, excluding the newline. */
+function endOfLine(src: string, start: number): number {
+  const newline = src.indexOf('\n', start);
+  return newline < 0 ? src.length : newline;
+}
+
+/** End offset of the block comment starting at `start`; an unterminated one consumes the rest. */
+function endOfBlock(src: string, start: number): number {
+  const close = src.indexOf('*/', start + 2);
+  return close < 0 ? src.length : close + 2;
+}
+
+/** End offset of a quoted run. Escaped characters do not close it; an unterminated run ends at source end. */
+function endOfQuoted(src: string, start: number, quote: string): number {
+  const delimiter = src.startsWith(quote.repeat(3), start) ? quote.repeat(3) : quote;
+  let index = start + delimiter.length;
+  while (index < src.length) {
+    if (src.charAt(index) === '\\') {
+      index += 2;
+      continue;
+    }
+    if (src.startsWith(delimiter, index)) return index + delimiter.length;
+    index += 1;
+  }
+  return src.length;
+}
+
+/** End offset of `<...>`, or `-1` when this `<` is a comparison operator rather than an IRI. */
+function endOfIri(src: string, start: number): number {
+  let index = start + 1;
+  while (index < src.length) {
+    const char = src.charAt(index);
+    if (char === '>') return index + 1;
+    if (SPACE.test(char) || IRI_STOP.has(char)) return -1;
+    index += 1;
+  }
+  return -1;
+}
+
+/**
+ * End offset of a prefixed name at `start`, or `-1`.
+ *
+ * A name run followed by `:` is a prefix; the local part then runs until whitespace, punctuation
+ * that cannot appear in a PN_LOCAL, or a trailing dot. The default prefix `:local` has no name run.
+ */
+function endOfPrefixed(src: string, start: number): number {
+  let index = start;
+  if (src.charAt(index) !== ':') {
+    // The caller only reaches here on a name start or a colon, so the run is always a name.
+    index = scanName(src, start);
+    if (src.charAt(index) !== ':') return -1;
+  }
+  index += 1;
+  let trailing = index;
+  while (index < src.length) {
+    const char = src.charAt(index);
+    if (char === '.') {
+      index += 1;
+      if (NAME_PART.test(src.charAt(index))) trailing = index + 1;
+      continue;
+    }
+    if (NAME_PART.test(char) || char === '-' || char === '%' || char === '\\') {
+      index += 1;
+      trailing = index;
+      continue;
+    }
+    break;
+  }
+  return index === start + 1 && src.charAt(start) === ':' ? index : Math.max(trailing, index);
+}
+
+function tokenize(src: string, dialect: GraphDialect): Token[] {
+  const tokens: Token[] = [];
+  const push = (kind: TokenKind, at: number, end: number): void => {
+    tokens.push({ kind, text: src.slice(at, end), at, end });
+  };
+  let index = 0;
+  while (index < src.length) {
+    const char = src.charAt(index);
+    if (SPACE.test(char)) {
+      index += 1;
+      continue;
+    }
+    if (dialect === 'sparql' && char === '#') {
+      index = endOfLine(src, index);
+      continue;
+    }
+    if (dialect === 'cypher' && char === '/' && src.charAt(index + 1) === '/') {
+      index = endOfLine(src, index);
+      continue;
+    }
+    if (dialect === 'cypher' && char === '/' && src.charAt(index + 1) === '*') {
+      index = endOfBlock(src, index);
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      const end = endOfQuoted(src, index, char);
+      push('string', index, end);
+      index = end;
+      continue;
+    }
+    if (dialect === 'cypher' && char === '`') {
+      const end = endOfQuoted(src, index, '`');
+      push('quoted', index, end);
+      index = end;
+      continue;
+    }
+    if (char === '<') {
+      const end = endOfIri(src, index);
+      if (end > 0) {
+        push('iri', index, end);
+        index = end;
+        continue;
+      }
+    }
+    if ((char === '?' || char === '$') && isNameStart(src.charAt(index + 1))) {
+      const end = scanName(src, index + 1);
+      push('variable', index, end);
+      index = end;
+      continue;
+    }
+    if (dialect === 'sparql' && (char === ':' || isNameStart(char))) {
+      const end = endOfPrefixed(src, index);
+      if (end > 0) {
+        push('prefixed', index, end);
+        index = end;
+        continue;
+      }
+    }
+    if (DIGIT.test(char)) {
+      let end = index + 1;
+      while (end < src.length && DIGIT.test(src.charAt(end))) end += 1;
+      if (src.charAt(end) === '.' && DIGIT.test(src.charAt(end + 1))) {
+        end += 2;
+        while (end < src.length && DIGIT.test(src.charAt(end))) end += 1;
+      }
+      push('number', index, end);
+      index = end;
+      continue;
+    }
+    if (isNameStart(char)) {
+      const end = scanName(src, index);
+      push('word', index, end);
+      index = end;
+      continue;
+    }
+    push('punct', index, index + 1);
+    index += 1;
+  }
+  return tokens;
+}
+
+/** The index of the first token that is not part of a SPARQL prologue. */
+function headIndex(tokens: readonly Token[], dialect: GraphDialect): number {
+  if (dialect !== 'sparql') return 0;
+  let index = 0;
+  for (;;) {
+    const token = tokens[index];
+    if (token === undefined || token.kind !== 'word') return index;
+    const word = token.text.toUpperCase();
+    if (word !== 'PREFIX' && word !== 'BASE') return index;
+    index += 1;
+    // `PREFIX ex: <iri>` consumes the prefix name and the IRI; `BASE <iri>` consumes the IRI.
+    if (word === 'PREFIX' && tokens[index]?.kind === 'prefixed') index += 1;
+    const next = tokens[index];
+    if (next !== undefined && (next.kind === 'iri' || next.kind === 'prefixed')) index += 1;
+  }
+}
+
+const OPENERS = new Set(['{', '(', '[']);
+const CLOSERS = new Set(['}', ')', ']']);
+
+/** Split the token stream into statements at each top-level `;`. */
+function splitStatements(tokens: readonly Token[]): Token[][] {
+  const segments: Token[][] = [];
+  let current: Token[] = [];
+  let depth = 0;
+  for (const token of tokens) {
+    if (token.kind === 'punct') {
+      if (OPENERS.has(token.text)) depth += 1;
+      else if (CLOSERS.has(token.text)) depth = Math.max(0, depth - 1);
+      else if (token.text === ';' && depth === 0) {
+        segments.push(current);
+        current = [];
+        continue;
+      }
+    }
+    current.push(token);
+  }
+  segments.push(current);
+  return segments;
+}
+
+/** The first banned word in one statement, as a refusal, or `undefined` when there is none. */
+function bannedWordIn(segment: readonly Token[], dialect: GraphDialect): GraphRefusal | undefined {
+  const writeWords = dialect === 'sparql' ? SPARQL_WRITE_WORDS : CYPHER_WRITE_WORDS;
+  for (const [index, token] of segment.entries()) {
+    if (token.kind !== 'word') continue;
+    // `n.set` in Cypher is a property named `set`; only a bare word in statement position is a
+    // keyword. The `.` must touch the word, so `n. set` is not rescued.
+    const previous = segment[index - 1];
+    if (dialect === 'cypher' && previous?.kind === 'punct' && previous.text === '.' && previous.end === token.at) {
+      continue;
+    }
+    const word = token.text.toUpperCase();
+    if (writeWords.has(word)) {
+      return { ok: false, reason: 'banned-keyword', detail: `banned word: ${word.toLowerCase()}` };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Whether every statement in the text is a read.
+ *
+ * The invariant is "no write, no statement of an unknown kind" — not "exactly one statement".
+ * A `SELECT` followed by a second `SELECT` writes nothing, and refusing it would only hide the
+ * multi-result-set path that leaked a native handle until round 284. Each segment is checked on
+ * its own, so `MATCH …; CREATE …` is still refused on its second statement.
+ *
+ * Order matters for the reported reason: an empty input has no head to classify, and a banned
+ * word is more specific than "the head is unknown" — a caller reading `banned word: insert` does
+ * not have to guess.
+ */
+export function inspectGraphStatement(query: string, dialect: GraphDialect): GraphVerdict {
+  const segments = splitStatements(tokenize(query, dialect)).filter((segment) => segment.length > 0);
+  if (segments.length === 0) return { ok: false, reason: 'empty-statement' };
+
+  for (const segment of segments) {
+    const banned = bannedWordIn(segment, dialect);
+    if (banned !== undefined) return banned;
+  }
+
+  const readHeads = dialect === 'sparql' ? SPARQL_READ_HEADS : CYPHER_READ_HEADS;
+  for (const segment of segments) {
+    const head = segment[headIndex(segment, dialect)];
+    if (head === undefined || head.kind !== 'word' || !readHeads.has(head.text.toUpperCase())) {
+      return { ok: false, reason: 'unclassified-statement' };
+    }
+  }
+  return { ok: true };
+}
+
+/** One line explaining a refusal, used as the error's message. */
+export function describeVerdict(verdict: GraphRefusal): string {
+  return verdict.detail ?? verdict.reason;
+}

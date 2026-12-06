@@ -133,11 +133,18 @@ option renders to equal bytes twice.
 
 1. **Boundary allow-list** — only `metric/dimensions/grain/range/filters` are
    accepted; `sql/url/raw/script` and any free-form statement field are refused.
-2. **Lexical guard** — `inspectGraphStatement`, a read-only statement head
-   allow-list, checked before execution. SPARQL write words (`INSERT/DELETE/CLEAR/DROP/CREATE/COPY/MOVE/
-   ADD/LOAD`) and Cypher write words (`CREATE/MERGE/DELETE/DETACH/SET/REMOVE/
-   DROP/CALL/FOREACH`) are refused, not rewritten; repeated statement heads are
-   `multiple-statements`. Keywords inside string literals are stripped first.
+2. **Lexical guard** — `inspectGraphStatement`, a token-level read-only check that
+   runs *inside* `Engine.run`, so no caller can forget it. SPARQL write words
+   (`INSERT/DELETE/CLEAR/DROP/CREATE/COPY/MOVE/ADD/LOAD`) and Cypher write words
+   (`CREATE/MERGE/DELETE/DETACH/SET/REMOVE/DROP/CALL/FOREACH`) are refused with
+   `NL2C_E_GUARD_REJECTED`, never rewritten. It reads token classes, not
+   substrings: `ex:delete` is a prefixed name, `?add` is a variable, `n.set` is a
+   property, and `/* */` is a comment only in Cypher. `;` at bracket depth zero
+   splits statements, so each one is checked and a read cannot smuggle a write;
+   `;` inside a group graph pattern is a predicate-object separator and is not a
+   statement boundary. The guard is deliberately over-strict in one direction: it
+   refuses `EXPLAIN`, `PROFILE` and `CALL`, which are read-only, because each can
+   reach a planner or a procedure this port does not model.
 3. **Execution constraints** — parameterized queries, a read-only account, a
    row cap and a timeout; backend failures map to a named code.
 4. **Presentation numeric gate** — `numericPropNames` and `dataLiteralsIn` in

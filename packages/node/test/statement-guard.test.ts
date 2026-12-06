@@ -1,0 +1,227 @@
+import { describe, expect, it } from 'vitest';
+import { inspectGraphStatement } from '../src/graph-engines.js';
+
+// The guard is a lexer, not a regex. Each case below is a statement a real caller writes and
+// that a correct SPARQL/Cypher lexer must classify by token class, not by substring: a prefixed
+// name is not a keyword, a variable named `?add` is not the `ADD` update, and the `;` that
+// separates two triples in one group graph pattern is not the `;` that separates two statements.
+
+describe('inspectGraphStatement — declaration prologue', () => {
+  it('accepts a query that declares a prefix', () => {
+    expect(inspectGraphStatement('PREFIX ex: <http://ex/>\nSELECT ?s WHERE { ?s ex:pop ?o }', 'sparql')).toEqual({
+      ok: true,
+    });
+  });
+
+  it('accepts BASE before and after a prefix declaration', () => {
+    expect(inspectGraphStatement('BASE <http://ex/>\nSELECT ?s WHERE { ?s ?p ?o }', 'sparql')).toEqual({ ok: true });
+    expect(
+      inspectGraphStatement('BASE <http://ex/>\nPREFIX ex: <http://ex/>\nPREFIX rdf: <http://rdf/>\nSELECT ?s WHERE { ?s ex:pop ?o }', 'sparql'),
+    ).toEqual({ ok: true });
+  });
+
+  it('accepts a default-prefix declaration', () => {
+    expect(inspectGraphStatement('PREFIX : <http://ex/>\nSELECT ?s WHERE { ?s :pop ?o }', 'sparql')).toEqual({
+      ok: true,
+    });
+  });
+
+  it('still refuses an update whose head follows no prologue', () => {
+    expect(inspectGraphStatement('PREFIX ex: <http://ex/>\nINSERT DATA { ex:a ex:p ex:b }', 'sparql')).toEqual({
+      ok: false,
+      reason: 'banned-keyword',
+      detail: 'banned word: insert',
+    });
+  });
+
+  it('still refuses a prologue followed by a write head it does not know', () => {
+    expect(inspectGraphStatement('PREFIX ex: <http://ex/>\nWITH ex:a DELETE ex:a', 'sparql')).toEqual({
+      ok: false,
+      reason: 'banned-keyword',
+      detail: 'banned word: delete',
+    });
+  });
+});
+
+describe('inspectGraphStatement — predicate-object lists', () => {
+  it('accepts the semicolon that separates predicates inside one group', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ex:pop ?o ; ex:label ?l }', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('accepts a nested group that repeats the separator', () => {
+    expect(
+      inspectGraphStatement('SELECT ?s WHERE { { ?s ex:pop ?o ; ex:label ?l } UNION { ?s ex:pop ?o } }', 'sparql'),
+    ).toEqual({ ok: true });
+  });
+
+  it('accepts a semicolon inside a literal', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ex:label "x ; y" }', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('accepts two reads at the top level, because a read plus a read writes nothing', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ?p ?o }; SELECT ?s WHERE { ?s ?p ?o }', 'sparql')).toEqual({
+      ok: true,
+    });
+    expect(inspectGraphStatement('MATCH (n) RETURN n; MATCH (m) RETURN m', 'cypher')).toEqual({ ok: true });
+  });
+
+  it('refuses a write in the second statement', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ?p ?o }; CLEAR ALL', 'sparql')).toEqual({
+      ok: false,
+      reason: 'banned-keyword',
+      detail: 'banned word: clear',
+    });
+    expect(inspectGraphStatement('MATCH (n) RETURN n; MATCH (m) SET m.x = 1', 'cypher')).toEqual({
+      ok: false,
+      reason: 'banned-keyword',
+      detail: 'banned word: set',
+    });
+  });
+
+  it('refuses a second statement whose head it cannot classify', () => {
+    expect(inspectGraphStatement('MATCH (n) RETURN n; EXPLAIN MATCH (m) RETURN m', 'cypher')).toEqual({
+      ok: false,
+      reason: 'unclassified-statement',
+    });
+  });
+
+  it('accepts a trailing semicolon with nothing after it', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ?p ?o };', 'sparql')).toEqual({ ok: true });
+    expect(inspectGraphStatement('MATCH (n) RETURN n;', 'cypher')).toEqual({ ok: true });
+  });
+});
+
+describe('inspectGraphStatement — identifier boundaries', () => {
+  it('does not read a write word out of a prefixed name', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ex:delete ?o }', 'sparql')).toEqual({ ok: true });
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ex:create ?o }', 'sparql')).toEqual({ ok: true });
+    expect(inspectGraphStatement('SELECT ?s WHERE { ex:add ex:set ?o }', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('does not read a write word out of a variable', () => {
+    expect(inspectGraphStatement('SELECT ?add ?set ?drop WHERE { ?s ?p ?add }', 'sparql')).toEqual({ ok: true });
+    expect(inspectGraphStatement('SELECT $delete WHERE { ?s ?p $delete }', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('does not read a write word out of an IRI without an authority', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s <urn:delete> ?o }', 'sparql')).toEqual({ ok: true });
+    expect(inspectGraphStatement('DESCRIBE <urn:uuid:create>', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('does not read a write word out of a property access in Cypher', () => {
+    expect(inspectGraphStatement('MATCH (n) WHERE n.set = 1 RETURN n.remove', 'cypher')).toEqual({ ok: true });
+    expect(inspectGraphStatement('MATCH (n) RETURN n.order AS ord', 'cypher')).toEqual({ ok: true });
+  });
+
+  it('does not read a write word out of a quoted identifier in Cypher', () => {
+    expect(inspectGraphStatement('MATCH (n:`Delete`) RETURN n', 'cypher')).toEqual({ ok: true });
+  });
+
+  it('still refuses a bare write word in statement position', () => {
+    expect(inspectGraphStatement('MATCH (n) SET n.x = 1 RETURN n', 'cypher')).toEqual({
+      ok: false,
+      reason: 'banned-keyword',
+      detail: 'banned word: set',
+    });
+    expect(inspectGraphStatement('MATCH (n) DETACH DELETE n', 'cypher')).toEqual({
+      ok: false,
+      reason: 'banned-keyword',
+      detail: 'banned word: detach',
+    });
+  });
+});
+
+describe('inspectGraphStatement — comments are per dialect', () => {
+  it('treats # as the SPARQL comment marker', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ?p ?o } # DELETE everything', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('treats // as the Cypher comment marker and not as division in SPARQL', () => {
+    expect(inspectGraphStatement('MATCH (n) RETURN n // DELETE n', 'cypher')).toEqual({ ok: true });
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ?p ?o } # // DELETE', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('ends a comment at the newline so a following statement is still seen', () => {
+    expect(inspectGraphStatement('# note\nDELETE WHERE { ?s ?p ?o }', 'sparql')).toEqual({
+      ok: false,
+      reason: 'banned-keyword',
+      detail: 'banned word: delete',
+    });
+  });
+});
+
+describe('inspectGraphStatement — lexical edges', () => {
+  it('treats an unterminated block comment as running to the end', () => {
+    // The comment swallows the rest, so what remains is `MATCH (n)` — a read, and the head is
+    // there. The engine reports the truncated syntax; the guard does not invent a reason for it.
+    expect(inspectGraphStatement('MATCH (n) /* never closed', 'cypher')).toEqual({ ok: true });
+    expect(inspectGraphStatement('/* never closed', 'cypher')).toEqual({ ok: false, reason: 'empty-statement' });
+  });
+
+  it('reads a triple-quoted literal as one token', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ex:label """a ; DROP""" }', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('does not end a literal at an escaped quote', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ex:label "a\\"DELETE" }', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('runs an unterminated literal to the end of the text', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ex:label "abc', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('reads < as a comparison when no > closes an IRI', () => {
+    expect(inspectGraphStatement('MATCH (n) WHERE n.count < 3 RETURN n', 'cypher')).toEqual({ ok: true });
+  });
+
+  it('starts an IRI only when the characters are legal in one', () => {
+    // `{` and `|` may not appear in an IRIREF, so these `<` are punctuation and the braces nest.
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s <http://ex/{x}> ?o }', 'sparql')).toEqual({ ok: true });
+    expect(inspectGraphStatement('DESCRIBE <urn:a|b>', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('treats an unterminated < as punctuation', () => {
+    // The run reaches the end of the text with no `>` and no illegal character, so there is no IRI.
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s <abc', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('reads a bare name with no colon as a word', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ?s ?p ?o } ORDER BY ?s', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('keeps a dot inside a prefixed name local part', () => {
+    expect(inspectGraphStatement('SELECT ?s WHERE { ex:a.b ex:p ?o }', 'sparql')).toEqual({ ok: true });
+  });
+
+  it('reads a decimal as one number token', () => {
+    expect(inspectGraphStatement('MATCH (n) WHERE n.score > 1.5 RETURN n', 'cypher')).toEqual({ ok: true });
+    expect(inspectGraphStatement('MATCH (n) WHERE n.score > 1.55 RETURN n', 'cypher')).toEqual({ ok: true });
+    // A trailing dot is the end of a number, not the start of a fraction.
+    expect(inspectGraphStatement('MATCH (n) WHERE n.score > 1. RETURN n', 'cypher')).toEqual({ ok: true });
+  });
+
+  it('refuses a prefix declaration with nothing after it', () => {
+    expect(inspectGraphStatement('PREFIX', 'sparql')).toEqual({ ok: false, reason: 'unclassified-statement' });
+  });
+
+  it('refuses a prefix declaration followed by something that is not an IRI', () => {
+    expect(inspectGraphStatement('PREFIX ex: WHERE { ?s ?p ?o }', 'sparql')).toEqual({
+      ok: false,
+      reason: 'unclassified-statement',
+    });
+  });
+
+  it('consumes a prefixed name after BASE, which the grammar does not allow', () => {
+    // The lexer does not re-teach the grammar; it consumes the declaration and reports that the
+    // head is missing, which is the actionable fact for a caller.
+    expect(inspectGraphStatement('BASE :local', 'sparql')).toEqual({ ok: false, reason: 'unclassified-statement' });
+  });
+
+  it('does not rescue a keyword separated from a dot by a space', () => {
+    expect(inspectGraphStatement('MATCH (n) RETURN n . set', 'cypher')).toEqual({
+      ok: false,
+      reason: 'banned-keyword',
+      detail: 'banned word: set',
+    });
+  });
+});
