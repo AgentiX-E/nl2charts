@@ -18,7 +18,7 @@
  */
 import { quoteCypherIdentifier, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { Engine, EngineResult, RunOptions } from '@agentix-e/nl2charts-core';
-import type { GraphSchema, OntologySchema, ResultEnvelope } from '@agentix-e/nl2charts-spec';
+import type { GraphSchema, OntologyEntity, OntologySchema, ResultEnvelope } from '@agentix-e/nl2charts-spec';
 import { readDriverError } from './engine-error.js';
 import { cypherUnsupported } from './cypher-limits.js';
 import {
@@ -529,10 +529,17 @@ export function cypherSchemaOf(options: CypherEngineOptions): GraphSchema {
 }
 
 /** The ontology schema a generated SPARQL statement may draw its vocabulary from. */
-export function ontologySchemaOf(predicates: readonly string[], name = 'ontology-fixture'): OntologySchema {
+export function ontologySchemaOf(
+  predicates: readonly string[],
+  name = 'ontology-fixture',
+  entities: readonly OntologyEntity[] = [],
+): OntologySchema {
   return {
     name,
     classes: [],
     predicates: predicates.map((predicate) => ({ name: predicate, numeric: false })),
+    // Absent rather than empty when the caller declares none: a schema is also a statement about
+    // what the store holds, and `entities: []` would claim it holds no individuals.
+    ...(entities.length === 0 ? {} : { entities }),
   };
 }

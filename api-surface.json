@@ -49,6 +49,7 @@
     "type GraphPlan",
     "type GraphSchema",
     "type OntologyDbPort",
+    "type OntologyEntity",
     "type OntologySchema",
     "type ResultEnvelope",
     "type ResultKind",

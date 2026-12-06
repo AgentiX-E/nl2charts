@@ -25,6 +25,8 @@
  * country table spells differently, which produces a fixture that loads, answers, and silently
  * loses rows from every join that crosses the typo. Derived data cannot disagree with itself.
  */
+import type { OntologyEntity } from '@agentix-e/nl2charts-spec';
+
 export const EX = 'http://ex/';
 
 /** The predicates the fixture uses, which is also the ontology a generator may draw from. */
@@ -193,6 +195,26 @@ function buildFixture(): readonly string[] {
 }
 
 export const SPARQL_FIXTURE: readonly string[] = buildFixture();
+
+/**
+ * Every individual in the fixture, with the label a question would use for it.
+ *
+ * Derived from the same tables the triples are, so the vocabulary a prompt carries cannot drift
+ * from the vocabulary the store holds. This is the whole of what the first SPARQL reading was
+ * missing: twenty questions were asked of a prompt that listed nine predicates and no individuals,
+ * and the five that named a film were refused as empty results because the IRI for that film was
+ * nowhere in the prompt and is not derivable from the word.
+ */
+function buildEntities(): readonly OntologyEntity[] {
+  const entities: OntologyEntity[] = [];
+  for (const [key, label] of Object.entries(COUNTRIES)) entities.push({ iri: `${EX}country_${key}`, label });
+  for (const [key, city] of Object.entries(CITIES)) entities.push({ iri: `${EX}place_${key}`, label: city.label });
+  for (const person of PERSONS) entities.push({ iri: `${EX}${person.id}`, label: person.name });
+  for (const film of FILMS) entities.push({ iri: `${EX}${film.id}`, label: film.name });
+  return entities;
+}
+
+export const SPARQL_ENTITIES: readonly OntologyEntity[] = buildEntities();
 
 /** The predicate IRIs, in the order the ontology declares them. */
 export const SPARQL_PREDICATE_IRIS: readonly string[] = SPARQL_PREDICATES.map((predicate) => `${EX}${predicate}`);

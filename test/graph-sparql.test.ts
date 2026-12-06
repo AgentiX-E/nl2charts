@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSparqlEngine, envelopeOf, ontologySchemaOf } from '@agentix-e/nl2charts-node/graph';
 import { SPARQL_BENCH_CASES } from '../eval/graph/sparql-corpus.js';
-import { EX, SPARQL_FIXTURE, SPARQL_PREDICATE_IRIS } from '../eval/graph/sparql-fixture.js';
+import { EX, SPARQL_ENTITIES, SPARQL_FIXTURE, SPARQL_PREDICATE_IRIS } from '../eval/graph/sparql-fixture.js';
 import { openSuite, parseArmArgs, runArm } from '../eval/graph/run.js';
 
 const CATEGORIES = ['exact', 'aggregation', 'boolean', 'multi-hop'] as const;
@@ -93,7 +93,11 @@ describe('openSuite', () => {
     const { engine, port, cases } = await openSuite('sparql');
     try {
       expect(port).toHaveProperty('sparql');
-      expect(port.schema).toEqual(ontologySchemaOf(SPARQL_PREDICATE_IRIS));
+      expect(port.schema).toEqual(ontologySchemaOf(SPARQL_PREDICATE_IRIS, 'films-ontology', SPARQL_ENTITIES));
+      // The reading that made this necessary refused five of twenty questions as empty because the
+      // prompt listed predicates and no individuals; a schema without them is the same defect,
+      // quieter.
+      expect(port.schema).toHaveProperty('entities');
       expect(cases).toBe(SPARQL_BENCH_CASES);
       expect(port.name).toBe('films-ontology');
     } finally {

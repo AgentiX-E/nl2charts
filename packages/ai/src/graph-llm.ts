@@ -164,6 +164,13 @@ export function schemaDdl(schema: GraphSchema | OntologySchema, dialect: Delegat
   if (dialect === 'sparql') {
     const ontology = schema as OntologySchema;
     const lines = ontology.predicates.map((predicate) => `# predicate <${predicate.name}>${predicate.numeric ? ' (numeric)' : ''}`);
+    // The individuals come last and only when the store declares them. Without them a question that
+    // names a thing has nothing to translate the name into: the prompt says `<http://ex/population>`
+    // and the question says "Beijing", and the IRI that means Beijing appears nowhere. Nine of
+    // twenty questions were refused as empty for exactly this, so the label is written beside the
+    // IRI — `place_Beijing` is not the word "Beijing" either, and a model cannot be expected to
+    // invert a spelling that was never derived from it.
+    for (const entity of ontology.entities ?? []) lines.push(`# entity <${entity.iri}> "${entity.label}"`);
     return [`# ontology ${ontology.name}`, ...lines].join('\n');
   }
   const graph = schema as GraphSchema;
@@ -197,7 +204,7 @@ function instruction(dialect: DelegatedDialect, withSchema: boolean, schema: Gra
   const rules =
     dialect === 'cypher'
       ? 'Use only names from the schema and quote every identifier with backticks. No writes. No comments.'
-      : 'Use only predicates from the ontology, in angle brackets. No updates.';
+      : 'Use only predicates from the ontology, in angle brackets. When the question names a thing, use the entity whose label matches it, as the IRI given. No updates.';
   return `${header}${shape}\n${rules}\n${json}`;
 }
 

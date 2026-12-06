@@ -202,6 +202,28 @@ describe('schemaDdl — the prompt and the fixture spell names the same way', ()
     expect(ddl).toContain('<http://ex/population> (numeric)');
     expect(ddl).toContain('<http://ex/name>');
   });
+
+  it('names the individuals with the label a person would use, because an IRI is not a name', () => {
+    // The reading that found this: twenty SPARQL questions, nine refused with "the query ran and
+    // returned no rows", including every question that named a film. The prompt carried nine
+    // predicate IRIs and no individuals, so `<http://ex/film_Inception>` was not knowable from it —
+    // and an IRI alone would not have been enough either, because `film_Inception` does not say
+    // "Inception" to anybody. A label is the part that makes the question answerable.
+    const withEntities: OntologySchema = {
+      ...ONTO,
+      entities: [{ iri: 'http://ex/place_Beijing', label: 'Beijing' }],
+    };
+    const ddl = schemaDdl(withEntities, 'sparql');
+    expect(ddl).toContain('# entity <http://ex/place_Beijing> "Beijing"');
+    expect(ddl).toContain('<http://ex/population>');
+  });
+
+  it('omits the individual block entirely when the ontology declares none', () => {
+    // A remote endpoint cannot enumerate DBpedia's four hundred million subjects, so "no entities"
+    // has to stay a legal schema. It is stated as absence rather than as an empty header, because a
+    // header with nothing under it invites a model to infer that the store is empty.
+    expect(schemaDdl(ONTO, 'sparql')).not.toContain('# entity');
+  });
 });
 
 describe('createGraphLlmGenerator — a provider, measured', () => {

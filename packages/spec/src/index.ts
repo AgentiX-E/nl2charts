@@ -40,6 +40,7 @@ export type {
   GraphPlan,
   GraphSchema,
   OntologyDbPort,
+  OntologyEntity,
   OntologySchema,
   ResultEnvelope,
   ResultKind,

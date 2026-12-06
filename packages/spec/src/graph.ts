@@ -104,11 +104,34 @@ export interface GraphSchema {
   readonly properties: readonly SchemaProperty[];
 }
 
+/**
+ * One individual a question may name, with the label a person would use for it.
+ *
+ * The label is not decoration. A SPARQL question that says "Inception" has to become
+ * `<http://ex/film_Inception>`, and no reader — human or model — can derive that IRI from the word:
+ * the mapping is data. A schema that carries the IRI alone carries the half of the fact that cannot
+ * be guessed.
+ */
+export interface OntologyEntity {
+  readonly iri: string;
+  readonly label: string;
+}
+
 /** The vocabulary a SPARQL generator may use: classes, predicates and entities. */
 export interface OntologySchema {
   readonly name: string;
   readonly classes: readonly string[];
   readonly predicates: readonly SchemaProperty[];
+  /**
+   * Individuals, for a store that can enumerate them.
+   *
+   * Optional because the common deployment cannot: DBpedia has four hundred million subjects, and a
+   * caller that had to list them to construct a schema would have no schema. A store that can
+   * enumerate a bounded set should, because a question naming an individual is unanswerable without
+   * it — that is what the first SPARQL reading measured, and why its exact questions all returned
+   * nothing.
+   */
+  readonly entities?: readonly OntologyEntity[];
 }
 
 /** A generated Cypher query plus the intent and the kind the generator expects to observe. */

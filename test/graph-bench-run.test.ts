@@ -137,6 +137,26 @@ describe('runArm with an injected provider', () => {
     expect(amit?.errorCode).toBe('NL2C_E_LLM_UNAVAILABLE');
   });
 
+  it('keeps the statement a refused question produced, so the artifact explains itself', async () => {
+    // The reading this guards was bought: a SPARQL dispatch refused nine questions with "the query
+    // ran and returned no rows", and the artifact recorded `query: undefined` for every one of
+    // them — so the only way to learn what the model had written was to buy the run again. A
+    // refusal that does not carry its statement is a number nobody can audit.
+    const provider = createReplayProvider([
+      {
+        // A city that does not exist: the statement is valid, executes, and returns nothing.
+        match: 'employees who work at Nova_Air',
+        response: '{"query":"MATCH (p:`Place`) WHERE p.`name` = \'Atlantis\' RETURN p.`pid`","kind":"SERIES"}',
+      },
+    ]);
+    const reading = await runArm('rules-llm', { provider, model: 'replay-fixture' });
+    const refused = reading.cases.find((item) => item.id === 'exact-employees-nova-air-bravo');
+    expect(refused?.outcome).toBe('rejected');
+    expect(refused?.errorCode).toBe('NL2C_E_EMPTY_RESULT');
+    expect(refused?.query).toContain('Atlantis');
+    expect(refused?.kind).toBe('EMPTY');
+  });
+
   it('llm-first asks the model even for a question a rule could place', async () => {
     const provider = createReplayProvider([
       { match: 'How many forums are there with tags', response: '{"query":"MATCH (n:`City`) RETURN count(n) AS c","kind":"SCALAR"}' },

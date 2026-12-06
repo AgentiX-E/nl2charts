@@ -54,7 +54,7 @@ import { billOf, formatYuan } from '../price.js';
 import { GRAPH_BENCH_CASES, GRAPH_BENCH_FIXTURE } from './corpus.js';
 import type { GraphBenchCase } from './corpus.js';
 import { SPARQL_BENCH_CASES } from './sparql-corpus.js';
-import { SPARQL_FIXTURE, SPARQL_PREDICATE_IRIS } from './sparql-fixture.js';
+import { SPARQL_ENTITIES, SPARQL_FIXTURE, SPARQL_PREDICATE_IRIS } from './sparql-fixture.js';
 
 export type GraphBenchArm = 'rules' | 'rules-llm' | 'llm';
 
@@ -151,7 +151,10 @@ interface OpenSuite {
 export async function openSuite(suite: GraphBenchSuite): Promise<OpenSuite> {
   if (suite === 'sparql') {
     const engine = await createSparqlEngine({ data: SPARQL_FIXTURE });
-    const schema = ontologySchemaOf(SPARQL_PREDICATE_IRIS);
+    // The individuals are part of the vocabulary, not a detail of the fixture: five of the twenty
+    // questions name a film, and a generator handed only predicates cannot decide which IRI that
+    // film is. The store can enumerate them, so the schema says so.
+    const schema = ontologySchemaOf(SPARQL_PREDICATE_IRIS, 'films-ontology', SPARQL_ENTITIES);
     return {
       engine,
       port: { name: 'films-ontology', schema, sparql: async (query) => envelopeOf(await engine.run(query)) },
@@ -228,6 +231,12 @@ export async function runArm(
           question: bench.question,
           outcome,
           goldRows: gold.rows.length,
+          // The statement a refusal produced is the whole explanation of it. A SPARQL dispatch
+          // refused nine questions with "the query ran and returned no rows" and recorded no query
+          // for any of them, so the only way to learn what the model wrote was to buy the run
+          // again — which is the one thing a benchmark artifact exists to prevent.
+          ...(answer.query === undefined ? {} : { query: answer.query }),
+          ...(answer.kind === undefined ? {} : { kind: answer.kind }),
           errorCode: answer.errorCode,
           error: answer.text,
           ...(usage?.promptTokens === undefined ? {} : { promptTokens: usage.promptTokens }),
