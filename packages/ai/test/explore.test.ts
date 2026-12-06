@@ -272,3 +272,57 @@ describe('explore (agentic loop)', () => {
     ).rejects.toThrow(/maxSteps >= 1/);
   });
 });
+
+/**
+ * A weak model that never sees its remaining budget keeps EXPLORE-ing until the
+ * ceiling — confirmation collapses. The budget hint is opt-in so the shipped
+ * loop is unchanged until an A/B dispatch measures its effect; here we test the
+ * hint itself with real in-process providers, no mocks of our own code.
+ */
+describe('budget-aware convergence hint', () => {
+  it('states the remaining step budget when one is supplied', () => {
+    const prompt = buildExplorationPrompt('q', '', [], 6);
+    expect(prompt).toContain('Steps remaining: 6');
+  });
+
+  it('urges convergence in the final two steps and forbids another EXPLORE', () => {
+    const prompt = buildExplorationPrompt('q', '', [], 2);
+    expect(prompt).toContain('Only 2 step');
+    expect(prompt.toLowerCase()).toContain('finish with confirm');
+    expect(prompt.toLowerCase()).toContain('do not start another explore');
+  });
+
+  it('does not sharpen a late-step prompt when no budget was supplied', () => {
+    const prompt = buildExplorationPrompt('q', '', []);
+    expect(prompt).not.toMatch(/steps? remaining|only \d+ step/i);
+  });
+
+  it('leaves the default loop without any budget text', async () => {
+    const { provider, prompts } = recordingProvider(['EXPLORE: SELECT 1', 'CONFIRM']);
+    const executor = tableExecutor([['1']], ['a']);
+    await explore({ question: 'q', provider, execute: executor.execute, maxSteps: 8 });
+    expect(prompts.every((p) => !/steps? remaining/i.test(p))).toBe(true);
+  });
+
+  it('feeds a shrinking budget into every prompt when the hint is on', async () => {
+    const { provider, prompts } = recordingProvider(['EXPLORE: SELECT 1', 'REFINE: x', 'CONFIRM']);
+    const executor = tableExecutor([['1']], ['a']);
+    await explore({ question: 'q', provider, execute: executor.execute, maxSteps: 4, budgetHint: true });
+    expect(prompts).toHaveLength(3);
+    expect(prompts[0]).toContain('Steps remaining: 4');
+    expect(prompts[1]).toContain('Steps remaining: 3');
+    expect(prompts[2]).toContain('Steps remaining: 2');
+  });
+
+  it('urges CONFIRM on the last turn when the hint is on', async () => {
+    const { provider, prompts } = recordingProvider([
+      'EXPLORE: SELECT 1',
+      'EXPLORE: SELECT 2',
+      'CONFIRM',
+    ]);
+    const executor = tableExecutor([['1']], ['a']);
+    await explore({ question: 'q', provider, execute: executor.execute, maxSteps: 3, budgetHint: true });
+    expect(prompts[2]).toContain('Only 1 step');
+    expect(prompts[2]!.toLowerCase()).toContain('finish with confirm');
+  });
+});

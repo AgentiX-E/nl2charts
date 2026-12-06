@@ -54,6 +54,14 @@ on:
         description: 'APEX exploration step ceiling'
         required: false
         default: '6'
+      budget_hint:
+        description: 'APEX convergence lever: reveal remaining steps and urge CONFIRM in the last two turns (opt-in; off keeps the shipped loop identical)'
+        required: false
+        type: choice
+        default: 'off'
+        options:
+          - off
+          - on
       model:
         description: 'Model name at the endpoint'
         required: false
@@ -88,6 +96,7 @@ jobs:
       BIRD_CANDIDATES: ${{ inputs.candidates }}
       BIRD_REFERENCE_MODE: ${{ inputs.reference_mode }}
       BIRD_MAX_STEPS: ${{ inputs.max_steps }}
+      BIRD_BUDGET_HINT: ${{ inputs.budget_hint }}
     steps:
       - uses: actions/checkout@v4
 
@@ -154,6 +163,8 @@ jobs:
             DATA="$MINIDEV_DIR"
             QUESTIONS="$DATA/mini_dev_sqlite.json"
           fi
+          BUDGET_FLAG=""
+          if [ "$BIRD_BUDGET_HINT" = "on" ]; then BUDGET_FLAG="--budget-hint"; fi
           pnpm bench:bird:produce \
             --questions "$QUESTIONS" \
             --tables "$DATA/dev_tables.json" \
@@ -163,7 +174,8 @@ jobs:
             --candidates "$BIRD_CANDIDATES" \
             --reference-mode "$BIRD_REFERENCE_MODE" \
             --max-steps "$BIRD_MAX_STEPS" \
-            --dataset "bird-$BIRD_SPLIT"
+            --dataset "bird-$BIRD_SPLIT" \
+            $BUDGET_FLAG
 
       - name: DPC paired readout
         run: pnpm bench:bird:dpc -- --in eval/out/dpc-artifact.json --out eval/out/dpc-readout.json

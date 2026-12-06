@@ -298,6 +298,45 @@ describe('produceApexArtifact', () => {
     expect(t.steps).toBe(3);
   });
 
+  it('passes the opt-in budget hint into the exploration prompts', async () => {
+    const prompts: string[] = [];
+    let call = 0;
+    const replies = ['SELECT 3', 'EXPLORE: SELECT COUNT(*) FROM t', 'SQL: SELECT 3', 'CONFIRM'];
+    const provider: LlmProvider = {
+      id: 'recording', model: 'recording-1',
+      async complete(request) {
+        prompts.push(request.messages.map((m) => m.content).join('\n'));
+        return { text: replies[Math.min(call++, replies.length - 1)] ?? '', model: 'recording-1' };
+      },
+    };
+    const execute = keyedExecutor({ 'SELECT COUNT(*) FROM t': [[3]], 'SELECT 3': [[3]] });
+    await produceApexArtifact({
+      questions: [question()], provider, execute: execute.run, maxSteps: 5,
+      recordedAt: '2026-12-05T00:00:00.000Z', budgetHint: true,
+    });
+    // The shipped baseline is call 0; the loop's prompts (calls 1..3) carry the budget.
+    expect(prompts.slice(1).some((p) => p.includes('Steps remaining:'))).toBe(true);
+  });
+
+  it('keeps the default exploration prompts free of any budget text', async () => {
+    const prompts: string[] = [];
+    let call = 0;
+    const replies = ['SELECT 3', 'EXPLORE: SELECT COUNT(*) FROM t', 'SQL: SELECT 3', 'CONFIRM'];
+    const provider: LlmProvider = {
+      id: 'recording', model: 'recording-1',
+      async complete(request) {
+        prompts.push(request.messages.map((m) => m.content).join('\n'));
+        return { text: replies[Math.min(call++, replies.length - 1)] ?? '', model: 'recording-1' };
+      },
+    };
+    const execute = keyedExecutor({ 'SELECT COUNT(*) FROM t': [[3]], 'SELECT 3': [[3]] });
+    await produceApexArtifact({
+      questions: [question()], provider, execute: execute.run, maxSteps: 5,
+      recordedAt: '2026-12-05T00:00:00.000Z',
+    });
+    expect(prompts.some((p) => p.includes('Steps remaining:'))).toBe(false);
+  });
+
   it('marks shipped incorrect when the baseline wrote no SQL, and truncates long observations', async () => {
     const many = Array.from({ length: 25 }, (_, i) => [i]);
     const { provider } = scriptedProvider([

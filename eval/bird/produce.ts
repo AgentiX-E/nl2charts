@@ -207,6 +207,8 @@ export interface ProduceApexOptions {
   readonly maxSteps: number;
   readonly recordedAt: string;
   readonly dataset?: string;
+  /** Opt-in convergence lever; forwarded to the exploration loop. Off by default. */
+  readonly budgetHint?: boolean;
 }
 
 /** Render executed rows compactly for the exploration loop's observation. */
@@ -234,6 +236,7 @@ export async function produceApexArtifact(options: ProduceApexOptions): Promise<
         };
       },
       maxSteps: options.maxSteps,
+      budgetHint: options.budgetHint,
     });
     const candidateSql = extractSql(result.sql);
     let correct = false;

@@ -78,6 +78,7 @@ export function buildExplorationPrompt(
   question: string,
   hypothesis: string,
   history: readonly ExploreStep[],
+  stepsLeft?: number,
 ): string {
   const lines = [
     'You are investigating a database to answer a question. Work in small, verifiable steps.',
@@ -99,6 +100,19 @@ export function buildExplorationPrompt(
     for (const step of history) {
       lines.push(`- ${step.action}${step.text.length > 0 ? `: ${step.text}` : ''}`);
       if (step.observation !== undefined) lines.push(`  observed: ${step.observation}`);
+    }
+  }
+  // A weak model with no sense of the remaining budget keeps exploring until
+  // the hard ceiling. Making the budget visible — and sharpening the final two
+  // turns into an explicit CONFIRM directive — is the zero-cost convergence
+  // lever. It is opt-in (`budgetHint`) so the shipped loop is unchanged until
+  // an A/B dispatch measures whether confirmation actually improves.
+  if (stepsLeft !== undefined) {
+    lines.push('', `Steps remaining: ${stepsLeft}.`);
+    if (stepsLeft <= 2) {
+      lines.push(
+        `Only ${stepsLeft} step${stepsLeft === 1 ? '' : 's'} left: synthesize the candidate with SQL and finish with CONFIRM now; do not start another EXPLORE.`,
+      );
     }
   }
   lines.push('', 'Next action:');
@@ -125,6 +139,12 @@ export interface ExploreOptions {
   readonly maxSteps: number;
   /** Passed through to the provider; deployment-owned like every other call. */
   readonly temperature?: number | null;
+  /**
+   * Opt-in convergence lever: reveal the remaining step budget in each prompt
+   * and urge CONFIRM in the last two turns. Off by default so the shipped loop
+   * stays byte-identical until an A/B dispatch proves a gain.
+   */
+  readonly budgetHint?: boolean;
 }
 
 /** Why the loop stopped, when it did not confirm a candidate. */
@@ -155,7 +175,13 @@ export async function explore(options: ExploreOptions): Promise<ExploreResult> {
   let candidate = '';
 
   for (let step = 0; step < options.maxSteps; step += 1) {
-    const prompt = buildExplorationPrompt(options.question, hypothesis, steps);
+    const stepsLeft = options.maxSteps - step;
+    const prompt = buildExplorationPrompt(
+      options.question,
+      hypothesis,
+      steps,
+      options.budgetHint === true ? stepsLeft : undefined,
+    );
     const reply = await options.provider.complete({
       messages: [
         { role: 'system', content: prompt },

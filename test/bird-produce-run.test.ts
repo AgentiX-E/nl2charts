@@ -226,6 +226,12 @@ describe('reference mode', () => {
     expect(cfg.referenceMode).toBe('gold');
   });
 
+  it('defaults the APEX budget hint to off and reads the explicit on flag', () => {
+    const base = ['--questions', 'q.json', '--dpc-out', 'd.json', '--apex-out', 'a.json'];
+    expect(parseProducerArgs(base).budgetHint).toBe(false);
+    expect(parseProducerArgs([...base, '--budget-hint']).budgetHint).toBe(true);
+  });
+
   it('referenceFromDerivation uses the provider and executor, never the gold SQL', async () => {
     const { referenceFromDerivation } = await import('../eval/bird/produce-run.js');
     const oracle = memOracle([[3]]);

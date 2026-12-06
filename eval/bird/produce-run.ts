@@ -45,6 +45,8 @@ export interface ProducerConfig {
   readonly dataset: string;
   /** `gold` (calibration upper bound, default) or `derived` (product-reachable). */
   readonly referenceMode?: DpcReferenceSource;
+  /** Opt-in APEX convergence lever; off by default so the shipped loop is unchanged. */
+  readonly budgetHint?: boolean;
 }
 
 /** Parse the CLI flags. Returns a config or throws on a missing required flag. */
@@ -78,6 +80,7 @@ export function parseProducerArgs(argv: readonly string[]): ProducerConfig {
     recordedAt: flag('--recorded-at') ?? new Date().toISOString(),
     dataset: flag('--dataset') ?? 'bird-minidev',
     referenceMode: mode === 'derived' ? 'derived' : 'gold',
+    budgetHint: argv.includes('--budget-hint'),
   };
 }
 
@@ -160,6 +163,7 @@ export async function buildProducer(
     maxSteps: config.maxSteps,
     recordedAt: config.recordedAt,
     dataset: config.dataset,
+    budgetHint: config.budgetHint,
   });
   deps.write(config.dpcOut, dpc);
   deps.write(config.apexOut, apex);
