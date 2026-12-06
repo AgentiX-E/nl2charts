@@ -74,3 +74,35 @@ Promote the hint to the default only if, on the same question set and model:
 Until that readout exists, the hint stays off in production. This is the same
 evidence-gated discipline used for DPC's `derived` reference mode (guide 62):
 a mechanism is not adopted because it is plausible, but because it was measured.
+
+## The A/B result (dispatch 47592223443): the bar was not met
+
+The treatment arm ran on the same 20 mini-dev questions, the same
+`deepseek-chat` model and the same `max_steps=6` as the control. Compared with
+the control (dispatch 47589792920):
+
+| Metric | Control (hint off) | Treatment (hint on) | Verdict |
+|---|---|---|---|
+| `confirmedPct` | 20% (4/20) | **0% (0/20)** | regressed |
+| `avgSteps` | 5.8 | **6.0** (20/20 hit the ceiling) | regressed |
+| `net` | 0 | +2 (2 wins, 0 losses, 18 ties) | apparent gain, see below |
+
+All three promotion criteria had to hold; the first two regressed, so **the hint
+is not promoted** and stays off by default.
+
+The `net` of +2 is a counter-intuitive result and was investigated rather than
+claimed. Inspecting the treatment traces showed that not one of the 20 runs
+reached CONFIRM — every trajectory was `EXPLORE, EXPLORE, EXPLORE, EXPLORE,
+SQL, SQL`. The directive "finish with CONFIRM now; do not start another EXPLORE"
+did not make the weak model confirm; it made it spend the last two turns
+*rewriting the SQL candidate* instead. Two of those extra candidates happened to
+be correct (ids 1500 and 1501) while the control produced none, so `net` rose
+by two. That is a side effect of emitting one more candidate, not evidence of
+better convergence — and two wins over 20 questions is well inside this
+repository's measured single-draw noise (~0.99pp). It is recorded as a negative
+result, not a SOTA claim.
+
+The hint code stays as an opt-in injection seam — it fixes the genuine defect
+that the agent could not see its budget, and it remains available for an A/B on
+a reasoning model — but the default is unchanged and no accuracy gain is
+claimed from it.
