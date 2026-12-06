@@ -104,8 +104,12 @@ export const SPARQL_BENCH_CASES: readonly SparqlBenchCase[] = [
     id: 'count-all-films',
     category: 'aggregation',
     question: 'How many films are in the knowledge base?',
-    gold: `SELECT (COUNT(?film) AS ?count) WHERE { ?film ${predicate('releaseYear')} ?year }`,
-    source: `${IDIOM} — count with no restriction`,
+    // The class assertion, not a proxy. Until the fixture carried `rdf:type` this question was
+    // asked with `?film releaseYear ?year` — every film happens to have a release year, so the
+    // count matched by accident, and the model's answer (every named individual: 60) was a
+    // disagreement that said more about the vocabulary than about the model.
+    gold: `SELECT (COUNT(?film) AS ?count) WHERE { ?film a ${iri('Film')} }`,
+    source: `${IDIOM} — count a class, with no restriction`,
   },
   {
     id: 'count-uk-born',

@@ -96,12 +96,35 @@ export function quoteCypherIdentifier(name: string): string {
   return `\`${name}\``;
 }
 
+/**
+ * One relationship type and the labels it actually connects.
+ *
+ * A relationship type's name does not say where it may be used, and a prompt that guesses is a
+ * prompt that lies: until round 292 the generated DDL wrote every edge as running between the
+ * first two labels of the schema, so `KNOWS` was described as `FROM Place TO Place` in a fixture
+ * where it only ever connects two persons. A model that reads that writes a query the binder
+ * rejects, and the rejection names the table rather than the prompt that misled it.
+ */
+export interface RelationshipEnd {
+  readonly type: string;
+  readonly from: string;
+  readonly to: string;
+}
+
 /** The vocabulary a Cypher generator may use. Nothing outside it may be emitted. */
 export interface GraphSchema {
   readonly name: string;
   readonly labels: readonly string[];
   readonly relationshipTypes: readonly string[];
   readonly properties: readonly SchemaProperty[];
+  /**
+   * Where each relationship type runs, when the schema knows.
+   *
+   * Absent for a hand-written schema, which usually declares a vocabulary rather than a dataset.
+   * A schema read off a fixture can do better, and a prompt that cannot name the ends says `*`
+   * rather than inventing a pair — the same rule `SchemaProperty.labels` follows for columns.
+   */
+  readonly relationshipEnds?: readonly RelationshipEnd[];
 }
 
 /**

@@ -1,5 +1,5 @@
 /**
- * The Text2Cypher reading: twenty human questions, three generators, one graph.
+ * The graph reading: twenty human questions per language, four generators, one graph each.
  *
  * ## What is measured
  *
@@ -13,23 +13,28 @@
  * in Cate_Blanchett?" is annotated with the empty result and the word "No". Comparing rows would
  * mark every correct `count(x) > 0` answer wrong.
  *
- * ## The three arms
+ * ## The four arms
  *
  * - `rules` — the deterministic generator alone. Free, and the floor the model has to beat.
  * - `rules-llm` — the same, with a model reached only when the rule table refuses the question.
- *   The default the product ships, and the arm whose cost is bounded by how often a rule refuses.
- * - `llm` — the model asked first on every question. The arm that tests "a model is better
- *   everywhere", which is a claim worth measuring rather than assuming.
+ *   The arm whose cost is bounded by how often a rule refuses.
+ * - `llm` — the model asked first on every question, with the whole schema in the prompt. The arm
+ *   that tests "a model is better everywhere", which is worth measuring rather than assuming.
+ * - `llm-pruned` — the same, with the schema narrowed to the vocabulary the question reaches. The
+ *   ablation that prices the full schema: same corpus, same model, fewer tokens and fewer
+ *   distractors. `llm` minus `llm-pruned` is what the unpruned prompt buys, and it is not
+ *   assumed to be positive.
  *
  * ## Reproducing
  *
  *     pnpm tsx eval/graph/run.ts --arm rules
  *     pnpm tsx eval/graph/run.ts --arm rules-llm --live
  *     pnpm tsx eval/graph/run.ts --arm llm --live
+ *     pnpm tsx eval/graph/run.ts --arm llm-pruned --live
  *     pnpm tsx eval/graph/run.ts --suite sparql --arm llm --live
  *
  * `--live` reads `DEEPSEEK_API_KEY` (or `LLM_API_KEY`) and `LLM_MODEL`, defaulting to
- * `deepseek-chat`. Nothing but the two arms that name a model spends money, and the questions the
+ * `deepseek-chat`. Nothing but the three arms that name a model spend money, and the questions the
  * rule table can place cost nothing in `rules-llm`.
  *
  * `--suite` names the language and the corpus: `cypher` (the default, the LDBC-shaped graph) or
@@ -54,9 +59,9 @@ import { billOf, formatYuan } from '../price.js';
 import { GRAPH_BENCH_CASES, GRAPH_BENCH_FIXTURE } from './corpus.js';
 import type { GraphBenchCase } from './corpus.js';
 import { SPARQL_BENCH_CASES } from './sparql-corpus.js';
-import { SPARQL_ENTITIES, SPARQL_FIXTURE, SPARQL_PREDICATE_IRIS } from './sparql-fixture.js';
+import { SPARQL_CLASS_IRIS, SPARQL_ENTITIES, SPARQL_FIXTURE, SPARQL_PREDICATE_IRIS } from './sparql-fixture.js';
 
-export type GraphBenchArm = 'rules' | 'rules-llm' | 'llm';
+export type GraphBenchArm = 'rules' | 'rules-llm' | 'llm' | 'llm-pruned';
 
 /** The two languages the board reads. One runner, because the comparison is not language-specific. */
 export type GraphBenchSuite = 'cypher' | 'sparql';
@@ -181,7 +186,10 @@ export async function openSuite(suite: GraphBenchSuite): Promise<OpenSuite> {
     // The individuals are part of the vocabulary, not a detail of the fixture: five of the twenty
     // questions name a film, and a generator handed only predicates cannot decide which IRI that
     // film is. The store can enumerate them, so the schema says so.
-    const schema = ontologySchemaOf(SPARQL_PREDICATE_IRIS, 'films-ontology', SPARQL_ENTITIES);
+    // Classes are in the vocabulary for the same reason the individuals are: "how many films"
+    // names no individual, and an ontology that cannot assert `a <http://ex/Film>` cannot be asked
+    // it. The list is derived from the same tables the triples are.
+    const schema = ontologySchemaOf(SPARQL_PREDICATE_IRIS, 'films-ontology', SPARQL_ENTITIES, SPARQL_CLASS_IRIS);
     return {
       engine,
       port: { name: 'films-ontology', schema, sparql: async (query) => envelopeOf(await engine.run(query)) },
@@ -228,14 +236,20 @@ export async function runArm(
   // An injected provider is how the arms are tested without a network: the runner's own path —
   // schema, engine, comparison, pricing — is the same one a live dispatch takes.
   const provider = options.provider ?? providerOf(arm, env, model);
-  const delegate = provider === undefined ? undefined : createGraphLlmGenerator({ provider });
+  // Pruning is asked for by name, never inherited. The product default may change on the strength
+  // of this reading; if the runner relied on it, the two arms would silently become one, which is
+  // the failure the explicit `strategy` below exists to prevent and this is the same mistake one
+  // layer down.
+  const delegate = provider === undefined ? undefined : createGraphLlmGenerator({ provider, prune: arm === 'llm-pruned' });
   // The arm names the strategy explicitly. The product default is `llm-first` since round 290, so a
   // runner that relied on the default would have measured the same arm twice under two names — the
   // failure a paired reading exists to avoid, arriving from the side nobody checks.
   const ask = createGraphAsk({
     ports: [port],
     ...(delegate === undefined ? {} : { delegate }),
-    ...(delegate === undefined ? {} : { strategy: arm === 'llm' ? ('llm-first' as const) : ('rules-first' as const) }),
+    ...(delegate === undefined
+      ? {}
+      : { strategy: arm === 'rules-llm' ? ('rules-first' as const) : ('llm-first' as const) }),
   });
 
   const readings: CaseReading[] = [];
@@ -356,8 +370,8 @@ export function parseArmArgs(
     const arg = argv[index];
     if (arg === '--arm') {
       const value = argv[index + 1];
-      if (value !== 'rules' && value !== 'rules-llm' && value !== 'llm') {
-        throw new Error(`--arm takes rules, rules-llm or llm; got ${String(value)}`);
+      if (value !== 'rules' && value !== 'rules-llm' && value !== 'llm' && value !== 'llm-pruned') {
+        throw new Error(`--arm takes rules, rules-llm, llm or llm-pruned; got ${String(value)}`);
       }
       arm = value;
       index += 1;
@@ -376,6 +390,12 @@ export function parseArmArgs(
     } else {
       throw new Error(`unknown argument: ${String(arg)}`);
     }
+  }
+  // A pruned Cypher arm would be the full-schema arm under a second name: pruning is an
+  // ontology-side capability, and the corpus test says so. Refusing here is cheaper than buying a
+  // dispatch that measures one arm twice.
+  if (arm === 'llm-pruned' && suite !== 'sparql') {
+    throw new Error('--arm llm-pruned needs --suite sparql: an ontology has individuals to prune, a graph schema does not');
   }
   return { arm, suite, live, ...(out === undefined ? {} : { out }) };
 }

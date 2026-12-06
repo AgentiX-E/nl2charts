@@ -44,6 +44,21 @@ export const SPARQL_PREDICATES = [
 
 export type SparqlPredicate = (typeof SPARQL_PREDICATES)[number];
 
+/** The RDF type IRI: `a` in a SPARQL query, spelled out where the data is written. */
+export const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+
+/**
+ * The classes the fixture's individuals belong to.
+ *
+ * A DBpedia-shaped graph without class assertions is not DBpedia-shaped: "how many films are in
+ * the knowledge base" is the most ordinary question in the published sets, and it has no constant
+ * to match — it needs `?f a <http://ex/Film>`. Until round 292 the ontology contract had a
+ * `classes` field that every caller left empty, so a generator could not express the question and
+ * the one measurement that asked it answered about *every* named individual instead: 60 where the
+ * human said 16, and nothing in the prompt that could tell it apart.
+ */
+export const SPARQL_CLASSES = ['Film', 'Person', 'City', 'Country'] as const;
+
 interface City {
   readonly label: string;
   readonly country: string;
@@ -149,6 +164,11 @@ function line(subject: string, predicate: SparqlPredicate, object: string): stri
   return `<${EX}${subject}> <${EX}${predicate}> ${object} .`;
 }
 
+/** An individual's class assertion, which is a triple like any other and the only one with an `a`. */
+function typeLine(subject: string, className: (typeof SPARQL_CLASSES)[number]): string {
+  return `<${EX}${subject}> <${RDF_TYPE}> <${EX}${className}> .`;
+}
+
 function iri(local: string): string {
   return `<${EX}${local}>`;
 }
@@ -173,18 +193,22 @@ function buildFixture(): readonly string[] {
   const lines: string[] = [];
   for (const [key, country] of Object.entries(COUNTRIES)) {
     lines.push(line(`country_${key}`, 'name', literal(country)));
+    lines.push(typeLine(`country_${key}`, 'Country'));
   }
   for (const [key, city] of Object.entries(CITIES)) {
     lines.push(line(`place_${key}`, 'name', literal(city.label)));
+    lines.push(typeLine(`place_${key}`, 'City'));
     lines.push(line(`place_${key}`, 'country', iri(`country_${city.country}`)));
     if (city.population !== undefined) lines.push(line(`place_${key}`, 'population', integer(city.population)));
   }
   for (const person of PERSONS) {
     lines.push(line(person.id, 'name', literal(person.name)));
+    lines.push(typeLine(person.id, 'Person'));
     lines.push(line(person.id, 'birthPlace', iri(`place_${person.city}`)));
   }
   for (const film of FILMS) {
     lines.push(line(film.id, 'name', literal(film.name)));
+    lines.push(typeLine(film.id, 'Film'));
     lines.push(line(film.id, 'director', iri(film.director)));
     lines.push(line(film.id, 'genre', literal(film.genre)));
     lines.push(line(film.id, 'releaseYear', integer(film.releaseYear)));
@@ -215,6 +239,9 @@ function buildEntities(): readonly OntologyEntity[] {
 }
 
 export const SPARQL_ENTITIES: readonly OntologyEntity[] = buildEntities();
+
+/** The class IRIs, in the order the ontology declares them. */
+export const SPARQL_CLASS_IRIS: readonly string[] = SPARQL_CLASSES.map((className) => `${EX}${className}`);
 
 /** The predicate IRIs, in the order the ontology declares them. */
 export const SPARQL_PREDICATE_IRIS: readonly string[] = SPARQL_PREDICATES.map((predicate) => `${EX}${predicate}`);

@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSparqlEngine, envelopeOf, ontologySchemaOf } from '@agentix-e/nl2charts-node/graph';
 import { SPARQL_BENCH_CASES } from '../eval/graph/sparql-corpus.js';
-import { EX, SPARQL_ENTITIES, SPARQL_FIXTURE, SPARQL_PREDICATE_IRIS } from '../eval/graph/sparql-fixture.js';
+import { EX, RDF_TYPE, SPARQL_CLASS_IRIS, SPARQL_ENTITIES, SPARQL_FIXTURE, SPARQL_PREDICATE_IRIS } from '../eval/graph/sparql-fixture.js';
 import { openSuite, parseArmArgs, resolverOf, runArm } from '../eval/graph/run.js';
 
 const CATEGORIES = ['exact', 'aggregation', 'boolean', 'multi-hop'] as const;
@@ -39,8 +39,8 @@ describe('the SPARQL corpus is a corpus', () => {
     }
   });
 
-  it('names only predicates the ontology declares and subjects the fixture holds', async () => {
-    const declared = new Set(SPARQL_PREDICATE_IRIS);
+  it('names only predicates the ontology declares, classes it declares, and subjects the fixture holds', async () => {
+    const declared = new Set([...SPARQL_PREDICATE_IRIS, ...SPARQL_CLASS_IRIS]);
     const subjects = fixtureSubjects();
     for (const bench of SPARQL_BENCH_CASES) {
       const named = exIrisIn(bench.gold);
@@ -64,6 +64,29 @@ describe('the SPARQL corpus is a corpus', () => {
         // be asked whether their gold returned anything.
         if (bench.yesNo !== true) expect(result.rows.length, bench.id).toBeGreaterThan(0);
       }
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('counts a class through the assertion, not through a proxy column', async () => {
+    const bench = SPARQL_BENCH_CASES.find((candidate) => candidate.id === 'count-all-films');
+    expect(bench).toBeDefined();
+    const engine = await createSparqlEngine({ data: SPARQL_FIXTURE });
+    try {
+      const result = envelopeOf(await engine.run((bench as { gold: string }).gold));
+      const typed = SPARQL_FIXTURE.filter(
+        (line) => line.includes(RDF_TYPE) && line.includes(`<${EX}Film>`),
+      ).length;
+      // The count is the number of films the fixture types as films — not a constant, and not the
+      // number of individuals, which is what the model answered when the prompt could not say
+      // "film" at all.
+      // A SPARQL literal is a string with a datatype, so the cell is its lexical form: `16`, not
+      // the number 16. Both sides of a comparison go through the same adapter, which is why the
+      // reading is unaffected — but a test that expected a number here would be asserting a
+      // contract the store never made.
+      expect(result.rows[0]?.[0]).toBe(String(typed));
+      expect(typed).toBeLessThan(SPARQL_ENTITIES.length);
     } finally {
       await engine.close();
     }
@@ -93,7 +116,12 @@ describe('openSuite', () => {
     const { engine, port, cases } = await openSuite('sparql');
     try {
       expect(port).toHaveProperty('sparql');
-      expect(port.schema).toEqual(ontologySchemaOf(SPARQL_PREDICATE_IRIS, 'films-ontology', SPARQL_ENTITIES));
+      expect(port.schema).toEqual(
+        ontologySchemaOf(SPARQL_PREDICATE_IRIS, 'films-ontology', SPARQL_ENTITIES, SPARQL_CLASS_IRIS),
+      );
+      // The classes are the same kind of fact as the individuals: without them "how many films"
+      // has no expression, and the reading before round 292 answered it about every individual.
+      expect(port.schema).toHaveProperty('classes');
       // The reading that made this necessary refused five of twenty questions as empty because the
       // prompt listed predicates and no individuals; a schema without them is the same defect,
       // quieter.

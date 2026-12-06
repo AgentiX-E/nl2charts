@@ -18,7 +18,7 @@
  */
 import { quoteCypherIdentifier, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { Engine, EngineResult, RunOptions } from '@agentix-e/nl2charts-core';
-import type { GraphSchema, OntologyEntity, OntologySchema, ResultEnvelope } from '@agentix-e/nl2charts-spec';
+import type { GraphSchema, OntologyEntity, OntologySchema, RelationshipEnd, ResultEnvelope } from '@agentix-e/nl2charts-spec';
 import { readDriverError } from './engine-error.js';
 import { cypherUnsupported } from './cypher-limits.js';
 import {
@@ -515,7 +515,21 @@ export function cypherSchemaOf(options: CypherEngineOptions): GraphSchema {
       properties.set(name, entry);
     }
   }
-  for (const edge of options.edges) relationships.add(edge.type);
+  // The ends of every relationship type, as the fixture loaded them. The adapter has already
+  // grouped edges into one table per (type, from-label, to-label), so this is the same
+  // decomposition read back — and it is what lets the DDL say `KNOWS` runs Person → Person
+  // instead of claiming the first two labels of the schema, which is what it used to say.
+  const labelOf = new Map(options.nodes.map((node) => [node.id, node.labels[0]]));
+  const ends = new Map<string, RelationshipEnd>();
+  for (const edge of options.edges) {
+    relationships.add(edge.type);
+    const from = labelOf.get(edge.from);
+    const to = labelOf.get(edge.to);
+    // An edge whose endpoint is not a node is dropped by the loader as well, so a schema that
+    // named its ends would describe a table that was never created.
+    if (from === undefined || to === undefined) continue;
+    ends.set(`${edge.type}\u0000${from}\u0000${to}`, { type: edge.type, from, to });
+  }
   return {
     name: 'cypher-fixture',
     labels: [...labels],
@@ -525,6 +539,9 @@ export function cypherSchemaOf(options: CypherEngineOptions): GraphSchema {
       numeric: entry.numeric,
       labels: [...entry.labels].sort(),
     })),
+    // Absent rather than empty when the fixture declares no edges: a schema is a statement about
+    // what the store holds, and `relationshipEnds: []` would claim there are none.
+    ...(ends.size === 0 ? {} : { relationshipEnds: [...ends.values()] }),
   };
 }
 
@@ -533,10 +550,11 @@ export function ontologySchemaOf(
   predicates: readonly string[],
   name = 'ontology-fixture',
   entities: readonly OntologyEntity[] = [],
+  classes: readonly string[] = [],
 ): OntologySchema {
   return {
     name,
-    classes: [],
+    classes,
     predicates: predicates.map((predicate) => ({ name: predicate, numeric: false })),
     // Absent rather than empty when the caller declares none: a schema is also a statement about
     // what the store holds, and `entities: []` would claim it holds no individuals.

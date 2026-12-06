@@ -10,6 +10,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { LlmProvider } from '../packages/ai/src/provider.js';
 import { createReplayProvider } from '../packages/ai/src/replay.js';
 import { pathToFileURL } from 'node:url';
 import { formatArm, isMain, main, parseArmArgs, providerOf, runArm } from '../eval/graph/run.js';
@@ -30,7 +31,16 @@ describe('parseArmArgs', () => {
   });
 
   it('refuses an arm that does not exist', () => {
-    expect(() => parseArmArgs(['--arm', 'gpt'])).toThrow(/--arm takes rules, rules-llm or llm/);
+    expect(() => parseArmArgs(['--arm', 'gpt'])).toThrow(/--arm takes rules, rules-llm, llm or llm-pruned/);
+  });
+
+  it('refuses a pruned Cypher arm, which would be the full-schema arm under a second name', () => {
+    expect(() => parseArmArgs(['--arm', 'llm-pruned'])).toThrow(/needs --suite sparql/);
+    expect(parseArmArgs(['--arm', 'llm-pruned', '--suite', 'sparql', '--live'])).toEqual({
+      arm: 'llm-pruned',
+      suite: 'sparql',
+      live: true,
+    });
   });
 
   it('refuses an argument it does not know, rather than ignoring it', () => {
@@ -166,6 +176,33 @@ describe('runArm with an injected provider', () => {
     // than a rule's answer — which is exactly what the arm is supposed to measure.
     expect(reading.cases.every((item) => item.outcome === 'rejected' || item.outcome === 'unexecutable' || item.outcome === 'failed' || item.outcome === 'passed')).toBe(true);
     expect(reading.promptTokens).toBeGreaterThan(0);
+  });
+});
+
+describe('the pruned arm', () => {
+  it('sends a smaller prompt for the same question, on the ontology where pruning is sound', async () => {
+    // The wiring, not the rule: `llm-pruned` must reach `pruneSchema` before the prompt is built.
+    // A pruning module with a hundred tests and an arm that never calls it is the failure this
+    // covers, and it is invisible from the outside — the arm would simply read like the other one.
+    const prompts: string[] = [];
+    const provider: LlmProvider = {
+      id: 'recording',
+      model: 'recording',
+      async complete(request) {
+        prompts.push(request.messages[0]?.content ?? '');
+        return {
+          model: 'recording',
+          text: '{"query":"SELECT ?n WHERE { ?s <http://ex/name> ?n }","kind":"TABLE"}',
+        };
+      },
+    };
+    await runArm('llm', { provider, suite: 'sparql', model: 'recording' });
+    await runArm('llm-pruned', { provider, suite: 'sparql', model: 'recording' });
+    expect(prompts).toHaveLength(40);
+    const full = prompts.slice(0, 20);
+    const pruned = prompts.slice(20);
+    expect(pruned.filter((prompt, index) => prompt.length < (full[index] ?? '').length).length).toBeGreaterThanOrEqual(15);
+    expect(pruned.every((prompt, index) => prompt.length <= (full[index] ?? '').length)).toBe(true);
   });
 });
 

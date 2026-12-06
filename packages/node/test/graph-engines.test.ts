@@ -648,10 +648,43 @@ describe('schema helpers', () => {
     expect(name?.numeric).toBe(false);
   });
 
+  it('derives the ends of each relationship type from the nodes it joins', () => {
+    // The DDL a prompt carries is a statement about the store, and the store knows this: the
+    // adapter already builds one table per (type, from-label, to-label). Until round 292 the schema
+    // dropped that and the prompt said every type ran between the first two labels of the schema.
+    const mixed = {
+      nodes: [
+        { id: 'p1', labels: ['Person'], props: { name: 'A' } },
+        { id: 'p2', labels: ['Person'], props: { name: 'B' } },
+        { id: 'post', labels: ['Post'], props: { content: 'x' } },
+      ],
+      edges: [
+        { from: 'p1', to: 'p2', type: 'KNOWS', props: {} },
+        { from: 'post', to: 'p1', type: 'hasCreator', props: {} },
+      ],
+    };
+    expect(cypherSchemaOf(mixed).relationshipEnds).toEqual([
+      { type: 'KNOWS', from: 'Person', to: 'Person' },
+      { type: 'hasCreator', from: 'Post', to: 'Person' },
+    ]);
+  });
+
+  it('omits the ends when the fixture has no edges, rather than claiming there are none', () => {
+    const none = { nodes: [{ id: 'a', labels: ['City'], props: { name: 'A' } }], edges: [] };
+    expect(cypherSchemaOf(none)).not.toHaveProperty('relationshipEnds');
+  });
+
   it('derives an ontology schema from predicates', () => {
     const schema = ontologySchemaOf(['http://ex/pop', 'http://ex/label']);
     expect(schema.predicates.map((predicate) => predicate.name)).toEqual(['http://ex/pop', 'http://ex/label']);
     expect(schema.predicates.every((predicate) => predicate.numeric === false)).toBe(true);
+    // No classes unless the caller declares them: an empty list is a claim about the store.
+    expect(schema.classes).toEqual([]);
+  });
+
+  it('takes the classes an ontology declares', () => {
+    const schema = ontologySchemaOf(['http://ex/pop'], 'geo', [], ['http://ex/City']);
+    expect(schema.classes).toEqual(['http://ex/City']);
   });
 });
 

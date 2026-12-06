@@ -42,6 +42,7 @@ on:
           - rules
           - rules-llm
           - llm
+          - llm-pruned
           - all
       model:
         description: 'Model id for the arms that call one'
@@ -96,6 +97,12 @@ jobs:
       - name: llm
         if: inputs.arm == 'llm' || inputs.arm == 'all'
         run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm --live --out eval/out/graph-${{ inputs.suite }}-llm.json
+
+      # Only the ontology has individuals to prune; on the Cypher suite this arm would be the
+      # full-schema arm under a second name, so it is not run there at all.
+      - name: llm-pruned
+        if: (inputs.arm == 'llm-pruned' || inputs.arm == 'all') && inputs.suite == 'sparql'
+        run: pnpm tsx eval/graph/run.ts --suite sparql --arm llm-pruned --live --out eval/out/graph-sparql-llm-pruned.json
 
       - uses: actions/upload-artifact@v4
         if: always()

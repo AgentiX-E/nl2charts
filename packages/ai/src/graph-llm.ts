@@ -18,7 +18,8 @@
  */
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import { RESULT_KINDS, quoteCypherIdentifier } from '@agentix-e/nl2charts-spec';
-import type { GraphPlan, GraphSchema, OntologySchema, ResultKind } from '@agentix-e/nl2charts-spec';
+import type { GraphPlan, GraphSchema, OntologySchema, RelationshipEnd, ResultKind } from '@agentix-e/nl2charts-spec';
+import { pruneSchema } from './graph-prune.js';
 import type { LlmProvider, LlmUsage } from './provider.js';
 
 /** The two dialects a delegated plan can be written in. */
@@ -37,6 +38,15 @@ export interface GraphLlmOptions {
    * the fact that a schema is obviously useful.
    */
   readonly withSchema?: boolean;
+  /**
+   * Whether to prune the schema to the vocabulary the question reaches before writing the prompt.
+   *
+   * Off by default until the reading says otherwise: a prompt change that lowers cost and raises
+   * agreement is easy to believe and has to be measured on both corpora, which is what the
+   * `llm-pruned` arm exists for. See `graph-prune.ts` for what is pruned and the two rules that
+   * keep it safe.
+   */
+  readonly prune?: boolean;
 }
 
 /** A plan and what it cost, kept together so a caller cannot report one without the other. */
@@ -164,6 +174,12 @@ export function schemaDdl(schema: GraphSchema | OntologySchema, dialect: Delegat
   if (dialect === 'sparql') {
     const ontology = schema as OntologySchema;
     const lines = ontology.predicates.map((predicate) => `# predicate <${predicate.name}>${predicate.numeric ? ' (numeric)' : ''}`);
+    // Classes before individuals, because a class is what a count without a named member needs:
+    // "how many films" has no constant to match, and until round 292 the ontology had a `classes`
+    // field that no caller ever filled, so the question was inexpressible and the model answered
+    // it about every named individual instead — 60 rather than 16, with nothing in the prompt able
+    // to say which was wrong.
+    for (const iri of ontology.classes) lines.push(`# class <${iri}>`);
     // The individuals come last and only when the store declares them. Without them a question that
     // names a thing has nothing to translate the name into: the prompt says `<http://ex/population>`
     // and the question says "Beijing", and the IRI that means Beijing appears nowhere. Nine of
@@ -186,9 +202,27 @@ export function schemaDdl(schema: GraphSchema | OntologySchema, dialect: Delegat
     const columns = [...own, ...shared];
     lines.push(`CREATE NODE TABLE ${quoteCypherIdentifier(label)}(${columns.map(column).join(', ')});`);
   }
+  const ends = new Map<string, readonly RelationshipEnd[]>();
+  for (const end of graph.relationshipEnds ?? []) {
+    ends.set(end.type, [...(ends.get(end.type) ?? []), end]);
+  }
   for (const type of graph.relationshipTypes) {
-    const ends = graph.labels.slice(0, 2).map(quoteCypherIdentifier);
-    lines.push(`CREATE REL TABLE ${quoteCypherIdentifier(type)}(FROM ${ends[0]} TO ${ends[1] ?? ends[0]});`);
+    const pairs = ends.get(type);
+    if (pairs === undefined) {
+      // A hand-written schema declares a vocabulary, not a dataset, so the ends are unknown. `*`
+      // says so. The previous version wrote the first two labels of the schema, which is a guess
+      // presented as a fact: `KNOWS` was described as Place → Place in a graph where it only ever
+      // joins two persons, and a model that believed it wrote a query the binder rejects.
+      lines.push(`CREATE REL TABLE ${quoteCypherIdentifier(type)}(FROM * TO *);`);
+      continue;
+    }
+    // One line per (type, from, to) the store actually holds. This is a prompt, not DDL to be
+    // executed, so repeating the name is how "this type runs between these pairs" is spelled.
+    for (const pair of pairs) {
+      lines.push(
+        `CREATE REL TABLE ${quoteCypherIdentifier(type)}(FROM ${quoteCypherIdentifier(pair.from)} TO ${quoteCypherIdentifier(pair.to)});`,
+      );
+    }
   }
   return lines.join('\n');
 }
@@ -204,7 +238,7 @@ function instruction(dialect: DelegatedDialect, withSchema: boolean, schema: Gra
   const rules =
     dialect === 'cypher'
       ? 'Use only names from the schema and quote every identifier with backticks. No writes. No comments.'
-      : 'Use only predicates from the ontology, in angle brackets. When the question names a thing, use the entity whose label matches it, as the IRI given. No updates.';
+      : 'Use only predicates from the ontology, in angle brackets, and write a class with `a`. When the question names a thing, use the entity whose label matches it, as the IRI given. No updates.';
   return `${header}${shape}\n${rules}\n${json}`;
 }
 
@@ -240,12 +274,17 @@ export function planFromReply(
  */
 export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGenerator {
   const withSchema = options.withSchema ?? true;
+  const prune = options.prune ?? false;
   return {
     async plan(dialect, question, schema): Promise<DelegatedPlan> {
       if (question.trim() === '') {
         throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a delegated question is empty');
       }
-      const prompt = `${instruction(dialect, withSchema, schema)}\nQuestion: ${question}`;
+      // The engine keeps the whole schema; only the prompt is narrowed. Pruning is a fact about
+      // what a model was told, and a caller who narrows it cannot narrow what the store holds —
+      // the binder is still the gate that decides whether the query names something real.
+      const shown = prune ? pruneSchema(schema, question) : schema;
+      const prompt = `${instruction(dialect, withSchema, shown)}\nQuestion: ${question}`;
       let response;
       try {
         response = await options.provider.complete({

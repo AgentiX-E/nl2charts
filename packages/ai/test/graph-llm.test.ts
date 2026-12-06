@@ -177,7 +177,10 @@ describe('schemaDdl — the prompt and the fixture spell names the same way', ()
     const order: GraphSchema = { ...GRAPH, labels: ['Order'], properties: [{ name: 'order', numeric: false }] };
     const ddl = schemaDdl(order, 'cypher');
     expect(ddl).toContain('CREATE NODE TABLE `Order`(`order` STRING)');
-    expect(ddl).toContain('CREATE REL TABLE `postHasCreator`(FROM `Order` TO `Order`)');
+    // The ends are unknown for a hand-written schema, and `*` says so. Until round 292 this line
+    // wrote the first two labels of the schema — a guess presented as a fact, which is how a
+    // prompt ends up describing a relationship the store does not have.
+    expect(ddl).toContain('CREATE REL TABLE `postHasCreator`(FROM * TO *)');
   });
 
   it("gives each table its own columns, not every column in the schema", () => {
@@ -218,6 +221,43 @@ describe('schemaDdl — the prompt and the fixture spell names the same way', ()
     expect(ddl).toContain('<http://ex/population>');
   });
 
+  it('writes a class, because a count with no named member needs one', () => {
+    // "How many films" names nothing an individual could match. An ontology that cannot say
+    // `?f a <http://ex/Film>` cannot be asked it, and the reading before this line answered it
+    // about every named individual — 60 where the human said 16.
+    const withClasses: OntologySchema = { ...ONTO, classes: ['http://ex/Film'] };
+    expect(schemaDdl(withClasses, 'sparql')).toContain('# class <http://ex/Film>');
+  });
+
+  it('writes one relationship line per pair the schema holds, not the first two labels', () => {
+    const withEnds: GraphSchema = {
+      ...GRAPH,
+      relationshipTypes: ['postHasCreator', 'KNOWS'],
+      relationshipEnds: [
+        { type: 'postHasCreator', from: 'Post', to: 'Person' },
+        { type: 'KNOWS', from: 'Person', to: 'Person' },
+      ],
+    };
+    const ddl = schemaDdl(withEnds, 'cypher');
+    expect(ddl).toContain('CREATE REL TABLE `postHasCreator`(FROM `Post` TO `Person`)');
+    expect(ddl).toContain('CREATE REL TABLE `KNOWS`(FROM `Person` TO `Person`)');
+    expect(ddl).not.toContain('FROM `Person` TO `Post`');
+  });
+
+  it('writes every pair when one type runs between two of them', () => {
+    const twoPairs: GraphSchema = {
+      ...GRAPH,
+      relationshipTypes: ['replyOf'],
+      relationshipEnds: [
+        { type: 'replyOf', from: 'Post', to: 'Post' },
+        { type: 'replyOf', from: 'Comment', to: 'Post' },
+      ],
+      labels: ['Person', 'Post', 'Comment'],
+    };
+    const lines = schemaDdl(twoPairs, 'cypher').split('\n').filter((line) => line.includes('replyOf'));
+    expect(lines).toHaveLength(2);
+  });
+
   it('omits the individual block entirely when the ontology declares none', () => {
     // A remote endpoint cannot enumerate DBpedia's four hundred million subjects, so "no entities"
     // has to stay a legal schema. It is stated as absence rather than as an empty header, because a
@@ -251,6 +291,25 @@ describe('createGraphLlmGenerator — a provider, measured', () => {
     const delegated = await generator.plan('cypher', 'how many people', GRAPH);
     expect(delegated.prompt).not.toContain('CREATE NODE TABLE');
     expect(delegated.prompt).toContain('how many people');
+  });
+
+  it('prunes the prompt to the individuals the question names, and keeps the predicates', async () => {
+    const ontology: OntologySchema = {
+      ...ONTO,
+      entities: [
+        { iri: 'http://ex/place_Beijing', label: 'Beijing' },
+        { iri: 'http://ex/film_Parasite', label: 'Parasite' },
+      ],
+    };
+    const provider = createReplayProvider([
+      { match: 'population of Beijing', response: '{"query":"SELECT ?p WHERE { <http://ex/place_Beijing> <http://ex/population> ?p }","kind":"SCALAR"}' },
+    ]);
+    const generator = createGraphLlmGenerator({ provider, prune: true });
+    const delegated = await generator.plan('sparql', 'What is the population of Beijing?', ontology);
+    expect(delegated.prompt).toContain('# entity <http://ex/place_Beijing> "Beijing"');
+    expect(delegated.prompt).not.toContain('film_Parasite');
+    // The predicates stay: a question that never says "population" by its IRI still needs it.
+    expect(delegated.prompt).toContain('<http://ex/population>');
   });
 
   it('reports an unreachable provider as unavailable, not as a bad query', async () => {

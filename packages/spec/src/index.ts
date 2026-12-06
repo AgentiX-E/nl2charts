@@ -42,6 +42,7 @@ export type {
   OntologyDbPort,
   OntologyEntity,
   OntologySchema,
+  RelationshipEnd,
   ResultEnvelope,
   ResultKind,
   SchemaProperty,
