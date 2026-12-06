@@ -54,15 +54,24 @@ export interface ExploreStep {
  * read it, so the label is tolerated — but only at the start, anchored, so a
  * sentence that merely mentions "SQL" mid-thought is never read as a command.
  */
-const ACTION_LABEL = '(?:action\\s*[:#\\-–—]\\s*)?';
+// A model may prefix the action with `Action:` or a step counter (`step 2:`), both anchored and
+// both followed by a separator. Guide 60 documents `step 2: SQL.` as tolerated decoration, so the
+// reader must accept it — and the payload reader shares this class, stripping the same prefix.
+const ACTION_LABEL = '(?:(?:action|step\\s+\\d+)\\s*[:#\\-–—]\\s*)?';
 // A model often bolds the action word — `**EXPLORE**: <sql>` — so the `**` sits
 // after the word and before the separator, where the outer trim cannot reach it.
 // Tolerate trailing markdown emphasis on the word itself, still anchored.
 const ACTION_DECOR = '[*_]*';
 
+// The separator after an action word. A period is included because models write `SQL. SELECT 1`
+// — guide 60 promises `SQL.` is tolerated, and treating the period as punctuation rather than a
+// terminator is what makes that promise hold when a payload follows. Both the action reader and
+// the payload reader use this one class, so they can never disagree on where the payload starts.
+const ACTION_SEP = '[:.#\\-–—]';
+
 export function parseAction(text: string): ExploreAction | null {
   const cleaned = text.trim().replace(/^[*_`#\s]+|[*_`#\s.]+$/g, '');
-  const match = new RegExp(`^${ACTION_LABEL}(EXPLORE|REFINE|SQL|CONFIRM)${ACTION_DECOR}(?:\\s*[:#\\-–—]\\s*|\\s+|$)`, 'i').exec(cleaned);
+  const match = new RegExp(`^${ACTION_LABEL}(EXPLORE|REFINE|SQL|CONFIRM)${ACTION_DECOR}(?:\\s*${ACTION_SEP}\\s*|\\s+|$)`, 'i').exec(cleaned);
   if (match === null) return null;
   return match[1]?.toUpperCase() as ExploreAction;
 }
@@ -70,7 +79,7 @@ export function parseAction(text: string): ExploreAction | null {
 /** What an EXPLORE action carries after its label: the exploratory query. */
 function payload(text: string): string {
   const cleaned = text.trim().replace(/^[*_`#\s]+|[*_`#\s.]+$/g, '');
-  return cleaned.replace(new RegExp(`^${ACTION_LABEL}(EXPLORE|REFINE|SQL|CONFIRM)${ACTION_DECOR}\\s*[:#\\-–—]?\\s*`, 'i'), '').trim();
+  return cleaned.replace(new RegExp(`^${ACTION_LABEL}(EXPLORE|REFINE|SQL|CONFIRM)${ACTION_DECOR}\\s*${ACTION_SEP}?\\s*`, 'i'), '').trim();
 }
 
 /** Build the prompt that asks the model for its next action. */

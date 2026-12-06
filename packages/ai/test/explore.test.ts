@@ -91,6 +91,19 @@ describe('parseAction', () => {
     expect(parseAction('**REFINE**: try the other column')).toBe('REFINE');
   });
 
+  it('tolerates a period after the action word when a payload follows', () => {
+    // Guide 60 promises `SQL.` is tolerated, and the existing `Action: SQL.` test passes only
+    // because the trailing period is trimmed away. A model that writes `SQL. SELECT 1` — a period
+    // as punctuation followed by the statement — had the whole reply read as unreadable, ending
+    // the exploration loop early. The period must be a separator in its own right.
+    expect(parseAction('SQL. SELECT 1')).toBe('SQL');
+    expect(parseAction('EXPLORE. SELECT DISTINCT status FROM t')).toBe('EXPLORE');
+    expect(parseAction('REFINE. try the other column')).toBe('REFINE');
+    expect(parseAction('CONFIRM. the candidate is consistent')).toBe('CONFIRM');
+    expect(parseAction('step 2: SQL. SELECT 1')).toBe('SQL');
+    expect(parseAction('Action: SQL. SELECT 1')).toBe('SQL');
+  });
+
   it('exposes the exact four-action vocabulary', () => {
     expect(ACTIONS).toEqual(['EXPLORE', 'REFINE', 'SQL', 'CONFIRM']);
   });
@@ -164,6 +177,22 @@ describe('explore (agentic loop)', () => {
     });
     expect(result.steps.map((step) => step.action)).toEqual(['EXPLORE', 'CONFIRM']);
     expect(executor.queries).toEqual(['SELECT DISTINCT status FROM orders']);
+  });
+
+  it('strips a period separator so the executor receives clean SQL', async () => {
+    // A model that writes `EXPLORE. SELECT 1` must reach the executor as `SELECT 1`,
+    // not `. SELECT 1`. The action parser and the payload reader must agree on the
+    // separator set, or the exploration query is sent with a leading period.
+    const provider = scriptedProvider(['EXPLORE. SELECT 1', 'CONFIRM']);
+    const executor = tableExecutor([['1']], ['a']);
+    const result = await explore({
+      question: 'q',
+      provider,
+      execute: executor.execute,
+      maxSteps: 4,
+    });
+    expect(executor.queries).toEqual(['SELECT 1']);
+    expect(result.steps.map((step) => step.action)).toEqual(['EXPLORE', 'CONFIRM']);
   });
 
   it('stops at CONFIRM and does not run extra turns', async () => {

@@ -51,8 +51,11 @@ into an unbounded one.
 ## Action parsing and prompts
 
 `parseAction(text)` reads the leading action word, tolerating an optional `Action:`
-label and decoration (`EXPLORE:`, `**SQL**`, `step 2: SQL.`). It is anchored to the
-start so a sentence that merely mentions "SQL" mid-thought is not read as a command.
+or `step N:` label and decoration (`EXPLORE:`, `**SQL**`, `step 2: SQL.`). The separator
+after the action word may be a colon, dash, or period, so `SQL. SELECT 1` is read as
+SQL with the statement as its payload — the action reader and the payload reader share
+one separator class and can never disagree on where the payload starts. It is anchored
+to the start so a sentence that merely mentions "SQL" mid-thought is not read as a command.
 `buildExplorationPrompt(question, hypothesis, history)` builds the prompt that asks for
 the next action; it shows the four actions, the current hypothesis, and the recorded
 history with each EXPLORE observation.
