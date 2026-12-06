@@ -13,6 +13,7 @@
  * (boundary allow-list, lexical guard, execution constraints, presentation numeric
  * gate) are the layers that keep a read-only promise. Nothing here rewrites a query.
  */
+import { toNl2ChartsError } from './errors.js';
 import type { ErrorCode } from './errors.js';
 
 /**
@@ -53,6 +54,37 @@ export interface SchemaProperty {
   readonly name: string;
   readonly numeric: boolean;
   readonly aliases?: readonly string[];
+}
+
+/**
+ * A schema word as a Cypher identifier: always backtick-quoted.
+ *
+ * This is the contract between the two vocabularies in the system — the one a caller wrote into
+ * their schema and the one the Cypher grammar fixes — and it is one function rather than two
+ * because the generator and the fixture loader must agree: a query is only executable if the
+ * fixture's tables were named the same way.
+ *
+ * Quoting *always*, not only when needed, is the deliberate part. A rule of the form "quote unless
+ * the word looks ordinary" needs a complete list of reserved words to be correct, and the list
+ * belongs to the engine version rather than to this library: `order` reads as an ordinary column
+ * name and is a parser error in Kuzu 0.11.3. Measured, unquoted:
+ *
+ *     Parser exception: mismatched input 'order' expecting PRIMARY (line: 1, offset: 61)
+ *
+ * Two names are refused rather than quoted. An empty name is not an identifier; and Kuzu has no
+ * escape for a backtick inside one — `Weird``Name` creates a table whose name contains the doubled
+ * backticks, so a quoter emitting it would be naming something the caller did not write.
+ */
+export function quoteCypherIdentifier(name: string): string {
+  if (name.length === 0) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a Cypher identifier cannot be empty');
+  }
+  if (name.includes('`')) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `a Cypher identifier cannot contain a backtick: ${name}`, undefined, {
+      identifier: name,
+    });
+  }
+  return `\`${name}\``;
 }
 
 /** The vocabulary a Cypher generator may use. Nothing outside it may be emitted. */

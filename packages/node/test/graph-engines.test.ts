@@ -28,6 +28,114 @@ const NT = [
   '<http://ex/sh> <http://ex/label> "Shanghai" .',
 ].join('\n');
 
+// A fixture is data a caller wrote: their column names, their labels. Round 289 began with a probe
+// that gave a node a property called `order` and got
+//
+//   Parser exception: mismatched input 'order' expecting PRIMARY (line: 1, offset: 61)
+//   "CREATE NODE TABLE City(id STRING, name STRING, label STRING, order INT64, population INT64, PRIMARY KEY(id))"
+//
+// — a parser error on a column name, from a library whose whole promise is that the caller's schema
+// is the vocabulary. These tests are the four ways that promise was broken.
+describe('identifier quoting — the fixture is data, the grammar is not', () => {
+  it('loads a fixture whose property is a grammar keyword, and answers a query over it', async () => {
+    const engine = await createCypherEngine({
+      nodes: [{ id: 'so-1', labels: ['Order'], props: { name: 'first', order: 7 } }],
+      edges: [],
+    });
+    try {
+      const envelope = envelopeOf(await engine.run('MATCH (n:`Order`) RETURN n.`order` AS `order`'));
+      expect(envelope.columns).toEqual(['order']);
+      expect(envelope.rows).toEqual([[7]]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('names the node whose property shadows the fixture key, instead of a duplicated column', async () => {
+    // `id` is the fixture's node key: `edges` address nodes by it and `cypherSchemaOf` does not
+    // publish it as a property, so a property called `id` is two sources of truth for one name.
+    // Unquoted and unchecked it surfaced as "Duplicated column name: id, column name must be
+    // unique" — a sentence about a column the caller did write twice, but not about the one they
+    // wrote once.
+    await expect(
+      createCypherEngine({ nodes: [{ id: 'bj', labels: ['City'], props: { id: 'b-1', name: 'Beijing' } }], edges: [] }),
+    ).rejects.toThrow(/node bj declares a property named id/);
+  });
+
+  it('refuses an identifier a backtick cannot name, rather than emitting a different one', async () => {
+    await expect(
+      createCypherEngine({ nodes: [{ id: 'x', labels: ['We`ird'], props: { name: 'A' } }], edges: [] }),
+    ).rejects.toThrow(/backtick/);
+  });
+
+  it('materializes a node under every label it declares', async () => {
+    // It used to be inserted under `labels[0]` only, so the second table was created and left
+    // empty: the fixture said the node was a Capital and `MATCH (n:Capital)` answered 0. A silent
+    // data loss is the worst shape a fixture bug can take, because every downstream number is a
+    // confident answer about a graph that does not exist.
+    const engine = await createCypherEngine({
+      nodes: [{ id: 'bj', labels: ['City', 'Capital'], props: { name: 'Beijing', population: 2154 } }],
+      edges: [],
+    });
+    try {
+      expect((await engine.run('MATCH (n:`City`) RETURN count(n) AS count')).rows).toEqual([{ count: 1 }]);
+      expect((await engine.run('MATCH (n:`Capital`) RETURN count(n) AS count')).rows).toEqual([{ count: 1 }]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('quotes a relationship type and the properties an edge carries', async () => {
+    const engine = await createCypherEngine({
+      nodes: [
+        { id: 'a', labels: ['Order'], props: { name: 'first', order: 1 } },
+        { id: 'b', labels: ['Order'], props: { name: 'second', order: 2 } },
+      ],
+      edges: [{ from: 'a', to: 'b', type: 'FOLLOWS', props: { order: 1, weight: 0.5 } }],
+    });
+    try {
+      const envelope = envelopeOf(await engine.run('MATCH (a:`Order`)-[r:`FOLLOWS`]->(b:`Order`) RETURN r.`order` AS `order`, r.`weight` AS `weight`'));
+      expect(envelope.rows).toEqual([[1, 0.5]]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('loads a value containing a quote and a backslash without changing either', async () => {
+    // Values are data for the same reason names are, and the fixture escaped them as `''`, which is
+    // the SQL convention. Kuzu's Cypher does not read it: `'a''b'` is "Parser exception: Invalid
+    // input …", and a single backslash is a *character* escape, so `C:\temp` was stored as
+    // `C:temp` — silently, with no error anywhere. The quote failed loudly; the backslash did not.
+    const engine = await createCypherEngine({
+      nodes: [{ id: 'p', labels: ['Place'], props: { name: "O'Brien", path: 'C:\\temp' } }],
+      edges: [],
+    });
+    try {
+      const envelope = envelopeOf(await engine.run('MATCH (n:`Place`) RETURN n.`name` AS `name`, n.`path` AS `path`'));
+      expect(envelope.rows).toEqual([["O'Brien", 'C:\\temp']]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('keeps the node key addressable as id, so an edge endpoint stays a readable name', async () => {
+    const engine = await createCypherEngine({
+      nodes: [
+        { id: 'bj', labels: ['City'], props: { name: 'Beijing' } },
+        { id: 'sh', labels: ['City'], props: { name: 'Shanghai' } },
+      ],
+      edges: [{ from: 'bj', to: 'sh', type: 'NEAR' }],
+    });
+    try {
+      expect((await engine.run('MATCH (a:`City`)-[r:`NEAR`]->(b:`City`) RETURN a.id AS from, b.id AS to')).rows).toEqual([
+        { from: 'bj', to: 'sh' },
+      ]);
+    } finally {
+      await engine.close();
+    }
+  });
+});
+
 describe('inspectGraphStatement — the read-only lexical guard', () => {
   it('accepts each read-only SPARQL head', () => {
     for (const head of ['SELECT ?s WHERE { ?s ?p ?o }', 'ASK { ?s ?p ?o }', 'CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }', 'DESCRIBE <http://ex/bj>']) {

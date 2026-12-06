@@ -31,6 +31,7 @@
     "isNl2ChartsError",
     "parseChartIR",
     "portShapeProblems",
+    "quoteCypherIdentifier",
     "safeParseChartIR",
     "toNl2ChartsError",
     "type AnswerEvidence",

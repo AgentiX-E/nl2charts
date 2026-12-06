@@ -98,7 +98,7 @@ export const GRAPH_GOLDEN_CASES: readonly GraphGoldenCase[] = [
       intent: 'SERIES_SINGLE_MEASURE',
       kind: 'SERIES',
       text: 'Chart of 4 points across category and value.',
-      queryContains: 'n.population AS value',
+      queryContains: 'n.`population` AS `value`',
     },
   },
   {
@@ -110,7 +110,7 @@ export const GRAPH_GOLDEN_CASES: readonly GraphGoldenCase[] = [
       intent: 'TABLE_MULTI_MEASURE',
       kind: 'TABLE',
       text: 'Table of 4 rows and 3 columns: name, population, area.',
-      queryContains: 'n.name AS name',
+      queryContains: 'n.`name` AS `name`',
     },
   },
   {
@@ -123,7 +123,7 @@ export const GRAPH_GOLDEN_CASES: readonly GraphGoldenCase[] = [
     id: 'cypher-scalar-sum',
     question: 'what is the total population of cities?',
     dialect: 'cypher',
-    expect: { status: 'OK', intent: 'SUM_PROPERTY', kind: 'SCALAR', text: 'The answer is 8491.', queryContains: 'sum(n.population)' },
+    expect: { status: 'OK', intent: 'SUM_PROPERTY', kind: 'SCALAR', text: 'The answer is 8491.', queryContains: 'sum(n.`population`)' },
   },
   {
     id: 'cypher-boolean-relation',
@@ -156,7 +156,7 @@ export const GRAPH_GOLDEN_CASES: readonly GraphGoldenCase[] = [
       intent: 'PROPERTY_QUERY',
       kind: 'TABLE',
       text: 'Table of 4 rows and 3 columns: label, name, population.',
-      queryContains: 'labels(n) AS label',
+      queryContains: 'labels(n) AS `label`',
     },
   },
   {

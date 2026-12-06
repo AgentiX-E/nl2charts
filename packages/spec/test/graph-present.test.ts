@@ -4,6 +4,7 @@ import {
   RESULT_KINDS,
   isImageKind,
   portShapeProblems,
+  quoteCypherIdentifier,
 } from '../src/graph.js';
 import type { GraphDbPort, OntologyDbPort, ResultKind } from '../src/graph.js';
 import {
@@ -94,5 +95,38 @@ describe('presentation port', () => {
 
   it('treats a props bag with no data-bearing key as numeric-free', () => {
     expect(isNumericFreeProps({ title: 'x', count: 9 })).toBe(true);
+  });
+});
+
+// A schema's vocabulary is data a caller wrote, and Cypher's grammar is fixed. The gap between the
+// two is where round 289 started: a property called `order` — a perfectly ordinary column name —
+// made `CREATE NODE TABLE City(id STRING, name STRING, order INT64, …)` a parser error, and nothing
+// in the pipeline quoted it. Quoting is therefore not formatting: it is the step that lets a caller
+// name their own data.
+describe('quoteCypherIdentifier', () => {
+  it('quotes an ordinary identifier', () => {
+    expect(quoteCypherIdentifier('population')).toBe('`population`');
+  });
+
+  it('quotes a word the grammar reserves, which is the whole reason it exists', () => {
+    // Unquoted, Kuzu answers `order` with "Parser exception: mismatched input 'order' expecting
+    // PRIMARY"; the reparsed statement is a different statement, not a rejected one.
+    expect(quoteCypherIdentifier('order')).toBe('`order`');
+    expect(quoteCypherIdentifier('match')).toBe('`match`');
+  });
+
+  it('keeps non-ASCII identifiers intact, because a caller may name a column in their language', () => {
+    expect(quoteCypherIdentifier('城市')).toBe('`城市`');
+  });
+
+  it('refuses an empty identifier instead of emitting two backticks', () => {
+    expect(() => quoteCypherIdentifier('')).toThrow(/identifier cannot be empty/);
+  });
+
+  it('refuses a backtick inside an identifier, because Kuzu has no escape for it', () => {
+    // Measured: `Weird``Name` does not mean "the name Weird`Name" — Kuzu creates a table whose name
+    // is the eight characters `Weird``Name`. Emitting a quoter for it would be emitting a name the
+    // caller did not write, which is worse than refusing.
+    expect(() => quoteCypherIdentifier('Weird`Name')).toThrow(/backtick/);
   });
 });

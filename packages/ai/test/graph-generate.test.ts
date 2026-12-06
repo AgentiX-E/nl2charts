@@ -27,7 +27,7 @@ describe('generateCypherPlan — schema-driven generation', () => {
     const plan = generateCypherPlan('how many cities are there?', GRAPH);
     expect(plan.dialect).toBe('cypher');
     expect(plan.intent).toBe('COUNT_CLASS');
-    expect(plan.query).toContain('MATCH (n:City)');
+    expect(plan.query).toContain('MATCH (n:`City`)');
     expect(plan.query).toContain('count(');
     expect(plan.expectedKind).toBe('SCALAR');
   });
@@ -35,15 +35,15 @@ describe('generateCypherPlan — schema-driven generation', () => {
   it('sums a numeric property when the question asks for a total', () => {
     const plan = generateCypherPlan('what is the total population of cities?', GRAPH);
     expect(plan.intent).toBe('SUM_PROPERTY');
-    expect(plan.query).toContain('sum(n.population)');
+    expect(plan.query).toContain('sum(n.`population`)');
     expect(plan.expectedKind).toBe('SCALAR');
   });
 
   it('lists a property as a series when the question names a measure', () => {
     const plan = generateCypherPlan('show each city population', GRAPH);
     expect(plan.intent).toBe('SERIES_SINGLE_MEASURE');
-    expect(plan.query).toContain('n.name');
-    expect(plan.query).toContain('n.population');
+    expect(plan.query).toContain('n.`name`');
+    expect(plan.query).toContain('n.`population`');
     expect(plan.expectedKind).toBe('SERIES');
   });
 
@@ -55,7 +55,7 @@ describe('generateCypherPlan — schema-driven generation', () => {
     const plan = generateCypherPlan('list city name, population and area', measured);
     expect(plan.intent).toBe('TABLE_MULTI_MEASURE');
     expect(plan.expectedKind).toBe('TABLE');
-    expect(plan.query).toBe('MATCH (n:City) RETURN n.name AS name, n.population AS population, n.area AS area');
+    expect(plan.query).toBe('MATCH (n:`City`) RETURN n.`name` AS `name`, n.`population` AS `population`, n.`area` AS `area`');
   });
 
   it('answers a single measure as a series, because two columns are a series by observation', () => {
@@ -154,7 +154,7 @@ describe('generateCypherPlan — degenerate schemas refuse rather than fabricate
     // edges, which a node dump has none of.
     const plan = generateCypherPlan('describe the city', GRAPH);
     expect(plan.intent).toBe('PROPERTY_QUERY');
-    expect(plan.query).toBe('MATCH (n:City) RETURN labels(n) AS label, n.name AS name, n.population AS population');
+    expect(plan.query).toBe('MATCH (n:`City`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`population` AS `population`');
     expect(plan.expectedKind).toBe('TABLE');
     expect(plan.slots).toEqual({ label: 'City', name: 'name', measure: 'population' });
   });
@@ -169,7 +169,7 @@ describe('generateCypherPlan — degenerate schemas refuse rather than fabricate
   it('falls back to the first numeric property when the question names none', () => {
     const plan = generateCypherPlan('what is the total of cities?', GRAPH);
     expect(plan.intent).toBe('SUM_PROPERTY');
-    expect(plan.query).toContain('sum(n.population)');
+    expect(plan.query).toContain('sum(n.`population`)');
   });
 
   it('refuses a relationship question whose label is not in the schema', () => {
@@ -203,7 +203,7 @@ describe('generateCypherPlan — degenerate schemas refuse rather than fabricate
   it('keeps a count question a count even when it names a conjunction', () => {
     const plan = generateCypherPlan('how many cities and towns are there?', GRAPH);
     expect(plan.intent).toBe('COUNT_CLASS');
-    expect(plan.query).toBe('MATCH (n:City) RETURN count(n) AS count');
+    expect(plan.query).toBe('MATCH (n:`City`) RETURN count(n) AS `count`');
   });
 });
 
@@ -326,15 +326,15 @@ describe('schema vocabulary — a word matches a word, not a substring', () => {
       ],
     };
     const plan = generateCypherPlan('what is the total popularity of cities?', measured);
-    expect(plan.query).toContain('sum(n.area)');
+    expect(plan.query).toContain('sum(n.`area`)');
   });
 
   it('still reads a regular plural, a y→ies plural and an exact word', () => {
     expect(generateCypherPlan('how many cities are there?', GRAPH).intent).toBe('COUNT_CLASS');
     expect(generateCypherPlan('how many city records are there?', GRAPH).intent).toBe('COUNT_CLASS');
-    expect(generateCypherPlan('what is the total population of cities?', GRAPH).query).toContain('sum(n.population)');
+    expect(generateCypherPlan('what is the total population of cities?', GRAPH).query).toContain('sum(n.`population`)');
     const city: GraphSchema = { ...GRAPH, labels: ['City'], properties: [{ name: 'name', numeric: false }, { name: 'pop', numeric: true }] };
-    expect(generateCypherPlan('what is the total pop of cities?', city).query).toContain('sum(n.pop)');
+    expect(generateCypherPlan('what is the total pop of cities?', city).query).toContain('sum(n.`pop`)');
   });
 });
 
@@ -362,5 +362,86 @@ describe('graphGeneratorRules — the intents a generator can emit', () => {
       const rules = graphGeneratorRules(dialect);
       expect(rules[rules.length - 1]).toBe('PROPERTY_QUERY');
     }
+  });
+});
+
+// The generator writes grammar around words it took from a schema. Those words are data: a caller
+// may have a table called `Order`, a column called `order`, or a column called `label` — and the
+// query has to stay the query the caller's vocabulary describes.
+describe('identifiers — a schema word is data, never syntax', () => {
+  const orderSchema: GraphSchema = {
+    name: 'shop',
+    labels: ['Order'],
+    relationshipTypes: ['CONTAINS'],
+    properties: [
+      { name: 'name', numeric: false },
+      { name: 'order', numeric: true },
+    ],
+  };
+
+  it('quotes a label the grammar reserves', () => {
+    // `MATCH (n:Order)` is a parser error, not a query: measured against Kuzu 0.11.3 it yields
+    // "Parser exception: mismatched input 'order' expecting PRIMARY" while building the fixture.
+    expect(generateCypherPlan('how many orders are there?', orderSchema).query).toBe(
+      'MATCH (n:`Order`) RETURN count(n) AS `count`',
+    );
+  });
+
+  it('quotes a property and the alias it is projected under', () => {
+    expect(generateCypherPlan('what is the total order?', orderSchema).query).toBe(
+      'MATCH (n:`Order`) RETURN sum(n.`order`) AS `total`',
+    );
+  });
+
+  it('keeps result aliases distinct when the schema itself has a property called label', () => {
+    // The catch-all derives a column `label` from `labels(n)`; a schema with a non-numeric property
+    // named `label` then projected two columns with one name, and Kuzu answers "Binder exception:
+    // Multiple result column with the same name label are not supported" — on every call, for a
+    // schema that is perfectly legal.
+    const labelled: GraphSchema = {
+      name: 'geo',
+      labels: ['City'],
+      relationshipTypes: ['NEAR'],
+      properties: [
+        { name: 'label', numeric: false },
+        { name: 'population', numeric: true },
+      ],
+    };
+    const plan = generateCypherPlan('city facts', labelled);
+    expect(plan.intent).toBe('PROPERTY_QUERY');
+    const aliases = [...plan.query.matchAll(/ AS `([^`]+)`/g)].map((match) => match[1]);
+    expect(aliases).toEqual(['label_1', 'label', 'population']);
+    expect(new Set(aliases).size).toBe(aliases.length);
+  });
+
+  it('takes the next free alias when the first candidate is a property too', () => {
+    // The suffix search is a loop, so the second iteration is a case: a schema whose measure is
+    // called `label_1` projects that name too, and the derived column must skip past it as well.
+    const crowded: GraphSchema = {
+      name: 'geo',
+      labels: ['City'],
+      relationshipTypes: ['NEAR'],
+      properties: [
+        { name: 'label', numeric: false },
+        { name: 'label_1', numeric: true },
+      ],
+    };
+    const plan = generateCypherPlan('city facts', crowded);
+    expect(plan.query).toContain('labels(n) AS `label_2`');
+  });
+
+  it('leaves a schema with no collision on the plain alias, so an answer keeps its column names', () => {
+    const plain: GraphSchema = {
+      name: 'geo',
+      labels: ['City'],
+      relationshipTypes: ['NEAR'],
+      properties: [
+        { name: 'name', numeric: false },
+        { name: 'population', numeric: true },
+      ],
+    };
+    expect(generateCypherPlan('city facts', plain).query).toBe(
+      'MATCH (n:`City`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`population` AS `population`',
+    );
   });
 });

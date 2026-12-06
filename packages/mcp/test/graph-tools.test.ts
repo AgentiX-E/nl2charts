@@ -114,7 +114,7 @@ describe('ask_cypher — a question in, an answered query out', () => {
     expect(payload.status).toBe('OK');
     expect(payload.kind).toBe('SCALAR');
     expect(payload.text).toBe('The answer is 2.');
-    expect(payload.query).toContain('MATCH (n:City)');
+    expect(payload.query).toContain('MATCH (n:`City`)');
     expect(payload.backend).toBe('kuzu');
     expect(payload.evidence.intent).toBe('COUNT_CLASS');
     expect(payload.evidence.classifyRule).toBe('scalar-cell');
@@ -243,5 +243,55 @@ describe('askGraph — the handler on its own', () => {
       'cypher',
     )) as Record<string, unknown>;
     expect(payload['image']).toBe('<svg data-kind="SERIES"/>');
+  });
+});
+
+// The generator writes the query; the fixture wrote the tables. Nothing checked that the two agreed
+// on how a name is spelled, so round 289 could quote only one of them and stay green — the query
+// would name `City` and the table would be `City`, until a caller's word was `Order` or `order`.
+describe('identifiers — the generator and the fixture name things the same way', () => {
+  const KEYWORD_FIXTURE = {
+    nodes: [{ id: 'so-1', labels: ['Order'], props: { name: 'first', order: 7 } }],
+    edges: [],
+  };
+
+  it('answers a question about a schema whose label and property are grammar keywords', async () => {
+    const engine = await createCypherEngine(KEYWORD_FIXTURE);
+    try {
+      const port: GraphDbPort = {
+        name: 'kuzu',
+        schema: cypherSchemaOf(KEYWORD_FIXTURE),
+        cypher: async (query: string) => envelopeOf(await engine.run(query)),
+      };
+      const { result, payload } = await call(server({ ports: [port] }), 'ask_cypher', {
+        question: 'what is the total order?',
+      });
+      expect(result?.isError).toBe(false);
+      expect(payload.status).toBe('OK');
+      expect(payload.text).toBe('The answer is 7.');
+      expect(payload.evidence.intent).toBe('SUM_PROPERTY');
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('answers a question about a schema whose non-numeric property is called label', async () => {
+    // The catch-all derives a column called `label`; a schema with a property of that name made the
+    // projection name two columns `label`, and Kuzu refused it as a binder error on every call.
+    const labelled = { nodes: [{ id: 'bj', labels: ['City'], props: { label: 'capital', population: 2154 } }], edges: [] };
+    const engine = await createCypherEngine(labelled);
+    try {
+      const port: GraphDbPort = {
+        name: 'kuzu',
+        schema: cypherSchemaOf(labelled),
+        cypher: async (query: string) => envelopeOf(await engine.run(query)),
+      };
+      const { payload } = await call(server({ ports: [port] }), 'ask_cypher', { question: 'city facts' });
+      expect(payload.status).toBe('OK');
+      expect(payload.kind).toBe('TABLE');
+      expect(payload.text).toBe('Table of 1 row and 3 columns: label_1, label, population.');
+    } finally {
+      await engine.close();
+    }
   });
 });

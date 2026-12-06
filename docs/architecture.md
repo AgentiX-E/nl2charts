@@ -290,6 +290,33 @@ with a table of cities. The docstring had promised whole-word matching since the
 the code did not keep it, and no test asked. A vocabulary test that is a substring test answers
 questions it did not understand and says so nowhere.
 
+A layer below that one has the same shape: **the words in a schema are data, and the syntax around
+them is not.** Round 289 started from a probe — a node with a property called `order` — and Kuzu
+answered with a parser exception on `CREATE NODE TABLE … order INT64 …`. Four defects came out of
+that one observation, and they are one defect seen from four sides:
+
+- The fixture loader interpolated labels, relationship types and property names raw into DDL and
+  DML. A reserved word, a punctuation mark or an empty name made the fixture unloadable, and the
+  error was a parser sentence about a column the caller had written correctly.
+- A node property called `id` collided with the fixture's own node key, producing "Duplicated column
+  name: id" — a sentence about a name the caller wrote *once*. It is now refused up front, naming
+  the node, because `id` is how an edge addresses a node and how `MATCH (n) RETURN n.id` reads it.
+- The generator emitted the same raw words, so quoting the fixture alone would have produced two
+  vocabularies that agree until a caller's word is `Order`. `quoteCypherIdentifier` lives in `spec`
+  and both sides call it: a query is executable only if the table and the query were named the same
+  way, and that is a contract between two packages, not a detail of either.
+- The catch-all derived a column called `label` from `labels(n)`; a schema with a property of that
+  name projected two columns with one name and Kuzu refused the statement with a binder error on
+  every call. The derived column now takes the first free suffix (`label_1`); the caller's column
+  never moves.
+
+Two smaller findings belong to the same family. Quoting is unconditional rather than conditional on
+a reserved-word list, because that list belongs to the engine version: `order` is a column name to
+every reader who is not a parser. And a fixture node that declares two labels used to be inserted
+under `labels[0]` only — the second table was created and left empty, so `MATCH (n:Capital)` answered
+0 for a node the fixture said was a Capital. It is inserted under every label now, and a
+relationship endpoint is documented as the node's first label.
+
 ## Evaluation
 
 Three harnesses, each with a control that must fail if the harness is wrong:

@@ -204,7 +204,7 @@ describe('goldenProblems — drift is reported with the case that drifted', () =
           intent: 'SERIES_SINGLE_MEASURE',
           kind: 'TABLE',
           text: 'Chart of 4 points across category and value.',
-          query: 'MATCH (n:City) RETURN n.category AS category, n.population AS value',
+          query: 'MATCH (n:`City`) RETURN n.`category` AS `category`, n.`population` AS `value`',
         },
       ],
       one('cypher-series-population'),

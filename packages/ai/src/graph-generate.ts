@@ -11,7 +11,7 @@
  * QALD-9 / LC-QuAD 2.0 / CypherBench. Until then this generator makes no quality claim
  * beyond "the five-layer pipeline runs end to end on real vocabulary".
  */
-import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import { quoteCypherIdentifier, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { CypherPlan, GraphSchema, OntologySchema, ResultKind, SchemaProperty, SparqlPlan } from '@agentix-e/nl2charts-spec';
 
 /** One ordered intent rule: a name, a predicate over the question, and a builder. */
@@ -78,6 +78,26 @@ function refuse(question: string, schema: { readonly name: string }, what: strin
   );
 }
 
+/** A schema word as a Cypher identifier. Every word the generator emits goes through this. */
+const id = quoteCypherIdentifier;
+
+/**
+ * `wanted`, or the first free variant of it, so two projected columns never share a name.
+ *
+ * The catch-all derives a column called `label` from `labels(n)`; a schema whose own non-numeric
+ * property is `label` then projected two columns with one name, and Kuzu answers "Binder
+ * exception: Multiple result column with the same name label are not supported" — on every call,
+ * for a schema that is legal. Renaming the *derived* column (and never the caller's) is the rule:
+ * a reader recognises their own column names in an answer, and a positional suffix is the price of
+ * naming one after the other.
+ */
+function uniqueAlias(wanted: string, taken: readonly string[]): string {
+  if (!taken.includes(wanted)) return wanted;
+  let suffix = 1;
+  while (taken.includes(`${wanted}_${suffix}`)) suffix += 1;
+  return `${wanted}_${suffix}`;
+}
+
 const CYPHER_RULES: readonly CypherRule[] = [
   {
     id: 'ASK_RELATIONSHIP',
@@ -87,7 +107,7 @@ const CYPHER_RULES: readonly CypherRule[] = [
       const rel = schema.relationshipTypes[0];
       if (rel === undefined) refuse(question, schema, 'relationship type');
       return {
-        query: `MATCH (a:${label})-[r:${rel}]->(b:${label}) RETURN count(r) > 0 AS present`,
+        query: `MATCH (a:${id(label)})-[r:${id(rel)}]->(b:${id(label)}) RETURN count(r) > 0 AS ${id('present')}`,
         kind: 'BOOLEAN',
         slots: { label, relationship: rel },
       };
@@ -99,7 +119,7 @@ const CYPHER_RULES: readonly CypherRule[] = [
     build: (question, schema) => {
       const label = labelNamed(question, schema) ?? refuse(question, schema, 'label');
       return {
-        query: `MATCH (n:${label}) RETURN count(n) AS count`,
+        query: `MATCH (n:${id(label)}) RETURN count(n) AS ${id('count')}`,
         kind: 'SCALAR',
         slots: { label },
       };
@@ -112,7 +132,7 @@ const CYPHER_RULES: readonly CypherRule[] = [
       const label = labelNamed(question, schema) ?? refuse(question, schema, 'label');
       const property = numericNamed(question, schema) ?? refuse(question, schema, 'numeric property');
       return {
-        query: `MATCH (n:${label}) RETURN sum(n.${property}) AS total`,
+        query: `MATCH (n:${id(label)}) RETURN sum(n.${id(property)}) AS ${id('total')}`,
         kind: 'SCALAR',
         slots: { label, property },
       };
@@ -136,7 +156,7 @@ const CYPHER_RULES: readonly CypherRule[] = [
       const [first, second] = measuresOf(schema) as readonly [SchemaProperty, SchemaProperty];
       if (name === undefined) refuse(question, schema, 'a name and two measures');
       return {
-        query: `MATCH (n:${label}) RETURN n.${name} AS ${name}, n.${first.name} AS ${first.name}, n.${second.name} AS ${second.name}`,
+        query: `MATCH (n:${id(label)}) RETURN n.${id(name)} AS ${id(name)}, n.${id(first.name)} AS ${id(first.name)}, n.${id(second.name)} AS ${id(second.name)}`,
         kind: 'TABLE',
         slots: { label, name, first: first.name, second: second.name },
       };
@@ -151,7 +171,7 @@ const CYPHER_RULES: readonly CypherRule[] = [
       const measure = numericNamed(question, schema);
       if (name === undefined || measure === undefined) refuse(question, schema, 'a name and a measure');
       return {
-        query: `MATCH (n:${label}) RETURN n.${name} AS category, n.${measure} AS value`,
+        query: `MATCH (n:${id(label)}) RETURN n.${id(name)} AS ${id('category')}, n.${id(measure)} AS ${id('value')}`,
         kind: 'SERIES',
         slots: { label, name, measure },
       };
@@ -176,7 +196,7 @@ const CYPHER_RULES: readonly CypherRule[] = [
       const measure = schema.properties.find((property) => property.numeric)?.name;
       if (name === undefined || measure === undefined) refuse(question, schema, 'a name and a measure');
       return {
-        query: `MATCH (n:${label}) RETURN labels(n) AS label, n.${name} AS ${name}, n.${measure} AS ${measure}`,
+        query: `MATCH (n:${id(label)}) RETURN labels(n) AS ${id(uniqueAlias('label', [name, measure]))}, n.${id(name)} AS ${id(name)}, n.${id(measure)} AS ${id(measure)}`,
         kind: 'TABLE',
         slots: { label, name, measure },
       };

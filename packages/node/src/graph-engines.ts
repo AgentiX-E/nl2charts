@@ -16,7 +16,7 @@
  * Both engines refuse after `close()` with `NL2C_E_ENGINE_UNAVAILABLE` rather than
  * reaching into a freed handle, because a caller that double-closes is a real caller.
  */
-import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import { quoteCypherIdentifier, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { Engine, EngineResult, RunOptions } from '@agentix-e/nl2charts-core';
 import type { GraphSchema, OntologySchema, ResultEnvelope } from '@agentix-e/nl2charts-spec';
 import { readDriverError } from './engine-error.js';
@@ -278,11 +278,19 @@ function columnType(values: readonly unknown[]): string {
   return 'STRING';
 }
 
+/**
+ * A value as a Cypher literal, with the two characters Kuzu treats as syntax neutralized.
+ *
+ * The escaping used to be SQL's `''`, which Cypher does not read: `'a''b'` is a parser exception.
+ * And a backslash is an escape character here, so `C:\temp` was stored as `C:temp` — the quote
+ * failed loudly and the backslash failed silently, which is the worse half. Backslash is escaped
+ * first, so the escape it introduces is not doubled by the quote pass.
+ */
 function literal(value: unknown): string {
   if (value === null || value === undefined) return 'NULL';
   if (typeof value === 'number') return String(value);
   if (typeof value === 'boolean') return value ? 'true' : 'false';
-  return `'${String(value).replace(/'/g, "''")}'`;
+  return `'${String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 }
 
 /**
@@ -365,7 +373,36 @@ export async function createCypherEngine(options: CypherEngineOptions): Promise<
 }
 
 /** Build the DDL that mirrors the fixture's labels and relationship types. */
+/**
+ * Refuse a fixture the adapter cannot name, before Kuzu sees it.
+ *
+ * Both refusals are about one thing: the fixture's node shape already has a field called `id`, and
+ * its labels and properties are names a caller wrote in whatever language their data is in. Kuzu's
+ * answer to a collision or a stray backtick is a binder or parser sentence about a column, which is
+ * a true sentence and an unhelpful one — it does not say which node, and the node is the thing the
+ * caller wrote.
+ */
+function assertNameable(options: CypherEngineOptions): void {
+  for (const node of options.nodes) {
+    if (Object.hasOwn(node.props, 'id')) {
+      throw toNl2ChartsError(
+        'NL2C_E_INVALID_INPUT',
+        `node ${node.id} declares a property named id, which is the fixture's node key`,
+        undefined,
+        { engine: 'cypher', node: node.id },
+      );
+    }
+    for (const label of node.labels) quoteCypherIdentifier(label);
+    for (const name of Object.keys(node.props)) quoteCypherIdentifier(name);
+  }
+  for (const edge of options.edges) {
+    quoteCypherIdentifier(edge.type);
+    for (const name of Object.keys(edge.props ?? {})) quoteCypherIdentifier(name);
+  }
+}
+
 function cypherSchema(options: CypherEngineOptions): string[] {
+  assertNameable(options);
   const statements: string[] = [];
   const byLabel = new Map<string, Map<string, unknown[]>>();
   for (const node of options.nodes) {
@@ -380,8 +417,11 @@ function cypherSchema(options: CypherEngineOptions): string[] {
     }
   }
   for (const [label, props] of byLabel) {
-    const columns = ['id STRING', ...[...props.entries()].map(([name, values]) => `${name} ${columnType(values)}`)];
-    statements.push(`CREATE NODE TABLE ${label}(${columns.join(', ')}, PRIMARY KEY(id))`);
+    const columns = [
+      `${quoteCypherIdentifier('id')} STRING`,
+      ...[...props.entries()].map(([name, values]) => `${quoteCypherIdentifier(name)} ${columnType(values)}`),
+    ];
+    statements.push(`CREATE NODE TABLE ${quoteCypherIdentifier(label)}(${columns.join(', ')}, PRIMARY KEY(${quoteCypherIdentifier('id')}))`);
   }
   const seenRel = new Set<string>();
   for (const edge of options.edges) {
@@ -393,8 +433,10 @@ function cypherSchema(options: CypherEngineOptions): string[] {
     seenRel.add(key);
     const extra = edge.props === undefined || Object.keys(edge.props).length === 0
       ? ''
-      : `, ${Object.entries(edge.props).map(([name, value]) => `${name} ${columnType([value])}`).join(', ')}`;
-    statements.push(`CREATE REL TABLE ${edge.type}(FROM ${fromLabel} TO ${toLabel}${extra})`);
+      : `, ${Object.entries(edge.props).map(([name, value]) => `${quoteCypherIdentifier(name)} ${columnType([value])}`).join(', ')}`;
+    statements.push(
+      `CREATE REL TABLE ${quoteCypherIdentifier(edge.type)}(FROM ${quoteCypherIdentifier(fromLabel)} TO ${quoteCypherIdentifier(toLabel)}${extra})`,
+    );
   }
   return statements;
 }
@@ -418,11 +460,16 @@ async function runAndRelease(connection: KuzuConnection, statement: string): Pro
 async function materialize(connection: KuzuConnection, options: CypherEngineOptions): Promise<void> {
   for (const ddl of cypherSchema(options)) await runAndRelease(connection, ddl);
   for (const node of options.nodes) {
-    const label = node.labels[0];
-    if (label === undefined) continue;
-    const names = ['id', ...Object.keys(node.props)];
+    const names = ['id', ...Object.keys(node.props)].map(quoteCypherIdentifier);
     const values = [node.id, ...Object.values(node.props)].map(literal);
-    await runAndRelease(connection, `CREATE (:${label} {${names.map((name, i) => `${name}: ${values[i]}`).join(', ')}})`);
+    const props = names.map((name, i) => `${name}: ${values[i]}`).join(', ');
+    // Every label, not just the first. Inserting under `labels[0]` created the second table and
+    // left it empty, so a fixture that said "this node is a Capital" answered `MATCH (n:Capital)`
+    // with 0 — a silent data loss, which is the worst shape a fixture bug can take because every
+    // number downstream is a confident answer about a graph that does not exist.
+    for (const label of node.labels) {
+      await runAndRelease(connection, `CREATE (n:${quoteCypherIdentifier(label)} {${props}})`);
+    }
   }
   for (const edge of options.edges) {
     const fromLabel = options.nodes.find((node) => node.id === edge.from)?.labels[0];
@@ -432,10 +479,16 @@ async function materialize(connection: KuzuConnection, options: CypherEngineOpti
     // column, so a fixture's `id` must never be written as a relationship property.
     const props = edge.props === undefined || Object.keys(edge.props).length === 0
       ? ''
-      : ` {${Object.entries(edge.props).map(([name, value]) => `${name}: ${literal(value)}`).join(', ')}}`;
+      : ` {${Object.entries(edge.props).map(([name, value]) => `${quoteCypherIdentifier(name)}: ${literal(value)}`).join(', ')}}`;
+    // The endpoint is the node's *first* label: a relationship has one start and one end in Kuzu,
+    // and a node materialized under two labels has two rows. Naming the first is the documented
+    // choice, and it is the reason a multi-label node is an addressable node twice but an edge
+    // endpoint once.
     await runAndRelease(
       connection,
-      `MATCH (a:${fromLabel} {id: ${literal(edge.from)}}), (b:${toLabel} {id: ${literal(edge.to)}}) CREATE (a)-[:${edge.type}${props}]->(b)`,
+      `MATCH (a:${quoteCypherIdentifier(fromLabel)} {${quoteCypherIdentifier('id')}: ${literal(edge.from)}}), ` +
+        `(b:${quoteCypherIdentifier(toLabel)} {${quoteCypherIdentifier('id')}: ${literal(edge.to)}}) ` +
+        `CREATE (a)-[:${quoteCypherIdentifier(edge.type)}${props}]->(b)`,
     );
   }
 }

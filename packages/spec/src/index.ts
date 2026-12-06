@@ -24,6 +24,7 @@ export {
   RESULT_KINDS,
   isImageKind,
   portShapeProblems,
+  quoteCypherIdentifier,
 } from './graph.js';
 export type {
   AnswerEvidence,

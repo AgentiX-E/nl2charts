@@ -249,7 +249,7 @@ describe('createGraphAsk — L5 orchestration', () => {
     expect(answer.text).toBe('The query ran and returned no rows.');
     expect(answer.evidence.kindFromObservation).toBe('EMPTY');
     expect(answer.evidence.declaredKind).toBe('SERIES');
-    expect(answer.query).toContain('MATCH (n:City)');
+    expect(answer.query).toContain('MATCH (n:`City`)');
   });
 
   it('refuses a question outside the capability domain, with no query at all', async () => {
