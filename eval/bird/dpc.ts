@@ -85,16 +85,24 @@ export function isDpcCase(value: unknown): value is DpcCase {
   const c = value as Record<string, unknown>;
   if (typeof c.id !== 'string') return false;
   if (!Array.isArray(c.reference)) return false;
+  // A result is a set of rows, and a row is an array of cells. Checking only the
+  // outer array lets a scalar slip through as a "reference", which then reaches
+  // rowSimilarity where Math.max(undefined, n) is NaN and the NaN f1 makes
+  // rankCandidates silently keep its first candidate. Validate the row shape here
+  // so a malformed artifact is rejected at the door, as its contract promises.
+  if (!c.reference.every((row) => Array.isArray(row))) return false;
   if (!Array.isArray(c.candidates)) return false;
   if (typeof c.shipped !== 'string') return false;
-  return c.candidates.every(
-    (candidate) =>
-      candidate !== null &&
-      typeof candidate === 'object' &&
-      typeof (candidate as Record<string, unknown>).sql === 'string' &&
-      Array.isArray((candidate as Record<string, unknown>).rows) &&
-      typeof (candidate as Record<string, unknown>).correct === 'boolean',
-  );
+  return c.candidates.every((candidate) => {
+    if (candidate === null || typeof candidate !== 'object') return false;
+    const entry = candidate as Record<string, unknown>;
+    return (
+      typeof entry.sql === 'string' &&
+      Array.isArray(entry.rows) &&
+      entry.rows.every((row) => Array.isArray(row)) &&
+      typeof entry.correct === 'boolean'
+    );
+  });
 }
 
 /** Read and validate an artifact; an empty or malformed one is a broken instrument. */

@@ -23,10 +23,14 @@
  *    Hungarian algorithm gives the maximum-total-similarity one-to-one pairing in
  *    O(n^3), which is DPC's global optimal matching (BS-F1's "bipartite" half).
  * 3. Types are *not* erased when a result is used as an identity (`canonicalRowKey`):
- *    there, `1`, `"1"` and `true` stay different, matching the benchmark judge. The
- *    soft `rowSimilarity` used for alignment deliberately normalises them together,
- *    because a cross-paradigm comparison that treats `1` and `"1"` as different
- *    would be measuring the type systems rather than the answer.
+ *    there, `1`, `"1"` and `true` stay different. The soft `rowSimilarity` used for
+ *    alignment deliberately normalises them together, because a cross-paradigm
+ *    comparison that treats `1` and `"1"` as different would be measuring the type
+ *    systems rather than the answer. Scalars, blobs and null follow the benchmark
+ *    judge's identity exactly; for the rare plain object this key is deliberately
+ *    *stricter* than the judge (JSON identity, not `String(value)`'s
+ *    `[object Object]` collapse), so two distinct objects are never mistaken for one
+ *    another while selecting a candidate.
  */
 
 /** A value reduced to a canonical, comparable spelling. */
@@ -84,11 +88,16 @@ function round(value: number): number {
 /**
  * Stable identity for one cell, tagged by its *original* type.
  *
- * This mirrors the benchmark judge's `cellKey` and deliberately does NOT use
- * `normalizeCell`: the judge treats `1`, `"1"` and `true` as three different
- * answers, while soft cross-paradigm alignment treats them as one. Conflating the
- * two would make this key disagree with the judge whose results it is meant to
- * describe — a row the judge calls a mismatch and this key calls a match.
+ * For scalars, blobs and null this mirrors the benchmark judge's `cellKey` and
+ * deliberately does NOT use `normalizeCell`: the judge treats `1`, `"1"` and
+ * `true` as three different answers, while soft cross-paradigm alignment treats
+ * them as one. Conflating the two would make this key disagree with the judge
+ * whose results it describes. Plain objects are one deliberate exception: the
+ * judge collapses them to `[object Object]`, while here they keep their JSON
+ * identity so two different objects never compare equal. This key is a candidate-
+ * selection identity, not a reimplementation of the judge, and SQL result cells
+ * are scalars in practice, so the stricter object rule costs nothing in the
+ * benchmark and removes an avoidable collision.
  */
 function canonicalCell(value: unknown): string {
   if (value === null || value === undefined) return '\u0000null';

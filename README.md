@@ -222,7 +222,7 @@ Every push runs the same gates locally and in CI:
 - [DPC candidate selection](docs/guide/59-dpc-dual-paradigm.md) — normalize, align rows by optimal matching, and rank SQL candidates by bipartite-set F1 against an independent reference
 - [APEX agentic exploration](docs/guide/60-apex-exploration.md) — the provider-agnostic EXPLORE/REFINE/SQL/CONFIRM Hypothesis-Verification loop and its paired readout
 - [Producing credentialed DPC/APEX artifacts](docs/guide/61-dpc-apex-producer.md) — the dispatched producer that executes real candidates and gold rows, prices the run, and feeds the paired readouts
-- [The independent reference source in DPC](docs/guide/62-independent-reference-source.md) — the `gold` calibration mode versus the `derived`, product-reachable reference; how the artifact names its source and how to reproduce the readout in a product
+- [The independent reference source in DPC](docs/guide/62-independent-reference-source.md) — the `gold` calibration mode versus the `derived`, product-reachable reference; how the artifact names its source, how to reproduce the readout in a product, and why `derived` stays opt-in after a net-0 paired result
 - [The opt-in APEX budget hint](docs/guide/63-apex-budget-hint.md) — why a weak model never converges without a visible step budget, and the evidence-gated A/B that decides whether the hint becomes the default
 
 ## License

@@ -70,6 +70,48 @@ describe('isDpcCase', () => {
     expect(isDpcCase(null)).toBe(false);
     expect(isDpcCase(42)).toBe(false);
   });
+
+  it('rejects a case whose reference holds a non-array row', () => {
+    // A reference must be a set of rows. A scalar element would reach
+    // rowSimilarity as a "row", where Math.max(undefined, n) is NaN and the
+    // resulting NaN f1 silently makes rankCandidates keep the first candidate.
+    expect(isDpcCase(dpcCase({ reference: [1, 2, 3] as never }))).toBe(false);
+    expect(isDpcCase(dpcCase({ reference: [null] as never }))).toBe(false);
+  });
+
+  it('rejects a candidate whose rows hold a non-array row', () => {
+    expect(
+      isDpcCase(
+        dpcCase({
+          candidates: [{ sql: 'SELECT 1', rows: [1, 2] as never, correct: true }],
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('still accepts a well-formed nested-row case', () => {
+    expect(
+      isDpcCase(
+        dpcCase({
+          reference: [
+            [1, 'a'],
+            [2, 'b'],
+          ],
+          candidates: [{ sql: 'SELECT 1, "a"', rows: [[1, 'a']], correct: true }],
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    ['a null candidate', [null]],
+    ['a scalar candidate', [42]],
+    ['a candidate with a non-string sql', [{ sql: 7, rows: [], correct: true }]],
+    ['a candidate with non-array rows', [{ sql: 'SELECT 1', rows: 'x', correct: true }]],
+    ['a candidate with a non-boolean correct', [{ sql: 'SELECT 1', rows: [], correct: 'yes' }]],
+  ])('rejects %s', (_name, candidates) => {
+    expect(isDpcCase(dpcCase({ candidates: candidates as never }))).toBe(false);
+  });
 });
 
 describe('rankCase', () => {

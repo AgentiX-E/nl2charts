@@ -35,6 +35,25 @@ prints it in its header. There are two modes:
 Artifacts written before this field existed are read as `gold`, so an old number
 never silently gains credibility.
 
+## Measured result and the promotion decision (round 277)
+
+The first credentialed `derived` paired run (dispatch `47589792920`,
+minidev, `deepseek-chat`, 20 questions) produced 8 eligible cases with
+`referenceSource=derived` and **net 0 — 8/8 ties**: every candidate and the
+shipped arm were wrong on all eight, so the consistency selector had no correct
+candidate to pick. The derivation path itself works end-to-end in CI; the
+selector simply gains nothing on a weak model at an extra recomputation call per
+question.
+
+`derived` is therefore **kept as an opt-in mode and NOT promoted to the default**.
+`gold` remains the default, so the published calibration numbers stay stable, and
+the artifact keeps naming its source so a `derived` number can never be read as
+a gold-anchored upper bound or vice versa. This is an archived negative result,
+not a pending improvement: promoting a mode with no net benefit would add cost
+without adding accuracy. A future promotion would require a fresh paired run
+showing a positive net on a diverse candidate pool where at least one candidate
+is correct — a condition this weak-model sample never met.
+
 ## Using the derived mode
 
 The derivation core is a provider-agnostic pure-ish function in `eval/`; every

@@ -99,6 +99,15 @@ describe('canonicalRowKey', () => {
   it('renders an unknown object by its JSON spelling', () => {
     expect(canonicalRowKey([{ a: 1 }])).toBe('j:{"a":1}');
   });
+
+  it('keeps two distinct objects apart instead of collapsing them to [object Object]', () => {
+    // Deliberately stricter than the benchmark judge's String(value) rule. The
+    // judge folds every plain object to `[object Object]`; using that here would
+    // let two different results share an identity and lose a real distinction
+    // during candidate selection. Lock the intent so a "mirror the judge" change
+    // cannot silently reintroduce the collision.
+    expect(canonicalRowKey([{ a: 1 }])).not.toBe(canonicalRowKey([{ b: 2 }]));
+  });
 });
 
 describe('rowSimilarity', () => {
