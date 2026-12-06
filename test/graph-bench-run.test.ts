@@ -17,11 +17,16 @@ import type { ArmReading } from '../eval/graph/run.js';
 
 describe('parseArmArgs', () => {
   it('defaults to the free arm', () => {
-    expect(parseArmArgs([])).toEqual({ arm: 'rules', live: false });
+    expect(parseArmArgs([])).toEqual({ arm: 'rules', suite: 'cypher', live: false });
   });
 
   it('reads an arm, a live flag and an output path', () => {
-    expect(parseArmArgs(['--arm', 'llm', '--live', '--out', 'x.json'])).toEqual({ arm: 'llm', live: true, out: 'x.json' });
+    expect(parseArmArgs(['--arm', 'llm', '--live', '--out', 'x.json'])).toEqual({
+      arm: 'llm',
+      suite: 'cypher',
+      live: true,
+      out: 'x.json',
+    });
   });
 
   it('refuses an arm that does not exist', () => {
@@ -56,6 +61,7 @@ describe('formatArm', () => {
   function reading(overrides: Partial<ArmReading> = {}): ArmReading {
     return {
       arm: 'rules',
+      suite: 'cypher',
       cases: [
         { id: 'a', category: 'exact', question: 'q', outcome: 'passed', goldRows: 1 },
         { id: 'b', category: 'boolean', question: 'q', outcome: 'failed', goldRows: 1 },

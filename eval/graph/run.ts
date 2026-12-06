@@ -26,22 +26,49 @@
  *     pnpm tsx eval/graph/run.ts --arm rules
  *     pnpm tsx eval/graph/run.ts --arm rules-llm --live
  *     pnpm tsx eval/graph/run.ts --arm llm --live
+ *     pnpm tsx eval/graph/run.ts --suite sparql --arm llm --live
  *
  * `--live` reads `DEEPSEEK_API_KEY` (or `LLM_API_KEY`) and `LLM_MODEL`, defaulting to
- * `deepseek-chat`. Nothing but the two arms that name a model spends money, and the nineteen
- * questions the rule table can place cost nothing in `rules-llm`.
+ * `deepseek-chat`. Nothing but the two arms that name a model spends money, and the questions the
+ * rule table can place cost nothing in `rules-llm`.
+ *
+ * `--suite` names the language and the corpus: `cypher` (the default, the LDBC-shaped graph) or
+ * `sparql` (the DBpedia-shaped one). One runner for both, because the question being asked of an
+ * arm — does its query return the human's answer — does not depend on which language it is written
+ * in, and a second runner would be a second place for the comparison to differ.
  */
 import { pathToFileURL } from 'node:url';
-import { cypherSchemaOf, createCypherEngine, envelopeOf } from '@agentix-e/nl2charts-node/graph';
-import type { GraphDbPort, ResultEnvelope } from '@agentix-e/nl2charts-spec';
+import {
+  createCypherEngine,
+  createSparqlEngine,
+  cypherSchemaOf,
+  envelopeOf,
+  ontologySchemaOf,
+} from '@agentix-e/nl2charts-node/graph';
+import type { GraphDbPort, OntologyDbPort, ResultEnvelope } from '@agentix-e/nl2charts-spec';
+import type { GraphEngine } from '@agentix-e/nl2charts-node/graph';
 import { createGraphAsk, createGraphLlmGenerator } from '@agentix-e/nl2charts-ai/graph';
 import { createHttpProvider } from '@agentix-e/nl2charts-ai/llm';
 import type { LlmProvider } from '@agentix-e/nl2charts-ai/llm';
 import { billOf, formatYuan } from '../price.js';
 import { GRAPH_BENCH_CASES, GRAPH_BENCH_FIXTURE } from './corpus.js';
 import type { GraphBenchCase } from './corpus.js';
+import { SPARQL_BENCH_CASES } from './sparql-corpus.js';
+import { SPARQL_FIXTURE, SPARQL_PREDICATE_IRIS } from './sparql-fixture.js';
 
 export type GraphBenchArm = 'rules' | 'rules-llm' | 'llm';
+
+/** The two languages the board reads. One runner, because the comparison is not language-specific. */
+export type GraphBenchSuite = 'cypher' | 'sparql';
+
+/**
+ * The fields a case must have to be scored.
+ *
+ * Structural rather than nominal: the two corpora are separate modules with separate docstrings,
+ * and the thing the scorer needs from both is four fields. Naming a shared base interface would
+ * couple the corpora to the runner for no gain.
+ */
+export type BenchCase = Pick<GraphBenchCase, 'id' | 'category' | 'question' | 'gold' | 'yesNo'>;
 
 export interface CaseReading {
   readonly id: string;
@@ -60,6 +87,7 @@ export interface CaseReading {
 
 export interface ArmReading {
   readonly arm: GraphBenchArm;
+  readonly suite: GraphBenchSuite;
   readonly model?: string;
   readonly cases: readonly CaseReading[];
   readonly passed: number;
@@ -101,9 +129,41 @@ export function truthOf(rows: readonly (readonly unknown[])[]): boolean {
 }
 
 /** Whether a reading agrees with the human answer. */
-export function agrees(bench: GraphBenchCase, gold: ResultEnvelope, predicted: ResultEnvelope): boolean {
+export function agrees(bench: BenchCase, gold: ResultEnvelope, predicted: ResultEnvelope): boolean {
   if (bench.yesNo === true) return truthOf(gold.rows) === truthOf(predicted.rows);
   return canonicalRows(gold.rows) === canonicalRows(predicted.rows);
+}
+
+/** One suite's engine, port and questions, opened together and closed together. */
+interface OpenSuite {
+  readonly engine: GraphEngine;
+  readonly port: GraphDbPort | OntologyDbPort;
+  readonly cases: readonly BenchCase[];
+}
+
+/**
+ * Open the suite named, with its own engine and its own schema.
+ *
+ * The schema is derived from the fixture on both paths rather than declared beside it: a generator
+ * reads the schema and nothing else, so a schema that can drift from the data is a generator that
+ * is wrong about a graph it will be run against.
+ */
+export async function openSuite(suite: GraphBenchSuite): Promise<OpenSuite> {
+  if (suite === 'sparql') {
+    const engine = await createSparqlEngine({ data: SPARQL_FIXTURE });
+    const schema = ontologySchemaOf(SPARQL_PREDICATE_IRIS);
+    return {
+      engine,
+      port: { name: 'films-ontology', schema, sparql: async (query) => envelopeOf(await engine.run(query)) },
+      cases: SPARQL_BENCH_CASES,
+    };
+  }
+  const engine = await createCypherEngine(GRAPH_BENCH_FIXTURE);
+  const schema = cypherSchemaOf(GRAPH_BENCH_FIXTURE);
+  // The port contract is an envelope, not the driver's row objects: a row that arrives as
+  // `{name: 'Beijing'}` and one that arrives as `['Beijing']` are the same row, and the classifier
+  // reads the first cell by position. Projecting here is what keeps one shape in the pipeline.
+  return { engine, port: { name: 'ldbc', schema, cypher: async (query) => envelopeOf(await engine.run(query)) }, cases: GRAPH_BENCH_CASES };
 }
 
 /** The provider an arm names, or `undefined` for the arm that names none. */
@@ -123,16 +183,17 @@ export function providerOf(arm: GraphBenchArm, env: NodeJS.ProcessEnv, model: st
 /** Run one arm over the corpus. */
 export async function runArm(
   arm: GraphBenchArm,
-  options: { readonly env?: NodeJS.ProcessEnv; readonly model?: string; readonly provider?: LlmProvider } = {},
+  options: {
+    readonly env?: NodeJS.ProcessEnv;
+    readonly model?: string;
+    readonly provider?: LlmProvider;
+    readonly suite?: GraphBenchSuite;
+  } = {},
 ): Promise<ArmReading> {
   const env = options.env ?? process.env;
   const model = options.model ?? env.LLM_MODEL ?? 'deepseek-chat';
-  const engine = await createCypherEngine(GRAPH_BENCH_FIXTURE);
-  const schema = cypherSchemaOf(GRAPH_BENCH_FIXTURE);
-  // The port contract is an envelope, not the driver's row objects: a row that arrives as
-  // `{name: 'Beijing'}` and one that arrives as `['Beijing']` are the same row, and the classifier
-  // reads the first cell by position. Projecting here is what keeps one shape in the pipeline.
-  const port: GraphDbPort = { name: 'ldbc', schema, cypher: async (query) => envelopeOf(await engine.run(query)) };
+  const suite = options.suite ?? 'cypher';
+  const { engine, port, cases } = await openSuite(suite);
   // An injected provider is how the arms are tested without a network: the runner's own path —
   // schema, engine, comparison, pricing — is the same one a live dispatch takes.
   const provider = options.provider ?? providerOf(arm, env, model);
@@ -150,7 +211,7 @@ export async function runArm(
   let promptTokens = 0;
   let completionTokens = 0;
   try {
-    for (const bench of GRAPH_BENCH_CASES) {
+    for (const bench of cases) {
       const gold = envelopeOf(await engine.run(bench.gold));
       const answer = await ask.ask(bench.question);
       const usage = answer.evidence.generation;
@@ -201,7 +262,7 @@ export async function runArm(
   }
 
   const byCategory = {} as Record<GraphBenchCase['category'], { passed: number; total: number }>;
-  for (const bench of GRAPH_BENCH_CASES) {
+  for (const bench of cases) {
     const bucket = byCategory[bench.category] ?? { passed: 0, total: 0 };
     bucket.total += 1;
     byCategory[bench.category] = bucket;
@@ -213,6 +274,7 @@ export async function runArm(
     arm === 'rules' ? 0 : billOf(model, { promptTokens, completionTokens });
   return {
     arm,
+    suite,
     ...(arm === 'rules' ? {} : { model }),
     cases: readings,
     passed: readings.filter((reading) => reading.outcome === 'passed').length,
@@ -246,8 +308,11 @@ export function formatArm(reading: ArmReading): string {
 }
 
 /** The arguments this runner accepts, parsed without a dependency. */
-export function parseArmArgs(argv: readonly string[]): { arm: GraphBenchArm; live: boolean; out?: string } {
+export function parseArmArgs(
+  argv: readonly string[],
+): { arm: GraphBenchArm; suite: GraphBenchSuite; live: boolean; out?: string } {
   let arm: GraphBenchArm = 'rules';
+  let suite: GraphBenchSuite = 'cypher';
   let live = false;
   let out: string | undefined;
   for (let index = 0; index < argv.length; index += 1) {
@@ -259,6 +324,13 @@ export function parseArmArgs(argv: readonly string[]): { arm: GraphBenchArm; liv
       }
       arm = value;
       index += 1;
+    } else if (arg === '--suite') {
+      const value = argv[index + 1];
+      if (value !== 'cypher' && value !== 'sparql') {
+        throw new Error(`--suite takes cypher or sparql; got ${String(value)}`);
+      }
+      suite = value;
+      index += 1;
     } else if (arg === '--live') {
       live = true;
     } else if (arg === '--out') {
@@ -268,7 +340,7 @@ export function parseArmArgs(argv: readonly string[]): { arm: GraphBenchArm; liv
       throw new Error(`unknown argument: ${String(arg)}`);
     }
   }
-  return { arm, live, ...(out === undefined ? {} : { out }) };
+  return { arm, suite, live, ...(out === undefined ? {} : { out }) };
 }
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
@@ -276,7 +348,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   if (args.arm !== 'rules' && !args.live) {
     throw new Error(`arm ${args.arm} names a model; pass --live to spend a call`);
   }
-  const reading = await runArm(args.arm);
+  const reading = await runArm(args.arm, { suite: args.suite });
   process.stdout.write(`${formatArm(reading)}\n`);
   if (args.out !== undefined) {
     // The parent is created, because the one place this fails is the place it matters: a clean

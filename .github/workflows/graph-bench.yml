@@ -1,16 +1,18 @@
 name: graph-bench
 
-# The Text2Cypher reading: twenty human questions, run against the pipeline.
+# The graph reading: twenty human questions per language, run against the pipeline.
 #
 # Dispatch-only, and for a reason the other benchmarks share: the `llm` and `rules-llm` arms spend
 # a model call per question, and a `push` trigger would buy a number that only moves when the
 # generator or the prompt does. `rules` is free and is dispatched here too, so a run that changed
 # nothing but the corpus still shows the floor beside the model.
 #
-# The corpus and its fixture ship with the repository (`eval/graph/`), so a run needs no download:
-# the LDBC-shaped graph is twenty nodes of every constant the published questions name. What that
-# costs in representativeness is stated in `eval/graph/fixture.ts`, and what it buys is a reading
-# that can be re-taken on any runner in under a minute.
+# Both corpora and both fixtures ship with the repository (`eval/graph/`), so a run needs no
+# download: the Cypher suite reads an LDBC-shaped graph, the SPARQL suite a DBpedia-shaped one, each
+# twenty questions over a fixture that holds every constant the questions name. What that costs in
+# representativeness is stated in `fixture.ts` and `sparql-fixture.ts`; what it buys is a reading
+# that can be re-taken on any runner in under a minute, and one that a comparison of executed
+# results — not of query text — can be trusted on.
 #
 # The three arms answer three different questions and one dispatch can take all of them:
 #
@@ -23,6 +25,14 @@ name: graph-bench
 on:
   workflow_dispatch:
     inputs:
+      suite:
+        description: 'Which language and corpus: cypher or sparql'
+        required: true
+        default: cypher
+        type: choice
+        options:
+          - cypher
+          - sparql
       arm:
         description: 'Which arm to run: rules (free), rules-llm, llm, or all'
         required: true
@@ -43,12 +53,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: graph-bench-${{ github.ref }}-${{ inputs.arm }}
+  group: graph-bench-${{ github.ref }}-${{ inputs.suite }}-${{ inputs.arm }}
   cancel-in-progress: false
 
 jobs:
   measure:
-    name: Text2Cypher — ${{ inputs.arm }}
+    name: ${{ inputs.suite }} — ${{ inputs.arm }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -77,20 +87,20 @@ jobs:
 
       - name: rules
         if: inputs.arm == 'rules' || inputs.arm == 'all'
-        run: pnpm tsx eval/graph/run.ts --arm rules --out eval/out/graph-rules.json
+        run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm rules --out eval/out/graph-${{ inputs.suite }}-rules.json
 
       - name: rules-llm
         if: inputs.arm == 'rules-llm' || inputs.arm == 'all'
-        run: pnpm tsx eval/graph/run.ts --arm rules-llm --live --out eval/out/graph-rules-llm.json
+        run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm rules-llm --live --out eval/out/graph-${{ inputs.suite }}-rules-llm.json
 
       - name: llm
         if: inputs.arm == 'llm' || inputs.arm == 'all'
-        run: pnpm tsx eval/graph/run.ts --arm llm --live --out eval/out/graph-llm.json
+        run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm --live --out eval/out/graph-${{ inputs.suite }}-llm.json
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: graph-bench-${{ inputs.arm }}
+          name: graph-bench-${{ inputs.suite }}-${{ inputs.arm }}
           path: eval/out/graph-*.json
           if-no-files-found: warn
           retention-days: 90

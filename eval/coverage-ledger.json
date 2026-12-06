@@ -707,10 +707,22 @@
       "branches": 100
     },
     "eval/graph/run.ts": {
-      "lines": 98.9,
-      "statements": 98.9,
+      "lines": 99.05,
+      "statements": 99.05,
       "functions": 100,
-      "branches": 97.16
+      "branches": 97.45
+    },
+    "eval/graph/sparql-corpus.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/graph/sparql-fixture.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
     },
     "eval/guard/cases.ts": {
       "lines": 100,
