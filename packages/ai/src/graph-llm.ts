@@ -97,21 +97,70 @@ export function withoutLiterals(statement: string): string {
 }
 
 /** The one statement in a reply, or a refusal naming what was found. */
-export function singleStatement(statement: string): string {
+export function singleStatement(statement: string, dialect: DelegatedDialect = 'cypher'): string {
   const trimmed = statement.trim().replace(/;+\s*$/, '');
   // Emptiness is a fact about the statement *after* the trailing punctuation is removed: `;` alone
   // is not a statement, and measuring the raw text instead let it through as an empty one.
   const bare = withoutLiterals(trimmed).trim();
-  const inner = withoutLiterals(trimmed);
-  if (inner.includes(';')) {
+  const statements = dialect === 'sparql' ? sparqlStatements(trimmed) : cypherStatements(trimmed);
+  if (statements > 1) {
     throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a delegated query must be one statement', undefined, {
-      statements: inner.split(';').filter((part) => part.trim() !== '').length,
+      statements,
     });
   }
   if (bare === '') {
     throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a delegated query is empty');
   }
   return trimmed;
+}
+
+/** How many statements a Cypher string holds: a `;` anywhere outside a literal ends one. */
+function cypherStatements(statement: string): number {
+  const inner = withoutLiterals(statement);
+  return inner.includes(';') ? inner.split(';').filter((part) => part.trim() !== '').length : 1;
+}
+
+/**
+ * How many statements a SPARQL string holds, counting only the semicolons outside a group pattern.
+ *
+ * The first version counted every `;` and refused four of twenty questions as "must be one
+ * statement" — every one of them a multi-hop question, every one written with the ordinary
+ * shorthand for two predicates on one subject:
+ *
+ *     ?film a <http://ex/Film> ; <http://ex/director> ?d ; <http://ex/name> ?name
+ *
+ * In SPARQL that `;` is syntax, in Cypher it only ever ends a statement, and one rule for both
+ * languages refused the most idiomatic query in one of them. What separates statements is a
+ * semicolon at group-pattern depth zero, which is also the position a SPARQL update could reach —
+ * and an update after a query is exactly what this gate exists to stop.
+ *
+ * Two things are skipped, because both can contain a semicolon that is punctuation: string
+ * literals, and IRIs (`<http://ex/a;b>` is a legal name). A `<` that does not begin an IRI is a
+ * comparison and is left alone.
+ */
+function sparqlStatements(statement: string): number {
+  let depth = 0;
+  let count = 1;
+  for (let index = 0; index < statement.length; index += 1) {
+    const char = statement[index];
+    if (char === '"' || char === "'") {
+      index += 1;
+      while (index < statement.length && statement[index] !== char) {
+        if (statement[index] === '\\') index += 1;
+        index += 1;
+      }
+      continue;
+    }
+    if (char === '<' && /^<[A-Za-z][A-Za-z0-9+.-]*:/u.test(statement.slice(index, index + 32))) {
+      const close = statement.indexOf('>', index);
+      index = close === -1 ? statement.length : close;
+      continue;
+    }
+    if (char === '{') depth += 1;
+    else if (char === '}') depth -= 1;
+    else if (char === ';' && depth === 0) count += 1;
+  }
+  return count;
 }
 
 /** Whether a Cypher statement is read-only, decided on syntax rather than on its values. */
@@ -256,7 +305,7 @@ export function planFromReply(
   if (typeof rawQuery !== 'string' || rawQuery.trim() === '') {
     throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a delegated plan carried no query');
   }
-  const query = singleStatement(rawQuery);
+  const query = singleStatement(rawQuery, dialect);
   if (dialect === 'cypher' ? !isReadOnlyCypher(query) : !isReadOnlySparql(query)) {
     throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `a delegated ${dialect} statement is not read-only`, undefined, {
       intent,

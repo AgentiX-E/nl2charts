@@ -72,6 +72,38 @@ describe('singleStatement — one statement, and the trailing semicolon is punct
   it('refuses an empty statement', () => {
     expect(codeOf(() => singleStatement('  ;  '))).toBe('NL2C_E_INVALID_INPUT');
   });
+
+  it('reads a SPARQL predicate list as one statement, because there a semicolon is syntax', () => {
+    // The reading that found this: four of twenty SPARQL questions were refused as "must be one
+    // statement", every one of them a multi-hop question, and every one of them written with the
+    // ordinary shorthand for two predicates on one subject. In SPARQL a `;` inside a group pattern
+    // separates predicate-object pairs; in Cypher it only ever ends a statement. One rule for both
+    // languages refused the most idiomatic query in one of them.
+    const query =
+      'SELECT ?film ?name WHERE { ?film a <http://ex/Film> ; <http://ex/director> ?d ; <http://ex/name> ?name }';
+    expect(singleStatement(query, 'sparql')).toBe(query);
+  });
+
+  it('accepts PREFIX declarations before a SPARQL query, which are not statements', () => {
+    const query = 'PREFIX ex: <http://ex/>\nSELECT ?n WHERE { ex:film_Hero ex:name ?n }';
+    expect(singleStatement(query, 'sparql')).toBe(query);
+  });
+
+  it('still refuses two SPARQL statements', () => {
+    expect(codeOf(() => singleStatement('SELECT ?s WHERE { ?s ?p ?o } ; SELECT ?x WHERE { ?x ?y ?z }', 'sparql'))).toBe(
+      'NL2C_E_INVALID_INPUT',
+    );
+  });
+
+  it('does not count a semicolon inside an IRI as a statement boundary', () => {
+    const query = 'SELECT ?s WHERE { ?s <http://ex/a;b> ?o }';
+    expect(singleStatement(query, 'sparql')).toBe(query);
+  });
+
+  it('counts a semicolon outside a group pattern as a boundary, even in SPARQL', () => {
+    const query = 'SELECT ?s WHERE { ?s ?p ?o } ; DROP GRAPH <http://ex/g>';
+    expect(codeOf(() => singleStatement(query, 'sparql'))).toBe('NL2C_E_INVALID_INPUT');
+  });
 });
 
 describe('read-only — a delegated query may not write', () => {
@@ -151,6 +183,16 @@ describe('planFromReply — the two halves a plan needs', () => {
       query: 'MATCH (p:Person) RETURN p.ID',
       kind: 'SERIES',
     });
+  });
+
+  it('accepts the predicate-list shorthand a multi-hop SPARQL answer is written with', () => {
+    // End to end, because the gate that refused this sits inside the plan parser: a query with a
+    // `;` in it comes back as a plan and not as "must be one statement".
+    const reply = JSON.stringify({
+      query: 'SELECT ?film WHERE { ?film a <http://ex/Film> ; <http://ex/director> <http://ex/person_Nolan> }',
+      kind: 'TABLE',
+    });
+    expect(planFromReply(reply, 'sparql').kind).toBe('TABLE');
   });
 
   it('refuses a missing query', () => {
