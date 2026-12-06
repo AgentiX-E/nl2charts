@@ -161,10 +161,23 @@ const CYPHER_RULES: readonly CypherRule[] = [
     matches: () => true,
     build: (question, schema) => {
       const label = labelNamed(question, schema) ?? refuse(question, schema, 'label');
+      // This rule is the catch-all, so it sees every question no other rule placed. It used to
+      // return the node itself and declare `GRAPH`; measured, `MATCH (n:City) RETURN n` observes
+      // one column of engine structs and classifies as TABLE, so the declaration was false and
+      // the answer was unreadable (`{ _id, _label, … }` in a column named `n`). A graph needs
+      // edges, and a node dump is not one.
+      //
+      // What it emits now is a table of fixed width — the label, the name and one measure — so
+      // the observation cannot depend on how many properties the schema happens to declare.
+      // Width is what the classifier reads, so a width the rule does not control is a kind the
+      // rule cannot declare.
+      const name = schema.properties.find((property) => !property.numeric)?.name;
+      const measure = schema.properties.find((property) => property.numeric)?.name;
+      if (name === undefined || measure === undefined) refuse(question, schema, 'a name and a measure');
       return {
-        query: `MATCH (n:${label}) RETURN n`,
-        kind: 'GRAPH',
-        slots: { label },
+        query: `MATCH (n:${label}) RETURN labels(n) AS label, n.${name} AS ${name}, n.${measure} AS ${measure}`,
+        kind: 'TABLE',
+        slots: { label, name, measure },
       };
     },
   },

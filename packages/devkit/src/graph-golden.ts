@@ -61,11 +61,17 @@ export interface GraphGoldenCase {
 }
 
 /**
- * Eight cases, of which two are deliberate negative controls.
+ * Nine cases, of which two are deliberate negative controls.
  *
  * The controls matter more than the positive cases: a pipeline that answers "nothing" for an
  * empty result and a fabricated table for a question it cannot place would pass every positive
  * case in this list.
+ *
+ * The ninth case is the catch-all rule. It had no case until round 287, and it was wrong in the
+ * one way a golden set exists to catch: `PROPERTY_QUERY` declared `GRAPH` while `RETURN n`
+ * observes a one-column table of engine structs, so `declaredKind` and `kindFromObservation`
+ * disagreed on every question that reached it — the disagreement the pipeline records and calls a
+ * defect, invisible because no case ever asked.
  */
 export const GRAPH_GOLDEN_CASES: readonly GraphGoldenCase[] = [
   {
@@ -119,6 +125,19 @@ export const GRAPH_GOLDEN_CASES: readonly GraphGoldenCase[] = [
     question: 'tell me a joke',
     dialect: 'cypher',
     expect: { status: 'REJECTED', errorCode: 'NL2C_E_UNSUPPORTED_QUESTION' },
+  },
+  {
+    id: 'cypher-entity-table',
+    question: 'cities',
+    dialect: 'cypher',
+    // The catch-all: no intent word, no measure word. Three columns of fixed width, so the
+    // observation is TABLE whatever the schema declares beyond the first name and measure.
+    expect: {
+      status: 'OK',
+      kind: 'TABLE',
+      text: 'Table of 4 rows and 3 columns: label, name, population.',
+      queryContains: 'labels(n) AS label',
+    },
   },
   {
     id: 'sparql-scalar-count',

@@ -147,12 +147,23 @@ describe('generateCypherPlan — degenerate schemas refuse rather than fabricate
     expect(refusalOf(() => generateCypherPlan('describe the galaxies', GRAPH))).toBe('NL2C_E_NOT_SUPPORTED');
   });
 
-  it('returns the whole node for a question with no intent word', () => {
+  it('answers a question with no intent word with a fixed-width entity table', () => {
+    // The catch-all used to return the node and declare GRAPH. Measured through the adapter,
+    // `MATCH (n:City) RETURN n` observes one column of engine structs and classifies as TABLE:
+    // the declaration was false and the cells were `{ _id, _label, … }`. A graph also needs
+    // edges, which a node dump has none of.
     const plan = generateCypherPlan('describe the city', GRAPH);
     expect(plan.intent).toBe('PROPERTY_QUERY');
-    expect(plan.query).toBe('MATCH (n:City) RETURN n');
-    expect(plan.expectedKind).toBe('GRAPH');
-    expect(plan.slots).toEqual({ label: 'City' });
+    expect(plan.query).toBe('MATCH (n:City) RETURN labels(n) AS label, n.name AS name, n.population AS population');
+    expect(plan.expectedKind).toBe('TABLE');
+    expect(plan.slots).toEqual({ label: 'City', name: 'name', measure: 'population' });
+  });
+
+  it('refuses an entity table when the schema declares no measure to fill its third column', () => {
+    // Three columns is how a rule guarantees TABLE: one column with one row is a SCALAR and one
+    // column with many rows is a TABLE, so a rule that wants a fixed kind needs a fixed width.
+    const namesOnly: GraphSchema = { ...GRAPH, properties: [{ name: 'name', numeric: false }] };
+    expect(refusalOf(() => generateCypherPlan('describe the city', namesOnly))).toBe('NL2C_E_NOT_SUPPORTED');
   });
 
   it('falls back to the first numeric property when the question names none', () => {

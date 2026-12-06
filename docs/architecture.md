@@ -265,6 +265,14 @@ offset, and a bare relationship projects the engine's struct. None throws and no
 each is pinned by a test that spells out the observed value: a difference that is documented but
 never re-measured is a rumour.
 
+The corpus found the same disagreement one layer up, where no engine is involved. The generator's
+catch-all rule emitted `MATCH (n:City) RETURN n` and declared `GRAPH`; measured, that statement
+observes one column of node structs and classifies as TABLE, and the answer read *"Table of 2 rows
+and 1 column: n"*. The declaration was false on every question that reached the rule, and the
+golden set never asked one — which is the shape a green build hides best. The rule now emits a
+table whose width it controls (`labels(n)`, the schema's first name, its first measure), because
+the classifier reads width: a rule that does not control its width cannot declare a kind.
+
 ## Evaluation
 
 Three harnesses, each with a control that must fail if the harness is wrong:

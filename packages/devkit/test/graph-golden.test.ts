@@ -28,7 +28,15 @@ const CITY_MEASURES = [
   ['Chengdu', 2094, 14335],
 ];
 
+const ENTITY_TUPLES = [
+  ['City', 'Beijing', 2154],
+  ['City', 'Shanghai', 2487],
+  ['City', 'Shenzhen', 1756],
+  ['City', 'Chengdu', 2094],
+];
+
 const RECORDED: Readonly<Record<string, ResultEnvelope>> = {
+  cities: { form: 'rows', columns: ['label', 'name', 'population'], rows: ENTITY_TUPLES },
   'show each city population': { form: 'rows', columns: ['category', 'value'], rows: CITY_TUPLES },
   'list city name, population and area': { form: 'rows', columns: ['name', 'population', 'area'], rows: CITY_MEASURES },
   'how many cities are there?': { form: 'rows', columns: ['count'], rows: [[4]] },
@@ -122,7 +130,7 @@ describe('runGraphGolden — the shipped expectations are what the pipeline prod
   it('matches every case when the readings come from the fixture corpus', async () => {
     const readings = await runGraphGolden(portFor);
     expect(goldenProblems(readings)).toEqual([]);
-    expect(formatGoldenReport(readings, [])).toBe('graph golden: 8/8 cases match');
+    expect(formatGoldenReport(readings, [])).toBe('graph golden: 9/9 cases match');
   });
 
   it('reads each case through the dialect its port speaks', async () => {
