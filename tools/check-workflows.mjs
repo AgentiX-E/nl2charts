@@ -151,6 +151,58 @@ export function dispatchInputs(lines) {
   return declared;
 }
 
+/**
+ * Rule 9: a `choice` input whose options include an unquoted YAML boolean.
+ *
+ * YAML 1.1 (which the Actions parser follows for scalars) reads `on`, `off`,
+ * `yes`, `no`, `true` and `false` as booleans. A list item written `- on` is
+ * therefore the boolean `true`, not the string "on": GitHub reports
+ * `Provided value 'on' ... not in the list of allowed values` at dispatch time,
+ * and a `run:` step comparing `$INPUT = "on"` never matches even when the
+ * dispatch somehow succeeds. The fix is to quote the scalar (`- 'on'`) or use a
+ * word that is not a YAML boolean. This scans the raw lines because the parsed
+ * representation has already thrown the quoting away.
+ */
+const YAML_BOOLEAN = /^(?:on|off|yes|no|true|false)$/i;
+
+export function unquotedBooleanOptions(lines) {
+  const found = [];
+  let inDispatch = false;
+  let inInputs = false;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? '';
+    if (/^ {2}workflow_dispatch:\s*$/.test(line)) { inDispatch = true; inInputs = false; continue; }
+    if (inDispatch && /^ {4}inputs:\s*$/.test(line)) { inInputs = true; continue; }
+    if (inInputs && /^ {2}\S/.test(line)) break; // left the workflow_dispatch block
+    if (!inInputs) continue;
+    // Only look inside a choice input's options list.
+    if (/^ {8}type:\s*choice\s*$/.test(line)) {
+      // Walk back to the input name (the nearest less-indented key).
+      let name = '(unknown)';
+      for (let back = index - 1; back >= 0; back -= 1) {
+        const prev = lines[back] ?? '';
+        const named = /^ {6}([A-Za-z][\w-]*):\s*$/.exec(prev);
+        if (named !== null) { name = named[1]; break; }
+      }
+      for (let sub = index + 1; sub < lines.length; sub += 1) {
+        const opt = lines[sub] ?? '';
+        // A key at 6 spaces starts the next input; at 4 or fewer we left the
+        // inputs block. Field lines at 8 spaces (`options:`, etc.) are skipped,
+        // and the list items at 10 spaces are what we actually inspect.
+        if (/^ {0,6}\S/.test(opt) && opt.trim() !== '') break;
+        const listed = /^ {10}-\s+(.+?)\s*$/.exec(opt);
+        if (listed === null) continue;
+        const raw = listed[1] ?? '';
+        const quoted = /^(['"]).*\1$/.test(raw);
+        if (!quoted && YAML_BOOLEAN.test(raw)) {
+          found.push({ line: sub + 1, name, value: raw });
+        }
+      }
+    }
+  }
+  return found;
+}
+
 /** Whether a declared input could carry a comma, which a cache key may not contain. */
 export function mayContainComma(entry) {
   if (entry === undefined) return false;
@@ -311,6 +363,17 @@ export function check(yaml, file) {
   const issues = [];
   const inputs = dispatchInputs(lines);
   const hasDispatch = lines.some((line) => /^ {2}workflow_dispatch:/.test(line));
+  // Rule 9: an unquoted YAML boolean in a choice input's options is parsed as a
+  // boolean, so dispatch with that value returns HTTP 422 and a run: comparison
+  // against it never matches. Found in budget_hint (`- on` / `- off`) on run 277.
+  for (const bad of unquotedBooleanOptions(lines)) {
+    issues.push({
+      file,
+      line: bad.line,
+      rule: 'unquoted-boolean-option',
+      message: `choice input "${bad.name}" lists an unquoted YAML boolean "${bad.value}"; YAML parses it as a boolean, so dispatch with that value fails with HTTP 422 and a run: comparison against it never matches — quote it (e.g. '${bad.value}') or use a non-boolean word`,
+    });
+  }
   for (const step of cacheSteps(lines)) {
     const held = step.paths.find(holdsStore);
     if (held === undefined) continue;
@@ -638,8 +701,25 @@ function selfTest() {
     issues.push('a pnpm setup pinned to a major version instead of packageManager was not reported');
   }
 
+  // Rule 9: `on`/`off` written unquoted in a choice input become booleans, so a
+  // dispatch naming them is refused (HTTP 422) and a run: test never matches.
+  const boolChoice = ok.replace(
+    '      known:\n        description: a declared input',
+    "      mode:\n        description: a choice\n        type: choice\n        default: 'off'\n        options:\n          - off\n          - on",
+  );
+  if (!check(boolChoice, 'bool-bad.yml').some((issue) => issue.rule === 'unquoted-boolean-option')) {
+    issues.push('an unquoted YAML boolean in a choice options list was not reported');
+  }
+  const quotedChoice = ok.replace(
+    '      known:\n        description: a declared input',
+    "      mode:\n        description: a choice\n        type: choice\n        default: 'off'\n        options:\n          - 'off'\n          - 'on'",
+  );
+  if (check(quotedChoice, 'bool-ok.yml').some((issue) => issue.rule === 'unquoted-boolean-option')) {
+    issues.push('a quoted string that merely spells a YAML boolean was reported');
+  }
+
   for (const issue of issues) console.error(`self-test: ${issue}`);
-  console.log(`check-workflows: ${String(22 - issues.length)}/22 self-checks passed`);
+  console.log(`check-workflows: ${String(24 - issues.length)}/24 self-checks passed`);
   return issues.length === 0 ? 0 : 1;
 }
 
