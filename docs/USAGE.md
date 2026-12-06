@@ -397,6 +397,7 @@ and a generator that answers rather than refuses cannot be corrected by the mode
 rules:      3/20 agree, 17 answered, 0+0 tokens,      ¥0.0000
 rules-llm:  5/20 agree, 20 answered, 1,966+238 tokens, ¥0.0058
 llm:       13/20 agree, 17 answered, 13,167+1,644 tokens, ¥0.039
+           (a second run of the same arm: 11/20, same 13,167 prompt tokens)
 ```
 
 That is the whole argument for the default in three lines: the cheap-looking arm spends nothing

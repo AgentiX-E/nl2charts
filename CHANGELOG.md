@@ -68,7 +68,10 @@ is asked.
   the fixture, with the node and the property in the message.
 
 **Text2Cypher reading** (twenty questions, self-contained fixture, DeepSeek `deepseek-chat`):
-**rules 3/20 · ¥0**, **rules-llm 5/20 · ¥0.0058**, **llm-first 13/20 · ¥0.039**. Two of the rule
+**rules 3/20 · ¥0**, **rules-llm 5/20 · ¥0.0058**, **llm-first 13/20 and 11/20 in two runs ·
+¥0.039**. The two `llm` runs carried the identical 13,167 prompt tokens and differed only in the
+completion (1,644 vs 1,613), so the endpoint's `temperature = 0` is not a deterministic decode: the
+arm's interval is 11–13 of 20, and a later claim of "N more questions" has to clear a jitter of two. Two of the rule
 arm's three passes are yes/no coincidences that a constant "yes" would also have earned, which is
 why the corpus carries both answers; the rule arm's honest score is 1/20.
 
