@@ -80,6 +80,20 @@ describe('the comparison is about the answer', () => {
     expect(canonicalRows([['a'], ['a']])).not.toBe(canonicalRows([['a']]));
   });
 
+  it('compares an individual by what it names, not by how it is spelled', () => {
+    // The reading that found this: five multi-hop SPARQL questions were scored wrong while the
+    // model had answered them exactly — it projected `?film` and the human projected the film's
+    // name, and both returned the same seven films in the same order. Referential identity is the
+    // answer to "which films"; the spelling is what a presentation layer is for.
+    const label = (cell: string): string => (cell === 'http://ex/film_Hero' ? 'Hero' : cell);
+    expect(canonicalRows([['http://ex/film_Hero']], label)).toBe(canonicalRows([['Hero']], label));
+    // A different individual is still a different answer, which is the property that makes the
+    // expansion a spelling rule rather than a relaxation of the comparison.
+    expect(canonicalRows([['http://ex/film_Avatar']], label)).not.toBe(canonicalRows([['Hero']], label));
+    // And with no vocabulary to expand, the strict comparison is what remains.
+    expect(canonicalRows([['http://ex/film_Hero']])).not.toBe(canonicalRows([['Hero']]));
+  });
+
   it('reads a truth from rows or from a single boolean', () => {
     expect(truthOf([])).toBe(false);
     expect(truthOf([[false]])).toBe(false);

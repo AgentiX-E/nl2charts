@@ -45,7 +45,7 @@ import {
   envelopeOf,
   ontologySchemaOf,
 } from '@agentix-e/nl2charts-node/graph';
-import type { GraphDbPort, OntologyDbPort, ResultEnvelope } from '@agentix-e/nl2charts-spec';
+import type { GraphDbPort, GraphSchema, OntologyDbPort, OntologySchema, ResultEnvelope } from '@agentix-e/nl2charts-spec';
 import type { GraphEngine } from '@agentix-e/nl2charts-node/graph';
 import { createGraphAsk, createGraphLlmGenerator } from '@agentix-e/nl2charts-ai/graph';
 import { createHttpProvider } from '@agentix-e/nl2charts-ai/llm';
@@ -113,9 +113,9 @@ function cellText(value: unknown): string {
  * population" and "return population and name" are the same answer, and an engine's row order is
  * not a contract. Sorting both sides is what makes the comparison about the answer.
  */
-export function canonicalRows(rows: readonly (readonly unknown[])[]): string {
+export function canonicalRows(rows: readonly (readonly unknown[])[], resolve?: (cell: string) => string): string {
   return rows
-    .map((row) => row.map(cellText).sort().join('␟'))
+    .map((row) => row.map((cell) => (resolve === undefined ? cellText(cell) : resolve(cellText(cell)))).sort().join('␟'))
     .sort()
     .join('␞');
 }
@@ -129,9 +129,36 @@ export function truthOf(rows: readonly (readonly unknown[])[]): boolean {
 }
 
 /** Whether a reading agrees with the human answer. */
-export function agrees(bench: BenchCase, gold: ResultEnvelope, predicted: ResultEnvelope): boolean {
+export function agrees(
+  bench: BenchCase,
+  gold: ResultEnvelope,
+  predicted: ResultEnvelope,
+  resolve?: (cell: string) => string,
+): boolean {
   if (bench.yesNo === true) return truthOf(gold.rows) === truthOf(predicted.rows);
-  return canonicalRows(gold.rows) === canonicalRows(predicted.rows);
+  return canonicalRows(gold.rows, resolve) === canonicalRows(predicted.rows, resolve);
+}
+
+/**
+ * A cell resolver built from the vocabulary a schema declares, or none.
+ *
+ * An ontology that carries its individuals carries the one mapping this needs: IRI to the label a
+ * person would use. With it, "which films" answered by `<http://ex/film_Hero>` and by `"Hero"` are
+ * the same answer, which is what the five multi-hop questions that this board scored wrong were:
+ * seven films, the same seven, spelled two ways. Without it — a Cypher schema, or an endpoint that
+ * could not enumerate its subjects — the strict comparison remains, which is the honest state of a
+ * reader that has no vocabulary to compare identities with.
+ *
+ * A duplicate label makes the expansion many-to-one, so two distinct individuals that share a label
+ * compare equal. That is the direction the rule errs in, and it errs toward saying a correct answer
+ * is correct; the alternative errs toward scoring a right entity wrong, which is the defect this
+ * exists to stop.
+ */
+export function resolverOf(schema: GraphSchema | OntologySchema): ((cell: string) => string) | undefined {
+  const entities = 'entities' in schema ? schema.entities : undefined;
+  if (entities === undefined || entities.length === 0) return undefined;
+  const byIri = new Map(entities.map((entity) => [entity.iri, entity.label]));
+  return (cell) => byIri.get(cell) ?? cell;
 }
 
 /** One suite's engine, port and questions, opened together and closed together. */
@@ -197,6 +224,7 @@ export async function runArm(
   const model = options.model ?? env.LLM_MODEL ?? 'deepseek-chat';
   const suite = options.suite ?? 'cypher';
   const { engine, port, cases } = await openSuite(suite);
+  const resolve = resolverOf(port.schema);
   // An injected provider is how the arms are tested without a network: the runner's own path —
   // schema, engine, comparison, pricing — is the same one a live dispatch takes.
   const provider = options.provider ?? providerOf(arm, env, model);
@@ -257,7 +285,7 @@ export async function runArm(
         id: bench.id,
         category: bench.category,
         question: bench.question,
-        outcome: agrees(bench, gold, predicted) ? 'passed' : 'failed',
+        outcome: agrees(bench, gold, predicted, resolve) ? 'passed' : 'failed',
         goldRows: gold.rows.length,
         predictedRows: predicted.rows.length,
         query: answer.query,

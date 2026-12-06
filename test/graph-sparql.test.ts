@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { createSparqlEngine, envelopeOf, ontologySchemaOf } from '@agentix-e/nl2charts-node/graph';
 import { SPARQL_BENCH_CASES } from '../eval/graph/sparql-corpus.js';
 import { EX, SPARQL_ENTITIES, SPARQL_FIXTURE, SPARQL_PREDICATE_IRIS } from '../eval/graph/sparql-fixture.js';
-import { openSuite, parseArmArgs, runArm } from '../eval/graph/run.js';
+import { openSuite, parseArmArgs, resolverOf, runArm } from '../eval/graph/run.js';
 
 const CATEGORIES = ['exact', 'aggregation', 'boolean', 'multi-hop'] as const;
 
@@ -119,6 +119,22 @@ describe('openSuite', () => {
   it('quotes the namespace it was built for, not one it invented', () => {
     expect(EX).toBe('http://ex/');
     expect(SPARQL_PREDICATE_IRIS.every((iri) => iri.startsWith(EX))).toBe(true);
+  });
+
+  it('resolves an individual from the vocabulary it declared, and nothing from a vocabulary it did not', async () => {
+    const sparql = await openSuite('sparql');
+    const cypher = await openSuite('cypher');
+    try {
+      const resolve = resolverOf(sparql.port.schema);
+      expect(resolve?.(`${EX}film_Hero`)).toBe('Hero');
+      expect(resolve?.('Hero')).toBe('Hero');
+      // A Cypher schema has no individuals to resolve, so the comparison there stays literal —
+      // which is right: `p.firstName` is already the value a person would name.
+      expect(resolverOf(cypher.port.schema)).toBeUndefined();
+    } finally {
+      await sparql.engine.close();
+      await cypher.engine.close();
+    }
   });
 });
 
