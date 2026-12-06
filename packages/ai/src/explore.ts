@@ -110,8 +110,13 @@ export function buildExplorationPrompt(
   if (stepsLeft !== undefined) {
     lines.push('', `Steps remaining: ${stepsLeft}.`);
     if (stepsLeft <= 2) {
+      // ONE action per turn, always. An earlier phrasing asked for SQL *and*
+      // CONFIRM in the same breath; the frozen weak model chose SQL twice, never
+      // confirmed, and rewrote the candidate on the last step (round 277 A/B).
+      // A conditional single-action choice keeps the convergence intent without
+      // breaking the protocol the rest of the prompt declares.
       lines.push(
-        `Only ${stepsLeft} step${stepsLeft === 1 ? '' : 's'} left: synthesize the candidate with SQL and finish with CONFIRM now; do not start another EXPLORE.`,
+        `Only ${stepsLeft} step${stepsLeft === 1 ? '' : 's'} left: emit exactly one action now — if the candidate SQL is already written, finish with CONFIRM; otherwise emit SQL to write the candidate. Do not start another EXPLORE.`,
       );
     }
   }

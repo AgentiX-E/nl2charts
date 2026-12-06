@@ -106,3 +106,32 @@ The hint code stays as an opt-in injection seam — it fixes the genuine defect
 that the agent could not see its budget, and it remains available for an A/B on
 a reasoning model — but the default is unchanged and no accuracy gain is
 claimed from it.
+
+## Root-cause fix (round 279): one action per turn
+
+The counter-intuitive A/B result was traced to the hint's own wording, not to
+the model. The prompt declares *"On each turn emit exactly one action"*, but the
+late-step directive asked for two mutually exclusive actions in one breath:
+*"synthesize the candidate with SQL **and** finish with CONFIRM now"*. Faced with
+two instructions, the frozen weak model chose the first (SQL) on both of the
+last two turns — hence `SQL, SQL`, no CONFIRM, and a rewritten candidate (the
+source of the apparent `net +2`). The control arm, which had no such conflict,
+converged `SQL → CONFIRM` normally.
+
+The directive now offers a single conditional action, consistent with the
+protocol:
+
+```
+Steps remaining: 2.
+Only 2 steps left: emit exactly one action now — if the candidate SQL is already
+written, finish with CONFIRM; otherwise emit SQL to write the candidate. Do not
+start another EXPLORE.
+```
+
+This is a contract fix, not a performance claim: the hint remains opt-in and
+off by default, so the shipped loop is unchanged. A red-first test (`explore.test.ts`)
+asserts the late-step prompt never asks for two actions at once and keeps the
+single-action choice; 28/28 green. Whether the corrected wording improves
+convergence is still an **empirical, unmeasured** question — it would take a new
+A/B dispatch on the frozen model, which is deliberately not spent here. No
+leaderboard number or cost figure moved.

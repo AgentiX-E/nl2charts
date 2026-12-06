@@ -297,6 +297,17 @@ describe('budget-aware convergence hint', () => {
     expect(prompt).not.toMatch(/steps? remaining|only \d+ step/i);
   });
 
+  it('keeps the late-step hint within the one-action-per-turn protocol', () => {
+    // Round 277 A/B artifact: asking for SQL *and* CONFIRM in one breath made the
+    // frozen weak model emit SQL twice and never CONFIRM (confirmedPct 0%, 20/20
+    // at the step limit), while the unhinted loop converged SQL->CONFIRM. The hint
+    // must offer a conditional single-action choice, never two actions at once.
+    const prompt = buildExplorationPrompt('q', '', [], 2).toLowerCase();
+    expect(prompt).toContain('exactly one action');
+    expect(prompt).toMatch(/if the candidate sql is already written.*otherwise emit sql/s);
+    expect(prompt).not.toMatch(/synthesize the candidate with sql and finish/s);
+  });
+
   it('leaves the default loop without any budget text', async () => {
     const { provider, prompts } = recordingProvider(['EXPLORE: SELECT 1', 'CONFIRM']);
     const executor = tableExecutor([['1']], ['a']);
