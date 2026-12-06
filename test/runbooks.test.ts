@@ -140,7 +140,9 @@ describe('runbook: version rollback', () => {
         version: string;
       })
       .map((manifest) => ({ name: manifest.name, version: manifest.version }));
-    expect(packages).toHaveLength(8);
+    // The count is the promise, not an incidental fact: a ninth package is a ninth thing to
+    // roll back, and this runbook is where an operator reads that there are nine of them.
+    expect(packages).toHaveLength(9);
     const versions = new Set(packages.map((pkg) => pkg.version));
     expect([...versions]).toHaveLength(1);
     // Releasing `1.0.0` is a promise about the A1-A5 rules. A mixed workspace is
@@ -148,15 +150,15 @@ describe('runbook: version rollback', () => {
     expect([...versions][0]).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
-  it('records the public surface of all eight packages, so a rollback is visible', () => {
+  it('records the public surface of all nine packages, so a rollback is visible', () => {
     const surface = JSON.parse(readFileSync(join(ROOT, 'api-surface.json'), 'utf8')) as {
       packages?: Record<string, unknown>;
     };
     const recorded = surface.packages ?? (surface as unknown as Record<string, unknown>);
     const keys = Object.keys(recorded);
-    // The snapshot also carries subpaths (`core/semantic`), so the check is that
-    // every package is represented, not that the key count is eight.
-    for (const name of ['spec', 'core', 'ai', 'node', 'chart', 'mcp', 'studio', 'devkit']) {
+    // The snapshot also carries subpaths (`core/semantic`, `ai/graph`, `node/graph`), so the
+    // check is that every package is represented, not that the key count is nine.
+    for (const name of ['spec', 'core', 'ai', 'node', 'chart', 'mcp', 'studio', 'devkit', 'openui']) {
       expect(keys, name).toContain(name);
     }
   });

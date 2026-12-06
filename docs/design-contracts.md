@@ -19,9 +19,13 @@ one of three tiers, in descending authority:
 
 Measured outranks Verified outranks Recorded. A capability that cannot reach at
 least one tier is written as a step with a decidable acceptance command, never
-as an accomplished fact. This is why the graph-query and presentation-adapter
-sections below are labelled **blueprint (recorded)**: their POC workspaces are
-not part of this repository, so their numbers are not repeated here as ours.
+as an accomplished fact. Both extension sections below were labelled
+**blueprint (recorded)** while their only evidence came from a POC workspace
+outside this repository. They are now labelled **shipped (measured here)**:
+the code exists in this repository and every number attached to them was
+produced by `pnpm gate:all` on this tree. The blueprint readings are kept where
+they still say something the local measurement does not — a conformance suite
+this repository does not run is still not run.
 
 ## Product definition
 
@@ -48,18 +52,28 @@ T0  contract     spec
 T1  runtime      core      ai        node      chart
 T2  access       mcp       studio
 T3  development  devkit
+T4  leaf         openui
 ```
 
-Eight packages share one version. `spec` depends only on `zod`; `core` depends
+Nine packages share one version. `spec` depends only on `zod`; `core` depends
 only on `spec`; `ai` and `node` depend on `core`; `chart` is a pure function
 library over `spec`; `mcp` and `studio` are entry points; `devkit` is
-test-only. The forbidden edges (`spec → anything`, `core → node/ai/chart`,
-`chart → core/ai/node/mcp`, production → `devkit`, `studio → core`) are enforced
-by `tools/check-layering.mjs`. The current build has 22 closed `series` types,
-22 `MARKS`, 15 `LINT_RULES` and contract version `3.0` — all readable from
-source.
+test-only; `openui` is a leaf that reads `spec`, `core` and `chart` and is read
+by nothing. The forbidden edges (`spec → anything`, `core → node/ai/chart`,
+`chart → core/ai/node/mcp`, production → `devkit`, `studio → core`,
+anything → `openui`) are enforced by `tools/check-layering.mjs`, and the same
+script's self-test mutates a manifest to prove each rule still fires. The
+current build has 22 closed `series` types, 22 `MARKS`, 15 `LINT_RULES` and
+contract version `3.0` — all readable from source.
 
-## Extension contract A — graph-query input side (blueprint, recorded)
+`openui` sits at T4 rather than T2 because it is not an access path into the
+kernel: it is a projection out of it, and a package that imported it would put a
+UI host's vocabulary inside the kernel. The edge is measured, not asserted — the
+layering gate fails the build if any of the eight other manifests gains a
+dependency on it, and the adapter's own contract check fails if the marks it
+groups stop matching the marks `chart` can draw.
+
+## Extension contract A — graph-query input side (shipped, measured here)
 
 Graph query (SPARQL / OWL / Cypher) is an *input-side* extension: it replaces the
 generate-and-execute leg of the pipeline and reuses the same ChartIR compile and
@@ -78,6 +92,23 @@ delegated backend, (D) presentation. A local reference executor is a controlled
 subset, not a full SPARQL 1.1 or openCypher dialect; anything outside the set is
 named-refused, and production execution delegates to a backend that passes the
 authoritative conformance suite.
+
+Where each capability is shipped, in this repository:
+
+| Capability | Module | What it is measured by |
+| --- | --- | --- |
+| CAP-1 generation | `packages/ai/src/graph-generate.ts` (the `ai/graph` subpath) | six Cypher rules and three SPARQL rules, vocabulary drawn only from the schema, a named refusal where no rule applies |
+| CAP-2 connection | `packages/node/src/graph-engines.ts` (the `node/graph` subpath) | Oxigraph 0.5.13 for SPARQL 1.1 and Kuzu 0.11.3 for embedded Cypher, both behind one `Engine`, both `import()`-ed so neither reaches a browser bundle |
+| CAP-3 presentation | `packages/ai/src/graph-ask.ts`, `packages/spec/src/graph.ts` | the answer's kind is read from the observed envelope; `SERIES`/`GRAPH` render an image, the other four kinds a text card |
+| CAP-4 QA | `packages/ai/src/graph-ask.ts` (`createGraphAsk`) and `packages/mcp/src/graph-tools.ts` (`ask_sparql`, `ask_cypher`) | one `ask()`, one answer shape; the tools are listed only for the languages a registered port actually speaks |
+| goldens | `packages/devkit/src/graph-golden.ts` | eight cases with a canonical FNV-1a fingerprint, including two negative controls (an empty result and an out-of-domain question) |
+
+One hundred and seventy tests cover these modules (39 engine, 32 generator, 41
+`ask()`, 24 tool, 21 golden, 11 contract, 2 process-exit), and every graph module
+is at **100% of all four coverage dimensions**. The subpaths exist so a
+deployment that only writes SQL ships neither a parser nor a driver: `spec`
+holds the contract, `node` holds the engines, `ai` holds generation and
+orchestration, and no top-level package was added for graph query at all.
 
 The five-layer pipeline:
 
@@ -98,28 +129,31 @@ table. Rendering is deterministic: global instance ids are normalized and force
 layouts are replaced by a deterministic circular/ polar layout, so the same
 option renders to equal bytes twice.
 
-### Four security gates (contract)
+### Four security gates (contract, and where each one runs)
 
 1. **Boundary allow-list** — only `metric/dimensions/grain/range/filters` are
    accepted; `sql/url/raw/script` and any free-form statement field are refused.
-2. **Lexical guard** — a read-only statement head allow-list, checked before
-   execution. SPARQL write words (`INSERT/DELETE/CLEAR/DROP/CREATE/COPY/MOVE/
+2. **Lexical guard** — `inspectGraphStatement`, a read-only statement head
+   allow-list, checked before execution. SPARQL write words (`INSERT/DELETE/CLEAR/DROP/CREATE/COPY/MOVE/
    ADD/LOAD`) and Cypher write words (`CREATE/MERGE/DELETE/DETACH/SET/REMOVE/
    DROP/CALL/FOREACH`) are refused, not rewritten; repeated statement heads are
    `multiple-statements`. Keywords inside string literals are stripped first.
 3. **Execution constraints** — parameterized queries, a read-only account, a
    row cap and a timeout; backend failures map to a named code.
-4. **Presentation numeric gate** — an AST walk rejects numeric literals inside
-   data-bearing component calls, so the model names data but cannot write it.
+4. **Presentation numeric gate** — `numericPropNames` and `dataLiteralsIn` in
+   `packages/openui/src/numeric-guard.ts` walk an acorn AST and reject numeric
+   literals inside data-bearing component calls, so the model names data but
+   cannot write it.
 
 A lexical guard is not a semantic sandbox. An in-scope but over-privileged query
 is stopped by the boundary gate, the read-only account, the row cap and the
 timeout — never by trusting the guard alone.
 
-## Extension contract B — optional presentation adapter (blueprint, recorded)
+## Extension contract B — optional presentation adapter (shipped, measured here)
 
-An optional presentation adapter (e.g. a generative-UI host projection) is a
-*driven adapter and anti-corruption layer*. It translates the presentation
+`packages/openui` (`@agentix-e/nl2charts-openui`) is the ninth package and this
+adapter: 14 modules, 81 main exports and a `/react` subpath. It is a *driven
+adapter and anti-corruption layer*. It translates the presentation
 port to and from host-protocol component props, tool specs, action specs and
 structured error codes. It does not call a model, touch the DOM, render a
 component, hold UI state or issue IO; the mark decision, the guard, semantic
@@ -131,6 +165,15 @@ core package may depend on the adapter. The adapter's direct dependencies are an
 AST parser plus the three core packages; UI frameworks are optional peers, so a
 non-React host does not install React. This keeps the extension a leaf that
 cannot pull a UI runtime into a SQL-only user's install.
+
+Measured here: the adapter is at 100% of all four coverage dimensions across 185
+tests and 22,925 B gzip over both module formats, of which ~20 KB is acorn. That
+trade is deliberate and priced: a presentation gate that cannot parse cannot
+refuse, and a hand-written tokeniser standing between a model-written program and
+a host's data would be the wrong place to save 20 KB. `markGroupsCoverChart()`
+compares the groups `spec` freezes against the marks `chart` can draw in both
+directions — a mark no group claims and a group claiming a mark nobody draws are
+both failures, and a count alone would let two errors of opposite sign cancel.
 
 ## Verification method
 
@@ -182,11 +225,17 @@ against pointer-chasing BFS). They are production gates, not local claims.
 
 ## Current status and gap
 
-Measured in this repository: eight packages, no graph-query engine or adapter,
-no presentation-adapter package, no local explorer, no A06/A07 harness. The
-POC workspaces described in the blueprint (openui/sparql/cypher labs, explorer,
-bench) are not present here; their digests are **Recorded**, not ours. Shipping
-any extension above therefore requires a reviewed decision to add packages and
-dependencies (notably WASM/native graph engines) and to price the bundle — it is
-not a documentation-only change. See the internal design and progress documents
-for the staged plan and the gap analysis.
+Measured in this repository: nine packages; graph query shipped as subpaths of
+`spec`, `node`, `ai`, `mcp` and `devkit`; the presentation adapter shipped as the
+`openui` leaf. Nine of nine packages pass the four-dimension coverage gate at
+≥95%, the bundle budget gate, the layering gate, the export-drift gate and the
+credential scan (`pnpm gate:all`).
+
+What is still *not* here, and is therefore a gap rather than a claim: a local
+explorer, an A06/A07 harness, and any conformance run against the W3C SPARQL 1.1
+suite, the openCypher TCK, QALD or CypherBench. The engines are embedded
+references over a fixture — measured, reproducible, and a controlled subset of
+the dialects. A leaderboard number for Text2Cypher or Text2Sparql would need a
+delegated backend that passes those suites, which is a separate, priced
+decision. See the internal design and progress documents for the staged plan and
+the gap analysis.

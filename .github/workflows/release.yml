@@ -106,7 +106,7 @@ jobs:
       - name: Publish packages (skip versions already on npm)
         run: |
           set -euo pipefail
-          for pkg in ai chart core devkit mcp node spec studio; do
+          for pkg in ai chart core devkit mcp node openui spec studio; do
             cd "packages/${pkg}"
             PKG_NAME=$(node -p "require('./package.json').name")
             PKG_VER=$(node -p "require('./package.json').version")
@@ -124,7 +124,7 @@ jobs:
             echo "### npm packages"
             echo "| package | version |"
             echo "|---|---|"
-            for pkg in ai chart core devkit mcp node spec studio; do
+            for pkg in ai chart core devkit mcp node openui spec studio; do
               name=$(node -p "require('./packages/${pkg}/package.json').name")
               version=$(node -p "require('./packages/${pkg}/package.json').version")
               echo "| \`${name}\` | ${version} |"

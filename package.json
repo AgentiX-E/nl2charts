@@ -168,6 +168,7 @@
     "@agentix-e/nl2charts-devkit": "workspace:*",
     "@agentix-e/nl2charts-mcp": "workspace:*",
     "@agentix-e/nl2charts-node": "workspace:*",
+    "@agentix-e/nl2charts-openui": "workspace:*",
     "@agentix-e/nl2charts-spec": "workspace:*",
     "@agentix-e/nl2charts-studio": "workspace:*",
     "@duckdb/node-api": "1.5.6-r.1",

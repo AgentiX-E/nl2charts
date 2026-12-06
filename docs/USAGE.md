@@ -15,16 +15,17 @@
 6. [Candidate selection: DPC and APEX](#6-candidate-selection-dpc-and-apex)
 7. [Semantic layer and metrics](#7-semantic-layer-and-metrics)
 8. [Connectors](#8-connectors)
-9. [Configuration reference](#9-configuration-reference)
-10. [MCP, validation and contract tests](#10-mcp-validation-and-contract-tests)
-11. [Troubleshooting](#11-troubleshooting)
-12. [Further reading](#12-further-reading)
+9. [Graph queries: SPARQL and Cypher](#9-graph-queries-sparql-and-cypher)
+10. [Configuration reference](#10-configuration-reference)
+11. [MCP, validation and contract tests](#11-mcp-validation-and-contract-tests)
+12. [Troubleshooting](#12-troubleshooting)
+13. [Further reading](#13-further-reading)
 
 ---
 
 ## 1. Overview
 
-nl2charts is eight small packages with one rule: **the runtime does not need a model**.
+nl2charts is nine small packages with one rule: **the runtime does not need a model**.
 `core` executes SQL behind a lexical guard and returns canonical rows; `chart` profiles
 those rows and compiles them to a chart. Only if you want questions answered in natural
 language do you install `ai`, and you bring your own provider — nl2charts names no LLM
@@ -220,7 +221,65 @@ Model documents can be checked before deployment with
 keeps credentials out of logs, and `requiresWrite` flags connectors that can mutate.
 See [guide 12](guide/12-connectors.md).
 
-## 9. Configuration reference
+## 9. Graph queries: SPARQL and Cypher
+
+A graph question is answered by the same shape of answer as a SQL question: text, and an
+image when the rows are a series or a graph. Nothing new has to be learned to read one.
+
+```ts
+import { createCypherEngine, createSparqlEngine, cypherSchemaOf, envelopeOf, ontologySchemaOf } from '@agentix-e/nl2charts-node/graph';
+import { createGraphAsk } from '@agentix-e/nl2charts-ai/graph';
+
+const fixture = {
+  nodes: [
+    { id: 'bj', labels: ['City'], props: { name: 'Beijing', population: 2154, area: 16410 } },
+    { id: 'sh', labels: ['City'], props: { name: 'Shanghai', population: 2487, area: 6340 } },
+  ],
+  edges: [{ from: 'bj', to: 'sh', type: 'NEAR', props: { km: 1067 } }],
+};
+
+const cities = await createCypherEngine(fixture);
+
+const triples = await createSparqlEngine({
+  data: ['<http://ex/bj> <http://ex/population> "2154"^^<http://www.w3.org/2001/XMLSchema#integer> .'],
+});
+
+const ask = createGraphAsk({
+  ports: [
+    { name: 'cities', schema: cypherSchemaOf(fixture), cypher: async (q) => envelopeOf(await cities.run(q)) },
+    { name: 'rdf', schema: ontologySchemaOf(['http://ex/population']), sparql: async (q) => envelopeOf(await triples.run(q)) },
+  ],
+  maxRows: 200,
+});
+
+const answer = await ask.ask('list city name, population and area');
+// { status: 'OK', kind: 'TABLE', text: 'Table of 2 rows and 3 columns: name, population, area.', evidence: {...} }
+```
+
+Four things are worth knowing before you deploy this:
+
+1. **The schema is the vocabulary.** Generation reads `GraphSchema` / `OntologySchema` and
+   nothing else. A question naming a class or property the schema does not declare is
+   refused with `NL2C_E_UNSUPPORTED_QUESTION`; it is never mapped onto the nearest predicate,
+   because that turns a question about dragons into a correct-looking count of cities.
+2. **The kind comes from the result, not from the plan.** The generator declares an expected
+   kind for its own bookkeeping, and the classifier then reads the observed envelope. A plan
+   whose declaration disagrees with the observation is a defect in the plan — the golden set
+   treats it as a failure rather than a preference.
+3. **Nothing is rewritten.** `inspectGraphStatement` refuses a write statement, an empty one,
+   a multi-statement string or an unclassifiable head, and names the reason. It is a gate, not
+   a sandbox: pair it with a read-only account, a row cap and a timeout.
+4. **Servers, not imports, choose the tools.** `ask_sparql` and `ask_cypher` are listed by the
+   MCP server only for the languages a registered port actually speaks, so a deployment with
+   no Cypher engine does not advertise one.
+
+The engines are embedded references over a fixture: Oxigraph for SPARQL 1.1 and Kuzu for
+Cypher, both loaded with `import()` so neither reaches a browser bundle or a SQL-only
+install. They are a controlled subset of the dialects, not a conformance claim; anything
+outside the subset is a named refusal. See `docs/design-contracts.md` for the capability
+boundaries and `packages/devkit/src/graph-golden.ts` for the cases a deployment can replay.
+
+## 10. Configuration reference
 
 | Option | Where | Default | Meaning |
 |---|---|---|---|
@@ -235,14 +294,14 @@ See [guide 12](guide/12-connectors.md).
 
 `limit` and `signal` can be passed per `runner.sql(text, { limit, signal })` call.
 
-## 10. MCP, validation and contract tests
+## 11. MCP, validation and contract tests
 
 - **MCP**: `attachStreams(server, input, write)` exposes tools that speak metrics over stdio.
 - **Validation**: `validateModel(model)` returns `Diagnostic[]` for a model document.
 - **Contract tests**: `runContractSuite(runner, cases)` from `devkit` runs golden cases
   against any runner.
 
-## 11. Troubleshooting
+## 12. Troubleshooting
 
 ### `NL2C_E_GUARD_REJECTED`
 The statement was banned by the guard before execution. Fix the **statement** (remove the
@@ -266,7 +325,7 @@ Repeated arms on this corpus move by up to ±6.2pp. Read paired, within-run diff
 and the resolution stated in [benchmarks.md](benchmarks.md) before attributing a delta
 to a mechanism.
 
-## 12. Further reading
+## 13. Further reading
 
 - [Concepts](guide/01-concepts.md) · [Installation](guide/02-installation.md) ·
   [Production checklist](guide/07-production.md) · [Architecture](architecture.md)

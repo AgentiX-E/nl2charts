@@ -7,13 +7,16 @@ T0  contract     spec
 T1  runtime      core      ai        node      chart
 T2  access       mcp       studio
 T3  development  devkit
+T4  leaf         openui
 ```
 
 `spec` holds types and schemas and depends on nothing. `core` holds execution
 and depends only on `spec`. `ai` holds the model layer and depends on `core`.
 `node` holds native bindings and depends on `core`. `chart` is a pure function
 library over `spec`. `mcp` and `studio` are entry points. `devkit` is the only
-package that may be used exclusively by tests.
+package that may be used exclusively by tests. `openui` is a leaf: it reads
+`spec`, `core` and `chart` to project them onto a generative-UI host protocol,
+and nothing reads it back.
 
 ## Dependency rules (enforced)
 
@@ -36,6 +39,7 @@ Forbidden, and checked in CI by `tools/check-layering.mjs`:
 | `spec → anything` | the contract must be the bottom of the graph |
 | production → `devkit` | test utilities must not ship |
 | `studio → core` | the admin UI must talk over HTTP, not import a runtime |
+| anything → `openui` | a kernel package that imported the presentation adapter would carry a UI host's vocabulary — the one edge the whole separation exists to prevent |
 
 ## The browser/Node split
 
@@ -153,6 +157,54 @@ and an empty result cannot report its columns. That is why the external benchmar
 executes statements through the reference driver (Python's `sqlite3`) rather than
 through this adapter — the judge must compare tuples, and a judge that silently
 loses a column would be measuring its own bug.
+
+## Graph query
+
+SPARQL and Cypher are a second *kind* of statement, not a second pipeline. The
+same `Engine` shape executes them, so the guard, the row cap, the timeout, the
+classifier and the renderer above them never learn which dialect produced a row.
+
+```
+spec/graph          GraphSchema | OntologySchema | Plan | ResultEnvelope | GraphAnswer
+node/graph          createSparqlEngine (Oxigraph 0.5.13)   createCypherEngine (Kuzu 0.11.3)
+ai/graph            generateSparqlPlan | generateCypherPlan → ask()
+mcp                 ask_sparql | ask_cypher
+devkit              GRAPH_GOLDEN_CASES + runGraphGolden
+```
+
+Each piece is a subpath, not a package, and the drivers are `import()`-ed: a
+deployment that only writes SQL pays for neither an RDF store nor a graph
+database, and neither reaches a browser bundle.
+
+Generation is schema-driven and has no vocabulary of its own. A question naming a
+class, a relationship or a property that the schema does not declare is refused
+(`NL2C_E_UNSUPPORTED_QUESTION`) rather than mapped onto the nearest predicate the
+schema happens to have — a fallback to "the first predicate" turns *how many
+dragons* into a count of cities, which is a wrong answer wearing a right answer's
+clothes.
+
+Classification reads the *observed* envelope, never the generator's declared
+kind. This is why the generator's declarations are constrained: a two-column
+result is a `SERIES` by observation, so a rule that emits `name` plus one measure
+must declare `SERIES`, and a `TABLE` needs a third column. The golden set caught
+both a Cypher rule and a SPARQL rule declaring `TABLE` for two-column results;
+the fix was in the rules, not in the classifier, because the classifier was right.
+
+Three runtime facts are load-bearing and were found by running the engines rather
+than by reading their documentation:
+
+| Fact | What it costs if assumed otherwise |
+| --- | --- |
+| Oxigraph frees with `store.free()`, not `close()`, and its type definition omits it | a store that is never freed keeps a WASM heap per engine |
+| Kuzu's `getAll()` is async; a synchronous read returns no rows | every query would look empty |
+| A Kuzu `REL TABLE` has no `id` column | writing one during fixture load fails every edge insert |
+| Every Kuzu `QueryResult` is a native handle and must be `close()`d | **the process dies with SIGSEGV at exit** — after every test has passed |
+
+The last one is the reason `test/graph-engine-exit.test.ts` exists. It runs a
+fixture in its own process and asserts the exit code, because an unreleased
+result set is invisible to an assertion: the run passes, then the process exits
+139. It was found at 15/15 reproduction, and the guard is mutation-checked —
+removing one `close()` makes both of its tests fail with `SIGSEGV`.
 
 ## Evaluation
 

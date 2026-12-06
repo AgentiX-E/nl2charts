@@ -1,0 +1,80 @@
+/**
+ * The presentation contract, pinned to the package that owns it.
+ *
+ * `spec` freezes the port (`MARK_GROUPS`, `PRESENT_CONTRACT`), and `chart` owns the marks it
+ * can draw (`MARKS`, `SERIES_TYPES`). This module does not restate either: it re-exports the
+ * frozen values and adds the two readings a host wants — does the chart package still draw
+ * exactly the marks the contract groups, and is the contract the same bytes it was when the
+ * host was built. A hand-written second copy of the mark groups is the drift this module exists
+ * to make impossible.
+ *
+ * `coreImportGraphHash` closes the other half of the claim: an optional presentation adapter may
+ * be added without changing the core's dependency graph. It is a pure function over edges the
+ * caller reads, because a package that reads its siblings' source has a build-order dependency
+ * that a published package cannot have.
+ */
+import { MARKS } from '@agentix-e/nl2charts-chart';
+import { MARK_GROUPS, PRESENT_CONTRACT } from '@agentix-e/nl2charts-spec/present';
+
+export { MARK_GROUPS, PRESENT_CONTRACT };
+
+function fnv1a(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+/**
+ * A fingerprint of the frozen contract.
+ *
+ * Over the *values*, in a fixed field order, so moving a key in the source does not change the
+ * hash and changing a value does. A host that records this hash can tell a contract change from
+ * a rebuild.
+ */
+export function presentContractHash(): string {
+  const canonical = [
+    Object.keys(PRESENT_CONTRACT).sort().join(','),
+    Object.keys(MARK_GROUPS).sort().join(','),
+    Object.values(MARK_GROUPS)
+      .map((marks) => [...marks].sort().join('+'))
+      .join('|'),
+  ].join('\u0000');
+  return fnv1a(canonical);
+}
+
+/**
+ * Whether the contract's groups cover exactly the marks the chart package can draw.
+ *
+ * Both directions matter: a mark in `MARKS` that no group claims is unclassifiable, and a mark in
+ * a group that `MARKS` does not contain is a group naming something no renderer draws. A set
+ * comparison, not a length comparison — two errors of opposite sign would cancel in a count.
+ */
+export function markGroupsCoverChart(
+  groups: Readonly<Record<string, readonly string[]>> = MARK_GROUPS,
+  marks: readonly string[] = Object.keys(MARKS),
+): boolean {
+  const grouped = new Set<string>(Object.values(groups).flat());
+  // Both directions, and the count is how the second one is caught: a group naming a mark the
+  // renderer does not draw is the same defect as a mark no group claims, and `every` alone would
+  // wave it through.
+  if (grouped.size !== marks.length) return false;
+  return marks.every((mark) => grouped.has(mark));
+}
+
+/**
+ * A fingerprint of the core's internal import edges.
+ *
+ * The caller supplies the edges because only the caller can read them; this function owns the
+ * definition of the hash, so two harnesses cannot disagree about what "unchanged" means. Sorted,
+ * so the same edge set listed in two orders is the same graph.
+ */
+export function coreImportGraphHash(edges: readonly (readonly [string, string])[]): string {
+  const canonical = edges
+    .map(([from, to]) => `${from}>${to}`)
+    .sort()
+    .join('\n');
+  return fnv1a(canonical);
+}
