@@ -421,9 +421,57 @@ refusal with `NL2C_E_INVALID_INPUT`, not a guess. A provider that cannot be reac
 
 **The prompt is the schema, spelled the way the tables are.** `schemaDdl` quotes every name with
 the same `quoteCypherIdentifier` the fixture loader uses, and lists on each table only the columns
-that table has — `SchemaProperty.labels` is what makes that possible. A prompt that claimed `Post`
-had a `firstName` would produce a query about a column that does not exist, and the engine's answer
-would be a binder error about the table rather than about the prompt that misled it.
+that table has — `SchemaProperty.labels` is what makes that possible. A prompt that claimed
+`Post` had a `firstName` would produce a query about a column that does not exist, and the engine's
+answer would be a binder error about the table rather than about the prompt that misled it.
+
+### 9.3 The same measurement in SPARQL
+
+`--suite sparql` reads twenty questions of the QALD idiom over a DBpedia-shaped fixture. What it is
+not is QALD-9: that set's gold queries are written against a live endpoint holding DBpedia, so they
+cannot be *executed* here, and execution agreement — the only measure this project trusts — is a
+property of a query *and* the data it runs on. The question forms are the published set's; the
+knowledge base is sixteen films.
+
+The first reading was **rules 1/20 · rules-llm 4/20 · llm 3/20**, and the case list said what the
+score could not: nine of the twenty refusals read *"the query ran and returned no rows"*, including
+all five questions that name a film. The prompt carried nine predicate IRIs and no individuals, so
+`<http://ex/film_Inception>` was not knowable from it — and an IRI alone would not have been enough
+either, because `film_Inception` does not say "Inception" to anyone. A name is not derivable from
+the identifier it was assigned.
+
+`OntologySchema` now carries `OntologyEntity { iri, label }`, `schemaDdl` writes them after the
+predicates, and the benchmark records the statement behind a refusal rather than only its message.
+Two dispatches later, the same corpus and the same endpoint:
+
+| prompt | rules | rules-llm | llm | prompt + completion (llm) |
+|---|---|---|---|---|
+| predicates only | 1/20 | 4/20 | 3/20 | 4,012 + 1,107 |
+| predicates and individuals | 1/20 | 10/20 | 14/20 | 24,712 + 1,077 |
+| individuals, compared by identity | 1/20 | 13/20 | 19/20 | 24,712 + 1,076 |
+
+The second row costs six times the prompt tokens of the first and moves the arm by eleven
+questions, which is the argument for paying for vocabulary in a prompt rather than hoping the model
+infers it. The prompt tokens are identical to the digit across the last two rows, because the prompt
+is a function of the fixture; only the completion moves.
+
+**The third row is a fix to the instrument, not to the pipeline.** Five of the six misses in the
+middle row returned exactly as many rows as the human query — seven films, four actors, one actor,
+two directors, three films — and each was the same answer spelled differently: the model projected
+`?film`, the human projected the film's name. Scored as a multiset of cells that is a disagreement;
+as an answer to "which films" it is the same seven films. The comparison now resolves a cell through
+the vocabulary the schema declares, so an individual compares by what it names. A different
+individual still fails, and with no vocabulary to expand the strict comparison is what remains.
+
+**What the rule arm's 1/20 means.** Three rules, all of them a single pattern `?s <predicate> ?o`
+with no constant, so a question that names a film is answered with every triple the predicate holds
+— and one of those answers happens to be a "yes" a constant "yes" would also have earned. It is the
+Cypher arm's pathology in a language with half the rules.
+
+**The one remaining miss is a gap in the fixture, not in the generator.** *"How many films are in
+the knowledge base?"* is answered 60 — every named individual — because the ontology has no class
+assertions and so cannot express "film"; the human query reaches for `releaseYear` as a proxy and
+gets 16. A class is the next thing the fixture needs.
 
 ## 10. Presenting charts in a host
 

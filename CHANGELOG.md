@@ -85,6 +85,55 @@ gzip (budget 124,600 → 130,000), `node` 29,510 → **29,727** B (budget 29,600
 unchanged at 10,550 (10,700). API surface 809 → **818** symbols. The arm readings above
 are from run [47696379335](https://github.com/AgentiX-E/nl2charts/actions/runs/47696379335).
 
+### Measured (round 291) — Text2Sparql, and the three reasons its first number was wrong
+
+The board had one face. `eval/graph/run.ts` takes `--suite cypher|sparql` now, and the SPARQL suite
+is twenty questions in the QALD idiom over a DBpedia-shaped fixture the repository carries — not
+QALD-9, whose gold queries are written against an endpoint holding DBpedia and therefore cannot be
+executed here.
+
+The first dispatch read **rules 1/20 · rules-llm 4/20 · llm 3/20**, and three defects came out of
+the case list rather than out of the score:
+
+- **The prompt carried predicates and no individuals.** Nine of twenty refusals read "the query ran
+  and returned no rows", including all five that name a film: `<http://ex/film_Inception>` was in no
+  prompt, and `film_Inception` does not say "Inception" to a reader either. `OntologySchema` gained
+  `OntologyEntity { iri, label }` (it had documented "classes, predicates and entities" and carried
+  none), `schemaDdl` writes the individuals after the predicates, and `ontologySchemaOf` takes them
+  as a third argument — absent rather than empty when a store declares none, because an empty list
+  is a claim that the store holds no individuals.
+- **A refused case recorded no statement.** `ask()` had been passing `query` on every refusal path;
+  the runner dropped it, so the only way to learn what the model wrote was to buy the run again.
+- **The comparison scored identity as spelling.** Five multi-hop answers returned exactly as many
+  rows as the human query — the same seven films, the same four actors — because the model projected
+  `?film` and the human projected the film's name. The comparison now resolves a cell through the
+  schema's vocabulary, so an individual compares by what it names; a different individual still
+  fails, and with no vocabulary the strict comparison remains.
+
+**Text2Sparql reading** (twenty questions, DeepSeek `deepseek-chat`, same corpus and endpoint
+throughout):
+
+| prompt | rules | rules-llm | llm | prompt + completion (llm) |
+|---|---|---|---|---|
+| predicates only | 1/20 | 4/20 | 3/20 | 4,012 + 1,107 |
+| predicates and individuals | 1/20 | 10/20 | 14/20 | 24,712 + 1,077 |
+| individuals, compared by identity | 1/20 | 13/20 | **19/20** | 24,712 + 1,076 |
+
+The rule arm does not move, and should not: it never reads the delegate's vocabulary. Its one pass
+is a yes/no coincidence a constant "yes" would also have earned, which is the Cypher arm's pathology
+in a language with three rules instead of six. The one remaining `llm` miss is
+*"How many films are in the knowledge base?"* — answered 60 (every named individual) against the
+human's 16, because the ontology has no class assertions and so cannot express "film"; the human
+query reaches for `releaseYear` as a proxy. That is a gap in the fixture, recorded rather than
+smoothed. Run [47703839655](https://github.com/AgentiX-E/nl2charts/actions/runs/47703839655).
+
+**Measured:** **9,389 tests pass with 0 skipped** (322 files, real PostgreSQL 16 and MariaDB 10.11);
+global **99.9 / 98.26 / 99.87 / 99.9** statements / branches / functions / lines over 12,163
+statements; 9/9 packages at or above 95% on all four dimensions; eval coverage 174/174 files at
+target; `gate:all` exit 0. Bundle: `node` 29,727 → **29,967** B gzip (budget 29,800 → 30,100), `ai`
+unchanged at 129,575 (130,000), `spec` unchanged at 10,550 (10,700). API surface 818 → **819**
+(`OntologyEntity`).
+
 ### Fixed (round 289) — a schema word is data: six ways the fixture and the generator wrote the caller's vocabulary as syntax
 
 One probe produced all six. A fixture node with a property called `order` made Kuzu answer
