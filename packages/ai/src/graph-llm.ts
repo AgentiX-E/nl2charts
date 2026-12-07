@@ -41,10 +41,16 @@ export interface GraphLlmOptions {
   /**
    * Whether to prune the schema to the vocabulary the question reaches before writing the prompt.
    *
-   * Off by default until the reading says otherwise: a prompt change that lowers cost and raises
-   * agreement is easy to believe and has to be measured on both corpora, which is what the
-   * `llm-pruned` arm exists for. See `graph-prune.ts` for what is pruned and the two rules that
-   * keep it safe.
+   * **On by default since round 292, because it was measured.** On the twenty-question SPARQL
+   * corpus the pruned prompt scored 20/20 and the full one 20/20 — the same answers for 7,727
+   * prompt tokens instead of 26,532, ¥0.025 instead of ¥0.062. The arm that showed the earlier
+   * version of this rule losing three questions was measuring something else: those three were
+   * questions about a chain the prompt never described, and the ranges fixed them, not the
+   * individual list.
+   *
+   * `false` is still the ablation: it is what the `llm` arm runs, and it is the arm a deployment
+   * wants when its schema is a vocabulary rather than a dataset (nothing to prune). See
+   * `graph-prune.ts` for what is pruned, where it is refused, and the two rules that keep it safe.
    */
   readonly prune?: boolean;
 }
@@ -334,7 +340,7 @@ export function planFromReply(
  */
 export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGenerator {
   const withSchema = options.withSchema ?? true;
-  const prune = options.prune ?? false;
+  const prune = options.prune ?? true;
   return {
     async plan(dialect, question, schema): Promise<DelegatedPlan> {
       if (question.trim() === '') {

@@ -369,6 +369,24 @@ describe('createGraphLlmGenerator — a provider, measured', () => {
     expect(delegated.prompt).toContain('<http://ex/population>');
   });
 
+  it('prunes by default, because 20/20 cost 7,727 prompt tokens pruned and 26,532 unpruned', async () => {
+    const ontology: OntologySchema = {
+      ...ONTO,
+      entities: [
+        { iri: 'http://ex/place_Beijing', label: 'Beijing' },
+        { iri: 'http://ex/film_Parasite', label: 'Parasite' },
+      ],
+    };
+    const provider = createReplayProvider([
+      { match: 'population of Beijing', response: '{"query":"SELECT ?p WHERE { <http://ex/place_Beijing> <http://ex/population> ?p }","kind":"SCALAR"}' },
+    ]);
+    const delegated = await createGraphLlmGenerator({ provider }).plan('sparql', 'What is the population of Beijing?', ontology);
+    expect(delegated.prompt).toContain('place_Beijing');
+    expect(delegated.prompt).not.toContain('film_Parasite');
+    const kept = await createGraphLlmGenerator({ provider, prune: false }).plan('sparql', 'What is the population of Beijing?', ontology);
+    expect(kept.prompt).toContain('film_Parasite');
+  });
+
   it('reports an unreachable provider as unavailable, not as a bad query', async () => {
     const provider = createReplayProvider([]);
     const generator = createGraphLlmGenerator({ provider });

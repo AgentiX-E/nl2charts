@@ -261,8 +261,15 @@ function localName(iri: string): string {
   return iri.startsWith(EX) ? iri.slice(EX.length) : iri;
 }
 
+/** Every predicate the schema declares, with the classes it runs between. */
+function addOnce(into: Map<string, Set<string>>, key: string, value: string): void {
+  const seen = into.get(key);
+  if (seen === undefined) into.set(key, new Set([value]));
+  else seen.add(value);
+}
+
 /**
- * The predicates with the classes they run between, read off the triples that were just built.
+ * The predicates with the classes they run between, read off a set of N-Triples.
  *
  * A predicate name does not say what it connects, and the reading of the twenty questions showed
  * what that costs: asked which films were directed by people born in the United Kingdom, the model
@@ -272,25 +279,31 @@ function localName(iri: string): string {
  *
  * Derived rather than declared, because a hand-written range table is a second copy of the data
  * and the two drift: `birthPlace` would still claim `City` after a person was added in a village.
- * The class of each individual comes from the `rdf:type` triple the fixture already writes, so the
- * ranges cannot disagree with the triples they describe.
+ * The class of each individual comes from its `rdf:type` triple, so the ranges cannot disagree
+ * with the triples they describe. A line the pattern does not match is skipped rather than
+ * guessed at: this reads a store, and a store may hold a form this function does not know.
+ *
+ * Exported because it is the whole of the derivation and a test can hand it three lines that the
+ * fixture happens not to contain — an untyped subject, a literal, an IRI — where a fixture-driven
+ * test can only ever exercise the shapes the fixture uses.
  */
-function buildPredicateSchema(): readonly OntologyPredicate[] {
+export function predicateSchemaOf(triples: readonly string[]): readonly OntologyPredicate[] {
   const classOf = new Map<string, string>();
-  for (const line of SPARQL_FIXTURE) {
+  for (const line of triples) {
     const match = TRIPLE.exec(line);
-    if (match?.[2] === RDF_TYPE && match[3] !== undefined) classOf.set(match[1] as string, localName(match[3]));
+    if (match !== null && match[2] === RDF_TYPE) classOf.set(match[1] as string, localName(match[3] as string));
   }
   const from = new Map<string, Set<string>>();
   const to = new Map<string, Set<string>>();
-  for (const line of SPARQL_FIXTURE) {
+  for (const line of triples) {
     const match = TRIPLE.exec(line);
     if (match === null || match[2] === RDF_TYPE) continue;
     const predicate = localName(match[2] as string);
+    // An untyped subject still declares that the predicate is used; it just cannot say by what.
     const subjectClass = classOf.get(match[1] as string);
-    if (subjectClass !== undefined) (from.get(predicate) ?? from.set(predicate, new Set()).get(predicate))?.add(subjectClass);
+    if (subjectClass !== undefined) addOnce(from, predicate, subjectClass);
     const objectClass = match[3] === undefined ? undefined : classOf.get(match[3]);
-    if (objectClass !== undefined) (to.get(predicate) ?? to.set(predicate, new Set()).get(predicate))?.add(objectClass);
+    if (objectClass !== undefined) addOnce(to, predicate, objectClass);
   }
   return SPARQL_PREDICATES.map((predicate) => ({
     name: `${EX}${predicate}`,
@@ -300,4 +313,4 @@ function buildPredicateSchema(): readonly OntologyPredicate[] {
   }));
 }
 
-export const SPARQL_PREDICATE_SCHEMA: readonly OntologyPredicate[] = buildPredicateSchema();
+export const SPARQL_PREDICATE_SCHEMA: readonly OntologyPredicate[] = predicateSchemaOf(SPARQL_FIXTURE);

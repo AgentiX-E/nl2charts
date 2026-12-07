@@ -22,6 +22,7 @@ import {
   SPARQL_FIXTURE,
   SPARQL_PREDICATE_IRIS,
   SPARQL_PREDICATE_SCHEMA,
+  predicateSchemaOf,
 } from '../eval/graph/sparql-fixture.js';
 import { openSuite, parseArmArgs, resolverOf, runArm } from '../eval/graph/run.js';
 
@@ -89,6 +90,34 @@ describe('the SPARQL corpus is a corpus', () => {
     expect(byName.get(`${EX}population`)?.numeric).toBe(true);
     // Every predicate the ontology declares is derived from at least one triple.
     for (const predicate of SPARQL_PREDICATE_SCHEMA) expect(predicate.from?.length ?? 0).toBeGreaterThan(0);
+  });
+
+  it('reads a range off any triple set, including the shapes the fixture does not contain', () => {
+    const typed = `<${EX}f1> <${RDF_TYPE}> <${EX}Film> .`;
+    const untyped = `<${EX}u1> <${EX}name> "Unknown"@en .`;
+    const literal = `<${EX}f1> <${EX}releaseYear> "2010"^^<http://www.w3.org/2001/XMLSchema#integer> .`;
+    const iriObject = `<${EX}f1> <${EX}director> <${EX}p1> .`;
+    const person = `<${EX}p1> <${RDF_TYPE}> <${EX}Person> .`;
+    const malformed = 'this is not a triple';
+    const schema = predicateSchemaOf([typed, person, untyped, literal, iriObject, malformed]);
+    const byName = new Map(schema.map((predicate) => [predicate.name, predicate]));
+    // An IRI object names its class; a literal one names none, and the predicate's own `to` stays
+    // absent rather than naming a class the store does not have.
+    expect(byName.get(`${EX}director`)?.to).toEqual(['Person']);
+    expect(byName.get(`${EX}releaseYear`)?.to).toBeUndefined();
+    expect(byName.get(`${EX}releaseYear`)?.from).toEqual(['Film']);
+    // An untyped subject still declares the predicate, and says nothing about what it is on.
+    expect(byName.get(`${EX}name`)).toEqual({ name: `${EX}name`, numeric: false });
+    // A line this reader does not understand is skipped, not guessed at.
+    expect(byName.get(`${EX}birthPlace`)).toEqual({ name: `${EX}birthPlace`, numeric: false });
+    // A class outside this fixture's namespace keeps its full IRI: a local name is a shorthand for
+    // one namespace, and shortening another one's would be a range pointing at nothing.
+    const foreign = predicateSchemaOf([
+      `<${EX}f1> <${RDF_TYPE}> <http://other/Film> .`,
+      `<${EX}f1> <${EX}director> <${EX}p1> .`,
+      `<${EX}p1> <${RDF_TYPE}> <http://other/Person> .`,
+    ]);
+    expect(foreign.find((predicate) => predicate.name === `${EX}director`)?.to).toEqual(['http://other/Person']);
   });
 
   it('counts a class through the assertion, not through a proxy column', async () => {
