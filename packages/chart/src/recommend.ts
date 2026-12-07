@@ -1352,8 +1352,8 @@ export type Fold = 'count' | 'sum' | 'mean';
  * `distribution`, `proportion` and `share` are counts because the product has no normalisation step
  * behind them: the whole being shared out is the row set, and a pie of shares draws one slice per
  * group whose size is how many rows the group holds. They were priced on both splits of nvBench 2.0
- * before they were added — 170 dev questions carry one of the three, and folding them as sums instead
- * lost 63 of them.
+ * before they were added: answering them as sums gained 4 more dev questions than counting did and
+ * lost 15, which is the measurement that made them counts.
  */
 const COUNT_WORDS: readonly RegExp[] = [
   /\bnumber of\b/i,
