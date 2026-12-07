@@ -130,6 +130,24 @@ describe('repairCypherArrows — an arrow the store cannot have is a typo, not a
     expect(repairCypherArrows(query, SCHEMA)).toBeUndefined();
   });
 
+  it('reads a literal with an escaped quote, and still repairs the pattern after it', () => {
+    // The mask has to know that `\'` does not end the literal, or the rest of the string would be
+    // read as syntax. This is the one path through the scanner a query without an escape never takes.
+    const query =
+      "MATCH (p:Person)-[:commentHasCreator]->(c:Comment) WHERE c.body = 'it\\'s fine' RETURN c.pid";
+    const repaired = repairCypherArrows(query, SCHEMA);
+    expect(repaired?.query).toBe(
+      "MATCH (c:Comment)-[:commentHasCreator]->(p:Person) WHERE c.body = 'it\\'s fine' RETURN c.pid",
+    );
+  });
+
+  it('leaves a node with an empty label alone, which is what an unreadable segment looks like', () => {
+    // The pattern cannot produce one, but the defaults that keep the six-way guard out of the code
+    // let an empty string through, and the label comparison is what refuses it. If this ever
+    // started flipping, an empty label would be read as a match for a real one.
+    expect(repairCypherArrows('MATCH ()-[:commentHasCreator]->(c:Comment) RETURN 1', SCHEMA)).toBeUndefined();
+  });
+
   it('is idempotent: a repaired query has nothing left to repair', () => {
     const once = repairCypherArrows('MATCH (p:Person)-[:commentHasCreator]->(c:Comment) RETURN c.pid', SCHEMA);
     expect(once).toBeDefined();

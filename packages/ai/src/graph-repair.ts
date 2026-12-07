@@ -99,9 +99,9 @@ function maskLiterals(statement: string): string {
   return out;
 }
 
-/** The ends a type declares, or every end when the type is unknown. */
-function endsOf(schema: GraphSchema, type: string): readonly RelationshipEnd[] {
-  return (schema.relationshipEnds ?? []).filter((end) => end.type === type);
+/** The ends a type declares. The caller has already established that the list exists. */
+function endsOf(declared: readonly RelationshipEnd[], type: string): readonly RelationshipEnd[] {
+  return declared.filter((end) => end.type === type);
 }
 
 /**
@@ -115,22 +115,19 @@ export function repairCypherArrows(
   query: string,
   schema: GraphSchema,
 ): { query: string; flipped: readonly string[] } | undefined {
-  if (schema.relationshipEnds === undefined || schema.relationshipEnds.length === 0) return undefined;
+  // Read once, and from here on it is a list: the loop below asks it a question per segment, and a
+  // second `?? []` would be a branch that can never run.
+  const declared = schema.relationshipEnds;
+  if (declared === undefined || declared.length === 0) return undefined;
   const masked = maskLiterals(query);
   const edits: { start: number; end: number; text: string }[] = [];
   const flipped: string[] = [];
   for (const match of masked.matchAll(SEGMENT)) {
-    const [whole, leftNode, leftConnector, typeText, rightConnector, rightNode] = match;
-    if (
-      whole === undefined ||
-      leftNode === undefined ||
-      leftConnector === undefined ||
-      typeText === undefined ||
-      rightConnector === undefined ||
-      rightNode === undefined
-    ) {
-      continue;
-    }
+    // Defaults rather than a six-way `=== undefined` guard: the six groups all participate in every
+    // match this pattern can produce, so a guard would be six branches no test could ever take. An
+    // empty node text matches no label in the schema and is refused by the label comparison below,
+    // which is a branch that does run.
+    const [whole = '', leftNode = '', leftConnector = '', typeText = '', rightConnector = '', rightNode = ''] = match;
     const pointsRight = rightConnector === '->';
     const pointsLeft = leftConnector === '<-';
     // Undirected already matches either side; both arrows at once is not a Cypher pattern.
@@ -138,17 +135,18 @@ export function repairCypherArrows(
     const type = typeOf(typeText);
     const left = labelOf(leftNode);
     const right = labelOf(rightNode);
-    const ends = endsOf(schema, type);
+    const ends = endsOf(declared, type);
     if (ends.length === 0) continue;
     // Which way the arrow points, as a (from, to) pair of labels.
     const from = pointsRight ? left : right;
     const to = pointsRight ? right : left;
     if (ends.some((end) => end.from === from && end.to === to)) continue;
-    // The reverse has to be declared, and only the reverse: when both are, the arrow was a choice.
-    const reverseDeclared = ends.some((end) => end.from === to && end.to === from);
-    const forwardDeclared = ends.some((end) => end.from === from && end.to === to);
-    if (!reverseDeclared || forwardDeclared) continue;
-    const start = match.index ?? 0;
+    // The forward direction is already known not to be declared — the line above returned when it
+    // was, which is also what makes a type declared in both directions untouchable. So only the
+    // reverse is left to check, and a second `forwardDeclared` flag here would be a branch that can
+    // never be true.
+    if (!ends.some((end) => end.from === to && end.to === from)) continue;
+    const start = match.index;
     edits.push({
       start,
       end: start + whole.length,

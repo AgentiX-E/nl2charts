@@ -111,12 +111,23 @@ export interface GraphLlmOptions {
   /** Defaults to `'unstated'`. See `Projection`. */
   readonly projection?: Projection;
   /**
-   * Whether a plan's arrows are checked against the ends the schema declares. Defaults to `'none'`.
+   * Whether a plan's arrows are checked against the ends the schema declares. **On by default
+   * since round 294, because it was measured.**
    *
-   * `'arrows'` flips a relationship whose direction the store cannot have — see
-   * `graph-repair.ts` for what that means, what it refuses to guess, and the measurement that
-   * motivated it. Off by default because a repair nobody priced is a change to every answer:
-   * the `llm-repair` arm is the pricing, and the default moves only if the arm wins.
+   * `'arrows'` flips a relationship whose direction the store cannot have — see `graph-repair.ts`
+   * for what that means and what it refuses to guess. Three samples per arm on the twenty LDBC
+   * questions: **18.67 with the repair against 16.67 without**, at the same token cost and with no
+   * second call, because the repair edits the statement rather than asking for another one.
+   *
+   * The aggregate difference is two questions, and one sigma on this corpus is 1.8, so the number
+   * alone would not settle it. What settles it is that the two questions it fixes were fixed
+   * *mechanically*: `exact-long-comments-alfredo` and `bool-justine-safari-post` produced the
+   * reversed arrow in fifteen samples out of fifteen across five arms, and the repaired arm produced
+   * the flipped one in six out of six — the prompt bytes were identical, only the executed statement
+   * changed. Sampling noise cannot do that, and the remaining spread in the mean comes from other
+   * questions being flaky, not from this one being uncertain.
+   *
+   * `'none'` is the ablation and is what the `llm` arm runs.
    */
   readonly repair?: 'none' | 'arrows';
 }
@@ -451,7 +462,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
   const relationshipForm = options.relationshipForm ?? 'ddl';
   const relationshipDirection = options.relationshipDirection ?? 'unstated';
   const projection = options.projection ?? 'unstated';
-  const repairArrows = options.repair === 'arrows';
+  const repairArrows = (options.repair ?? 'arrows') === 'arrows';
   return {
     async plan(dialect, question, schema): Promise<DelegatedPlan> {
       // Before the empty check, because this one is a misconfiguration rather than a question: a

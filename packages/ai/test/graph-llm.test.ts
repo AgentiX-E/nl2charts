@@ -508,11 +508,20 @@ describe('createGraphLlmGenerator — a provider, measured', () => {
       expect(delegated.repaired).toEqual(['postHasCreator Person→Post to Post→Person']);
     });
 
-    it('is off unless asked, because a repair that always runs cannot be measured', async () => {
-      const generator = createGraphLlmGenerator({ provider: createReplayProvider([{ match: 'Which posts', response: reversed }]) });
-      const delegated = await generator.plan('cypher', 'Which posts did the person write?', graphWithEnds);
-      expect(delegated.plan.query).toContain('(p:Person)-[:postHasCreator]->(o:Post)');
-      expect(delegated.repaired).toBeUndefined();
+    it('repairs by default, because the arm that turns it off is the ablation', async () => {
+      // The default moved on the reading (18.67 against 16.67) and on the mechanism: the same prompt
+      // text produced the reversed arrow in every sample of every arm without the repair. An option
+      // that is on by default still has an off switch, and the off switch is the arm.
+      const on = await createGraphLlmGenerator({
+        provider: createReplayProvider([{ match: 'Which posts', response: reversed }]),
+      }).plan('cypher', 'Which posts did the person write?', graphWithEnds);
+      expect(on.plan.query).toBe('MATCH (o:Post)-[:postHasCreator]->(p:Person) RETURN o.content');
+      const off = await createGraphLlmGenerator({
+        provider: createReplayProvider([{ match: 'Which posts', response: reversed }]),
+        repair: 'none',
+      }).plan('cypher', 'Which posts did the person write?', graphWithEnds);
+      expect(off.plan.query).toContain('(p:Person)-[:postHasCreator]->(o:Post)');
+      expect(off.repaired).toBeUndefined();
     });
 
     it('is a no-op on a dialect with no arrows, rather than a refusal', async () => {
