@@ -31,11 +31,14 @@ const SALES = Array.from(
   { length: 24 },
   (_, index) => `c${String(index % 20)},${['north', 'south', 'east'][index % 3] ?? 'north'},${String(index + 1)}`,
 );
-/** Two labels and no measure: the counted path, whose measure column is the product's own. */
-const CODES = Array.from(
-  { length: 24 },
-  (_, index) => `c${String(index % 20)},${['north', 'south', 'east'][index % 3] ?? 'north'}`,
-);
+/**
+ * Two labels and no measure: the counted path, whose measure column is the product's own.
+ *
+ * One column, not two. A second column would be a second grouping — this product puts one on the
+ * `series` channel and folds by both — and these fixtures exist to read a channel, not to price a
+ * chart. The series rule has its own tests in `packages/chart/test/series.test.ts`.
+ */
+const CODES = Array.from({ length: 24 }, (_, index) => `c${String(index % 20)}`);
 /** Two measures and no category: a scatter. */
 const SERIES = Array.from({ length: 12 }, (_, index) => `${String(index)},${String(index * 2)}`);
 
@@ -75,7 +78,8 @@ function cacheWith(
     JSON.stringify({
       types: {
         'sales.csv': { code: 'category', region: 'category', amount: 'quantitative' },
-        'codes.csv': { code: 'category', region: 'category' },
+        'codes.csv': { code: 'category' },
+        'one.csv': { code: 'category', amount: 'quantitative' },
         'series.csv': { a: 'quantitative', b: 'quantitative' },
         'empty.csv': { code: 'category', region: 'category', amount: 'quantitative' },
       },
@@ -83,7 +87,8 @@ function cacheWith(
   );
   const bodies: Record<string, string> = {
     'sales.csv': ['code,region,amount', ...SALES].join('\n') + '\n',
-    'codes.csv': ['code,region', ...CODES].join('\n') + '\n',
+    'codes.csv': ['code', ...CODES].join('\n') + '\n',
+    'one.csv': ['code,amount', ...SALES.map((line) => line.split(',').filter((_, at) => at !== 1).join(','))].join('\n') + '\n',
     'series.csv': ['a,b', ...SERIES].join('\n') + '\n',
     ...tables,
   };
@@ -133,11 +138,12 @@ describe('the channel reading', () => {
     const reading = read(
       cacheWith([
         // The corpus drew the code and the measure as it stands: nothing here is unfolded.
-        { question: 'by code', gold: [{ mark: 'bar', encoding: { x: { field: 'code' }, y: { field: 'amount' } } }] },
+        { question: 'by code', gold: [{ mark: 'bar', encoding: { x: { field: 'code' }, y: { field: 'amount' } } }], file: 'one.csv' },
         // The corpus counted; this product draws the measure column. The axis is right, the value is not.
         {
           question: 'by code',
           gold: [{ mark: 'bar', encoding: { x: { field: 'code' }, y: { aggregate: 'count' } } }],
+          file: 'one.csv',
         },
         // A share answered as a pie. The corpus draws the slice size on `theta` and the category on
         // `color`; this product draws the category on `theta` and the size on `y`. Same drawing.
@@ -257,7 +263,11 @@ describe('the channel reading', () => {
     const reading = read(
       cacheWith(
         [
-          { question: 'by code', gold: [{ mark: 'bar', encoding: { x: { field: 'code' }, y: { field: 'amount' } } }] },
+          {
+            question: 'by code',
+            gold: [{ mark: 'bar', encoding: { x: { field: 'code' }, y: { field: 'amount' } } }],
+            file: 'one.csv',
+          },
           { question: 'by code', gold: [{ mark: 'bar', encoding: { x: { field: 'code' } } }], file: 'empty.csv' },
         ],
         { 'empty.csv': 'code,region,amount\n' },

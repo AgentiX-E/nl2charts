@@ -933,8 +933,8 @@ pnpm bench:present:channels --split dev    # and --split test
 
 | reading | dev 563 | test 547 |
 |---|---|---|
-| **ingredients** — same groupings *and* same values as a gold | **28.6%** | **29.3%** |
-| groupings — the same columns grouped by | 39.8% | 40.4% |
+| **ingredients** — same groupings *and* same values as a gold | **38.4%** | **40.8%** |
+| groupings — the same columns grouped by | 49.9% | 50.8% |
 | columns — the same value columns, folds dropped | 84.4% | 79.7% |
 | values — the same value columns, folds included | 73.0% | 75.0% |
 | `x` (cartesian marks) | 67.1% | 68.5% |
@@ -959,10 +959,42 @@ result set the query already grouped is drawn exactly as it arrived. A total or 
 that row, which is why neither needs the rows to repeat; a count is of rows, and the one column it
 will not count over is one that already counts (`number_cities`, `num_of_shops`).
 
+### 10.5 A table with two categories is a chart with a legend
+
+A result set of `region, channel, revenue` used to be drawn as one series over every row: the second
+category was dropped, and two rows that agreed on the region drew in the same place. That is the same
+collision §10.3 names, seen from the other side, and it is the largest single disagreement with the
+corpus: 126 of 563 dev questions are grouped by two columns there and by one here.
+
+`toChartIR` now puts the second category on the IR's `series` channel, which both renderers already
+read — ECharts as one series per group with a scrollable legend, matplotlib as side-by-side bars or
+one line per group. Nothing new was invented for it; the channel existed, the wide-table path already
+used it, and the two backends already agreed about what it means.
+
+**The axis does not move.** That is the measurement, not a preference: moving the axis to the category
+the question names gained 38 dev questions and lost 45, because a `GROUP BY` writes its key first and
+the corpus's charts were drawn from those queries. The second category has no such evidence behind it
+— its place in the `SELECT` is arbitrary — so the question's own words are the only evidence there is,
+and they are worth 25 gains against 0 losses. When the question names nothing, the table's next column
+is the fallback (43 more gains, 12 losses).
+
+A legend is not a pie, so it has its own cap: `maxSeries`, default **20**, priced on the same corpus
+(45.6% at ten, 49.6% at sixteen, 49.9% at twenty, 49.6% at thirty, 49.7% unbounded — a plateau from
+sixteen to twenty-two, and the test split reads the same shape). A candidate over the cap is not
+replaced by a narrower column: the question named that column, or the table put it there, and drawing
+a different one is the substitution this layer exists to avoid. Pass `maxSeries` to raise it.
+
+Two things the rule deliberately does **not** do. It does not refuse a count split by a column that
+holds one value per row — a chart of ones — because the corpus draws those (28 gained against 1 lost
+on dev when the guard was priced). And it does not gate a second category whose cardinality equals the
+axis's, though that looked like a duplicate column; the gate cost 38 gains against 4 saved.
+
 ## 11. Configuration reference
 
 | Option | Where | Default | Meaning |
 |---|---|---|---|
+| `maxSeries` | `toChartIR` / `recommendChart` | `20` | groups the second channel may name before one series is drawn |
+| `maxSlices` | `toChartIR` / `recommendChart` | `12` | slices a pie or funnel may carry |
 | `maxRows` | `createRunner` | `10000` | row cap before `truncated` |
 | `timeoutMs` | `createRunner` | none | query deadline |
 | `policy` | `createRunner` | `DEFAULT_POLICY` | guard rule set |

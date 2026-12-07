@@ -1,5 +1,6 @@
 import type { ChartIR } from '@agentix-e/nl2charts-spec';
 import { describeMark } from './marks.js';
+import { DEFAULT_MAX_SERIES } from './recommend.js';
 import { distinctValues } from './profile.js';
 import { supportOf } from './support.js';
 
@@ -67,8 +68,16 @@ export function lint(ir: ChartIR): LintIssue[] {
       issues.push({ rule: 'pie-negative-value', severity: 'error', message: 'a pie cannot encode negative values' });
     }
   }
-  if (ir.encoding.series !== undefined && distinctValues(ir, ir.encoding.series.field).length > 8) {
-    issues.push({ rule: 'series-overflow', severity: 'warn', message: 'more than 8 series in one chart' });
+  // The threshold is `toChartIR`'s own cap rather than a second opinion about it: a product that
+  // writes a chart and then warns about its own drawing has two answers to "how many series is too
+  // many", and the caller cannot tell which one is meant. Eight was the guess this rule shipped with;
+  // the cap is the number the corpus priced (§2.325), so the rule names the same one.
+  if (ir.encoding.series !== undefined && distinctValues(ir, ir.encoding.series.field).length > DEFAULT_MAX_SERIES) {
+    issues.push({
+      rule: 'series-overflow',
+      severity: 'warn',
+      message: `more than ${String(DEFAULT_MAX_SERIES)} series in one chart`,
+    });
   }
   if (ir.mark === 'bar' && x && distinctValues(ir, x.field).length > 30) {
     issues.push({

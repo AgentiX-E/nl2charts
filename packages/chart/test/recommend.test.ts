@@ -897,9 +897,17 @@ describe('counting a result set that carries no measure', () => {
     // keeps the linter's `measure-without-aggregate` from firing on a chart whose aggregation was
     // performed rather than forgotten.
     expect(y).toEqual({ field: 'count', type: 'quantitative', aggregate: 'count' });
+    // The table's second column is a series now, so this fold is per (genre, play): six rows of one,
+    // which is the corpus's own drawing of a table of entities (`§2.325` prices the alternative — a
+    // rule that refuses a split whose groups all hold one row — at 28 dev questions lost against 1
+    // gained, because the corpus splits them too).
+    expect(ir.data).toHaveLength(dramas.length);
+    expect(ir.data.every((row) => row['count'] === 1)).toBe(true);
     // One row per genre, ranked, and the counts add up to the rows that went in: a fold that lost or
-    // invented a row would still draw a picture.
-    expect(ir.data).toEqual([
+    // invented a row would still draw a picture. A one-column table is where that fold is visible.
+    const genres = rows({ genre: ['History', 'History', 'Tragedy', 'Tragedy', 'Tragedy', 'Comedy'] });
+    const counted = toChartIR(question, genres);
+    expect(counted.data).toEqual([
       { genre: 'Tragedy', count: 3 },
       { genre: 'History', count: 2 },
       { genre: 'Comedy', count: 1 },
@@ -908,18 +916,14 @@ describe('counting a result set that carries no measure', () => {
     // The picture survives the contract, the linter and the compiler — the three readers of an IR.
     expect(parseChartIR(ir).mark).toBe('bar');
     expect(isRenderable(lint(ir))).toBe(true);
-    const series = compileToECharts(ir).series as { encode: { x: string; y: string[] } }[];
-    expect(series[0]?.encode).toEqual({ x: 'genre', y: ['count'] });
+    const compiled = compileToECharts(counted).series as { encode: { x: string; y: string[] } }[];
+    expect(compiled[0]?.encode).toEqual({ x: 'genre', y: ['count'] });
   });
 
   it('keeps the query order when the group axis is ordered, and ranks otherwise', () => {
     // Two rows in 2019 and three in 2020: ranking by count would put 2020 first, and a trend along
     // years read backwards is a chart through a shuffle.
-    const years = rows({
-      year: ['2019', '2020', '2020', '2020'],
-      city: ['Oslo', 'Oslo', 'Rome', 'Rome'],
-      district: ['a', 'b', 'c', 'd'],
-    });
+    const years = rows({ year: ['2019', '2020', '2020', '2020'] });
     const trend = toChartIR('How did the number of districts trend over time?', years);
     expect(trend.mark).toBe('line');
     expect(trend.data.map((row) => row['year'])).toEqual(['2019', '2020']);
@@ -927,7 +931,7 @@ describe('counting a result set that carries no measure', () => {
     // The same shape without an ordered axis is a ranking, and a ranking is sorted by count: the
     // question a count chart answers is "which one has the most", and a reader should not have to
     // find the answer by scanning.
-    const cities = rows({ city: ['Oslo', 'Oslo', 'Rome', 'Rome', 'Rome'], district: ['a', 'b', 'c', 'd', 'e'] });
+    const cities = rows({ city: ['Oslo', 'Oslo', 'Rome', 'Rome', 'Rome'] });
     const ranked = toChartIR('Which city has the most districts?', cities);
     expect(ranked.mark).toBe('bar');
     expect(ranked.data.map((row) => row['city'])).toEqual(['Rome', 'Oslo']);
@@ -944,10 +948,13 @@ describe('counting a result set that carries no measure', () => {
     const ir = toChartIR('Which genre has the most of them?', counted);
     const y = Array.isArray(ir.encoding.y) ? ir.encoding.y[0] : ir.encoding.y;
     expect(y?.field).toBe('count_2');
-    // The result set's own column is still there, unchanged, in the folded rows.
+    // The result set's own column is still there, unchanged, in the folded rows — and it is the
+    // table's second column, so it is the series: the fold groups by it rather than counting across it.
+    expect(ir.encoding.series).toMatchObject({ field: 'count' });
     expect(ir.data).toEqual([
-      { genre: 'Tragedy', count_2: 2 },
-      { genre: 'History', count_2: 1 },
+      { genre: 'History', count: 'one', count_2: 1 },
+      { genre: 'Tragedy', count: 'two', count_2: 1 },
+      { genre: 'Tragedy', count: 'three', count_2: 1 },
     ]);
     // And the search keeps going: a table that already holds `count` and `count_2` gets `count_3`,
     // because the name is chosen to be absent rather than to be conventionally first.

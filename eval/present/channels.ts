@@ -39,10 +39,20 @@ import { parseSplitArgs } from './args.js';
 import { accepts, groupsOf, readTable, type GoldChart, type TableGroup } from './corpus.js';
 
 /** The channels a chart can carry a field on. */
-export type Channel = 'x' | 'y' | 'color' | 'theta';
+export type Channel = 'x' | 'y' | 'color' | 'theta' | 'series';
 
-/** Every channel, once, in reading order. Used to collect a chart's ingredients. */
-export const CHANNELS: readonly Channel[] = ['x', 'y', 'color', 'theta'];
+/**
+ * Every channel, once, in reading order. Used to collect a chart's ingredients.
+ *
+ * `series` is here and not in `BY_NAME`, and the asymmetry is the whole point of the two readings.
+ * This product's second grouping on a bar or a line is the `series` channel — the one the compiler
+ * splits into one ECharts series per group, and the one the wide-table path already used — while
+ * Vega-Lite, which the corpus follows, spells the same thing `color`. A set of column names cannot
+ * tell those two spellings apart, so the ingredients reading compares them as the same fact; a
+ * name-by-name reading cannot, so it does not try. Leaving `series` out entirely was the alternative
+ * and it would have made this instrument blind to the product's own grouping.
+ */
+export const CHANNELS: readonly Channel[] = ['x', 'y', 'color', 'theta', 'series'];
 
 /** The channels whose names mean the same thing in both conventions. */
 export type ByNameChannel = 'x' | 'y' | 'color';

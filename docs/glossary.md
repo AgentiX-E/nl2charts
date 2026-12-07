@@ -148,6 +148,15 @@ count over is a column that already counts (`number_cities`, `num_of_shops`, `to
 that column *is* the answer. A scatter, a boxplot and a candlestick never fold: their channels carry
 coordinates and five-number summaries rather than a value a fold can summarise.
 
+**Series** — The second category a cartesian mark splits its rows by: one bar group or one line per
+value of the column on the `series` channel. It is what a result set of `region, channel, revenue`
+means, and drawing it without one puts two rows in the same bar — the collision the linter names. The
+column is the one the question names (`namesColumn`, every word of the name, singularised), and
+otherwise the table's next column; the axis never moves, because a `GROUP BY` writes its key first and
+that order is evidence the sentence does not have. Vega-Lite, which the corpus follows, spells this
+channel `color`; this product keeps `color` for a heatmap's measure, so the two are one fact under two
+names. A legend has its own cap (`maxSeries`, twenty) and it is not the pie's twelve.
+
 **Measure** — A quantitative field that is aggregated (revenue, quantity). In a
 semantic model, a metric with an expression and a grain.
 

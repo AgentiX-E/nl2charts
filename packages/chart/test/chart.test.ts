@@ -349,7 +349,7 @@ describe('lint', () => {
           y: { field: 'revenue', type: 'quantitative', aggregate: 'sum' },
           series: { field: 'month', type: 'temporal' },
         },
-        data: Array.from({ length: 10 }, (_, index) => ({ region: 'r', revenue: 1, month: `2026-01-${index + 10}` })),
+        data: Array.from({ length: 21 }, (_, index) => ({ region: 'r', revenue: 1, month: `2026-02-${index + 1}` })),
       }),
     );
     collect(

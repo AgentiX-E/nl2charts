@@ -6,6 +6,46 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 302) — the second grouping: a table of two categories is a chart with a legend
+
+A result set of `region, channel, revenue` was drawn as one series over every row: the second category
+was dropped, and two rows that agreed on the region drew in the same place. On nvBench 2.0's dev split
+**126 of 563** questions are grouped by two columns by the corpus and by one here, and every one of them
+was a miss before the chart was drawn.
+
+`bar` and `line` now put the second category on the IR's `series` channel. Nothing was invented for it:
+the channel existed, the wide-table path already produced it, both renderers already read it (one
+ECharts series per group with a scrollable legend; side-by-side bars or one line per group in
+matplotlib), and the linter already treats it as the second half of a bar's position.
+
+**The axis does not move, and that is measured.** Moving it to the category a question names gained 38
+dev questions and lost 45 — a `GROUP BY` writes its key first and the corpus drew its charts from those
+queries, so the table's column order is evidence and the sentence is the weaker witness. The second
+category has no ordering evidence, so the sentence is the only witness there is: `namesColumn` matches
+every word of a column's name against the question, singularised. Naming-first-then-falling-back to the
+table's next column is both measured effects at once.
+
+| reading | dev 563 | test 547 |
+|---|---|---|
+| groupings | 39.8% → **49.9%** | 40.4% → **50.8%** |
+| ingredients | 28.6% → **38.4%** | 29.3% → **40.8%** |
+| values / columns / x / y / color | unchanged | unchanged |
+
+The last line is the reading saying a series is a grouping: it moves the two lines a grouping moves and
+none of the others.
+
+**Two guards priced and rejected.** A second category whose cardinality equals the axis's looked like a
+duplicate column; the guard cost 38 dev gains against 4 saved. Refusing to split a count by a column
+holding one value per row (a chart of ones) cost 28 gains against 1 saved, because the corpus draws
+those too — kept as a documented wart rather than a rule that overrules the corpus on 28 questions to
+fix 1.
+
+**A new cap, priced like the pie's.** `maxSeries` defaults to 20 against `maxSlices`' 12: the dev curve
+reads 45.6% at ten, 49.6% at sixteen, 49.9% at twenty, 49.6% at thirty and 49.7% unbounded, a plateau
+from sixteen to twenty-two, and test agrees. `series-overflow` in the linter now names the same number,
+because a product that writes a chart and then warns about its own drawing has two answers to one
+question.
+
 ### Added (round 301) — the fold: a chart is a total, a mean or a count when the question asks for one
 
 `toChartIR` folded rows only when the table carried no measure at all. Every other table was drawn one

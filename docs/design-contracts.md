@@ -356,6 +356,52 @@ ranked (`ranked` bars and pies) or the mark is a line over categories, where the
 order there is. Measured on the instrument: dev `values` 61.5% -> 73.0% and `ingredients` 23.6% -> 28.6%,
 test 61.1% -> 75.0% and 23.6% -> 29.3%, with `columns` moving 81.9% -> 84.4% and 77.5% -> 79.7%.
 
+### The second grouping, and the two pieces of evidence for it
+
+The channel reading's next gap was not a wrong column but a missing one: 126 of 563 dev questions are
+grouped by two columns by the corpus and by one here, and the second category was not dropped by a
+mistake — the encoding had nowhere to put it. `bar` and `line` wrote an axis and a measure and stopped.
+
+**Decision: the second category goes on `series`.** The channel already existed, the wide-table path
+already produced it, both renderers already read it (ECharts emits one series per group with a
+scrollable legend, matplotlib draws side-by-side bars or one line per group), and the linter already
+treats it as the second half of a bar's position. `color` on a cartesian mark would have needed a new
+compiler branch to mean the same thing, and two channels meaning one thing is a second place to read a
+decision from. Vega-Lite — which the corpus follows — spells this channel `color`; the ingredients
+reading is convention-free precisely so that this difference is a spelling and not a miss.
+
+**Decision: the axis keeps the table's first column, and only the second grouping reads the question.**
+Measured both ways before either shipped. Moving the axis to the category the question names gained 38
+dev questions and lost 45 — a `GROUP BY` writes its key first, and the corpus drew its charts from those
+queries, so the column order *is* evidence and the sentence is a weaker witness than it looks. The
+second category has no ordering evidence (its place in the `SELECT` is arbitrary), so the sentence is
+the only witness there is: naming it gained 25 and lost 0, the table's next column gained 52 and lost
+12, and naming-first-then-falling-back is both at once (68 gained, 12 lost; test 68 and 15). The rule
+is `namesColumn`, and it requires **every** word of the column's name to appear in the question, each
+singularised (`countries` -> `country`, `orders` -> `order`). A partial match was rejected: it fires on
+`payment_method_code` for any question about a payment, which is a rule about English rather than about
+the table.
+
+**Decision: the legend has its own cap, and it is not the pie's.** `maxSeries` defaults to 20 against
+`maxSlices`' 12, because the two are different geometry — an angle the eye compares and a list it scans
+— and the two curves were measured apart. On dev the series cap reads 45.6% at ten, 49.6% at sixteen,
+49.9% at twenty, 49.9% at twenty-two, 49.6% at thirty and 49.7% unbounded; on test 47.9, 50.8, 50.8,
+50.8, 50.5, 50.1. The plateau is 16–22 and the peak is 20, so the cap is chosen on dev at the middle of
+a plateau rather than at the tip of a spike, and confirmed on test. `series-overflow` in the linter now
+names the same number: a product that writes a chart and then warns about its own drawing has two
+answers to one question.
+
+**Two guards were priced and rejected**, and both looked more principled than the rule that shipped. A
+colour whose cardinality equals the axis's looked like a duplicate column and cost 38 dev gains against
+4 saved. A refusal to split a count by a column holding one value per row — a chart of ones — cost 28
+dev gains against 1 saved, because the corpus draws those too. The first is recorded here so the next
+round does not re-derive it; the second is a real product wart, kept because the alternative is a rule
+that overrules the corpus on 28 questions to fix 1.
+
+Measured on the instrument, zero model calls: dev `groupings` 39.8% -> 49.9% and `ingredients` 28.6% ->
+38.4%, test 40.4% -> 50.8% and 29.3% -> 40.8%; `values`, `columns` and the three by-name channels do not
+move, which is the reading saying that a series is a grouping and not a fold.
+
 ## Current status and gap
 
 Measured in this repository: nine packages; graph query shipped as subpaths of

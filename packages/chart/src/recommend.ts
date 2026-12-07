@@ -367,9 +367,35 @@ export interface ChartChoice {
  */
 export const DEFAULT_MAX_SLICES = 12;
 
+/**
+ * How many groups the second channel may name before this layer stops writing one.
+ *
+ * Twenty, and it is a reading rather than a taste. nvBench 2.0's dev split prices the cap on the
+ * questions a series changes at all — ten reads 45.6%, sixteen 49.6%, eighteen 49.6%, twenty 49.9%,
+ * twenty-two 49.9%, thirty 49.6%, unbounded 49.7% — so the curve plateaus from sixteen to twenty-two
+ * and peaks at twenty, and the test split reads the same shape (47.9 / 50.8 / 51.0 / 50.8 / 50.8 /
+ * 50.5 / 50.1). A cap is therefore not a readability tax paid in accuracy: it saves more questions
+ * than it costs, because a legend of five hundred entries is the corpus's own chart being unreadable
+ * and not the answer to the question.
+ *
+ * A *different* constant from `DEFAULT_MAX_SLICES`, because it is a different channel: a pie's cap
+ * is an angle the eye has to compare, a legend's is a list the eye has to scan, and the two curves
+ * were measured apart. Exported for the same reason as the pie's: a caller who wants a different cap
+ * passes `RecommendOptions.maxSeries`, and a second public name for the default would be a second
+ * place to read it from.
+ */
+export const DEFAULT_MAX_SERIES = 20;
+
 export interface RecommendOptions {
   /** Slices a pie or a funnel may carry before it stops being readable. Defaults to twelve. */
   readonly maxSlices?: number;
+  /**
+   * Groups the second grouping may name before the chart is drawn with one series. Defaults to twenty.
+   *
+   * Same contract as `maxSlices`: a caller that knows its own reader passes a different number, and
+   * the product's default is the one the corpus priced.
+   */
+  readonly maxSeries?: number;
   /**
    * The cue table to read the question against. Defaults to the shipped `CHART_CUES`.
    *
@@ -397,7 +423,24 @@ export interface RecommendOptions {
 
 interface Resolved {
   readonly maxSlices: number;
+  readonly maxSeries: number;
   readonly rows: number | undefined;
+}
+
+/**
+ * The two caps and the row count, read once.
+ *
+ * One function because the caps are read at two call sites — the recommendation and the encoding —
+ * and a `?? default` written twice is two answers to "what is the default" the day one of them is
+ * changed. It is also where `maxSeries` would have been forgotten: the second site builds the shape
+ * the encoding reads, so a cap that only the first site knew would be a cap the chart never saw.
+ */
+function resolve(options: RecommendOptions, rows: number | undefined): Resolved {
+  return {
+    maxSlices: options.maxSlices ?? DEFAULT_MAX_SLICES,
+    maxSeries: options.maxSeries ?? DEFAULT_MAX_SERIES,
+    rows,
+  };
 }
 
 interface Shape {
@@ -749,7 +792,7 @@ export function recommendChart(
   profiles: readonly FieldProfile[],
   options: RecommendOptions = {},
 ): ChartChoice {
-  const resolved: Resolved = { maxSlices: options.maxSlices ?? DEFAULT_MAX_SLICES, rows: options.rows };
+  const resolved = resolve(options, options.rows);
   const shape = shapeOf(profiles, resolved);
   const cues = readCues(question, options.cues);
   const recommendations: Recommendation[] = [];
@@ -1103,6 +1146,98 @@ function tupleEncoding(
   });
 }
 
+/** The marks that draw one series per group when a second category is present. */
+const SERIES_MARKS = new Set<RecommendableMark>(['bar', 'line']);
+
+/**
+ * One word, singular, in the spelling a column name and a sentence can agree on.
+ *
+ * Plural folding is not stemming: `orders` and `order` are one column, and `order` and `ordered` are
+ * two. The three rules below are the ones the corpus needed — `ies` to `y` (`countries`), a trailing
+ * `s` that is not a double, and no change at all otherwise — and a stemmer would be a second
+ * vocabulary this layer would then have to keep in step with the corpus's English.
+ */
+function singular(word: string): string {
+  if (word.length > 3 && word.endsWith('ies')) return `${word.slice(0, -3)}y`;
+  if (word.length > 3 && word.endsWith('s') && !word.endsWith('ss')) return word.slice(0, -1);
+  return word;
+}
+
+/** The words a question is made of, each one singular. */
+function questionWords(question: string): Set<string> {
+  return new Set(
+    question
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean)
+      .map(singular),
+  );
+}
+
+/**
+ * Whether a question names a column, in the words the column's own name is spelled in.
+ *
+ * **Every** word has to be there: `customer_id` is named by "the customer identifiers" only through
+ * `customer`, and `id` is not `identifier`, so this answers false — which is the honest answer to
+ * "did the sentence name this column" and the reason the rule below falls back to the table's order
+ * rather than guessing. A partial match was priced and rejected: it fires on `payment_method_code`
+ * for any question about a payment, and a rule that reads "some of the words" is a rule about
+ * English rather than about the table.
+ *
+ * No synonyms, no dictionary. "nation" does not name `country`, and the corpus's own choice of words
+ * is the reason the fallback exists: 43 of the 68 questions the second grouping gains are ones the
+ * sentence never named, and the table's column order found them.
+ */
+function namesColumn(question: string, column: string): boolean {
+  const spelled = column
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 1)
+    .map(singular);
+  if (spelled.length === 0) return false;
+  const words = questionWords(question);
+  return spelled.every((word) => words.has(word));
+}
+
+/**
+ * The second category a cartesian mark draws as one series per group, or nothing.
+ *
+ * Two decisions, and only the second one needs the question. The first is the **axis**, which stays
+ * exactly what `encodingFor` chose — the first category the query wrote — because moving it to the
+ * category a sentence names was measured and lost: 38 dev questions gained against 45 lost. A
+ * `GROUP BY` writes its key first, and the corpus's charts were drawn from those queries.
+ *
+ * The second category has no such evidence behind it. Its position in the `SELECT` is arbitrary, so
+ * the sentence's own words are the only evidence there is, and they are worth their cost: naming the
+ * second grouping gained 25 dev questions and lost none, where taking the table's next column
+ * unconditionally gained 52 and lost 12. Naming first and falling back second is both of those
+ * numbers at once (68 gained, 12 lost), which is why this reads the way it does.
+ *
+ * The cap is `Resolved.maxSeries`, and a candidate over it is **not** replaced by a smaller column:
+ * the question named that column, or the table put it there, and silently drawing a different one is
+ * the substitution this whole layer exists to avoid. A table whose second category is too wide for a
+ * legend is drawn with one series, and the answer says so by the absence of a series.
+ */
+function seriesFieldOf(
+  question: string,
+  dims: readonly FieldProfile[],
+  axis: FieldProfile | undefined,
+  maxSeries: number,
+): FieldProfile | undefined {
+  const rest = dims.filter((profile) => profile.name !== axis?.name);
+  if (rest.length === 0) return undefined;
+  const candidate = rest.find((profile) => namesColumn(question, profile.name)) ?? (rest[0] as FieldProfile);
+  return candidate.distinct <= maxSeries ? candidate : undefined;
+}
+
+/** The one fact `encodingFor` needs beyond the shape: what the question said, and how wide a legend may be. */
+interface EncodingContext {
+  readonly question: string;
+  readonly fold: Fold | undefined;
+  readonly maxSeries: number;
+}
+
 /**
  * The encoding for a mark that was already admitted.
  *
@@ -1115,7 +1250,7 @@ function encodingFor(
   mark: RecommendableMark,
   shape: Shape,
   profiles: readonly FieldProfile[],
-  fold?: Fold,
+  context: EncodingContext,
 ): Encoding {
   const first = shape.dims[0] as FieldProfile;
   const value = widest(shape.measures) as FieldProfile;
@@ -1123,9 +1258,15 @@ function encodingFor(
   // reasons: this product folded the rows (the counted measure, or the fold the question asked for),
   // or the caller's query did and the question agrees. Either way it keeps the linter's
   // `measure-without-aggregate` — a rule about an aggregation forgotten, not one performed — quiet.
-  const aggregate: Fold | undefined = shape.counted ? 'count' : fold;
+  const aggregate: Fold | undefined = shape.counted ? 'count' : context.fold;
   const measure = (profile: FieldProfile): FieldRef =>
     aggregate === undefined ? ref(profile) : { ...ref(profile), aggregate };
+  // The axis, decided once because the second grouping has to be a *different* column: a line whose
+  // axis is the ordered column and whose series was that same column would draw one line per label.
+  const axis = mark === 'line' ? (shape.ordered[0] ?? first) : first;
+  const series =
+    SERIES_MARKS.has(mark) ? seriesFieldOf(context.question, shape.dims, axis, context.maxSeries) : undefined;
+  const second = series === undefined ? {} : { series: ref(series) };
   switch (mark) {
     case 'pie':
     case 'funnel':
@@ -1156,17 +1297,15 @@ function encodingFor(
       // Both axes carry a measure: a scatter over a category axis is a bar chart
       // that lost its aggregation, and the linter refuses it outright.
       return clean({ x: ref(shape.measures[0] as FieldProfile), y: [ref(shape.measures[1] as FieldProfile)] });
-    case 'line': {
+    case 'line':
       // A line runs along an axis, and an axis that does not carry its own order takes the order the
       // measure gives it — the admission rule above admits exactly that shape, on the corpus's own
       // words ("plot these percentages in order of increasing Value ... on a line chart"). Reading
       // `ordered[0]` alone was this branch disagreeing with the rule that admitted the mark: 106 of
       // the corpus's 1,470 scored rows reached here with no ordered column and threw.
-      const axis = shape.ordered[0] ?? first;
-      return clean({ x: ref(axis), y: [measure(value)] });
-    }
+      return clean({ x: ref(axis), y: [measure(value)], ...second });
     case 'bar':
-      return clean({ x: ref(first), y: [measure(value)] });
+      return clean({ x: ref(first), y: [measure(value)], ...second });
   }
 }
 
@@ -1202,10 +1341,16 @@ function quantilesOf(sorted: readonly number[]): readonly [number, number, numbe
  * the sample: `NaN - NaN` is not a comparison, and one `NaN` in ten values would make every quartile
  * `NaN`.
  */
-/** Every field an encoding groups by: the axes, and any non-measure on colour. */
+/**
+ * Every field an encoding groups by: the axes, the second grouping, and any non-measure on colour.
+ *
+ * `series` is in this list because it is a grouping and the fold has to know it: a total by region
+ * and channel written with a series the fold did not read would sum one channel's rows into the
+ * other's bar — the arithmetic form of the collision the linter names.
+ */
 function groupFieldsOf(encoding: Encoding): FieldRef[] {
   const out = new Map<string, FieldRef>();
-  for (const channel of [encoding.x, encoding.theta, encoding.y, encoding.color]) {
+  for (const channel of [encoding.x, encoding.theta, encoding.y, encoding.series, encoding.color]) {
     if (channel === undefined) continue;
     for (const field of Array.isArray(channel) ? channel : [channel]) {
       if (field.type !== 'quantitative') out.set(field.field, field);
@@ -1577,9 +1722,13 @@ export function toChartIR(
       `no chart fits a result set of (${columns}); a chart needs a measure, and a shape needs the columns that witness it`,
     );
   }
-  const shape = shapeOf(profiles, { maxSlices: options.maxSlices ?? DEFAULT_MAX_SLICES, rows: rows.length });
+  const shape = shapeOf(profiles, resolve(options, rows.length));
   const plan = foldPlan(question, best.mark, shape, profiles, rows);
-  const encoding = encodingFor(best.mark, plan.shape, profiles, plan.fold);
+  const encoding = encodingFor(best.mark, plan.shape, profiles, {
+    question,
+    fold: plan.fold,
+    maxSeries: options.maxSeries ?? DEFAULT_MAX_SERIES,
+  });
   // Folding before the limit is what makes the limit a limit on the picture, not on the evidence.
   const groupFields = groupFieldsOf(encoding);
   // The axis a slice or bar runs along, whichever channel carries it: a pie states its categories
