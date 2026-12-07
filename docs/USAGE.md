@@ -701,9 +701,13 @@ reverse is the only pattern of that type between those two labels that does.
 
 Same prompt, same tokens, no second call — the statement is edited, not re-asked. The aggregate is
 two questions and one sigma here is 1.8, so the mean alone would not settle it; what settles it is
-that the two questions were fixed *mechanically*. Fifteen samples across five arms produced the
-reversed arrow on both, and six repaired samples produced the flip on both. Sampling noise cannot do
-that, because the model's text was identical.
+that the two questions were fixed *mechanically*, on identical prompt bytes.
+
+`bool-justine-safari-post` wrote the reversed arrow in **fifteen samples out of fifteen** across the
+five arms without the repair. `exact-long-comments-alfredo` wrote it in **twelve of fifteen** — and
+the three that passed are the interesting part: one guessed the direction right, and two reached for
+the **undirected** `-[:commentHasCreator]-`, which binds either way and is the same answer the repair
+computes. A habit that works two times in three is not a mechanism; the repair makes it one.
 
 The repair refuses four cases, each with a test: an undirected pattern (`-[:T]-` already matches
 either side), a type the schema declares in both directions (the arrow was a choice), a node with no

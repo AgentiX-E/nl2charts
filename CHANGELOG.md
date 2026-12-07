@@ -28,9 +28,11 @@ exist returns nothing rather than "no". None of the three is a default; all thre
   ends matches nothing in any dataset the store can hold, and its reverse is the only pattern of that
   type between those two labels that does.
 - **`GraphLlmOptions.repair: 'none' | 'arrows'`, default `'arrows'`.** Measured 18.67 (18, 19, 19)
-  against 16.67, at identical token cost and with no second call: `bool-justine-safari-post` and
-  `exact-long-comments-alfredo` went from 0/15 across five arms to 6/6 repaired. The mean is inside
-  one sigma; the two fixed cases are mechanical, which is what settles it.
+  against 16.67, at identical token cost and with no second call. `bool-justine-safari-post` wrote the
+  reversed arrow in 15 of 15 samples across the five arms without the repair and 3/3 repaired;
+  `exact-long-comments-alfredo` in 12 of 15, where the three passes were one lucky arrow and two
+  undirected patterns — a habit, not a mechanism. The mean is inside one sigma; the two fixed cases
+  are mechanical, which is what settles it.
 - **The repair refuses to guess**: undirected patterns, types declared in both directions, nodes
   without a label, and types the schema does not declare. Each has a test.
 

@@ -121,11 +121,18 @@ export interface GraphLlmOptions {
    *
    * The aggregate difference is two questions, and one sigma on this corpus is 1.8, so the number
    * alone would not settle it. What settles it is that the two questions it fixes were fixed
-   * *mechanically*: `exact-long-comments-alfredo` and `bool-justine-safari-post` produced the
-   * reversed arrow in fifteen samples out of fifteen across five arms, and the repaired arm produced
-   * the flipped one in six out of six — the prompt bytes were identical, only the executed statement
-   * changed. Sampling noise cannot do that, and the remaining spread in the mean comes from other
-   * questions being flaky, not from this one being uncertain.
+   * *mechanically*: the prompt bytes were identical and only the executed statement changed.
+   *
+   * - `bool-justine-safari-post` wrote the reversed arrow in fifteen samples out of fifteen across
+   *   the five arms without the repair, and the repaired arm flipped it in six out of six.
+   * - `exact-long-comments-alfredo` wrote it in twelve of fifteen; the three that passed were one
+   *   sample that guessed the direction right and two that reached for the undirected
+   *   `-[:commentHasCreator]-`, which binds either way and is the same answer the repair computes.
+   *   A habit that works two times in three is not a mechanism, and the repair makes it one.
+   *
+   * Sampling noise cannot turn twelve of fifteen into three of three on identical input, and the
+   * remaining spread in the mean comes from other questions being flaky, not from this being
+   * uncertain.
    *
    * `'none'` is the ablation and is what the `llm` arm runs.
    */
