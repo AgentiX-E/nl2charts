@@ -100,6 +100,28 @@ describe('singleStatement — one statement, and the trailing semicolon is punct
     expect(singleStatement(query, 'sparql')).toBe(query);
   });
 
+  it('does not count a semicolon inside a SPARQL string literal, escaped or not', () => {
+    expect(singleStatement("SELECT ?s WHERE { ?s <http://ex/name> 'a;b' }", 'sparql')).toBe(
+      "SELECT ?s WHERE { ?s <http://ex/name> 'a;b' }",
+    );
+    // The escape is skipped as part of the literal: a quote after a backslash does not close it,
+    // and a reader that ended the literal there would see the `;` that follows as a boundary.
+    const escaped = "SELECT ?s WHERE { ?s <http://ex/name> 'it\\'s; fine' }";
+    expect(singleStatement(escaped, 'sparql')).toBe(escaped);
+  });
+
+  it('leaves a comparison alone, because a `<` that begins no scheme is not an IRI', () => {
+    const query = 'SELECT ?s WHERE { ?s <http://ex/population> ?p FILTER(?p < 5) }';
+    expect(singleStatement(query, 'sparql')).toBe(query);
+  });
+
+  it('survives an unterminated IRI instead of looping or throwing', () => {
+    // A malformed reply is a refusal, not a crash: `indexOf` returns -1, the scan stops at the end,
+    // and the statement counts as one. Whether the engine accepts it is the engine's answer.
+    const query = 'SELECT ?s WHERE { ?s <http://ex/name ?o }';
+    expect(singleStatement(query, 'sparql')).toBe(query);
+  });
+
   it('counts a semicolon outside a group pattern as a boundary, even in SPARQL', () => {
     const query = 'SELECT ?s WHERE { ?s ?p ?o } ; DROP GRAPH <http://ex/g>';
     expect(codeOf(() => singleStatement(query, 'sparql'))).toBe('NL2C_E_INVALID_INPUT');

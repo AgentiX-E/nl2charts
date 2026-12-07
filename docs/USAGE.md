@@ -398,17 +398,24 @@ rules:      3/20 agree, 17 answered, 0+0 tokens,      ¥0.0000
 rules-llm:  5/20 agree, 20 answered, 1,966+238 tokens, ¥0.0058
 llm:       13/20 agree, 17 answered, 13,167+1,644 tokens, ¥0.039
            (a second run of the same arm: 11/20, same 13,167 prompt tokens)
+llm:       16/20 agree, 19 answered, 13,247+1,635 tokens, ¥0.040
+           (after the DDL stopped describing every relationship as Person → Tag)
 ```
 
-That is the whole argument for the default in three lines: the cheap-looking arm spends nothing
-and gets a third of the answers, and the arm that asks first costs two fen per question on this
-corpus. `rules-first` remains supported for a deployment that will not spend a call, and without a
+That is the whole argument for the default in four lines: the cheap-looking arm spends nothing and
+gets a third of the answers, the arm that asks first costs two fen per question on this corpus, and
+the last line is what happens when the prompt tells the truth about the graph — see §9.4. The 13
+and the 11 are the same arm twice, which is why the 16 is reported against both: three questions is
+outside the ±2 decode jitter this endpoint shows at `temperature: 0`, and the only change between
+the runs was the relationship ends. `rules-first` remains supported for a deployment that will not spend a call, and without a
 delegate both strategies are the same — a model-free deployment is unaffected.
 
 **What the model may not do.** A delegated reply is checked before it is executed: it must be one
 statement, it must be read-only (`CREATE`, `MERGE`, `DELETE`, `SET`, `DROP`, `CALL`, SPARQL
 `INSERT`/`DELETE`/`LOAD` and `WITH … DELETE` are refused), and its declared kind must be one the
-classifier can observe. A reply with no query, no kind, or a kind outside `RESULT_KINDS` is a
+classifier can observe. "One statement" is counted per dialect: a `;` ends a Cypher statement, and
+in SPARQL it separates predicate-object pairs inside a group pattern, so it only ends a statement
+at group depth zero — a distinction that cost four multi-hop questions before it was made. A reply with no query, no kind, or a kind outside `RESULT_KINDS` is a
 refusal with `NL2C_E_INVALID_INPUT`, not a guess. A provider that cannot be reached is
 `NL2C_E_LLM_UNAVAILABLE`.
 
@@ -468,10 +475,51 @@ with no constant, so a question that names a film is answered with every triple 
 — and one of those answers happens to be a "yes" a constant "yes" would also have earned. It is the
 Cypher arm's pathology in a language with half the rules.
 
-**The one remaining miss is a gap in the fixture, not in the generator.** *"How many films are in
-the knowledge base?"* is answered 60 — every named individual — because the ontology has no class
-assertions and so cannot express "film"; the human query reaches for `releaseYear` as a proxy and
-gets 16. A class is the next thing the fixture needs.
+**The one remaining miss was a gap in the fixture, not in the generator.** *"How many films are in
+the knowledge base?"* was answered 60 — every named individual — because the ontology had no class
+assertion and so could not express "film"; the human query reached for `releaseYear` as a proxy.
+The fixture types its individuals now, the DDL writes `# class <http://ex/Film>`, and the gold
+query counts the class.
+
+### 9.4 The prompt is a statement about the store, and it has to be true
+
+Three readings moved the SPARQL arm from 16/20 to 20/20, and each of them was a sentence the prompt
+was not saying or was saying wrongly:
+
+| what the prompt said | what the store holds | cost |
+|---|---|---|
+| every relationship type runs `FROM <first label> TO <second label>` | twenty-five types, no two of them sharing an end | six binder errors per Cypher run |
+| a `;` means two statements | in SPARQL it separates predicate-object pairs | four multi-hop questions refused |
+| `<birthPlace>` | Person → City, and `country` City → Country | `?person birthPlace <country_UK>`, which returns nothing |
+
+The fixes are the same shape as `SchemaProperty.labels` was: the store knows, the schema was
+dropping it, and a model reading the dropped version writes a query about a graph that does not
+exist. `GraphSchema.relationshipEnds` carries the (type, from, to) triples the adapter already
+builds; `OntologyPredicate.from`/`to` carry the classes a predicate has been seen on and to, derived
+from the same `rdf:type` triples the fixture writes; and a schema that declares neither is written
+as `FROM * TO *`, because unknown is a fact and a guess is not.
+
+**Pruning rides on the same vocabulary.** `createGraphLlmGenerator({ prune: true })` — the default
+since round 292 — keeps only the individuals a question names:
+
+| prompt | rules | rules-llm | llm | llm-pruned | prompt+completion (llm / pruned) |
+|---|---|---|---|---|---|
+| classes, no ranges | 1/20 | 13/20 | 19/20 | 16/20 | 25,592+1,182 / 6,787+1,178 |
+| classes and ranges | 1/20 | 14/20 | **20/20** | **20/20** | 26,532+1,177 / 7,727+1,175 |
+
+The first row is why the default was not flipped on the first measurement: three questions behind
+for sixty percent less money looks like pruning costs accuracy. It did not. Those three were
+questions about a chain the prompt could not describe at all, and the full schema could not describe
+it either — it carries every individual and no statement of what any predicate connects. With the
+ranges in, both arms answer all twenty, and the pruned one does it for 71% fewer prompt tokens.
+
+Pruning is offered for an ontology and refused for a graph, and the reason is measured rather than
+stylistic: a Cypher question that says "people who live in Glasgow" names `Place` nowhere — the
+thing it names is a *value*, and a graph schema does not carry values — so a lexical rule would drop
+the one table the answer needs. An ontology's individuals are in the schema with the labels a person
+uses, which is what makes the same rule sound there. `test/graph-prune-bench.test.ts` holds both
+promises: every IRI the SPARQL gold queries use survives pruning, and the Cypher prompt is
+byte-identical.
 
 ## 10. Presenting charts in a host
 

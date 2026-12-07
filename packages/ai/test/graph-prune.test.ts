@@ -56,6 +56,13 @@ describe('questionTokens and nameParts', () => {
   it('leaves a single-word name alone', () => {
     expect(nameParts('Tagclass')).toEqual(['tagclass']);
   });
+
+  it('drops a part too short to be a word', () => {
+    // One-letter fragments come from splitting `a_b`, and matching on them would let "a" name
+    // every entity in a namespace that spells its keys that way.
+    expect(nameParts('a_b')).toEqual([]);
+    expect(nameParts('x')).toEqual([]);
+  });
 });
 
 describe('pruneSchema over an ontology', () => {
@@ -92,6 +99,23 @@ describe('pruneSchema over an ontology', () => {
     ]);
   });
 
+  it('reaches a label ending in y through the plural a question uses', () => {
+    const withCity: OntologySchema = { ...ONTOLOGY, entities: [{ iri: 'http://ex/place_X', label: 'City' }] };
+    expect((pruneSchema(withCity, 'Which cities are in China?') as OntologySchema).entities).toHaveLength(1);
+  });
+
+  it('reads the local name of a URN, which has no slash to cut at', () => {
+    // The label deliberately does not match, so the stem is the only thing that could: a URN has no
+    // slash, and a reader that cut at `lastIndexOf('/')` without checking for -1 would take the
+    // last character off the name and match nothing.
+    const urn: OntologySchema = { ...ONTOLOGY, entities: [{ iri: 'urn:film:Parasite', label: 'Other' }] };
+    expect((pruneSchema(urn, 'Who directed Parasite?') as OntologySchema).entities).toHaveLength(1);
+    // And when nothing matches, the degenerate rule wins: the schema comes back whole rather than
+    // empty, because "I did not recognize this question" is not "the store holds nothing".
+    const noMatch: OntologySchema = { ...ONTOLOGY, entities: [{ iri: 'urn:film:Parasite', label: 'Other' }] };
+    expect(pruneSchema(noMatch, 'Who directed Alien?')).toBe(noMatch);
+  });
+
   it('tolerates a plural in the question', () => {
     expect(prunedOntology('How many Parasites are there?').entities).toHaveLength(1);
   });
@@ -115,6 +139,16 @@ describe('pruneSchema over an ontology', () => {
   it('never invents a word: every individual it keeps was in the schema', () => {
     const pruned = prunedOntology('How many people acted in Parasite?');
     for (const entity of pruned.entities ?? []) expect(ONTOLOGY.entities).toContainEqual(entity);
+  });
+
+  it('treats an individual with no name to match as unmatched, not as a wildcard', () => {
+    // An IRI that ends at its namespace has an empty stem, and an empty set of parts must match
+    // nothing: `every` over an empty list is true, which would keep that entity for every question.
+    const blank: OntologySchema = {
+      ...ONTOLOGY,
+      entities: [{ iri: 'http://ex/', label: '' }],
+    };
+    expect(pruneSchema(blank, 'How many films are there?')).toBe(blank);
   });
 
   it('returns an ontology with no individuals unchanged', () => {

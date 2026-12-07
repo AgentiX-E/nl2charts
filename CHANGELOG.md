@@ -6,6 +6,44 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 292) — a prompt may not claim a relationship the store does not have
+
+Three sentences the prompt was not saying, and what each cost when it was missing:
+
+| the prompt said | the store holds | measured cost |
+|---|---|---|
+| every relationship type runs `FROM <first label> TO <second label>` | twenty-five types, no two sharing an end | six binder errors in one Cypher run |
+| a `;` ends a statement, in either dialect | in SPARQL it separates predicate-object pairs | four multi-hop questions refused |
+| `<http://ex/birthPlace>` | Person → City, and `country` City → Country | `?person birthPlace <country_UK>`, which returns nothing |
+
+- **`GraphSchema.relationshipEnds`** carries the `(type, from, to)` triples the adapter already
+  builds, and `schemaDdl` writes one line per pair. A schema that declares none is written as
+  `FROM * TO *`, because unknown is a fact and a guess is not — the previous version guessed, and in
+  the LDBC fixture it described `KNOWS` as Place → Tag.
+- **`OntologyPredicate`** is `SchemaProperty` with `from` and `to`: the classes a predicate has been
+  seen on and to, derived from the `rdf:type` triples a fixture already writes. The DDL writes them
+  beside the name.
+- **`singleStatement(statement, dialect)`** counts a semicolon only at SPARQL group-pattern depth
+  zero, skipping string literals and IRIs while it counts. `SELECT ... ; DROP GRAPH <...>` is still
+  refused, and a test says so.
+- **`# class <http://ex/Film>`**: `OntologySchema.classes` had been in the contract and empty in
+  every caller, so "how many films" was inexpressible and was answered about every individual — 60
+  where the human said 16. `ontologySchemaOf` takes the classes as a fourth argument.
+
+### Added (round 292) — the prompt carries the vocabulary the question reaches
+
+- **`pruneSchema(schema, question)`** keeps the individuals a question names and drops the rest, for
+  an ontology only. It is the default for `createGraphLlmGenerator` as of this round because it was
+  measured: on the twenty-question SPARQL corpus the pruned prompt answered **20/20** for
+  **7,727 prompt tokens (¥0.025)** where the full schema answered **20/20** for **26,532 (¥0.062)**.
+  An earlier measurement had pruning three questions behind, and those three were questions about a
+  chain no prompt described — the ranges fixed them, not the individual list.
+- **A graph schema is not pruned, and the reason is in the corpus**: "people who live in Glasgow"
+  needs `Place` and contains no word of it, because the thing it names is a value and a graph schema
+  does not carry values. `llm-pruned` is refused on the Cypher suite rather than silently measuring
+  the full-schema arm twice.
+- **`llm-pruned`** is the fourth bench arm; `--arm llm-pruned` requires `--suite sparql`.
+
 ### Added (round 290) — a model behind the rule table, and the first Text2Cypher reading
 
 The deterministic generator is a floor. It answers the questions its nine rules were written for and
