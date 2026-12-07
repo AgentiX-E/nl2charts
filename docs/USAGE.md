@@ -521,6 +521,128 @@ uses, which is what makes the same rule sound there. `test/graph-prune-bench.tes
 promises: every IRI the SPARQL gold queries use survives pruning, and the Cypher prompt is
 byte-identical.
 
+### 9.5 A rule describes the columns its table has
+
+The schema has carried `SchemaProperty.labels` since round 289 — the list of tables a column was
+seen on — and the rule table never read it. `PROPERTY_QUERY`, the catch-all, projected the store's
+first non-numeric column onto whatever label the question named:
+
+```
+MATCH (n:`Post`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`
+```
+
+`Post` has `content`, `browserUsed` and `language`, and no `name`. Kuzu's answer was the same every
+time — *"Binder exception: Cannot find property name for n."* — for **seven of the twenty** LDBC
+questions. A statement the store cannot bind is worse than a refusal: it has the shape of an answer,
+it costs a round trip to discover, and it says nothing about which of the seven was misread.
+
+`propertiesOf(schema, label)` now reads the list the schema already carries, and `nameOf` states
+what a name is: a column called `name`, or a label's only non-numeric column. `Person` has
+`firstName`, `lastName` and `browserUsed`, so "which persons" has no single-column answer and the
+rule refuses — with a message naming the label, because the reader of that error is deciding whether
+the schema or the question is the thing to change. A property that names no labels stays *shared*: a
+hand-written schema declares a vocabulary, and the absence of `labels` means "not stated", not "no
+table has it".
+
+The seven questions became refusals, not answers, and that is the point: a rule table's ceiling is
+its vocabulary, and a table cannot be corrected into understanding.
+
+### 9.6 Relationships, spelled as the answer
+
+`CREATE REL TABLE postHasCreator(FROM Post TO Person)` states the type and the direction. To write it
+the model has to re-arrange it into `(:Post)-[:postHasCreator]->(:Person)` — and in round 292 three
+of the four Cypher questions it missed were that re-arrangement, done backwards, on the two
+`*HasCreator` relationships:
+
+```
+MATCH (p:`Person`)-[:`commentHasCreator`]->(c:`Comment`)   -- the store has Comment → Person
+```
+
+`createGraphLlmGenerator({ relationshipForm: 'pattern' })` writes the relationships as the pattern an
+answer must contain, and nothing else changes: node tables keep their columns, because a column list
+has no pattern form. A relationship whose ends the schema does not declare stays
+`CREATE REL TABLE ... (FROM * TO *)` under either spelling — a pattern needs two endpoints, and
+inventing them to keep the form uniform is the guess that line exists to refuse.
+
+**Nothing is assumed, and the hypothesis did not survive.** `llm-pattern` is a bench arm — same
+corpus, same model, same twenty questions, one line of prompt changed. Measured over three samples:
+
+| arm | pass | mean | prompt+completion | ¥ per sample |
+|---|---|---|---|---|
+| `llm` (DDL) | 17, 17, 16 | **16.67** | 13,247+1,646 | ¥0.0397 |
+| `llm-pattern` | 14, 16, 17 | **15.67** | 12,867+1,650 | ¥0.0389 |
+
+One question apart, on twenty questions whose one sigma is 1.8 — the two spellings are
+indistinguishable, and the pattern form is 2.9% cheaper for nothing. The two arms do not even fail
+the same questions: the pattern arm answered `exact-long-comments-alfredo`, whose reversed
+`commentHasCreator` had been stable for two rounds, and lost `exact-commenters-on-cate-posts`, where
+it wrote `-[:commentHasCreator]-` — undirected — and dropped the `replyOfPost` hop. A pattern is
+copied, and what got copied was the shape rather than the arrow.
+
+So the spelling is not the lever, and the default stays `'ddl'` for the reason it already had
+(the Kuzu Text2Cypher study) rather than because this arm confirmed it. `llm-pattern` stays as an
+arm: it is how the claim was tested, and how the next version of the claim will be tested.
+
+### 9.7 A ruler that credits a constant
+
+The rules arm read 3/20 before this round. Reading the three cases instead of the number found one
+statement — `MATCH (n:Tag) RETURN n.name, n.pid` — repeated three times, for three questions whose
+answer happened to be "Yes". The comparison treated *any* non-empty result as a yes, so a table of
+nine tags answered "is there a person with the last name Gurung who moderates a forum tagged
+Norah_Jones" as well as a table of one Gurung did.
+
+A yes/no case is now compared two ways and no third:
+
+| the answer is | compared by | why |
+|---|---|---|
+| a single boolean cell | its truth | `count(x) > 0 AS present` is a complete answer, and comparing its rows against the human's list of witnesses would call it wrong |
+| anything else | its rows, exactly as an exact question | nine tags are not a witness, and a ruler that says they are cannot tell a correct answer from a constant |
+
+The cost is stated in the docstring rather than discovered later: a correct yes/no answer that
+returns a *different* witness column from the human's is scored wrong. Answering with a truth costs
+nothing and is always accepted.
+
+**The rules arm reads 0/20 now.** Ten questions answered, all of them wrong, ten refused. That is the
+truth the old rule was hiding, and it is the strongest evidence for the default the product ships
+with: `llm-first`.
+
+The reading, three samples per model arm on the same twenty questions:
+
+| arm | pass (samples) | mean | answered | prompt+completion | ¥ per sample |
+|---|---|---|---|---|---|
+| `rules` | 0 (deterministic) | 0.00 | 10 | — | 0 |
+| `rules-llm` | 7, 7, 7 | 7.00 | 19 | 6,606+828 | ¥0.0198 |
+| `llm` | 17, 17, 16 | **16.67** | 19 | 13,247+1,646 | ¥0.0397 |
+
+`rules-llm` costs half of `llm` and answers 7, and the seven are the model's, not the table's: every
+question the table placed was wrong and stayed wrong. Per correct answer it is the more expensive of
+the two (¥0.0028 against ¥0.0024), which is what a floor looks like when it is not a ceiling.
+
+**The three questions `llm` still misses, read one at a time:**
+
+1. `bool-justine-safari-post` — `(p:Person)-[:postHasCreator]->(post:Post)`, reversed, in both
+   spellings and every sample. The question says the person wrote a post and the schema says the edge
+   runs Post → Person: the model's reading of the sentence outranks the line it was given. Undirected
+   would be right, and nothing in the prompt asks for it.
+2. `exact-long-comments-alfredo` — the same reversal on `commentHasCreator`, and the same fix.
+3. `hop-johansson-knows-tallinn-graduate` — the persons are right: `RETURN DISTINCT p.pid,
+   p.firstName, p.lastName` against a gold that projects the two names. An identifier added to a
+   correct set is scored wrong, and that is the stated cost of a comparison that will not accept
+   `RETURN *`.
+
+Two more things the artifacts said, once they were read case by case:
+
+- **One gold query was asking a different question.** `bool-amit-knows-mit-student`'s published
+  query — `(p)-[:studyAt]->(o), (p)-[:knows]->(p2)` — asks whether a person who studies at MIT knows
+  anybody. On LDBC's SF1 graph the answer coincides with "No"; on this fixture Amit studies at MIT,
+  so the query returned Thomas Brown and the case answered "Yes" to its own annotation of "No". The
+  gold asks the question now, and the answer is a real "No" that a generator returning "does Amit
+  know anyone at all" gets wrong.
+- **One sample is not a reading.** `--samples k` reports every sample and its spread, because this
+  endpoint is not deterministic at `temperature: 0` — the same prompt read 13/20 and then 11/20 in
+  round 289. A two-question difference between two arms is not a difference until the spread is
+  smaller than it, and the artifact keeps the samples so that it can be checked rather than assumed.
+
 ## 10. Presenting charts in a host
 
 `@agentix-e/nl2charts-openui` is optional. It draws nothing: it translates the frozen port into

@@ -102,17 +102,17 @@ Where each capability is shipped, in this repository:
 | CAP-3 presentation | `packages/ai/src/graph-ask.ts`, `packages/spec/src/graph.ts` | the answer's kind is read from the observed envelope; `SERIES`/`GRAPH` render an image, the other four kinds a text card |
 | CAP-4 QA | `packages/ai/src/graph-ask.ts` (`createGraphAsk`) and `packages/mcp/src/graph-tools.ts` (`ask_sparql`, `ask_cypher`) | one `ask()`, one answer shape; the tools are listed only for the languages a registered port actually speaks |
 | identifiers | `packages/spec/src/graph.ts` | `quoteCypherIdentifier` — one function, called by the fixture loader and the generator, because a query is executable only if the table and the query were named the same way. Always quotes; refuses an empty name and a name containing a backtick, which Kuzu cannot escape |
-| delegation | `packages/ai/src/graph-llm.ts` (the `ai/graph` subpath) | a plan from any `LlmProvider`, checked before execution — one statement, read-only, a kind the classifier can observe — and priced: every answer carries `evidence.generation` (`source`, `promptTokens`, `completionTokens`). Default strategy is `llm-first`, because `rules-first` measured 5/20 against 13/20 on the corpus |
-| benchmark | `eval/graph/` (two corpora + two fixtures + `run.ts`), `.github/workflows/graph-bench.yml` | two suites — twenty LDBC-shaped Cypher questions, twenty QALD-idiom SPARQL questions — each read by up to four arms (rules, rules-then-llm, llm-first with the full schema, llm-first with the pruned one) as execution agreement against the human query on one fixture per suite; `--suite` selects the language and `--arm llm-pruned` is refused on the Cypher suite, where pruning is unsound and the arm would be a second name for the first |
+| delegation | `packages/ai/src/graph-llm.ts` (the `ai/graph` subpath) | a plan from any `LlmProvider`, checked before execution — one statement, read-only, a kind the classifier can observe — and priced: every answer carries `evidence.generation` (`source`, `promptTokens`, `completionTokens`). Default strategy is `llm-first`, because `rules-first` measured 7.00/20 against 16.67/20 on the corpus — and costs ¥0.0028 per correct answer against ¥0.0024 |
+| benchmark | `eval/graph/` (two corpora + two fixtures + `run.ts`), `.github/workflows/graph-bench.yml` | two suites — twenty LDBC-shaped Cypher questions, twenty QALD-idiom SPARQL questions — each read by up to five arms (rules, rules-then-llm, llm-first with the full schema, llm-first with the pruned one, llm-first with relationships spelled as patterns) as execution agreement against the human query on one fixture per suite; `--suite` selects the language, `--arm llm-pruned` is refused on the Cypher suite (pruning is unsound there) and `--arm llm-pattern` on the SPARQL suite (a predicate has no arrow), because either would be a second name for an arm that already exists; `--samples k` reports every repeat of a corpus, since the endpoint is not deterministic at temperature 0 |
 | goldens | `packages/devkit/src/graph-golden.ts` | eleven cases with a canonical FNV-1a fingerprint, including two negative controls (an empty result and an out-of-domain question), one case per generator rule in both dialects, and `uncoveredRules`, which fails the build when a rule loses its last case |
 | conformance | `packages/node/test/graph-conformance.test.ts` | 100 statements with a verdict each — 79 answers, 16 door refusals, 4 typed engine errors, 1 unsupported — run against the real engines, plus a sentinel read over both the default and the named graph that proves no refusal changed the store |
 
-Four hundred and sixteen tests cover these modules (76 engine, 45 statement
-guard, 11 conformance, 2 process-exit, 51 generator, 44 delegated generator, 16
-pruning, 52 `ask()`, 26 tool, 27 golden, 16 contract, 19 benchmark runner, 12
+Four hundred and forty-five tests cover these modules (76 engine, 45 statement
+guard, 11 conformance, 2 process-exit, 59 generator, 50 delegated generator, 20
+pruning, 52 `ask()`, 26 tool, 27 golden, 16 contract, 26 benchmark runner, 16
 corpus, 16 SPARQL corpus and suite, 3 pruning against the corpora), and every
 graph module is at 100% of all four coverage dimensions except `graph-ask`
-(99.24% branches: one implicit v8 branch in a three-way node count). The conformance table is the part that answers "is this a subset of
+(99.31% branches: one implicit v8 branch in a three-way node count). The conformance table is the part that answers "is this a subset of
 the dialect or a claim about it": 43 SPARQL forms and 36 Cypher forms answer, 16
 are refused at the door, 4 raise a typed engine error and one is unsupported — and
 no form in it is a blank.

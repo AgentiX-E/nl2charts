@@ -6,6 +6,57 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 293) — a rule describes the column its table has
+
+`SchemaProperty.labels` has said which table carries which column since round 289, and the rule table
+never read it: `PROPERTY_QUERY` projected the store's first non-numeric column onto whatever label
+the question named. Seven of the twenty LDBC questions were answered with
+
+```
+MATCH (n:`Post`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`
+```
+
+and Kuzu answered *"Binder exception: Cannot find property name for n."* every time. A statement the
+store cannot bind is worse than a refusal: it looks like an answer until it is run.
+
+- **`propertiesOf(schema, label)`** reads the list the schema already carries; **`nameOf`** states
+  what a name is — a column called `name`, or a label's only non-numeric column. `Person` has
+  `firstName`, `lastName` and `browserUsed`, so "which persons" has no single-column answer and the
+  rule refuses, naming the label. A property that names no label stays shared: a hand-written schema
+  declares a vocabulary, and "not stated" is not "no table has it".
+- **The seven became refusals, not answers**, which is the point: a rule table's ceiling is its
+  vocabulary, and a table cannot be corrected into understanding.
+
+### Fixed (round 293) — a yes is a truth or the witness, not any non-empty table
+
+The rules arm read 3/20. Reading the three cases found one statement —
+`MATCH (n:Tag) RETURN n.name, n.pid` — repeated for three questions whose answer happened to be
+"Yes". Nine tags do not answer "is there a person with the last name Gurung who moderates a forum
+tagged Norah_Jones".
+
+- **`agrees` compares a yes/no case two ways and no third**: a single boolean cell by its truth
+  (`count(x) > 0` is a complete answer), anything else by its rows, exactly as an exact question is.
+  The stated cost: a correct answer that returns a different witness column from the human's is
+  scored wrong, which is the standard every other question is already held to.
+- **The rules arm reads 0/20** — ten answered, all wrong, ten refused. That is the number the old
+  rule was hiding.
+- **One gold query was asking a different question.** `bool-amit-knows-mit-student`'s published query
+  asks whether a person who studies at MIT knows anybody; on this fixture Amit does study at MIT, so
+  it returned a row and the case answered "Yes" to its own annotation of "No". The gold asks the
+  question now, and the answer is a real "No".
+
+### Added (round 293) — a spelling that was measured, and a sample count
+
+- **`RelationshipForm: 'ddl' | 'pattern'`** and the **`llm-pattern`** arm. The hypothesis: three of
+  the four Cypher misses were `FROM Post TO Person` re-arranged backwards, and a pattern is the
+  answer already written. Measured: **16.67** (17, 17, 16) for DDL against **15.67** (14, 16, 17) for
+  patterns — one question apart at one sigma 1.8, so indistinguishable — and the two arms fail
+  *different* questions. The default stays `'ddl'`; the arm stays because it is how the claim was
+  tested.
+- **`--samples k`** reports every repeat and its spread, and the artifact keeps them. This endpoint is
+  not deterministic at `temperature: 0` — the same prompt read 13/20 and 11/20 in round 289 — so a
+  two-question difference between arms is not a difference until the spread is smaller than it.
+
 ### Fixed (round 292) — a prompt may not claim a relationship the store does not have
 
 Three sentences the prompt was not saying, and what each cost when it was missing:
