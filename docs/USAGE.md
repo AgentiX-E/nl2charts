@@ -933,13 +933,13 @@ pnpm bench:present:channels --split dev    # and --split test
 
 | reading | dev 563 | test 547 |
 |---|---|---|
-| **ingredients** — same groupings *and* same values as a gold | **23.6%** | **23.6%** |
+| **ingredients** — same groupings *and* same values as a gold | **28.6%** | **29.3%** |
 | groupings — the same columns grouped by | 39.8% | 40.4% |
-| columns — the same value columns, folds dropped | 81.9% | 77.5% |
-| values — the same value columns, folds included | 61.5% | 61.1% |
+| columns — the same value columns, folds dropped | 84.4% | 79.7% |
+| values — the same value columns, folds included | 73.0% | 75.0% |
 | `x` (cartesian marks) | 67.1% | 68.5% |
-| `y` (cartesian marks) | 61.3% | 60.4% |
-| `color` (cartesian marks) | 21.8% | 21.8% |
+| `y` (cartesian marks) | 71.6% | 71.4% |
+| `color` (cartesian marks) | 26.3% | 32.1% |
 
 Two populations are **counted apart rather than scored**, and the difference matters to anyone reading
 the table. A question whose every gold is a `boxplot` (84 dev, 105 test) is not read at all: the corpus
@@ -950,13 +950,14 @@ corpus puts a slice's size on `theta` and its category on `color`, this product 
 `theta` and the size on `y`. That is why `theta` has no line of its own — a channel that cannot be hit
 is not a measurement.
 
-`columns` at 81.9% and `values` at 61.5% are the same twenty points seen twice: **the right column, and
-the fold missing.** Of the 563 dev questions the corpus folds on 234 that this product draws unfolded —
-143 a bare `count`, 34 a `count` among others, 57 a `sum` or a `mean`. The product's standing contract
-is that the *query* folds (`SELECT region, SUM(sales) … GROUP BY region` is one row per bar, and
-re-folding it would be a second opinion about the caller's arithmetic), which is why this is a gap
-rather than a bug — and why closing it needs the question's own words as permission, not a blanket
-rule.
+`columns` and `values` differ by the fold, and the distance between them is what the product's
+`askedFold` rule closed in round 301: `the total revenue by region` now carries `aggregate: 'sum'` and
+one row per region, `the number of orders by region` carries a count, and `the average price` a mean.
+The fold fires on the question's own words — `number of`, `how many`, `total`, `average`,
+`distribution` and their Chinese equivalents — and never on a chart whose question asked for none, so a
+result set the query already grouped is drawn exactly as it arrived. A total or a mean over one row is
+that row, which is why neither needs the rows to repeat; a count is of rows, and the one column it
+will not count over is one that already counts (`number_cities`, `num_of_shops`).
 
 ## 11. Configuration reference
 

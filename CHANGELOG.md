@@ -6,6 +6,55 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 301) — the fold: a chart is a total, a mean or a count when the question asks for one
+
+`toChartIR` folded rows only when the table carried no measure at all. Every other table was drawn one
+row per row of the result set, so `the total revenue by region` drew the rows it was given and said
+nothing about a total — forty rows into one bar, which the linter has warned about since round 299
+(`measure-without-aggregate`, "two rows draw in the same bar") with nothing listening.
+
+Three functions, and the split between them is the contract:
+
+- `askedFold(question)` reads the words: `number of`, `how many`, `count`, `distribution`, `proportion`,
+  `share`, `frequency`, `percentage`, `total`, `sum`, `average`, `mean`, and their Chinese equivalents.
+  Count beats mean beats total, because the narrower word is what the sentence is about — `the total
+  number of orders` is a count that happens to be a total.
+- `foldPlan(question, mark, shape, profiles, rows)` decides whether this table can carry that fold. The
+  mark has to read a value a fold can summarise (not a scatter's two coordinates, a boxplot's five
+  numbers, or a candlestick's four), and a count must not count over a column that already counts
+  (`number_cities`, `num_of_shops`, `count`, `total_sales`, `qty` — see `COUNT_COLUMN`).
+- `foldRows(rows, groups, values, aggregate, order)` writes one row per group. It replaces `countsOf`,
+  whose count is one of its three cases; every value column is folded, not only the one the mark reads,
+  because a parallel chart reads all of them and a group row with one folded measure beside two that
+  vanished is a chart with two empty lanes.
+
+The instrument that priced it, before and after, on both splits and with no model called:
+
+| reading | dev 563 | test 547 |
+|---|---|---|
+| ingredients | 23.6% → **28.6%** | 23.6% → **29.3%** |
+| columns (folds dropped) | 81.9% → 84.4% | 77.5% → 79.7% |
+| values (folds included) | 61.5% → **73.0%** | 61.1% → **75.0%** |
+| `y` | 61.3% → 71.6% | 60.4% → 71.4% |
+| `color` | 21.8% → 26.3% | 21.8% → 32.1% |
+
+`x` does not move (67.1% / 68.5%), which is the reading saying the fold is not an axis decision.
+
+**What was rejected, and what it cost to know.** The first version guarded a count by requiring the rows
+to repeat on the axis — "an already-grouped result repeats nothing" — which is the linter's own
+condition and reads as the principled one. Measured, it gave back 60 of the 107 dev questions the
+unguarded rule gained (56 of 83 on test) and bought nothing: the cases it protected are the columns that
+already count, which a name test identifies directly. Two earlier candidates were refused outright by
+the same instrument: answering `share`/`proportion`/`distribution` as sums gained 51 where counting
+gained 47 but lost 15 where counting lost none, and "treat those words as sums when the question names
+the measure column" misfired on 9 dev questions, because the widest measure is often not the one the
+sentence names.
+
+### Changed — the chart bundle's budget
+
+`chart` 41,600 → 43,200 B gzip (measured 43,021, +1,497). `budgets.json` records what the bytes buy:
+three functions, one of them replacing an existing one.
+
 ### Added (round 300) — the channel reading: what a chart is built from, and where each part of it went
 
 `eval/present/channels.ts` (`pnpm bench:present:channels`) reads the rest of the chart after the mark

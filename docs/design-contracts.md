@@ -309,8 +309,9 @@ a proxy for its subject is a rule that fires where the subject is absent.
 The axis reading is conditional on the mark and blind to everything after the axis. `eval/present/
 channels.ts` reads the rest — the ingredients (groupings and folded values) and, where a channel name
 means the same thing on both sides, the channel a field was put on. It reports four conjunctions and
-three channel rates per split, and the numbers that matter are the two that differ by twenty points:
-`columns 81.9%` against `values 61.5%`. The value column is usually right; the fold is usually absent.
+three channel rates per split, and the numbers that matter are the two that differ by a fold:
+`columns 84.4%` against `values 73.0%` on dev, after the fold rule below closed most of the gap that
+was 81.9% against 61.5% when the instrument first ran.
 
 **Decision: two populations are counted, not scored.** A boxplot question is not read (the corpus names
 observations, this product names their five numbers — the drawing agrees and the vocabulary does not),
@@ -324,12 +325,36 @@ field, because a count is a fact about rows; this product names the column it ha
 Carrying that name into the comparison would report a hundred-percent miss on every count question in
 the corpus, which is the same class of error as scoring a pie's `theta`.
 
-**What the reading does not decide.** Folding a measure the question asked to aggregate is the largest
-single term left (234 of 563 dev questions), and it is not a change this reading can authorise on its
-own: the product's contract is that the query folds, so a rule that folds again would be a second
-opinion about the caller's arithmetic. The permission has to come from the question's words, and the
-guard has to be that the axis repeats — an already-grouped result repeats nothing, so the rule cannot
-fire on it. That is the next item, and this instrument is what will price it.
+**What the reading cannot decide on its own, and the rule that shipped.** Folding a measure the
+question asked to aggregate was the largest single term left (234 of 563 dev questions), and the
+decision is a contract rather than an inference: a chart that folds a table the query already folded is
+a second opinion about the caller's arithmetic, and one that refuses a fold the question asked for is a
+chart of rows where a total was requested. So the fold fires on three conditions, each of which is
+checkable:
+
+1. **The question has to ask.** `askedFold` reads `number of`, `how many`, `count`, `distribution`,
+   `proportion`, `share`, `frequency`, `percentage`, `total`, `sum`, `average`, `mean` and their Chinese
+   equivalents, and a question that names none of them keeps the rows exactly as they arrived. A rule
+   that fired without the words would be the blanket rewrite the product does not do.
+2. **The mark has to read a value a fold can summarise.** `bar`, `line`, `pie`, `funnel`, `heatmap`,
+   `radar` and `parallel` do; a scatter's two axes are both measurements, a boxplot folds its own
+   observations into five numbers, and a candlestick reads four numbers a row. Folding any of those
+   would be folding a coordinate.
+3. **A count must not count over a column that already counts.** `number_cities`, `num_of_shops`,
+   `count`, `total_sales`, `qty` are the answer to `how many`; counting rows instead would draw 1 for
+   every group. `sum` and `mean` need no such test — a total over one row is that row, and the numbers
+   do not move.
+
+What the rule deliberately does **not** do is refuse a count over a table that already holds one row per
+group. The corpus draws those as a bar of 1s, and the alternative — a bar of the money column — answers a
+question nobody asked. Refusing was tried: it cost 65 questions of the 170 the words license and bought
+nothing the `COUNT_COLUMN` test does not already protect.
+
+The fold is also where the data is folded: `toChartIR` writes one row per group, so the encoding's
+`aggregate` and the rows it describes cannot disagree. The order stays the query's unless the question
+ranked (`ranked` bars and pies) or the mark is a line over categories, where the measure is the only
+order there is. Measured on the instrument: dev `values` 61.5% -> 73.0% and `ingredients` 23.6% -> 28.6%,
+test 61.1% -> 75.0% and 23.6% -> 29.3%, with `columns` moving 81.9% -> 84.4% and 77.5% -> 79.7%.
 
 ## Current status and gap
 

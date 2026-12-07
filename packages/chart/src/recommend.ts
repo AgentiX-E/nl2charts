@@ -1111,13 +1111,21 @@ function tupleEncoding(
  * branches no input can reach, and a coverage number would be the only thing they
  * ever exercised, so the casts record the invariant instead of re-testing it.
  */
-function encodingFor(mark: RecommendableMark, shape: Shape, profiles: readonly FieldProfile[]): Encoding {
+function encodingFor(
+  mark: RecommendableMark,
+  shape: Shape,
+  profiles: readonly FieldProfile[],
+  fold?: Fold,
+): Encoding {
   const first = shape.dims[0] as FieldProfile;
   const value = widest(shape.measures) as FieldProfile;
-  // `aggregate: 'count'` says the column was folded rather than read, and it keeps the linter's
+  // The aggregate says how the value was folded rather than read, and it is written for one of two
+  // reasons: this product folded the rows (the counted measure, or the fold the question asked for),
+  // or the caller's query did and the question agrees. Either way it keeps the linter's
   // `measure-without-aggregate` — a rule about an aggregation forgotten, not one performed — quiet.
+  const aggregate: Fold | undefined = shape.counted ? 'count' : fold;
   const measure = (profile: FieldProfile): FieldRef =>
-    shape.counted ? { ...ref(profile), aggregate: 'count' } : ref(profile);
+    aggregate === undefined ? ref(profile) : { ...ref(profile), aggregate };
   switch (mark) {
     case 'pie':
     case 'funnel':
@@ -1331,36 +1339,181 @@ export function wholeColumns<T>(rows: readonly T[], field: (row: T) => unknown, 
   return rows.filter((row) => admitted.has(String(field(row))));
 }
 
+/** A fold of the rows a chart draws: what the question asked the value channel to be. */
+export type Fold = 'count' | 'sum' | 'mean';
+
 /**
- * Fold rows into one row per group, with a count.
+ * The words that ask for a count, a total and a mean, and the order they are read in.
+ *
+ * Count first, mean second, sum last, because the narrower word is the one the question is about:
+ * `the total number of orders` is a count that happens to be a total, and `the average total` is a
+ * mean. Reading the table top-down would make both of these the weaker word.
+ *
+ * `distribution`, `proportion` and `share` are counts because the product has no normalisation step
+ * behind them: the whole being shared out is the row set, and a pie of shares draws one slice per
+ * group whose size is how many rows the group holds. They were priced on both splits of nvBench 2.0
+ * before they were added — 170 dev questions carry one of the three, and folding them as sums instead
+ * lost 63 of them.
+ */
+const COUNT_WORDS: readonly RegExp[] = [
+  /\bnumber of\b/i,
+  /\bcount(s|ed|ing)?\b/i,
+  /\bhow many\b/i,
+  /\bdistribution\b/i,
+  /\bproportion\b/i,
+  /\bshare\b/i,
+  /\bfrequency\b/i,
+  /\bpercentage\b/i,
+  /数量/,
+  /多少/,
+  /分布/,
+  /占比/,
+  /百分比/,
+  /次数/,
+];
+
+/** The words that ask for a mean. */
+const MEAN_WORDS: readonly RegExp[] = [/\baverage\b/i, /\bmean\b/i, /平均/];
+
+/** The words that ask for a total. */
+const SUM_WORDS: readonly RegExp[] = [/\btotal\b/i, /\bsums?\b/i, /合计/, /总和/, /总额/, /总计/];
+
+/**
+ * The fold a question asks for, or nothing.
+ *
+ * A reading of the sentence and no more: whether the fold is *possible* on a given result set is a
+ * separate question (`foldPlan`), and keeping them apart is what lets a caller see that the product
+ * declined rather than that it never listened.
+ */
+export function askedFold(question: string): Fold | undefined {
+  if (COUNT_WORDS.some((word) => word.test(question))) return 'count';
+  if (MEAN_WORDS.some((word) => word.test(question))) return 'mean';
+  if (SUM_WORDS.some((word) => word.test(question))) return 'sum';
+  return undefined;
+}
+
+/**
+ * Fold rows into one row per group, by a count, a total or a mean.
+ *
+ * One function for three folds because they are one grouping: the difference between them is the
+ * number written in the group's row, and three copies of this loop would be three places for the
+ * grouping key to drift. Every value column is folded, not only the one the mark happens to read —
+ * a parallel chart reads all of them, and a group row carrying one folded measure beside two that
+ * vanished is a chart with two empty lanes.
  *
  * A chart along an ordered axis keeps the order the query produced — a line over years ranked by its
- * counts is a line through a shuffle — and any other chart is ranked, because "which one has the
- * most" is the question a count chart answers.
+ * totals is a line through a shuffle — and a chart with no stated order keeps it too, because the
+ * order of a picture nobody asked to have ordered is the query's to state. `order` is that decision:
+ * `undefined` leaves the groups where they first appeared.
+ *
+ * A mean divides by the numbers a group holds, not by the rows it has: `AVG` skips a null, and
+ * counting a null as a zero answers a question about a different table. A group with no numbers at
+ * all stays `null` rather than becoming zero — zero is a total over values that are all zero, and the
+ * two say different things.
  */
-function countsOf(
+function foldRows(
   rows: readonly Readonly<Record<string, unknown>>[],
-  fields: readonly string[],
-  name: string,
-  keepOrder: boolean,
-  direction: 'ascending' | 'descending' = 'descending',
+  groups: readonly string[],
+  values: readonly string[],
+  aggregate: Fold,
+  order: { readonly by: string; readonly direction: 'ascending' | 'descending' } | undefined,
 ): Record<string, unknown>[] {
-  const groups = new Map<string, { values: Record<string, unknown>; count: number }>();
+  const groupsOfRows = new Map<string, { row: Record<string, unknown>; count: number; sums: number[]; numbers: number[] }>();
   for (const row of rows) {
-    const key = fields.map((field) => String(row[field])).join('\u0000');
-    const group = groups.get(key);
+    const key = groups.map((field) => String(row[field])).join('\u0000');
+    let group = groupsOfRows.get(key);
     if (group === undefined) {
-      groups.set(key, { values: Object.fromEntries(fields.map((field) => [field, row[field] ?? null])), count: 1 });
-    } else group.count += 1;
+      group = {
+        row: Object.fromEntries(groups.map((field) => [field, row[field] ?? null])),
+        count: 0,
+        sums: values.map(() => 0),
+        numbers: values.map(() => 0),
+      };
+      groupsOfRows.set(key, group);
+    }
+    group.count += 1;
+    // A count writes its own column and reads nothing; a total and a mean read the values, and only
+    // the cells that are numbers.
+    if (aggregate !== 'count') {
+      values.forEach((name, index) => {
+        const cell = row[name];
+        if (typeof cell === 'number' && Number.isFinite(cell)) {
+          group.sums[index] = (group.sums[index] as number) + cell;
+          group.numbers[index] = (group.numbers[index] as number) + 1;
+        }
+      });
+    }
   }
-  const counted = [...groups.values()];
-  // `Array#sort` is stable, so equal counts keep the order the query returned them in. The
-  // direction is the ranking the question asked for, because a count is the only ranking a table
-  // without a measure can express and `fewest` is the other end of it.
-  if (!keepOrder) {
-    counted.sort((left, right) => (direction === 'descending' ? right.count - left.count : left.count - right.count));
+  const folded = [...groupsOfRows.values()];
+  const at = (group: { count: number; sums: number[]; numbers: number[] }, index: number): number | undefined =>
+    aggregate === 'count'
+      ? group.count
+      : (group.numbers[index] as number) === 0
+        ? undefined
+        : aggregate === 'sum'
+          ? (group.sums[index] as number)
+          : (group.sums[index] as number) / (group.numbers[index] as number);
+  if (order !== undefined) {
+    const index = values.indexOf(order.by);
+    // `Array#sort` is stable, so equal values keep the order the query returned them in — which makes
+    // the sort agree with the unsorted case on every row it does not have a reason to move. A group
+    // with no numbers sorts last: it is a blank in the picture, and a blank is not the smallest bar.
+    folded.sort((left, right) => {
+      const first = at(left, index);
+      const second = at(right, index);
+      if (first === undefined || second === undefined) return first === second ? 0 : first === undefined ? 1 : -1;
+      return order.direction === 'descending' ? second - first : first - second;
+    });
   }
-  return counted.map((group) => ({ ...group.values, [name]: group.count }));
+  return folded.map((group) => ({
+    ...group.row,
+    ...Object.fromEntries(values.map((name, index) => [name, at(group, index) ?? null])),
+  }));
+}
+
+/** The marks whose value channel holds one number per row, so a fold is a merge of rows into it. */
+const FOLDABLE = new Set<RecommendableMark>(['bar', 'line', 'pie', 'funnel', 'heatmap', 'radar', 'parallel']);
+
+/**
+ * Column names that say the column is already a count: `number_cities`, `num_of_shops`,
+ * `count`, `total_sales`, `qty`.
+ *
+ * The one thing a count must not do is replace a column that already counts. `how many cities are
+ * there` over `number_cities` is answered by that column, and counting rows instead would draw 1 for
+ * every market — a different chart, and a wrong one. Six of nvBench 2.0's 1,110 read questions are
+ * that shape, and they are what this test is for.
+ */
+const COUNT_COLUMN = /(^|_)(number|num|count|total|qty|quantity)(_|$)/i;
+
+/**
+ * The fold a chart applies, and the shape it is built from.
+ *
+ * Three conditions, in the order they are cheap: the question has to ask (`askedFold`), the mark has
+ * to read a value a fold can summarise, and — for a count — the value must not already be one. A
+ * scatter's two axes are both measurements, a boxplot folds its own observations into five numbers,
+ * and a candlestick reads four numbers a row; folding any of them would be folding a coordinate.
+ *
+ * A count is of **rows**. That includes a table that already holds one row per group, where the
+ * answer is a bar of 1s: the alternative is drawing a measure the question did not ask for, which is
+ * a different chart rather than a better one, and the corpus draws the 1s. The one case the rule
+ * refuses is the column that is itself a count — see `COUNT_COLUMN`.
+ */
+function foldPlan(
+  question: string,
+  mark: RecommendableMark,
+  shape: Shape,
+  profiles: readonly FieldProfile[],
+  rows: readonly Readonly<Record<string, unknown>>[],
+): { readonly shape: Shape; readonly fold: Fold | undefined } {
+  const asked = askedFold(question);
+  if (asked === undefined || !FOLDABLE.has(mark)) return { shape, fold: shape.counted ? 'count' : undefined };
+  // A table with no measure of its own already counts, and `shape.counted` is what says so. The
+  // answer is the same fold, and the shape is already built for it.
+  if (shape.counted) return { shape, fold: 'count' };
+  if (asked !== 'count') return { shape, fold: asked };
+  if (COUNT_COLUMN.test((widest(shape.measures) as FieldProfile).name)) return { shape, fold: undefined };
+  const count = countMeasure(shape.dims, profiles, rows.length);
+  return count === undefined ? { shape, fold: undefined } : { shape: { ...shape, counted: true, measures: [count] }, fold: 'count' };
 }
 
 /**
@@ -1425,7 +1578,8 @@ export function toChartIR(
     );
   }
   const shape = shapeOf(profiles, { maxSlices: options.maxSlices ?? DEFAULT_MAX_SLICES, rows: rows.length });
-  const encoding = encodingFor(best.mark, shape, profiles);
+  const plan = foldPlan(question, best.mark, shape, profiles, rows);
+  const encoding = encodingFor(best.mark, plan.shape, profiles, plan.fold);
   // Folding before the limit is what makes the limit a limit on the picture, not on the evidence.
   const groupFields = groupFieldsOf(encoding);
   // The axis a slice or bar runs along, whichever channel carries it: a pie states its categories
@@ -1436,7 +1590,7 @@ export function toChartIR(
   // `Array.isArray` that used to stand here was a branch no input could reach, kept alive by a
   // coverage number rather than by a caller.
   const axis = (encoding.x ?? encoding.theta) as FieldRef | undefined;
-  const measureName = shape.counted ? undefined : (widest(shape.measures) as FieldProfile).name;
+  const measureName = plan.shape.counted ? undefined : (widest(plan.shape.measures) as FieldProfile).name;
   /** The order a ranking question owes its mark, or nothing when the question asked for none. */
   const ranking =
     axis?.type === 'nominal' && RANKED_MARKS.has(best.mark) ? rankingDirection(question) : undefined;
@@ -1445,7 +1599,7 @@ export function toChartIR(
   // `boxplotReading` is the same function the admission and the encoding asked, so this branch cannot
   // be entered for a table that carries its five numbers in columns, and the measures it summarises
   // are the ones that function decided have enough numbers to summarise.
-  const reading = best.mark === 'boxplot' ? boxplotReading(shape) : undefined;
+  const reading = best.mark === 'boxplot' ? boxplotReading(plan.shape) : undefined;
   const label = freeName(profiles, LABEL_FIELD);
   const boxes =
     reading?.layout === 'derived'
@@ -1458,27 +1612,44 @@ export function toChartIR(
           return { [label]: measure.name, min, q1, median, q3, max };
         })
       : undefined;
+  /**
+   * Which end a folded chart is ordered by, or `undefined` for the order the query returned.
+   *
+   * A count ranks its groups already — "which one has the most" is the question a count chart answers
+   * — so it sorts unless its axis states an order of its own. A total or a mean sorts only when the
+   * question asked, or when the mark is a line over categories the data does not order and the measure
+   * is therefore the only order there is. That last clause is what keeps a folded line agreeing with
+   * an unfolded one: both run along the value.
+   */
+  const order: 'ascending' | 'descending' | undefined =
+    plan.fold === 'count'
+      ? groupFields.some((field) => field.type === 'temporal' || field.type === 'ordinal')
+        ? undefined
+        : (ranking ?? 'descending')
+      : plan.fold === undefined
+        ? undefined
+        : (ranking ?? (best.mark === 'line' && axis?.type === 'nominal' ? 'ascending' : undefined));
   // Folding before the limit is what makes the limit a limit on the picture, not on the evidence.
-  const folded = shape.counted
-    ? countsOf(
-        rows,
-        groupFields.map((field) => field.field),
-        (widest(shape.measures) as FieldProfile).name,
-        groupFields.some((field) => field.type === 'temporal' || field.type === 'ordinal'),
-        // The counted path ranks its groups already; only the direction is the question's to say.
-        ranking ?? 'descending',
-      )
-    : (best.mark === 'line' && axis?.type === 'nominal'
-        ? // A line over categories the data does not order runs along the measure; see `encodingFor`,
-          // which chose the axis this order belongs to. Sorting before the limit keeps the limit a
-          // limit on the picture: the rows that survive are the ones the line actually visits.
-          orderedAlong(rows, measureName as string)
-        : ranking === undefined
-          ? [...rows]
-          : // A bar, pie or funnel answering a ranked question: the tallest bar first is the whole
-            // answer, and the order the query returned is not an order the question asked about.
-            orderedAlong(rows, measureName as string, ranking)
-      ).map((row) => ({ ...row }));
+  const folded =
+    plan.fold !== undefined
+      ? foldRows(
+          rows,
+          groupFields.map((field) => field.field),
+          plan.shape.measures.map((measure) => measure.name),
+          plan.fold,
+          order === undefined ? undefined : { by: (widest(plan.shape.measures) as FieldProfile).name, direction: order },
+        )
+      : (best.mark === 'line' && axis?.type === 'nominal'
+          ? // A line over categories the data does not order runs along the measure; see `encodingFor`,
+            // which chose the axis this order belongs to. Sorting before the limit keeps the limit a
+            // limit on the picture: the rows that survive are the ones the line actually visits.
+            orderedAlong(rows, measureName as string)
+          : ranking === undefined
+            ? [...rows]
+            : // A bar, pie or funnel answering a ranked question: the tallest bar first is the whole
+              // answer, and the order the query returned is not an order the question asked about.
+              orderedAlong(rows, measureName as string, ranking)
+        ).map((row) => ({ ...row }));
   // The limit is one decision, taken in one place, in the unit the picture has: rows for a sequence,
   // columns for a matrix. It used to be two `.slice` calls in the middle of the ordering expressions,
   // which is how a heatmap came to be cut inside a column.

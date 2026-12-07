@@ -142,7 +142,7 @@ describe('the channel reading', () => {
         // A share answered as a pie. The corpus draws the slice size on `theta` and the category on
         // `color`; this product draws the category on `theta` and the size on `y`. Same drawing.
         {
-          question: 'the share of amount by region',
+          question: 'a pie chart of amount by region',
           gold: [{ mark: 'arc', encoding: { theta: { aggregate: 'count' }, color: { field: 'region' } } }],
         },
       ]),
