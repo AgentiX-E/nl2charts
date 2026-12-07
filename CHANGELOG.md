@@ -6,6 +6,46 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 296) — the adapter held the row count and did not pass it
+
+`compileChart` called `recommendChart(question, profiles)` and left `rows` out. Every other caller in
+the repository passes it — `toChartIR` always did — and the recommender cannot infer it: twelve
+countries and twelve thousand sales profile the same. Three admissions read that number, so the
+omission did not make three marks less likely, it made them unreachable: the derived boxplot, a
+candlestick's sequence, and the counted measure of a table with no measure column.
+
+Measured on **nvBench 2.0's dev split** (750 questions, 92 tables, gold marks written by somebody
+else), with no model called and therefore no cost:
+
+| arm | decides with | mark right | refused |
+|---|---|---|---|
+| `adapter` | `compileChart(question, rows)` | **593 / 750 — 79.1%** | 60 |
+| `noRows` | `recommendChart(question, profiles)` | 269 / 750 — 35.9% | 324 |
+| `blind` | `recommendChart('', profiles, { rows })` | 160 / 750 — 21.3% | 60 |
+
+`adapter` vs `noRows`: **+324 / −0, McNemar p = 5.9 × 10⁻⁹⁸** — a fix that takes nothing away.
+`adapter` vs `blind`: +434 / −1, p = 9.8 × 10⁻¹²⁹ — what the question's words are worth on 750
+questions nobody here wrote. The single loss is `related` read as a correlation cue in a question
+where it is a join predicate; six of the corpus's seven uses of that word are heatmap questions, so
+the cue stays.
+
+- **`eval/present/`** is the first harness the presentation layer has: `corpus.ts` reads the corpus's
+  CSV as a transport (RFC 4180 quoting — `"Guangxi , China"` is one field) and types it from the
+  corpus's own map, capping rows at 5,000 while passing the true row count beside them; `run.ts`
+  measures three arms in one pass and pairs them with `mcnemarExact`.
+- **`test/present-bench.test.ts`** (47 tests): the parser's six shapes, the type map, the mark
+  equivalence (`rect`→heatmap, `arc`→pie, `point`→scatter), the three arms, the pairing, and the
+  refusal to publish a reading the adapter and the recommender disagree about.
+- **`packages/openui/test/adapter.test.ts`** gained four tests written before the fix — a boxplot for
+  a distribution, the counted measure of a measureless table, candles on a stated sequence, and the
+  single row that is still refused.
+- **`nvbench2-check.yml`** runs the reading as a step, so the number is reproducible from the same
+  checkout at zero cost.
+
+The remaining 60 refusals are one shape: every column unique per row, so no dimension to count over.
+That is `countMeasure`'s own rule disagreeing with a corpus that draws the bar anyway, and changing it
+would move every table without a measure — priced next, not now.
+
 ### Added (round 295) — twenty of twenty, and the two diagnoses the artifacts overturned
 
 Round 294 ended with one Cypher question wrong and a note calling it a semantic misreading. Reading

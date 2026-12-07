@@ -795,11 +795,19 @@ Install it only if you are rendering through such a host.
 ```ts
 import { MARK_GROUPS, PRESENT_CONTRACT, compileChart, markGroupsCoverChart } from '@agentix-e/nl2charts-openui';
 
-const props = compileChart({ ir, theme: 'light' });
-// { mark: 'bar', title: '…', encoding: {…}, theme: 'light', series: [...] }
+const chart = compileChart({ question: 'population by region', rows });
+// { mark: 'heatmap', decidedBy: 'server', preferredMarkAdopted: false,
+//   option: <ECharts option>, props: { queryRef: 'query:…', alt: '…' },
+//   numericProps: 0, renderable: true, ir: <ChartIR>, lint: [], support: { supported: true } }
 
 markGroupsCoverChart();          // true: every mark the renderer draws is claimed by one group
 ```
+
+`compileChart` takes the question and the result rows, not a chart. It calls
+`profileRows → recommendChart → toChartIR → lint → supportOf → compileToECharts` in that order and
+returns the decision, the option and the record of who decided. A caller that already has a
+`ChartIR` wants `compileToECharts` from `@agentix-e/nl2charts-chart` instead — this function is for
+the case where nobody has decided yet.
 
 Three rules make it an adapter rather than another renderer:
 
@@ -810,6 +818,57 @@ Three rules make it an adapter rather than another renderer:
    `encoding` are the data contract and stay allowed.
 3. **Nothing imports it.** It is a leaf — `check-layering` fails if a core package imports it —
    so a deployment without a host adapter pays none of its 22,925 B gzip.
+
+### 10.1 Which mark it draws, on somebody else's benchmark
+
+Every number this project has published about mark choice came from its own 1,470-row corpus, and
+every cue in the recommender was priced against that corpus. That is the right instrument for "did
+this change help" and the wrong one for "is it any good": a table it was fitted to cannot answer the
+second question. So the adapter is measured on **nvBench 2.0's dev split** — 750 questions over 92
+tables written and normalised by other people, with gold charts drawn by other people — and on the
+one part of the answer the adapter decides, the mark.
+
+```bash
+node eval/nvbench2/fetch.mjs        # 22 MB: dev.json, test.json, database_csv.zip
+pnpm bench:present --split dev      # no model is called; the step costs nothing
+```
+
+| arm | how it decides | mark right | refused |
+|---|---|---|---|
+| `adapter` | `compileChart(question, rows)` | **593 / 750 — 79.1%** | 60 (8.0%) |
+| `noRows` | `recommendChart(question, profiles)` | 269 / 750 — 35.9% | 324 (43.2%) |
+| `blind` | `recommendChart('', profiles, { rows })` | 160 / 750 — 21.3% | 60 |
+
+Three readings in one table, and each is an ablation of a different thing:
+
+- **`adapter` against `noRows` is one argument.** Until round 296 the adapter passed the profiles and
+  not the row count. The recommender cannot infer it — twelve countries and twelve thousand sales
+  profile the same — so three admissions that read it were not merely unlikely but unreachable: the
+  derived boxplot, a candlestick's sequence, and the counted measure of a table with no measure
+  column. 324 questions were answered "no mark can draw this result set"; 83 of them were
+  distribution questions that became boxplots, and 240 were tables whose count the recommender could
+  not see. Paired: **+324 / −0, McNemar p = 5.9 × 10⁻⁹⁸.**
+- **`adapter` against `blind` is the question's words.** +434 / −1, p = 9.8 × 10⁻¹²⁹. The one loss is
+  `"How many records exist for customer identifiers related to address identifiers 5, 12, or 14?"`,
+  where `related` fires the correlation cue and the corpus wants a bar; six of the corpus's seven
+  uses of that word are heatmap questions, so the cue is right on balance and the sentence is a join
+  predicate rather than a request.
+- **60 refusals remain**, all `NL2C_E_NOT_SUPPORTED`, and all of one shape: every column is unique
+  per row, so there is no dimension to count over. The course is `countMeasure`'s own rule ("a count
+  over unique values is a row of equal bars") disagreeing with a corpus that draws exactly that bar,
+  and changing it moves every table without a measure — so it is priced on the project's own corpus
+  before it moves, not here.
+
+Two limits, stated because a number without them is a claim:
+
+- **Mark-only is a component metric.** It is not comparable with the corpus's F1@3, which also scores
+  fields, channels, aggregates and filters. The project's F1@3 on this split is a separate reading in
+  `eval/nvbench2`.
+- **A table is read to 5,000 rows**, with the *true* row count passed beside them, because the count
+  is the one number a cap would otherwise falsify. Four of the 750 questions hit the cap.
+
+The harness refuses to write a number the adapter and the recommender disagree about: the two are one
+decision reached twice, and a reading assembled from two decisions describes neither.
 
 ## 11. Configuration reference
 

@@ -69,6 +69,11 @@ jobs:
       # corpus that changes its construction has to change this line rather than quietly date a rule.
       - name: State the shape of the golds
         run: pnpm bench:nvbench2:shape
+      # The presentation layer's first reading against a corpus it was not fitted to: which mark it
+      # draws for each of the 750 dev questions, against the marks the golds use. No model is called,
+      # so the step costs nothing and the number is reproducible from the same checkout.
+      - name: The presentation layer's mark reading
+        run: pnpm bench:present --split dev
       # The port against the reference: same digest over 1,501 preprocessed golds, same F1@1/3/5.
       - name: Compare the port with the reference judge
         run: pnpm exec vitest run test/nvbench2-reference.test.ts --reporter=dot

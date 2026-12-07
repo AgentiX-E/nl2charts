@@ -87,6 +87,52 @@ describe('compileChart — the server decides the mark', () => {
   });
 });
 
+/**
+ * The row count is a fact the adapter holds and the recommender cannot infer.
+ *
+ * Three admissions read it — a derived boxplot, a candlestick's sequence, and the counted measure a
+ * table without one always has — and each of the three was dead on this path for as long as the
+ * adapter passed profiles alone. The refusal the kernel wrote said so out loud ("this result has 1
+ * measures over an unstated number of rows") and no test read it.
+ */
+describe('compileChart — the row count the caller already has', () => {
+  const SETTLEMENTS = Array.from({ length: 10 }, (_, index) => ({
+    claim: `c${String(index)}`,
+    amount: 100 + index * 37,
+  }));
+
+  it('draws a boxplot for a distribution over one measure, because the table has ten rows', () => {
+    const compiled = compileChart({ question: 'What is the distribution of settlement values?', rows: SETTLEMENTS });
+    expect(compiled.mark).toBe('boxplot');
+    expect(compiled.renderable).toBe(true);
+  });
+
+  it('draws the counted measure of a table that has no measure column', () => {
+    const regions = Array.from({ length: 6 }, (_, index) => ({ region: index % 2 === 0 ? 'north' : 'south' }));
+    const compiled = compileChart({ question: 'How many rows per region?', rows: regions });
+    expect(compiled.mark).toBe('bar');
+    expect(compiled.renderable).toBe(true);
+  });
+
+  it('draws candles for four prices on a stated sequence', () => {
+    const prices = Array.from({ length: 7 }, (_, index) => ({
+      day: `Day ${String(index + 1)}`,
+      open: 10 + index,
+      high: 12 + index,
+      low: 9 + index,
+      close: 11 + index,
+    }));
+    const compiled = compileChart({ question: 'Show the open and close prices by day', rows: prices });
+    expect(compiled.mark).toBe('candlestick');
+  });
+
+  it('still refuses a single row, which no count can group', () => {
+    // The counted measure needs a dim that repeats, so one row of two labels is a table with nothing
+    // to count over — the case the refusal test below pins, now for the reason the kernel gives.
+    expect(() => compileChart({ question: 'what is this?', rows: [{ a: 'x', b: 'y' }] })).toThrow();
+  });
+});
+
 describe('compileChart — the two refusals', () => {
   it('refuses an empty result set rather than drawing an empty chart', () => {
     expect.assertions(2);

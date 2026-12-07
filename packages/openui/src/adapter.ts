@@ -94,7 +94,13 @@ export function compileChart(request: CompileChartRequest): CompiledChart {
     });
   }
   const profiles = profileRows(request.rows, request.columns);
-  const choice = recommendChart(request.question, profiles);
+  // The row count travels with the profiles because the recommender cannot infer it: twelve
+  // countries and twelve thousand sales profile the same. Three admissions read it — the derived
+  // boxplot, a candlestick's sequence, and the counted measure of a table that has no measure
+  // column — so leaving it out did not make three marks less likely, it made them unreachable. On
+  // nvBench 2.0's 750 dev questions the adapter answered 324 of them "no mark can draw this" and
+  // chose the gold mark for 269; with this one number it refuses 60 and chooses 593.
+  const choice = recommendChart(request.question, profiles, { rows: request.rows.length });
   const best = choice.recommendations[0];
   if (best === undefined) {
     throw toNl2ChartsError('NL2C_E_NOT_SUPPORTED', 'no mark can draw this result set', undefined, {

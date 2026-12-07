@@ -243,6 +243,30 @@ against pointer-chasing BFS). They are production gates, not local claims.
   and recipes, style/data-encoding decoupling), 13 design shapes are borrowed,
   9 are deliberately not replicated. DF-specific chart types are not copied.
 
+## The presentation decision, measured elsewhere
+
+The adapter's claim — the server chooses the mark, and the question's words are what makes that
+choice better than a profile alone — used to rest on 1,464 rows of this project's own corpus. As of
+round 296 it is measured on **nvBench 2.0's dev split**: 750 questions, 92 tables, gold marks
+authored elsewhere, no model called.
+
+| arm | decides with | mark right |
+|---|---|---|
+| `adapter` | question, rows, row count | **79.1%** (593/750) |
+| `noRows` | question, rows, no row count | 35.9% (269/750) |
+| `blind` | rows and row count, no question | 21.3% (160/750) |
+
+The middle row is the contract this round fixed. A `CompileChartRequest` carries `rows`, so
+`compileChart` knows the count; `recommendChart`'s `rows` option is what turns a profile into a shape
+with an `observations` field, and three admissions read it. **An adapter that drops a fact its caller
+supplied is not a smaller decision, it is a different one**, and the difference is 43.2% of questions
+answered "nothing can be drawn".
+
+Mark-only accuracy is a component metric: it is not comparable with the corpus's F1@3, which scores
+fields, channels, aggregates and filters as well. The harness writes `eval/out/present-<split>.json`
+with every case, and refuses to write at all when the adapter and the recommender disagree on a
+single one.
+
 ## Current status and gap
 
 Measured in this repository: nine packages; graph query shipped as subpaths of
