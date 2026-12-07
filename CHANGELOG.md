@@ -6,6 +6,51 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 303) — the pie and the heatmap read the question
+
+Two marks took their categories from the table's shape alone. A pie sliced the widest column small
+enough to slice, so "the distribution of customer names" over a table of `payment_method_code,
+customer_name` was drawn as a pie of payment methods. A heatmap used the first two categories the query
+wrote, so "faults by description" over `fault_log_entry_id, asset_id, fault_description` got the entry
+id and the asset as its two lanes. Neither mark read a word of the question.
+
+Both now take their second category from `secondCategoryOf` — the column the question names, else the
+table's next — the rule the bar's series has used since round 302. One function rather than three,
+because "the named column, else the table's next" is one rule and three copies of it are three places
+to disagree about it.
+
+| change | dev 563 | test 547 |
+|---|---|---|
+| heatmap's second lane | **+12 / −0** | **+21 / −0** |
+| pie's category (named, capped) | **+8 / −1** | **+3 / −2** |
+
+**The axis still does not move, and this round priced the fourth version of that rule.** "Skip the
+first column when it holds one value per row" — the corpus never draws a key as an axis — reads 16
+gains against 22 losses on dev bars and 15 against 14 on test ones, and on bars plus lines 20 against
+26 and 23 against 18: a split disagreement, and the same shape as the three rules before it. A
+`GROUP BY` writes its key first whether or not the key is unique, and the corpus's charts were drawn
+from those queries.
+
+**The pie's cap wins over its name, and that was priced too.** Letting a named category through
+uncapped reads +12 / −2 dev and +7 / −3 test — four questions better on each split than the capped
+rule — and is refused: `maxSlices` is an admission condition ("before this layer stops calling it a
+pie"), and a fifteen-slice pie is the thing the cap exists to prevent. The four questions are the
+price of the cap meaning what it says.
+
+`pie-slice-overflow` named seven while `toChartIR` admitted twelve: the same defect `series-overflow`
+had last round, in the other cap. The rule now names `DEFAULT_MAX_SLICES`, so a product that draws a
+twelve-slice pie no longer warns that eight is too many.
+
+### Added (round 303) — a census that separates the two ways a grouping can be wrong
+
+`pnpm bench:present:shapes` prints the grouping-set gap by shape — `gold2xours1` is a chart with
+nowhere to put its second column, `gold1xours1` a chart that chose a different one — against the
+nearest corpus chart. The distinction is the whole of round 301's error: 126 questions were read as
+the second and were the first. The census is in the workflow beside the number it explains, and its
+first reading is dev `gold2xours2` 297 (160 hit), `gold1xours1` 174 (125 hit), `gold1xours2` 28,
+`gold2xours1` 17 — which says the next round's work is a two-column chart whose *second* column is
+wrong, not a one-column one.
+
 ### Added (round 302) — the second grouping: a table of two categories is a chart with a legend
 
 A result set of `region, channel, revenue` was drawn as one series over every row: the second category

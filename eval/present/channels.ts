@@ -139,8 +139,14 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((item, index) => item === right[index]);
 }
 
-/** The usages a product encoding puts on one channel, with a list flattened to its fields. */
-function usagesOn(encoding: Encoding, channel: Channel): Usage[] {
+/**
+ * The usages a product encoding puts on one channel, with a list flattened to its fields.
+ *
+ * Exported because the shape census (`./shapes.ts`) has to read a chart exactly the way this reading
+ * does, and a second copy of "which channels carry what" is a second answer to a question the two
+ * readings have to agree on.
+ */
+export function usagesOn(encoding: Encoding, channel: Channel): Usage[] {
   const value = encoding[channel] as FieldRef | FieldRef[] | undefined;
   if (value === undefined) return [];
   return (Array.isArray(value) ? value : [value]).map((ref) => ({

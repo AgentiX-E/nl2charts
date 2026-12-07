@@ -164,7 +164,8 @@
     "bench:nvbench2:compare": "tsx eval/nvbench2/compare.ts",
     "bench:bird:align": "tsx eval/bird/align-replay-run.ts",
     "gate:closed-levers": "node tools/check-closed-levers.mjs",
-    "site:build": "node tools/prepare-pages.mjs && node tools/prepare-pages.mjs --self-test"
+    "site:build": "node tools/prepare-pages.mjs && node tools/prepare-pages.mjs --self-test",
+    "bench:present:shapes": "tsx eval/present/shapes.ts"
   },
   "devDependencies": {
     "@agentix-e/nl2charts-ai": "workspace:*",

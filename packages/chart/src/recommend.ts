@@ -1201,18 +1201,39 @@ function namesColumn(question: string, column: string): boolean {
 }
 
 /**
- * The second category a cartesian mark draws as one series per group, or nothing.
+ * The second category a chart carries, read the one way a second category can be read.
  *
- * Two decisions, and only the second one needs the question. The first is the **axis**, which stays
+ * The axis is not this function's business, and that is measured rather than assumed. It stays
  * exactly what `encodingFor` chose — the first category the query wrote — because moving it to the
- * category a sentence names was measured and lost: 38 dev questions gained against 45 lost. A
- * `GROUP BY` writes its key first, and the corpus's charts were drawn from those queries.
+ * category a sentence names was priced twice and lost twice: 38 dev questions gained against 45 lost
+ * for "the named column", and 16 against 22 for "the first column that is not a key". A `GROUP BY`
+ * writes its key first, and the corpus's charts were drawn from those queries, so the column order is
+ * evidence and the sentence is the weaker witness.
  *
- * The second category has no such evidence behind it. Its position in the `SELECT` is arbitrary, so
+ * A *second* category has no such evidence behind it. Its position in the `SELECT` is arbitrary, so
  * the sentence's own words are the only evidence there is, and they are worth their cost: naming the
  * second grouping gained 25 dev questions and lost none, where taking the table's next column
  * unconditionally gained 52 and lost 12. Naming first and falling back second is both of those
- * numbers at once (68 gained, 12 lost), which is why this reads the way it does.
+ * numbers at once (68 gained, 12 lost).
+ *
+ * The same rule then reads the heatmap's second lane and the pie's category, where nothing had read
+ * the question at all: the heatmap's lane gained 12 dev and 21 test questions against none lost, the
+ * pie's category 8 and 3 against one and two. One function rather than three, because "the column the
+ * question names, else the table's next" is one rule and three copies of it are three places to
+ * disagree about it.
+ */
+function secondCategoryOf(
+  question: string,
+  dims: readonly FieldProfile[],
+  first: FieldProfile | undefined,
+): FieldProfile | undefined {
+  const rest = dims.filter((profile) => profile.name !== first?.name);
+  if (rest.length === 0) return undefined;
+  return rest.find((profile) => namesColumn(question, profile.name)) ?? (rest[0] as FieldProfile);
+}
+
+/**
+ * The second category a cartesian mark draws as one series per group, or nothing.
  *
  * The cap is `Resolved.maxSeries`, and a candidate over it is **not** replaced by a smaller column:
  * the question named that column, or the table put it there, and silently drawing a different one is
@@ -1225,17 +1246,39 @@ function seriesFieldOf(
   axis: FieldProfile | undefined,
   maxSeries: number,
 ): FieldProfile | undefined {
-  const rest = dims.filter((profile) => profile.name !== axis?.name);
-  if (rest.length === 0) return undefined;
-  const candidate = rest.find((profile) => namesColumn(question, profile.name)) ?? (rest[0] as FieldProfile);
-  return candidate.distinct <= maxSeries ? candidate : undefined;
+  const candidate = secondCategoryOf(question, dims, axis);
+  return candidate !== undefined && candidate.distinct <= maxSeries ? candidate : undefined;
 }
 
-/** The one fact `encodingFor` needs beyond the shape: what the question said, and how wide a legend may be. */
+/**
+ * The category a pie or a funnel slices, when the question named one that fits.
+ *
+ * A pie's category was the widest column small enough to slice, and nothing else: the question could
+ * say "the distribution of customer names" over a table of `payment_method_code, customer_name` and
+ * be drawn as a pie of payment methods. Reading the question is worth 8 dev questions against 1 lost
+ * and 3 against 2 — smaller than the heatmap's because the cap does most of the deciding here.
+ *
+ * The cap is an **admission condition** and it wins over the naming: fifteen slices are not a pie, so
+ * a named column over `maxSlices` is not drawn and the widest column that fits is. That is the one
+ * place this layer prefers the table's shape to the question's words, and it is recorded as such —
+ * the alternative is a chart nobody can read, drawn from a column the cap exists to refuse.
+ */
+function categoryOf(
+  question: string,
+  dims: readonly FieldProfile[],
+  maxSlices: number,
+): FieldProfile | undefined {
+  return dims.find(
+    (profile) => profile.distinct <= maxSlices && profile.distinct >= 2 && namesColumn(question, profile.name),
+  );
+}
+
+/** The one fact `encodingFor` needs beyond the shape: what the question said, and how wide a channel may be. */
 interface EncodingContext {
   readonly question: string;
   readonly fold: Fold | undefined;
   readonly maxSeries: number;
+  readonly maxSlices: number;
 }
 
 /**
@@ -1270,11 +1313,21 @@ function encodingFor(
   switch (mark) {
     case 'pie':
     case 'funnel':
-      return clean({ theta: ref(shape.sliceable as FieldProfile), y: measure(value) });
+      return clean({
+        theta: ref(categoryOf(context.question, shape.dims, context.maxSlices) ?? (shape.sliceable as FieldProfile)),
+        y: measure(value),
+      });
     case 'gauge':
       return clean({ y: measure(value) });
     case 'heatmap':
-      return clean({ x: ref(first), y: [ref(shape.dims[1] as FieldProfile)], color: measure(value) });
+      // The lanes are the first category and the *second* category; the second one reads the question
+      // for the reason `secondCategoryOf` gives, and the first one does not move for the reason it
+      // gives about the axis.
+      return clean({
+        x: ref(first),
+        y: [ref(secondCategoryOf(context.question, shape.dims, first) as FieldProfile)],
+        color: measure(value),
+      });
     case 'boxplot':
       // Two readings of one mark. A table that carries the five numbers states its boxes in columns;
       // a table that carries observations states them in rows, and this branch folds them — the
@@ -1728,6 +1781,7 @@ export function toChartIR(
     question,
     fold: plan.fold,
     maxSeries: options.maxSeries ?? DEFAULT_MAX_SERIES,
+    maxSlices: options.maxSlices ?? DEFAULT_MAX_SLICES,
   });
   // Folding before the limit is what makes the limit a limit on the picture, not on the evidence.
   const groupFields = groupFieldsOf(encoding);

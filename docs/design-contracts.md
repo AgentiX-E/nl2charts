@@ -402,6 +402,46 @@ Measured on the instrument, zero model calls: dev `groupings` 39.8% -> 49.9% and
 38.4%, test 40.4% -> 50.8% and 29.3% -> 40.8%; `values`, `columns` and the three by-name channels do not
 move, which is the reading saying that a series is a grouping and not a fold.
 
+### The second category, in the marks that were not reading the question
+
+The rule that decides a bar's series decides a heatmap's second lane and a pie's category, and it is
+now one function (`secondCategoryOf`) rather than one per mark. Before it, both marks read the table's
+shape and nothing else: a pie sliced the widest column that fitted its cap, a heatmap took the first
+two categories the query wrote. Over `payment_method_code, customer_name`, "the distribution of
+customer names" became a pie of payment methods; over `fault_log_entry_id, asset_id,
+fault_description`, "faults by description" became a heatmap of entry against asset.
+
+**The heatmap gains more than the pie, and the reason is structural.** A second lane has no
+competition: its alternative is the table's next column, which is arbitrary, so the sentence is the
+only evidence there is — 12 dev gains against none lost, 21 test against none. A pie's category
+competes with the cap, and the cap is an admission condition rather than a preference: the widest
+column that fits is what the mark is allowed to draw when no named column fits. Reading the question is
+worth 8 dev gains against 1 lost and 3 against 2.
+
+**The cap beats the name, priced.** A named category passed through uncapped reads +12 / -2 on dev and
++7 / -3 on test — four questions better on each split — and is refused. The cap's own doc says it is
+the number of slices a pie may carry "before this layer stops calling it a pie"; a fifteen-slice pie is
+exactly the chart it refuses to call one, and drawing it anyway to match the corpus on four questions
+would make the constant a lie. The four questions are the price.
+
+**The axis, for the fourth time.** "Skip the first column when it holds one value per row" is what the
+corpus does — a key is never an axis — and it reads 16 gains against 22 losses on dev bars, 15 against
+14 on test ones; on bars plus lines, 20 against 26 and 23 against 18. A split disagreement, like the
+named axis (38/45), the cardinality guard (30/4 against a 68/12 rule) and the chart-of-ones guard
+(-28/+1). The `GROUP BY` order is evidence even when the key it names is unique, and four priced rules
+have now failed to overturn it. Recorded so a fifth is not written without a new kind of evidence.
+
+**The census, and why it exists.** `bench:present:shapes` classifies each question by the sizes of the
+two grouping sets, using the nearest gold on a miss. `gold2xours1` is a chart with nowhere to put its
+second column; `gold1xours1` is a chart that chose a different one. Round 301 read 126 of the first as
+the second and designed a rule for the wrong one of the two; the census is the line that separates
+them, and it is printed in the workflow beside the number it explains.
+
+Measured on the instrument, zero model calls: dev `groupings` 49.9% -> 53.3% and `ingredients` 38.4% ->
+40.3%, test 50.8% -> 54.8% and 40.8% -> 44.6%, with `y` moving 71.6% -> 74.9% and 71.4% -> 77.5% —
+the heatmap is a cartesian mark and its second lane is the by-name `y` channel. `x` and `color` do not
+move: neither rule touches them.
+
 ## Current status and gap
 
 Measured in this repository: nine packages; graph query shipped as subpaths of

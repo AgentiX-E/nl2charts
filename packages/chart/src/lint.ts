@@ -1,6 +1,6 @@
 import type { ChartIR } from '@agentix-e/nl2charts-spec';
 import { describeMark } from './marks.js';
-import { DEFAULT_MAX_SERIES } from './recommend.js';
+import { DEFAULT_MAX_SLICES, DEFAULT_MAX_SERIES } from './recommend.js';
 import { distinctValues } from './profile.js';
 import { supportOf } from './support.js';
 
@@ -56,11 +56,15 @@ export function lint(ir: ChartIR): LintIssue[] {
   }
   if (ir.mark === 'pie' || ir.mark === 'funnel') {
     const categories = theta ? distinctValues(ir, theta.field) : [];
-    if (categories.length > 7) {
+    // The same number `toChartIR` admits a pie with, for the reason `series-overflow` names below:
+    // a product that draws a twelve-slice pie and then warns that eight is too many has two answers
+    // to one question. Five was the guess this rule shipped with, then seven; the cap is the number
+    // the corpus priced, so the rule reads the cap.
+    if (categories.length > DEFAULT_MAX_SLICES) {
       issues.push({
         rule: 'pie-slice-overflow',
         severity: 'warn',
-        message: `${categories.length} slices exceed the readable limit of 7`,
+        message: `${String(categories.length)} slices exceed the readable limit of ${String(DEFAULT_MAX_SLICES)}`,
       });
     }
     const valueRef = y ?? ir.encoding.color;

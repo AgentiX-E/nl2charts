@@ -331,7 +331,9 @@ describe('lint', () => {
       ir({
         mark: 'pie',
         encoding: { theta: { field: 'region', type: 'nominal' }, y: { field: 'revenue', type: 'quantitative' } },
-        data: Array.from({ length: 9 }, (_, index) => ({ region: `r${index}`, revenue: index + 1 })),
+        // Thirteen slices: one more than the cap `toChartIR` admits a pie with, which is the number
+        // the warning now names (§2.326). Eight was the fixture before the two constants agreed.
+        data: Array.from({ length: 13 }, (_, index) => ({ region: `r${index}`, revenue: index + 1 })),
       }),
     );
     collect(

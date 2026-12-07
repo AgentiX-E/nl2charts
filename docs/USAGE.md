@@ -933,12 +933,12 @@ pnpm bench:present:channels --split dev    # and --split test
 
 | reading | dev 563 | test 547 |
 |---|---|---|
-| **ingredients** — same groupings *and* same values as a gold | **38.4%** | **40.8%** |
-| groupings — the same columns grouped by | 49.9% | 50.8% |
+| **ingredients** — same groupings *and* same values as a gold | **40.3%** | **44.6%** |
+| groupings — the same columns grouped by | 53.3% | 54.8% |
 | columns — the same value columns, folds dropped | 84.4% | 79.7% |
 | values — the same value columns, folds included | 73.0% | 75.0% |
 | `x` (cartesian marks) | 67.1% | 68.5% |
-| `y` (cartesian marks) | 71.6% | 71.4% |
+| `y` (cartesian marks) | 74.9% | 77.5% |
 | `color` (cartesian marks) | 26.3% | 32.1% |
 
 Two populations are **counted apart rather than scored**, and the difference matters to anyone reading
@@ -989,12 +989,49 @@ holds one value per row — a chart of ones — because the corpus draws those (
 on dev when the guard was priced). And it does not gate a second category whose cardinality equals the
 axis's, though that looked like a duplicate column; the gate cost 38 gains against 4 saved.
 
+### 10.6 One rule decides the second category, in every mark
+
+The pie and the heatmap did not read the question at all. A pie sliced the **widest** column small
+enough to slice: over a table of `payment_method_code, customer_name`, "the distribution of customer
+names" was drawn as a pie of payment methods. A heatmap used the first two categories the query wrote:
+over `fault_log_entry_id, asset_id, fault_description`, "faults by description" got the entry id and
+the asset as its two lanes, and the description — the only column the question mentioned — was not on
+the chart.
+
+Both now read the same rule the bar's series has used since §10.5: **the column the question names,
+else the table's next**. On nvBench 2.0 that is worth 12 dev questions and 21 test ones for the
+heatmap's second lane, against none lost on either split, and 8 and 3 for the pie's category, against
+1 and 2. The heatmap's gain is the larger one for a structural reason: a second lane has no
+competition for its position — the table's next column is arbitrary — while a pie's category competes
+with a cap, and the cap wins.
+
+**The cap wins over the name.** Fifteen slices are not a pie, so a column the question names that is
+wider than `maxSlices` is not sliced, and the widest column that fits is. This is the one place the
+layer prefers the table's shape to the question's words, and it is deliberate: the alternative is a
+chart nobody can read, drawn from a column the cap exists to refuse. Letting a named category through
+uncapped was priced at +12 / −2 on dev and +7 / −3 on test — four questions better on each split — and
+refused on that ground.
+
+**The axis still does not move**, and §10.5's measurement has now been taken four ways. The fourth was
+"skip the first column when it holds one value per row", which is what the corpus does: 16 gains
+against 22 losses on dev bars, 15 against 14 on test ones — a rule that looks right and disagrees with
+itself across splits, like the three before it.
+
+```bash
+pnpm bench:present:shapes --split dev     # how far off a chart is, not only whether it is wrong
+```
+
+`bench:present:shapes` is the reading behind all of this. It classifies every question by the sizes of
+its grouping sets — the corpus's nearest chart against this product's — so "wrong column" and "no
+column to put it in" stop being the same number. Dev reads `gold2xours2` 297 questions (160 hit),
+`gold1xours1` 174 (125 hit), `gold1xours2` 28, `gold2xours1` 17.
+
 ## 11. Configuration reference
 
 | Option | Where | Default | Meaning |
 |---|---|---|---|
 | `maxSeries` | `toChartIR` / `recommendChart` | `20` | groups the second channel may name before one series is drawn |
-| `maxSlices` | `toChartIR` / `recommendChart` | `12` | slices a pie or funnel may carry |
+| `maxSlices` | `toChartIR` / `recommendChart` | `12` | slices a pie or funnel may carry before the widest drawable category is sliced instead |
 | `maxRows` | `createRunner` | `10000` | row cap before `truncated` |
 | `timeoutMs` | `createRunner` | none | query deadline |
 | `policy` | `createRunner` | `DEFAULT_POLICY` | guard rule set |
