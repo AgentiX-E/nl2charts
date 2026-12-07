@@ -31,7 +31,13 @@
  */
 import type { GraphSchema, RelationshipEnd } from '@agentix-e/nl2charts-spec';
 
-/** An identifier, backticked the way a generator writes one or bare the way a person does. */
+/**
+ * An identifier, backticked the way a generator writes one or bare the way a person does.
+ *
+ * Both a variable and a label may be quoted, and round 294's first dispatch showed a model quoting
+ * the variable as often as the label: `(`p`:`Person`)`. A pattern language that reads one and not
+ * the other would skip exactly the queries the repair was written for, and skip them silently.
+ */
 const IDENT = '(?:`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)';
 
 /**
@@ -43,7 +49,7 @@ const IDENT = '(?:`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)';
  * not Cypher.
  */
 const SEGMENT = new RegExp(
-  `(\\(\\s*[A-Za-z_][A-Za-z0-9_]*\\s*:\\s*${IDENT}\\s*\\))\\s*(<-|-)\\s*\\[\\s*:\\s*(${IDENT})\\s*\\]\\s*(->|-)\\s*(\\(\\s*[A-Za-z_][A-Za-z0-9_]*\\s*:\\s*${IDENT}\\s*\\))`,
+  `(\\(\\s*${IDENT}\\s*:\\s*${IDENT}\\s*\\))\\s*(<-|-)\\s*\\[\\s*:\\s*(${IDENT})\\s*\\]\\s*(->|-)\\s*(\\(\\s*${IDENT}\\s*:\\s*${IDENT}\\s*\\))`,
   'g',
 );
 

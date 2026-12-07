@@ -68,6 +68,34 @@ describe('repairCypherArrows — an arrow the store cannot have is a typo, not a
     expect(repairCypherArrows('MATCH (c:Comment)-[:commentHasCreator]->(p) RETURN p.pid', SCHEMA)).toBeUndefined();
   });
 
+  it('reads a backticked variable, which is how the model writes most of its patterns', () => {
+    // Round 294's first repair arm scored 17.33 and left two questions untouched: both were written
+    // with every identifier quoted, variable included — ``(`p`:`Person`)``. The first version of
+    // this file accepted only a bare variable, so the two questions the repair existed for were the
+    // two it silently skipped. A quoting habit is not a different pattern.
+    const repaired = repairCypherArrows(
+      'MATCH (`p`:`Person`)-[:`commentHasCreator`]->(`c`:`Comment`) RETURN `c`.`pid`',
+      SCHEMA,
+    );
+    expect(repaired?.query).toBe(
+      'MATCH (`c`:`Comment`)-[:`commentHasCreator`]->(`p`:`Person`) RETURN `c`.`pid`',
+    );
+    expect(repaired?.flipped).toEqual(['commentHasCreator Person→Comment to Comment→Person']);
+  });
+
+  it('reads both spellings in one query, because a model mixes them', () => {
+    const repaired = repairCypherArrows(
+      'MATCH (`p`:`Person`)-[:`postHasTag`]->(t:`Tag`) RETURN t.`name`',
+      SCHEMA,
+    );
+    // `postHasTag` runs Post → Tag: Person→Tag is undeclared in both directions, so there is
+    // nothing to flip here — the assertion is that the quoted variable did not hide the segment.
+    expect(repaired).toBeUndefined();
+    expect(
+      repairCypherArrows('MATCH (`t`:`Tag`)-[:`postHasTag`]->(`p`:`Post`) RETURN `p`.`pid`', SCHEMA)?.query,
+    ).toBe('MATCH (`p`:`Post`)-[:`postHasTag`]->(`t`:`Tag`) RETURN `p`.`pid`');
+  });
+
   it('leaves a hop between labels the type does not join alone, because there is no evidence either way', () => {
     // `postHasTag` runs Post → Tag. A chain that writes it between a Comment and a Tag is wrong,
     // but it is not *reversed*: both directions are undeclared, and inventing one would be the
