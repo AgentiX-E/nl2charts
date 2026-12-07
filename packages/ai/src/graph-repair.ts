@@ -23,7 +23,9 @@
  *
  * - an undirected pattern (`-[:T]-`), which already matches either side;
  * - a type declared in both directions, where the arrow is a real choice;
- * - a node without a label, where there is no pair to compare;
+ * - a variable whose label is neither stated in the pattern nor stated anywhere else in the
+ *   statement, where there is no pair to compare — a label the statement gives the same variable in
+ *   another pattern is not a guess, it is the same fact written once;
  * - a type the schema does not declare, because the binder is the authority on names.
  *
  * The query is edited at the positions the pattern was found, so a string literal that happens to
@@ -47,25 +49,71 @@ const IDENT = '(?:`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)';
  * re-printing it. Groups 2 and 4 are the two connectors: `<-` `-` is how a left arrow is written and
  * `-` `->` a right one, so neither being an arrow means undirected and both means the pattern is
  * not Cypher.
+ *
+ * The label inside a node is optional here, and read afterwards, because a statement is allowed to
+ * say what a variable is once and then use it bare: ``MATCH (`p`:`Person`), (`p`)-[:knows]->(`q`)``
+ * is the same pattern as the one that repeats the label. Refusing to read the bare half would skip
+ * exactly the statements a real generator writes — round 294's `hop-toronto-churchill-comment`.
  */
 const SEGMENT = new RegExp(
-  `(\\(\\s*${IDENT}\\s*:\\s*${IDENT}\\s*\\))\\s*(<-|-)\\s*\\[\\s*:\\s*(${IDENT})\\s*\\]\\s*(->|-)\\s*(\\(\\s*${IDENT}\\s*:\\s*${IDENT}\\s*\\))`,
+  `(\\(\\s*${IDENT}(?:\\s*:\\s*${IDENT})?\\s*\\))\\s*(<-|-)\\s*\\[\\s*:\\s*(${IDENT})\\s*\\]\\s*(->|-)\\s*(\\(\\s*${IDENT}(?:\\s*:\\s*${IDENT})?\\s*\\))`,
   'g',
 );
 
-/** A label as written, without the backticks a Cypher identifier may carry. */
-function labelOf(nodeText: string): string {
-  const colon = nodeText.indexOf(':');
-  return nodeText
-    .slice(colon + 1, nodeText.lastIndexOf(')'))
-    .trim()
-    .replace(/^`|`$/g, '');
+/** A node pattern that names both a variable and a label, which is where a variable's label is told. */
+const LABELLED_NODE = new RegExp(`\\(\\s*(${IDENT})\\s*:\\s*(${IDENT})\\s*\\)`, 'g');
+
+/** An identifier as written, without the backticks a Cypher identifier may carry. */
+function bare(text: string): string {
+  return text.trim().replace(/^`|`$/g, '');
+}
+
+/**
+ * The variable and label a node pattern names, with the label absent when the pattern omits it.
+ *
+ * `(`p`)` names a variable and no label; ``(`p`:`Person`)`` names both. Whitespace is allowed
+ * around either, because a model writes `(c : `Comment` )` as readily as `(c:Comment)`.
+ */
+function nodeOf(text: string): { variable: string; label?: string } {
+  const inner = text.slice(1, text.lastIndexOf(')')).trim();
+  const colon = inner.indexOf(':');
+  if (colon === -1) return { variable: bare(inner) };
+  return { variable: bare(inner.slice(0, colon)), label: bare(inner.slice(colon + 1)) };
 }
 
 /** A type as written, without backticks. */
 function typeOf(text: string): string {
   return text.replace(/^`|`$/g, '');
 }
+
+/**
+ * The label each variable was given somewhere in the statement.
+ *
+ * A variable is one variable for the whole statement, so a label stated in one pattern is a fact
+ * about every other pattern that uses the same name. Two different labels for one variable are
+ * contradictory — the statement already matches nothing — and the variable is dropped from the
+ * table rather than resolved in whichever order the text happened to be read.
+ *
+ * A statement that opens a subquery is refused wholesale: `CALL { MATCH (q:Person) ... }` gives the
+ * outer query a `q` whose label came from a scope that has ended, and a repair that carried it out
+ * would be reading a fact that is no longer in force. Labels written explicitly inside a segment
+ * still work, because those need no table.
+ */
+function labelTable(statement: string): ReadonlyMap<string, string> {
+  const table = new Map<string, string>();
+  if (/\b(?:CALL|EXISTS)\b\s*\{/i.test(statement)) return table;
+  const contradictory = new Set<string>();
+  for (const match of statement.matchAll(LABELLED_NODE)) {
+    const variable = bare(match[1] as string);
+    const label = bare(match[2] as string);
+    const seen = table.get(variable);
+    if (seen !== undefined && seen !== label) contradictory.add(variable);
+    else table.set(variable, label);
+  }
+  for (const variable of contradictory) table.delete(variable);
+  return table;
+}
+
 
 /**
  * The statement with the characters inside string literals blanked to spaces.
@@ -120,26 +168,31 @@ export function repairCypherArrows(
   const declared = schema.relationshipEnds;
   if (declared === undefined || declared.length === 0) return undefined;
   const masked = maskLiterals(query);
+  const labels = labelTable(masked);
   const edits: { start: number; end: number; text: string }[] = [];
   const flipped: string[] = [];
   for (const match of masked.matchAll(SEGMENT)) {
-    // Defaults rather than a six-way `=== undefined` guard: the six groups all participate in every
-    // match this pattern can produce, so a guard would be six branches no test could ever take. An
-    // empty node text matches no label in the schema and is refused by the label comparison below,
-    // which is a branch that does run.
+    // Defaults rather than a five-way `=== undefined` guard: the five groups all participate in
+    // every match this pattern can produce, so a guard would be five branches no test could ever
+    // take. An empty node text names no variable, matches no label in the schema, and is refused by
+    // the label comparison below, which is a branch that does run.
     const [whole = '', leftNode = '', leftConnector = '', typeText = '', rightConnector = '', rightNode = ''] = match;
     const pointsRight = rightConnector === '->';
     const pointsLeft = leftConnector === '<-';
     // Undirected already matches either side; both arrows at once is not a Cypher pattern.
     if (pointsRight === pointsLeft) continue;
     const type = typeOf(typeText);
-    const left = labelOf(leftNode);
-    const right = labelOf(rightNode);
+    const left = nodeOf(leftNode);
+    const right = nodeOf(rightNode);
+    // A label the pattern does not state may still have been stated for that variable elsewhere.
+    const leftLabel = left.label ?? labels.get(left.variable);
+    const rightLabel = right.label ?? labels.get(right.variable);
+    if (leftLabel === undefined || rightLabel === undefined) continue;
     const ends = endsOf(declared, type);
     if (ends.length === 0) continue;
     // Which way the arrow points, as a (from, to) pair of labels.
-    const from = pointsRight ? left : right;
-    const to = pointsRight ? right : left;
+    const from = pointsRight ? leftLabel : rightLabel;
+    const to = pointsRight ? rightLabel : leftLabel;
     if (ends.some((end) => end.from === from && end.to === to)) continue;
     // The forward direction is already known not to be declared — the line above returned when it
     // was, which is also what makes a type declared in both directions untouchable. So only the

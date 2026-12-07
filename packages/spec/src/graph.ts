@@ -125,6 +125,19 @@ export interface GraphSchema {
    * rather than inventing a pair — the same rule `SchemaProperty.labels` follows for columns.
    */
   readonly relationshipEnds?: readonly RelationshipEnd[];
+  /**
+   * The properties that address a row rather than describe it, when the schema knows.
+   *
+   * A business identifier — LDBC's `pid` — is how the store finds a node and how one node is told
+   * from another. It is not usually what a question about the node asks for: "which persons know
+   * someone who studied in Tallinn" wants the names, and a `pid` beside them is an address printed
+   * on the answer. Declaring the identifier is what lets the pipeline tell those two apart without
+   * guessing from a column's name, which would be a second, weaker copy of the schema.
+   *
+   * Absent for a hand-written schema that does not distinguish the two, which is the honest state
+   * of a vocabulary: nothing is known to be an address, so nothing is treated as one.
+   */
+  readonly identifierProperties?: readonly string[];
 }
 
 /**

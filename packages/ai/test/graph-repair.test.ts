@@ -159,6 +159,54 @@ describe('repairCypherArrows — an arrow the store cannot have is a typo, not a
     expect(repairCypherArrows('MATCH (p:Person)-[:commentHasCreator]->(c:Comment) RETURN c.pid', bare)).toBeUndefined();
   });
 
+  it('reads a label a variable was given elsewhere in the same statement', () => {
+    // Round 294's repaired arm missed `hop-toronto-churchill-comment` in one of three samples with
+    // this shape: `(`p`:`Person`)` in the first pattern and `(`p`)` in the second. A variable is the
+    // same variable across the whole statement, so the second pattern's `p` is a Person and
+    // `commentHasCreator` cannot run into a Comment. The evidence was in the query all along.
+    const query =
+      'MATCH (`p`:`Person`)-[:`personIsLocatedIn`]->(`pl`:`Place`), ' +
+      '(`p`)-[:`commentHasCreator`]->(`c`:`Comment`), (`c`)-[:`postHasTag`]->(`t`:`Tag`) RETURN 1';
+    const repaired = repairCypherArrows(query, SCHEMA);
+    expect(repaired?.query).toBe(
+      'MATCH (`p`:`Person`)-[:`personIsLocatedIn`]->(`pl`:`Place`), ' +
+        '(`c`:`Comment`)-[:`commentHasCreator`]->(`p`), (`c`)-[:`postHasTag`]->(`t`:`Tag`) RETURN 1',
+    );
+    expect(repaired?.flipped).toEqual(['commentHasCreator Person→Comment to Comment→Person']);
+  });
+
+  it('reads the label before the pattern that needs it, in either order', () => {
+    const query = 'MATCH (`p`)-[:`commentHasCreator`]->(`c`:`Comment`), (`p`:`Person`)-[:`knows`]->(`q`:`Person`) RETURN 1';
+    expect(repairCypherArrows(query, SCHEMA)?.query).toBe(
+      'MATCH (`c`:`Comment`)-[:`commentHasCreator`]->(`p`), (`p`:`Person`)-[:`knows`]->(`q`:`Person`) RETURN 1',
+    );
+  });
+
+  it('refuses when one variable carries two labels, because then the statement is not about one node', () => {
+    // `(p:Person)` and `(p:Comment)` cannot both bind the same variable to a match, so a query that
+    // says both is already empty. Inferring either label would make the repair depend on which one
+    // it read first.
+    const query = 'MATCH (p:Person), (p:Comment), (p)-[:commentHasCreator]->(c:Comment) RETURN 1';
+    expect(repairCypherArrows(query, SCHEMA)).toBeUndefined();
+  });
+
+  it('does not carry a label out of a subquery, where the scope ends', () => {
+    // `CALL { MATCH (q:Person) RETURN q }` gives the outer query a `q` that is a person only
+    // because of the inner match; a variable declared inside a subquery is not visible outside it.
+    const query =
+      'MATCH (c:Comment) CALL { MATCH (q:Person) RETURN q } ' +
+      'MATCH (q)-[:commentHasCreator]->(c:Comment) RETURN 1';
+    expect(repairCypherArrows(query, SCHEMA)).toBeUndefined();
+  });
+
+  it('still repairs an explicit label inside a statement that has a subquery', () => {
+    const query =
+      'MATCH (p:Person)-[:commentHasCreator]->(c:Comment) CALL { MATCH (x:Tag) RETURN x } RETURN c.pid';
+    expect(repairCypherArrows(query, SCHEMA)?.query).toBe(
+      'MATCH (c:Comment)-[:commentHasCreator]->(p:Person) CALL { MATCH (x:Tag) RETURN x } RETURN c.pid',
+    );
+  });
+
   it('keeps the text of each node as it was written, quoted or not', () => {
     const repaired = repairCypherArrows(
       'MATCH (p:`Person`)-[:`commentHasCreator`]->(c : `Comment` ) RETURN count(*) AS n',

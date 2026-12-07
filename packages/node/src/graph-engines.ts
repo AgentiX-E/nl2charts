@@ -272,6 +272,15 @@ export interface CypherEngineOptions {
     readonly type: string;
     readonly props?: Readonly<Record<string, unknown>>;
   }[];
+  /**
+   * The property that addresses a node, when the fixture has one.
+   *
+   * A loaded graph has no primary key: a node is identified by the adapter's own `id`, which never
+   * appears in a query. The business identifier — LDBC's `pid` — is a column like any other, and
+   * nothing in the data says which one it is. Naming it here is what lets the schema it produces
+   * carry that fact to the generator, rather than a pipeline guessing from the column's spelling.
+   */
+  readonly identifierProperty?: string;
 }
 
 /** Infer a Kuzu column type from the first defined value across the fixture. */
@@ -549,6 +558,9 @@ export function cypherSchemaOf(options: CypherEngineOptions): GraphSchema {
     // Absent rather than empty when the fixture declares no edges: a schema is a statement about
     // what the store holds, and `relationshipEnds: []` would claim there are none.
     ...(ends.size === 0 ? {} : { relationshipEnds: [...ends.values()] }),
+    // Same rule for the identifier: a fixture that names none says nothing about addresses, which
+    // is different from saying that no column is one.
+    ...(options.identifierProperty === undefined ? {} : { identifierProperties: [options.identifierProperty] }),
   };
 }
 

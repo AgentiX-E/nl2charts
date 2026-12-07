@@ -537,6 +537,72 @@ describe('createGraphLlmGenerator — a provider, measured', () => {
     });
   });
 
+  describe('column trimming', () => {
+    const graphWithIdentifier: GraphSchema = {
+      ...GRAPH,
+      relationshipEnds: [{ type: 'postHasCreator', from: 'Post', to: 'Person' }],
+      identifierProperties: ['ID'],
+    };
+    const withIdentifier =
+      '{"query":"MATCH (p:Person)-[:postHasCreator]->(o:Post) WHERE p.firstName = \'Lei\' RETURN o.ID, o.firstName","kind":"SERIES"}';
+
+    it('drops an identifier column the question did not ask for, and says which', async () => {
+      const generator = createGraphLlmGenerator({
+        provider: createReplayProvider([{ match: 'Which posts', response: withIdentifier }]),
+        trimIdentifiers: true,
+      });
+      const delegated = await generator.plan('cypher', 'Which posts did Lei write?', graphWithIdentifier);
+      // The write order in the reply is Person→Post, and the schema says Post→Person, so the repair
+      // flips it; the trim then removes the identifier from the projection of the flipped query.
+      expect(delegated.plan.query).toBe(
+        "MATCH (o:Post)-[:postHasCreator]->(p:Person) WHERE p.firstName = 'Lei' RETURN o.firstName",
+      );
+      expect(delegated.trimmed).toEqual(['ID']);
+    });
+
+    it('is off by default, because an option that has not been measured is an option that has not won', async () => {
+      const delegated = await createGraphLlmGenerator({
+        provider: createReplayProvider([{ match: 'Which posts', response: withIdentifier }]),
+      }).plan('cypher', 'Which posts did Lei write?', graphWithIdentifier);
+      expect(delegated.plan.query).toContain('o.ID');
+      expect(delegated.trimmed).toBeUndefined();
+    });
+
+    it('keeps the identifier when the question asks for it', async () => {
+      const delegated = await createGraphLlmGenerator({
+        provider: createReplayProvider([{ match: 'Which post IDs', response: withIdentifier }]),
+        trimIdentifiers: true,
+      }).plan('cypher', 'Which post IDs did Lei write?', graphWithIdentifier);
+      expect(delegated.plan.query).toContain('o.ID');
+      expect(delegated.trimmed).toBeUndefined();
+    });
+
+    it('applies both rewrites to one plan, and reports each', async () => {
+      // The two rewrites answer two different questions about one query — what the arrow means and
+      // what the projection is — and a plan can be wrong about both at once.
+      const both =
+        '{"query":"MATCH (p:Person)-[:postHasCreator]->(o:Post) RETURN o.ID, o.firstName","kind":"SERIES"}';
+      const delegated = await createGraphLlmGenerator({
+        provider: createReplayProvider([{ match: 'Which posts', response: both }]),
+        trimIdentifiers: true,
+      }).plan('cypher', 'Which posts did Lei write?', graphWithIdentifier);
+      expect(delegated.plan.query).toBe('MATCH (o:Post)-[:postHasCreator]->(p:Person) RETURN o.firstName');
+      expect(delegated.repaired).toEqual(['postHasCreator Person→Post to Post→Person']);
+      expect(delegated.trimmed).toEqual(['ID']);
+    });
+
+    it('is a no-op on a dialect whose projections are variables', async () => {
+      const delegated = await createGraphLlmGenerator({
+        provider: createReplayProvider([
+          { match: 'population', response: '{"query":"SELECT ?o WHERE { ?s <http://ex/population> ?o }","kind":"SERIES"}' },
+        ]),
+        trimIdentifiers: true,
+      }).plan('sparql', 'population', ONTO);
+      expect(delegated.plan.query).toContain('<http://ex/population>');
+      expect(delegated.trimmed).toBeUndefined();
+    });
+  });
+
   it('reports an unreachable provider as unavailable, not as a bad query', async () => {
     const provider = createReplayProvider([]);
     const generator = createGraphLlmGenerator({ provider });

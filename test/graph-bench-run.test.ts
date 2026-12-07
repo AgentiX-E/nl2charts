@@ -65,6 +65,7 @@ describe('parseArmArgs', () => {
       'llm-columns',
       'llm-both',
       'llm-repair',
+      'llm-trim',
       'llm-pruned',
       'llm-pattern',
     ]) {
@@ -283,12 +284,20 @@ describe('the prompt-option arms', () => {
     // is what the projection sentence buys *given* the direction sentence, which a pair of
     // one-at-a-time arms cannot say. The way that design dies is a runner that reads a default for
     // the axis it forgot, so every arm states both values and this table is total.
-    const none = { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none' };
+    const none = {
+      relationshipDirection: 'unstated',
+      projection: 'unstated',
+      repair: 'none',
+      trimIdentifiers: false,
+    };
     expect(armOptionsOf('llm')).toEqual(none);
     expect(armOptionsOf('llm-stated')).toEqual({ ...none, relationshipDirection: 'stored' });
     expect(armOptionsOf('llm-columns')).toEqual({ ...none, projection: 'asked' });
     expect(armOptionsOf('llm-both')).toEqual({ ...none, relationshipDirection: 'stored', projection: 'asked' });
     expect(armOptionsOf('llm-repair')).toEqual({ ...none, repair: 'arrows' });
+    // The second structural rewrite is stated as its own axis, on top of the first: `llm-trim` is
+    // `llm-repair` plus the column rule, so the difference between the two arms is that rule alone.
+    expect(armOptionsOf('llm-trim')).toEqual({ ...none, repair: 'arrows', trimIdentifiers: true });
     // The arms that vary a different axis still answer for these two, so the function is defined
     // everywhere a reader might ask it a question.
     for (const arm of ['rules', 'rules-llm', 'llm-pruned', 'llm-pattern'] as const) {
@@ -327,6 +336,7 @@ describe('the prompt-option arms', () => {
     expect(() => parseArmArgs(['--arm', 'llm-both', '--suite', 'sparql'])).toThrow(/needs --suite cypher/);
     // Repair reads `relationshipEnds`, which a triple store does not have.
     expect(() => parseArmArgs(['--arm', 'llm-repair', '--suite', 'sparql'])).toThrow(/needs --suite cypher/);
+    expect(() => parseArmArgs(['--arm', 'llm-trim', '--suite', 'sparql'])).toThrow(/needs --suite cypher/);
     expect(parseArmArgs(['--arm', 'llm-repair', '--live']).arm).toBe('llm-repair');
     expect(parseArmArgs(['--arm', 'llm-columns', '--suite', 'sparql', '--live', '--samples', '3'])).toEqual({
       arm: 'llm-columns',
@@ -361,6 +371,44 @@ describe('the arrow-repair arm', () => {
     // Same plan, different statement: the reversed arrow matches nothing, the repaired one matches.
     expect(plain.answered).toBe(0);
     expect(repaired.answered).toBeGreaterThan(0);
+  });
+});
+
+describe('the column-trimming arm', () => {
+  it('turns one failing question into a pass by rewriting its projection, with the same prompt', async () => {
+    // The question the repaired arm could not pass: the model wrote the gold query's four hops and
+    // filter and added the person's identifier to the projection. The arm under test changes no
+    // prompt byte, so a difference between it and `llm-repair` is the projection rewrite.
+    const prompts: string[] = [];
+    const johansson = JSON.stringify({
+      query:
+        'MATCH (p1:`Person`)-[:`knows`]->(p2:`Person`)-[:`studyAt`]->(o:`Organisation`) ' +
+        '-[:`organisationIsLocatedIn`]->(pl:`Place`) ' +
+        "WHERE p1.`lastName` = 'Johansson' AND pl.`name` = 'Tallinn' " +
+        'RETURN DISTINCT p1.`pid`, p1.`firstName`, p1.`lastName`',
+      kind: 'SERIES',
+    });
+    const provider: LlmProvider = {
+      id: 'recording',
+      model: 'recording',
+      async complete(request) {
+        const text = request.messages[0]?.content ?? '';
+        prompts.push(text);
+        return {
+          model: 'recording',
+          text: text.includes('Johansson')
+            ? johansson
+            : '{"query":"MATCH (p:`Person`) RETURN p.`firstName`","kind":"SERIES"}',
+        };
+      },
+    };
+    const repaired = await runArm('llm-repair', { provider, model: 'recording' });
+    const trimmed = await runArm('llm-trim', { provider, model: 'recording' });
+    expect(prompts[0]).toBe(prompts[20]);
+    const outcome = (arm: { cases: readonly { id: string; outcome: string }[] }) =>
+      arm.cases.find((item) => item.id === 'hop-johansson-knows-tallinn-graduate')?.outcome;
+    expect(outcome(repaired)).toBe('failed');
+    expect(outcome(trimmed)).toBe('passed');
   });
 });
 

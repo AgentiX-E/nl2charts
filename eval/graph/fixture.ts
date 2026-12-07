@@ -274,4 +274,8 @@ const edges: Edge[] = [
 export const LDBC_FIXTURE: CypherEngineOptions = {
   nodes: [...places, ...tags, ...tagclasses, ...organisations, ...persons, ...posts, ...comments, ...forums],
   edges,
+  // The business identifier LDBC's questions name when they say "the post with ID …". It is the
+  // only column in this fixture that addresses a row rather than describing it, and saying so is
+  // what lets a plan tell an addressed column from an answered one.
+  identifierProperty: 'pid',
 };

@@ -11,6 +11,7 @@ export type { GraphGenerationDialect } from './graph-generate.js';
 export { createGraphLlmGenerator, isReadOnlyCypher, isReadOnlySparql, planFromReply, schemaDdl } from './graph-llm.js';
 export { nameParts, pruneSchema, questionTokens } from './graph-prune.js';
 export { repairCypherArrows } from './graph-repair.js';
+export { trimUnaskedColumns } from './graph-columns.js';
 export type {
   DelegatedDialect,
   DelegatedPlan,

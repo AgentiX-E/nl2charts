@@ -34,6 +34,9 @@
  * - `llm-repair` — the same prompt as `llm`, with a plan whose arrow contradicts the ends the
  *   schema declares rewritten before it is executed. The arm that moves the lever from the prompt
  *   to the plan, which is where round 294's evidence said the three remaining errors live.
+ * - `llm-trim` — `llm-repair` plus a projection rewritten to drop identifier columns the question
+ *   did not ask for. The last question no arm passed was a gold query with one extra column, so
+ *   this prices the second structural rewrite separately from the first.
  *
  * ## Reproducing
  *
@@ -42,6 +45,7 @@
  *     pnpm tsx eval/graph/run.ts --arm llm --live --samples 3
  *     pnpm tsx eval/graph/run.ts --arm llm-pattern --live --samples 3
  *     pnpm tsx eval/graph/run.ts --arm llm-repair --live --samples 3
+ *     pnpm tsx eval/graph/run.ts --arm llm-trim --live --samples 3
  *     pnpm tsx eval/graph/run.ts --suite sparql --arm llm --live
  *
  * `--live` reads `DEEPSEEK_API_KEY` (or `LLM_API_KEY`) and `LLM_MODEL`, defaulting to
@@ -86,7 +90,8 @@ export type GraphBenchArm =
   | 'llm-stated'
   | 'llm-columns'
   | 'llm-both'
-  | 'llm-repair';
+  | 'llm-repair'
+  | 'llm-trim';
 
 /** The two languages the board reads. One runner, because the comparison is not language-specific. */
 export type GraphBenchSuite = 'cypher' | 'sparql';
@@ -276,11 +281,13 @@ export function armOptionsOf(arm: GraphBenchArm): {
   relationshipDirection: 'unstated' | 'stored';
   projection: 'unstated' | 'asked';
   repair: 'none' | 'arrows';
+  trimIdentifiers: boolean;
 } {
   return {
     relationshipDirection: arm === 'llm-stated' || arm === 'llm-both' ? 'stored' : 'unstated',
     projection: arm === 'llm-columns' || arm === 'llm-both' ? 'asked' : 'unstated',
-    repair: arm === 'llm-repair' ? 'arrows' : 'none',
+    repair: arm === 'llm-repair' || arm === 'llm-trim' ? 'arrows' : 'none',
+    trimIdentifiers: arm === 'llm-trim',
   };
 }
 
@@ -332,6 +339,7 @@ export async function runArm(
     relationshipDirection: armChoice.relationshipDirection,
     projection: armChoice.projection,
     repair: armChoice.repair,
+    trimIdentifiers: armChoice.trimIdentifiers,
   });
   // The arm names the strategy explicitly. The product default is `llm-first` since round 290, so a
   // runner that relied on the default would have measured the same arm twice under two names — the
@@ -481,6 +489,7 @@ const ARMS: readonly GraphBenchArm[] = [
   'llm-columns',
   'llm-both',
   'llm-repair',
+  'llm-trim',
   'llm-pruned',
   'llm-pattern',
 ];
@@ -549,6 +558,11 @@ export function parseArmArgs(
   // would be the `llm` arm under a second name.
   if (arm === 'llm-repair' && suite !== 'cypher') {
     throw new Error('--arm llm-repair needs --suite cypher: an ontology has no arrows to repair');
+  }
+  // Column trimming reads the identifier properties a graph schema declares. SPARQL projects
+  // variables, not columns, so on that suite the arm would be `llm` under a second name.
+  if (arm === 'llm-trim' && suite !== 'cypher') {
+    throw new Error('--arm llm-trim needs --suite cypher: a triple pattern projects variables, not columns');
   }
   if (armOptionsOf(arm).relationshipDirection === 'stored' && suite !== 'cypher') {
     throw new Error(

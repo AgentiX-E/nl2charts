@@ -551,7 +551,8 @@
     "questionTokens",
     "renderText",
     "repairCypherArrows",
-    "schemaDdl"
+    "schemaDdl",
+    "trimUnaskedColumns"
   ],
   "node": [
     "CONNECTORS",

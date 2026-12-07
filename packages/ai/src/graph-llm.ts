@@ -21,6 +21,7 @@ import { RESULT_KINDS, quoteCypherIdentifier } from '@agentix-e/nl2charts-spec';
 import type { GraphPlan, GraphSchema, OntologySchema, RelationshipEnd, ResultKind } from '@agentix-e/nl2charts-spec';
 import { pruneSchema } from './graph-prune.js';
 import { repairCypherArrows } from './graph-repair.js';
+import { trimUnaskedColumns } from './graph-columns.js';
 import type { LlmProvider, LlmUsage } from './provider.js';
 
 /** The two dialects a delegated plan can be written in. */
@@ -137,6 +138,17 @@ export interface GraphLlmOptions {
    * `'none'` is the ablation and is what the `llm` arm runs.
    */
   readonly repair?: 'none' | 'arrows';
+  /**
+   * Whether a plan's projection drops identifier columns the question did not ask for. Off by
+   * default, because it has not been measured yet.
+   *
+   * `hop-johansson-knows-tallinn-graduate` was the last Cypher question no arm passed, in nine
+   * samples out of nine: the model wrote the gold query's four hops, filter and row, and added
+   * `p1.pid` to the projection. See `graph-columns.ts` for why the rule is structural and what it
+   * refuses to touch. The `llm-trim` arm is this flag on top of `llm-repair`, so the two rewrites
+   * are priced separately.
+   */
+  readonly trimIdentifiers?: boolean;
 }
 
 /** A plan and what it cost, kept together so a caller cannot report one without the other. */
@@ -145,8 +157,10 @@ export interface DelegatedPlan {
   /** Absent when the endpoint did not report usage — which is not the same fact as zero. */
   readonly usage?: LlmUsage;
   readonly prompt: string;
-  /** What the repair changed, when one ran. Absent means the plan is the model's own. */
+  /** What the rewrite changed, when one ran. Absent means the plan is the model's own. */
   readonly repaired?: readonly string[];
+  /** The identifier columns the projection dropped, when one ran. Absent means none were dropped. */
+  readonly trimmed?: readonly string[];
 }
 
 export interface GraphLlmGenerator {
@@ -470,6 +484,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
   const relationshipDirection = options.relationshipDirection ?? 'unstated';
   const projection = options.projection ?? 'unstated';
   const repairArrows = (options.repair ?? 'arrows') === 'arrows';
+  const trimIdentifiers = options.trimIdentifiers ?? false;
   return {
     async plan(dialect, question, schema): Promise<DelegatedPlan> {
       // Before the empty check, because this one is a misconfiguration rather than a question: a
@@ -513,7 +528,15 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         repairArrows && dialect === 'cypher' && 'labels' in schema
           ? repairCypherArrows(parsed.query, schema)
           : undefined;
-      const query = repair?.query ?? parsed.query;
+      // The trim runs after the repair and reads the same whole schema: an arrow flipped into the
+      // declared direction does not change which columns are identifiers, so the two rewrites are
+      // independent, and running the trim second keeps the repair's edit offsets meaningless in the
+      // final text — it edits a string that is already complete.
+      const trimmed =
+        trimIdentifiers && dialect === 'cypher' && 'labels' in schema
+          ? trimUnaskedColumns(repair?.query ?? parsed.query, question, schema)
+          : undefined;
+      const query = trimmed?.query ?? repair?.query ?? parsed.query;
       const plan: GraphPlan =
         dialect === 'cypher'
           ? { dialect: 'cypher', query, intent: 'LLM', expectedKind: parsed.kind, slots: {} }
@@ -523,6 +546,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         usage: response.usage,
         prompt,
         ...(repair === undefined ? {} : { repaired: repair.flipped }),
+        ...(trimmed === undefined ? {} : { trimmed: trimmed.dropped }),
       };
     },
   };

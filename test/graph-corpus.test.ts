@@ -118,6 +118,16 @@ describe('the corpus is a corpus', () => {
     const content = schema.properties.find((property) => property.name === 'content');
     expect(content?.labels).toEqual(['Comment', 'Post']);
   });
+
+  it('carries the identifier the fixture declares, and says nothing when it declares none', () => {
+    // A loaded graph has no primary key; `pid` is a column like any other until someone says which
+    // column addresses a row. The fixture says so, and the schema it produces repeats the fact —
+    // without it, a pipeline could only guess from the column's spelling.
+    const schema = cypherSchemaOf(GRAPH_BENCH_FIXTURE);
+    expect(schema.identifierProperties).toEqual(['pid']);
+    const anonymous = cypherSchemaOf({ nodes: GRAPH_BENCH_FIXTURE.nodes, edges: GRAPH_BENCH_FIXTURE.edges });
+    expect(anonymous.identifierProperties).toBeUndefined();
+  });
 });
 
 describe('the comparison is about the answer', () => {
