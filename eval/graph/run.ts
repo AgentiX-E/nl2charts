@@ -13,7 +13,7 @@
  * in Cate_Blanchett?" is annotated with the empty result and the word "No". Comparing rows would
  * mark every correct `count(x) > 0` answer wrong.
  *
- * ## The four arms
+ * ## The arms
  *
  * - `rules` — the deterministic generator alone. Free, and the floor the model has to beat.
  * - `rules-llm` — the same, with a model reached only when the rule table refuses the question.
@@ -27,6 +27,13 @@
  *   ablation that prices the full schema: same corpus, same model, fewer tokens and fewer
  *   distractors. `llm` minus `llm-pruned` is what the unpruned prompt buys, and it is not
  *   assumed to be positive.
+ * - `llm-stated`, `llm-columns`, `llm-both` — the last three prompt sentences a model could be
+ *   told, as a 2×2: where a relationship stores its link, and that a column the question did not
+ *   name is an extra column. Measured in round 294 at 15.67, 13.67 and 15.67 against 16.67, so
+ *   none of them is the default; they stay because the claims they test stay interesting.
+ * - `llm-repair` — the same prompt as `llm`, with a plan whose arrow contradicts the ends the
+ *   schema declares rewritten before it is executed. The arm that moves the lever from the prompt
+ *   to the plan, which is where round 294's evidence said the three remaining errors live.
  *
  * ## Reproducing
  *
@@ -34,6 +41,7 @@
  *     pnpm tsx eval/graph/run.ts --arm rules-llm --live --samples 3
  *     pnpm tsx eval/graph/run.ts --arm llm --live --samples 3
  *     pnpm tsx eval/graph/run.ts --arm llm-pattern --live --samples 3
+ *     pnpm tsx eval/graph/run.ts --arm llm-repair --live --samples 3
  *     pnpm tsx eval/graph/run.ts --suite sparql --arm llm --live
  *
  * `--live` reads `DEEPSEEK_API_KEY` (or `LLM_API_KEY`) and `LLM_MODEL`, defaulting to
@@ -77,7 +85,8 @@ export type GraphBenchArm =
   | 'llm-pattern'
   | 'llm-stated'
   | 'llm-columns'
-  | 'llm-both';
+  | 'llm-both'
+  | 'llm-repair';
 
 /** The two languages the board reads. One runner, because the comparison is not language-specific. */
 export type GraphBenchSuite = 'cypher' | 'sparql';
@@ -263,13 +272,15 @@ export async function openSuite(suite: GraphBenchSuite): Promise<OpenSuite> {
  * the day a default changed. That is the same failure the explicit `strategy` prevents one layer
  * up, and the Cheapest way to prevent it is to make the table say every cell.
  */
-export function promptOptionsOf(arm: GraphBenchArm): {
+export function armOptionsOf(arm: GraphBenchArm): {
   relationshipDirection: 'unstated' | 'stored';
   projection: 'unstated' | 'asked';
+  repair: 'none' | 'arrows';
 } {
   return {
     relationshipDirection: arm === 'llm-stated' || arm === 'llm-both' ? 'stored' : 'unstated',
     projection: arm === 'llm-columns' || arm === 'llm-both' ? 'asked' : 'unstated',
+    repair: arm === 'llm-repair' ? 'arrows' : 'none',
   };
 }
 
@@ -309,7 +320,7 @@ export async function runArm(
   // of this reading; if the runner relied on it, the two arms would silently become one, which is
   // the failure the explicit `strategy` below exists to prevent and this is the same mistake one
   // layer down.
-  const promptOptions = promptOptionsOf(arm);
+  const armChoice = armOptionsOf(arm);
   const delegate = provider === undefined ? undefined : createGraphLlmGenerator({
     provider,
     // Asked for by name on both axes, never inherited: `llm-pruned` is the pruned arm and
@@ -318,7 +329,9 @@ export async function runArm(
     // the failure the explicit `strategy` below exists to prevent, one layer down.
     prune: arm === 'llm-pruned',
     relationshipForm: arm === 'llm-pattern' ? 'pattern' : 'ddl',
-    ...promptOptions,
+    relationshipDirection: armChoice.relationshipDirection,
+    projection: armChoice.projection,
+    repair: armChoice.repair,
   });
   // The arm names the strategy explicitly. The product default is `llm-first` since round 290, so a
   // runner that relied on the default would have measured the same arm twice under two names — the
@@ -467,6 +480,7 @@ const ARMS: readonly GraphBenchArm[] = [
   'llm-stated',
   'llm-columns',
   'llm-both',
+  'llm-repair',
   'llm-pruned',
   'llm-pattern',
 ];
@@ -531,7 +545,12 @@ export function parseArmArgs(
   // The stored-direction sentence describes `FROM A TO B`, which is a relationship table. On SPARQL
   // the generator refuses every question with INVALID_INPUT, and an arm that fails twenty for one
   // reason looks exactly like an arm that cannot write SPARQL — a reading nobody can use.
-  if (promptOptionsOf(arm).relationshipDirection === 'stored' && suite !== 'cypher') {
+  // Arrow repair reads `relationshipEnds`, which only a graph schema has: on the ontology suite it
+  // would be the `llm` arm under a second name.
+  if (arm === 'llm-repair' && suite !== 'cypher') {
+    throw new Error('--arm llm-repair needs --suite cypher: an ontology has no arrows to repair');
+  }
+  if (armOptionsOf(arm).relationshipDirection === 'stored' && suite !== 'cypher') {
     throw new Error(
       `--arm ${arm} needs --suite cypher: a stored relationship link is a table fact, and a ${suite} store has no such side`,
     );

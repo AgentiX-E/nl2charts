@@ -20,7 +20,7 @@ import {
   main,
   medianSample,
   parseArmArgs,
-  promptOptionsOf,
+  armOptionsOf,
   providerOf,
   runArm,
   sampleArm,
@@ -57,7 +57,17 @@ describe('parseArmArgs', () => {
     // The message is the only place a caller learns the vocabulary, so an arm the message forgets
     // is an arm nobody runs. Written as a loop over the list rather than one long regex, because
     // the failure this catches is a new arm added to the type and not to the sentence.
-    for (const arm of ['rules', 'rules-llm', 'llm', 'llm-stated', 'llm-columns', 'llm-both', 'llm-pruned', 'llm-pattern']) {
+    for (const arm of [
+      'rules',
+      'rules-llm',
+      'llm',
+      'llm-stated',
+      'llm-columns',
+      'llm-both',
+      'llm-repair',
+      'llm-pruned',
+      'llm-pattern',
+    ]) {
       expect(() => parseArmArgs(['--arm', 'gpt'])).toThrow(arm);
     }
   });
@@ -273,14 +283,16 @@ describe('the prompt-option arms', () => {
     // is what the projection sentence buys *given* the direction sentence, which a pair of
     // one-at-a-time arms cannot say. The way that design dies is a runner that reads a default for
     // the axis it forgot, so every arm states both values and this table is total.
-    expect(promptOptionsOf('llm')).toEqual({ relationshipDirection: 'unstated', projection: 'unstated' });
-    expect(promptOptionsOf('llm-stated')).toEqual({ relationshipDirection: 'stored', projection: 'unstated' });
-    expect(promptOptionsOf('llm-columns')).toEqual({ relationshipDirection: 'unstated', projection: 'asked' });
-    expect(promptOptionsOf('llm-both')).toEqual({ relationshipDirection: 'stored', projection: 'asked' });
+    const none = { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none' };
+    expect(armOptionsOf('llm')).toEqual(none);
+    expect(armOptionsOf('llm-stated')).toEqual({ ...none, relationshipDirection: 'stored' });
+    expect(armOptionsOf('llm-columns')).toEqual({ ...none, projection: 'asked' });
+    expect(armOptionsOf('llm-both')).toEqual({ ...none, relationshipDirection: 'stored', projection: 'asked' });
+    expect(armOptionsOf('llm-repair')).toEqual({ ...none, repair: 'arrows' });
     // The arms that vary a different axis still answer for these two, so the function is defined
     // everywhere a reader might ask it a question.
     for (const arm of ['rules', 'rules-llm', 'llm-pruned', 'llm-pattern'] as const) {
-      expect(promptOptionsOf(arm)).toEqual({ relationshipDirection: 'unstated', projection: 'unstated' });
+      expect(armOptionsOf(arm)).toEqual(none);
     }
   });
 
@@ -313,12 +325,42 @@ describe('the prompt-option arms', () => {
     // question with INVALID_INPUT and read like a model that could not write SPARQL.
     expect(() => parseArmArgs(['--arm', 'llm-stated', '--suite', 'sparql'])).toThrow(/needs --suite cypher/);
     expect(() => parseArmArgs(['--arm', 'llm-both', '--suite', 'sparql'])).toThrow(/needs --suite cypher/);
+    // Repair reads `relationshipEnds`, which a triple store does not have.
+    expect(() => parseArmArgs(['--arm', 'llm-repair', '--suite', 'sparql'])).toThrow(/needs --suite cypher/);
+    expect(parseArmArgs(['--arm', 'llm-repair', '--live']).arm).toBe('llm-repair');
     expect(parseArmArgs(['--arm', 'llm-columns', '--suite', 'sparql', '--live', '--samples', '3'])).toEqual({
       arm: 'llm-columns',
       suite: 'sparql',
       live: true,
       samples: 3,
     });
+  });
+});
+
+describe('the arrow-repair arm', () => {
+  it('sends the same prompt as llm and executes a query that can bind', async () => {
+    // The claim under test is "the prompt is not the lever, the plan is". If this arm sent a
+    // different prompt the comparison would be about the prompt again.
+    const prompts: string[] = [];
+    const provider: LlmProvider = {
+      id: 'recording',
+      model: 'recording',
+      async complete(request) {
+        prompts.push(request.messages[0]?.content ?? '');
+        // The exact shape the model wrote on the two questions that stayed wrong under every
+        // prompt variant: `FROM Post TO Person`, written backwards.
+        return {
+          model: 'recording',
+          text: '{"query":"MATCH (p:`Person`)-[:`postHasCreator`]->(o:`Post`) RETURN o.`content` AS `content`","kind":"SERIES"}',
+        };
+      },
+    };
+    const plain = await runArm('llm', { provider, model: 'recording' });
+    const repaired = await runArm('llm-repair', { provider, model: 'recording' });
+    expect(prompts[0]).toBe(prompts[prompts.length - 20] ?? prompts[0]);
+    // Same plan, different statement: the reversed arrow matches nothing, the repaired one matches.
+    expect(plain.answered).toBe(0);
+    expect(repaired.answered).toBeGreaterThan(0);
   });
 });
 

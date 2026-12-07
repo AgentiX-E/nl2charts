@@ -295,11 +295,13 @@ nine rules were written for and refuses the rest, and a refusal is where a model
 `createGraphLlmGenerator({ provider })` turns the question plus the schema's DDL into a plan, and
 `delegate` on `createGraphAsk` decides when it is reached. `llm-first` — the default — spends one call per
 question; `rules-first` spends one only on a refusal. Which of the two a deployment should ship was
-measured rather than assumed: `eval/graph/` runs all three arms — rules, rules-then-llm, llm-first —
-against the same twenty human questions from the LDBC corpus and compares results rather than
-strings. `rules-first` agreed 5 times, `llm-first` 13, for ¥0.0058 against ¥0.039. The rule table's
-cost is not only the calls it saves; it is also the questions it answers wrongly with confidence,
-which the model behind it then never sees.
+measured rather than assumed: `eval/graph/` runs every arm — rules, rules-then-llm, llm-first — on
+the same twenty human questions from the LDBC corpus and compares executed results rather than
+strings. Three samples per arm: `rules-first` agreed 7.00 times, `llm-first` 16.67, for ¥0.0198
+against ¥0.0397 — and the seven were the model's, because every question the table placed on its own
+was wrong (0.00 of 20, ten answered, ten refused). Per correct answer the cheap arm is the dearer
+one, ¥0.0028 against ¥0.0024. The rule table's cost is not only the calls it saves; it is also the
+questions it answers wrongly with confidence, which the model behind it then never sees.
 
 The delegated plan is checked before it is executed: one statement, read-only, and a kind the
 classifier can observe. Vocabulary is deliberately *not* checked here. The engine's binder already

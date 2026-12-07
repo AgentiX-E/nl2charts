@@ -133,12 +133,19 @@ export interface GraphAskOptions {
   /**
    * A model that can write the statement a rule could not place — or, by default, every statement.
    *
-   * `llm-first` is the default because it was measured: on the twenty LDBC questions in
-   * `eval/graph/`, `rules-first` answered 5 and `llm-first` answered 13. The rule table does not
-   * only answer the questions it understands — it also answers some it does not, with a plausible
-   * table about a different question, and a generator that never refuses cannot be corrected by the
-   * thing behind it. `rules-first` remains a supported strategy for a deployment that will not spend
-   * a call, and it is the arm that prices what the rules are worth on their own.
+   * `llm-first` is the default because it was measured, three samples per arm on the twenty LDBC
+   * questions in `eval/graph/`: **`rules-first` agreed 7.00 times, `llm-first` 16.67**, and the
+   * seven were the model's, not the table's — every question the table placed on its own was wrong
+   * (0.00/20, ten answered, ten refused). The rule table does not only fail to place the questions
+   * it cannot read: it places some of them and answers a different question with a table the store
+   * will happily bind, and a generator that answers rather than refuses cannot be corrected by the
+   * model behind it.
+   *
+   * Per correct answer `rules-first` is also the more expensive of the two — ¥0.0028 against
+   * ¥0.0024 — so "cheap" was never the argument for it, only the arithmetic of a call not made.
+   * It remains a supported strategy for a deployment that cannot spend a call at all, which is a
+   * deployment that would otherwise refuse every question; the docstring on `choosePlan` says what
+   * that deployment should expect.
    *
    * Without a delegate the two strategies are the same, so a SQL-only or model-free deployment is
    * unaffected by this default.
@@ -236,15 +243,21 @@ interface ChosenPlan {
 /**
  * Which generator writes the statement.
  *
- * `rules-first` is the default because the rule table costs nothing and a call that is not made
- * cannot be billed twice. The delegate is reached only on the error the generator uses for "this
- * question names nothing in my schema" — any other failure is the caller's schema being malformed,
- * and asking a model to paper over it would hide the mistake in a plausible query.
+ * `llm-first` is the default and `rules-first` is the alternative, not the other way round: the
+ * default was moved by a reading (7.00/20 against 16.67/20, and dearer per correct answer), and a
+ * comment that still called the cheap arm the default would be a claim about this code that the
+ * code no longer makes.
  *
- * `llm-first` is the ablation arm: it exists so "the model is better everywhere" can be tested on
- * the same corpus rather than argued about. It still falls back to the rules when no delegate is
- * injected, because a deployment that named the strategy but supplied no model is a configuration
- * mistake that should not turn every question into a refusal.
+ * Under `rules-first` the delegate is reached only on the error the generator uses for "this
+ * question names nothing in my schema" — any other failure is the caller's schema being malformed,
+ * and asking a model to paper over it would hide the mistake in a plausible query. That is also the
+ * limit of what the strategy can promise: the ten questions the rule table *does* place are placed
+ * wrongly, and the model never sees them. A deployment that chooses it is choosing an offline
+ * generator with a known ceiling, not a cheaper path to the same answers.
+ *
+ * Both strategies fall back to the rules when no delegate is injected, because a deployment that
+ * named the strategy but supplied no model is a configuration mistake that should not turn every
+ * question into a refusal.
  */
 async function choosePlan(
   port: GraphDbPort | OntologyDbPort,

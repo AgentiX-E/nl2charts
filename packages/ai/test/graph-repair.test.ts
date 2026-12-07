@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import type { GraphSchema } from '@agentix-e/nl2charts-spec';
+import { repairCypherArrows } from '../src/graph-repair.js';
+
+/**
+ * One store, declared as it is: a comment is written by a person, a post carries a tag, and a
+ * person knows a person. The fourth type is declared in both directions, which is the case a
+ * repair must refuse rather than guess about.
+ */
+const SCHEMA: GraphSchema = {
+  name: 'ldbc',
+  labels: ['Person', 'Comment', 'Post', 'Tag'],
+  relationshipTypes: ['commentHasCreator', 'postHasTag', 'knows', 'likes'],
+  properties: [
+    { name: 'pid', numeric: true },
+    { name: 'name', numeric: false },
+  ],
+  relationshipEnds: [
+    { type: 'commentHasCreator', from: 'Comment', to: 'Person' },
+    { type: 'postHasTag', from: 'Post', to: 'Tag' },
+    { type: 'knows', from: 'Person', to: 'Person' },
+    { type: 'likes', from: 'Person', to: 'Comment' },
+    { type: 'likes', from: 'Comment', to: 'Person' },
+  ],
+};
+
+describe('repairCypherArrows — an arrow the store cannot have is a typo, not a question', () => {
+  it('flips an arrow whose direction the schema never declares, and says what it flipped', () => {
+    // The three questions the Cypher arm still misses are this shape: `FROM Comment TO Person`
+    // written as `(p:Person)-[:commentHasCreator]->(c:Comment)`. That pattern matches nothing in
+    // any dataset this store can hold, so the only reading of the question it can serve is the one
+    // the store does have.
+    const repaired = repairCypherArrows(
+      'MATCH (p:Person)-[:commentHasCreator]->(c:Comment) RETURN c.pid',
+      SCHEMA,
+    );
+    expect(repaired?.query).toBe('MATCH (c:Comment)-[:commentHasCreator]->(p:Person) RETURN c.pid');
+    expect(repaired?.flipped).toEqual(['commentHasCreator Person→Comment to Comment→Person']);
+  });
+
+  it('leaves the declared direction alone, backticks and all', () => {
+    const query = 'MATCH (c:`Comment`)-[:`commentHasCreator`]->(`p`:`Person`) RETURN p.pid';
+    expect(repairCypherArrows(query, SCHEMA)).toBeUndefined();
+  });
+
+  it('leaves an arrow pointing at a person from a person alone, because both ends are the same label', () => {
+    // `knows` runs Person → Person. The pattern is written in the declared direction and there is
+    // nothing to flip; the symmetric case (a reverse arrow between the same two labels) is not
+    // distinguishable from a question about the other direction, and is left as it was.
+    const query = 'MATCH (a:Person)-[:knows]->(b:Person) RETURN b.pid';
+    expect(repairCypherArrows(query, SCHEMA)).toBeUndefined();
+  });
+
+  it('leaves a type declared in both directions alone, because the arrow is then a real choice', () => {
+    const query = 'MATCH (p:Person)-[:likes]->(c:Comment) RETURN c.pid';
+    expect(repairCypherArrows(query, SCHEMA)).toBeUndefined();
+  });
+
+  it('leaves an undirected pattern alone, because it already matches either side', () => {
+    const query = 'MATCH (p:Person)-[:commentHasCreator]-(c:Comment) RETURN c.pid';
+    expect(repairCypherArrows(query, SCHEMA)).toBeUndefined();
+  });
+
+  it('refuses to decide when a node has no label', () => {
+    // Without two labels there is no pair to compare against the schema, and a repair that guessed
+    // would be the same mistake as a prompt that guessed.
+    expect(repairCypherArrows('MATCH (p)-[:commentHasCreator]->(c:Comment) RETURN c.pid', SCHEMA)).toBeUndefined();
+    expect(repairCypherArrows('MATCH (c:Comment)-[:commentHasCreator]->(p) RETURN p.pid', SCHEMA)).toBeUndefined();
+  });
+
+  it('leaves a hop between labels the type does not join alone, because there is no evidence either way', () => {
+    // `postHasTag` runs Post → Tag. A chain that writes it between a Comment and a Tag is wrong,
+    // but it is not *reversed*: both directions are undeclared, and inventing one would be the
+    // guess this module refuses. The binder will say the same thing, one round trip later.
+    const query =
+      'MATCH (p:Person)<-[:commentHasCreator]-(c:Comment)-[:postHasTag]->(t:Tag) RETURN t.name';
+    expect(repairCypherArrows(query, SCHEMA)).toBeUndefined();
+  });
+
+  it('flips only the hop that contradicts the schema in a longer chain', () => {
+    // The first hop is written as `Comment → Person`, which the schema declares, so it stays. The
+    // second is written `Tag → Post` where the store holds `Post → Tag`. One edit, and the other
+    // hop is byte-identical afterwards.
+    const query =
+      'MATCH (p:Person)<-[:commentHasCreator]-(c:Comment), (t:Tag)-[:postHasTag]->(p:Post) RETURN c.pid';
+    const repaired = repairCypherArrows(query, SCHEMA);
+    expect(repaired?.query).toBe(
+      'MATCH (p:Person)<-[:commentHasCreator]-(c:Comment), (p:Post)-[:postHasTag]->(t:Tag) RETURN c.pid',
+    );
+    expect(repaired?.flipped).toEqual(['postHasTag Tag→Post to Post→Tag']);
+  });
+
+  it('leaves a type the schema does not declare alone, because the binder has the last word', () => {
+    expect(repairCypherArrows('MATCH (p:Person)-[:invented]->(c:Comment) RETURN c.pid', SCHEMA)).toBeUndefined();
+  });
+
+  it('does not repair text inside a string literal', () => {
+    // A value is data. A store that holds a comment whose body looks like a pattern must not have
+    // its query rewritten because of it.
+    const query =
+      "MATCH (c:Comment) WHERE c.body = '(p:Person)-[:commentHasCreator]->(c:Comment)' RETURN c.pid";
+    expect(repairCypherArrows(query, SCHEMA)).toBeUndefined();
+  });
+
+  it('is idempotent: a repaired query has nothing left to repair', () => {
+    const once = repairCypherArrows('MATCH (p:Person)-[:commentHasCreator]->(c:Comment) RETURN c.pid', SCHEMA);
+    expect(once).toBeDefined();
+    expect(repairCypherArrows((once as { query: string }).query, SCHEMA)).toBeUndefined();
+  });
+
+  it('does nothing when the schema declares no ends, because "not stated" is not "the other way"', () => {
+    const bare: GraphSchema = { ...SCHEMA, relationshipEnds: undefined };
+    expect(repairCypherArrows('MATCH (p:Person)-[:commentHasCreator]->(c:Comment) RETURN c.pid', bare)).toBeUndefined();
+  });
+
+  it('keeps the text of each node as it was written, quoted or not', () => {
+    const repaired = repairCypherArrows(
+      'MATCH (p:`Person`)-[:`commentHasCreator`]->(c : `Comment` ) RETURN count(*) AS n',
+      SCHEMA,
+    );
+    // Verbatim: the node text is moved, not re-printed, so a repair cannot change what a query
+    // says beyond the arrow it was asked to change.
+    expect(repaired?.query).toBe(
+      'MATCH (c : `Comment` )-[:`commentHasCreator`]->(p:`Person`) RETURN count(*) AS n',
+    );
+  });
+});

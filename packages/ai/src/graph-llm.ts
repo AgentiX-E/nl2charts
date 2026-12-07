@@ -20,6 +20,7 @@ import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import { RESULT_KINDS, quoteCypherIdentifier } from '@agentix-e/nl2charts-spec';
 import type { GraphPlan, GraphSchema, OntologySchema, RelationshipEnd, ResultKind } from '@agentix-e/nl2charts-spec';
 import { pruneSchema } from './graph-prune.js';
+import { repairCypherArrows } from './graph-repair.js';
 import type { LlmProvider, LlmUsage } from './provider.js';
 
 /** The two dialects a delegated plan can be written in. */
@@ -109,6 +110,15 @@ export interface GraphLlmOptions {
   readonly relationshipDirection?: RelationshipDirection;
   /** Defaults to `'unstated'`. See `Projection`. */
   readonly projection?: Projection;
+  /**
+   * Whether a plan's arrows are checked against the ends the schema declares. Defaults to `'none'`.
+   *
+   * `'arrows'` flips a relationship whose direction the store cannot have — see
+   * `graph-repair.ts` for what that means, what it refuses to guess, and the measurement that
+   * motivated it. Off by default because a repair nobody priced is a change to every answer:
+   * the `llm-repair` arm is the pricing, and the default moves only if the arm wins.
+   */
+  readonly repair?: 'none' | 'arrows';
 }
 
 /** A plan and what it cost, kept together so a caller cannot report one without the other. */
@@ -117,6 +127,8 @@ export interface DelegatedPlan {
   /** Absent when the endpoint did not report usage — which is not the same fact as zero. */
   readonly usage?: LlmUsage;
   readonly prompt: string;
+  /** What the repair changed, when one ran. Absent means the plan is the model's own. */
+  readonly repaired?: readonly string[];
 }
 
 export interface GraphLlmGenerator {
@@ -439,6 +451,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
   const relationshipForm = options.relationshipForm ?? 'ddl';
   const relationshipDirection = options.relationshipDirection ?? 'unstated';
   const projection = options.projection ?? 'unstated';
+  const repairArrows = options.repair === 'arrows';
   return {
     async plan(dialect, question, schema): Promise<DelegatedPlan> {
       // Before the empty check, because this one is a misconfiguration rather than a question: a
@@ -473,11 +486,26 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         });
       }
       const parsed = planFromReply(response.text, dialect);
+      // The repair reads the *store's* schema, not the pruned one the prompt was built from: what
+      // a type's ends are is a fact about the data, and narrowing what the model was told cannot
+      // narrow what the binder will accept.
+      // `labels` is what makes a schema a graph schema; the dialect alone does not narrow the type,
+      // and a cast would be a claim the compiler could not check.
+      const repair =
+        repairArrows && dialect === 'cypher' && 'labels' in schema
+          ? repairCypherArrows(parsed.query, schema)
+          : undefined;
+      const query = repair?.query ?? parsed.query;
       const plan: GraphPlan =
         dialect === 'cypher'
-          ? { dialect: 'cypher', query: parsed.query, intent: 'LLM', expectedKind: parsed.kind, slots: {} }
-          : { dialect: 'sparql', query: parsed.query, intent: 'LLM', expectedKind: parsed.kind, slots: {} };
-      return { plan, usage: response.usage, prompt };
+          ? { dialect: 'cypher', query, intent: 'LLM', expectedKind: parsed.kind, slots: {} }
+          : { dialect: 'sparql', query, intent: 'LLM', expectedKind: parsed.kind, slots: {} };
+      return {
+        plan,
+        usage: response.usage,
+        prompt,
+        ...(repair === undefined ? {} : { repaired: repair.flipped }),
+      };
     },
   };
 }

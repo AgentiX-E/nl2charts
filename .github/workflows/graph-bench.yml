@@ -30,6 +30,10 @@ name: graph-bench
 #                   one-at-a-time arms cannot say. `llm-stated` and `llm-both` are Cypher-only for
 #                   the reason the sentence states: a relationship table has a stored side, a triple
 #                   store does not.
+# - `llm-repair`  — `llm` with a contradictory arrow flipped against the schema's declared ends.
+#                   Same prompt as `llm` on purpose: the arm exists to show whether the lever is
+#                   the plan rather than the sentence, and a changed prompt would answer the
+#                   other question. Cypher only, because a triple store has no arrows.
 #
 # `samples` reads the corpus more than once per arm. This endpoint is not deterministic at
 # temperature 0, so a two-question difference between arms is not a difference until the spread is
@@ -48,7 +52,7 @@ on:
           - cypher
           - sparql
       arm:
-        description: 'Which arm: rules (free), rules-llm, llm, llm-stated, llm-columns, llm-both, llm-pattern, llm-pruned, or all'
+        description: 'Which arm: rules (free), rules-llm, llm, llm-stated, llm-columns, llm-both, llm-repair, llm-pattern, llm-pruned, or all'
         required: true
         default: rules
         type: choice
@@ -59,6 +63,7 @@ on:
           - llm-stated
           - llm-columns
           - llm-both
+          - llm-repair
           - llm-pattern
           - llm-pruned
           - all
@@ -136,6 +141,12 @@ jobs:
       - name: llm-both
         if: (inputs.arm == 'llm-both' || inputs.arm == 'all') && inputs.suite == 'cypher'
         run: pnpm tsx eval/graph/run.ts --suite cypher --arm llm-both --live --samples ${{ inputs.samples }} --out eval/out/graph-cypher-llm-both.json
+
+      # Same prompt as `llm`; the plan is rewritten against the schema's declared ends before it
+      # runs. A graph schema is the only thing that has `relationshipEnds`, so Cypher only.
+      - name: llm-repair
+        if: (inputs.arm == 'llm-repair' || inputs.arm == 'all') && inputs.suite == 'cypher'
+        run: pnpm tsx eval/graph/run.ts --suite cypher --arm llm-repair --live --samples ${{ inputs.samples }} --out eval/out/graph-cypher-llm-repair.json
 
       # The same arm with only the relationship spelling changed. Cypher only: a SPARQL predicate is
       # written from its range and has no arrow to spell, so on the ontology suite this would be the

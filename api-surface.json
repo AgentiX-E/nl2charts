@@ -550,6 +550,7 @@
     "pruneSchema",
     "questionTokens",
     "renderText",
+    "repairCypherArrows",
     "schemaDdl"
   ],
   "node": [

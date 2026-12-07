@@ -489,6 +489,45 @@ describe('createGraphLlmGenerator — a provider, measured', () => {
     });
   });
 
+  describe('arrow repair', () => {
+    const graphWithEnds: GraphSchema = {
+      ...GRAPH,
+      relationshipEnds: [{ type: 'postHasCreator', from: 'Post', to: 'Person' }],
+    };
+    const reversed = '{"query":"MATCH (p:Person)-[:postHasCreator]->(o:Post) RETURN o.content","kind":"SERIES"}';
+
+    it('executes the arrow the store has, and the plan says what will run', async () => {
+      const generator = createGraphLlmGenerator({
+        provider: createReplayProvider([{ match: 'Which posts', response: reversed }]),
+        repair: 'arrows',
+      });
+      const delegated = await generator.plan('cypher', 'Which posts did the person write?', graphWithEnds);
+      // The invariant is "the query in the answer is the query that ran", so the repair is visible
+      // in the plan rather than in a note beside it.
+      expect(delegated.plan.query).toBe('MATCH (o:Post)-[:postHasCreator]->(p:Person) RETURN o.content');
+      expect(delegated.repaired).toEqual(['postHasCreator Person→Post to Post→Person']);
+    });
+
+    it('is off unless asked, because a repair that always runs cannot be measured', async () => {
+      const generator = createGraphLlmGenerator({ provider: createReplayProvider([{ match: 'Which posts', response: reversed }]) });
+      const delegated = await generator.plan('cypher', 'Which posts did the person write?', graphWithEnds);
+      expect(delegated.plan.query).toContain('(p:Person)-[:postHasCreator]->(o:Post)');
+      expect(delegated.repaired).toBeUndefined();
+    });
+
+    it('is a no-op on a dialect with no arrows, rather than a refusal', async () => {
+      // The option asks about a shape a triple store does not have; there is nothing false in the
+      // prompt and no wrong answer to prevent, so there is nothing to refuse either.
+      const generator = createGraphLlmGenerator({
+        provider: createReplayProvider([{ match: 'population', response: '{"query":"SELECT ?o WHERE { ?s <http://ex/population> ?o }","kind":"SERIES"}' }]),
+        repair: 'arrows',
+      });
+      const delegated = await generator.plan('sparql', 'population', ONTO);
+      expect(delegated.plan.query).toContain('<http://ex/population>');
+      expect(delegated.repaired).toBeUndefined();
+    });
+  });
+
   it('reports an unreachable provider as unavailable, not as a bad query', async () => {
     const provider = createReplayProvider([]);
     const generator = createGraphLlmGenerator({ provider });
