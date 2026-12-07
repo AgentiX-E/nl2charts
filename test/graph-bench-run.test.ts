@@ -12,6 +12,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { LlmProvider } from '../packages/ai/src/provider.js';
 import { createReplayProvider } from '../packages/ai/src/replay.js';
+import { createGraphLlmGenerator } from '../packages/ai/src/graph-llm.js';
+import { cypherSchemaOf } from '../packages/node/src/graph-engines.js';
+import { GRAPH_BENCH_FIXTURE } from '../eval/graph/corpus.js';
 import { pathToFileURL } from 'node:url';
 import {
   formatArm,
@@ -409,6 +412,52 @@ describe('the column-trimming arm', () => {
       arm.cases.find((item) => item.id === 'hop-johansson-knows-tallinn-graduate')?.outcome;
     expect(outcome(repaired)).toBe('failed');
     expect(outcome(trimmed)).toBe('passed');
+  });
+});
+
+describe('the shipped default is the arm that won', () => {
+  it('produces the same prompt and the same plan as llm-trim, byte for byte', async () => {
+    // The standing question this answers: can the best experimental combination reach the product
+    // without a seam? A default and an arm can drift apart in either direction — a round that moves
+    // the default leaves the arm measuring the old choice, or a round that adds an arm forgets to
+    // move the default — and neither shows up as a failing test unless something compares them.
+    const prompts: string[] = [];
+    const withIdentifier =
+      '{"query":"MATCH (p:`Person`)-[:`knows`]->(q:`Person`) WHERE p.`lastName` = \'Johansson\' RETURN DISTINCT p.`pid`, p.`firstName`","kind":"SERIES"}';
+    const withoutIdentifier = '{"query":"MATCH (n:`Post`) RETURN n.`content`","kind":"SERIES"}';
+    const provider: LlmProvider = {
+      id: 'recording',
+      model: 'recording',
+      async complete(request) {
+        const text = request.messages[0]?.content ?? '';
+        prompts.push(text);
+        // Chosen by question, not by call order: two generators are asked the same question in
+        // turn, and a counter would hand each of them a different reply to compare.
+        return { model: 'recording', text: text.includes('Johansson') ? withIdentifier : withoutIdentifier };
+      },
+    };
+    const questions = ['Which persons did Johansson know?', 'Which posts are there?'];
+    const shipped = createGraphLlmGenerator({ provider });
+    const arm = createGraphLlmGenerator({
+      provider,
+      prune: false,
+      relationshipForm: 'ddl',
+      relationshipDirection: 'unstated',
+      projection: 'unstated',
+      repair: 'arrows',
+      trimIdentifiers: true,
+    });
+    for (const question of questions) {
+      const fromProduct = await shipped.plan('cypher', question, cypherSchemaOf(GRAPH_BENCH_FIXTURE));
+      const fromArm = await arm.plan('cypher', question, cypherSchemaOf(GRAPH_BENCH_FIXTURE));
+      expect(fromProduct.prompt).toBe(fromArm.prompt);
+      expect(fromProduct.plan.query).toBe(fromArm.plan.query);
+      expect(fromProduct.trimmed).toEqual(fromArm.trimmed);
+      // The identifier is present in the reply and gone from the plan: the seam is doing the work,
+      // not a differently-worded reply.
+      expect(fromProduct.plan.query).not.toContain('`pid`');
+    }
+    expect(prompts.length).toBe(4);
   });
 });
 
