@@ -50,7 +50,16 @@ function cacheWith(
       })),
     ),
   );
-  writeFileSync(join(dir, 'metadata.json'), JSON.stringify({ types: { 'sales.csv': { code: 'category', region: 'category', amount: 'quantitative' } } }));
+  writeFileSync(
+    join(dir, 'metadata.json'),
+    JSON.stringify({
+      types: {
+        'sales.csv': { code: 'category', region: 'category', amount: 'quantitative' },
+        'series.csv': { a: 'quantitative', b: 'quantitative' },
+        'flat.csv': { kind: 'category', amount: 'quantitative' },
+      },
+    }),
+  );
   for (const [file, body] of Object.entries({ 'sales.csv': ['code,region,amount', ...ROWS].join('\n') + '\n', ...tables })) {
     writeFileSync(join(dir, 'database_csv', file), body);
   }
@@ -165,8 +174,15 @@ describe('the axis reading', () => {
         // One category, all rows: there is no second column to prefer, so the candidate keeps the
         // shipped axis and the question is a flip in which nothing moves.
         { question: 'by the only kind', gold: [{ mark: 'bar', x: 'kind' }], file: 'flat.csv' },
+        // Two measurements and nothing to group by: no rule has an axis to choose here, and the
+        // group is skipped before any question on it is read.
+        { question: 'the relation between them', gold: [{ mark: 'point', x: 'a' }], file: 'series.csv' },
       ],
-      { 'one.csv': 'code\nx\n', 'flat.csv': 'kind,amount\nx,1\nx,2\nx,3\n' },
+      {
+        'one.csv': 'code\nx\n',
+        'flat.csv': 'kind,amount\nx,1\nx,2\nx,3\n',
+        'series.csv': 'a,b\n1,2\n2,4\n3,9\n4,16\n',
+      },
     );
     expect(read(refused).questions).toBe(2);
   });
