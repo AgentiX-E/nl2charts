@@ -6,6 +6,43 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 295) — twenty of twenty, and the two diagnoses the artifacts overturned
+
+Round 294 ended with one Cypher question wrong and a note calling it a semantic misreading. Reading
+the artifact instead of the note says otherwise: the query had the gold's four hops, its filter and its
+single row, and added `p1.pid` to the projection. A second note in the same round called
+`hop-toronto-churchill-comment` an invented `commentHasTag` edge; that edge exists in the fixture and
+the sample used it in the declared direction. The actual fault was a bare variable whose label the
+statement had already given two patterns earlier. Both diagnoses are corrected in `docs/USAGE.md` §9.9,
+because a wrong cause in a tracking document is a bug in the next round's work orders.
+
+| arm | pass (3 samples) | mean | what it is |
+|---|---|---|---|
+| `llm-repair` | 19, 19, 19 | **19.00** | round 294's default plus the label table |
+| `llm-trim` | 20, 20, 20 | **20.00** | `llm-repair` plus the column rule |
+
+- **`trimUnaskedColumns(query, question, schema)`** (`packages/ai/src/graph-columns.ts`) removes a
+  projected property the schema declares as an identifier when the question does not ask for one.
+  Only a bare `var.property` is judged; aggregates, expressions and `RETURN *` go to the binder.
+  Never trims to an empty projection, and never when the question names an ID — four corpus questions
+  do. `GraphLlmOptions.trimIdentifiers` is **on by default**; `false` is the ablation and is what the
+  `llm` and `llm-repair` arms run. Same prompt bytes, same tokens, no second call: the two queries for
+  the failing question differ by one column.
+- **`GraphSchema.identifierProperties`** and **`CypherEngineOptions.identifierProperty`**: a loaded
+  graph has no primary key — a node is addressed by the adapter's own `id`, which never appears in a
+  query — so nothing in the data says `pid` is the business identifier. Naming it is what lets the
+  pipeline tell an addressed column from an answered one without guessing from a spelling.
+- **The arrow repair reads a label the statement gave a variable elsewhere.** A variable is one
+  variable for the whole statement. Two different labels for one variable are contradictory and the
+  variable is dropped from the table; a statement that opens a subquery (`CALL {`, `EXISTS {`) is
+  refused wholesale, because a label declared in a scope that has ended is not in force outside it.
+- **`llm-trim` arm** in `eval/graph/run.ts` and `graph-bench.yml`, refused on SPARQL where a
+  projection is a list of variables rather than columns.
+
+Twenty of twenty is a ceiling, not a trend: the corpus has twenty questions, so the next reading that
+can move is a second corpus or a k-sample spread on this one. The claim this entry makes is only that
+nothing on these twenty is now answered wrongly, which no arm had reached before.
+
 ### Added (round 294) — arrow repair, and the three sentences that did not help
 
 The three Cypher questions round 293 left wrong were all things the prompt never says, so the prompt

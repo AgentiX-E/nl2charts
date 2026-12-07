@@ -560,18 +560,25 @@ describe('createGraphLlmGenerator — a provider, measured', () => {
       expect(delegated.trimmed).toEqual(['ID']);
     });
 
-    it('is off by default, because an option that has not been measured is an option that has not won', async () => {
-      const delegated = await createGraphLlmGenerator({
+    it('trims by default, because the arm that turns it off is the ablation', async () => {
+      // The default moved on the reading (20/20 against 19/20, three samples each) and on the
+      // mechanism: the two queries differ by one projected column, so the pass is that column.
+      const on = await createGraphLlmGenerator({
         provider: createReplayProvider([{ match: 'Which posts', response: withIdentifier }]),
       }).plan('cypher', 'Which posts did Lei write?', graphWithIdentifier);
-      expect(delegated.plan.query).toContain('o.ID');
-      expect(delegated.trimmed).toBeUndefined();
+      expect(on.plan.query).not.toContain('o.ID');
+      expect(on.trimmed).toEqual(['ID']);
+      const off = await createGraphLlmGenerator({
+        provider: createReplayProvider([{ match: 'Which posts', response: withIdentifier }]),
+        trimIdentifiers: false,
+      }).plan('cypher', 'Which posts did Lei write?', graphWithIdentifier);
+      expect(off.plan.query).toContain('o.ID');
+      expect(off.trimmed).toBeUndefined();
     });
 
     it('keeps the identifier when the question asks for it', async () => {
       const delegated = await createGraphLlmGenerator({
         provider: createReplayProvider([{ match: 'Which post IDs', response: withIdentifier }]),
-        trimIdentifiers: true,
       }).plan('cypher', 'Which post IDs did Lei write?', graphWithIdentifier);
       expect(delegated.plan.query).toContain('o.ID');
       expect(delegated.trimmed).toBeUndefined();

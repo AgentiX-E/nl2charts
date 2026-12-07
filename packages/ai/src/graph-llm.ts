@@ -139,14 +139,19 @@ export interface GraphLlmOptions {
    */
   readonly repair?: 'none' | 'arrows';
   /**
-   * Whether a plan's projection drops identifier columns the question did not ask for. Off by
-   * default, because it has not been measured yet.
+   * Whether a plan's projection drops identifier columns the question did not ask for. **On by
+   * default since round 295, because it was measured.**
    *
    * `hop-johansson-knows-tallinn-graduate` was the last Cypher question no arm passed, in nine
    * samples out of nine: the model wrote the gold query's four hops, filter and row, and added
    * `p1.pid` to the projection. See `graph-columns.ts` for why the rule is structural and what it
-   * refuses to touch. The `llm-trim` arm is this flag on top of `llm-repair`, so the two rewrites
-   * are priced separately.
+   * refuses to touch.
+   *
+   * Three samples per arm on the same twenty questions: **20/20 with the trim against 19/20
+   * without** (19, 19, 19), at the same prompt bytes and the same token count. The evidence is
+   * mechanical rather than statistical: the two queries are byte-identical except for `p1.pid`,
+   * so the pass is the column and nothing else. `false` is the ablation and is what the `llm`
+   * and `llm-repair` arms run.
    */
   readonly trimIdentifiers?: boolean;
 }
@@ -484,7 +489,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
   const relationshipDirection = options.relationshipDirection ?? 'unstated';
   const projection = options.projection ?? 'unstated';
   const repairArrows = (options.repair ?? 'arrows') === 'arrows';
-  const trimIdentifiers = options.trimIdentifiers ?? false;
+  const trimIdentifiers = options.trimIdentifiers ?? true;
   return {
     async plan(dialect, question, schema): Promise<DelegatedPlan> {
       // Before the empty check, because this one is a misconfiguration rather than a question: a

@@ -722,10 +722,69 @@ two questions untouched, because both were written with the variable quoted —
 only a bare variable. A quoting habit is not a different pattern; that defect is now two tests, and
 it was found by reading the artifact rather than by reading the score.
 
-**One question is still wrong**, and for a new reason: `hop-johansson-knows-tallinn-graduate`. It no
-longer returns an extra column — it returns a four-hop chain through
-`organisationIsLocatedIn`, because the model read "graduates of Tallinn_University" as a question
-about the city of Tallinn. That is a semantic misreading, and it is the next thing to price.
+### 9.9 An identifier is an address, not an answer
+
+The paragraph that stood here said the last failing question was a semantic misreading — "graduates of
+Tallinn_University" taken for the city of Tallinn, one hop too many. That was wrong, and the artifact
+says so. The query round 294 could not pass was:
+
+```cypher
+MATCH (p1:Person)-[:knows]->(p2:Person)-[:studyAt]->(o:Organisation)
+      -[:organisationIsLocatedIn]->(pl:Place)
+WHERE p1.lastName = 'Johansson' AND o.type = 'university' AND pl.name = 'Tallinn'
+RETURN DISTINCT p1.pid, p1.firstName, p1.lastName
+```
+
+Four hops — the same four as the gold query — the same filter, and the same single row. The difference
+is the `pid`. The question asks *which persons*; the answer it wants is the two name columns, and a
+business identifier printed beside them is an address on the envelope.
+
+The same reading corrected a second diagnosis. `hop-toronto-churchill-comment` was recorded as an
+invented `commentHasTag` edge; that edge exists in the fixture and the sample used it in the declared
+direction. What the sample did instead was write `(p)-[:commentHasCreator]->(c:Comment)` while `p` had
+been declared a `Person` in the previous pattern of the same `MATCH` — a label the statement does say,
+just not twice.
+
+**Two rewrites, both in the plan, neither in the prompt.** The prompt had already been tried: a
+sentence saying "a column the question did not name is an extra column" scored 13.67 against 16.67,
+because it also changed how yes/no questions are answered (see §9.8). A sentence cannot separate "an
+extra column on a row-shaped answer" from "the row is the answer"; a rewrite of the projection can,
+because it can see the columns.
+
+```ts
+const schema = { ...cypherSchemaOf(fixture), identifierProperties: ['pid'] };
+const trimmed = trimUnaskedColumns(query, question, schema);
+// { query: '… RETURN DISTINCT p1.`firstName`, p1.`lastName`', dropped: ['pid'] }
+```
+
+The rule is deliberately narrow: only a bare `var.property` is judged (an aggregate, an expression or
+`RETURN *` is left to the binder), only a property the schema declares as an identifier is dropped,
+never when the question names one (`Show me the IDs of all posts` — four corpus questions do), and
+never when it would leave the projection empty, which is why a yes/no answer that returns one
+identifier is untouched.
+
+| arm | pass (3 samples) | mean | what it is |
+|---|---|---|---|
+| `llm-repair` | 19, 19, 19 | **19.00** | round 294's default, with the label table |
+| `llm-trim` | 20, 20, 20 | **20.00** | `llm-repair` plus the column rule |
+
+Same prompt bytes, same token count (39,741 prompt / 4,903 completion over three samples), one second
+call nowhere. The two queries for the failing question are byte-identical except for `p1.pid`, so the
+pass is that column and nothing else — which is the kind of evidence a mean cannot give you.
+
+**The label table.** A variable is one variable for the whole statement, so a label written once is a
+fact about every pattern that uses the name. `repairCypherArrows` now reads those and uses them for a
+node written bare — `` (`p`)-[:commentHasCreator]->(`c`:`Comment`) `` is repaired when `p` was declared
+a `Person` in the pattern before it. Two cases are still refused: one variable carrying two different
+labels (the statement is already empty), and any statement that opens a subquery (`CALL {`, `EXISTS {`),
+where a label declared inside a scope that has ended is not in force outside it.
+
+**The default moved, again on a reading.** `createGraphLlmGenerator({ provider })` now repairs arrows
+*and* trims unasked identifiers; `repair: 'none'` and `trimIdentifiers: false` are the ablations, and
+they are what the `llm` and `llm-repair` arms run.
+
+A schema that does not declare an identifier has nothing trimmed: `CypherEngineOptions.identifierProperty`
+is what says which column addresses a row, and a loaded graph has no primary key to infer it from.
 
 ## 10. Presenting charts in a host
 
