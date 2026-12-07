@@ -137,6 +137,17 @@ pairs the interval uses the rule of three rather than claiming zero width.
 **MCP** — Model Context Protocol. The `mcp` package exposes `run_sql` and
 `engine_info` over newline-delimited JSON-RPC.
 
+**Fold** — The aggregation a chart applies to its value channel, and the rows it writes: `count`
+(how many rows a group holds), `sum` (their total) or `mean` (the total over how many of them are
+numbers). `toChartIR` folds only when the question asks in its own words — `number of`, `how many`,
+`count`, `distribution`, `proportion`, `share`, `frequency`, `percentage`, `total`, `sum`, `average`,
+`mean`, and the Chinese equivalents — so a result set the caller's query already grouped is drawn
+exactly as it arrived. The fold is written twice and the two cannot disagree: the encoding carries
+`aggregate`, and the data carries one row per group. A count is of rows, and the one column it will not
+count over is a column that already counts (`number_cities`, `num_of_shops`, `total_sales`), because
+that column *is* the answer. A scatter, a boxplot and a candlestick never fold: their channels carry
+coordinates and five-number summaries rather than a value a fold can summarise.
+
 **Measure** — A quantitative field that is aggregated (revenue, quantity). In a
 semantic model, a metric with an expression and a grain.
 
