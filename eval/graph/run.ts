@@ -20,6 +20,9 @@
  *   The arm whose cost is bounded by how often a rule refuses.
  * - `llm` — the model asked first on every question, with the whole schema in the prompt. The arm
  *   that tests "a model is better everywhere", which is worth measuring rather than assuming.
+ * - `llm-pattern` — `llm` with the Cypher relationships written as the pattern an answer must
+ *   contain instead of as `CREATE REL TABLE ... FROM a TO b`. Same facts, same model, same corpus:
+ *   the only difference is how many steps a reader needs to get from the statement to the query.
  * - `llm-pruned` — the same, with the schema narrowed to the vocabulary the question reaches. The
  *   ablation that prices the full schema: same corpus, same model, fewer tokens and fewer
  *   distractors. `llm` minus `llm-pruned` is what the unpruned prompt buys, and it is not
@@ -28,14 +31,19 @@
  * ## Reproducing
  *
  *     pnpm tsx eval/graph/run.ts --arm rules
- *     pnpm tsx eval/graph/run.ts --arm rules-llm --live
- *     pnpm tsx eval/graph/run.ts --arm llm --live
- *     pnpm tsx eval/graph/run.ts --arm llm-pruned --live
+ *     pnpm tsx eval/graph/run.ts --arm rules-llm --live --samples 3
+ *     pnpm tsx eval/graph/run.ts --arm llm --live --samples 3
+ *     pnpm tsx eval/graph/run.ts --arm llm-pattern --live --samples 3
  *     pnpm tsx eval/graph/run.ts --suite sparql --arm llm --live
  *
  * `--live` reads `DEEPSEEK_API_KEY` (or `LLM_API_KEY`) and `LLM_MODEL`, defaulting to
- * `deepseek-chat`. Nothing but the three arms that name a model spend money, and the questions the
+ * `deepseek-chat`. Nothing but the arms that name a model spend money, and the questions the
  * rule table can place cost nothing in `rules-llm`.
+ *
+ * `--samples k` asks the same corpus k times and reports the spread. It exists because this
+ * endpoint is not deterministic at `temperature: 0`: the same prompt was read as 13/20 and then
+ * 11/20 in round 289, and an arm compared at one sample cannot separate a two-question effect from
+ * that noise. A single-sample reading is still a reading; it is just not evidence for a difference.
  *
  * `--suite` names the language and the corpus: `cypher` (the default, the LDBC-shaped graph) or
  * `sparql` (the DBpedia-shaped one). One runner for both, because the question being asked of an
@@ -61,7 +69,7 @@ import type { GraphBenchCase } from './corpus.js';
 import { SPARQL_BENCH_CASES } from './sparql-corpus.js';
 import { SPARQL_CLASS_IRIS, SPARQL_ENTITIES, SPARQL_FIXTURE, SPARQL_PREDICATE_SCHEMA } from './sparql-fixture.js';
 
-export type GraphBenchArm = 'rules' | 'rules-llm' | 'llm' | 'llm-pruned';
+export type GraphBenchArm = 'rules' | 'rules-llm' | 'llm' | 'llm-pruned' | 'llm-pattern';
 
 /** The two languages the board reads. One runner, because the comparison is not language-specific. */
 export type GraphBenchSuite = 'cypher' | 'sparql';
@@ -133,14 +141,43 @@ export function truthOf(rows: readonly (readonly unknown[])[]): boolean {
   return true;
 }
 
-/** Whether a reading agrees with the human answer. */
+/** Whether a result *is* a truth rather than a list of witnesses: one row, one boolean cell. */
+export function isBooleanResult(envelope: ResultEnvelope): boolean {
+  const first = envelope.rows[0];
+  return envelope.rows.length === 1 && first !== undefined && first.length === 1 && typeof first[0] === 'boolean';
+}
+
+/**
+ * Whether a reading agrees with the human answer.
+ *
+ * A yes/no question is answered either by a truth or by the witness the human query returns, and
+ * the two are compared differently on purpose:
+ *
+ * - **A boolean cell is compared by its truth.** `count(x) > 0 AS present` is a complete answer to
+ *   "is there a person who …", and comparing its rows against the human's list of witnesses would
+ *   call a correct answer wrong — the reason this branch exists at all.
+ * - **Anything else is compared by its rows**, exactly as a row-shaped question is. The weaker rule
+ *   — "any non-empty result means yes" — was measured in round 293 and it is not a measurement: the
+ *   rules arm scored 3/20 with one statement, `MATCH (n:Tag) RETURN n.name, n.pid`, repeated for
+ *   three questions whose answer happened to be "Yes". A query that returns nine tags has not
+ *   answered "is there a person with the last name Gurung who moderates a forum tagged Norah_Jones";
+ *   it has returned nine tags.
+ *
+ * The cost is stated rather than hidden: a correct yes/no answer that returns a *different* witness
+ * column from the human's — a `pid` where the gold lists a name — is scored wrong, which is the
+ * same standard every exact question is already held to. Answering a yes/no question with a truth
+ * costs nothing and is always accepted.
+ */
 export function agrees(
   bench: BenchCase,
   gold: ResultEnvelope,
   predicted: ResultEnvelope,
   resolve?: (cell: string) => string,
 ): boolean {
-  if (bench.yesNo === true) return truthOf(gold.rows) === truthOf(predicted.rows);
+  if (bench.yesNo === true) {
+    if (isBooleanResult(gold) || isBooleanResult(predicted)) return truthOf(gold.rows) === truthOf(predicted.rows);
+    return canonicalRows(gold.rows, resolve) === canonicalRows(predicted.rows, resolve);
+  }
   return canonicalRows(gold.rows, resolve) === canonicalRows(predicted.rows, resolve);
 }
 
@@ -240,7 +277,15 @@ export async function runArm(
   // of this reading; if the runner relied on it, the two arms would silently become one, which is
   // the failure the explicit `strategy` below exists to prevent and this is the same mistake one
   // layer down.
-  const delegate = provider === undefined ? undefined : createGraphLlmGenerator({ provider, prune: arm === 'llm-pruned' });
+  const delegate = provider === undefined ? undefined : createGraphLlmGenerator({
+    provider,
+    // Asked for by name on both axes, never inherited: `llm-pruned` is the pruned arm and
+    // `llm-pattern` the pattern-spelled one, and every other arm states the other value. A runner
+    // that let the product default decide would make two arms one measurement under two names —
+    // the failure the explicit `strategy` below exists to prevent, one layer down.
+    prune: arm === 'llm-pruned',
+    relationshipForm: arm === 'llm-pattern' ? 'pattern' : 'ddl',
+  });
   // The arm names the strategy explicitly. The product default is `llm-first` since round 290, so a
   // runner that relied on the default would have measured the same arm twice under two names — the
   // failure a paired reading exists to avoid, arriving from the side nobody checks.
@@ -338,6 +383,28 @@ export async function runArm(
   };
 }
 
+/**
+ * One arm, read `samples` times, with the spread that made the repetition necessary.
+ *
+ * A mean is not a better score than any single run; it is the only description of a run that says
+ * how much of the number was the corpus and how much was the endpoint. `passed` keeps every sample
+ * so a reader sees a 13 that was once an 11 rather than an average that was never read. The first
+ * artifact of this board recorded 13 and 11 for the same prompt and reported the later one; that is
+ * a coin flip written as a measurement, and this type exists so it cannot happen again.
+ */
+export interface ArmSamples {
+  readonly arm: GraphBenchArm;
+  readonly suite: GraphBenchSuite;
+  readonly model?: string;
+  /** At least one sample: a reading with no run behind it is not a reading. */
+  readonly readings: readonly [ArmReading, ...ArmReading[]];
+  /** Per-sample pass counts, in the order the samples were taken. Non-empty for the same reason. */
+  readonly passed: readonly [number, ...number[]];
+  readonly mean: number;
+  readonly low: number;
+  readonly high: number;
+}
+
 /** A table a person reads, and the JSON a report reads. */
 export function formatArm(reading: ArmReading): string {
   const lines: string[] = [];
@@ -361,17 +428,24 @@ export function formatArm(reading: ArmReading): string {
 /** The arguments this runner accepts, parsed without a dependency. */
 export function parseArmArgs(
   argv: readonly string[],
-): { arm: GraphBenchArm; suite: GraphBenchSuite; live: boolean; out?: string } {
+): { arm: GraphBenchArm; suite: GraphBenchSuite; live: boolean; samples: number; out?: string } {
   let arm: GraphBenchArm = 'rules';
   let suite: GraphBenchSuite = 'cypher';
   let live = false;
+  let samples = 1;
   let out: string | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--arm') {
       const value = argv[index + 1];
-      if (value !== 'rules' && value !== 'rules-llm' && value !== 'llm' && value !== 'llm-pruned') {
-        throw new Error(`--arm takes rules, rules-llm, llm or llm-pruned; got ${String(value)}`);
+      if (
+        value !== 'rules' &&
+        value !== 'rules-llm' &&
+        value !== 'llm' &&
+        value !== 'llm-pruned' &&
+        value !== 'llm-pattern'
+      ) {
+        throw new Error(`--arm takes rules, rules-llm, llm, llm-pruned or llm-pattern; got ${String(value)}`);
       }
       arm = value;
       index += 1;
@@ -381,6 +455,13 @@ export function parseArmArgs(
         throw new Error(`--suite takes cypher or sparql; got ${String(value)}`);
       }
       suite = value;
+      index += 1;
+    } else if (arg === '--samples') {
+      const value = Number(argv[index + 1]);
+      if (!Number.isInteger(value) || value < 1) {
+        throw new Error(`--samples takes a positive integer; got ${String(argv[index + 1])}`);
+      }
+      samples = value;
       index += 1;
     } else if (arg === '--live') {
       live = true;
@@ -397,7 +478,84 @@ export function parseArmArgs(
   if (arm === 'llm-pruned' && suite !== 'sparql') {
     throw new Error('--arm llm-pruned needs --suite sparql: an ontology has individuals to prune, a graph schema does not');
   }
-  return { arm, suite, live, ...(out === undefined ? {} : { out }) };
+  // The mirror image: a pattern-spelled ontology arm would be the full-schema arm under a second
+  // name, because SPARQL predicates are written from their ranges and have no arrow to spell.
+  if (arm === 'llm-pattern' && suite !== 'cypher') {
+    throw new Error('--arm llm-pattern needs --suite cypher: an ontology has no relationship arrows to spell as patterns');
+  }
+  return { arm, suite, live, samples, ...(out === undefined ? {} : { out }) };
+}
+
+/**
+ * Run one arm `samples` times and describe the spread.
+ *
+ * The samples are taken back to back rather than in parallel, because the question is what this
+ * endpoint does to *this* prompt and a parallel burst would measure a different thing (rate
+ * limiting, queueing). Each sample opens its own engine, so a sample is a complete reading rather
+ * than a slice of one.
+ */
+export async function sampleArm(
+  arm: GraphBenchArm,
+  options: {
+    readonly env?: NodeJS.ProcessEnv;
+    readonly model?: string;
+    readonly provider?: LlmProvider;
+    readonly suite?: GraphBenchSuite;
+    readonly samples?: number;
+  } = {},
+): Promise<ArmSamples> {
+  const samples = options.samples ?? 1;
+  if (!Number.isInteger(samples) || samples < 1) {
+    throw new Error(`--samples takes a positive integer; got ${String(samples)}`);
+  }
+  // One sample is taken before the loop so the type can say what the contract says: there is
+  // always a first reading. An array plus an index would have made every later use of it optional
+  // and put `?? 0` in a printer, which is a branch that can never run.
+  const first = await runArm(arm, options);
+  const readings: [ArmReading, ...ArmReading[]] = [first];
+  for (let index = 1; index < samples; index += 1) {
+    readings.push(await runArm(arm, options));
+  }
+  const [head, ...rest] = readings;
+  const passed: [number, ...number[]] = [head.passed, ...rest.map((reading) => reading.passed)];
+  return {
+    arm,
+    suite: first.suite,
+    ...(first.model === undefined ? {} : { model: first.model }),
+    readings,
+    passed,
+    mean: passed.reduce((sum, value) => sum + value, 0) / samples,
+    low: Math.min(...passed),
+    high: Math.max(...passed),
+  };
+}
+
+/**
+ * The sample whose pass count is the median, which is the one worth reading case by case.
+ *
+ * Printing the first sample would be printing whichever run happened to go first; printing all of
+ * them buries the per-case detail that explains the number. The median is the sample closest to the
+ * mean in rank, and ties resolve to the earliest, so the choice is reproducible.
+ */
+export function medianSample(samples: ArmSamples): ArmReading {
+  // The readings are sorted, not the counts: with counts sorted separately the answer needs a
+  // second lookup to find the sample, and two lookups can disagree. `readings` is non-empty, so
+  // the middle index is a reading — the assertion states what the type already guarantees.
+  const ordered = [...samples.readings].sort((left, right) => left.passed - right.passed);
+  return ordered[Math.floor(ordered.length / 2)] as ArmReading;
+}
+
+/** The header a sampled reading prints, plus the median sample's per-case detail. */
+export function formatSamples(samples: ArmSamples): string {
+  const model = samples.model === undefined ? '' : ` (${samples.model})`;
+  const first = samples.readings[0];
+  const unit = first.yuan === undefined ? 'unpriced' : `${formatYuan(first.yuan)}/sample`;
+  const spread = samples.passed.length === 1 ? String(samples.passed[0]) : samples.passed.join(', ');
+  const header =
+    `${samples.arm}${model}: ${samples.mean.toFixed(2)}/${first.total} mean over ` +
+    `${samples.passed.length} sample${samples.passed.length === 1 ? '' : 's'} [${spread}], ${unit}`;
+  const detail = formatArm(medianSample(samples)).split('\n').slice(1);
+  return [header, ...detail].join('\n');
 }
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
@@ -405,8 +563,8 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   if (args.arm !== 'rules' && !args.live) {
     throw new Error(`arm ${args.arm} names a model; pass --live to spend a call`);
   }
-  const reading = await runArm(args.arm, { suite: args.suite });
-  process.stdout.write(`${formatArm(reading)}\n`);
+  const samples = await sampleArm(args.arm, { suite: args.suite, samples: args.samples });
+  process.stdout.write(`${formatSamples(samples)}\n`);
   if (args.out !== undefined) {
     // The parent is created, because the one place this fails is the place it matters: a clean
     // checkout has no `eval/out`, so the first CI dispatch wrote twenty readings and then died on
@@ -414,7 +572,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     const { mkdir, writeFile } = await import('node:fs/promises');
     const { dirname } = await import('node:path');
     await mkdir(dirname(args.out), { recursive: true });
-    await writeFile(args.out, `${JSON.stringify(reading, null, 2)}\n`);
+    await writeFile(args.out, `${JSON.stringify(samples, null, 2)}\n`);
   }
   return 0;
 }

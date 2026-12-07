@@ -13,12 +13,12 @@ import { describe, expect, it } from 'vitest';
 import type { LlmProvider } from '../packages/ai/src/provider.js';
 import { createReplayProvider } from '../packages/ai/src/replay.js';
 import { pathToFileURL } from 'node:url';
-import { formatArm, isMain, main, parseArmArgs, providerOf, runArm } from '../eval/graph/run.js';
-import type { ArmReading } from '../eval/graph/run.js';
+import { formatArm, formatSamples, isMain, main, medianSample, parseArmArgs, providerOf, runArm, sampleArm } from '../eval/graph/run.js';
+import type { ArmReading, ArmSamples } from '../eval/graph/run.js';
 
 describe('parseArmArgs', () => {
-  it('defaults to the free arm', () => {
-    expect(parseArmArgs([])).toEqual({ arm: 'rules', suite: 'cypher', live: false });
+  it('defaults to the free arm, one sample', () => {
+    expect(parseArmArgs([])).toEqual({ arm: 'rules', suite: 'cypher', live: false, samples: 1 });
   });
 
   it('reads an arm, a live flag and an output path', () => {
@@ -26,12 +26,23 @@ describe('parseArmArgs', () => {
       arm: 'llm',
       suite: 'cypher',
       live: true,
+      samples: 1,
       out: 'x.json',
     });
   });
 
+  it('reads a sample count, because one reading cannot separate a difference from noise', () => {
+    expect(parseArmArgs(['--arm', 'llm', '--live', '--samples', '3']).samples).toBe(3);
+  });
+
+  it('refuses a sample count that is not a positive integer', () => {
+    expect(() => parseArmArgs(['--samples', '0'])).toThrow(/positive integer/);
+    expect(() => parseArmArgs(['--samples', '2.5'])).toThrow(/positive integer/);
+    expect(() => parseArmArgs(['--samples', 'many'])).toThrow(/positive integer/);
+  });
+
   it('refuses an arm that does not exist', () => {
-    expect(() => parseArmArgs(['--arm', 'gpt'])).toThrow(/--arm takes rules, rules-llm, llm or llm-pruned/);
+    expect(() => parseArmArgs(['--arm', 'gpt'])).toThrow(/--arm takes rules, rules-llm, llm, llm-pruned or llm-pattern/);
   });
 
   it('refuses a pruned Cypher arm, which would be the full-schema arm under a second name', () => {
@@ -40,7 +51,15 @@ describe('parseArmArgs', () => {
       arm: 'llm-pruned',
       suite: 'sparql',
       live: true,
+      samples: 1,
     });
+  });
+
+  it('refuses a pattern-spelled ontology arm, which has no arrow to spell', () => {
+    // The mirror of the guard above: on the ontology suite the arm would be `llm` under a second
+    // name, and a dispatch that measured one arm twice is worse than a refusal.
+    expect(() => parseArmArgs(['--arm', 'llm-pattern', '--suite', 'sparql'])).toThrow(/needs --suite cypher/);
+    expect(parseArmArgs(['--arm', 'llm-pattern', '--live']).arm).toBe('llm-pattern');
   });
 
   it('refuses an argument it does not know, rather than ignoring it', () => {
@@ -206,6 +225,95 @@ describe('the pruned arm', () => {
   });
 });
 
+describe('the pattern-spelled arm', () => {
+  it('writes the same relationships as arrows on the cypher suite, and nothing else changes', async () => {
+    // The hypothesis is one variable wide: the model fails three of twenty questions on reversed
+    // `*HasCreator` edges against a DDL line that says `FROM Post TO Person`. If this arm sent the
+    // same prompt as `llm`, the comparison would be a coin flip dressed as an ablation.
+    const prompts: string[] = [];
+    const provider: LlmProvider = {
+      id: 'recording',
+      model: 'recording',
+      async complete(request) {
+        prompts.push(request.messages[0]?.content ?? '');
+        return { model: 'recording', text: '{"query":"MATCH (n:`Tag`) RETURN count(n) AS c","kind":"SCALAR"}' };
+      },
+    };
+    await runArm('llm', { provider, model: 'recording' });
+    await runArm('llm-pattern', { provider, model: 'recording' });
+    const [ddl, pattern] = [prompts[0] ?? '', prompts[prompts.length - 1] ?? ''];
+    expect(ddl).toContain('CREATE REL TABLE `postHasCreator`(FROM `Post` TO `Person`);');
+    expect(pattern).not.toContain('CREATE REL TABLE');
+    expect(pattern).toContain('(:`Post`)-[:`postHasCreator`]->(:`Person`)');
+    // Node tables are DDL under both spellings: a column list has no pattern form.
+    expect(pattern).toContain('CREATE NODE TABLE `Post`(');
+  });
+});
+
+describe('sampling', () => {
+  /** A provider that answers one question correctly on the first sample and not on the second. */
+  function flakyProvider(): LlmProvider {
+    const seen = new Map<string, number>();
+    return {
+      id: 'flaky',
+      model: 'flaky',
+      async complete(request) {
+        const text = request.messages[0]?.content ?? '';
+        const marker = 'Question: ';
+        const question = text.slice(text.lastIndexOf(marker) + marker.length);
+        const nth = (seen.get(question) ?? 0) + 1;
+        seen.set(question, nth);
+        const good =
+          nth === 1 && question.startsWith('List the IDs of employees who work at Nova_Air');
+        return {
+          model: 'flaky',
+          // The wrong reply matches nothing, so it is a refusal rather than a plausible table: a
+          // row-returning wrong answer would score the yes/no cases "Yes" and blur what the sample
+          // difference is about.
+          text: good
+            ? '{"query":"MATCH (p:`Person`)-[:`workAt`]->(o:`Organisation`) WHERE o.`name` = \'Nova_Air\' AND p.`lastName` CONTAINS \'Bravo\' RETURN p.`pid`","kind":"SERIES"}'
+            : '{"query":"MATCH (p:`Place`) WHERE p.`name` = \'Atlantis\' RETURN p.`pid`","kind":"SERIES"}',
+        };
+      },
+    };
+  }
+
+  it('keeps every sample rather than the last one, because the spread is the reading', async () => {
+    // Round 289 read the same prompt as 13/20 and then 11/20. Reporting the later number is not a
+    // measurement of the pipeline; it is a measurement of which run was written down.
+    const samples = await sampleArm('rules-llm', { provider: flakyProvider(), model: 'flaky', samples: 2 });
+    expect(samples.passed).toHaveLength(2);
+    const [first, second] = [samples.passed[0] as number, samples.passed[1] as number];
+    expect(second).toBe(first - 1);
+    expect(samples.mean).toBe((first + second) / 2);
+    expect(samples.low).toBe(second);
+    expect(samples.high).toBe(first);
+    // Each sample is a complete reading of the corpus, not a slice of one.
+    expect(samples.readings.map((reading) => reading.total)).toEqual([20, 20]);
+    expect(samples.readings.map((reading) => reading.passed)).toEqual([first, second]);
+  });
+
+  it('prints the spread without hiding the per-case detail of the median sample', async () => {
+    const samples = await sampleArm('rules-llm', { provider: flakyProvider(), model: 'flaky', samples: 2 });
+    const printed = formatSamples(samples);
+    expect(printed.split('\n')[0]).toContain(`mean over 2 samples [${samples.passed.join(', ')}]`);
+    expect(printed).toContain('exact-employees-nova-air-bravo');
+    // An even number of samples has no middle one; the upper median is taken, and its earliest
+    // occurrence is printed, so the choice is reproducible rather than whichever run came last.
+    expect(medianSample(samples)).toBe(samples.readings[0]);
+  });
+
+  it('reads a single sample as a one-element spread, so there is one artifact shape', async () => {
+    const samples = await sampleArm('rules');
+    expect(samples.passed).toEqual([samples.readings[0]?.passed]);
+    expect(formatSamples(samples)).toContain(`mean over 1 sample [${samples.passed[0] ?? 0}]`);
+  });
+
+  it('refuses a sample count below one instead of reading nothing', async () => {
+    await expect(sampleArm('rules', { samples: 0 })).rejects.toThrow(/positive integer/);
+  });
+});
+
 describe('isMain', () => {
   it('is false without an entry point, and true only for its own url', () => {
     expect(isMain(undefined, 'file:///x.js')).toBe(false);
@@ -222,9 +330,10 @@ describe('main', () => {
       // writing into it.
       const out = join(dir, 'nested', 'rules.json');
       expect(await main(['--arm', 'rules', '--out', out])).toBe(0);
-      const written = JSON.parse(readFileSync(out, 'utf8')) as ArmReading;
+      const written = JSON.parse(readFileSync(out, 'utf8')) as ArmSamples;
       expect(written.arm).toBe('rules');
-      expect(written.total).toBe(20);
+      expect(written.passed).toEqual([written.readings[0]?.passed]);
+      expect(written.readings[0]?.total).toBe(20);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

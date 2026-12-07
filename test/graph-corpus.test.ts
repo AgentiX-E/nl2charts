@@ -11,7 +11,9 @@
  * can improve without editing the test, and this corpus exists to be improved on.
  */
 import { describe, expect, it } from 'vitest';
+import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import { cypherSchemaOf, createCypherEngine, envelopeOf } from '@agentix-e/nl2charts-node/graph';
+import { generateCypherPlan } from '../packages/ai/src/graph-generate.js';
 import type { ResultEnvelope } from '@agentix-e/nl2charts-spec';
 import { GRAPH_BENCH_CASES, GRAPH_BENCH_FIXTURE } from '../eval/graph/corpus.js';
 import { agrees, canonicalRows, runArm, truthOf } from '../eval/graph/run.js';
@@ -37,7 +39,7 @@ describe('the corpus is a corpus', () => {
     }
   });
 
-  it('every gold query runs, and the only empty one is the annotated "No"', async () => {
+  it('every gold query runs, and an empty one is only ever a yes/no answer', async () => {
     const engine = await createCypherEngine(GRAPH_BENCH_FIXTURE);
     try {
       const empty: string[] = [];
@@ -45,10 +47,62 @@ describe('the corpus is a corpus', () => {
         const result = envelopeOf(await engine.run(bench.gold));
         if (result.rows.length === 0) empty.push(bench.id);
       }
-      // One empty result is the corpus's negative control (Paris + Cate_Blanchett, annotated "No").
-      // More than one means a gold query stopped matching its fixture, which silently converts the
-      // case into "returns nothing" and rewards any wrong query that also returns nothing.
-      expect(empty).toEqual(['bool-paris-cate-interest']);
+      // For a row-shaped question an empty gold would make "returned nothing" score as correct, so
+      // every empty gold must be a yes/no case, where the emptiness *is* the answer "No". Round 293
+      // moved the second one here: `bool-amit-knows-mit-student`'s published query asked whether a
+      // person who studies at MIT knows anybody, which is not the question, and on this fixture it
+      // returned a row and so answered "Yes" to a case annotated "No".
+      const byId = new Map(GRAPH_BENCH_CASES.map((bench) => [bench.id, bench]));
+      for (const id of empty) {
+        expect(byId.get(id)?.yesNo, `${id} returns no rows and is not a yes/no case`).toBe(true);
+      }
+      expect(empty).toContain('bool-paris-cate-interest');
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('holds both answers among the yes/no cases, read from the fixture rather than from prose', async () => {
+    // A yes/no suite that is all "No" can be passed by a generator that always says no, and one
+    // that is all "Yes" by a generator that always says yes. Counting the truths the gold queries
+    // actually return is the only check that cannot drift from the annotation.
+    const engine = await createCypherEngine(GRAPH_BENCH_FIXTURE);
+    try {
+      const truths: boolean[] = [];
+      for (const bench of GRAPH_BENCH_CASES) {
+        if (bench.yesNo !== true) continue;
+        truths.push(truthOf(envelopeOf(await engine.run(bench.gold)).rows));
+      }
+      expect(truths).toContain(true);
+      expect(truths).toContain(false);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('generates no statement the engine cannot bind, for every label it agrees to describe', async () => {
+    // Seven of the rules arm's twenty questions were answered with `RETURN n.name` on a label with
+    // no such column, and the failure arrived as a binder exception at execution time. This is that
+    // defect as a property rather than as a count: a rule that claims a question either emits a
+    // statement this store can run or refuses the question.
+    const engine = await createCypherEngine(GRAPH_BENCH_FIXTURE);
+    const schema = cypherSchemaOf(GRAPH_BENCH_FIXTURE);
+    try {
+      let claimed = 0;
+      for (const label of schema.labels) {
+        let query: string | undefined;
+        try {
+          query = generateCypherPlan(`describe the ${label}`, schema).query;
+        } catch (error) {
+          expect(isNl2ChartsError(error), label).toBe(true);
+        }
+        if (query === undefined) continue;
+        claimed += 1;
+        const result = await engine.run(query);
+        expect(result.rows.length, label).toBeGreaterThan(0);
+      }
+      // The property is vacuous if nothing is claimed, which would be a different defect.
+      expect(claimed).toBeGreaterThan(0);
     } finally {
       await engine.close();
     }
@@ -74,6 +128,16 @@ describe('the comparison is about the answer', () => {
   it('does not ignore a missing or extra value', () => {
     expect(canonicalRows([['a', 1]])).not.toBe(canonicalRows([['a']]));
     expect(canonicalRows([['a', 1]])).not.toBe(canonicalRows([['a', 2]]));
+  });
+
+  it('spells every kind of cell one way, including the two a reader never sees', () => {
+    // `cellText` promises "a number, a string, a null and a structure each get one spelling", and
+    // nothing exercised the last two: `undefined` (a projection of a missing value) and an object
+    // (a struct column). Both reach the comparison from a real engine, and a comparison that threw
+    // on either would be a runner that fails on a legal answer.
+    expect(canonicalRows([[null]])).toBe(canonicalRows([[undefined]]));
+    expect(canonicalRows([[{ a: 1 }]])).toBe(canonicalRows([[{ a: 1 }]]));
+    expect(canonicalRows([[{ a: 1 }]])).not.toBe(canonicalRows([[{ a: 2 }]]));
   });
 
   it('distinguishes duplicates, because a multiset is not a set', () => {
@@ -108,6 +172,20 @@ describe('the comparison is about the answer', () => {
     // and the value false. Comparing rows would call that wrong against the annotated empty result.
     expect(agrees(bench, rows(), rows([false]))).toBe(true);
     expect(agrees(bench, rows(), rows([true]))).toBe(false);
+  });
+
+  it('does not accept any non-empty result as a yes', () => {
+    // The rules arm scored 3/20 with one statement — `MATCH (n:Tag) RETURN n.name, n.pid` — for
+    // three questions whose answer was "Yes". Nine tags do not answer "is there a person with the
+    // last name Gurung who moderates a forum tagged Norah_Jones", and a ruler that reads any row as
+    // a yes cannot tell the difference. A witness still passes; a different table does not.
+    const bench = GRAPH_BENCH_CASES.find((candidate) => candidate.id === 'bool-gurung-moderates-norah-forum');
+    if (bench === undefined) throw new Error('the witness case left the corpus');
+    expect(agrees(bench, rows(['Gurung']), rows(['Gurung']))).toBe(true);
+    expect(agrees(bench, rows(['Gurung']), rows(['Napoleon'], ['Zulu']))).toBe(false);
+    // And a truth is always accepted, because a truth is a complete answer.
+    expect(agrees(bench, rows(['Gurung']), rows([true]))).toBe(true);
+    expect(agrees(bench, rows(['Gurung']), rows([false]))).toBe(false);
   });
 
   it('compares a row-shaped case by its values', () => {

@@ -16,8 +16,11 @@
  * Two rules keep the fixture honest. Every entity appears once under one label: the adapter builds
  * one relationship table per (type, from-label, to-label), so a node with two labels would be
  * addressable as two tables and as an edge endpoint only once. And every gold query in the corpus
- * must return at least one row here — an empty result would make a wrong query and a right one
- * indistinguishable, which is the failure mode a benchmark exists to avoid.
+ * must be *decidable* here: one that returns rows, or a yes/no question whose answer is genuinely
+ * "No". An empty row-shaped gold would make a wrong query and a right one indistinguishable, which
+ * is the failure mode a benchmark exists to avoid; an empty yes/no gold is the opposite — the
+ * answer is a truth, and a query that returns rows is caught as a "Yes". The corpus test asserts
+ * the weaker of the two per case rather than one rule for both shapes.
  */
 import type { CypherEngineOptions } from '@agentix-e/nl2charts-node/graph';
 

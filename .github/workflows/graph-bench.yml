@@ -14,13 +14,20 @@ name: graph-bench
 # that can be re-taken on any runner in under a minute, and one that a comparison of executed
 # results — not of query text — can be trusted on.
 #
-# The three arms answer three different questions and one dispatch can take all of them:
+# The arms answer different questions and one dispatch can take all of them:
 #
-# - `rules`      — the deterministic generator alone. Zero cost, the floor.
-# - `rules-llm`  — a model reached only when the rule table refuses. The shipping default.
-# - `llm`        — the model asked first on every question. The "better everywhere" claim, measured.
+# - `rules`       — the deterministic generator alone. Zero cost, the floor.
+# - `rules-llm`   — a model reached only when the rule table refuses. The offline-friendly strategy.
+# - `llm`         — the model asked first on every question. The shipping default, and the arm that
+#                   tests "a model is better everywhere" rather than assuming it.
+# - `llm-pattern` — `llm` with relationships spelled as the pattern an answer must contain. One
+#                   variable changed, so the difference is attributable to the spelling.
+# - `llm-pruned`  — `llm` on a schema narrowed to the vocabulary the question reaches (SPARQL only).
 #
-# Artifacts are the JSON per arm, so a later round can diff a reading instead of re-buying it.
+# `samples` reads the corpus more than once per arm. This endpoint is not deterministic at
+# temperature 0, so a two-question difference between arms is not a difference until the spread is
+# less than it. Artifacts are the JSON per arm — every sample, not just the last — so a later round
+# can diff a reading instead of re-buying it.
 
 on:
   workflow_dispatch:
@@ -34,7 +41,7 @@ on:
           - cypher
           - sparql
       arm:
-        description: 'Which arm to run: rules (free), rules-llm, llm, or all'
+        description: 'Which arm to run: rules (free), rules-llm, llm, llm-pattern, llm-pruned, or all'
         required: true
         default: rules
         type: choice
@@ -42,8 +49,14 @@ on:
           - rules
           - rules-llm
           - llm
+          - llm-pattern
           - llm-pruned
           - all
+      samples:
+        description: 'How many times to read the corpus per arm (the endpoint is not deterministic; 3 is the honest minimum for a comparison)'
+        required: false
+        default: '1'
+        type: string
       model:
         description: 'Model id for the arms that call one'
         required: false
@@ -92,17 +105,24 @@ jobs:
 
       - name: rules-llm
         if: inputs.arm == 'rules-llm' || inputs.arm == 'all'
-        run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm rules-llm --live --out eval/out/graph-${{ inputs.suite }}-rules-llm.json
+        run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm rules-llm --live --samples ${{ inputs.samples }} --out eval/out/graph-${{ inputs.suite }}-rules-llm.json
 
       - name: llm
         if: inputs.arm == 'llm' || inputs.arm == 'all'
-        run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm --live --out eval/out/graph-${{ inputs.suite }}-llm.json
+        run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm --live --samples ${{ inputs.samples }} --out eval/out/graph-${{ inputs.suite }}-llm.json
+
+      # The same arm with only the relationship spelling changed. Cypher only: a SPARQL predicate is
+      # written from its range and has no arrow to spell, so on the ontology suite this would be the
+      # `llm` arm under a second name — which the runner refuses and this condition respects.
+      - name: llm-pattern
+        if: (inputs.arm == 'llm-pattern' || inputs.arm == 'all') && inputs.suite == 'cypher'
+        run: pnpm tsx eval/graph/run.ts --suite cypher --arm llm-pattern --live --samples ${{ inputs.samples }} --out eval/out/graph-cypher-llm-pattern.json
 
       # Only the ontology has individuals to prune; on the Cypher suite this arm would be the
       # full-schema arm under a second name, so it is not run there at all.
       - name: llm-pruned
         if: (inputs.arm == 'llm-pruned' || inputs.arm == 'all') && inputs.suite == 'sparql'
-        run: pnpm tsx eval/graph/run.ts --suite sparql --arm llm-pruned --live --out eval/out/graph-sparql-llm-pruned.json
+        run: pnpm tsx eval/graph/run.ts --suite sparql --arm llm-pruned --live --samples ${{ inputs.samples }} --out eval/out/graph-sparql-llm-pruned.json
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -161,12 +161,20 @@ export const GRAPH_BENCH_CASES: readonly GraphBenchCase[] = [
   {
     id: 'bool-amit-knows-mit-student',
     category: 'boolean',
+    // The published annotation's query — `(p)-[:studyAt]->(o), (p)-[:knows]->(p2)` — asks whether a
+    // person who studies at MIT knows anybody, which is not the question. On the SF1 graph the
+    // answer coincides with "No" because Amit Singh does not study at MIT there; in this fixture he
+    // does (the edge exists to make `studyAt` answerable), so the published query returns Thomas
+    // Brown and the case said "Yes" while its own annotation said "No". The question's wording is
+    // what the gold follows, as it is for `exact-commenters-on-cate-posts`: the query was rewritten
+    // in round 293 and the answer is now the annotated "No" — a genuine negative, where a
+    // generator that answers "does Amit know anyone at all" gets "Yes" and is caught.
     question: 'Does Amit Singh know anyone who has studied at MIT_School_of_Engineering?',
     gold:
-      'MATCH (p:Person)-[:studyAt]->(o:Organisation), (p)-[:knows]->(p2:Person) ' +
+      'MATCH (p:Person)-[:knows]->(p2:Person)-[:studyAt]->(o:Organisation) ' +
       "WHERE o.name = 'MIT_School_of_Engineering' AND p.firstName = 'Amit' AND p.lastName = 'Singh' RETURN p2.pid",
     yesNo: true,
-    source: `${LDBC} — category 3, Q6 (answer: No)`,
+    source: `${LDBC} — category 3, Q6 (answer: No; query written from the question)`,
   },
   {
     id: 'bool-gurung-moderates-norah-forum',

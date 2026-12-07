@@ -240,7 +240,7 @@ describe('the runner over the SPARQL suite', () => {
 
 describe('parseArmArgs and the suite flag', () => {
   it('defaults to the Cypher suite, because that is the reading that exists', () => {
-    expect(parseArmArgs([])).toEqual({ arm: 'rules', suite: 'cypher', live: false });
+    expect(parseArmArgs([])).toEqual({ arm: 'rules', suite: 'cypher', live: false, samples: 1 });
   });
 
   it('takes a suite by name', () => {
@@ -248,6 +248,7 @@ describe('parseArmArgs and the suite flag', () => {
       arm: 'llm',
       suite: 'sparql',
       live: true,
+      samples: 1,
     });
   });
 
