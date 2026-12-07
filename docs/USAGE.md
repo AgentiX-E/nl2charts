@@ -795,10 +795,10 @@ Install it only if you are rendering through such a host.
 ```ts
 import { MARK_GROUPS, PRESENT_CONTRACT, compileChart, markGroupsCoverChart } from '@agentix-e/nl2charts-openui';
 
-const chart = compileChart({ question: 'population by region', rows });
+const chart = compileChart({ question: 'sales by region and month', rows });
 // { mark: 'heatmap', decidedBy: 'server', preferredMarkAdopted: false,
-//   option: <ECharts option>, props: { queryRef: 'query:…', alt: '…' },
-//   numericProps: 0, renderable: true, ir: <ChartIR>, lint: [], support: { supported: true } }
+//   option: <ECharts option>, props: { queryRef: 'query:…', alt: 'sales by region and month' },
+//   numericProps: 0, renderable: true, ir: <ChartIR>, lint: [], support: { supported: true, missing: [] } }
 
 markGroupsCoverChart();          // true: every mark the renderer draws is claimed by one group
 ```
