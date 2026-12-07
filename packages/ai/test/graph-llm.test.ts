@@ -433,6 +433,62 @@ describe('createGraphLlmGenerator — a provider, measured', () => {
     expect(kept.prompt).toContain('film_Parasite');
   });
 
+  describe('what the prompt says about direction and projection', () => {
+    const asked = 'Which posts did the person write?';
+    const reply = { match: 'Which posts did the person write?', response: '{"query":"MATCH (p:Person)-[:postHasCreator]->(o:Post) RETURN o.content","kind":"SERIES"}' };
+
+    it('says neither thing unless asked, so the two arms that add them are the only difference between them', async () => {
+      const delegated = await createGraphLlmGenerator({ provider: createReplayProvider([reply]) }).plan('cypher', asked, GRAPH);
+      expect(delegated.prompt).not.toContain('holds the link');
+      expect(delegated.prompt).not.toContain('exactly the columns the question asks for');
+    });
+
+    it('states where a link is stored, and that the arrow follows the schema rather than the sentence', async () => {
+      // The three questions the Cypher arm still misses are the same mistake: `FROM Post TO Person`
+      // is written as `(p:Person)-[:postHasCreator]->(o:Post)`. A line that says where the link
+      // lives is the missing fact; whether a model acts on it is what the arm measures.
+      const delegated = await createGraphLlmGenerator({
+        provider: createReplayProvider([reply]),
+        relationshipDirection: 'stored',
+      }).plan('cypher', asked, GRAPH);
+      expect(delegated.prompt).toContain('`FROM A TO B` means the A row holds the link');
+      expect(delegated.prompt).toContain('not the word order of the question');
+      // Orthogonal: naming one option does not turn the other on.
+      expect(delegated.prompt).not.toContain('exactly the columns the question asks for');
+    });
+
+    it('asks for exactly the columns the question names, and no identifier it did not', async () => {
+      const delegated = await createGraphLlmGenerator({
+        provider: createReplayProvider([reply]),
+        projection: 'asked',
+      }).plan('cypher', asked, GRAPH);
+      expect(delegated.prompt).toContain('exactly the columns the question asks for');
+      expect(delegated.prompt).toContain('extra column');
+      expect(delegated.prompt).not.toContain('holds the link');
+    });
+
+    it('states the projection rule in a dialect that has no stored side', async () => {
+      const sparql = { match: 'population', response: '{"query":"SELECT ?o WHERE { ?s <http://ex/population> ?o }","kind":"SERIES"}' };
+      const delegated = await createGraphLlmGenerator({
+        provider: createReplayProvider([sparql]),
+        projection: 'asked',
+      }).plan('sparql', 'population', ONTO);
+      expect(delegated.prompt).toContain('exactly the columns the question asks for');
+    });
+
+    it('refuses a stored-direction prompt where there is no stored side, before spending a call', async () => {
+      // `FROM A TO B` is a fact about a relationship table. SPARQL has triples, and a sentence
+      // describing a table it does not have is exactly the class of false statement the prompt
+      // has been cleaned of for three rounds. The provider is empty, so a call would come back as
+      // LLM_UNAVAILABLE — INVALID_INPUT is the proof that none was made.
+      const generator = createGraphLlmGenerator({
+        provider: createReplayProvider([]),
+        relationshipDirection: 'stored',
+      });
+      await expect(generator.plan('sparql', 'population', ONTO)).rejects.toMatchObject({ code: 'NL2C_E_INVALID_INPUT' });
+    });
+  });
+
   it('reports an unreachable provider as unavailable, not as a bad query', async () => {
     const provider = createReplayProvider([]);
     const generator = createGraphLlmGenerator({ provider });

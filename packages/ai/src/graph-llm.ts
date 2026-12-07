@@ -43,6 +43,31 @@ export type DelegatedDialect = 'cypher' | 'sparql';
  */
 export type RelationshipForm = 'ddl' | 'pattern';
 
+/**
+ * What the prompt says about where a relationship row stores its link.
+ *
+ * `'unstated'` shows `CREATE REL TABLE t(FROM Post TO Person)` and leaves the reader to decide what
+ * the direction means. `'stored'` adds one sentence saying the `FROM` row is the row that holds the
+ * link — a fact about the storage model, true of every schema, and the one thing three rounds of
+ * direction errors had in common. It is a *statement*, not a hint: whether a model acts on it is
+ * measured by the `llm-stated` arm, and the default only moves if the arm wins.
+ *
+ * Cypher only, because the fact is about relationship tables. Asking for it on SPARQL is refused
+ * rather than ignored: a prompt describing a table the store does not have is the false statement
+ * this prompt has been cleaned of for three rounds.
+ */
+export type RelationshipDirection = 'unstated' | 'stored';
+
+/**
+ * What the prompt says about which columns to project.
+ *
+ * `'unstated'` says nothing and lets the model choose. `'asked'` states that a column the question
+ * did not name is an extra column — which is the difference between "the persons" and "the persons,
+ * with their identifiers", the shape that costs a correct answer one point under a comparison that
+ * will not accept `RETURN *`. Dialect-agnostic: a projection is a projection in both.
+ */
+export type Projection = 'unstated' | 'asked';
+
 export interface GraphLlmOptions {
   readonly provider: LlmProvider;
   /** Ceiling for the reply. A query is a few hundred tokens; a reasoning model needs more. */
@@ -80,6 +105,10 @@ export interface GraphLlmOptions {
    * measure one arm twice under two names.
    */
   readonly relationshipForm?: RelationshipForm;
+  /** Defaults to `'unstated'`. Cypher only; refused on SPARQL. See `RelationshipDirection`. */
+  readonly relationshipDirection?: RelationshipDirection;
+  /** Defaults to `'unstated'`. See `Projection`. */
+  readonly projection?: Projection;
 }
 
 /** A plan and what it cost, kept together so a caller cannot report one without the other. */
@@ -337,23 +366,41 @@ export function schemaDdl(
 }
 
 /** The instruction block. Short on purpose: a longer prompt is a tax on every refused question. */
+/** Everything the instruction block varies on. An object, because four positional booleans read as noise. */
+interface InstructionOptions {
+  readonly withSchema: boolean;
+  readonly relationshipForm: RelationshipForm;
+  readonly relationshipDirection: RelationshipDirection;
+  readonly projection: Projection;
+}
+
 function instruction(
   dialect: DelegatedDialect,
-  withSchema: boolean,
   schema: GraphSchema | OntologySchema,
-  relationshipForm: RelationshipForm,
+  options: InstructionOptions,
 ): string {
   const header =
     dialect === 'cypher'
       ? 'Translate the question into exactly one read-only Kuzu Cypher query.'
       : 'Translate the question into exactly one read-only SPARQL query.';
-  const shape = withSchema ? `\nSchema:\n${schemaDdl(schema, dialect, relationshipForm)}` : '';
+  const shape = options.withSchema ? `\nSchema:\n${schemaDdl(schema, dialect, options.relationshipForm)}` : '';
+  // Two sentences, each true of every schema, each absent unless asked for. Neither names a table:
+  // a prompt that carried `postHasCreator` as an example would be a lie in the next deployment, and
+  // the DDL is the only place a name belongs.
+  const stored =
+    options.relationshipDirection === 'stored'
+      ? '\nEach relationship line says where the link is stored: `FROM A TO B` means the A row holds the link, so the arrow follows the schema and not the word order of the question.'
+      : '';
+  const columns =
+    options.projection === 'asked'
+      ? '\nProject exactly the columns the question asks for, and nothing else: a column the question did not name is an extra column, and an answer with one is a different answer.'
+      : '';
   const json = 'Reply with JSON only: {"query": "<the query>", "kind": "<TABLE|SCALAR|SERIES|BOOLEAN|GRAPH|EMPTY>"}.';
   const rules =
     dialect === 'cypher'
       ? 'Use only names from the schema and quote every identifier with backticks. No writes. No comments.'
       : 'Use only predicates from the ontology, in angle brackets, and write a class with `a`. When the question names a thing, use the entity whose label matches it, as the IRI given. No updates.';
-  return `${header}${shape}\n${rules}\n${json}`;
+  return `${header}${shape}${stored}${columns}\n${rules}\n${json}`;
 }
 
 /**
@@ -390,8 +437,19 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
   const withSchema = options.withSchema ?? true;
   const prune = options.prune ?? true;
   const relationshipForm = options.relationshipForm ?? 'ddl';
+  const relationshipDirection = options.relationshipDirection ?? 'unstated';
+  const projection = options.projection ?? 'unstated';
   return {
     async plan(dialect, question, schema): Promise<DelegatedPlan> {
+      // Before the empty check, because this one is a misconfiguration rather than a question: a
+      // sentence about relationship tables in a prompt for a triple store would be false, and the
+      // prompt's rule is that every sentence in it is true or absent.
+      if (relationshipDirection === 'stored' && dialect !== 'cypher') {
+        throw toNl2ChartsError(
+          'NL2C_E_INVALID_INPUT',
+          `a stored-direction prompt describes a relationship table; a ${dialect} store has no FROM/TO side`,
+        );
+      }
       if (question.trim() === '') {
         throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a delegated question is empty');
       }
@@ -399,7 +457,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
       // what a model was told, and a caller who narrows it cannot narrow what the store holds —
       // the binder is still the gate that decides whether the query names something real.
       const shown = prune ? pruneSchema(schema, question) : schema;
-      const prompt = `${instruction(dialect, withSchema, shown, relationshipForm)}\nQuestion: ${question}`;
+      const prompt = `${instruction(dialect, shown, { withSchema, relationshipForm, relationshipDirection, projection })}\nQuestion: ${question}`;
       let response;
       try {
         response = await options.provider.complete({

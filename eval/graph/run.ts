@@ -69,7 +69,15 @@ import type { GraphBenchCase } from './corpus.js';
 import { SPARQL_BENCH_CASES } from './sparql-corpus.js';
 import { SPARQL_CLASS_IRIS, SPARQL_ENTITIES, SPARQL_FIXTURE, SPARQL_PREDICATE_SCHEMA } from './sparql-fixture.js';
 
-export type GraphBenchArm = 'rules' | 'rules-llm' | 'llm' | 'llm-pruned' | 'llm-pattern';
+export type GraphBenchArm =
+  | 'rules'
+  | 'rules-llm'
+  | 'llm'
+  | 'llm-pruned'
+  | 'llm-pattern'
+  | 'llm-stated'
+  | 'llm-columns'
+  | 'llm-both';
 
 /** The two languages the board reads. One runner, because the comparison is not language-specific. */
 export type GraphBenchSuite = 'cypher' | 'sparql';
@@ -241,6 +249,30 @@ export async function openSuite(suite: GraphBenchSuite): Promise<OpenSuite> {
   return { engine, port: { name: 'ldbc', schema, cypher: async (query) => envelopeOf(await engine.run(query)) }, cases: GRAPH_BENCH_CASES };
 }
 
+/**
+ * The two prompt axes an arm states, on every arm.
+ *
+ * `llm` is the base and the three others are a 2×2 factorial: whether the prompt says where a link
+ * is stored, and whether it says to project only the columns the question named. Both sentences are
+ * answers to a question the model currently answers from its own priors — the three Cypher misses
+ * are one reversed arrow twice and one extra column once — so each is priced by an arm rather than
+ * argued for.
+ *
+ * Total on purpose. A runner that returned `{}` for the base arm and let the generator fill the
+ * defaults would still be correct today and would silently become two names for one measurement
+ * the day a default changed. That is the same failure the explicit `strategy` prevents one layer
+ * up, and the Cheapest way to prevent it is to make the table say every cell.
+ */
+export function promptOptionsOf(arm: GraphBenchArm): {
+  relationshipDirection: 'unstated' | 'stored';
+  projection: 'unstated' | 'asked';
+} {
+  return {
+    relationshipDirection: arm === 'llm-stated' || arm === 'llm-both' ? 'stored' : 'unstated',
+    projection: arm === 'llm-columns' || arm === 'llm-both' ? 'asked' : 'unstated',
+  };
+}
+
 /** The provider an arm names, or `undefined` for the arm that names none. */
 export function providerOf(arm: GraphBenchArm, env: NodeJS.ProcessEnv, model: string) {
   if (arm === 'rules') return undefined;
@@ -277,6 +309,7 @@ export async function runArm(
   // of this reading; if the runner relied on it, the two arms would silently become one, which is
   // the failure the explicit `strategy` below exists to prevent and this is the same mistake one
   // layer down.
+  const promptOptions = promptOptionsOf(arm);
   const delegate = provider === undefined ? undefined : createGraphLlmGenerator({
     provider,
     // Asked for by name on both axes, never inherited: `llm-pruned` is the pruned arm and
@@ -285,6 +318,7 @@ export async function runArm(
     // the failure the explicit `strategy` below exists to prevent, one layer down.
     prune: arm === 'llm-pruned',
     relationshipForm: arm === 'llm-pattern' ? 'pattern' : 'ddl',
+    ...promptOptions,
   });
   // The arm names the strategy explicitly. The product default is `llm-first` since round 290, so a
   // runner that relied on the default would have measured the same arm twice under two names — the
@@ -425,6 +459,23 @@ export function formatArm(reading: ArmReading): string {
   return lines.join('\n');
 }
 
+/** Every arm, in the order they are listed to a caller: free first, then one axis at a time. */
+const ARMS: readonly GraphBenchArm[] = [
+  'rules',
+  'rules-llm',
+  'llm',
+  'llm-stated',
+  'llm-columns',
+  'llm-both',
+  'llm-pruned',
+  'llm-pattern',
+];
+
+/** Whether a word is one of the arms. The one place an `unknown` becomes an arm, so the cast is a check. */
+function isArm(value: unknown): value is GraphBenchArm {
+  return typeof value === 'string' && ARMS.includes(value as GraphBenchArm);
+}
+
 /** The arguments this runner accepts, parsed without a dependency. */
 export function parseArmArgs(
   argv: readonly string[],
@@ -438,14 +489,8 @@ export function parseArmArgs(
     const arg = argv[index];
     if (arg === '--arm') {
       const value = argv[index + 1];
-      if (
-        value !== 'rules' &&
-        value !== 'rules-llm' &&
-        value !== 'llm' &&
-        value !== 'llm-pruned' &&
-        value !== 'llm-pattern'
-      ) {
-        throw new Error(`--arm takes rules, rules-llm, llm, llm-pruned or llm-pattern; got ${String(value)}`);
+      if (!isArm(value)) {
+        throw new Error(`--arm takes ${ARMS.join(', ')}; got ${String(value)}`);
       }
       arm = value;
       index += 1;
@@ -482,6 +527,14 @@ export function parseArmArgs(
   // name, because SPARQL predicates are written from their ranges and have no arrow to spell.
   if (arm === 'llm-pattern' && suite !== 'cypher') {
     throw new Error('--arm llm-pattern needs --suite cypher: an ontology has no relationship arrows to spell as patterns');
+  }
+  // The stored-direction sentence describes `FROM A TO B`, which is a relationship table. On SPARQL
+  // the generator refuses every question with INVALID_INPUT, and an arm that fails twenty for one
+  // reason looks exactly like an arm that cannot write SPARQL — a reading nobody can use.
+  if (promptOptionsOf(arm).relationshipDirection === 'stored' && suite !== 'cypher') {
+    throw new Error(
+      `--arm ${arm} needs --suite cypher: a stored relationship link is a table fact, and a ${suite} store has no such side`,
+    );
   }
   return { arm, suite, live, samples, ...(out === undefined ? {} : { out }) };
 }

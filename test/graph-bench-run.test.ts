@@ -13,7 +13,18 @@ import { describe, expect, it } from 'vitest';
 import type { LlmProvider } from '../packages/ai/src/provider.js';
 import { createReplayProvider } from '../packages/ai/src/replay.js';
 import { pathToFileURL } from 'node:url';
-import { formatArm, formatSamples, isMain, main, medianSample, parseArmArgs, providerOf, runArm, sampleArm } from '../eval/graph/run.js';
+import {
+  formatArm,
+  formatSamples,
+  isMain,
+  main,
+  medianSample,
+  parseArmArgs,
+  promptOptionsOf,
+  providerOf,
+  runArm,
+  sampleArm,
+} from '../eval/graph/run.js';
 import type { ArmReading, ArmSamples } from '../eval/graph/run.js';
 
 describe('parseArmArgs', () => {
@@ -41,8 +52,14 @@ describe('parseArmArgs', () => {
     expect(() => parseArmArgs(['--samples', 'many'])).toThrow(/positive integer/);
   });
 
-  it('refuses an arm that does not exist', () => {
-    expect(() => parseArmArgs(['--arm', 'gpt'])).toThrow(/--arm takes rules, rules-llm, llm, llm-pruned or llm-pattern/);
+  it('refuses an arm that does not exist, and names every arm that does', () => {
+    expect(() => parseArmArgs(['--arm', 'gpt'])).toThrow(/got gpt/);
+    // The message is the only place a caller learns the vocabulary, so an arm the message forgets
+    // is an arm nobody runs. Written as a loop over the list rather than one long regex, because
+    // the failure this catches is a new arm added to the type and not to the sentence.
+    for (const arm of ['rules', 'rules-llm', 'llm', 'llm-stated', 'llm-columns', 'llm-both', 'llm-pruned', 'llm-pattern']) {
+      expect(() => parseArmArgs(['--arm', 'gpt'])).toThrow(arm);
+    }
   });
 
   it('refuses a pruned Cypher arm, which would be the full-schema arm under a second name', () => {
@@ -247,6 +264,61 @@ describe('the pattern-spelled arm', () => {
     expect(pattern).toContain('(:`Post`)-[:`postHasCreator`]->(:`Person`)');
     // Node tables are DDL under both spellings: a column list has no pattern form.
     expect(pattern).toContain('CREATE NODE TABLE `Post`(');
+  });
+});
+
+describe('the prompt-option arms', () => {
+  it('names both axes on every arm, so no arm can inherit a product default', () => {
+    // Two booleans make four arms, and the factorial is the point: `llm-both` minus `llm-stated`
+    // is what the projection sentence buys *given* the direction sentence, which a pair of
+    // one-at-a-time arms cannot say. The way that design dies is a runner that reads a default for
+    // the axis it forgot, so every arm states both values and this table is total.
+    expect(promptOptionsOf('llm')).toEqual({ relationshipDirection: 'unstated', projection: 'unstated' });
+    expect(promptOptionsOf('llm-stated')).toEqual({ relationshipDirection: 'stored', projection: 'unstated' });
+    expect(promptOptionsOf('llm-columns')).toEqual({ relationshipDirection: 'unstated', projection: 'asked' });
+    expect(promptOptionsOf('llm-both')).toEqual({ relationshipDirection: 'stored', projection: 'asked' });
+    // The arms that vary a different axis still answer for these two, so the function is defined
+    // everywhere a reader might ask it a question.
+    for (const arm of ['rules', 'rules-llm', 'llm-pruned', 'llm-pattern'] as const) {
+      expect(promptOptionsOf(arm)).toEqual({ relationshipDirection: 'unstated', projection: 'unstated' });
+    }
+  });
+
+  it('reaches the provider with the sentence the arm names, and with nothing else changed', async () => {
+    const prompts: string[] = [];
+    const provider: LlmProvider = {
+      id: 'recording',
+      model: 'recording',
+      async complete(request) {
+        prompts.push(request.messages[0]?.content ?? '');
+        return { model: 'recording', text: '{"query":"MATCH (n:`Tag`) RETURN count(n) AS c","kind":"SCALAR"}' };
+      },
+    };
+    for (const arm of ['llm', 'llm-stated', 'llm-columns', 'llm-both'] as const) {
+      await runArm(arm, { provider, model: 'recording' });
+    }
+    const [plain, stated, columns, both] = [prompts.slice(0, 20), prompts.slice(20, 40), prompts.slice(40, 60), prompts.slice(60, 80)];
+    expect(plain.every((prompt) => !prompt.includes('holds the link'))).toBe(true);
+    expect(stated.every((prompt) => prompt.includes('holds the link'))).toBe(true);
+    expect(stated.every((prompt) => !prompt.includes('exactly the columns the question asks for'))).toBe(true);
+    expect(columns.every((prompt) => prompt.includes('exactly the columns the question asks for'))).toBe(true);
+    expect(both.every((prompt) => prompt.includes('holds the link') && prompt.includes('exactly the columns'))).toBe(true);
+    // The schema block is byte-identical across arms: the sentence is an addition, not a rewrite.
+    expect(stated[0]?.replace('Each relationship line', 'X')).not.toBe(plain[0]);
+    expect(plain[0]).toContain('CREATE REL TABLE `postHasCreator`(FROM `Post` TO `Person`);');
+  });
+
+  it('refuses a stored-direction arm on the suite that has no relationship table', () => {
+    // `FROM A TO B` is a fact about a relationship table. A SPARQL run of this arm would fail every
+    // question with INVALID_INPUT and read like a model that could not write SPARQL.
+    expect(() => parseArmArgs(['--arm', 'llm-stated', '--suite', 'sparql'])).toThrow(/needs --suite cypher/);
+    expect(() => parseArmArgs(['--arm', 'llm-both', '--suite', 'sparql'])).toThrow(/needs --suite cypher/);
+    expect(parseArmArgs(['--arm', 'llm-columns', '--suite', 'sparql', '--live', '--samples', '3'])).toEqual({
+      arm: 'llm-columns',
+      suite: 'sparql',
+      live: true,
+      samples: 3,
+    });
   });
 });
 

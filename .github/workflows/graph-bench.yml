@@ -23,6 +23,13 @@ name: graph-bench
 # - `llm-pattern` — `llm` with relationships spelled as the pattern an answer must contain. One
 #                   variable changed, so the difference is attributable to the spelling.
 # - `llm-pruned`  — `llm` on a schema narrowed to the vocabulary the question reaches (SPARQL only).
+# - `llm-stated`  — `llm` plus one sentence saying the `FROM` row is the row that holds the link.
+# - `llm-columns` — `llm` plus one sentence saying to project exactly the columns the question names.
+# - `llm-both`    — both sentences. The last three are a 2×2 factorial: `llm-both` minus `llm-stated`
+#                   is what the projection sentence buys *given* the direction sentence, which two
+#                   one-at-a-time arms cannot say. `llm-stated` and `llm-both` are Cypher-only for
+#                   the reason the sentence states: a relationship table has a stored side, a triple
+#                   store does not.
 #
 # `samples` reads the corpus more than once per arm. This endpoint is not deterministic at
 # temperature 0, so a two-question difference between arms is not a difference until the spread is
@@ -41,7 +48,7 @@ on:
           - cypher
           - sparql
       arm:
-        description: 'Which arm to run: rules (free), rules-llm, llm, llm-pattern, llm-pruned, or all'
+        description: 'Which arm: rules (free), rules-llm, llm, llm-stated, llm-columns, llm-both, llm-pattern, llm-pruned, or all'
         required: true
         default: rules
         type: choice
@@ -49,6 +56,9 @@ on:
           - rules
           - rules-llm
           - llm
+          - llm-stated
+          - llm-columns
+          - llm-both
           - llm-pattern
           - llm-pruned
           - all
@@ -110,6 +120,22 @@ jobs:
       - name: llm
         if: inputs.arm == 'llm' || inputs.arm == 'all'
         run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm --live --samples ${{ inputs.samples }} --out eval/out/graph-${{ inputs.suite }}-llm.json
+
+      # One sentence added to the base prompt, and nothing else. The stored-direction sentence is
+      # Cypher-only: `FROM A TO B` is a fact about a relationship table, and on the ontology the
+      # generator refuses it before spending a call, so this step never runs there.
+      - name: llm-stated
+        if: (inputs.arm == 'llm-stated' || inputs.arm == 'all') && inputs.suite == 'cypher'
+        run: pnpm tsx eval/graph/run.ts --suite cypher --arm llm-stated --live --samples ${{ inputs.samples }} --out eval/out/graph-cypher-llm-stated.json
+
+      # Dialect-agnostic: a projection is a projection in both languages.
+      - name: llm-columns
+        if: inputs.arm == 'llm-columns' || inputs.arm == 'all'
+        run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm-columns --live --samples ${{ inputs.samples }} --out eval/out/graph-${{ inputs.suite }}-llm-columns.json
+
+      - name: llm-both
+        if: (inputs.arm == 'llm-both' || inputs.arm == 'all') && inputs.suite == 'cypher'
+        run: pnpm tsx eval/graph/run.ts --suite cypher --arm llm-both --live --samples ${{ inputs.samples }} --out eval/out/graph-cypher-llm-both.json
 
       # The same arm with only the relationship spelling changed. Cypher only: a SPARQL predicate is
       # written from its range and has no arrow to spell, so on the ontology suite this would be the
