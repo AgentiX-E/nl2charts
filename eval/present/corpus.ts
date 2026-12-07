@@ -44,18 +44,38 @@ export interface Table {
   readonly truncated: boolean;
 }
 
+/** One field a gold puts on a channel, as the corpus spells it: a column and, sometimes, a fold. */
+export interface GoldUsage {
+  readonly field?: string;
+  readonly aggregate?: string;
+}
+
+/** One gold chart: its mark, and the fields each channel of its encoding names. */
+export interface GoldChart {
+  readonly mark: string;
+  readonly channels: Readonly<Record<string, readonly GoldUsage[]>>;
+}
+
 /** One question with the marks its gold charts use, and the axis each of those marks puts on `x`. */
 export interface PresentQuestion {
   readonly id: string;
   readonly question: string;
   readonly goldMarks: readonly string[];
   /**
+   * Every gold chart, channel by channel.
+   *
+   * `goldMarks` and `goldAxes` are views of this one parse rather than three readers of the same
+   * file: a second reader is a second key space, and a key space is a place for one side to be
+   * undefined while the other is not. The whole encoding travels because a mark and an axis are the
+   * first two decisions of a chart and its channels are the rest — and a reading of the rest cannot
+   * be taken from a file that was parsed for the first two.
+   */
+  readonly goldCharts: readonly GoldChart[];
+  /**
    * The `x` field of every gold, by the mark that names it.
    *
-   * Read from the same cell as `goldMarks` and in the same pass, because a second reader of the same
-   * file is a second key space, and a key space is a place for one side to be undefined while the
-   * other is not. A gold with no `x` — a pie, or a malformed chart — contributes its mark and no
-   * field, so "the corpus drew no axis here" is distinguishable from "the corpus drew a different one".
+   * A gold with no `x` — a pie, or a malformed chart — contributes its mark and no field, so "the
+   * corpus drew no axis here" is distinguishable from "the corpus drew a different one".
    */
   readonly goldAxes: ReadonlyMap<string, readonly string[]>;
 }
@@ -200,13 +220,30 @@ export function groupsOf(cacheDir: string, split: string, limit?: number): Table
   const groups = new Map<string, TableGroup & { questions: PresentQuestion[] }>();
   selected.forEach((row, index) => {
     const charts = JSON.parse(row.gold_answer) as { mark: string; encoding?: Record<string, unknown> }[];
-    const goldMarks = [...new Set(charts.map((chart) => chart.mark))];
+    const goldCharts: GoldChart[] = charts.map((chart) => {
+      const channels: Record<string, GoldUsage[]> = {};
+      for (const [channel, spec] of Object.entries(chart.encoding ?? {})) {
+        // A channel the corpus writes as something other than an encoding — a bare number, a list in
+        // Vega-Lite's array form — names no field, and a reading that guessed at it would be reading
+        // its own guess.
+        if (typeof spec !== 'object' || spec === null) continue;
+        const { field, aggregate } = spec as { field?: unknown; aggregate?: unknown };
+        const usages = channels[channel] ?? [];
+        usages.push({
+          ...(typeof field === 'string' ? { field } : {}),
+          ...(typeof aggregate === 'string' ? { aggregate } : {}),
+        });
+        channels[channel] = usages;
+      }
+      return { mark: chart.mark, channels };
+    });
+    const goldMarks = [...new Set(goldCharts.map((chart) => chart.mark))];
     const axes = new Map<string, string[]>();
-    for (const chart of charts) {
-      const x = chart.encoding?.['x'];
-      const field = typeof x === 'object' && x !== null && 'field' in x ? (x as { field?: unknown }).field : undefined;
+    for (const chart of goldCharts) {
       const fields = axes.get(chart.mark) ?? [];
-      if (typeof field === 'string' && !fields.includes(field)) fields.push(field);
+      for (const usage of chart.channels['x'] ?? []) {
+        if (usage.field !== undefined && !fields.includes(usage.field)) fields.push(usage.field);
+      }
       axes.set(chart.mark, fields);
     }
     const group = groups.get(row.csv_file) ?? {
@@ -214,7 +251,13 @@ export function groupsOf(cacheDir: string, split: string, limit?: number): Table
       types: types[row.csv_file] ?? {},
       questions: [],
     };
-    group.questions.push({ id: `${split}:${String(index)}`, question: row.nl_query, goldMarks, goldAxes: axes });
+    group.questions.push({
+      id: `${split}:${String(index)}`,
+      question: row.nl_query,
+      goldMarks,
+      goldCharts,
+      goldAxes: axes,
+    });
     groups.set(row.csv_file, group);
   });
   return [...groups.values()];

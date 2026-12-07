@@ -11,7 +11,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { axisReading, cli, formatAxisReading, main, parseAxisArgs, sliceable } from '../eval/present/axes.js';
+import { axisReading, cli, formatAxisReading, main, sliceable } from '../eval/present/axes.js';
+import { parseSplitArgs } from '../eval/present/args.js';
 import { groupsOf } from '../eval/present/corpus.js';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'present-axes-'));
@@ -124,10 +125,10 @@ describe('the axis reading', () => {
   });
 
   it('reads its two flags, and falls back when a flag is last', () => {
-    expect(parseAxisArgs([])).toEqual({ split: 'dev', cacheDir: 'eval/.cache/nvbench2' });
-    expect(parseAxisArgs(['--split', 'test', '--cache', '/tmp/x'])).toEqual({ split: 'test', cacheDir: '/tmp/x' });
+    expect(parseSplitArgs([])).toEqual({ split: 'dev', cacheDir: 'eval/.cache/nvbench2' });
+    expect(parseSplitArgs(['--split', 'test', '--cache', '/tmp/x'])).toEqual({ split: 'test', cacheDir: '/tmp/x' });
     // A flag with nothing after it is a typo, not a request for the empty path.
-    expect(parseAxisArgs(['--split'])).toEqual({ split: 'dev', cacheDir: 'eval/.cache/nvbench2' });
+    expect(parseSplitArgs(['--split'])).toEqual({ split: 'dev', cacheDir: 'eval/.cache/nvbench2' });
   });
 
   it('prints four lines and refuses a split with nothing to compare', () => {

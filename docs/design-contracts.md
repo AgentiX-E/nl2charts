@@ -304,6 +304,33 @@ tests the defect it is named after — two rows drawing in the same bar, on the 
 same series — and the same corpus reads **16 (0.8%)**, all genuine overlaps. A rule whose premise is
 a proxy for its subject is a rule that fires where the subject is absent.
 
+### The channels, and the two readings a channel needs
+
+The axis reading is conditional on the mark and blind to everything after the axis. `eval/present/
+channels.ts` reads the rest — the ingredients (groupings and folded values) and, where a channel name
+means the same thing on both sides, the channel a field was put on. It reports four conjunctions and
+three channel rates per split, and the numbers that matter are the two that differ by twenty points:
+`columns 81.9%` against `values 61.5%`. The value column is usually right; the fold is usually absent.
+
+**Decision: two populations are counted, not scored.** A boxplot question is not read (the corpus names
+observations, this product names their five numbers — the drawing agrees and the vocabulary does not),
+and the pie is read on its ingredients but not by channel name (the corpus's `theta` is a slice's size,
+this product's is its category). A reading that scored either would report a number about spelling, and
+the next round would spend itself on a bug that is a convention. Both exclusions are printed as counts
+beside the shares, so the denominator of every line is a number a reader can check.
+
+**Decision: a count is anonymous on both sides.** The corpus writes all 1,477 of its dev counts with no
+field, because a count is a fact about rows; this product names the column it happens to count beside.
+Carrying that name into the comparison would report a hundred-percent miss on every count question in
+the corpus, which is the same class of error as scoring a pie's `theta`.
+
+**What the reading does not decide.** Folding a measure the question asked to aggregate is the largest
+single term left (234 of 563 dev questions), and it is not a change this reading can authorise on its
+own: the product's contract is that the query folds, so a rule that folds again would be a second
+opinion about the caller's arithmetic. The permission has to come from the question's words, and the
+guard has to be that the axis repeats — an already-grouped result repeats nothing, so the rule cannot
+fire on it. That is the next item, and this instrument is what will price it.
+
 ## Current status and gap
 
 Measured in this repository: nine packages; graph query shipped as subpaths of

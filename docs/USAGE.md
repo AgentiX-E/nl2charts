@@ -921,6 +921,43 @@ the same axis and the same series. The same 1,969 charts read **16** (0.8%), and
 real overlaps. A grouped bar is not an overlap — the series is the second half of a bar's position,
 and the rule reads it as one.
 
+### 10.4 What the chart is made of
+
+The mark reading says which drawing, §10.2 says which column runs along the bottom, and a chart is not
+right until its contents are: the columns it groups by, the values it plots, and the fold applied to
+them. `pnpm bench:present:channels` reads that against the same corpus, with no model called.
+
+```bash
+pnpm bench:present:channels --split dev    # and --split test
+```
+
+| reading | dev 563 | test 547 |
+|---|---|---|
+| **ingredients** — same groupings *and* same values as a gold | **23.6%** | **23.6%** |
+| groupings — the same columns grouped by | 39.8% | 40.4% |
+| columns — the same value columns, folds dropped | 81.9% | 77.5% |
+| values — the same value columns, folds included | 61.5% | 61.1% |
+| `x` (cartesian marks) | 67.1% | 68.5% |
+| `y` (cartesian marks) | 61.3% | 60.4% |
+| `color` (cartesian marks) | 21.8% | 21.8% |
+
+Two populations are **counted apart rather than scored**, and the difference matters to anyone reading
+the table. A question whose every gold is a `boxplot` (84 dev, 105 test) is not read at all: the corpus
+names the observations and lets the renderer derive the five numbers, this product names the five
+numbers, and a set of column names cannot say that two charts agree — scoring it would be scoring a
+vocabulary. The pie is in the ingredients reading but not in the by-name one, for the same reason: the
+corpus puts a slice's size on `theta` and its category on `color`, this product puts the category on
+`theta` and the size on `y`. That is why `theta` has no line of its own — a channel that cannot be hit
+is not a measurement.
+
+`columns` at 81.9% and `values` at 61.5% are the same twenty points seen twice: **the right column, and
+the fold missing.** Of the 563 dev questions the corpus folds on 234 that this product draws unfolded —
+143 a bare `count`, 34 a `count` among others, 57 a `sum` or a `mean`. The product's standing contract
+is that the *query* folds (`SELECT region, SUM(sales) … GROUP BY region` is one row per bar, and
+re-folding it would be a second opinion about the caller's arithmetic), which is why this is a gap
+rather than a bug — and why closing it needs the question's own words as permission, not a blanket
+rule.
+
 ## 11. Configuration reference
 
 | Option | Where | Default | Meaning |

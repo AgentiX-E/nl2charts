@@ -79,6 +79,12 @@ jobs:
       # one changes the other, and the number a reader needs is the pair.
       - name: The presentation layer's axis reading
         run: pnpm bench:present:axes --split dev
+      # The rest of the chart, after the mark and the axis: which columns it groups by, which values
+      # it plots and with what fold, and which field each channel carries. The two readings above say
+      # which drawing and which axis; a chart is not right until its contents are, and the fold is the
+      # largest single term in what is left.
+      - name: The presentation layer's channel reading
+        run: pnpm bench:present:channels --split dev
       # The port against the reference: same digest over 1,501 preprocessed golds, same F1@1/3/5.
       - name: Compare the port with the reference judge
         run: pnpm exec vitest run test/nvbench2-reference.test.ts --reporter=dot

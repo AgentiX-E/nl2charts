@@ -27,6 +27,18 @@ export function isEntry(argv1: string | undefined, moduleUrl: string): boolean {
   return argv1 !== undefined && pathToFileURL(argv1).href === moduleUrl;
 }
 
+/**
+ * Set the process's exit code, when there is one.
+ *
+ * Every tool under `eval/` used to end in the same module-scope `if` around this assignment, and the
+ * ledger recorded the branch as uncovered in each of them: the condition is true only in the process
+ * that runs the tool, which no test can enter. As a function it is a call a test can make with both
+ * answers — the same reason `isEntry` above is one.
+ */
+export function applyExit(code: number | undefined): void {
+  if (code !== undefined) process.exitCode = code;
+}
+
 /** The work, when this module is the entry point; nothing at all when it is being imported. */
 export function runIfEntry<T>(argv1: string | undefined, moduleUrl: string, run: () => T): T | undefined {
   if (!isEntry(argv1, moduleUrl)) return undefined;

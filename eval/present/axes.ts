@@ -20,7 +20,8 @@
  */
 import { profileRows, toChartIR, type FieldProfile } from '@agentix-e/nl2charts-chart';
 import type { FieldRef } from '@agentix-e/nl2charts-spec';
-import { isEntry } from '../entry.js';
+import { applyExit, isEntry } from '../entry.js';
+import { parseSplitArgs, type SplitArgs } from './args.js';
 import { groupsOf, readTable, type TableGroup } from './corpus.js';
 
 /** A mark as the corpus spells it, from a mark as this repository spells it. */
@@ -135,25 +136,12 @@ export function formatAxisReading(reading: AxisReading): readonly string[] {
   ];
 }
 
-/** Where to read. Two flags, and a default for each that a workflow relies on. */
-export interface AxisArgs {
-  readonly split: string;
-  readonly cacheDir: string;
-}
-
-/** Parse `--split` and `--cache`; a flag with no value after it falls back to the default. */
-export function parseAxisArgs(argv: readonly string[]): AxisArgs {
-  const read = (name: string, fallback: string): string => {
-    const index = argv.indexOf(name);
-    const value = index === -1 ? undefined : argv[index + 1];
-    return value ?? fallback;
-  };
-  return { split: read('--split', 'dev'), cacheDir: read('--cache', 'eval/.cache/nvbench2') };
-}
+/** Where to read, in the grammar every presentation reading shares. */
+export type AxisArgs = SplitArgs;
 
 /** Read a split, print the reading. */
 export function main(argv: readonly string[]): number {
-  const args = parseAxisArgs(argv);
+  const args = parseSplitArgs(argv);
   const reading = axisReading(args.cacheDir, groupsOf(args.cacheDir, args.split));
   if (reading.questions === 0) {
     console.error('axis: no question had a mark and an axis to compare');
@@ -173,5 +161,4 @@ export function cli(argv: readonly string[], moduleUrl: string): number | undefi
   return isEntry(argv[1], moduleUrl) ? main(argv.slice(2)) : undefined;
 }
 
-const exitCode = cli(process.argv, import.meta.url);
-if (exitCode !== undefined) process.exitCode = exitCode;
+applyExit(cli(process.argv, import.meta.url));

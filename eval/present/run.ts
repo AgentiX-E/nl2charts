@@ -46,7 +46,7 @@ import { profileRows, recommendChart } from '@agentix-e/nl2charts-chart';
 import type { ChartChoice } from '@agentix-e/nl2charts-chart';
 import { compileChart, costOf, mcnemarExact } from '@agentix-e/nl2charts-openui';
 import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
-import { isEntry } from '../entry.js';
+import { applyExit, isEntry } from '../entry.js';
 import { PRICES } from '../price.js';
 import type { ModelPrice } from '../price.js';
 import { DEFAULT_CAP, accepts, goldCensus, groupsOf, readTable } from './corpus.js';
@@ -424,5 +424,4 @@ export function cli(argv: readonly string[], moduleUrl: string): number | undefi
   return isEntry(argv[1], moduleUrl) ? main(argv.slice(2)) : undefined;
 }
 
-const exitCode = cli(process.argv, import.meta.url);
-if (exitCode !== undefined) process.exitCode = exitCode;
+applyExit(cli(process.argv, import.meta.url));

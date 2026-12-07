@@ -6,6 +6,43 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 300) — the channel reading: what a chart is built from, and where each part of it went
+
+`eval/present/channels.ts` (`pnpm bench:present:channels`) reads the rest of the chart after the mark
+and the axis: the columns it groups by, the values it plots with their folds, and — on the cartesian
+marks, where a channel name means the same thing on both sides — which field sits on `x`, on `y` and on
+`color`. It runs in `nvbench2-check` beside the other two readings, and it calls no model.
+
+| reading | dev 563 | test 547 |
+|---|---|---|
+| ingredients — same groupings **and** same values as a gold | **133 — 23.6%** | **129 — 23.6%** |
+| groupings — same columns grouped by | 224 — 39.8% | 221 — 40.4% |
+| columns — same value columns, folds dropped | 461 — 81.9% | 424 — 77.5% |
+| values — same value columns, folds included | 346 — 61.5% | 334 — 61.1% |
+| `x` | 267/398 — 67.1% | 237/346 — 68.5% |
+| `y` | 244/398 — 61.3% | 209/346 — 60.4% |
+| `color` | 82/376 — 21.8% | 74/340 — 21.8% |
+
+Two populations are counted apart rather than scored, because their vocabularies differ and not their
+drawings: 84 dev / 105 test questions whose every gold is a **boxplot** (the corpus names the
+observations and lets the renderer derive the five numbers; this product names the five numbers), and
+the pie's `theta`/`color` split, which is why `theta` is not read by name at all — a line that cannot be
+hit is not a measurement. The pie is in the ingredients reading, where its two spellings agree.
+
+`columns` at 81.9% and `values` at 61.5% is the same twenty points from two directions: **the value is
+usually the right column, and the fold is usually missing.** Of the 563 dev questions, 294 fold on both
+sides and **234 fold in the corpus and not here** — 143 of them a bare `count`, 34 a `count` among
+others, and 57 a `sum` or a `mean` and no count. That is the next item, and it is priced by this
+instrument rather than by inspection: the same two commands re-read it.
+
+### Changed (round 300) — one exit-code write, and three coverage numbers that were hiding a branch
+
+Every tool under `eval/` ended in the same module-scope `if (exitCode !== undefined) process.exitCode =
+exitCode`, and the v8 ledger recorded the true answer of that condition as uncovered in each of them:
+it is taken only by the process that runs the tool. `applyExit` in `eval/entry.ts` is that line as a
+function, for the reason `isEntry` is one — both answers become a call a test makes. `axes.ts` reads
+**98.03% → 100% branches**, `run.ts` **97.77% → 98.87%**, and no file lost a point.
+
 ### Fixed (round 299) — a warning about an aggregation that had already happened
 
 `lint`'s `measure-without-aggregate` fired for any bar whose measure carried no `aggregate`. On

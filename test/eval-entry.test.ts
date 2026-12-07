@@ -10,7 +10,7 @@
  * synchronous ones and a promise of one for `score.ts`, which awaits the model.
  */
 import { describe, expect, it } from 'vitest';
-import { isEntry, runIfEntry } from '../eval/entry.js';
+import { applyExit, isEntry, runIfEntry } from '../eval/entry.js';
 
 describe('the entry guard', () => {
   it('matches only the module that is being run, not the module being imported', () => {
@@ -47,5 +47,19 @@ describe('the entry guard', () => {
     // Imported, the async tool returns nothing at all rather than a resolved `undefined`: the
     // module's `process.exitCode` is then left unset, which is what "no exit code" means.
     expect(runIfEntry(undefined, 'file:///a/tool.ts', () => Promise.resolve(1))).toBeUndefined();
+  });
+});
+
+describe('the exit code', () => {
+  it('writes a code when there is one, and leaves the process alone when there is not', () => {
+    // The branch this replaces sat at module scope in three tools, where the true answer is only ever
+    // taken by the process running the tool. Restored afterwards: a test that left 3 behind would fail
+    // the run it was part of, for a reason about the test harness rather than about the code.
+    const before = process.exitCode;
+    applyExit(undefined);
+    expect(process.exitCode).toBe(before);
+    applyExit(3);
+    expect(process.exitCode).toBe(3);
+    process.exitCode = before;
   });
 });
