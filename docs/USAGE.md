@@ -643,6 +643,86 @@ Two more things the artifacts said, once they were read case by case:
   round 289. A two-question difference between two arms is not a difference until the spread is
   smaller than it, and the artifact keeps the samples so that it can be checked rather than assumed.
 
+### 9.8 Three sentences, and the three questions they did not fix
+
+Round 293 left three Cypher questions wrong and a hypothesis about each: two arrows written backwards
+against a DDL line that says `FROM Post TO Person`, and one answer carrying an identifier the question
+did not ask for. Both are things the prompt never says, so the prompt was given a sentence for each,
+and the sentences were sold as arms instead of shipped as defaults. Three samples per arm on the same
+twenty questions:
+
+| arm | one sentence added | pass (samples) | mean | prompt+completion | ¥ / sample |
+|---|---|---|---|---|---|
+| `llm` | — | 16, 17, 17 | **16.67** | 13,247+1,654 | ¥0.0397 |
+| `llm-stated` | where a link is stored | 16, 16, 15 | 15.67 | 14,027+1,623 | ¥0.0411 |
+| `llm-columns` | project only the named columns | 13, 15, 13 | **13.67** | 13,947+1,670 | ¥0.0412 |
+| `llm-both` | both | 16, 15, 16 | 15.67 | 14,727+1,630 | ¥0.0425 |
+| `llm-pattern` | relationships as patterns (round 293) | 14, 16, 16 | 15.33 | 12,867+1,656 | ¥0.0390 |
+
+None of them helped, and the sentences were not vague — they said exactly the thing that was being got
+wrong:
+
+```
+Each relationship line says where the link is stored: `FROM A TO B` means the A row
+holds the link, so the arrow follows the schema and not the word order of the question.
+```
+
+`exact-long-comments-alfredo` produced `(p:Person)-[:commentHasCreator]->(c:Comment)` in **every
+sample of both arms**, the one with the sentence included. The sentence did not survive contact with
+the model's reading of the sentence *in the question*.
+
+**Why the projection sentence lost three questions.** It is the one that cost something, and the
+mechanism is worth stating because it is not obvious: it turns yes/no answers into witness rows. "Is
+there a person who lives in Paris and is interested in Cate_Blanchett?" is answered by
+`RETURN COUNT(*) > 0`, which is a complete answer; told to project exactly the columns the question
+names, the model projects a *person* — `RETURN p.pid LIMIT 1` — and the store has no such person, so
+the query returns nothing and the answer is indistinguishable from a refusal. Three of the twenty
+questions are yes/no, and two of them moved that way. The third loss,
+`hop-most-comments-by-place`, went through a `hasType` hop the store does not have — an invented
+chain, not a projection, and not every loss in a row is attributable to the column being varied.
+
+**So the prompt is not the lever, and the plan is.** The schema already knows which way each
+relationship runs:
+
+```
+CREATE REL TABLE commentHasCreator(FROM Comment TO Person);
+```
+
+A pattern whose arrow contradicts that matches nothing in any dataset this store can hold, and its
+reverse is the only pattern of that type between those two labels that does.
+`repairCypherArrows(query, schema)` flips it before the query is executed:
+
+| | `llm` | `llm-repair` |
+|---|---|---|
+| pass (3 samples) | 16, 17, 17 → **16.67** | 18, 19, 19 → **18.67** |
+| `bool-justine-safari-post` | 0/3 | **3/3** |
+| `exact-long-comments-alfredo` | 0/3 | **3/3** |
+| tokens | 13,247+1,654 | 13,247+1,642 |
+
+Same prompt, same tokens, no second call — the statement is edited, not re-asked. The aggregate is
+two questions and one sigma here is 1.8, so the mean alone would not settle it; what settles it is
+that the two questions were fixed *mechanically*. Fifteen samples across five arms produced the
+reversed arrow on both, and six repaired samples produced the flip on both. Sampling noise cannot do
+that, because the model's text was identical.
+
+The repair refuses four cases, each with a test: an undirected pattern (`-[:T]-` already matches
+either side), a type the schema declares in both directions (the arrow was a choice), a node with no
+label (no pair to compare against), and a type the schema does not declare (the binder is the
+authority on names). When it cannot tell, it does nothing — which is the only safe answer and the same
+one the prompt gives.
+
+**The default moved.** `createGraphLlmGenerator({ provider })` repairs arrows now; `repair: 'none'`
+is the ablation and is what the `llm` arm runs. The first version of the repair scored 17.33 and left
+two questions untouched, because both were written with the variable quoted —
+``MATCH (`p`:`Person`)-[:`commentHasCreator`]->(`c`:`Comment`)`` — and the segment pattern accepted
+only a bare variable. A quoting habit is not a different pattern; that defect is now two tests, and
+it was found by reading the artifact rather than by reading the score.
+
+**One question is still wrong**, and for a new reason: `hop-johansson-knows-tallinn-graduate`. It no
+longer returns an extra column — it returns a four-hop chain through
+`organisationIsLocatedIn`, because the model read "graduates of Tallinn_University" as a question
+about the city of Tallinn. That is a semantic misreading, and it is the next thing to price.
+
 ## 10. Presenting charts in a host
 
 `@agentix-e/nl2charts-openui` is optional. It draws nothing: it translates the frozen port into

@@ -6,6 +6,41 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 294) — arrow repair, and the three sentences that did not help
+
+The three Cypher questions round 293 left wrong were all things the prompt never says, so the prompt
+was given a sentence for each and the sentences were sold as arms:
+
+| arm | sentence | mean over 3 samples |
+|---|---|---|
+| `llm` | — | **16.67** (16, 17, 17) |
+| `llm-stated` | where a link is stored | 15.67 (16, 16, 15) |
+| `llm-columns` | project only the named columns | 13.67 (13, 15, 13) |
+| `llm-both` | both | 15.67 (16, 15, 16) |
+
+None helped. `exact-long-comments-alfredo` produced the reversed arrow in every sample of both arms
+with the sentence included. The projection sentence lost three questions, and the mechanism is not
+projection: it turns yes/no answers into witness rows, and a witness query for a person who does not
+exist returns nothing rather than "no". None of the three is a default; all three stay as arms.
+
+- **`repairCypherArrows(query, schema)`** (`packages/ai/src/graph-repair.ts`) flips a relationship
+  whose arrow the schema's `relationshipEnds` cannot have. A pattern that contradicts the declared
+  ends matches nothing in any dataset the store can hold, and its reverse is the only pattern of that
+  type between those two labels that does.
+- **`GraphLlmOptions.repair: 'none' | 'arrows'`, default `'arrows'`.** Measured 18.67 (18, 19, 19)
+  against 16.67, at identical token cost and with no second call: `bool-justine-safari-post` and
+  `exact-long-comments-alfredo` went from 0/15 across five arms to 6/6 repaired. The mean is inside
+  one sigma; the two fixed cases are mechanical, which is what settles it.
+- **The repair refuses to guess**: undirected patterns, types declared in both directions, nodes
+  without a label, and types the schema does not declare. Each has a test.
+
+### Fixed (round 294) — a quoted variable is the same pattern
+
+The first repair dispatch scored 17.33 and skipped both questions it exists for, because both were
+written `(`p`:`Person`)-[:`commentHasCreator`]->(`c`:`Comment`)` and the segment pattern accepted only
+a bare variable. Verified against the previous expression: zero matches on that text, one on the
+bare-variable form of the same query.
+
 ### Fixed (round 293) — a rule describes the column its table has
 
 `SchemaProperty.labels` has said which table carries which column since round 289, and the rule table
