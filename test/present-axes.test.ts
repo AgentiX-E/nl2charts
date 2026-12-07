@@ -7,6 +7,7 @@
  * a column the corpus drew for that mark, and a flip is counted by what it costs, not by movement.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -130,21 +131,25 @@ describe('the axis reading', () => {
     expect(main(['--split', 'dev', '--cache', cacheWith([{ question: 'bare', gold: [{ mark: 'bar' }] }])])).toBe(1);
   });
 
-  it('prints the reading, and defaults to the dev split and the checked-in cache', () => {
+  it('prints the reading for a cache it is pointed at', () => {
+    // Never the default path: the corpus is a 22 MB download a unit test has no business needing,
+    // and a test that read it would pass here and fail on a runner that had not fetched it.
     const dir = cacheWith([{ question: 'by region', gold: [{ mark: 'bar', x: 'region' }] }]);
     expect(main(['--cache', dir])).toBe(0);
-    // The two defaults are what a workflow calls with no arguments but `--split`, so they are read
-    // here against the cache the repository ships rather than against a fixture.
-    expect(main(['--split', 'dev'])).toBe(0);
+    expect(main(['--split', 'dev', '--cache', dir])).toBe(0);
   });
 
   it('is a CLI that runs only when it is the entry point', () => {
     const dir = cacheWith([{ question: 'by region', gold: [{ mark: 'bar', x: 'region' }] }]);
-    expect(cli(['node', 'axes', '--cache', dir], 'file:///somewhere/else.ts')).toBeUndefined();
+    // This file's own path, not a hard-coded one: the check compares URLs, and a test that spelled
+    // the checkout's path would pass in one directory and fail in another.
+    const self = fileURLToPath(import.meta.url);
+    const argv = ['node', self, '--cache', dir];
+    expect(cli(argv, 'file:///somewhere/else.ts')).toBeUndefined();
     // Imported is `undefined`; run is a number. The difference is the whole reason the guard is a
     // function: a module that printed four lines on import would print them in every test that
     // imported it.
-    expect(cli(['node', '/workspace/nl2charts/eval/present/axes.ts'], 'file:///workspace/nl2charts/eval/present/axes.ts')).toBeTypeOf('number');
+    expect(cli(argv, pathToFileURL(self).href)).toBeTypeOf('number');
   });
 
   it('leaves out a question the product refused, and a chart whose mark the corpus spells otherwise', () => {
