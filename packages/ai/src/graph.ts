@@ -10,6 +10,6 @@ export { generateCypherPlan, generateSparqlPlan, graphGeneratorRules } from './g
 export type { GraphGenerationDialect } from './graph-generate.js';
 export { createGraphLlmGenerator, isReadOnlyCypher, isReadOnlySparql, planFromReply, schemaDdl } from './graph-llm.js';
 export { nameParts, pruneSchema, questionTokens } from './graph-prune.js';
-export type { DelegatedDialect, DelegatedPlan, GraphLlmGenerator, GraphLlmOptions } from './graph-llm.js';
+export type { DelegatedDialect, DelegatedPlan, GraphLlmGenerator, GraphLlmOptions, RelationshipForm } from './graph-llm.js';
 export { classifyEnvelope, createGraphAsk, renderText } from './graph-ask.js';
 export type { GraphAsk, GraphAskOptions, GraphAskRequest, GraphRenderer } from './graph-ask.js';

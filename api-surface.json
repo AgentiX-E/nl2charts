@@ -534,6 +534,7 @@
     "GraphLlmGenerator",
     "GraphLlmOptions",
     "GraphRenderer",
+    "RelationshipForm",
     "classifyEnvelope",
     "createGraphAsk",
     "createGraphLlmGenerator",

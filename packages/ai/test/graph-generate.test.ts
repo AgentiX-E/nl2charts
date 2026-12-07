@@ -477,3 +477,93 @@ describe('an unnamed measure is not guessed', () => {
     expect(plan.query).toContain('n.`population`');
   });
 });
+
+// A property belongs to a label. The schema said so from round 289 (`SchemaProperty.labels`), and
+// the rules did not read it: they projected the store's first non-numeric column onto whichever
+// label the question named. On the LDBC fixture that produced, for seven of twenty questions,
+//
+//     MATCH (n:`Post`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`
+//
+// and Kuzu answered "Binder exception: Cannot find property name for n." — every time. A statement
+// the store cannot bind is not a near miss; it is a query about a table that does not exist,
+// presented as an answer, and it is worse than a refusal because it costs a round trip to discover.
+describe('a property is read from the label that carries it', () => {
+  const STORE: GraphSchema = {
+    name: 'ldbc',
+    labels: ['Person', 'Post', 'City'],
+    relationshipTypes: ['knows'],
+    properties: [
+      { name: 'pid', numeric: true, labels: ['Person', 'Post', 'City'] },
+      { name: 'firstName', numeric: false, labels: ['Person'] },
+      { name: 'lastName', numeric: false, labels: ['Person'] },
+      { name: 'content', numeric: false, labels: ['Post'] },
+      { name: 'length', numeric: true, labels: ['Post'] },
+      { name: 'name', numeric: false, labels: ['City'] },
+    ],
+  };
+
+  it('refuses a question about a label with no single name, instead of a column it does not have', () => {
+    // Three non-numeric columns and none of them called `name`: "which persons" has no
+    // single-column answer, and `firstName` is a different question returned as rows.
+    expect(refusalOf(() => generateCypherPlan('describe the persons', STORE))).toBe('NL2C_E_NOT_SUPPORTED');
+  });
+
+  it('refuses when the label carries none of the columns the table needs', () => {
+    const noNumeric: GraphSchema = {
+      ...STORE,
+      properties: [
+        { name: 'name', numeric: false, labels: ['City'] },
+        { name: 'firstName', numeric: false, labels: ['Person'] },
+      ],
+    };
+    expect(refusalOf(() => generateCypherPlan('describe the city', noNumeric))).toBe('NL2C_E_NOT_SUPPORTED');
+  });
+
+  it('names a label by its `name` column when it has one', () => {
+    const plan = generateCypherPlan('describe the city', STORE);
+    expect(plan.query).toBe('MATCH (n:`City`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`');
+  });
+
+  it('names a label by its only non-numeric column', () => {
+    const plan = generateCypherPlan('describe the post', STORE);
+    expect(plan.slots).toEqual({ label: 'Post', name: 'content', measure: 'pid' });
+  });
+
+  it('refuses a total whose measure belongs to another label', () => {
+    // `length` is Post's column. A sum of it over cities is a sum of a column City does not have.
+    expect(refusalOf(() => generateCypherPlan('what is the total length of cities?', STORE))).toBe(
+      'NL2C_E_NOT_SUPPORTED',
+    );
+  });
+
+  it('sums the measure of the label the question names', () => {
+    const plan = generateCypherPlan('what is the total length of posts?', STORE);
+    expect(plan.query).toBe('MATCH (n:`Post`) RETURN sum(n.`length`) AS `total`');
+  });
+
+  it('reads a property that names no label as shared, because a hand-written schema states no dataset', () => {
+    // `properties` without `labels` is a vocabulary, not a table: the absence of `labels` means "not
+    // stated", and reading it as "no table has it" would refuse every question a user-written
+    // schema can answer.
+    const shared: GraphSchema = {
+      name: 'geo',
+      labels: ['City'],
+      relationshipTypes: [],
+      properties: [
+        { name: 'name', numeric: false },
+        { name: 'population', numeric: true },
+      ],
+    };
+    expect(generateCypherPlan('describe the city', shared).query).toBe(
+      'MATCH (n:`City`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`population` AS `population`',
+    );
+  });
+
+  it('does not read one label’s measure into another label’s table', () => {
+    // `length` is Post's. A City question that names it gets an answer about City's own measure, or
+    // no answer — never a column City does not have.
+    const plan = generateCypherPlan('list city name, length and pid', STORE);
+    expect(plan.query).not.toContain('length');
+    expect(plan.query).toContain('n.`pid`');
+  });
+});

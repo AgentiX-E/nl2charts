@@ -343,6 +343,30 @@ describe('schemaDdl — the prompt and the fixture spell names the same way', ()
     // header with nothing under it invites a model to infer that the store is empty.
     expect(schemaDdl(ONTO, 'sparql')).not.toContain('# entity');
   });
+
+  it('spells a relationship as the pattern an answer must contain when asked to', () => {
+    // The same two facts — the type and its direction — written in the form the query will use, so
+    // nothing has to be re-arranged between reading the prompt and writing the answer. That
+    // re-arrangement is what three of twenty Cypher questions got backwards in round 292, against
+    // a DDL line that stated the direction in as many words.
+    const withEnds: GraphSchema = {
+      ...GRAPH,
+      relationshipEnds: [{ type: 'postHasCreator', from: 'Post', to: 'Person' }],
+    };
+    const pattern = schemaDdl(withEnds, 'cypher', 'pattern');
+    expect(pattern).toContain('(:`Post`)-[:`postHasCreator`]->(:`Person`)');
+    expect(pattern).not.toContain('CREATE REL TABLE');
+    // The node tables keep their columns: a pattern cannot say what a table holds.
+    expect(pattern).toContain('CREATE NODE TABLE `Post`(');
+    // And the two spellings are the same length in facts, so an arm comparison is about form only.
+    expect(schemaDdl(withEnds, 'cypher', 'ddl')).toContain('CREATE REL TABLE `postHasCreator`(FROM `Post` TO `Person`);');
+  });
+
+  it('keeps the unknown-ends line as DDL even under the pattern form', () => {
+    // A pattern needs two endpoints. `postHasCreator` here has none declared, and inventing them to
+    // keep the spelling uniform is exactly the guess `FROM * TO *` exists to refuse.
+    expect(schemaDdl(GRAPH, 'cypher', 'pattern')).toContain('CREATE REL TABLE `postHasCreator`(FROM * TO *)');
+  });
 });
 
 describe('createGraphLlmGenerator — a provider, measured', () => {

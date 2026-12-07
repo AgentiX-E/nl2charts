@@ -25,6 +25,24 @@ import type { LlmProvider, LlmUsage } from './provider.js';
 /** The two dialects a delegated plan can be written in. */
 export type DelegatedDialect = 'cypher' | 'sparql';
 
+/**
+ * How a Cypher relationship is written in the prompt: as the DDL that creates it, or as the pattern
+ * the answer must contain.
+ *
+ * Both state the same two facts — the type's name and its direction — and neither is a guess. They
+ * differ in how many steps a reader needs to get from the statement to the query: `FROM Comment TO
+ * Person` has to be re-arranged into `(:Person)<-[:commentHasCreator]-(:Comment)`, while
+ * `(:Comment)-[:commentHasCreator]->(:Person)` is the thing to write, already written.
+ *
+ * Round 293 measured why this is a question worth asking rather than a matter of taste: three of the
+ * four Cypher questions the model missed were direction errors on the two `*HasCreator`
+ * relationships, written backwards against a DDL line that said `FROM Post TO Person` in as many
+ * words. A statement a reader can copy cannot be misread the way a statement a reader must
+ * translate can. Which of the two actually costs fewer mistakes is measured, not assumed: the
+ * `llm-pattern` arm is the same corpus and the same model with only this line changed.
+ */
+export type RelationshipForm = 'ddl' | 'pattern';
+
 export interface GraphLlmOptions {
   readonly provider: LlmProvider;
   /** Ceiling for the reply. A query is a few hundred tokens; a reasoning model needs more. */
@@ -53,6 +71,15 @@ export interface GraphLlmOptions {
    * `graph-prune.ts` for what is pruned, where it is refused, and the two rules that keep it safe.
    */
   readonly prune?: boolean;
+  /**
+   * How relationships are spelled in the Cypher prompt. Defaults to `ddl`.
+   *
+   * A product default is only ever set from a reading, so this one is `ddl` until the `llm-pattern`
+   * arm has been scored against `llm` on the same twenty questions. Asking for the form explicitly
+   * is what lets the two arms be different things; a runner that inherited the default would
+   * measure one arm twice under two names.
+   */
+  readonly relationshipForm?: RelationshipForm;
 }
 
 /** A plan and what it cost, kept together so a caller cannot report one without the other. */
@@ -218,14 +245,23 @@ export function jsonObjectIn(reply: string): Record<string, unknown> {
 }
 
 /**
- * The schema as DDL, which is the form that measured best in the Kuzu Text2Cypher study.
+ * The schema as a statement about the store, in the spelling that measured best per fact.
+ *
+ * Node tables are DDL, because a column list is what DDL says best and nothing else says at all.
+ * Relationships are DDL `FROM a TO b` by default, which the Kuzu Text2Cypher study found to be the
+ * schema form that scores best; `relationshipForm: 'pattern'` writes the same facts as the pattern
+ * an answer has to contain, for the reason recorded on `RelationshipForm`.
  *
  * Every name goes through `quoteCypherIdentifier`, the same function the fixture loader uses, so
  * the prompt a model reads and the tables an engine has are spelled identically. That agreement is
  * the difference between "the model wrote the right query" and "the model wrote a query about a
  * table that does not exist".
  */
-export function schemaDdl(schema: GraphSchema | OntologySchema, dialect: DelegatedDialect): string {
+export function schemaDdl(
+  schema: GraphSchema | OntologySchema,
+  dialect: DelegatedDialect,
+  relationshipForm: RelationshipForm = 'ddl',
+): string {
   if (dialect === 'sparql') {
     const ontology = schema as OntologySchema;
     // The range is written beside the name because a name does not say what it connects, and the
@@ -279,14 +315,21 @@ export function schemaDdl(schema: GraphSchema | OntologySchema, dialect: Delegat
       // says so. The previous version wrote the first two labels of the schema, which is a guess
       // presented as a fact: `KNOWS` was described as Place → Place in a graph where it only ever
       // joins two persons, and a model that believed it wrote a query the binder rejects.
+      //
+      // This line stays DDL under either form: a pattern needs two endpoints, and inventing them
+      // to keep the spelling uniform is exactly the guess `*` exists to refuse.
       lines.push(`CREATE REL TABLE ${quoteCypherIdentifier(type)}(FROM * TO *);`);
       continue;
     }
     // One line per (type, from, to) the store actually holds. This is a prompt, not DDL to be
     // executed, so repeating the name is how "this type runs between these pairs" is spelled.
     for (const pair of pairs) {
+      const from = quoteCypherIdentifier(pair.from);
+      const to = quoteCypherIdentifier(pair.to);
       lines.push(
-        `CREATE REL TABLE ${quoteCypherIdentifier(type)}(FROM ${quoteCypherIdentifier(pair.from)} TO ${quoteCypherIdentifier(pair.to)});`,
+        relationshipForm === 'pattern'
+          ? `(:${from})-[:${quoteCypherIdentifier(type)}]->(:${to})`
+          : `CREATE REL TABLE ${quoteCypherIdentifier(type)}(FROM ${from} TO ${to});`,
       );
     }
   }
@@ -294,12 +337,17 @@ export function schemaDdl(schema: GraphSchema | OntologySchema, dialect: Delegat
 }
 
 /** The instruction block. Short on purpose: a longer prompt is a tax on every refused question. */
-function instruction(dialect: DelegatedDialect, withSchema: boolean, schema: GraphSchema | OntologySchema): string {
+function instruction(
+  dialect: DelegatedDialect,
+  withSchema: boolean,
+  schema: GraphSchema | OntologySchema,
+  relationshipForm: RelationshipForm,
+): string {
   const header =
     dialect === 'cypher'
       ? 'Translate the question into exactly one read-only Kuzu Cypher query.'
       : 'Translate the question into exactly one read-only SPARQL query.';
-  const shape = withSchema ? `\nSchema:\n${schemaDdl(schema, dialect)}` : '';
+  const shape = withSchema ? `\nSchema:\n${schemaDdl(schema, dialect, relationshipForm)}` : '';
   const json = 'Reply with JSON only: {"query": "<the query>", "kind": "<TABLE|SCALAR|SERIES|BOOLEAN|GRAPH|EMPTY>"}.';
   const rules =
     dialect === 'cypher'
@@ -341,6 +389,7 @@ export function planFromReply(
 export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGenerator {
   const withSchema = options.withSchema ?? true;
   const prune = options.prune ?? true;
+  const relationshipForm = options.relationshipForm ?? 'ddl';
   return {
     async plan(dialect, question, schema): Promise<DelegatedPlan> {
       if (question.trim() === '') {
@@ -350,7 +399,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
       // what a model was told, and a caller who narrows it cannot narrow what the store holds —
       // the binder is still the gate that decides whether the query names something real.
       const shown = prune ? pruneSchema(schema, question) : schema;
-      const prompt = `${instruction(dialect, withSchema, shown)}\nQuestion: ${question}`;
+      const prompt = `${instruction(dialect, withSchema, shown, relationshipForm)}\nQuestion: ${question}`;
       let response;
       try {
         response = await options.provider.complete({
