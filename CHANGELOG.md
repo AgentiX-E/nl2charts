@@ -6,6 +6,38 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 299) — a warning about an aggregation that had already happened
+
+`lint`'s `measure-without-aggregate` fired for any bar whose measure carried no `aggregate`. On
+Text2Vis that was **786 of 1,969 charts (39.9%)** — and 770 of them were charts of result sets that
+are *already grouped*, one row per bar, where there is nothing left to fold. The product told a caller
+who had written `SELECT region, SUM(sales) … GROUP BY region` that the aggregation looked forgotten.
+
+The rule now tests the defect it is named after: a bar two rows draw in. A bar's position is its axis
+*and* its series, so a grouped bar is not an overlap and a repeated axis is. Same corpus: **16 (0.8%)**,
+all genuine overlaps.
+
+`chart`'s bundle budget moves 41,500 → 41,600 B gzip (+107 B measured, 41,417 → 41,524) for the
+position set the rule reads; `budgets.json` records what the bytes buy.
+
+### Added (round 299) — the axis reading, and the answer it gave
+
+`eval/present/axes.ts` (`pnpm bench:present:axes`) scores the column `toChartIR` puts on `x` against the
+axis every gold chart names, over the questions whose mark is already correct. It exists because the
+mark reading cannot see an axis, and because the plan's next item — prefer a column with at most
+twelve values over the first dimension — had only ever been measured by how often it *moved* the
+answer.
+
+| rule | dev 750 | test 751 |
+|---|---|---|
+| first dimension (shipped) | **62.1%** (162/261) | **59.1%** (127/215) |
+| widest column ≤ 12 values | 57.9% (151/261) | 53.5% (115/215) |
+| the exchange | **+27 / −38** | **+21 / −33** |
+
+The candidate is a regression on both splits, so the shipped rule stays and the item is closed. The
+reading runs in `nvbench2-check` beside the mark reading: no model, no cost, and the next encoding
+decision has an instrument before it has an argument.
+
 ### Fixed (round 298) — the key the graph adapter adds is its own, so a fixture may call its id `id`
 
 Round 289 found that a node property called `id` produced "Duplicated column name: id" from Kuzu and

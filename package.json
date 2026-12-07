@@ -41,6 +41,7 @@
     "bench:graph": "tsx eval/graph/run.ts",
     "bench:graph:live": "tsx eval/graph/run.ts --arm rules-llm --live",
     "bench:present": "tsx eval/present/run.ts",
+    "bench:present:axes": "tsx eval/present/axes.ts",
     "bench:bird:fetch": "node eval/bird/fetch.mjs",
     "bench:bird:needs-train": "tsx eval/bird/needs-train.ts",
     "bench:bird:port": "node eval/bird/portability.mjs",

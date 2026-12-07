@@ -882,6 +882,45 @@ Two limits, stated because a number without them is a claim:
 The harness refuses to write a number the adapter and the recommender disagree about: the two are one
 decision reached twice, and a reading assembled from two decisions describes neither.
 
+### 10.2 Which column it puts on the axis
+
+The mark is the first decision a chart makes and the axis is the second, and the mark reading above
+cannot see the second one. The corpus can: every gold chart names its fields, so *is this the axis the
+corpus drew* is a question the gold answers without a model.
+
+```bash
+pnpm bench:present:axes --split dev    # and --split test
+```
+
+| rule | dev 750 | test 751 |
+|---|---|---|
+| shipped — first dimension of the result set | **162 / 261 — 62.1%** | **127 / 215 — 59.1%** |
+| candidate — widest column with at most twelve values | 151 / 261 — 57.9% | 115 / 215 — 53.5% |
+
+Only the questions whose **mark already matches** enter the denominator (261 on dev, 215 on test):
+an axis reading taken over a chart with the wrong mark compares a bar with a boxplot, and no axis
+makes that right. The candidate was the plan's next item — on a table whose first column is a key with
+one value per row, `dims[0]` is a column no reader can use as an axis — and 126 of 265 bar questions
+were shown to change axis under it. What the change was never priced at is whether it is *right*, and
+on the corpus's own axes it is not: of the 142 questions where the two rules disagree on dev, the
+candidate takes a column a gold drew 27 times and gives one up 38 times (**−11**); on test the same
+exchange reads **+21 / −33**. The first dimension stays, and the item is closed by measurement rather
+than by intuition — which is the reason this instrument exists and why it runs in CI beside the mark
+reading.
+
+### 10.3 A bar drawn twice in one place
+
+`lint` reports `measure-without-aggregate` for a bar whose measure carries no aggregate. Its premise
+used to be exactly that — no aggregate — and on Text2Vis it fired on **786 of 1,969 charts (39.9%)**,
+770 of them charts built from result sets that are *already grouped* (`SELECT region, SUM(sales) …
+GROUP BY region`): one row per bar, nothing left to fold, and a warning telling the caller their query
+had forgotten a step it had taken.
+
+The premise is now the defect rather than a suspicion about it: **two rows draw in the same bar**, on
+the same axis and the same series. The same 1,969 charts read **16** (0.8%), and those sixteen are
+real overlaps. A grouped bar is not an overlap — the series is the second half of a bar's position,
+and the rule reads it as one.
+
 ## 11. Configuration reference
 
 | Option | Where | Default | Meaning |

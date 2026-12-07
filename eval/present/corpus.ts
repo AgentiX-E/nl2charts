@@ -44,11 +44,20 @@ export interface Table {
   readonly truncated: boolean;
 }
 
-/** One question with the marks its gold charts use. */
+/** One question with the marks its gold charts use, and the axis each of those marks puts on `x`. */
 export interface PresentQuestion {
   readonly id: string;
   readonly question: string;
   readonly goldMarks: readonly string[];
+  /**
+   * The `x` field of every gold, by the mark that names it.
+   *
+   * Read from the same cell as `goldMarks` and in the same pass, because a second reader of the same
+   * file is a second key space, and a key space is a place for one side to be undefined while the
+   * other is not. A gold with no `x` — a pie, or a malformed chart — contributes its mark and no
+   * field, so "the corpus drew no axis here" is distinguishable from "the corpus drew a different one".
+   */
+  readonly goldAxes: ReadonlyMap<string, readonly string[]>;
 }
 
 /** The questions that read one table, so the table is parsed once. */
@@ -190,15 +199,22 @@ export function groupsOf(cacheDir: string, split: string, limit?: number): Table
   ).types;
   const groups = new Map<string, TableGroup & { questions: PresentQuestion[] }>();
   selected.forEach((row, index) => {
-    const goldMarks = [
-      ...new Set((JSON.parse(row.gold_answer) as { mark: string }[]).map((chart) => chart.mark)),
-    ];
+    const charts = JSON.parse(row.gold_answer) as { mark: string; encoding?: Record<string, unknown> }[];
+    const goldMarks = [...new Set(charts.map((chart) => chart.mark))];
+    const axes = new Map<string, string[]>();
+    for (const chart of charts) {
+      const x = chart.encoding?.['x'];
+      const field = typeof x === 'object' && x !== null && 'field' in x ? (x as { field?: unknown }).field : undefined;
+      const fields = axes.get(chart.mark) ?? [];
+      if (typeof field === 'string' && !fields.includes(field)) fields.push(field);
+      axes.set(chart.mark, fields);
+    }
     const group = groups.get(row.csv_file) ?? {
       file: row.csv_file,
       types: types[row.csv_file] ?? {},
       questions: [],
     };
-    group.questions.push({ id: `${split}:${String(index)}`, question: row.nl_query, goldMarks });
+    group.questions.push({ id: `${split}:${String(index)}`, question: row.nl_query, goldMarks, goldAxes: axes });
     groups.set(row.csv_file, group);
   });
   return [...groups.values()];

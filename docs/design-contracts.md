@@ -275,6 +275,35 @@ fields, channels, aggregates and filters as well. The harness writes `eval/out/p
 with every case, and refuses to write at all when the adapter and the recommender disagree on a
 single one.
 
+### The axis, priced by the corpus rather than by intuition
+
+`toChartIR` puts the first dimension of the result set on `x`. On a table whose first column is a key
+with one value per row that column cannot be read as an axis, and round 297 left "prefer the widest
+column with at most twelve values" as the next item, measured only by how often it would change the
+answer: 126 of 265 bar questions on dev. Movement is not improvement. The corpus states the axis of
+every gold chart, so the question is answerable without a model — `pnpm bench:present:axes`:
+
+| rule | dev 750 | test 751 |
+|---|---|---|
+| first dimension (shipped) | **62.1%** (162/261) | **59.1%** (127/215) |
+| widest column ≤ 12 values | 57.9% (151/261) | 53.5% (115/215) |
+| the exchange it would make | **+27 / −38** | **+21 / −33** |
+
+The denominator is the questions whose mark is already right, because an axis cannot rescue a chart
+with the wrong mark. **Decision: the first dimension stays.** The item is closed by a measurement on
+both splits rather than by the three sampled questions that made it look promising, and the reading
+runs in `nvbench2-check` so a future rule change to the encoding has an instrument that can price it
+at no cost.
+
+### The linter's aggregation rule, restated on evidence
+
+`measure-without-aggregate` fired for a bar whose measure had no aggregate. On Text2Vis that was
+**786 of 1,969 charts (39.9%)**, and 770 of them were result sets that are already grouped: one row
+per bar, nothing to fold, a warning that the query had forgotten a step it had taken. The rule now
+tests the defect it is named after — two rows drawing in the same bar, on the same axis *and* the
+same series — and the same corpus reads **16 (0.8%)**, all genuine overlaps. A rule whose premise is
+a proxy for its subject is a rule that fires where the subject is absent.
+
 ## Current status and gap
 
 Measured in this repository: nine packages; graph query shipped as subpaths of

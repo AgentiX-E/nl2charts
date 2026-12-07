@@ -265,6 +265,59 @@ describe('lint', () => {
     expect(isRenderable(lint(clean))).toBe(true);
   });
 
+  it('does not ask a result set that is already grouped to aggregate itself', () => {
+    // `SELECT region, SUM(revenue) GROUP BY region` is one row per bar. The rule's old test was
+    // "an unaggregated measure", which is true of this chart and says nothing about it: the fold
+    // happened in the query. The warning exists for a bar two rows draw in, so it needs one.
+    const grouped = ir({
+      mark: 'bar',
+      encoding: { x: { field: 'region', type: 'nominal' }, y: { field: 'revenue', type: 'quantitative' } },
+      data: [
+        { region: 'north', revenue: 270 },
+        { region: 'south', revenue: 90 },
+      ],
+    });
+    expect(lint(grouped).map((issue) => issue.rule)).not.toContain('measure-without-aggregate');
+  });
+
+  it('asks for an aggregate when two rows draw in the same bar', () => {
+    // The default rows hold two norths, so one bar covers the other: the picture is missing a row
+    // and the number under it, which is the defect the rule is named after.
+    const overlapping = ir({
+      mark: 'bar',
+      encoding: { x: { field: 'region', type: 'nominal' }, y: { field: 'revenue', type: 'quantitative' } },
+    });
+    const ask = lint(overlapping).find((issue) => issue.rule === 'measure-without-aggregate');
+    expect(ask?.severity).toBe('warn');
+    // The sentence names the evidence rather than the suspicion.
+    expect(ask?.message).toMatch(/two rows draw in the same bar/);
+  });
+
+  it('lets a series separate two rows that share an axis', () => {
+    // A grouped bar draws north-twice side by side, so the series is the second half of a bar's
+    // position. Reading only the axis would warn about the most ordinary grouped chart there is.
+    const groupedBySeries = ir({
+      mark: 'bar',
+      encoding: {
+        x: { field: 'region', type: 'nominal' },
+        y: { field: 'revenue', type: 'quantitative' },
+        series: { field: 'month', type: 'temporal' },
+      },
+      data: [
+        { region: 'north', month: '2026-01-01', revenue: 120 },
+        { region: 'north', month: '2026-02-01', revenue: 150 },
+        { region: 'south', month: '2026-01-01', revenue: 90 },
+      ],
+    });
+    expect(lint(groupedBySeries).map((issue) => issue.rule)).not.toContain('measure-without-aggregate');
+    // The same two rows on one axis and one series really do overlap, and the rule still says so.
+    const sameSeries = {
+      ...groupedBySeries,
+      encoding: { ...groupedBySeries.encoding, series: { field: 'region', type: 'nominal' as const } },
+    };
+    expect(lint(sameSeries as ChartIR).map((issue) => issue.rule)).toContain('measure-without-aggregate');
+  });
+
   it('reports each of the fifteen rules', () => {
     const issues = new Set<string>();
     const collect = (chart: ChartIR): void => {
@@ -302,7 +355,7 @@ describe('lint', () => {
     collect(
       ir({
         mark: 'bar',
-        encoding: { x: { field: 'region', type: 'nominal' }, y: { field: 'revenue', type: 'quantitative' } },
+        encoding: { x: { field: 'region', type: 'nominal' }, y: { field: 'revenue', type: 'quantitative', aggregate: 'sum' } },
         data: Array.from({ length: 31 }, (_, index) => ({ region: `r${index}`, revenue: 1 })),
       }),
     );

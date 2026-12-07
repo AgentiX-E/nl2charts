@@ -120,11 +120,20 @@ export function lint(ir: ChartIR): LintIssue[] {
     });
   }
   if (ir.mark === 'bar' && y !== undefined && y.type === 'quantitative' && y.aggregate === undefined) {
-    issues.push({
-      rule: 'measure-without-aggregate',
-      severity: 'warn',
-      message: 'an unaggregated measure usually means the aggregation was forgotten',
-    });
+    // A bar is placed by its axis *and* its series, so two rows that agree on both draw in the same
+    // place and one number covers the other. That is the defect the rule is named after; "an
+    // unaggregated measure" was only ever a proxy for it, and on 770 of the 786 charts it fired on in
+    // Text2Vis the proxy was false — `SELECT region, SUM(sales) … GROUP BY region` is one row per bar,
+    // and telling that caller their aggregation was forgotten names the one thing they did.
+    const series = (ir.encoding.color ?? ir.encoding.series)?.field;
+    const places = new Set(
+      ir.data.map(
+        (row) => `${x === undefined ? '' : String(row[x.field])}\u0000${series === undefined ? '' : String(row[series])}`,
+      ),
+    );
+    if (x === undefined || places.size < ir.data.length) {
+      issues.push({ rule: 'measure-without-aggregate', severity: 'warn', message: 'two rows draw in the same bar' });
+    }
   }
   if (ir.theme === 'print' && ir.encoding.color !== undefined && ir.encoding.series === undefined) {
     issues.push({ rule: 'print-relies-on-color', severity: 'warn', message: 'print output loses colour distinctions' });
