@@ -127,8 +127,9 @@ describe('compileChart — the row count the caller already has', () => {
   });
 
   it('still refuses a single row, which no count can group', () => {
-    // The counted measure needs a dim that repeats, so one row of two labels is a table with nothing
-    // to count over — the case the refusal test below pins, now for the reason the kernel gives.
+    // The counted measure needs an axis with two labels, so one row of two labels is a table with
+    // nothing to count over — the case the refusal test below pins, now for the reason the kernel
+    // gives.
     expect(() => compileChart({ question: 'what is this?', rows: [{ a: 'x', b: 'y' }] })).toThrow();
   });
 });

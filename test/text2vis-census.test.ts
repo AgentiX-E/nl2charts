@@ -497,8 +497,10 @@ describe('what became of one question', () => {
   it('reads a refusal with nothing drawn beside it, which is the row the profile file calls a decline', () => {
     // A result set with no measure admits nothing: every mark either needs one or needs a shape this
     // table cannot give. `answered` is absent rather than `declined`, because the difference between
-    // "the product picked something else" and "the product had nothing to say" is the repair.
-    const names = table('Region', ['North', 'South', 'East', 'West']);
+    // "the product picked something else" and "the product had nothing to say" is the repair. The one
+    // value in the column is what makes it a refusal rather than a counted bar: an axis needs two
+    // labels, and this table has one.
+    const names = table('Region', ['North', 'North']);
     const row = expectOutcome(input('Which region leads?', 'Bar Chart', names), 'refused');
     expect(row.covering).toBe('bar');
     expect(row.reason).toBe('a bar needs a category axis and a measure');
@@ -627,16 +629,25 @@ describe('a number the reader declined', () => {
 
   it('counts the tables that profiled into no measure, and how many of them were refused', () => {
     // `Number('−1')` is `NaN`, so the anomaly column types `nominal`, the table has no measure, and
-    // the bar the label asks for cannot be drawn from it.
-    // The only numeric column is the one nothing could read, so the table has no measure at all. A
-    // year column would have given it one — as a measure, which is its own defect.
+    // the bar the label asks for cannot be drawn from a number column nothing could read. The count
+    // the table does have — four regions, one row each — is why this is *answered* rather than
+    // refused since round 297, and the counter says 0 refused rather than 1.
     const typographic = table('Region, Anomaly', ['North, −0.04', 'South, 0.12', 'East, 0.31', 'West, 0.48']);
     const report = censusOf([input('Which region was warmest?', 'Bar Chart', typographic)]);
-    expect(report.measureless).toEqual({ tables: 1, refused: 1 });
+    expect(report.measureless).toEqual({ tables: 1, refused: 0 });
     expect(report.numerals).toEqual([{ column: 'Anomaly', cell: '−0.04', n: 1 }]);
     const lines = describeCensus(report).join('\n');
-    expect(lines).toContain('tables with no measure at all: 1 rows (1 refused every mark that needs one)');
+    expect(lines).toContain('tables with no measure at all: 1 rows (0 refused every mark that needs one)');
     expect(lines).toContain('Anomaly = "−0.04" (1 rows)');
+  });
+
+  it('counts the measureless table the axis cannot name, which is the one still refused', () => {
+    // The same defect with one region instead of four: no measure, and no second label to count
+    // over, so the counted measure is refused as well and the counter says so.
+    const typographic = table('Region, Anomaly', ['North, −0.04', 'North, −0.04']);
+    const report = censusOf([input('Which region was warmest?', 'Bar Chart', typographic)]);
+    expect(report.measureless).toEqual({ tables: 1, refused: 1 });
+    expect(describeCensus(report).join('\n')).toContain('tables with no measure at all: 1 rows (1 refused every mark that needs one)');
   });
 
   it('does not count a table it could read', () => {

@@ -359,8 +359,8 @@ const CORPUS_ROWS: readonly (readonly [string, string, string])[] = [
   // A label no family names. The arm drops these before asking, and the command must count the drop
   // rather than score them.
   ['Revenue as a waterfall', 'Waterfall', 'stage,value\nstart,10\nend,4'],
-  // A table no mark can hold: one text column is neither an axis nor a measure.
-  ['Which region', 'Bar', 'region\nNorth\nSouth'],
+  // A table no mark can hold: one text column, one value, so there is no axis to count over either.
+  ['Which region', 'Bar', 'region\nNorth\nNorth'],
 ];
 
 /** The rows the arm would have asked about: the ones whose label names a family. */

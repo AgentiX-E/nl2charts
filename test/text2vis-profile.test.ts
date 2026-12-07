@@ -316,12 +316,23 @@ describe('the recommender, with a table in front of it', () => {
   });
 
   it('declines a table every admission refuses', () => {
-    // One nominal column and no measure: a bar needs a measure, a line needs an ordered axis, a pie
-    // needs a measure, and the two marks that read several numbers need columns that are not there.
-    // The reading has to say *this* rather than blame the ranking, which is why the reason travels.
-    const answer = profileAnswer('How many rows are there?', 'Label\nalpha\nbeta');
+    // One nominal column and no measure: a bar needs an axis with two labels and a measure, a line
+    // needs the same, a pie needs a measure, and the two marks that read several numbers need columns
+    // that are not there. The column holds a single value, so the counted measure is refused too —
+    // one bar of two is a statistic, not a chart (round 297 moved the boundary here from "the axis
+    // must repeat", which refused every table of entities). The reading has to say *this* rather than
+    // blame the ranking, which is why the reason travels.
+    const answer = profileAnswer('How many rows are there?', 'Label\nalpha\nalpha');
     expect(answer.mark).toBe('declined');
     expect(answer.reasons).toEqual(['profile:refused']);
+  });
+
+  it('answers a table of entities with its own row count, which used to be a decline', () => {
+    // The mirror case, and the one the external corpus measured: two distinct labels and no measure.
+    // `alpha` and `beta` are each named once, so the count is one per label — and the bar that states
+    // it is what nvBench 2.0's annotators draw on sixty of their dev questions.
+    const answer = profileAnswer('How many rows are there?', 'Label\nalpha\nbeta');
+    expect(answer.mark).toBe('bar');
   });
 });
 

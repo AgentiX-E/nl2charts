@@ -835,9 +835,9 @@ pnpm bench:present --split dev      # no model is called; the step costs nothing
 
 | arm | how it decides | mark right | refused |
 |---|---|---|---|
-| `adapter` | `compileChart(question, rows)` | **593 / 750 — 79.1%** | 60 (8.0%) |
+| `adapter` | `compileChart(question, rows)` | **647 / 750 — 86.3%** | 0 |
 | `noRows` | `recommendChart(question, profiles)` | 269 / 750 — 35.9% | 324 (43.2%) |
-| `blind` | `recommendChart('', profiles, { rows })` | 160 / 750 — 21.3% | 60 |
+| `blind` | `recommendChart('', profiles, { rows })` | 194 / 750 — 25.9% | 0 |
 
 Three readings in one table, and each is an ablation of a different thing:
 
@@ -847,17 +847,25 @@ Three readings in one table, and each is an ablation of a different thing:
   derived boxplot, a candlestick's sequence, and the counted measure of a table with no measure
   column. 324 questions were answered "no mark can draw this result set"; 83 of them were
   distribution questions that became boxplots, and 240 were tables whose count the recommender could
-  not see. Paired: **+324 / −0, McNemar p = 5.9 × 10⁻⁹⁸.**
-- **`adapter` against `blind` is the question's words.** +434 / −1, p = 9.8 × 10⁻¹²⁹. The one loss is
+  not see. Paired: **+378 / −0, McNemar p = 3.3 × 10⁻¹¹⁴.**
+- **`adapter` against `blind` is the question's words.** +454 / −1, p = 9.8 × 10⁻¹³⁵. The one loss is
   `"How many records exist for customer identifiers related to address identifiers 5, 12, or 14?"`,
   where `related` fires the correlation cue and the corpus wants a bar; six of the corpus's seven
   uses of that word are heatmap questions, so the cue is right on balance and the sentence is a join
   predicate rather than a request.
-- **60 refusals remain**, all `NL2C_E_NOT_SUPPORTED`, and all of one shape: every column is unique
-  per row, so there is no dimension to count over. The course is `countMeasure`'s own rule ("a count
-  over unique values is a row of equal bars") disagreeing with a corpus that draws exactly that bar,
-  and changing it moves every table without a measure — so it is priced on the project's own corpus
-  before it moves, not here.
+- **The 60 refusals are gone, and the rule that produced them was the defect.** They shared one
+  shape: every column unique per row, so no dimension to count over. The rule was
+  `countMeasure`'s "a count over unique values is a row of equal bars" — and a corpus that draws
+  exactly that bar, 60 times, is telling us the rule was a taste rather than a constraint. Worse, it
+  was *incoherent*: the same four suppliers plus a `status` column of two values were charted, so
+  whether the product could draw depended on an unrelated column happening to repeat. The condition
+  is now "an axis with two labels"; a table where every column holds one value is still refused. The
+  change was priced on both corpora before it moved — own corpus **664 → 676 of 1,470 (45.17% →
+  45.99%), declined 27 → 6** — so this is not a reading bought by spending the fitted corpus. All
+  sixty become answers here; 54 hit, and the six misses are four questions whose gold is a heatmap or
+  a line over a four-to-fifteen-row entity table (a bar is the honest reading of "how many addresses
+  are there in total?") and two pies over fifteen slices, which the twelve-slice ceiling refuses
+  whichever rule admits them.
 
 Two limits, stated because a number without them is a claim:
 

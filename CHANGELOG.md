@@ -6,6 +6,56 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 297) — a count is a fact about rows, and the rule that forgot it
+
+Round 296 ended with 60 of 750 nvBench 2.0 dev questions answered "no mark can draw this result
+set", all of one shape: every column unique per row, so no dimension repeated. The condition behind
+that was `countMeasure`'s `distinct < rows`, whose argument was that a count of one each draws a row
+of equal bars and says nothing. The corpus disagrees sixty times: it draws that bar, and a heatmap
+and a pie and a line beside it, over four-to-fifteen-row tables of supplier ids, addresses and tasks.
+
+Two facts decided the change rather than the coverage gain:
+
+- **The rule was incoherent.** The same four suppliers plus a `status` column holding two values were
+  charted; without it they were refused. Whether the product could draw depended on an unrelated
+  column happening to repeat — which is not a property of the question, the result set's usefulness,
+  or the mark.
+- **A degenerate bar is a better answer than a refusal.** "How many addresses are there?" over
+  fifteen rows is a count of fifteen; a bar of fifteen ones names the fifteen and states the total,
+  and "nothing can be drawn" states nothing. A chart a reader skims past is not the same defect as an
+  error.
+
+The condition is now "an axis with two labels": a table whose every column holds one value is still
+refused, because that is a statistic and not a chart.
+
+Priced on **both** corpora before it moved, and the fitted corpus was a real floor rather than a
+formality — 27 of its 1,470 rows had been refused by this same rule:
+
+| corpus | before | after | refusals |
+|---|---|---|---|
+| nvBench 2.0 dev, `adapter` | 593/750 — 79.1% | **647/750 — 86.3%** | 60 → 0 |
+| nvBench 2.0 dev, `blind` | 160/750 — 21.3% | 194/750 — 25.9% | 60 → 0 |
+| own Text2Vis corpus, `+profile` | 664/1470 — 45.17% | **676/1470 — 45.99%** | declined 27 → 6 |
+
+`adapter` vs `noRows` moves to **+378 / −0, McNemar p = 3.3 × 10⁻¹¹⁴**; vs `blind`, +454 / −1,
+p = 9.8 × 10⁻¹³⁵. **No question in either corpus lost a hit**, which is the property a relaxation of
+an admission rule has to have and the reason it was priced rather than argued. The six new misses on
+nvBench are four entity tables whose gold is a heatmap or a line where a bar is the honest reading of
+"how many are there in total", and two pies over fifteen slices that the twelve-slice ceiling refuses
+whichever rule admits them.
+
+- **`packages/chart/test/recommend.test.ts`**: the test that pinned the old rule — *"refuses a column
+  of unique values, because a count of one each is a row of equal bars"* — is rewritten red-first to
+  the new one, with the IR fold re-checked (three rows in, three counts out, summing to three) and
+  the surviving floor pinned (a table where every column holds one value is still refused). The
+  "no mark can encode" fixture moved from two distinct products to two identical ones, so the test
+  keeps its subject — the refusal's sentence — instead of drifting into the counted path.
+- **`packages/openui/src/adapter.ts`** and `docs/USAGE.md` §10.1 carry the corrected reading, and
+  `docs/design-contracts.md` records the argument. `packages/openui/test/adapter.test.ts`'s
+  single-row comment now states the rule that survives.
+
+`gate:all` green; no model called, ¥0.
+
 ### Fixed (round 296) — the adapter held the row count and did not pass it
 
 `compileChart` called `recommendChart(question, profiles)` and left `rows` out. Every other caller in
@@ -44,7 +94,7 @@ the cue stays.
 
 The remaining 60 refusals are one shape: every column unique per row, so no dimension to count over.
 That is `countMeasure`'s own rule disagreeing with a corpus that draws the bar anyway, and changing it
-would move every table without a measure — priced next, not now.
+would move every table without a measure — priced in round 297, on this corpus first, and fixed there.
 
 ### Added (round 295) — twenty of twenty, and the two diagnoses the artifacts overturned
 

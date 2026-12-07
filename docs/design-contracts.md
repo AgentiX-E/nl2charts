@@ -252,15 +252,23 @@ authored elsewhere, no model called.
 
 | arm | decides with | mark right |
 |---|---|---|
-| `adapter` | question, rows, row count | **79.1%** (593/750) |
+| `adapter` | question, rows, row count | **86.3%** (647/750) |
 | `noRows` | question, rows, no row count | 35.9% (269/750) |
-| `blind` | rows and row count, no question | 21.3% (160/750) |
+| `blind` | rows and row count, no question | 25.9% (194/750) |
 
-The middle row is the contract this round fixed. A `CompileChartRequest` carries `rows`, so
+The middle row is the contract round 296 fixed. A `CompileChartRequest` carries `rows`, so
 `compileChart` knows the count; `recommendChart`'s `rows` option is what turns a profile into a shape
 with an `observations` field, and three admissions read it. **An adapter that drops a fact its caller
 supplied is not a smaller decision, it is a different one**, and the difference is 43.2% of questions
 answered "nothing can be drawn".
+
+Round 297 closed the residue. The sixty questions still refused were all tables of entities, and the
+condition refusing them — `countMeasure`'s `distinct < rows`, "a count of one each is a row of equal
+bars" — was answering a question about taste that the corpus answers the other way sixty times. It was
+also incoherent: the same table plus a two-valued `status` column was charted, so whether the product
+could draw depended on an unrelated column repeating. The condition is now "an axis with two labels".
+Priced on both corpora before it moved: nvBench 593 → 647 with refusals 60 → 0, own corpus 664 → 676
+of 1,470 with declined 27 → 6. No question lost its hit in either.
 
 Mark-only accuracy is a component metric: it is not comparable with the corpus's F1@3, which scores
 fields, channels, aggregates and filters as well. The harness writes `eval/out/present-<split>.json`

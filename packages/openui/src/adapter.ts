@@ -99,7 +99,10 @@ export function compileChart(request: CompileChartRequest): CompiledChart {
   // boxplot, a candlestick's sequence, and the counted measure of a table that has no measure
   // column — so leaving it out did not make three marks less likely, it made them unreachable. On
   // nvBench 2.0's 750 dev questions the adapter answered 324 of them "no mark can draw this" and
-  // chose the gold mark for 269; with this one number it refuses 60 and chooses 593.
+  // chose the gold mark for 269; with this one number it chose it for 647 and answered all 750. The
+  // sixty refusals that survived were a second defect, in the counted measure's own condition, and
+  // fixing it in round 297 spoke for them — see `countMeasure` for the argument and the corpus that
+  // made it.
   const choice = recommendChart(request.question, profiles, { rows: request.rows.length });
   const best = choice.recommendations[0];
   if (best === undefined) {

@@ -691,8 +691,11 @@ describe('turning a recommendation into a chart the compiler accepts', () => {
   });
 
   it('refuses a result set no mark can encode, and names the columns it saw', () => {
-    const names = rows({ product: ['a', 'b'], region: ['north', 'south'] });
-    expect(() => toChartIR('Which products are there?', names)).toThrow(/no chart fits/);
+    // One value in every column: there is no axis to name, so the row count is a statistic rather
+    // than a chart and every mark is ruled out. Two distinct products over two distinct regions is
+    // not this case any more — the counted measure answers it (see `countMeasure`).
+    const flat = rows({ product: ['a', 'a'], region: ['north', 'north'] });
+    expect(() => toChartIR('Which products are there?', flat)).toThrow(/no chart fits/);
   });
 
   it('rejects a limit that is not a positive whole number of rows', () => {
@@ -859,20 +862,31 @@ describe('counting a result set that carries no measure', () => {
     expect(told.shape).toEqual({ dims: 2, ordered: 0, measures: 1, counted: true });
   });
 
-  it('refuses a column of unique values, because a count of one each is a row of equal bars', () => {
-    // Every play is named once, so counting the plays would draw six bars of height one and say
-    // nothing about the data. `distinct < rows` is the whole reason the measure is not synthesised
-    // from the profiles alone.
+  it('counts a column of unique values, because the count is a fact about rows rather than about repetition', () => {
+    // This rule used to require a *repeating* category, on the argument that a count of one each draws
+    // a row of equal bars and says nothing. nvBench 2.0's dev split is where that argument met its
+    // counter-example: 60 of the split's 750 questions were refused, and every one of them read a
+    // table of entities — `supplier_id, supplier_name, supplier_phone` over four rows — which the
+    // corpus draws as a bar, a heatmap, a pie or a line. A refusal there is not a cleaner answer than
+    // a degenerate bar; it is no answer at all, and the caller is told a perfectly ordinary result set
+    // cannot be drawn.
+    //
+    // So the condition that remains is the one a bar actually needs: an axis with two labels. A
+    // table where every column holds one value has no axis and is still refused; a table where some
+    // column holds three is counted, however often each value occurs.
     const unique = rows({ play: ['Hamlet', 'Macbeth', 'Othello'], genre: ['Tragedy', 'Tragedy', 'Tragedy'] });
     const choice = recommendChart('Which play is it?', profileRows(unique), { rows: unique.length });
-    // `play` is distinct in every row and `genre` holds one value, so no dim repeats: the only count
-    // available is one bar of height three beside three bars of height one, and the product refuses.
-    expect(choice.shape.counted).toBe(false);
-    expect(choice.recommendations).toEqual([]);
-    // The boundary is a *repeating* category, not a table with more than one row: the same table with
-    // one genre repeated by two of its three plays is a distribution and is charted.
-    const spread = rows({ play: ['Hamlet', 'Macbeth', 'Othello'], genre: ['Tragedy', 'Tragedy', 'Comedy'] });
-    expect(recommendChart('Which genre is it?', profileRows(spread), { rows: spread.length }).shape.counted).toBe(true);
+    expect(choice.shape.counted).toBe(true);
+    expect(choice.recommendations[0]?.mark).toBe('bar');
+    // The fold is the same fold: one row per label, and the counts add up to the rows that went in.
+    const ir = toChartIR('Which play is it?', unique);
+    expect(ir.data).toHaveLength(3);
+    expect(ir.data.reduce((total, row) => total + Number(row['count']), 0)).toBe(3);
+    // The floor that is kept: no column of this table holds two values, so there is no axis at all.
+    const flat = rows({ genre: ['Tragedy', 'Tragedy', 'Tragedy'] });
+    const none = recommendChart('Which genre is it?', profileRows(flat), { rows: flat.length });
+    expect(none.shape.counted).toBe(false);
+    expect(none.recommendations).toEqual([]);
   });
 
   it('materialises the count into the rows and names the column in the encoding', () => {

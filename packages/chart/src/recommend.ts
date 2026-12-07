@@ -387,10 +387,10 @@ export interface RecommendOptions {
   /**
    * How many rows the profiles were taken from, when the caller knows.
    *
-   * It decides whether a table with no measure column has the counted one, which is a comparison
-   * between a distinct count and a row count — and a `FieldProfile` holds only the first. Omitted
-   * means "do not count": a recommender given profiles alone cannot tell twelve countries from twelve
-   * thousand sales. `toChartIR` always passes it, because it is the function that folds the rows.
+   * It decides whether a table with no measure column has the counted one, which is a fact no
+   * `FieldProfile` can carry: twelve countries and twelve thousand sales profile the same. Omitted
+   * means "do not count": a recommender given profiles alone cannot tell a sample from a population.
+   * `toChartIR` always passes it, because it is the function that folds the rows.
    */
   readonly rows?: number;
 }
@@ -659,8 +659,18 @@ function countName(profiles: readonly FieldProfile[]): string {
 
 /**
  * The measure a result set without one always has: its own rows. Two conditions keep it honest — a
- * row count from the caller, and one dim that repeats, since a count over unique values is a row of
- * equal bars. `toChartIR` folds the rows; no compiler learns an aggregate.
+ * row count from the caller, and an axis with at least two labels, since a bar of one value is a
+ * statistic rather than a chart. `toChartIR` folds the rows; no compiler learns an aggregate.
+ *
+ * The second condition used to be `distinct < rows`, which additionally required the axis to
+ * *repeat*. The argument was that a count of one each draws a row of equal bars and says nothing.
+ * nvBench 2.0's dev split is where that argument met its counter-example: 60 of 750 questions were
+ * refused, and every one read a table of entities — `supplier_id, supplier_name, supplier_phone`
+ * over four rows — which the corpus draws as a bar, a heatmap, a pie or a line. The refusal was not
+ * the cleaner answer it looked like; it was no answer, and it moved the boundary to a column that
+ * has nothing to do with the question. The same four suppliers plus a `status` column holding two
+ * values *were* charted, so the product's willingness to draw depended on whether an unrelated
+ * column happened to repeat. A count is a fact about rows; the axis only has to be nameable.
  */
 function countMeasure(
   dims: readonly FieldProfile[],
@@ -668,7 +678,7 @@ function countMeasure(
   rows: number | undefined,
 ): FieldProfile | undefined {
   if (rows === undefined) return undefined;
-  if (!dims.some((profile) => profile.distinct >= 2 && profile.distinct < rows)) return undefined;
+  if (!dims.some((profile) => profile.distinct >= 2)) return undefined;
   // A count's range is unknown until the rows are folded, and the only reader of a measure's range is
   // `widest`, which has one candidate here. The bounds are the widest a count could be.
   // `numbers: 0` is the fact that keeps a count out of a five-number summary: the column does not
