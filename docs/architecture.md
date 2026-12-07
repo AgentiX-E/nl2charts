@@ -330,8 +330,10 @@ that one observation, and they are one defect seen from four sides:
   DML. A reserved word, a punctuation mark or an empty name made the fixture unloadable, and the
   error was a parser sentence about a column the caller had written correctly.
 - A node property called `id` collided with the fixture's own node key, producing "Duplicated column
-  name: id" — a sentence about a name the caller wrote *once*. It is now refused up front, naming
-  the node, because `id` is how an edge addresses a node and how `MATCH (n) RETURN n.id` reads it.
+  name: id" — a sentence about a name the caller wrote *once*. Round 289 refused such a fixture up
+  front, naming the node; round 298 removed the cause instead: the key the adapter adds is `__key`,
+  a name no data declares, so a fixture's `id` (LDBC spells it `ID`, and `RETURN p.id` is the
+  commonest projection a Text2Cypher corpus carries) is a property like any other.
 - The generator emitted the same raw words, so quoting the fixture alone would have produced two
   vocabularies that agree until a caller's word is `Order`. `quoteCypherIdentifier` lives in `spec`
   and both sides call it: a query is executable only if the table and the query were named the same

@@ -51,24 +51,39 @@ describe('identifier quoting — the fixture is data, the grammar is not', () =>
     }
   });
 
-  it('names the node whose property shadows the fixture key, instead of a duplicated column', async () => {
-    // `id` is the fixture's node key: `edges` address nodes by it and `cypherSchemaOf` does not
-    // publish it as a property, so a property called `id` is two sources of truth for one name.
-    // Unquoted and unchecked it surfaced as "Duplicated column name: id, column name must be
-    // unique" — a sentence about a column the caller did write twice, but not about the one they
-    // wrote once.
-    await expect(
-      createCypherEngine({ nodes: [{ id: 'bj', labels: ['City'], props: { id: 'b-1', name: 'Beijing' } }], edges: [] }),
-    ).rejects.toThrow(/node bj declares a property named id/);
+  it('loads a fixture whose property is called id, because the key the adapter adds is its own', async () => {
+    // `id` used to be the fixture's node key — `edges` addressed nodes by it and the table declared
+    // it as the primary key — so a property of the same name was two sources of truth for one word
+    // and the load refused it with "Duplicated column name: id". LDBC spells its identifier `ID`
+    // and a Text2Cypher corpus is full of `RETURN p.id`, so the refusal rejected the spelling real
+    // fixtures arrive with. The adapter's key is `__key`, a name no data declares; the fixture's
+    // `id` is a property like any other and reads back as the fixture wrote it.
+    const engine = await createCypherEngine({
+      nodes: [
+        { id: 'bj', labels: ['Person'], props: { id: 'p-1', name: 'Beijing' } },
+        { id: 'sh', labels: ['Person'], props: { id: 'p-2', name: 'Shanghai' } },
+      ],
+      edges: [{ from: 'bj', to: 'sh', type: 'KNOWS' }],
+    });
+    try {
+      const envelope = envelopeOf(await engine.run('MATCH (p:`Person`) RETURN p.id AS id ORDER BY p.id'));
+      expect(envelope.rows).toEqual([['p-1'], ['p-2']]);
+      // The address is still what an edge is built from, so the traversal is unaffected by the
+      // rename — a key that moved and stopped addressing would be a worse defect than the one fixed.
+      const edge = envelopeOf(await engine.run('MATCH (a:`Person`)-[:`KNOWS`]->(b:`Person`) RETURN b.id AS id'));
+      expect(edge.rows).toEqual([['p-2']]);
+    } finally {
+      await engine.close();
+    }
   });
 
-  it('refuses the upper-case spelling too, because the engine compares names without case', async () => {
-    // Measured: `props: { ID: 1 }` reached Kuzu as "Duplicated column name: ID, column name must be
-    // unique" — a true sentence that does not name the node. LDBC spells its key `ID`, so this is
-    // the spelling a real fixture arrives with.
+  it('refuses the one name its own key owns, and names the node that wrote it', async () => {
+    // The refusal that remains is the mirror of the one removed: a fixture that declares `__key`
+    // collides with the adapter's key, and the sentence has to name the node — Kuzu's own answer
+    // is "Duplicated column name: __key", which names the column the caller did write once.
     await expect(
-      createCypherEngine({ nodes: [{ id: 'p', labels: ['Person'], props: { ID: 1, name: 'A' } }], edges: [] }),
-    ).rejects.toThrow(/node p declares a property named ID/);
+      createCypherEngine({ nodes: [{ id: 'x', labels: ['City'], props: { __key: 'k', name: 'A' } }], edges: [] }),
+    ).rejects.toThrow(/node x declares a property named __key/);
   });
 
   it('refuses an identifier a backtick cannot name, rather than emitting a different one', async () => {
@@ -141,17 +156,20 @@ describe('identifier quoting — the fixture is data, the grammar is not', () =>
     ]);
   });
 
-  it('keeps the node key addressable as id, so an edge endpoint stays a readable name', async () => {
+  it('keeps an edge endpoint readable, and it is the fixture s id rather than the address', async () => {
+    // The address the fixture hands the adapter (`bj`, `sh`) is not data and is no longer spelled
+    // `id`; the `id` a query reads is the column the caller wrote. Both facts in one traversal: the
+    // edge joins the two nodes the fixture named, and the value it projects is the fixture's.
     const engine = await createCypherEngine({
       nodes: [
-        { id: 'bj', labels: ['City'], props: { name: 'Beijing' } },
-        { id: 'sh', labels: ['City'], props: { name: 'Shanghai' } },
+        { id: 'bj', labels: ['City'], props: { id: 'c-1', name: 'Beijing' } },
+        { id: 'sh', labels: ['City'], props: { id: 'c-2', name: 'Shanghai' } },
       ],
       edges: [{ from: 'bj', to: 'sh', type: 'NEAR' }],
     });
     try {
       expect((await engine.run('MATCH (a:`City`)-[r:`NEAR`]->(b:`City`) RETURN a.id AS from, b.id AS to')).rows).toEqual([
-        { from: 'bj', to: 'sh' },
+        { from: 'c-1', to: 'c-2' },
       ]);
     } finally {
       await engine.close();
@@ -992,9 +1010,10 @@ describe('a multi-label pattern is refused instead of answered as a union', () =
 
   it('does not read a map key as a label', async () => {
     // `{id: 'bj'}` carries a colon inside braces. That is a property key, and a check that cannot
-    // tell it from a label would refuse the most common pattern in the language.
+    // tell it from a label would refuse the most common pattern in the language. Since round 298
+    // `id` really is a property, so the pattern binds it rather than a key column the adapter added.
     const engine = await createCypherEngine({
-      nodes: [{ id: 'bj', labels: ['City'], props: { name: 'Beijing' } }],
+      nodes: [{ id: 'bj', labels: ['City'], props: { id: 'bj', name: 'Beijing' } }],
       edges: [],
     });
     try {
@@ -1009,8 +1028,8 @@ describe('a multi-label pattern is refused instead of answered as a union', () =
   it('still accepts one label and a relationship type alternation', async () => {
     const engine = await createCypherEngine({
       nodes: [
-        { id: 'bj', labels: ['City'], props: { name: 'Beijing' } },
-        { id: 'sh', labels: ['City'], props: { name: 'Shanghai' } },
+        { id: 'bj', labels: ['City'], props: { id: 'bj', name: 'Beijing' } },
+        { id: 'sh', labels: ['City'], props: { id: 'sh', name: 'Shanghai' } },
       ],
       edges: [
         { from: 'bj', to: 'sh', type: 'NEAR' },

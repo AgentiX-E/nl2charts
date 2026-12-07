@@ -54,11 +54,14 @@ const XSD = 'http://www.w3.org/2001/XMLSchema#';
  */
 export const CONFORMANCE_FIXTURE = {
   nodes: [
-    { id: 'bj', labels: ['City'], props: { name: 'Beijing', pop: 2154, area: 16410 } },
-    { id: 'sh', labels: ['City'], props: { name: 'Shanghai', pop: 2487, area: 6340 } },
-    { id: 'tk', labels: ['City'], props: { name: 'Tokyo', pop: 1396, area: 2194 } },
-    { id: 'cn', labels: ['Country'], props: { name: 'China', pop: 141200 } },
-    { id: 'jp', labels: ['Country'], props: { name: 'Japan', pop: 125700 } },
+    // `id` is a property here, not the adapter's key. The adapter's key is `__key`, which no data
+    // declares (round 298), so a fixture is free to spell its identifier `id` — which is what LDBC
+    // and every Text2Cypher corpus does, and what the statements below project.
+    { id: 'bj', labels: ['City'], props: { id: 'bj', name: 'Beijing', pop: 2154, area: 16410 } },
+    { id: 'sh', labels: ['City'], props: { id: 'sh', name: 'Shanghai', pop: 2487, area: 6340 } },
+    { id: 'tk', labels: ['City'], props: { id: 'tk', name: 'Tokyo', pop: 1396, area: 2194 } },
+    { id: 'cn', labels: ['Country'], props: { id: 'cn', name: 'China', pop: 141200 } },
+    { id: 'jp', labels: ['Country'], props: { id: 'jp', name: 'Japan', pop: 125700 } },
   ],
   edges: [
     { from: 'bj', to: 'tk', type: 'SISTER', props: { since: 1979 } },

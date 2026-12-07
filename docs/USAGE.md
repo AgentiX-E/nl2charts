@@ -342,9 +342,13 @@ characters, so quoting it would name something the caller did not write.
 
 Two consequences worth knowing:
 
-- **A node property called `id` is refused.** `id` is the fixture's node key: `edges` address nodes
-  by it and it is what `MATCH (n) RETURN n.id` reads. A property of the same name is two sources of
-  truth for one word, and the error names the node rather than the duplicated column.
+- **A node property called `id` is data, and a property called `__key` is refused.** The adapter adds
+  one column of its own to address nodes — `__key` — because `id` is what real fixtures call their
+  identifier: LDBC spells it `ID`, and `RETURN p.id` is the most common projection in a Text2Cypher
+  corpus. When that column was itself called `id`, a fixture declaring `id` was two sources of truth
+  for one word and the load refused it; since round 298 the fixture's `id` is a property like any
+  other and reads back as the fixture wrote it. `__key` is the name that is refused, because no data
+  declares it and a fixture that did would collide with the key the adapter adds.
 - **A schema property called `label` still answers.** The catch-all derives a column from
   `labels(n)`; when your schema already owns the name `label`, the derived column becomes `label_1`
   rather than a second column with the same name (which Kuzu refuses with a binder error on every

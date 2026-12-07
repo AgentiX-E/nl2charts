@@ -275,8 +275,8 @@ export interface CypherEngineOptions {
   /**
    * The property that addresses a node, when the fixture has one.
    *
-   * A loaded graph has no primary key: a node is identified by the adapter's own `id`, which never
-   * appears in a query. The business identifier — LDBC's `pid` — is a column like any other, and
+   * A loaded graph has no primary key: a node is identified by the adapter's own `__key`, which
+   * never appears in a query. The business identifier — LDBC's `pid` — is a column like any other, and
    * nothing in the data says which one it is. Naming it here is what lets the schema it produces
    * carry that fact to the generator, rather than a pipeline guessing from the column's spelling.
    */
@@ -388,27 +388,38 @@ export async function createCypherEngine(options: CypherEngineOptions): Promise<
   };
 }
 
+/**
+ * The column that addresses a node inside the engine.
+ *
+ * Not `id`. A loaded graph's key is the adapter's own bookkeeping — `edges` address nodes by it, and
+ * a query never needs it — while `id` is a column real fixtures declare: LDBC spells its identifier
+ * `ID`, and `RETURN p.id` is the most common projection a Text2Cypher corpus contains. When the key
+ * was spelled `id`, the two meanings collided and a fixture with an `id` property was refused at the
+ * load with "Duplicated column name: id" — a sentence about a column the caller wrote once. The name
+ * below is one no data declares, so a fixture's `id` is a property like any other.
+ */
+const NODE_KEY = '__key';
+
 /** Build the DDL that mirrors the fixture's labels and relationship types. */
 /**
  * Refuse a fixture the adapter cannot name, before Kuzu sees it.
  *
- * Both refusals are about one thing: the fixture's node shape already has a field called `id`, and
- * its labels and properties are names a caller wrote in whatever language their data is in. Kuzu's
+ * Both refusals are about one thing: the adapter adds one column of its own, and the fixture's
+ * labels and properties are names a caller wrote in whatever language their data is in. Kuzu's
  * answer to a collision or a stray backtick is a binder or parser sentence about a column, which is
  * a true sentence and an unhelpful one — it does not say which node, and the node is the thing the
  * caller wrote.
  */
 function assertNameable(options: CypherEngineOptions): void {
   for (const node of options.nodes) {
-    // Kuzu compares column names without case, so `ID` collides with the fixture's `id` key just as
-    // `id` does — and the engine's answer is "Duplicated column name: ID", a sentence about a column
-    // that does not name the node. LDBC's schema spells its identifier `ID`, so this is the spelling
-    // a real social-network fixture arrives with, not a hypothetical one.
-    const colliding = Object.keys(node.props).find((name) => name.toLowerCase() === 'id');
+    // Kuzu compares column names without case, so `__KEY` collides with the adapter's `__key` just
+    // as `__key` does — and the engine's answer is "Duplicated column name: __KEY", a sentence about
+    // a column that does not name the node.
+    const colliding = Object.keys(node.props).find((name) => name.toLowerCase() === NODE_KEY);
     if (colliding !== undefined) {
       throw toNl2ChartsError(
         'NL2C_E_INVALID_INPUT',
-        `node ${node.id} declares a property named ${colliding}, which collides with the fixture's node key id (Kuzu compares column names without case)`,
+        `node ${node.id} declares a property named ${colliding}, which collides with the key the adapter adds to address nodes (Kuzu compares column names without case)`,
         undefined,
         { engine: 'cypher', node: node.id, property: colliding },
       );
@@ -439,10 +450,10 @@ function cypherSchema(options: CypherEngineOptions): string[] {
   }
   for (const [label, props] of byLabel) {
     const columns = [
-      `${quoteCypherIdentifier('id')} STRING`,
+      `${quoteCypherIdentifier(NODE_KEY)} STRING`,
       ...[...props.entries()].map(([name, values]) => `${quoteCypherIdentifier(name)} ${columnType(values)}`),
     ];
-    statements.push(`CREATE NODE TABLE ${quoteCypherIdentifier(label)}(${columns.join(', ')}, PRIMARY KEY(${quoteCypherIdentifier('id')}))`);
+    statements.push(`CREATE NODE TABLE ${quoteCypherIdentifier(label)}(${columns.join(', ')}, PRIMARY KEY(${quoteCypherIdentifier(NODE_KEY)}))`);
   }
   const seenRel = new Set<string>();
   for (const edge of options.edges) {
@@ -481,7 +492,7 @@ async function runAndRelease(connection: KuzuConnection, statement: string): Pro
 async function materialize(connection: KuzuConnection, options: CypherEngineOptions): Promise<void> {
   for (const ddl of cypherSchema(options)) await runAndRelease(connection, ddl);
   for (const node of options.nodes) {
-    const names = ['id', ...Object.keys(node.props)].map(quoteCypherIdentifier);
+    const names = [NODE_KEY, ...Object.keys(node.props)].map(quoteCypherIdentifier);
     const values = [node.id, ...Object.values(node.props)].map(literal);
     const props = names.map((name, i) => `${name}: ${values[i]}`).join(', ');
     // Every label, not just the first. Inserting under `labels[0]` created the second table and
@@ -496,8 +507,8 @@ async function materialize(connection: KuzuConnection, options: CypherEngineOpti
     const fromLabel = options.nodes.find((node) => node.id === edge.from)?.labels[0];
     const toLabel = options.nodes.find((node) => node.id === edge.to)?.labels[0];
     if (fromLabel === undefined || toLabel === undefined) continue;
-    // A relationship table declares only the edge's own properties; it has no `id`
-    // column, so a fixture's `id` must never be written as a relationship property.
+    // A relationship table declares only the edge's own properties; it has no key
+    // column, so a fixture's `__key` must never be written as a relationship property.
     const props = edge.props === undefined || Object.keys(edge.props).length === 0
       ? ''
       : ` {${Object.entries(edge.props).map(([name, value]) => `${quoteCypherIdentifier(name)}: ${literal(value)}`).join(', ')}}`;
@@ -507,8 +518,8 @@ async function materialize(connection: KuzuConnection, options: CypherEngineOpti
     // endpoint once.
     await runAndRelease(
       connection,
-      `MATCH (a:${quoteCypherIdentifier(fromLabel)} {${quoteCypherIdentifier('id')}: ${literal(edge.from)}}), ` +
-        `(b:${quoteCypherIdentifier(toLabel)} {${quoteCypherIdentifier('id')}: ${literal(edge.to)}}) ` +
+      `MATCH (a:${quoteCypherIdentifier(fromLabel)} {${quoteCypherIdentifier(NODE_KEY)}: ${literal(edge.from)}}), ` +
+        `(b:${quoteCypherIdentifier(toLabel)} {${quoteCypherIdentifier(NODE_KEY)}: ${literal(edge.to)}}) ` +
         `CREATE (a)-[:${quoteCypherIdentifier(edge.type)}${props}]->(b)`,
     );
   }

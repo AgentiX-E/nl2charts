@@ -6,6 +6,40 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 298) — the key the graph adapter adds is its own, so a fixture may call its id `id`
+
+Round 289 found that a node property called `id` produced "Duplicated column name: id" from Kuzu and
+refused the fixture up front, naming the node. That was the right sentence for the wrong cause: the
+collision existed because the adapter's own node key was *also* spelled `id`. Every loaded graph has
+one of those — `edges` address nodes by it — and no query needs it, while `id` is the spelling real
+fixtures use: LDBC declares `ID`, and `RETURN p.id` is the most common projection a Text2Cypher corpus
+contains. A refusal there rejected the fixture a benchmark arrives with.
+
+The key is now `__key`, a name no data declares, and the collision refusal moved with it — a fixture
+that declares `__key` is refused with a sentence naming the node, because that is the one name the
+adapter owns. A fixture's `id` is now an ordinary property, readable and filterable:
+
+```ts
+const engine = await createCypherEngine({
+  nodes: [{ id: 'bj', labels: ['Person'], props: { id: 'p-1', name: 'Beijing' } }],
+  edges: [],
+});
+// MATCH (p:Person) RETURN p.id  ->  p-1, not the address the adapter uses
+```
+
+- **`packages/node/src/graph-engines.ts`** carries the constant and the two call sites that write it
+  (the DDL's primary key and the loader's `CREATE`), plus the edge join, which addresses both
+  endpoints by it. `cypherSchemaOf` is untouched: the key was never published as a property, so a
+  generator still sees only the fixture's own vocabulary.
+- **`packages/node/test/conformance/corpus.ts`** declares `id` on its five nodes, which is what the
+  fixture always meant: twenty of its openCypher statements project `c.id`.
+- **`packages/node/test/graph-engines.test.ts`**: two tests written before the change — a fixture
+  whose property is `id` loads and reads back its own value while an edge still joins the nodes the
+  fixture addressed, and a fixture declaring `__key` is refused naming the node. The map-key test
+  (`MATCH (c:City {id: 'bj'})`) now binds a real property, which is the shape it was always testing.
+
+`gate:all` green; 9,577 tests; no model called, ¥0.
+
 ### Fixed (round 297) — a count is a fact about rows, and the rule that forgot it
 
 Round 296 ended with 60 of 750 nvBench 2.0 dev questions answered "no mark can draw this result
