@@ -528,7 +528,22 @@ export const BENCHMARKS: readonly Benchmark[] = [
     corpus: '7,000 questions over eleven modern knowledge graphs; the released test set is 2,348 '
       + 'questions over seven of them',
     metrics: ['EX', 'PSJS'],
-    status: 'instrumented',
+    status: 'partial',
+    narrowed: {
+      scored: 270,
+      of: 2348,
+      why: 'nba is one of the seven released graphs; the leaderboard pools all 2,348 questions, and '
+        + 'the other six shards are ≈¥7.9 of dispatch, not engineering',
+    },
+    reading: {
+      file: 'eval/graph/real-metrics.json',
+      path: ['readings', 'nba', 'exPercent'],
+      kind: 'run',
+      note: 'nba, 178/270 = 65.93% EX over the released questions and the released answers, three '
+        + 'samples [65.93, 64.44, 65.56], at ¥1.33 for the shard (¥0.0048 per question), commit '
+        + '`e2aad99`, deepseek-chat, arm llm-link. A shard, not an overall rate: the leaderboard '
+        + 'pools 2,348 questions over seven graphs and one graph is not the pool.',
+    },
     rival: {
       system: 'CypherGuard',
       score: 88.50,
@@ -548,35 +563,33 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + 'rewrites, which is why the row is filed as instrumented rather than absent.',
     },
     gap:
-      'No CypherBench number, and the instrument that would produce one already exists. '
-      + '`eval/graph/run.ts` measures execution agreement — the generated query and the human query '
-      + 'are run on the same store and their results compared, which is CypherBench\'s EX and not a '
-      + 'string similarity — and `eval/graph/board.ts` turns an artifact into a rate with its 95% '
-      + 'Wilson interval (`eval/graph/metrics.json`: 27 rows over 24 dispatches, each row naming the '
-      + 'run and the commit that produced it, and `test/graph-registry.test.ts` refusing a cell that '
-      + 'is neither measured nor declared). '
-      + 'On the twenty-question board it carries, the shipped path (`llm` + arrow repair + projection '
-      + 'trim) reads **20/20, 95% CI [83.9, 100], at ¥0.0020 per question** across three samples, '
-      + 'and the ablation that turns the rewrites off reads 16.67 [62.1, 93.9] — a two-question '
-      + 'difference on a board whose interval is thirty-two points wide. What is missing is the '
-      + 'corpus, not the device: the twenty questions are Kuzu\'s human-annotated LDBC set adapted in '
-      + 'spelling only, so the number is honest but it is not a row on the leaderboard\'s 2,348 '
-      + 'questions — and a board that is saturated at 100% cannot rank anything. '
-      + 'The corpus is now read as data (`eval/graph/cypherbench.ts`) and the released answers are '
-      + 'used as a zero-cost fidelity instrument (`eval/graph/fidelity.ts`): running the **human** '
-      + 'query and comparing its result with the shipped `answer_json` says whether an engine can '
-      + 'carry the benchmark at all, with no model call. Measured on `nba` (270 questions): '
-      + '**213/270 agreed (78.9%), 237/270 executed (87.8%)**, the 33 failures being 31 `CALL { }` '
-      + 'subqueries the embedded engine does not parse and 2 temporal field accesses '
-      + '(`n.date_of_death.year`); the 24 disagreements are bag differences under path queries, '
-      + 'which is why the official EX has to run on the official engine rather than an equivalent '
-      + 'one. Building the instrument found three real defects: a relationship type whose edges '
-      + 'declare different property sets was refused (CypherBench\'s `playsFor` does exactly that), '
-      + 'list-valued columns were inferred and written as strings, and the read-only guard banned '
-      + 'the word `CALL`, refusing one question in nine before the engine saw it. '
-      + 'The remaining work is dispatch: seven shards (one graph per job — the archives total '
-      + '1.82 GB, while the seven engines want 64 GB of RAM when they run at once, which is exactly '
-      + 'why they do not), pooled EX over 2,348 questions, and a PSJS port.',
+      'One of the seven graphs is measured, on the released questions and the released answers: '
+      + '**nba, 178/270 = 65.93% EX**, three samples [65.93, 64.44, 65.56], at ¥0.0048 per question '
+      + '(¥1.33 for the shard, commit `e2aad99`). That is a shard, not an overall rate — the '
+      + 'leaderboard number is pooled over all 2,348 questions across seven graphs, and '
+      + '`eval/graph/shard.ts` refuses to call one graph an overall reading. '
+      + 'The first paid reading of the same shard was **6/270 (2.22%)**, and the difference was not '
+      + 'the model: the schema reader had left `name`, `description` and `aliases` out of the '
+      + 'vocabulary — the release\'s `*_schema.json` declares only descriptive columns, while every '
+      + 'gold query binds a constant to `{name: …}` — and it had declared the loader\'s key `id` '
+      + '(a UUID) as the identifier property. Every generated constant was therefore matched '
+      + 'against a UUID: 151 of the 270 questions returned no rows and were refused as empty. With '
+      + '`name` declared and `id` removed from the prompt, the same 270 questions answer 178. '
+      + 'The pipeline is the shipped one: `llm` with the arrow repair, the projection trim and the '
+      + 'value-owner link, on `deepseek-chat`. '
+      + 'What remains for a comparable number is dispatch, not engineering: `graph-real.yml` already '
+      + 'runs one graph per job (the archives total 1.82 GB; the seven stores want 64 GB together, '
+      + 'which is why they do not run together) and merges the seven with four guards — every graph '
+      + 'exactly once, each question once, the union equal to the corpus, and one commit. Six '
+      + 'shards at this price is ≈¥7.9, and the merge is ¥0. '
+      + 'PSJS is not ported: the released implementation rewrites both queries to take a provenance '
+      + 'subgraph and compares them by Jaccard (236 lines, with separate branches for `UNION` and '
+      + '`CALL {}`). Without it this row reports EX and can be compared with the leaderboard\'s EX '
+      + 'column only, not with its PSJS column. '
+      + 'The instrument\'s own calibration still stands: running the **human** query on an embedded '
+      + 'engine reproduces the shipped answer for 213/270 (78.9%) and executes 237/270 (87.8%), '
+      + 'which is why the leaderboard column has to come from Neo4j rather than an equivalent '
+      + 'engine.',
   },
   {
     id: 'spider4sparql',

@@ -43,6 +43,10 @@ const TREE = {
   // Held as the manifest reads it: a percent under `arms.selected.published`, because every row of
   // this table is a percent and the arm's raw fraction stays in `arms.readings`.
   'eval/nvbench2/metrics.json': { arms: { selected: { published: { 'f1@3': 32.23 } } } },
+  // The released CypherBench row reads one shard of seven, so its denominator is stated separately.
+  // The ledger's own arithmetic (`ex == correct/total`, a commit and a run per entry) is checked in
+  // `test/graph-real-metrics.test.ts`; here the fixture holds only what the manifest resolves.
+  'eval/graph/real-metrics.json': { readings: { nba: { exPercent: 65.93 } } },
 };
 
 const row = (patch: Partial<Benchmark> = {}): Benchmark => ({
@@ -233,7 +237,7 @@ describe('the gate', () => {
     // The two graph fields print a dash and a status, which is the whole point of the rows: before
     // them the table could not say "cypher" at all, and a field the table cannot name is a field
     // whose absence nobody reads as a gap.
-    expect(lines.some((line) => line.includes('text2cypher cypherbench: instrumented, EX/PSJS = —'))).toBe(true);
+    expect(lines.some((line) => line.includes('text2cypher cypherbench: partial, EX/PSJS = 65.93 (270 of 2348)'))).toBe(true);
     expect(lines.some((line) => line.includes('text2sparql spider4sparql: instrumented, EA = —'))).toBe(true);
     expect(lines.at(-1)).toContain('8 of 11 leaderboards carry a number');
   });

@@ -1,0 +1,56 @@
+{
+  "$comment": "Paid readings on the released CypherBench corpus, one object per graph. A reading names the commit, the run, the arm, the model, the sample count and what it cost, because a rate without those five cannot be re-found. Superseded readings are kept rather than deleted: the first one is the evidence that the vocabulary was wrong.",
+  "readings": {
+    "nba": {
+      "graph": "nba",
+      "arm": "llm-link",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "correct": 178,
+      "total": 270,
+      "ex": 0.6593,
+      "exPercent": 65.93,
+      "exPerSample": [
+        65.93,
+        64.44,
+        65.56
+      ],
+      "spend": {
+        "promptTokens": 436203,
+        "completionTokens": 56953,
+        "yuan": 1.32803
+      },
+      "commit": "e2aad99d4e16495e817cb42bbb05efb14044095a",
+      "run": 48134546746,
+      "artifact": 16202930407,
+      "at": "2026-12-09",
+      "note": "178 of 270 answered correctly in the majority of three passes; 72 ran and disagreed, 19 were refused (21 empty results across the details, some of which still passed twice) and 1 statement did not run. 21 questions passed in every pass and 7 in two, so the majority judgement moved 2 questions off the per-sample count."
+    }
+  },
+  "superseded": [
+    {
+      "graph": "nba",
+      "arm": "llm-link",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "correct": 6,
+      "total": 270,
+      "exPercent": 2.22,
+      "spend": {
+        "promptTokens": 362814,
+        "completionTokens": 57260,
+        "yuan": 1.183708
+      },
+      "commit": "8df9dcedffe88a058aa6d8c9e58f91f49cd51f11",
+      "run": 48124972673,
+      "at": "2026-12-08",
+      "why": "The schema reader had left `name`, `description` and `aliases` out of the vocabulary and declared the loader key `id` as the identifier, so every constant was matched against a UUID: 151 of 270 came back empty and were refused. Superseded by the fix in the entry above.",
+      "ex": 0.0222,
+      "exPerSample": [
+        2.22,
+        2.22,
+        2.22
+      ]
+    }
+  ]
+}
