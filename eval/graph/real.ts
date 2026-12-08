@@ -204,10 +204,10 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
       }
       if (outcome.detail.outcome === 'passed') grew += 1;
       if (outcome.detail.outcome === 'passed') passes.set(bench.qid, (passes.get(bench.qid) ?? 0) + 1);
-      // The first pass that did not pass is the one worth reading: a later pass over the same
-      // question says what the model did that time, not what is wrong with the pipeline.
-      const previous = details.get(bench.qid);
-      if (previous === undefined || (previous.outcome !== 'passed' && outcome.detail.outcome === 'passed')) {
+      // The *first* failure is the one worth reading: a later pass over the same question says what
+      // the model did that time, not what is wrong with the pipeline. A pass is recorded only as a
+      // count, never as a detail — the detail is rewritten below to agree with the majority verdict.
+      if (outcome.detail.outcome !== 'passed' && !details.has(bench.qid)) {
         details.set(bench.qid, outcome.detail);
       }
     }
@@ -220,6 +220,21 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     qid: bench.qid,
     correct: (passes.get(bench.qid) ?? 0) >= majority,
   }));
+  // One verdict per question, in both fields. The first dispatch of this runner wrote the majority
+  // into `cases` and the first *event* into `details`, so a question that passed once in three read
+  // `correct: false` beside `outcome: "passed"` — an artifact disagreeing with itself, which is the
+  // one thing a reading must never do.
+  const verdictOf = (bench: CypherBenchCase): RealCaseDetail => {
+    const failure = details.get(bench.qid);
+    const counted = passes.get(bench.qid) ?? 0;
+    const base: RealCaseDetail = failure ?? {
+      qid: bench.qid,
+      passes: counted,
+      outcome: 'passed',
+      answerRows: bench.answer.length,
+    };
+    return { ...base, passes: counted, outcome: counted >= majority ? 'passed' : base.outcome };
+  };
   const totalPasses = shardCases.filter((item) => item.correct).length;
   const yuan = arm === 'rules' ? undefined : billOf(options.model ?? 'deepseek-chat', { promptTokens, completionTokens });
 
@@ -233,7 +248,7 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     passes: totalPasses,
     ex: totalPasses / cases.length,
     exPerSample,
-    details: cases.map((bench) => details.get(bench.qid) as RealCaseDetail),
+    details: cases.map(verdictOf),
     spend: { promptTokens, completionTokens, ...(yuan === undefined ? {} : { yuan }) },
   };
 }

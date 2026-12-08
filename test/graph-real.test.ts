@@ -443,3 +443,30 @@ describe('main — the environment it reads', () => {
     expect(reading.details[0]?.outcome).toBe('unexecutable');
   });
 });
+
+describe('runReal — one verdict per question', () => {
+  it('never reports a question as passed in its detail when the majority says it was not', async () => {
+    // The first dispatch of this runner wrote the majority into `cases` and the first event into
+    // `details`, so a question that passed once in three read `correct: false` beside
+    // `outcome: "passed"`. An artifact that disagrees with itself is worse than one that is wrong:
+    // every reader takes a different field as the truth.
+    let pass = 0;
+    const varying: RealTransport = {
+      async run() {
+        pass += 1;
+        const good = Math.floor((pass - 1) / 4) === 0;
+        return [{ columns: ['x'], cells: [good ? 'T1' : 'junk'] }];
+      },
+    };
+    const reading = await runReal({
+      graph: 'nba', arm: 'llm', samples: 3, corpus: corpus(), schema: schema(),
+      transport: varying,
+      provider: provider(['{"query":"MATCH (p) RETURN p","kind":"TABLE"}']),
+    });
+    for (const detail of reading.details) {
+      const verdict = reading.cases.find((item) => item.qid === detail.qid);
+      expect(detail.outcome === 'passed').toBe(verdict?.correct);
+    }
+    expect(reading.details[0]).toMatchObject({ passes: 1, outcome: 'failed' });
+  });
+});
