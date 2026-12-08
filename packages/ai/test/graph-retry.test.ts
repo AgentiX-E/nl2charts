@@ -106,17 +106,35 @@ describe('the empty-result turn — a statement that returned nothing is not an 
     expect(promptOfOneTurn).toBeGreaterThan(first.length + QUESTION.length);
   });
 
-  it('does not spend a second call when the option is absent', async () => {
+  it('does not spend a second call when the option is off', async () => {
     const { generator, sink } = generatorOf([]);
     const ask = createGraphAsk({
       ports: [port(() => rows([]))],
       delegate: generator,
+      // `off` is the ablation, and it is stated rather than left to the default: the shipped default
+      // is `diagnosed` because it was measured at 19.00 against 18.33 on the cinema corpus.
+      emptyRetry: 'off',
     });
     const answer = await ask.ask(QUESTION);
     expect(answer.status).toBe('REJECTED');
     expect(answer.status === 'REJECTED' ? answer.errorCode : '').toBe('NL2C_E_EMPTY_RESULT');
     expect(sink).toHaveLength(1);
     expect(answer.evidence.retry).toBeUndefined();
+  });
+
+  it('fires by default, because the default is the reading and not a preference', async () => {
+    // A deployment that passes no option gets the turn. This is the one test that pins the shipped
+    // default: 19.00 [19, 19] with it against 18.33 [18, 19] without, three samples per arm on the
+    // cinema corpus, with the difference on the one question no rewrite can reach.
+    const { generator, sink } = generatorOf([]);
+    const ask = createGraphAsk({
+      ports: [port((query) => (query === FIRST ? rows([]) : rows([['Mira Kestrel']])))],
+      delegate: generator,
+    });
+    const answer = await ask.ask(QUESTION);
+    expect(answer.status).toBe('OK');
+    expect(sink).toHaveLength(2);
+    expect(answer.evidence.retry).toEqual({ fired: true, recovered: true });
   });
 
   it('does not spend a second call when the first answer returned rows', async () => {

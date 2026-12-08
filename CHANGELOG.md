@@ -37,11 +37,24 @@ means, and no rewrite can decide it: the empty result is the only evidence there
 - `emptyTurnMessages` is split out of `emptyRetryMessages` so the two graph modes do not drag the
   value-gap machinery into a bundle that cannot use it (3.8 kB gzip measured on the first attempt).
 
-Off by default. The arms `llm-retry` and `llm-retry-blind` are `llm-link` plus this turn and its
-control, so the reading is against the best arm the capability has rather than against `llm`, and the
-pair separates the feedback from a second roll of the dice. `ai`'s bundle budget moves
-139500 → 142900 (measured 142376) with the four compressions that were taken first recorded in
-`budgets.json`.
+**On by default, because it was measured.** `llm-retry` is `llm-link` plus this turn and
+`llm-retry-blind` is its control, so the reading is against the best arm the capability has rather
+than against `llm`. Three samples per arm on the cinema graph:
+
+| arm | cinema | `hop-directors-two-countries` | tokens a sample |
+|---|---|---|---|
+| `llm-link` | 18.33 [18, 19] | 0/3 | 8,729 |
+| `llm-retry-blind` | 18.00 [18, 18] | 0/3 | 9,353 |
+| `llm-retry`, three causes | 18.00 [17, 19] | 1/3 | 9,529 |
+| `llm-retry`, four causes | **19.00 [19, 19]** | **3/3** | 9,574 |
+
+The first reading was a wash, and it falsified the message rather than the mechanism: the three
+causes in `buildEmptyResultFeedback` were all about filters, and the defect was a grouping key, so
+two of three turns wrote the same grouping back. With the fourth cause named, every sample recovered,
+and the recovered statement is the gold query's `WITH d, COUNT(DISTINCT c)`. No other question
+changed and the control never recovered, which is what makes the gain attributable to the diagnosis
+rather than to a second attempt. `ai`'s bundle budget moves 139500 → 142900 (measured 142670) with
+the four compressions recorded in `budgets.json`.
 
 ### Added (round 309) — a name belongs to a label, and only the store knows which
 

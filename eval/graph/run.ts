@@ -356,7 +356,7 @@ export function armOptionsOf(arm: GraphBenchArm): {
   repair: 'none' | 'arrows';
   trimIdentifiers: boolean;
   linkValues: boolean;
-  emptyRetry: 'diagnosed' | 'blind' | undefined;
+  emptyRetry: 'off' | 'diagnosed' | 'blind';
 } {
   // The three arms that carry every rewrite, named once: `llm-retry` and its control are `llm-link`
   // plus one turn, and a reading of them against `llm` instead would be attributing four changes to
@@ -374,8 +374,11 @@ export function armOptionsOf(arm: GraphBenchArm): {
     // `llm-retry` is `llm-link` plus one turn after a statement that returned nothing, and
     // `llm-retry-blind` is that turn with the diagnosis removed — the pair separates what the
     // feedback bought from a second roll of the dice.
+    // Stated on every arm, because the product default is now `diagnosed`: an arm that left this
+    // undefined would run the turn and be one measurement under two names — the exact failure the
+    // explicit `strategy` above exists to prevent.
     emptyRetry:
-      arm === 'llm-retry' ? ('diagnosed' as const) : arm === 'llm-retry-blind' ? ('blind' as const) : undefined,
+      arm === 'llm-retry' ? ('diagnosed' as const) : arm === 'llm-retry-blind' ? ('blind' as const) : ('off' as const),
   };
 }
 
@@ -446,7 +449,7 @@ export async function runArm(
     ...(delegate === undefined
       ? {}
       : { strategy: arm === 'rules-llm' ? ('rules-first' as const) : ('llm-first' as const) }),
-    ...(armChoice.emptyRetry === undefined ? {} : { emptyRetry: armChoice.emptyRetry }),
+    emptyRetry: armChoice.emptyRetry,
   });
 
   const readings: CaseReading[] = [];

@@ -1413,12 +1413,31 @@ wrote and the four causes that produce an empty result on a schema it has just r
 spelled the way the question spells it and not the way the store does, a join whose keys do not
 compare, a condition stricter than the question asked, and a group finer than the question asks.
 
-The fourth was added after the first reading of this arm, not before it. Three samples per arm on the
-cinema graph: `llm-retry` 18.00 [17, 19] and its blind control 18.00 [18, 18], against `llm-link`'s
-18.33 — a wash, and on the question the turn exists for, one recovery in three samples against none
-in three for the blind control. Two of the three rewrite turns wrote the same grouping back, which is
-the shape of a diagnosis that never named the cause it was looking at: the three listed causes are
-all about *filters*, and this query's defect is a grouping key.
+The fourth was added after the first reading of this arm, not before it. Three samples per arm on
+the cinema graph with the three-cause message: `llm-retry` 18.00 [17, 19] and its blind control
+18.00 [18, 18], against `llm-link`'s 18.33 — a wash, and on the question the turn exists for, one
+recovery in three samples against none in three for the control. Two of the three rewrite turns
+wrote the same grouping back, which is the shape of a diagnosis that never named the cause it was
+looking at: the three listed causes are all about *filters*, and this query's defect is a grouping
+key.
+
+Naming it changed the reading, and the change is attributable rather than statistical:
+
+| arm | cinema (3 samples) | `hop-directors-two-countries` | tokens a sample |
+|---|---|---|---|
+| `llm-link` (no turn) | 18.33 [18, 19] | 0/3 | 8,729 |
+| `llm-retry-blind` (control) | 18.00 [18, 18] | 0/3 | 9,353 |
+| `llm-retry`, three causes | 18.00 [17, 19] | 1/3 | 9,529 |
+| `llm-retry`, four causes | **19.00 [19, 19]** | **3/3** | 9,574 |
+
+The last row's recovered statement is the gold query's grouping — `WITH d, COUNT(DISTINCT c)`, not
+the per-film one the first turn wrote in every sample of every arm before it. No other question
+changed; the control never recovered. That is what moves the default: **`emptyRetry` is `diagnosed`
+unless a deployment says otherwise**, and `off` is the ablation that prices it.
+
+What it costs is one call on the questions that would otherwise have been refused — the corpus-wide
++9.7% is that call spread over twenty questions, one of which returned nothing. Per correct answer
+the price is 476 → 504 tokens, +5.9%, for +3.3pp of accuracy.
 
 ```
 assistant: {"query": "MATCH (`d`:`Director`)-... WITH `d`, `f`, COUNT(DISTINCT `c`) ..."}

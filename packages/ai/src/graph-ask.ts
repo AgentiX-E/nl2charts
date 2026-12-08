@@ -160,18 +160,31 @@ export interface GraphAskOptions {
    * result on a schema it has just read; `blind` says only "write it again", so a pair of readings
    * that differ in this option separates what the diagnosis bought from a second roll of the dice.
    *
-   * Off by default, and the default will move only if an arm moves it — the same rule every other
-   * lever in this capability followed. What makes it safe to measure is that it cannot fire on a
-   * correct answer: the statement it replaces returned no rows, which the classifier had already
-   * called a refusal, so the turn can only improve on one. What it costs is one call on the
-   * questions that were already wrong, which is a price a reading can state exactly.
+   * `'diagnosed'` is the default **because it was measured**, and `'off'` is the ablation.
+   *
+   * Three samples per arm on the cinema graph, `master@65ecde2e`: **19.00 [19, 19] with the turn
+   * against 18.33 [18, 19] without**, and the difference is one question that nothing else in this
+   * capability can reach — `hop-directors-two-countries`, 0/3 without the turn and 3/3 with it,
+   * where the recovered statement is the gold query's grouping (`WITH d, COUNT(DISTINCT c)`)
+   * rather than the per-film one the first turn wrote every time.
+   *
+   * The cost is exactly one call on the questions that would otherwise have been refused: a
+   * refusal is worth nothing to a reader, so a corpus-wide +9.7% (8729 → 9574 tokens a sample here)
+   * is really "one extra call per refusal" — a price that scales with the failure rate rather than
+   * with the traffic.
+   *
+   * What makes it safe to enable is that it cannot fire on a correct answer: the statement it
+   * replaces returned no rows, which the classifier had already called a refusal. The blind control
+   * is what makes the *effect* attributable: on the same corpus it recovered 0 of 3 samples with the
+   * three-cause message and the diagnosis recovered 1 of 3, then 3 of 3 once the message named the
+   * cause — a second roll of the dice does not do that.
    *
    * It needs a statement a model wrote. Under `rules-first` a rule-placed question has no reply to
    * show back, so no turn is taken — not because the option is ignored, but because its content is
    * "here is the query you wrote", and there is no one to show it to. A deployment that wants the
    * turn on every question is a deployment running `llm-first`.
    */
-  readonly emptyRetry?: 'diagnosed' | 'blind';
+  readonly emptyRetry?: 'off' | 'diagnosed' | 'blind';
 }
 
 export interface GraphAskRequest {
@@ -434,7 +447,7 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
           const second = await retryAfterEmpty({
             chosenPlan,
             first,
-            retry: options.emptyRetry,
+            retry: options.emptyRetry ?? 'diagnosed',
             delegate: options.delegate,
             port: chosen,
             runTurn,
@@ -476,7 +489,7 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
 async function retryAfterEmpty(input: {
   readonly chosenPlan: ChosenPlan;
   readonly first: GraphAnswer;
-  readonly retry: 'diagnosed' | 'blind' | undefined;
+  readonly retry: 'off' | 'diagnosed' | 'blind';
   readonly delegate: GraphLlmGenerator | undefined;
   readonly port: GraphDbPort | OntologyDbPort;
   readonly runTurn: (plan: ChosenPlan, retried: boolean) => Promise<GraphAnswer>;
@@ -484,7 +497,7 @@ async function retryAfterEmpty(input: {
   const { retry, delegate, chosenPlan, first } = input;
   // One turn, not two: a second retry on a question that has already been re-asked is a third
   // attempt with no reading behind it.
-  if (retry === undefined || delegate === undefined) return undefined;
+  if (retry === 'off' || delegate === undefined) return undefined;
   const previous = chosenPlan.reply;
   if (previous === undefined) return undefined;
   const statement = chosenPlan.plan.query;
