@@ -40,7 +40,7 @@
  */
 import { columnKey, foldValue } from '@agentix-e/nl2charts-spec';
 import type { GraphSchema, ValueOwner, ValueOwners } from '@agentix-e/nl2charts-spec';
-import { bare, endsOf, IDENT, labelTable, maskLiterals, nodeOf, SEGMENT, typeOf } from './graph-repair.js';
+import { bare, endsOf, IDENT, labelLookup, maskLiterals, nodeOf, SEGMENT, typeOf } from './graph-repair.js';
 
 // The contract lives in `spec` because both halves of the pipeline need it: `ai` reads it, and
 // `node` is what builds it from a store. Two copies of one shape is two shapes that drift, and the
@@ -49,8 +49,18 @@ import { bare, endsOf, IDENT, labelTable, maskLiterals, nodeOf, SEGMENT, typeOf 
 export type { ValueOwner, ValueOwners } from '@agentix-e/nl2charts-spec';
 export { columnKey } from '@agentix-e/nl2charts-spec';
 
-/** A constraint the statement writes as `variable.column = 'value'`, with where its text sits. */
+/**
+ * A constraint the statement writes as `variable.column = 'value'` or as `{column: 'value'}`,
+ * with where its text sits.
+ *
+ * `form` is not decoration: the map form has no `variable.column =` text to rewrite, so the label
+ * half of the repair — which moves a value to another column — has nothing to edit there. The
+ * spelling half does, because it only touches the literal.
+ */
 interface Constraint {
+  readonly form: 'where' | 'map';
+  /** The label written on the same node pattern, when the form states one inline. */
+  readonly label?: string;
   readonly variable: string;
   readonly property: string;
   readonly value: string;
@@ -91,6 +101,19 @@ function literalEndOf(query: string, from: number, quote: string): number {
   return -1;
 }
 
+/**
+ * A node pattern that carries a map, with its variable and label when it states them.
+ *
+ * `(:Position {name: 'x'})` is how a generator writes an equality constraint on a node it does not
+ * need to name, and `(p:Position {name: 'x'})` how it writes one it does. The label is on the same
+ * node as the value, so unlike the `variable.column =` form this one needs no scope table to know
+ * what it is talking about.
+ */
+const NODE_MAP = new RegExp(`\\(\\s*(?:(${IDENT})\\s*)?(?::\\s*(${IDENT}))?\\s*\\{([^{}]*)\\}`, 'g');
+
+/** One `column: 'value'` entry inside a map body. */
+const MAP_ENTRY = new RegExp(`(${IDENT})\\s*:\\s*(['"])`, 'g');
+
 /** A literal's text, with the escapes the dialect defines decoded. */
 function unquote(raw: string): string {
   return raw.replace(/\\(['"\\])/g, '$1');
@@ -122,6 +145,7 @@ function constraintsOf(query: string, masked: string): readonly Constraint[] {
     const end = literalEndOf(query, literalStart + 1, quote);
     if (end === -1) continue;
     found.push({
+      form: 'where',
       variable,
       property,
       // Decoded, because the index holds text rather than source: `L\'Équipe` in a statement and
@@ -136,6 +160,38 @@ function constraintsOf(query: string, masked: string): readonly Constraint[] {
       literalEnd: end,
       quote,
     });
+  }
+  // The map form, on the same terms: quoted from the original, checked against the mask so a map
+  // written inside a string literal stays data.
+  for (const match of query.matchAll(NODE_MAP)) {
+    const start = match.index as number;
+    if (masked[start] === ' ') continue;
+    const body = match[0].indexOf('{');
+    const bodyStart = start + body + 1;
+    const label = match[2] === undefined ? undefined : bare(match[2]);
+    const variable = match[1] === undefined ? '' : bare(match[1]);
+    for (const entry of (match[3] as string).matchAll(MAP_ENTRY)) {
+      const entryStart = bodyStart + (entry.index as number);
+      if (masked[entryStart] === ' ') continue;
+      const property = bare(entry[1] as string);
+      const quote = entry[2] as string;
+      const literalStart = entryStart + (entry[0] as string).length - 1;
+      const end = literalEndOf(query, literalStart + 1, quote);
+      if (end === -1) continue;
+      found.push({
+        form: 'map',
+        ...(label === undefined ? {} : { label }),
+        variable,
+        property,
+        value: unquote(query.slice(literalStart + 1, end)),
+        variableText: match[1] ?? '',
+        propertyText: entry[1] as string,
+        start: entryStart,
+        literalStart,
+        literalEnd: end,
+        quote,
+      });
+    }
   }
   return found;
 }
@@ -182,7 +238,7 @@ function columnsOf(statement: string, variable: string): readonly string[] {
 /** Whether every relationship the variable takes part in stays declared once its label is `label`. */
 function relationshipsHold(
   masked: string,
-  labels: ReadonlyMap<string, string>,
+  labelOf: (variable: string, offset: number) => string | undefined,
   variable: string,
   label: string,
   schema: GraphSchema,
@@ -196,8 +252,9 @@ function relationshipsHold(
     const left = nodeOf(leftNode);
     const right = nodeOf(rightNode);
     if (left.variable !== variable && right.variable !== variable) continue;
-    const leftLabel = left.variable === variable ? label : (left.label ?? labels.get(left.variable));
-    const rightLabel = right.variable === variable ? label : (right.label ?? labels.get(right.variable));
+    const offset = match.index as number;
+    const leftLabel = left.variable === variable ? label : (left.label ?? labelOf(left.variable, offset));
+    const rightLabel = right.variable === variable ? label : (right.label ?? labelOf(right.variable, offset));
     if (leftLabel === undefined || rightLabel === undefined) continue;
     const pointsRight = rightConnector === '->';
     const pointsLeft = leftConnector === '<-';
@@ -250,14 +307,16 @@ export function relinkCypherLiterals(
   // who cannot afford that gets no rewrite, which is what "I cannot tell" has to mean.
   if (owners.capped.size > 0) return undefined;
   const masked = maskLiterals(query);
-  const labels = labelTable(masked);
+  const labelOf = labelLookup(masked);
   const edits: { start: number; end: number; text: string }[] = [];
   const relinked: string[] = [];
   const recased: string[] = [];
   for (const constraint of constraintsOf(query, masked)) {
-    const label = labels.get(constraint.variable);
-    // No label stated, so no label can be wrong. A variable given two labels is already
-    // contradictory and `labelTable` has dropped it.
+    // A map form states its label on the node that holds the value; the `variable.column =` form
+    // states it wherever that variable was last declared, which is a question about scope.
+    const label = constraint.label ?? labelOf(constraint.variable, constraint.start);
+    // No label stated, so no label can be wrong. A variable given two labels in one scope is
+    // already contradictory and `labelLookup` answers unknown for it.
     if (label === undefined) continue;
     const current = columnKey(label, constraint.property);
     const found = owners.at.get(constraint.value) ?? [];
@@ -279,6 +338,11 @@ export function relinkCypherLiterals(
         }
       }
     }
+    // The label half rewrites `variable.column =` into `other.column =`, and a map has no such text
+    // to rewrite: the edit would produce `{p.name = 'x'}`, which is not Cypher. So the map form
+    // carries only the respelling, and says so here rather than by leaving an unreachable branch in
+    // the rewrite below.
+    if (constraint.form === 'map') continue;
     const candidates = found.filter((owner) => owner.label !== label || owner.property !== constraint.property);
     if (candidates.length !== 1) continue;
     const candidate = candidates[0] as ValueOwner;
@@ -293,7 +357,7 @@ export function relinkCypherLiterals(
     const used = columnsOf(masked, constraint.variable);
     if (used.filter((column) => column === constraint.property).length > 1) continue;
     if (!used.filter((column) => column !== constraint.property).every((column) => holds(schema, candidate.label, column))) continue;
-    if (!relationshipsHold(masked, labels, constraint.variable, candidate.label, schema)) continue;
+    if (!relationshipsHold(masked, labelOf, constraint.variable, candidate.label, schema)) continue;
     // The constant's column: a whole `variable.column`, because only the column name changes.
     edits.push({
       start: constraint.start,

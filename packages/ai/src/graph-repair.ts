@@ -87,31 +87,131 @@ export function typeOf(text: string): string {
 }
 
 /**
- * The label each variable was given somewhere in the statement.
+ * The label a variable carries at one offset in the statement.
  *
- * A variable is one variable for the whole statement, so a label stated in one pattern is a fact
- * about every other pattern that uses the same name. Two different labels for one variable are
- * contradictory — the statement already matches nothing — and the variable is dropped from the
- * table rather than resolved in whichever order the text happened to be read.
+ * A variable is one variable for the whole of *its scope*, so a label stated in one pattern is a
+ * fact about every other pattern that uses the same name — inside the same scope. The scopes are
+ * real and they point one way: a label declared outside a `{ … }` subquery is visible inside it
+ * (a subquery imports the variables around it), a label declared inside is not visible outside
+ * (that scope has ended), and the two branches of a `UNION` are two queries, so neither answers for
+ * the other.
  *
- * A statement that opens a subquery is refused wholesale: `CALL { MATCH (q:Person) ... }` gives the
- * outer query a `q` whose label came from a scope that has ended, and a repair that carried it out
- * would be reading a fact that is no longer in force. Labels written explicitly inside a segment
- * still work, because those need no table.
+ * The first version of this read the whole statement and refused every statement that opened a
+ * subquery. Round 315's census showed what that cost: of the nine questions whose only defect was a
+ * constant spelled the way the question spells it and not the way the store does, eight write the
+ * constant inside `EXISTS { … }`. The recasing repair asked for the label of a variable inside that
+ * block, was told the statement had a subquery, and declined — a repair measured at ten questions
+ * was silently switched off on the questions it fit best. An over-broad refusal is still a refusal:
+ * it answers "I cannot tell" about a fact the statement states plainly.
+ *
+ * Two different labels for one variable in one scope are contradictory — the statement already
+ * matches nothing — so the variable is answered as unknown rather than resolved in whichever order
+ * the text happened to be read.
  */
-export function labelTable(statement: string): ReadonlyMap<string, string> {
-  const table = new Map<string, string>();
-  if (/\b(?:CALL|EXISTS)\b\s*\{/i.test(statement)) return table;
-  const contradictory = new Set<string>();
-  for (const match of statement.matchAll(LABELLED_NODE)) {
-    const variable = bare(match[1] as string);
-    const label = bare(match[2] as string);
-    const seen = table.get(variable);
-    if (seen !== undefined && seen !== label) contradictory.add(variable);
-    else table.set(variable, label);
+export function labelLookup(statement: string): (variable: string, offset: number) => string | undefined {
+  // Masked first, so a pattern written inside a string literal is data. Both callers already hold
+  // the mask, and masking twice is the same text.
+  const masked = maskLiterals(statement);
+  const scopes = scopesOf(masked);
+  const declared: { variable: string; label: string; path: readonly number[] }[] = [];
+  for (const match of masked.matchAll(LABELLED_NODE)) {
+    declared.push({
+      variable: bare(match[1] as string),
+      label: bare(match[2] as string),
+      path: scopePath(scopes, match.index as number),
+    });
   }
-  for (const variable of contradictory) table.delete(variable);
-  return table;
+  return (variable, offset) => {
+    const here = scopePath(scopes, offset);
+    let label: string | undefined;
+    let contradictory = false;
+    for (const entry of declared) {
+      if (entry.variable !== variable) continue;
+      // A declaration is visible only if the use sits inside it: the declaration's path is a prefix
+      // of the use's. Same scope, same branch of every enclosing `UNION`.
+      if (!encloses(entry.path, here)) continue;
+      if (label !== undefined && label !== entry.label) contradictory = true;
+      else label = entry.label;
+    }
+    return contradictory ? undefined : label;
+  };
+}
+
+/** A `{ … }` body a subquery opens, with the offsets of the `UNION`s that split it into branches. */
+interface Scope {
+  readonly start: number;
+  readonly end: number;
+  readonly unions: readonly number[];
+}
+
+/** The keywords whose `{` opens a subquery rather than a map. */
+const SUBQUERY_OPEN = /\b(?:CALL|EXISTS|COUNT)\s*\{/gi;
+
+/** The whole statement, then every subquery body inside it, outermost first. */
+function scopesOf(masked: string): readonly Scope[] {
+  const scopes: Scope[] = [{ start: -1, end: masked.length + 1, unions: unionsIn(masked, -1, masked.length + 1) }];
+  for (const match of masked.matchAll(SUBQUERY_OPEN)) {
+    const open = (match.index as number) + match[0].length - 1;
+    const close = matchingBrace(masked, open);
+    // An unclosed block is not a statement the binder would accept, and treating its end as the end
+    // of the text would make every later declaration look nested. The open is skipped instead, and
+    // the statement is then read as though the block were flat — the same answer as before this
+    // table existed for that statement, which errs towards declining.
+    if (close === -1) continue;
+    scopes.push({ start: open, end: close, unions: unionsIn(masked, open, close) });
+  }
+  // Outermost first: a scope's `start` is larger the deeper it sits, so the sort is the nesting.
+  return scopes.sort((left, right) => left.start - right.start);
+}
+
+/** The offset of the `}` that closes the `{` at `open`, or `-1` when the block never closes. */
+function matchingBrace(masked: string, open: number): number {
+  let depth = 0;
+  for (let index = open; index < masked.length; index += 1) {
+    if (masked[index] === '{') depth += 1;
+    else if (masked[index] === '}') {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The `UNION` offsets at the top level of one span.
+ *
+ * `depth` starts at zero *inside* the span, so the span's own braces are not counted and a nested
+ * block's are; a `UNION` inside a nested block belongs to that block, not to this one.
+ */
+function unionsIn(masked: string, start: number, end: number): readonly number[] {
+  const found: number[] = [];
+  let depth = 0;
+  for (let index = start + 1; index < end; index += 1) {
+    const char = masked[index];
+    if (char === '{') depth += 1;
+    else if (char === '}') depth -= 1;
+    else if (depth === 0 && (char === 'U' || char === 'u') && /^union\b/i.test(masked.slice(index, index + 6))) {
+      found.push(index);
+      index += 4;
+    }
+  }
+  return found;
+}
+
+/** Which branch of which scope an offset sits in, from the outermost scope inwards. */
+function scopePath(scopes: readonly Scope[], offset: number): readonly number[] {
+  const path: number[] = [];
+  for (const scope of scopes) {
+    if (offset <= scope.start || offset >= scope.end) continue;
+    path.push(scope.unions.filter((union) => union < offset).length);
+  }
+  return path;
+}
+
+/** Whether a declaration at `outer` is visible at `inner`: same scope, same branch, all the way in. */
+function encloses(outer: readonly number[], inner: readonly number[]): boolean {
+  if (outer.length > inner.length) return false;
+  return outer.every((branch, index) => branch === inner[index]);
 }
 
 
@@ -168,7 +268,7 @@ export function repairCypherArrows(
   const declared = schema.relationshipEnds;
   if (declared === undefined || declared.length === 0) return undefined;
   const masked = maskLiterals(query);
-  const labels = labelTable(masked);
+  const labelOf = labelLookup(masked);
   const edits: { start: number; end: number; text: string }[] = [];
   const flipped: string[] = [];
   for (const match of masked.matchAll(SEGMENT)) {
@@ -184,9 +284,10 @@ export function repairCypherArrows(
     const type = typeOf(typeText);
     const left = nodeOf(leftNode);
     const right = nodeOf(rightNode);
-    // A label the pattern does not state may still have been stated for that variable elsewhere.
-    const leftLabel = left.label ?? labels.get(left.variable);
-    const rightLabel = right.label ?? labels.get(right.variable);
+    // A label the pattern does not state may still have been stated for that variable elsewhere in
+    // the same scope; the pattern's own offset is what decides which scope that is.
+    const leftLabel = left.label ?? labelOf(left.variable, match.index as number);
+    const rightLabel = right.label ?? labelOf(right.variable, match.index as number);
     if (leftLabel === undefined || rightLabel === undefined) continue;
     const ends = endsOf(declared, type);
     if (ends.length === 0) continue;

@@ -366,6 +366,40 @@ describe('relinkCypherLiterals — the store\'s spelling of a constant it does h
     expect(recased?.query).toBe("MATCH (a:Award) WHERE a.name = 'l\\'équipe' RETURN a.name");
   });
 
+  it('rewrites a constant written inside the block that declares its variable', () => {
+    // The shape eight of round 315's nine respelled constants have: the label and the value are both
+    // inside the `EXISTS`, so the statement states everything needed to respell the value — and the
+    // first version refused the whole statement because it opened a subquery.
+    const recased = relinkCypherLiterals(
+      "MATCH (p:Player) WHERE EXISTS { MATCH (p)-[:playsPosition]->(pos:Position) WHERE pos.name = 'Shooting Guard' } RETURN p.name",
+      POSITION,
+      STORE,
+    );
+    expect(recased?.query).toContain("pos.name = 'shooting guard'");
+    expect(recased?.recased).toEqual(["'Shooting Guard' to 'shooting guard' in Position.name"]);
+  });
+
+  it('rewrites a constant written in a map pattern, whose label sits on the node beside it', () => {
+    const recased = relinkCypherLiterals(
+      "MATCH (p:Player) WHERE EXISTS { MATCH (p)-[:playsPosition]->(:Position {name: 'Power Forward'}) } RETURN p.name",
+      POSITION,
+      STORE,
+    );
+    expect(recased?.query).toContain("{name: 'power forward'}");
+    // A map has no `variable.column =` text for the label half to rewrite.
+    expect(recased?.relinked).toEqual([]);
+  });
+
+  it('leaves a map with no label alone, because the value has no column to be in', () => {
+    expect(
+      relinkCypherLiterals(
+        "MATCH (p:Player) WHERE EXISTS { MATCH (p)-[:playsPosition]->({name: 'Power Forward'}) } RETURN p.name",
+        POSITION,
+        STORE,
+      ),
+    ).toBeUndefined();
+  });
+
   it('leaves a containment test alone, because it does not name a value either', () => {
     expect(
       relinkCypherLiterals(
