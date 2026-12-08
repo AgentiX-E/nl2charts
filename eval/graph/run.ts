@@ -78,6 +78,7 @@ import type { LlmProvider } from '@agentix-e/nl2charts-ai/llm';
 import { billOf, formatYuan } from '../price.js';
 import { GRAPH_BENCH_CASES, GRAPH_BENCH_FIXTURE } from './corpus.js';
 import type { GraphBenchCase } from './corpus.js';
+import { CINEMA_BENCH_CASES, CINEMA_BENCH_FIXTURE } from './corpus-cinema.js';
 import { SPARQL_BENCH_CASES } from './sparql-corpus.js';
 import { SPARQL_CLASS_IRIS, SPARQL_ENTITIES, SPARQL_FIXTURE, SPARQL_PREDICATE_SCHEMA } from './sparql-fixture.js';
 
@@ -93,8 +94,18 @@ export type GraphBenchArm =
   | 'llm-repair'
   | 'llm-trim';
 
-/** The two languages the board reads. One runner, because the comparison is not language-specific. */
-export type GraphBenchSuite = 'cypher' | 'sparql';
+/**
+ * The corpora this runner can read, as a value.
+ *
+ * A union alone is a list that only the compiler can see: `readArm` in `board.ts` had its own copy
+ * of the same union, so adding a suite made the runner able to read it and the board refuse to
+ * parse its artifact — the artifact was correct and the reader said it named no suite. A list that
+ * is a value is one place, and both the type and the runtime check are derived from it.
+ */
+export const GRAPH_BENCH_SUITES = ['cypher', 'sparql', 'cinema'] as const;
+
+/** The three languages the board reads. One runner, because the comparison is not language-specific. */
+export type GraphBenchSuite = (typeof GRAPH_BENCH_SUITES)[number];
 
 /**
  * The fields a case must have to be scored.
@@ -253,6 +264,18 @@ export async function openSuite(suite: GraphBenchSuite): Promise<OpenSuite> {
       engine,
       port: { name: 'films-ontology', schema, sparql: async (query) => envelopeOf(await engine.run(query)) },
       cases: SPARQL_BENCH_CASES,
+    };
+  }
+  // The second graph. Same engine, same port shape, same comparison: what changes is the schema,
+  // which is the only thing this suite exists to change. Written as its own branch rather than as a
+  // table of three because the corpus and the fixture are separate modules with separate
+  // docstrings, and a table would need a shared shape none of the three wants.
+  if (suite === 'cinema') {
+    const engine = await createCypherEngine(CINEMA_BENCH_FIXTURE);
+    return {
+      engine,
+      port: { name: 'cinema', schema: cypherSchemaOf(CINEMA_BENCH_FIXTURE), cypher: async (query) => envelopeOf(await engine.run(query)) },
+      cases: CINEMA_BENCH_CASES,
     };
   }
   const engine = await createCypherEngine(GRAPH_BENCH_FIXTURE);
@@ -499,6 +522,25 @@ function isArm(value: unknown): value is GraphBenchArm {
   return typeof value === 'string' && ARMS.includes(value as GraphBenchArm);
 }
 
+/**
+ * Whether a suite is a property graph rather than an ontology.
+ *
+ * Four arm guards ask this question — the pattern spelling, the arrow repair, the identifier trim,
+ * and the sentence about where a link is stored — because each of them names something only a
+ * relationship table has. Until the second graph suite arrived they spelled it `suite !== 'cypher'`,
+ * which was right while there was one graph; with two, each of those guards refuses a suite that
+ * has exactly the property the guard asks about. Asking the question once is what keeps the two
+ * from being able to disagree.
+ */
+/** Whether a word names a suite. The one place an `unknown` becomes a suite, so the cast is a check. */
+export function isSuite(value: unknown): value is GraphBenchSuite {
+  return typeof value === 'string' && (GRAPH_BENCH_SUITES as readonly string[]).includes(value);
+}
+
+export function isGraphSuite(suite: GraphBenchSuite): boolean {
+  return suite !== 'sparql';
+}
+
 /** The arguments this runner accepts, parsed without a dependency. */
 export function parseArmArgs(
   argv: readonly string[],
@@ -519,8 +561,8 @@ export function parseArmArgs(
       index += 1;
     } else if (arg === '--suite') {
       const value = argv[index + 1];
-      if (value !== 'cypher' && value !== 'sparql') {
-        throw new Error(`--suite takes cypher or sparql; got ${String(value)}`);
+      if (!isSuite(value)) {
+        throw new Error(`--suite takes ${GRAPH_BENCH_SUITES.join(', ')}; got ${String(value)}`);
       }
       suite = value;
       index += 1;
@@ -548,25 +590,25 @@ export function parseArmArgs(
   }
   // The mirror image: a pattern-spelled ontology arm would be the full-schema arm under a second
   // name, because SPARQL predicates are written from their ranges and have no arrow to spell.
-  if (arm === 'llm-pattern' && suite !== 'cypher') {
-    throw new Error('--arm llm-pattern needs --suite cypher: an ontology has no relationship arrows to spell as patterns');
+  if (arm === 'llm-pattern' && !isGraphSuite(suite)) {
+    throw new Error('--arm llm-pattern needs a Cypher suite (cypher or cinema): an ontology has no relationship arrows to spell as patterns');
   }
   // The stored-direction sentence describes `FROM A TO B`, which is a relationship table. On SPARQL
   // the generator refuses every question with INVALID_INPUT, and an arm that fails twenty for one
   // reason looks exactly like an arm that cannot write SPARQL — a reading nobody can use.
   // Arrow repair reads `relationshipEnds`, which only a graph schema has: on the ontology suite it
   // would be the `llm` arm under a second name.
-  if (arm === 'llm-repair' && suite !== 'cypher') {
-    throw new Error('--arm llm-repair needs --suite cypher: an ontology has no arrows to repair');
+  if (arm === 'llm-repair' && !isGraphSuite(suite)) {
+    throw new Error('--arm llm-repair needs a Cypher suite (cypher or cinema): an ontology has no arrows to repair');
   }
   // Column trimming reads the identifier properties a graph schema declares. SPARQL projects
   // variables, not columns, so on that suite the arm would be `llm` under a second name.
-  if (arm === 'llm-trim' && suite !== 'cypher') {
-    throw new Error('--arm llm-trim needs --suite cypher: a triple pattern projects variables, not columns');
+  if (arm === 'llm-trim' && !isGraphSuite(suite)) {
+    throw new Error('--arm llm-trim needs a Cypher suite (cypher or cinema): a triple pattern projects variables, not columns');
   }
-  if (armOptionsOf(arm).relationshipDirection === 'stored' && suite !== 'cypher') {
+  if (armOptionsOf(arm).relationshipDirection === 'stored' && !isGraphSuite(suite)) {
     throw new Error(
-      `--arm ${arm} needs --suite cypher: a stored relationship link is a table fact, and a ${suite} store has no such side`,
+      `--arm ${arm} needs a Cypher suite (cypher or cinema): a stored relationship link is a table fact, and a ${suite} store has no such side`,
     );
   }
   return { arm, suite, live, samples, ...(out === undefined ? {} : { out }) };

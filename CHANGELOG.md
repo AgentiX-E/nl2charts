@@ -6,6 +6,38 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 308) — a second graph, and the relationship table the loader could not build
+
+The graph reading was twenty questions on one schema, and it was the schema the rules were
+developed against. A rate on that corpus says what the generator does where it was tuned; it cannot
+say whether the generator reads a schema or remembers one. CypherBench publishes seven graphs for
+exactly this reason, and its graphs are tens of gigabytes — so the twenty questions here are asked
+on a second, small graph with nothing in common with the first: `Film`, `Director`, `Studio`,
+`Actor`, `Country`, relationships stored in the direction the sentences go, and no label, property
+or constant shared with the LDBC corpus.
+
+`eval/graph/fixture-cinema.ts` and `eval/graph/corpus-cinema.ts` are that graph and its twenty
+questions, filed under the same four categories with the same counts (5/5/5/5) so a cross-schema
+comparison is not a comparison of two mixes. `pnpm bench:graph --suite cinema --arm rules` reads it;
+the board reads its artifacts like any other suite's, because `--suite` is a value now
+(`GRAPH_BENCH_SUITES`) rather than a union with a second copy in `board.ts`.
+
+**The fixture found a defect in the loader on its first load.** `bornIn` runs from an `Actor` and
+from a `Director` to a `Country`, which is how a real graph models a type that several labels can
+start. The adapter emitted one `CREATE REL TABLE` per (type, from, to) pair, so the second statement
+for one type was a second `CREATE` of a name Kuzu already had, and the whole fixture failed:
+
+```
+Binder exception: affiliatedWith already exists in catalog.
+```
+
+Everything else already described the graph correctly — `relationshipEnds` is a list, and the prompt
+renders one line per pair — so the loader was the only place that disagreed, and it disagreed by
+refusing a legal graph. `cypherSchema` now emits one table per type with a `FROM … TO …` clause per
+pair, and refuses a type whose two edges declare different property sets (one table cannot hold
+both, and taking the first set would drop columns silently). The three tests are in
+`packages/node/test/graph-engines.test.ts`; reverting the fix reproduces the sentence above.
+
 ### Added (round 307) — the two graph fields enter the coverage table, and their boards are read with an interval
 
 `eval/benchmarks.ts` typed its rows as `'text2sql' | 'text2viz'`. That union is the set of fields the

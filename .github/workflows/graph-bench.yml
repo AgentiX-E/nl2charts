@@ -1,18 +1,23 @@
 name: graph-bench
 
-# The graph reading: twenty human questions per language, run against the pipeline.
+# The graph reading: twenty human questions per corpus, run against the pipeline.
 #
 # Dispatch-only, and for a reason the other benchmarks share: the `llm` and `rules-llm` arms spend
 # a model call per question, and a `push` trigger would buy a number that only moves when the
 # generator or the prompt does. `rules` is free and is dispatched here too, so a run that changed
 # nothing but the corpus still shows the floor beside the model.
 #
-# Both corpora and both fixtures ship with the repository (`eval/graph/`), so a run needs no
-# download: the Cypher suite reads an LDBC-shaped graph, the SPARQL suite a DBpedia-shaped one, each
-# twenty questions over a fixture that holds every constant the questions name. What that costs in
-# representativeness is stated in `fixture.ts` and `sparql-fixture.ts`; what it buys is a reading
-# that can be re-taken on any runner in under a minute, and one that a comparison of executed
-# results — not of query text — can be trusted on.
+# All three corpora and all three fixtures ship with the repository (`eval/graph/`), so a run needs
+# no download: `cypher` reads an LDBC-shaped graph, `cinema` a second graph in a second domain with
+# no vocabulary in common, and `sparql` a DBpedia-shaped ontology — twenty questions each, over a
+# fixture that holds every constant the questions name. What that costs in representativeness is
+# stated in each fixture's docstring; what it buys is a reading that can be re-taken on any runner
+# in under a minute, and one that a comparison of executed results — not of query text — can be
+# trusted on.
+#
+# `cinema` exists because one graph cannot separate a schema-driven generator from a generator with
+# habits: its relationships run in the direction the sentences go and one of its types joins two
+# different label pairs, a shape the loader could not build until this suite asked for it.
 #
 # The arms answer different questions and one dispatch can take all of them:
 #
@@ -47,12 +52,13 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: 'Which language and corpus: cypher or sparql'
+        description: 'Which language and corpus: cypher (LDBC), cinema (the second graph) or sparql'
         required: true
         default: cypher
         type: choice
         options:
           - cypher
+          - cinema
           - sparql
       arm:
         description: 'Which arm: rules (free), rules-llm, llm, llm-stated, llm-columns, llm-both, llm-repair, llm-trim, llm-pattern, llm-pruned, or all'
@@ -134,8 +140,8 @@ jobs:
       # Cypher-only: `FROM A TO B` is a fact about a relationship table, and on the ontology the
       # generator refuses it before spending a call, so this step never runs there.
       - name: llm-stated
-        if: (inputs.arm == 'llm-stated' || inputs.arm == 'all') && inputs.suite == 'cypher'
-        run: pnpm tsx eval/graph/run.ts --suite cypher --arm llm-stated --live --samples ${{ inputs.samples }} --out eval/out/graph-cypher-llm-stated.json
+        if: (inputs.arm == 'llm-stated' || inputs.arm == 'all') && inputs.suite != 'sparql'
+        run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm-stated --live --samples ${{ inputs.samples }} --out eval/out/graph-${{ inputs.suite }}-llm-stated.json
 
       # Dialect-agnostic: a projection is a projection in both languages.
       - name: llm-columns
@@ -143,27 +149,27 @@ jobs:
         run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm-columns --live --samples ${{ inputs.samples }} --out eval/out/graph-${{ inputs.suite }}-llm-columns.json
 
       - name: llm-both
-        if: (inputs.arm == 'llm-both' || inputs.arm == 'all') && inputs.suite == 'cypher'
-        run: pnpm tsx eval/graph/run.ts --suite cypher --arm llm-both --live --samples ${{ inputs.samples }} --out eval/out/graph-cypher-llm-both.json
+        if: (inputs.arm == 'llm-both' || inputs.arm == 'all') && inputs.suite != 'sparql'
+        run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm-both --live --samples ${{ inputs.samples }} --out eval/out/graph-${{ inputs.suite }}-llm-both.json
 
       # Same prompt as `llm`; the plan is rewritten against the schema's declared ends before it
       # runs. A graph schema is the only thing that has `relationshipEnds`, so Cypher only.
       - name: llm-repair
-        if: (inputs.arm == 'llm-repair' || inputs.arm == 'all') && inputs.suite == 'cypher'
-        run: pnpm tsx eval/graph/run.ts --suite cypher --arm llm-repair --live --samples ${{ inputs.samples }} --out eval/out/graph-cypher-llm-repair.json
+        if: (inputs.arm == 'llm-repair' || inputs.arm == 'all') && inputs.suite != 'sparql'
+        run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm-repair --live --samples ${{ inputs.samples }} --out eval/out/graph-${{ inputs.suite }}-llm-repair.json
 
       # The repair plus the column rule. Same prompt again: the two arms differ in the plan, so the
       # difference between them is the column rewrite's contribution and not a prompt's.
       - name: llm-trim
-        if: (inputs.arm == 'llm-trim' || inputs.arm == 'all') && inputs.suite == 'cypher'
-        run: pnpm tsx eval/graph/run.ts --suite cypher --arm llm-trim --live --samples ${{ inputs.samples }} --out eval/out/graph-cypher-llm-trim.json
+        if: (inputs.arm == 'llm-trim' || inputs.arm == 'all') && inputs.suite != 'sparql'
+        run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm-trim --live --samples ${{ inputs.samples }} --out eval/out/graph-${{ inputs.suite }}-llm-trim.json
 
       # The same arm with only the relationship spelling changed. Cypher only: a SPARQL predicate is
       # written from its range and has no arrow to spell, so on the ontology suite this would be the
       # `llm` arm under a second name — which the runner refuses and this condition respects.
       - name: llm-pattern
-        if: (inputs.arm == 'llm-pattern' || inputs.arm == 'all') && inputs.suite == 'cypher'
-        run: pnpm tsx eval/graph/run.ts --suite cypher --arm llm-pattern --live --samples ${{ inputs.samples }} --out eval/out/graph-cypher-llm-pattern.json
+        if: (inputs.arm == 'llm-pattern' || inputs.arm == 'all') && inputs.suite != 'sparql'
+        run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm-pattern --live --samples ${{ inputs.samples }} --out eval/out/graph-${{ inputs.suite }}-llm-pattern.json
 
       # Only the ontology has individuals to prune; on the Cypher suite this arm would be the
       # full-schema arm under a second name, so it is not run there at all.

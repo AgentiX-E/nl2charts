@@ -253,6 +253,6 @@ describe('parseArmArgs and the suite flag', () => {
   });
 
   it('refuses a suite it does not have a corpus for', () => {
-    expect(() => parseArmArgs(['--suite', 'sql'])).toThrow(/--suite takes cypher or sparql/);
+    expect(() => parseArmArgs(['--suite', 'sql'])).toThrow(/--suite takes cypher, sparql, cinema/);
   });
 });

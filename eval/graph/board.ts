@@ -47,10 +47,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { compareArms, mcnemarExact, summarise, wilsonInterval } from '@agentix-e/nl2charts-devkit';
 import { applyExit, isEntry } from '../entry.js';
+import { GRAPH_BENCH_SUITES, isSuite } from './run.js';
+import type { GraphBenchSuite } from './run.js';
 import { billOf, formatYuan } from '../price.js';
 
-/** The two languages one runner reads. */
-export type GraphSuite = 'cypher' | 'sparql';
+/** The suites one runner reads, named by the runner so the two lists cannot drift. */
+export type GraphSuite = GraphBenchSuite;
 
 /** One case as an artifact records it. */
 interface ArtifactCase {
@@ -155,8 +157,8 @@ export function messageOf(error: unknown): string {
 export function readArm(path: string, provenance: Readonly<Record<string, string>> = {}): ArmBoard {
   const document = JSON.parse(readFileSync(path, 'utf8')) as ArtifactDocument;
   if (typeof document.arm !== 'string' || document.arm === '') throw new Error(`${path} names no arm`);
-  if (document.suite !== 'cypher' && document.suite !== 'sparql') {
-    throw new Error(`${path} names no suite: ${String(document.suite)}`);
+  if (!isSuite(document.suite)) {
+    throw new Error(`${path} names no suite: ${String(document.suite)} (expected one of ${GRAPH_BENCH_SUITES.join(', ')})`);
   }
   const samples = samplesOf(document);
   const first = samples[0] as ArtifactSample;

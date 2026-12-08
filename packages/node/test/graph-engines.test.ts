@@ -1049,3 +1049,73 @@ describe('a multi-label pattern is refused instead of answered as a union', () =
     }
   });
 });
+
+// A relationship type is a name, and a name can join more than one pair of labels. `:WORKS_FOR` from
+// a person and from an organisation is the ordinary way to model "employed by", and Cypher's own
+// grammar allows it: `CREATE REL TABLE t(FROM A TO B, FROM C TO D)`.
+//
+// The adapter emitted one `CREATE REL TABLE` per (type, from, to) pair, so the second statement for
+// one type was a second `CREATE` of a name Kuzu already had, and the whole fixture failed to load:
+//
+//   Binder exception: Table bornIn already exists.
+//
+// It was found by building the cinema fixture, whose `bornIn` runs from an `Actor` and from a
+// `Director`. Everything else already described the graph correctly — `relationshipEnds` is a list
+// and the prompt renders one line per pair — so the loader was the only thing that disagreed, and
+// it disagreed by refusing a legal graph.
+describe('a relationship type that joins two label pairs', () => {
+  const fixture = {
+    nodes: [
+      { id: 'p1', labels: ['Person'], props: { name: 'Ada' } },
+      { id: 'o1', labels: ['Org'], props: { name: 'Analytical Engines' } },
+      { id: 'c1', labels: ['Country'], props: { name: 'England' } },
+    ],
+    edges: [
+      { from: 'p1', to: 'o1', type: 'affiliatedWith' },
+      { from: 'o1', to: 'c1', type: 'affiliatedWith' },
+    ],
+  } as const;
+
+  it('loads, and both pairs answer as the same type', async () => {
+    const engine = await createCypherEngine({ nodes: [...fixture.nodes], edges: [...fixture.edges] });
+    try {
+      expect((await engine.run('MATCH (p:Person)-[:affiliatedWith]->(o:Org) RETURN o.name AS name')).rows).toEqual([
+        { name: 'Analytical Engines' },
+      ]);
+      expect((await engine.run('MATCH (o:Org)-[:affiliatedWith]->(c:Country) RETURN c.name AS name')).rows).toEqual([
+        { name: 'England' },
+      ]);
+      // One type, two pairs: an untyped pattern must find both edges, which is the property a
+      // per-pair table would have split in two.
+      expect((await engine.run('MATCH ()-[r:affiliatedWith]->() RETURN count(r) AS edges')).rows).toEqual([{ edges: 2 }]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('reports both ends in the schema it derives', () => {
+    const schema = cypherSchemaOf({ nodes: [...fixture.nodes], edges: [...fixture.edges] });
+    const ends = (schema.relationshipEnds ?? []).filter((end) => end.type === 'affiliatedWith');
+    expect(ends.map((end) => `${end.from}->${end.to}`).sort()).toEqual(['Org->Country', 'Person->Org']);
+  });
+
+  it('refuses two property sets for one type, because one table cannot hold both', async () => {
+    // Not a shape Kuzu can express: the property list belongs to the table, not to the pair. A
+    // loader that took the first set and dropped the second would lose columns silently, which is
+    // the one outcome worse than a named refusal.
+    await expect(
+      createCypherEngine({
+        nodes: [...fixture.nodes],
+        edges: [
+          { from: 'p1', to: 'o1', type: 'affiliatedWith', props: { since: 1843 } },
+          { from: 'o1', to: 'c1', type: 'affiliatedWith', props: { office: 'London' } },
+        ],
+      }),
+    ).rejects.toSatisfy((error: unknown) => {
+      expect(isNl2ChartsError(error)).toBe(true);
+      expect((error as { code: string }).code).toBe('NL2C_E_INVALID_INPUT');
+      expect((error as { message: string }).message).toContain('affiliatedWith');
+      return true;
+    });
+  });
+});

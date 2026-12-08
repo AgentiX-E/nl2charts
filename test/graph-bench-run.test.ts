@@ -89,7 +89,7 @@ describe('parseArmArgs', () => {
   it('refuses a pattern-spelled ontology arm, which has no arrow to spell', () => {
     // The mirror of the guard above: on the ontology suite the arm would be `llm` under a second
     // name, and a dispatch that measured one arm twice is worse than a refusal.
-    expect(() => parseArmArgs(['--arm', 'llm-pattern', '--suite', 'sparql'])).toThrow(/needs --suite cypher/);
+    expect(() => parseArmArgs(['--arm', 'llm-pattern', '--suite', 'sparql'])).toThrow(/needs a Cypher suite \(cypher or cinema\)/);
     expect(parseArmArgs(['--arm', 'llm-pattern', '--live']).arm).toBe('llm-pattern');
   });
 
@@ -335,11 +335,11 @@ describe('the prompt-option arms', () => {
   it('refuses a stored-direction arm on the suite that has no relationship table', () => {
     // `FROM A TO B` is a fact about a relationship table. A SPARQL run of this arm would fail every
     // question with INVALID_INPUT and read like a model that could not write SPARQL.
-    expect(() => parseArmArgs(['--arm', 'llm-stated', '--suite', 'sparql'])).toThrow(/needs --suite cypher/);
-    expect(() => parseArmArgs(['--arm', 'llm-both', '--suite', 'sparql'])).toThrow(/needs --suite cypher/);
+    expect(() => parseArmArgs(['--arm', 'llm-stated', '--suite', 'sparql'])).toThrow(/needs a Cypher suite \(cypher or cinema\)/);
+    expect(() => parseArmArgs(['--arm', 'llm-both', '--suite', 'sparql'])).toThrow(/needs a Cypher suite \(cypher or cinema\)/);
     // Repair reads `relationshipEnds`, which a triple store does not have.
-    expect(() => parseArmArgs(['--arm', 'llm-repair', '--suite', 'sparql'])).toThrow(/needs --suite cypher/);
-    expect(() => parseArmArgs(['--arm', 'llm-trim', '--suite', 'sparql'])).toThrow(/needs --suite cypher/);
+    expect(() => parseArmArgs(['--arm', 'llm-repair', '--suite', 'sparql'])).toThrow(/needs a Cypher suite \(cypher or cinema\)/);
+    expect(() => parseArmArgs(['--arm', 'llm-trim', '--suite', 'sparql'])).toThrow(/needs a Cypher suite \(cypher or cinema\)/);
     expect(parseArmArgs(['--arm', 'llm-repair', '--live']).arm).toBe('llm-repair');
     expect(parseArmArgs(['--arm', 'llm-columns', '--suite', 'sparql', '--live', '--samples', '3'])).toEqual({
       arm: 'llm-columns',

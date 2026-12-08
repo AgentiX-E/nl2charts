@@ -455,20 +455,31 @@ function cypherSchema(options: CypherEngineOptions): string[] {
     ];
     statements.push(`CREATE NODE TABLE ${quoteCypherIdentifier(label)}(${columns.join(', ')}, PRIMARY KEY(${quoteCypherIdentifier(NODE_KEY)}))`);
   }
-  const seenRel = new Set<string>();
+  // One table per relationship *type*, a clause per endpoint pair: a type joining two label pairs
+  // had its second `CREATE` refused ("Table … already exists"), so a legal graph would not load.
+  const byRel = new Map<string, { pairs: Set<string>; props?: Record<string, unknown> }>();
   for (const edge of options.edges) {
-    const fromLabel = options.nodes.find((node) => node.id === edge.from)?.labels[0];
-    const toLabel = options.nodes.find((node) => node.id === edge.to)?.labels[0];
-    if (fromLabel === undefined || toLabel === undefined) continue;
-    const key = `${edge.type}:${fromLabel}:${toLabel}`;
-    if (seenRel.has(key)) continue;
-    seenRel.add(key);
-    const extra = edge.props === undefined || Object.keys(edge.props).length === 0
+    const from = options.nodes.find((node) => node.id === edge.from)?.labels[0];
+    const to = options.nodes.find((node) => node.id === edge.to)?.labels[0];
+    if (from === undefined || to === undefined) continue;
+    const entry = byRel.get(edge.type) ?? { pairs: new Set<string>(), props: edge.props };
+    if (Object.keys(edge.props ?? {}).sort().join('\u0000') !== Object.keys(entry.props ?? {}).sort().join('\u0000')) {
+      throw toNl2ChartsError(
+        'NL2C_E_INVALID_INPUT',
+        `relationship type ${edge.type} declares two property sets, which one table cannot hold`,
+        undefined,
+        { engine: 'cypher', relationship: edge.type },
+      );
+    }
+    entry.pairs.add(`FROM ${quoteCypherIdentifier(from)} TO ${quoteCypherIdentifier(to)}`);
+    byRel.set(edge.type, entry);
+  }
+  for (const [type, entry] of byRel) {
+    const props = entry.props ?? {};
+    const extra = Object.keys(props).length === 0
       ? ''
-      : `, ${Object.entries(edge.props).map(([name, value]) => `${quoteCypherIdentifier(name)} ${columnType([value])}`).join(', ')}`;
-    statements.push(
-      `CREATE REL TABLE ${quoteCypherIdentifier(edge.type)}(FROM ${quoteCypherIdentifier(fromLabel)} TO ${quoteCypherIdentifier(toLabel)}${extra})`,
-    );
+      : `, ${Object.entries(props).map(([name, value]) => `${quoteCypherIdentifier(name)} ${columnType([value])}`).join(', ')}`;
+    statements.push(`CREATE REL TABLE ${quoteCypherIdentifier(type)}(${[...entry.pairs].join(', ')}${extra})`);
   }
   return statements;
 }

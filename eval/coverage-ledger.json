@@ -700,7 +700,19 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/corpus-cinema.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/corpus.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/graph/fixture-cinema.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,
@@ -713,10 +725,10 @@
       "branches": 100
     },
     "eval/graph/run.ts": {
-      "lines": 99.4,
-      "statements": 99.4,
+      "lines": 99.42,
+      "statements": 99.42,
       "functions": 100,
-      "branches": 99.49
+      "branches": 99.51
     },
     "eval/graph/sparql-corpus.ts": {
       "lines": 100,
