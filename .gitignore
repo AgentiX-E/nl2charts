@@ -8,6 +8,10 @@ coverage/
 .env.*
 !.env.example
 eval/out/
+# Scratch space for a rebuild in progress: artifacts downloaded from dispatches, and the argument
+# list that spells each one as `path@run`. A registry row names its dispatch, so this does not need to
+# carry provenance itself — and committing it would put a copy of the ledger inside the repository.
+/tmp/
 eval/.cache/
 coverage-eval/
 .scratch/
