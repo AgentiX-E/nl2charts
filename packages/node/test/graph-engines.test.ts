@@ -1100,24 +1100,31 @@ describe('a relationship type that joins two label pairs', () => {
     expect(ends.map((end) => `${end.from}->${end.to}`).sort()).toEqual(['Org->Country', 'Person->Org']);
   });
 
-  it('refuses two property sets for one type, because one table cannot hold both', async () => {
-    // Not a shape Kuzu can express: the property list belongs to the table, not to the pair. A
-    // loader that took the first set and dropped the second would lose columns silently, which is
-    // the one outcome worse than a named refusal.
-    await expect(
-      createCypherEngine({
-        nodes: [...fixture.nodes],
-        edges: [
-          { from: 'p1', to: 'o1', type: 'affiliatedWith', props: { since: 1843 } },
-          { from: 'o1', to: 'c1', type: 'affiliatedWith', props: { office: 'London' } },
-        ],
-      }),
-    ).rejects.toSatisfy((error: unknown) => {
-      expect(isNl2ChartsError(error)).toBe(true);
-      expect((error as { code: string }).code).toBe('NL2C_E_INVALID_INPUT');
-      expect((error as { message: string }).message).toContain('affiliatedWith');
-      return true;
+  it('loads two property sets for one type as their union, because the released corpora are built that way', async () => {
+    // The earlier rule refused this shape. It was wrong for real data rather than merely strict:
+    // CypherBench's archive carries `playsFor` edges that declare `start_year` and edges that
+    // declare nothing, under one type. A table wide enough for both, written per edge, is the
+    // faithful reading — the edge without the property says null, not "column missing".
+    const engine = await createCypherEngine({
+      nodes: [...fixture.nodes],
+      edges: [
+        { from: 'p1', to: 'o1', type: 'affiliatedWith', props: { since: 1843 } },
+        { from: 'o1', to: 'c1', type: 'affiliatedWith', props: { office: 'London' } },
+      ],
     });
+    try {
+      expect((await engine.run('MATCH ()-[r:affiliatedWith]->() RETURN count(r) AS edges')).rows)
+        .toEqual([{ edges: 2 }]);
+      const rows = (await engine.run('MATCH ()-[r:affiliatedWith]->() RETURN r.since AS since, r.office AS office'))
+        .rows as { since: unknown; office: unknown }[];
+      expect(rows).toHaveLength(2);
+      const pairs = rows
+        .map((row) => [row.since ?? null, row.office ?? null] as const)
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+      expect(pairs).toEqual([[1843, null], [null, 'London']]);
+    } finally {
+      await engine.close();
+    }
   });
 });
 

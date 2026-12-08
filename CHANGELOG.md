@@ -6,6 +6,39 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 313) — the benchmark's own answers as a zero-cost instrument
+
+The released CypherBench test set ships, for every one of its 2,348 questions, the answer the human
+query produces. That makes a question answerable before any model is called: *can an engine carry
+this corpus at all?* Running the **human** query and comparing its result with the shipped answer is
+not an accuracy measurement and is never reported as one — it is the instrument's own calibration.
+
+- `eval/graph/cypherbench.ts` reads `test.json` as data: a duplicate `qid`, a question with no gold,
+  an answer that is not row-shaped, or a graph outside the seven are refusals rather than rates.
+  `toCypherFixture` turns a `simplekg` archive into the engine adapter's fixture, hoisting the three
+  columns a question actually reads (`name`, `description`, `aliases`).
+- `eval/graph/ex.ts` is the released execution-accuracy comparison: canonical cells, column
+  permutation (exhaustive to three, constrained above it), bag equality, and sequence comparison only
+  when the gold query ordered its rows. Two deliberate differences are stated in the file: the
+  twenty-row constraint sample is seeded rather than random, so a score cannot move between runs, and
+  the search is bounded and says so instead of narrowing silently.
+- `eval/graph/fidelity.ts` reports four outcomes per question — agreed, disagreed (the dangerous one:
+  it ran and the bag differed), refused, failed — with the first line of the refusal or failure.
+
+Measured on `nba` (270 questions, zero model calls): **213/270 agreed (78.9%)**, 237/270 executed
+(87.8%); 31 questions use a `CALL { }` subquery the embedded engine cannot parse and 2 use temporal
+field access (`n.date_of_death.year`), leaving 24 bag differences under path queries. That is why the
+official EX has to run on the official engine: an equivalent engine is not the same instrument.
+
+Building the instrument found three defects, each fixed with a test that fails without the fix:
+
+- a relationship type whose edges declare different property sets was refused, and CypherBench's
+  `playsFor` declares exactly that — the table now takes the union and a missing property reads null;
+- list-valued columns were inferred and written as strings (`['a','b']` became `'a,b'`), so every
+  query reading `owners` or `aliases` failed at bind;
+- the read-only guard banned the word `CALL`, refusing 31 of 270 questions before the engine saw
+  them. `CALL { }` is a subquery that reads; `CALL db.labels()` is a procedure that may not.
+
 ### Added (round 312) — a reading is a corpus, a model and a commit
 
 `eval/graph/metrics.json` calls itself the file a graph number resolves against, and nothing resolved

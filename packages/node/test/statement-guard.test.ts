@@ -282,3 +282,31 @@ describe('sparqlProjection — the columns a SELECT names', () => {
     expect(sparqlProjection('SELECT ?s ?o')).toEqual(['s', 'o']);
   });
 });
+
+// `CALL` is two keywords spelled alike: a subquery that reads, and a procedure call that can write
+// and can reach outside the graph. The guard banned the word, so it refused one question in eight
+// of the CypherBench corpus — and it did so *before* the engine, which made the refusal look like a
+// property of the engine. These three cases pin the split.
+describe('inspectGraphStatement — the two meanings of CALL', () => {
+  it('accepts a CALL subquery, which reads', () => {
+    expect(inspectGraphStatement(
+      'MATCH (n:Player) CALL { WITH n MATCH (n)-[:playsFor]->(t) RETURN t } RETURN t.name',
+      'cypher',
+    )).toEqual({ ok: true });
+  });
+
+  it('refuses a procedure call, which can write and can reach outside the graph', () => {
+    expect(inspectGraphStatement('CALL db.labels()', 'cypher')).toEqual({
+      ok: false,
+      reason: 'banned-keyword',
+      detail: 'banned word: call',
+    });
+    expect(inspectGraphStatement('CALL apoc.periodic.iterate("MATCH (n) RETURN n", "DETACH DELETE n", {})', 'cypher'))
+      .toMatchObject({ ok: false, reason: 'banned-keyword' });
+  });
+
+  it('still refuses a write inside a CALL subquery', () => {
+    expect(inspectGraphStatement('CALL { CREATE (n:Person) } RETURN n', 'cypher'))
+      .toMatchObject({ ok: false, reason: 'banned-keyword', detail: 'banned word: create' });
+  });
+});

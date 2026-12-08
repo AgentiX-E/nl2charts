@@ -561,9 +561,22 @@ export const BENCHMARKS: readonly Benchmark[] = [
       + 'difference on a board whose interval is thirty-two points wide. What is missing is the '
       + 'corpus, not the device: the twenty questions are Kuzu\'s human-annotated LDBC set adapted in '
       + 'spelling only, so the number is honest but it is not a row on the leaderboard\'s 2,348 '
-      + 'questions — and a board that is saturated at 100% cannot rank anything. Wiring a stratified '
-      + 'subset of the released test set (100 questions, seven graphs) needs the graph archive, a '
-      + 'Kuzu-or-equivalent loader for each schema, and one dispatch: ¥6–10 at deepseek-chat prices.',
+      + 'questions — and a board that is saturated at 100% cannot rank anything. '
+      + 'The corpus is now read as data (`eval/graph/cypherbench.ts`) and the released answers are '
+      + 'used as a zero-cost fidelity instrument (`eval/graph/fidelity.ts`): running the **human** '
+      + 'query and comparing its result with the shipped `answer_json` says whether an engine can '
+      + 'carry the benchmark at all, with no model call. Measured on `nba` (270 questions): '
+      + '**213/270 agreed (78.9%), 237/270 executed (87.8%)**, the 33 failures being 31 `CALL { }` '
+      + 'subqueries the embedded engine does not parse and 2 temporal field accesses '
+      + '(`n.date_of_death.year`); the 24 disagreements are bag differences under path queries, '
+      + 'which is why the official EX has to run on the official engine rather than an equivalent '
+      + 'one. Building the instrument found three real defects: a relationship type whose edges '
+      + 'declare different property sets was refused (CypherBench\'s `playsFor` does exactly that), '
+      + 'list-valued columns were inferred and written as strings, and the read-only guard banned '
+      + 'the word `CALL`, refusing one question in nine before the engine saw it. '
+      + 'The remaining work is dispatch: seven shards (one graph per job — the archives total '
+      + '1.82 GB, while the seven engines want 64 GB of RAM when they run at once, which is exactly '
+      + 'why they do not), pooled EX over 2,348 questions, and a PSJS port.',
   },
   {
     id: 'spider4sparql',

@@ -16,9 +16,12 @@
  * statements is unbounded, while the token classes are eight. So the text is tokenised, and every
  * decision below reads token classes and bracket depth rather than characters.
  *
- * The guard is deliberately conservative in one direction: it refuses `EXPLAIN`, `CALL` and
- * `PROFILE`, which are read-only, because each can reach a planner or a procedure that this port
- * does not model. A refusal is a refusal, not a rewrite; nothing here edits the statement.
+ * The guard is deliberately conservative in one direction: it refuses `EXPLAIN` and `PROFILE`,
+ * which are read-only, because each can reach a planner this port does not model. `CALL` used to be
+ * in that list, and the word is two statements: a procedure call (which can write) and a subquery
+ * (which reads). Measured against the released CypherBench test set, the ban refused 31 of 270
+ * questions — one in nine — before the engine ever saw them. A refusal is a refusal, not a rewrite;
+ * nothing here edits the statement.
  */
 
 /** The dialects the guard understands; a statement is inspected against one of them. */
@@ -35,7 +38,10 @@ export interface GraphRefusal {
 export type GraphVerdict = { readonly ok: true } | GraphRefusal;
 
 const SPARQL_READ_HEADS = new Set(['SELECT', 'ASK', 'CONSTRUCT', 'DESCRIBE']);
-const CYPHER_READ_HEADS = new Set(['MATCH', 'OPTIONAL', 'UNWIND', 'WITH', 'RETURN']);
+// `CALL` is here for `CALL { … }` only. A procedure call is refused earlier, by the banned word,
+// because that check runs before the head is classified: `CALL db.labels()` never reaches this set
+// and `CALL { … }` never matches the ban. One word, two statements, two different answers.
+const CYPHER_READ_HEADS = new Set(['MATCH', 'OPTIONAL', 'UNWIND', 'WITH', 'RETURN', 'CALL']);
 const SPARQL_WRITE_WORDS = new Set(['INSERT', 'DELETE', 'CLEAR', 'DROP', 'CREATE', 'COPY', 'MOVE', 'ADD', 'LOAD']);
 const CYPHER_WRITE_WORDS = new Set(['CREATE', 'MERGE', 'DELETE', 'DETACH', 'SET', 'REMOVE', 'DROP', 'CALL', 'FOREACH', 'LOAD']);
 
@@ -293,6 +299,14 @@ function bannedWordIn(segment: readonly Token[], dialect: GraphDialect): GraphRe
       continue;
     }
     const word = token.text.toUpperCase();
+    // `CALL { … }` is a subquery, and it reads: the banned word here is a procedure call
+    // (`CALL db.labels()`, `CALL apoc.*`), which can write and can reach outside the graph. The
+    // released CypherBench corpus uses a `CALL` subquery in one question in eight, so refusing the
+    // keyword refused the corpus — the guard was answering a question it had not been asked.
+    if (word === 'CALL' && dialect === 'cypher') {
+      const next = segment[index + 1];
+      if (next?.kind === 'punct' && next.text === '{') continue;
+    }
     if (writeWords.has(word)) {
       return { ok: false, reason: 'banned-keyword', detail: `banned word: ${word.toLowerCase()}` };
     }

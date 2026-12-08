@@ -285,12 +285,20 @@ export interface CypherEngineOptions {
   readonly identifierProperty?: string;
 }
 
-/** Infer a Kuzu column type from the first defined value across the fixture. */
+/**
+ * Infer a Kuzu column type from the first defined value across the fixture.
+ *
+ * A list is a column type, not a string: the released CypherBench archive stores `owners` and
+ * `aliases` as lists, and inferring `STRING` for them made every query that reads one fail at bind
+ * with "has data type STRING but LIST was expected". An empty list is still a list — its element
+ * type is unknown, and `STRING[]` is the type that accepts every value a later row can add.
+ */
 function columnType(values: readonly unknown[]): string {
   for (const value of values) {
     if (value === null || value === undefined) continue;
     if (typeof value === 'number') return Number.isInteger(value) ? 'INT64' : 'DOUBLE';
     if (typeof value === 'boolean') return 'BOOL';
+    if (Array.isArray(value)) return `${columnType(value)}[]`;
     return 'STRING';
   }
   return 'STRING';
@@ -308,6 +316,10 @@ function literal(value: unknown): string {
   if (value === null || value === undefined) return 'NULL';
   if (typeof value === 'number') return String(value);
   if (typeof value === 'boolean') return value ? 'true' : 'false';
+  // A list is written as a list. `String(['a','b'])` produced `'a,b'` — one string where the column
+  // is a list of two, which the engine then refused at insert or, worse, accepted for a `STRING`
+  // column that had been inferred from an earlier row.
+  if (Array.isArray(value)) return `[${value.map(literal).join(', ')}]`;
   return `'${String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 }
 
@@ -459,28 +471,31 @@ function cypherSchema(options: CypherEngineOptions): string[] {
   }
   // One table per relationship *type*, a clause per endpoint pair: a type joining two label pairs
   // had its second `CREATE` refused ("Table … already exists"), so a legal graph would not load.
-  const byRel = new Map<string, { pairs: Set<string>; props?: Record<string, unknown> }>();
+  //
+  // The property columns are the **union** of the properties the type's edges carry. Refusing a
+  // type whose edges disagree was the earlier rule, and it was wrong for the data this adapter has
+  // to load: CypherBench's released archive stores `playsFor` edges with `start_year`/`end_year` on
+  // some and no properties at all on others, so one type legitimately declares several property
+  // sets. A table wide enough for all of them, written per edge, holds exactly that — an edge
+  // without a property reads as null, which is what the edge says.
+  const byRel = new Map<string, { pairs: Set<string>; props: Map<string, unknown> }>();
   for (const edge of options.edges) {
     const from = options.nodes.find((node) => node.id === edge.from)?.labels[0];
     const to = options.nodes.find((node) => node.id === edge.to)?.labels[0];
     if (from === undefined || to === undefined) continue;
-    const entry = byRel.get(edge.type) ?? { pairs: new Set<string>(), props: edge.props };
-    if (Object.keys(edge.props ?? {}).sort().join('\u0000') !== Object.keys(entry.props ?? {}).sort().join('\u0000')) {
-      throw toNl2ChartsError(
-        'NL2C_E_INVALID_INPUT',
-        `relationship type ${edge.type} declares two property sets, which one table cannot hold`,
-        undefined,
-        { engine: 'cypher', relationship: edge.type },
-      );
+    const entry = byRel.get(edge.type) ?? { pairs: new Set<string>(), props: new Map<string, unknown>() };
+    for (const [name, value] of Object.entries(edge.props ?? {})) {
+      // The first defined value decides the column's type; a later edge may hold the same name as
+      // null, which says nothing about the column.
+      if (!entry.props.has(name) || entry.props.get(name) === undefined) entry.props.set(name, value);
     }
     entry.pairs.add(`FROM ${quoteCypherIdentifier(from)} TO ${quoteCypherIdentifier(to)}`);
     byRel.set(edge.type, entry);
   }
   for (const [type, entry] of byRel) {
-    const props = entry.props ?? {};
-    const extra = Object.keys(props).length === 0
+    const extra = entry.props.size === 0
       ? ''
-      : `, ${Object.entries(props).map(([name, value]) => `${quoteCypherIdentifier(name)} ${columnType([value])}`).join(', ')}`;
+      : `, ${[...entry.props.entries()].map(([name, value]) => `${quoteCypherIdentifier(name)} ${columnType([value])}`).join(', ')}`;
     statements.push(`CREATE REL TABLE ${quoteCypherIdentifier(type)}(${[...entry.pairs].join(', ')}${extra})`);
   }
   return statements;
