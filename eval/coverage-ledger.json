@@ -7,7 +7,7 @@
     "lines": 99.63,
     "statements": 99.63,
     "functions": 100,
-    "branches": 98.43
+    "branches": 98.44
   },
   "files": {
     "eval/ablate.ts": {
@@ -724,6 +724,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/registry.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/replay.ts": {
       "lines": 100,
       "statements": 100,
@@ -731,10 +737,10 @@
       "branches": 98.27
     },
     "eval/graph/run.ts": {
-      "lines": 99.46,
-      "statements": 99.46,
+      "lines": 99.47,
+      "statements": 99.47,
       "functions": 100,
-      "branches": 99.54
+      "branches": 99.57
     },
     "eval/graph/sparql-corpus.ts": {
       "lines": 100,

@@ -417,10 +417,95 @@ describe('two arms on the same questions', () => {
   });
 });
 
+describe('two rows that came from different code', () => {
+  // A pair is a claim that two arms differ by exactly one thing. Two *commits* differ by everything
+  // in between, and the registry held one pair made of a pre-fix row and a post-fix row for two
+  // rounds: it read +7/−0 on the second graph and was explained as the trim transferring, when half
+  // of it was a prompt that had been repaired in between. The artifact had no commit, so no tool
+  // could have said so. Now it does, and the pairing refuses.
+
+  it('records the commit an artifact names', () => {
+    const board = readArm(artifact('tagged.json', multi('llm', [FOUR], { commit: 'abc123' })));
+    expect(board.provenance.commit).toBe('abc123');
+  });
+
+  it('records no commit for an artifact that never said', () => {
+    const board = readArm(artifact('untagged.json', multi('llm', [FOUR])));
+    expect(board.provenance).not.toHaveProperty('commit');
+  });
+
+  it('refuses a pair whose two rows name different commits', () => {
+    const left = readArm(artifact('p-old.json', multi('llm', [FOUR], { commit: 'aaa111' })));
+    const right = readArm(artifact('p-new.json', multi('llm-trim', [FOUR], { commit: 'bbb222' })));
+    // The message names both commits: a reader who has to re-dispatch needs to know which two.
+    expect(() => pairOf(left, right)).toThrow(/read at aaa111 and llm-trim at bbb222/);
+  });
+
+  it('pairs two rows from one commit, and two rows that did not say', () => {
+    const one = readArm(artifact('same-a.json', multi('llm', [FOUR], { commit: 'aaa111' })));
+    const two = readArm(artifact('same-b.json', multi('llm-trim', [FOUR], { commit: 'aaa111' })));
+    expect(pairOf(one, two).onlySecond + pairOf(one, two).onlyFirst).toBeGreaterThanOrEqual(0);
+    // An artifact from before the field existed is not a contradiction: refusing it would throw away
+    // every reading the registry already holds, and the honest statement about such a pair is that
+    // its code identity is asserted rather than proven.
+    const silent = readArm(artifact('silent.json', multi('llm-trim', [FOUR])));
+    expect(() => pairOf(one, silent)).not.toThrow();
+  });
+});
+
+describe('the dispatch an arm came from', () => {
+  // A registry row whose provenance is `graph-cinema-llm-retry.json` names a file that thirty
+  // dispatches uploaded under the same name. The file-level `runs` list says which dispatches the
+  // *document* was built from and cannot say which one bought this row, which is exactly the question
+  // a reader asks when a number moves: was it the corpus, the code, or a second reading of the same
+  // thing. Spelling the run beside the artifact is the cheapest way to make the row answer it.
+
+  it('reads the run an artifact is spelled with', () => {
+    expect(parseBoardArgs(['--artifact', 'a.json@48038118437']).artifacts).toEqual([
+      { path: 'a.json', run: '48038118437' },
+    ]);
+  });
+
+  it('leaves the run off a row whose artifact was not spelled with one', () => {
+    // Every registry written before this flag exists reads back the same, and a row that cannot name
+    // its dispatch says so by saying nothing rather than by carrying a guess.
+    expect(parseBoardArgs(['--artifact', 'a.json']).artifacts).toEqual([{ path: 'a.json' }]);
+  });
+
+  it('refuses an `@` with no id behind it, because half a provenance is not one', () => {
+    expect(() => parseBoardArgs(['--artifact', 'a.json@'])).toThrow(/run id/);
+  });
+
+  it('writes the run into the arm row, so the number can be traced to what bought it', async () => {
+    const path = artifact('traced.json', multi('llm', [FOUR]));
+    const out = join(dir(), 'traced-metrics.json');
+    const code = await main(['--artifact', `${path}@48038118437`, '--write', out], () => {});
+    expect(code).toBe(0);
+    const written = JSON.parse(readFileSync(out, 'utf8')) as {
+      boards: { arms: { name: string; provenance: { artifact: string; run?: string } }[] }[];
+    };
+    const row = written.boards[0]?.arms[0];
+    expect(row?.provenance.run).toBe('48038118437');
+    // The artifact's own name stays what the workflow uploaded, not the path on this machine: a
+    // reader has to be able to find the file in the run, and a temp directory cannot be found.
+    expect(row?.provenance.artifact).toBe('traced.json');
+  });
+
+  it('writes no run into a row that was given none', async () => {
+    const path = artifact('untraced.json', multi('llm', [FOUR]));
+    const out = join(dir(), 'untraced-metrics.json');
+    expect(await main(['--artifact', path, '--write', out], () => {})).toBe(0);
+    const written = JSON.parse(readFileSync(out, 'utf8')) as {
+      boards: { arms: { provenance: Record<string, string> }[] }[];
+    };
+    expect(written.boards[0]?.arms[0]?.provenance).not.toHaveProperty('run');
+  });
+});
+
 describe('the command line', () => {
   it('reads every flag it documents and refuses one it does not', () => {
     const parsed = parseBoardArgs(['--artifact', 'a.json', '--artifact', 'b.json', '--run', '42', '--write', 'out.json', '--cases']);
-    expect(parsed.artifacts).toEqual(['a.json', 'b.json']);
+    expect(parsed.artifacts).toEqual([{ path: 'a.json' }, { path: 'b.json' }]);
     expect(parsed.runs).toEqual(['42']);
     expect(parsed.write).toBe('out.json');
     expect(parsed.cases).toBe(true);

@@ -553,6 +553,16 @@ export interface ArmSamples {
   readonly arm: GraphBenchArm;
   readonly suite: GraphBenchSuite;
   readonly model?: string;
+  /**
+   * The commit the runner was built from, when the environment names one.
+   *
+   * A reading is a triple of corpus, model and code, and the third coordinate was missing for the
+   * whole life of this file. That is not a cosmetic gap: a prompt repair landed between two runs of
+   * the same arm, the registry kept both, and the pair drawn across them read as a lever. Present
+   * only when `GITHUB_SHA` (or the caller's `env`) names a commit, because an empty string would be
+   * a value a reader could mistake for one.
+   */
+  readonly commit?: string;
   /** At least one sample: a reading with no run behind it is not a reading. */
   readonly readings: readonly [ArmReading, ...ArmReading[]];
   /** Per-sample pass counts, in the order the samples were taken. Non-empty for the same reason. */
@@ -583,7 +593,15 @@ export function formatArm(reading: ArmReading): string {
 }
 
 /** Every arm, in the order they are listed to a caller: free first, then one axis at a time. */
-const ARMS: readonly GraphBenchArm[] = [
+/**
+ * Every arm the runner can be asked for.
+ *
+ * Exported because two things outside this file need the list and neither may keep its own copy: the
+ * registry test, which walks the grid of (suite, arm) cells and refuses one that is neither measured
+ * nor declared, and the workflow's own argument check. A private list meant a new arm could ship
+ * without anything noticing that no reading of it existed — which is what happened to `llm-retry`.
+ */
+export const BENCH_ARMS: readonly GraphBenchArm[] = [
   'rules',
   'rules-llm',
   'llm',
@@ -601,7 +619,7 @@ const ARMS: readonly GraphBenchArm[] = [
 
 /** Whether a word is one of the arms. The one place an `unknown` becomes an arm, so the cast is a check. */
 function isArm(value: unknown): value is GraphBenchArm {
-  return typeof value === 'string' && ARMS.includes(value as GraphBenchArm);
+  return typeof value === 'string' && BENCH_ARMS.includes(value as GraphBenchArm);
 }
 
 /**
@@ -637,7 +655,7 @@ export function parseArmArgs(
     if (arg === '--arm') {
       const value = argv[index + 1];
       if (!isArm(value)) {
-        throw new Error(`--arm takes ${ARMS.join(', ')}; got ${String(value)}`);
+        throw new Error(`--arm takes ${BENCH_ARMS.join(', ')}; got ${String(value)}`);
       }
       arm = value;
       index += 1;
@@ -733,10 +751,12 @@ export async function sampleArm(
   }
   const [head, ...rest] = readings;
   const passed: [number, ...number[]] = [head.passed, ...rest.map((reading) => reading.passed)];
+  const commit = options.env?.GITHUB_SHA;
   return {
     arm,
     suite: first.suite,
     ...(first.model === undefined ? {} : { model: first.model }),
+    ...(commit === undefined || commit === '' ? {} : { commit }),
     readings,
     passed,
     mean: passed.reduce((sum, value) => sum + value, 0) / samples,
@@ -778,7 +798,10 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   if (args.arm !== 'rules' && !args.live) {
     throw new Error(`arm ${args.arm} names a model; pass --live to spend a call`);
   }
-  const samples = await sampleArm(args.arm, { suite: args.suite, samples: args.samples });
+  // The environment goes in explicitly so the artifact can name the commit that produced it. Reading
+  // the ambient environment inside `sampleArm` instead would make the field untestable without
+  // editing the test process's own env, which is the shape of a test that passes for the wrong reason.
+  const samples = await sampleArm(args.arm, { suite: args.suite, samples: args.samples, env: process.env });
   process.stdout.write(`${formatSamples(samples)}\n`);
   if (args.out !== undefined) {
     // The parent is created, because the one place this fails is the place it matters: a clean

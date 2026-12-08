@@ -604,6 +604,18 @@ describe('sampling', () => {
     expect(formatSamples(samples)).toContain(`mean over 1 sample [${samples.passed[0] ?? 0}]`);
   });
 
+  it('names the commit it was built from, so two readings can be told apart by code and not only by endpoint', async () => {
+    // The registry mixed a pre-fix row with a post-fix one for two rounds, and the pairing of the two
+    // read as a lever (+7/−0 on the second graph). The artifact said nothing about which commit
+    // produced it, so nothing could have caught it. `GITHUB_SHA` is set by the workflow; a local run
+    // omits the field rather than filling it with a placeholder, because a row that says nothing is
+    // checkable and a row that says "local" reads like a commit.
+    const tagged = await sampleArm('rules', { env: { GITHUB_SHA: '35cf7184a1b2c3d4' } });
+    expect(tagged.commit).toBe('35cf7184a1b2c3d4');
+    expect(await sampleArm('rules', { env: {} })).not.toHaveProperty('commit');
+    expect(await sampleArm('rules', { env: { GITHUB_SHA: '' } })).not.toHaveProperty('commit');
+  });
+
   it('refuses a sample count below one instead of reading nothing', async () => {
     await expect(sampleArm('rules', { samples: 0 })).rejects.toThrow(/positive integer/);
   });

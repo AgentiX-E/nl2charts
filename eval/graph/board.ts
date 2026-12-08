@@ -74,6 +74,8 @@ interface ArtifactDocument {
   readonly arm?: unknown;
   readonly suite?: unknown;
   readonly model?: unknown;
+  /** The commit the runner was built from, written by `graph/run.ts` when the workflow sets it. */
+  readonly commit?: unknown;
   readonly cases?: unknown;
   readonly readings?: unknown;
 }
@@ -90,6 +92,8 @@ export interface ArmBoard {
   readonly suite: GraphSuite;
   readonly arm: string;
   readonly model?: string;
+  /** The commit the arm was read at, when the artifact named one. See {@link pairOf}. */
+  readonly commit?: string;
   /** How many times the corpus was read. */
   readonly samples: number;
   /** The size of the corpus. The interval is computed at this denominator, never at `samples × it`. */
@@ -207,6 +211,10 @@ export function readArm(path: string, provenance: Readonly<Record<string, string
   });
 
   const model = typeof document.model === 'string' ? document.model : undefined;
+  // The commit travels with the row for the same reason the run does: a reading is a triple of
+  // corpus, model and code, and until this field existed the registry could pair a row written
+  // before a prompt repair with one written after it and call the difference a lever.
+  const commit = typeof document.commit === 'string' && document.commit !== '' ? document.commit : undefined;
   // A bill on every sample is a price; a bill on some of them is a lower bound, and a lower bound
   // reported as a price is the error this branch exists to avoid. The fallback prices the summed
   // tokens, which is the same reading taken from the table instead of from the artifact.
@@ -222,6 +230,7 @@ export function readArm(path: string, provenance: Readonly<Record<string, string
     suite: document.suite,
     arm: document.arm,
     ...(model === undefined ? {} : { model }),
+    ...(commit === undefined ? {} : { commit }),
     samples: samples.length,
     questions,
     passes,
@@ -235,7 +244,11 @@ export function readArm(path: string, provenance: Readonly<Record<string, string
       : { cost: { total: charged, perQuestion: charged / samples.length / questions } }),
     outcomes: [...outcomes].map(([id, missed]) => ({ id, missed })),
     perSample,
-    provenance: { artifact: basename(path), ...provenance },
+    provenance: {
+      artifact: basename(path),
+      ...provenance,
+      ...(commit === undefined ? {} : { commit }),
+    },
   };
 }
 
@@ -270,6 +283,21 @@ export function pairOf(first: ArmBoard, second: ArmBoard): PairReading {
     throw new Error(
       `${first.arm} measured ${String(first.questions)} questions and ${second.arm} measured `
       + `${String(second.questions)}; a paired comparison needs the same corpus`,
+    );
+  }
+  // A pair claims the two arms differ by one thing. Two commits differ by everything landed between
+  // them, and the registry held a pair like that for two rounds: a pre-fix row for the baseline and a
+  // post-fix row for the arm, reading +7/−0 on the second graph and explained as the rewrite
+  // transferring — when half of the flip was the repair. Both rows must name a commit for the check
+  // to run; a row written before the field existed is not refused, because refusing it would discard
+  // every reading already held, and the honest statement about such a pair is that its code identity
+  // is asserted by the document rather than proven by the file.
+  const leftCommit = first.commit;
+  const rightCommit = second.commit;
+  if (leftCommit !== undefined && rightCommit !== undefined && leftCommit !== rightCommit) {
+    throw new Error(
+      `${first.arm} was read at ${leftCommit.slice(0, 8)} and ${second.arm} at ${rightCommit.slice(0, 8)}; `
+      + 'a paired comparison needs one commit, because two commits differ by more than the arm',
     );
   }
   if (first.samples !== second.samples) {
@@ -435,9 +463,24 @@ export function toMetrics(
   };
 }
 
+/** One artifact on the command line, and the dispatch it was downloaded from when a caller says. */
+export interface ArtifactArg {
+  readonly path: string;
+  /** The workflow run id, spelled `path@run` on the command line. See {@link parseBoardArgs}. */
+  readonly run?: string;
+}
+
 /** What a `--flag value` command line said. */
 export interface BoardArgs {
-  readonly artifacts: readonly string[];
+  /**
+   * The artifacts to read, each optionally carrying the dispatch that uploaded it.
+   *
+   * The run is part of the argument rather than a separate flag because a `--run` list is a property
+   * of the *file* this tool writes and not of a row: with one list and thirty dispatches, a row's
+   * provenance names a file name thirty runs all uploaded, and the reader's actual question — which
+   * run bought this number — has no answer. `path@run` puts the answer on the row.
+   */
+  readonly artifacts: readonly ArtifactArg[];
   /** The dispatches the artifacts came from. More than one, because one file can hold several. */
   readonly runs: readonly string[];
   readonly write?: string;
@@ -446,8 +489,24 @@ export interface BoardArgs {
   readonly pairs: readonly (readonly [string, string])[];
 }
 
+/**
+ * Split `path@run` into its two halves.
+ *
+ * The separator is the last `@`, so a path that happens to contain one still names its file; a
+ * trailing `@` is refused rather than read as a path with no run, because a caller who wrote the
+ * separator meant to name a dispatch and silently dropping it is how a row ends up with no
+ * provenance in a file that claims to have one.
+ */
+function artifactArg(value: string): ArtifactArg {
+  const at = value.lastIndexOf('@');
+  if (at === -1) return { path: value };
+  const run = value.slice(at + 1);
+  if (run === '') throw new Error(`--artifact ${value} has an @ with no run id behind it`);
+  return { path: value.slice(0, at), run };
+}
+
 export function parseBoardArgs(argv: readonly string[]): BoardArgs {
-  const artifacts: string[] = [];
+  const artifacts: ArtifactArg[] = [];
   const runs: string[] = [];
   let write: string | undefined;
   let cases = false;
@@ -472,7 +531,7 @@ export function parseBoardArgs(argv: readonly string[]): BoardArgs {
     if (flag === '--artifact' || flag === '--run' || flag === '--write') {
       const value = argv[index + 1];
       if (value === undefined) throw new Error(`${flag} takes ${flag === '--run' ? 'an id' : 'a path'}`);
-      if (flag === '--artifact') artifacts.push(value);
+      if (flag === '--artifact') artifacts.push(artifactArg(value));
       else if (flag === '--run') runs.push(value);
       else write = value;
       index += 1;
@@ -508,7 +567,7 @@ export async function main(argv: readonly string[] = [], log: (line: string) => 
   const boards: ArmBoard[] = [];
   for (const path of parsed.artifacts) {
     try {
-      boards.push(readArm(path));
+      boards.push(readArm(path.path, path.run === undefined ? {} : { run: path.run }));
     } catch (error) {
       log(`graph board: ${messageOf(error)}`);
       return 1;
