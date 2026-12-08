@@ -14,7 +14,7 @@ pnpm bench:coverage   # which leaderboards this repository can put a number on
 pnpm bench:bird:ves   # BIRD's R-VES, which needs timings rather than only verdicts
 ```
 
-Which leaderboards that adds up to is not a paragraph: nine rows live in `eval/benchmarks.ts`, each
+Which leaderboards that adds up to is not a paragraph: eleven rows live in `eval/benchmarks.ts`, each
 with the corpus, the metric it is ranked by, and either a citation a machine resolves or a reason
 there is no number. `pnpm bench:coverage` prints them and refuses a row that claims a reading the
 repository cannot resolve. See *Which leaderboards this repository is on* at the end of this file.
@@ -23361,3 +23361,106 @@ measured; neither closes the 5.49pp gap to the competitor's lower bound at this 
 residual is generation/demonstrations/backbone, stated as a negative with its artifact — not an
 unread mechanism and not a SOTA claim. No leaderboard number moved. Cost of this arm: 8.29 calls ×
 346, within the authorised envelope. The competitor was not re-dispatched (rule 15).
+
+## The two graph fields, which this file did not name for two rounds
+
+`eval/benchmarks.ts` typed its rows as `'text2sql' | 'text2viz'`. That union is not a label — it is
+the set of fields the coverage table can *report*, so the two products this repository ships as
+`ask_cypher` and `ask_sparql` had no row, and a reader of the table could not tell whether they were
+unmeasured or absent. They were neither: both have been measured since round 284, and their numbers
+lived in `docs/USAGE.md` §9 and in `CHANGELOG.md`, never in the table that exists to answer
+"which leaderboards is this on".
+
+The rows are filed as `instrumented` rather than `measured`, and the reason is the denominator:
+a rate is a claim about a set of questions, and neither of this repository's graph corpora is the
+leaderboard's set. Both are twenty questions — the Cypher one is Kuzu's human-annotated LDBC set
+adapted only in spelling, the SPARQL one is written in QALD's idiom over the fixture this repository
+carries — so the numbers below are honest and they are not rows on a published leaderboard.
+
+### What the shipped path reads
+
+`pnpm bench:graph:board` reads the artifacts a dispatch already uploaded and prints each arm with the
+interval its rate supports; `eval/graph/metrics.json` is that output, written by the tool from the
+artifacts of runs `47736168126`, `47718834295` and `47755593736` rather than typed here.
+
+| language · arm | pass (per sample) | rate | 95% CI | prompt+completion | ¥/question |
+|---|---|---|---|---|---|
+| cypher · `rules` | 0, —, — | 0.0% | [0.0, 16.1] | — | ¥0 |
+| cypher · `rules-llm` | 7, 7, 7 | 35.0% | [18.1, 56.7] | 19,818+2,485 | ¥0.00099 |
+| cypher · `llm` (rewrites off) | 16, 17, 17 | 83.3% | [62.1, 93.9] | 39,741+4,927 | ¥0.00198 |
+| **cypher · `llm-trim` (ships)** | **20, 20, 20** | **100%** | **[83.9, 100]** | 39,741+4,894 | **¥0.00198** |
+| sparql · `rules` | 1, —, — | 5.0% | [0.9, 23.6] | — | ¥0 |
+| sparql · `rules-llm` | 14, —, — | 70.0% | [48.1, 85.5] | 17,248+750 | ¥0.00203 |
+| sparql · `llm` (full schema) | 20, —, — | 100% | [83.9, 100] | 26,532+1,177 | ¥0.00312 |
+| **sparql · `llm-pruned` (ships)** | **20, —, —** | **100%** | **[83.9, 100]** | 7,727+1,175 | **¥0.00124** |
+
+Three things in that table are the reason it exists:
+
+1. **The rows a reader finds first are the ablations, and nothing in them says so.** `docs/USAGE.md`
+   §9.7 reports `llm` at 16.67 and §9.8 reports the three prompt sentences at 15.67, 13.67 and
+   15.67; the default that ships repairs contradictory arrows and drops identifiers the question did
+   not ask for, and §9.9 is where that arm — 20/20 — is reported. Read from the top, the earlier
+   tables are the system without its rewrites, which is the right thing to measure and the wrong
+   thing to quote as the product. A leaderboard row that carried the ablation would be describing a
+   system nobody can install, so this table carries the shipped arm and names the ablation beside
+   it.
+2. **The interval is computed over questions, not over samples.** 16.67 against 15.67 is one
+   question on a board whose 95% interval is thirty-two points wide; three samples of the same
+   twenty questions narrow nothing, because a repeat of one corpus is a different axis. Any future
+   claim that two graph arms differ has to clear that width, and the printed interval is where the
+   reader can see it.
+3. **SPARQL's pruning is a 2.5x saving with no measurable loss.** 7,727 prompt tokens against
+   26,532, both at 20/20. The saving is a fact about bytes and is exact; the equality is one sample
+   and is not, which is why the default moved on the byte count plus a same-score reading rather
+   than on a score difference.
+
+### The two rewrites, priced one at a time on paired questions
+
+The factorial is complete on the Cypher corpus, and `--pair` compares the arms question by question
+rather than through two marginal intervals — which is the only way these differences can be read,
+because the intervals overlap:
+
+| pair | per sample | pooled | exact McNemar |
+|---|---|---|---|
+| `llm` → `llm-repair` (arrows) | +3/−0, +2/−0, +2/−0 | **+7/−0** | p = 0.016 |
+| `llm-repair` → `llm-trim` (columns) | +1/−0, +1/−0, +1/−0 | **+3/−0** | p = 0.25 |
+| `llm` → `llm-trim` (both) | +4/−0, +3/−0, +3/−0 | **+10/−0** | p = 0.002 |
+| `sparql:llm` → `llm-pruned` | +0/−0 | **+0/−0** | p = 1.00 |
+
+`+` counts questions the second arm won and `−` the first. Three things to read off it:
+
+- **No question moved the wrong way, in any of the four pairs.** Ten flips, all toward the shipped
+  arm, across three reads of the same twenty questions. That is what a deterministic rewrite looks
+  like: the prompt bytes are identical and only the executed statement changed.
+- **The pooled p is optimistic and is labelled so.** Three reads of one corpus are correlated
+  observations, not sixty independent questions; the per-sample triples are what a reader should
+  believe, and they never clear 0.05 on their own at n=20. The mechanical argument is the primary
+  evidence and the test is the corroboration.
+- **The SPARQL pruning moved nothing at all** — +0/−0 on twenty questions — while costing 7,727
+  prompt tokens against 26,532. A pair of zeros is the right shape for a change that is about the
+  bill and not about the answer.
+
+### Why neither number is a leaderboard row
+
+| field | the field's board | published SOTA | this repository |
+|---|---|---|---|
+| Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | no number; 20/20 [83.9, 100] on its own twenty questions |
+| Text2SPARQL | Spider4SPARQL, test 1,034 | SCHEMAFORGE **64.18 EA** (paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | no number; 20/20 [83.9, 100] on its own twenty questions |
+
+Both leaderboards execute queries against a knowledge graph this repository does not carry —
+CypherBench ships eleven graph archives, Spider4SPARQL is bound to an SQL-translated triplestore — so
+executing their golds means loading their stores first. That is the work item, not a prompt change:
+`eval/graph/run.ts` already measures execution agreement, which is exactly what both boards score,
+so what is missing is the corpus and the loader. A hundred stratified questions from each is ¥6–10
+per dispatch at `deepseek-chat` prices.
+
+Two observations worth carrying into that work, both from the leaderboards' own papers:
+
+- CypherBench names the two failure modes this repository already rewrites as sources of zero EX —
+  "returning node objects instead of entity names, or including an extra column that was not
+  requested by the question" — and adds PSJS precisely to separate the `MATCH` clause from the
+  projection. The column rule in `packages/ai/src/graph-columns.ts` is that failure mode, fixed
+  mechanically rather than asked for in a prompt.
+- Spider4SPARQL's own numbers are the argument against reading "a prompt-only system" as "no
+  number": GPT-3.5 reads 8% zero-shot and 45% at ten shots on the same 1,034 questions, and the
+  fine-tuned 148M valueNet4SPARQL reads 42%. A prompt arm at that scale is not noise.

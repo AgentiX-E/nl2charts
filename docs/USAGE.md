@@ -790,6 +790,59 @@ they are what the `llm` and `llm-repair` arms run.
 A schema that does not declare an identifier has nothing trimmed: `CypherEngineOptions.identifierProperty`
 is what says which column addresses a row, and a loaded graph has no primary key to infer it from.
 
+### 9.10 The board, as an instrument
+
+The numbers above are means over samples, and a mean without its interval is a claim without its
+resolution. `pnpm bench:graph:board` reads the artifacts a dispatch already uploaded — no model is
+called, nothing is re-run — and prints each arm with the interval its rate supports, its per-category
+census, and the price of one question:
+
+```
+pnpm bench:graph:board --artifact eval/out/graph-cypher-llm-trim.json --cases
+cypher · llm-trim  3 samples · 20/20 (100.0%) [95% CI 83.9%–100.0%]
+  · aggregation 5/5, boolean 5/5, exact 5/5, multi-hop 5/5 · ¥0.040/sample, ¥0.0020/question
+```
+
+Three choices in that line are deliberate:
+
+- **The interval is computed over questions**, not over `samples × questions`. Three readings of the
+  same twenty questions measure the endpoint's stability; they do not buy precision about the
+  corpus, and an interval at `n = 60` would be a claim that a third reading of one board says
+  something about other boards. On this corpus the width is the headline: `llm` reads 16.67
+  [62.1, 93.9] and `llm-trim` 20/20 [83.9, 100], so the two overlap and the difference is
+  established mechanically — the queries are byte-identical except for the rewrites — rather than
+  statistically.
+- **A category's denominator counts a question once**, however many samples were read. A census
+  whose parts do not add to the board's is how a rate on twenty becomes a rate on seventeen.
+- **`--cases` splits a miss every sample made from one that only some did.** The first is a defect in
+  a rule; the second is an endpoint's coin flip, and pooling them is quoting a rate nobody can act
+  on.
+
+**A pair is a different question from a rate, and it is the one that settles an arm.**
+`--pair cypher:llm,llm-trim` reads both artifacts and compares them question by question; an arm name
+that two suites share must be written `suite:arm`, because both corpora have an arm called `llm` and
+a bare name would silently pick the first board:
+
+```
+pnpm bench:graph:board --artifact eval/out/graph-cypher-llm.json \
+  --artifact eval/out/graph-cypher-llm-trim.json --pair cypher:llm,llm-trim
+pair cypher:llm → llm-trim  +4/−0 (p=0.125), +3/−0 (p=0.250), +3/−0 (p=0.250)
+  · pooled +10/−0 over 3 reads of the same 20 questions (p=0.002, correlated)
+```
+
+The pooled p is labelled correlated on purpose. Three reads of one corpus are not sixty independent
+questions, so the pooled figure is optimistic; what it is not is a guess — every flip is counted
+question by question, and in this pair no question moved away from the shipped arm in any read.
+
+`--write eval/graph/metrics.json` is what the registry resolves: `bench:coverage` prints the two
+graph rows, and the number they resolve against was written by this tool from the artifacts rather
+than typed into a document.
+
+**A board at 100% cannot rank.** Both graph boards read 20/20 on the shipped path, which means every
+further rule change is unfalsifiable on them — the next measurement has to come from a corpus with
+questions this product gets wrong. That is why the registry files both fields as `instrumented`
+against CypherBench and Spider4SPARQL rather than as `measured` against their own twenty questions.
+
 ## 10. Presenting charts in a host
 
 `@agentix-e/nl2charts-openui` is optional. It draws nothing: it translates the frozen port into

@@ -32,7 +32,16 @@
 import { readFileSync } from 'node:fs';
 import { isEntry } from './entry.js';
 
-export type Domain = 'text2sql' | 'text2viz';
+/**
+ * The four fields the plan commits to, in the order a reader meets them.
+ *
+ * `text2cypher` and `text2sparql` were missing from this union for two rounds while the products
+ * themselves shipped — the type said the project had two fields because the *registry* had two, and
+ * a coverage table that cannot name a field cannot report it as uncovered. The order is also the
+ * print order, which is why it is a value and not four string literals in a loop.
+ */
+export const DOMAINS = ['text2sql', 'text2viz', 'text2cypher', 'text2sparql'] as const;
+export type Domain = (typeof DOMAINS)[number];
 export type Status = 'measured' | 'partial' | 'instrumented' | 'absent';
 
 /** A number in this repository, and what kind of number it is. */
@@ -511,6 +520,86 @@ export const BENCHMARKS: readonly Benchmark[] = [
       + 'deepseek-chat prices (3–6k prompt, 300–800 completion tokens, no judge model); the score '
       + 'itself is still computed on their server. This is an engineering gap, not a money gap.',
   },
+  {
+    id: 'cypherbench',
+    domain: 'text2cypher',
+    name: 'CypherBench (execution accuracy on the released test set)',
+    source: 'https://aclanthology.org/2025.acl-long.438/ (ACL 2025)',
+    corpus: '7,000 questions over eleven modern knowledge graphs; the released test set is 2,348 '
+      + 'questions over seven of them',
+    metrics: ['EX', 'PSJS'],
+    status: 'instrumented',
+    rival: {
+      system: 'CypherGuard',
+      score: 88.50,
+      metric: 'EX',
+      split: 'test (2,348, seven graphs)',
+      conditions: 'gpt-5.4-mini, zero-shot plan plus database-grounded correction; no training',
+      model: 'gpt-5.4-mini + correction stage (training-free)',
+      availability: 'paper-only',
+      evidence: 'https://arxiv.org/html/2610.41755',
+      checkedAt: '2026-12-08',
+      note: 'Table 5 of arXiv:2610.41755 reports 88.50 overall against a 63.42 zero-shot baseline on '
+        + 'the same 2,348 questions, and lists the published references on that split: CypherSmith '
+        + '74.80 (data-augmentation fine-tuned), Cypher-RI 69.59 (7B, RL-trained), claude-3.5-sonnet '
+        + '61.58, gpt-4o 60.18, qwen2.5-72b 41.87 and gpt-4o-mini 31.43, all zero-shot. The '
+        + 'training-free ceiling is therefore 60.18 zero-shot before correction and 88.50 with one — '
+        + 'and the correction stage is the same lever this repository already ships as two structural '
+        + 'rewrites, which is why the row is filed as instrumented rather than absent.',
+    },
+    gap:
+      'No CypherBench number, and the instrument that would produce one already exists. '
+      + '`eval/graph/run.ts` measures execution agreement — the generated query and the human query '
+      + 'are run on the same store and their results compared, which is CypherBench\'s EX and not a '
+      + 'string similarity — and `eval/graph/board.ts` turns an artifact into a rate with its 95% '
+      + 'Wilson interval (`eval/graph/metrics.json`, runs 47736168126 / 47718834295 / 47755593736). '
+      + 'On the twenty-question board it carries, the shipped path (`llm` + arrow repair + projection '
+      + 'trim) reads **20/20, 95% CI [83.9, 100], at ¥0.0020 per question** across three samples, '
+      + 'and the ablation that turns the rewrites off reads 16.67 [62.1, 93.9] — a two-question '
+      + 'difference on a board whose interval is thirty-two points wide. What is missing is the '
+      + 'corpus, not the device: the twenty questions are Kuzu\'s human-annotated LDBC set adapted in '
+      + 'spelling only, so the number is honest but it is not a row on the leaderboard\'s 2,348 '
+      + 'questions — and a board that is saturated at 100% cannot rank anything. Wiring a stratified '
+      + 'subset of the released test set (100 questions, seven graphs) needs the graph archive, a '
+      + 'Kuzu-or-equivalent loader for each schema, and one dispatch: ¥6–10 at deepseek-chat prices.',
+  },
+  {
+    id: 'spider4sparql',
+    domain: 'text2sparql',
+    name: 'Spider4SPARQL (execution accuracy)',
+    source: 'https://arxiv.org/abs/2309.16248',
+    corpus: '9,693 questions over SQL-to-SPARQL-translated relational databases; test split 1,034',
+    metrics: ['EA'],
+    status: 'instrumented',
+    rival: {
+      system: 'SCHEMAFORGE',
+      score: 64.18,
+      metric: 'EA',
+      split: 'test (1,034)',
+      conditions: 'counterfactual schema validation over a heterogeneous KG; no fine-tuning of the benchmark',
+      model: 'not stated in the abstract of arXiv:2508.01815 (agentic, schema-realisation stage)',
+      availability: 'paper-only',
+      evidence: 'https://www.arxiv.org/pdf/2508.01815',
+      checkedAt: '2026-12-08',
+      note: 'Table 3 of arXiv:2508.01815 gives 64.18 ± 1.29 EA for SCHEMAFORGE, against AutoGen '
+        + '54.86 ± 1.73, ReAct 50.27 ± 1.94, CoT-Planner 46.38 ± 1.76, a vanilla LLM 38.91 ± 1.51 '
+        + 'and fine-tuned ValueNet4SPARQL 42.36 ± 1.18. The benchmark paper itself (arXiv:2309.16248) '
+        + 'reports 27 / 41 / 42 for T5-Small / ValueNet4SPARQL / T5-Base fine-tuned and 8% zero-shot '
+        + 'for GPT-3.5, 45% at ten shots — the numbers that make "no number" the wrong reading of a '
+        + 'prompt-only system on this task.',
+    },
+    gap:
+      'No Spider4SPARQL number. The device exists and reads its own corpus: `eval/graph/run.ts '
+      + '--suite sparql` executes the generated query and the human query on one store and compares '
+      + 'results, and the shipped path (pruned schema, 7,727 fewer prompt tokens) reads **20/20, 95% '
+      + 'CI [83.9, 100], at ¥0.0012 per question** — while the same corpus with the full schema '
+      + 'reads 20/20 at ¥0.0031, so the pruning is a 2.5x saving with no measurable loss rather than '
+      + 'a trade. Neither number is a Spider4SPARQL row: QALD-9 and Spider4SPARQL golds are bound to '
+      + 'a knowledge graph this repository does not carry (DBpedia, and the SQL-translated '
+      + 'databases), so executing them means standing up the endpoint or the triplestore first. That '
+      + 'is the work item: load the released test triplestore, score 100 stratified questions, and '
+      + 'report EA with the interval. ¥6–10 at deepseek-chat prices, one dispatch.',
+  },
 ];
 
 /** The leaderboards the plan commits to. A row removed from `BENCHMARKS` fails the gate. */
@@ -524,6 +613,8 @@ export const REQUIRED: readonly string[] = [
   'text2vis-render',
   'nvbench2',
   'viscodebench',
+  'cypherbench',
+  'spider4sparql',
 ];
 
 /**
@@ -816,7 +907,7 @@ function qualifier(reading: Reading): string {
 /** The table, as the lines a workflow log prints and a document quotes. */
 export function describeCoverage(rows: readonly Benchmark[], read: Reader): string[] {
   const lines: string[] = [];
-  for (const domain of ['text2sql', 'text2viz'] as const) {
+  for (const domain of DOMAINS) {
     for (const row of rows.filter((entry) => entry.domain === domain)) {
       const reading = row.reading;
       const value = reading === undefined ? undefined : resolveReading(reading, read);

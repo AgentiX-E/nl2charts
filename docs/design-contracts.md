@@ -579,6 +579,45 @@ The last row is the price of the constant: six dev questions and twelve test one
 `bar`→`arc`, in exchange for a pie of up to eighteen slices. The cap stays, and the number it costs is
 now printed beside it instead of being argued from a different population.
 
+## The four fields, and the three ways a table can lie about one
+
+`eval/benchmarks.ts` typed its rows as `'text2sql' | 'text2viz'`. That union is the set of fields the
+coverage table can report, and for two rounds the two graph products — `ask_cypher`, `ask_sparql`,
+both shipped behind MCP — had no row in it. The failure is worth naming precisely, because it is not
+"a row was forgotten":
+
+> **A field the type cannot name is a field the table cannot report as uncovered.**
+
+The table's own checker asks "is every required row present" and "does every row resolve its number",
+and both questions are unanswerable for a field that is not in the union: there is no required id to
+miss and no row to fail. The gate was green throughout. `DOMAINS` is now a value, the union is
+derived from it, and the print loop reads it, so adding a fifth field is one edit in a place the
+compiler can point at.
+
+Two further rules came out of writing those two rows, and both are about what a graph number is:
+
+**An ablation is not a product number.** The graph arms are a factorial: `llm` turns the structural
+rewrites off, `llm-repair` adds the arrow repair, `llm-trim` adds the projection trim, and the last
+of those is what ships. Reporting `llm` at 16.67 as "the Cypher number" describes a system nobody
+can install; reporting `llm-trim` at 20/20 without saying it is the shipped default hides that the
+three arms differ by two deterministic rewrites and not by a prompt. A registry row carries the arm
+that ships, and the ablation is named beside it.
+
+**A rate and a pair answer different questions.** Two marginal intervals on twenty questions overlap
+even when one arm is strictly better, because each is a statement about that arm against all possible
+corpora. Two arms read the same twenty questions have a paired comparison instead — the flips are
+counted question by question — and that is the test `--pair` runs, with `compareArms` and
+`mcnemarExact` from `devkit` rather than a second implementation of either. The pooled p is printed
+with the word *correlated*, because three reads of one corpus are three correlated observations and
+not sixty independent ones.
+
+**A board at 100% cannot rank.** Both graph corpora now read 20/20 on the shipped path
+([83.9, 100] each, twenty questions). A saturated board does not say the system is done — it says the
+board has stopped being able to distinguish anything, and every further rule change measured on it
+is unfalsifiable. So the two registry rows are filed `instrumented` against the fields' own boards
+(CypherBench, 2,348 test questions; Spider4SPARQL, 1,034) rather than `measured` against twenty
+questions that everything passes, and the gap field says what loading those stores would cost.
+
 ## Current status and gap
 
 Measured in this repository: nine packages; graph query shipped as subpaths of

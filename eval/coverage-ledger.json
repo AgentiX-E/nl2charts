@@ -7,7 +7,7 @@
     "lines": 99.63,
     "statements": 99.63,
     "functions": 100,
-    "branches": 98.42
+    "branches": 98.43
   },
   "files": {
     "eval/ablate.ts": {
@@ -689,6 +689,12 @@
       "branches": 100
     },
     "eval/fixtures/semantic-model.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/graph/board.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,

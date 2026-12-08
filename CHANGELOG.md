@@ -6,6 +6,64 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 307) — the two graph fields enter the coverage table, and their boards are read with an interval
+
+`eval/benchmarks.ts` typed its rows as `'text2sql' | 'text2viz'`. That union is the set of fields the
+coverage table can report, so `ask_cypher` and `ask_sparql` — both shipped — had no row, and a reader
+of `pnpm bench:coverage` could not tell whether they were unmeasured or absent. They were neither:
+both have been measured since round 284 and their numbers lived in `docs/USAGE.md` §9 and in this
+file. `DOMAINS` is now a value, the union is derived from it, and the print loop reads it, so the
+table names four fields and the ledger says 8 of 11 leaderboards carry a number.
+
+The two new rows are filed `instrumented`, not `measured`, and the reason is the denominator:
+CypherBench's test set is 2,348 questions and Spider4SPARQL's is 1,034; this repository's graph
+corpora are twenty questions each. A rate is a claim about a set of questions, so 20/20 on twenty
+questions is honest and is not a row on either leaderboard.
+
+`eval/graph/board.ts` (`pnpm bench:graph:board`) is what makes those numbers readable. It takes the
+artifacts a dispatch already uploaded — no model is called, nothing is re-run — and prints each arm
+with its rate, the 95% Wilson interval over *questions*, its per-category census, the price of one
+question, and, with `--cases`, the misses split into "every sample missed it" and "one sample did".
+`eval/graph/metrics.json` is its output for runs `47736168126`, `47718834295` and `47755593736`,
+written by the tool rather than typed:
+
+| language · arm | rate | 95% CI | ¥/question |
+|---|---|---|---|
+| cypher · `llm` (rewrites off) | 16.67/20 (83.3%) | [62.1, 93.9] | ¥0.00198 |
+| **cypher · `llm-trim` (ships)** | **20/20 (100%)** | **[83.9, 100]** | **¥0.00198** |
+| sparql · `llm` (full schema) | 20/20 (100%) | [83.9, 100] | ¥0.00312 |
+| **sparql · `llm-pruned` (ships)** | **20/20 (100%)** | **[83.9, 100]** | **¥0.00124** |
+
+Three findings, each one a correction rather than a celebration:
+
+1. **The two rewrites are priced on paired questions, not on overlapping intervals.** `--pair`
+   compares two arms question by question: `llm` → `llm-repair` is **+7/−0 pooled** (p = 0.016),
+   `llm-repair` → `llm-trim` **+3/−0** (p = 0.25) and `llm` → `llm-trim` **+10/−0** (p = 0.002), with
+   no question moving the wrong way in any of the three reads. `sparql:llm` → `llm-pruned` is
+   **+0/−0** (p = 1.00) at 2.5x fewer prompt tokens, which is the shape a saving should have when the
+   answers do not change. The pooled p is labelled *correlated*: three reads of one corpus are not
+   sixty independent questions, so the per-sample triples are the conservative reading.
+2. **The interval is 32 points wide where the documents argue over one question.** `llm` at 16.67
+   against `llm-stated` at 15.67 is a single question on a board whose 95% interval is [62.1, 93.9];
+   the gain those arms were testing is established mechanically — byte-identical prompts, one
+   deterministic rewrite — and not statistically. The intervals now print beside the rates.
+3. **Both boards are saturated at 100%.** A board every arm passes cannot rank anything, so the next
+   measurement has to come from a corpus with questions this product gets wrong. That is what the
+   `instrumented` status says, and the gap fields price the wiring: ¥6–10 per dispatch, a loader for
+   each store, and one stratified hundred-question subset.
+4. **SPARQL's pruning is a 2.5x saving with no measurable loss**: 7,727 prompt tokens against 26,532,
+   both at 20/20. The token saving is exact; the equality is one sample, and the default moved on the
+   byte count plus a same-score reading rather than on a score difference.
+
+The rivals those rows now carry are the fields' published SOTA: CypherGuard **88.50 EX** on
+CypherBench's 2,348 questions (gpt-5.4-mini plus database-grounded correction, training-free; 60.18
+for gpt-4o zero-shot; 74.80 CypherSmith trained) and SCHEMAFORGE **64.18 EA** on Spider4SPARQL's
+1,034 (AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned, GPT-3.5 8% zero-shot at 45% with
+ten shots). Both leaderboards' matrices are the two failure modes this repository already rewrites —
+CypherBench names "an extra column that was not requested" as a source of zero EX and adds PSJS to
+separate the `MATCH` clause from the projection, which is the column rule in
+`packages/ai/src/graph-columns.ts`.
+
 ### Fixed (round 306) — a reader who said "scatter points" was answered with a bar
 
 The explicit cue table reads a named mark out of a sentence — `pie chart`, `line chart`, `scatter

@@ -171,6 +171,25 @@ jobs:
         if: (inputs.arm == 'llm-pruned' || inputs.arm == 'all') && inputs.suite == 'sparql'
         run: pnpm tsx eval/graph/run.ts --suite sparql --arm llm-pruned --live --samples ${{ inputs.samples }} --out eval/out/graph-sparql-llm-pruned.json
 
+      # The reading of the readings: every artifact this dispatch produced, in one table, with the
+      # interval each rate supports and the price of one question. It runs after the arms rather than
+      # inside them because the arms are compared to each other, and a per-arm print is a table with
+      # one row. `--cases` splits a miss every sample made from one a sample made, which is the only
+      # distinction that tells a rule defect from an endpoint's coin flip.
+      - name: the board's reading
+        if: always()
+        run: |
+          args=()
+          for file in eval/out/graph-*.json; do
+            [ -e "$file" ] || continue
+            args+=(--artifact "$file")
+          done
+          if [ ${#args[@]} -eq 0 ]; then
+            echo "no artifact was produced; nothing to read"
+            exit 0
+          fi
+          pnpm bench:graph:board --cases --run "${{ github.run_id }}" --write eval/out/graph-board.json "${args[@]}"
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

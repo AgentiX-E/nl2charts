@@ -230,7 +230,12 @@ describe('the gate', () => {
     expect(exit).toBe(0);
     expect(lines.some((line) => line.includes('text2sql bird-dev: measured, EX = 65.93'))).toBe(true);
     expect(lines.some((line) => line.includes('text2viz text2vis: measured, top-1 = 664'))).toBe(true);
-    expect(lines.at(-1)).toContain('8 of 9 leaderboards carry a number');
+    // The two graph fields print a dash and a status, which is the whole point of the rows: before
+    // them the table could not say "cypher" at all, and a field the table cannot name is a field
+    // whose absence nobody reads as a gap.
+    expect(lines.some((line) => line.includes('text2cypher cypherbench: instrumented, EX/PSJS = —'))).toBe(true);
+    expect(lines.some((line) => line.includes('text2sparql spider4sparql: instrumented, EA = —'))).toBe(true);
+    expect(lines.at(-1)).toContain('8 of 11 leaderboards carry a number');
   });
 
   it('names the failing row and exits non-zero', async () => {
@@ -253,6 +258,9 @@ describe('the table it prints', () => {
     const lines = describeCoverage(BENCHMARKS, reader(TREE));
     const domains = lines.map((line) => line.split(' ')[1]);
     expect(domains.indexOf('text2viz')).toBeGreaterThan(domains.lastIndexOf('text2sql'));
+    // Four fields, printed in the order the plan lists them: the graph pair after the chart pair.
+    expect(domains.indexOf('text2cypher')).toBeGreaterThan(domains.lastIndexOf('text2viz'));
+    expect(domains.indexOf('text2sparql')).toBeGreaterThan(domains.lastIndexOf('text2cypher'));
   });
 
   it('prints a dash where there is no number, never a zero', () => {
@@ -325,12 +333,14 @@ describe('the defaults the workflow relies on', () => {
     expect(lines).toEqual([]);
     const code = await entryCoverage(fileURLToPath(moduleUrl), moduleUrl, (line) => lines.push(line), []);
     expect(code).toBe(0);
-    expect(lines.at(-1)).toContain('8 of 9 leaderboards carry a number');
+    expect(lines.at(-1)).toContain('8 of 11 leaderboards carry a number');
   });
 });
 
 describe('the rival column', () => {
-  const TODAY = '2026-11-27';
+  // Frozen at the day the manifest was last extended: a rival read after this date is a rival the
+  // test cannot vouch for, which is the assertion the real gate makes with the actual clock.
+  const TODAY = '2026-12-08';
   const example = (patch: Partial<Rival> = {}): Rival => ({
     system: 'Example-SQL',
     score: 70,
@@ -408,7 +418,7 @@ describe('the rival column', () => {
     expect(only(rivalProblems(manifest('spider-dev', { note: '' }), TODAY))).toContain('no note');
     expect(only(rivalProblems(manifest('spider-dev', { evidence: 'not a url' }), TODAY))).toContain('evidence');
     expect(only(rivalProblems(manifest('spider-dev', { checkedAt: 'yesterday' }), TODAY))).toContain('checkedAt');
-    expect(only(rivalProblems(manifest('spider-dev', { checkedAt: '2026-12-01' }), TODAY))).toContain('after');
+    expect(only(rivalProblems(manifest('spider-dev', { checkedAt: '2026-12-20' }), TODAY))).toContain('after');
   });
 
   it('refuses a Spider dev entry that quotes the DAIL-SQL test EM', () => {

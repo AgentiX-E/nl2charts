@@ -1,0 +1,718 @@
+{
+  "instrument": "eval/graph/board.ts",
+  "runs": [
+    "47736168126",
+    "47718834295",
+    "47755581661",
+    "47755593736"
+  ],
+  "pairs": [
+    {
+      "first": "llm",
+      "second": "llm-repair",
+      "perSample": [
+        {
+          "onlyFirst": 0,
+          "onlySecond": 3,
+          "p": 0.25
+        },
+        {
+          "onlyFirst": 0,
+          "onlySecond": 2,
+          "p": 0.5
+        },
+        {
+          "onlyFirst": 0,
+          "onlySecond": 2,
+          "p": 0.5
+        }
+      ],
+      "pooled": {
+        "onlyFirst": 0,
+        "onlySecond": 7,
+        "p": 0.015625
+      }
+    },
+    {
+      "first": "llm-repair",
+      "second": "llm-trim",
+      "perSample": [
+        {
+          "onlyFirst": 0,
+          "onlySecond": 1,
+          "p": 1
+        },
+        {
+          "onlyFirst": 0,
+          "onlySecond": 1,
+          "p": 1
+        },
+        {
+          "onlyFirst": 0,
+          "onlySecond": 1,
+          "p": 1
+        }
+      ],
+      "pooled": {
+        "onlyFirst": 0,
+        "onlySecond": 3,
+        "p": 0.25
+      }
+    },
+    {
+      "first": "llm",
+      "second": "llm-trim",
+      "perSample": [
+        {
+          "onlyFirst": 0,
+          "onlySecond": 4,
+          "p": 0.125
+        },
+        {
+          "onlyFirst": 0,
+          "onlySecond": 3,
+          "p": 0.25
+        },
+        {
+          "onlyFirst": 0,
+          "onlySecond": 3,
+          "p": 0.25
+        }
+      ],
+      "pooled": {
+        "onlyFirst": 0,
+        "onlySecond": 10,
+        "p": 0.001953
+      }
+    },
+    {
+      "first": "llm",
+      "second": "llm-pruned",
+      "perSample": [
+        {
+          "onlyFirst": 0,
+          "onlySecond": 0,
+          "p": 1
+        }
+      ],
+      "pooled": {
+        "onlyFirst": 0,
+        "onlySecond": 0,
+        "p": 1
+      }
+    }
+  ],
+  "boards": [
+    {
+      "name": "cypher",
+      "questions": 20,
+      "arms": [
+        {
+          "name": "llm-both",
+          "model": "deepseek-chat",
+          "samples": 3,
+          "pass": {
+            "passes": [
+              16,
+              15,
+              16
+            ],
+            "mean": 15.6667,
+            "percent": 78.33,
+            "interval": [
+              0.5661,
+              0.9092
+            ]
+          },
+          "byCategory": {
+            "exact": {
+              "mean": 0.7333,
+              "total": 5
+            },
+            "aggregation": {
+              "mean": 1,
+              "total": 5
+            },
+            "boolean": {
+              "mean": 0.6,
+              "total": 5
+            },
+            "multi-hop": {
+              "mean": 0.8,
+              "total": 5
+            }
+          },
+          "tokens": {
+            "prompt": 44181,
+            "completion": 4889
+          },
+          "yuan": {
+            "perSample": 0.042491,
+            "perQuestion": 0.002125
+          },
+          "provenance": {
+            "artifact": "graph-cypher-llm-both.json"
+          }
+        },
+        {
+          "name": "llm-columns",
+          "model": "deepseek-chat",
+          "samples": 3,
+          "pass": {
+            "passes": [
+              13,
+              15,
+              13
+            ],
+            "mean": 13.6667,
+            "percent": 68.33,
+            "interval": [
+              0.4647,
+              0.8428
+            ]
+          },
+          "byCategory": {
+            "exact": {
+              "mean": 0.6667,
+              "total": 5
+            },
+            "aggregation": {
+              "mean": 1,
+              "total": 5
+            },
+            "boolean": {
+              "mean": 0.6667,
+              "total": 5
+            },
+            "multi-hop": {
+              "mean": 0.4,
+              "total": 5
+            }
+          },
+          "tokens": {
+            "prompt": 41841,
+            "completion": 5010
+          },
+          "yuan": {
+            "perSample": 0.041254,
+            "perQuestion": 0.002063
+          },
+          "provenance": {
+            "artifact": "graph-cypher-llm-columns.json"
+          }
+        },
+        {
+          "name": "llm",
+          "model": "deepseek-chat",
+          "samples": 3,
+          "pass": {
+            "passes": [
+              16,
+              17,
+              17
+            ],
+            "mean": 16.6667,
+            "percent": 83.33,
+            "interval": [
+              0.6207,
+              0.9386
+            ]
+          },
+          "byCategory": {
+            "exact": {
+              "mean": 0.8,
+              "total": 5
+            },
+            "aggregation": {
+              "mean": 1,
+              "total": 5
+            },
+            "boolean": {
+              "mean": 0.8,
+              "total": 5
+            },
+            "multi-hop": {
+              "mean": 0.7333,
+              "total": 5
+            }
+          },
+          "tokens": {
+            "prompt": 39741,
+            "completion": 4927
+          },
+          "yuan": {
+            "perSample": 0.039633,
+            "perQuestion": 0.001982
+          },
+          "provenance": {
+            "artifact": "graph-cypher-llm.json"
+          }
+        },
+        {
+          "name": "llm-pattern",
+          "model": "deepseek-chat",
+          "samples": 3,
+          "pass": {
+            "passes": [
+              14,
+              16,
+              16
+            ],
+            "mean": 15.3333,
+            "percent": 76.67,
+            "interval": [
+              0.5486,
+              0.8988
+            ]
+          },
+          "byCategory": {
+            "exact": {
+              "mean": 0.7333,
+              "total": 5
+            },
+            "aggregation": {
+              "mean": 1,
+              "total": 5
+            },
+            "boolean": {
+              "mean": 0.8,
+              "total": 5
+            },
+            "multi-hop": {
+              "mean": 0.5333,
+              "total": 5
+            }
+          },
+          "tokens": {
+            "prompt": 38601,
+            "completion": 4968
+          },
+          "yuan": {
+            "perSample": 0.038982,
+            "perQuestion": 0.001949
+          },
+          "provenance": {
+            "artifact": "graph-cypher-llm-pattern.json"
+          }
+        },
+        {
+          "name": "llm-repair",
+          "model": "deepseek-chat",
+          "samples": 3,
+          "pass": {
+            "passes": [
+              19,
+              19,
+              19
+            ],
+            "mean": 19,
+            "percent": 95,
+            "interval": [
+              0.7639,
+              0.9911
+            ]
+          },
+          "byCategory": {
+            "exact": {
+              "mean": 1,
+              "total": 5
+            },
+            "aggregation": {
+              "mean": 1,
+              "total": 5
+            },
+            "boolean": {
+              "mean": 1,
+              "total": 5
+            },
+            "multi-hop": {
+              "mean": 0.8,
+              "total": 5
+            }
+          },
+          "tokens": {
+            "prompt": 39741,
+            "completion": 4903
+          },
+          "yuan": {
+            "perSample": 0.039569,
+            "perQuestion": 0.001978
+          },
+          "provenance": {
+            "artifact": "graph-cypher-llm-repair.json"
+          }
+        },
+        {
+          "name": "llm-stated",
+          "model": "deepseek-chat",
+          "samples": 3,
+          "pass": {
+            "passes": [
+              16,
+              16,
+              15
+            ],
+            "mean": 15.6667,
+            "percent": 78.33,
+            "interval": [
+              0.5661,
+              0.9092
+            ]
+          },
+          "byCategory": {
+            "exact": {
+              "mean": 0.6,
+              "total": 5
+            },
+            "aggregation": {
+              "mean": 1,
+              "total": 5
+            },
+            "boolean": {
+              "mean": 0.8,
+              "total": 5
+            },
+            "multi-hop": {
+              "mean": 0.7333,
+              "total": 5
+            }
+          },
+          "tokens": {
+            "prompt": 42081,
+            "completion": 4870
+          },
+          "yuan": {
+            "perSample": 0.041041,
+            "perQuestion": 0.002052
+          },
+          "provenance": {
+            "artifact": "graph-cypher-llm-stated.json"
+          }
+        },
+        {
+          "name": "llm-trim",
+          "model": "deepseek-chat",
+          "samples": 3,
+          "pass": {
+            "passes": [
+              20,
+              20,
+              20
+            ],
+            "mean": 20,
+            "percent": 100,
+            "interval": [
+              0.8389,
+              1
+            ]
+          },
+          "byCategory": {
+            "exact": {
+              "mean": 1,
+              "total": 5
+            },
+            "aggregation": {
+              "mean": 1,
+              "total": 5
+            },
+            "boolean": {
+              "mean": 1,
+              "total": 5
+            },
+            "multi-hop": {
+              "mean": 1,
+              "total": 5
+            }
+          },
+          "tokens": {
+            "prompt": 39741,
+            "completion": 4894
+          },
+          "yuan": {
+            "perSample": 0.039545,
+            "perQuestion": 0.001977
+          },
+          "provenance": {
+            "artifact": "graph-cypher-llm-trim.json"
+          }
+        },
+        {
+          "name": "rules",
+          "samples": 1,
+          "pass": {
+            "passes": [
+              0
+            ],
+            "mean": 0,
+            "percent": 0,
+            "interval": [
+              0,
+              0.1611
+            ]
+          },
+          "byCategory": {
+            "exact": {
+              "mean": 0,
+              "total": 5
+            },
+            "aggregation": {
+              "mean": 0,
+              "total": 5
+            },
+            "boolean": {
+              "mean": 0,
+              "total": 5
+            },
+            "multi-hop": {
+              "mean": 0,
+              "total": 5
+            }
+          },
+          "tokens": {
+            "prompt": 0,
+            "completion": 0
+          },
+          "yuan": {
+            "perSample": 0,
+            "perQuestion": 0
+          },
+          "provenance": {
+            "artifact": "graph-cypher-rules.json"
+          }
+        },
+        {
+          "name": "rules-llm",
+          "model": "deepseek-chat",
+          "samples": 3,
+          "pass": {
+            "passes": [
+              7,
+              7,
+              7
+            ],
+            "mean": 7,
+            "percent": 35,
+            "interval": [
+              0.1812,
+              0.5671
+            ]
+          },
+          "byCategory": {
+            "exact": {
+              "mean": 0.4,
+              "total": 5
+            },
+            "aggregation": {
+              "mean": 0.4,
+              "total": 5
+            },
+            "boolean": {
+              "mean": 0.6,
+              "total": 5
+            },
+            "multi-hop": {
+              "mean": 0,
+              "total": 5
+            }
+          },
+          "tokens": {
+            "prompt": 19818,
+            "completion": 2485
+          },
+          "yuan": {
+            "perSample": 0.019839,
+            "perQuestion": 0.000992
+          },
+          "provenance": {
+            "artifact": "graph-cypher-rules-llm.json"
+          }
+        }
+      ]
+    },
+    {
+      "name": "sparql",
+      "questions": 20,
+      "arms": [
+        {
+          "name": "llm",
+          "model": "deepseek-chat",
+          "samples": 1,
+          "pass": {
+            "passes": [
+              20
+            ],
+            "mean": 20,
+            "percent": 100,
+            "interval": [
+              0.8389,
+              1
+            ]
+          },
+          "byCategory": {
+            "exact": {
+              "mean": 1,
+              "total": 5
+            },
+            "aggregation": {
+              "mean": 1,
+              "total": 5
+            },
+            "boolean": {
+              "mean": 1,
+              "total": 5
+            },
+            "multi-hop": {
+              "mean": 1,
+              "total": 5
+            }
+          },
+          "tokens": {
+            "prompt": 26532,
+            "completion": 1177
+          },
+          "yuan": {
+            "perSample": 0.06248,
+            "perQuestion": 0.003124
+          },
+          "provenance": {
+            "artifact": "graph-sparql-llm.json"
+          }
+        },
+        {
+          "name": "llm-pruned",
+          "model": "deepseek-chat",
+          "samples": 1,
+          "pass": {
+            "passes": [
+              20
+            ],
+            "mean": 20,
+            "percent": 100,
+            "interval": [
+              0.8389,
+              1
+            ]
+          },
+          "byCategory": {
+            "exact": {
+              "mean": 1,
+              "total": 5
+            },
+            "aggregation": {
+              "mean": 1,
+              "total": 5
+            },
+            "boolean": {
+              "mean": 1,
+              "total": 5
+            },
+            "multi-hop": {
+              "mean": 1,
+              "total": 5
+            }
+          },
+          "tokens": {
+            "prompt": 7727,
+            "completion": 1175
+          },
+          "yuan": {
+            "perSample": 0.024854,
+            "perQuestion": 0.001243
+          },
+          "provenance": {
+            "artifact": "graph-sparql-llm-pruned.json"
+          }
+        },
+        {
+          "name": "rules",
+          "samples": 1,
+          "pass": {
+            "passes": [
+              1
+            ],
+            "mean": 1,
+            "percent": 5,
+            "interval": [
+              0.0089,
+              0.2361
+            ]
+          },
+          "byCategory": {
+            "exact": {
+              "mean": 0,
+              "total": 5
+            },
+            "aggregation": {
+              "mean": 0,
+              "total": 5
+            },
+            "boolean": {
+              "mean": 0.2,
+              "total": 5
+            },
+            "multi-hop": {
+              "mean": 0,
+              "total": 5
+            }
+          },
+          "tokens": {
+            "prompt": 0,
+            "completion": 0
+          },
+          "yuan": {
+            "perSample": 0,
+            "perQuestion": 0
+          },
+          "provenance": {
+            "artifact": "graph-sparql-rules.json"
+          }
+        },
+        {
+          "name": "rules-llm",
+          "model": "deepseek-chat",
+          "samples": 1,
+          "pass": {
+            "passes": [
+              14
+            ],
+            "mean": 14,
+            "percent": 70,
+            "interval": [
+              0.481,
+              0.8545
+            ]
+          },
+          "byCategory": {
+            "exact": {
+              "mean": 0.4,
+              "total": 5
+            },
+            "aggregation": {
+              "mean": 0.8,
+              "total": 5
+            },
+            "boolean": {
+              "mean": 1,
+              "total": 5
+            },
+            "multi-hop": {
+              "mean": 0.6,
+              "total": 5
+            }
+          },
+          "tokens": {
+            "prompt": 17248,
+            "completion": 750
+          },
+          "yuan": {
+            "perSample": 0.040496,
+            "perQuestion": 0.002025
+          },
+          "provenance": {
+            "artifact": "graph-sparql-rules-llm.json"
+          }
+        }
+      ]
+    }
+  ]
+}
