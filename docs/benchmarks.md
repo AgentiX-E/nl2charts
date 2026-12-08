@@ -23594,9 +23594,15 @@ shards on `f2e5d9c9`, `politics` on `a8e1f42b`, because the largest archive coul
 that commit): **1,579 → 1,598, +47 / −28, McNemar exact p = 0.037**. Per graph: `nba` 195→201
 (+8/−2), `fictional_character` 215→224 (+15/−6), `politics` 258→261 (+11/−8), `geography` 237→238
 (+5/−4), `company` 223→223 (+4/−4), `movie` 292→293 (+3/−2), `flight_accident` 159→158 (+1/−2).
-The `case` class on `nba` went 9 → 0: the three that did not pass moved to `structure`, where the
-constant no longer explains the difference. The 28 losses are the cost side of the same mechanism —
-a repair that now fires on more statements has more chances to respell one that was already right.
+The `case` class on `nba` went 9 → 0. The zero is an endpoint and not an attribution: replaying the
+repair on the nine statements the previous artifact recorded says which of them it would rewrite, and
+the two lists meet for six of the eight gains. Of the three questions that still fail, one shows the
+repair landing verbatim — `pf.name = 'Power Forward'` inside an `EXISTS` becomes `'power forward'` and
+the statement fails for a reason the census now files under `structure` — while the other two were
+answered with a different plan this time (`EXISTS` gone, a second `MATCH … WHERE` instead), which is
+sampling variance between passes and is not claimed as a repair. The 28 losses are the cost side of
+the same mechanism: a repair that fires on more statements has more chances to respell one that was
+already right.
 
 The residual of the new `nba` reading is 69 questions, and the census now prints a second table
 because a kind is the first thing that can be proven rather than the only thing wrong:

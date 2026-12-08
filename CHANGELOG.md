@@ -32,6 +32,13 @@ because the 694.8 MB archive could not be read before that commit — **1,579 �
 McNemar exact p = 0.037**. The fix that bought it is in `ai` and is described below; the `case` class
 on `nba` went from 9 questions to 0.
 
+That zero is an endpoint, not an attribution. Replaying the repair on the nine recorded statements
+says which of them it would rewrite; reading the new artifact says which of them passed. On `nba`
+the two lists meet for **six of the eight gains**, one of the three questions that still fail shows
+the repair landing verbatim (`'Power Forward'` inside an `EXISTS` becomes `'power forward'`), and the
+other two were answered with a different plan this time — `EXISTS` gone, `MATCH … WHERE` instead —
+so their change of class is sampling variance and is recorded as such.
+
 ### Fixed (round 316) — a label is a fact about a place in the statement
 
 The nine questions left in the `case` residual were recorded here as writing their constant in a
