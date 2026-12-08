@@ -1,0 +1,247 @@
+/**
+ * Value linking: a constant the store does not hold under the label the statement gave it.
+ *
+ * The arrow repair (`graph-repair.ts`) reads one kind of schema fact — where a relationship type
+ * runs. This reads the other kind a store has and a prompt can only describe: **which label and
+ * which column a value actually lives in.**
+ *
+ * The second graph found the shape. Asked "which films were filmed in the country where Mira
+ * Kestrel was born", the model wrote
+ *
+ *     MATCH (a:Actor)-[:bornIn]->(c:Country) ... WHERE a.stageName = 'Mira Kestrel'
+ *
+ * and it returned nothing: Mira Kestrel is a `Director`, and `Director` has no `stageName` column.
+ * Both halves of that constraint are wrong, and both are wrong in the same direction — the model
+ * mapped a name onto the role a person has in a film rather than reading the store. That is a fact
+ * about the data, not about the question, so it is repaired where the fact lives.
+ *
+ * What makes this a repair rather than a guess is the standard it holds itself to. A constant is
+ * relinked only when **the store says the current column cannot hold it, exactly one other column
+ * can, and the statement's remaining use of that variable stays legal under the new label**. Any
+ * one of those missing and the query is returned untouched, which is the same answer as "I cannot
+ * tell" and the only safe one:
+ *
+ * - **A capped scan is not evidence.** "Not in `Actor.stageName`" is only true of a column that was
+ *   read whole. `ValueOwners.capped` names the columns whose scan hit its limit, and a value found
+ *   in none of them is a value that may simply not have been read.
+ * - **Two owners is a question, not an answer.** A surname that appears on both `Person.lastName`
+ *   and `Person.firstName` names no entity; rewriting it would be picking one at random.
+ * - **The rest of the statement must still bind.** A label swap that leaves the variable in a
+ *   relationship the new label is not declared in, or reading a column the new label does not
+ *   have, trades an empty answer for an error — worse for the reader, and not what the question
+ *   asked. Both are checked before any edit is made.
+ *
+ * What is deliberately *not* relinked:
+ *
+ * - a comparison that is not an equality (`<>`, `CONTAINS`, `IN`): those do not name an entity;
+ * - a variable whose label the statement never states, where there is no label to be wrong;
+ * - a value the store holds nowhere, which is a question about a thing this store does not have;
+ * - a numeric literal, because "which column holds this number" is true of almost every column.
+ */
+import { columnKey } from '@agentix-e/nl2charts-spec';
+import type { GraphSchema, ValueOwner, ValueOwners } from '@agentix-e/nl2charts-spec';
+import { bare, endsOf, IDENT, labelTable, maskLiterals, nodeOf, SEGMENT, typeOf } from './graph-repair.js';
+
+// The contract lives in `spec` because both halves of the pipeline need it: `ai` reads it, and
+// `node` is what builds it from a store. Two copies of one shape is two shapes that drift, and the
+// drift would be silent — a repair that read a `capped` set nothing wrote would relink on a
+// truncated scan and report nothing wrong.
+export type { ValueOwner, ValueOwners } from '@agentix-e/nl2charts-spec';
+export { columnKey } from '@agentix-e/nl2charts-spec';
+
+/** A constraint the statement writes as `variable.column = 'value'`, with where its text sits. */
+interface Constraint {
+  readonly variable: string;
+  readonly property: string;
+  readonly value: string;
+  /** The variable as written, backticks included, so a rewrite keeps the statement's own style. */
+  readonly variableText: string;
+  /** The column as written, for the same reason. */
+  readonly propertyText: string;
+  /** Start of `variable.column =` in the original statement. */
+  readonly start: number;
+  /** Start of the literal, quotes included. */
+  readonly literalStart: number;
+}
+
+/** `variable.column = <quote>`, which is where an equality constraint begins. */
+const EQUALITY_HEAD = new RegExp(`(${IDENT})\\s*\\.\\s*(${IDENT})\\s*=\\s*(['"])`, 'g');
+
+/**
+ * Every equality constraint in the statement, quoted from the original and located through the mask.
+ *
+ * Both halves are needed, and the first attempt used only the mask. Matching on the masked copy put
+ * the literal's start at the end of the match — but `\\s*` is greedy over the blank the literal
+ * became, so the "literal" began at whatever followed it, and every constraint read as a mismatch.
+ * Matching on the original and asking the mask one question — is the first character blank, i.e. is
+ * this inside a literal — keeps the offsets exact and still refuses a constraint written as data.
+ */
+function constraintsOf(query: string, masked: string): readonly Constraint[] {
+  const found: Constraint[] = [];
+  for (const match of query.matchAll(EQUALITY_HEAD)) {
+    const start = match.index as number;
+    if (masked[start] === ' ') continue;
+    const variable = bare(match[1] as string);
+    const property = bare(match[2] as string);
+    const quote = match[3] as string;
+    const literalStart = start + match[0].length - 1;
+    const end = query.indexOf(quote, literalStart + 1);
+    if (end === -1) continue;
+    found.push({
+      variable,
+      property,
+      value: query.slice(literalStart + 1, end),
+      variableText: match[1] as string,
+      propertyText: match[2] as string,
+      start,
+      literalStart,
+    });
+  }
+  return found;
+}
+
+/**
+ * A replacement name in the style of the text it replaces.
+ *
+ * A generator quotes identifiers or does not, and it is consistent within a statement. Printing the
+ * new name bare into a statement that quotes everything loses the statement's own convention for
+ * one identifier; quoting unconditionally does the same in reverse. The original's backticks are
+ * the only evidence about which convention this statement uses, so they are what decides.
+ */
+function asWritten(name: string, like: string): string {
+  return like.startsWith('`') ? `\`${name}\`` : name;
+}
+
+/** Whether a schema says a label has a column. An absent `labels` means every label has it. */
+function holds(schema: GraphSchema, label: string, property: string): boolean {
+  const declared = schema.properties.find((entry) => entry.name === property);
+  if (declared === undefined) return false;
+  return declared.labels === undefined || declared.labels.includes(label);
+}
+
+/**
+ * Every `variable.column` the statement reads, so a label swap can be checked against all of them.
+ *
+ * Read with `IDENT` rather than by interpolating the variable into a pattern: a generator quotes
+ * variables as readily as labels (`` `a`.`stageName` ``), and a pattern built from the bare name
+ * would find neither — which showed up as the repair refusing the very query it was written for,
+ * since "no columns used" is a satisfied check.
+ */
+function columnsOf(statement: string, variable: string): readonly string[] {
+  const pattern = new RegExp(`(${IDENT})\\s*\\.\\s*(${IDENT})`, 'g');
+  return [...statement.matchAll(pattern)]
+    .filter((match) => bare(match[1] as string) === variable)
+    .map((match) => bare(match[2] as string));
+}
+
+/** Whether every relationship the variable takes part in stays declared once its label is `label`. */
+function relationshipsHold(
+  masked: string,
+  labels: ReadonlyMap<string, string>,
+  variable: string,
+  label: string,
+  schema: GraphSchema,
+): boolean {
+  const declared = schema.relationshipEnds;
+  // A schema that does not say where its types run cannot answer this, and a repair that assumed
+  // it could would be inventing the fact it is checking.
+  if (declared === undefined) return false;
+  for (const match of masked.matchAll(SEGMENT)) {
+    const [, leftNode = '', leftConnector = '', typeText = '', rightConnector = '', rightNode = ''] = match;
+    const left = nodeOf(leftNode);
+    const right = nodeOf(rightNode);
+    if (left.variable !== variable && right.variable !== variable) continue;
+    const leftLabel = left.variable === variable ? label : (left.label ?? labels.get(left.variable));
+    const rightLabel = right.variable === variable ? label : (right.label ?? labels.get(right.variable));
+    if (leftLabel === undefined || rightLabel === undefined) continue;
+    const pointsRight = rightConnector === '->';
+    const pointsLeft = leftConnector === '<-';
+    // Undirected matches either side, so it is satisfied by either declaration of the type.
+    if (pointsRight === pointsLeft) {
+      const ends = endsOf(declared, typeOf(typeText));
+      if (ends.length === 0) continue;
+      if (!ends.some((end) => (end.from === leftLabel && end.to === rightLabel) || (end.from === rightLabel && end.to === leftLabel))) return false;
+      continue;
+    }
+    const from = pointsRight ? leftLabel : rightLabel;
+    const to = pointsRight ? rightLabel : leftLabel;
+    if (!endsOf(declared, typeOf(typeText)).some((end) => end.from === from && end.to === to)) return false;
+  }
+  return true;
+}
+
+/**
+ * The query with constants relinked to the label the store holds them under, or `undefined` when
+ * there was nothing to relink.
+ *
+ * `undefined` rather than the unchanged string, for the same reason the arrow repair returns it: a
+ * rewrite that reported itself on every query would make its own effect unmeasurable.
+ */
+export function relinkCypherLiterals(
+  query: string,
+  schema: GraphSchema,
+  owners: ValueOwners,
+): { query: string; relinked: readonly string[] } | undefined {
+  // An index with a capped column cannot answer the only question this repair asks. "The store
+  // holds this value in exactly one place" is a claim about every column, so a column nobody read
+  // to the end could hold a second owner and turn a unique candidate into one of two. Checking the
+  // capped set only where a constraint happens to point would miss exactly that case: the
+  // second owner would be in the column that was not read, which no constraint mentions.
+  //
+  // Refusing the whole index is the conservative half of a trade that is already conservative. A
+  // caller who wants the repair on a large store raises `limit` until nothing is capped; a caller
+  // who cannot afford that gets no rewrite, which is what "I cannot tell" has to mean.
+  if (owners.capped.size > 0) return undefined;
+  const masked = maskLiterals(query);
+  const labels = labelTable(masked);
+  const edits: { start: number; end: number; text: string }[] = [];
+  const relinked: string[] = [];
+  for (const constraint of constraintsOf(query, masked)) {
+    const label = labels.get(constraint.variable);
+    // No label stated, so no label can be wrong. A variable given two labels is already
+    // contradictory and `labelTable` has dropped it.
+    if (label === undefined) continue;
+    const current = columnKey(label, constraint.property);
+    const found = owners.at.get(constraint.value) ?? [];
+    if (found.some((owner) => owner.label === label && owner.property === constraint.property)) continue;
+    const candidates = found.filter((owner) => owner.label !== label || owner.property !== constraint.property);
+    if (candidates.length !== 1) continue;
+    const candidate = candidates[0] as ValueOwner;
+    if (!schema.labels.includes(candidate.label)) continue;
+    // The rest of the statement has to keep binding. A swap that leaves a column the new label does
+    // not have, or a relationship it is not declared in, turns an empty answer into an error.
+    //
+    // The constraint's own column is excluded from that check, and only because it is the one this
+    // repair rewrites. If the statement reads the same column anywhere else, only one of the two
+    // uses would move, so the swap is refused: half a rename is a binder error on the half that
+    // stayed.
+    const used = columnsOf(masked, constraint.variable);
+    if (used.filter((column) => column === constraint.property).length > 1) continue;
+    if (!used.filter((column) => column !== constraint.property).every((column) => holds(schema, candidate.label, column))) continue;
+    if (!relationshipsHold(masked, labels, constraint.variable, candidate.label, schema)) continue;
+    // The constant's column: a whole `variable.column`, because only the column name changes.
+    edits.push({
+      start: constraint.start,
+      end: constraint.literalStart,
+      text: `${constraint.variableText}.${asWritten(candidate.property, constraint.propertyText)} = `,
+    });
+    // Every place the statement states this variable's label. A variable labelled once and used
+    // bare elsewhere needs only that one edit; labelled twice, both are the same claim.
+    for (const match of masked.matchAll(new RegExp(`\\(\\s*(${IDENT})\\s*:\\s*(${IDENT})\\s*\\)`, 'g'))) {
+      const written = match[2] as string;
+      if (bare(match[1] as string) !== constraint.variable || bare(written) !== label) continue;
+      const labelStart = (match.index as number) + (match[0] as string).indexOf(written);
+      edits.push({ start: labelStart, end: labelStart + written.length, text: asWritten(candidate.label, written) });
+    }
+    relinked.push(`${constraint.value} ${current} to ${columnKey(candidate.label, candidate.property)}`);
+  }
+  if (edits.length === 0) return undefined;
+  // Applied backwards so an earlier edit cannot move a later one's offsets. Two edits may share a
+  // start only if a constraint's own column and its label were both rewritten, which cannot
+  // happen: a label is not a column.
+  let rewritten = query;
+  for (const edit of [...edits].sort((left, right) => right.start - left.start)) {
+    rewritten = `${rewritten.slice(0, edit.start)}${edit.text}${rewritten.slice(edit.end)}`;
+  }
+  return { query: rewritten, relinked };
+}

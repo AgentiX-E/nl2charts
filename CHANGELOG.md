@@ -6,6 +6,57 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 309) — a name belongs to a label, and only the store knows which
+
+The second graph introduced two labels that share one concept: `Actor` and `Director` are both a
+person, and they are told apart only by the column a name sits in (`stageName` against `fullName`)
+and by where `bornIn` runs. Asked "which films were filmed in the country where Mira Kestrel was
+born", the generator wrote
+
+```
+MATCH (a:Actor)-[:bornIn]->(c:Country) ... WHERE a.stageName = 'Mira Kestrel'
+```
+
+in **fifteen samples out of fifteen**. She is a director, and `Director` has no `stageName` at all,
+so the statement matched nothing every time. No prompt can carry the fact that would fix it: a
+schema says `Director` has a `fullName` column, and only the data says that `'Mira Kestrel'` is a
+value in it.
+
+`graph-link.ts` is that fact put to work. A constant is relinked — the label and the column both —
+only when three things hold:
+
+1. **the column the statement named was read whole.** `ValueOwners.capped` names the columns whose
+   scan hit a limit; an index with any of them is refused outright, because "the store holds this
+   value in exactly one place" is a claim about every column, and a column nobody finished reading
+   could hold the second owner that would have made the answer ambiguous;
+2. **exactly one other column holds the value.** A name that is both an `Actor.stageName` and a
+   `Director.fullName` names no single entity, and rewriting it would be picking one at random;
+3. **the rest of the statement still binds.** A swap that leaves the variable reading a column the
+   new label does not have, or sitting in a relationship the new label is not declared in, trades an
+   empty answer for an error. Both are checked before any edit.
+
+`valueOwnersOf` (in `node/graph`) builds the index from the store, one scan per `(label, column)`,
+skipping numeric columns because a number names no entity. The contract (`ValueOwners`,
+`ValueOwner`, `columnKey`) lives in `spec`, because `node` writes the key and `ai` reads it.
+
+**Measured before spending anything.** `eval/graph/replay.ts` replays a rewrite over the statements
+a paid run already produced and re-executes both versions against the same gold — no model calls. On
+the cinema `llm-trim` artifact it reads **48/60 → 51/60 (+3/-0)**, rewriting three statements (one
+question, three samples) and changing no other answer. On the LDBC artifact it reads **60/60 →
+60/60, 0 statements rewritten** — the same rewrite, doing nothing where there was nothing to do.
+
+The arm is `llm-link`: `llm-trim` plus this rewrite, so a paired reading against `llm-trim` is the
+store probe's contribution and nothing else.
+
+### Fixed (round 309) — a question that did not ask for "other"
+
+`hop-castmates-of-okada` asked "which actors acted in the same film as Hana Okada" and its gold
+excluded her. She acted in a film she acted in, which is true and vacuous, so the gold was right and
+the question was incomplete: an answer that includes the subject is a legal reading of the sentence
+as written. The question now says "which **other** actors". Fixed in the corpus rather than in the
+scorer, because loosening the scorer to accept the subject would make every co-occurrence question
+pass by returning the person it names.
+
 ### Added (round 308) — a second graph, and the relationship table the loader could not build
 
 The graph reading was twenty questions on one schema, and it was the schema the rules were

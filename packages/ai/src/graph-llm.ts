@@ -22,6 +22,8 @@ import type { GraphPlan, GraphSchema, OntologySchema, RelationshipEnd, ResultKin
 import { pruneSchema } from './graph-prune.js';
 import { repairCypherArrows } from './graph-repair.js';
 import { trimUnaskedColumns } from './graph-columns.js';
+import { relinkCypherLiterals } from './graph-link.js';
+import type { ValueOwners } from './graph-link.js';
 import type { LlmProvider, LlmUsage } from './provider.js';
 
 /** The two dialects a delegated plan can be written in. */
@@ -154,6 +156,20 @@ export interface GraphLlmOptions {
    * and `llm-repair` arms run.
    */
   readonly trimIdentifiers?: boolean;
+  /**
+   * Where the store holds each value, when the caller has read it. Its presence is the switch.
+   *
+   * The two rewrites above read what the *schema* declares; this one reads what the *store* holds,
+   * and no prompt can carry it. Round 308 measured the cost of not having it: on the second graph,
+   * "the country where Mira Kestrel was born" was written as `(a:Actor) ... a.stageName` in fifteen
+   * samples out of fifteen, and she is a `Director` whose name sits in `fullName`.
+   *
+   * A separate flag would be a second way to configure one thing, and the ways it could disagree
+   * with the index are all silent — an index passed with the repair off, or a flag on with no
+   * index, both report "nothing to relink" and look like a measured negative. Presence is the
+   * switch, and `node`'s `valueOwnersOf` is what builds it from the same store the query runs on.
+   */
+  readonly valueOwners?: ValueOwners;
 }
 
 /** A plan and what it cost, kept together so a caller cannot report one without the other. */
@@ -496,6 +512,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
   const projection = options.projection ?? 'unstated';
   const repairArrows = (options.repair ?? 'arrows') === 'arrows';
   const trimIdentifiers = options.trimIdentifiers ?? true;
+  const valueOwners = options.valueOwners;
   return {
     async plan(dialect, question, schema): Promise<DelegatedPlan> {
       // Before the empty check, because this one is a misconfiguration rather than a question: a
@@ -547,7 +564,15 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         trimIdentifiers && dialect === 'cypher' && 'labels' in schema
           ? trimUnaskedColumns(repair?.query ?? parsed.query, question, schema)
           : undefined;
-      const query = trimmed?.query ?? repair?.query ?? parsed.query;
+      // Value linking runs last, on the statement the other two have finished with, because it is
+      // the only rewrite that reads the store rather than the schema and it should judge the
+      // statement that will actually run. Its own checks (the column the new label must have, the
+      // relationship the variable must be declared in) are about that final text too.
+      const linked =
+        valueOwners !== undefined && dialect === 'cypher' && 'labels' in schema
+          ? relinkCypherLiterals(trimmed?.query ?? repair?.query ?? parsed.query, schema, valueOwners)
+          : undefined;
+      const query = linked?.query ?? trimmed?.query ?? repair?.query ?? parsed.query;
       const plan: GraphPlan =
         dialect === 'cypher'
           ? { dialect: 'cypher', query, intent: 'LLM', expectedKind: parsed.kind, slots: {} }
@@ -558,6 +583,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         prompt,
         ...(repair === undefined ? {} : { repaired: repair.flipped }),
         ...(trimmed === undefined ? {} : { trimmed: trimmed.dropped }),
+        ...(linked === undefined ? {} : { linked: linked.relinked }),
       };
     },
   };

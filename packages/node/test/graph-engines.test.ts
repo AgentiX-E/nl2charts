@@ -8,6 +8,7 @@ import {
   inspectGraphStatement,
   normalizeValue,
   ontologySchemaOf,
+  valueOwnersOf,
 } from '../src/graph-engines.js';
 
 // Real engines, real data, no mocks: the point of this file is that the adapters
@@ -1117,5 +1118,79 @@ describe('a relationship type that joins two label pairs', () => {
       expect((error as { message: string }).message).toContain('affiliatedWith');
       return true;
     });
+  });
+});
+
+// The values a text column holds, read once and answered from memory. This is the half of a schema
+// a prompt cannot carry, and round 308 measured what its absence costs: a name that belongs to a
+// `Director` was written against an `Actor` in fifteen of fifteen samples.
+describe('valueOwnersOf — what the store says about a value', () => {
+  const fixture = {
+    nodes: [
+      { id: 'd1', labels: ['Director'], props: { code: 1, fullName: 'Mira Kestrel', birthYear: 1961 } },
+      { id: 'a1', labels: ['Actor'], props: { code: 2, stageName: 'Hana Okada', birthYear: 1990 } },
+      // One name, two roles: the case no index may resolve by picking a label.
+      { id: 'a2', labels: ['Actor'], props: { code: 3, stageName: 'Ruth Calder', birthYear: 1975 } },
+      { id: 'd2', labels: ['Director'], props: { code: 4, fullName: 'Ruth Calder', birthYear: 1975 } },
+    ],
+    edges: [],
+  } as const;
+
+  it('answers which label and column hold a value, and leaves numeric columns out', async () => {
+    const engine = await createCypherEngine({ nodes: [...fixture.nodes], edges: [...fixture.edges] });
+    try {
+      const owners = await valueOwnersOf(engine, cypherSchemaOf({ nodes: [...fixture.nodes], edges: [...fixture.edges] }));
+      expect(owners.capped.size).toBe(0);
+      expect(owners.at.get('Mira Kestrel')).toEqual([{ label: 'Director', property: 'fullName' }]);
+      expect(owners.at.get('Hana Okada')).toEqual([{ label: 'Actor', property: 'stageName' }]);
+      // Two roles, one name: both are reported, and the repair refuses rather than choosing.
+      expect(owners.at.get('Ruth Calder')).toEqual([
+        { label: 'Director', property: 'fullName' },
+        { label: 'Actor', property: 'stageName' },
+      ]);
+      // A number names no entity, so it is not indexed at all — not as a value, and not as a column
+      // that failed to hold one.
+      expect(owners.at.has('1961')).toBe(false);
+      expect(owners.at.has('1990')).toBe(false);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('marks a column whose scan hit the limit as capped, and does not index what it did read', async () => {
+    // A partial column is not evidence of absence, so its values are left out entirely. Indexing the
+    // part that was read would let a caller conclude "only one owner" from a scan that stopped.
+    const engine = await createCypherEngine({ nodes: [...fixture.nodes], edges: [...fixture.edges] });
+    try {
+      const owners = await valueOwnersOf(engine, cypherSchemaOf({ nodes: [...fixture.nodes], edges: [...fixture.edges] }), {
+        limit: 1,
+      });
+      // Two surnames and two stage names: both columns reach a limit of one.
+      expect([...owners.capped].sort()).toEqual(['Actor.stageName', 'Director.fullName']);
+      expect(owners.at.size).toBe(0);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('reads a graph with no text columns as an empty index rather than a complete one', async () => {
+    // Nothing to say is not the same as "this column holds nothing". A schema of numbers alone
+    // produces no entries, which the repair reads as no candidates — the same answer as "I cannot
+    // tell", and the honest one for a graph with no names in it.
+    const numericOnly = {
+      nodes: [
+        { id: 'x1', labels: ['Thing'], props: { code: 1, weight: 3 } },
+        { id: 'x2', labels: ['Thing'], props: { code: 2, weight: 4 } },
+      ],
+      edges: [],
+    } as const;
+    const engine = await createCypherEngine({ nodes: [...numericOnly.nodes], edges: [...numericOnly.edges] });
+    try {
+      const owners = await valueOwnersOf(engine, cypherSchemaOf({ nodes: [...numericOnly.nodes], edges: [...numericOnly.edges] }));
+      expect(owners.at.size).toBe(0);
+      expect(owners.capped.size).toBe(0);
+    } finally {
+      await engine.close();
+    }
   });
 });

@@ -641,6 +641,44 @@ one type that declare different property sets cannot be described in this gramma
 refuses them by name (`NL2C_E_INVALID_INPUT`) rather than writing the first set and dropping the
 second. A silent column loss is worse than a refusal, because the fixture still answers.
 
+## A value belongs to a column, and an incomplete scan is not evidence
+
+The two structural rewrites read the schema; this one reads the data, and the rule that keeps it
+honest is about what a store can be said to have answered.
+
+`ValueOwners` carries two things, and it needs both:
+
+```ts
+interface ValueOwners {
+  readonly at: ReadonlyMap<string, readonly ValueOwner[]>;  // value -> where it was found
+  readonly capped: ReadonlySet<string>;                      // label.column pairs read in part
+}
+```
+
+A map alone cannot tell a complete scan from a truncated one, and a rewrite resting on it would
+infer "the store holds this value in exactly one place" from a column it never finished reading.
+`capped` is therefore a refusal at the index level rather than a check where a constraint happens to
+point: the second owner would be in the column nobody read, which no constraint mentions.
+
+Three conditions, all required, before a constant moves — the column the statement named was read
+whole, exactly one other column holds the value, and the rest of the statement still binds under the
+new label (its columns and its relationships). Each one closes a distinct way to be wrong:
+
+| condition | the failure it prevents |
+|---|---|
+| every column read whole | a unique owner inferred from a partial scan |
+| exactly one other column | a name that is both an `Actor` and a `Director` resolved by list order |
+| the statement still binds | an empty answer traded for a binder error |
+
+The third is what separates a repair from a guess with good intentions: an edit that makes the
+statement fail is worse for the reader than one that leaves it empty, because an empty answer is
+still an answer.
+
+**Presence is the switch.** `GraphLlmOptions.valueOwners` is optional and its presence enables the
+rewrite; there is no separate boolean. A flag plus an index is two ways to configure one thing, and
+every way they can disagree is silent — an index passed with the rewrite off, or a flag on with no
+index, both report "nothing to relink", which reads exactly like a measured negative.
+
 ## Current status and gap
 
 Measured in this repository: nine packages; graph query shipped as subpaths of

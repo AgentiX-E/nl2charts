@@ -724,11 +724,17 @@
       "functions": 100,
       "branches": 100
     },
-    "eval/graph/run.ts": {
-      "lines": 99.42,
-      "statements": 99.42,
+    "eval/graph/replay.ts": {
+      "lines": 100,
+      "statements": 100,
       "functions": 100,
-      "branches": 99.51
+      "branches": 98.27
+    },
+    "eval/graph/run.ts": {
+      "lines": 99.46,
+      "statements": 99.46,
+      "functions": 100,
+      "branches": 99.54
     },
     "eval/graph/sparql-corpus.ts": {
       "lines": 100,

@@ -22,6 +22,7 @@ export {
   ANSWER_STATUSES,
   FIXED_SEMIRINGS,
   RESULT_KINDS,
+  columnKey,
   isImageKind,
   portShapeProblems,
   quoteCypherIdentifier,
@@ -49,4 +50,6 @@ export type {
   SchemaProperty,
   Semiring,
   SparqlPlan,
+  ValueOwner,
+  ValueOwners,
 } from './graph.js';

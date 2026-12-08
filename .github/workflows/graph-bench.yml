@@ -42,6 +42,9 @@ name: graph-bench
 # - `llm-trim`    — `llm-repair` plus a projection rewritten to drop identifier columns the
 #                   question did not name. The second structural rewrite, priced separately:
 #                   `llm-trim` minus `llm-repair` is what the column rule buys and nothing else.
+# - `llm-link`    — `llm-trim` plus a constant moved to the label whose column the store holds it
+#                   in. The third structural rewrite, and the only one that reads the data rather
+#                   than the schema: `llm-link` minus `llm-trim` is what reading the store buys.
 #
 # `samples` reads the corpus more than once per arm. This endpoint is not deterministic at
 # temperature 0, so a two-question difference between arms is not a difference until the spread is
@@ -61,7 +64,7 @@ on:
           - cinema
           - sparql
       arm:
-        description: 'Which arm: rules (free), rules-llm, llm, llm-stated, llm-columns, llm-both, llm-repair, llm-trim, llm-pattern, llm-pruned, or all'
+        description: 'Which arm: rules (free), rules-llm, llm, llm-stated, llm-columns, llm-both, llm-repair, llm-trim, llm-link, llm-pattern, llm-pruned, or all'
         required: true
         default: rules
         type: choice
@@ -74,6 +77,7 @@ on:
           - llm-both
           - llm-repair
           - llm-trim
+          - llm-link
           - llm-pattern
           - llm-pruned
           - all
@@ -163,6 +167,13 @@ jobs:
       - name: llm-trim
         if: (inputs.arm == 'llm-trim' || inputs.arm == 'all') && inputs.suite != 'sparql'
         run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm-trim --live --samples ${{ inputs.samples }} --out eval/out/graph-${{ inputs.suite }}-llm-trim.json
+
+      # The repair, the column rule, and a constant moved to the label the store holds it under.
+      # Cypher only, for the same reason the other two are, and priced the same way: this arm minus
+      # `llm-trim` is the store probe's contribution and nothing else.
+      - name: llm-link
+        if: (inputs.arm == 'llm-link' || inputs.arm == 'all') && inputs.suite != 'sparql'
+        run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm-link --live --samples ${{ inputs.samples }} --out eval/out/graph-${{ inputs.suite }}-llm-link.json
 
       # The same arm with only the relationship spelling changed. Cypher only: a SPARQL predicate is
       # written from its range and has no arrow to spell, so on the ontology suite this would be the

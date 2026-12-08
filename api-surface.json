@@ -27,6 +27,7 @@
     "THEMES",
     "Theme",
     "chartIrJsonSchema",
+    "columnKey",
     "isImageKind",
     "isNl2ChartsError",
     "parseChartIR",
@@ -58,7 +59,9 @@
     "type SchemaProperty",
     "type Semiring",
     "type SpanEvent",
-    "type SparqlPlan"
+    "type SparqlPlan",
+    "type ValueOwner",
+    "type ValueOwners"
   ],
   "spec/present": [
     "ACTION_PORT",
@@ -602,7 +605,8 @@
     "type GraphRunResult",
     "type GraphValue",
     "type GraphVerdict",
-    "type SparqlEngineOptions"
+    "type SparqlEngineOptions",
+    "valueOwnersOf"
   ],
   "chart": [
     "CHART_CUES",

@@ -292,6 +292,7 @@ describe('the prompt-option arms', () => {
       projection: 'unstated',
       repair: 'none',
       trimIdentifiers: false,
+      linkValues: false,
     };
     expect(armOptionsOf('llm')).toEqual(none);
     expect(armOptionsOf('llm-stated')).toEqual({ ...none, relationshipDirection: 'stored' });
@@ -301,6 +302,9 @@ describe('the prompt-option arms', () => {
     // The second structural rewrite is stated as its own axis, on top of the first: `llm-trim` is
     // `llm-repair` plus the column rule, so the difference between the two arms is that rule alone.
     expect(armOptionsOf('llm-trim')).toEqual({ ...none, repair: 'arrows', trimIdentifiers: true });
+    // The third structural rewrite stacks the same way: `llm-link` is `llm-trim` plus the store
+    // probe, so a paired reading of the two is what reading the data buys and nothing else.
+    expect(armOptionsOf('llm-link')).toEqual({ ...none, repair: 'arrows', trimIdentifiers: true, linkValues: true });
     // The arms that vary a different axis still answer for these two, so the function is defined
     // everywhere a reader might ask it a question.
     for (const arm of ['rules', 'rules-llm', 'llm-pruned', 'llm-pattern'] as const) {
@@ -552,5 +556,58 @@ describe('main', () => {
 
   it('refuses a model arm without --live, before spending anything', async () => {
     await expect(main(['--arm', 'llm'])).rejects.toThrow(/pass --live/);
+  });
+});
+
+describe('the arm that reads the store', () => {
+  it('relinks the constant in the statement the arm executes, on the second graph', async () => {
+    // The measured shape, through the runner rather than through the rewrite: the provider writes
+    // `(a:Actor)` with `a.stageName`, and what the arm records as its statement has the label and
+    // the column the store actually holds the name in. The runner builds the index from the same
+    // engine it executes on, so this is the whole path rather than the rewrite in isolation.
+    const provider: LlmProvider = {
+      id: 'recording',
+      model: 'recording',
+      async complete() {
+        return {
+          model: 'recording',
+          text: JSON.stringify({
+            query: "MATCH (a:Actor)-[:bornIn]->(c:Country) WHERE a.stageName = 'Mira Kestrel' RETURN c.name",
+            kind: 'TABLE',
+          }),
+        };
+      },
+    };
+    const reading = await runArm('llm-link', { provider, model: 'recording', suite: 'cinema' });
+    expect(reading.arm).toBe('llm-link');
+    const statement = reading.cases.find((bench) => bench.id === 'hop-kestrel-birthplace-films')?.query;
+    expect(statement).toBe("MATCH (a:Director)-[:bornIn]->(c:Country) WHERE a.fullName = 'Mira Kestrel' RETURN c.name");
+  });
+
+  it('refuses a suite with no graph schema, rather than measuring an arm that did nothing', async () => {
+    // `parseArmArgs` refuses this combination too; `runArm` is the public entry and has to hold the
+    // same line, because an arm that silently skipped its own rewrite would read as a measured
+    // negative for the rewrite.
+    const provider: LlmProvider = {
+      id: 'recording',
+      model: 'recording',
+      async complete() {
+        return { model: 'recording', text: '{"query":"SELECT * WHERE { ?s ?p ?o }","kind":"TABLE"}' };
+      },
+    };
+    await expect(runArm('llm-link', { provider, suite: 'sparql' })).rejects.toThrow(/needs a Cypher suite/);
+  });
+});
+
+describe('parseArmArgs — the words an arm is allowed to be', () => {
+  it('refuses value linking on the ontology suite, by name', () => {
+    // The same line `runArm` holds, held at the other entrance: a flag combination that would
+    // measure an arm doing nothing is cheaper to refuse than to buy.
+    expect(() => parseArmArgs(['--arm', 'llm-link', '--suite', 'sparql'])).toThrow(/llm-link needs a Cypher suite/);
+  });
+
+  it('accepts it on both graphs', () => {
+    expect(parseArmArgs(['--arm', 'llm-link', '--suite', 'cinema'])).toMatchObject({ arm: 'llm-link', suite: 'cinema' });
+    expect(parseArmArgs(['--arm', 'llm-link'])).toMatchObject({ arm: 'llm-link', suite: 'cypher' });
   });
 });

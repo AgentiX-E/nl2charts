@@ -23552,3 +23552,60 @@ The three persistent cinema misses are shapes, not dialects, and `--cases` print
 
 A string-similarity ruler would score the first as nearly right. Execution agreement scores it as
 what it is, which is why this board compares results and not text.
+
+## The third rewrite, and the instrument that measured it for nothing
+
+`llm-repair` and `llm-trim` both read the schema. The third rewrite reads the **store**, and the
+distinction is not a detail: a schema says `Director` has a `fullName` column, and only the data
+says that `'Mira Kestrel'` is a value in it.
+
+The cinema graph made the gap visible on its first reading. Two labels share one concept — `Actor`
+and `Director` are both a person — and they are told apart only by the column a name sits in:
+
+```
+MATCH (a:Actor)-[:bornIn]->(c:Country) ... WHERE a.stageName = 'Mira Kestrel'
+```
+
+She is a director, `Director` has no `stageName`, and the answer was empty in **15 of 15** samples.
+
+### Measured before spending
+
+A rewrite is a function from statement to statement, and every arm's artifact records the statement
+each case produced. So the question "would this have changed anything" does not need a model call:
+`eval/graph/replay.ts` runs the rewrite over the recorded statements, executes both versions against
+the same gold, and reports the flips.
+
+```
+pnpm bench:graph:replay eval/out/graph-cinema-llm-trim.json eval/out/graph-cypher-llm-trim.json
+```
+
+| corpus | arm replayed | before | after | rewritten | flips |
+|---|---|---|---|---|---|
+| cinema | `llm-trim` | 48/60 | **51/60** | 3 | +3/−0 |
+| cinema (pre-fix artifact) | `llm-trim` | 49/60 | **52/60** | 3 | +3/−0 |
+| cypher (LDBC) | `llm-trim` | 60/60 | 60/60 | 0 | +0/−0 |
+
+This is a stronger instrument than a paired dispatch for this question, not a cheaper one. A fresh
+dispatch is a fresh sample, so its difference from `llm-trim` would carry the endpoint's variance on
+top of the rewrite's effect. A replay holds the model's output fixed and varies only the rewrite —
+the same construction the paired readings use, with the sampling held constant by not sampling.
+
+### What the rewrite refuses
+
+Three checks, and each one closes a way the rewrite could be wrong while looking right:
+
+1. **the column the statement named was read whole.** `valueOwnersOf` scans one column at a time and
+   marks the ones that hit `limit` as `capped`. An index with *any* capped column is refused
+   outright, not just where a constraint happens to point: "the store holds this value in exactly one
+   place" is a claim about every column, and the second owner could be in the one nobody finished
+   reading, which no constraint mentions.
+2. **exactly one other column holds it.** `Ruth Calder` is both an actor and a director. A rewrite
+   that took the first candidate would pick a role at random, and the question has two true answers.
+3. **the rest of the statement still binds** — every other column it reads on that variable, and
+   every relationship the variable sits in. A swap that leaves `a.debutYear` on a `Director`, or a
+   `Director` in `producedBy`, trades an empty answer for a binder error.
+
+The arm is `llm-link`, defined as `llm-trim` plus this rewrite so the paired reading isolates the
+store probe. Its premise is the one round 308 established: a difference that only exists on one
+corpus is a property of that corpus. Here the check runs the other way and passes — the rewrite
+fires on cinema and does nothing on LDBC, where every person is a `Person` with one `fullName`.

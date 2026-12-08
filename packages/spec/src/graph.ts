@@ -140,6 +140,42 @@ export interface GraphSchema {
   readonly identifierProperties?: readonly string[];
 }
 
+/** One place a store found a value: a label, and the column on it. */
+export interface ValueOwner {
+  readonly label: string;
+  readonly property: string;
+}
+
+/**
+ * What a store answers about the values in its columns, built once and read many times.
+ *
+ * This is the other half of a schema, and the half a prompt cannot carry. A schema says `Director`
+ * has a `fullName`; only the store says that `'Mira Kestrel'` is a `Director.fullName` and not an
+ * `Actor.stageName`. A generator that reads a name out of a question has to map it onto a label,
+ * and without this it maps it with the model's own prior — which is how "Mira Kestrel" became an
+ * actor in every one of fifteen samples.
+ *
+ * `capped` names the columns whose read hit a limit. It is not an optimisation detail: a value
+ * missing from a column that was read whole is a value that is not there, and a value missing from
+ * a column that was read in part is a value nobody has looked for yet. Only the first is evidence,
+ * and a caller that dropped the distinction would rewrite on the strength of what it never read.
+ */
+export interface ValueOwners {
+  readonly at: ReadonlyMap<string, readonly ValueOwner[]>;
+  readonly capped: ReadonlySet<string>;
+}
+
+/**
+ * The name a column goes by in `ValueOwners.capped`.
+ *
+ * One function rather than two spellings: the side that writes the key (`node`, from a scan) and
+ * the side that reads it (`ai`, deciding whether a scan is evidence) must agree on the string, and
+ * a `${label}.${property}` written in both places is a key that agrees until one of them changes.
+ */
+export function columnKey(label: string, property: string): string {
+  return `${label}.${property}`;
+}
+
 /**
  * One individual a question may name, with the label a person would use for it.
  *

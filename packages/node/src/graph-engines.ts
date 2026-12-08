@@ -16,7 +16,7 @@
  * Both engines refuse after `close()` with `NL2C_E_ENGINE_UNAVAILABLE` rather than
  * reaching into a freed handle, because a caller that double-closes is a real caller.
  */
-import { quoteCypherIdentifier, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import { columnKey, quoteCypherIdentifier, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { Engine, EngineResult, RunOptions } from '@agentix-e/nl2charts-core';
 import type {
   GraphSchema,
@@ -25,6 +25,8 @@ import type {
   OntologySchema,
   RelationshipEnd,
   ResultEnvelope,
+  ValueOwner,
+  ValueOwners,
 } from '@agentix-e/nl2charts-spec';
 import { readDriverError } from './engine-error.js';
 import { cypherUnsupported } from './cypher-limits.js';
@@ -603,4 +605,44 @@ export function ontologySchemaOf(
     // what the store holds, and `entities: []` would claim it holds no individuals.
     ...(entities.length === 0 ? {} : { entities }),
   };
+}
+
+/**
+ * The values a schema's text columns hold, read from the store once and answered from memory.
+ *
+ * The other half of a schema, and the half a prompt cannot carry: a schema says `Director` has a
+ * `fullName`, only the store says that `'Mira Kestrel'` is one and not an `Actor.stageName`.
+ *
+ * Scanned per `(label, column)` because the question is per column. `limit` is one above what the
+ * caller accepts, so a column reaching it is marked `capped` rather than reported complete — a
+ * capped column's silence means nothing, which is what stops a rewrite resting on what it never
+ * read. Numeric columns are skipped: a number names no entity.
+ */
+export async function valueOwnersOf(
+  engine: Pick<GraphEngine, 'run'>,
+  schema: GraphSchema,
+  options: { readonly limit?: number } = {},
+): Promise<ValueOwners> {
+  const limit = options.limit ?? 5000;
+  const at = new Map<string, ValueOwner[]>();
+  const capped = new Set<string>();
+  for (const label of schema.labels) {
+    for (const { name, numeric, labels } of schema.properties) {
+      if (numeric || labels?.includes(label) === false) continue;
+      const column = quoteCypherIdentifier(name);
+      const { rows } = await engine.run(
+        `MATCH (n:${quoteCypherIdentifier(label)}) WHERE n.${column} IS NOT NULL RETURN DISTINCT n.${column} AS value LIMIT ${limit + 1}`,
+      );
+      if (rows.length > limit) {
+        capped.add(columnKey(label, name));
+        continue;
+      }
+      for (const row of rows) {
+        const value = (row as Record<string, unknown>)['value'];
+        if (typeof value !== 'string') continue;
+        at.set(value, [...(at.get(value) ?? []), { label, property: name }]);
+      }
+    }
+  }
+  return { at, capped };
 }

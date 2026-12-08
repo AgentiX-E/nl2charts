@@ -1302,3 +1302,63 @@ Two conclusions, and the second one is the useful one:
 A rate on twenty questions is a point, and an interval on twenty questions is wide. Both are printed
 with the rate; neither is a leaderboard row, which is why the registry keeps CypherBench and
 Spider4SPARQL at `instrumented`.
+
+### 9.12 A name belongs to a label, and only the store knows which
+
+Two rewrites decide a Cypher plan's shape from the schema: an arrow that contradicts the declared
+ends is flipped, and an identifier column the question did not name is dropped. Neither can help
+with the other half of the problem — which label a *name* belongs to.
+
+```
+Question: Which films were filmed in the country where Mira Kestrel was born?
+Prompt:   ... CREATE NODE TABLE Director(code INT64, fullName STRING, birthYear INT64) ...
+Model:    MATCH (a:Actor)-[:bornIn]->(c:Country) ... WHERE a.stageName = 'Mira Kestrel'
+```
+
+She is a `Director`, and `Director` has no `stageName`. The statement is executable, the answer is
+empty, and it was empty in fifteen samples out of fifteen on the cinema graph. Nothing in the schema
+could have told the model otherwise: it says `Director` has a `fullName` column, not that
+`'Mira Kestrel'` is a value in it.
+
+```ts
+import { valueOwnersOf, createCypherEngine } from '@agentix-e/nl2charts-node/graph';
+import { createGraphLlmGenerator } from '@agentix-e/nl2charts-ai';
+
+// One scan per text column, read once and answered from memory afterwards.
+const valueOwners = await valueOwnersOf(engine, schema);
+
+const delegate = createGraphLlmGenerator({
+  provider,
+  repair: 'arrows',
+  trimIdentifiers: true,
+  valueOwners,          // its presence is the switch; there is no second flag to disagree with it
+});
+```
+
+The rewrite moves both halves of the constraint — the label and the column — and only when three
+things hold: the column the statement named was read **whole** (`valueOwnersOf` marks a column whose
+scan hit `limit` as capped, and any capped column refuses the whole index, since "exactly one column
+holds this value" is a claim about all of them); **exactly one** other column holds the value (a name
+that is both an actor's and a director's names no single entity); and the **rest of the statement
+still binds** under the new label, both its columns and its relationships. Any of the three missing
+and the statement is left alone, which is the same answer as "I cannot tell".
+
+What that buys, measured on statements a paid run had already produced — no model calls, because the
+rewrite is a function from statement to statement and the statements were on disk:
+
+```
+pnpm bench:graph:replay eval/out/graph-cinema-llm-trim.json
+```
+
+| corpus | before | after | statements rewritten |
+|---|---|---|---|
+| cinema | 48/60 | **51/60** (+3/−0) | 3, all one question's samples |
+| cypher (LDBC) | 60/60 | 60/60 (+0/−0) | 0 |
+
+The second row is as important as the first: the same rewrite, on a graph where every name is a
+`Person` with one `fullName`, does nothing at all.
+
+`pnpm bench:graph:replay` refuses an artifact whose arm never ran the two schema rewrites, because
+value linking is the last step and a replay over `llm` would be a pipeline this repository does not
+have. Replaying an `llm-link` artifact is a test of the rewrite's idempotence rather than a second
+measurement: a statement that has already been relinked finds its constant where it belongs.

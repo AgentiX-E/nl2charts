@@ -76,6 +76,7 @@ import { createGraphAsk, createGraphLlmGenerator } from '@agentix-e/nl2charts-ai
 import { createHttpProvider } from '@agentix-e/nl2charts-ai/llm';
 import type { LlmProvider } from '@agentix-e/nl2charts-ai/llm';
 import { billOf, formatYuan } from '../price.js';
+import { valueOwnersOf } from '@agentix-e/nl2charts-node/graph';
 import { GRAPH_BENCH_CASES, GRAPH_BENCH_FIXTURE } from './corpus.js';
 import type { GraphBenchCase } from './corpus.js';
 import { CINEMA_BENCH_CASES, CINEMA_BENCH_FIXTURE } from './corpus-cinema.js';
@@ -92,7 +93,8 @@ export type GraphBenchArm =
   | 'llm-columns'
   | 'llm-both'
   | 'llm-repair'
-  | 'llm-trim';
+  | 'llm-trim'
+  | 'llm-link';
 
 /**
  * The corpora this runner can read, as a value.
@@ -241,6 +243,29 @@ interface OpenSuite {
   readonly engine: GraphEngine;
   readonly port: GraphDbPort | OntologyDbPort;
   readonly cases: readonly BenchCase[];
+  /**
+   * The graph schema, when the suite has one.
+   *
+   * Value linking reads `labels` and `relationshipEnds`, which an ontology does not have. Rather
+   * than narrow the port's type at every use — a cast that claims what the guard already checked,
+   * one layer from where the check is — the suite says once whether it is a graph, and the arm that
+   * needs it says what it does when the answer is no.
+   */
+  readonly graphSchema?: GraphSchema;
+}
+
+/**
+ * The graph schema of a suite that has one, or a refusal naming the arm that asked.
+ *
+ * A narrow that is a check rather than a cast: the caller that needs `labels` and `relationshipEnds`
+ * gets them, and the caller that asks for them on an ontology gets a sentence instead of an arm that
+ * silently did nothing.
+ */
+function graphSchemaOf(open: OpenSuite, arm: GraphBenchArm): GraphSchema {
+  if (open.graphSchema === undefined) {
+    throw new Error(`--arm ${arm} needs a Cypher suite (cypher or cinema): a triple has no label to be wrong about`);
+  }
+  return open.graphSchema;
 }
 
 /**
@@ -272,10 +297,12 @@ export async function openSuite(suite: GraphBenchSuite): Promise<OpenSuite> {
   // docstrings, and a table would need a shared shape none of the three wants.
   if (suite === 'cinema') {
     const engine = await createCypherEngine(CINEMA_BENCH_FIXTURE);
+    const schema = cypherSchemaOf(CINEMA_BENCH_FIXTURE);
     return {
       engine,
-      port: { name: 'cinema', schema: cypherSchemaOf(CINEMA_BENCH_FIXTURE), cypher: async (query) => envelopeOf(await engine.run(query)) },
+      port: { name: 'cinema', schema, cypher: async (query) => envelopeOf(await engine.run(query)) },
       cases: CINEMA_BENCH_CASES,
+      graphSchema: schema,
     };
   }
   const engine = await createCypherEngine(GRAPH_BENCH_FIXTURE);
@@ -283,7 +310,12 @@ export async function openSuite(suite: GraphBenchSuite): Promise<OpenSuite> {
   // The port contract is an envelope, not the driver's row objects: a row that arrives as
   // `{name: 'Beijing'}` and one that arrives as `['Beijing']` are the same row, and the classifier
   // reads the first cell by position. Projecting here is what keeps one shape in the pipeline.
-  return { engine, port: { name: 'ldbc', schema, cypher: async (query) => envelopeOf(await engine.run(query)) }, cases: GRAPH_BENCH_CASES };
+  return {
+    engine,
+    port: { name: 'ldbc', schema, cypher: async (query) => envelopeOf(await engine.run(query)) },
+    cases: GRAPH_BENCH_CASES,
+    graphSchema: schema,
+  };
 }
 
 /**
@@ -305,12 +337,17 @@ export function armOptionsOf(arm: GraphBenchArm): {
   projection: 'unstated' | 'asked';
   repair: 'none' | 'arrows';
   trimIdentifiers: boolean;
+  linkValues: boolean;
 } {
   return {
     relationshipDirection: arm === 'llm-stated' || arm === 'llm-both' ? 'stored' : 'unstated',
     projection: arm === 'llm-columns' || arm === 'llm-both' ? 'asked' : 'unstated',
-    repair: arm === 'llm-repair' || arm === 'llm-trim' ? 'arrows' : 'none',
-    trimIdentifiers: arm === 'llm-trim',
+    repair: arm === 'llm-repair' || arm === 'llm-trim' || arm === 'llm-link' ? 'arrows' : 'none',
+    trimIdentifiers: arm === 'llm-trim' || arm === 'llm-link',
+    // `llm-link` is `llm-trim` plus this one rewrite, so a paired reading of the two isolates what
+    // reading the store adds — the same construction that made `llm-trim` against `llm-repair` a
+    // statement about the trim alone.
+    linkValues: arm === 'llm-link',
   };
 }
 
@@ -341,7 +378,8 @@ export async function runArm(
   const env = options.env ?? process.env;
   const model = options.model ?? env.LLM_MODEL ?? 'deepseek-chat';
   const suite = options.suite ?? 'cypher';
-  const { engine, port, cases } = await openSuite(suite);
+  const open = await openSuite(suite);
+  const { engine, port, cases } = open;
   const resolve = resolverOf(port.schema);
   // An injected provider is how the arms are tested without a network: the runner's own path —
   // schema, engine, comparison, pricing — is the same one a live dispatch takes.
@@ -351,6 +389,12 @@ export async function runArm(
   // the failure the explicit `strategy` below exists to prevent and this is the same mistake one
   // layer down.
   const armChoice = armOptionsOf(arm);
+  // Built from the same engine the answers are executed on, which is the whole point: what a value
+  // belongs to is a fact about the store, and a repair that read it from anywhere else would be
+  // reading the fixture's source rather than the fixture's data. The suite says whether it has a
+  // graph schema; an arm that wants one and is given none is a caller's mistake, and says so rather
+  // than measuring an arm that silently did nothing.
+  const valueOwners = armChoice.linkValues ? await valueOwnersOf(engine, graphSchemaOf(open, arm)) : undefined;
   const delegate = provider === undefined ? undefined : createGraphLlmGenerator({
     provider,
     // Asked for by name on both axes, never inherited: `llm-pruned` is the pruned arm and
@@ -363,6 +407,7 @@ export async function runArm(
     projection: armChoice.projection,
     repair: armChoice.repair,
     trimIdentifiers: armChoice.trimIdentifiers,
+    ...(valueOwners === undefined ? {} : { valueOwners }),
   });
   // The arm names the strategy explicitly. The product default is `llm-first` since round 290, so a
   // runner that relied on the default would have measured the same arm twice under two names — the
@@ -513,6 +558,7 @@ const ARMS: readonly GraphBenchArm[] = [
   'llm-both',
   'llm-repair',
   'llm-trim',
+  'llm-link',
   'llm-pruned',
   'llm-pattern',
 ];
@@ -605,6 +651,11 @@ export function parseArmArgs(
   // variables, not columns, so on that suite the arm would be `llm` under a second name.
   if (arm === 'llm-trim' && !isGraphSuite(suite)) {
     throw new Error('--arm llm-trim needs a Cypher suite (cypher or cinema): a triple pattern projects variables, not columns');
+  }
+  // Value linking reads `labels` and `relationshipEnds`, so it is a Cypher rewrite for the same
+  // reason the other two are: an ontology has neither a label to be wrong nor a relationship table.
+  if (arm === 'llm-link' && !isGraphSuite(suite)) {
+    throw new Error('--arm llm-link needs a Cypher suite (cypher or cinema): a triple has no label to be wrong about');
   }
   if (armOptionsOf(arm).relationshipDirection === 'stored' && !isGraphSuite(suite)) {
     throw new Error(

@@ -40,7 +40,7 @@ import type { GraphSchema, RelationshipEnd } from '@agentix-e/nl2charts-spec';
  * the variable as often as the label: `(`p`:`Person`)`. A pattern language that reads one and not
  * the other would skip exactly the queries the repair was written for, and skip them silently.
  */
-const IDENT = '(?:`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)';
+export const IDENT = '(?:`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)';
 
 /**
  * One `(node)-[rel]->(node)` segment, in either direction.
@@ -55,7 +55,7 @@ const IDENT = '(?:`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)';
  * is the same pattern as the one that repeats the label. Refusing to read the bare half would skip
  * exactly the statements a real generator writes — round 294's `hop-toronto-churchill-comment`.
  */
-const SEGMENT = new RegExp(
+export const SEGMENT = new RegExp(
   `(\\(\\s*${IDENT}(?:\\s*:\\s*${IDENT})?\\s*\\))\\s*(<-|-)\\s*\\[\\s*:\\s*(${IDENT})\\s*\\]\\s*(->|-)\\s*(\\(\\s*${IDENT}(?:\\s*:\\s*${IDENT})?\\s*\\))`,
   'g',
 );
@@ -64,7 +64,7 @@ const SEGMENT = new RegExp(
 const LABELLED_NODE = new RegExp(`\\(\\s*(${IDENT})\\s*:\\s*(${IDENT})\\s*\\)`, 'g');
 
 /** An identifier as written, without the backticks a Cypher identifier may carry. */
-function bare(text: string): string {
+export function bare(text: string): string {
   return text.trim().replace(/^`|`$/g, '');
 }
 
@@ -74,7 +74,7 @@ function bare(text: string): string {
  * `(`p`)` names a variable and no label; ``(`p`:`Person`)`` names both. Whitespace is allowed
  * around either, because a model writes `(c : `Comment` )` as readily as `(c:Comment)`.
  */
-function nodeOf(text: string): { variable: string; label?: string } {
+export function nodeOf(text: string): { variable: string; label?: string } {
   const inner = text.slice(1, text.lastIndexOf(')')).trim();
   const colon = inner.indexOf(':');
   if (colon === -1) return { variable: bare(inner) };
@@ -82,7 +82,7 @@ function nodeOf(text: string): { variable: string; label?: string } {
 }
 
 /** A type as written, without backticks. */
-function typeOf(text: string): string {
+export function typeOf(text: string): string {
   return text.replace(/^`|`$/g, '');
 }
 
@@ -99,7 +99,7 @@ function typeOf(text: string): string {
  * would be reading a fact that is no longer in force. Labels written explicitly inside a segment
  * still work, because those need no table.
  */
-function labelTable(statement: string): ReadonlyMap<string, string> {
+export function labelTable(statement: string): ReadonlyMap<string, string> {
   const table = new Map<string, string>();
   if (/\b(?:CALL|EXISTS)\b\s*\{/i.test(statement)) return table;
   const contradictory = new Set<string>();
@@ -122,7 +122,7 @@ function labelTable(statement: string): ReadonlyMap<string, string> {
  * applied to the original. `withoutLiterals` removes the characters instead, so it is the right
  * tool for counting statements and the wrong one for editing.
  */
-function maskLiterals(statement: string): string {
+export function maskLiterals(statement: string): string {
   let out = '';
   let quote: string | undefined;
   for (let index = 0; index < statement.length; index += 1) {
@@ -148,7 +148,7 @@ function maskLiterals(statement: string): string {
 }
 
 /** The ends a type declares. The caller has already established that the list exists. */
-function endsOf(declared: readonly RelationshipEnd[], type: string): readonly RelationshipEnd[] {
+export function endsOf(declared: readonly RelationshipEnd[], type: string): readonly RelationshipEnd[] {
   return declared.filter((end) => end.type === type);
 }
 
