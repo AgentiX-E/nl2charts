@@ -1258,3 +1258,47 @@ to a mechanism.
 - [DPC candidate selection](guide/59-dpc-dual-paradigm.md) ·
   [APEX agentic exploration](guide/60-apex-exploration.md) ·
   [Producing DPC/APEX artifacts](guide/61-dpc-apex-producer.md)
+
+### 9.11 A second graph, because one graph cannot separate a rule from a habit
+
+`--suite` takes three corpora: `cypher` (LDBC's social network, twenty questions a human wrote),
+`sparql` (a DBpedia-shaped ontology) and `cinema` (a second property graph, twenty questions
+written here). The third one exists because a single schema cannot answer the question the
+generator's own docstring asks: does it read the schema it is handed, or does it remember the one it
+was built against?
+
+```
+pnpm bench:graph --suite cinema --arm rules        # free: the deterministic floor
+pnpm bench:graph --suite cinema --arm llm --live   # 60 calls, about ¥0.08
+```
+
+The cinema graph shares no label, property, relationship type or constant with LDBC's, stores its
+relationships in the direction the sentences go (`(a:Actor)-[:actedIn]->(f:Film)` rather than
+`Person <-[:postHasCreator]- Post`), gives `Film` a `budget` before its `runtime`, and declares one
+relationship type — `bornIn` — between two different label pairs. The corpus keeps the same four
+categories at the same counts (5/5/5/5) so that a cross-schema comparison is not a comparison of two
+mixes.
+
+**What it read, on 20 questions and 3 samples each:**
+
+| arm | cypher | cinema |
+|---|---|---|
+| `llm` | 16.67/20 (83.3%) [62.1, 93.9] | 16.00/20 (80.0%) [58.4, 91.9] |
+| `llm-repair` | 19.00/20 (95.0%) [76.4, 99.1] | 16.33/20 (81.7%) [60.2, 92.9] |
+| `llm-trim` | **20/20 (100%)** [83.9, 100] | **16.33/20 (81.7%)** [60.2, 92.9] |
+
+Two conclusions, and the second one is the useful one:
+
+1. **The rewrites are a property of the corpus, not of the model.** On LDBC, repair and trim are
+   +7/−0 (p = 0.016) and +10/−0 (p = 0.002) against the base arm. On cinema they are +2/−1 and
+   +3/−2, both p = 1.00 — no separation, flips in both directions. The arrow repair has nothing to
+   fix where the store already runs the way the sentence does.
+2. **Multi-hop is the category that is weak on both.** `exact` and `aggregation` read 5/5 on both
+   graphs, `boolean` 5/5 and 4.3/5, `multi-hop` **5/5 and 2/5**. The three persistent cinema misses
+   are all shapes rather than dialects: a `WITH` that added the film to the grouping key so a count
+   per group is always 1; a top-1 that feeds a join; and a question whose subject is a `Director`
+   answered with the `bornIn` pair that starts at an `Actor`.
+
+A rate on twenty questions is a point, and an interval on twenty questions is wide. Both are printed
+with the rate; neither is a leaderboard row, which is why the registry keeps CypherBench and
+Spider4SPARQL at `instrumented`.

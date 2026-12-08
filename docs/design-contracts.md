@@ -618,6 +618,29 @@ is unfalsifiable. So the two registry rows are filed `instrumented` against the 
 (CypherBench, 2,348 test questions; Spider4SPARQL, 1,034) rather than `measured` against twenty
 questions that everything passes, and the gap field says what loading those stores would cost.
 
+## A relationship table belongs to the type, not to the pair
+
+`CREATE REL TABLE` names one table, and the name is the relationship *type*. A store may declare
+that type between several pairs of labels — `:WORKS_FOR` from a person and from an organisation,
+`:bornIn` from an actor and from a director — and Cypher spells that as one statement with several
+`FROM … TO …` clauses:
+
+```cypher
+CREATE REL TABLE bornIn(FROM Actor TO Country, FROM Director TO Country)
+```
+
+Three parts of the contract read this way and one did not. `GraphSchema.relationshipEnds` has always
+been a list of `{type, from, to}`, because a type can have more than one; the prompt's DDL carried
+one line per pair; the fixture loader emitted one `CREATE` per pair, so the second statement for one
+type was refused by Kuzu ("Table bornIn already exists") and a legal graph could not be loaded at
+all. That is fixed in `cypherSchema`, and the prompt now emits the same single statement, because a
+prompt sentence that says two tables have one name is not true.
+
+The companion rule: **relationship properties belong to the table, not to the pair.** Two edges of
+one type that declare different property sets cannot be described in this grammar, and the loader
+refuses them by name (`NL2C_E_INVALID_INPUT`) rather than writing the first set and dropping the
+second. A silent column loss is worse than a refusal, because the fixture still answers.
+
 ## Current status and gap
 
 Measured in this repository: nine packages; graph query shipped as subpaths of

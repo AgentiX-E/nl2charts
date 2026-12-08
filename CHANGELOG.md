@@ -38,6 +38,29 @@ pair, and refuses a type whose two edges declare different property sets (one ta
 both, and taking the first set would drop columns silently). The three tests are in
 `packages/node/test/graph-engines.test.ts`; reverting the fix reproduces the sentence above.
 
+**What the second graph read.** Three arms, three samples each, ¥0.0765 in total (¥0.0013 per
+question), on both corpora with the same model:
+
+| arm | cypher (LDBC) | cinema | paired on cinema |
+|---|---|---|---|
+| `llm` | 16.67/20 (83.3%) [62.1, 93.9] | 16.00/20 (80.0%) [58.4, 91.9] | — |
+| `llm-repair` | 19.00/20 (95.0%) [76.4, 99.1] | 16.33/20 (81.7%) [60.2, 92.9] | +2/−1, p = 1.00 |
+| `llm-trim` | **20/20 (100%)** [83.9, 100] | **16.33/20 (81.7%)** [60.2, 92.9] | +3/−2, p = 1.00 |
+
+The two rewrites that the LDBC corpus selected (+7/−0, p = 0.016 and +10/−0, p = 0.002) do not
+separate from the base arm on a graph whose relationships run the way the sentences do: the arrow
+repair has nothing to flip, and the identifier trim has nothing to drop. `exact` and `aggregation`
+read 5/5 on both graphs; `boolean` 5/5 and 4.3/5; `multi-hop` **5/5 and 2/5**, which is the one
+category that is weak on both.
+
+**And the prompt lied about the multi-pair type.** It rendered two `CREATE REL TABLE bornIn` lines,
+one per pair, on the argument that a prompt is not DDL to be executed. No engine accepts the second
+statement, so it is now one statement with both clauses. The fix did **not** move the question that
+motivated it — `hop-kestrel-birthplace-films` still reads 0/3, still with `bornIn` from `Actor` —
+which falsifies the attribution and is recorded as such: the model maps the name to a role, and the
+table's shape was not what it was reading. The fix stands on its own (a prompt sentence must be
+true), LDBC is unchanged at 20/20, and cinema's −0.33 is inside the noise band this corpus has.
+
 ### Added (round 307) — the two graph fields enter the coverage table, and their boards are read with an interval
 
 `eval/benchmarks.ts` typed its rows as `'text2sql' | 'text2viz'`. That union is the set of fields the

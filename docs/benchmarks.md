@@ -23464,3 +23464,91 @@ Two observations worth carrying into that work, both from the leaderboards' own 
 - Spider4SPARQL's own numbers are the argument against reading "a prompt-only system" as "no
   number": GPT-3.5 reads 8% zero-shot and 45% at ten shots on the same 1,034 questions, and the
   fine-tuned 148M valueNet4SPARQL reads 42%. A prompt arm at that scale is not noise.
+
+## The second graph, and the two rewrites that did not survive it
+
+`eval/graph/` had two corpora and two 20/20 readings, and both were taken on the schema the
+generator's rules were developed against. That is one point of measurement, and one point cannot
+separate "reads the schema" from "remembers the schema" — the two claims produce the same number.
+
+CypherBench answers this with seven graphs. Its graphs are tens of gigabytes of Neo4j instances
+exported from billion-triple KGs, so the honest move here is not to claim its number but to build a
+**controlled second point**: twenty questions in the same four categories at the same counts, on a
+graph with no label, property, relationship type or constant in common with LDBC's.
+
+| what differs | LDBC (cypher) | cinema |
+|---|---|---|
+| vocabulary | `Person`, `Post`, `Tag`, `Organisation` … | `Film`, `Director`, `Studio`, `Actor`, `Country` |
+| relationship direction | stored backwards (`Person <-[:postHasCreator]- Post`) | stored the way the sentence runs (`Actor -[:actedIn]-> Film`) |
+| endpoint pairs per type | one | `bornIn` runs `Actor → Country` **and** `Director → Country` |
+| measure order | not discriminating | `Film.budget` before `Film.runtime` |
+| name column | `Person` has three non-numeric columns, so it has no single name | `Director.fullName` is the one non-numeric column |
+
+**The reading, three samples each, ¥0.0013 per question:**
+
+| arm | cypher | cinema | paired on cinema |
+|---|---|---|---|
+| `llm` | 16.67/20 (83.3%) [62.1, 93.9] | 16.00/20 (80.0%) [58.4, 91.9] | — |
+| `llm-repair` | 19.00/20 (95.0%) [76.4, 99.1] | 16.33/20 (81.7%) [60.2, 92.9] | +2/−1, p = 1.00 |
+| `llm-trim` | **20/20 (100%)** [83.9, 100] | **16.33/20 (81.7%)** [60.2, 92.9] | +3/−2, p = 1.00 |
+
+### The rewrites were selected by one corpus's error distribution
+
+On LDBC the two structural rewrites close the last four questions with no question moving the other
+way: `llm → llm-repair` is +7/−0 (p = 0.016) and `llm → llm-trim` is +10/−0 (p = 0.002). On cinema
+both pairs are p = 1.00 and the flips go in both directions.
+
+The mechanism is not mysterious once the two graphs are compared. `llm-repair` flips an arrow the
+schema's declared ends cannot have; LDBC stores authorship backwards, so a model writing from the
+sentence is wrong by construction, and the repair has real work. In cinema the stored direction *is*
+the sentence's direction, so the repair has nothing to flip. The identifier trim drops columns the
+question did not name; cinema's identifier (`code`) is not a column the model projects anyway.
+
+**So "this arm is better" was, until this round, a property of one corpus.** Selecting a shipping
+arm on a single corpus selects that corpus's error distribution, not the model's failure modes.
+This is the same sentence as "a saturated board cannot rank", arriving from the other side: there
+the board could not distinguish anything, here it distinguished something that does not transfer.
+
+### The prompt said two tables had one name
+
+The first cinema reading answered "the country where Mira Kestrel was born" with `bornIn` from
+`Actor` — one of the two pairs the type runs between, and not the one the question named. The
+prompt had rendered the multi-pair type as two statements:
+
+```
+CREATE REL TABLE `bornIn`(FROM `Actor` TO `Country`);
+CREATE REL TABLE `bornIn`(FROM `Director` TO `Country`);
+```
+
+on the argument that a prompt is not DDL to be executed. That argument holds for executability and
+fails for truth: no engine accepts the second statement, and a reader deciding which pair a type
+runs between has two same-named tables to guess from. It is now one statement with both clauses,
+which is what the loader builds.
+
+**The fix did not move the question that motivated it.** `hop-kestrel-birthplace-films` still reads
+0/3 after the fix, still with `bornIn` from `Actor`; `cypher` is unchanged at 20/20 and cinema reads
+16.00 against 16.33, inside a noise band that two flips either way can produce at n = 20. So the
+defect was real and the attribution was wrong: the model maps "Mira Kestrel" to a role, and the
+table's shape was not what it was reading. Both halves are recorded, because a round that reports
+only the first half is a round that claims a mechanism it never tested.
+
+### What is weak on both graphs
+
+| category | cypher (`llm-trim`) | cinema (`llm-trim`) |
+|---|---|---|
+| exact | 5/5 | 5/5 |
+| aggregation | 5/5 | 5/5 |
+| boolean | 5/5 | 4.3/5 |
+| multi-hop | 5/5 | **2/5** |
+
+The three persistent cinema misses are shapes, not dialects, and `--cases` prints the statements:
+
+- `hop-directors-two-countries`: `WITH d, f, COUNT(DISTINCT c)` — the film went into the grouping
+  key, so every group counts one country and "more than one" is never true. Legal statement, empty
+  result, and the question's meaning changed by one variable.
+- `hop-kestrel-birthplace-films`: the wrong endpoint pair of a two-pair type (above).
+- `hop-biggest-studio-countries`: a top-1 that feeds a join, where the `LIMIT` and the aggregate
+  have to agree about what is being limited.
+
+A string-similarity ruler would score the first as nearly right. Execution agreement scores it as
+what it is, which is why this board compares results and not text.
