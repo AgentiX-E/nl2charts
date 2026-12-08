@@ -6,6 +6,29 @@ cannot be argued with.
 
 ## Unreleased
 
+### Measured (round 315) — 195/270 on `nba`, and where the 17 came from
+
+The same 270 questions, the same graph, arm (`llm-link`) and model (`deepseek-chat`), one commit
+after the two fixes: **195/270 = 72.22%**, all three passes at 195, ¥1.410 (¥0.0052/question),
+run `48147807696`, commit `f2e5d9c9`.
+
+| | 314 | 315 |
+|---|---|---|
+| answered | 178 (65.93%) | **195 (72.22%)** |
+| paired | — | **+26 / −9**, McNemar p = 0.006 |
+| 95% interval (one pass) | [60.1, 71.3] | [66.6, 77.2] |
+
+The 26 gains split by the class each question was in before the fix: **10 `case`, 10
+`edge-property`, 3 `distinct`, 3 `structure`**. The 9 losses are all `structure` or `distinct`, and
+they are the price of the second fix rather than of either mechanism: the DDL gained columns for
+every graph, so every prompt changed. The honest sentence is "ten questions respelled, ten given a
+column to constrain, and a prompt perturbation that gained six and lost nine elsewhere".
+
+Residual after the fixes: 75 questions — `structure` 35, `distinct` 27, `case` 9, `edge-property` 3,
+`constant` 1. The nine remaining `case` questions bind their constant inside a **pattern map**
+(`EXISTS { MATCH … (:Position {name: 'Power Forward'}) }`) rather than in the equality form the
+repair scans, which is the next instrument gap and is written down rather than assumed closed.
+
 ### Added (round 315) — the residual, counted instead of sampled
 
 Round 314 reported 178/270 on `nba` and described the other 92 from a sample: *"69 of 74 failing

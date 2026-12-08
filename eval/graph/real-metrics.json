@@ -6,6 +6,33 @@
       "arm": "llm-link",
       "model": "deepseek-chat",
       "samples": 3,
+      "correct": 195,
+      "total": 270,
+      "ex": 0.7222222222222222,
+      "exPercent": 72.22,
+      "exPerSample": [
+        72.22,
+        72.22,
+        72.22
+      ],
+      "spend": {
+        "promptTokens": 471054,
+        "completionTokens": 58484,
+        "yuan": 1.40998
+      },
+      "commit": "f2e5d9c9c0be8e139bda57dcb4c757a39611e1c1",
+      "run": 48147807696,
+      "artifact": 16210193723,
+      "at": "2026-12-09",
+      "note": "195 of 270 answered correctly in all three passes (identical counts, so the majority judgement and the per-sample rate agree here). Paired against the 178 reading on the same questions: +26 / -9, McNemar p = 0.006. The 26 gains are 10 `case`, 10 `edge-property` and 6 in classes neither fix targeted; the 9 losses are all prompt sensitivity in `structure` and `distinct`, which is the cost of a longer DDL. Census of the remaining 75: structure 35, distinct 27, case 9, edge-property 3, constant 1."
+    }
+  },
+  "superseded": [
+    {
+      "graph": "nba",
+      "arm": "llm-link",
+      "model": "deepseek-chat",
+      "samples": 3,
       "correct": 178,
       "total": 270,
       "ex": 0.6593,
@@ -24,10 +51,8 @@
       "run": 48134546746,
       "artifact": 16202930407,
       "at": "2026-12-09",
-      "note": "178 of 270 answered correctly in the majority of three passes; 72 ran and disagreed, 19 were refused (21 empty results across the details, some of which still passed twice) and 1 statement did not run. 21 questions passed in every pass and 7 in two, so the majority judgement moved 2 questions off the per-sample count."
-    }
-  },
-  "superseded": [
+      "why": "Superseded by the round-315 reading on the same graph, arm, model and sample count: the store's spelling of a constant and a relationship's own columns in the prompt moved 195/270 from 178. Kept because it is the evidence that the two residual classes were defects."
+    },
     {
       "graph": "nba",
       "arm": "llm-link",

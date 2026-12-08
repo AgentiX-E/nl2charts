@@ -23444,7 +23444,7 @@ because the intervals overlap:
 
 | field | the field's board | published SOTA | this repository |
 |---|---|---|---|
-| Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **65.93% EX on `nba` (178/270, three samples)** — one of the seven graphs, so not the pooled row |
+| Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **72.22% EX on `nba` (195/270, three samples)** — one of the seven graphs, so not the pooled row |
 | Text2SPARQL | Spider4SPARQL, test 1,034 | SCHEMAFORGE **64.18 EA** (paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | no number; 20/20 [83.9, 100] on its own twenty questions |
 
 Both leaderboards execute queries against a knowledge graph, and since round 314 the CypherBench
@@ -23462,6 +23462,7 @@ reading could show:
 |---|---|---|---|---|
 | `nba`, before the vocabulary fix | 6/270 = **2.22%** | 2.22, 2.22, 2.22 | ¥1.18 | `8df9dce` |
 | `nba`, after the vocabulary fix | 178/270 = **65.93%** | 65.93, 64.44, 65.56 | ¥1.33 (¥0.0049/question) | `e2aad99` |
+| `nba`, after the two residual fixes | 195/270 = **72.22%** | 72.22, 72.22, 72.22 | ¥1.41 (¥0.0052/question) | `f2e5d9c9` |
 
 The 6/270 was not a model failure. The schema reader had left `name`, `description` and `aliases`
 out of the vocabulary — the release's `*_schema.json` declares only descriptive columns, while every
@@ -23521,6 +23522,43 @@ rather than against a memory.
 What the two fixes are worth is a dispatch, not an estimate: 39 of the 92 questions are in the
 classes they address, and whether a fixed statement now *agrees with the answer* is a different
 claim from whether it runs.
+
+### What the two fixes bought, measured
+
+The same 270 questions, the same graph, the same arm and model, one commit later:
+
+| | 314 | 315 | |
+|---|---|---|---|
+| questions answered | 178 | **195** | +17 (+6.30pp) |
+| paired | — | **+26 / −9** | McNemar exact p = 0.006 |
+| 95% interval | [60.1, 71.3] | **[66.6, 77.2]** | Wilson, on a single pass |
+| per-sample rates | 65.93 / 64.44 / 65.56 | 72.22 / 72.22 / 72.22 | three passes |
+| spend | ¥1.328 | ¥1.410 | ¥0.0052/question |
+
+The 26 gains, by the class the question was in before the fix: **10 `case`, 10 `edge-property`, 3
+`distinct`, 3 `structure`**. The first two are the mechanisms; the last two are not, and they are
+part of the cost of the second fix — making the DDL longer changed the prompt for every question on
+every graph, and the nine losses (six `structure`, three `distinct`) are the other side of that.
+A reader should not take +17 as "two repairs worth 6.3pp": it is ten questions of respelling, ten of
+vocabulary, and a prompt perturbation that gained six and lost nine in classes neither fix was about.
+
+The residual after the fixes, counted the same way (75 questions):
+
+```
+| shape          | failed | rejected | unexecutable | total |
+|----------------|-------:|---------:|-------------:|------:|
+| `structure`    |     33 |        2 |            0 |    35 |
+| `distinct`     |     25 |        2 |            0 |    27 |
+| `case`         |      8 |        1 |            0 |     9 |
+| `edge-property`|      3 |        0 |            0 |     3 |
+| `constant`     |      0 |        0 |            1 |     1 |
+```
+
+The nine surviving `case` questions are one more instrument gap, and a precise one: every one of
+them binds its constant inside a **pattern map** — `EXISTS { MATCH (p)-[:playsPosition]->(:Position
+{name: 'Power Forward'}) }` — rather than in the equality form `pos.name = 'Power Forward'` the
+repair scans. The same defect therefore survives in the other syntax, and the shape it survives in is
+the disjunction (`UNION` / `EXISTS`), which is also the shape ten of the `structure` failures take.
 
 Six shards at ¥1.33 is ≈¥7.9 and the merge is free, so a pooled row is a dispatch away rather than
 a project. Spider4SPARQL is the other half: its corpus is 1,034 questions in the repository, but the
