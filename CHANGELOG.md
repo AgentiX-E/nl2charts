@@ -6,6 +6,58 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 315) — the residual, counted instead of sampled
+
+Round 314 reported 178/270 on `nba` and described the other 92 from a sample: *"69 of 74 failing
+queries contain a capitalised multi-word constant"*. The artifact holds 72 failures, 19 refusals and
+1 unexecutable statement, so the 74 was not a count of anything — and the class it named is 26 of 92,
+not 69 of 74. The runner had been storing the statement for every failing question since round 313;
+nobody had read all of them.
+
+- `eval/graph/residual.ts` — the census: the statement that ran against the human query for the same
+  `qid`, classified into the first difference the two texts can prove (`no-statement`, `constant`,
+  `case`, `edge-property`, `distinct`, `structure`), counted by shape and by outcome. The order of
+  the checks is the mechanism (a statement that returns nothing has no duplicate rows to observe) and
+  is pinned by a test; the order of the printed table is by count, because the table is read to
+  decide what to work on.
+- `graph-real.yml` prints the census in the job that produced the reading, so a dispatch cannot be
+  summarised from memory on its way into a document.
+
+The `nba` census: `structure` 28, `case` 26, `distinct` 24, `edge-property` 13, `no-statement` 1.
+Two of those classes were defects, and both are fixed below.
+
+### Fixed (round 315) — a constant is spelled the way the store spells it
+
+The `case` class: 26 of `nba`'s 92 failing questions bound `'Shooting Guard'` where the human query
+and the store both say `'shooting guard'`, and a database compares strings by bytes — so the statement
+returned nothing and the pipeline refused the question as empty. Both halves of the fact now come out
+of the same scan:
+
+- `foldValue` (`spec`) and `ValueOwners.spelled` — the value index keyed by case-folded text, holding
+  the store's own spellings. Two spellings under one fold stay two entries, because 'Apple' and
+  'apple' can both be in a column.
+- `relinkCypherLiterals` rewrites a constant into the store's spelling when the exact text is held
+  nowhere, exactly one spelling folds to it, and the column the statement compares is one the store
+  holds it in. Anything less is refused: an edit with no effect is indistinguishable from a repair
+  that did not work. The evidence field is separate (`recased` beside `linked`), because moving a
+  value and respelling one are different claims about the store.
+- Literal scanning skips escaped quotes and compares decoded text, so `L\'Équipe` and `L'Équipe` are
+  one award rather than two values the store does not have.
+
+### Fixed (round 315) — a relationship's own columns reach the prompt
+
+The `edge-property` class: `nba`'s `playsFor` carries `start_year` and `end_year`, and a third of its
+questions are time-scoped ("which team did Robert Reid play for in 1983"). The released schema
+declares those columns, `BenchRelation.properties` parsed them, and `graphSchemaOfBench` dropped
+them: the prompt wrote `CREATE REL TABLE playsFor(FROM Player TO Team)`, which is true about which
+labels connect and false about what the edge holds. Thirteen questions were unanswerable by
+construction.
+
+- `GraphSchema.relationshipProperties` (`spec`), carried by `graphSchemaOfBench` from the release and
+  written into the DDL after the endpoint clauses — the form the loader already builds.
+- The pattern form carries none: a pattern has nowhere to put a column, and inventing a syntax for it
+  would be inventing a dialect rather than describing one.
+
 ### Fixed (round 314) — the vocabulary that made every constant match nothing
 
 The first paid reading on `nba` came back **6/270 (2.22%) EX**, with 151 of the 270 refused as

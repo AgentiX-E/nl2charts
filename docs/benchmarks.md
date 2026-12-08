@@ -23444,15 +23444,87 @@ because the intervals overlap:
 
 | field | the field's board | published SOTA | this repository |
 |---|---|---|---|
-| Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | no number; 20/20 [83.9, 100] on its own twenty questions |
+| Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **65.93% EX on `nba` (178/270, three samples)** — one of the seven graphs, so not the pooled row |
 | Text2SPARQL | Spider4SPARQL, test 1,034 | SCHEMAFORGE **64.18 EA** (paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | no number; 20/20 [83.9, 100] on its own twenty questions |
 
-Both leaderboards execute queries against a knowledge graph this repository does not carry —
-CypherBench ships eleven graph archives, Spider4SPARQL is bound to an SQL-translated triplestore — so
-executing their golds means loading their stores first. That is the work item, not a prompt change:
-`eval/graph/run.ts` already measures execution agreement, which is exactly what both boards score,
-so what is missing is the corpus and the loader. A hundred stratified questions from each is ¥6–10
-per dispatch at `deepseek-chat` prices.
+Both leaderboards execute queries against a knowledge graph, and since round 314 the CypherBench
+side of that is no longer a gap in the instrument. The seven released archives total 1.82 GB
+(5.17 GB for all eleven); they are seven independent Neo4j containers, so a graph is the unit of
+dispatch and 16 GB of runner RAM is enough for one. `eval/graph/{neo4j,load,schema,real,shard}.ts`
+carry an archive into a store, run the shipped pipeline against it, and score the result with the
+released answers; `graph-real.yml` runs one graph per job and merges the seven with four guards
+(every graph exactly once, each question once, the union equal to the corpus, one commit).
+
+What that produced — and what it cost, because the first attempt was wrong in a way only a paid
+reading could show:
+
+| reading | EX | per sample | spend | commit |
+|---|---|---|---|---|
+| `nba`, before the vocabulary fix | 6/270 = **2.22%** | 2.22, 2.22, 2.22 | ¥1.18 | `8df9dce` |
+| `nba`, after the vocabulary fix | 178/270 = **65.93%** | 65.93, 64.44, 65.56 | ¥1.33 (¥0.0049/question) | `e2aad99` |
+
+The 6/270 was not a model failure. The schema reader had left `name`, `description` and `aliases`
+out of the vocabulary — the release's `*_schema.json` declares only descriptive columns, while every
+gold query binds a constant to `{name: …}` — and had declared the loader's key `id` (a UUID) as the
+identifier property, so every generated constant was matched against a UUID and 151 of 270 questions
+returned no rows.
+
+### What the other 92 are, counted
+
+The first account of them was a sample. It said *"sampling shows three kinds, of which 69 of 74
+failing queries contain a capitalised multi-word constant"* — and the 74 matched no count in the
+artifact, which holds 72 failures, 19 refusals and 1 unexecutable statement. A sample written as a
+census cannot be wrong in a way anyone can see, and this one was wrong: the case class is 26 of 92,
+not 69 of 74.
+
+`eval/graph/residual.ts` compares the statement the runner stores with the human query for the same
+`qid` and names the first difference the two texts can prove. Every dispatch prints the table, so a
+reading carries its own diagnosis:
+
+```
+nba: 92 of 270 questions did not pass, in 5 shapes
+
+| shape | failed | rejected | unexecutable | total | first receipt |
+|---|---:|---:|---:|---:|---|
+| `structure` | 27 | 0 | 1 | 28 | 5d04cdc7-8f1b-4d57-b469-d601bdc9806a: the constants and the vocabulary agree; the shape does not |
+| `case` | 10 | 16 | 0 | 26 | 3f28fa8b-8b37-46ad-ab48-d4e573500312: 'Shooting guard' where the human query writes 'shooting guard' |
+| `distinct` | 22 | 2 | 0 | 24 | dc90d247-c0f6-4411-904a-33c6da3058ce: the human query deduplicates before it projects |
+| `edge-property` | 13 | 0 | 0 | 13 | 8c2683f2-d6ec-491d-8200-d1019ce7afb2: the human query constrains the relationship column start_year, which the statement does not |
+| `no-statement` | 0 | 1 | 0 | 1 | a7bfa0a6-69dc-4639-bccf-6ff8dafc2b6b: the pipeline refused before writing a statement |
+```
+
+The order the kinds are *checked* in is the mechanism and is pinned by a test: a question that both
+misspells a constant and omits a `DISTINCT` is `case`, because a statement that returns nothing has
+no duplicate rows to observe. The order the table is *printed* in is by count, because the table is
+read to decide what to work on and the two orders mean different things.
+
+Two of the four classes were defects rather than model behaviour, and both are now fixed:
+
+- **`case` (26).** The store holds `'shooting guard'`; the model wrote `'Shooting Guard'`. A
+  database compares strings by bytes, so the statement returned nothing and the pipeline refused the
+  question as empty. `ValueOwners` now carries the same scan keyed by `foldValue`, and
+  `relinkCypherLiterals` rewrites a constant in the store's own spelling when — and only when — the
+  exact text is held nowhere, exactly one spelling folds to it, and the column the statement compares
+  is one the store holds it in. Two spellings under one fold are two values and are refused.
+- **`edge-property` (13).** `nba`'s `playsFor` carries `start_year` and `end_year`, and a third of
+  its questions are time-scoped. The released schema declares those columns; the reader parsed them
+  and dropped them, so the prompt said `CREATE REL TABLE playsFor(FROM Player TO Team)` — true about
+  which labels connect, false about what the edge holds — and the model had no column to constrain.
+  `GraphSchema.relationshipProperties` carries them into the DDL.
+
+`distinct` (24) and `structure` (28) are not repairs: the first is bag semantics (the human query
+deduplicates before it projects, and a statement that groups by a name where two players share it
+returns 1,520 rows where the answer has 1,524), the second is the shape of the question. Both are
+prompt-and-pipeline work, and both are counted so that work can be measured against a baseline
+rather than against a memory.
+
+What the two fixes are worth is a dispatch, not an estimate: 39 of the 92 questions are in the
+classes they address, and whether a fixed statement now *agrees with the answer* is a different
+claim from whether it runs.
+
+Six shards at ¥1.33 is ≈¥7.9 and the merge is free, so a pooled row is a dispatch away rather than
+a project. Spider4SPARQL is the other half: its corpus is 1,034 questions in the repository, but the
+materialised knowledge graphs live on Drive and have to be fetched inside the runner.
 
 Two observations worth carrying into that work, both from the leaderboards' own papers:
 
@@ -23471,10 +23543,12 @@ Two observations worth carrying into that work, both from the leaderboards' own 
 generator's rules were developed against. That is one point of measurement, and one point cannot
 separate "reads the schema" from "remembers the schema" — the two claims produce the same number.
 
-CypherBench answers this with seven graphs. Its graphs are tens of gigabytes of Neo4j instances
-exported from billion-triple KGs, so the honest move here is not to claim its number but to build a
-**controlled second point**: twenty questions in the same four categories at the same counts, on a
-graph with no label, property, relationship type or constant in common with LDBC's.
+CypherBench answers this with seven graphs. Their archives are 1.82 GB in total (5.17 GB for all
+eleven), each loaded into its own container, so the honest move at the time was not to claim its
+number but to build a **controlled second point**: twenty questions in the same four categories at
+the same counts, on a graph with no label, property, relationship type or constant in common with
+LDBC's. Round 314 replaced the argument with the measurement: the released corpus now runs, and the
+`nba` shard answers 178 of its 270 questions.
 
 | what differs | LDBC (cypher) | cinema |
 |---|---|---|
