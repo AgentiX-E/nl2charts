@@ -96,6 +96,11 @@ jobs:
       # shape census says how many; this says what kind, which is what a rule is written against.
       - name: The presentation layer's second-column census
         run: pnpm bench:present:seconds --split dev
+      # The pie's admission cap, read as a receipt: how many of the corpus's own pies are wider than
+      # the twelve slices this layer draws, what it answered instead, and what a wider cap would buy
+      # and cost over the whole split. The constant does not move; the number it costs is printed.
+      - name: The presentation layer's pie-cap reading
+        run: pnpm bench:present:overflow --split dev
       # The port against the reference: same digest over 1,501 preprocessed golds, same F1@1/3/5.
       - name: Compare the port with the reference judge
         run: pnpm exec vitest run test/nvbench2-reference.test.ts --reporter=dot

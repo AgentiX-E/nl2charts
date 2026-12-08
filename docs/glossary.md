@@ -186,6 +186,20 @@ exact first and tolerant second gains 26 and loses 1. It is not a partial match 
 word is still required, so "the total payments by region" does not mention `payment_method_code` — and
 it is not a dictionary: "nation" does not mention `country`.
 
+**Pie cap** — The admission condition `maxSlices` (twelve) that decides whether a category may be
+drawn as a pie at all. Past it the layer slices the widest column that fits instead, which on a table
+with no second column means a bar: a pie of fifteen slices is not a chart this product draws, and the
+cap is the contract rather than a preference. Its price is a receipt, not an argument: of nvBench 2.0's
+165 dev arc golds, 45 are wider than twelve slices and the product answers 29 of them with a pie
+through a *narrower* column, 12 with a bar and 4 with a boxplot; raising the cap to 18 buys +6 / −0 on
+dev and +12 / −0 on test, all `bar`→`arc`, at the price of the unreadable pie (`bench:present:overflow`).
+See **Narrowed pie**.
+
+**Narrowed pie** — A capped question whose answer is still a pie, sliced by a column with fewer values
+than the one the corpus drew. The mark matches and the content does not, which is why a mark reading
+counts it as a success and why the grouping readings are reported beside the mark rather than after
+it: 29 of the 45 capped dev questions are narrowed pies.
+
 **Measure** — A quantitative field that is aggregated (revenue, quantity). In a
 semantic model, a metric with an expression and a grain.
 

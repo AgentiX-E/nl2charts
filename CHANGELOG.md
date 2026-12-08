@@ -6,6 +6,57 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 306) — a reader who said "scatter points" was answered with a bar
+
+The explicit cue table reads a named mark out of a sentence — `pie chart`, `line chart`, `scatter
+plot` — so that a reader who states the answer they want is not given the tie-break's default. Its
+scatter entry required one of `plot`, `chart`, `graph` or `diagram` after the mark word, and nvBench
+2.0 writes the mark by its glyph: **"represented by scatter points"**, 12 dev and 6 test questions,
+every one of their golds a scatter. The cue fired on none of them, so ten of the twelve dev questions
+were answered `bar`, one `boxplot` and one `heatmap`.
+
+The noun slot now reads `points` and `dots` as well. It is the same slot `pie chart` reads, and the
+corpus is unambiguous about it: a question that writes "scatter points" draws a scatter 18 times out
+of 18.
+
+| reading | before | after |
+|---|---|---|
+| dev mark hits / 750 | 647 (86.3%) | **657 (87.6%)** |
+| test mark hits / 751 | 652 (86.8%) | **655 (87.2%)** |
+| dev exchange | — | **+10 / −0**, p = 2.0e-3 |
+| test exchange | — | **+3 / −0**, p = 0.25 |
+
+The test split's three flips are the same fix on a smaller sample; the pooled thirteen flips are
++13 / −0 at p = 2.4e-4. Two questions already answered `scatter` through the `correlation` cue, and
+they are unchanged — the explicit cue now states what the shape cue had inferred.
+
+### Added (round 306) — the pie's twelve-slice ceiling, read as a receipt
+
+`maxSlices` is an admission condition, and round 303 priced the one rule that would soften it (a named
+category through the cap: +12 / −2 dev, +7 / −3 test) and refused it. What that price did not say is
+what the constant costs in one cell: the corpus's own pies wider than twelve slices.
+
+`pnpm bench:present:overflow` reads that cell. For every question whose gold draws an arc it takes the
+slice count from the **category** channel — `color`, never the aggregated `theta`, which on one real
+question names 842 rows and would make the receipt a statement about the golden files — and reports
+the mark this product answered, plus the mark it would answer with the cap raised to that question's
+own slice count. It then runs the split at two caps and reports the exchange.
+
+| reading | dev | test |
+|---|---|---|
+| gold arcs | 165 | 205 |
+| wider than twelve slices | 45 (widest 842) | 57 (widest 4,989) |
+| — answered a pie through a **narrower** column | 29 | 36 |
+| — answered `bar` | 12 | 15 |
+| — answered `boxplot` / `heatmap` | 4 / 0 | 4 / 2 |
+| cap 18 over the split | 657 → 663 (**+6 / −0**, p = 3.1e-2) | 655 → 667 (**+12 / −0**, p = 4.9e-4) |
+
+Two facts the old cell could not state. First, **29 of the 45** capped dev questions are already a
+pie: the product slices a narrower column, so the mark matches while the content does not — a mark
+reading calls those successes and a reader would not. Second, the ceiling's cost in mark terms is
+**six dev questions and twelve test**, all of them `bar`→`arc`, bought by drawing a pie of up to
+eighteen slices. The cap is the contract; this is what the contract costs, and it stays.
+
 ### Added (round 305) — the axis reads the sentence, once
 
 The axis was the table's first category for the whole life of the presentation layer, and four rules

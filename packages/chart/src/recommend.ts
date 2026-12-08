@@ -109,7 +109,8 @@ const EXPLICIT: readonly CueRule[] = [
   {
     kind: 'explicit',
     marks: ['scatter'],
-    pattern: /\b(?:scatter|bubble) (?:plot|chart|graph|diagram)\b/,
+    // `points`/`dots`: the corpus names a scatter by its glyph (18/18 golds are scatter).
+    pattern: /\b(?:scatter|bubble) (?:plot|chart|graph|diagram|points?|dots?)\b/,
   },
   {
     kind: 'explicit',

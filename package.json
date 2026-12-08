@@ -166,7 +166,8 @@
     "gate:closed-levers": "node tools/check-closed-levers.mjs",
     "site:build": "node tools/prepare-pages.mjs && node tools/prepare-pages.mjs --self-test",
     "bench:present:shapes": "tsx eval/present/shapes.ts",
-    "bench:present:seconds": "tsx eval/present/seconds.ts"
+    "bench:present:seconds": "tsx eval/present/seconds.ts",
+    "bench:present:overflow": "tsx eval/present/overflow.ts"
   },
   "devDependencies": {
     "@agentix-e/nl2charts-ai": "workspace:*",

@@ -1114,6 +1114,32 @@ Three details worth knowing:
 The reading is `pnpm bench:present:axes`: `x` agrees with the corpus on 72.4% of dev and 75.1% of test
 questions, against 67.1% and 68.5% before the rule.
 
+### 10.9 A pie of fifteen slices is a bar, and what that costs
+
+`maxSlices` (default 12) is an **admission condition**, not a drawing style. A category with more than
+twelve values is not admitted to the pie, so the layer draws the widest column that fits, and on a
+table with no second column it draws a bar. This is deliberate and it is priced:
+
+```ts
+toChartIR('what share does each label hold', rows, { mark: 'pie' });
+// 15 labels: the pie is refused; the bar is drawn
+toChartIR('what share does each label hold', rows, { mark: 'pie', maxSlices: 15 });
+// the caller who knows its reader can say 15, and gets the pie
+```
+
+`pnpm bench:present:overflow` prints the receipt for the default. On nvBench 2.0's dev split, 45 of
+165 arc golds are wider than twelve slices; **29** of those 45 are answered with a pie through a
+*narrower* column (the mark matches, the content does not), **12** with a bar and **4** with a
+boxplot. Raising the cap to 18 buys six dev questions and twelve test ones, all `bar`→`arc`, and
+costs a pie of up to eighteen slices — the contract, at the price the contract charges.
+
+Two things to take from the reading:
+
+- **A capped question is not a refusal.** The product answers something on every one of them; the
+  ceiling decides which chart, not whether there is one.
+- **A mark match is not a chart match.** The 29 pies through narrower columns are why the mark
+  reading (§10.1) is labelled a component metric and why the grouping readings exist beside it.
+
 ## 11. Configuration reference
 
 | Option | Where | Default | Meaning |

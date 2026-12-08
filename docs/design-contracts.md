@@ -551,6 +551,34 @@ mark matched and whose gold drew an axis" (261 dev, 218 test), the candidate fal
 axis on a table it cannot speak about, and the shipped line is labelled `shipped` rather than
 `shipped dims[0]`, which stopped being true this round.
 
+### The pie's ceiling is a contract, and its price is a receipt
+
+`maxSlices` is an admission condition: past twelve slices the drawing is not a pie, and the layer
+slices the widest column that fits instead. Round 303 priced the one rule that would soften it — a
+named category through the cap, +12 / −2 dev and +7 / −3 test — and refused it. What no reading said
+until round 306 is what the constant costs on the corpus's own pies.
+
+`pnpm bench:present:overflow` reads it in three numbers. The slice count comes from the **category**
+channel (`color`), never from the aggregated `theta`: on one real question `theta` names a column of
+842 values, and a receipt read off the measure is a receipt about the golden files. Then:
+
+| reading | dev | test |
+|---|---|---|
+| gold arcs | 165 | 205 |
+| wider than twelve slices | 45 (widest 842) | 57 (widest 4,989) |
+| — a pie through a narrower column | 29 | 36 |
+| — `bar` | 12 | 15 |
+| — `boxplot` / `heatmap` | 4 / 0 | 4 / 2 |
+| a cap of 18 over the split | +6 / −0 (p=3.1e-2) | +12 / −0 (p=4.9e-4) |
+
+The middle row is the one a mark reading cannot state: 29 of the 45 capped dev questions are already
+a pie, and the pie is of a *different, smaller* column than the corpus's. The mark matches; the chart
+does not. That is why the grouping readings sit beside the mark reading rather than behind it.
+
+The last row is the price of the constant: six dev questions and twelve test ones, every one
+`bar`→`arc`, in exchange for a pie of up to eighteen slices. The cap stays, and the number it costs is
+now printed beside it instead of being argued from a different population.
+
 ## Current status and gap
 
 Measured in this repository: nine packages; graph query shipped as subpaths of

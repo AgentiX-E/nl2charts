@@ -32,6 +32,13 @@ const twoMeasures = rows({
   price: [10, 12, 15, 20],
   rating: [4.1, 4.4, 3.9, 4.8],
 });
+// The shape nvBench 2.0's "scatter points" questions read: one category and two measures, so a bar
+// and a scatter are both admitted and the preference order is what decides between them.
+const codedPrices = rows({
+  code: ['a', 'b', 'c', 'd'],
+  price: [10, 12, 15, 20],
+  rating: [4.1, 4.4, 3.9, 4.8],
+});
 const matrix = rows({
   region: ['north', 'north', 'south', 'south'],
   quarter: ['Q1', 'Q2', 'Q1', 'Q2'],
@@ -143,6 +150,24 @@ describe('reading chart cues out of the question', () => {
     expect(readCues('Draw a bar chart of revenue by region')[0]?.kind).toBe('explicit');
     expect(readCues('Show a scatter plot of price and rating')[0]?.marks).toEqual(['scatter']);
     expect(readCues('Generate matplotlib code that visualizes the result')).toEqual([]);
+  });
+
+  it('reads "scatter points", the phrase the corpus writes, as naming the scatter', () => {
+    // nvBench 2.0 says "represented by scatter points": 12 dev and 6 test questions, and every one of
+    // their golds is a scatter. The explicit cue knew only `scatter plot|chart|graph|diagram`, so a
+    // reader who named the mark was answered with a bar on ten of the twelve dev questions — a named
+    // mark losing to the tie-break is the defect the explicit table exists to prevent.
+    expect(readCues('The total price for each product code is represented by scatter points')[0]?.marks).toEqual(['scatter']);
+    expect(readCues('Plot scatter dots of driver number and driver reference')[0]?.marks).toEqual(['scatter']);
+    // A bubble plot is the same picture under the plural its own questions use.
+    expect(readCues('Show bubble points of price and rating')[0]?.marks).toEqual(['scatter']);
+  });
+
+  it('answers the named scatter over the bar a two-measure table would otherwise get', () => {
+    // Both marks are admitted and both score two; without the cue the preference order picks the bar.
+    expect(recommendChart('Plot these numbers', profiles(codedPrices)).recommendations[0]?.mark).toBe('bar');
+    const named = recommendChart('Plot the total price for each product code using scatter points', profiles(codedPrices));
+    expect(named.recommendations[0]?.mark).toBe('scatter');
   });
 
   it('honours the named mark over the shape it would otherwise prefer', () => {
