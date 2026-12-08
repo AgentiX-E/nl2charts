@@ -306,6 +306,143 @@ export function formatCensus(census: Census): string {
   return lines.join('\n');
 }
 
+/** An identifier as a generator writes one: backticked the way it quotes, or bare the way it is read. */
+const IDENT = '(?:`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)';
+
+/**
+ * The pattern shape of a statement: the node labels and relationship types, in the order written.
+ *
+ * This is deliberately not the statement. Two statements that traverse the same graph in the same
+ * order can still differ in what they project, aggregate or deduplicate — and the difference between
+ * "the traversal is wrong" and "the traversal is right and the answer is shaped wrong" is the whole
+ * question a census over a *first* reason cannot answer.
+ *
+ * An unlabelled node contributes nothing, and a bare `[x]` is a variable rather than a type, for the
+ * same reason: the shape is the vocabulary a statement names, and an unnamed thing names none.
+ */
+export function shapeOf(statement: string): string {
+  const masked = maskOf(statement);
+  const nodes = [...masked.matchAll(new RegExp(`\\(\\s*(?:${IDENT})?\\s*(?::\\s*${IDENT})?\\s*(?:\\{[^{}]*\\})?\\s*\\)`, 'g'))].map(
+    (match) => {
+      const colon = /:\s*([A-Za-z_][A-Za-z0-9_]*|`[^`]+`)/.exec(match[0]);
+      // An unlabelled node names no label, which is not the same as naming an unknown one: `(n)` is
+      // how a generator repeats an anchor it labelled earlier, so it adds nothing to the set.
+      return colon === null ? undefined : colon[1]!.replace(/^`|`$/g, '');
+    },
+  ).filter((label) => label !== undefined);
+  const types = [
+    ...masked.matchAll(new RegExp(`\\[\\s*(?:${IDENT})?\\s*(?::\\s*(${IDENT}))?\\s*(?:\\{[^{}]*\\})?\\s*\\]`, 'g')),
+  ].map((match) => (match[1] === undefined ? '_' : match[1].replace(/^`|`$/g, '')));
+  // Sets rather than sequences. The order a statement writes its patterns in does not change what it
+  // traverses, and two rewrites that do not change the answer do change the order: `EXISTS { MATCH
+  // (n)-[:playsFor]->(t:Team) }` names the anchor node a second time, and `MATCH (a),(b)` is one
+  // pattern split in two. A text comparison would call all three a different traversal.
+  return `${[...new Set(nodes)].sort().join(',')}|${[...new Set(types)].sort().join(',')}`;
+}
+
+/**
+ * How many items the last projection returns, or `0` when the statement has no `RETURN`.
+ *
+ * Counted on the masked copy so a comma inside a literal is not a column, and stopped at the first
+ * top-level `ORDER BY` / `LIMIT` / `SKIP` / `UNION`, because those are not projections. A column that
+ * exists only to order the answer is the most common way a statement returns one column too many.
+ */
+export function projectionOf(statement: string): number {
+  const masked = maskOf(statement);
+  const at = masked.toUpperCase().lastIndexOf('RETURN ');
+  if (at === -1) return 0;
+  let depth = 0;
+  let end = masked.length;
+  for (let index = at + 7; index < masked.length; index += 1) {
+    const char = masked[index] as string;
+    if (char === '(' || char === '[' || char === '{') depth += 1;
+    else if (char === ')' || char === ']' || char === '}') depth -= 1;
+    else if (depth === 0 && /^(?:ORDER\s+BY|LIMIT|SKIP|UNION)\b/i.test(masked.slice(index, index + 8))) {
+      end = index;
+      break;
+    }
+  }
+  const body = masked.slice(at + 7, end).trim();
+  if (body === '') return 0;
+  let items = 1;
+  depth = 0;
+  for (const char of body) {
+    if (char === '(' || char === '[' || char === '{') depth += 1;
+    else if (char === ')' || char === ']' || char === '}') depth -= 1;
+    else if (char === ',' && depth === 0) items += 1;
+  }
+  return items;
+}
+
+/** The statement with the text inside its literals blanked, so structure is read and data is not. */
+function maskOf(statement: string): string {
+  return statement.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, (literal) => ' '.repeat(literal.length));
+}
+
+/** One kind's rows, counted by whether the traversal and the projection agree with the human query. */
+export interface SubShapeRow {
+  readonly kind: ResidualKind;
+  readonly total: number;
+  /**
+   * Statements naming the same labels and relationship types as the human query.
+   *
+   * Coarse on purpose: it says the statement is talking about the same parts of the graph, not that
+   * it joins them the same way. A finer instrument (the edges as `(label, type, label)` triples) needs
+   * the label of an unlabelled anchor, which is a scope question — the one `labelLookup` answers in
+   * `ai` — and a number that flips with the definition of "shape" is not a finding yet.
+   */
+  readonly sameShape: number;
+  /** Statements that return more columns than the human query does. */
+  readonly wider: number;
+}
+
+/**
+ * The census again, asking of each kind what it is made of.
+ *
+ * Kinds are ordered by what can be proven first, so the last two collect everything the constants
+ * and the vocabulary do not explain — which makes a kind a *bucket*, not a diagnosis. A reader who
+ * takes `distinct` as "27 questions that needed `DISTINCT`" will buy a prompt sentence for 27 and
+ * find that 24 of them traverse the graph differently from the human query.
+ */
+export function subShapesOf(reading: ResidualReading, corpus: ResidualCorpus): readonly SubShapeRow[] {
+  const gold = new Map(corpus.cases.map((item) => [item.qid, item.gold]));
+  const counts = new Map<ResidualKind, { total: number; sameShape: number; wider: number }>();
+  for (const detail of reading.details) {
+    if (detail.outcome === 'passed' || detail.query === undefined) continue;
+    const human = gold.get(detail.qid);
+    if (human === undefined) throw new Error(`the corpus holds no question ${detail.qid}, so its statement has nothing to be compared with`);
+    const kind = residualOf(detail.query, human).kind;
+    const row = counts.get(kind) ?? { total: 0, sameShape: 0, wider: 0 };
+    row.total += 1;
+    if (shapeOf(detail.query) === shapeOf(human)) row.sameShape += 1;
+    if (projectionOf(detail.query) > projectionOf(human)) row.wider += 1;
+    counts.set(kind, row);
+  }
+  return RESIDUAL_KINDS.filter((kind) => counts.has(kind)).map((kind) => ({
+    kind,
+    ...(counts.get(kind) as { total: number; sameShape: number; wider: number }),
+  }));
+}
+
+/**
+ * The sub-shape table: for each kind, how much of it a traversal repair could even reach.
+ *
+ * `same shape` is the column that decides whether the kind is a diagnosis. A kind whose statements
+ * almost never share the human query's traversal is a bucket of shapes the census could not name,
+ * and the work it asks for is a better instrument rather than a prompt sentence.
+ */
+export function formatSubShapes(graph: string, rows: readonly SubShapeRow[]): string {
+  const ordered = [...rows].sort((left, right) => right.total - left.total || RESIDUAL_KINDS.indexOf(left.kind) - RESIDUAL_KINDS.indexOf(right.kind));
+  const lines = [
+    `${graph}: what each shape is made of — the vocabulary a statement shares with the human query, and a projection that is wider`,
+    '',
+    '| shape | total | same vocabulary | wider projection |',
+    '|---|---:|---:|---:|',
+  ];
+  for (const row of ordered) lines.push(`| \`${row.kind}\` | ${row.total} | ${row.sameShape} | ${row.wider} |`);
+  return lines.join('\n');
+}
+
 export interface ResidualArgs {
   readonly reading: string;
   readonly corpus: string;
@@ -335,14 +472,16 @@ export function main(argv: readonly string[], log: (line: string) => void = (lin
   const corpus = JSON.parse(readFileSync(args.corpus, 'utf8')) as ResidualCorpus & { cases?: unknown };
   // The released corpus is a list of questions; a shard of it is the same list filtered by graph.
   const cases = Array.isArray(corpus) ? (corpus as readonly { qid: string; graph: string; gold_cypher: string }[]) : undefined;
-  if (cases !== undefined) {
-    const own = cases
-      .filter((item) => item.graph === reading.graph)
-      .map((item) => ({ qid: item.qid, gold: item.gold_cypher }));
-    log(formatCensus(censusOf(reading, { cases: own })));
-    return 0;
-  }
-  log(formatCensus(censusOf(reading, corpus)));
+  const own =
+    cases === undefined
+      ? corpus
+      : { cases: cases.filter((item) => item.graph === reading.graph).map((item) => ({ qid: item.qid, gold: item.gold_cypher })) };
+  const census = censusOf(reading, own);
+  log(formatCensus(census));
+  // A kind is the first thing that can be proven, not the only thing wrong. The second table says how
+  // much of each kind a traversal repair could even reach, which is what separates "27 questions
+  // needed `DISTINCT`" from "27 questions were filed under `DISTINCT`".
+  if (census.rows.length > 0) log(formatSubShapes(reading.graph, subShapesOf(reading, own)));
   return 0;
 }
 

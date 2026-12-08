@@ -20,6 +20,10 @@ import {
   parseResidualArgs,
   residualOf,
   unquoteLiteral,
+  formatSubShapes,
+  projectionOf,
+  shapeOf,
+  subShapesOf,
 } from '../eval/graph/residual.js';
 
 const GOLD = "MATCH (n:Player)-[r0:playsPosition]->(m0:Position {name: 'shooting guard'}) WITH DISTINCT n RETURN n.name";
@@ -303,5 +307,113 @@ describe('the CLI — a dispatch that prints its own diagnosis', () => {
     const lines: string[] = [];
     main(['--reading', reading, '--corpus', corpus], (line) => lines.push(line));
     expect(lines.join('\n')).toContain('| `no-statement` | 0 | 1 | 0 | 1 |');
+    // The second table is printed only when there is a residual, and it is printed as a table.
+    expect(lines.join('\n')).toContain('| shape | total | same vocabulary | wider projection |');
+  });
+});
+
+/**
+ * The second question a census has to answer: a kind is a reason a statement is wrong *first*, not a
+ * reason it is wrong *only*.
+ *
+ * Round 315 reported 27 `distinct` questions and the next round was going to buy a prompt sentence
+ * about bag semantics. Counting the pattern shapes says the label was doing the work of a diagnosis:
+ * 24 of those 27 do not traverse the graph the way the human query does, so appending `DISTINCT`
+ * would not have changed one of them into the right answer. A kind that reads like a repair is the
+ * most expensive kind of wrong number, because it is the one nobody checks.
+ */
+describe('subShapesOf — what a kind is made of', () => {
+  it('reads a shape as the labels and relationship types in the order they are written', () => {
+    expect(shapeOf('MATCH (n:Player)-[r0:playsFor]->(m0:Team) RETURN n.name')).toBe('Player,Team|playsFor');
+    expect(shapeOf('MATCH (n:Player)-[:playsFor]->(m:Team) RETURN m.name')).toBe(shapeOf('MATCH (x:Player)-[y:playsFor]->(z:Team) RETURN x'));
+  });
+
+  it('counts an unlabelled node as naming nothing, because `(n)` repeats an anchor', () => {
+    expect(shapeOf('MATCH (n:Player)-[:playsFor]->() RETURN n.name')).toBe('Player|playsFor');
+    expect(shapeOf('MATCH (n:Player) WHERE EXISTS { MATCH (n)-[:playsFor]->(t:Team) } RETURN n.name')).toBe('Player,Team|playsFor');
+  });
+
+  it('does not read a map literal as a node, nor a constant as a label', () => {
+    expect(shapeOf("MATCH (p:Player {name: 'Jim Burns'})-[:playsFor]->(t:Team) RETURN t.name")).toBe('Player,Team|playsFor');
+  });
+
+  it('reads a bare bracket as a variable, which names no type', () => {
+    expect(shapeOf('MATCH (n:Player)-[rel]->(t:Team) RETURN n.name')).toBe('Player,Team|_');
+  });
+
+  it('counts the items of the last projection, not the commas of the statement', () => {
+    expect(projectionOf('MATCH (n:Player) RETURN n.name')).toBe(1);
+    expect(projectionOf('MATCH (n:Player) RETURN n.name, n.date_of_birth')).toBe(2);
+    // A comma inside a call or a literal is not a column, and an `ORDER BY` column is not projected.
+    expect(projectionOf("MATCH (n:Player) WHERE n.name = 'Burns, Jim' RETURN collect(DISTINCT n.name) ORDER BY n.date_of_birth")).toBe(1);
+    expect(projectionOf('MATCH (n:Player) RETURN n.name ORDER BY n.date_of_birth, n.mass_kg')).toBe(1);
+    expect(projectionOf('MATCH (n:Player)')).toBe(0);
+    // A `RETURN` with nothing after it is no projection rather than one empty column.
+    expect(projectionOf('MATCH (n:Player) RETURN ')).toBe(0);
+  });
+
+  it('counts, per kind, how many statements traverse the graph the way the human query does', () => {
+    const rows = subShapesOf(
+      {
+        graph: 'nba',
+        details: [
+          { qid: 'a', outcome: 'failed', query: "MATCH (n:Player)-[:playsFor]->(t:Team) WHERE t.name = 'X' RETURN n.name" },
+          { qid: 'b', outcome: 'failed', query: "MATCH (n:Player) WHERE EXISTS { MATCH (n)-[:playsFor]->(t:Team) } RETURN n.name, t.name" },
+          { qid: 'c', outcome: 'passed' },
+        ],
+      },
+      {
+        cases: [
+          { qid: 'a', gold: "MATCH (n:Player)-[r0:playsFor]->(m0:Team {name: 'X'}) WITH DISTINCT n RETURN n.name" },
+          // The same traversal as `b`, projected one column narrower: the shape agrees and the
+          // projection does not, which is the distinction the table exists to draw.
+          { qid: 'b', gold: "MATCH (n:Player)-[r0:playsFor]->(m0:Team) RETURN n.name" },
+          { qid: 'c', gold: 'MATCH (n) RETURN n' },
+        ],
+      },
+    );
+    const distinct = rows.find((row) => row.kind === 'distinct');
+    expect(distinct).toBeDefined();
+    // Two rows of one kind, so the counter is exercised both when it is created and when it is read
+    // back: a table that only ever adds a new key would hide a counter that never accumulates.
+    expect(subShapesOf(
+      {
+        graph: 'nba',
+        details: [
+          { qid: 'a', outcome: 'failed', query: 'MATCH (n:Player) RETURN n.name' },
+          { qid: 'b', outcome: 'failed', query: 'MATCH (n:Player) RETURN n.name, n.mass_kg' },
+        ],
+      },
+      {
+        cases: [
+          { qid: 'a', gold: 'MATCH (n:Player) RETURN n.name ORDER BY n.x' },
+          { qid: 'b', gold: 'MATCH (n:Player) RETURN n.name' },
+        ],
+      },
+    ).find((row) => row.kind === 'structure')).toMatchObject({ total: 2, sameShape: 2, wider: 1 });
+    expect(rows.find((row) => row.kind === 'structure')).toMatchObject({ total: 1, sameShape: 1, wider: 1 });
+  });
+
+  it('refuses a reading whose question the corpus does not hold', () => {
+    // The same refusal the census makes, for the same reason: a sub-shape table over the wrong
+    // human queries would compare statements with statements about other questions.
+    expect(() =>
+      subShapesOf(
+        { graph: 'nba', details: [{ qid: 'gone', outcome: 'failed', query: 'MATCH (n) RETURN n' }] },
+        { cases: [{ qid: 'other', gold: 'MATCH (n) RETURN n' }] },
+      ),
+    ).toThrow(/holds no question gone/);
+  });
+
+  it('prints one line per shape, with the two counts that separate a repair from a coincidence', () => {
+    const printed = formatSubShapes('nba', [
+      { kind: 'distinct', total: 27, sameShape: 3, wider: 9 },
+      { kind: 'structure', total: 35, sameShape: 2, wider: 8 },
+      // A tie on the count, so the order the kind is checked in decides — the same rule the census
+      // table follows, and the only thing that keeps the output stable between runs.
+      { kind: 'constant', total: 27, sameShape: 0, wider: 0 },
+    ]);
+    expect(printed).toContain('| `distinct` | 27 | 3 | 9 |');
+    expect(printed).toContain('| `structure` | 35 | 2 | 8 |');
   });
 });
