@@ -442,6 +442,48 @@ Measured on the instrument, zero model calls: dev `groupings` 49.9% -> 53.3% and
 the heatmap is a cartesian mark and its second lane is the by-name `y` channel. `x` and `color` do not
 move: neither rule touches them.
 
+### Naming a second grouping: two tiers, one order
+
+The rule that chooses the second category is **the column the sentence names, else the table's next**,
+and "names" is two questions asked in one order:
+
+1. every word of the column's name, suffix included — `namesColumn`, unchanged since round 302;
+2. every word once a trailing `id`, `code` or `name` is set aside — `mentionsColumn`.
+
+A column's name carries the subject the sentence is about (`job_title`) and the schema's own word for
+the column's shape (`code`), and an English question says the first and almost never the second. Of the
+123 one-column misses in the corpus's 2x2 grouping cell, 109 were a second column the question never
+named and a third of those were one suffix away.
+
+**The order is the rule.** The tolerant question alone gains 27 dev questions and loses 15 — it answers
+yes to both `customer_id` and `customer_name` for a question about the customer's name, and the earlier
+column wins. Asked second, after the exact question has answered, it gains 26 and loses 1 (test: 25 and
+2). This is not the partial match rejected in round 302: every non-suffix word is still required, so
+"the total payments by region" names `payment_method_code` under neither question, and there is still
+no synonym table — "nation" does not name `country`.
+
+**The suffix list was priced as a set**, on both splits, groupings after the whole rule: `id`, `code`,
+`name` reads dev 325 / test 323; `id`, `code` 322 / 321; adding `type` 322 / 320; adding `type`,
+`description`, `desc`, `category` 323 / 319; `id` alone 314 / 314; `code` alone 310 / 307. The wider
+lists lose because those words are substantive in a question. Three words, and a fourth has to be
+priced before it joins.
+
+Both predicates are exported, because an instrument that classifies a decision has to ask the same
+question the decision asks — `eval/present/seconds.ts` reads every one-column miss in exactly these
+tiers plus `undrawable` for a column no naming rule can reach.
+
+**The census of the cell.** `bench:present:seconds` takes every miss whose grouping sets are the same
+size and differ by one column (cell-agnostic: `gold1xours1`, `gold2xours2`, `gold3xours3`) and reads
+the corpus's differing column in those tiers, then places our own differing column in the table. Dev's
+first reading: 146 one column apart, `exact` 22, `suffix` 31, `unnamed` 93; ours was the table's first
+column 69 times, second 53, third 4, later 20. Those counts say what the next rule cannot be: 53 of the
+146 are columns the two questions *can* name and did not get, which is a question about the other
+grouping or about the pie's cap; 93 need a dictionary of English, which this layer does not have.
+
+Measured on the instrument, zero model calls: dev `groupings` 53.3% -> 57.7% and `ingredients` 40.3% ->
+44.4%, test 54.8% -> 59.0% and 44.6% -> 48.6%, with `y` moving 74.9% -> 78.1% and 77.5% -> 78.9%.
+`x`, `color`, `columns` and `values` do not move: a naming rule is a grouping rule.
+
 ## Current status and gap
 
 Measured in this repository: nine packages; graph query shipped as subpaths of

@@ -1026,6 +1026,54 @@ its grouping sets — the corpus's nearest chart against this product's — so "
 column to put it in" stop being the same number. Dev reads `gold2xours2` 297 questions (160 hit),
 `gold1xours1` 174 (125 hit), `gold1xours2` 28, `gold2xours1` 17.
 
+### 10.7 A column's name has two kinds of word in it
+
+`job_title_code` is about job titles. `code` is what the schema calls its shape, and an English
+question almost never says it — nvBench 2.0 asks "the number of staff in each job title" and the corpus
+groups by `job_title_code`, so a rule that required *every* word of the name missed the column. It was
+not rare: of 123 one-column misses in the corpus's two-by-two grouping cell, 109 were a second column
+the question never named, and a third of those were one schema suffix away (`time_slot_id` for "time
+slot", `product_category_code` for "product category").
+
+So the rule that chooses the second grouping now asks two questions, in this order:
+
+1. does the sentence spell **every** word of the column's name? (`namesColumn`)
+2. does it spell every word once a trailing `id`, `code` or `name` is set aside? (`mentionsColumn`)
+3. otherwise, the table's next column — the fallback it always had.
+
+**The order is the rule, not a detail.** Asking only the second question gains 27 dev questions and
+loses 15, because `customer_id` and `customer_name` both "mention" a question about the customer's name
+and then the earlier column wins. Asking exact first and tolerant second gains 26 and loses 1.
+
+What the second question is **not** is the partial match this layer rejected in §10.5. That rule
+accepted any subset of a column's words, so `payment_method_code` answered yes to a question about
+payments. This one drops three declared schema words and still requires every other one: "the total
+payments by region" names `payment_method_code` under neither rule. There is still no synonym table —
+"nation" does not name `country` — because a dictionary of English fitted to one corpus is a rule that
+cannot be argued with.
+
+The three suffixes were priced as a set on both splits. `id`, `code` and `name` give dev 325 / test 323
+groupings; `id` and `code` 322 / 321; adding `type` 322 / 320; adding `type`, `description`, `desc` and
+`category` 323 / 319. The wider lists lose because those words are substantive in a question: "the
+distribution by type" names `..._type` and means it.
+
+| reading | round 303 | now |
+|---|---|---|
+| groupings | 53.3% / 54.8% | **57.7% / 59.0%** |
+| ingredients | 40.3% / 44.6% | **44.4% / 48.6%** |
+| `y` (the heatmap's second lane) | 74.9% / 77.5% | **78.1% / 78.9%** |
+
+```bash
+pnpm bench:present:seconds --split dev    # which column was swapped, not only that one was
+```
+
+`bench:present:seconds` is the census behind the change. It takes every miss whose two grouping sets
+are the same size and differ by one column and reads the corpus's differing column in the tiers above,
+plus `undrawable` for a column the product cannot group by at all. Dev reads 146 one column apart:
+`exact` 22, `suffix` 31, `unnamed` 93 — so 53 of the 146 are columns these two questions *can* name and
+still did not get, which is the next round's question, and 93 are the ones that need a dictionary and
+are not getting one.
+
 ## 11. Configuration reference
 
 | Option | Where | Default | Meaning |

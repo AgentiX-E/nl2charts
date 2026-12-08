@@ -91,6 +91,11 @@ jobs:
       # line that would have said so, printed beside the number it explains.
       - name: The presentation layer's shape census
         run: pnpm bench:present:shapes --split dev
+      # The 2x2 cell taken apart: when both sides grouped by two columns and disagreed, which column
+      # was swapped, read in the three tiers the choosing rule uses plus the one it cannot reach. The
+      # shape census says how many; this says what kind, which is what a rule is written against.
+      - name: The presentation layer's second-column census
+        run: pnpm bench:present:seconds --split dev
       # The port against the reference: same digest over 1,501 preprocessed golds, same F1@1/3/5.
       - name: Compare the port with the reference judge
         run: pnpm exec vitest run test/nvbench2-reference.test.ts --reporter=dot

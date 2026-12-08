@@ -6,6 +6,82 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 304) — a column's name has two kinds of word in it
+
+The shape census left 137 of nvBench 2.0's 563 read dev questions in one cell: the corpus grouped by
+two columns, this product grouped by two columns, and the sets still disagreed. Taken apart, 123 of
+them swapped exactly one column each and 14 shared none. Of the 123, the corpus's column was one the
+naming rule had matched 14 times and missed 109 times — and a third of the 109 were a *single schema
+suffix* away: `job_title_code` for "job title", `time_slot_id` for "time slot",
+`product_category_code` for "product category".
+
+A column's name carries two kinds of word. `job_title` is what the column is about and appears in the
+sentence; `code` is what the schema calls its shape, and an English question almost never says it. So
+naming is now two tiers, asked in this order:
+
+1. **exact** — every word of the name, suffix included (`namesColumn`, unchanged);
+2. **tolerant** — every word after a trailing `id`, `code` or `name` is set aside (`mentionsColumn`);
+
+and the table's order is the fallback it always was. Both predicates are exported, because a reading
+that classifies a decision should ask the same question the decision asks.
+
+**The order is worth more than the tier.**
+
+| rule | dev 563 | test 547 |
+|---|---|---|
+| tolerant tier alone | +27 / −15 | +25 / −18 |
+| exact, then tolerant, then the table | **+26 / −1** | **+25 / −2** |
+
+Read alone, the tolerant tier answers yes to `customer_id` *and* `customer_name` for a question about
+the customer's name, and the earlier column wins; read second, the exact tier has already answered.
+This is not the partial match rejected in round 302: that rule accepted any subset of a column's words,
+so `payment_method_code` answered yes to a question about payments. This one drops three declared
+schema words and still requires every other one — "the total payments by region" names
+`payment_method_code` under neither rule. No synonyms: "nation" still does not name `country`.
+
+**The three words were priced as a set**, on both splits, groupings after the whole rule:
+
+| suffixes set aside | dev | test |
+|---|---|---|
+| `id`, `code`, `name` | **325** | **323** |
+| `id`, `code` | 322 | 321 |
+| `id`, `code`, `name`, `type` | 322 | 320 |
+| `id`, `code`, `name`, `type`, `description`, `desc`, `category` | 323 | 319 |
+| `id` alone | 314 | 314 |
+| `code` alone | 310 | 307 |
+
+The wider lists lose because `type`, `description` and `category` are substantive in a question — "the
+distribution by type" names `..._type` and means it.
+
+**The pie and the heatmap get the second tier too**, in the same order, since they read the same rule:
++6 / −2 dev and +10 / −1 test for the pie's category.
+
+| reading | round 303 | now |
+|---|---|---|
+| groupings | 53.3% / 54.8% | **57.7% / 59.0%** |
+| ingredients | 40.3% / 44.6% | **44.4% / 48.6%** |
+| `y` (the heatmap's second lane) | 74.9% / 77.5% | **78.1% / 78.9%** |
+| `x`, `color`, `columns`, `values` | — | unchanged |
+
+The last line is the reading saying a naming rule is a grouping rule: it moves the two lines a
+grouping moves and none of the others.
+
+### Added (round 304) — the second-column census: which column was swapped
+
+`pnpm bench:present:seconds` takes every miss whose two grouping sets are the same size and differ by
+one column, and reads the corpus's differing column in the tiers the choosing rule uses — `exact`,
+`suffix`, `unnamed` — plus `undrawable` for a column the product cannot put on a grouping channel at
+all. It also places our own differing column in the table, so "ours was the first column left" is a
+number rather than an assumption. First reading on dev: 146 one column apart, of which `exact` 22
+(15.1%), `suffix` 31 (21.2%), `unnamed` 93 (63.7%); ours was the table's first column 69 times, second
+53, third 4, later 20.
+
+The reading says what the next rule cannot be. 53 of the 146 are columns the tiers *can* name and still
+missed — the other grouping took them, or the pie's cap refused them — which is a different question
+from the 93 that no naming rule reaches ("track" for `song`, "contact numbers" for `customer_phone`,
+"nation" for `country`). Those need a synonym table, which is a dictionary fitted to one corpus, and
+this round priced the suffix list rather than starting one.
+
 ### Added (round 303) — the pie and the heatmap read the question
 
 Two marks took their categories from the table's shape alone. A pie sliced the widest column small

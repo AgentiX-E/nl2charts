@@ -15,7 +15,16 @@ export { supportOf } from './support.js';
 export type { SupportVerdict } from './support.js';
 export { MARKS, describeMark } from './marks.js';
 export type { MarkSpec } from './marks.js';
-export { CHART_CUES, RECOMMENDABLE_MARKS, histogramReading, readCues, recommendChart, toChartIR } from './recommend.js';
+export {
+  CHART_CUES,
+  RECOMMENDABLE_MARKS,
+  histogramReading,
+  mentionsColumn,
+  namesColumn,
+  readCues,
+  recommendChart,
+  toChartIR,
+} from './recommend.js';
 export { admittedOptions, assistedChartIR, assistedMark, MARK_GLOSS, MARK_OPTIONS } from './assist.js';
 export type { AssistedChart, AssistedDecision, AssistingChartIROptions, MarkAdvisor, MarkName, MarkOption } from './assist.js';
 export type {

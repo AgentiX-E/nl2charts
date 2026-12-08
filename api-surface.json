@@ -630,6 +630,8 @@
     "isRenderable",
     "lint",
     "meltWide",
+    "mentionsColumn",
+    "namesColumn",
     "pooledDistribution",
     "profileRows",
     "readCues",

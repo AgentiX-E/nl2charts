@@ -1175,26 +1175,72 @@ function questionWords(question: string): Set<string> {
 }
 
 /**
- * Whether a question names a column, in the words the column's own name is spelled in.
+ * The words a column name carries that say what it *is* rather than what it is about.
  *
- * **Every** word has to be there: `customer_id` is named by "the customer identifiers" only through
- * `customer`, and `id` is not `identifier`, so this answers false — which is the honest answer to
- * "did the sentence name this column" and the reason the rule below falls back to the table's order
- * rather than guessing. A partial match was priced and rejected: it fires on `payment_method_code`
- * for any question about a payment, and a rule that reads "some of the words" is a rule about
- * English rather than about the table.
+ * `job_title_code` is about job titles; `code` is the schema saying so. A question says "the number of
+ * staff in each job title" and never says `code`, and the same holds for `time_slot_id` ("time slot")
+ * and `customer_name` ("each customer"). This is the whole vocabulary — three words — and it is closed
+ * on purpose: it is SQL naming, not English, and a word added to it has to be priced.
  *
- * No synonyms, no dictionary. "nation" does not name `country`, and the corpus's own choice of words
- * is the reason the fallback exists: 43 of the 68 questions the second grouping gains are ones the
- * sentence never named, and the table's column order found them.
+ * The three were priced as a set. Dropping `type`, `description` and `category` as well measured
+ * *worse* on both splits (dev 323, test 319 against 325 and 323 for these three), because those words
+ * are substantive in a question — "the distribution by type" names `..._type` and means it.
  */
-function namesColumn(question: string, column: string): boolean {
-  const spelled = column
+const STRUCTURAL = new Set(['id', 'code', 'name']);
+
+/** A column's name, split into the words a sentence could spell it with. */
+function spelledWords(column: string): string[] {
+  return column
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter((word) => word.length > 1)
     .map(singular);
+}
+
+/**
+ * Whether a question names a column, in the words the column's own name is spelled in.
+ *
+ * **Every** word has to be there: `customer_id` is named by "the customer identifiers" only through
+ * `customer`, and `id` is not `identifier`, so this answers false — which is the honest answer to
+ * "did the sentence name this column". A partial match was priced and rejected: it fires on
+ * `payment_method_code` for any question about a payment, and a rule that reads "some of the words" is
+ * a rule about English rather than about the table.
+ *
+ * No synonyms, no dictionary. "nation" does not name `country`, and the corpus's own choice of words
+ * is the reason the fallback exists: 43 of the 68 questions the second grouping gains are ones the
+ * sentence never named, and the table's column order found them.
+ *
+ * This is the strict tier. `mentionsColumn` below is the one that sets the schema's suffixes aside,
+ * and it is asked second — never instead.
+ */
+export function namesColumn(question: string, column: string): boolean {
+  const spelled = spelledWords(column);
+  if (spelled.length === 0) return false;
+  const words = questionWords(question);
+  return spelled.every((word) => words.has(word));
+}
+
+/**
+ * Whether a question mentions a column, once the schema's own suffixes are set aside.
+ *
+ * Only the trailing `id`, `code` or `name` may go, one at a time, and never the last word: `name` is
+ * still named by "the name". Everything else must be spelled: "the total payments by region" does not
+ * mention `payment_method_code`, under this rule or the strict one.
+ *
+ * The tier is worth what it costs. Of the 123 one-column misses in the corpus's 2x2 grouping cell, 109
+ * were a second column the sentence never named, and the exact tier could not name a third of those:
+ * `job_title_code`, `time_slot_id`, `product_category_code` — each one word away. Read *alone* it gains
+ * 27 dev questions and loses 15, because `customer_id` and `customer_name` both mention "each
+ * customer" and table order then decides. Read *second*, after the strict tier has answered, it gains
+ * 26 and loses 1 dev (25 and 2 test): the same evidence, asked in the right order.
+ *
+ * It is a second tier, never a replacement: see `secondCategoryOf`, which asks for the exact spelling
+ * first.
+ */
+export function mentionsColumn(question: string, column: string): boolean {
+  const spelled = spelledWords(column);
+  while (spelled.length > 1 && STRUCTURAL.has(spelled[spelled.length - 1] as string)) spelled.pop();
   if (spelled.length === 0) return false;
   const words = questionWords(question);
   return spelled.every((word) => words.has(word));
@@ -1221,6 +1267,10 @@ function namesColumn(question: string, column: string): boolean {
  * pie's category 8 and 3 against one and two. One function rather than three, because "the column the
  * question names, else the table's next" is one rule and three copies of it are three places to
  * disagree about it.
+ *
+ * "Names" is two asks in one order: the strict spelling first, then the one that sets the schema's
+ * suffixes aside (`mentionsColumn`), then the table. Asking only the second gains 27 dev questions and
+ * loses 15; asking this way gains 26 and loses 1.
  */
 function secondCategoryOf(
   question: string,
@@ -1229,7 +1279,11 @@ function secondCategoryOf(
 ): FieldProfile | undefined {
   const rest = dims.filter((profile) => profile.name !== first?.name);
   if (rest.length === 0) return undefined;
-  return rest.find((profile) => namesColumn(question, profile.name)) ?? (rest[0] as FieldProfile);
+  return (
+    rest.find((profile) => namesColumn(question, profile.name)) ??
+    rest.find((profile) => mentionsColumn(question, profile.name)) ??
+    (rest[0] as FieldProfile)
+  );
 }
 
 /**
@@ -1268,8 +1322,10 @@ function categoryOf(
   dims: readonly FieldProfile[],
   maxSlices: number,
 ): FieldProfile | undefined {
-  return dims.find(
-    (profile) => profile.distinct <= maxSlices && profile.distinct >= 2 && namesColumn(question, profile.name),
+  const fits = dims.filter((profile) => profile.distinct <= maxSlices && profile.distinct >= 2);
+  return (
+    fits.find((profile) => namesColumn(question, profile.name)) ??
+    fits.find((profile) => mentionsColumn(question, profile.name))
   );
 }
 

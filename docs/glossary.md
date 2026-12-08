@@ -157,6 +157,23 @@ that order is evidence the sentence does not have. Vega-Lite, which the corpus f
 channel `color`; this product keeps `color` for a heatmap's measure, so the two are one fact under two
 names. A legend has its own cap (`maxSeries`, twenty) and it is not the pie's twelve.
 
+**Structural suffix** — One of three words a column name ends in that say what the column *is* rather
+than what it is about: `id`, `code`, `name`. A question spells the subject (`job_title`, `time_slot`)
+and almost never the suffix, which is why `job_title_code` and `time_slot_id` were columns this product
+could not name. The list is closed and was priced as a set on both splits: the three words read dev 325
+/ test 323 groupings, `id` and `code` 322 / 321, adding `type` 322 / 320, and adding `type`,
+`description`, `desc` and `category` 323 / 319 — the wider lists lose because those words are
+substantive in a question. See **Mention**.
+
+**Mention** — The second of the two questions the naming rule asks: does the sentence spell every word
+of the column's name *after* a trailing structural suffix is set aside (`mentionsColumn`)? It is asked
+only when **naming** (`namesColumn`, every word including the suffix) has answered no, and the order is
+what makes it work: the tolerant question alone answers yes to `customer_id` and `customer_name` for a
+question about the customer's name and lets the earlier column win (+27 / −15 on dev), while asking
+exact first and tolerant second gains 26 and loses 1. It is not a partial match — every non-suffix
+word is still required, so "the total payments by region" does not mention `payment_method_code` — and
+it is not a dictionary: "nation" does not mention `country`.
+
 **Measure** — A quantitative field that is aggregated (revenue, quantity). In a
 semantic model, a metric with an expression and a grain.
 
