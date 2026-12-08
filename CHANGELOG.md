@@ -6,6 +6,51 @@ cannot be argued with.
 
 ## Unreleased
 
+### Measured (round 316) — 68.06% on all 2,348 released questions
+
+Seven graphs, one dispatch, one commit (`03d2ffdf`, run `48159589202`), arm `llm-link`, model
+`deepseek-chat`, three passes, **¥11.81** (¥0.0050/question):
+
+| graph | correct | total | EX |
+|---|---:|---:|---:|
+| flight_accident | 158 | 189 | 83.60 |
+| nba | 201 | 270 | 74.44 |
+| movie | 293 | 401 | 73.07 |
+| politics | 261 | 390 | 66.92 |
+| geography | 238 | 366 | 65.03 |
+| company | 223 | 347 | 64.27 |
+| fictional_character | 224 | 385 | 58.18 |
+| **pooled** | **1,598** | **2,348** | **68.06** |
+
+This is the first CypherBench row this repository can put beside the leaderboard: the release's own
+test set, its own denominator. The published table reads 63.42 zero-shot, 60.18 (gpt-4o), 61.58
+(claude-3.5-sonnet), Cypher-RI 69.59 (7B, RL), CypherSmith 74.80 (fine-tuned) and CypherGuard 88.50
+(zero-shot plus a database-grounded correction stage).
+
+Paired against round 315's per-question verdicts — six shards on `f2e5d9c9`, `politics` on `a8e1f42b`,
+because the 694.8 MB archive could not be read before that commit — **1,579 → 1,598, +47 / −28,
+McNemar exact p = 0.037**. The fix that bought it is in `ai` and is described below; the `case` class
+on `nba` went from 9 questions to 0.
+
+### Fixed (round 316) — a label is a fact about a place in the statement
+
+The nine questions left in the `case` residual were recorded here as writing their constant in a
+**pattern map**. That was a sample: the census prints one receipt per kind, and the receipt was the
+one map form. Read one at a time they are six `variable.column = 'value'` constraints *inside* an
+`EXISTS`, two map forms, and one `<>`.
+
+The six had a label the statement states plainly and no way to read it. `labelTable` refused every
+statement that opened a subquery — a real reason (`CALL { MATCH (q:Person) … }` gives the outer query
+a `q` from a scope that has ended) applied in the wrong direction. `labelLookup` answers for an
+offset: a declaration outside a block is visible inside it, a declaration inside is not visible
+outside, and two branches of a `UNION` never see each other. The two map forms had no constraint at
+all; `constraintsOf` now reads `{column: 'value'}` and takes the label from the node it sits on,
+refusing the label half of the repair there because a map has no `variable.column =` to rewrite. The
+ninth stays out and the boundary is stated: a non-equality does not name an entity.
+
+`test/graph-label-scope.test.ts` pins the four scope rules, and two link tests pin the respelling
+inside a block and inside a map.
+
 ### Measured (round 315) — 195/270 on `nba`, and where the 17 came from
 
 The same 270 questions, the same graph, arm (`llm-link`) and model (`deepseek-chat`), one commit

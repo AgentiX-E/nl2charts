@@ -6,6 +6,145 @@
       "arm": "llm-link",
       "model": "deepseek-chat",
       "samples": 3,
+      "correct": 201,
+      "total": 270,
+      "ex": 0.7444444444444445,
+      "exPercent": 74.44,
+      "exPerSample": [
+        73.7,
+        74.07,
+        74.81
+      ],
+      "spend": {
+        "promptTokens": 469290,
+        "completionTokens": 58158,
+        "yuan": 1.403844
+      },
+      "commit": "03d2ffdfe5327aa09c060e4de975fdcccc6e7bde",
+      "run": 48159589202,
+      "artifact": 16213544784,
+      "at": "2026-12-09",
+      "note": "201 of 270, three passes at 73.70 / 74.07 / 74.81, so the majority judgement (201) sits between the first two passes and the third is one question better. Paired against the 195 reading on the same questions: +8 / -2, McNemar p = 0.109. The `case` class is empty: the nine questions that bound a constant the store spells differently now either pass or are filed under `structure`, where the constant no longer explains the difference."
+    },
+    "pooled": {
+      "graph": "all",
+      "arm": "llm-link",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "correct": 1598,
+      "total": 2348,
+      "ex": 0.6805792163543442,
+      "exPercent": 68.06,
+      "exPerSample": [
+        67.55,
+        67.04,
+        67.29
+      ],
+      "meanOfGraphRates": 69.36,
+      "graphs": [
+        {
+          "graph": "company",
+          "correct": 223,
+          "total": 347,
+          "ex": 0.6426512968299711
+        },
+        {
+          "graph": "fictional_character",
+          "correct": 224,
+          "total": 385,
+          "ex": 0.5818181818181818
+        },
+        {
+          "graph": "flight_accident",
+          "correct": 158,
+          "total": 189,
+          "ex": 0.8359788359788359
+        },
+        {
+          "graph": "geography",
+          "correct": 238,
+          "total": 366,
+          "ex": 0.6502732240437158
+        },
+        {
+          "graph": "movie",
+          "correct": 293,
+          "total": 401,
+          "ex": 0.7306733167082294
+        },
+        {
+          "graph": "nba",
+          "correct": 201,
+          "total": 270,
+          "ex": 0.7444444444444445
+        },
+        {
+          "graph": "politics",
+          "correct": 261,
+          "total": 390,
+          "ex": 0.6692307692307692
+        }
+      ],
+      "spend": {
+        "yuan": 11.806434
+      },
+      "commit": "03d2ffdfe5327aa09c060e4de975fdcccc6e7bde",
+      "run": 48159589202,
+      "artifact": 16219102100,
+      "at": "2026-12-09",
+      "note": "Every one of the 2,348 released questions, over all seven released graphs, in one dispatch and one commit; the merge refused nothing, so the seven shards are the corpus. The mean of the seven graph rates is higher than the pooled rate because `flight_accident` is 189 questions and `movie` is 401: the pool is the leaderboard coordinate and the mean of rates is not. Per-shard spend is in `shards` below.",
+      "shards": {
+        "company": {
+          "correct": 223,
+          "total": 347,
+          "exPercent": 64.27,
+          "yuan": 1.505788
+        },
+        "fictional_character": {
+          "correct": 224,
+          "total": 385,
+          "exPercent": 58.18,
+          "yuan": 1.7419
+        },
+        "flight_accident": {
+          "correct": 158,
+          "total": 189,
+          "exPercent": 83.6,
+          "yuan": 0.929246
+        },
+        "geography": {
+          "correct": 238,
+          "total": 366,
+          "exPercent": 65.03,
+          "yuan": 1.888886
+        },
+        "movie": {
+          "correct": 293,
+          "total": 401,
+          "exPercent": 73.07,
+          "yuan": 2.125796
+        },
+        "nba": {
+          "correct": 201,
+          "total": 270,
+          "exPercent": 74.44,
+          "yuan": 1.403844
+        },
+        "politics": {
+          "correct": 261,
+          "total": 390,
+          "exPercent": 66.92,
+          "yuan": 2.210974
+        }
+      }
+    }
+  },
+  "superseded": [
+    {
+      "graph": "nba",
+      "arm": "llm-link",
+      "model": "deepseek-chat",
+      "samples": 3,
       "correct": 195,
       "total": 270,
       "ex": 0.7222222222222222,
@@ -24,10 +163,9 @@
       "run": 48147807696,
       "artifact": 16210193723,
       "at": "2026-12-09",
-      "note": "195 of 270 answered correctly in all three passes (identical counts, so the majority judgement and the per-sample rate agree here). Paired against the 178 reading on the same questions: +26 / -9, McNemar p = 0.006. The 26 gains are 10 `case`, 10 `edge-property` and 6 in classes neither fix targeted; the 9 losses are all prompt sensitivity in `structure` and `distinct`, which is the cost of a longer DDL. Census of the remaining 75: structure 35, distinct 27, case 9, edge-property 3, constant 1."
-    }
-  },
-  "superseded": [
+      "note": "195 of 270 answered correctly in all three passes (identical counts, so the majority judgement and the per-sample rate agree here). Paired against the 178 reading on the same questions: +26 / -9, McNemar p = 0.006. The 26 gains are 10 `case`, 10 `edge-property` and 6 in classes neither fix targeted; the 9 losses are all prompt sensitivity in `structure` and `distinct`, which is the cost of a longer DDL. Census of the remaining 75: structure 35, distinct 27, case 9, edge-property 3, constant 1.",
+      "why": "Superseded by the round-316 reading on the same graph, arm, model and sample count: the label a variable carries is a fact about a place in the statement, so the respelling repair stopped refusing every statement that opens an `EXISTS`. Kept because it is the reading the three remaining `case` questions were counted on."
+    },
     {
       "graph": "nba",
       "arm": "llm-link",

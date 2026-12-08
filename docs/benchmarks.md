@@ -23440,11 +23440,11 @@ because the intervals overlap:
   prompt tokens against 26,532. A pair of zeros is the right shape for a change that is about the
   bill and not about the answer.
 
-### Why neither number is a leaderboard row
+### The two numbers, and why one of them is now a leaderboard row
 
 | field | the field's board | published SOTA | this repository |
 |---|---|---|---|
-| Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **72.22% EX on `nba` (195/270, three samples)** — one of the seven graphs, so not the pooled row |
+| Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **68.06% EX (1,598/2,348, three samples)** — all seven graphs, the leaderboard's own denominator |
 | Text2SPARQL | Spider4SPARQL, test 1,034 | SCHEMAFORGE **64.18 EA** (paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | no number; 20/20 [83.9, 100] on its own twenty questions |
 
 Both leaderboards execute queries against a knowledge graph, and since round 314 the CypherBench
@@ -23554,14 +23554,72 @@ The residual after the fixes, counted the same way (75 questions):
 | `constant`     |      0 |        0 |            1 |     1 |
 ```
 
-The nine surviving `case` questions are one more instrument gap, and a precise one: every one of
-them binds its constant inside a **pattern map** — `EXISTS { MATCH (p)-[:playsPosition]->(:Position
-{name: 'Power Forward'}) }` — rather than in the equality form `pos.name = 'Power Forward'` the
-repair scans. The same defect therefore survives in the other syntax, and the shape it survives in is
-the disjunction (`UNION` / `EXISTS`), which is also the shape ten of the `structure` failures take.
+The nine surviving `case` questions were described here as one instrument gap, and the description
+was itself a sample: it quoted the one pattern map in the table and generalised to all nine, because
+the census prints **one receipt per kind**. Read one at a time they are three things — six bind the
+constant as `pos.name = 'Shooting Guard'` *inside* an `EXISTS`, two bind it in a map
+(`(:Position {name: 'Power Forward'})`), and one compares with `<>`. The six were not a syntax gap at
+all: `labelTable` refused every statement that opened a subquery, because `CALL { MATCH (q:Person) …
+}` hands the outer query a `q` whose label came from a scope that has ended. The reason is real and
+it points one way, so round 316 made the table answer for an offset — outside visible inside, inside
+not visible outside, `UNION` branches mutually invisible — and added the map form as a constraint
+whose label sits on the node beside the value.
 
-Six shards at ¥1.33 is ≈¥7.9 and the merge is free, so a pooled row is a dispatch away rather than
-a project. Spider4SPARQL is the other half: its corpus is 1,034 questions in the repository, but the
+### The pool, on one commit
+
+```
+| graph              | correct | total |    EX |
+|--------------------|--------:|------:|------:|
+| flight_accident    |     158 |   189 | 83.60 |
+| nba                |     201 |   270 | 74.44 |
+| movie              |     293 |   401 | 73.07 |
+| politics           |     261 |   390 | 66.92 |
+| geography          |     238 |   366 | 65.03 |
+| company            |     223 |   347 | 64.27 |
+| fictional_character|     224 |   385 | 58.18 |
+| **pooled**         | **1,598** | **2,348** | **68.06** |
+```
+
+One dispatch, one commit (`03d2ffdf`), one arm (`llm-link`), one model (`deepseek-chat`), three
+passes, **¥11.81** (¥0.0050 per question). `eval/graph/shard.ts` refused nothing: every graph once,
+every question once, the union equal to the corpus. The mean of the seven graph rates is 69.36,
+which is not the pool — `flight_accident` is 189 questions and `movie` is 401.
+
+Against the published table that number reads 68.06 against a 63.42 zero-shot baseline, 60.18 for
+gpt-4o and 61.58 for claude-3.5-sonnet, and below Cypher-RI 69.59, CypherSmith 74.80 and
+CypherGuard 88.50. It is the first row on this board taken on the leaderboard's own denominator.
+
+What the round-316 fix moved, paired question by question against the round-315 readings (six
+shards on `f2e5d9c9`, `politics` on `a8e1f42b`, because the largest archive could not be read before
+that commit): **1,579 → 1,598, +47 / −28, McNemar exact p = 0.037**. Per graph: `nba` 195→201
+(+8/−2), `fictional_character` 215→224 (+15/−6), `politics` 258→261 (+11/−8), `geography` 237→238
+(+5/−4), `company` 223→223 (+4/−4), `movie` 292→293 (+3/−2), `flight_accident` 159→158 (+1/−2).
+The `case` class on `nba` went 9 → 0: the three that did not pass moved to `structure`, where the
+constant no longer explains the difference. The 28 losses are the cost side of the same mechanism —
+a repair that now fires on more statements has more chances to respell one that was already right.
+
+The residual of the new `nba` reading is 69 questions, and the census now prints a second table
+because a kind is the first thing that can be proven rather than the only thing wrong:
+
+```
+| shape          | total | same vocabulary | wider projection |
+|----------------|------:|----------------:|-----------------:|
+| `structure`    |    35 |              34 |               10 |
+| `distinct`     |    29 |              29 |                7 |
+| `edge-property`|     3 |               3 |                0 |
+| `constant`     |     1 |               1 |                0 |
+```
+
+`same vocabulary` is a set of the labels and relationship types a statement names, not a sequence,
+because a rewrite that does not change the answer does change the order: `EXISTS { MATCH (n)-… }`
+names its anchor twice and `MATCH (a),(b)` is one pattern split in two. The first version of that
+column compared sequences and reported 3 of 27 for `distinct`, which would have argued that the
+class was not about deduplication at all; the difference was a node pattern that read a label as part
+of a variable. A number that flips with the definition of "shape" is not a finding, so the table says
+what it measures and the edge-level version — which needs the label of an unlabelled anchor, i.e.
+`labelLookup` — is left for a round that can state the definition before the reading.
+
+Spider4SPARQL is the other half: its corpus is 1,034 questions in the repository, but the
 materialised knowledge graphs live on Drive and have to be fetched inside the runner.
 
 Two observations worth carrying into that work, both from the leaderboards' own papers:

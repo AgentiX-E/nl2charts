@@ -528,21 +528,17 @@ export const BENCHMARKS: readonly Benchmark[] = [
     corpus: '7,000 questions over eleven modern knowledge graphs; the released test set is 2,348 '
       + 'questions over seven of them',
     metrics: ['EX', 'PSJS'],
-    status: 'partial',
-    narrowed: {
-      scored: 270,
-      of: 2348,
-      why: 'nba is one of the seven released graphs; the leaderboard pools all 2,348 questions, and '
-        + 'the other six shards are ≈¥7.9 of dispatch, not engineering',
-    },
+    status: 'measured',
     reading: {
       file: 'eval/graph/real-metrics.json',
-      path: ['readings', 'nba', 'exPercent'],
+      path: ['readings', 'pooled', 'exPercent'],
       kind: 'run',
-      note: 'nba, 178/270 = 65.93% EX over the released questions and the released answers, three '
-        + 'samples [65.93, 64.44, 65.56], at ¥1.33 for the shard (¥0.0048 per question), commit '
-        + '`e2aad99`, deepseek-chat, arm llm-link. A shard, not an overall rate: the leaderboard '
-        + 'pools 2,348 questions over seven graphs and one graph is not the pool.',
+      note: 'All 2,348 released questions over all seven released graphs, in one dispatch on one '
+        + 'commit (`03d2ffdf`, run `48159589202`), arm llm-link, deepseek-chat, three passes: '
+        + '**1,598/2,348 = 68.06% EX**, ¥11.81 (¥0.0050 per question). The passes read 67.55 / 67.04 / '
+        + '67.29 and the majority judgement is 68.06, which is what a majority of three can be. The '
+        + 'seven shard rates are in `readings.pooled.graphs` and their mean (69.36) is not the pool: '
+        + 'flight_accident is 189 questions and movie is 401.',
     },
     rival: {
       system: 'CypherGuard',
@@ -563,11 +559,11 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + 'rewrites, which is why the row is filed as instrumented rather than absent.',
     },
     gap:
-      'One of the seven graphs is measured, on the released questions and the released answers: '
-      + '**nba, 178/270 = 65.93% EX**, three samples [65.93, 64.44, 65.56], at ¥0.0048 per question '
-      + '(¥1.33 for the shard, commit `e2aad99`). That is a shard, not an overall rate — the '
-      + 'leaderboard number is pooled over all 2,348 questions across seven graphs, and '
-      + '`eval/graph/shard.ts` refuses to call one graph an overall reading. '
+      'The pool is complete: seven shards, 2,348 of 2,348 questions, one commit. What is still '
+      + 'missing is the second column the leaderboard reports (PSJS) and the distance to the top of '
+      + 'the table, not a corpus. '
+      + 'The path to it is one dispatch per change, and it was paid for twice: the first reading of '
+      + '`nba` alone was 6/270 (2.22%), then 178, then 195, then 201. '
       + 'The first paid reading of the same shard was **6/270 (2.22%)**, and the difference was not '
       + 'the model: the schema reader had left `name`, `description` and `aliases` out of the '
       + 'vocabulary — the release\'s `*_schema.json` declares only descriptive columns, while every '
@@ -577,11 +573,10 @@ export const BENCHMARKS: readonly Benchmark[] = [
       + '`name` declared and `id` removed from the prompt, the same 270 questions answer 178. '
       + 'The pipeline is the shipped one: `llm` with the arrow repair, the projection trim and the '
       + 'value-owner link, on `deepseek-chat`. '
-      + 'What remains for a comparable number is dispatch, not engineering: `graph-real.yml` already '
-      + 'runs one graph per job (the archives total 1.82 GB; the seven stores want 64 GB together, '
-      + 'which is why they do not run together) and merges the seven with four guards — every graph '
-      + 'exactly once, each question once, the union equal to the corpus, and one commit. Six '
-      + 'shards at this price is ≈¥7.9, and the merge is ¥0. '
+      + '`graph-real.yml` runs one graph per job (the archives total 1.82 GB; the seven stores want '
+      + '64 GB together, which is why they do not run together) and merges the seven with four '
+      + 'guards — every graph exactly once, each question once, the union equal to the corpus, and '
+      + 'one commit. The merge is ¥0 and the seven shards are ¥11.81. '
       + 'PSJS is not ported: the released implementation rewrites both queries to take a provenance '
       + 'subgraph and compares them by Jaccard (236 lines, with separate branches for `UNION` and '
       + '`CALL {}`). Without it this row reports EX and can be compared with the leaderboard\'s EX '

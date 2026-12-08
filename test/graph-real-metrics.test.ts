@@ -23,8 +23,11 @@ interface Entry {
   spend: { promptTokens: number; completionTokens: number; yuan?: number };
   commit: string;
   run: number;
-  note: string;
+  note?: string;
   why?: string;
+  /** Present on the pool: the seven shards it is the sum of, and the rate each one reads. */
+  graphs?: { graph: string; correct: number; total: number; ex: number }[];
+  meanOfGraphRates?: number;
 }
 
 const ledger = JSON.parse(readFileSync(new URL('../eval/graph/real-metrics.json', import.meta.url), 'utf8')) as {
@@ -65,10 +68,29 @@ describe('the real-corpus ledger', () => {
 
   it('states the denominator the leaderboard row is being compared against', () => {
     const row = BENCHMARKS.find((benchmark) => benchmark.id === 'cypherbench');
-    expect(row?.status).toBe('partial');
-    expect(row?.narrowed).toMatchObject({ scored: 270, of: 2348 });
+    // The pool is the leaderboard's own denominator, so the row is no longer narrowed and no longer
+    // `partial`: a rate over 2,348 of 2,348 is the claim the leaderboard makes, and `narrowed` is
+    // defined as present iff the reading covers fewer questions than that.
+    expect(row?.status).toBe('measured');
+    expect(row?.narrowed).toBeUndefined();
+    expect(ledger.readings['pooled']?.total).toBe(2348);
     // The row points at the ledger, not at a sentence: a reading whose file moved is a red build.
     expect(row?.reading?.file).toBe('eval/graph/real-metrics.json');
-    expect(row?.reading?.path).toEqual(['readings', 'nba', 'exPercent']);
+    expect(row?.reading?.path).toEqual(['readings', 'pooled', 'exPercent']);
+  });
+
+  it('names every graph in the pool, so the rate can be taken apart', () => {
+    const pooled = ledger.readings['pooled'];
+    if (pooled === undefined || pooled.graphs === undefined || pooled.meanOfGraphRates === undefined) {
+      throw new Error('the ledger has no pool, so the board row that cites it has nothing to cite');
+    }
+    // The pool is a sum of seven shards, and the mean of their rates is not the pool: a graph's
+    // weight is its question count. Both facts have to survive in the ledger or the number cannot
+    // be argued with.
+    expect(pooled.graphs).toHaveLength(7);
+    expect(new Set(pooled.graphs.map((entry) => entry.graph)).size).toBe(7);
+    expect(pooled.graphs.reduce((sum, entry) => sum + entry.correct, 0)).toBe(pooled.correct);
+    expect(pooled.graphs.reduce((sum, entry) => sum + entry.total, 0)).toBe(pooled.total);
+    expect(pooled.meanOfGraphRates).toBeGreaterThan(pooled.exPercent);
   });
 });
