@@ -370,12 +370,19 @@ compiler branch to mean the same thing, and two channels meaning one thing is a 
 decision from. Vega-Lite — which the corpus follows — spells this channel `color`; the ingredients
 reading is convention-free precisely so that this difference is a spelling and not a miss.
 
-**Decision: the axis keeps the table's first column, and only the second grouping reads the question.**
-Measured both ways before either shipped. Moving the axis to the category the question names gained 38
-dev questions and lost 45 — a `GROUP BY` writes its key first, and the corpus drew its charts from those
-queries, so the column order *is* evidence and the sentence is a weaker witness than it looks. The
-second category has no ordering evidence (its place in the `SELECT` is arbitrary), so the sentence is
-the only witness there is: naming it gained 25 and lost 0, the table's next column gained 52 and lost
+**Decision (reversed in round 305): the axis keeps the table's first column.** Measured both ways
+before either shipped. Moving the axis to the category the question names gained 38 dev questions and
+lost 45 — a `GROUP BY` writes its key first, and the corpus drew its charts from those queries, so the
+column order *is* evidence and the sentence is a weaker witness than it looks. Three further rules
+failed the same way (the widest column of at most twelve values, 57.9% against 62.1%; the first column
+that is not a unique key, 16 against 22; a refusal to draw a chart of ones, 28 against 1), and the
+fourth rejection closed with "a fifth rule is not written without a new kind of evidence". Round 305
+found two, and the rule that came out of them reads **cartesian marks only, and only when the sentence
+names exactly one column** — see *The axis reads the sentence, once* below. The sentence is still the
+weaker witness wherever it names none or several, which is 206 of the 261 dev bar and line questions.
+
+The second category has no ordering evidence (its place in the `SELECT` is arbitrary), so the sentence
+is the only witness there is: naming it gained 25 and lost 0, the table's next column gained 52 and lost
 12, and naming-first-then-falling-back is both at once (68 gained, 12 lost; test 68 and 15). The rule
 is `namesColumn`, and it requires **every** word of the column's name to appear in the question, each
 singularised (`countries` -> `country`, `orders` -> `order`). A partial match was rejected: it fires on
@@ -483,6 +490,66 @@ grouping or about the pie's cap; 93 need a dictionary of English, which this lay
 Measured on the instrument, zero model calls: dev `groupings` 53.3% -> 57.7% and `ingredients` 40.3% ->
 44.4%, test 54.8% -> 59.0% and 44.6% -> 48.6%, with `y` moving 74.9% -> 78.1% and 77.5% -> 78.9%.
 `x`, `color`, `columns` and `values` do not move: a naming rule is a grouping rule.
+
+### The axis reads the sentence, once
+
+The axis is the column a cartesian mark (bar, line) runs along, and the rule that chooses it is:
+
+> **when the question names exactly one category, that category is the axis; otherwise the table's
+> first category is.**
+
+The quantifier is the whole rule, and it is what four earlier attempts lacked. Each of those moved the
+axis on *any* name match, and each lost more questions than it won: the named category (+38 / −45),
+the widest column of at most twelve values (57.9% against 62.1%), the first column that is not a
+unique key (+16 / −22), the chart of ones (+28 / −1). The argument that outlived all four is that a
+`GROUP BY` writes its key first and the corpus drew its charts from those queries, so the column order
+is evidence. It still is — on the 206 of 261 dev bar and line questions where the sentence does not
+single out a column, the table's order decides.
+
+Two new kinds of evidence, both from round 304, made a fifth rule possible:
+
+1. **Naming has two tiers** (`namesColumn`, then `mentionsColumn`), so "the sentence names this column"
+   no longer means "the sentence spells its schema suffix".
+2. **The second-column census** says which *channel* a one-column miss got wrong, and in 25 of the 53
+   nameable misses it was `x`.
+
+| rule | dev 261 | test 218 |
+|---|---|---|
+| the table's first category (until round 304) | 162 (62.1%) | 130 (59.6%) |
+| the named category, unqualified (round 302, rejected) | +38 / −45 | — |
+| **the only named category, two tiers** | **184 (70.5%)** | **153 (70.2%)** |
+| the only named category, strict tier alone | +18 / −0 | +20 / −1 |
+| the only named category, on every mark | +23 / −2 | — |
+
+The last row is why the rule is **cartesian only**: a heatmap's two lanes are one decision, and its
+second lane already reads the question — moving both would put one column on both lanes.
+
+The exchange the shipped rule makes is +23 / −1 on dev and +24 / −1 on test, across 55 and 66 flips. The
+two losses are both a sentence that names a column without grouping by it — "the total number of
+customers" (which reaches `customer_id` through the second tier and keeps the corpus's `id`), and
+"colleges by nation", where the corpus's own gold lists `college_id` and the sentence's `nation` is the
+column we move to. One question on each split, and the price of the five the strict tier would not
+reach.
+
+**What follows on the grouping set.** Moving the axis moves the second grouping with it, because the
+second category is never the axis. The set readings move much less than the axis reading, and that is
+the point of reading both: on most of the flips the gold groups by the same two columns and only the
+channel assignment differs.
+
+| reading | round 304 | now |
+|---|---|---|
+| `x` | 67.1% / 68.5% | **72.4% / 75.1%** |
+| `groupings` | 57.7% / 59.0% | **58.3% / 59.8%** (+5 / −2, +4 / −0) |
+| `ingredients` | 44.4% / 48.6% | **44.9% / 49.4%** |
+| `y`, `color`, `columns`, `values` | — | unchanged |
+
+**The instrument, corrected.** `bench:present:axes` used to read its population from the *candidate's*
+vocabulary — columns typed nominal or ordinal — and so skipped every table whose categories are all
+temporal, which is exactly a bar of years or a line over dates. Three test questions were dropped that
+way, and the device could not see the axis it exists to price. The population is now "questions whose
+mark matched and whose gold drew an axis" (261 dev, 218 test), the candidate falls back to the shipped
+axis on a table it cannot speak about, and the shipped line is labelled `shipped` rather than
+`shipped dims[0]`, which stopped being true this round.
 
 ## Current status and gap
 

@@ -148,12 +148,24 @@ count over is a column that already counts (`number_cities`, `num_of_shops`, `to
 that column *is* the answer. A scatter, a boxplot and a candlestick never fold: their channels carry
 coordinates and five-number summaries rather than a value a fold can summarise.
 
+**Axis** — The category a cartesian mark runs along (its `x`): the column the question names **when it
+names exactly one**, and the table's first category otherwise. The quantifier is the rule. Four rules
+that moved the axis on any name match were priced and rejected (+38 / −45 for the named category, 57.9%
+against 62.1% for the widest column of at most twelve values, +16 / −22 for the first non-unique
+column, +28 / −1 for a refusal to draw a chart of ones) because a `GROUP BY` writes its key first and
+the corpus drew its charts from those queries. The table's order still decides on 206 of the 261 dev
+bar and line questions, where the sentence names no column or several; the rule applies to a bar and a
+line only, because a heatmap's two lanes are one decision. A line keeps its ordered column as the axis
+before it reads the sentence at all: the order to run along is not a column a question can trade away.
+Measured on `bench:present:axes`: `x` 67.1% -> 72.4% on dev and 68.5% -> 75.1% on test (+23 / −1 and
++24 / −1). See **Series** for the channel that reads the *other* category.
+
 **Series** — The second category a cartesian mark splits its rows by: one bar group or one line per
 value of the column on the `series` channel. It is what a result set of `region, channel, revenue`
 means, and drawing it without one puts two rows in the same bar — the collision the linter names. The
 column is the one the question names (`namesColumn`, every word of the name, singularised), and
-otherwise the table's next column; the axis never moves, because a `GROUP BY` writes its key first and
-that order is evidence the sentence does not have. Vega-Lite, which the corpus follows, spells this
+otherwise the table's next column — never the axis's own column, since a line whose axis and series
+were one column would draw one line per label. Vega-Lite, which the corpus follows, spells this
 channel `color`; this product keeps `color` for a heatmap's measure, so the two are one fact under two
 names. A legend has its own cap (`maxSeries`, twenty) and it is not the pie's twelve.
 

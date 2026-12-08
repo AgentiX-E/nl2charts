@@ -1067,10 +1067,13 @@ function widest(profiles: readonly FieldProfile[]): FieldProfile | undefined {
 }
 
 /** Canonical field names a tuple mark reads, in the renderer's reading order. */
-const TUPLE_NAMES: Readonly<Record<'boxplot' | 'candlestick', readonly string[]>> = {
+const TUPLE_NAMES = {
   boxplot: ['min', 'q1', 'median', 'q3', 'max'],
   candlestick: ['open', 'close', 'low', 'high'],
-};
+} as const satisfies Readonly<Record<'boxplot' | 'candlestick', readonly string[]>>;
+
+/** Every canonical name in either tuple, so the alias table cannot be missing one. */
+type TupleName = (typeof TUPLE_NAMES)[keyof typeof TUPLE_NAMES][number];
 
 /**
  * Chinese aliases for the candlestick tuple, keyed by canonical name.
@@ -1089,7 +1092,7 @@ const TUPLE_NAMES: Readonly<Record<'boxplot' | 'candlestick', readonly string[]>
  * result-set order without them, and the renderer reads y by index as [min, q1, median, q3, max], so
  * the box would misstate the data. English and mixed names stay byte-for-byte unchanged.
  */
-const TUPLE_ALIASES: Readonly<Record<string, readonly string[]>> = {
+const TUPLE_ALIASES: Readonly<Record<TupleName, readonly string[]>> = {
   open: ['开盘', '开盘价'],
   close: ['收盘', '收盘价'],
   low: ['最低', '最低价'],
@@ -1112,9 +1115,11 @@ const TUPLE_ALIASES: Readonly<Record<string, readonly string[]>> = {
 function tupleColumns(profiles: readonly FieldProfile[], mark: 'boxplot' | 'candlestick'): FieldProfile[] {
   const measures = profiles.filter((profile) => profile.type === 'quantitative');
   const used = new Set<FieldProfile>();
-  const names = TUPLE_NAMES[mark];
+  const names: readonly TupleName[] = TUPLE_NAMES[mark];
   const named = names.flatMap((name) => {
-    const aliases = [name, ...(TUPLE_ALIASES[name] ?? [])];
+    // No fallback for a name the alias table does not carry: the table's type is that name union, so
+    // a canonical name without an entry is a compile error rather than an empty alias list.
+    const aliases = [name, ...TUPLE_ALIASES[name]];
     const found = measures.find(
       (profile) => !used.has(profile) && aliases.some((alias) => profile.name.toLowerCase() === alias),
     );
@@ -1247,16 +1252,52 @@ export function mentionsColumn(question: string, column: string): boolean {
 }
 
 /**
+ * The axis a cartesian mark runs along, read once: the column the sentence names, when it names one.
+ *
+ * The axis was the table's first category for the whole life of this layer, and four rules that moved
+ * it were priced and rejected — the named column (38 gains against 45 losses on dev), the widest
+ * column of at most twelve values (57.9% against 62.1%), the first column that is not a unique key
+ * (16 against 22), and a refusal to draw a chart of ones (28 gains against 1). The argument that
+ * outlived all four is that a `GROUP BY` writes its key first and the corpus drew its charts from
+ * those queries, so the column order is evidence and the sentence is the weaker witness. The fourth
+ * rejection closed with "a fifth rule is not written without a new kind of evidence".
+ *
+ * Two arrived in round 304, and neither is a rule about which column is widest or unique:
+ *
+ *   - **naming has two tiers** (`namesColumn`, then `mentionsColumn`), so "the sentence names this
+ *     column" no longer means "the sentence spells its schema suffix";
+ *   - **the second-column census** says which *channel* each one-column miss got wrong, and in 25 of
+ *     the 53 nameable misses the wrong channel was `x`.
+ *
+ * The rule those two make possible is narrow, and the quantifier is what the earlier four lacked:
+ * **when the sentence names exactly one column, that column is the axis; otherwise the table's first
+ * column is.** A sentence naming two columns has not chosen between them, and then the `GROUP BY`
+ * order — which is to say the table's order — still decides. On nvBench 2.0's bar and line questions
+ * the axis reading goes 62.1% -> 70.5% on dev (+23 / -1) and 59.6% -> 70.2% on test (+24 / -1), across
+ * 55 and 66 flips of 261 and 218 — so 206 dev questions keep the table's order, and the evidence this
+ * rule overrules is overruled on a fifth of the population, not on all of it.
+ *
+ * Two guards, both priced. Asking only the strict tier reads +18 / -0 and +20 / -1: the second tier is
+ * worth five questions on dev and four on test, and costs one on each. The rule is **cartesian only**:
+ * a heatmap's two lanes are one decision and its second lane already reads the question, so moving
+ * both would put one column on both lanes ("any mark" reads +23 / -2 on dev against +23 / -1).
+ */
+function axisColumnOf(question: string, dims: readonly FieldProfile[]): FieldProfile | undefined {
+  const exact = dims.filter((profile) => namesColumn(question, profile.name));
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) return undefined;
+  const tolerant = dims.filter((profile) => mentionsColumn(question, profile.name));
+  return tolerant.length === 1 ? tolerant[0] : undefined;
+}
+
+/**
  * The second category a chart carries, read the one way a second category can be read.
  *
- * The axis is not this function's business, and that is measured rather than assumed. It stays
- * exactly what `encodingFor` chose — the first category the query wrote — because moving it to the
- * category a sentence names was priced twice and lost twice: 38 dev questions gained against 45 lost
- * for "the named column", and 16 against 22 for "the first column that is not a key". A `GROUP BY`
- * writes its key first, and the corpus's charts were drawn from those queries, so the column order is
- * evidence and the sentence is the weaker witness.
+ * The axis is `axisColumnOf`'s business and this function is handed the answer: the second category is
+ * never the axis's column, because a line whose axis and series were the same column would draw one
+ * line per label.
  *
- * A *second* category has no such evidence behind it. Its position in the `SELECT` is arbitrary, so
+ * A second category has no ordering evidence behind it. Its position in the `SELECT` is arbitrary, so
  * the sentence's own words are the only evidence there is, and they are worth their cost: naming the
  * second grouping gained 25 dev questions and lost none, where taking the table's next column
  * unconditionally gained 52 and lost 12. Naming first and falling back second is both of those
@@ -1362,7 +1403,10 @@ function encodingFor(
     aggregate === undefined ? ref(profile) : { ...ref(profile), aggregate };
   // The axis, decided once because the second grouping has to be a *different* column: a line whose
   // axis is the ordered column and whose series was that same column would draw one line per label.
-  const axis = mark === 'line' ? (shape.ordered[0] ?? first) : first;
+  // A line keeps its timeline before it reads the sentence — the order to run along is not a column
+  // the question can trade away — and only a table with nothing ordered reaches the naming rule.
+  const chosen = axisColumnOf(context.question, shape.dims) ?? first;
+  const axis = mark === 'line' ? (shape.ordered[0] ?? chosen) : chosen;
   const series =
     SERIES_MARKS.has(mark) ? seriesFieldOf(context.question, shape.dims, axis, context.maxSeries) : undefined;
   const second = series === undefined ? {} : { series: ref(series) };
@@ -1414,7 +1458,7 @@ function encodingFor(
       // the corpus's 1,470 scored rows reached here with no ordered column and threw.
       return clean({ x: ref(axis), y: [measure(value)], ...second });
     case 'bar':
-      return clean({ x: ref(first), y: [measure(value)], ...second });
+      return clean({ x: ref(axis), y: [measure(value)], ...second });
   }
 }
 

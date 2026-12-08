@@ -57,10 +57,11 @@ describe('the second grouping', () => {
       { year: 2021, semester: 'fall', entries: 5 },
     ];
     const ir = toChartIR('the total number of entries by academic semester', rows, { mark: 'bar' });
-    // The named column takes the second grouping, and the first column keeps the axis: see the module
-    // comment for the two measurements this pairing rests on.
-    expect(series(ir).field).toBe('semester');
-    expect(ir.encoding.x).toMatchObject({ field: 'year' });
+    // The named column takes the axis and the table's next column the second grouping — this pairing
+    // used to be the other way round, when the axis was the table's first column and only the series
+    // read the sentence. `axis.test.ts` carries the measurement that moved it (+23 / -1 dev).
+    expect(ir.encoding.x).toMatchObject({ field: 'semester' });
+    expect(series(ir).field).toBe('year');
   });
 
   it('falls back to the table’s next column when the question names none', () => {

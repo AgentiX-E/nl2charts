@@ -1,12 +1,19 @@
 /**
  * The axis a bar or a line puts on `x`, priced against the axes the corpus drew.
  *
- * `toChartIR` takes the first dimension of the result set as the axis. On a table whose first column
- * is a key with one value per row that axis has as many values as the table has rows, and the reading
- * is a row of equal bars with the question's subject somewhere in a later column. Round 297 measured
- * that 126 of the 265 bar questions on nvBench 2.0's dev split would take a different axis if the rule
+ * `toChartIR` takes the column the sentence names as the axis when it names exactly one, and the table's
+ * first dimension otherwise. Before round 305 it always took the first dimension, and on a table whose
+ * first column is a key with one value per row that axis has as many values as the table has rows — a
+ * row of equal bars with the question's subject somewhere in a later column. Round 297 measured that
+ * 126 of the 265 bar questions on nvBench 2.0's dev split would take a different axis if the rule
  * preferred a column with at most twelve values, and recorded the result as mixed: three sampled
  * questions, two of them better.
+ *
+ * The candidate this module still prices is that one — `sliceable`, the widest column small enough to
+ * read — because it is the alternative the reading was built for and a rejected candidate's number is
+ * the evidence for rejecting it. The shipped rule is read from the encoding the product actually
+ * wrote, so this file needs no change when the rule does; the label on its second line says only
+ * "shipped" for that reason.
  *
  * Movement is not improvement, and a mark reading cannot see an axis. The corpus can: it ships the
  * fields of every gold chart, so "is this the axis the corpus drew" is answered by the gold. This
@@ -84,13 +91,16 @@ export function axisReading(cacheDir: string, groups: readonly TableGroup[]): Ax
     const table = readTable(cacheDir, group.file, group.types);
     const profiles = profileRows(table.rows, table.columns);
     const dims = dimsOf(profiles);
-    // A table with no category has no axis for either rule to choose: every question on it is a
-    // scatter or a refusal, and neither is a question about an axis. Skipping the group is the same
-    // reading as skipping a question, and it is what makes the first dimension a certainty below.
-    if (dims.length === 0) continue;
-    const first = dims[0] as FieldProfile;
+    // The product's own first dimension, which is a temporal column as readily as a nominal one: a bar
+    // of years is a bar. The candidate below speaks a narrower vocabulary, and a table it cannot speak
+    // about keeps the shipped axis rather than dropping out of the population — a question the product
+    // answered is a question this reading has an opinion about, even when the candidate has none.
+    const first = profiles.find((profile) => profile.type !== 'quantitative' && profile.distinct > 0);
+    // A table with nothing but measurements has no axis for either rule to choose: every question on
+    // it is a scatter, and a scatter is not a question about an axis.
+    if (first === undefined) continue;
     const widest = sliceable(dims);
-    const candidateAxis = widest === undefined || widest.name === first.name ? first.name : widest.name;
+    const candidateAxis = widest?.name ?? first.name;
     for (const question of group.questions) {
       let ir;
       try {
@@ -130,7 +140,7 @@ export function formatAxisReading(reading: AxisReading): readonly string[] {
   const worse = reading.flips.filter((flip) => flip.worse).length;
   return [
     `axis · questions ${String(reading.questions)}`,
-    `axis · shipped dims[0] ${share(reading.shipped)}`,
+    `axis · shipped ${share(reading.shipped)}`,
     `axis · candidate sliceable ${share(reading.candidate)}`,
     `axis · flips ${String(reading.flips.length)} (+${String(better)} / -${String(worse)})`,
   ];

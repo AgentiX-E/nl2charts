@@ -892,21 +892,27 @@ corpus drew* is a question the gold answers without a model.
 pnpm bench:present:axes --split dev    # and --split test
 ```
 
-| rule | dev 750 | test 751 |
+| rule | dev | test |
 |---|---|---|
-| shipped — first dimension of the result set | **162 / 261 — 62.1%** | **127 / 215 — 59.1%** |
-| candidate — widest column with at most twelve values | 151 / 261 — 57.9% | 115 / 215 — 53.5% |
+| shipped — the one category the question names, else the first (§10.8) | **184 / 261 — 70.5%** | **153 / 218 — 70.2%** |
+| rejected — widest column with at most twelve values | 158 / 261 — 60.5% | 118 / 218 — 54.1% |
 
-Only the questions whose **mark already matches** enter the denominator (261 on dev, 215 on test):
-an axis reading taken over a chart with the wrong mark compares a bar with a boxplot, and no axis
-makes that right. The candidate was the plan's next item — on a table whose first column is a key with
-one value per row, `dims[0]` is a column no reader can use as an axis — and 126 of 265 bar questions
-were shown to change axis under it. What the change was never priced at is whether it is *right*, and
-on the corpus's own axes it is not: of the 142 questions where the two rules disagree on dev, the
-candidate takes a column a gold drew 27 times and gives one up 38 times (**−11**); on test the same
-exchange reads **+21 / −33**. The first dimension stays, and the item is closed by measurement rather
-than by intuition — which is the reason this instrument exists and why it runs in CI beside the mark
-reading.
+Only the questions whose **mark already matches** enter the denominator: an axis reading taken over a
+chart with the wrong mark compares a bar with a boxplot, and no axis makes that right. The candidate
+was the plan's next item — on a table whose first column is a key with one value per row, `dims[0]` is
+a column no reader can use as an axis — and 126 of 265 bar questions were shown to change axis under
+it. What the change was never priced at is whether it is *right*, and on the corpus's own axes it is
+not: of the 147 questions where the two rules disagree on dev, the candidate takes a column a gold drew
+21 times and gives one up 47 (**−26**); on test the same exchange reads **+14 / −49**. The candidate is
+closed by measurement rather than by intuition, which is the reason this instrument exists and why it
+runs in CI beside the mark reading.
+
+For two rounds the table's first dimension stayed as well, at 62.1% of dev and 59.1% of test on the 261
+and 215 questions this reading then counted. §10.8 is the rule that replaced it, and it moved the axis
+on a *narrower* condition than any of the four rules this table rejected: exactly one column named. The
+denominator is 218 on test rather than 215 because this instrument used to take its population from the
+*candidate's* vocabulary — nominal and ordinal columns — and so dropped every table whose categories are
+all dates, which is exactly a bar of years.
 
 ### 10.3 A bar drawn twice in one place
 
@@ -1073,6 +1079,40 @@ plus `undrawable` for a column the product cannot group by at all. Dev reads 146
 `exact` 22, `suffix` 31, `unnamed` 93 — so 53 of the 146 are columns these two questions *can* name and
 still did not get, which is the next round's question, and 93 are the ones that need a dictionary and
 are not getting one.
+
+### 10.8 Which column a bar runs along
+
+A bar or a line puts a category on `x`. That category is **the one the question names, when it names
+exactly one**, and otherwise the table's first category:
+
+```ts
+toChartIR('the number of units for each product', rows, { mark: 'bar' });
+// x = product_id, series = shipment_id   — the question named `product`, so it takes the axis
+toChartIR('the number of units shipped', rows, { mark: 'bar' });
+// x = shipment_id                        — no column named, so the table's order decides
+toChartIR('the number of units for each product and warehouse', rows, { mark: 'bar' });
+// x = shipment_id                        — two columns named is not a choice
+```
+
+The quantifier is the rule, not a detail. A result set whose first column is a key holds one value per
+row, and that key is often not what the question is about — but a `GROUP BY` writes its key first, and
+statements are what a chart is drawn from, so the column order is evidence. It stays the deciding
+evidence on 206 of the 261 bar and line questions in nvBench 2.0's dev split, where the sentence names
+no category or several. Only when the sentence points at exactly one column does it outrank the table.
+
+Three details worth knowing:
+
+- **Naming is two tiers**, the same ones §10.7 describes: every word of the column's name, then every
+  word once a trailing `id`, `code` or `name` is set aside. Asking only the stricter tier is worth five
+  fewer questions on dev and four fewer on test.
+- **A line keeps its timeline.** A line's axis is its ordered column (a date, a month) before the
+  question is read at all: an axis that does not carry its own order cannot carry a trend.
+- **A heatmap's lanes do not move.** Its two lanes are one decision and its second lane already reads
+  the question, so the first lane stays the table's first category. A pie's category is the cap's
+  business (§10.5).
+
+The reading is `pnpm bench:present:axes`: `x` agrees with the corpus on 72.4% of dev and 75.1% of test
+questions, against 67.1% and 68.5% before the rule.
 
 ## 11. Configuration reference
 

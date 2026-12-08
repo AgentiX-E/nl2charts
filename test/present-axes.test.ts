@@ -87,22 +87,24 @@ describe('the axis reading', () => {
   it('prices a flip by what it costs, not by the fact that it moved', () => {
     const reading = read(
       cacheWith([
-        // The corpus drew the code, which is the axis the shipped rule already takes.
+        // The sentence names the code, which the shipped rule takes and the candidate would leave:
+        // the widest column of at most twelve values is `region`, and the corpus drew the code.
         { question: 'by code', gold: [{ mark: 'bar', x: 'code' }] },
-        // The corpus drew the region, which is the axis the candidate would take. The mark is the
-        // one the product chose, because a question whose mark disagrees says nothing about an axis.
-        { question: 'by region', gold: [{ mark: 'bar', x: 'region' }] },
-        // A question whose golds cover both axes: a flip between them costs nothing.
+        // No column named, so the shipped rule keeps the table's first dimension; the corpus drew the
+        // region, which is the axis the candidate would take.
+        { question: 'the totals', gold: [{ mark: 'bar', x: 'region' }] },
+        // Two golds covering both axes: a flip between them costs nothing.
         { question: 'either', gold: [{ mark: 'bar', x: 'code' }, { mark: 'bar', x: 'region' }] },
+        // Both rules agree on the named region: a question that is not a flip at all.
+        { question: 'by region', gold: [{ mark: 'bar', x: 'region' }] },
       ]),
     );
-    expect(reading.questions).toBe(3);
-    // Every question has an axis the corpus drew, under one rule or the other.
-    expect(reading.shipped).toBe(2); // code, either
-    expect(reading.candidate).toBe(2); // region, either
+    expect(reading.questions).toBe(4);
+    expect(reading.shipped).toBe(3); // code, either, region
+    expect(reading.candidate).toBe(3); // region, either, region
     expect(reading.flips.map((flip) => flip.id).length).toBe(3);
-    expect(reading.flips.filter((flip) => flip.better).map((flip) => flip.id)).toHaveLength(1);
-    expect(reading.flips.filter((flip) => flip.worse).map((flip) => flip.id)).toHaveLength(1);
+    expect(reading.flips.filter((flip) => flip.better)).toHaveLength(1);
+    expect(reading.flips.filter((flip) => flip.worse)).toHaveLength(1);
     // The third flip is neither: both of its axes are in the gold set.
     expect(reading.flips.filter((flip) => !flip.better && !flip.worse)).toHaveLength(1);
   });
@@ -134,7 +136,7 @@ describe('the axis reading', () => {
   it('prints four lines and refuses a split with nothing to compare', () => {
     const lines = formatAxisReading({ questions: 4, shipped: 3, candidate: 1, flips: [{ id: 'd:0', shipped: 'a', candidate: 'b', gold: ['a'], better: false, worse: true }] });
     expect(lines[0]).toBe('axis · questions 4');
-    expect(lines[1]).toBe('axis · shipped dims[0] 3/4 (75.0%)');
+    expect(lines[1]).toBe('axis · shipped 3/4 (75.0%)');
     expect(lines[3]).toBe('axis · flips 1 (+0 / -1)');
     // A split where no question has both a matching mark and a gold axis is not a reading of zero:
     // it is a reading of nothing, and a tool that printed `0/0` would let a broken run pass as a bad one.

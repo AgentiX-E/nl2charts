@@ -6,6 +6,66 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 305) — the axis reads the sentence, once
+
+The axis was the table's first category for the whole life of the presentation layer, and four rules
+that moved it had been priced and rejected: the named category (+38 / −45 on dev), the widest column of
+at most twelve values (57.9% against 62.1%), the first column that is not a unique key (+16 / −22), and
+a refusal to draw a chart of ones (+28 / −1). The fourth rejection closed with "a fifth is not written
+without a new kind of evidence".
+
+Round 304 produced two. Naming now has two tiers, so "the sentence names this column" no longer means
+"the sentence spells its schema suffix"; and the second-column census says *which channel* a
+one-column miss got wrong — in 25 of its 53 nameable misses, `x`. The rule those make possible is
+narrow, and the quantifier is what the earlier four lacked:
+
+> **when the question names exactly one category, that category is the axis; otherwise the table's
+> first category is.**
+
+| rule | dev 261 | test 218 |
+|---|---|---|
+| the table's first category (until round 304) | 162 (62.1%) | 130 (59.6%) |
+| **the only named category, two tiers** | **184 (70.5%)** | **153 (70.2%)** |
+| the only named category, strict tier alone | +18 / −0 | +20 / −1 |
+| the only named category, on every mark | +23 / −2 | — |
+
+The exchange is **+23 / −1 dev and +24 / −1 test** across 55 and 66 flips, so 206 of the 261 dev
+questions keep the table's order — the `GROUP BY` evidence still decides wherever the sentence names no
+column or several. The rule is **cartesian only**: a heatmap's two lanes are one decision and its
+second lane already reads the question. A line keeps its ordered column before it reads the sentence at
+all, because the order to run along is not a column a question can trade away.
+
+**The two losses, named.** "The total number of customers" reaches `customer_id` through the second
+tier and keeps the corpus's `id`; "colleges by nation" moves to `nation` where the corpus's own gold
+lists `college_id`. One on each split, and the price of the five the strict tier cannot reach.
+
+**What follows on the grouping set**, which moves much less than the axis — on most flips the gold
+groups by the same two columns and only the channel differs:
+
+| reading | round 304 | now |
+|---|---|---|
+| `x` | 67.1% / 68.5% | **72.4% / 75.1%** |
+| `groupings` | 57.7% / 59.0% | **58.3% / 59.8%** (+5 / −2, +4 / −0) |
+| `ingredients` | 44.4% / 48.6% | **44.9% / 49.4%** |
+| `y`, `color`, `columns`, `values` | — | unchanged |
+
+### Fixed (round 305) — `bench:present:axes` read its population from the candidate's vocabulary
+
+The instrument filtered categories to nominal and ordinal before deciding whether a question was in
+the population, so every table whose categories are all temporal — a bar of years, a line over dates —
+dropped out of the reading entirely: three test questions, and exactly the questions where the axis is
+a date. The population is now "questions whose mark matched and whose gold drew an axis" (261 dev, 218
+test), the rejected candidate `sliceable` falls back to the shipped axis on a table it cannot speak
+about, and the shipped line is labelled `shipped` instead of `shipped dims[0]`, which stopped being
+true. `sliceable` reads 60.5% / 54.1% on that population against 62.1% / 59.1% on the old one.
+
+### Changed (round 305) — the tuple alias table's type carries its own invariant
+
+`TUPLE_ALIASES[name] ?? []` was a fallback for a canonical name the table does not carry, and no input
+can reach it: the table has an entry for all nine names. The key is now the union of the names in
+`TUPLE_NAMES`, so a name added without an alias is a compile error rather than a silent empty list, and
+`packages/chart/src/recommend.ts` reads 100% lines, branches, functions and statements.
+
 ### Added (round 304) — a column's name has two kinds of word in it
 
 The shape census left 137 of nvBench 2.0's 563 read dev questions in one cell: the corpus grouped by
