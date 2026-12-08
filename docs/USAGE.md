@@ -1431,9 +1431,28 @@ Naming it changed the reading, and the change is attributable rather than statis
 | `llm-retry`, four causes | **19.00 [19, 19]** | **3/3** | 9,574 |
 
 The last row's recovered statement is the gold query's grouping — `WITH d, COUNT(DISTINCT c)`, not
-the per-film one the first turn wrote in every sample of every arm before it. No other question
-changed; the control never recovered. That is what moves the default: **`emptyRetry` is `diagnosed`
-unless a deployment says otherwise**, and `off` is the ablation that prices it.
+the per-film one the first turn wrote in every sample of every arm before it. The control never
+recovered.
+
+The mean is not the evidence, and the table above says so if it is read honestly: three questions
+moved between `llm-link` and the four-cause arm, and only one of them involves the turn.
+
+| question | `llm-link` | `llm-retry` | turn fired | attribution |
+|---|---|---|---|---|
+| `hop-directors-two-countries` | 0/3 | 3/3 | 3/3, recovered 3/3 | the mechanism |
+| `bool-short-film-in-chile` | 2/3 | 3/3 | 0/3 | endpoint variance (+1) |
+| `bool-icelandic-narrator` | 3/3 | 1/3 | 0/3 | endpoint variance (−2) |
+
+So the net +2 passes are +3 from the mechanism and +1/−2 from an endpoint that moved on questions
+the turn never saw. What is claimed is the mechanical statement: **on the question the turn exists
+for, it fired three times, recovered three times, and wrote the gold grouping; before it, six
+samples across two arms had never produced that query.** What is not claimed is that the arm is worth
++0.67.
+
+That is still enough to move the default, because the thing being priced is not the mean of a
+twenty-question corpus that happens to contain one empty result: it is a refusal turned into an
+answer, at the cost of one call, on questions where the alternative is nothing. **`emptyRetry` is
+`diagnosed` unless a deployment says otherwise**, and `off` is the ablation that prices it.
 
 What it costs is one call on the questions that would otherwise have been refused — the corpus-wide
 +9.7% is that call spread over twenty questions, one of which returned nothing. Per correct answer

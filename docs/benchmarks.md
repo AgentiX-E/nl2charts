@@ -23609,3 +23609,59 @@ The arm is `llm-link`, defined as `llm-trim` plus this rewrite so the paired rea
 store probe. Its premise is the one round 308 established: a difference that only exists on one
 corpus is a property of that corpus. Here the check runs the other way and passes — the rewrite
 fires on cinema and does nothing on LDBC, where every person is a `Person` with one `fullName`.
+
+### The turn after an empty result, and why the default moved
+
+`llm-link` had one failure class left on the second graph that no rewrite can reach: a statement that
+ran, named real tables, and returned no rows. Round 310 ports the SQL pipeline's `emptyRetry` to the
+graph path (`emptyRetry` on `createGraphAsk`, `DelegatedFollowUp` on the generator) and reads it twice,
+because the first reading falsified the *message* rather than the mechanism.
+
+| arm | cinema (3 samples) | `hop-directors-two-countries` | tokens/sample | ¥/sample |
+|---|---|---|---|---|
+| `llm-link` (no turn) | 18.33 [18, 19] | 0/3 | 8,729 | 0.0252 |
+| `llm-retry-blind` (control) | 18.00 [18, 18] | 0/3 | 9,353 | 0.0269 |
+| `llm-retry`, three causes | 18.00 [17, 19] | 1/3 | 9,529 | 0.0273 |
+| `llm-retry`, four causes | **19.00 [19, 19]** | **3/3** | 9,574 | 0.0273 |
+
+The three-cause message listed literal spelling, join keys and condition strictness — every one of
+them a fact about *filters* — while the defect was a grouping key, so two of three recovery turns
+wrote the same `WITH d, f, COUNT(DISTINCT c)` back. Naming the fourth cause (a group finer than the
+question asks) recovered all three samples, and the statement it produced is the gold query's
+grouping. The blind control never recovered, which is what makes the gain attributable to the
+diagnosis rather than to a second attempt.
+
+Attribution is per question, not on the mean: three questions moved and only one of them involves the
+turn.
+
+| question | `llm-link` | `llm-retry` | turn fired | attribution |
+|---|---|---|---|---|
+| `hop-directors-two-countries` | 0/3 | 3/3 | 3/3, recovered 3/3 | the mechanism |
+| `bool-short-film-in-chile` | 2/3 | 3/3 | 0/3 | endpoint variance (+1) |
+| `bool-icelandic-narrator` | 3/3 | 1/3 | 0/3 | endpoint variance (−2) |
+
+The cost is one call on the questions that would otherwise have been refused — 8,729 → 9,574 tokens
+a sample is that call spread over twenty questions, one of which returned nothing. Per correct answer
+476 → 504 tokens (+5.9%).
+
+### `rules-first` on both graphs: the cheap arm is not the cheap one
+
+The offline strategy reaches the model only when the rule table refuses the question. On the first
+graph that was 7.00/20 against 16.67/20; the second graph makes the failure mode plainer, because
+there the table *answers* most questions rather than refusing them.
+
+| corpus | arm | agreed | tokens/sample | ¥/sample | tokens per correct |
+|---|---|---|---|---|---|
+| cinema | `rules-llm` | **1.00/20** | 437 | 0.0013 | 437 |
+| cinema | `llm-link` | 18.33/20 | 8,729 | 0.0252 | 476 |
+| cypher (LDBC) | `rules-llm` | **7.00/20** | 7,437 | 0.0199 | 1,062 |
+| cypher (LDBC) | `llm-link` | 20.00/20 | 14,884 | 0.0396 | 744 |
+
+Two facts, and the second is the one that settles the default. A rule-placed question never reaches
+the model, so the cheap arm cannot recover from its own wrong answers — on cinema it places almost
+every question and gets almost all of them wrong (1/20, three samples, zero variance). And per
+correct answer it is **more expensive** on the graph where it does answer (1,062 against 744
+tokens): saving a call on a question you then get wrong is not a saving. On cinema the ratio is
+437 against 476 — the cheap arm looks marginally cheaper per correct answer only because it buys
+its one correct answer with a call it would have spent anyway; at 1/20 that number describes a
+corpus, not a strategy.

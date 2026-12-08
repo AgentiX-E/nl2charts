@@ -51,9 +51,13 @@ than against `llm`. Three samples per arm on the cinema graph:
 The first reading was a wash, and it falsified the message rather than the mechanism: the three
 causes in `buildEmptyResultFeedback` were all about filters, and the defect was a grouping key, so
 two of three turns wrote the same grouping back. With the fourth cause named, every sample recovered,
-and the recovered statement is the gold query's `WITH d, COUNT(DISTINCT c)`. No other question
-changed and the control never recovered, which is what makes the gain attributable to the diagnosis
-rather than to a second attempt. `ai`'s bundle budget moves 139500 → 142900 (measured 142670) with
+and the recovered statement is the gold query's `WITH d, COUNT(DISTINCT c)`. The control never
+recovered.
+
+The mean is not what moves the default — three questions moved and only one of them involves the
+turn: `bool-short-film-in-chile` gained one sample and `bool-icelandic-narrator` lost two, neither
+having fired the turn at all. The claim is the mechanical one: fired 3/3, recovered 3/3, and it wrote
+the gold grouping on a question that six samples across two arms had never answered. `ai`'s bundle budget moves 139500 → 142900 (measured 142706) with
 the four compressions recorded in `budgets.json`.
 
 ### Added (round 309) — a name belongs to a label, and only the store knows which
