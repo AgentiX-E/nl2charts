@@ -399,17 +399,23 @@ export function schemaDdl(
       lines.push(`CREATE REL TABLE ${quoteCypherIdentifier(type)}(FROM * TO *);`);
       continue;
     }
-    // One line per (type, from, to) the store actually holds. This is a prompt, not DDL to be
-    // executed, so repeating the name is how "this type runs between these pairs" is spelled.
-    for (const pair of pairs) {
-      const from = quoteCypherIdentifier(pair.from);
-      const to = quoteCypherIdentifier(pair.to);
-      lines.push(
-        relationshipForm === 'pattern'
-          ? `(:${from})-[:${quoteCypherIdentifier(type)}]->(:${to})`
-          : `CREATE REL TABLE ${quoteCypherIdentifier(type)}(FROM ${from} TO ${to});`,
-      );
+    // One statement per type, with every endpoint pair in one clause list — the form the loader
+    // builds. It used to be one statement per pair, on the argument that this is a prompt and not
+    // DDL to be executed. A prompt's rule is that every sentence in it is true, and two
+    // `CREATE REL TABLE bornIn` lines are not: no engine accepts the second, and a reader deciding
+    // which pair a type runs between has two same-named tables to guess from. Measured on the
+    // second graph: "the country where Mira Kestrel was born" was answered with `bornIn` from
+    // `Actor`, which is one of the two pairs and not the one the question named.
+    if (relationshipForm === 'pattern') {
+      for (const pair of pairs) {
+        lines.push(`(:${quoteCypherIdentifier(pair.from)})-[:${quoteCypherIdentifier(type)}]->(:${quoteCypherIdentifier(pair.to)})`);
+      }
+      continue;
     }
+    const clauses = pairs.map(
+      (pair) => `FROM ${quoteCypherIdentifier(pair.from)} TO ${quoteCypherIdentifier(pair.to)}`,
+    );
+    lines.push(`CREATE REL TABLE ${quoteCypherIdentifier(type)}(${clauses.join(', ')});`);
   }
   return lines.join('\n');
 }

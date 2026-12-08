@@ -323,7 +323,7 @@ describe('schemaDdl — the prompt and the fixture spell names the same way', ()
     expect(ddl).not.toContain('FROM `Person` TO `Post`');
   });
 
-  it('writes every pair when one type runs between two of them', () => {
+  it('writes every pair of one type in one statement, because two statements with one name is not DDL', () => {
     const twoPairs: GraphSchema = {
       ...GRAPH,
       relationshipTypes: ['replyOf'],
@@ -334,7 +334,15 @@ describe('schemaDdl — the prompt and the fixture spell names the same way', ()
       labels: ['Person', 'Post', 'Comment'],
     };
     const lines = schemaDdl(twoPairs, 'cypher').split('\n').filter((line) => line.includes('replyOf'));
-    expect(lines).toHaveLength(2);
+    // One statement, both clauses, in the order the schema lists them — the same shape the loader
+    // builds. Two lines with one table name is a statement no engine accepts, and the second graph
+    // showed what a reader does with it: asked about a director's birthplace, the model used the
+    // other pair of the same type.
+    expect(lines).toEqual(['CREATE REL TABLE `replyOf`(FROM `Post` TO `Post`, FROM `Comment` TO `Post`);']);
+    // A pattern is not DDL, so the pattern spelling keeps one line per pair: a single pattern can
+    // only name one pair.
+    const patterns = schemaDdl(twoPairs, 'cypher', 'pattern').split('\n').filter((line) => line.includes('replyOf'));
+    expect(patterns).toHaveLength(2);
   });
 
   it('omits the individual block entirely when the ontology declares none', () => {
