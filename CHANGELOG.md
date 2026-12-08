@@ -6,6 +6,31 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 312) — a reading is a corpus, a model and a commit
+
+`eval/graph/metrics.json` calls itself the file a graph number resolves against, and nothing resolved
+against it: it held four arms from one evening while thirty successful dispatches covering
+twenty-one cells had accumulated, so the entire `cinema` board and both retry arms — the readings two
+rounds shipped on — had no row. Rebuilt,
+it then produced a pair that no tool could refuse: `cinema` `llm → llm-trim` at +7/−0 (p = 0.016),
+which read as the identifier trim transferring to the second graph and would have falsified the
+section above it. The two rows came from different commits, one before a prompt repair and one after.
+
+- `graph/run.ts` writes `commit` from `GITHUB_SHA` into the artifact, omitted when the environment
+  names no commit.
+- `graph/board.ts` records it on the row; `pairOf` refuses two rows whose commits are both known and
+  differ, because a pair claims the arms differ by one thing.
+- `--artifact path@run` records the dispatch on the row, so a number can be traced to what bought it.
+- `eval/graph/registry.ts` declares the grid cells with no reading, each with a reason and a price;
+  `test/graph-registry.test.ts` refuses a cell that is neither measured nor declared, a declaration
+  that has since been measured, and a board whose rows name two commits.
+
+Measured on one commit (`2f029e4a`, 22 dispatches, ¥1.94): `cinema` `llm → llm-trim` is +1/−2
+(p = 1.00), so the published conclusion stands and the significant pair was the mixture. The
+projection sentence is a measured harm on `cypher` (+1/−8, p = 0.039). The registry holds 27 rows
+across three boards, 24 dispatches cited, 16 pairs with their own test.
+
+
 ### Added (round 311) — the turn's safety claim, narrowed to the shapes it holds for
 
 The round-310 turn shipped with a sentence saying it cannot fire on a correct answer. That is true of

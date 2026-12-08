@@ -31,7 +31,7 @@ interface RegistryArm {
   readonly name: string;
   readonly samples: number;
   readonly pass: { readonly mean: number; readonly interval: readonly [number, number] };
-  readonly provenance: { readonly artifact: string; readonly run?: string };
+  readonly provenance: { readonly artifact: string; readonly run?: string; readonly commit?: string };
   readonly tokens: { readonly prompt: number; readonly completion: number };
 }
 
@@ -123,6 +123,20 @@ describe('the dispatch behind every row', () => {
       for (const arm of board.arms) {
         expect(arm.provenance.artifact).toMatch(/^graph-(cypher|cinema|sparql)-[a-z-]+\.json$/);
       }
+    }
+  });
+
+  it('reads a board at one commit when its rows name one', () => {
+    // A board is a claim about a corpus, not a scrapbook of runs. Rows from two commits describe two
+    // pieces of software, and a pair drawn across them reads as a lever — this file's first rebuild
+    // produced exactly that (+7/−0 on the second graph, from a baseline read before a prompt repair
+    // and an arm read after it). Rows that predate the field are allowed to say nothing; a board
+    // whose rows do speak must speak with one voice.
+    for (const board of REGISTRY.boards) {
+      const named = new Set(
+        board.arms.map((arm) => arm.provenance.commit).filter((commit): commit is string => commit !== undefined),
+      );
+      expect(named.size).toBeLessThanOrEqual(1);
     }
   });
 

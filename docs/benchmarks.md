@@ -23484,19 +23484,22 @@ graph with no label, property, relationship type or constant in common with LDBC
 | measure order | not discriminating | `Film.budget` before `Film.runtime` |
 | name column | `Person` has three non-numeric columns, so it has no single name | `Director.fullName` is the one non-numeric column |
 
-**The reading, three samples each, ¥0.0013 per question:**
+**The reading, three samples each, ¥0.0013 per question** — re-read on one commit in round 312,
+because the first version of this table drew its `cinema` column from three dispatches of two
+different commits and the mixed pair is in the last section of this file:
 
 | arm | cypher | cinema | paired on cinema |
 |---|---|---|---|
-| `llm` | 16.67/20 (83.3%) [62.1, 93.9] | 16.00/20 (80.0%) [58.4, 91.9] | — |
-| `llm-repair` | 19.00/20 (95.0%) [76.4, 99.1] | 16.33/20 (81.7%) [60.2, 92.9] | +2/−1, p = 1.00 |
-| `llm-trim` | **20/20 (100%)** [83.9, 100] | **16.33/20 (81.7%)** [60.2, 92.9] | +3/−2, p = 1.00 |
+| `llm` | 16.67/20 (83.3%) [62.1, 93.9] | 17.33/20 (86.7%) [65.9, 95.6] | — |
+| `llm-repair` | 19.00/20 (95.0%) [76.4, 99.1] | 17.67/20 (88.3%) [67.9, 96.5] | +1/−0, p = 1.00 |
+| `llm-trim` | **20/20 (100%)** [83.9, 100] | 17.00/20 (85.0%) [64.0, 94.8] | +1/−2, p = 1.00 |
 
 ### The rewrites were selected by one corpus's error distribution
 
 On LDBC the two structural rewrites close the last four questions with no question moving the other
 way: `llm → llm-repair` is +7/−0 (p = 0.016) and `llm → llm-trim` is +10/−0 (p = 0.002). On cinema
-both pairs are p = 1.00 and the flips go in both directions.
+both pairs are p = 1.00: the repair moves one question with none moving back, and the trim moves one
+and loses two.
 
 The mechanism is not mysterious once the two graphs are compared. `llm-repair` flips an arrow the
 schema's declared ends cannot have; LDBC stores authorship backwards, so a model writing from the
@@ -23644,6 +23647,12 @@ The cost is one call on the questions that would otherwise have been refused —
 a sample is that call spread over twenty questions, one of which returned nothing. Per correct answer
 476 → 504 tokens (+5.9%).
 
+Both arms were re-read on one commit in round 312, after the ledger learned to name the code that
+produced a row: `llm-link` 17.33, `llm-retry` 18.67, the control 18.00 — the same ordering, a board
+that cannot separate them (+6/−2, p = 0.29; +3/−1, p = 0.63), and the same target question going
+0/3 → 3/3 while the control stays at 0/3. The claim is the question's, not the board's, and the
+registry now holds both so that a reader can see which one the twenty questions support.
+
 ### `rules-first` on both graphs: the cheap arm is not the cheap one
 
 The offline strategy reaches the model only when the rule table refuses the question. On the first
@@ -23733,3 +23742,107 @@ the one this file keeps relearning in different clothes: a repair applied to pro
 to a figure, and the figure is what a reader quotes. This one now also carries a price column whose
 two Text2Viz rows differ (¥0.0034 chat, ¥0.0184 reasoning) instead of repeating one rate for two
 tiers 5.4× apart.
+
+### The ledger made a pair that no tool could refuse, and the pair was half a fix
+
+`eval/graph/metrics.json` describes itself as the file a graph number resolves against. Nothing
+resolved against it. It held four arms from one evening — two `cypher`, two `sparql` — while
+thirty successful dispatches had accumulated behind it, covering **twenty-one cells on three
+boards**. Everything the second graph ever measured was absent from it: the entire `cinema` board,
+`llm-link`, and both retry arms. The two rounds that shipped the empty-result turn
+quoted numbers that the ledger claiming to hold the readings did not contain, and no test could
+notice, because the ledger was a document rather than an input.
+
+Rebuilding it from every successful dispatch, newest artifact per cell, produced a result that
+contradicted a published conclusion — which is the useful part.
+
+| pair | rows read at | delta | p (pooled) |
+|---|---|---|---|
+| `cinema`: `llm` → `llm-trim` | `llm` at `3b41430`, `llm-trim` at `7bc7632` | **+7 / −0** | **0.016** |
+| `cinema`: `llm` → `llm-trim` | both at `2f029e4a` | +1 / −2 | 1.00 |
+
+The first row says the identifier trim transfers to the second graph with a significant gain, which
+would falsify the section above it. It is not a lever; it is two commits. `3b41430` is the prompt
+repair that stopped rendering a two-endpoint relationship type as two tables, and `7bc7632` is the
+value-linking work that landed on top of it. The baseline was read before the repair and the arm
+after it, so 7 flips of 60 carry the repair plus the trim plus two samples of endpoint noise, and the
+artifact said nothing that could separate them. **An artifact is produced by a corpus, a model and a
+commit; it recorded two of the three.**
+
+Three changes, each with a test that fails without it:
+
+1. `graph/run.ts` writes `commit` from `GITHUB_SHA` into the artifact — omitted, not blanked, when a
+   local run has no commit, because a row that says nothing is checkable and a row that says "local"
+   reads like a commit.
+2. `graph/board.ts` records it on the row, and `pairOf` refuses two rows whose commits are both known
+   and differ. A pair claims the arms differ by one thing; two commits differ by everything landed
+   between them.
+3. `--artifact path@run` records the dispatch on the row. Before it, a row's provenance named a file
+   that thirty runs had uploaded under the same name, so the reader's question — which run bought this
+   number — had no answer.
+
+The grid is then checked rather than described. `eval/graph/registry.ts` declares the cells with no
+reading and the reason; `test/graph-registry.test.ts` walks every `(suite, arm)` the runner accepts
+and demands each one be **measured with its dispatch** or **declared with a reason and a price**, and
+refuses a declaration that has since been measured. Both directions are red builds, so the table can
+only shrink, and every shrink is a dispatch. That is the guard for the regression that started this:
+`llm-retry` shipped, was dispatched three times, and had no row.
+
+| board | arms measured | cells declared | why the declared ones are empty |
+|---|---|---|---|
+| `cypher` | 10 | 2 (`llm-retry`, `llm-retry-blind`) | `llm-link` reads 20/20, so a turn that fires only on an empty result cannot fire |
+| `cinema` | 12 | 0 | the only board where the turn has a refusal to act on |
+| `sparql` | 5 | 2 (`llm-retry`, `llm-retry-blind`) | `llm` and `llm-pruned` both read 20/20; the turn has nothing to act on |
+
+### The second graph, re-read on one commit
+
+Twenty-two dispatches at `2f029e4a` — three samples each, except the two `rules` arms at one, because
+a deterministic generator has no spread to measure — ¥1.94. Every row below is one piece of software,
+which is what makes the paired column mean what it says.
+
+| arm | cypher | cinema | paired on cinema | tokens/sample (cinema) |
+|---|---|---|---|---|
+| `rules` | 0/20 | 0/20 | — | 0 |
+| `rules-llm` | 7.00/20 (35.0%) [18.1, 56.7] | 1.00/20 (5.0%) [0.9, 23.6] | — | 1,311 |
+| `llm` | 16.67/20 (83.3%) [62.1, 93.9] | 17.33/20 (86.7%) [65.9, 95.6] | — | 26,214 |
+| `llm-stated` | 15.67/20 [56.6, 90.9] | 17.00/20 [64.0, 94.8] | +1/−2, p = 1.00 | 28,454 |
+| `llm-columns` | 14.33/20 [49.8, 86.6] | 16.33/20 [60.2, 92.9] | +1/−4, p = 0.38 | 28,255 |
+| `llm-both` | 14.00/20 [48.1, 85.5] | 16.67/20 [62.1, 93.9] | +1/−2 over `stated`, p = 1.00 | 30,625 |
+| `llm-repair` | 19.00/20 (95.0%) [76.4, 99.1] | 17.67/20 [67.9, 96.5] | +1/−0, p = 1.00 | 26,225 |
+| `llm-trim` | **20/20** [83.9, 100] | 17.00/20 [64.0, 94.8] | +1/−2, p = 1.00 | 26,187 |
+| `llm-link` | **20/20** [83.9, 100] | 17.33/20 [65.9, 95.6] | +4/−3 over `trim`, p = 1.00 | 26,192 |
+| `llm-retry` | declared | **18.67/20** [74.1, 98.6] | +6/−2 over `link`, p = 0.29 | 28,746 |
+| `llm-retry-blind` | declared | 18.00/20 [69.9, 97.2] | +3/−1 over `link`, p = 0.63 | 28,011 |
+| `llm-pattern` | 15.67/20 [56.6, 90.9] | 15.00/20 [53.1, 88.8] | — | 26,331 |
+
+Three things the single-commit board says that the mixed one could not:
+
+1. **Both prompt sentences cost accuracy on both graphs.** On `cypher` the projection sentence is
+   +1/−8 (p = 0.039), which is the only significant one; on `cinema` it is +1/−4 in the same
+   direction and does not reach significance on twenty questions. The 2×2 is consistent: `both` is
+   below `llm` on both corpora. A sentence in the prompt is not a lever on this generator, and one of
+   the two is a measured harm.
+2. **The identifier trim does not transfer.** +3/−0 on `cypher` (p = 0.25), +1/−2 on `cinema`
+   (p = 1.00). It is right on the corpus whose names are ambiguous and inert on the corpus whose
+   names are not — which is the section above, unamended by the rebuild.
+3. **The arrow repair is a property of the first graph.** +7/−0 (p = 0.016) against +1/−0 (p = 1.00):
+   LDBC stores authorship backwards and the repair has work to do; cinema stores the direction the
+   sentence runs.
+
+And the turn, priced on the same commit: `link → retry` is +6/−2, p = 0.29, with the blind control at
++3/−1, p = 0.63. Neither is separable from noise on twenty questions, and the claim that shipped with
+it was never a board-level one — it was one question's mechanism, `0/3 → 3/3` on
+`hop-directors-two-countries` with the blind control at `0/3`. The registry now records both, side by
+side, so a reader can see which of the two claims the twenty-question board supports.
+
+### What the rebuild cost and what it bought
+
+| item | value |
+|---|---|
+| successful dispatches at rebuild time | 30 |
+| cells those dispatches covered | 21 on three boards |
+| rows the ledger had recorded | 4, on two boards |
+| rows written | 27 across 3 boards, 24 dispatches cited |
+| pairs recorded with their own test | 16 |
+| spend on the same-commit re-read | **¥1.94** (22 arms × 3 samples, `deepseek-chat`) |
+| claims corrected | one: `cinema` `llm → llm-trim`, from +7/−0 (p = 0.016) to +1/−2 (p = 1.00) |
