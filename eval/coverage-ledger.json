@@ -722,7 +722,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 97.72
+      "branches": 97.75
     },
     "eval/graph/fidelity.ts": {
       "lines": 96.19,
@@ -742,6 +742,30 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/load.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/graph/merge.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/graph/neo4j.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/graph/real.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 96.33
+    },
     "eval/graph/registry.ts": {
       "lines": 100,
       "statements": 100,
@@ -759,6 +783,18 @@
       "statements": 99.47,
       "functions": 100,
       "branches": 99.57
+    },
+    "eval/graph/schema.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 96.49
+    },
+    "eval/graph/shard.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
     },
     "eval/graph/sparql-corpus.ts": {
       "lines": 100,

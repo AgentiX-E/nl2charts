@@ -1,0 +1,171 @@
+/**
+ * The released schema JSON, read as the vocabulary a generator is allowed to use.
+ *
+ * Each graph ships `graphs/schemas/<graph>_schema.json`: labels with typed properties, relationship
+ * types with the label pair each runs between. That is a better source than the archive itself for
+ * one specific reason — a column whose values are all null has no type to infer, so an inferred
+ * schema would silently drop it from the prompt and the generator would never be able to use it.
+ *
+ * The types are the released spellings (`int`, `float`, `str`, `bool`, `date`, `list[...]`). A type
+ * outside that set is a refusal rather than a default: treating an unknown spelling as `str` is how
+ * a numeric column becomes a string column in a prompt, and the resulting `WHERE n.height > '198'`
+ * is a wrong answer nobody attributes to the schema reader.
+ */
+import type { GraphSchema, RelationshipEnd, SchemaProperty } from '@agentix-e/nl2charts-spec';
+
+/** One declared entity in a released schema. */
+export interface BenchEntity {
+  readonly label: string;
+  readonly properties: Readonly<Record<string, string>>;
+}
+
+/** One declared relationship in a released schema. */
+export interface BenchRelation {
+  readonly label: string;
+  readonly subj_label: string;
+  readonly obj_label: string;
+  readonly properties: Readonly<Record<string, string>>;
+}
+
+export interface BenchSchema {
+  readonly name: string;
+  readonly entities: readonly BenchEntity[];
+  readonly relations: readonly BenchRelation[];
+}
+
+export class BenchSchemaError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BenchSchemaError';
+  }
+}
+
+const SCALAR = /^(int|float|str|bool|date)$/;
+const LIST = /^list\[(int|float|str|bool|date)\]$/;
+
+/** Whether the released spelling of a type is a number. A list of numbers is not a number. */
+function isNumeric(type: string): boolean {
+  return type === 'int' || type === 'float';
+}
+
+function propertiesOf(value: unknown, where: string): Record<string, string> {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new BenchSchemaError(`${where}.properties must be an object`);
+  }
+  const out: Record<string, string> = {};
+  for (const [name, type] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof type !== 'string' || (!SCALAR.test(type) && !LIST.test(type))) {
+      throw new BenchSchemaError(`${where}.${name} has a type this reader does not know: ${String(type)}`);
+    }
+    out[name] = type;
+  }
+  return out;
+}
+
+function recordOf(value: unknown, where: string): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new BenchSchemaError(`${where} must be an object`);
+  }
+  return value as Record<string, unknown>;
+}
+
+/** Parse one released `*_schema.json`. */
+export function parseCypherBenchSchema(text: string): BenchSchema {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    throw new BenchSchemaError(`the schema is not JSON: ${(error as Error).message}`);
+  }
+  const root = recordOf(parsed, 'the schema');
+  if (!Array.isArray(root.entities)) throw new BenchSchemaError('the schema has no entities list');
+
+  const seen = new Set<string>();
+  const entities: BenchEntity[] = root.entities.map((raw, index) => {
+    const item = recordOf(raw, `entities[${index}]`);
+    const label = item.label;
+    if (typeof label !== 'string' || label === '') {
+      throw new BenchSchemaError(`entities[${index}].label must be a non-empty string`);
+    }
+    if (seen.has(label)) throw new BenchSchemaError(`label ${label} is declared twice`);
+    seen.add(label);
+    return { label, properties: propertiesOf(item.properties, label) };
+  });
+
+  const rawRelations = root.relations ?? [];
+  if (!Array.isArray(rawRelations)) throw new BenchSchemaError('relations must be a list when present');
+  const relations: BenchRelation[] = rawRelations.map((raw, index) => {
+    const item = recordOf(raw, `relations[${index}]`);
+    const label = item.label;
+    if (typeof label !== 'string' || label === '') {
+      throw new BenchSchemaError(`relations[${index}].label must be a non-empty string`);
+    }
+    for (const side of ['subj_label', 'obj_label'] as const) {
+      const value = item[side];
+      if (typeof value !== 'string' || !seen.has(value)) {
+        throw new BenchSchemaError(`relations[${index}] (${label}) names an undeclared label in ${side}: ${String(value)}`);
+      }
+    }
+    return {
+      label,
+      subj_label: item.subj_label as string,
+      obj_label: item.obj_label as string,
+      properties: propertiesOf(item.properties, label),
+    };
+  });
+
+  const name = typeof root.name === 'string' && root.name !== '' ? root.name : 'cypherbench';
+  return { name, entities, relations };
+}
+
+/**
+ * The vocabulary, in the shape the pipeline reads.
+ *
+ * `id` is declared even though no released question mentions it: it is the loader's key, every node
+ * has it, and a schema that omitted it would let a generated projection print it on an answer whose
+ * released form does not have it.
+ */
+export function graphSchemaOfBench(schema: BenchSchema): GraphSchema {
+  const labels = schema.entities.map((entity) => entity.label);
+  const numeric = new Map<string, boolean>();
+  const scoped = new Map<string, Set<string>>();
+  const note = (name: string, type: string, label: string): void => {
+    numeric.set(name, (numeric.get(name) ?? true) && isNumeric(type));
+    const set = scoped.get(name) ?? new Set<string>();
+    set.add(label);
+    scoped.set(name, set);
+  };
+  for (const entity of schema.entities) {
+    for (const [name, type] of Object.entries(entity.properties)) note(name, type, entity.label);
+  }
+  // Declared after the loop so `id` does not become numeric by accident and so every label carries
+  // it, including the ones the release declares with no properties at all.
+  scoped.set('id', new Set(labels));
+  numeric.set('id', false);
+
+  const properties: SchemaProperty[] = [...scoped.entries()].map(([name, set]) => ({
+    name,
+    numeric: numeric.get(name) ?? false,
+    labels: [...set].sort(),
+  }));
+  properties.sort((left, right) => left.name.localeCompare(right.name));
+
+  const ends = new Map<string, RelationshipEnd>();
+  for (const relation of schema.relations) {
+    ends.set(`${relation.label}\u0000${relation.subj_label}\u0000${relation.obj_label}`, {
+      type: relation.label,
+      from: relation.subj_label,
+      to: relation.obj_label,
+    });
+  }
+
+  return {
+    name: schema.name,
+    labels,
+    relationshipTypes: [...new Set(schema.relations.map((relation) => relation.label))],
+    properties,
+    ...(ends.size === 0 ? {} : { relationshipEnds: [...ends.values()] }),
+    identifierProperties: ['id'],
+  };
+}

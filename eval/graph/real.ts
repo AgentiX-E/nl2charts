@@ -1,0 +1,380 @@
+/**
+ * The released benchmark, measured: 2,348 questions over seven graphs, one graph per shard.
+ *
+ * `eval/graph/run.ts` measures this repository's own twenty-question boards. This measures the
+ * released *benchmark*: every question of `test.json`, on the released graph, scored against the
+ * answer the release ships with. The two are not the same instrument and the numbers are not
+ * comparable; this one is the one a leaderboard row can be built from.
+ *
+ * ## What is fixed and what is chosen
+ *
+ * Fixed by the release: the corpus, the graph, the schema, the answer key. Chosen here: the arm
+ * (which prompt and which structural rewrites), the model, and the sample count. Everything else —
+ * the schema reader, the loader, the transport — exists to make the fixed part reachable, and none
+ * of it alters a question or an answer.
+ *
+ * ## Scoring
+ *
+ * The comparison is the released execution accuracy (`ex.ts`): the predicted rows and the shipped
+ * answer, as bags, with columns permutable and row order required only when the human query ordered
+ * its rows. The human query is *not* executed to score: its answer is shipped, and running it again
+ * would compare the engine with itself.
+ *
+ * ## Samples
+ *
+ * `--samples k` asks every question k times. Per-question correctness is the majority of the k
+ * passes, so the pooled denominator stays a count of questions; the per-sample rates are reported
+ * beside it, because the official number is a single greedy pass and the spread is the only honest
+ * statement about how far the majority judgement could move.
+ *
+ * ## One graph per run
+ *
+ * The seven graphs are 1.82 GB of archive in total and the release recommends 64 GB of RAM to run
+ * them together. One graph per job needs a fraction of that, so a graph is the unit of dispatch and
+ * `shard.ts` is what puts the seven back together. A single-shard run is a reading; it is not an
+ * overall score, and the merge refuses to call it one.
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { envelopeOf, valueOwnersOf } from '@agentix-e/nl2charts-node/graph';
+import type { GraphSchema } from '@agentix-e/nl2charts-spec';
+import { createGraphAsk, createGraphLlmGenerator } from '@agentix-e/nl2charts-ai/graph';
+import type { LlmProvider } from '@agentix-e/nl2charts-ai/llm';
+import { billOf } from '../price.js';
+import { rowsAgree } from './ex.js';
+import { parseCypherBench, casesForGraph } from './cypherbench.js';
+import type { CypherBenchCase, CypherBenchCorpus, CypherBenchGraph } from './cypherbench.js';
+import { graphSchemaOfBench, parseCypherBenchSchema } from './schema.js';
+import { armOptionsOf, providerOf } from './run.js';
+import type { GraphBenchArm } from './run.js';
+import type { ShardCase } from './shard.js';
+
+/** The released graphs, as the dispatch names them. */
+export const REAL_GRAPHS: readonly CypherBenchGraph[] = [
+  'movie',
+  'politics',
+  'fictional_character',
+  'geography',
+  'company',
+  'nba',
+  'flight_accident',
+];
+
+/** The arms that can run against a store this repository does not own. */
+export const REAL_ARMS: readonly GraphBenchArm[] = [
+  'rules',
+  'rules-llm',
+  'llm',
+  'llm-repair',
+  'llm-trim',
+  'llm-link',
+];
+
+/** What the runner needs from a store: statements in, rows out. */
+export interface RealTransport {
+  run(statement: string, params?: Readonly<Record<string, unknown>>): Promise<readonly { readonly columns: readonly string[]; readonly cells: readonly unknown[] }[]>;
+}
+
+export interface RealOptions {
+  readonly graph: CypherBenchGraph;
+  readonly arm?: GraphBenchArm;
+  readonly samples?: number;
+  readonly corpus: CypherBenchCorpus;
+  readonly schema: GraphSchema;
+  readonly transport: RealTransport;
+  readonly provider?: LlmProvider;
+  readonly model?: string;
+  readonly commit?: string;
+  readonly log?: (line: string) => void;
+}
+
+/** One question's outcome over all passes: how many it passed, and the first statement that failed. */
+export interface RealCaseDetail {
+  readonly qid: string;
+  readonly passes: number;
+  readonly outcome: 'passed' | 'failed' | 'rejected' | 'unexecutable';
+  readonly query?: string;
+  readonly errorCode?: string;
+  readonly error?: string;
+  readonly answerRows: number;
+  readonly predictedRows?: number;
+}
+
+export interface RealReading {
+  readonly graph: string;
+  readonly arm: GraphBenchArm;
+  readonly model?: string;
+  readonly commit?: string;
+  readonly samples: number;
+  readonly cases: readonly ShardCase[];
+  readonly passes: number;
+  readonly ex: number;
+  readonly exPerSample: readonly number[];
+  readonly details: readonly RealCaseDetail[];
+  readonly spend: { readonly promptTokens: number; readonly completionTokens: number; readonly yuan?: number };
+}
+
+const DEFAULT_ARM: GraphBenchArm = 'llm-link';
+
+/**
+ * The engine's rows as the shape `envelopeOf` and the value-owner probe both read.
+ *
+ * One helper rather than two copies: the port hands columns to the pipeline and objects to the
+ * probe, and a second spelling of that mapping is how the two would disagree about which column is
+ * which.
+ */
+function asRunResult(
+  rows: readonly { readonly columns: readonly string[]; readonly cells: readonly unknown[] }[],
+): { columns: string[]; rows: Record<string, unknown>[] } {
+  const first = rows[0];
+  const columns = first === undefined ? [] : [...first.columns];
+  return {
+    columns,
+    rows: rows.map((row) => Object.fromEntries(columns.map((column, index) => [column, row.cells[index]]))),
+  };
+}
+const DEFAULT_SAMPLES = 3;
+
+/**
+ * Run one graph.
+ *
+ * The pipeline is the product's: `createGraphAsk` over a `GraphDbPort` backed by the transport,
+ * with the generator configured by name. Nothing here re-implements a prompt or a rewrite — an
+ * arm that measured something other than what ships would be a benchmark of the benchmark.
+ */
+export async function runReal(options: RealOptions): Promise<RealReading> {
+  const arm = options.arm ?? DEFAULT_ARM;
+  const samples = options.samples ?? DEFAULT_SAMPLES;
+  if (!Number.isInteger(samples) || samples < 1) throw new Error('samples must be a positive integer');
+  const log = options.log ?? (() => undefined);
+  const cases = casesForGraph(options.corpus, options.graph);
+  if (cases.length === 0) throw new Error(`graph ${options.graph} has no questions in this corpus`);
+
+  // The port the pipeline executes through, and the shim the value-owner probe reads through. Both
+  // talk to the same store, which is the point: a rewrite that decided where a constant lives by
+  // reading anything else would be reading our own fixture's source, not the graph's data.
+  const run = async (statement: string): Promise<readonly { columns: readonly string[]; cells: readonly unknown[] }[]> =>
+    options.transport.run(statement);
+  const port = {
+    name: options.graph,
+    schema: options.schema,
+    async cypher(statement: string) {
+      return envelopeOf(asRunResult(await run(statement)));
+    },
+  };
+
+  const armChoice = armOptionsOf(arm);
+  const valueOwners = armChoice.linkValues
+    ? await valueOwnersOf(
+      { run: async (statement: string) => asRunResult(await run(statement)) },
+      options.schema,
+    )
+    : undefined;
+
+  const delegate = options.provider === undefined ? undefined : createGraphLlmGenerator({
+    provider: options.provider,
+    prune: arm === 'llm-pruned',
+    relationshipForm: 'ddl' as const,
+    relationshipDirection: armChoice.relationshipDirection,
+    projection: armChoice.projection,
+    repair: armChoice.repair,
+    trimIdentifiers: armChoice.trimIdentifiers,
+    ...(valueOwners === undefined ? {} : { valueOwners }),
+  });
+  const ask = createGraphAsk({
+    ports: [port],
+    ...(delegate === undefined ? {} : { delegate }),
+    ...(delegate === undefined ? {} : { strategy: arm === 'rules-llm' ? ('rules-first' as const) : ('llm-first' as const) }),
+    emptyRetry: armChoice.emptyRetry,
+  });
+
+  let promptTokens = 0;
+  let completionTokens = 0;
+  const passes = new Map<string, number>();
+  const details = new Map<string, RealCaseDetail>();
+  const exPerSample: number[] = [];
+
+  for (let sample = 1; sample <= samples; sample += 1) {
+    let grew = 0;
+    for (const bench of cases) {
+      const outcome = await once(ask, bench, run);
+      if (outcome.usage !== undefined) {
+        promptTokens += outcome.usage.promptTokens ?? 0;
+        completionTokens += outcome.usage.completionTokens ?? 0;
+      }
+      if (outcome.detail.outcome === 'passed') grew += 1;
+      if (outcome.detail.outcome === 'passed') passes.set(bench.qid, (passes.get(bench.qid) ?? 0) + 1);
+      // The first pass that did not pass is the one worth reading: a later pass over the same
+      // question says what the model did that time, not what is wrong with the pipeline.
+      const previous = details.get(bench.qid);
+      if (previous === undefined || (previous.outcome !== 'passed' && outcome.detail.outcome === 'passed')) {
+        details.set(bench.qid, outcome.detail);
+      }
+    }
+    exPerSample.push(grew / cases.length);
+    log(`sample ${sample}/${samples}: ${grew}/${cases.length} = ${(grew / cases.length * 100).toFixed(2)}%`);
+  }
+
+  const majority = Math.floor(samples / 2) + 1;
+  const shardCases: ShardCase[] = cases.map((bench) => ({
+    qid: bench.qid,
+    correct: (passes.get(bench.qid) ?? 0) >= majority,
+  }));
+  const totalPasses = shardCases.filter((item) => item.correct).length;
+  const yuan = arm === 'rules' ? undefined : billOf(options.model ?? 'deepseek-chat', { promptTokens, completionTokens });
+
+  return {
+    graph: options.graph,
+    arm,
+    ...(arm === 'rules' ? {} : { model: options.model ?? 'deepseek-chat' }),
+    ...(options.commit === undefined || options.commit === '' ? {} : { commit: options.commit }),
+    samples,
+    cases: shardCases,
+    passes: totalPasses,
+    ex: totalPasses / cases.length,
+    exPerSample,
+    details: cases.map((bench) => details.get(bench.qid) as RealCaseDetail),
+    spend: { promptTokens, completionTokens, ...(yuan === undefined ? {} : { yuan }) },
+  };
+}
+
+interface Once {
+  readonly detail: RealCaseDetail;
+  readonly usage?: { readonly promptTokens?: number; readonly completionTokens?: number };
+}
+
+async function once(
+  ask: ReturnType<typeof createGraphAsk>,
+  bench: CypherBenchCase,
+  run: (statement: string) => Promise<readonly { readonly columns: readonly string[]; readonly cells: readonly unknown[] }[]>,
+): Promise<Once> {
+  const answer = await ask.ask(bench.question);
+  const usage = answer.evidence.generation;
+  if (answer.status !== 'OK') {
+    return {
+      detail: {
+        qid: bench.qid,
+        passes: 0,
+        outcome: answer.errorCode === 'NL2C_E_ENGINE_FAILED' ? 'unexecutable' : 'rejected',
+        ...(answer.query === undefined ? {} : { query: answer.query }),
+        errorCode: answer.errorCode,
+        answerRows: bench.answer.length,
+      },
+      ...(usage === undefined ? {} : { usage }),
+    };
+  }
+  let predicted: readonly { readonly columns: readonly string[]; readonly cells: readonly unknown[] }[];
+  try {
+    predicted = await run(answer.query);
+  } catch (error) {
+    // The answer was `OK`, so the statement ran once. A second execution that fails is the store
+    // disagreeing with itself; it is recorded as a failure with the reason, not thrown, because one
+    // such question must not cost the other 2,347 their reading.
+    return {
+      detail: {
+        qid: bench.qid,
+        passes: 0,
+        outcome: 'unexecutable',
+        query: answer.query,
+        error: (error as Error).message,
+        answerRows: bench.answer.length,
+      },
+      ...(usage === undefined ? {} : { usage }),
+    };
+  }
+  const cells = predicted.map((row) => row.cells);
+  const verdict = rowsAgree(cells, bench.answer, { orderMatters: /order\s+by/i.test(bench.gold) });
+  return {
+    detail: {
+      qid: bench.qid,
+      passes: verdict.agree ? 1 : 0,
+      outcome: verdict.agree ? 'passed' : 'failed',
+      query: answer.query,
+      answerRows: bench.answer.length,
+      predictedRows: cells.length,
+    },
+    ...(usage === undefined ? {} : { usage }),
+  };
+}
+
+/** Only used by the CLI: the graph's schema, as the release ships it. */
+export function schemaOfRelease(text: string): GraphSchema {
+  return graphSchemaOfBench(parseCypherBenchSchema(text));
+}
+
+export interface RealArgs {
+  readonly graph: CypherBenchGraph;
+  readonly arm: GraphBenchArm;
+  readonly samples: number;
+  readonly corpus: string;
+  readonly schema: string;
+  readonly out: string;
+}
+
+export function parseArgs(argv: readonly string[]): RealArgs {
+  const get = (flag: string): string | undefined => {
+    const index = argv.indexOf(flag);
+    return index === -1 ? undefined : argv[index + 1];
+  };
+  const graph = get('--graph');
+  if (graph === undefined || !(REAL_GRAPHS as readonly string[]).includes(graph)) {
+    throw new Error(`--graph must be one of ${REAL_GRAPHS.join(', ')}`);
+  }
+  const arm = (get('--arm') ?? DEFAULT_ARM) as GraphBenchArm;
+  if (!REAL_ARMS.includes(arm)) throw new Error(`--arm must be one of ${REAL_ARMS.join(', ')}`);
+  const corpus = get('--corpus');
+  const schema = get('--schema');
+  const out = get('--out');
+  if (corpus === undefined || schema === undefined || out === undefined) {
+    throw new Error('--corpus, --schema and --out are required');
+  }
+  return { graph: graph as CypherBenchGraph, arm, samples: Number(get('--samples') ?? DEFAULT_SAMPLES), corpus, schema, out };
+}
+
+/**
+ * The CLI.
+ *
+ * `--samples` is part of the coordinate, so a shard written without one could not be merged with a
+ * shard written with one — which is the failure `shard.ts` reports rather than averages.
+ */
+export interface RealDeps {
+  readonly transport?: RealTransport;
+  readonly provider?: LlmProvider;
+  readonly log?: (line: string) => void;
+}
+
+export async function main(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+  deps: RealDeps = {},
+): Promise<number> {
+  const args = parseArgs(argv);
+  const corpus = parseCypherBench(readFileSync(args.corpus, 'utf8'));
+  const schema = schemaOfRelease(readFileSync(args.schema, 'utf8'));
+  let transport = deps.transport;
+  if (transport === undefined) {
+    const { createNeo4jClient } = await import('./neo4j.js');
+    const password = env.NEO4J_PASSWORD;
+    if (password === undefined || password === '') throw new Error('NEO4J_PASSWORD is required');
+    transport = createNeo4jClient({
+      url: env.NEO4J_URL ?? 'http://127.0.0.1:7474',
+      user: env.NEO4J_USER ?? 'neo4j',
+      password,
+    });
+  }
+  const provider = deps.provider ?? (args.arm === 'rules' ? undefined : providerOf(args.arm, env, env.LLM_MODEL ?? 'deepseek-chat'));
+  const reading = await runReal({
+    graph: args.graph,
+    arm: args.arm,
+    samples: args.samples,
+    corpus,
+    schema,
+    transport,
+    ...(provider === undefined ? {} : { provider }),
+    model: env.LLM_MODEL ?? 'deepseek-chat',
+    ...(env.GITHUB_SHA === undefined || env.GITHUB_SHA === '' ? {} : { commit: env.GITHUB_SHA }),
+    log: deps.log ?? ((line: string) => console.log(line)),
+  });
+  writeFileSync(args.out, `${JSON.stringify(reading, null, 2)}\n`);
+  console.log(`${args.graph}: ${reading.passes}/${reading.cases.length} = ${(reading.ex * 100).toFixed(2)}% EX (arm ${reading.arm}, ${reading.samples} samples)`);
+  return 0;
+}

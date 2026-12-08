@@ -1,0 +1,445 @@
+/**
+ * The released-corpus runner, exercised without a store and without a model.
+ *
+ * The three decisions this file makes are the ones a live dispatch would hide: what counts as a
+ * correct answer when the release already ships one, what a refusal costs, and how k passes become
+ * one judgement per question.
+ */
+import { describe, expect, it, vi } from 'vitest';
+import type { LlmProvider, LlmRequest, LlmResponse } from '@agentix-e/nl2charts-ai/llm';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { main, parseArgs, runReal, schemaOfRelease } from '../eval/graph/real.js';
+import { parseCypherBench } from '../eval/graph/cypherbench.js';
+import type { RealTransport } from '../eval/graph/real.js';
+
+const CASES = [
+  { qid: 'nba-1', graph: 'nba', nl_question: 'Which team does A play for?', gold_cypher: "MATCH (p:Player)-[:playsFor]->(t:Team) WHERE p.name = 'A' RETURN t.name", answer_json: JSON.stringify([['T1']]) },
+  { qid: 'nba-2', graph: 'nba', nl_question: 'How many players are there?', gold_cypher: 'MATCH (p:Player) RETURN count(p)', answer_json: JSON.stringify([[3]]) },
+];
+
+const SCHEMA = {
+  name: 'nba',
+  entities: [{ label: 'Player', properties: { name: 'str' } }, { label: 'Team', properties: { name: 'str' } }],
+  relations: [{ label: 'playsFor', subj_label: 'Player', obj_label: 'Team', properties: {} }],
+};
+
+function corpus(): ReturnType<typeof parseCypherBench> {
+  return parseCypherBench(JSON.stringify(CASES));
+}
+
+function schema() {
+  return schemaOfRelease(JSON.stringify(SCHEMA));
+}
+
+/** A transport that answers the released question with the released rows, and anything else with junk. */
+function transport(rows: readonly unknown[][] = [['T1']]): RealTransport & { calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    async run(statement: string) {
+      calls.push(statement);
+      // The pipeline executes the statement once inside `ask`, then the runner executes it again to
+      // score; both go through here, and both must see the same rows.
+      return rows.map((cells) => ({ columns: ['x'], cells }));
+    },
+  };
+}
+
+function provider(responses: readonly string[]): LlmProvider {
+  let index = 0;
+  return {
+    id: 'scripted',
+    model: 'scripted-model',
+    async complete(_request: LlmRequest): Promise<LlmResponse> {
+      const text = responses[Math.min(index, responses.length - 1)] as string;
+      index += 1;
+      return { text, usage: { promptTokens: 10, completionTokens: 5 }, model: 'scripted-model' } as LlmResponse;
+    },
+  };
+}
+
+/** A provider that picks its answer by which question is in the transcript. */
+function byQuestion(answers: Readonly<Record<string, string>>): LlmProvider {
+  return {
+    id: 'scripted-by-question',
+    model: 'scripted-model',
+    async complete(request: LlmRequest): Promise<LlmResponse> {
+      const transcript = request.messages.map((message) => message.content).join('\n');
+      const key = Object.keys(answers).find((needle) => transcript.includes(needle)) as string;
+      return { text: answers[key] as string, usage: { promptTokens: 10, completionTokens: 5 }, model: 'scripted-model' } as LlmResponse;
+    },
+  };
+}
+
+describe('runReal — scoring against the released answers', () => {
+  it('passes a question whose prediction is the released bag, in another column order', async () => {
+    const reading = await runReal({
+      graph: 'nba',
+      arm: 'llm',
+      samples: 1,
+      corpus: corpus(),
+      schema: schema(),
+      transport: transport([['T1']]),
+      provider: provider(['{"query":"MATCH (p:Player) RETURN p.name","kind":"TABLE"}']),
+      commit: 'abc1234',
+    });
+    // The transport returns the same row for both questions, so the first passes (its answer is
+    // [['T1']]) and the second fails (its answer is [[3]]).
+    expect(reading.cases).toEqual([{ qid: 'nba-1', correct: true }, { qid: 'nba-2', correct: false }]);
+    expect(reading.ex).toBeCloseTo(0.5, 10);
+    expect(reading.commit).toBe('abc1234');
+    expect(reading.samples).toBe(1);
+  });
+
+  it('records the statement behind a failure, so the reading can be explained', async () => {
+    const reading = await runReal({
+      graph: 'nba',
+      arm: 'llm',
+      samples: 1,
+      corpus: corpus(),
+      schema: schema(),
+      transport: transport([['T1']]),
+      provider: provider(['{"query":"MATCH (n) RETURN n","kind":"TABLE"}']),
+    });
+    const failed = reading.details.find((detail) => detail.qid === 'nba-2');
+    expect(failed?.outcome).toBe('failed');
+    expect(failed?.query).toBe('MATCH (n) RETURN n');
+    expect(failed?.predictedRows).toBe(1);
+    expect(failed?.answerRows).toBe(1);
+  });
+
+  it('counts a statement the store refuses as unexecutable, not as a wrong answer', async () => {
+    const refusing: RealTransport = {
+      async run(statement: string) {
+        if (statement === 'MATCH (n) RETURN n') throw new Error('Neo.ClientError.Statement.SyntaxError: nope');
+        return [{ columns: ['x'], cells: ['T1'] }];
+      },
+    };
+    const reading = await runReal({
+      graph: 'nba',
+      arm: 'llm',
+      samples: 1,
+      corpus: corpus(),
+      schema: schema(),
+      transport: refusing,
+      // One question gets a statement the store runs; the other gets one it refuses.
+      provider: byQuestion({
+        'Which team': '{"query":"MATCH (p:Player) RETURN p.name","kind":"TABLE"}',
+        'How many players': '{"query":"MATCH (n) RETURN n","kind":"TABLE"}',
+      }),
+    });
+    expect(reading.cases).toEqual([{ qid: 'nba-1', correct: true }, { qid: 'nba-2', correct: false }]);
+    const second = reading.details.find((detail) => detail.qid === 'nba-2');
+    // The engine error surfaces through `ask` as a refusal with NL2C_E_ENGINE_FAILED, so it is
+    // recorded as unexecutable rather than as a query that ran and disagreed.
+    expect(second?.outcome).toBe('unexecutable');
+    expect(second?.errorCode).toBe('NL2C_E_ENGINE_FAILED');
+    expect(reading.ex).toBeCloseTo(0.5, 10);
+  });
+});
+
+describe('runReal — samples', () => {
+  it('judges a question by the majority of its passes', async () => {
+    // Three passes: the first returns the released rows, the second and third return junk. The
+    // question is answered correctly once out of three, so the majority says it is not answered —
+    // and the per-sample rates say that the *first* pass scored 50% and the rest scored 0%.
+    let pass = 0;
+    const varying: RealTransport = {
+      async run() {
+        pass += 1;
+        // Two statements per question per sample (ask, then score); alternate by sample.
+        const good = Math.floor((pass - 1) / 4) === 0;
+        return [{ columns: ['x'], cells: [good ? 'T1' : 'junk'] }];
+      },
+    };
+    const reading = await runReal({
+      graph: 'nba',
+      arm: 'llm',
+      samples: 3,
+      corpus: corpus(),
+      schema: schema(),
+      transport: varying,
+      provider: provider(['{"query":"MATCH (p) RETURN p","kind":"TABLE"}']),
+    });
+    expect(reading.samples).toBe(3);
+    expect(reading.exPerSample).toHaveLength(3);
+    expect(reading.exPerSample[0]).toBeCloseTo(0.5, 10);
+    expect(reading.exPerSample[1]).toBe(0);
+    expect(reading.cases).toEqual([{ qid: 'nba-1', correct: false }, { qid: 'nba-2', correct: false }]);
+    expect(reading.ex).toBe(0);
+  });
+
+  it('refuses a sample count that is not a positive integer', async () => {
+    await expect(runReal({
+      graph: 'nba', samples: 0, corpus: corpus(), schema: schema(),
+      transport: transport(), provider: provider(['{}']),
+    })).rejects.toThrow(/samples/);
+  });
+});
+
+describe('runReal — the coordinate', () => {
+  it('omits the commit when there is none rather than writing an empty one', async () => {
+    const reading = await runReal({
+      graph: 'nba', arm: 'llm', samples: 1, corpus: corpus(), schema: schema(),
+      transport: transport(), provider: provider(['{"query":"MATCH (n) RETURN n","kind":"TABLE"}']),
+    });
+    expect(reading.commit).toBeUndefined();
+    expect(reading.model).toBe('deepseek-chat');
+    expect(reading.spend.promptTokens).toBeGreaterThan(0);
+  });
+
+  it('refuses a graph the corpus does not carry', async () => {
+    await expect(runReal({
+      graph: 'movie', arm: 'llm', samples: 1, corpus: corpus(), schema: schema(),
+      transport: transport(), provider: provider(['{}']),
+    })).rejects.toThrow(/movie/);
+  });
+});
+
+describe('parseArgs — what a dispatch must say', () => {
+  const base = ['--graph', 'nba', '--corpus', 't.json', '--schema', 's.json', '--out', 'o.json'];
+
+  it('defaults the arm to the product default and the samples to three', () => {
+    expect(parseArgs(base)).toMatchObject({ graph: 'nba', arm: 'llm-link', samples: 3 });
+  });
+
+  it('refuses a graph outside the seven, an arm that cannot run here, and a missing path', () => {
+    expect(() => parseArgs(['--graph', 'cinema', '--corpus', 'c', '--schema', 's', '--out', 'o'])).toThrow(/--graph/);
+    expect(() => parseArgs([...base, '--arm', 'llm-pruned'])).toThrow(/--arm/);
+    expect(() => parseArgs(['--graph', 'nba'])).toThrow(/required/);
+  });
+});
+
+describe('main — the runner CLI', () => {
+  it('writes the shard artifact and names the commit it ran on', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'real-run-'));
+    const corpusPath = join(dir, 'test.json');
+    const schemaPath = join(dir, 'nba_schema.json');
+    const outPath = join(dir, 'shard.json');
+    writeFileSync(corpusPath, JSON.stringify(CASES));
+    writeFileSync(schemaPath, JSON.stringify(SCHEMA));
+    const lines: string[] = [];
+    const code = await main(
+      ['--graph', 'nba', '--samples', '1', '--corpus', corpusPath, '--schema', schemaPath, '--out', outPath],
+      { GITHUB_SHA: 'deadbeef1234', LLM_MODEL: 'deepseek-chat' },
+      {
+        transport: transport(),
+        provider: provider(['{"query":"MATCH (p) RETURN p","kind":"TABLE"}']),
+        log: (line) => lines.push(line),
+      },
+    );
+    expect(code).toBe(0);
+    const written = JSON.parse(readFileSync(outPath, 'utf8'));
+    expect(written).toMatchObject({ graph: 'nba', arm: 'llm-link', commit: 'deadbeef1234', samples: 1 });
+    expect(written.cases).toHaveLength(2);
+    expect(lines[0]).toMatch(/1\/2 = 50.00%/);
+  });
+
+  it('requires a password when no transport was injected', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'real-run-'));
+    const corpusPath = join(dir, 'test.json');
+    const schemaPath = join(dir, 'nba_schema.json');
+    writeFileSync(corpusPath, JSON.stringify(CASES));
+    writeFileSync(schemaPath, JSON.stringify(SCHEMA));
+    await expect(main(
+      ['--graph', 'nba', '--corpus', corpusPath, '--schema', schemaPath, '--out', join(dir, 'o.json')],
+      {},
+    )).rejects.toThrow(/NEO4J_PASSWORD/);
+  });
+});
+
+describe('runReal — the store disagreeing with itself', () => {
+  it('records a second execution that fails as unexecutable instead of throwing the run away', async () => {
+    // The answer was `OK`, so the statement ran inside `ask`. If the same statement then fails, one
+    // question must not cost the rest of the corpus its reading.
+    let calls = 0;
+    const flaky: RealTransport = {
+      async run() {
+        calls += 1;
+        if (calls === 1) return [{ columns: ['x'], cells: ['T1'] }];
+        throw new Error('store closed the connection');
+      },
+    };
+    const reading = await runReal({
+      graph: 'nba', arm: 'llm', samples: 1, corpus: corpus(), schema: schema(),
+      transport: flaky,
+      provider: provider(['{"query":"MATCH (p) RETURN p","kind":"TABLE"}']),
+    });
+    const first = reading.details[0];
+    expect(first?.outcome).toBe('unexecutable');
+    expect(first?.error).toContain('closed the connection');
+    expect(reading.ex).toBe(0);
+  });
+});
+
+describe('runReal — the arm names what it is', () => {
+  it('writes no model and no price for the rules arm, because no call was made', async () => {
+    const reading = await runReal({
+      graph: 'nba', arm: 'rules', samples: 1, corpus: corpus(), schema: schema(),
+      transport: transport(), provider: provider(['{"query":"MATCH (n) RETURN n","kind":"TABLE"}']),
+    });
+    expect(reading.model).toBeUndefined();
+    expect(reading.spend.yuan).toBeUndefined();
+    expect(reading.arm).toBe('rules');
+  });
+});
+
+describe('main — the client it builds itself', () => {
+  it('refuses an unreachable store per question rather than exiting', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'real-run-'));
+    const corpusPath = join(dir, 'test.json');
+    const schemaPath = join(dir, 'nba_schema.json');
+    const outPath = join(dir, 'shard.json');
+    writeFileSync(corpusPath, JSON.stringify(CASES));
+    writeFileSync(schemaPath, JSON.stringify(SCHEMA));
+    const code = await main(
+      ['--graph', 'nba', '--arm', 'llm', '--samples', '1', '--corpus', corpusPath, '--schema', schemaPath, '--out', outPath],
+      { NEO4J_PASSWORD: 'x', NEO4J_URL: 'http://127.0.0.1:1' },
+      { provider: provider(['{"query":"MATCH (n) RETURN n","kind":"TABLE"}']), log: () => undefined },
+    );
+    expect(code).toBe(0);
+    const written = JSON.parse(readFileSync(outPath, 'utf8'));
+    expect(written.ex).toBe(0);
+    // Whether the pipeline names this a refusal or an engine failure depends on where the
+    // transport threw; what matters is that no question is reported as answered.
+    expect(written.details.every((detail: { outcome: string }) => detail.outcome !== 'passed')).toBe(true);
+    expect(written.details.some((detail: { outcome: string }) => detail.outcome === 'unexecutable')).toBe(true);
+  });
+});
+
+describe('runReal — the shapes a live store produces', () => {
+  it('defaults the sample count and the arm, so a dispatch may name neither', async () => {
+    const reading = await runReal({
+      graph: 'nba', corpus: corpus(), schema: schema(),
+      transport: transport([['junk']]),
+      provider: provider(['{"query":"MATCH (n) RETURN n","kind":"TABLE"}']),
+    });
+    expect(reading.samples).toBe(3);
+    expect(reading.arm).toBe('llm-link');
+  });
+
+  it('reads a statement that returned no rows as an empty envelope rather than as a failure', async () => {
+    const empty: RealTransport = { async run() { return []; } };
+    const reading = await runReal({
+      graph: 'nba', arm: 'llm', samples: 1, corpus: corpus(), schema: schema(),
+      transport: empty,
+      provider: provider(['{"query":"MATCH (n) RETURN n","kind":"TABLE"}']),
+    });
+    // An empty result is the one case the pipeline refuses after executing, so the question is
+    // recorded as a refusal rather than as a disagreement — and no question is ever reported
+    // as answered when nothing came back.
+    expect(reading.details.every((detail) => detail.outcome !== 'passed')).toBe(true);
+    expect(reading.details[0]?.predictedRows).toBeUndefined();
+  });
+
+  it('runs the rules-first strategy when that arm is asked for by name', async () => {
+    const reading = await runReal({
+      graph: 'nba', arm: 'rules-llm', samples: 1, corpus: corpus(), schema: schema(),
+      transport: transport([['T1']]),
+      provider: provider(['{"query":"MATCH (p:Player) RETURN p.name","kind":"TABLE"}']),
+    });
+    expect(reading.arm).toBe('rules-llm');
+    expect(reading.cases).toHaveLength(2);
+  });
+
+  it('records a call whose tokens were not reported, instead of inventing zeros', async () => {
+    const quiet: LlmProvider = {
+      id: 'quiet',
+      model: 'quiet-model',
+      async complete(): Promise<LlmResponse> {
+        return { text: '{"query":"MATCH (n) RETURN n","kind":"TABLE"}' } as LlmResponse;
+      },
+    };
+    const reading = await runReal({
+      graph: 'nba', arm: 'llm', samples: 1, corpus: corpus(), schema: schema(),
+      transport: transport([['T1']]), provider: quiet,
+    });
+    expect(reading.spend.promptTokens).toBe(0);
+    expect(reading.spend.completionTokens).toBe(0);
+  });
+});
+
+describe('runReal — the arms that build less', () => {
+  it('runs with no delegate at all, and records a refusal that names no statement', async () => {
+    // The rules arm is the only one that can run with no provider; its refusals are the only ones
+    // that arrive without a query, which is exactly the case the schema of the reading has to
+    // survive.
+    const reading = await runReal({
+      graph: 'nba', arm: 'rules', samples: 1, corpus: corpus(), schema: schema(),
+      transport: transport([['T1']]),
+    });
+    expect(reading.cases).toHaveLength(2);
+    expect(reading.details.every((detail) => detail.outcome !== 'passed')).toBe(true);
+    const refused = reading.details.find((detail) => detail.query === undefined);
+    expect(refused).toBeDefined();
+    expect(refused?.errorCode).toMatch(/^NL2C_E_/);
+  });
+
+  it('accepts the pruned arm, which is a legitimate reading even where the CLI does not offer it', async () => {
+    const reading = await runReal({
+      graph: 'nba', arm: 'llm-pruned', samples: 1, corpus: corpus(), schema: schema(),
+      transport: transport([['T1']]),
+      provider: provider(['{"query":"MATCH (p) RETURN p","kind":"TABLE"}']),
+    });
+    expect(reading.arm).toBe('llm-pruned');
+  });
+});
+
+describe('main — the environment it reads', () => {
+  it('takes the endpoint and the user from the environment, and logs to the console', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'real-run-'));
+    const corpusPath = join(dir, 'test.json');
+    const schemaPath = join(dir, 'nba_schema.json');
+    const outPath = join(dir, 'shard.json');
+    writeFileSync(corpusPath, JSON.stringify(CASES));
+    writeFileSync(schemaPath, JSON.stringify(SCHEMA));
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const code = await main(
+        ['--graph', 'nba', '--arm', 'rules', '--samples', '1', '--corpus', corpusPath, '--schema', schemaPath, '--out', outPath],
+        { NEO4J_PASSWORD: 'x', NEO4J_URL: 'http://127.0.0.1:1', NEO4J_USER: 'bench' },
+      );
+      expect(code).toBe(0);
+      expect(spy).toHaveBeenCalledWith(expect.stringMatching(/nba: 0\/2/));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('refuses an empty password as firmly as a missing one', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'real-run-'));
+    const corpusPath = join(dir, 'test.json');
+    const schemaPath = join(dir, 'nba_schema.json');
+    writeFileSync(corpusPath, JSON.stringify(CASES));
+    writeFileSync(schemaPath, JSON.stringify(SCHEMA));
+    await expect(main(
+      ['--graph', 'nba', '--corpus', corpusPath, '--schema', schemaPath, '--out', join(dir, 'o.json')],
+      { NEO4J_PASSWORD: '' },
+    )).rejects.toThrow(/NEO4J_PASSWORD/);
+  });
+
+  it('records a second execution that fails even when the provider reports no tokens', async () => {
+    let calls = 0;
+    const flaky: RealTransport = {
+      async run() {
+        calls += 1;
+        if (calls === 1) return [{ columns: ['x'], cells: ['T1'] }];
+        throw new Error('store closed the connection');
+      },
+    };
+    const quiet: LlmProvider = {
+      id: 'quiet',
+      model: 'quiet-model',
+      async complete(): Promise<LlmResponse> {
+        return { text: '{"query":"MATCH (p) RETURN p","kind":"TABLE"}' } as LlmResponse;
+      },
+    };
+    const reading = await runReal({
+      graph: 'nba', arm: 'llm', samples: 1, corpus: corpus(), schema: schema(),
+      transport: flaky, provider: quiet,
+    });
+    expect(reading.details[0]?.outcome).toBe('unexecutable');
+  });
+});

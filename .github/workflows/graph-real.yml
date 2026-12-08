@@ -1,0 +1,191 @@
+name: graph-real
+
+# The released CypherBench corpus, measured on the released graphs.
+#
+# Seven graphs, 2,348 questions, one Neo4j per graph. The release recommends 64 GB of RAM to run the
+# seven stores together and documents that they can be started individually; a GitHub-hosted runner
+# has 16 GB, so a graph is the unit of work and `eval/graph/shard.ts` puts the seven back together.
+#
+# What is bought here is the one number this repository could not produce before: execution accuracy
+# on the corpus the leaderboard uses, against the answers the release ships with. What it costs is
+# stated per shard in the artifact (`spend`), and `--samples` is part of the coordinate, so a shard
+# read with three passes cannot be merged with one read with one.
+#
+# `graph: nba` exists as the cheap first reading: 6.5 MB of archive and 270 questions. `graph: all`
+# is the full pool and the only setting that produces an overall rate — a merge of fewer than seven
+# shards is refused, because the weakest graph is also the one whose shard is most likely to fail.
+
+on:
+  workflow_dispatch:
+    inputs:
+      graph:
+        description: 'Which released graph, or all seven (the only setting that yields an overall rate)'
+        required: true
+        default: nba
+        type: choice
+        options:
+          - nba
+          - flight_accident
+          - fictional_character
+          - geography
+          - company
+          - movie
+          - politics
+          - all
+      arm:
+        description: 'Which arm: llm-link (the product default on this board), llm, llm-repair, llm-trim, rules'
+        required: true
+        default: llm-link
+        type: choice
+        options:
+          - llm-link
+          - llm
+          - llm-repair
+          - llm-trim
+          - rules
+      samples:
+        description: 'Passes per question; correctness is the majority of them'
+        required: true
+        default: '3'
+
+permissions:
+  contents: read
+
+env:
+  LLM_BASE_URL: https://api.deepseek.com/v1
+  LLM_MODEL: deepseek-chat
+  DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+  NEO4J_USER: neo4j
+  NEO4J_PASSWORD: benchpass
+  NEO4J_URL: http://127.0.0.1:7474
+  # The upstream host is not reachable from every network; the mirror serves the same bytes and the
+  # fetch script refuses a truncated response rather than loading a smaller graph.
+  HF_ENDPOINT: https://hf-mirror.com
+
+jobs:
+  measure:
+    name: ${{ matrix.graph }} — ${{ inputs.arm }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      # One graph failing must not cancel the other six: the readings are still worth having, and a
+      # merge that never ran would hide which graph failed.
+      fail-fast: false
+      matrix:
+        graph: ${{ fromJSON(inputs.graph == 'all' && '["movie","politics","fictional_character","geography","company","nba","flight_accident"]' || format('["{0}"]', inputs.graph)) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+      - name: Refuse a model arm without a key
+        if: inputs.arm != 'rules'
+        run: |
+          if [ -z "$DEEPSEEK_API_KEY" ]; then
+            echo "::error::DEEPSEEK_API_KEY is empty; the ${{ inputs.arm }} arm needs it"
+            exit 1
+          fi
+
+      - name: Fetch the corpus, the schema and the graph
+        run: node eval/graph/cypherbench-fetch.mjs --dir /tmp/cb --graph ${{ matrix.graph }} --corpus
+
+      # A cached image is four hundred megabytes saved and restored instead of pulled seven times.
+      - uses: actions/cache@v4
+        id: neo4j-image
+        with:
+          path: /tmp/neo4j.tar
+          key: neo4j-image-5.26-community
+
+      - name: Start Neo4j
+        run: |
+          if [ -f /tmp/neo4j.tar ]; then
+            docker load -i /tmp/neo4j.tar
+          else
+            docker pull neo4j:5.26-community
+            docker save neo4j:5.26-community -o /tmp/neo4j.tar
+          fi
+          docker run -d --name bench \
+            -p 7474:7474 -p 7687:7687 \
+            -e NEO4J_AUTH=neo4j/$NEO4J_PASSWORD \
+            -e NEO4J_server_memory_heap_max__size=2G \
+            -e NEO4J_server_memory_pagecache_size=1G \
+            neo4j:5.26-community
+          for attempt in $(seq 1 90); do
+            if curl -fsS -u "neo4j:$NEO4J_PASSWORD" http://127.0.0.1:7474 > /dev/null; then
+              echo "neo4j answered after $attempt attempt(s)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::neo4j did not answer in 180 s"
+          docker logs bench | tail -50
+          exit 1
+
+      - name: Load the graph
+        run: pnpm tsx eval/graph/load.ts --kg /tmp/cb/${{ matrix.graph }}_simplekg.json
+
+      - name: Measure
+        run: |
+          mkdir -p eval/out
+          pnpm tsx eval/graph/real.ts \
+            --graph ${{ matrix.graph }} \
+            --arm ${{ inputs.arm }} \
+            --samples ${{ inputs.samples }} \
+            --corpus /tmp/cb/test.json \
+            --schema /tmp/cb/${{ matrix.graph }}_schema.json \
+            --out eval/out/real-${{ matrix.graph }}.json
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: graph-real-${{ matrix.graph }}
+          path: eval/out/real-${{ matrix.graph }}.json
+          if-no-files-found: warn
+
+      - name: Stop Neo4j
+        if: always()
+        run: docker rm -f bench || true
+
+  merge:
+    name: merge — ${{ inputs.arm }}
+    needs: measure
+    # `always()` rather than the default, because the failure worth reporting here is a *missing*
+    # shard: with the default, one failed graph would skip this job and leave the run yellow, which
+    # reads as "no overall number" rather than "the overall number would have been wrong".
+    if: always() && inputs.graph == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node eval/graph/cypherbench-fetch.mjs --dir /tmp/cb --corpus
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: graph-real-*
+          merge-multiple: true
+          path: eval/out/shards
+
+      - name: Pool the shards
+        run: |
+          pnpm tsx eval/graph/merge.ts \
+            --shards eval/out/shards \
+            --corpus /tmp/cb/test.json \
+            --out eval/out/pooled.json
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: graph-real-pooled
+          path: eval/out/pooled.json
+          if-no-files-found: warn

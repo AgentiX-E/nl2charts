@@ -6,6 +6,46 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 314) — the released corpus, measured: one graph per job, seven shards merged
+
+The instrument built last round proved it could carry 87.8% of `nba`; this round builds the road
+from an archive to a *number* on the corpus the leaderboard uses, and the merge that puts seven
+single-graph readings back together.
+
+- `eval/graph/neo4j.ts` — the transport: one HTTP transaction per statement, the rows Neo4j
+  returned, and two failure codes that must not be confused. `NL2C_E_ENGINE_FAILED` means the store
+  ran the statement and refused it (a wrong query); `NL2C_E_ENGINE_UNREACHABLE` means there was no
+  store to ask (a broken dispatch). A run that folded the second into the first would report 0%
+  accuracy for an outage.
+- `eval/graph/load.ts` — a `simplekg` archive written into a store: one `UNWIND` batch per label,
+  one per (type, label pair), a uniqueness constraint per label so a duplicated id is a failure
+  rather than two nodes, and an edge whose endpoint is absent dropped *and counted* — `MATCH` on a
+  missing node creates nothing and returns no error, so an archive with a dangling endpoint would
+  load "successfully" with a smaller graph.
+- `eval/graph/schema.ts` — the released `*_schema.json` as the vocabulary, because a column whose
+  values are all null has no type to infer. A type outside the released spellings is a refusal, not
+  a silent `str`: treating `int` as an unknown and defaulting to string is how a numeric column
+  becomes a comparison against text.
+- `eval/graph/real.ts` — the runner: the product's own `createGraphAsk` over a port backed by the
+  real store, scored against the answer the release ships with. Per-question correctness is the
+  majority of `k` passes, so the pooled denominator stays a count of questions; the per-sample rates
+  are reported beside it because the official number is a single greedy pass.
+- `eval/graph/shard.ts` — the merge, and its four guards: every expected graph exactly once, each
+  question once, the union of the shards equal to the corpus in both directions, and one coordinate
+  (commit, model, samples, arm). The pooled rate is `Σcorrect / Σquestions`; the mean of the seven
+  per-graph rates is printed beside it and is not the number, because the graphs carry 189 to 401
+  questions each.
+- `eval/graph/merge.ts`, `eval/graph/cypherbench-fetch.mjs` — the merge job's entry point and the
+  fetch that checks the byte count it received, so a truncated mirror response cannot become a
+  smaller graph that still loads.
+- `.github/workflows/graph-real.yml` — a matrix of the seven graphs (one store each, 16 GB is enough
+  for one and not for seven) and a merge job that runs under `if: always()`: a lost shard must fail
+  the run, because the shard most likely to be lost is the weakest graph and pooling without it
+  would report a *higher* score.
+
+Tests: 74 new cases across six files, including the four merge refusals (missing graph, duplicate
+question, cross-commit, missing commit) and the two that make a number wrong without raising.
+
 ### Added (round 313) — the benchmark's own answers as a zero-cost instrument
 
 The released CypherBench test set ships, for every one of its 2,348 questions, the answer the human
