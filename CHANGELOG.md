@@ -6,6 +6,28 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 311) — the turn's safety claim, narrowed to the shapes it holds for
+
+The round-310 turn shipped with a sentence saying it cannot fire on a correct answer. That is true of
+two of the three shapes a store returns for a boolean and false of the third, and the third is what a
+yes/no question produces. `classifyEnvelope` already ordered `boolean-form` and `boolean-cell` before
+`empty-rows` — the mechanism was right and the claim around it was not.
+
+- Two tests in `packages/ai/test/graph-retry.test.ts` measure the safe half from the outside: a
+  `false` cell and a `false` form each make one call and leave `evidence.retry` undefined. Deleting the
+  `boolean-cell` rule fails one of them.
+- The docstring on `emptyRetry` now states the residual — a yes/no question answered by a row-listing
+  statement returns nothing when the answer is no, and the turn then fires on an answered question —
+  with the count that bounds it: 12 yes/no questions, 81 case-readings, 0 returned zero rows, 3 turns
+  fired corpus-wide and none on one of them.
+
+### Fixed (round 311) — a figure that was drawing a test number on a dev axis
+
+The four-field figure drawn in round 307 placed three BIRD rivals on numbers that are not the dev
+column `docs/benchmarks.md` reports, one of them under a system name this repository does not carry
+(`SOLAR`, for SQLConductor's 73.2 test score). It is rebuilt on the dev column, with each moved row
+marked in the figure, and with the two Text2Viz tiers priced separately instead of at one rate.
+
 ### Added (round 310) — a statement that returned nothing is not an answer
 
 The graph path had no turn for the one failure the *result* reports: the statement ran, named real
@@ -29,9 +51,11 @@ means, and no rewrite can decide it: the empty result is the only evidence there
 - `GraphLlmGenerator.plan` takes an optional fourth argument, `DelegatedFollowUp` — the reply it
   wrote, the statement that returned nothing, and the mode. The prompt is the same prompt; the turn
   is two more messages.
-- `createGraphAsk` takes `emptyRetry: 'diagnosed' | 'blind'`. The turn can only fire on an answer the
-  classifier had already refused, so it cannot turn a correct answer into a wrong one — a property no
-  prompt sentence has. `blind` is the control: the same call, the same statement, no diagnosis.
+- `createGraphAsk` takes `emptyRetry: 'diagnosed' | 'blind'`. The turn fires only from the classifier's
+  `EMPTY` branch, so it cannot touch a `false` — an `ASK` or a one-cell boolean row is classified
+  before emptiness — and it *can* fire on a yes/no question answered by a statement that lists rows,
+  which is the residual round 311 counts and states rather than claims away. `blind` is the control:
+  the same call, the same statement, no diagnosis.
 - `evidence.retry = { fired, recovered }` on both the executed and the refused form, because a turn
   that fired and did not recover is what prices the mechanism.
 - `emptyTurnMessages` is split out of `emptyRetryMessages` so the two graph modes do not drag the

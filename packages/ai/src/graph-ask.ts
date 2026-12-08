@@ -173,11 +173,25 @@ export interface GraphAskOptions {
    * is really "one extra call per refusal" — a price that scales with the failure rate rather than
    * with the traffic.
    *
-   * What makes it safe to enable is that it cannot fire on a correct answer: the statement it
-   * replaces returned no rows, which the classifier had already called a refusal. The blind control
-   * is what makes the *effect* attributable: on the same corpus it recovered 0 of 3 samples with the
-   * three-cause message and the diagnosis recovered 1 of 3, then 3 of 3 once the message named the
-   * cause — a second roll of the dice does not do that.
+   * It cannot fire on a correct answer of the two shapes a store returns for a boolean: `ASK`, and a
+   * one-cell row that carries `false`. `classifyEnvelope` orders `boolean-form` and `boolean-cell`
+   * before `empty-rows` precisely because "no" is an answer and not a failure, and the turn is
+   * entered only from the `EMPTY` branch. Two tests in `graph-retry.test.ts` measure that order from
+   * the outside, and deleting the `boolean-cell` rule fails one of them.
+   *
+   * The one shape that is *not* covered, stated here because a claim of safety is worth only what it
+   * excludes: a yes/no question answered by a statement that lists rows — `MATCH … RETURN f.title` —
+   * returns nothing when the answer is no, and that is `EMPTY`. The turn then fires on a question
+   * that had already been answered, and the risk is that the second statement returns rows and
+   * reverses a correct "no". No such case is in the readings: of the 12 yes/no questions in the two
+   * corpora (81 case-readings across arms and samples), none returned zero rows and none of the 3
+   * turns the arms took was on one — the model answers these with `RETURN … = …` rather than with a
+   * list. Nothing in the request tells the pipeline that a question is yes/no, so the turn cannot
+   * guard it, and the residual is recorded rather than papered over with a sentence in the prompt.
+   *
+   * The blind control is what makes the *effect* attributable: on the same corpus it recovered 0 of 3
+   * samples with the three-cause message and the diagnosis recovered 1 of 3, then 3 of 3 once the
+   * cause was named — a second roll of the dice does not do that.
    *
    * It needs a statement a model wrote. Under `rules-first` a rule-placed question has no reply to
    * show back, so no turn is taken — not because the option is ignored, but because its content is

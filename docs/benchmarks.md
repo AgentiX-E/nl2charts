@@ -23665,3 +23665,71 @@ tokens): saving a call on a question you then get wrong is not a saving. On cine
 437 against 476 — the cheap arm looks marginally cheaper per correct answer only because it buys
 its one correct answer with a call it would have spent anyway; at 1/20 that number describes a
 corpus, not a strategy.
+
+### The turn does not fire on a `false`, and the one shape where it still can
+
+The turn shipped with a safety claim in its docstring: it cannot fire on a correct answer, because
+the statement it replaces returned no rows and the classifier had already called that a refusal. The
+claim is true of two shapes and it is not true of a third, and the third is the one a yes/no question
+produces.
+
+`classifyEnvelope` orders `boolean-form` and `boolean-cell` before `empty-rows`. That ordering is the
+mechanism: SPARQL's `ASK` reports a form, a Cypher `RETURN a.fullName = 'x'` reports one cell that
+carries `false`, and both are answers. A "no" written either way never reaches the `EMPTY` branch and
+so never buys a second call.
+
+| shape | classified as | turn fires? |
+|---|---|---|
+| `ASK` → `false` | `BOOLEAN` / `boolean-form` | no |
+| one row, one cell, `false` | `BOOLEAN` / `boolean-cell` | no |
+| one row, one cell, `4` | `SCALAR` / `scalar-cell` | no |
+| no rows | `EMPTY` / `empty-rows` | **yes** |
+| a yes/no question answered by `MATCH … RETURN f.title` | `EMPTY` / `empty-rows` | **yes** |
+
+The last row is the residual, and it is stated rather than argued away. A statement that lists rows
+returns nothing when the answer to a yes/no question is no, which is indistinguishable — from the
+result — from a statement that asked the wrong question. Nothing in `ask()` receives the fact that a
+question is yes/no, so the turn cannot guard it, and a sentence in the prompt asking the model to
+notice would act on every question rather than on that shape.
+
+What bounds it is a count rather than an assurance. The two corpora carry 12 yes/no questions; across
+arms and samples they are 81 case-readings; **none of them returned zero rows**, and the 3 turns the
+retry arms took were on three questions that are not yes/no.
+
+| corpus | yes/no questions | case-readings | returned zero rows | turns fired |
+|---|---|---|---|---|
+| cinema | 5 | 60 | 0 | 0 |
+| cypher / sparql | 7 | 21 | 0 | 3 (none on a yes/no question) |
+
+Two tests in `packages/ai/test/graph-retry.test.ts` measure the safe half from the outside — a `false`
+cell and a `boolean` form, each asserting one call and no `evidence.retry` — and deleting the
+`boolean-cell` rule from `classifyEnvelope` fails one of them, which is what makes them a guard rather
+than a description.
+
+### The figure was drawing a test number on a dev axis
+
+Four rounds ago this file repaired three rows that carried a **test** score under a `dev` heading —
+XiYan-SQL at 75.63 (dev 73.34), RSL-SQL at 65.51 (test; dev 63.56) and MSL-SQL at 64.00 (test; dev
+66.82, which is *above* this repository rather than below it). The paragraph explaining the repair has
+been in this file since. The four-field figure drawn four rounds ago was not: its BIRD panel placed
+DeepEye-SQL at 70.60, a row called "SOLAR (2025)" at 73.20 and RSL-SQL at 65.78. None of the three is
+a dev column of any table here, and one of them is worse than out of date.
+
+Round 311 rebuilds the panel on the split's own dev column, and marks each row it moved in the
+figure's own right-hand column rather than in a paragraph:
+
+| row | round-307 figure | this figure | what the old number was |
+|---|---|---|---|
+| DeepEye-SQL | 70.60 | **74.49** | on no column of this file (dev 74.49, test 78.42) |
+| "SOLAR (2025)" | 73.20 | — | **73.2 is SQLConductor's test score**, under a name this file does not carry |
+| XiYan-SQL | not drawn | **73.34** | its dev row, which the table has had since the repair |
+| MSL-SQL | 64.00 | **66.82** | its test row |
+| RSL-SQL | 65.78 | **63.56** | on no column: test 65.51, dev 63.56 |
+
+The second row is the one worth stopping on. A number that is merely stale is a maintenance debt; a
+number carrying a *name* that is not on the table is a citation to a system this file never read, and
+it survived four rounds of review because it sat in a picture rather than in a table. The lesson is
+the one this file keeps relearning in different clothes: a repair applied to prose does not propagate
+to a figure, and the figure is what a reader quotes. This one now also carries a price column whose
+two Text2Viz rows differ (¥0.0034 chat, ¥0.0184 reasoning) instead of repeating one rate for two
+tiers 5.4× apart.

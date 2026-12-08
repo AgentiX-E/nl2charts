@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AnswerEvidence, GraphDbPort, GraphSchema, ResultEnvelope } from '@agentix-e/nl2charts-spec';
+import type { AnswerEvidence, GraphDbPort, GraphSchema, OntologySchema, ResultEnvelope } from '@agentix-e/nl2charts-spec';
 import { createGraphAsk } from '../src/graph-ask.js';
 import { createGraphLlmGenerator } from '../src/graph-llm.js';
 import { EMPTY_BLIND_MESSAGE } from '../src/empty.js';
@@ -245,5 +245,67 @@ describe('the empty-result turn — a statement that returned nothing is not an 
     await ask.ask(QUESTION);
     const second = sink[1]?.request.messages ?? [];
     expect(second[2]?.content).toBe(EMPTY_BLIND_MESSAGE);
+  });
+});
+
+/** The answer to a yes/no question when the answer is "no", as both stores spell it. */
+const FALSE_CELL: ResultEnvelope = { form: 'rows', columns: ['present'], rows: [[false]] };
+const FALSE_FORM: ResultEnvelope = { form: 'boolean', columns: ['ask'], rows: [[false]] };
+const YES_NO = 'Did Nell Ardent act in Salt Road?';
+const PRESENCE = 'MATCH (a:Actor)-[:actedIn]->(f:Film) WHERE a.fullName = \'Nell Ardent\' AND f.title = \'Salt Road\' RETURN a.fullName';
+
+/** The ontology a SPARQL port carries, which a graph schema cannot stand in for. */
+const ONTO: OntologySchema = {
+  name: 'cinema',
+  classes: ['Actor'],
+  predicates: [{ name: 'http://ex/actedIn', numeric: false }],
+};
+
+/** A model that answers the yes/no question with `statement`, and declares a table either way. */
+function yesNoGenerator(sink: RecordedCall[] = [], statement: string = PRESENCE) {
+  return createGraphLlmGenerator({
+    provider: recordProvider(createReplayProvider([{ match: YES_NO, response: reply(statement) }]), sink),
+  });
+}
+
+describe('the turn, on the one shape whose correct answer is a refusal to list anything', () => {
+  // The two cases below are why `classifyEnvelope` orders `boolean-form` and `boolean-cell` before
+  // `empty-rows`: a "no" is a row that carries `false`, and a turn that asked for the statement to be
+  // written again would be answering a question that had already been answered. The classifier's
+  // order is the mechanism and these two tests are the measurement of it.
+
+  it('does not spend a second call when the answer is a `false` cell', async () => {
+    const sink: RecordedCall[] = [];
+    const ask = createGraphAsk({
+      ports: [port(() => FALSE_CELL)],
+      delegate: yesNoGenerator(sink),
+      emptyRetry: 'diagnosed',
+    });
+    const answer = await ask.ask(YES_NO);
+    expect(answer.status).toBe('OK');
+    // The kind is the result's, not the plan's: the model declared a table and answered a boolean.
+    expect(answer.status === 'OK' ? answer.kind : '').toBe('BOOLEAN');
+    expect(sink).toHaveLength(1);
+    expect(answer.evidence.retry).toBeUndefined();
+  });
+
+  it('does not spend a second call when the engine reports the boolean form', async () => {
+    // SPARQL's `ASK`, which no Cypher arm can produce and which every SPARQL arm can.
+    const sink: RecordedCall[] = [];
+    const ask = createGraphAsk({
+      ports: [
+        {
+          name: 'ontology',
+          schema: ONTO,
+          sparql: async () => FALSE_FORM,
+        },
+      ],
+      delegate: yesNoGenerator(sink, 'ASK { ?a a :Actor }'),
+      emptyRetry: 'diagnosed',
+    });
+    const answer = await ask.ask(YES_NO);
+    expect(answer.status).toBe('OK');
+    expect(sink).toHaveLength(1);
+    expect(answer.evidence.retry).toBeUndefined();
   });
 });
