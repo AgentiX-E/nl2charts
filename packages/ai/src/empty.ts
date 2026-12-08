@@ -23,7 +23,8 @@ export function buildEmptyResultFeedback(statement: string): string {
       'A statement that returns nothing does not answer the question. The usual causes:',
       "- a literal is not spelled the way the database stores it; compare it against the values the question names;",
       '- a join removed every row because its keys do not compare, or its direction is reversed;',
-      '- a condition is stricter than the question asked: an exclusive bound where it said "over", or a filter it never mentions.',
+      '- a condition is stricter than the question asked: an exclusive bound where it said "over", or a filter it never mentions;',
+      '- a group is finer than the question asks: grouping by an entity that sits between the one the question asks about and the thing it counts makes that count per intermediate row, so a threshold on it can never pass where the question means the total.',
       'Write the statement again so that it answers the question, not merely so that it runs.',
     ].join('\n'),
     // The same ceiling the repair turns live under (`MAX_FEEDBACK` in diagnose.ts). Two
@@ -163,8 +164,17 @@ export function emptyRetryMessages(
   ];
 }
 
-/** The ceiling the repair turns already live under, mirrored so both are capped. */
-const FEEDBACK_LIMIT = 900;
+/**
+ * The ceiling the repair turns already live under, mirrored so both are capped.
+ *
+ * Raised from 900 when the empty-result turn gained a fourth cause. The cap exists to bound what a
+ * turn costs (about 50 tokens per hundred characters), not to decide which causes are worth naming:
+ * at 900 the four-cause text plus a statement at its own 300-character clip came to 1094 and `clip`
+ * would have cut the closing instruction, which is the one line that says what to do. Measured, not
+ * estimated: `buildEmptyResultFeedback` with a 300-character statement is 1094 characters, and the
+ * next longest thing any caller passes is a 300-character statement as well.
+ */
+const FEEDBACK_LIMIT = 1100;
 
 function clip(text: string, limit: number): string {
   return text.length <= limit ? text : `${text.slice(0, limit - 1)}…`;

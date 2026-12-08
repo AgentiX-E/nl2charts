@@ -1409,9 +1409,16 @@ const ask = createGraphAsk({
 ```
 
 The turn is a conversation rather than a repair: the model sees its own reply, then the statement it
-wrote and the three causes that produce an empty result on a schema it has just read — a literal
+wrote and the four causes that produce an empty result on a schema it has just read — a literal
 spelled the way the question spells it and not the way the store does, a join whose keys do not
-compare, a condition stricter than the question asked.
+compare, a condition stricter than the question asked, and a group finer than the question asks.
+
+The fourth was added after the first reading of this arm, not before it. Three samples per arm on the
+cinema graph: `llm-retry` 18.00 [17, 19] and its blind control 18.00 [18, 18], against `llm-link`'s
+18.33 — a wash, and on the question the turn exists for, one recovery in three samples against none
+in three for the blind control. Two of the three rewrite turns wrote the same grouping back, which is
+the shape of a diagnosis that never named the cause it was looking at: the three listed causes are
+all about *filters*, and this query's defect is a grouping key.
 
 ```
 assistant: {"query": "MATCH (`d`:`Director`)-... WITH `d`, `f`, COUNT(DISTINCT `c`) ..."}

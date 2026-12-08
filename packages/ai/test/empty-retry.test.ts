@@ -48,8 +48,12 @@ describe('empty-result feedback', () => {
   });
 
   it('stays inside the feedback budget the repair turns use', () => {
+    // 1100 since round 310: the taxonomy gained a fourth cause (a group finer than the question
+    // asks), and at 900 the four-cause text plus a statement at its own 300-character clip came to
+    // 1094 — `clip` would have cut the closing instruction, which is the only line that says what
+    // to do. The cap bounds what a turn costs; it does not decide which causes are worth naming.
     const feedback = buildEmptyResultFeedback('SELECT 1');
-    expect(feedback.length).toBeLessThan(900);
+    expect(feedback.length).toBeLessThan(1100);
   });
 
   it('is deterministic, so two runs on one case see the same bytes', () => {
@@ -61,7 +65,11 @@ describe('empty-result feedback', () => {
     const feedback = buildEmptyResultFeedback(long);
     expect(feedback).toContain('…');
     expect(feedback).not.toContain('a_very_long_column_name, '.repeat(40).trim());
-    expect(feedback.length).toBeLessThan(900);
+    expect(feedback.length).toBeLessThan(1100);
+    // The taxonomy and the instruction survive the clip: the statement is what gets shortened, and a
+    // budget that ate the advice instead would be a budget that paid for a quotation.
+    expect(feedback.trimEnd().endsWith('not merely so that it runs.')).toBe(true);
+    expect(feedback).toMatch(/group is finer/);
   });
 
   it('says nothing about emptiness in the blind control', () => {

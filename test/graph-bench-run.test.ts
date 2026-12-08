@@ -330,6 +330,32 @@ describe('the prompt-option arms', () => {
     }
   });
 
+  it('answers for every arm in the table, so no arm is defined by falling through', () => {
+    // The matrix above pins the arms a reading is about. This one is total: every arm the runner
+    // parses has a row here, so adding an arm to the union without deciding its six levers fails
+    // the suite rather than inheriting whatever the last `===` happened to leave behind. It is also
+    // what keeps the function's branches honest — a predicate that is never false is a predicate
+    // nobody has read.
+    const table: Record<string, ReturnType<typeof armOptionsOf>> = {
+      rules: { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, emptyRetry: undefined },
+      'rules-llm': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, emptyRetry: undefined },
+      llm: { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, emptyRetry: undefined },
+      'llm-pruned': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, emptyRetry: undefined },
+      'llm-pattern': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, emptyRetry: undefined },
+      'llm-stated': { relationshipDirection: 'stored', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, emptyRetry: undefined },
+      'llm-columns': { relationshipDirection: 'unstated', projection: 'asked', repair: 'none', trimIdentifiers: false, linkValues: false, emptyRetry: undefined },
+      'llm-both': { relationshipDirection: 'stored', projection: 'asked', repair: 'none', trimIdentifiers: false, linkValues: false, emptyRetry: undefined },
+      'llm-repair': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: false, linkValues: false, emptyRetry: undefined },
+      'llm-trim': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: false, emptyRetry: undefined },
+      'llm-link': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, emptyRetry: undefined },
+      'llm-retry': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, emptyRetry: 'diagnosed' },
+      'llm-retry-blind': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, emptyRetry: 'blind' },
+    };
+    for (const [arm, expected] of Object.entries(table)) {
+      expect(armOptionsOf(arm as Parameters<typeof armOptionsOf>[0]), arm).toEqual(expected);
+    }
+  });
+
   it('reaches the provider with the sentence the arm names, and with nothing else changed', async () => {
     const prompts: string[] = [];
     const provider: LlmProvider = {
@@ -352,6 +378,42 @@ describe('the prompt-option arms', () => {
     // The schema block is byte-identical across arms: the sentence is an addition, not a rewrite.
     expect(stated[0]?.replace('Each relationship line', 'X')).not.toBe(plain[0]);
     expect(plain[0]).toContain('CREATE REL TABLE `postHasCreator`(FROM `Post` TO `Person`);');
+  });
+
+  it('fires the empty-result turn only on the arm that asked for it, and records it per case', async () => {
+    // The arm is the wiring: `llm-retry` must reach the ask layer with the option, or the reading
+    // would be `llm-link` under a second name. The provider answers the first turn with a statement
+    // that cannot match and the second with one that always returns a row, so "fired" and
+    // "recovered" are facts about this script rather than about a recording.
+    const EMPTY_QUERY = 'MATCH (n:`Tag`) WHERE n.`name` = \'no such tag\' RETURN n.`name`';
+    const GOOD_QUERY = 'MATCH (n:`Tag`) RETURN count(n) AS c';
+    function providerOf(): { provider: LlmProvider; calls: string[] } {
+      const calls: string[] = [];
+      return {
+        calls,
+        provider: {
+          id: 'scripted',
+          model: 'scripted',
+          async complete(request) {
+            const transcript = request.messages.map((message) => message.content).join('\n');
+            const second = transcript.includes('returned no rows');
+            calls.push(second ? 'retry' : 'first');
+            return { model: 'scripted', text: JSON.stringify({ query: second ? GOOD_QUERY : EMPTY_QUERY, kind: 'SCALAR' }) };
+          },
+        },
+      };
+    }
+    const retried = providerOf();
+    const arm = await runArm('llm-retry', { provider: retried.provider, model: 'scripted' });
+    // Twenty questions, twenty first turns, and one second turn each: the first query returns nothing
+    // on every case, which is the only trigger this mechanism has.
+    expect(retried.calls.filter((call) => call === 'first')).toHaveLength(20);
+    expect(retried.calls.filter((call) => call === 'retry')).toHaveLength(20);
+    expect(arm.cases.every((item) => item.retry?.fired === true && item.retry.recovered === true)).toBe(true);
+    const plain = providerOf();
+    const linked = await runArm('llm-link', { provider: plain.provider, model: 'scripted' });
+    expect(plain.calls.filter((call) => call === 'retry')).toHaveLength(0);
+    expect(linked.cases.every((item) => item.retry === undefined)).toBe(true);
   });
 
   it('refuses a stored-direction arm on the suite that has no relationship table', () => {

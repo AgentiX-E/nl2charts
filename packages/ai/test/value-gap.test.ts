@@ -84,7 +84,7 @@ describe('the turn that quotes what the database holds', () => {
     const huge = 'z'.repeat(4000);
     const feedback = buildValueGapFeedback(STATEMENT, [{ literal: 'q', column: 'cards.name', kind: 'partial', values: [huge] }]);
     expect(feedback).toContain('…');
-    expect(feedback.length).toBeLessThan(900);
+    expect(feedback.length).toBeLessThan(1100);
   });
 
   it('stays inside the feedback budget at its worst case', () => {
@@ -95,7 +95,7 @@ describe('the turn that quotes what the database holds', () => {
       values: Array.from({ length: VALUE_GAP_VALUES }, (_none, value) => `${value}${'v'.repeat(200)}`),
     }));
     const feedback = buildValueGapFeedback(`SELECT ${'column, '.repeat(200)}1 FROM cards`, gaps);
-    expect(feedback.length).toBeLessThanOrEqual(900);
+    expect(feedback.length).toBeLessThanOrEqual(1100);
   });
 
   it('is deterministic, so two runs on one case see the same bytes', () => {

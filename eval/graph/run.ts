@@ -138,6 +138,15 @@ export interface CaseReading {
   readonly kind?: string;
   readonly errorCode?: string;
   readonly error?: string;
+  /**
+   * Whether the empty-result turn fired for this case, and whether it produced an answer.
+   *
+   * Recorded on the case rather than only in the aggregate because the mechanism fires on a
+   * *subset*: an arm's mean includes twenty questions, and the turn's effect is a statement about
+   * the two or three that returned nothing. Without this column a reader has to infer the subset
+   * from the token count, which is what the first reading of this arm had to do.
+   */
+  readonly retry?: { readonly fired: boolean; readonly recovered: boolean };
   readonly promptTokens?: number;
   readonly completionTokens?: number;
 }
@@ -469,6 +478,7 @@ export async function runArm(
           ...(answer.kind === undefined ? {} : { kind: answer.kind }),
           errorCode: answer.errorCode,
           error: answer.text,
+          retry: answer.evidence.retry,
           ...(usage?.promptTokens === undefined ? {} : { promptTokens: usage.promptTokens }),
           ...(usage?.completionTokens === undefined ? {} : { completionTokens: usage.completionTokens }),
         });
@@ -492,6 +502,7 @@ export async function runArm(
         predictedRows: predicted.rows.length,
         query: answer.query,
         kind: answer.kind,
+        retry: answer.evidence.retry,
         ...(usage?.promptTokens === undefined ? {} : { promptTokens: usage.promptTokens }),
         ...(usage?.completionTokens === undefined ? {} : { completionTokens: usage.completionTokens }),
       });
