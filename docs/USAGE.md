@@ -1335,6 +1335,21 @@ const delegate = createGraphLlmGenerator({
 });
 ```
 
+A deployment usually wants the reader form rather than the value: reading every text column is a
+scan whose cost depends on the store, and a generator that read it per question would make a
+thousand questions a thousand scans of the same tables.
+
+```ts
+const delegate = createGraphLlmGenerator({
+  provider,
+  valueOwners: () => valueOwnersOf(engine, schema),   // read once, on the first plan
+});
+```
+
+The result is kept for the life of the generator, and so is a rejection: a store that could not be
+read is not going to be readable on the next question, and retrying would turn one failure into
+twenty.
+
 The rewrite moves both halves of the constraint — the label and the column — and only when three
 things hold: the column the statement named was read **whole** (`valueOwnersOf` marks a column whose
 scan hit `limit` as capped, and any capped column refuses the whole index, since "exactly one column

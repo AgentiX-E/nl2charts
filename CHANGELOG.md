@@ -39,6 +39,11 @@ only when three things hold:
 skipping numeric columns because a number names no entity. The contract (`ValueOwners`,
 `ValueOwner`, `columnKey`) lives in `spec`, because `node` writes the key and `ai` reads it.
 
+`GraphLlmOptions.valueOwners` also takes a reader (`() => Promise<ValueOwners>`), which is the form
+a deployment wants: the scan's cost depends on the store, so the caller says how and the generator
+decides when. One scan per generator, and a rejection is kept rather than retried — a store that
+could not be read will not be readable on the next question.
+
 **Measured before spending anything.** `eval/graph/replay.ts` replays a rewrite over the statements
 a paid run already produced and re-executes both versions against the same gold — no model calls. On
 the cinema `llm-trim` artifact it reads **48/60 → 51/60 (+3/-0)**, rewriting three statements (one

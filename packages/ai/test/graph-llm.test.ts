@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
-import type { GraphSchema, OntologySchema } from '@agentix-e/nl2charts-spec';
+import type { GraphSchema, OntologySchema, ValueOwners } from '@agentix-e/nl2charts-spec';
 import { createReplayProvider } from '../src/replay.js';
 import {
   createGraphLlmGenerator,
@@ -638,5 +638,84 @@ describe('createGraphLlmGenerator — a provider, measured', () => {
     const delegated = await generator.plan('sparql', 'population', ONTO);
     expect(delegated.plan.dialect).toBe('sparql');
     expect(delegated.plan.query).toContain('<http://ex/population>');
+  });
+});
+
+describe('value linking — the third rewrite, and the switch that turns it on', () => {
+  const CINEMA: GraphSchema = {
+    name: 'cinema',
+    labels: ['Film', 'Director', 'Country', 'Actor'],
+    relationshipTypes: ['bornIn', 'filmedIn'],
+    properties: [
+      { name: 'code', numeric: true },
+      { name: 'fullName', numeric: false, labels: ['Director'] },
+      { name: 'stageName', numeric: false, labels: ['Actor'] },
+      { name: 'title', numeric: false, labels: ['Film'] },
+      { name: 'name', numeric: false, labels: ['Country'] },
+    ],
+    relationshipEnds: [
+      { type: 'bornIn', from: 'Actor', to: 'Country' },
+      { type: 'bornIn', from: 'Director', to: 'Country' },
+      { type: 'filmedIn', from: 'Film', to: 'Country' },
+    ],
+  };
+  const WRONG = '{"query":"MATCH (a:Actor)-[:bornIn]->(c:Country), (f:Film)-[:filmedIn]->(c) WHERE a.stageName = \'Mira Kestrel\' RETURN f.title","kind":"TABLE"}';
+  const QUESTION = 'Which films were filmed in the country where Mira Kestrel was born?';
+  const OWNERS: ValueOwners = { at: new Map([['Mira Kestrel', [{ label: 'Director', property: 'fullName' }]]]), capped: new Set() };
+
+  it('moves the constant to the label the index holds it in, and says which', async () => {
+    const generator = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'Mira Kestrel', response: WRONG }]),
+      valueOwners: OWNERS,
+    });
+    const delegated = await generator.plan('cypher', QUESTION, CINEMA);
+    expect(delegated.plan.query).toBe(
+      "MATCH (a:Director)-[:bornIn]->(c:Country), (f:Film)-[:filmedIn]->(c) WHERE a.fullName = 'Mira Kestrel' RETURN f.title",
+    );
+    expect(delegated.linked).toEqual(['Mira Kestrel Actor.stageName to Director.fullName']);
+  });
+
+  it('reads the index once however many questions are planned, when it is given a reader', async () => {
+    // The form a deployment wants: reading every text column is a scan whose cost depends on the
+    // store, so the caller says how and the generator decides when. One scan, then memory — a
+    // generator that called the reader per question would make a thousand questions a thousand
+    // scans of the same table.
+    let reads = 0;
+    const generator = createGraphLlmGenerator({
+      provider: createReplayProvider([
+        { match: 'Mira Kestrel', response: WRONG },
+        { match: 'Mira Kestrel', response: WRONG },
+      ]),
+      valueOwners: async () => {
+        reads += 1;
+        return OWNERS;
+      },
+    });
+    await generator.plan('cypher', QUESTION, CINEMA);
+    await generator.plan('cypher', QUESTION, CINEMA);
+    expect(reads).toBe(1);
+  });
+
+  it('leaves the statement alone when no index is offered', async () => {
+    // The switch is presence. Without one the arm is `llm-trim`, which is the reading the paired
+    // arms are compared against — a product default cannot silently become an ablation's opposite.
+    const generator = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'Mira Kestrel', response: WRONG }]),
+    });
+    const delegated = await generator.plan('cypher', QUESTION, CINEMA);
+    expect(delegated.plan.query).toContain('(a:Actor)');
+    expect(delegated.linked).toBeUndefined();
+  });
+
+  it('propagates a reader that cannot read, rather than answering as if the store said nothing', async () => {
+    // A failed scan and an empty index would look the same downstream — both produce a statement
+    // with no rewrite — and only one of them is a fact about the data. The error travels.
+    const generator = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'Mira Kestrel', response: WRONG }]),
+      valueOwners: async () => {
+        throw new Error('the store is unreachable');
+      },
+    });
+    await expect(generator.plan('cypher', QUESTION, CINEMA)).rejects.toThrow(/unreachable/);
   });
 });

@@ -168,8 +168,13 @@ export interface GraphLlmOptions {
    * with the index are all silent — an index passed with the repair off, or a flag on with no
    * index, both report "nothing to relink" and look like a measured negative. Presence is the
    * switch, and `node`'s `valueOwnersOf` is what builds it from the same store the query runs on.
+   *
+   * It may also be a reader rather than a value, and that is the form a deployment wants: reading
+   * every text column is a scan whose cost depends on the store, so a caller that can build one
+   * says how and lets the generator decide when. The result is kept for the life of the generator,
+   * so a thousand questions cost one scan — the first call pays, and the rest read the same map.
    */
-  readonly valueOwners?: ValueOwners;
+  readonly valueOwners?: ValueOwners | (() => Promise<ValueOwners>);
 }
 
 /** A plan and what it cost, kept together so a caller cannot report one without the other. */
@@ -182,6 +187,8 @@ export interface DelegatedPlan {
   readonly repaired?: readonly string[];
   /** The identifier columns the projection dropped, when one ran. Absent means none were dropped. */
   readonly trimmed?: readonly string[];
+  /** The constants the store moved to another label, when it moved any. Absent means none. */
+  readonly linked?: readonly string[];
 }
 
 export interface GraphLlmGenerator {
@@ -513,6 +520,16 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
   const repairArrows = (options.repair ?? 'arrows') === 'arrows';
   const trimIdentifiers = options.trimIdentifiers ?? true;
   const valueOwners = options.valueOwners;
+  // One scan per generator, not one per question: `??=` keeps the first promise, so a caller that
+  // passed a reader pays for it once and every later plan reads the same index. A rejection is
+  // kept too, deliberately — a store that could not be read is not going to be readable on the
+  // next question, and retrying it would turn one failure into twenty.
+  let valueOwnersPromise: Promise<ValueOwners> | undefined;
+  const ownersFor = async (): Promise<ValueOwners | undefined> => {
+    if (valueOwners === undefined) return undefined;
+    valueOwnersPromise ??= Promise.resolve(typeof valueOwners === 'function' ? valueOwners() : valueOwners);
+    return valueOwnersPromise;
+  };
   return {
     async plan(dialect, question, schema): Promise<DelegatedPlan> {
       // Before the empty check, because this one is a misconfiguration rather than a question: a
@@ -568,9 +585,10 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
       // the only rewrite that reads the store rather than the schema and it should judge the
       // statement that will actually run. Its own checks (the column the new label must have, the
       // relationship the variable must be declared in) are about that final text too.
+      const owners = await ownersFor();
       const linked =
-        valueOwners !== undefined && dialect === 'cypher' && 'labels' in schema
-          ? relinkCypherLiterals(trimmed?.query ?? repair?.query ?? parsed.query, schema, valueOwners)
+        owners !== undefined && dialect === 'cypher' && 'labels' in schema
+          ? relinkCypherLiterals(trimmed?.query ?? repair?.query ?? parsed.query, schema, owners)
           : undefined;
       const query = linked?.query ?? trimmed?.query ?? repair?.query ?? parsed.query;
       const plan: GraphPlan =
