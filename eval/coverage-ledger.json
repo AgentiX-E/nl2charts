@@ -718,6 +718,12 @@
       "functions": 100,
       "branches": 95.55
     },
+    "eval/graph/entry.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/ex.ts": {
       "lines": 100,
       "statements": 100,
@@ -725,10 +731,10 @@
       "branches": 97.75
     },
     "eval/graph/fidelity.ts": {
-      "lines": 96.19,
-      "statements": 96.19,
+      "lines": 100,
+      "statements": 100,
       "functions": 100,
-      "branches": 95.91
+      "branches": 97.82
     },
     "eval/graph/fixture-cinema.ts": {
       "lines": 100,

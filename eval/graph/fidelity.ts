@@ -17,9 +17,8 @@
  * benchmark at all.
  */
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { rowsAgree } from './ex.js';
+import { runIfEntry } from './entry.js';
 import type { CypherBenchCase } from './cypherbench.js';
 
 /** The shape the pipeline's engine returns, and the only thing this module needs from it. */
@@ -166,13 +165,4 @@ export async function main(argv: readonly string[], log: (line: string) => void 
   }
 }
 
-/** True when this module is the program, rather than a module a test imported. */
-export function isEntry(argv1: string | undefined, moduleUrl: string): boolean {
-  return argv1 !== undefined && moduleUrl === pathToFileURL(resolve(argv1)).href;
-}
-
-if (isEntry(process.argv[1], import.meta.url)) {
-  void main(process.argv.slice(2)).then((code) => {
-    process.exitCode = code;
-  });
-}
+runIfEntry(process.argv[1], import.meta.url, () => main(process.argv.slice(2)));

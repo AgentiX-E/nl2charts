@@ -16,6 +16,7 @@ import { parseCypherBench } from './cypherbench.js';
 import { REAL_GRAPHS } from './real.js';
 import { mergeShards } from './shard.js';
 import type { ShardReading } from './shard.js';
+import { runIfEntry } from './entry.js';
 
 export interface MergeArgs {
   readonly shards: string;
@@ -59,3 +60,5 @@ export function main(argv: readonly string[], deps: MergeDeps = {}): number {
   if (args.out !== undefined) writeFileSync(args.out, `${JSON.stringify(pooled, null, 2)}\n`);
   return 0;
 }
+
+runIfEntry(process.argv[1], import.meta.url, () => main(process.argv.slice(2)));

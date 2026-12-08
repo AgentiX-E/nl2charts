@@ -140,12 +140,15 @@ jobs:
             --schema /tmp/cb/${{ matrix.graph }}_schema.json \
             --out eval/out/real-${{ matrix.graph }}.json
 
+      # `error`, not `warn`: a job that measured nothing and uploaded nothing must not pass. The
+      # first dispatch of this workflow did exactly that — the runner exported `main` and never
+      # called it, so every step was green and there was no artifact.
       - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: graph-real-${{ matrix.graph }}
           path: eval/out/real-${{ matrix.graph }}.json
-          if-no-files-found: warn
+          if-no-files-found: error
 
       - name: Stop Neo4j
         if: always()
@@ -188,4 +191,4 @@ jobs:
         with:
           name: graph-real-pooled
           path: eval/out/pooled.json
-          if-no-files-found: warn
+          if-no-files-found: error

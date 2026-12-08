@@ -180,7 +180,7 @@ describe('measureFidelity — a thrown value that is not an Error', () => {
 
 describe('isEntry', () => {
   it('is true only when the module is the program, so a test import never runs the CLI', async () => {
-    const { isEntry } = await import('../eval/graph/fidelity.js');
+    const { isEntry } = await import('../eval/graph/entry.js');
     expect(isEntry(undefined, 'file:///anything')).toBe(false);
     expect(isEntry('/tmp/a.ts', 'file:///tmp/a.ts')).toBe(true);
     expect(isEntry('/tmp/a.ts', 'file:///tmp/b.ts')).toBe(false);

@@ -21,6 +21,7 @@
 import { readFileSync } from 'node:fs';
 import { quoteCypherIdentifier } from '@agentix-e/nl2charts-spec';
 import type { SimpleKg } from './cypherbench.js';
+import { runIfEntry } from './entry.js';
 
 /** One statement and the rows it applies. `rows` is a parameter, never interpolated. */
 export interface LoadStatement {
@@ -213,3 +214,5 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv = pro
   log(`${receipt.nodes} nodes, ${receipt.edges} edges, ${receipt.constraints} constraints in ${receipt.batches} batches`);
   return 0;
 }
+
+runIfEntry(process.argv[1], import.meta.url, () => main(process.argv.slice(2)));

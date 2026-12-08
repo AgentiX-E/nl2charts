@@ -47,6 +47,7 @@ import { graphSchemaOfBench, parseCypherBenchSchema } from './schema.js';
 import { armOptionsOf, providerOf } from './run.js';
 import type { GraphBenchArm } from './run.js';
 import type { ShardCase } from './shard.js';
+import { runIfEntry } from './entry.js';
 
 /** The released graphs, as the dispatch names them. */
 export const REAL_GRAPHS: readonly CypherBenchGraph[] = [
@@ -378,3 +379,5 @@ export async function main(
   console.log(`${args.graph}: ${reading.passes}/${reading.cases.length} = ${(reading.ex * 100).toFixed(2)}% EX (arm ${reading.arm}, ${reading.samples} samples)`);
   return 0;
 }
+
+runIfEntry(process.argv[1], import.meta.url, () => main(process.argv.slice(2)));
