@@ -19,6 +19,7 @@
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import { RESULT_KINDS, quoteCypherIdentifier } from '@agentix-e/nl2charts-spec';
 import type { GraphPlan, GraphSchema, OntologySchema, RelationshipEnd, ResultKind } from '@agentix-e/nl2charts-spec';
+import { emptyTurnMessages } from './empty.js';
 import { pruneSchema } from './graph-prune.js';
 import { repairCypherArrows } from './graph-repair.js';
 import { trimUnaskedColumns } from './graph-columns.js';
@@ -183,6 +184,16 @@ export interface DelegatedPlan {
   /** Absent when the endpoint did not report usage — which is not the same fact as zero. */
   readonly usage?: LlmUsage;
   readonly prompt: string;
+  /**
+   * What the model wrote, so a later turn can show it back to the model.
+   *
+   * The empty-result turn is a conversation, and this is the assistant half of it. Not recorded on
+   * an answer: it is the model's words, and the statement it carries is already there. Optional
+   * because a turn needs it and nothing else does: an implementation that cannot say what it wrote
+   * simply has no empty-result turn, which is a smaller failure than an assistant message invented
+   * from the statement.
+   */
+  readonly reply?: string;
   /** What the rewrite changed, when one ran. Absent means the plan is the model's own. */
   readonly repaired?: readonly string[];
   /** The identifier columns the projection dropped, when one ran. Absent means none were dropped. */
@@ -192,7 +203,18 @@ export interface DelegatedPlan {
 }
 
 export interface GraphLlmGenerator {
-  plan(dialect: DelegatedDialect, question: string, schema: GraphSchema | OntologySchema): Promise<DelegatedPlan>;
+  /**
+   * One plan, or the reasons there is none.
+   *
+   * `followUp` is the second turn: the first reply plus the fact that its statement returned no
+   * rows. Omitted is the ordinary case — one question, one call.
+   */
+  plan(
+    dialect: DelegatedDialect,
+    question: string,
+    schema: GraphSchema | OntologySchema,
+    followUp?: DelegatedFollowUp,
+  ): Promise<DelegatedPlan>;
 }
 
 /** Cypher statements that write. Matched after string literals are blanked, so a value may say `create`. */
@@ -443,6 +465,29 @@ export function schemaDdl(
   return lines.join('\n');
 }
 
+/**
+ * A second turn on the same question: the reply the first turn produced, and the fact that the
+ * statement it carried ran and returned nothing.
+ *
+ * The generator does not decide what to say. It is handed a `mode` and builds the message with
+ * `emptyRetryMessages`, the module the SQL pipeline uses, so the two dialects are diagnosed by one
+ * text rather than two that drift. `previous` is the assistant turn verbatim: a model shown its own
+ * reply reads the exchange as a conversation, which is what makes "write it again" a different
+ * request from "write it".
+ *
+ * Why the turn is not a repair: the statement it replaces was accepted by every gate — it is
+ * one statement, read-only, and it named only real tables. It ran. What is wrong with it is
+ * something only its result says, and the result is the one fact the first turn did not have.
+ */
+export interface DelegatedFollowUp {
+  /** The reply the first turn produced, in full. Becomes the assistant turn. */
+  readonly previous: string;
+  /** The statement that ran and returned no rows. */
+  readonly statement: string;
+  /** `diagnosed` names the causes; `blind` says only "write it again" and is the control. */
+  readonly mode: 'diagnosed' | 'blind';
+}
+
 /** The instruction block. Short on purpose: a longer prompt is a tax on every refused question. */
 /** Everything the instruction block varies on. An object, because four positional booleans read as noise. */
 interface InstructionOptions {
@@ -479,6 +524,21 @@ function instruction(
       ? 'Use only names from the schema and quote every identifier with backticks. No writes. No comments.'
       : 'Use only predicates from the ontology, in angle brackets, and write a class with `a`. When the question names a thing, use the entity whose label matches it, as the IRI given. No updates.';
   return `${header}${shape}${stored}${columns}\n${rules}\n${json}`;
+}
+
+/**
+ * The whole prompt for one question, assembled in one place.
+ *
+ * One caller, and it stays one: a second copy of this concatenation would be a second place for
+ * "the schema precedes the question" to be true or false.
+ */
+function graphPrompt(
+  dialect: DelegatedDialect,
+  question: string,
+  schema: GraphSchema | OntologySchema,
+  options: InstructionOptions,
+): string {
+  return `${instruction(dialect, schema, options)}\nQuestion: ${question}`;
 }
 
 /**
@@ -531,7 +591,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
     return valueOwnersPromise;
   };
   return {
-    async plan(dialect, question, schema): Promise<DelegatedPlan> {
+    async plan(dialect, question, schema, followUp): Promise<DelegatedPlan> {
       // Before the empty check, because this one is a misconfiguration rather than a question: a
       // sentence about relationship tables in a prompt for a triple store would be false, and the
       // prompt's rule is that every sentence in it is true or absent.
@@ -548,15 +608,32 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
       // what a model was told, and a caller who narrows it cannot narrow what the store holds —
       // the binder is still the gate that decides whether the query names something real.
       const shown = prune ? pruneSchema(schema, question) : schema;
-      const prompt = `${instruction(dialect, shown, { withSchema, relationshipForm, relationshipDirection, projection })}\nQuestion: ${question}`;
+      const prompt = graphPrompt(dialect, question, shown, {
+        withSchema,
+        relationshipForm,
+        relationshipDirection,
+        projection,
+      });
       let response;
       try {
         response = await options.provider.complete({
-          messages: [{ role: 'user', content: prompt }],
+          // The second turn is the same conversation continued: the model's own reply, then the one
+          // fact the first turn could not have. `emptyRetryMessages` is the SQL pipeline's message,
+          // shared on purpose — one diagnosis for both dialects, and a `blind` mode that is the
+          // control for it.
+          messages:
+            followUp === undefined
+              ? [{ role: 'user', content: prompt }]
+              : [
+                  { role: 'user', content: prompt },
+                  ...emptyTurnMessages(followUp.mode, followUp.statement, followUp.previous),
+                ],
           temperature: options.temperature ?? 0,
           maxTokens: options.maxTokens ?? 512,
           json: true,
-          purpose: 'plan',
+          // A second turn is a different thing to price: an arm that buys one on every empty result
+          // has to be able to say what those calls cost, which one label would hide.
+          purpose: followUp === undefined ? 'plan' : 'retry',
         });
       } catch (error) {
         throw toNl2ChartsError('NL2C_E_LLM_UNAVAILABLE', 'the delegated generator could not reach its provider', error, {
@@ -599,6 +676,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         plan,
         usage: response.usage,
         prompt,
+        reply: response.text,
         ...(repair === undefined ? {} : { repaired: repair.flipped }),
         ...(trimmed === undefined ? {} : { trimmed: trimmed.dropped }),
         ...(linked === undefined ? {} : { linked: linked.relinked }),

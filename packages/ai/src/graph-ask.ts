@@ -153,6 +153,25 @@ export interface GraphAskOptions {
   readonly delegate?: GraphLlmGenerator;
   /** `llm-first` (default) or `rules-first`. Without a delegate the two are the same. */
   readonly strategy?: 'llm-first' | 'rules-first';
+  /**
+   * Whether a statement that ran and returned no rows is given one more turn.
+   *
+   * `diagnosed` shows the model its own statement and names the three causes that produce an empty
+   * result on a schema it has just read; `blind` says only "write it again", so a pair of readings
+   * that differ in this option separates what the diagnosis bought from a second roll of the dice.
+   *
+   * Off by default, and the default will move only if an arm moves it — the same rule every other
+   * lever in this capability followed. What makes it safe to measure is that it cannot fire on a
+   * correct answer: the statement it replaces returned no rows, which the classifier had already
+   * called a refusal, so the turn can only improve on one. What it costs is one call on the
+   * questions that were already wrong, which is a price a reading can state exactly.
+   *
+   * It needs a statement a model wrote. Under `rules-first` a rule-placed question has no reply to
+   * show back, so no turn is taken — not because the option is ignored, but because its content is
+   * "here is the query you wrote", and there is no one to show it to. A deployment that wants the
+   * turn on every question is a deployment running `llm-first`.
+   */
+  readonly emptyRetry?: 'diagnosed' | 'blind';
 }
 
 export interface GraphAskRequest {
@@ -238,6 +257,13 @@ function dialectOf(port: GraphDbPort | OntologyDbPort): 'cypher' | 'sparql' {
 interface ChosenPlan {
   readonly plan: GraphPlan;
   readonly generation: NonNullable<AnswerEvidence['generation']>;
+  /**
+   * What the model wrote, when a model wrote it.
+   *
+   * The empty-result turn is a conversation, and this is its assistant half. Absent for a rule plan,
+   * which is what makes "no model saw this question" a fact the retry can check rather than assume.
+   */
+  readonly reply?: string;
 }
 
 /**
@@ -277,6 +303,7 @@ async function choosePlan(
           ? {}
           : { promptTokens: result.usage.promptTokens, completionTokens: result.usage.completionTokens }),
       },
+      reply: result.reply,
     };
   };
   if (delegate !== undefined && strategy === 'llm-first') return delegated();
@@ -331,80 +358,172 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
           messageOf(error),
         );
       }
-      const plan = chosenPlan.plan;
+      /**
+       * Run one chosen plan and turn what came back into an answer.
+       *
+       * A closure rather than a loop because the empty-result turn is the same work one layer
+       * deeper: the second statement is executed, classified, capped and rendered by exactly this
+       * code, and a copy of it for the retry would be a second place for "an empty result is a
+       * refusal" to be true or false.
+       */
+      const runTurn = async (chosenPlan: ChosenPlan, retried: boolean): Promise<GraphAnswer> => {
+        const plan = chosenPlan.plan;
+        // A failure on the second turn is still a turn that was spent: the refusal says `fired`
+        // without `recovered`, which is what lets a reading price the mechanism on the cases it
+        // did not save.
+        const provenance = retried ? { retry: { fired: true as const, recovered: false as const } } : {};
+        let envelope: ResultEnvelope;
+        try {
+          envelope = await (typeof (chosen as GraphDbPort).cypher === 'function'
+            ? (chosen as GraphDbPort).cypher(plan.query)
+            : (chosen as OntologyDbPort).sparql(plan.query));
+        } catch (error) {
+          // The reader must be able to tell "the engine timed out" from "the question is out of
+          // scope": the engine's own code is carried through when it has one.
+          return refuse(
+            question,
+            backend,
+            isNl2ChartsError(error) ? error.code : 'NL2C_E_ENGINE_FAILED',
+            messageOf(error),
+            { query: plan.query, evidence: { generation: chosenPlan.generation, ...provenance } },
+          );
+        }
 
-      let envelope: ResultEnvelope;
-      try {
-        envelope = await (typeof (chosen as GraphDbPort).cypher === 'function'
-          ? (chosen as GraphDbPort).cypher(plan.query)
-          : (chosen as OntologyDbPort).sparql(plan.query));
-      } catch (error) {
-        // The reader must be able to tell "the engine timed out" from "the question is out of
-        // scope": the engine's own code is carried through when it has one.
-        return refuse(
+        const malformed = envelopeProblems(envelope);
+        if (malformed.length > 0) {
+          return refuse(
+            question,
+            backend,
+            'NL2C_E_CONTRACT_VIOLATION',
+            `the ${backend} port returned no usable envelope: ${malformed.join(', ')}`,
+            { query: plan.query, evidence: { generation: chosenPlan.generation, ...provenance } },
+          );
+        }
+
+        // Classify what came back, before the row cap: a cap that fired first would turn a
+        // truncated table into a series and a truncated series into a chart of the cap.
+        const observed = classifyEnvelope(envelope);
+        const capped = envelope.rows.length > maxRows ? { ...envelope, rows: envelope.rows.slice(0, maxRows) } : envelope;
+        const text = renderText(observed.kind, capped);
+        const evidence: AnswerEvidence = {
           question,
           backend,
-          isNl2ChartsError(error) ? error.code : 'NL2C_E_ENGINE_FAILED',
-          messageOf(error),
-          { query: plan.query, evidence: { generation: chosenPlan.generation } },
-        );
-      }
-
-      const malformed = envelopeProblems(envelope);
-      if (malformed.length > 0) {
-        return refuse(
-          question,
-          backend,
-          'NL2C_E_CONTRACT_VIOLATION',
-          `the ${backend} port returned no usable envelope: ${malformed.join(', ')}`,
-          { query: plan.query, evidence: { generation: chosenPlan.generation } },
-        );
-      }
-
-      // Classify what came back, before the row cap: a cap that fired first would turn a
-      // truncated table into a series and a truncated series into a chart of the cap.
-      const observed = classifyEnvelope(envelope);
-      const capped = envelope.rows.length > maxRows ? { ...envelope, rows: envelope.rows.slice(0, maxRows) } : envelope;
-      const text = renderText(observed.kind, capped);
-      const evidence: AnswerEvidence = {
-        question,
-        backend,
-        query: plan.query,
-        intent: plan.intent,
-        // The rule id *is* the intent in this generator; naming both keeps a reading of the
-        // evidence self-describing when a future generator separates them.
-        generatorRule: plan.intent,
-        classifyRule: observed.rule,
-        declaredKind: plan.expectedKind,
-        kindFromObservation: observed.kind,
-        rowCount: capped.rows.length,
-        truncated: capped.rows.length < envelope.rows.length,
-        generation: chosenPlan.generation,
-        ...(envelope.sidecar === undefined ? {} : { sidecar: envelope.sidecar }),
-      };
-
-      if (observed.kind === 'EMPTY') {
-        return refuse(question, backend, 'NL2C_E_EMPTY_RESULT', text, {
           query: plan.query,
-          kind: 'EMPTY',
-          evidence,
-        });
-      }
+          intent: plan.intent,
+          // The rule id *is* the intent in this generator; naming both keeps a reading of the
+          // evidence self-describing when a future generator separates them.
+          generatorRule: plan.intent,
+          classifyRule: observed.rule,
+          declaredKind: plan.expectedKind,
+          kindFromObservation: observed.kind,
+          rowCount: capped.rows.length,
+          truncated: capped.rows.length < envelope.rows.length,
+          generation: chosenPlan.generation,
+          ...(envelope.sidecar === undefined ? {} : { sidecar: envelope.sidecar }),
+        };
 
-      // The image is drawn only for an image kind and only when the host can draw it. The
-      // renderer sees the capped envelope, so what it draws is what the reader is told about.
-      const image = isImageKind(observed.kind) ? options.render?.render(observed.kind, capped) : undefined;
+        if (observed.kind === 'EMPTY') {
+          const first = refuse(question, backend, 'NL2C_E_EMPTY_RESULT', text, {
+            query: plan.query,
+            kind: 'EMPTY',
+            evidence,
+          });
+          // One turn, not two: a question that has already been re-asked has no third attempt behind
+          // it, and the refusal records that the turn was spent.
+          if (retried) return { ...first, evidence: { ...first.evidence, retry: { fired: true, recovered: false } } };
+          const second = await retryAfterEmpty({
+            chosenPlan,
+            first,
+            retry: options.emptyRetry,
+            delegate: options.delegate,
+            port: chosen,
+            runTurn,
+          });
+          return second ?? first;
+        }
 
-      return {
-        status: 'OK',
-        question,
-        backend,
-        query: plan.query,
-        kind: observed.kind,
-        text,
-        evidence,
-        ...(image === undefined ? {} : { image }),
+        // The image is drawn only for an image kind and only when the host can draw it. The
+        // renderer sees the capped envelope, so what it draws is what the reader is told about.
+        const image = isImageKind(observed.kind) ? options.render?.render(observed.kind, capped) : undefined;
+
+        return {
+          status: 'OK',
+          question,
+          backend,
+          query: plan.query,
+          kind: observed.kind,
+          text,
+          evidence: retried ? { ...evidence, retry: { fired: true, recovered: true } } : evidence,
+          ...(image === undefined ? {} : { image }),
+        };
       };
+
+      return runTurn(chosenPlan, false);
     },
   };
+}
+
+/**
+ * The turn after a statement ran and returned nothing, or `undefined` when there is none to take.
+ *
+ * Everything that could make this turn an invention is a condition stated here rather than left to
+ * chance: there must be an option asking for it, a model that wrote the first statement (a rule plan
+ * has no reply to show back), and more turns to spend. The replacement is adopted under the same
+ * rule the SQL pipeline states — a statement that runs is worth more than one that does not — and a
+ * second turn that also returns nothing is kept, because both are wrong and the later one was
+ * written with the extra fact.
+ */
+async function retryAfterEmpty(input: {
+  readonly chosenPlan: ChosenPlan;
+  readonly first: GraphAnswer;
+  readonly retry: 'diagnosed' | 'blind' | undefined;
+  readonly delegate: GraphLlmGenerator | undefined;
+  readonly port: GraphDbPort | OntologyDbPort;
+  readonly runTurn: (plan: ChosenPlan, retried: boolean) => Promise<GraphAnswer>;
+}): Promise<GraphAnswer | undefined> {
+  const { retry, delegate, chosenPlan, first } = input;
+  // One turn, not two: a second retry on a question that has already been re-asked is a third
+  // attempt with no reading behind it.
+  if (retry === undefined || delegate === undefined) return undefined;
+  const previous = chosenPlan.reply;
+  if (previous === undefined) return undefined;
+  const statement = chosenPlan.plan.query;
+  let next;
+  try {
+    next = await delegate.plan(dialectOf(input.port), statement, input.port.schema, {
+      previous,
+      statement,
+      mode: retry,
+    });
+  } catch {
+    // A second turn the endpoint could not serve leaves the first refusal standing. Swallowing this
+    // is not hiding a defect: the answer already says the question was not answered, and the
+    // endpoint's failure is not a fact about the question. It is still recorded as a turn that was
+    // attempted, because an arm that pays a call for nothing has to be able to see it.
+    return { ...first, evidence: { ...first.evidence, retry: { fired: true, recovered: false } } };
+  }
+  const second: ChosenPlan = {
+    plan: next.plan,
+    // Two calls were made for one answer, so the price is the sum. Reporting only the retry's
+    // tokens would make an arm that bought a second call look cheaper than one that did not.
+    generation: {
+      source: 'llm',
+      ...(chosenPlan.generation.promptTokens === undefined && next.usage?.promptTokens === undefined
+        ? {}
+        : {
+            promptTokens: (chosenPlan.generation.promptTokens ?? 0) + (next.usage?.promptTokens ?? 0),
+            completionTokens: (chosenPlan.generation.completionTokens ?? 0) + (next.usage?.completionTokens ?? 0),
+          }),
+    },
+    reply: next.reply,
+  };
+  const answer = await input.runTurn(second, true);
+  if (answer.status === 'OK') return answer;
+  // Two refusals, and which one to keep is not a matter of taste. Both statements are wrong on a
+  // corpus whose gold results are never empty, and the later one was written with the extra fact,
+  // so it is the one a reader can act on — but only when it is the *same* refusal. A statement that
+  // could not run, or a reply that could not be read, is worse than the one that ran, and the first
+  // refusal stands.
+  const later = answer.errorCode === 'NL2C_E_EMPTY_RESULT' ? answer : first;
+  return { ...later, evidence: { ...later.evidence, retry: { fired: true, recovered: false } } };
 }

@@ -1377,3 +1377,66 @@ The second row is as important as the first: the same rewrite, on a graph where 
 value linking is the last step and a replay over `llm` would be a pipeline this repository does not
 have. Replaying an `llm-link` artifact is a test of the rewrite's idempotence rather than a second
 measurement: a statement that has already been relinked finds its constant where it belongs.
+
+### 9.13 A statement that returned nothing is not an answer
+
+Every rewrite above edits the *statement*, reading the schema or the store. None of them can help
+with the one fact only the *result* carries: the statement ran, named real tables, and returned no
+rows. On the cinema graph one question did exactly that in six samples out of six —
+
+```
+Question: Which directors made films that were filmed in more than one country?
+Model:    MATCH (d:Director)-[:directed]->(f:Film)-[:filmedIn]->(c:Country)
+          WITH d, f, COUNT(DISTINCT c) AS countryCount WHERE countryCount > 1
+          RETURN DISTINCT d.fullName
+Result:   no rows
+```
+
+The grouping key `f` sits between the director and the counted country, so every group is one film
+and the filter can never pass. The question asks about a director's films taken together. Nothing in
+the schema says which of the two readings is meant; the empty result is the only evidence there is.
+
+The SQL pipeline has had a turn for that for a long time. The graph path refused and stopped, which
+made the graph capability a subset of the one it shares a message budget with. `emptyRetry` closes
+the gap:
+
+```ts
+const ask = createGraphAsk({
+  ports: [port],
+  delegate,
+  emptyRetry: 'diagnosed',   // the diagnosis, or 'blind' for the control
+});
+```
+
+The turn is a conversation rather than a repair: the model sees its own reply, then the statement it
+wrote and the three causes that produce an empty result on a schema it has just read — a literal
+spelled the way the question spells it and not the way the store does, a join whose keys do not
+compare, a condition stricter than the question asked.
+
+```
+assistant: {"query": "MATCH (`d`:`Director`)-... WITH `d`, `f`, COUNT(DISTINCT `c`) ..."}
+user:      That statement ran without error and returned no rows: ...
+```
+
+It is safe to have on by default in a way a prompt sentence is not, and the reason is structural: it
+can only fire on an answer the classifier had **already** refused (`NL2C_E_EMPTY_RESULT`). An answer
+that returned rows never reaches the turn, so it cannot turn a correct answer into a wrong one. What
+it costs is one call on the questions that were already wrong.
+
+What it does with a second failure is stated rather than left to taste:
+
+| second turn | kept | why |
+|---|---|---|
+| returns rows | the second statement | it answered; `recovered: true` on the evidence |
+| also returns nothing | the second statement | both are wrong, and the later one was written with the extra fact |
+| does not run | the first refusal | a statement that ran is a better refusal than one that does not |
+| never arrives | the first refusal | the endpoint's failure is not a fact about the question, but the call is recorded |
+
+A third attempt has no reading behind it, so there is no third attempt. `evidence.retry` reports
+`{ fired, recovered }` on both states: a turn that fired and did not recover is what prices the
+mechanism on the questions it did not save, and a reading that counted only the recoveries would make
+it look free.
+
+The turn needs a statement a model wrote. Under `rules-first` a rule-placed question has no reply to
+show back, and no turn is taken — the option's content is "here is the query you wrote", and there is
+no one to show it to.

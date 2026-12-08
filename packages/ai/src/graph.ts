@@ -14,6 +14,7 @@ export { repairCypherArrows } from './graph-repair.js';
 export { trimUnaskedColumns } from './graph-columns.js';
 export type {
   DelegatedDialect,
+  DelegatedFollowUp,
   DelegatedPlan,
   GraphLlmGenerator,
   GraphLlmOptions,

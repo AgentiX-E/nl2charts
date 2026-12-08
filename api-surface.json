@@ -529,6 +529,7 @@
   ],
   "ai/graph": [
     "DelegatedDialect",
+    "DelegatedFollowUp",
     "DelegatedPlan",
     "GraphAsk",
     "GraphAskOptions",

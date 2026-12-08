@@ -325,6 +325,15 @@ export interface AnswerEvidence {
     readonly promptTokens?: number;
     readonly completionTokens?: number;
   };
+  /**
+   * Whether a statement that returned nothing was given a second turn, and whether that turn
+   * produced an answer.
+   *
+   * Absent when no turn was taken. `fired` with `recovered: false` is the column that prices a
+   * mechanism that did not help: a reading that only counted the recoveries would make a turn that
+   * fires on every empty result look free.
+   */
+  readonly retry?: { readonly fired: boolean; readonly recovered: boolean };
   readonly sidecar?: Readonly<Record<string, unknown>>;
 }
 

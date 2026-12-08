@@ -293,6 +293,7 @@ describe('the prompt-option arms', () => {
       repair: 'none',
       trimIdentifiers: false,
       linkValues: false,
+      emptyRetry: undefined,
     };
     expect(armOptionsOf('llm')).toEqual(none);
     expect(armOptionsOf('llm-stated')).toEqual({ ...none, relationshipDirection: 'stored' });
@@ -305,6 +306,23 @@ describe('the prompt-option arms', () => {
     // The third structural rewrite stacks the same way: `llm-link` is `llm-trim` plus the store
     // probe, so a paired reading of the two is what reading the data buys and nothing else.
     expect(armOptionsOf('llm-link')).toEqual({ ...none, repair: 'arrows', trimIdentifiers: true, linkValues: true });
+    // The fourth lever is a turn rather than a rewrite, and it is stated on top of the third: an
+    // arm that dropped `linkValues` here would price the turn against a weaker arm and call the
+    // difference the turn's.
+    expect(armOptionsOf('llm-retry')).toEqual({
+      ...none,
+      repair: 'arrows',
+      trimIdentifiers: true,
+      linkValues: true,
+      emptyRetry: 'diagnosed',
+    });
+    expect(armOptionsOf('llm-retry-blind')).toEqual({
+      ...none,
+      repair: 'arrows',
+      trimIdentifiers: true,
+      linkValues: true,
+      emptyRetry: 'blind',
+    });
     // The arms that vary a different axis still answer for these two, so the function is defined
     // everywhere a reader might ask it a question.
     for (const arm of ['rules', 'rules-llm', 'llm-pruned', 'llm-pattern'] as const) {

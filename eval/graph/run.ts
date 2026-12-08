@@ -37,6 +37,13 @@
  * - `llm-trim` — `llm-repair` plus a projection rewritten to drop identifier columns the question
  *   did not ask for. The last question no arm passed was a gold query with one extra column, so
  *   this prices the second structural rewrite separately from the first.
+ * - `llm-link` — `llm-trim` plus a constant moved to the label whose column the store holds it in.
+ *   The only rewrite that reads the data rather than the schema.
+ * - `llm-retry`, `llm-retry-blind` — `llm-link` plus one turn after a statement that ran and
+ *   returned no rows: the diagnosis, and the same turn with only "write it again". The pair is what
+ *   separates the feedback from the second attempt. Safe by construction, since the turn can only
+ *   fire on an answer the classifier had already refused; what it costs is one call on the questions
+ *   that were already wrong, and `recovered` on the evidence is what prices it.
  *
  * ## Reproducing
  *
@@ -94,7 +101,9 @@ export type GraphBenchArm =
   | 'llm-both'
   | 'llm-repair'
   | 'llm-trim'
-  | 'llm-link';
+  | 'llm-link'
+  | 'llm-retry'
+  | 'llm-retry-blind';
 
 /**
  * The corpora this runner can read, as a value.
@@ -338,16 +347,26 @@ export function armOptionsOf(arm: GraphBenchArm): {
   repair: 'none' | 'arrows';
   trimIdentifiers: boolean;
   linkValues: boolean;
+  emptyRetry: 'diagnosed' | 'blind' | undefined;
 } {
+  // The three arms that carry every rewrite, named once: `llm-retry` and its control are `llm-link`
+  // plus one turn, and a reading of them against `llm` instead would be attributing four changes to
+  // the fifth.
+  const linked = arm === 'llm-link' || arm === 'llm-retry' || arm === 'llm-retry-blind';
   return {
     relationshipDirection: arm === 'llm-stated' || arm === 'llm-both' ? 'stored' : 'unstated',
     projection: arm === 'llm-columns' || arm === 'llm-both' ? 'asked' : 'unstated',
-    repair: arm === 'llm-repair' || arm === 'llm-trim' || arm === 'llm-link' ? 'arrows' : 'none',
-    trimIdentifiers: arm === 'llm-trim' || arm === 'llm-link',
+    repair: arm === 'llm-repair' || arm === 'llm-trim' || linked ? 'arrows' : 'none',
+    trimIdentifiers: arm === 'llm-trim' || linked,
     // `llm-link` is `llm-trim` plus this one rewrite, so a paired reading of the two isolates what
     // reading the store adds — the same construction that made `llm-trim` against `llm-repair` a
     // statement about the trim alone.
-    linkValues: arm === 'llm-link',
+    linkValues: linked,
+    // `llm-retry` is `llm-link` plus one turn after a statement that returned nothing, and
+    // `llm-retry-blind` is that turn with the diagnosis removed — the pair separates what the
+    // feedback bought from a second roll of the dice.
+    emptyRetry:
+      arm === 'llm-retry' ? ('diagnosed' as const) : arm === 'llm-retry-blind' ? ('blind' as const) : undefined,
   };
 }
 
@@ -418,6 +437,7 @@ export async function runArm(
     ...(delegate === undefined
       ? {}
       : { strategy: arm === 'rules-llm' ? ('rules-first' as const) : ('llm-first' as const) }),
+    ...(armChoice.emptyRetry === undefined ? {} : { emptyRetry: armChoice.emptyRetry }),
   });
 
   const readings: CaseReading[] = [];
@@ -559,6 +579,8 @@ const ARMS: readonly GraphBenchArm[] = [
   'llm-repair',
   'llm-trim',
   'llm-link',
+  'llm-retry',
+  'llm-retry-blind',
   'llm-pruned',
   'llm-pattern',
 ];

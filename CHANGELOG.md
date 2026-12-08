@@ -6,6 +6,43 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 310) — a statement that returned nothing is not an answer
+
+The graph path had no turn for the one failure the *result* reports: the statement ran, named real
+tables, and returned no rows. The SQL pipeline has had `emptyRetry` for a long time; the graph path
+refused with `NL2C_E_EMPTY_RESULT` and stopped, which made the graph capability a subset of the one
+it shares a message budget with.
+
+The question that made the gap visible is the second graph's only "wrong every time" case:
+
+```
+Q: Which directors made films that were filmed in more than one country?
+M: MATCH (d:Director)-[:directed]->(f:Film)-[:filmedIn]->(c:Country)
+   WITH d, f, COUNT(DISTINCT c) AS countryCount WHERE countryCount > 1 RETURN DISTINCT d.fullName
+→ no rows, in six samples out of six
+```
+
+The grouping key `f` sits between the director and the counted country, so every group is one film
+and the filter can never pass. Nothing in the schema says which of the two readings the question
+means, and no rewrite can decide it: the empty result is the only evidence there is.
+
+- `GraphLlmGenerator.plan` takes an optional fourth argument, `DelegatedFollowUp` — the reply it
+  wrote, the statement that returned nothing, and the mode. The prompt is the same prompt; the turn
+  is two more messages.
+- `createGraphAsk` takes `emptyRetry: 'diagnosed' | 'blind'`. The turn can only fire on an answer the
+  classifier had already refused, so it cannot turn a correct answer into a wrong one — a property no
+  prompt sentence has. `blind` is the control: the same call, the same statement, no diagnosis.
+- `evidence.retry = { fired, recovered }` on both the executed and the refused form, because a turn
+  that fired and did not recover is what prices the mechanism.
+- `emptyTurnMessages` is split out of `emptyRetryMessages` so the two graph modes do not drag the
+  value-gap machinery into a bundle that cannot use it (3.8 kB gzip measured on the first attempt).
+
+Off by default. The arms `llm-retry` and `llm-retry-blind` are `llm-link` plus this turn and its
+control, so the reading is against the best arm the capability has rather than against `llm`, and the
+pair separates the feedback from a second roll of the dice. `ai`'s bundle budget moves
+139500 → 142900 (measured 142376) with the four compressions that were taken first recorded in
+`budgets.json`.
+
 ### Added (round 309) — a name belongs to a label, and only the store knows which
 
 The second graph introduced two labels that share one concept: `Actor` and `Director` are both a

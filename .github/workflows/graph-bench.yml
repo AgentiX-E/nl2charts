@@ -45,6 +45,12 @@ name: graph-bench
 # - `llm-link`    — `llm-trim` plus a constant moved to the label whose column the store holds it
 #                   in. The third structural rewrite, and the only one that reads the data rather
 #                   than the schema: `llm-link` minus `llm-trim` is what reading the store buys.
+# - `llm-retry`   — `llm-link` plus one more turn when the statement ran and returned no rows. The
+#                   turn shows the model its own statement and names the three causes of an empty
+#                   result; `llm-retry-blind` shows the statement and says only "write it again", so
+#                   the pair separates what the diagnosis bought from a second roll of the dice.
+#                   Safe by construction: it can only fire on an answer the classifier had already
+#                   refused, so it cannot turn a correct answer into a wrong one.
 #
 # `samples` reads the corpus more than once per arm. This endpoint is not deterministic at
 # temperature 0, so a two-question difference between arms is not a difference until the spread is
@@ -64,7 +70,7 @@ on:
           - cinema
           - sparql
       arm:
-        description: 'Which arm: rules (free), rules-llm, llm, llm-stated, llm-columns, llm-both, llm-repair, llm-trim, llm-link, llm-pattern, llm-pruned, or all'
+        description: 'Which arm: rules (free), rules-llm, llm, llm-stated, llm-columns, llm-both, llm-repair, llm-trim, llm-link, llm-retry, llm-retry-blind, llm-pattern, llm-pruned, or all'
         required: true
         default: rules
         type: choice
@@ -78,6 +84,8 @@ on:
           - llm-repair
           - llm-trim
           - llm-link
+          - llm-retry
+          - llm-retry-blind
           - llm-pattern
           - llm-pruned
           - all
@@ -174,6 +182,18 @@ jobs:
       - name: llm-link
         if: (inputs.arm == 'llm-link' || inputs.arm == 'all') && inputs.suite != 'sparql'
         run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm-link --live --samples ${{ inputs.samples }} --out eval/out/graph-${{ inputs.suite }}-llm-link.json
+
+      # The third rewrite plus one turn after an empty result: the model sees its own statement and
+      # is told what an empty result means. Cypher only, like the rewrites it stacks on.
+      - name: llm-retry
+        if: (inputs.arm == 'llm-retry' || inputs.arm == 'all') && inputs.suite != 'sparql'
+        run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm-retry --live --samples ${{ inputs.samples }} --out eval/out/graph-${{ inputs.suite }}-llm-retry.json
+
+      # The control: the same turn with the diagnosis removed, so a gain the pair shares is the
+      # second attempt and not the feedback.
+      - name: llm-retry-blind
+        if: (inputs.arm == 'llm-retry-blind' || inputs.arm == 'all') && inputs.suite != 'sparql'
+        run: pnpm tsx eval/graph/run.ts --suite ${{ inputs.suite }} --arm llm-retry-blind --live --samples ${{ inputs.samples }} --out eval/out/graph-${{ inputs.suite }}-llm-retry-blind.json
 
       # The same arm with only the relationship spelling changed. Cypher only: a SPARQL predicate is
       # written from its range and has no arrow to spell, so on the ontology suite this would be the

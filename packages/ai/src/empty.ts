@@ -129,6 +129,21 @@ function dedupeGaps(gaps: readonly ValueGap[]): ValueGap[] {
 export const EMPTY_BLIND_MESSAGE = 'Write the statement for this question again.';
 
 /**
+ * The two-mode turn: the diagnosis, or the blind control.
+ *
+ * Split out from `emptyRetryMessages` because the graph path has these two modes and no others, and
+ * a graph bundle that reached for the three-mode function carried the value-gap machinery — the gap
+ * retrieval, its dedupe, its quoting rules — into a build that cannot use any of it. The bundle
+ * budget said so before the comment did: 3.8 kB gzip for a turn that spends one sentence.
+ */
+export function emptyTurnMessages(mode: 'diagnosed' | 'blind', statement: string, previous: string): LlmMessage[] {
+  return [
+    { role: 'assistant', content: previous },
+    { role: 'user', content: mode === 'blind' ? EMPTY_BLIND_MESSAGE : buildEmptyResultFeedback(statement) },
+  ];
+}
+
+/**
  * The messages appended after an empty result, in one place so every mode matches.
  *
  * `values` is the arm that retrieved the columns' actual values; it degrades to `diagnosed`
@@ -141,15 +156,10 @@ export function emptyRetryMessages(
   previous: string,
   gaps: readonly ValueGap[] = [],
 ): LlmMessage[] {
-  const content =
-    mode === 'blind'
-      ? EMPTY_BLIND_MESSAGE
-      : mode === 'values'
-        ? buildValueGapFeedback(statement, gaps)
-        : buildEmptyResultFeedback(statement);
+  if (mode !== 'values') return emptyTurnMessages(mode, statement, previous);
   return [
     { role: 'assistant', content: previous },
-    { role: 'user', content },
+    { role: 'user', content: buildValueGapFeedback(statement, gaps) },
   ];
 }
 
