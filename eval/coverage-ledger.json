@@ -770,7 +770,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 96.33
+      "branches": 96.42
     },
     "eval/graph/registry.ts": {
       "lines": 100,
@@ -784,6 +784,12 @@
       "functions": 100,
       "branches": 98.27
     },
+    "eval/graph/residual.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/run.ts": {
       "lines": 99.47,
       "statements": 99.47,
@@ -794,7 +800,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 96.49
+      "branches": 96.82
     },
     "eval/graph/shard.ts": {
       "lines": 100,

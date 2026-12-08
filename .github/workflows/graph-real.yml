@@ -140,6 +140,17 @@ jobs:
             --schema /tmp/cb/${{ matrix.graph }}_schema.json \
             --out eval/out/real-${{ matrix.graph }}.json
 
+      # The reading's own diagnosis, in the same job that produced it. Round 314's number was
+      # reported beside a *sampled* account of the other 92 questions, and the sample was wrong: the
+      # census below says `case` 26, `structure` 28, `distinct` 24, `edge-property` 13. A dispatch
+      # that prints its residual cannot be summarised from memory on the way into a document.
+      - name: Count the residual
+        if: always()
+        run: |
+          pnpm tsx eval/graph/residual.ts \
+            --reading eval/out/real-${{ matrix.graph }}.json \
+            --corpus /tmp/cb/test.json
+
       # `error`, not `warn`: a job that measured nothing and uploaded nothing must not pass. The
       # first dispatch of this workflow did exactly that — the runner exported `main` and never
       # called it, so every step was green and there was no artifact.
