@@ -18,9 +18,9 @@
  *    nothing and returns no error, so a dangling endpoint would load "successfully" with fewer
  *    edges than the archive has; the count is reported so the loader can refuse to claim success.
  */
-import { readFileSync } from 'node:fs';
 import { quoteCypherIdentifier } from '@agentix-e/nl2charts-spec';
 import type { SimpleKg } from './cypherbench.js';
+import { readArchive } from './archive.js';
 import { runIfEntry } from './entry.js';
 
 /** One statement and the rows it applies. `rows` is a parameter, never interpolated. */
@@ -193,7 +193,10 @@ export async function main(argv: readonly string[], env: NodeJS.ProcessEnv = pro
   };
   const kgPath = value('--kg');
   if (kgPath === undefined) throw new Error('--kg is required');
-  const kg = JSON.parse(readFileSync(kgPath, 'utf8')) as SimpleKg;
+  // Read as bytes, element by element. `JSON.parse(readFileSync(path, 'utf8'))` cannot return the
+  // largest released graph at all: `politics` is 694.8 MB and V8 refuses a string past 2^29 - 24
+  // characters, so the loader died after the fetch and after the store was up.
+  const kg = readArchive(kgPath);
   const plan = planLoad(kg, Number(value('--batch') ?? LOAD_BATCH));
   if (plan.skipped.edges > 0) {
     throw new Error(`${plan.skipped.edges} edge(s) point at an entity the archive does not have`);

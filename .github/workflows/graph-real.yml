@@ -126,7 +126,12 @@ jobs:
           docker logs bench | tail -50
           exit 1
 
+      # `politics` is 694.8 MB of JSON: 885,188 entities and 1,548,416 relations, 2.4 GB resident while
+      # the plan is built. The default heap on a 16 GB runner is close enough to that number to make
+      # the largest released graph a coin flip, so the ceiling is stated rather than inherited.
       - name: Load the graph
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: pnpm tsx eval/graph/load.ts --kg /tmp/cb/${{ matrix.graph }}_simplekg.json
 
       - name: Measure
