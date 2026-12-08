@@ -129,3 +129,45 @@ describe('parseCypherBenchSchema — the malformed shapes', () => {
     expect(schema.relationshipTypes).toEqual([]);
   });
 });
+
+describe('graphSchemaOfBench — the edge\'s own columns', () => {
+  it('carries a relation\'s declared columns into the vocabulary, in the release\'s order', () => {
+    // The release declares them; the prompt writes them; without this line the DDL said
+    // `playsFor(FROM Player TO Team)` and the questions that scope a season had nothing to constrain.
+    const schema = graphSchemaOfBench(parseCypherBenchSchema(JSON.stringify({
+      name: 'nba',
+      entities: [{ label: 'Player', properties: {} }, { label: 'Team', properties: {} }],
+      relations: [
+        { label: 'playsFor', subj_label: 'Player', obj_label: 'Team', properties: { start_year: 'int', end_year: 'int', sport_number: 'int' } },
+        { label: 'partOfDivision', subj_label: 'Team', obj_label: 'Team', properties: {} },
+      ],
+    })));
+    expect(schema.relationshipProperties).toEqual([
+      { type: 'playsFor', name: 'start_year', numeric: true },
+      { type: 'playsFor', name: 'end_year', numeric: true },
+      { type: 'playsFor', name: 'sport_number', numeric: true },
+    ]);
+  });
+
+  it('reads a text column as text, because a year written as a string is not a number', () => {
+    const schema = graphSchemaOfBench(parseCypherBenchSchema(JSON.stringify({
+      entities: [{ label: 'Player', properties: {} }, { label: 'Team', properties: {} }],
+      relations: [{ label: 'playsFor', subj_label: 'Player', obj_label: 'Team', properties: { season: 'str', games: 'float' } }],
+    })));
+    expect(schema.relationshipProperties).toEqual([
+      { type: 'playsFor', name: 'season', numeric: false },
+      { type: 'playsFor', name: 'games', numeric: true },
+    ]);
+  });
+
+  it('omits the field rather than declaring an empty list when no relation has columns', () => {
+    // "Nothing declared" and "declared to be bare" are two different prompts, and only the first is
+    // what this release says.
+    const schema = graphSchemaOfBench(parseCypherBenchSchema(JSON.stringify({
+      entities: [{ label: 'Player', properties: {} }],
+      relations: [{ label: 'knows', subj_label: 'Player', obj_label: 'Player', properties: {} }],
+    })));
+    expect(schema.relationshipProperties).toBeUndefined();
+    expect(schema.relationshipEnds).toEqual([{ type: 'knows', from: 'Player', to: 'Player' }]);
+  });
+});

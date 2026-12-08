@@ -323,6 +323,51 @@ describe('schemaDdl — the prompt and the fixture spell names the same way', ()
     expect(ddl).not.toContain('FROM `Person` TO `Post`');
   });
 
+  it('writes a relationship\'s own columns, because an edge can carry a year', () => {
+    // `nba`'s `playsFor` carries `start_year` and `end_year`, and a third of that graph's questions
+    // are time-scoped: "which team did Robert Reid play for in 1983". Told only
+    // `(FROM Player TO Team)`, a model has no column to constrain and answers the question about
+    // every season — which is what thirteen of the ninety-two failing questions did.
+    const withColumns: GraphSchema = {
+      ...GRAPH,
+      relationshipTypes: ['postHasCreator', 'KNOWS'],
+      relationshipEnds: [
+        { type: 'postHasCreator', from: 'Post', to: 'Person' },
+        { type: 'KNOWS', from: 'Person', to: 'Person' },
+      ],
+      relationshipProperties: [
+        { type: 'KNOWS', name: 'since', numeric: true },
+        { type: 'KNOWS', name: 'source', numeric: false },
+      ],
+    };
+    const ddl = schemaDdl(withColumns, 'cypher');
+    expect(ddl).toContain('CREATE REL TABLE `KNOWS`(FROM `Person` TO `Person`, `since` DOUBLE, `source` STRING);');
+    // A type with no declared columns is written exactly as before: a trailing comma would be a
+    // syntax error in every engine, and a claim that the edge is bare is not one this schema made.
+    expect(ddl).toContain('CREATE REL TABLE `postHasCreator`(FROM `Post` TO `Person`);');
+  });
+
+  it('writes a relationship\'s columns even when the schema cannot say where the type runs', () => {
+    const noEnds: GraphSchema = {
+      ...GRAPH,
+      relationshipTypes: ['KNOWS'],
+      relationshipProperties: [{ type: 'KNOWS', name: 'since', numeric: true }],
+    };
+    expect(schemaDdl(noEnds, 'cypher')).toContain('CREATE REL TABLE `KNOWS`(FROM * TO *, `since` DOUBLE);');
+  });
+
+  it('leaves the columns out of the pattern form, which has nowhere to put them', () => {
+    const withColumns: GraphSchema = {
+      ...GRAPH,
+      relationshipTypes: ['KNOWS'],
+      relationshipEnds: [{ type: 'KNOWS', from: 'Person', to: 'Person' }],
+      relationshipProperties: [{ type: 'KNOWS', name: 'since', numeric: true }],
+    };
+    const pattern = schemaDdl(withColumns, 'cypher', 'pattern');
+    expect(pattern).toContain('(:`Person`)-[:`KNOWS`]->(:`Person`)');
+    expect(pattern).not.toContain('since');
+  });
+
   it('writes every pair of one type in one statement, because two statements with one name is not DDL', () => {
     const twoPairs: GraphSchema = {
       ...GRAPH,
@@ -661,7 +706,11 @@ describe('value linking — the third rewrite, and the switch that turns it on',
   };
   const WRONG = '{"query":"MATCH (a:Actor)-[:bornIn]->(c:Country), (f:Film)-[:filmedIn]->(c) WHERE a.stageName = \'Mira Kestrel\' RETURN f.title","kind":"TABLE"}';
   const QUESTION = 'Which films were filmed in the country where Mira Kestrel was born?';
-  const OWNERS: ValueOwners = { at: new Map([['Mira Kestrel', [{ label: 'Director', property: 'fullName' }]]]), capped: new Set() };
+  const OWNERS: ValueOwners = {
+    at: new Map([['Mira Kestrel', [{ label: 'Director', property: 'fullName' }]]]),
+    spelled: new Map([['mira kestrel', ['Mira Kestrel']]]),
+    capped: new Set(),
+  };
 
   it('moves the constant to the label the index holds it in, and says which', async () => {
     const generator = createGraphLlmGenerator({
@@ -673,6 +722,26 @@ describe('value linking — the third rewrite, and the switch that turns it on',
       "MATCH (a:Director)-[:bornIn]->(c:Country), (f:Film)-[:filmedIn]->(c) WHERE a.fullName = 'Mira Kestrel' RETURN f.title",
     );
     expect(delegated.linked).toEqual(['Mira Kestrel Actor.stageName to Director.fullName']);
+  });
+
+  it('respells a constant the store holds under another case, and says which', async () => {
+    // The `nba` shape, through the whole generator: the store holds `'mira kestrel'` and the model
+    // writes `'Mira Kestrel'`. The rewrite is the same scan's other half, so the arm that reads the
+    // index gets both — and the evidence keeps them apart, because moving a value and respelling one
+    // are different claims about the store.
+    const spelled: ValueOwners = {
+      at: new Map([['mira kestrel', [{ label: 'Actor', property: 'stageName' }]]]),
+      spelled: new Map([['mira kestrel', ['mira kestrel']]]),
+      capped: new Set(),
+    };
+    const generator = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'Mira Kestrel', response: WRONG }]),
+      valueOwners: spelled,
+    });
+    const delegated = await generator.plan('cypher', QUESTION, CINEMA);
+    expect(delegated.plan.query).toContain("a.stageName = 'mira kestrel'");
+    expect(delegated.recased).toEqual(["'Mira Kestrel' to 'mira kestrel' in Actor.stageName"]);
+    expect(delegated.linked).toBeUndefined();
   });
 
   it('reads the index once however many questions are planned, when it is given a reader', async () => {

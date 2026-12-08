@@ -11,7 +11,7 @@
  * a numeric column becomes a string column in a prompt, and the resulting `WHERE n.height > '198'`
  * is a wrong answer nobody attributes to the schema reader.
  */
-import type { GraphSchema, RelationshipEnd, SchemaProperty } from '@agentix-e/nl2charts-spec';
+import type { GraphSchema, RelationshipEnd, RelationshipProperty, SchemaProperty } from '@agentix-e/nl2charts-spec';
 
 /** One declared entity in a released schema. */
 export interface BenchEntity {
@@ -171,11 +171,23 @@ export function graphSchemaOfBench(schema: BenchSchema): GraphSchema {
     });
   }
 
+  // The edge's own columns. The released schema declares them (`playsFor` carries `start_year`,
+  // `end_year` and `sport_number`), the prompt writes them into `CREATE REL TABLE`, and a reader
+  // that dropped them made thirteen of `nba`'s questions unanswerable by construction: the model
+  // was never told the edge had a year to constrain.
+  const relationshipProperties: RelationshipProperty[] = [];
+  for (const relation of schema.relations) {
+    for (const [name, type] of Object.entries(relation.properties)) {
+      relationshipProperties.push({ type: relation.label, name, numeric: isNumeric(type) });
+    }
+  }
+
   return {
     name: schema.name,
     labels,
     relationshipTypes: [...new Set(schema.relations.map((relation) => relation.label))],
     properties,
     ...(ends.size === 0 ? {} : { relationshipEnds: [...ends.values()] }),
+    ...(relationshipProperties.length === 0 ? {} : { relationshipProperties }),
   };
 }

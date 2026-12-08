@@ -200,6 +200,8 @@ export interface DelegatedPlan {
   readonly trimmed?: readonly string[];
   /** The constants the store moved to another label, when it moved any. Absent means none. */
   readonly linked?: readonly string[];
+  /** The constants the store spelled differently, when it respelled any. Absent means none. */
+  readonly recased?: readonly string[];
 }
 
 export interface GraphLlmGenerator {
@@ -433,6 +435,16 @@ export function schemaDdl(
   }
   for (const type of graph.relationshipTypes) {
     const pairs = ends.get(type);
+    // The edge's own columns, in the order the schema declares them — the form the loader builds and
+    // every engine accepts. A prompt that named only the endpoints described an edge that cannot
+    // hold a year, and a question that asks "in 1983" then has no column to constrain: thirteen of
+    // `nba`'s questions were unanswerable for exactly this.
+    //
+    // Only the DDL form carries them. A pattern (`(:A)-[:T]->(:B)`) has nowhere to put a column, and
+    // inventing a syntax for it would be inventing a dialect rather than describing one.
+    const columns = (graph.relationshipProperties ?? [])
+      .filter((entry) => entry.type === type)
+      .map((entry) => `${quoteCypherIdentifier(entry.name)} ${entry.numeric ? 'DOUBLE' : 'STRING'}`);
     if (pairs === undefined) {
       // A hand-written schema declares a vocabulary, not a dataset, so the ends are unknown. `*`
       // says so. The previous version wrote the first two labels of the schema, which is a guess
@@ -441,7 +453,8 @@ export function schemaDdl(
       //
       // This line stays DDL under either form: a pattern needs two endpoints, and inventing them
       // to keep the spelling uniform is exactly the guess `*` exists to refuse.
-      lines.push(`CREATE REL TABLE ${quoteCypherIdentifier(type)}(FROM * TO *);`);
+      const tail = columns.length === 0 ? '' : `, ${columns.join(', ')}`;
+      lines.push(`CREATE REL TABLE ${quoteCypherIdentifier(type)}(FROM * TO *${tail});`);
       continue;
     }
     // One statement per type, with every endpoint pair in one clause list — the form the loader
@@ -460,7 +473,7 @@ export function schemaDdl(
     const clauses = pairs.map(
       (pair) => `FROM ${quoteCypherIdentifier(pair.from)} TO ${quoteCypherIdentifier(pair.to)}`,
     );
-    lines.push(`CREATE REL TABLE ${quoteCypherIdentifier(type)}(${clauses.join(', ')});`);
+    lines.push(`CREATE REL TABLE ${quoteCypherIdentifier(type)}(${[...clauses, ...columns].join(', ')});`);
   }
   return lines.join('\n');
 }
@@ -679,7 +692,11 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         reply: response.text,
         ...(repair === undefined ? {} : { repaired: repair.flipped }),
         ...(trimmed === undefined ? {} : { trimmed: trimmed.dropped }),
-        ...(linked === undefined ? {} : { linked: linked.relinked }),
+        // Both halves are reported the way every other rewrite in this file is: absent when nothing
+        // happened. An arm that shipped `linked: []` would read as "a rewrite ran and moved nothing",
+        // which is the one thing this evidence exists to tell apart.
+        ...(linked === undefined || linked.relinked.length === 0 ? {} : { linked: linked.relinked }),
+        ...(linked === undefined || linked.recased.length === 0 ? {} : { recased: linked.recased }),
       };
     },
   };

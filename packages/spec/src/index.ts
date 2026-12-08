@@ -45,6 +45,7 @@ export type {
   OntologyPredicate,
   OntologySchema,
   RelationshipEnd,
+  RelationshipProperty,
   ResultEnvelope,
   ResultKind,
   SchemaProperty,
@@ -53,3 +54,4 @@ export type {
   ValueOwner,
   ValueOwners,
 } from './graph.js';
+export { foldValue } from './graph.js';

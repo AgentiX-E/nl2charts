@@ -38,7 +38,7 @@
  * - a value the store holds nowhere, which is a question about a thing this store does not have;
  * - a numeric literal, because "which column holds this number" is true of almost every column.
  */
-import { columnKey } from '@agentix-e/nl2charts-spec';
+import { columnKey, foldValue } from '@agentix-e/nl2charts-spec';
 import type { GraphSchema, ValueOwner, ValueOwners } from '@agentix-e/nl2charts-spec';
 import { bare, endsOf, IDENT, labelTable, maskLiterals, nodeOf, SEGMENT, typeOf } from './graph-repair.js';
 
@@ -62,10 +62,44 @@ interface Constraint {
   readonly start: number;
   /** Start of the literal, quotes included. */
   readonly literalStart: number;
+  /** End of the literal, at the closing quote. */
+  readonly literalEnd: number;
+  /** The quote the statement used, so a rewrite keeps the statement's own convention. */
+  readonly quote: string;
 }
 
 /** `variable.column = <quote>`, which is where an equality constraint begins. */
 const EQUALITY_HEAD = new RegExp(`(${IDENT})\\s*\\.\\s*(${IDENT})\\s*=\\s*(['"])`, 'g');
+
+/**
+ * Where a literal ends, skipping escaped quotes.
+ *
+ * `query.indexOf(quote, ...)` finds the backslash of `\'` and ends the literal one character in, so
+ * every statement that bound a value containing its own quote was parsed as a different statement.
+ * The scan is the smallest correct answer: a backslash escapes the next character, and the first
+ * unescaped quote closes the literal.
+ */
+function literalEndOf(query: string, from: number, quote: string): number {
+  for (let index = from; index < query.length; index += 1) {
+    const char = query[index];
+    if (char === '\\') {
+      index += 1;
+      continue;
+    }
+    if (char === quote) return index;
+  }
+  return -1;
+}
+
+/** A literal's text, with the escapes the dialect defines decoded. */
+function unquote(raw: string): string {
+  return raw.replace(/\\(['"\\])/g, '$1');
+}
+
+/** The inverse: text written back into a literal that uses `quote`. */
+function requote(text: string, quote: string): string {
+  return text.replace(/\\/g, '\\\\').split(quote).join(`\\${quote}`);
+}
 
 /**
  * Every equality constraint in the statement, quoted from the original and located through the mask.
@@ -85,16 +119,22 @@ function constraintsOf(query: string, masked: string): readonly Constraint[] {
     const property = bare(match[2] as string);
     const quote = match[3] as string;
     const literalStart = start + match[0].length - 1;
-    const end = query.indexOf(quote, literalStart + 1);
+    const end = literalEndOf(query, literalStart + 1, quote);
     if (end === -1) continue;
     found.push({
       variable,
       property,
-      value: query.slice(literalStart + 1, end),
+      // Decoded, because the index holds text rather than source: `L\'Équipe` in a statement and
+      // `L'Équipe` in the store are one award. Comparing the source form made them two, and the
+      // lookup then failed on exactly the values that carry a quote — a defect that reads as "the
+      // store does not have this award" rather than "the compare was wrong".
+      value: unquote(query.slice(literalStart + 1, end)),
       variableText: match[1] as string,
       propertyText: match[2] as string,
       start,
       literalStart,
+      literalEnd: end,
+      quote,
     });
   }
   return found;
@@ -110,6 +150,11 @@ function constraintsOf(query: string, masked: string): readonly Constraint[] {
  */
 function asWritten(name: string, like: string): string {
   return like.startsWith('`') ? `\`${name}\`` : name;
+}
+
+/** A value as a receipt writes it, so two spellings are visible side by side. */
+function quoteOf(value: string): string {
+  return `'${value}'`;
 }
 
 /** Whether a schema says a label has a column. An absent `labels` means every label has it. */
@@ -171,8 +216,20 @@ function relationshipsHold(
 }
 
 /**
- * The query with constants relinked to the label the store holds them under, or `undefined` when
- * there was nothing to relink.
+ * The query with its constants put where the store holds them, or `undefined` when they already are.
+ *
+ * Two facts come out of the same scan and produce two edits:
+ *
+ * - **Where.** A constant the store holds under another label (or another column) is moved there, by
+ *   the standard in the module header: exactly one other owner, whole scans only, and the rest of the
+ *   statement still binds.
+ * - **How.** A constant the store holds nowhere *as written* but holds under exactly one other
+ *   spelling is rewritten in that spelling. Round 314's reading of `nba` is what this is for: 26 of
+ *   the 92 questions that did not pass bound `'Shooting Guard'` where the human query and the store
+ *   both say `'shooting guard'`, and a database that compares strings by bytes answered nothing.
+ *
+ * The two are reported apart (`relinked` and `recased`) because they are different claims about the
+ * store, and an arm that moved a value must not read as an arm that respelled one.
  *
  * `undefined` rather than the unchanged string, for the same reason the arrow repair returns it: a
  * rewrite that reported itself on every query would make its own effect unmeasurable.
@@ -181,7 +238,7 @@ export function relinkCypherLiterals(
   query: string,
   schema: GraphSchema,
   owners: ValueOwners,
-): { query: string; relinked: readonly string[] } | undefined {
+): { query: string; relinked: readonly string[]; recased: readonly string[] } | undefined {
   // An index with a capped column cannot answer the only question this repair asks. "The store
   // holds this value in exactly one place" is a claim about every column, so a column nobody read
   // to the end could hold a second owner and turn a unique candidate into one of two. Checking the
@@ -196,6 +253,7 @@ export function relinkCypherLiterals(
   const labels = labelTable(masked);
   const edits: { start: number; end: number; text: string }[] = [];
   const relinked: string[] = [];
+  const recased: string[] = [];
   for (const constraint of constraintsOf(query, masked)) {
     const label = labels.get(constraint.variable);
     // No label stated, so no label can be wrong. A variable given two labels is already
@@ -204,6 +262,23 @@ export function relinkCypherLiterals(
     const current = columnKey(label, constraint.property);
     const found = owners.at.get(constraint.value) ?? [];
     if (found.some((owner) => owner.label === label && owner.property === constraint.property)) continue;
+    // The spelling half. It runs only when the exact text is held *nowhere*: if the store holds the
+    // text, its spelling is already the store's, and there is nothing to respell. Exactly one other
+    // spelling under the fold, or the store has two values and this one names neither.
+    if (found.length === 0) {
+      const spellings = owners.spelled.get(foldValue(constraint.value)) ?? [];
+      const stored = spellings.length === 1 ? spellings[0] : undefined;
+      if (stored !== undefined && stored !== constraint.value) {
+        // The column the statement compares has to be one the store holds that value in. Otherwise
+        // the empty answer has another cause and a new spelling would not change it: an edit with no
+        // effect is indistinguishable from a repair that did not work.
+        const holders = owners.at.get(stored) ?? [];
+        if (holders.some((owner) => owner.label === label && owner.property === constraint.property)) {
+          edits.push({ start: constraint.literalStart + 1, end: constraint.literalEnd, text: requote(stored, constraint.quote) });
+          recased.push(`${quoteOf(constraint.value)} to ${quoteOf(stored)} in ${current}`);
+        }
+      }
+    }
     const candidates = found.filter((owner) => owner.label !== label || owner.property !== constraint.property);
     if (candidates.length !== 1) continue;
     const candidate = candidates[0] as ValueOwner;
@@ -243,5 +318,5 @@ export function relinkCypherLiterals(
   for (const edit of [...edits].sort((left, right) => right.start - left.start)) {
     rewritten = `${rewritten.slice(0, edit.start)}${edit.text}${rewritten.slice(edit.end)}`;
   }
-  return { query: rewritten, relinked };
+  return { query: rewritten, relinked, recased };
 }

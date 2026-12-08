@@ -111,6 +111,26 @@ export interface RelationshipEnd {
   readonly to: string;
 }
 
+/**
+ * A column a relationship carries, and whether the store holds numbers there.
+ *
+ * A relationship is not only a name. CypherBench's `nba` graph puts `start_year` and `end_year` on
+ * every `playsFor` edge, and a third of its questions are time-scoped because of it: "which team did
+ * Robert Reid play for in 1983" is answerable only through the edge's own column. The released
+ * schema declares those columns; a reader that dropped them left the prompt saying
+ * `CREATE REL TABLE playsFor(FROM Player TO Team)` — a true statement about which types connect
+ * which labels, and a false one about what the edge holds.
+ *
+ * It is a list per type rather than a map keyed by type because the DDL is written per type and the
+ * order is the schema's own: two orders of one set of columns produce two prompts, and a reading is
+ * only comparable with one produced under the prompt it was measured on.
+ */
+export interface RelationshipProperty {
+  readonly type: string;
+  readonly name: string;
+  readonly numeric: boolean;
+}
+
 /** The vocabulary a Cypher generator may use. Nothing outside it may be emitted. */
 export interface GraphSchema {
   readonly name: string;
@@ -125,6 +145,14 @@ export interface GraphSchema {
    * rather than inventing a pair — the same rule `SchemaProperty.labels` follows for columns.
    */
   readonly relationshipEnds?: readonly RelationshipEnd[];
+  /**
+   * The columns each relationship type carries, when the schema knows.
+   *
+   * Absent rather than empty when nothing declares them: a schema that says nothing about an edge's
+   * columns is not a schema that says the edge has none, and the prompt writes the two differently
+   * (no columns at all versus a claim that the edge is bare).
+   */
+  readonly relationshipProperties?: readonly RelationshipProperty[];
   /**
    * The properties that address a row rather than describe it, when the schema knows.
    *
@@ -147,6 +175,23 @@ export interface ValueOwner {
 }
 
 /**
+ * The case a value is compared under when the exact spelling found nothing.
+ *
+ * One function rather than two, for the reason `columnKey` gives: the side that builds the index
+ * (`node`, from a scan) and the side that reads it (`ai`, deciding whether a constant is a value the
+ * store holds) must fold the same way, and a second `toLowerCase()` call in the other module is a
+ * fold that agrees until one of them changes.
+ *
+ * It is deliberately not a locale-aware fold. A store's values are bytes, the question's words are
+ * bytes, and a locale fold would make the answer depend on the machine that read it — the one thing
+ * a reading may not do. Folding only ever *finds* a candidate; the text written back is the store's
+ * own spelling, so a fold that misses costs a rewrite, never a wrong answer.
+ */
+export function foldValue(value: string): string {
+  return value.toLowerCase();
+}
+
+/**
  * What a store answers about the values in its columns, built once and read many times.
  *
  * This is the other half of a schema, and the half a prompt cannot carry. A schema says `Director`
@@ -159,9 +204,17 @@ export interface ValueOwner {
  * missing from a column that was read whole is a value that is not there, and a value missing from
  * a column that was read in part is a value nobody has looked for yet. Only the first is evidence,
  * and a caller that dropped the distinction would rewrite on the strength of what it never read.
+ *
+ * `spelled` is the same scan read the other way: `foldValue` of a value, and the exact texts the
+ * store holds under it. A question says "Shooting Guard" and the store holds `'shooting guard'`;
+ * that is not a value the store lacks, it is the same value in the store's own spelling, and which
+ * of the two a database compares equal is a fact about the database. Two spellings under one fold
+ * are two values — 'Apple' and 'apple' can both be in a column — so a caller that rewrites must
+ * refuse the ambiguous case rather than pick the first.
  */
 export interface ValueOwners {
   readonly at: ReadonlyMap<string, readonly ValueOwner[]>;
+  readonly spelled: ReadonlyMap<string, readonly string[]>;
   readonly capped: ReadonlySet<string>;
 }
 

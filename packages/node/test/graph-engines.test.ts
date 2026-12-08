@@ -1164,6 +1164,53 @@ describe('valueOwnersOf — what the store says about a value', () => {
     }
   });
 
+  it('keys the same scan by fold, so a question\'s capitalisation can be answered', async () => {
+    const engine = await createCypherEngine({ nodes: [...fixture.nodes], edges: [...fixture.edges] });
+    try {
+      const owners = await valueOwnersOf(engine, cypherSchemaOf({ nodes: [...fixture.nodes], edges: [...fixture.edges] }));
+      // The store's spelling, not the question's: what a caller writes back has to be a value the
+      // database compares equal, and only the store knows how it spells it.
+      expect(owners.spelled.get('mira kestrel')).toEqual(['Mira Kestrel']);
+      expect(owners.spelled.get('ruth calder')).toEqual(['Ruth Calder']);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('keeps two spellings under one fold apart, because they are two values', async () => {
+    const mixed = {
+      nodes: [
+        { id: 'x1', labels: ['Thing'], props: { label: 'Apple' } },
+        { id: 'x2', labels: ['Thing'], props: { label: 'apple' } },
+      ],
+      edges: [],
+    } as const;
+    const engine = await createCypherEngine({ nodes: [...mixed.nodes], edges: [...mixed.edges] });
+    try {
+      const owners = await valueOwnersOf(engine, cypherSchemaOf({ nodes: [...mixed.nodes], edges: [...mixed.edges] }));
+      // A caller that saw one of these would be choosing a value rather than finding one — the same
+      // rule the owner index follows when a name sits on two labels.
+      // The order is the store's, so the assertion is on the set: what matters is that both texts
+      // are present, which is what makes the count one of the two facts a caller may act on.
+      expect([...(owners.spelled.get('apple') ?? [])].sort()).toEqual(['Apple', 'apple']);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('leaves a capped column out of the fold index too', async () => {
+    const engine = await createCypherEngine({ nodes: [...fixture.nodes], edges: [...fixture.edges] });
+    try {
+      const owners = await valueOwnersOf(engine, cypherSchemaOf({ nodes: [...fixture.nodes], edges: [...fixture.edges] }), {
+        limit: 1,
+      });
+      // The part of a column that was read is not evidence about the whole column, in either index.
+      expect(owners.spelled.size).toBe(0);
+    } finally {
+      await engine.close();
+    }
+  });
+
   it('marks a column whose scan hit the limit as capped, and does not index what it did read', async () => {
     // A partial column is not evidence of absence, so its values are left out entirely. Indexing the
     // part that was read would let a caller conclude "only one owner" from a scan that stopped.

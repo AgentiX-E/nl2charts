@@ -16,7 +16,7 @@
  * Both engines refuse after `close()` with `NL2C_E_ENGINE_UNAVAILABLE` rather than
  * reaching into a freed handle, because a caller that double-closes is a real caller.
  */
-import { columnKey, quoteCypherIdentifier, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import { columnKey, foldValue, quoteCypherIdentifier, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { Engine, EngineResult, RunOptions } from '@agentix-e/nl2charts-core';
 import type {
   GraphSchema,
@@ -640,6 +640,11 @@ export async function valueOwnersOf(
 ): Promise<ValueOwners> {
   const limit = options.limit ?? 5000;
   const at = new Map<string, ValueOwner[]>();
+  // The same scan, keyed by the fold of each value: a constant the question capitalises and the
+  // store does not is the same value, and which spelling a database compares equal is a fact about
+  // the database. Two spellings under one fold stay two entries — 'Apple' and 'apple' can both be in
+  // a column, and a caller that saw one of them would be picking a value rather than finding it.
+  const spelled = new Map<string, string[]>();
   const capped = new Set<string>();
   for (const label of schema.labels) {
     for (const { name, numeric, labels } of schema.properties) {
@@ -656,8 +661,12 @@ export async function valueOwnersOf(
         const value = (row as Record<string, unknown>)['value'];
         if (typeof value !== 'string') continue;
         at.set(value, [...(at.get(value) ?? []), { label, property: name }]);
+        const key = foldValue(value);
+        const texts = spelled.get(key) ?? [];
+        if (!texts.includes(value)) texts.push(value);
+        spelled.set(key, texts);
       }
     }
   }
-  return { at, capped };
+  return { at, spelled, capped };
 }
