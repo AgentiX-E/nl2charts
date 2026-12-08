@@ -82,9 +82,19 @@ describe('graphSchemaOfBench — the vocabulary', () => {
     ]);
   });
 
-  it('declares the loader\'s identifier, so a projection does not print an address on the answer', () => {
-    expect(schema.identifierProperties).toEqual(['id']);
-    expect(schema.properties.find((property) => property.name === 'id')?.labels).toEqual(['Player', 'Team', 'Venue']);
+  it('declares the archive\'s three hoisted fields on every label, because gold queries bind to them', () => {
+    // The release's schema JSON does not mention `name`, yet `{name: 'Sacramento Kings'}` is how every
+    // question names a team. A vocabulary without it left the generator `id` — a UUID — as the only
+    // column to match a constant against.
+    for (const name of ['name', 'description', 'aliases']) {
+      expect(schema.properties.find((property) => property.name === name)?.labels).toEqual(['Player', 'Team', 'Venue']);
+    }
+    expect(schema.properties.find((property) => property.name === 'aliases')?.numeric).toBe(false);
+  });
+
+  it('keeps the loader key out of the vocabulary, so no prompt can bind a name to it', () => {
+    expect(schema.properties.some((property) => property.name === 'id')).toBe(false);
+    expect(schema.identifierProperties).toBeUndefined();
   });
 });
 

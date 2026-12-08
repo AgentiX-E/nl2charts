@@ -120,11 +120,25 @@ export function parseCypherBenchSchema(text: string): BenchSchema {
 }
 
 /**
+ * The three fields every archived entity carries outside its declared properties.
+ *
+ * `name`, `description` and `aliases` are not in the released `*_schema.json` — yet every gold query
+ * binds constants to `name` (`{name: 'Sacramento Kings'}`) and projects it (`RETURN n.name`). They
+ * are the archive's own fields, hoisted into columns by the loader, and a vocabulary that omitted
+ * them would leave a generator no column to bind a named entity to.
+ *
+ * Round 314's first reading is what that costs: 151 of 270 questions came back `EMPTY_RESULT`
+ * because the only generic column left was `id` — the loader's key, a UUID-shaped string — so every
+ * constant was matched against it. `WHERE p.id = 'Robert Reid'` cannot match anything.
+ */
+const HOISTED: Readonly<Record<string, string>> = { name: 'str', description: 'str', aliases: 'list[str]' };
+
+/**
  * The vocabulary, in the shape the pipeline reads.
  *
- * `id` is declared even though no released question mentions it: it is the loader's key, every node
- * has it, and a schema that omitted it would let a generated projection print it on an answer whose
- * released form does not have it.
+ * The loader's key (`id`) is deliberately *not* here. It exists so an edge can be written against
+ * the node it points at, and it is not vocabulary: no released question mentions it, no released
+ * answer contains it, and a prompt that offered it would invite exactly the binding mistake above.
  */
 export function graphSchemaOfBench(schema: BenchSchema): GraphSchema {
   const labels = schema.entities.map((entity) => entity.label);
@@ -138,11 +152,8 @@ export function graphSchemaOfBench(schema: BenchSchema): GraphSchema {
   };
   for (const entity of schema.entities) {
     for (const [name, type] of Object.entries(entity.properties)) note(name, type, entity.label);
+    for (const [name, type] of Object.entries(HOISTED)) note(name, type, entity.label);
   }
-  // Declared after the loop so `id` does not become numeric by accident and so every label carries
-  // it, including the ones the release declares with no properties at all.
-  scoped.set('id', new Set(labels));
-  numeric.set('id', false);
 
   const properties: SchemaProperty[] = [...scoped.entries()].map(([name, set]) => ({
     name,
@@ -166,6 +177,5 @@ export function graphSchemaOfBench(schema: BenchSchema): GraphSchema {
     relationshipTypes: [...new Set(schema.relations.map((relation) => relation.label))],
     properties,
     ...(ends.size === 0 ? {} : { relationshipEnds: [...ends.values()] }),
-    identifierProperties: ['id'],
   };
 }

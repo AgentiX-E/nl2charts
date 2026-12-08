@@ -6,6 +6,30 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 314) — the vocabulary that made every constant match nothing
+
+The first paid reading on `nba` came back **6/270 (2.22%) EX**, with 151 of the 270 refused as
+`NL2C_E_EMPTY_RESULT`. The queries were not malformed; they were unfalsifiable:
+
+    MATCH (p:`Player`)-[:`playsFor`]->(t:`Team`) WHERE p.`id` = 'Robert Reid' RETURN t.`id`
+
+Two defects in `graphSchemaOfBench`, both invisible without a reading:
+
+1. **`name`, `description` and `aliases` were missing from the vocabulary.** The release's
+   `*_schema.json` declares only the descriptive columns, but every gold query binds a constant to
+   `{name: 'Sacramento Kings'}` and projects `n.name` — the archive hoists those three fields and the
+   schema reader did not. With no `name` column declared, the only generic column left was the
+   loader's key.
+2. **The loader's key was declared as an identifier property.** `id` holds the archive's `eid`, a
+   UUID-shaped string; declaring it in `identifierProperties` told the generator that this is how an
+   entity is named, so it matched `'Robert Reid'` against it. Every such query returns no rows, and
+   the pipeline's empty-result classifier then refuses the question — which reads as "the model
+   cannot write this query" rather than "the vocabulary was wrong".
+
+`id` is now the loader's transport and nothing else: it is not in the schema, so no prompt can see
+it, and `name`/`description`/`aliases` are declared on every label. Two unit cases pin both, and the
+next dispatch is the measurement.
+
 ### Added (round 314) — the released corpus, measured: one graph per job, seven shards merged
 
 The instrument built last round proved it could carry 87.8% of `nba`; this round builds the road
