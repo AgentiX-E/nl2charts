@@ -211,7 +211,14 @@ export const CINEMA_BENCH_CASES: readonly GraphBenchCase[] = [
   {
     id: 'hop-castmates-of-okada',
     category: 'multi-hop',
-    question: 'Which actors acted in the same film as Hana Okada?',
+    // "other" was missing, and the gold has always excluded her. Without it the question asked
+    // "which actors" and the answer includes Hana — she acted in a film she acted in, which is true
+    // and vacuous. The gold's `<>` is the interesting half of the question; a question that does
+    // not say "other" cannot be read as needing it, so the question was the thing that was wrong.
+    // Fixed here rather than in the scorer: the scorer's rule is "same question, same answer", and
+    // loosening it to accept the subject of a co-occurrence would make every one of these questions
+    // pass by returning the person it names.
+    question: 'Which other actors acted in the same film as Hana Okada?',
     gold:
       'MATCH (a:Actor)-[:actedIn]->(f:Film)<-[:actedIn]-(b:Actor) ' +
       "WHERE a.stageName = 'Hana Okada' AND b.stageName <> 'Hana Okada' RETURN DISTINCT b.stageName",
