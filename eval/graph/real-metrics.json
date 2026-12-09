@@ -137,6 +137,56 @@
           "yuan": 2.210974
         }
       }
+    },
+    "nba-node": {
+      "graph": "nba",
+      "arm": "llm-node",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "correct": 208,
+      "total": 270,
+      "ex": 0.7703703703703704,
+      "exPercent": 77.04,
+      "exPerSample": [
+        75.93,
+        77.04,
+        77.04
+      ],
+      "spend": {
+        "promptTokens": 469878,
+        "completionTokens": 58195,
+        "yuan": 1.405316
+      },
+      "commit": "5f4931eddbafdff0b7896007d571c3728194c253",
+      "run": 48380725080,
+      "artifact": 16324129693,
+      "at": "2026-12-10",
+      "note": "208 of 270, three passes at 75.93 / 77.04 / 77.04, against 206 on the arm it extends, dispatched on the same commit within the same hour so the two are a pair rather than two readings from different code. Pooled the pair is +7 / -5, McNemar p = 0.774: not a difference this corpus can resolve, because three samples of this endpoint move five questions on their own. Split by whether the rule fires on the statement the arm or its baseline wrote, the twelve discordant questions separate completely: seven gains, zero losses where the regrouping rewrites the projection, and zero gains, five losses where it does not. The five losses are therefore sampling variance rather than the rule — none of their statements was regrouped — and the sign test on the touched half is p = 0.016. The product default is not flipped on this: the pooled comparison is what a reader will quote, and it is not significant. What the round bought is the attribution method, not a verdict."
+    },
+    "nba-pair-link": {
+      "graph": "nba",
+      "arm": "llm-link",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "correct": 206,
+      "total": 270,
+      "ex": 0.762962962962963,
+      "exPercent": 76.3,
+      "exPerSample": [
+        76.3,
+        75.93,
+        75.19
+      ],
+      "spend": {
+        "promptTokens": 469878,
+        "completionTokens": 58310,
+        "yuan": 1.406236
+      },
+      "commit": "5f4931eddbafdff0b7896007d571c3728194c253",
+      "run": 48380747246,
+      "artifact": 16325526329,
+      "at": "2026-12-10",
+      "note": "The same-commit twin of `nba-node`, bought only so that the regrouping has something to be paired against: the ledger's `nba` row is 201 on 03d2ffdf, and a pair across commits would price the rule and the arrow repair together. 206 here against 201 there is not a regression — 73.70 / 74.07 / 74.81 then, 76.30 / 75.93 / 75.19 now, with three of the seven graphs' worth of sampling noise in between. Its token counts are identical to the arm's to the digit, because the rewrite edits the statement after the call rather than asking for another one."
     }
   },
   "superseded": [

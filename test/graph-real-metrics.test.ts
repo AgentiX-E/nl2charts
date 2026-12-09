@@ -9,6 +9,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { BENCHMARKS } from '../eval/benchmarks.js';
+import { BENCH_ARMS } from '../eval/graph/run.js';
+import { REAL_ARMS } from '../eval/graph/real.js';
 
 interface Entry {
   graph: string;
@@ -77,6 +79,16 @@ describe('the real-corpus ledger', () => {
     // The row points at the ledger, not at a sentence: a reading whose file moved is a red build.
     expect(row?.reading?.file).toBe('eval/graph/real-metrics.json');
     expect(row?.reading?.path).toEqual(['readings', 'pooled', 'exPercent']);
+  });
+
+  it('holds a reading for every arm that only the released corpus can price', () => {
+    // The board grid has a registry that refuses a cell with neither a reading nor a declaration.
+    // An arm in `REAL_ARMS` but not in `BENCH_ARMS` is outside that grid by construction — no board
+    // can price it — so this is the one place that can say "an arm shipped and nobody measured it".
+    const realOnly = REAL_ARMS.filter((arm) => !BENCH_ARMS.includes(arm));
+    expect(realOnly.length).toBeGreaterThan(0);
+    const measured = new Set(entries.map((entry) => entry.arm));
+    expect(realOnly.filter((arm) => !measured.has(arm))).toEqual([]);
   });
 
   it('names every graph in the pool, so the rate can be taken apart', () => {
