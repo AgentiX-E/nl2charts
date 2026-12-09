@@ -39,6 +39,34 @@ rewrite, priced by a pair rather than argued for, and it lives in `REAL_ARMS` ra
 grid because a twenty-question board cannot price it — the rule rewrites 3 of the `cypher` board's
 20 gold queries and none of `cinema`'s.
 
+### Measured (round 318) — 77.04% on `llm-node`, and a paired test that cannot see it
+
+Two dispatches on one commit, an hour apart: `llm-node` reads **208 of 270 (77.04%)** against
+**206 (76.30%)** for `llm-link`, the arm it extends. Same tokens to the digit — 469,878 prompt and
+~58k completion on both — because the rewrite edits the statement after the call rather than asking
+for another one. ¥1.41 a shard each.
+
+Pooled, that pair is +7 / −5, McNemar **p = 0.774**. Three samples of this endpoint move five
+questions on their own, so a two-question difference is inside the noise — and the honest headline is
+therefore "no verdict", not "no effect".
+
+Split by whether the rule fires, the twelve discordant questions separate completely:
+
+| | gained | lost |
+|---|---:|---:|
+| the rule rewrites the statement | **7** | **0** |
+| it does not | 0 | 5 |
+
+None of the five losses has a regrouped statement — `bca2820b` and `d1187032` already group by the
+node, and `9e194653`, `b9fd3905` and `49b5b6a9` are aggregates or exclusions the rule declines — so
+the losses are the endpoint's variance, not the rewrite. The sign test on the touched half is
+p = 0.016. That is the number this round can defend, and it is not the number a leaderboard would
+quote, which is why the product default stays `llm-link`: a default flipped on a subgroup of a paired
+test whose pooled p is 0.77 is a decision taken by the person who chose the subgroup.
+
+What the round bought is the method. The next dispatch records which rewrite fired on which question,
+so the attribution stops being an inference from the baseline's failure and becomes a field.
+
 ### Measured (round 318) — what the two remaining classes are made of (¥0)
 
 **The rule's reach, read off the round-316 artifact.** Of the 69 `nba` questions that did not pass,

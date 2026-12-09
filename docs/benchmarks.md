@@ -23705,6 +23705,25 @@ argument. Its reach, read off the round-316 artifact at no cost: **22 of the 69 
 the 35 filed under `structure` and 9 of the 29 under `distinct`, and 8 of the 13 are the same-edge,
 same-width subset this section is about.
 
+The arm has now been dispatched, twice on one commit. `llm-node` reads **208 of 270 (77.04%)**
+against **206 (76.30%)** for `llm-link`, at the same 469,878 prompt tokens — the rewrite edits the
+statement after the call, so it costs nothing to run and nothing extra to ask. Pooled, the pair is
++7 / −5, McNemar p = 0.774, which is not a difference this endpoint can resolve at three samples.
+
+The discordant questions say something the pooled test cannot:
+
+| | gained | lost |
+|---|---:|---:|
+| the rule rewrites the statement | 7 | 0 |
+| it does not | 0 | 5 |
+
+Every gain sits on a statement the rule rewrites and every loss on one it leaves alone — so the five
+losses are the endpoint's variance and the seven gains are the rewrite (sign test on the touched
+half, p = 0.016). The pooled number is diluted by a noise band of about five questions, which is the
+lesson worth keeping: **a paired test over a corpus whose own samples differ by five questions cannot
+see a seven-question effect that fires on twenty-two of them.** The next dispatch records the rewrite
+per question so this stops being an inference.
+
 The `distinct` class did not survive the same treatment. Zero of its 29 residuals is the gold query
 minus a keyword — after lower-casing, stripping backticks, aliases and `DISTINCT` itself, none of the
 29 matches its human query. Two receipts:
