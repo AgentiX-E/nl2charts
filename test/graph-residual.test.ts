@@ -24,6 +24,9 @@ import {
   projectionOf,
   shapeOf,
   subShapesOf,
+  edgesOf,
+  edgeShapesOf,
+  formatEdgeShapes,
 } from '../eval/graph/residual.js';
 
 const GOLD = "MATCH (n:Player)-[r0:playsPosition]->(m0:Position {name: 'shooting guard'}) WITH DISTINCT n RETURN n.name";
@@ -415,5 +418,137 @@ describe('subShapesOf — what a kind is made of', () => {
     ]);
     expect(printed).toContain('| `distinct` | 27 | 3 | 9 |');
     expect(printed).toContain('| `structure` | 35 | 2 | 8 |');
+  });
+});
+
+/**
+ * The third question: the vocabulary a statement names is not the traversal it makes.
+ *
+ * A set of labels is the cheapest instrument that answers "is this statement about the same parts of
+ * the graph", and it is also the one that flatters the census: `(n:Player)-[:playsFor]->(t:Team)`
+ * and `(t:Team)<-[:playsFor]-(n:Player)` name the same vocabulary and are the same traversal, while
+ * `(n:Player)-[:draftedBy]->(t:Team)` names the same vocabulary and is not. An edge carries the
+ * direction the vocabulary drops, and it carries the type, which the label set also keeps but which
+ * a statement can attach to the wrong pair of endpoints.
+ *
+ * The anchor problem is the reason this waited a round. `(n)-[:playsFor]->(t:Team)` writes one label
+ * and one bare variable; the label of `n` is a fact about the statement, not about the bracket, and
+ * reading it means answering the question `labelLookup` answers in `ai`. Here the answer is the
+ * weakest one that is still a definition: a label the statement writes for that variable anywhere.
+ * It is not a scope, and the report says so.
+ */
+describe('edgesOf — the traversal, with the anchors resolved', () => {
+  it('resolves an unlabelled anchor from a label the statement writes for it elsewhere', () => {
+    expect(edgesOf('MATCH (n:Player)-[:playsFor]->(t) MATCH (t:Team) RETURN t.name')).toEqual(['Player->[playsFor]Team']);
+  });
+
+  it('keeps the direction the vocabulary drops', () => {
+    expect(edgesOf('MATCH (n:Player)<-[:draftedBy]-(t:Team) RETURN n.name')).toEqual(['Player<-[draftedBy]Team']);
+    expect(edgesOf('MATCH (n:Player)-[:playsFor]-(t:Team) RETURN n.name')).toEqual(['Player-[playsFor]Team']);
+  });
+
+  it('reads a type alternation as the two types it names', () => {
+    // `:draftedBy|playsFor` is a union of edge types through the same endpoints. Reading only the
+    // first name is a defect one level below the one this module was written for.
+    expect(edgesOf('MATCH (n:Player)-[:draftedBy|playsFor]->(t:Team) RETURN n.name')).toEqual([
+      'Player->[draftedBy]Team',
+      'Player->[playsFor]Team',
+    ]);
+    expect(shapeOf('MATCH (n:Player)-[:draftedBy|playsFor]->(t:Team) RETURN n.name')).toBe('Player,Team|draftedBy,playsFor');
+  });
+
+  it('writes an anchor it cannot resolve as an unnamed one', () => {
+    expect(edgesOf('MATCH (a)-[:x]->(b) RETURN a')).toEqual(['_->[x]_']);
+    // An anonymous node names nothing at all, which is not the same as naming an unknown label.
+    expect(edgesOf('MATCH (a:Player)-[:playsFor]->() RETURN a')).toEqual(['Player->[playsFor]_']);
+    // A bracket with no type is an edge of unknown type, not an edge that is not there.
+    expect(edgesOf('MATCH (a:Player)-[rel]->(b:Team) RETURN a')).toEqual(['Player->[_]Team']);
+  });
+
+  it('reads a backticked name the way a generator writes it', () => {
+    expect(edgesOf('MATCH (`p`:`Player`)-[:`playsFor`]->(`t`) MATCH (`t`:`Team`) RETURN `t`')).toEqual(['Player->[playsFor]Team']);
+    expect(edgesOf('MATCH (a:Player)-[`r`:`draftedBy`]->(b:Team) RETURN a')).toEqual(['Player->[draftedBy]Team']);
+  });
+
+  it('ignores a bracket that is not flanked by dashes on both sides', () => {
+    // The two sides of the same check: a bracket after a dash but not before one, and the reverse.
+    expect(edgesOf('MATCH (a:Player)-[:x] (b:Team) RETURN a')).toEqual([]);
+    expect(edgesOf('MATCH (a:Player) WHERE a.x IN [x] MATCH (b:Team) RETURN a')).toEqual([]);
+  });
+
+  it('reads every hop of a path, and ignores brackets that are not relationships', () => {
+    expect(edgesOf('MATCH (a:A)-[:p]->(b:B)-[:q]->(c:C) RETURN a')).toEqual(['A->[p]B', 'B->[q]C']);
+    expect(edgesOf('MATCH (n:Player) RETURN [n.name, n.mass_kg]')).toEqual([]);
+    expect(edgesOf("MATCH (n:Player) WHERE n.name = ':Team' RETURN n.name")).toEqual([]);
+  });
+
+  it('returns a sorted list, so the order a statement writes its patterns in is not a difference', () => {
+    expect(edgesOf('MATCH (a:Player)-[:p]->(b:Team) MATCH (a)-[:q]->(c:Position) RETURN a')).toEqual(
+      edgesOf('MATCH (a:Player)-[:q]->(c:Position) MATCH (a)-[:p]->(b:Team) RETURN a'),
+    );
+  });
+});
+
+/**
+ * The table that decides whether a kind is a traversal class at all.
+ *
+ * `no edges in either` is not a courtesy column: two statements that start from a single labelled
+ * node have no traversals to compare, so counting them as agreeing would fill the middle column with
+ * questions that cannot disagree.
+ */
+describe('edgeShapesOf — whether the bucket is about traversal', () => {
+  const corpus = {
+    cases: [
+      { qid: 'same', gold: 'MATCH (n:Player)-[r0:playsFor]->(m0:Team) RETURN n.name' },
+      { qid: 'direction', gold: 'MATCH (n:Player)<-[r0:draftedBy]-(m0:Team) RETURN n.name' },
+      { qid: 'bare', gold: 'MATCH (n:Player {name: 1}) RETURN n.name' },
+      { qid: 'wider', gold: 'MATCH (n:Player)-[r0:playsFor]->(m0:Team) RETURN n.name' },
+    ],
+  };
+
+  it('separates no edges, the same edges, and different ones', () => {
+    const rows = edgeShapesOf(
+      {
+        graph: 'nba',
+        details: [
+          // Same edges, same width.
+          { qid: 'same', outcome: 'failed', query: 'MATCH (x:Player)-[:playsFor]->(y:Team) RETURN x.name' },
+          // Same labels, opposite direction: the vocabulary agrees and the traversal does not.
+          { qid: 'direction', outcome: 'failed', query: 'MATCH (x:Player)-[:draftedBy]->(y:Team) RETURN x.name' },
+          // No edge on either side: nothing to compare.
+          { qid: 'bare', outcome: 'failed', query: 'MATCH (x:Player) RETURN x.name' },
+          // Same edges, one column wider.
+          { qid: 'wider', outcome: 'failed', query: 'MATCH (x:Player)-[:playsFor]->(y:Team) RETURN x.name, y.name' },
+          { qid: 'same', outcome: 'passed' },
+        ],
+      },
+      corpus,
+    );
+    // `wider` traverses the same edges and returns one column more, so it is counted in `same edges`
+    // and not in `same edges, same width` — which is the only reason the fourth column is a separate
+    // number rather than a copy of the third.
+    expect(rows).toEqual([{ kind: 'structure', total: 4, edgeless: 1, sameEdges: 2, sameProjection: 1, different: 1 }]);
+  });
+
+  it('refuses a reading whose question the corpus does not hold', () => {
+    expect(() =>
+      edgeShapesOf(
+        { graph: 'nba', details: [{ qid: 'gone', outcome: 'failed', query: 'MATCH (n) RETURN n' }] },
+        { cases: [{ qid: 'other', gold: 'MATCH (n) RETURN n' }] },
+      ),
+    ).toThrow(/holds no question gone/);
+  });
+
+  it('prints the three columns, with the tie broken the way the other two tables break it', () => {
+    const printed = formatEdgeShapes('nba', [
+      { kind: 'distinct', total: 29, edgeless: 1, sameEdges: 23, sameProjection: 17, different: 5 },
+      { kind: 'structure', total: 35, edgeless: 9, sameEdges: 15, sameProjection: 15, different: 11 },
+      { kind: 'constant', total: 29, edgeless: 0, sameEdges: 0, sameProjection: 0, different: 29 },
+    ]);
+    expect(printed).toContain('| shape | total | no edges in either | same edges | same edges, same width | different edges |');
+    expect(printed).toContain('| `structure` | 35 | 9 | 15 | 15 | 11 |');
+    expect(printed).toContain('| `distinct` | 29 | 1 | 23 | 17 | 5 |');
+    // A tie on the count, so the order the kinds are checked in decides: `constant` is proven first.
+    expect(printed.indexOf('`constant`')).toBeLessThan(printed.indexOf('`distinct`'));
   });
 });

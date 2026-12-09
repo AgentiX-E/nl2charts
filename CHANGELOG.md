@@ -6,6 +6,47 @@ cannot be argued with.
 
 ## Unreleased
 
+### Measured (round 317) — the `structure` bucket is not about structure
+
+The census prints a third table: the edges each failing statement traverses, with every anchor
+resolved to a label, beside the human query's. Costs nothing to print — it reads the artifact the
+previous dispatch already wrote — and it answers a question the second table could only gesture at.
+
+```
+| shape          | total | no edges in either | same edges | same edges, same width | different edges |
+|----------------|------:|-------------------:|-----------:|-----------------------:|----------------:|
+| `structure`    |    35 |                  9 |         15 |                     15 |              11 |
+| `distinct`     |    29 |                  1 |         23 |                     17 |               5 |
+| `edge-property`|     3 |                  0 |          2 |                      2 |               1 |
+| `constant`     |     1 |                  0 |          0 |                      0 |               1 |
+```
+
+**15 of the 35 `structure` questions walk exactly the human query's edges and return exactly its
+number of columns.** Nine more have no edges on either side, and eleven walk something else. Reading
+those fifteen names four mechanisms, none of them a traversal error: eight group or project a
+property where the human query groups by the node, four return a list-valued property as one row
+where the human query unwinds it, one counts a relationship where the question counts a node, and two
+exclude something the question did not ask to exclude.
+
+The first of those has arithmetic rather than a reading behind it. For seven of its eight questions
+the row deficit is exactly the number of rows in the released answer whose first column repeats —
+4 = 4, 1 = 1, 9 = 9, 4 = 4, 4 = 4, 2 = 2, 6 = 6. `5d04cdc7` returns 1,520 rows against the release's
+1,524 because four names in that answer belong to two different players each.
+
+### Fixed (round 317) — a type list names two types
+
+`[:draftedBy|playsFor]` is a union of two relationship types through the same endpoints. The
+vocabulary comparison read the first name and stopped, so the one statement on `nba` that writes this
+form was counted as naming a different vocabulary from the human query it agrees with — and
+`structure`'s `same vocabulary` column read 34 of 35 instead of 35 of 35. The pattern now reads the
+whole list and splits it, and the edge instrument expands it: a bracket with two types is two edges.
+
+The new `edgesOf` resolves an unlabelled anchor from the label the statement writes for that variable
+anywhere. That is weaker than `labelLookup` — it is a statement-wide map rather than a scope — and the
+cost is written down rather than hidden: a variable carrying two labels in two scopes resolves to the
+last one. On these 69 statements the collision does not occur, so on this corpus the weaker map is
+exact.
+
 ### Measured (round 316) — 68.06% on all 2,348 released questions
 
 Seven graphs, one dispatch, one commit (`03d2ffdf`, run `48159589202`), arm `llm-link`, model

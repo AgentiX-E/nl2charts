@@ -23610,7 +23610,7 @@ because a kind is the first thing that can be proven rather than the only thing 
 ```
 | shape          | total | same vocabulary | wider projection |
 |----------------|------:|----------------:|-----------------:|
-| `structure`    |    35 |              34 |               10 |
+| `structure`    |    35 |              35 |               10 |
 | `distinct`     |    29 |              29 |                7 |
 | `edge-property`|     3 |               3 |                0 |
 | `constant`     |     1 |               1 |                0 |
@@ -23622,8 +23622,75 @@ names its anchor twice and `MATCH (a),(b)` is one pattern split in two. The firs
 column compared sequences and reported 3 of 27 for `distinct`, which would have argued that the
 class was not about deduplication at all; the difference was a node pattern that read a label as part
 of a variable. A number that flips with the definition of "shape" is not a finding, so the table says
-what it measures and the edge-level version — which needs the label of an unlabelled anchor, i.e.
-`labelLookup` — is left for a round that can state the definition before the reading.
+what it measures.
+
+The `structure` row read 34 when the table was first printed and reads 35 now, for a reason one level
+down: `[:draftedBy|playsFor]` names two relationship types and the set kept one. The statement that
+does this answers a question with the same labels, the same constants and two types in one bracket,
+and the vocabulary column called it a different vocabulary. It is the same defect as reading a label
+off the front of a variable, in the other direction — a name that is right about the text and wrong
+about the graph — and it is the reason the edge table below is a separate instrument rather than a
+column of this one.
+
+### The traversal, one level below the vocabulary
+
+A set of labels says a statement is talking about the same parts of the graph; it does not say it
+joins them the same way, and the difference between "the model walks the wrong path" and "the model
+walks the right path and then answers a different question about it" is the whole difference between
+a prompt sentence and a repair. So `residual.ts` now reads the edges:
+
+> An edge is `left -[type]-> right` with every anchor named. A name is the label the pattern writes on
+> the anchor, else the label the statement writes for that variable anywhere, else `_`. Direction is
+> kept — `<-[…]-` and `-[…]->` are different edges — the type list is expanded, because `:a|b` is the
+> union of two types through the same endpoints, and the list is sorted, because the order a statement
+> writes its patterns in does not change what it traverses.
+
+That "anywhere" is not a scope, and it is weaker than `labelLookup` in `ai` on purpose: a scope costs
+a branch analysis per statement and this is a census over 69. What it costs is stated rather than
+hidden — a variable carrying two labels in two scopes resolves to the last one, and the edge then
+reads as the same traversal when it is not. On these 69 statements that collision does not occur
+(checked: zero), so here the weaker map is exact.
+
+```
+| shape          | total | no edges in either | same edges | same edges, same width | different edges |
+|----------------|------:|-------------------:|-----------:|-----------------------:|----------------:|
+| `structure`    |    35 |                  9 |         15 |                     15 |              11 |
+| `distinct`     |    29 |                  1 |         23 |                     17 |               5 |
+| `edge-property`|     3 |                  0 |          2 |                      2 |               1 |
+| `constant`     |     1 |                  0 |          0 |                      0 |               1 |
+```
+
+`no edges in either` is not a courtesy column: nine of the `structure` questions run on a single
+labelled node on both sides, so they have no traversals to compare and counting them as agreeing
+would fill the next column with questions that cannot disagree. What the table says, with those nine
+set aside:
+
+- **15 of 35 `structure` statements traverse exactly the human query's edges and return exactly its
+  number of columns.** Whatever separates them from the right answer happens after the traversal.
+- 11 traverse something else, and 9 traverse nothing.
+- `distinct` is the opposite shape: 23 of 29 share the edges and 17 also share the width, which is
+  what a real deduplication class looks like — the difference is the `DISTINCT` and nothing else.
+
+Fifteen statements are few enough to read, and reading them names four mechanisms:
+
+| what the statement did | questions | receipt |
+|---|---:|---|
+| grouped or projected a **property** where the human query groups by the **node** | 8 | `5d04cdc7`: 1,524 rows against 1,520, and exactly four names in the released answer belong to two different players — Roger Brown, Mike Brown, Charles Jones, Eddie Johnson |
+| returned a **list-valued property** as one row where the human query unwinds it | 4 | `e66f1f03`: the statement returns 45 distinct school lists, the released answer has 85 school rows |
+| counted a **relationship** where the question counted a node | 1 | `64b5710f`: 113 rows on both sides, different numbers — `count(DISTINCT pf)` counts edges, `count(DISTINCT m0)` counts teams |
+| excluded something the question did not ask to exclude | 2 | `2a814f17`: 90 rows against 89, and the released answer contains Wilt Chamberlain, whom the statement filters out |
+
+The first row is the one with arithmetic behind it rather than a reading. For seven of its eight
+questions the difference in row counts equals, exactly, the number of rows in the released answer
+whose first column repeats: 4 = 4, 1 = 1, 9 = 9, 4 = 4, 4 = 4, 2 = 2, 6 = 6. The eighth
+(`1299c4cf`) is off by one — 8 rows missing against 7 repeated names — and this table does not say
+why. A grouping by `p.name` and a grouping by the node agree on every player whose name is unique and
+disagree by one row per shared name, which is what makes `5d04cdc7` 1,520 rows instead of 1,524.
+
+None of the fifteen is a traversal error, so none of them is reachable by a repair to the `MATCH`
+clause. They are reachable by three sentences about the *answer*: group by the node and project its
+property, unwind a list property when the question asks for its members, count the node rather than
+the edge. That is the next measurement, not this one.
 
 Spider4SPARQL is the other half: its corpus is 1,034 questions in the repository, but the
 materialised knowledge graphs live on Drive and have to be fetched inside the runner.

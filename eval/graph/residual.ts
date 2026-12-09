@@ -309,6 +309,49 @@ export function formatCensus(census: Census): string {
 /** An identifier as a generator writes one: backticked the way it quotes, or bare the way it is read. */
 const IDENT = '(?:`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)';
 
+/** A node pattern: an optional variable, an optional label, an optional map. */
+const NODE_PATTERN = new RegExp(`\\(\\s*(?:${IDENT})?\\s*(?::\\s*${IDENT})?\\s*(?:\\{[^{}]*\\})?\\s*\\)`, 'g');
+
+/**
+ * A relationship pattern: an optional variable, an optional type list, an optional map.
+ *
+ * The type list is a union: `[:draftedBy|playsFor]` names two types through the same endpoints, and
+ * reading only the first one is the same defect as reading a label off a variable's name — a number
+ * that is right about the text and wrong about the graph.
+ */
+const REL_PATTERN = new RegExp(
+  `\\[\\s*(?:${IDENT})?\\s*(?::\\s*${IDENT}(?:\\s*\\|\\s*${IDENT})*)?\\s*(?:\\{[^{}]*\\})?\\s*\\]`,
+  'g',
+);
+
+/**
+ * The variable and the label of a node pattern, either of which may be absent.
+ *
+ * The backticks come off before the pattern is read, so one identifier has one spelling here and the
+ * alternatives collapse into a single capture. A quoted name with a space inside it stops being an
+ * identifier at that point, which is the reading this table wants: `(\`first name\`)` is not a label
+ * a vocabulary comparison should claim to recognise.
+ */
+function nodePartsOf(text: string): { variable: string | null; label: string | null } {
+  // The map is dropped first: `({name: 'x'})` has no label, and a scan over the whole pattern would
+  // read `name` as one — which is what a first version did, on the one question that needed it.
+  const bare = text.replace(/\{[^{}]*\}/, ' ').replace(/`/g, '');
+  const variable = /^\(\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(bare);
+  const label = /:\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(bare);
+  return { variable: variable === null ? null : variable[1]!, label: label === null ? null : label[1]! };
+}
+
+/** The relationship types a bracket names, sorted, or an empty list when it names none. */
+function typesOf(text: string): readonly string[] {
+  const bare = text.replace(/\{[^{}]*\}/, ' ').replace(/`/g, '');
+  const found = new RegExp(`:\\s*(${IDENT}(?:\\s*\\|\\s*${IDENT})*)`).exec(bare);
+  if (found === null) return [];
+  return found[1]!
+    .split('|')
+    .map((type) => type.trim())
+    .sort();
+}
+
 /**
  * The pattern shape of a statement: the node labels and relationship types, in the order written.
  *
@@ -322,22 +365,102 @@ const IDENT = '(?:`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)';
  */
 export function shapeOf(statement: string): string {
   const masked = maskOf(statement);
-  const nodes = [...masked.matchAll(new RegExp(`\\(\\s*(?:${IDENT})?\\s*(?::\\s*${IDENT})?\\s*(?:\\{[^{}]*\\})?\\s*\\)`, 'g'))].map(
-    (match) => {
-      const colon = /:\s*([A-Za-z_][A-Za-z0-9_]*|`[^`]+`)/.exec(match[0]);
-      // An unlabelled node names no label, which is not the same as naming an unknown one: `(n)` is
-      // how a generator repeats an anchor it labelled earlier, so it adds nothing to the set.
-      return colon === null ? undefined : colon[1]!.replace(/^`|`$/g, '');
-    },
-  ).filter((label) => label !== undefined);
-  const types = [
-    ...masked.matchAll(new RegExp(`\\[\\s*(?:${IDENT})?\\s*(?::\\s*(${IDENT}))?\\s*(?:\\{[^{}]*\\})?\\s*\\]`, 'g')),
-  ].map((match) => (match[1] === undefined ? '_' : match[1].replace(/^`|`$/g, '')));
+  const nodes = [...masked.matchAll(NODE_PATTERN)]
+    .map((match) => nodePartsOf(match[0]).label)
+    .filter((label) => label !== null);
+  const types = [...masked.matchAll(REL_PATTERN)].flatMap((match) => {
+    const named = typesOf(match[0]);
+    return named.length === 0 ? ['_'] : named;
+  });
   // Sets rather than sequences. The order a statement writes its patterns in does not change what it
   // traverses, and two rewrites that do not change the answer do change the order: `EXISTS { MATCH
   // (n)-[:playsFor]->(t:Team) }` names the anchor node a second time, and `MATCH (a),(b)` is one
   // pattern split in two. A text comparison would call all three a different traversal.
   return `${[...new Set(nodes)].sort().join(',')}|${[...new Set(types)].sort().join(',')}`;
+}
+
+/** A node or relationship pattern, positioned so the two can be paired into edges. */
+interface PatternToken {
+  readonly kind: 'node' | 'relationship';
+  readonly start: number;
+  readonly end: number;
+  readonly variable: string | null;
+  readonly label: string | null;
+  readonly types: readonly string[];
+}
+
+function patternTokensOf(masked: string): readonly PatternToken[] {
+  const tokens: PatternToken[] = [];
+  for (const match of masked.matchAll(NODE_PATTERN)) {
+    const { variable, label } = nodePartsOf(match[0]);
+    const start = match.index as number;
+    tokens.push({ kind: 'node', start, end: start + match[0].length, variable, label, types: [] });
+  }
+  for (const match of masked.matchAll(REL_PATTERN)) {
+    const start = match.index as number;
+    const bare = match[0].replace(/\{[^{}]*\}/, ' ').replace(/`/g, '');
+    const variable = /^\[\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(bare);
+    tokens.push({
+      kind: 'relationship',
+      start,
+      end: start + match[0].length,
+      variable: variable === null ? null : variable[1]!,
+      label: null,
+      types: typesOf(match[0]),
+    });
+  }
+  return tokens.sort((left, right) => left.start - right.start);
+}
+
+/** The name an anchor contributes to an edge: its own label, the label written for it, or none. */
+function anchorOf(token: PatternToken, labelOf: ReadonlyMap<string, string>): string {
+  if (token.label !== null) return token.label;
+  if (token.variable === null) return '_';
+  return labelOf.get(token.variable) ?? '_';
+}
+
+/**
+ * The edges a statement traverses, as `left -[type]-> right` with every anchor named.
+ *
+ * A label is a fact about a place in the statement, not about the bracket that repeats the anchor:
+ * `MATCH (n:Player)-[:playsFor]->(t:Team) MATCH (t)` writes one label and one bare variable. The map
+ * built here is therefore one label per variable for the *whole* statement, not a scope — that is a
+ * weaker definition than `labelLookup` gives in `ai`, and it is the weaker one on purpose: a scope
+ * costs a branch analysis per statement, and this table is a census over 69 of them. What it costs
+ * is stated rather than hidden: a variable carrying two labels in two scopes resolves to the last,
+ * and the edge then reads as the same traversal when it is not. On the 69 residuals of round 316
+ * that collision does not occur once (checked, zero), so on this corpus the weaker map is exact.
+ *
+ * An anchor that names nothing stays `_`, which is the direction that cannot flatter the census: a
+ * statement that leaves its anchor unlabelled reads as a different traversal, not as the same one.
+ */
+export function edgesOf(statement: string): readonly string[] {
+  const masked = maskOf(statement);
+  const tokens = patternTokensOf(masked);
+  const labelOf = new Map<string, string>();
+  for (const token of tokens) {
+    if (token.kind === 'node' && token.variable !== null && token.label !== null) {
+      labelOf.set(token.variable, token.label);
+    }
+  }
+  const edges: string[] = [];
+  for (let index = 1; index < tokens.length - 1; index += 1) {
+    const relationship = tokens[index] as PatternToken;
+    const left = tokens[index - 1] as PatternToken;
+    const right = tokens[index + 1] as PatternToken;
+    if (relationship.kind !== 'relationship' || left.kind !== 'node' || right.kind !== 'node') continue;
+    const before = masked.slice(left.end, relationship.start).trim();
+    const after = masked.slice(relationship.end, right.start).trim();
+    // A relationship bracket sits between two dashes. Anything else in brackets — a list literal, a
+    // column list, an index — is not an edge, and counting it as one would invent a traversal.
+    if (!before.endsWith('-') || !after.startsWith('-')) continue;
+    const arrow = before.endsWith('<-') ? '<-' : after.startsWith('->') ? '->' : '-';
+    const types = relationship.types.length === 0 ? ['_'] : relationship.types;
+    for (const type of types) {
+      edges.push(`${anchorOf(left, labelOf)}${arrow}[${type}]${anchorOf(right, labelOf)}`);
+    }
+  }
+  return edges.sort();
 }
 
 /**
@@ -387,9 +510,10 @@ export interface SubShapeRow {
    * Statements naming the same labels and relationship types as the human query.
    *
    * Coarse on purpose: it says the statement is talking about the same parts of the graph, not that
-   * it joins them the same way. A finer instrument (the edges as `(label, type, label)` triples) needs
-   * the label of an unlabelled anchor, which is a scope question — the one `labelLookup` answers in
-   * `ai` — and a number that flips with the definition of "shape" is not a finding yet.
+   * it joins them the same way. The finer instrument — the edges as `left -[type]-> right`, with an
+   * unlabelled anchor resolved to the label the statement writes for it — is `edgesOf`, and it is
+   * the third table rather than a column here, because a set of labels and a set of edges answer two
+   * different questions and putting them side by side would invite reading them as one.
    */
   readonly sameShape: number;
   /** Statements that return more columns than the human query does. */
@@ -443,6 +567,87 @@ export function formatSubShapes(graph: string, rows: readonly SubShapeRow[]): st
   return lines.join('\n');
 }
 
+/** One kind's rows, counted by whether the statements traverse the human query's edges. */
+export interface EdgeShapeRow {
+  readonly kind: ResidualKind;
+  readonly total: number;
+  /**
+   * Questions where neither statement traverses an edge.
+   *
+   * Not a courtesy column. Two statements that start from a single labelled node have no traversals
+   * to compare, so counting them as agreeing would fill the next column with questions that cannot
+   * disagree — and a kind that looks like a traversal class on the strength of its edgeless members
+   * is the same defect as a rate without a coordinate.
+   */
+  readonly edgeless: number;
+  /** Statements whose edges, with every anchor named, are the human query's edges. */
+  readonly sameEdges: number;
+  /** Of those, the statements that also return the same number of columns. */
+  readonly sameProjection: number;
+  /** Statements that traverse something else, or the same edges in another direction. */
+  readonly different: number;
+}
+
+/**
+ * The census one level down: for each kind, did the statement traverse the graph the way the human
+ * query did?
+ *
+ * This is the table that decides whether a kind's name is a description of the work. `structure` says
+ * the constants and the vocabulary agree; it does not say the *edges* agree, and the difference is
+ * the difference between "the model walks the wrong path" and "the model walks the right path and
+ * then groups, sorts or cuts it into a different answer".
+ */
+export function edgeShapesOf(reading: ResidualReading, corpus: ResidualCorpus): readonly EdgeShapeRow[] {
+  const gold = new Map(corpus.cases.map((item) => [item.qid, item.gold]));
+  const counts = new Map<ResidualKind, { total: number; edgeless: number; sameEdges: number; sameProjection: number; different: number }>();
+  for (const detail of reading.details) {
+    if (detail.outcome === 'passed' || detail.query === undefined) continue;
+    const human = gold.get(detail.qid);
+    if (human === undefined) throw new Error(`the corpus holds no question ${detail.qid}, so its statement has nothing to be compared with`);
+    const kind = residualOf(detail.query, human).kind;
+    const row = counts.get(kind) ?? { total: 0, edgeless: 0, sameEdges: 0, sameProjection: 0, different: 0 };
+    row.total += 1;
+    const mine = edgesOf(detail.query);
+    const theirs = edgesOf(human);
+    if (mine.length === 0 && theirs.length === 0) {
+      row.edgeless += 1;
+    } else if (mine.join(' ') === theirs.join(' ')) {
+      row.sameEdges += 1;
+      if (projectionOf(detail.query) === projectionOf(human)) row.sameProjection += 1;
+    } else {
+      row.different += 1;
+    }
+    counts.set(kind, row);
+  }
+  return RESIDUAL_KINDS.filter((kind) => counts.has(kind)).map((kind) => ({
+    kind,
+    ...(counts.get(kind) as { total: number; edgeless: number; sameEdges: number; sameProjection: number; different: number }),
+  }));
+}
+
+/**
+ * The third table, printed under the other two.
+ *
+ * The width column is here because of what the second table showed: a kind whose statements share
+ * the vocabulary *and* the edges *and* the number of columns is not a shape problem at all. Whatever
+ * separates those statements from the human query lives after the traversal — in what the rows are
+ * grouped by, whether a list is unwound, whether a match is optional — and that is a different
+ * sentence in a prompt, bought for a different number of questions.
+ */
+export function formatEdgeShapes(graph: string, rows: readonly EdgeShapeRow[]): string {
+  const ordered = [...rows].sort((left, right) => right.total - left.total || RESIDUAL_KINDS.indexOf(left.kind) - RESIDUAL_KINDS.indexOf(right.kind));
+  const lines = [
+    `${graph}: what each shape is made of, one level down — the edges a statement traverses, with its anchors named`,
+    '',
+    '| shape | total | no edges in either | same edges | same edges, same width | different edges |',
+    '|---|---:|---:|---:|---:|---:|',
+  ];
+  for (const row of ordered) {
+    lines.push(`| \`${row.kind}\` | ${row.total} | ${row.edgeless} | ${row.sameEdges} | ${row.sameProjection} | ${row.different} |`);
+  }
+  return lines.join('\n');
+}
+
 export interface ResidualArgs {
   readonly reading: string;
   readonly corpus: string;
@@ -480,8 +685,12 @@ export function main(argv: readonly string[], log: (line: string) => void = (lin
   log(formatCensus(census));
   // A kind is the first thing that can be proven, not the only thing wrong. The second table says how
   // much of each kind a traversal repair could even reach, which is what separates "27 questions
-  // needed `DISTINCT`" from "27 questions were filed under `DISTINCT`".
-  if (census.rows.length > 0) log(formatSubShapes(reading.graph, subShapesOf(reading, own)));
+  // needed `DISTINCT`" from "27 questions were filed under `DISTINCT`". The third asks the same
+  // question of the edges, which is the only version of it that says *traversal* and means it.
+  if (census.rows.length > 0) {
+    log(formatSubShapes(reading.graph, subShapesOf(reading, own)));
+    log(formatEdgeShapes(reading.graph, edgeShapesOf(reading, own)));
+  }
   return 0;
 }
 
