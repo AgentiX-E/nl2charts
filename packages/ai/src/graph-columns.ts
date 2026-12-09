@@ -35,6 +35,7 @@
  * itself can fix without asking the model again, and the fix costs nothing.
  */
 import type { GraphSchema } from '@agentix-e/nl2charts-spec';
+import { items, listEnd, masked, topLevelReturn } from './cypher-scan.js';
 
 /** An identifier, backticked or bare. */
 const IDENT = '(?:`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)';
@@ -42,104 +43,12 @@ const IDENT = '(?:`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)';
 /** A projection item that names exactly one column: `var.prop`, with an optional alias. */
 const COLUMN = new RegExp(`^(${IDENT})\\s*\\.\\s*(${IDENT})(?:\\s+[Aa][Ss]\\s+${IDENT})?$`);
 
-/** The keywords that end a projection list. `UNION` ends the whole statement's block. */
-const TERMINATORS = /^(?:ORDER|SKIP|LIMIT|UNION)\b/i;
-
 /** A question that asks for an identifier, in the words a question uses for one. */
 const ASKS_FOR_IDENTIFIER = /\bids?\b|\bidentifiers?\b/i;
 
 /** An identifier as written, without backticks. */
 function bare(text: string): string {
   return text.trim().replace(/^`|`$/g, '');
-}
-
-/**
- * The characters inside string literals, blanked to spaces.
- *
- * Same length and the same positions as the input, so a `RETURN` found in this copy is a `RETURN`
- * at the same offset in the query. A literal that spells the word is data, and a projection list
- * that started at it would be a list read out of a value.
- */
-function masked(statement: string): string {
-  let out = '';
-  let quote: string | undefined;
-  for (let index = 0; index < statement.length; index += 1) {
-    const char = statement[index] as string;
-    if (quote !== undefined) {
-      if (char === '\\') {
-        out += '  ';
-        index += 1;
-        continue;
-      }
-      if (char === quote) quote = undefined;
-      out += ' ';
-      continue;
-    }
-    if (char === "'" || char === '"') {
-      quote = char;
-      out += ' ';
-      continue;
-    }
-    out += char;
-  }
-  return out;
-}
-
-/** The offset of the last `RETURN` at bracket depth zero, or -1. */
-function topLevelReturn(text: string): number {
-  let depth = 0;
-  let found = -1;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index] as string;
-    if (char === '(' || char === '[' || char === '{') depth += 1;
-    else if (char === ')' || char === ']' || char === '}') depth -= 1;
-    else if (
-      depth === 0 &&
-      (char === 'R' || char === 'r') &&
-      /^return\b/i.test(text.slice(index, index + 7)) &&
-      !/[A-Za-z0-9_`]/.test(text[index - 1] ?? ' ')
-    ) {
-      found = index;
-    }
-  }
-  return found;
-}
-
-/**
- * Where the projection list ends: the start of the first top-level `ORDER`/`SKIP`/`LIMIT`/`UNION`,
- * walked back over the whitespace that belongs to the list.
- */
-function listEnd(text: string, from: number): number {
-  let depth = 0;
-  for (let index = from; index < text.length; index += 1) {
-    const char = text[index] as string;
-    if (char === '(' || char === '[' || char === '{') depth += 1;
-    else if (char === ')' || char === ']' || char === '}') depth -= 1;
-    else if (depth === 0 && TERMINATORS.test(text.slice(index, index + 6)) && !/[A-Za-z0-9_`]/.test(text[index - 1] as string)) {
-      let end = index;
-      while (end > from && /\s/.test(text[end - 1] as string)) end -= 1;
-      return end;
-    }
-  }
-  return text.length;
-}
-
-/** The projection items as `[start, end)` offsets, split on top-level commas only. */
-function items(text: string, from: number, to: number): [number, number][] {
-  const parts: [number, number][] = [];
-  let depth = 0;
-  let start = from;
-  for (let index = from; index < to; index += 1) {
-    const char = text[index] as string;
-    if (char === '(' || char === '[' || char === '{') depth += 1;
-    else if (char === ')' || char === ']' || char === '}') depth -= 1;
-    else if (char === ',' && depth === 0) {
-      parts.push([start, index]);
-      start = index + 1;
-    }
-  }
-  parts.push([start, to]);
-  return parts;
 }
 
 /**

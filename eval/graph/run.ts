@@ -102,6 +102,7 @@ export type GraphBenchArm =
   | 'llm-repair'
   | 'llm-trim'
   | 'llm-link'
+  | 'llm-node'
   | 'llm-retry'
   | 'llm-retry-blind';
 
@@ -356,12 +357,13 @@ export function armOptionsOf(arm: GraphBenchArm): {
   repair: 'none' | 'arrows';
   trimIdentifiers: boolean;
   linkValues: boolean;
+  groupByNode: boolean;
   emptyRetry: 'off' | 'diagnosed' | 'blind';
 } {
   // The three arms that carry every rewrite, named once: `llm-retry` and its control are `llm-link`
   // plus one turn, and a reading of them against `llm` instead would be attributing four changes to
   // the fifth.
-  const linked = arm === 'llm-link' || arm === 'llm-retry' || arm === 'llm-retry-blind';
+  const linked = arm === 'llm-link' || arm === 'llm-node' || arm === 'llm-retry' || arm === 'llm-retry-blind';
   return {
     relationshipDirection: arm === 'llm-stated' || arm === 'llm-both' ? 'stored' : 'unstated',
     projection: arm === 'llm-columns' || arm === 'llm-both' ? 'asked' : 'unstated',
@@ -371,6 +373,10 @@ export function armOptionsOf(arm: GraphBenchArm): {
     // reading the store adds — the same construction that made `llm-trim` against `llm-repair` a
     // statement about the trim alone.
     linkValues: linked,
+    // `llm-node` is `llm-link` plus one rewrite of the grouping key, so a paired reading of the two
+    // isolates what grouping by the node adds — the construction that made `llm-trim` against
+    // `llm-repair` a statement about the trim alone. See `graph-group.ts`.
+    groupByNode: arm === 'llm-node',
     // `llm-retry` is `llm-link` plus one turn after a statement that returned nothing, and
     // `llm-retry-blind` is that turn with the diagnosis removed — the pair separates what the
     // feedback bought from a second roll of the dice.
@@ -438,6 +444,7 @@ export async function runArm(
     projection: armChoice.projection,
     repair: armChoice.repair,
     trimIdentifiers: armChoice.trimIdentifiers,
+    groupByNode: armChoice.groupByNode,
     ...(valueOwners === undefined ? {} : { valueOwners }),
   });
   // The arm names the strategy explicitly. The product default is `llm-first` since round 290, so a
@@ -600,6 +607,11 @@ export function formatArm(reading: ArmReading): string {
  * registry test, which walks the grid of (suite, arm) cells and refuses one that is neither measured
  * nor declared, and the workflow's own argument check. A private list meant a new arm could ship
  * without anything noticing that no reading of it existed — which is what happened to `llm-retry`.
+ *
+ * This is the *board* grid: twenty questions per corpus. An arm whose mechanism only shows up on the
+ * released corpus lives in `REAL_ARMS` instead, because a reading of it here would be a reading of
+ * twenty questions that were never the point — `llm-node` regroups a projection that groups by a
+ * property value, and the board's gold answers do it at most three times in twenty.
  */
 export const BENCH_ARMS: readonly GraphBenchArm[] = [
   'rules',

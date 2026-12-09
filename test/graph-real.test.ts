@@ -140,6 +140,33 @@ describe('runReal — scoring against the released answers', () => {
   });
 });
 
+describe('runReal — the arm is the wiring', () => {
+  it('reaches the store with the statement the arm asked for, not the one its baseline would', async () => {
+    // `llm-node` is `llm-link` plus the grouping rewrite, and this runner builds the generator
+    // itself rather than going through `runArm`. A missing option here would have made the dispatch
+    // read `llm-link` twice under two names — a pairing whose difference is exactly zero, which is
+    // the one result that looks like a clean negative.
+    const run = transport();
+    const reading = await runReal({
+      graph: 'nba', arm: 'llm-node', samples: 1, corpus: corpus(), schema: schema(),
+      transport: run,
+      provider: provider(['{"query":"MATCH (p:Player)-[:playsFor]->(t:Team) RETURN p.name, count(t) AS n","kind":"TABLE"}']),
+    });
+    expect(run.calls.some((statement) => statement.includes('WITH p, count(t) AS n RETURN p.name, n'))).toBe(true);
+    expect(reading.details.every((detail) => detail.query === undefined || !detail.query.includes('RETURN p.name, count(t)'))).toBe(true);
+  });
+
+  it('leaves the grouping key alone on the arm it is paired against', async () => {
+    const run = transport();
+    await runReal({
+      graph: 'nba', arm: 'llm-link', samples: 1, corpus: corpus(), schema: schema(),
+      transport: run,
+      provider: provider(['{"query":"MATCH (p:Player)-[:playsFor]->(t:Team) RETURN p.name, count(t) AS n","kind":"TABLE"}']),
+    });
+    expect(run.calls.every((statement) => !statement.includes('WITH p, count(t)'))).toBe(true);
+  });
+});
+
 describe('runReal — samples', () => {
   it('judges a question by the majority of its passes', async () => {
     // Three passes: the first returns the released rows, the second and third return junk. The
@@ -468,5 +495,37 @@ describe('runReal — one verdict per question', () => {
       expect(detail.outcome === 'passed').toBe(verdict?.correct);
     }
     expect(reading.details[0]).toMatchObject({ passes: 1, outcome: 'failed' });
+  });
+
+  it('does not call a minority sample’s statement the question’s statement', async () => {
+    // The regression this pins down was found by reading an artifact rather than by running one:
+    // `structure` was tallied over the rows the census filtered as not passed, and a few rows said
+    // `outcome: "passed"` while carrying the statement of the one sample that failed. The majority's
+    // statement was never stored — a pass is recorded as a count — so a reader that took `query` as
+    // "what this question was answered with" was reading a minority attempt, and a rewrite measured
+    // against it would have been measuring the wrong statement.
+    //
+    // The failing sample keeps every field it had. What changes is the name it is filed under.
+    let pass = 0;
+    const varying: RealTransport = {
+      async run() {
+        pass += 1;
+        // Sample 2 of 3 fails for both questions; samples 1 and 3 pass.
+        const good = Math.floor((pass - 1) / 4) !== 1;
+        return [{ columns: ['x'], cells: [good ? 'T1' : 'junk'] }];
+      },
+    };
+    const reading = await runReal({
+      graph: 'nba', arm: 'llm', samples: 3, corpus: corpus(), schema: schema(),
+      transport: varying,
+      provider: provider(['{"query":"MATCH (p) RETURN p","kind":"TABLE"}']),
+    });
+    const passed = reading.details.find((detail) => detail.qid === 'nba-1');
+    expect(passed?.outcome).toBe('passed');
+    expect(passed?.passes).toBe(2);
+    expect(passed?.query).toBeUndefined();
+    expect(passed?.predictedRows).toBeUndefined();
+    expect(passed?.firstFailure?.query).toBe('MATCH (p) RETURN p');
+    expect(passed?.firstFailure?.predictedRows).toBe(1);
   });
 });

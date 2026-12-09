@@ -23668,8 +23668,9 @@ set aside:
 - **15 of 35 `structure` statements traverse exactly the human query's edges and return exactly its
   number of columns.** Whatever separates them from the right answer happens after the traversal.
 - 11 traverse something else, and 9 traverse nothing.
-- `distinct` is the opposite shape: 23 of 29 share the edges and 17 also share the width, which is
-  what a real deduplication class looks like — the difference is the `DISTINCT` and nothing else.
+- `distinct` is the opposite shape: 23 of 29 share the edges and 17 also share the width. That is
+  what a deduplication class *would* look like — but the keyword is not the whole difference, and
+  the paragraph after next says how that was checked rather than assumed.
 
 Fifteen statements are few enough to read, and reading them names four mechanisms:
 
@@ -23691,6 +23692,36 @@ None of the fifteen is a traversal error, so none of them is reachable by a repa
 clause. They are reachable by three sentences about the *answer*: group by the node and project its
 property, unwind a list property when the question asks for its members, count the node rather than
 the edge. That is the next measurement, not this one.
+
+### Two classes, priced before they were patched
+
+Round 318 turned the first row of that table into a rewrite: `RETURN p.name, COUNT(DISTINCT t)`
+becomes `WITH p, COUNT(DISTINCT t) AS _a0 RETURN p.name, _a0`, because Cypher has no `GROUP BY` and
+the grouping key is whatever the projection computes outside its aggregates. The rule refuses more
+than it takes — the statement's own `RETURN`, at least one aggregate, every non-aggregate item a bare
+variable or a bare `var.prop` on a node the statement binds, no `DISTINCT`, no `UNION`, no `*` — and
+it is an arm (`llm-node`) rather than a default, because it is priced by a pair and not by an
+argument. Its reach, read off the round-316 artifact at no cost: **22 of the 69 residuals**, 13 of
+the 35 filed under `structure` and 9 of the 29 under `distinct`, and 8 of the 13 are the same-edge,
+same-width subset this section is about.
+
+The `distinct` class did not survive the same treatment. Zero of its 29 residuals is the gold query
+minus a keyword — after lower-casing, stripping backticks, aliases and `DISTINCT` itself, none of the
+29 matches its human query. Two receipts:
+
+- `c7ccd057` returns `p.name, p.date_of_birth` where the released answer is one column. It fails on
+  arity, and deduplication never gets to matter; the column is not an identifier, so the trim in
+  `graph-columns.ts` — which drops only the columns a store addresses rows by — leaves it.
+- `dc90d247` returns 72 rows where the answer has 72, walks the same edges, and still fails. The
+  human query orders by `n.date_of_birth` and returns only `n.name`, so the order between two players
+  who share a birth date is unconstrained by Cypher while the comparison demands an exact order. That
+  is a candidate cause, not a finding: confirming it needs the store, and the artifact records one
+  row count per question, not two orders. It is the next thing to check rather than the next thing
+  claimed.
+
+So the largest remaining class is a bucket in the same way `structure` was: the label is the first
+thing that can be *proven* about a statement, not the only thing wrong with it. Two of the three
+mechanisms in this class now have a named check; none of them has a rule yet.
 
 Spider4SPARQL is the other half: its corpus is 1,034 questions in the repository, but the
 materialised knowledge graphs live on Drive and have to be fetched inside the runner.

@@ -776,6 +776,35 @@ describe('value linking — the third rewrite, and the switch that turns it on',
     expect(delegated.linked).toBeUndefined();
   });
 
+  it('regroups a projection by the node when the arm asks for it, and says which keys', async () => {
+    // The wiring, not the rule: `graph-group.test.ts` owns what the rewrite does to a string. What
+    // this pins down is that the switch reaches it at all — an arm that passed the flag to nothing
+    // would be `llm-link` under a second name, which is the failure every arm table in this package
+    // exists to prevent.
+    const GROUPED = '{"query":"MATCH (f:Film)-[:filmedIn]->(c:Country) RETURN c.name, count(f) AS n","kind":"TABLE"}';
+    const generator = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'Mira Kestrel', response: GROUPED }]),
+      groupByNode: true,
+    });
+    const delegated = await generator.plan('cypher', QUESTION, CINEMA);
+    expect(delegated.plan.query).toBe(
+      'MATCH (f:Film)-[:filmedIn]->(c:Country) WITH c, count(f) AS n RETURN c.name, n',
+    );
+    expect(delegated.regrouped).toEqual(['c']);
+  });
+
+  it('leaves the grouping key alone when the arm does not ask, because that is the reading', async () => {
+    // `llm-link` is the arm `llm-node` is paired against, so the flag is off unless it is named —
+    // a default would make the pair one measurement under two names.
+    const GROUPED = '{"query":"MATCH (f:Film)-[:filmedIn]->(c:Country) RETURN c.name, count(f) AS n","kind":"TABLE"}';
+    const generator = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'Mira Kestrel', response: GROUPED }]),
+    });
+    const delegated = await generator.plan('cypher', QUESTION, CINEMA);
+    expect(delegated.plan.query).toBe('MATCH (f:Film)-[:filmedIn]->(c:Country) RETURN c.name, count(f) AS n');
+    expect(delegated.regrouped).toBeUndefined();
+  });
+
   it('propagates a reader that cannot read, rather than answering as if the store said nothing', async () => {
     // A failed scan and an empty index would look the same downstream — both produce a statement
     // with no rewrite — and only one of them is a fact about the data. The error travels.

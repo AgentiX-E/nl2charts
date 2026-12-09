@@ -68,6 +68,7 @@ export const REAL_ARMS: readonly GraphBenchArm[] = [
   'llm-repair',
   'llm-trim',
   'llm-link',
+  'llm-node',
 ];
 
 /** What the runner needs from a store: statements in, rows out. */
@@ -93,11 +94,33 @@ export interface RealCaseDetail {
   readonly qid: string;
   readonly passes: number;
   readonly outcome: 'passed' | 'failed' | 'rejected' | 'unexecutable';
+  /**
+   * The statement the verdict is about. Absent on a question that passed.
+   *
+   * A pass is recorded as a count, never as a statement: the majority's query is not stored, so the
+   * only statement a passed question can offer is a sample that failed. Filing that under `query`
+   * made the artifact say two things at once — `outcome: "passed"` beside the text of an attempt
+   * that did not — and a reader taking `query` to mean "what this question was answered with" would
+   * read a minority attempt instead.
+   */
   readonly query?: string;
   readonly errorCode?: string;
   readonly error?: string;
   readonly answerRows: number;
   readonly predictedRows?: number;
+  /**
+   * The first sample that did not pass, when the question passed anyway.
+   *
+   * Same fields as the flat ones, under a name that says what they are: one attempt out of `samples`,
+   * kept because it is the only record of what the model did on a question the pipeline got right.
+   * A question that failed needs no such wrapper — its statement *is* the answer under judgement.
+   */
+  readonly firstFailure?: {
+    readonly query?: string;
+    readonly errorCode?: string;
+    readonly error?: string;
+    readonly predictedRows?: number;
+  };
 }
 
 export interface RealReading {
@@ -179,6 +202,7 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     projection: armChoice.projection,
     repair: armChoice.repair,
     trimIdentifiers: armChoice.trimIdentifiers,
+    groupByNode: armChoice.groupByNode,
     ...(valueOwners === undefined ? {} : { valueOwners }),
   });
   const ask = createGraphAsk({
@@ -227,13 +251,22 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
   const verdictOf = (bench: CypherBenchCase): RealCaseDetail => {
     const failure = details.get(bench.qid);
     const counted = passes.get(bench.qid) ?? 0;
-    const base: RealCaseDetail = failure ?? {
-      qid: bench.qid,
+    if (failure === undefined) {
+      return { qid: bench.qid, passes: counted, outcome: 'passed', answerRows: bench.answer.length };
+    }
+    if (counted < majority) return { ...failure, passes: counted };
+    // A question that passed by majority still has one failing sample on record. Its statement is
+    // not this question's answer, and the answer's statement was never stored, so the failure is
+    // filed under a name that says what it is rather than dropped: it is the only evidence left of
+    // what the model wrote on a question the pipeline got right.
+    const { query, predictedRows, errorCode, error } = failure;
+    return {
+      qid: failure.qid,
       passes: counted,
       outcome: 'passed',
-      answerRows: bench.answer.length,
+      answerRows: failure.answerRows,
+      firstFailure: { query, predictedRows, errorCode, error },
     };
-    return { ...base, passes: counted, outcome: counted >= majority ? 'passed' : base.outcome };
   };
   const totalPasses = shardCases.filter((item) => item.correct).length;
   const yuan = arm === 'rules' ? undefined : billOf(options.model ?? 'deepseek-chat', { promptTokens, completionTokens });

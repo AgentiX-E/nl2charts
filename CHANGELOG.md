@@ -6,6 +6,55 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 318) — a statement on a row that passed was a minority's
+
+`real.ts` keeps one detail per question: the *first* sample that did not pass. When the majority
+passed anyway, that detail was kept and only `outcome` and `passes` were rewritten — so a question
+read `outcome: "passed"` beside the text of an attempt that had failed. The comment above the code
+said the detail was "rewritten to agree with the majority verdict"; only the verdict was.
+
+Nothing in the published numbers depended on it, because the census filters on `outcome` before it
+reads a statement. What it broke was the reading that came next: this round's first pass at the
+regrouping rule reported "3 statements that pass would be rewritten", and those three were the
+minority statements of questions that passed. A statement on a row that passed is now filed under
+`firstFailure`, where its name says which sample it came from; a row that failed keeps the flat
+fields, because there its statement *is* the answer under judgement. The failing sample is kept
+rather than dropped: it is the only record of what the model wrote on a question the pipeline got
+right.
+
+### Added (round 318) — the grouping key is the thing the question counts
+
+`RETURN p.name, COUNT(DISTINCT t)` and `WITH n, count(...) AS num RETURN n.name, num` traverse the
+same graph, return the same two columns, and agree on every player whose name is unique. Cypher has
+no `GROUP BY`: the grouping key is whatever the projection computes outside its aggregates, so the
+first collapses two players who share a name and the second does not. On `5d04cdc7` that is 1,520
+rows against the answer's 1,524, and the four missing rows are Roger Brown, Mike Brown, Charles
+Jones and Eddie Johnson — two of each.
+
+`graph-group.ts` splits such a projection into a `WITH` on the node and a `RETURN` of the property.
+The rule is narrow: the statement's own `RETURN`, at least one aggregate, every non-aggregate item a
+bare variable or a bare `var.prop` on a node the statement binds, no `DISTINCT`, no `UNION`, no `*`.
+Anything else is left alone rather than half-rewritten. `llm-node` is the arm: `llm-link` plus this
+rewrite, priced by a pair rather than argued for, and it lives in `REAL_ARMS` rather than the board
+grid because a twenty-question board cannot price it — the rule rewrites 3 of the `cypher` board's
+20 gold queries and none of `cinema`'s.
+
+### Measured (round 318) — what the two remaining classes are made of (¥0)
+
+**The rule's reach, read off the round-316 artifact.** Of the 69 `nba` questions that did not pass,
+22 have a projection the rewrite changes: 13 of the 35 filed under `structure` and 9 of the 29 under
+`distinct`. Eight of those thirteen are the questions that walk the human query's edges and return
+its number of columns — the subset the census called "right traversal, wrong answer shape".
+
+**The `distinct` class is a bucket too.** None of its 29 residuals is the gold query minus a keyword
+— measured, not assumed: after lower-casing, stripping backticks, aliases and `DISTINCT` itself, 0 of
+29 match the human query. Two of them say why. `c7ccd057` returns `p.name, p.date_of_birth` where the
+answer is one column, so it fails on arity before deduplication can matter. `dc90d247` returns 72
+rows where the answer has 72, walks the same edges, and still fails: the human query orders by
+`n.date_of_birth` and returns only `n.name`, so the order between two players who share a birth date
+is unconstrained — a candidate cause this artifact cannot confirm without a store, and the next thing
+to check.
+
 ### Measured (round 317) — the `structure` bucket is not about structure
 
 The census prints a third table: the edges each failing statement traverses, with every anchor

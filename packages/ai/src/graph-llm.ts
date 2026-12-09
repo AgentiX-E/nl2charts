@@ -21,6 +21,7 @@ import { RESULT_KINDS, quoteCypherIdentifier } from '@agentix-e/nl2charts-spec';
 import type { GraphPlan, GraphSchema, OntologySchema, RelationshipEnd, ResultKind } from '@agentix-e/nl2charts-spec';
 import { emptyTurnMessages } from './empty.js';
 import { pruneSchema } from './graph-prune.js';
+import { regroupByNode } from './graph-group.js';
 import { repairCypherArrows } from './graph-repair.js';
 import { trimUnaskedColumns } from './graph-columns.js';
 import { relinkCypherLiterals } from './graph-link.js';
@@ -176,6 +177,17 @@ export interface GraphLlmOptions {
    * so a thousand questions cost one scan — the first call pays, and the rest read the same map.
    */
   readonly valueOwners?: ValueOwners | (() => Promise<ValueOwners>);
+  /**
+   * Whether a projection that groups by a node's property is regrouped by the node. **Off by
+   * default**, because the arm that measures it has not run yet.
+   *
+   * `RETURN p.name, COUNT(DISTINCT t)` and `WITH n, count(...) AS num RETURN n.name, num` traverse
+   * the same graph, return the same columns and agree on every player whose name is unique; they
+   * disagree by one row for every name two players share. Eight of the fifteen `structure` residuals
+   * on `nba` that walk the human query's edges are this shape, and the rule rewrites 22 of the 69
+   * residuals in all. See `graph-group.ts` for the rule and for what it declines to touch.
+   */
+  readonly groupByNode?: boolean;
 }
 
 /** A plan and what it cost, kept together so a caller cannot report one without the other. */
@@ -202,6 +214,8 @@ export interface DelegatedPlan {
   readonly linked?: readonly string[];
   /** The constants the store spelled differently, when it respelled any. Absent means none. */
   readonly recased?: readonly string[];
+  /** The node variables the projection was regrouped by, when it was regrouped. Absent means not. */
+  readonly regrouped?: readonly string[];
 }
 
 export interface GraphLlmGenerator {
@@ -680,7 +694,14 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         owners !== undefined && dialect === 'cypher' && 'labels' in schema
           ? relinkCypherLiterals(trimmed?.query ?? repair?.query ?? parsed.query, schema, owners)
           : undefined;
-      const query = linked?.query ?? trimmed?.query ?? repair?.query ?? parsed.query;
+      // Regrouping runs last because it is the only rewrite that adds a clause: everything above
+      // edits a projection item in place, and a `WITH` inserted before them would move the offsets
+      // they compute. It reads the statement the store is about to see.
+      const regrouped =
+        options.groupByNode === true && dialect === 'cypher'
+          ? regroupByNode(linked?.query ?? trimmed?.query ?? repair?.query ?? parsed.query)
+          : undefined;
+      const query = regrouped?.query ?? linked?.query ?? trimmed?.query ?? repair?.query ?? parsed.query;
       const plan: GraphPlan =
         dialect === 'cypher'
           ? { dialect: 'cypher', query, intent: 'LLM', expectedKind: parsed.kind, slots: {} }
@@ -697,6 +718,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         // which is the one thing this evidence exists to tell apart.
         ...(linked === undefined || linked.relinked.length === 0 ? {} : { linked: linked.relinked }),
         ...(linked === undefined || linked.recased.length === 0 ? {} : { recased: linked.recased }),
+        ...(regrouped === undefined ? {} : { regrouped: regrouped.keys }),
       };
     },
   };
