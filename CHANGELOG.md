@@ -33,6 +33,14 @@ because a two-question shard has a resolution of 50 points and every pass would 
 void reading is kept in `superseded`, because it is the evidence that the instrument could not tell
 the two apart.
 
+The same hour produced the same defect from the other side. The `llm-node` dispatch at 02:35 UTC read
+**0 of 2,348 with `spend.yuan` at 0**: the provider stopped answering, every question came back
+`NL2C_E_LLM_UNAVAILABLE`, and all seven shards went green with a 0.00% rate and a valid artifact. A
+transport failure is an absence, not an answer — `assertProviderAnswered` throws on the first such
+code, naming the count and the first question, so an outage fails the job instead of entering the
+ledger as a measurement. Both void runs stay in `superseded`, and the ledger guard now requires the
+one that cost nothing to say so.
+
 ### Measured (round 320) — 71.42% on the pool, and what the rewrite is worth on the shipped arm
 
 | reading | arm | correct | rate | spend |

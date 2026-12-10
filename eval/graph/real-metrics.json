@@ -484,6 +484,31 @@
       "run": 48451733414,
       "at": "2026-12-10",
       "why": "Void: four of the seven shards lost their third pass and the pass was still counted. movie read 71.82 / 71.32 / 12.22, geography 64.21 / 63.39 / 36.89, politics 67.44 / 66.67 / 41.03, fictional_character 56.62 / 56.36 / 50.91, and each collapsed pass ran in a third of the time the healthy ones took — fast failures, not slow answers, with no error code on any of them. Majority-of-three then demanded both surviving passes, so the artifact reported 66.65% for an arm whose first two passes read 67.6% and 67.2%. Kept because it is the evidence that the instrument could not tell a collapsed pass from a failed one; `assertSamplesHold` now refuses such a run before it is written."
+    },
+    {
+      "graph": "all",
+      "arm": "llm-node",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "correct": 0,
+      "total": 2348,
+      "ex": 0,
+      "exPercent": 0.0,
+      "exPerSample": [
+        0,
+        0,
+        0
+      ],
+      "meanOfGraphRates": 0.0,
+      "spend": {
+        "promptTokens": 0,
+        "completionTokens": 0,
+        "yuan": 0
+      },
+      "commit": "53baeffaf605c377852079c9510438cd021a6d02",
+      "run": 48457538031,
+      "at": "2026-12-10",
+      "why": "Void: 0 of 2,348, no tokens billed, every question `NL2C_E_LLM_UNAVAILABLE`. The provider stopped answering between 02:35 and 02:44 UTC and the runner scored the outage as 270 wrong answers per graph — seven shards green, one artifact per graph, an overall rate of 0.00% and nothing red anywhere. `assertProviderAnswered` now refuses the run on the first such code, because a transport failure is an absence, not an answer."
     }
   ]
 }

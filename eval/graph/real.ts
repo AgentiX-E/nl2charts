@@ -186,6 +186,31 @@ const SAMPLE_SPREAD_LIMIT = 0.15;
 const SAMPLE_SPREAD_FLOOR = 50;
 
 /**
+ * Refuse a reading in which the provider did not answer.
+ *
+ * `NL2C_E_LLM_UNAVAILABLE` is the code the generator uses when the call itself failed, and the
+ * runner has no second code for "the model answered wrongly" — so without this guard an outage is
+ * scored as a wrong answer on every question. The `llm-node` dispatch on 2026-12-10 read **0 of
+ * 2,348** with `spend.yuan` at zero and every shard green: a valid artifact, a 0.00% rate, and no
+ * signal anywhere that nothing had been measured. One occurrence refuses the run, because a single
+ * transport failure is not distinguishable from an outage by looking at the count, and the fix for a
+ * flaky call is a retry, not a lower number.
+ */
+export function assertProviderAnswered(
+  unreachable: number,
+  questions: number,
+  first: string | undefined,
+  graph: string,
+): void {
+  if (unreachable === 0) return;
+  throw new Error(
+    `${unreachable} of ${questions} questions on ${graph} came back NL2C_E_LLM_UNAVAILABLE (first: ${first ?? 'unknown'}): `
+    + 'the provider did not answer, so this is not a reading — a run that reached no model must fail, not score zero',
+  );
+}
+
+
+/**
  * Refuse a reading one of whose passes collapsed.
  *
  * A pass that returns junk still produces a verdict per question, so nothing downstream can tell it
@@ -274,11 +299,19 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
   // paired reading needs to know.
   const fired = new Map<string, string[]>();
   const exPerSample: number[] = [];
+  // Questions whose answer never reached the provider. Not failures — absences — and the difference
+  // is the whole reason the guard below exists.
+  let unreachable = 0;
+  let firstUnreachable: string | undefined;
 
   for (let sample = 1; sample <= samples; sample += 1) {
     let grew = 0;
     for (const bench of cases) {
       const outcome = await once(ask, bench, run);
+      if (outcome.detail.errorCode === 'NL2C_E_LLM_UNAVAILABLE') {
+        unreachable += 1;
+        firstUnreachable ??= bench.qid;
+      }
       if (outcome.usage !== undefined) {
         promptTokens += outcome.usage.promptTokens ?? 0;
         completionTokens += outcome.usage.completionTokens ?? 0;
@@ -336,6 +369,7 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
   const totalPasses = shardCases.filter((item) => item.correct).length;
   const yuan = arm === 'rules' ? undefined : billOf(options.model ?? 'deepseek-chat', { promptTokens, completionTokens });
   assertSamplesHold(exPerSample, cases.length);
+  assertProviderAnswered(unreachable, cases.length, firstUnreachable, options.graph);
 
   return {
     graph: options.graph,

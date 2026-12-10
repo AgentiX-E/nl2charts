@@ -64,7 +64,13 @@ describe('the real-corpus ledger', () => {
       expect(entry.run, entry.graph).toBeGreaterThan(0);
       expect(entry.samples, entry.graph).toBeGreaterThan(0);
       expect(entry.exPerSample, entry.graph).toHaveLength(entry.samples);
-      expect(entry.spend.yuan, entry.graph).toBeGreaterThan(0);
+      // A reading costs something; a *void* run may cost nothing, and the one in this ledger that
+      // did is the evidence that the provider was unreachable. That entry has to say so.
+      if (entry.why === undefined) {
+        expect(entry.spend.yuan, entry.graph).toBeGreaterThan(0);
+      } else if (entry.spend.yuan === 0) {
+        expect(entry.why, `${entry.graph}: an entry that spent nothing must say why`).toMatch(/no tokens|nothing was billed|spent nothing/);
+      }
       // A superseded reading carries `why` instead of `note`; both are prose a reader needs.
       const prose = entry.note ?? entry.why ?? '';
       expect(prose.length, entry.graph).toBeGreaterThan(40);

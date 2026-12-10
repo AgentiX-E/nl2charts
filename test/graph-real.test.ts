@@ -373,6 +373,23 @@ describe('runReal — samples', () => {
     // Two questions cannot support the claim either way: one question is 50 points.
     expect(() => assertSamplesHold([0.5, 0, 0], 2)).not.toThrow();
   });
+
+  it('refuses a run in which the provider never answered, instead of scoring it as zero', async () => {
+    // The 2026-12-10 `llm-node` dispatch spent nothing and returned 0 of 2,348: every call failed
+    // before a token was billed, and the answer came back `NL2C_E_LLM_UNAVAILABLE` on all of them.
+    // The artifact was valid, the rate was 0.00%, and nothing in the workflow went red.
+    const down: LlmProvider = {
+      id: 'down',
+      model: 'down',
+      async complete(): Promise<LlmResponse> {
+        throw new Error('fetch failed');
+      },
+    };
+    await expect(runReal({
+      graph: 'nba', arm: 'llm', samples: 2, corpus: corpus(), schema: schema(),
+      transport: transport(), provider: down,
+    })).rejects.toThrow(/NL2C_E_LLM_UNAVAILABLE/);
+  });
 });
 
 describe('runReal — the coordinate', () => {
