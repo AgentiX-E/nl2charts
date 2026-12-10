@@ -41,12 +41,25 @@ question that passed but carries no statement is neither — it is an artifact t
 question — so it is reported as `missing` and the CLI exits non-zero rather than printing a rate over
 a smaller population than the one it claims.
 
-**Measured, zero cost, on the released `nba` corpus:** the provenance rewrite runs on **269 of 270**
-gold queries (99.6%), subgraph sizes min 1 / median 8 / max 4,148. The one refusal is
+**Measured, zero cost, on the released `nba` corpus.** In-process first: the provenance rewrite runs on
+**269 of 270** gold queries (99.6%), subgraph sizes min 1 / median 8 / max 4,148. The one refusal is
 `3d3b116c` — `n.date_of_death < date(...)` against a property our fixture stores as `STRING` — which is
-the same dialect gap `fidelity` reports, not a rewriting bug. An end-to-end run over the `rules` arm
-(no provider, in-process engine) recorded a statement for 174 of 270 questions, scored all of them by
-the rules above, and read PSJS 0.0985 — a wiring proof, not a result: that arm answers 0 of 270.
+the same dialect gap `fidelity` reports, not a rewriting bug.
+
+Then in a real dispatch, on the leaderboard's own engine (`rules` arm, `nba`, one pass, run
+`48473078274` at `9dfd4cde`):
+
+| step | reading |
+|---|---|
+| `Measure the released queries` | **261/270 agreed (96.7%)**; executed 268/270 (99.3%), agreement 97.4%, refused 0, failed 2 |
+| `Measure the subgraph column` | **PSJS 0.0622 over 270 of 270** (173 scored, 96 unanswered, 1 refused, 0 identical) |
+
+The 96.7% is the ceiling for EX: the human queries themselves reproduce their own answers on only 261
+questions, so no arm can honestly score above it, and the 87.8% this repository had before was the
+in-process engine's dialect gap rather than the corpus's. The 270 of 270 is the denominator contract:
+the 96 questions `rules` refused to answer are counted as zero, not dropped. And the two engines agree
+on the same arm — 0.0985 × 174 / 270 = 0.0635 locally against 0.0622 on Neo4j, 2% apart — which is what
+makes the in-process arm usable as a proxy, as long as the artifact says which engine produced it.
 
 ### Fixed (round 320) — a pass that collapsed was read as a pass that failed
 

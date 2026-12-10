@@ -24370,6 +24370,25 @@ for 174 of 270 questions and scored PSJS 0.0985 over them. That number is a wiri
 result — the rules arm answers 0 of 270 on this graph — but it is the first time this repository has
 produced the column from an artifact rather than from a plan.
 
+Then the same arm through a real dispatch, on the leaderboard's engine (run `48473078274`, commit
+`9dfd4cde`, one pass, zero tokens):
+
+| step | reading |
+|---|---|
+| `Measure the released queries` | **261/270 agreed (96.7%)** — executed 268/270 (99.3%), agreement 97.4% of executed, refused 0, failed 2 |
+| `Measure the subgraph column` | **PSJS 0.0622 over 270 of 270** — 173 scored, 96 unanswered, 1 refused, 0 identical |
+
+Two things worth keeping. **96.7% is the ceiling for EX**: the corpus's own human queries reproduce
+their answers on only 261 of 270 questions on this store, so an arm scoring above 96.7% is scoring
+something other than the corpus. This repository had 87.8% for the same check on the in-process
+engine; the nine points between them are dialect, not corpus. And the denominator is the corpus: the 96
+questions `rules` refused are `absent` and counted as zero, which is why the column reads 270 of 270
+rather than 174.
+
+Cross-engine: 0.0985 × 174 / 270 = 0.0635 on Kuzu against 0.0622 on Neo4j — 2% apart on the same arm.
+The in-process arm is therefore a usable proxy for the board's column, provided the artifact names the
+engine, which `psjs-nba.json` does (`commit`, `arm`, `passes`).
+
 **The provider was still down.** A one-pass `nba` probe on `2904e633` came back with all 270 questions
 carrying `NL2C_E_LLM_UNAVAILABLE`, and the guard added in round 320 failed the job and uploaded
 nothing:
