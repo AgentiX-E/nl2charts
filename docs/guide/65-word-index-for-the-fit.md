@@ -23,6 +23,15 @@ three questions worse, and the artifact had no field for "the search never finis
 That is the shape of a performance bug that hides behind a correctness story. The rule was right;
 the data was one graph larger than the rule's implementation had ever seen.
 
+And the scan was not the whole of it. With the index in place, the three wide-evidence runs were still
+in their measure step at seventy-five minutes, so the question became *which line* is slow. The answer
+was the quiet one: the first `resolve` call built a word set for **every value in the store** — a few
+million sets, several gigabytes — to answer a question about one column. On a synthetic store of four
+million values across twenty columns (the shape of `politics` at wide evidence) that call took **over
+six minutes and never returned**; the same store now answers the first question in **1.4 s** and fifty
+more in 38 ms. Two costs, one index: the table removed the per-question term, and building the words
+per column removed the store-wide one.
+
 ## What it does instead
 
 The question is a *neighbourhood* question, so the column is written down once as a table keyed by
@@ -58,10 +67,12 @@ Measured on a 522,054-value column, on the machine this was written on:
 | 1,200 literal lookups | 12 ms |
 | the scan those lookups replace | ≈ 6.3 × 10⁸ comparisons |
 
-Two decisions follow from that table and both are about *when*:
+Two decisions follow from that table and both are about *when*, and the second one is the fix that
+mattered (the numbers above are from a store where only one column was ever asked):
 
-- **Lazily, per column.** A graph has ~150 columns and a shard asks about a handful. Indexing all of
-  them at snapshot time would spend the repair's budget on columns no question reaches.
+- **Lazily, per column, including the words.** A graph has ~150 columns and a shard asks about a
+  handful. Indexing all of them at snapshot time would spend the repair's budget on columns no
+  question reaches — and so would *tokenising* all of them, which is what the first version did.
 - **Once per snapshot.** `ValueOwners` is immutable and a shard asks the same question 390 times; the
   table is keyed by the column's own values array in a `WeakMap`, so it is collected with the
   snapshot it describes and a rebuilt store cannot be answered from a stale table.

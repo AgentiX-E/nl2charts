@@ -43,7 +43,7 @@
 import { columnKey, foldValue } from '@agentix-e/nl2charts-spec';
 import type { GraphSchema, ValueOwner, ValueOwners } from '@agentix-e/nl2charts-spec';
 import { fitInColumn, indexColumn, wordsOf } from './graph-fit.js';
-import type { ColumnIndex, ColumnWord } from './graph-fit.js';
+import type { ColumnIndex } from './graph-fit.js';
 import { bare, endsOf, IDENT, labelLookup, maskLiterals, nodeOf, SEGMENT, typeOf } from './graph-repair.js';
 
 // The contract lives in `spec` because both halves of the pipeline need it: `ai` reads it, and
@@ -123,32 +123,38 @@ function negatedAt(masked: string, start: number): boolean {
 }
 
 /**
- * Every column's values, inverted from the index, once per store snapshot.
+ * Every column's values, read off the index once per store snapshot.
  *
  * The index is keyed by value because the relink asks "where is this value"; this repair asks the
  * other question — "what does this column hold" — so the same scan is read the other way, which
  * keeps `ValueOwners` one contract rather than two.
  *
+ * **Values here, words elsewhere, and that split is the whole cost model.** The first version built
+ * a word set for every value in the store on the first `resolve` call: on `politics` at wide evidence
+ * that is a few million sets, several gigabytes of them, built to answer a question about *one*
+ * column. A synthetic store of four million values across twenty columns took over six minutes before
+ * the first query returned, which is the wall clock the forty-minute dispatch was actually spending —
+ * not the per-constraint scan the index was built for. So a column's entry is now just the strings it
+ * holds, and the words are computed when a literal asks about that column (`columnIndexOf`).
+ *
  * Once per snapshot rather than once per question: `ValueOwners` is immutable and the node package
- * builds it once per store, so the same object producing the same index a thousand times is pure
+ * builds it once per store, so the same object producing the same list a thousand times is pure
  * waste — a released graph holds thirty thousand values and a shard asks the question three hundred
- * and eighty-five times. A `WeakMap` rather than a `Map` because the index must not outlive the
- * snapshot it describes: a caller that rebuilds the owners after a load gets a rebuilt index, and
- * the old one is collected with the old one.
+ * and eighty-five times. A `WeakMap` rather than a `Map` because the list must not outlive the
+ * snapshot it describes.
  */
-const COLUMN_VALUES = new WeakMap<ValueOwners, ReadonlyMap<string, readonly ColumnWord[]>>();
+const COLUMN_VALUES = new WeakMap<ValueOwners, ReadonlyMap<string, readonly string[]>>();
 
-function columnValues(owners: ValueOwners): ReadonlyMap<string, readonly ColumnWord[]> {
+function columnValues(owners: ValueOwners): ReadonlyMap<string, readonly string[]> {
   const cached = COLUMN_VALUES.get(owners);
   if (cached !== undefined) return cached;
-  const columns = new Map<string, ColumnWord[]>();
+  const columns = new Map<string, string[]>();
   for (const [value, places] of owners.at) {
-    const entry: ColumnWord = { value, words: new Set(wordsOf(value)) };
     for (const place of places) {
       const key = columnKey(place.label, place.property);
       const held = columns.get(key);
-      if (held === undefined) columns.set(key, [entry]);
-      else if (!held.some((existing) => existing.value === value)) held.push(entry);
+      if (held === undefined) columns.set(key, [value]);
+      else if (held[held.length - 1] !== value) held.push(value);
     }
   }
   COLUMN_VALUES.set(owners, columns);
@@ -164,13 +170,14 @@ function columnValues(owners: ValueOwners): ReadonlyMap<string, readonly ColumnW
  * is keyed by the values array rather than by the snapshot, so the index is collected with the
  * column it describes and a rebuilt snapshot cannot be answered from a stale table.
  */
-const COLUMN_INDEX = new WeakMap<readonly ColumnWord[], ColumnIndex>();
+const COLUMN_INDEX = new WeakMap<readonly string[], ColumnIndex>();
 
-function columnIndexOf(values: readonly ColumnWord[] | undefined): ColumnIndex | undefined {
+function columnIndexOf(owners: ValueOwners, key: string): ColumnIndex | undefined {
+  const values = columnValues(owners).get(key);
   if (values === undefined) return undefined;
   const cached = COLUMN_INDEX.get(values);
   if (cached !== undefined) return cached;
-  const index = indexColumn(values);
+  const index = indexColumn(values.map((value) => ({ value, words: new Set(wordsOf(value)) })));
   COLUMN_INDEX.set(values, index);
   return index;
 }
@@ -415,7 +422,7 @@ export function relinkCypherLiterals(
   // constraint belongs to is a question about scope, and a repair that got scope wrong would edit
   // a constraint it had misread.
   const optional = /\bOPTIONAL\s+MATCH\b/i.test(masked);
-  const columns = options.resolve === true && !optional ? columnValues(owners) : undefined;
+  const resolving = options.resolve === true && !optional;
   for (const constraint of constraintsOf(query, masked)) {
     // A map form states its label on the node that holds the value; the `variable.column =` form
     // states it wherever that variable was last declared, which is a question about scope.
@@ -454,7 +461,7 @@ export function relinkCypherLiterals(
       // never runs against a value the store already has: the branch above answers that case first.
       const fitted = negatedAt(masked, constraint.start)
         ? undefined
-        : fitInColumn(columnIndexOf(columns?.get(current)), constraint.value, label);
+        : fitInColumn(resolving ? columnIndexOf(owners, current) : undefined, constraint.value, label);
       if (fitted !== undefined) {
         edits.push({ start: constraint.literalStart + 1, end: constraint.literalEnd, text: requote(fitted, constraint.quote) });
         resolved.push(`${quoteOf(constraint.value)} to ${quoteOf(fitted)} in ${current}`);

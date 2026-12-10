@@ -6,28 +6,37 @@ cannot be argued with.
 
 ## Unreleased
 
-### Fixed (round 327) — the fit answered four hundred times by reading the column each time
+### Fixed (round 327) — the fit cost the store twice, and only one of the two was the obvious one
 
 The fit asked "which of this column's values is one content word away", and answered it by comparing
 the literal with every value. On `politics` the column it asks about holds **522,054** names, so one
 constraint cost half a million word-set comparisons and a 390-question shard at three passes cost
-≈1.2 × 10⁹ of them: the wide-evidence dispatch took forty minutes and had to be stopped. Nothing in
-the reading said why, because a reading can only report what it computed.
+≈1.2 × 10⁹ of them. That is the cost the code shows you, and it is the one the index below removes.
 
-The question is a neighbourhood question, so each column is now written down once as a table keyed by
-its values' word sets **minus one word**. A literal names at most `|words| + 1` keys, and both
-directions of the symmetric difference come out of the same table: a value that adds a word was filed
-under its own subtraction, and a literal that adds a word is looked up under its own. The column's
-**convention** — the words half of it carries — moved into the table for the same reason: it is a
-property of the column and recomputing it per question was the other half of the cost.
+It was not the cost the dispatch was spending. With the index in place the three wide-evidence runs
+were still in their measure step seventy-five minutes in, so the question became "which line is
+actually slow" and the answer was the quiet one: `columnValues` built **a word set for every value in
+the store** on the first `resolve` call — a few million sets, several gigabytes, to answer a question
+about one column. A synthetic store of four million values across twenty columns, which is the shape
+of `politics` at wide evidence, took **over six minutes and never returned**; the same store now
+answers the first question in **1.4 s** and fifty more in 38 ms.
 
-Measured on a 522,054-value column: build 2.6 s and 2.1 million entries (≈313 MB), then 1,200 literal
-lookups in **12 ms**. The table is built lazily, per column, once per snapshot, in a `WeakMap` keyed
-by the column's own values array so it cannot outlive the snapshot it describes. `graph-fit.test.ts`
-pins the equivalence against the scan as a reference implementation over 720 generated cases, and
-pins the cost as a count rather than a clock: a 20,000-name column is searched through at most eight
-entries. A degenerate column (`Squad 1 towers … Squad 5,000 towers`) is pinned as the bound: every
-value shares a skeleton, so the bucket is the column — the same work as the scan and the same answer.
+So the repair is in two halves, and the second is the one that mattered:
+
+- each column is written down once as a table keyed by its values' word sets **minus one word**, so a
+  literal names at most `|words| + 1` buckets and both directions of the symmetric difference come out
+  of the same table;
+- the table is built **per column, lazily**: a column's entry is the strings it holds, and the words
+  are computed when a literal asks about that column. `columnValues` returns strings, `columnIndexOf`
+  turns one column's strings into words, both cached in `WeakMap`s keyed by the snapshot and by the
+  column's own array.
+
+Every hit is put back through the sentence that decided it before, so the index narrows the search and
+never answers it: `graph-fit.test.ts` pins the equivalence against the scan as a reference
+implementation over 720 generated cases, and pins the cost as a count rather than a clock (a
+20,000-name column is searched through at most eight entries). `graph-link.test.ts` pins the second
+half at store scale — a million-placement store answers the first question inside a bound the old
+build could not meet — and pins the answer, so the timing is not the only assertion.
 
 The measure step of `graph-real.yml` now states its heap ceiling, because it holds one more table than
 it did before and an inherited default is a coin flip on the biggest graph.

@@ -24975,3 +24975,42 @@ So the two levers are substitutes where the index is thin and independent where 
 pool gain came from `geography` (+20) and `company` (+15), whose columns fit under the scan limit,
 while `politics` needed the width and nothing else. The next dispatch is the wide index on those two
 graphs, and the question it answers is whether the fit still pays once the columns are whole.
+
+### The index under the fit (round 327)
+
+The paragraph above ended with a promise: "the next change is an index over those word sets, not a
+longer timeout." This is that change, and the numbers that decided its shape.
+
+`fitInColumn` now asks a table instead of reading the column. Each column is written down once, keyed
+by its values' word sets with one word removed, so a literal names at most `|words| + 1` buckets and
+both directions of the symmetric difference fall out of the same table (a value that adds a word was
+filed under its own subtraction; a literal that adds a word is looked up under its own). Every hit is
+put back through the sentence that decided it before, so the index narrows the search and never
+answers it.
+
+| on a 522,054-value column | before | after |
+|---|---:|---:|
+| work per constraint | 522,054 word-set comparisons | ≤ 4 bucket reads |
+| work per 390-question shard at three passes | ≈ 1.2 × 10⁹ comparisons | 2.6 s to build, then 12 ms per 1,200 lookups |
+| words built on the first `resolve` call | one set per value in the **store** | one set per value in the **column asked** |
+| memory | several GB of sets, on `politics` at wide evidence | 2.1 million entries for the column, ≈ 313 MB |
+
+The third row is the one that decided the dispatch. The index alone left the three wide-evidence runs
+in their measure step at seventy-five minutes, because the first call tokenised the whole store to
+answer about one column: a synthetic store of four million values across twenty columns took over six
+minutes and never returned, and takes **1.4 s** now (then 38 ms for fifty more questions).
+`graph-link.test.ts` pins that at a million placements, with the answer asserted beside the clock.
+
+The table is built **lazily, per column, once per snapshot**, in a `WeakMap` keyed by the column's own
+values array: a graph has ~150 columns and a shard asks about a handful, and an index that cannot
+outlive the snapshot cannot answer from a stale store.
+
+Its bound is stated rather than discovered: the granularity is the word set, so a column whose values
+all share a skeleton (`Squad 1 towers …`) puts every value in one bucket once the number is removed.
+That is the same work as the scan for that column and the same answer, which is why `graph-fit.test.ts`
+pins both the narrowing (a 20,000-name column searched through at most eight entries) and the
+degeneration. The equivalence itself is pinned against the scan as a reference implementation over 720
+generated cases, because "the index finds what the scan found" is the only claim an index may make.
+
+The measure step of `graph-real.yml` now states its heap ceiling (`--max-old-space-size=6144`) for the
+same reason the load step always has: the reading holds one more table than it did before.

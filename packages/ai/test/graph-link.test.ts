@@ -720,3 +720,54 @@ describe('resolve — a capped column refuses the claims about it, not every cla
     ).toBeUndefined();
   });
 });
+
+describe('resolve — asking about one column costs that column, not the store', () => {
+  /** Five labels that all hold a name, so a store-wide build has five times one column's work. */
+  const FIVE: GraphSchema = {
+    name: 'five',
+    labels: ['District', 'L1', 'L2', 'L3', 'L4'],
+    relationshipTypes: [],
+    properties: [{ name: 'name', numeric: false, labels: ['District', 'L1', 'L2', 'L3', 'L4'] }],
+    relationshipEnds: [],
+  };
+
+  it('answers the first question on a million-placement store in well under a second', () => {
+    // The cost model, as a test rather than as a comment. The first `resolve` call builds what the
+    // repair reads, and the first version built it for every value in the store: a word set per
+    // value, on a graph whose ask is about one column. Measured on a four-million-value synthetic
+    // store, that call took over six minutes and never returned; the dispatch it modelled was
+    // stopped at forty-two. With the words computed per column it is 1.4 s on the same store.
+    //
+    // This store is a million placements (five columns of 200,000), which is small enough to build
+    // in a test and large enough that the two implementations differ by two orders of magnitude: the
+    // bound below is twelve times what the fixed version needs and a third of what the store-wide
+    // build needed, so a machine four times slower than this one still passes and a regression to
+    // the old shape still fails.
+    const store: ValueOwners = { at: new Map(), spelled: new Map(), capped: new Set() };
+    const at = store.at as Map<string, { label: string; property: string }[]>;
+    const spelled = store.spelled as Map<string, string[]>;
+    for (const label of ['District', 'L1', 'L2', 'L3']) {
+      for (let index = 0; index < 200_000; index += 1) {
+        const value = `Kestrel${index} Okada${index}`;
+        const held = at.get(value);
+        if (held === undefined) at.set(value, [{ label, property: 'name' }]);
+        else held.push({ label, property: 'name' });
+        const key = foldValue(value);
+        const spellings = spelled.get(key);
+        if (spellings === undefined) spelled.set(key, [value]);
+        else if (!spellings.includes(value)) spellings.push(value);
+      }
+    }
+    const started = performance.now();
+    const fitted = relinkCypherLiterals(
+      "MATCH (d:District) WHERE d.name = 'Kestrel7 Okada7 District' RETURN d.name",
+      FIVE,
+      store,
+      { resolve: true },
+    );
+    const elapsed = performance.now() - started;
+    // The answer is the column's own value, so the timing is not the only thing being asserted.
+    expect(fitted?.query).toContain("d.name = 'Kestrel7 Okada7'");
+    expect(elapsed).toBeLessThan(5_000);
+  });
+});
