@@ -24939,3 +24939,25 @@ board row moved with it (`readings.pooled-resolve`, EX / PSJS / executable from 
 rule compared it against the ledger's quoted evidence, 77.04%, giving +2.17pp; the same-commit
 control is the honest figure and it is +1.96pp. Both numbers are recorded because they answer two
 different questions, and the promotion rule's job is only the first.
+
+### The width of the value evidence, and what it costs (round 326, follow-up)
+
+A reading records the width it was read at (`valueLimit`) and the columns the scan could not finish
+(`cappedColumns`). Widening it on `politics` — the graph where 15 of 24 text columns are capped and
+`Politician.name` alone holds 522,054 values — is the first measurement of what that costs and buys:
+
+| reading | valueLimit | capped columns | EX | spend |
+|---|---:|---|---:|---:|
+| the pool's politics shard (`44217c9b`) | 5,000 | 15 | 297/390 = 76.15% | ¥2.37 |
+| politics, wide (`59d26d11`, run `48596898868`) | 600,000 | **0** | **305/390 = 78.21%** | ¥2.86 |
+
+Paired on the same 390 questions: **10 won / 2 lost**, exact McNemar **p = 0.0386**. The commit
+difference between the two readings is the two instrumented fields and nothing that runs. What the
+width unlocks is not only the same-column repairs: with no column capped the **relink** becomes
+admissible for the first time on this graph, and the relink is the claim that needs every column.
+
+The cost is the part that argues against simply widening everywhere. The same graph and arm took 20
+minutes narrow and 31 minutes wide, and the fit arm at that width was still running at 42 minutes:
+`fitInColumn` scans the whole column per constraint, which at 522,054 names is about half a million
+word-set comparisons each time — roughly 1.2 billion over 390 questions at three passes. The next
+change is an index over those word sets, not a longer timeout.

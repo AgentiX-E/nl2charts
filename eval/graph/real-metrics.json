@@ -732,6 +732,31 @@
       "run": 48587727307,
       "at": "2026-12-10",
       "note": "The control half of the fit's paired pool reading: the shipped arm, three masked examples, three passes, dispatched the same day at the same commit as readings.pooled-resolve. 1,814/2,348 = 77.26% EX, PSJS 0.8403, executable 99.28%, ¥15.75. It is 5 questions better than readings.pooled-mask (1,809 at 3796a22c, 77.04%), which is inside one sigma (0.87pp) and is the reading this one is compared against — the older pool was taken while every rewrite on a graph with a capped column was silently dead, so a delta between the two would confound the fix with the dispatch. Kept because a paired reading needs both halves at one coordinate, not one half and a memory."
+    },
+    "politics-wide-326": {
+      "graph": "politics",
+      "arm": "llm-link-exemplar-mask",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "shots": 3,
+      "correct": 305,
+      "total": 390,
+      "ex": 0.782051282051282,
+      "exPercent": 78.21,
+      "exPerSample": [
+        77.95,
+        77.95,
+        76.67
+      ],
+      "spend": {
+        "promptTokens": 1063944,
+        "completionTokens": 92109,
+        "yuan": 2.86476
+      },
+      "commit": "59d26d11ea9b0523c693f858f7757aebe13f778e",
+      "run": 48596898868,
+      "at": "2026-12-10",
+      "note": "The same arm and the same 390 questions as the pool's politics shard, with the value index read to 600,000 values instead of 5,000: `cappedColumns` comes back empty where it had named 15 columns, and the reading moves from 297/390 = 76.15% to 305/390 = 78.21%. Paired on the same questions against the narrow reading at 44217c9b (the commit difference between the two is the instrumented `valueLimit` and `cappedColumns` fields and nothing that runs): 10 won, 2 lost, exact McNemar p = 0.0386. What the width unlocks is not only the same-column repairs — with no column capped the *relink* becomes admissible for the first time on this graph, which is a claim about every column and had been refused outright. The artifact names 2 value rewrites on the first failing pass of each question, so the remaining movement is either a rewrite on a non-majority pass or the sampling difference between two dispatches; this reading says the evidence got wider and the arm got better, not which rewrite did it. ¥2.86, 390 questions, three passes."
     }
   },
   "superseded": [
