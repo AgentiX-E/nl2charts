@@ -447,18 +447,45 @@ export function armUsesExemplars(arm: GraphBenchArm): boolean {
  */
 export const MASKED_EXEMPLAR_ARM_RESOLVE = 'llm-link-exemplar-mask-resolve';
 
-/** The provider an arm names, or `undefined` for the arm that names none. */
-export function providerOf(arm: GraphBenchArm, env: NodeJS.ProcessEnv, model: string) {
-  if (arm === 'rules') return undefined;
+/**
+ * Whether an arm shows examples whose names were rewritten, so they may cross a schema boundary.
+ *
+ * Stated once because two places ask: the runner that decides whether to mask the retrieved block,
+ * and the shipped recipe that tells a caller which prompt it was measured on. The two arms are one
+ * policy — the resolve arm is the mask arm plus the fit, and if the mask were dropped from it the
+ * examples would come from another database under a name that says they were renamed.
+ */
+export function armMasksExamples(arm: GraphBenchArm): boolean {
+  return arm === 'llm-link-exemplar-mask' || arm === MASKED_EXEMPLAR_ARM_RESOLVE;
+}
+
+/** The endpoint every model arm calls unless the environment names another. */
+export const DEFAULT_LLM_BASE_URL = 'https://api.deepseek.com/v1';
+
+/**
+ * The provider built from the environment, named once.
+ *
+ * Two callers need the same object: an arm that generates, and the probe that asks whether the
+ * endpoint is alive before the arm does. A probe that constructed its own provider would answer
+ * about a road nobody drives — the same class of defect as a gate that measures a different arm than
+ * the one shipped, one layer down.
+ */
+export function providerFromEnv(env: NodeJS.ProcessEnv, model: string): LlmProvider {
   const apiKey = env.DEEPSEEK_API_KEY ?? env.LLM_API_KEY;
   if (apiKey === undefined || apiKey === '') {
-    throw new Error(`arm ${arm} needs DEEPSEEK_API_KEY (or LLM_API_KEY)`);
+    throw new Error('DEEPSEEK_API_KEY (or LLM_API_KEY) is empty: a model arm needs a key');
   }
   return createHttpProvider({
-    baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com/v1',
+    baseUrl: env.LLM_BASE_URL ?? DEFAULT_LLM_BASE_URL,
     apiKey,
     model,
   });
+}
+
+/** The provider an arm names, or `undefined` for the arm that names none. */
+export function providerOf(arm: GraphBenchArm, env: NodeJS.ProcessEnv, model: string) {
+  if (arm === 'rules') return undefined;
+  return providerFromEnv(env, model);
 }
 
 /** Run one arm over the corpus. */

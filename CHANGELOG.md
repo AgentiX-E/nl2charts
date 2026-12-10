@@ -6,6 +6,50 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 328) — the best combination the experiment found is now something a caller can read
+
+Three facts decided what the product did and they lived three places apart: `eval/graph/default-arm.json`
+said which arm runs, `armOptionsOf` said what that arm *is*, and the library's defaults decided what a
+caller got. The first two were kept in agreement by a gate; the third was kept in agreement by nothing.
+The gap had a cost that is easy to state: the promoted arm turns on the arrow repair, the identifier
+trim, the store's spelling and the fit, and shows three masked examples — a caller who read the
+headline (79.22% on 2,348 questions) and then called `createGraphLlmGenerator({ provider })` ran the
+library's defaults, which is a different product.
+
+`GRAPH_RECIPE` (`packages/ai/src/graph-recipe.ts`) is that arm as data: the ten switches plus the three
+coordinates that identify the prompt (the arm's name, the example count, whether the examples are
+masked). `shippedGraphOptions()` spreads straight into the generator call. `test/graph-recipe-parity.test.ts`
+reads the ledger and requires the two to agree **field by field**, in both directions — every switch the
+arm resolves to must appear in the recipe, and the recipe may carry no switch the arm does not have — so
+a promotion to another arm cannot land without moving the recipe. `promote.ts --adopt` writes both files
+in one command, which is what makes that a rule rather than a chore.
+
+Three things the recipe deliberately does not carry, each for a reason this repository has paid for:
+the provider (a caller's key), the example source (a caller's corpus), and the store index — `linkValues`
+is the runner's word for a fact the library spells as passing `valueOwners`, and a boolean here would be
+a switch that does nothing, the exact shape of the `emptyRetry` hook that never fired.
+
+**And one honest gap.** `GRAPH_RECIPE.emptyRetry` is `'off'`, because the arm that earned the default ran
+without the empty-result turn. The library's default is `'diagnosed'`, so the product was running a
+mechanism the promoted reading never included — a divergence in the *other* direction, and the same
+defect class. The recipe states what was measured; the retry enters it when its pool reading lands.
+
+### Added (round 328) — one request before a job pays for a graph
+
+`npx tsx eval/graph/probe.ts` sends eight tokens to the endpoint the runner would use and exits non-zero
+if it is gone; `graph-real.yml` runs it before the corpus fetch, gated on the arm that calls a model.
+Round 327 learned the endpoint's state at the expensive end: three concurrent wide-evidence jobs collapsed
+(78.69 → 55.74 → 0.82 on `geography`) and the serial retry answered nothing at all — 1,098 of 366
+questions `NL2C_E_LLM_UNAVAILABLE` — both refused, correctly, by the sample guard and the provider guard,
+both at the end of fifty minutes. The probe asks the same question at minute one.
+
+It builds its provider with the runner's own `providerFromEnv`, extracted for this: a health check against
+a different base URL is a green light for a road nobody drives. Three ways to be dead and only one of them
+throws — a rejection (the endpoint's own words are passed through, because `insufficient balance` and a
+bare 429 are different decisions), a 200 with an empty string (a reasoning endpoint that spent its budget
+on the thinking block), and a request that never settles (raced against an `unref`'d timer, since a guard
+that holds a finished process open is the failure it replaces).
+
 ### Fixed (round 327) — the fit cost the store twice, and only one of the two was the obvious one
 
 The fit asked "which of this column's values is one content word away", and answered it by comparing

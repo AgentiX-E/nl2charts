@@ -106,6 +106,15 @@ jobs:
             exit 1
           fi
 
+      # Round 327 learned this at the expensive end: three concurrent wide-evidence jobs collapsed
+      # (78.69 -> 55.74 -> 0.82 on geography) and the serial retry answered nothing at all (1,098 of
+      # 366 questions NL2C_E_LLM_UNAVAILABLE) — after the corpus was fetched and the graph loaded,
+      # fifty minutes in, refused by guards that fire at the end. Eight tokens at minute one asks the
+      # same question at the start, and costs a fraction of a fen to answer.
+      - name: Probe the endpoint before paying for a graph
+        if: inputs.arm != 'rules'
+        run: npx tsx eval/graph/probe.ts
+
       - name: Fetch the corpus, the schema and the graph
         run: node eval/graph/cypherbench-fetch.mjs --dir /tmp/cb --graph ${{ matrix.graph }} --corpus
 

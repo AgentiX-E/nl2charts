@@ -69,6 +69,29 @@ const answer = await ask.ask('list city name, population and area');
 The kind comes from the observed result, not from the plan; a question the schema cannot name
 is a refusal with a code, never a guess. See [docs/USAGE.md § 9](docs/USAGE.md#9-graph-queries-sparql-and-cypher).
 
+### Running the combination the benchmark measured
+
+The rule path above calls no model. The generative path does, and the switches it runs are the ones a
+pooled reading decided — not the library's defaults:
+
+```ts
+import { createGraphAsk } from '@agentix-e/nl2charts-ai/graph';
+import { createGraphLlmGenerator, shippedGraphOptions } from '@agentix-e/nl2charts-ai';
+
+const ask = createGraphAsk({
+  ports,
+  delegate: createGraphLlmGenerator({
+    ...shippedGraphOptions(),      // the ten switches the promoted arm resolves to
+    provider,                      // your key, your model
+    valueOwners: () => owners,     // the store index; `GRAPH_RECIPE.linkValues` says it is needed
+  }),
+});
+```
+
+`GRAPH_RECIPE` names the arm and the two coordinates of its prompt (`shots`, `maskedExamples`), and
+`test/graph-recipe-parity.test.ts` keeps it identical to the ledger a promotion writes. See
+[guide 66](docs/guide/66-shipping-the-measured-combination.md).
+
 ## Quick start: rows to SVG
 
 ```ts
@@ -193,7 +216,7 @@ Every push runs the same gates locally and in CI:
 | Coverage | ≥95% statements, branches, functions and lines **per package** |
 | Layering | 9 packages, no forbidden dependency edge, `devkit` never a production dependency, nothing imports `openui` |
 | Platform | `core`'s browser graph contains no `node:`, driver or `ai` import; declarations leak no driver types (PLT1–PLT7, with 7 mutation tests) |
-| API surface | An export that disappears fails the build (841 symbols snapshotted) |
+| API surface | An export that disappears fails the build (845 symbols snapshotted) |
 | Gate parity | `gate:all` runs every check command the quality job runs, expanded through the scripts |
 | Budgets | gzip size ceilings per package |
 | Benchmark | Oracle must score 100%, empty predictor 0%, or the run fails |
@@ -251,6 +274,7 @@ Every push runs the same gates locally and in CI:
 - [The independent reference source in DPC](docs/guide/62-independent-reference-source.md) — the `gold` calibration mode versus the `derived`, product-reachable reference; how the artifact names its source, how to reproduce the readout in a product, and why `derived` stays opt-in after a net-0 paired result
 - [The opt-in APEX budget hint](docs/guide/63-apex-budget-hint.md) — why a weak model never converges without a visible step budget, and the evidence-gated A/B that decides whether the hint becomes the default
 - [The word a column adds to a name](docs/guide/64-column-convention-fit.md) — the third value rewrite: a literal the store holds nowhere, fitted to the only value its column holds one content word away, with the two statement shapes where a miss stops meaning "no rows"
+- [Shipping the combination the benchmark measured](docs/guide/66-shipping-the-measured-combination.md) — `GRAPH_RECIPE` as the arm in data, the parity test that makes a promotion one edit, and the eight-token probe that asks the endpoint before a graph is loaded
 
 ## License
 

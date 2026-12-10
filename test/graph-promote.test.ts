@@ -19,6 +19,8 @@ import {
   parseLedger,
   pooledReadingOf,
   readingOf,
+  recipeOf,
+  withRecipe,
 } from '../eval/graph/promote.js';
 import { REAL_ARMS } from '../eval/graph/real.js';
 
@@ -51,14 +53,28 @@ function scratch(): string {
   return mkdtempSync(join(tmpdir(), 'promote-'));
 }
 
-/** A metrics file and a ledger that agree with each other, in a scratch directory. */
-function fixture(readings: Record<string, unknown>): { readonly metrics: string; readonly ledger: string } {
+/**
+ * A metrics file, a ledger and a recipe that agree with each other, in a scratch directory.
+ *
+ * The recipe is a copy of the shipped file rather than a stub: `--adopt` rewrites its literal in
+ * place, so a stub without one would make every adoption test fail on the writer rather than on the
+ * decision each of them is about — and a real copy would be *the* file, which no test may write.
+ */
+const SHIPPED_RECIPE_SOURCE = readFileSync(new URL('../packages/ai/src/graph-recipe.ts', import.meta.url), 'utf8');
+
+function fixture(readings: Record<string, unknown>): {
+  readonly metrics: string;
+  readonly ledger: string;
+  readonly recipe: string;
+} {
   const dir = scratch();
   const metrics = join(dir, 'metrics.json');
   const ledger = join(dir, 'ledger.json');
+  const recipe = join(dir, 'graph-recipe.ts');
   writeFileSync(metrics, JSON.stringify({ readings }));
   writeFileSync(ledger, JSON.stringify({ arm: 'llm-link', evidence: pooledReadingOf(pooled(), 'x') }));
-  return { metrics, ledger };
+  writeFileSync(recipe, SHIPPED_RECIPE_SOURCE);
+  return { metrics, ledger, recipe };
 }
 
 describe('pooledReadingOf — a reading that cannot decide is not a reading', () => {
@@ -360,6 +376,7 @@ describe('the gate — check and adopt', () => {
     const dir = scratch();
     const metrics = join(dir, 'metrics.json');
     const ledger = join(dir, 'ledger.json');
+    const recipe = join(dir, 'graph-recipe.ts');
     writeFileSync(metrics, JSON.stringify({
       readings: {
         pooled: pooled({ arm: 'llm-link' }),
@@ -367,14 +384,64 @@ describe('the gate — check and adopt', () => {
       },
     }));
     writeFileSync(ledger, JSON.stringify({ arm: 'llm-link', evidence: pooledReadingOf(pooled(), 'x') }));
+    writeFileSync(recipe, SHIPPED_RECIPE_SOURCE);
     const lines: string[] = [];
-    const adopted = await main(['--adopt', 'llm-list', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    const adopted = await main(['--adopt', 'llm-list', '--metrics', metrics, '--ledger', ledger, '--recipe', recipe], (line) => lines.push(line));
     expect(adopted).toBe(0);
     const written = JSON.parse(readFileSync(ledger, 'utf8')) as { arm: string; evidence: { ex: number } };
     expect(written.arm).toBe('llm-list');
     expect(written.evidence.ex).toBeCloseTo(0.7142, 4);
     const checked = await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
     expect(checked).toBe(0);
+  });
+
+  it('moves the shipped recipe with the ledger, so a promotion is one edit and not two', async () => {
+    // The gate decides which arm the benchmark runs; `graph-recipe.ts` decides what a caller runs.
+    // A promotion that wrote only the ledger would leave the product on the library's defaults, which
+    // are not the arm that was measured — the split `test/graph-recipe-parity.test.ts` refuses on
+    // every push. This case pins the write, so that refusal is a mistake rather than a workflow.
+    const { metrics, ledger, recipe } = fixture({
+      pooled: pooled(),
+      'pooled-mask': pooled({
+        arm: 'llm-link-exemplar-mask',
+        ex: 0.7704,
+        psjs: { rate: 0.834, total: 2348 },
+        executable: { rate: 0.994, total: 2348 },
+        exemplars: { questions: 401, withExamples: 396, perQuestion: 3 },
+      }),
+    });
+    const lines: string[] = [];
+    expect(
+      await main(['--adopt', 'llm-link-exemplar-mask', '--metrics', metrics, '--ledger', ledger, '--recipe', recipe], (line) => lines.push(line)),
+    ).toBe(0);
+    const written = readFileSync(recipe, 'utf8');
+    expect(written).toContain('"arm": "llm-link-exemplar-mask"');
+    expect(written).toContain('"maskedExamples": true');
+    expect(written).toContain('"shots": 3');
+    // The switches come from the arm resolver, so the recipe a caller reads is the arm that ran.
+    expect(written).toContain('"resolveValues": false');
+    // And the comments above the literal survive: a writer that replaced the whole file would leave
+    // the next reader with a table of numbers and no statement of what they are for.
+    expect(written).toContain('What the recipe deliberately does not carry');
+    expect(lines.join('\n')).toContain('the shipped recipe is now llm-link-exemplar-mask');
+  });
+
+  it('refuses a recipe file it cannot find the literal in, rather than appending a second one', async () => {
+    const { metrics, ledger } = fixture({
+      pooled: pooled(),
+      'pooled-mask': pooled({
+        arm: 'llm-link-exemplar-mask',
+        ex: 0.7704,
+        psjs: { rate: 0.834, total: 2348 },
+        executable: { rate: 0.994, total: 2348 },
+      }),
+    });
+    const dir = scratch();
+    const recipe = join(dir, 'graph-recipe.ts');
+    writeFileSync(recipe, '// a file that no longer states its literal\n');
+    await expect(
+      main(['--adopt', 'llm-link-exemplar-mask', '--metrics', metrics, '--ledger', ledger, '--recipe', recipe]),
+    ).rejects.toThrow(/no longer states its literal/);
   });
 
   it('refuses to adopt an arm that has not earned it, and leaves the ledger alone', async () => {
@@ -392,9 +459,9 @@ describe('the gate — check and adopt', () => {
   });
 
   it('refuses an arm the artifact has no three-column reading for', async () => {
-    const { metrics, ledger } = fixture({ pooled: pooled(), 'pooled-list': { arm: 'llm-list', total: 2348, ex: 0.7142 } });
+    const { metrics, ledger, recipe } = fixture({ pooled: pooled(), 'pooled-list': { arm: 'llm-list', total: 2348, ex: 0.7142 } });
     const lines: string[] = [];
-    const code = await main(['--adopt', 'llm-list', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    const code = await main(['--adopt', 'llm-list', '--metrics', metrics, '--ledger', ledger, '--recipe', recipe], (line) => lines.push(line));
     expect(code).toBe(1);
     expect(lines.join('\n')).toContain('no three-column reading of llm-list');
   });
@@ -421,13 +488,13 @@ describe('the gate — check and adopt', () => {
   });
 
   it('prefers the pool reading of an arm over its shard', async () => {
-    const { metrics, ledger } = fixture({
+    const { metrics, ledger, recipe } = fixture({
       pooled: pooled(),
       'nba-mask': pooled({ arm: 'llm-link-exemplar-mask', ex: 0.9519, total: 270, psjs: { rate: 0.9668, total: 270 }, executable: { rate: 0.9963, total: 270 } }),
       'pooled-mask': pooled({ arm: 'llm-link-exemplar-mask', ex: 0.74 }),
     });
     const lines: string[] = [];
-    const code = await main(['--adopt', 'llm-link-exemplar-mask', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    const code = await main(['--adopt', 'llm-link-exemplar-mask', '--metrics', metrics, '--ledger', ledger, '--recipe', recipe], (line) => lines.push(line));
     expect(code).toBe(0);
     const written = JSON.parse(readFileSync(ledger, 'utf8')) as { arm: string; evidence: { total: number; ex: number } };
     expect(written.evidence.total).toBe(2348);
@@ -435,11 +502,11 @@ describe('the gate — check and adopt', () => {
   });
 
   it('falls back to the only reading an arm has, and lets the comparison refuse it', async () => {
-    const { metrics, ledger } = fixture({
+    const { metrics, ledger, recipe } = fixture({
       pooled: pooled(),
       'nba-mask': pooled({ arm: 'llm-link-exemplar-mask', ex: 0.9519, total: 270, psjs: { rate: 0.9668, total: 270 }, executable: { rate: 0.9963, total: 270 } }),
     });
-    await expect(main(['--adopt', 'llm-link-exemplar-mask', '--metrics', metrics, '--ledger', ledger]))
+    await expect(main(['--adopt', 'llm-link-exemplar-mask', '--metrics', metrics, '--ledger', ledger, '--recipe', recipe]))
       .rejects.toThrow(/cannot compare/);
   });
 
@@ -447,7 +514,7 @@ describe('the gate — check and adopt', () => {
     // The shard that earned a promotion stays in the artifact beside the pool that justified it, and
     // the two share an arm name and a commit. Reading the first match makes `--check` call its own
     // ledger stale — a red build whose stated reason (the number moved) is not the reason.
-    const { metrics, ledger } = fixture({
+    const { metrics, ledger, recipe } = fixture({
       pooled: pooled(),
       'nba-mask-fixed': pooled({ arm: 'llm-link-exemplar-mask', ex: 0.9519, total: 270, psjs: { rate: 0.9668, total: 270 }, executable: { rate: 0.9963, total: 270 } }),
       'pooled-mask': pooled({
@@ -457,7 +524,7 @@ describe('the gate — check and adopt', () => {
         executable: { rate: 0.994, total: 2348 },
       }),
     });
-    expect(await main(['--adopt', 'llm-link-exemplar-mask', '--metrics', metrics, '--ledger', ledger], () => undefined)).toBe(0);
+    expect(await main(['--adopt', 'llm-link-exemplar-mask', '--metrics', metrics, '--ledger', ledger, '--recipe', recipe], () => undefined)).toBe(0);
     const lines: string[] = [];
     expect(await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line))).toBe(0);
     expect(lines.join('\n')).toContain('3 samples over 2348 questions');
@@ -494,5 +561,47 @@ describe('the gate — check and adopt', () => {
 
   it('refuses a flag it does not know', async () => {
     await expect(main(['--check', '--wat'], () => undefined)).rejects.toThrow(/--wat/);
+  });
+});
+
+describe('recipeOf — an arm as the switches a caller sets', () => {
+  it('carries the answer the arm resolver gives, and no example count on an arm that shows none', () => {
+    // The count is absent rather than zero: `llm-link` and `llm-link` at k = 0 are the same arm, so a
+    // zero here would be a coordinate nobody measured. `maskedExamples` is false because the arm's
+    // examples never cross a schema boundary.
+    const recipe = recipeOf('llm-link', undefined);
+    expect(recipe).toEqual({
+      arm: 'llm-link',
+      maskedExamples: false,
+      relationshipDirection: 'unstated',
+      projection: 'unstated',
+      repair: 'arrows',
+      trimIdentifiers: true,
+      linkValues: true,
+      groupByNode: false,
+      listColumns: false,
+      listTypes: false,
+      emptyRetry: 'off',
+      resolveValues: false,
+    });
+    expect('shots' in recipe).toBe(false);
+  });
+
+  it('marks both masked arms, because the mask is one policy under two names', () => {
+    // The resolve arm is the mask arm plus the fit; if the mask were dropped from it, the examples
+    // would come from another database under a name that says they were renamed.
+    expect(recipeOf('llm-link-exemplar-mask', 3).maskedExamples).toBe(true);
+    expect(recipeOf('llm-link-exemplar-mask-resolve', 3).maskedExamples).toBe(true);
+    expect(recipeOf('llm-link-exemplar', 3).maskedExamples).toBe(false);
+  });
+});
+
+describe('withRecipe — one statement rewritten, the comments kept', () => {
+  it('refuses a literal it cannot find the end of', () => {
+    // A truncated file is the shape a bad merge leaves behind. Appending to it would produce a
+    // second `GRAPH_RECIPE`, which is a build error rather than a wrong default — but a build error
+    // in the middle of a promotion is a promotion nobody finished, so the writer refuses first.
+    expect(() => withRecipe('export const GRAPH_RECIPE: GraphRecipe = {\n  "arm": "x"\n', recipeOf('llm-link', undefined)))
+      .toThrow(/cannot find the end/);
   });
 });

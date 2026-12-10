@@ -44,7 +44,7 @@ import { rowsAgree } from './ex.js';
 import { parseCypherBench, casesForGraph } from './cypherbench.js';
 import type { CypherBenchCase, CypherBenchCorpus, CypherBenchGraph } from './cypherbench.js';
 import { graphSchemaOfBench, parseCypherBenchSchema } from './schema.js';
-import { armOptionsOf, armUsesExemplars, providerOf } from './run.js';
+import { armMasksExamples, armOptionsOf, armUsesExemplars, providerOf } from './run.js';
 import { DEFAULT_EXEMPLARS, describeIndex, loadTrain, retrieve } from './exemplars.js';
 import { MASKED_CYPHER_PREAMBLE, maskExamples } from './mask.js';
 import { parseLedger } from './promote.js';
@@ -403,7 +403,7 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
   // Both masked arms, because the mask is what makes a cross-schema example safe and the fit is a
   // separate rewrite: an arm that showed the block unmasked would be a different prompt under a
   // name that says it is the same one.
-  const masks = arm === 'llm-link-exemplar-mask' || arm === 'llm-link-exemplar-mask-resolve';
+  const masks = armMasksExamples(arm);
   const retrieval = { crossSchema: masks };
   // The reach is computed before the first question, over the corpus, with no model call: an arm
   // whose retriever reaches none of these questions is `llm-link` with a longer prompt path, and the

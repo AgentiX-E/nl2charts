@@ -35,7 +35,10 @@
  *   tsx eval/graph/promote.ts --check --metrics <path> --ledger <path>
  */
 import { readFileSync, writeFileSync } from 'node:fs';
+import type { GraphRecipe } from '../../packages/ai/src/graph-recipe.js';
 import { runIfEntry } from './entry.js';
+import { armMasksExamples, armOptionsOf } from './run.js';
+import type { GraphBenchArm } from './run.js';
 
 /** A full point of EX. Below this, two arms are the same arm within the noise this pool resolves. */
 export const PROMOTION_MIN_DELTA = 0.01;
@@ -235,6 +238,53 @@ export function decidePromotion(candidate: PooledReading, incumbent: PooledReadi
   };
 }
 
+/**
+ * The shipped combination for an arm, in the shape `packages/ai/src/graph-recipe.ts` holds.
+ *
+ * The gate below decides which *arm* runs. A caller does not run an arm — it runs ten switches — so
+ * a promotion that stopped at this file would leave the product on the library's defaults, which are
+ * not the arm that was measured. This turns the arm into the switches and the four coordinates that
+ * identify the prompt, and `adoptArm` writes both files, so "the best combination the experiment
+ * found" and "the combination the product runs" are one edit.
+ */
+export function recipeOf(arm: GraphBenchArm, shots: number | undefined): GraphRecipe {
+  return {
+    arm,
+    ...(shots === undefined ? {} : { shots }),
+    maskedExamples: armMasksExamples(arm),
+    ...armOptionsOf(arm),
+  };
+}
+
+/**
+ * The recipe as the line a reader of `graph-recipe.ts` sees.
+ *
+ * JSON rather than a hand-formatted literal, because this string is what `--adopt` writes: a writer
+ * that formatted its own output would drift from the file a human wrote, and the next round would
+ * see a whitespace commit in the diff of a promotion. `test/graph-recipe-parity.test.ts` pins the
+ * shipped file to contain exactly this, so the two cannot separate.
+ */
+export function recipeLiteralOf(recipe: GraphRecipe): string {
+  return `export const GRAPH_RECIPE: GraphRecipe = ${JSON.stringify(recipe, null, 2)};`;
+}
+
+/**
+ * `source` with its recipe replaced by `recipe`.
+ *
+ * Rewrites one statement and leaves every comment above it alone. The refusal matters more than the
+ * write: a file whose literal cannot be found would otherwise be appended to, and a second
+ * `GRAPH_RECIPE` in one module is a TypeScript error at build time rather than a wrong default at
+ * run time — but a build error in the middle of a promotion is still a promotion nobody finished.
+ */
+export function withRecipe(source: string, recipe: GraphRecipe): string {
+  const marker = 'export const GRAPH_RECIPE: GraphRecipe = ';
+  const start = source.indexOf(marker);
+  if (start === -1) throw new Error('graph-recipe.ts no longer states its literal; the promotion would be written nowhere');
+  const end = source.indexOf('\n};', start);
+  if (end === -1) throw new Error('graph-recipe.ts states a literal this writer cannot find the end of');
+  return `${source.slice(0, start)}${recipeLiteralOf(recipe)}${source.slice(end + 3)}`;
+}
+
 /** Read the ledger, refusing one whose evidence is another arm's reading. */
 export function parseLedger(raw: unknown): Ledger {
   if (typeof raw !== 'object' || raw === null) throw new Error('the ledger must be an object');
@@ -329,6 +379,8 @@ export interface PromoteArgs {
   readonly adopt?: string;
   readonly metrics: string;
   readonly ledger: string;
+  /** Where the shipped recipe lives. Named as a path so a test can point it at a scratch file. */
+  readonly recipe: string;
 }
 
 export function parseArgs(argv: readonly string[], root: string): PromoteArgs {
@@ -336,7 +388,7 @@ export function parseArgs(argv: readonly string[], root: string): PromoteArgs {
     const index = argv.indexOf(flag);
     return index === -1 ? undefined : argv[index + 1];
   };
-  const known = new Set(['--check', '--adopt', '--metrics', '--ledger']);
+  const known = new Set(['--check', '--adopt', '--metrics', '--ledger', '--recipe']);
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index] as string;
     // A flag and its value are both consumed; anything else is a typo that would otherwise be
@@ -350,6 +402,7 @@ export function parseArgs(argv: readonly string[], root: string): PromoteArgs {
     ...(adopt === undefined ? {} : { adopt }),
     metrics: get('--metrics') ?? `${root}eval/graph/real-metrics.json`,
     ledger: get('--ledger') ?? `${root}eval/graph/default-arm.json`,
+    recipe: get('--recipe') ?? `${root}packages/ai/src/graph-recipe.ts`,
   };
 }
 
@@ -446,6 +499,13 @@ function adoptArm(
     return 1;
   }
   writeFileSync(args.ledger, `${JSON.stringify({ $comment: LEDGER_COMMENT, arm: target, evidence: found.reading }, null, 2)}\n`);
+  // The product side of the same decision. Written second on purpose: if the recipe cannot be
+  // rewritten this throws with the ledger already moved, and the parity test — which runs on every
+  // push — refuses that state until the recipe catches up. The other order would ship a recipe for
+  // an arm the benchmark had not adopted.
+  const recipe = recipeOf(target as GraphBenchArm, found.reading.shots);
+  writeFileSync(args.recipe, withRecipe(readFileSync(args.recipe, 'utf8'), recipe));
+  log(`the shipped recipe is now ${recipe.arm} (${String(recipe.shots ?? 0)} examples, masked: ${String(recipe.maskedExamples)})`);
   log(`the default arm is now ${target}: ${decision.because}`);
   return 0;
 }

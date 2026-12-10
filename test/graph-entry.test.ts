@@ -102,6 +102,18 @@ describe('the benchmark workflow treats a missing artifact as a failure', () => 
     expect(merge).toContain('--executable-out eval/out/executable-pooled.json');
   });
 
+  it('asks the endpoint one question before it pays for a graph, and only on an arm that needs one', () => {
+    // Round 327's two batches were both refused *at the end*: fifty minutes of job time and nine yuan
+    // to learn that the provider had gone. The probe is only worth having before the fetch, because
+    // everything after it — corpus, image, load — is the money. And it is gated on the arm, because
+    // the rule arm calls no model and a probe it cannot pass would refuse a reading that needs none.
+    const workflow = readFileSync(new URL('../.github/workflows/graph-real.yml', import.meta.url), 'utf8');
+    const probe = workflow.indexOf('npx tsx eval/graph/probe.ts');
+    expect(probe).toBeGreaterThan(-1);
+    expect(probe).toBeLessThan(workflow.indexOf('cypherbench-fetch.mjs --dir /tmp/cb --graph'));
+    expect(workflow.slice(workflow.lastIndexOf('- name:', probe), probe)).toContain("if: inputs.arm != 'rules'");
+  });
+
   it('dispatches the arm and the example count the ledger names, when nobody chooses', () => {
     // The product default now lives in three files: the ledger the gate writes, the runner that reads
     // it, and the input defaults in this workflow. The first two are one file apart and are checked
