@@ -174,6 +174,19 @@ export interface RealReading {
   readonly exPerSample: readonly number[];
   readonly details: readonly RealCaseDetail[];
   readonly spend: { readonly promptTokens: number; readonly completionTokens: number; readonly yuan?: number };
+  /**
+   * How many questions the retriever actually reached, on the arm that shows examples.
+   *
+   * Without this a null reading is unattributable: "few-shot did not help" and "no question was ever
+   * shown an example" produce the same number, and only one of them is about the model. The first
+   * dispatch of this arm landed in the second case — the released training split covers four graphs
+   * the test split does not contain — and the artifact had nothing to say about it.
+   */
+  readonly exemplars?: {
+    readonly questions: number;
+    readonly withExamples: number;
+    readonly perQuestion: number;
+  };
 }
 
 const DEFAULT_ARM: GraphBenchArm = 'llm-link';
@@ -300,6 +313,24 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     throw new Error(`arm ${arm} needs an exemplar index; without one it is llm-link wearing another name`);
   }
   const shots = options.shots ?? DEFAULT_EXEMPLARS;
+  // The reach is computed before the first question, over the corpus, with no model call: an arm
+  // whose retriever reaches none of these questions is `llm-link` with a longer prompt path, and the
+  // reading it would produce is a reading of the wrong arm. The first dispatch of this one found
+  // exactly that — the released split covers four graphs the test split does not — and its null had
+  // to be diagnosed from a log line rather than from the artifact.
+  let reach: { readonly questions: number; readonly withExamples: number } | undefined;
+  if (wantsExamples) {
+    const index = options.exemplars as ExemplarIndex;
+    const reached = cases.filter((bench) => retrieve(index, options.graph, bench.question, shots).length > 0).length;
+    if (reached === 0) {
+      const graphs = [...index.byGraph.keys()].sort().join(', ');
+      throw new Error(
+        `the exemplar index has no example for graph ${options.graph}, so every question would be asked `
+          + `without one; the index covers ${graphs}`,
+      );
+    }
+    reach = { questions: cases.length, withExamples: reached };
+  }
   const delegate = options.provider === undefined ? undefined : createGraphLlmGenerator({
     provider: options.provider,
     prune: arm === 'llm-pruned',
@@ -430,6 +461,9 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     exPerSample,
     details: cases.map(verdictOf),
     spend: { promptTokens, completionTokens, ...(yuan === undefined ? {} : { yuan }) },
+    ...(reach === undefined
+      ? {}
+      : { exemplars: { ...reach, perQuestion: shots } }),
   };
 }
 

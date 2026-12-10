@@ -24478,9 +24478,9 @@ the per-question columns are the ones a wrong reading can hide in, because EX wa
 Beside the paper's own row for `gpt-4o-mini` — EX 0.3143 / PSJS 0.4591 / executable 0.8739 — the
 corrected pool reads EX 0.6797 (+0.365), PSJS 0.8230 (+0.364) and executable 0.9932 (+0.119) on
 `deepseek-chat`; see the round-323 section below for why the PSJS delta moved from +0.073 to +0.364
-when the regex was fixed. The two deltas agreeing to a thousandth is the shape a working instrument
-has: the model is ahead by about the same amount on both columns, rather than the subgraph collapsing
-while accuracy holds.
+when the regex was fixed. The two deltas agreeing to within two thousandths (0.365 and 0.364) is the
+shape a working instrument has: the model is ahead by about the same amount on both columns, rather
+than the subgraph collapsing while accuracy holds.
 
 ### The corrected columns, and the split nobody had fetched (round 323)
 
@@ -24535,14 +24535,42 @@ token that matched it is in the log and no vector is. The retriever refuses rath
 carries two guards that a nearest-neighbour index would not express: an example from another graph is
 never returned (it would teach `actedIn` in a graph that has no such type), and the question being
 asked is excluded by normalized text (a training row duplicating a test question turns few-shot into an
-answer lookup, and the reading would measure the split's hygiene).
+answer lookup, and the reading would measure the split's hygiene). The first guard is also why the first
+dispatch reached nothing: the released split is four *other* graphs, so "never show another schema's
+names" and "always show something" cannot both hold — see the probe below.
 
 The product side owns no corpus: `GraphLlmOptions.exemplars` is a function from question to examples,
 and an empty return is byte-identical to passing nothing, so "the retriever found nothing" cannot be
 mistaken for "the prompt changed". A blank example is refused, because a `Query:` line with nothing
 after it teaches a shape the parser then rejects.
 
-Cost: ¥1.41 for the `nba` probe (270 questions × 3 passes), then ¥18.1 for the pool. `nba` goes first
-because it is the cheap shard and a reader that mis-parses the split must fail there rather than after
-the pool has been paid for. The reading lands in the next round; the ledger's `declared` entry carries
-the price until it does.
+**The probe cost ¥1.40 and answered a different question than the one it was sent to ask.** `nba`, 270
+questions, three passes, run `48514946348`, commit `0d8d6a99`: **75.19%** (203/270, samples 75.93 /
+75.56 / 74.44) against the 75.56% the same shard reads with no examples — one question, inside noise.
+The reason is in the census the runner printed after the measurement:
+
+```
+exemplars: 8534 examples over 4 graph(s) (art 2972, biology 2292, soccer 1828, terrorist_attack 1442)
+```
+
+**The released `train.json` is four graphs the test split does not contain.** `art`, `biology`, `soccer`
+and `terrorist_attack` against `movie`, `politics`, `fictional_character`, `geography`, `company`, `nba`
+and `flight_accident`: the split is cross-schema by construction, and the same-graph filter that keeps
+another schema's names out of a prompt made the reach zero for every question. The arm ran with an
+empty block, which is `llm-link` under a longer name — and the artifact had no field able to say so.
+
+Two things changed because of it, and neither is a number:
+
+- `runReal` computes the reach before the first question — how many of this graph's questions get at
+  least one example — and **refuses a reach of zero**, naming the graphs the index actually covers. A
+  construction that cannot show what it promises is a red job, not a null reading.
+- Every exemplar reading now records `exemplars: {questions, withExamples, perQuestion}`, so "the
+  examples did not help" and "no question was ever shown one" can no longer wear the same number.
+
+The void reading stays in the ledger with its ¥1.40, because that is what bought the answer to a
+question the plan had been assuming: **the corpus has no same-schema training examples to retrieve.**
+Any few-shot stage on this benchmark is transfer across schemas, which is what the rival's "+6.60" was
+all along — its own description says "training graph examples", and its shapes transfer while its names
+do not. The next attempt therefore has to mask the foreign schema out of the examples before they are
+shown (the technique this repository already uses for BIRD's demonstration block), and the price of that
+attempt is written down before it is dispatched rather than after.

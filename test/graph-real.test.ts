@@ -848,6 +848,25 @@ describe('runReal — the exemplar arm', () => {
     expect(model.prompts[0]).toContain('Examples (same schema');
     expect(model.prompts[0]).toContain('which team did player B play for in 1996');
     expect(model.prompts[0]).toContain('p.`name` = \'B\'');
+    // The reach, recorded on the reading: one of the two questions shares a word with an example.
+    // Without this number a null is two different failures wearing one label.
+    expect(reading.exemplars).toEqual({ questions: 2, withExamples: 1, perQuestion: 1 });
+  });
+
+  it('refuses to dispatch when the index has no example for this graph, and names the graphs it has', async () => {
+    // The released training split covers `art`, `biology`, `soccer` and `terrorist_attack`; the test
+    // split is seven other graphs. A same-graph filter therefore reaches nothing, and the first
+    // dispatch of this arm ran as llm-link without saying so.
+    await expect(runReal({
+      graph: 'nba',
+      arm: 'llm-link-exemplar',
+      samples: 1,
+      corpus: corpus(),
+      schema: schema(),
+      transport: transport(),
+      provider: provider(['{"query":"MATCH (p:Player) RETURN count(p)","kind":"SCALAR"}']),
+      exemplars: buildIndex(parseTrain([{ qid: 'x', graph: 'soccer', nl_question: 'how many goals were scored', gold_cypher: 'MATCH (g:Goal) RETURN count(g)' }])),
+    })).rejects.toThrow(/no example for graph nba.*covers soccer/);
   });
 
   it('refuses the arm without an index, rather than running llm-link under a new name', async () => {

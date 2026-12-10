@@ -6,6 +6,40 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 323) — the split nobody had fetched, and the sentence it cost ¥1.40 to learn
+
+The rival's drop-one ablation prices few-shot exemplars at +6.60, the largest input-side stage it has,
+and the corpus for it (`train.json`, 45.6 MB) ships in the release and had never been read. It is read
+now: `eval/graph/exemplars.ts` indexes it, `llm-link-exemplar` is `llm-link` plus retrieved examples, and
+`GraphLlmOptions.exemplars` is a function from question to examples so the product carries no corpus.
+
+Retrieval is lexical — IDF-weighted token overlap, length-normalized, k = 3 — because the embedding
+backend is quota-bound and has already returned 429 mid-campaign, and because a lexical score is
+inspectable: when one example out of three moves a question, the token that matched it is in the log and
+no vector is. The parser refuses rather than filters, so the index's size cannot depend on how many rows
+were bad.
+
+**The probe then found the thing the plan assumed away.** `nba` at `0d8d6a99` read 75.19% against the
+75.56% the same shard reads without examples, and the census said why: the released training split is
+`art`, `biology`, `soccer` and `terrorist_attack` — four graphs the test split does not contain. The
+same-graph filter that keeps another schema's names out of a prompt therefore reached **0 of 270**
+questions, so the arm ran as `llm-link` and the artifact had no field that could say so.
+
+Two guards came out of it. `runReal` computes the reach before the first question and refuses a reach of
+zero, naming the graphs the index actually has; every exemplar reading now records
+`exemplars: {questions, withExamples, perQuestion}`, so "the examples did not help" and "no question was
+ever shown one" can no longer wear the same number. The ¥1.40 run stays in the ledger as a void reading
+with its reason, because what it bought is the fact the next attempt depends on: **this benchmark has no
+same-schema examples to retrieve, so any few-shot stage on it is transfer across schemas** — which is
+what the rival's stage was all along. Masking the foreign schema out of the examples before showing them
+is the next attempt, and its price is declared before it is dispatched.
+
+**The three columns, corrected.** The same round records the pool the previous one could not print:
+EX 67.97% (1,596/2,348), PSJS 0.8230 (2,325 scored, 19 refused, 4 unanswered), executable 99.32%
+(2,332 ran, 12 failed, 4 absent), one dispatch, one commit, 2,348 in every denominator. Against the
+corpus paper's `gpt-4o-mini` row that is +0.365 EX, +0.364 PSJS and +0.119 executable — two deltas that
+agree to within two thousandths, which is the shape a working instrument has.
+
 ### Added (round 322) — the board's other two columns, pooled by the same guards, and the one question that held the pool
 
 The board's row has three columns and this repository could fill one. Round 321 ported the second
