@@ -24961,3 +24961,17 @@ minutes narrow and 31 minutes wide, and the fit arm at that width was still runn
 `fitInColumn` scans the whole column per constraint, which at 522,054 names is about half a million
 word-set comparisons each time — roughly 1.2 billion over 390 questions at three passes. The next
 change is an index over those word sets, not a longer timeout.
+
+**And the fit is worth nothing at that width, which is the reading that decides the next round.**
+`llm-link-exemplar-mask-resolve` on the same 390 questions at 600,000 values (run `48596933615`):
+305/390 = 78.21%, the control's number exactly — 9 won, 9 lost, exact McNemar p = 1.0. Once no column
+is capped the relink is admissible, and the relink answers the question the fit would have guessed at
+("this value belongs to another column") with better evidence than "this column holds a word-close
+value". Against the narrow resolve reading (299/390 = 76.67%) the wide one is 11 won and 5 lost,
+p = 0.21: on this graph the width is the lever and the fit is not. Three `resolve` rewrites fired and
+cancelled out.
+
+So the two levers are substitutes where the index is thin and independent where it is not: the fit's
+pool gain came from `geography` (+20) and `company` (+15), whose columns fit under the scan limit,
+while `politics` needed the width and nothing else. The next dispatch is the wide index on those two
+graphs, and the question it answers is whether the fit still pays once the columns are whole.
