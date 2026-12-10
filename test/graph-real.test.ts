@@ -14,6 +14,7 @@ import { main, parseArgs, runReal, assertSamplesHold, schemaOfRelease, defaultAr
 import { parseCypherBench } from '../eval/graph/cypherbench.js';
 import type { RealTransport } from '../eval/graph/real.js';
 import { buildIndex, parseTrain } from '../eval/graph/exemplars.js';
+import { armOptionsOf, armUsesExemplars } from '../eval/graph/run.js';
 
 const CASES = [
   { qid: 'nba-1', graph: 'nba', nl_question: 'Which team does A play for?', gold_cypher: "MATCH (p:Player)-[:playsFor]->(t:Team) WHERE p.name = 'A' RETURN t.name", answer_json: JSON.stringify([['T1']]) },
@@ -1014,6 +1015,18 @@ describe('defaultArmOf — the ledger decides which arm a dispatch measures', ()
     // The count travels with the arm: a ledger that names one and not the other is quoting a rate
     // without the prompt that produced it.
     expect(defaultConfigOf(path)).toEqual({ arm: ledger.arm, ...(ledger.evidence.shots === undefined ? {} : { shots: ledger.evidence.shots }) });
+  });
+
+  it('names a resolve arm that is the promoted arm plus exactly one rewrite', () => {
+    // The fit is the only rewrite that can change which entity a name refers to, so its arm has to
+    // differ from the promoted one by that rewrite alone — otherwise a paired reading of the two
+    // would attribute the fit's effect to whatever else moved with it.
+    const promoted = armOptionsOf('llm-link-exemplar-mask');
+    expect(REAL_ARMS as readonly string[]).toContain('llm-link-exemplar-mask-resolve');
+    expect(armOptionsOf('llm-link-exemplar-mask-resolve')).toEqual({ ...promoted, resolveValues: true });
+    // It reads the released split, so it is an exemplar arm and the runner refuses it without one.
+    expect(armUsesExemplars('llm-link-exemplar-mask-resolve')).toBe(true);
+    expect(armOptionsOf('llm-link-exemplar-mask').resolveValues).toBe(false);
   });
 
   it('names no example count for a ledger that carries none', () => {

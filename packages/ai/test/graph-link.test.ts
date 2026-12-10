@@ -410,3 +410,237 @@ describe('relinkCypherLiterals — the store\'s spelling of a constant it does h
     ).toBeUndefined();
   });
 });
+
+/**
+ * The second graph's shape, at the size it appears in the corpus.
+ *
+ * `eval`'s reading of the released corpus found it 120 times: a statement binds
+ * `'Journey to the West'` and the column holds `'Journey to the West universe'`; binds `'action'`
+ * and the column holds `'action film'`. The literal is a name the question used, the value is the
+ * name the store uses, and the difference between them is a word the *entity type* carries or a
+ * word most of the column carries — not a guess at what the question meant.
+ */
+describe('resolve — a literal one word away from the value the column holds', () => {
+  const UNIVERSE: GraphSchema = {
+    name: 'universes',
+    labels: ['FictionalUniverse', 'Work', 'River'],
+    relationshipTypes: ['setIn'],
+    relationshipEnds: [{ type: 'setIn', from: 'Work', to: 'FictionalUniverse' }],
+    properties: [
+      { name: 'name', numeric: false, labels: ['FictionalUniverse', 'River'] },
+      { name: 'genre', numeric: false, labels: ['Work'] },
+      { name: 'title', numeric: false, labels: ['Work'] },
+    ],
+  };
+  const UNIVERSE_STORE = owners({
+    'Journey to the West universe': [['FictionalUniverse', 'name']],
+    'The Simpsons universe': [['FictionalUniverse', 'name']],
+    'action film': [['Work', 'genre']],
+    'documentary film': [['Work', 'genre']],
+    'boxing film': [['Work', 'genre']],
+    Natara: [['River', 'name']],
+  });
+
+  it('fits a name the column holds with the entity type\'s own word', () => {
+    // `FictionalUniverse` is where the word comes from: every universe's name carries it, and a
+    // question says "the Journey to the West universe" — so the literal without the word is the
+    // same entity, and the store is what decides which spelling compares equal.
+    const fitted = relinkCypherLiterals(
+      "MATCH (w:Work)-[:setIn]->(u:FictionalUniverse) WHERE u.name = 'Journey to the West' RETURN w.title",
+      UNIVERSE,
+      UNIVERSE_STORE,
+      { resolve: true },
+    );
+    expect(fitted?.query).toContain("u.name = 'Journey to the West universe'");
+    expect(fitted?.resolved).toEqual(["'Journey to the West' to 'Journey to the West universe' in FictionalUniverse.name"]);
+    // Three claims, reported apart: a fit is not a move and not a respelling.
+    expect(fitted?.recased).toEqual([]);
+    expect(fitted?.relinked).toEqual([]);
+  });
+
+  it('fits a value by the column\'s own convention, which is a fact about the data', () => {
+    // Every genre in this column ends in `film`; `'action'` is a genre in the question's words and
+    // `'action film'` is the genre in the store's. The word that differs is not the label's — the
+    // label is `Work` — it is the column's, which is why the test carries both kinds.
+    const fitted = relinkCypherLiterals(
+      "MATCH (w:Work)-[:setIn]->(u:FictionalUniverse) WHERE w.genre = 'action' RETURN w.title",
+      UNIVERSE,
+      UNIVERSE_STORE,
+      { resolve: true },
+    );
+    expect(fitted?.query).toContain("w.genre = 'action film'");
+    expect(fitted?.resolved).toEqual(["'action' to 'action film' in Work.genre"]);
+  });
+
+  it('fits in the other direction, when the literal carries a word the store does not', () => {
+    // The released geography graph writes `'Natara'` and the question says "the Natara River". Same
+    // rule, read the other way: the word that differs is the label's own.
+    const fitted = relinkCypherLiterals(
+      "MATCH (r:River) WHERE r.name = 'Natara River' RETURN r.name",
+      UNIVERSE,
+      UNIVERSE_STORE,
+      { resolve: true },
+    );
+    expect(fitted?.query).toContain("r.name = 'Natara'");
+  });
+
+  it('does nothing unless the arm asks, because a convention is a claim about the data', () => {
+    const query = "MATCH (w:Work)-[:setIn]->(u:FictionalUniverse) WHERE u.name = 'Journey to the West' RETURN w.title";
+    expect(relinkCypherLiterals(query, UNIVERSE, UNIVERSE_STORE)).toBeUndefined();
+  });
+
+  it('respells rather than fits when the store holds the whole text under one fold', () => {
+    // The fold is the cheaper claim and it is checked first: if the only difference is case, the
+    // value is the store's already and calling it a fit would overstate what happened.
+    const recased = relinkCypherLiterals(
+      "MATCH (w:Work)-[:setIn]->(u:FictionalUniverse) WHERE u.name = 'journey to the west universe' RETURN w.title",
+      UNIVERSE,
+      UNIVERSE_STORE,
+      { resolve: true },
+    );
+    expect(recased?.recased).toEqual(["'journey to the west universe' to 'Journey to the West universe' in FictionalUniverse.name"]);
+    expect(recased?.resolved).toEqual([]);
+  });
+
+  it('refuses a word neither the label nor the column carries', () => {
+    // `pie` is carried by one value out of two, which is not a convention — a convention is what
+    // most of a column says. Without that floor, a column of unique names would fit anything.
+    const baked = owners({ 'apple pie': [['Work', 'title']], 'apple tart': [['Work', 'title']] });
+    expect(
+      relinkCypherLiterals("MATCH (w:Work) WHERE w.title = 'apple' RETURN w.title", UNIVERSE, baked, { resolve: true }),
+    ).toBeUndefined();
+  });
+
+  it('refuses two values one word away, because the column has two answers', () => {
+    const genres = owners({
+      'action film': [['Work', 'genre']],
+      'action series': [['Work', 'genre']],
+      'drama film': [['Work', 'genre']],
+      'drama series': [['Work', 'genre']],
+    });
+    expect(
+      relinkCypherLiterals("MATCH (w:Work) WHERE w.genre = 'action' RETURN w.title", UNIVERSE, genres, { resolve: true }),
+    ).toBeUndefined();
+  });
+
+  it('fits only inside the column the statement named, never across columns', () => {
+    // Moving a value between columns is the relink's claim and it has its own evidence. A fit that
+    // crossed columns would be that repair done with a weaker standard.
+    expect(
+      relinkCypherLiterals("MATCH (w:Work) WHERE w.title = 'action' RETURN w.title", UNIVERSE, UNIVERSE_STORE, { resolve: true }),
+    ).toBeUndefined();
+  });
+
+  it('leaves a map with no label alone, for the same reason the respelling does', () => {
+    expect(
+      relinkCypherLiterals(
+        "MATCH (w:Work) WHERE EXISTS { MATCH (w)-[:setIn]->({name: 'Journey to the West'}) } RETURN w.title",
+        UNIVERSE,
+        UNIVERSE_STORE,
+        { resolve: true },
+      ),
+    ).toBeUndefined();
+  });
+
+  it('refuses when any column was only partly read, which is the whole index\'s condition', () => {
+    expect(
+      relinkCypherLiterals(
+        "MATCH (u:FictionalUniverse) WHERE u.name = 'Journey to the West' RETURN u.name",
+        UNIVERSE,
+        owners({ 'Journey to the West universe': [['FictionalUniverse', 'name']] }, ['River.name']),
+        { resolve: true },
+      ),
+    ).toBeUndefined();
+  });
+});
+
+describe('resolve — the two spellings a word comparison exists to see through', () => {
+  const UNIVERSE: GraphSchema = {
+    name: 'universes',
+    labels: ['FictionalUniverse', 'Work'],
+    relationshipTypes: ['setIn'],
+    relationshipEnds: [{ type: 'setIn', from: 'Work', to: 'FictionalUniverse' }],
+    properties: [
+      { name: 'name', numeric: false, labels: ['FictionalUniverse'] },
+      { name: 'title', numeric: false, labels: ['Work'] },
+    ],
+  };
+
+  it('fits a plural the column spells in the singular, because a question says "films"', () => {
+    // The question says "action films" and the store says `'action film'`; which of the two a
+    // database compares equal is a fact about the database, so the singular is where the fit lands.
+    const store = owners({ 'action film': [['FictionalUniverse', 'name']] });
+    expect(
+      relinkCypherLiterals(
+        "MATCH (u:FictionalUniverse) WHERE u.name = 'action films' RETURN u.name",
+        UNIVERSE,
+        store,
+        { resolve: true },
+      )?.query,
+    ).toContain("u.name = 'action film'");
+  });
+
+  it('fits two spellings that differ only in punctuation and a stop word', () => {
+    // `Award for Documentary` and `Award: Documentary` are one award written two ways. The fold
+    // cannot say so — it lowercases and nothing else — and the word comparison can, which is the
+    // difference the two claims in this module are about.
+    const store = owners({ 'Sundance Award: Documentary': [['Work', 'title']] });
+    const fitted = relinkCypherLiterals(
+      "MATCH (w:Work) WHERE w.title = 'Sundance Award for Documentary' RETURN w.title",
+      UNIVERSE,
+      store,
+      { resolve: true },
+    );
+    expect(fitted?.query).toContain("w.title = 'Sundance Award: Documentary'");
+    expect(fitted?.resolved).toEqual(["'Sundance Award for Documentary' to 'Sundance Award: Documentary' in Work.title"]);
+  });
+});
+
+describe('resolve — the two shapes where a miss is not absence', () => {
+  const UNIVERSE: GraphSchema = {
+    name: 'universes',
+    labels: ['FictionalUniverse', 'Work'],
+    relationshipTypes: ['setIn'],
+    relationshipEnds: [{ type: 'setIn', from: 'Work', to: 'FictionalUniverse' }],
+    properties: [
+      { name: 'name', numeric: false, labels: ['FictionalUniverse'] },
+      { name: 'title', numeric: false, labels: ['Work'] },
+    ],
+  };
+  const STORE = owners({ 'Journey to the West universe': [['FictionalUniverse', 'name']] });
+
+  it('refuses a constraint under a NOT, where the miss returns every row instead of none', () => {
+    // The premise of the fit is that a literal the store does not hold can only empty an answer. A
+    // negation inverts that, so fitting here would replace a question that returns everything with
+    // one that returns a single row — the one edit in this module that can lose a correct answer.
+    for (const query of [
+      "MATCH (u:FictionalUniverse) WHERE NOT u.name = 'Journey to the West' RETURN u.name",
+      "MATCH (u:FictionalUniverse) WHERE NOT (u.name = 'Journey to the West') RETURN u.name",
+    ]) {
+      expect(relinkCypherLiterals(query, UNIVERSE, STORE, { resolve: true }), query).toBeUndefined();
+    }
+  });
+
+  it('refuses a statement that reads the graph optionally, where the row survives the miss', () => {
+    expect(
+      relinkCypherLiterals(
+        "MATCH (w:Work) OPTIONAL MATCH (w)-[:setIn]->(u:FictionalUniverse) WHERE u.name = 'Journey to the West' RETURN w.title",
+        UNIVERSE,
+        STORE,
+        { resolve: true },
+      ),
+    ).toBeUndefined();
+  });
+
+  it('still fits a positive constraint in a statement that also reads something else', () => {
+    // The guards are for the shapes that invert the premise, not for statements that happen to be
+    // long: a positive equality is a positive equality wherever else the query goes.
+    const fitted = relinkCypherLiterals(
+      "MATCH (w:Work)-[:setIn]->(u:FictionalUniverse) WHERE u.name = 'Journey to the West' AND w.title <> 'x' RETURN w.title",
+      UNIVERSE,
+      STORE,
+      { resolve: true },
+    );
+    expect(fitted?.query).toContain("u.name = 'Journey to the West universe'");
+  });
+});

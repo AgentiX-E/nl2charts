@@ -108,6 +108,7 @@ export type GraphBenchArm =
   | 'llm-link-list'
   | 'llm-link-exemplar'
   | 'llm-link-exemplar-mask'
+  | 'llm-link-exemplar-mask-resolve'
   | 'llm-retry'
   | 'llm-retry-blind';
 
@@ -366,6 +367,12 @@ export function armOptionsOf(arm: GraphBenchArm): {
   listColumns: boolean;
   listTypes: boolean;
   emptyRetry: 'off' | 'diagnosed' | 'blind';
+  /**
+   * Whether a literal the store holds nowhere is fitted to the value its column holds one word
+   * away. `llm-link-exemplar-mask-resolve` is the default arm plus this one rewrite, so the pair is
+   * a paired reading of the fit alone — the construction every other arm in this table uses.
+   */
+  resolveValues: boolean;
 } {
   // The three arms that carry every rewrite, named once: `llm-retry` and its control are `llm-link`
   // plus one turn, and a reading of them against `llm` instead would be attributing four changes to
@@ -378,6 +385,7 @@ export function armOptionsOf(arm: GraphBenchArm): {
     arm === 'llm-link-list' ||
     arm === 'llm-link-exemplar' ||
     arm === 'llm-link-exemplar-mask' ||
+    arm === 'llm-link-exemplar-mask-resolve' ||
     arm === 'llm-retry' ||
     arm === 'llm-retry-blind';
   // The two list arms are `llm-node` plus one thing each: a rewrite of the statement (`llm-list`) or
@@ -416,13 +424,28 @@ export function armOptionsOf(arm: GraphBenchArm): {
     // explicit `strategy` above exists to prevent.
     emptyRetry:
       arm === 'llm-retry' ? ('diagnosed' as const) : arm === 'llm-retry-blind' ? ('blind' as const) : ('off' as const),
+    // `llm-link-exemplar-mask-resolve` is the promoted arm plus the fit, and nothing else. The fit
+    // is the only rewrite that can change which entity a name refers to, so it is measured alone
+    // rather than folded into `linkValues` where its effect would be indistinguishable from a
+    // relink or a respelling.
+    resolveValues: arm === 'llm-link-exemplar-mask-resolve',
   };
 }
 
 /** Whether the arm shows retrieved examples. One arm, so the lever is one change on `llm-link`. */
 export function armUsesExemplars(arm: GraphBenchArm): boolean {
-  return arm === 'llm-link-exemplar' || arm === 'llm-link-exemplar-mask';
+  return arm === 'llm-link-exemplar' || arm === 'llm-link-exemplar-mask' || arm === MASKED_EXEMPLAR_ARM_RESOLVE;
 }
+
+/**
+ * The one arm that shows masked cross-schema examples *and* fits literals to the column's
+ * convention.
+ *
+ * Named as a constant because two places ask about it — the runner that decides whether to mask the
+ * block, and `armUsesExemplars` — and an arm that is masked in one and not the other is two prompts
+ * under one name.
+ */
+export const MASKED_EXEMPLAR_ARM_RESOLVE = 'llm-link-exemplar-mask-resolve';
 
 /** The provider an arm names, or `undefined` for the arm that names none. */
 export function providerOf(arm: GraphBenchArm, env: NodeJS.ProcessEnv, model: string) {

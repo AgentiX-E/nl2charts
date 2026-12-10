@@ -803,5 +803,14 @@
       "at": "2026-12-10",
       "why": "Void as a few-shot reading, kept as a reading of the pipeline: the retriever reached 0 of 270 questions, so the arm ran with no examples and the artifact's 75.19% is llm-link's number by another name. The released training split covers four graphs the test split does not contain (art, biology, soccer, terrorist_attack against movie, politics, fictional_character, geography, company, nba, flight_accident), and the same-graph filter that keeps another schema's names out of a prompt guarantees an empty block here. `runReal` now refuses that construction instead of running it: a reach of zero is a red job, not a null reading. Kept because it is the evidence that the split is cross-schema by construction, and it is the cheap shard's proof that ¥1.40 buys the answer to 'what graphs does the corpus actually have'."
     }
+  ],
+  "declared": [
+    {
+      "arm": "llm-link-exemplar-mask-resolve",
+      "graph": "all",
+      "price": "¥15.76",
+      "samples": 3,
+      "why": "The promoted arm plus one rewrite: a literal the store holds nowhere is fitted to the only value its column holds one word away. The fit is a text edit, so the prompt bytes and the token count are the promoted reading's own (¥15.76); what it can buy is measured against that reading, not against a cheaper arm."
+    }
   ]
 }

@@ -78,6 +78,7 @@ export const REAL_ARMS: readonly GraphBenchArm[] = [
   'llm-link-list',
   'llm-link-exemplar',
   'llm-link-exemplar-mask',
+  'llm-link-exemplar-mask-resolve',
 ];
 
 /** What the runner needs from a store: statements in, rows out. */
@@ -357,7 +358,10 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
   // every label, type, property and literal in the example is renamed, so the block teaches the
   // construction without teaching names this graph does not have. Unmasked, a cross-schema example
   // is a word list from another database — the harm `eval/bird/mask.ts` was written to separate.
-  const masks = arm === 'llm-link-exemplar-mask';
+  // Both masked arms, because the mask is what makes a cross-schema example safe and the fit is a
+  // separate rewrite: an arm that showed the block unmasked would be a different prompt under a
+  // name that says it is the same one.
+  const masks = arm === 'llm-link-exemplar-mask' || arm === 'llm-link-exemplar-mask-resolve';
   const retrieval = { crossSchema: masks };
   // The reach is computed before the first question, over the corpus, with no model call: an arm
   // whose retriever reaches none of these questions is `llm-link` with a longer prompt path, and the
@@ -388,6 +392,7 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     groupByNode: armChoice.groupByNode,
     listColumns: armChoice.listColumns,
     listTypes: armChoice.listTypes,
+    resolveValues: armChoice.resolveValues,
     ...(valueOwners === undefined ? {} : { valueOwners }),
     // Only the masked arm carries the sentence, because only it shows examples that are not from
     // this schema: the default heading claims "same schema", and a claim is not allowed to be false.

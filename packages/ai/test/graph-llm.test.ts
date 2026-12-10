@@ -760,6 +760,46 @@ describe('value linking — the third rewrite, and the switch that turns it on',
     expect(delegated.linked).toBeUndefined();
   });
 
+  it('fits a literal to the value its column holds one word away, when the arm asks for it', async () => {
+    // The released corpus's shape, through the whole generator: the store holds `'Iceland'`, the
+    // model writes the question's words `'Iceland Country'`, and the column is `Country.name` —
+    // which is where the extra word comes from. The switch is the arm's, because this is the only
+    // rewrite that can change which entity a question names.
+    const ice: ValueOwners = {
+      at: new Map([['Iceland', [{ label: 'Country', property: 'name' }]]]),
+      spelled: new Map([['iceland', ['Iceland']]]),
+      capped: new Set(),
+    };
+    const fitted = '{"query":"MATCH (f:Film)-[:filmedIn]->(c:Country) WHERE c.name = \'Iceland Country\' RETURN f.title","kind":"TABLE"}';
+    const generator = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'the country Iceland', response: fitted }]),
+      valueOwners: ice,
+      resolveValues: true,
+    });
+    const delegated = await generator.plan('cypher', 'Which films were filmed in the country Iceland?', CINEMA);
+    expect(delegated.plan.query).toContain("c.name = 'Iceland'");
+    expect(delegated.resolved).toEqual(["'Iceland Country' to 'Iceland' in Country.name"]);
+    // A fit is not a move and not a respelling, and the evidence says which one happened.
+    expect(delegated.linked).toBeUndefined();
+    expect(delegated.recased).toBeUndefined();
+  });
+
+  it('leaves the same statement alone on the arm that did not ask, because off is the promoted reading', async () => {
+    const ice: ValueOwners = {
+      at: new Map([['Iceland', [{ label: 'Country', property: 'name' }]]]),
+      spelled: new Map([['iceland', ['Iceland']]]),
+      capped: new Set(),
+    };
+    const fitted = '{"query":"MATCH (f:Film)-[:filmedIn]->(c:Country) WHERE c.name = \'Iceland Country\' RETURN f.title","kind":"TABLE"}';
+    const generator = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'the country Iceland', response: fitted }]),
+      valueOwners: ice,
+    });
+    const delegated = await generator.plan('cypher', 'Which films were filmed in the country Iceland?', CINEMA);
+    expect(delegated.plan.query).toContain("c.name = 'Iceland Country'");
+    expect(delegated.resolved).toBeUndefined();
+  });
+
   it('reads the index once however many questions are planned, when it is given a reader', async () => {
     // The form a deployment wants: reading every text column is a scan whose cost depends on the
     // store, so the caller says how and the generator decides when. One scan, then memory — a

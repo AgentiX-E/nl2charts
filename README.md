@@ -250,6 +250,7 @@ Every push runs the same gates locally and in CI:
 - [Producing credentialed DPC/APEX artifacts](docs/guide/61-dpc-apex-producer.md) — the dispatched producer that executes real candidates and gold rows, prices the run, and feeds the paired readouts
 - [The independent reference source in DPC](docs/guide/62-independent-reference-source.md) — the `gold` calibration mode versus the `derived`, product-reachable reference; how the artifact names its source, how to reproduce the readout in a product, and why `derived` stays opt-in after a net-0 paired result
 - [The opt-in APEX budget hint](docs/guide/63-apex-budget-hint.md) — why a weak model never converges without a visible step budget, and the evidence-gated A/B that decides whether the hint becomes the default
+- [The word a column adds to a name](docs/guide/64-column-convention-fit.md) — the third value rewrite: a literal the store holds nowhere, fitted to the only value its column holds one content word away, with the two statement shapes where a miss stops meaning "no rows"
 
 ## License
 

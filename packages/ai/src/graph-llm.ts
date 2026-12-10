@@ -239,6 +239,17 @@ export interface GraphLlmOptions {
    * `llm-node` plus these two rules and nothing else. See `graph-list.ts` for what they refuse.
    */
   readonly listColumns?: boolean;
+  /**
+   * Whether a literal the store holds nowhere is fitted to the value the column holds one word
+   * away. **Off by default**, for the reason every rewrite here is.
+   *
+   * The difference from `listColumns` is that this one is not always available: it needs
+   * `valueOwners`, because "one word away" is a question only the store can answer. It is also the
+   * only rewrite that can *change which entity a question names* — so it refuses whenever the
+   * column has two answers, and reports itself apart (`resolved`) from a move and a respelling.
+   * See `graph-link.ts` for the two justifications a differing word must have.
+   */
+  readonly resolveValues?: boolean;
 }
 
 /** A plan and what it cost, kept together so a caller cannot report one without the other. */
@@ -265,6 +276,13 @@ export interface DelegatedPlan {
   readonly linked?: readonly string[];
   /** The constants the store spelled differently, when it respelled any. Absent means none. */
   readonly recased?: readonly string[];
+  /**
+   * The constants fitted to the value their column holds one word away, when any was. Absent means
+   * none — and it is a third list rather than part of `recased` because "the store holds this text
+   * under another spelling" and "the store holds a *different* text that this one names" are two
+   * claims a reader has to be able to tell apart.
+   */
+  readonly resolved?: readonly string[];
   /** The node variables the projection was regrouped by, when it was regrouped. Absent means not. */
   readonly regrouped?: readonly string[];
   /** The `var.prop` operands whose list test was respelled `IN`, when any was. Absent means none. */
@@ -732,6 +750,9 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
   const trimIdentifiers = options.trimIdentifiers ?? true;
   const listTypes = options.listTypes === true;
   const listColumns = options.listColumns === true;
+  // Read once, like every other arm option: a flag read inside the loop would be a second place for
+  // "which pipeline produced this statement" to be stated.
+  const resolveValues = options.resolveValues === true;
   const valueOwners = options.valueOwners;
   // One scan per generator, not one per question: `??=` keeps the first promise, so a caller that
   // passed a reader pays for it once and every later plan reads the same index. A rejection is
@@ -830,7 +851,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
       const owners = await ownersFor();
       const linked =
         owners !== undefined && dialect === 'cypher' && 'labels' in schema
-          ? relinkCypherLiterals(current, schema, owners)
+          ? relinkCypherLiterals(current, schema, owners, resolveValues ? { resolve: true } : {})
           : undefined;
       if (linked !== undefined) current = linked.query;
       // Regrouping runs after the in-place edits because it is the first rewrite that adds a clause:
@@ -860,6 +881,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         ...(trimmed === undefined ? [] : ['trim']),
         ...(linked === undefined || linked.relinked.length === 0 ? [] : ['link']),
         ...(linked === undefined || linked.recased.length === 0 ? [] : ['recase']),
+        ...(linked === undefined || linked.resolved.length === 0 ? [] : ['resolve']),
         ...(regrouped === undefined ? [] : ['node']),
         ...(membership === undefined ? [] : ['list-member']),
         ...(unwrapped === undefined ? [] : ['list-unwind']),
@@ -876,6 +898,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         // which is the one thing this evidence exists to tell apart.
         ...(linked === undefined || linked.relinked.length === 0 ? {} : { linked: linked.relinked }),
         ...(linked === undefined || linked.recased.length === 0 ? {} : { recased: linked.recased }),
+        ...(linked === undefined || linked.resolved.length === 0 ? {} : { resolved: linked.resolved }),
         ...(regrouped === undefined ? {} : { regrouped: regrouped.keys }),
         ...(membership === undefined ? {} : { members: membership.members }),
         ...(unwrapped === undefined ? {} : { unwound: [unwrapped.column] }),

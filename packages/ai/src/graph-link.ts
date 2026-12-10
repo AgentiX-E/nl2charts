@@ -82,6 +82,159 @@ interface Constraint {
 const EQUALITY_HEAD = new RegExp(`(${IDENT})\\s*\\.\\s*(${IDENT})\\s*=\\s*(['"])`, 'g');
 
 /**
+ * Options for the third kind of edit, the one that fits a literal to the column's own convention.
+ *
+ * Off by default, and off rather than always-on for a reason the ledger can check: an arm's reading
+ * is a reading of one pipeline, and a repair that switched itself on would change every arm's
+ * meaning at once — including the readings already taken under the old one.
+ */
+export interface ValueLinkOptions {
+  /**
+   * Fit a literal the store holds nowhere to the one value in the same column it is a word away
+   * from.
+   *
+   * The claim this makes is narrower than it sounds, and every part of it is checkable: the value
+   * is in the column the statement compared against, it is the *only* value in that column one
+   * content word away from the literal, and the word that differs is either a word of the label
+   * (`FictionalUniverse` → `universe`) or a word most of the column's values carry (`Genre` →
+   * `film`). Nothing is invented: the replacement is a value the store holds.
+   */
+  readonly resolve?: boolean;
+}
+
+/** Words that carry no meaning for a name, so a difference in them is a difference in style. */
+const STOP_WORDS = new Set([
+  'a', 'an', 'the', 'of', 'for', 'in', 'on', 'at', 'and', 'or', 'to', 'de', 'la', 'le', 'les', 'des', 'du', 'di', 'del',
+]);
+
+/**
+ * The content words of a name.
+ *
+ * Camel case is split because the labels are written that way and their words are what a missing
+ * type word comes from: `FictionalUniverse` has to answer for `universe`. A plural is folded to its
+ * singular for the same reason a case is folded by `foldValue`: a question says "action films" and
+ * a store says `'action film'`, and which of the two a database compares equal is a fact about the
+ * database rather than about the question. Stop words are dropped so that `Award for Documentary`
+ * and `Award: Documentary` are the same words — the difference between them is punctuation, and
+ * punctuation is what the comparison is supposed to ignore.
+ */
+function wordsOf(text: string): readonly string[] {
+  const spaced = text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+  const words: string[] = [];
+  for (const word of spaced.split(/[^a-z0-9]+/)) {
+    if (word === '' || STOP_WORDS.has(word)) continue;
+    words.push(word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word);
+  }
+  return words;
+}
+
+/** The words a column's own values carry, counted once per value rather than once per row. */
+interface ColumnValues {
+  readonly value: string;
+  readonly words: ReadonlySet<string>;
+}
+
+/**
+ * Every column's values, inverted from the index, once per store snapshot.
+ *
+ * The index is keyed by value because the relink asks "where is this value"; this repair asks the
+ * other question — "what does this column hold" — so the same scan is read the other way, which
+ * keeps `ValueOwners` one contract rather than two.
+ *
+ * Once per snapshot rather than once per question: `ValueOwners` is immutable and the node package
+ * builds it once per store, so the same object producing the same index a thousand times is pure
+ * waste — a released graph holds thirty thousand values and a shard asks the question three hundred
+ * and eighty-five times. A `WeakMap` rather than a `Map` because the index must not outlive the
+ * snapshot it describes: a caller that rebuilds the owners after a load gets a rebuilt index, and
+ * the old one is collected with the old one.
+ */
+const COLUMN_INDEX = new WeakMap<ValueOwners, ReadonlyMap<string, readonly ColumnValues[]>>();
+
+function columnValues(owners: ValueOwners): ReadonlyMap<string, readonly ColumnValues[]> {
+  const cached = COLUMN_INDEX.get(owners);
+  if (cached !== undefined) return cached;
+  const columns = new Map<string, ColumnValues[]>();
+  for (const [value, places] of owners.at) {
+    const entry: ColumnValues = { value, words: new Set(wordsOf(value)) };
+    for (const place of places) {
+      const key = columnKey(place.label, place.property);
+      const held = columns.get(key);
+      if (held === undefined) columns.set(key, [entry]);
+      else if (!held.some((existing) => existing.value === value)) held.push(entry);
+    }
+  }
+  COLUMN_INDEX.set(owners, columns);
+  return columns;
+}
+
+/**
+ * The words a column's convention is made of: carried by at least two of its values and by half of
+ * them.
+ *
+ * Both floors matter. "At least two" stops a column of one value from making its own words into a
+ * convention, which would let a unique name absorb any literal that is one word away from it. "Half
+ * of them" is what makes the word a property of the column rather than a coincidence: a genre column
+ * whose values all end in `film` is saying something about how this store spells genres.
+ */
+function conventionWords(values: readonly ColumnValues[]): ReadonlySet<string> {
+  const counts = new Map<string, number>();
+  for (const entry of values) for (const word of entry.words) counts.set(word, (counts.get(word) ?? 0) + 1);
+  const words = new Set<string>();
+  for (const [word, count] of counts) {
+    if (count >= 2 && count * 2 >= values.length) words.add(word);
+  }
+  return words;
+}
+
+/**
+ * Whether the constraint sits under a `NOT`, where an unmet constraint returns every row instead of
+ * none.
+ *
+ * The fit's whole premise is that a literal the store does not hold can only make a query return
+ * nothing. Negation is the one place that stops being true, and the released corpus writes it
+ * (`NOT` appears in 41 of its 2,348 gold queries), so this is a branch the data exercises rather
+ * than a defence against a hypothetical. Scanned backwards over blanks and brackets because both
+ * spellings occur: `NOT x.p = 'v'` and `NOT (x.p = 'v')`.
+ */
+function negatedAt(masked: string, start: number): boolean {
+  let index = start - 1;
+  while (index >= 0 && /[\s(]/.test(masked[index] as string)) index -= 1;
+  return /\bNOT$/.test(masked.slice(Math.max(0, index - 3), index + 1));
+}
+
+/**
+ * The value a literal is one word away from, or `undefined` when the column has no single answer.
+ *
+ * Symmetric difference, so the rule reads the same in both directions: the two released corpora
+ * contain both `'Journey to the West'` for a stored `'Journey to the West universe'` and
+ * `'Natara River'` for a stored `'Natara'`, and neither direction is more a mistake than the other.
+ * An empty difference counts too — the same words in another punctuation are the same name — but
+ * only when the fold did not already match, since a respelling is the cheaper claim and it is what
+ * the caller would otherwise be told happened.
+ */
+function fitInColumn(
+  values: readonly ColumnValues[] | undefined,
+  literal: string,
+  label: string,
+): string | undefined {
+  if (values === undefined) return undefined;
+  const wanted = new Set(wordsOf(literal));
+  if (wanted.size === 0) return undefined;
+  const labelWords = new Set(wordsOf(label));
+  const convention = conventionWords(values);
+  const candidates = new Set<string>();
+  for (const entry of values) {
+    const difference = [...wanted].filter((word) => !entry.words.has(word));
+    const added = [...entry.words].filter((word) => !wanted.has(word));
+    if (difference.length + added.length > 1) continue;
+    const word = difference[0] ?? added[0];
+    if (word !== undefined && !labelWords.has(word) && !convention.has(word)) continue;
+    candidates.add(entry.value);
+  }
+  return candidates.size === 1 ? [...candidates][0] : undefined;
+}
+
+/**
  * Where a literal ends, skipping escaped quotes.
  *
  * `query.indexOf(quote, ...)` finds the backslash of `\'` and ends the literal one character in, so
@@ -295,7 +448,8 @@ export function relinkCypherLiterals(
   query: string,
   schema: GraphSchema,
   owners: ValueOwners,
-): { query: string; relinked: readonly string[]; recased: readonly string[] } | undefined {
+  options: ValueLinkOptions = {},
+): { query: string; relinked: readonly string[]; recased: readonly string[]; resolved: readonly string[] } | undefined {
   // An index with a capped column cannot answer the only question this repair asks. "The store
   // holds this value in exactly one place" is a claim about every column, so a column nobody read
   // to the end could hold a second owner and turn a unique candidate into one of two. Checking the
@@ -311,6 +465,14 @@ export function relinkCypherLiterals(
   const edits: { start: number; end: number; text: string }[] = [];
   const relinked: string[] = [];
   const recased: string[] = [];
+  const resolved: string[] = [];
+  // Two shapes make "the constraint matched nothing" a claim about the rows rather than about the
+  // answer: a negation, where it means the opposite, and an optional match, where the row survives
+  // the miss. Both are skipped whole, and the second is coarse on purpose — which clause a
+  // constraint belongs to is a question about scope, and a repair that got scope wrong would edit
+  // a constraint it had misread.
+  const optional = /\bOPTIONAL\s+MATCH\b/i.test(masked);
+  const columns = options.resolve === true && !optional ? columnValues(owners) : undefined;
   for (const constraint of constraintsOf(query, masked)) {
     // A map form states its label on the node that holds the value; the `variable.column =` form
     // states it wherever that variable was last declared, which is a question about scope.
@@ -335,7 +497,23 @@ export function relinkCypherLiterals(
         if (holders.some((owner) => owner.label === label && owner.property === constraint.property)) {
           edits.push({ start: constraint.literalStart + 1, end: constraint.literalEnd, text: requote(stored, constraint.quote) });
           recased.push(`${quoteOf(constraint.value)} to ${quoteOf(stored)} in ${current}`);
+          continue;
         }
+      }
+      // The fitting half, checked only where the fold could not answer: the store holds no value
+      // with this spelling, so the question is which of *this column's* values the literal is one
+      // word away from. It is deliberately never a cross-column question — that is the relink's
+      // claim, made with the relink's evidence, and a fit with a weaker standard would be that
+      // repair done twice under two names.
+      // An exact value in this column cannot reach here — `found` would have held it — so the fit
+      // never runs against a value the store already has: the branch above answers that case first.
+      const fitted = negatedAt(masked, constraint.start)
+        ? undefined
+        : fitInColumn(columns?.get(current), constraint.value, label);
+      if (fitted !== undefined) {
+        edits.push({ start: constraint.literalStart + 1, end: constraint.literalEnd, text: requote(fitted, constraint.quote) });
+        resolved.push(`${quoteOf(constraint.value)} to ${quoteOf(fitted)} in ${current}`);
+        continue;
       }
     }
     // The label half rewrites `variable.column =` into `other.column =`, and a map has no such text
@@ -382,5 +560,5 @@ export function relinkCypherLiterals(
   for (const edit of [...edits].sort((left, right) => right.start - left.start)) {
     rewritten = `${rewritten.slice(0, edit.start)}${edit.text}${rewritten.slice(edit.end)}`;
   }
-  return { query: rewritten, relinked, recased };
+  return { query: rewritten, relinked, recased, resolved };
 }
