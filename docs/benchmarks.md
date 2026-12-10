@@ -24801,3 +24801,32 @@ though, it inherits from the ledger, because "the product's configuration" is a 
 flag. The workflow's input defaults were a third spelling of the same choice — `arm: llm-link` in YAML
 next to `arm: llm-link-exemplar-mask` in JSON — and `test/graph-entry.test.ts` now refuses a dispatch whose
 defaults disagree with the ledger.
+
+### The 539 failures, cut by the code that produced them (round 325)
+
+A rate of 77.04% is 539 questions that did not pass. The reading's own `details` say what each one was,
+and the corpus says what it should have been — which is enough to price the next round without spending
+anything:
+
+| what the product did | count | share | note |
+|---|---:|---:|---|
+| ran, returned the wrong rows | 271 | 50.3% | the model's statement, not the harness's |
+| ran, returned **no rows** (`NL2C_E_EMPTY_RESULT`) | 252 | 46.8% | the pipeline surfaces an empty answer as a refusal |
+| the store rejected the statement (`NL2C_E_ENGINE_FAILED`) | 15 | 2.8% | 5 of them on `geography`, 7 on `fictional_character` |
+| the read-only guard refused it (`NL2C_E_INVALID_INPUT`) | 1 | 0.2% | was 28 on `nba` before the `CALL {` fix |
+
+**The empty-result class is not a scoring artefact.** All 252 questions have a non-empty answer in the
+corpus — the smallest is one row, the largest 5,290 — so counting them as failures is right, and a harness
+that scored "no rows" as a pass would be inventing 252 correct answers.
+
+**What the empty ones have in common, priced for free.** Comparing the string literals of each failing
+statement with the gold statement's: **102 of the 247** parseable empty-result statements carry a literal
+the gold does not have. Across all 539 failures that signature covers **141**; among the 1,809 that passed
+it covers **27 (1.5%)**. A literal the gold does not have is therefore about seventeen times more common
+among failures than among passes, and it is the largest single named cause this round can price without a
+dispatch. `fictional_character`, the weakest graph, holds 75 of the 252 empty-result cases.
+
+**What this rules out.** The 270-question `nba` reading suggested a "the model copies the masked placeholder
+`'v1'`" failure mode; across the pool exactly **1** statement carries a placeholder name, and none of the
+empty-result statements contains `'v1'`. The hypothesis was local to that shard's three failures and does
+not generalise — which is the second time this round that a shard's story failed to survive the pool.
