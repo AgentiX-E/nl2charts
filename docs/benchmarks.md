@@ -25014,3 +25014,42 @@ generated cases, because "the index finds what the scan found" is the only claim
 
 The measure step of `graph-real.yml` now states its heap ceiling (`--max-old-space-size=6144`) for the
 same reason the load step always has: the reading holds one more table than it did before.
+
+### The first wide dispatch after the index, and the guard that refused it (round 327)
+
+Three graphs were dispatched together at `e54574e2` (geography, company, politics; 600,000 values,
+`llm-link-exemplar-mask-resolve`, three samples). All three failed, and the failure is worth recording
+because it is not about the rewrite:
+
+| graph | sample 1 | sample 2 | sample 3 | outcome |
+|---|---:|---:|---:|---|
+| geography | 288/366 = 78.69% | 204/366 = 55.74% | **3/366 = 0.82%** | refused: a pass that collapses is not a pass |
+
+The guard is `assertSamplesHold`: a pass whose rate is a fraction of the median over the same
+questions is not a pass, and a reading that kept it would report a rate the model never produced. It
+fired on sample 3 of every graph in the batch, and the shape — a healthy first pass, a degraded
+second, a collapsed third, on three jobs at once — is the endpoint under three times the concurrent
+load one job makes. The rewrite was not the variable: sample 1 sat at 78.69% against the 5k reading's
+79.78% on the same 366 questions.
+
+What the batch did measure is the wall clock, which is what the index was for: geography's measure
+step spent 14.9 minutes on the value scan plus three passes at 600,000 values, against **26.9 minutes
+for three passes at 5,000** in run `48587307239`. The per-question term is gone; what is left at wide
+evidence is the scan, which is linear in the width and paid once.
+
+So the next dispatch is one graph at a time. `geography` carries the fit's largest gain at the narrow
+width (+20 questions), which makes it the graph where "does the fit still pay once the column is
+read whole" is decided — and `politics` already answered it in the negative (9 won, 9 lost, p = 1.0).
+
+### The serial retry, and the endpoint that stopped answering (round 327)
+
+`geography` alone, same arm and width, dispatched after the batch above: **0/366 on all three passes**,
+with `1098 of 366 questions came back NL2C_E_LLM_UNAVAILABLE` and the runner's own sentence — *a run
+that reached no model must fail, not score zero*. Nothing about the rewrite is in that number: the
+first batch's sample 1 read 78.69% on this graph, and the second batch's first sample read nothing at
+all.
+
+The two batches together are one finding: the endpoint degraded across the first (78.69 → 55.74 →
+0.82 on three concurrent jobs) and stopped answering by the second. Every remaining wide-evidence
+reading — geography and company at 600,000 — is blocked on the provider, not on the code, and the
+ledger keeps no reading for them rather than a zero.
