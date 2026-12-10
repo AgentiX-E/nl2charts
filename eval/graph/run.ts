@@ -106,6 +106,7 @@ export type GraphBenchArm =
   | 'llm-list'
   | 'llm-listddl'
   | 'llm-link-list'
+  | 'llm-link-exemplar'
   | 'llm-retry'
   | 'llm-retry-blind';
 
@@ -374,6 +375,7 @@ export function armOptionsOf(arm: GraphBenchArm): {
     arm === 'llm-list' ||
     arm === 'llm-listddl' ||
     arm === 'llm-link-list' ||
+    arm === 'llm-link-exemplar' ||
     arm === 'llm-retry' ||
     arm === 'llm-retry-blind';
   // The two list arms are `llm-node` plus one thing each: a rewrite of the statement (`llm-list`) or
@@ -413,6 +415,11 @@ export function armOptionsOf(arm: GraphBenchArm): {
     emptyRetry:
       arm === 'llm-retry' ? ('diagnosed' as const) : arm === 'llm-retry-blind' ? ('blind' as const) : ('off' as const),
   };
+}
+
+/** Whether the arm shows retrieved examples. One arm, so the lever is one change on `llm-link`. */
+export function armUsesExemplars(arm: GraphBenchArm): boolean {
+  return arm === 'llm-link-exemplar';
 }
 
 /** The provider an arm names, or `undefined` for the arm that names none. */

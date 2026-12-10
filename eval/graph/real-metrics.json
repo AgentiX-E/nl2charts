@@ -599,5 +599,12 @@
       },
       "why": "Superseded by the reading at 1e47ab1, which measures the same two columns over the same 2,348 questions and adds the two per-question columns (PSJS, executable) that this one predates. Kept rather than deleted: its 68.06% is the first reading of the pool, and the three readings are the evidence that this arm's spread is 0.26 pp."
     }
+  ],
+  "declared": [
+    {
+      "arm": "llm-link-exemplar",
+      "price": "¥1.41 for 270 questions on nba (270 × 3 passes × ¥0.0050/question), then ¥18.1 for the pool",
+      "why": "The few-shot lever the rival prices at +6.60. The arm exists, the retriever has tests, and nothing has been dispatched yet, so the only honest state is a declaration with the cost of the first probe written down. nba goes first because 270 questions is the cheap shard and a retriever that reads the wrong split must fail there rather than after ¥18."
+    }
   ]
 }

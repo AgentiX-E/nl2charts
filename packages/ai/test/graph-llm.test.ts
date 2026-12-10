@@ -908,3 +908,67 @@ describe('createGraphLlmGenerator — a list column is read as one', () => {
     expect(flat.prompt.length - typed.prompt.length).toBe(-4);
   });
 });
+
+/**
+ * Retrieved worked examples, as an injected input rather than a mechanism.
+ *
+ * The retriever is not in this package on purpose: choosing which examples to show is a decision
+ * about a corpus, and the product has no corpus. What the product owns is the sentence that says
+ * what the block is, and the rule that the block appears only when there is something in it —
+ * because an empty `Examples:` heading is a promise the prompt does not keep.
+ */
+describe('createGraphLlmGenerator — worked examples, when the caller has them', () => {
+  const asked = 'names of people who live in Glasgow';
+  const reply = '{"query":"MATCH (p:Person) RETURN p.firstName","kind":"SERIES"}';
+
+  it('renders the examples as question/query pairs before the question', async () => {
+    const generator = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: asked, response: reply }]),
+      exemplars: () => [
+        { question: 'names of people in Paris', query: 'MATCH (p:Person)-[:livesIn]->(c:City) WHERE c.name = \'Paris\' RETURN p.firstName' },
+      ],
+    });
+    const delegated = await generator.plan('cypher', asked, GRAPH);
+    expect(delegated.prompt).toContain('Examples (same schema');
+    expect(delegated.prompt).toContain("Question: names of people in Paris");
+    expect(delegated.prompt).toContain("WHERE c.name = 'Paris'");
+    // Before the question, because a reader that met the question first would read the examples as
+    // a correction of what it just answered.
+    expect(delegated.prompt.indexOf('Examples (same schema')).toBeLessThan(delegated.prompt.indexOf(`Question: ${asked}`));
+  });
+
+  it('adds nothing at all when the caller has none, so an empty retrieval is not a prompt change', async () => {
+    const plain = await createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: asked, response: reply }]),
+    }).plan('cypher', asked, GRAPH);
+    const empty = await createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: asked, response: reply }]),
+      exemplars: () => [],
+    }).plan('cypher', asked, GRAPH);
+    expect(empty.prompt).toBe(plain.prompt);
+    expect(plain.prompt).not.toContain('Examples');
+  });
+
+  it('asks the caller with the question it is about to send', async () => {
+    const seen: string[] = [];
+    const generator = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: asked, response: reply }]),
+      exemplars: (question) => {
+        seen.push(question);
+        return [];
+      },
+    });
+    await generator.plan('cypher', asked, GRAPH);
+    expect(seen).toEqual([asked]);
+  });
+
+  it('refuses an example with no query, because a blank line teaches a blank', async () => {
+    const generator = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: asked, response: reply }]),
+      exemplars: () => [{ question: 'names of people in Paris', query: '   ' }],
+    });
+    await expect(generator.plan('cypher', asked, GRAPH)).rejects.toSatisfy(
+      (error: unknown) => isNl2ChartsError(error) && error.code === 'NL2C_E_INVALID_INPUT',
+    );
+  });
+});

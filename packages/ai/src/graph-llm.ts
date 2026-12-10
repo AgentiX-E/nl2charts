@@ -205,6 +205,20 @@ export interface GraphLlmOptions {
    */
   readonly listTypes?: boolean;
   /**
+   * Worked examples to show beside the question, retrieved by the caller.
+   *
+   * A function rather than a list, because the list depends on the question: the caller is a
+   * retriever over a corpus this package does not have, and passing the whole corpus in would make
+   * every deployment pay for a decision it never makes. Returning `[]` is not a neutral variant of
+   * returning nothing — it is the same bytes, which is what lets an empty retrieval be measured as
+   * "no change" rather than as a new prompt.
+   *
+   * An example is a fact about the schema, so it is only admissible when it was answered against
+   * the same schema; the product cannot check that, which is why the block's heading says what the
+   * examples are rather than leaving a reader to infer it.
+   */
+  readonly exemplars?: (question: string) => readonly GraphExample[];
+  /**
    * Whether a list column is read as one, by rewriting the two shapes that are not. **Off by
    * default**, for the same reason.
    *
@@ -568,6 +582,12 @@ export interface DelegatedFollowUp {
   readonly mode: 'diagnosed' | 'blind';
 }
 
+/** One retrieved question and the query a human (or the release) wrote for it. */
+export interface GraphExample {
+  readonly question: string;
+  readonly query: string;
+}
+
 /** The instruction block. Short on purpose: a longer prompt is a tax on every refused question. */
 /** Everything the instruction block varies on. An object, because four positional booleans read as noise. */
 interface InstructionOptions {
@@ -576,6 +596,8 @@ interface InstructionOptions {
   readonly relationshipDirection: RelationshipDirection;
   readonly projection: Projection;
   readonly listTypes: boolean;
+  /** Already-rendered examples, or absent when there is nothing to show. */
+  readonly examples?: string;
 }
 
 function instruction(
@@ -599,12 +621,33 @@ function instruction(
     options.projection === 'asked'
       ? '\nProject exactly the columns the question asks for, and nothing else: a column the question did not name is an extra column, and an answer with one is a different answer.'
       : '';
+  const examples = options.examples === undefined ? '' : options.examples;
   const json = 'Reply with JSON only: {"query": "<the query>", "kind": "<TABLE|SCALAR|SERIES|BOOLEAN|GRAPH|EMPTY>"}.';
   const rules =
     dialect === 'cypher'
       ? 'Use only names from the schema and quote every identifier with backticks. No writes. No comments.'
       : 'Use only predicates from the ontology, in angle brackets, and write a class with `a`. When the question names a thing, use the entity whose label matches it, as the IRI given. No updates.';
-  return `${header}${shape}${stored}${columns}\n${rules}\n${json}`;
+  return `${header}${shape}${stored}${columns}${examples}\n${rules}\n${json}`;
+}
+
+/**
+ * The examples, rendered, or nothing at all.
+ *
+ * An empty list returns `undefined` rather than an empty heading: the block's first line is a claim
+ * ("these are answered queries on this schema"), and a claim with nothing under it is the kind of
+ * sentence this prompt is not allowed to contain. An example with no query is refused for the same
+ * reason — it would print a `Query:` line with nothing after it, which teaches a shape the parser
+ * then rejects.
+ */
+function examplesBlock(examples: readonly GraphExample[]): string | undefined {
+  if (examples.length === 0) return undefined;
+  const lines = examples.map((example) => {
+    if (example.query.trim() === '') {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a worked example carried no query');
+    }
+    return `Question: ${example.question}\nQuery: ${example.query.trim()}`;
+  });
+  return `\nExamples (same schema, each answered as one read-only query):\n${lines.join('\n')}`;
 }
 
 /**
@@ -691,12 +734,14 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
       // what a model was told, and a caller who narrows it cannot narrow what the store holds —
       // the binder is still the gate that decides whether the query names something real.
       const shown = prune ? pruneSchema(schema, question) : schema;
+      const examples = options.exemplars === undefined ? undefined : examplesBlock(options.exemplars(question));
       const prompt = graphPrompt(dialect, question, shown, {
         withSchema,
         relationshipForm,
         relationshipDirection,
         projection,
         listTypes,
+        ...(examples === undefined ? {} : { examples }),
       });
       let response;
       try {

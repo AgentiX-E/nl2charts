@@ -33,7 +33,7 @@ on:
           - politics
           - all
       arm:
-        description: 'Which arm: llm-link (the product default on this board), llm-node, llm-list, llm-listddl, llm-link-list, llm, llm-repair, llm-trim, rules'
+        description: 'Which arm: llm-link (the product default on this board), llm-node, llm-list, llm-listddl, llm-link-list, llm-link-exemplar, llm, llm-repair, llm-trim, rules'
         required: true
         default: llm-link
         type: choice
@@ -43,6 +43,7 @@ on:
           - llm-list
           - llm-listddl
           - llm-link-list
+          - llm-link-exemplar
           - llm
           - llm-repair
           - llm-trim
@@ -51,6 +52,10 @@ on:
         description: 'Passes per question; correctness is the majority of them'
         required: true
         default: '3'
+      exemplars:
+        description: 'Retrieved worked examples per question; 0 turns the exemplar arm off, and the arm refuses to run without a number'
+        required: true
+        default: '0'
 
 permissions:
   contents: read
@@ -97,6 +102,13 @@ jobs:
 
       - name: Fetch the corpus, the schema and the graph
         run: node eval/graph/cypherbench-fetch.mjs --dir /tmp/cb --graph ${{ matrix.graph }} --corpus
+
+      # Only the exemplar arm reads the training split, so only that arm pays the 45.6 MB. It is
+      # fetched before the store starts, because a split that is not the shape this reader expects
+      # must fail before the graph loads and before a token is spent.
+      - name: Fetch the training split the examples come from
+        if: inputs.exemplars != '0'
+        run: node eval/graph/cypherbench-fetch.mjs --dir /tmp/cb --train
 
       # A cached image is four hundred megabytes saved and restored instead of pulled seven times.
       - uses: actions/cache@v4
@@ -147,7 +159,8 @@ jobs:
             --samples ${{ inputs.samples }} \
             --corpus /tmp/cb/test.json \
             --schema /tmp/cb/${{ matrix.graph }}_schema.json \
-            --out eval/out/real-${{ matrix.graph }}.json
+            --out eval/out/real-${{ matrix.graph }}.json \
+            ${{ inputs.exemplars != '0' && format('--train /tmp/cb/train.json --exemplars {0}', inputs.exemplars) || '' }}
 
       # The reading's own diagnosis, in the same job that produced it. Round 314's number was
       # reported beside a *sampled* account of the other 92 questions, and the sample was wrong: the

@@ -38,7 +38,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 99.34
+      "branches": 99.38
     },
     "eval/bill.ts": {
       "lines": 100,
@@ -742,6 +742,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/exemplars.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 96.15
+    },
     "eval/graph/fidelity.ts": {
       "lines": 100,
       "statements": 100,
@@ -788,7 +794,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 96.52
+      "branches": 97.09
     },
     "eval/graph/registry.ts": {
       "lines": 100,
@@ -809,8 +815,8 @@
       "branches": 100
     },
     "eval/graph/run.ts": {
-      "lines": 99.49,
-      "statements": 99.49,
+      "lines": 99.5,
+      "statements": 99.5,
       "functions": 100,
       "branches": 99.58
     },

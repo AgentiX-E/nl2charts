@@ -44,7 +44,9 @@ import { rowsAgree } from './ex.js';
 import { parseCypherBench, casesForGraph } from './cypherbench.js';
 import type { CypherBenchCase, CypherBenchCorpus, CypherBenchGraph } from './cypherbench.js';
 import { graphSchemaOfBench, parseCypherBenchSchema } from './schema.js';
-import { armOptionsOf, providerOf } from './run.js';
+import { armOptionsOf, armUsesExemplars, providerOf } from './run.js';
+import { DEFAULT_EXEMPLARS, describeIndex, loadTrain, retrieve } from './exemplars.js';
+import type { ExemplarIndex } from './exemplars.js';
 import type { GraphBenchArm } from './run.js';
 import type { ShardCase } from './shard.js';
 import { runIfEntry } from './entry.js';
@@ -72,6 +74,7 @@ export const REAL_ARMS: readonly GraphBenchArm[] = [
   'llm-list',
   'llm-listddl',
   'llm-link-list',
+  'llm-link-exemplar',
 ];
 
 /** What the runner needs from a store: statements in, rows out. */
@@ -90,6 +93,10 @@ export interface RealOptions {
   readonly model?: string;
   readonly commit?: string;
   readonly log?: (line: string) => void;
+  /** The index the exemplar arm retrieves from. Required by that arm and refused by the others. */
+  readonly exemplars?: ExemplarIndex;
+  /** How many examples to show. Defaults to the rival's k. */
+  readonly shots?: number;
 }
 
 /** One question's outcome over all passes: how many it passed, and the first statement that failed. */
@@ -288,6 +295,11 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     )
     : undefined;
 
+  const wantsExamples = armUsesExemplars(arm);
+  if (wantsExamples && options.exemplars === undefined) {
+    throw new Error(`arm ${arm} needs an exemplar index; without one it is llm-link wearing another name`);
+  }
+  const shots = options.shots ?? DEFAULT_EXEMPLARS;
   const delegate = options.provider === undefined ? undefined : createGraphLlmGenerator({
     provider: options.provider,
     prune: arm === 'llm-pruned',
@@ -300,6 +312,9 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     listColumns: armChoice.listColumns,
     listTypes: armChoice.listTypes,
     ...(valueOwners === undefined ? {} : { valueOwners }),
+    ...(wantsExamples
+      ? { exemplars: (question: string) => retrieve(options.exemplars as ExemplarIndex, options.graph, question, shots) }
+      : {}),
   });
   const ask = createGraphAsk({
     ports: [port],
@@ -497,6 +512,9 @@ export interface RealArgs {
   readonly corpus: string;
   readonly schema: string;
   readonly out: string;
+  /** The retrieved examples' corpus, and how many to show. Absent on every arm but one. */
+  readonly train?: string;
+  readonly exemplars?: number;
 }
 
 export function parseArgs(argv: readonly string[]): RealArgs {
@@ -516,7 +534,30 @@ export function parseArgs(argv: readonly string[]): RealArgs {
   if (corpus === undefined || schema === undefined || out === undefined) {
     throw new Error('--corpus, --schema and --out are required');
   }
-  return { graph: graph as CypherBenchGraph, arm, samples: Number(get('--samples') ?? DEFAULT_SAMPLES), corpus, schema, out };
+  const train = get('--train');
+  const exemplars = get('--exemplars');
+  // Both directions, because either one alone is a silent no-op: an index passed to an arm that
+  // never reads it is a corpus nobody used, and an arm that promises examples without an index
+  // would run as `llm-link` under a name that says otherwise.
+  if (armUsesExemplars(arm) && train === undefined) {
+    throw new Error(`--arm ${arm} needs --train: the examples come from the released training split`);
+  }
+  if (!armUsesExemplars(arm) && (train !== undefined || exemplars !== undefined)) {
+    throw new Error(`--train/--exemplars belong to the exemplar arm, not to ${arm}`);
+  }
+  if (train !== undefined && exemplars === undefined) {
+    throw new Error('--train needs --exemplars <k>: how many examples to show is part of the coordinate');
+  }
+  return {
+    graph: graph as CypherBenchGraph,
+    arm,
+    samples: Number(get('--samples') ?? DEFAULT_SAMPLES),
+    corpus,
+    schema,
+    out,
+    ...(train === undefined ? {} : { train }),
+    ...(exemplars === undefined ? {} : { exemplars: Number(exemplars) }),
+  };
 }
 
 /**
@@ -551,6 +592,10 @@ export async function main(
     });
   }
   const provider = deps.provider ?? (args.arm === 'rules' ? undefined : providerOf(args.arm, env, env.LLM_MODEL ?? 'deepseek-chat'));
+  // Loaded here rather than inside `runReal` so a malformed split fails before a store is queried or
+  // a single token is spent: the file is 45.6 MB of somebody else's data, and the only cheap moment
+  // to find out it is not the shape this reader expects is before the first question.
+  const exemplars = args.train === undefined ? undefined : loadTrain(args.train);
   const reading = await runReal({
     graph: args.graph,
     arm: args.arm,
@@ -559,10 +604,13 @@ export async function main(
     schema,
     transport,
     ...(provider === undefined ? {} : { provider }),
+    ...(exemplars === undefined ? {} : { exemplars }),
+    ...(args.exemplars === undefined ? {} : { shots: args.exemplars }),
     model: env.LLM_MODEL ?? 'deepseek-chat',
     ...(env.GITHUB_SHA === undefined || env.GITHUB_SHA === '' ? {} : { commit: env.GITHUB_SHA }),
     log: deps.log ?? ((line: string) => console.log(line)),
   });
+  if (exemplars !== undefined) for (const line of describeIndex(exemplars)) console.log(line);
   writeFileSync(args.out, `${JSON.stringify(reading, null, 2)}\n`);
   console.log(`${args.graph}: ${reading.passes}/${reading.cases.length} = ${(reading.ex * 100).toFixed(2)}% EX (arm ${reading.arm}, ${reading.samples} samples)`);
   return 0;

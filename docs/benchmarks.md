@@ -24410,7 +24410,9 @@ guards the EX pool has always used, `requireAligned` refuses a row whose columns
 dispatches, and `eval/graph/executable.ts` fills the third column with the reference implementation's
 own arithmetic — run the statement, 1.0 if it does not raise, 0.0 if it does, timeouts included.
 
-Full-pool reading at `5baf337`, three passes, `llm-link` (run `48480654898`):
+Full-pool reading at `5baf337`, three passes, `llm-link` (run `48480654898`). **The PSJS column below
+is the blind port's arithmetic, kept because it is the evidence for the audit that follows — it is not
+comparable to the published column and is replaced by the round-323 table further down:**
 
 | graph | EX | PSJS | PSJS n | scored | refused | unanswered |
 |---|---|---|---|---|---|---|
@@ -24473,10 +24475,74 @@ The shape was almost right all along: our queries bind 2.36 nodes against the go
 dispatch produces, and the old number is not published anywhere. What stays true from it is the lesson:
 the per-question columns are the ones a wrong reading can hide in, because EX was 67.80% throughout.
 
-Beside the paper's own row for `gpt-4o-mini` — EX 0.3143 / PSJS 0.4591 / executable 0.8739 — this
-corpus reads EX 0.6780 (+0.364) and PSJS 0.5318 (+0.073) on `deepseek-chat`. The gap between the two
-deltas is the honest shape of the result: most of the EX advantage comes from answering the question at
-all, and the subgraph is much closer to the published number, which is what a strong model should look
-like when the metric asks *where* the answer came from rather than *whether* it is right. The third
-column has no end-to-end number yet; it is measured in the same job on the same store and lands with
-the next full dispatch.
+Beside the paper's own row for `gpt-4o-mini` — EX 0.3143 / PSJS 0.4591 / executable 0.8739 — the
+corrected pool reads EX 0.6797 (+0.365), PSJS 0.8230 (+0.364) and executable 0.9932 (+0.119) on
+`deepseek-chat`; see the round-323 section below for why the PSJS delta moved from +0.073 to +0.364
+when the regex was fixed. The two deltas agreeing to a thousandth is the shape a working instrument
+has: the model is ahead by about the same amount on both columns, rather than the subgraph collapsing
+while accuracy holds.
+
+### The corrected columns, and the split nobody had fetched (round 323)
+
+The pool that the previous section could not print now exists, from one dispatch and one commit, with
+all three columns over the same 2,348 questions. Run `48491822784`, commit `1e47ab17`, three passes,
+`llm-link`, `deepseek-chat`:
+
+| graph | EX | PSJS | PSJS n | scored | refused | unanswered | executable |
+|---|---|---:|---:|---:|---:|---:|---:|
+| nba | 204/270 = 75.56% | 0.9332 | 270 | 268 | 2 | 0 | 99.63% |
+| movie | 290/401 = 72.32% | 0.8473 | 401 | 401 | 0 | 0 | 100.00% |
+| politics | 264/390 = 67.69% | 0.8747 | 390 | 386 | 3 | 1 | 99.74% |
+| geography | 233/366 = 63.66% | 0.8095 | 366 | 361 | 3 | 2 | 98.63% |
+| company | 224/347 = 64.55% | 0.7484 | 347 | 345 | 2 | 0 | 99.42% |
+| fictional_character | 220/385 = 57.14% | 0.6930 | 385 | 378 | 6 | 1 | 98.18% |
+| flight_accident | 161/189 = 85.19% | 0.9357 | 189 | 186 | 3 | 0 | 100.00% |
+| **pooled** | **1,596/2,348 = 67.97%** | **0.8230** | 2,348 | 2,325 | 19 | 4 | **99.32%** |
+
+Census, which is what the rates divide by: PSJS `0 identical · 2,325 scored · 19 refused · 4
+unanswered`; executable `2,332 ran · 12 failed · 4 absent`. Every column's denominator is 2,348, and
+`requireAligned` checks commit, denominator, arm and sample count before any of them is written.
+
+**The 0.26 pp is a majority-vote effect, and three readings are needed to see it.** Same arm, same
+corpus, no prompt change between them:
+
+| commit | three samples | mean | majority | majority − best sample |
+|---|---|---:|---:|---:|
+| `03d2ffdf` | 67.55 / 67.04 / 67.29 | 67.29 | **68.06** | +0.51 |
+| `5baf337` | 68.19 / 67.21 / 67.84 | 67.75 | 67.80 | −0.39 |
+| `1e47ab17` | 67.76 / 67.50 / 67.25 | 67.50 | 67.97 | +0.21 |
+
+The sample means differ by 0.46 pp; the majority-vote bonus swings by 0.90 pp. A majority judgement
+gains over its best sample only when the passes fail on *different* questions, so what moves the
+headline is how independent the three passes are, not how good the model is. The highest of the three
+readings is the oldest one, which is the opposite of a trend.
+
+**The two columns rank the graphs almost identically** — Spearman 0.93 over seven graphs, with only
+`movie`/`politics` and `company`/`geography` swapping adjacent places. That is what makes the columns
+usable side by side: the second measures a side of the same thing rather than a second instrument. The
+0.5318 that ranked them in opposite directions was the regex, not the corpus.
+
+**The next lever, and the one thing it must not do.** The rival's drop-one ablation prices few-shot
+exemplars at +6.60 — the largest input-side stage it has — and the corpus for it (`train.json`, 45.6 MB)
+ships in the same release and had never been fetched. `eval/graph/exemplars.ts` now reads it, and
+`llm-link-exemplar` is `llm-link` plus retrieved examples in the prompt; nothing else changes, so a
+paired reading is about the examples.
+
+Retrieval is lexical (IDF-weighted token overlap, length-normalized, k = 3) rather than an embedding
+index, for two reasons: the embedding backend is quota-bound and has already returned 429 mid-campaign,
+and a lexical score is inspectable per question — when one of three examples moves a question, the
+token that matched it is in the log and no vector is. The retriever refuses rather than filters, and
+carries two guards that a nearest-neighbour index would not express: an example from another graph is
+never returned (it would teach `actedIn` in a graph that has no such type), and the question being
+asked is excluded by normalized text (a training row duplicating a test question turns few-shot into an
+answer lookup, and the reading would measure the split's hygiene).
+
+The product side owns no corpus: `GraphLlmOptions.exemplars` is a function from question to examples,
+and an empty return is byte-identical to passing nothing, so "the retriever found nothing" cannot be
+mistaken for "the prompt changed". A blank example is refused, because a `Query:` line with nothing
+after it teaches a shape the parser then rejects.
+
+Cost: ¥1.41 for the `nba` probe (270 questions × 3 passes), then ¥18.1 for the pool. `nba` goes first
+because it is the cheap shard and a reader that mis-parses the split must fail there rather than after
+the pool has been paid for. The reading lands in the next round; the ledger's `declared` entry carries
+the price until it does.

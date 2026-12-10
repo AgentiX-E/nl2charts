@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { main, parseArgs, runReal, assertSamplesHold, schemaOfRelease } from '../eval/graph/real.js';
 import { parseCypherBench } from '../eval/graph/cypherbench.js';
 import type { RealTransport } from '../eval/graph/real.js';
+import { buildIndex, parseTrain } from '../eval/graph/exemplars.js';
 
 const CASES = [
   { qid: 'nba-1', graph: 'nba', nl_question: 'Which team does A play for?', gold_cypher: "MATCH (p:Player)-[:playsFor]->(t:Team) WHERE p.name = 'A' RETURN t.name", answer_json: JSON.stringify([['T1']]) },
@@ -795,5 +796,98 @@ describe('runReal — one verdict per question', () => {
     expect(passed?.predictedRows).toBeUndefined();
     expect(passed?.firstFailure?.query).toBe('MATCH (p) RETURN p');
     expect(passed?.firstFailure?.predictedRows).toBe(1);
+  });
+});
+
+/**
+ * The exemplar arm: one change on `llm-link`, and one thing the runner must refuse to fake.
+ *
+ * The prompt is the whole mechanism here — there is no rewrite, no second call, no store read. So
+ * the test that matters is the one that reads the bytes the provider was sent, not the score: a
+ * score can move for a reason other than the examples, and the bytes cannot.
+ */
+describe('runReal — the exemplar arm', () => {
+  const train = [
+    { qid: 't1', graph: 'nba', nl_question: 'which team did player B play for in 1996', gold_cypher: 'MATCH (p:`Player`)-[:`playsFor`]->(t:`Team`) WHERE p.`name` = \'B\' RETURN t.`name`' },
+  ];
+
+  function capturing(answers: Readonly<Record<string, string>>): LlmProvider & { prompts: string[] } {
+    const prompts: string[] = [];
+    return {
+      id: 'capturing',
+      model: 'scripted-model',
+      prompts,
+      async complete(request: LlmRequest): Promise<LlmResponse> {
+        const transcript = request.messages.map((message) => message.content).join('\n');
+        prompts.push(request.messages[0]?.content ?? '');
+        const key = Object.keys(answers).find((needle) => transcript.includes(needle)) as string;
+        return { text: answers[key] as string, usage: { promptTokens: 10, completionTokens: 5 }, model: 'scripted-model' } as LlmResponse;
+      },
+    };
+  }
+
+  it('shows the retrieved example in the prompt, and still scores against the release', async () => {
+    const model = capturing({
+      'Which team does A play for?': '{"query":"MATCH (p:Player)-[:playsFor]->(t:Team) WHERE p.name = \'A\' RETURN t.name","kind":"SERIES"}',
+      'How many players are there?': '{"query":"MATCH (p:Player) RETURN count(p)","kind":"SCALAR"}',
+    });
+    const reading = await runReal({
+      graph: 'nba',
+      arm: 'llm-link-exemplar',
+      samples: 1,
+      corpus: corpus(),
+      schema: schema(),
+      transport: transport(),
+      provider: model,
+      exemplars: buildIndex(parseTrain(train)),
+      shots: 1,
+    });
+    // The score is not this test's subject — the transport answers every question with the same
+    // row, so only one of the two can match its released answer. What is asserted is the prompt.
+    expect(reading.details.find((detail) => detail.qid === 'nba-1')?.outcome).toBe('passed');
+    expect(model.prompts[0]).toContain('Examples (same schema');
+    expect(model.prompts[0]).toContain('which team did player B play for in 1996');
+    expect(model.prompts[0]).toContain('p.`name` = \'B\'');
+  });
+
+  it('refuses the arm without an index, rather than running llm-link under a new name', async () => {
+    await expect(runReal({
+      graph: 'nba',
+      arm: 'llm-link-exemplar',
+      samples: 1,
+      corpus: corpus(),
+      schema: schema(),
+      transport: transport(),
+      provider: provider(['{"query":"MATCH (p:Player) RETURN count(p)","kind":"SCALAR"}']),
+    })).rejects.toThrow(/needs an exemplar index/);
+  });
+
+  it('refuses a corpus handed to an arm that never reads it, in both directions', () => {
+    const base = ['--graph', 'nba', '--corpus', 'c', '--schema', 's', '--out', 'o'];
+    expect(() => parseArgs([...base, '--arm', 'llm-link-exemplar'])).toThrow(/needs --train/);
+    expect(() => parseArgs([...base, '--arm', 'llm-link', '--train', 't', '--exemplars', '3'])).toThrow(/belong to the exemplar arm/);
+    expect(() => parseArgs([...base, '--arm', 'llm-link-exemplar', '--train', 't'])).toThrow(/needs --exemplars/);
+    expect(parseArgs([...base, '--arm', 'llm-link-exemplar', '--train', 't', '--exemplars', '3'])).toMatchObject({ train: 't', exemplars: 3 });
+  });
+
+  it('loads the split from disk and prints its census before writing a reading', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'exemplars-'));
+    const trainPath = join(dir, 'train.json');
+    writeFileSync(trainPath, JSON.stringify(train));
+    writeFileSync(join(dir, 'cases.json'), JSON.stringify(CASES));
+    writeFileSync(join(dir, 'schema.json'), JSON.stringify(SCHEMA));
+    const out = join(dir, 'reading.json');
+    const lines: string[] = [];
+    const code = await main(
+      ['--graph', 'nba', '--arm', 'llm-link-exemplar', '--samples', '1', '--corpus', join(dir, 'cases.json'), '--schema', join(dir, 'schema.json'), '--out', out, '--train', trainPath, '--exemplars', '1'],
+      { LLM_MODEL: 'scripted-model', NEO4J_PASSWORD: 'x' } as NodeJS.ProcessEnv,
+      {
+        transport: transport(),
+        provider: byQuestion({ 'Which team does A play for?': '{"query":"MATCH (p:Player)-[:playsFor]->(t:Team) WHERE p.name = \'A\' RETURN t.name","kind":"SERIES"}', 'How many players are there?': '{"query":"MATCH (p:Player) RETURN count(p)","kind":"SCALAR"}' }),
+        log: (line) => lines.push(line),
+      },
+    );
+    expect(code).toBe(0);
+    expect(readFileSync(out, 'utf8')).toContain('"arm": "llm-link-exemplar"');
   });
 });

@@ -13,6 +13,7 @@
  * merely available.
  *
  *   node eval/graph/cypherbench-fetch.mjs --dir /tmp/cb --graph nba --corpus
+ *   node eval/graph/cypherbench-fetch.mjs --dir /tmp/cb --train
  *   node eval/graph/cypherbench-fetch.mjs --dir /tmp/cb --graph politics
  */
 import { createWriteStream, existsSync, mkdirSync, renameSync, statSync } from 'node:fs';
@@ -60,6 +61,7 @@ async function main() {
   const dir = arg('--dir');
   const graph = arg('--graph');
   const wantCorpus = process.argv.includes('--corpus');
+  const wantTrain = process.argv.includes('--train');
   if (dir === undefined) throw new Error('--dir is required');
   if (graph !== undefined && !GRAPHS.includes(graph)) {
     throw new Error(`--graph must be one of ${GRAPHS.join(', ')}`);
@@ -67,6 +69,12 @@ async function main() {
   mkdirSync(dir, { recursive: true });
   if (wantCorpus) {
     await fetchTo(`${ENDPOINT}/${REPO}/test.json`, join(dir, 'test.json'));
+  }
+  // The training split is a separate file and a separate decision: only the exemplar arm reads it,
+  // and a job that fetched 45.6 MB for an arm that never opens it would be paying for a corpus in
+  // job time as well as in disk.
+  if (wantTrain) {
+    await fetchTo(`${ENDPOINT}/${REPO}/train.json`, join(dir, 'train.json'));
   }
   if (graph === undefined) return;
   await fetchTo(`${ENDPOINT}/${REPO}/graphs/schemas/${graph}_schema.json`, join(dir, `${graph}_schema.json`));
