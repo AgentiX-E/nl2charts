@@ -16,6 +16,7 @@ import {
   type Benchmark,
   type Rival,
   type Reader,
+  type Reading,
 } from '../eval/benchmarks.js';
 import type { NoiseFloor } from '../eval/benchmarks.js';
 
@@ -46,7 +47,9 @@ const TREE = {
   // The released CypherBench row reads the pool of seven shards, which is the leaderboard's own
   // denominator. The ledger's arithmetic (`ex == correct/total`, a commit and a run per entry) is
   // checked in `test/graph-real-metrics.test.ts`; here the fixture holds what the manifest resolves.
-  'eval/graph/real-metrics.json': { readings: { pooled: { exPercent: 68.06 } } },
+  'eval/graph/real-metrics.json': {
+    readings: { pooled: { exPercent: 67.97, psjs: { rate: 0.823 }, executable: { rate: 0.9932 } } },
+  },
 };
 
 const row = (patch: Partial<Benchmark> = {}): Benchmark => ({
@@ -242,10 +245,11 @@ describe('the gate', () => {
     // The two graph fields print a dash and a status, which is the whole point of the rows: before
     // them the table could not say "cypher" at all, and a field the table cannot name is a field
     // whose absence nobody reads as a gap.
-    // One number, one label. The row used to print `EX/PSJS = 68.06`, which named two measurements
-    // and showed one; PSJS is instrumented now and its cell is empty until a model arm is dispatched,
-    // which the trailing phrase says instead of implying the number covers both.
-    expect(lines.some((line) => line.includes('text2cypher cypherbench: measured, EX = 68.06 (PSJS instrumented, no number yet)'))).toBe(true);
+    // One number per label. The row used to print `EX/PSJS = 68.06`, which named two measurements and
+    // showed one; it now prints all three columns, each resolved from the ledger rather than written
+    // into the sentence, because a row that hard-codes its second number is a row that can disagree
+    // with the file the first one comes from.
+    expect(lines.some((line) => line.includes('text2cypher cypherbench: measured, EX = 67.97, PSJS = 0.823, executable = 0.9932'))).toBe(true);
     expect(lines.some((line) => line.includes('text2sparql spider4sparql: instrumented, EA = —'))).toBe(true);
     // Nine, because the CypherBench row stopped being a shard: it now covers the leaderboard's own
     // 2,348 questions rather than 270 of them.
@@ -542,5 +546,74 @@ describe('the noise floor', () => {
     expect(lines[1]).toContain('BIRD Mini-Dev');
     expect(lines[1]).toContain('24 of 496 questions');
     expect(lines[1]).toContain('a delta below 1.98pp is two draws of one arm');
+  });
+});
+
+/**
+ * A row's other columns, each resolved from the file rather than written into a sentence.
+ *
+ * The failure this replaces is in this repository's history: `EX/PSJS = 68.06` named two measurements
+ * and showed one number. Declaring the second metric as `awaiting` fixed the immediate lie; the pool
+ * having a number again means the row has to print it, and printing it from the ledger is what keeps
+ * the table and the artifact from drifting.
+ */
+describe('a row with more than one measured column', () => {
+  /**
+   * One tree holding both the files and the row, so a column cannot be read from somewhere the row
+   * does not cite — the drift this table exists to catch, and the bug this fixture had on its first
+   * draft: the row came from a tree with no `also` and the reader from one that had it, so the test
+   * passed a line that printed nothing and failed against the code that printed it correctly.
+   */
+  function fixture(patch: Partial<Benchmark> = {}): { row: Benchmark; read: Reader } {
+    return {
+      row: {
+        id: 'multi',
+        domain: 'text2sql',
+        name: 'Multi',
+        source: 's',
+        corpus: 'c',
+        metrics: ['EX'],
+        status: 'measured',
+        reading: { file: 'readings.json', path: ['main'], kind: 'run', note: 'n' },
+        gap: 'g',
+        ...patch,
+      },
+      read: reader({ 'readings.json': { main: 67.5, second: 0.81 } }),
+    };
+  }
+
+  const column = (metric: string, path: string): { metric: string; reading: Reading } => ({
+    metric,
+    reading: { file: 'readings.json', path: [path], kind: 'run', note: 'n' },
+  });
+
+  it('prints every column, with its own value', () => {
+    // `describeCoverage` rather than `main`: the subject here is the line, and the rules a row has to
+    // keep (a rival, a denominator, a gap) are tested beside it rather than rehearsed in this fixture.
+    const { row, read } = fixture({ also: [column('PSJS', 'second')] });
+    expect(describeCoverage([row], read)).toEqual(['COVERAGE text2sql multi: measured, EX = 67.5, PSJS = 0.81']);
+  });
+
+  it('prints an em dash for a column whose number is not there, rather than dropping the column', () => {
+    // A printed column with a missing value still says the column exists; dropping it would make the
+    // table look like a two-column row while the row claims three. The dash is the honest shape, and
+    // `checkCoverage` is what refuses it.
+    const { row, read } = fixture({ also: [column('PSJS', 'absent')] });
+    expect(describeCoverage([row], read)).toEqual(['COVERAGE text2sql multi: measured, EX = 67.5, PSJS = —']);
+    expect(checkCoverage([row], read)).toContain('multi: PSJS reads no number at readings.json absent');
+  });
+
+  it('prints the columns a row has not measured yet, so a reader can tell them from the ones it has', () => {
+    const { row, read } = fixture({ awaiting: ['PSJS'] });
+    expect(describeCoverage([row], read)).toEqual(['COVERAGE text2sql multi: measured, EX = 67.5 (PSJS instrumented, no number yet)']);
+  });
+
+  it('refuses a column that has a status as well as a value', () => {
+    // Both sides of the same rule: a column that repeats the headline metric, and one that is also
+    // declared unmeasured. Either way the table says two things about one cell.
+    const headline = fixture({ also: [column('EX', 'second')] });
+    expect(checkCoverage([headline.row], headline.read)).toContain('multi: EX has a value and a status at once');
+    const awaited = fixture({ also: [column('PSJS', 'second')], awaiting: ['PSJS'] });
+    expect(checkCoverage([awaited.row], awaited.read)).toContain('multi: PSJS has a value and a status at once');
   });
 });

@@ -30,6 +30,9 @@ interface Entry {
   /** Present on the pool: the seven shards it is the sum of, and the rate each one reads. */
   graphs?: { graph: string; correct: number; total: number; ex: number }[];
   meanOfGraphRates?: number;
+  /** A per-question column read from the same dispatch, with the census its rate divides by. */
+  psjs?: { rate: number; total: number; census: Record<string, number> };
+  executable?: { rate: number; total: number; census: Record<string, number> };
 }
 
 const ledger = JSON.parse(readFileSync(new URL('../eval/graph/real-metrics.json', import.meta.url), 'utf8')) as {
@@ -75,6 +78,28 @@ describe('the real-corpus ledger', () => {
       const prose = entry.note ?? entry.why ?? '';
       expect(prose.length, entry.graph).toBeGreaterThan(40);
     }
+  });
+
+  it('keeps every measured column over the row\'s own denominator', () => {
+    // The board prints the three columns on one row, so a column whose denominator is smaller than
+    // the row's is a rate over a different population wearing the same label — the error the pool's
+    // own guard exists to prevent, checked here on the ledger a reader actually quotes from.
+    for (const entry of entries) {
+      for (const key of ['psjs', 'executable'] as const) {
+        const column = entry[key];
+        if (column === undefined) continue;
+        expect(column.total, `${entry.graph}:${key} total`).toBe(entry.total);
+        expect(column.rate, `${entry.graph}:${key} rate`).toBeGreaterThan(0);
+        expect(column.rate, `${entry.graph}:${key} rate`).toBeLessThanOrEqual(1);
+        const censused = Object.values(column.census).reduce((sum, one) => sum + one, 0);
+        expect(censused, `${entry.graph}:${key} census`).toBe(column.total);
+      }
+    }
+  });
+
+  it('carries all three columns on the pool, because a row is only comparable as a row', () => {
+    expect(ledger.readings.pooled?.psjs?.total).toBe(ledger.readings.pooled?.total);
+    expect(ledger.readings.pooled?.executable?.total).toBe(ledger.readings.pooled?.total);
   });
 
   it('keeps a superseded reading only with the reason it was replaced', () => {

@@ -119,6 +119,16 @@ export interface Benchmark {
    * model arm is dispatched.
    */
   readonly awaiting?: readonly string[];
+  /**
+   * The row's other columns, each with its own reading.
+   *
+   * A leaderboard row is a row: CypherBench publishes EX, PSJS and executable for the same 2,348
+   * questions, and a row that names three metrics and resolves one number is the mistake this file
+   * already paid for once (`EX/PSJS = 68.06`). `metrics[0]` with `reading` is the headline column;
+   * everything else is here, so each number is resolved from the file rather than written into a
+   * sentence.
+   */
+  readonly also?: readonly { readonly metric: string; readonly reading: Reading }[];
   readonly status: Status;
   readonly reading?: Reading;
   /** Present iff the reading covers fewer questions than the leaderboard's denominator. */
@@ -538,18 +548,42 @@ export const BENCHMARKS: readonly Benchmark[] = [
     corpus: '7,000 questions over eleven modern knowledge graphs; the released test set is 2,348 '
       + 'questions over seven of them',
     metrics: ['EX'],
-    awaiting: ['PSJS'],
+    also: [
+      {
+        metric: 'PSJS',
+        reading: {
+          file: 'eval/graph/real-metrics.json',
+          path: ['readings', 'pooled', 'psjs', 'rate'],
+          kind: 'run',
+          note: 'Provenance-subgraph Jaccard, same dispatch and same 2,348 questions. Printed as a '
+            + 'fraction because the published row prints it that way (0.4591, 0.933).',
+        },
+      },
+      {
+        metric: 'executable',
+        reading: {
+          file: 'eval/graph/real-metrics.json',
+          path: ['readings', 'pooled', 'executable', 'rate'],
+          kind: 'run',
+          note: 'The share of statements the store accepted, same dispatch and same 2,348 questions. '
+            + 'The reference row prints this one as a fraction too (0.8739, 0.9983).',
+        },
+      },
+    ],
     status: 'measured',
     reading: {
       file: 'eval/graph/real-metrics.json',
       path: ['readings', 'pooled', 'exPercent'],
       kind: 'run',
       note: 'All 2,348 released questions over all seven released graphs, in one dispatch on one '
-        + 'commit (`03d2ffdf`, run `48159589202`), arm llm-link, deepseek-chat, three passes: '
-        + '**1,598/2,348 = 68.06% EX**, ¥11.81 (¥0.0050 per question). The passes read 67.55 / 67.04 / '
-        + '67.29 and the majority judgement is 68.06, which is what a majority of three can be. The '
-        + 'seven shard rates are in `readings.pooled.graphs` and their mean (69.36) is not the pool: '
-        + 'flight_accident is 189 questions and movie is 401.',
+        + 'commit (`1e47ab1`, run `48491822784`), arm llm-link, deepseek-chat, three passes: '
+        + '**1,596/2,348 = 67.97% EX, PSJS 0.8230, executable 99.32%**, ¥11.82 (¥0.0050 per '
+        + 'question). All three columns come from that one dispatch and divide by the same 2,348 — '
+        + '`requireAligned` refuses to write a column that does not. The passes read 67.76 / 67.50 / '
+        + '67.25 and the majority judgement is 67.97. Three readings of this arm now sit in a 0.26 pp '
+        + 'band (68.06 at `03d2ffdf`, 67.80 at `5baf337`, 67.97 here) with no product change between '
+        + 'them. The seven shard rates are in `readings.pooled.graphs` and their mean (69.44) is not '
+        + 'the pool: flight_accident is 189 questions and movie is 401.',
     },
     rival: {
       system: 'CypherGuard',
@@ -567,12 +601,24 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + '61.58, gpt-4o 60.18, qwen2.5-72b 41.87 and gpt-4o-mini 31.43, all zero-shot. The '
         + 'training-free ceiling is therefore 60.18 zero-shot before correction and 88.50 with one — '
         + 'and the correction stage is the same lever this repository already ships as two structural '
-        + 'rewrites, which is why the row is filed as instrumented rather than absent.',
+        + 'rewrites, which is why the row is filed as instrumented rather than absent. '
+        + 'Its drop-one ablation (Table 9, weighted over the seven graphs) splits the +25.08 into: '
+        + 'execution loop +10.78, few-shot exemplars +6.60, rule library +4.39, literal grounding '
+        + '+2.34, shape exemplars +1.24. That is the route from this row\'s 67.80 to the top of the '
+        + 'table, and it is a per-stage route rather than a prompt-tuning one: the stages are '
+        + 'retrieval, execution feedback and a schema-conditioned rule library, none of which this '
+        + 'repository has. The corpus for exemplars ships in the same release (`train.json`, 45.6 MB) '
+        + 'and has never been fetched, which is the first item on the plan for that reason.',
     },
     gap:
-      'The pool is complete: seven shards, 2,348 of 2,348 questions, one commit. What is still '
-      + 'missing is the second column the leaderboard reports (PSJS) and the distance to the top of '
-      + 'the table, not a corpus. '
+      'The row is complete: three columns, seven shards, 2,348 of 2,348 questions, one commit. '
+      + 'What is left is the distance to the top of the table, and it is not a corpus problem. '
+      + 'Read the two per-question columns against the rival\'s: **PSJS 0.8230 against 0.933 is 0.11 '
+      + 'behind, while EX 67.97 against 88.50 is 20.5 behind**. When this pipeline answers, it '
+      + 'fetches nearly the subgraph the question is about; it answers fewer questions. That '
+      + 'separates the remaining work from a prompt-tuning exercise and points at the three stages '
+      + 'the rival prices: retrieval of exemplars, execution feedback, and a schema-conditioned rule '
+      + 'library. '
       + 'The path to it is one dispatch per change, and it was paid for twice: the first reading of '
       + '`nba` alone was 6/270 (2.22%), then 178, then 195, then 201. '
       + 'The first paid reading of the same shard was **6/270 (2.22%)**, and the difference was not '
@@ -588,10 +634,13 @@ export const BENCHMARKS: readonly Benchmark[] = [
       + '64 GB together, which is why they do not run together) and merges the seven with four '
       + 'guards — every graph exactly once, each question once, the union equal to the corpus, and '
       + 'one commit. The merge is ¥0 and the seven shards are ¥11.81. '
-      + 'PSJS is not ported: the released implementation rewrites both queries to take a provenance '
-      + 'subgraph and compares them by Jaccard (236 lines, with separate branches for `UNION` and '
-      + '`CALL {}`). Without it this row reports EX and can be compared with the leaderboard\'s EX '
-      + 'column only, not with its PSJS column. '
+      + 'Both per-question columns are ported literally from the release (PSJS: 236 lines with its '
+      + 'own `UNION` and `CALL {}` branches; executable: fifteen). The one deliberate departure is '
+      + 'that their variable extractors recognise a backticked identifier, because this pipeline '
+      + 'writes `` (`p`:`Person`) `` and the reference `\\((\\w+)` read that as binding nothing: 1,800 '
+      + 'questions were scored against an empty provenance set before it was found, and the '
+      + 'comparability that matters — the denominator, and byte-identical output on a statement '
+      + 'with no backticks — is held by tests. '
       + 'The instrument\'s own calibration still stands: running the **human** query on an embedded '
       + 'engine reproduces the shipped answer for 213/270 (78.9%) and executes 237/270 (87.8%), '
       + 'which is why the leaderboard column has to come from Neo4j rather than an equivalent '
@@ -887,6 +936,16 @@ export function checkCoverage(rows: readonly Benchmark[], read: Reader): string[
         issues.push(`${row.id}: ${metric} is both measured and awaited, so one of the two is wrong`);
       }
     }
+    for (const column of row.also ?? []) {
+      // One metric, one cell. A column that repeats the headline metric, or one that is also
+      // declared unmeasured, is a table that says two things about the same cell.
+      const clashes = row.metrics.includes(column.metric) || (row.awaiting ?? []).includes(column.metric);
+      if (clashes) issues.push(`${row.id}: ${column.metric} has a value and a status at once`);
+      const value = resolveReading(column.reading, read);
+      if (value === undefined) {
+        issues.push(`${row.id}: ${column.metric} reads no number at ${column.reading.file} ${column.reading.path.join('.')}`);
+      }
+    }
     if (row.status === 'measured' || row.status === 'partial') {
       if (row.reading === undefined) {
         issues.push(`${row.id}: ${row.status} with no reading to check`);
@@ -958,7 +1017,11 @@ export function describeCoverage(rows: readonly Benchmark[], read: Reader): stri
       const pending = row.awaiting === undefined || row.awaiting.length === 0
         ? ''
         : ` (${row.awaiting.join('/')} instrumented, no number yet)`;
-      lines.push(`COVERAGE ${domain} ${row.id}: ${row.status}, ${row.metrics.join('/')} = ${shown}${pending}`);
+      const columns = (row.also ?? [])
+        .map((column) => `${column.metric} = ${resolveReading(column.reading, read) ?? '—'}`)
+        .join(', ');
+      const beside = columns === '' ? '' : `, ${columns}`;
+      lines.push(`COVERAGE ${domain} ${row.id}: ${row.status}, ${row.metrics.join('/')} = ${shown}${beside}${pending}`);
     }
   }
   return lines;

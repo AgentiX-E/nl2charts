@@ -31,112 +31,88 @@
       "arm": "llm-link",
       "model": "deepseek-chat",
       "samples": 3,
-      "correct": 1598,
+      "correct": 1596,
       "total": 2348,
-      "ex": 0.6805792163543442,
-      "exPercent": 68.06,
+      "ex": 0.6797274275979557,
+      "exPercent": 67.97,
       "exPerSample": [
-        67.55,
-        67.04,
-        67.29
+        67.76,
+        67.5,
+        67.25
       ],
-      "meanOfGraphRates": 69.36,
+      "meanOfGraphRates": 69.44,
       "graphs": [
         {
-          "graph": "company",
-          "correct": 223,
-          "total": 347,
-          "ex": 0.6426512968299711
-        },
-        {
-          "graph": "fictional_character",
-          "correct": 224,
-          "total": 385,
-          "ex": 0.5818181818181818
-        },
-        {
-          "graph": "flight_accident",
-          "correct": 158,
-          "total": 189,
-          "ex": 0.8359788359788359
-        },
-        {
-          "graph": "geography",
-          "correct": 238,
-          "total": 366,
-          "ex": 0.6502732240437158
-        },
-        {
           "graph": "movie",
-          "correct": 293,
+          "correct": 290,
           "total": 401,
-          "ex": 0.7306733167082294
-        },
-        {
-          "graph": "nba",
-          "correct": 201,
-          "total": 270,
-          "ex": 0.7444444444444445
+          "ex": 0.7231920199501247
         },
         {
           "graph": "politics",
-          "correct": 261,
+          "correct": 264,
           "total": 390,
-          "ex": 0.6692307692307692
+          "ex": 0.676923076923077
+        },
+        {
+          "graph": "fictional_character",
+          "correct": 220,
+          "total": 385,
+          "ex": 0.5714285714285714
+        },
+        {
+          "graph": "geography",
+          "correct": 233,
+          "total": 366,
+          "ex": 0.6366120218579235
+        },
+        {
+          "graph": "company",
+          "correct": 224,
+          "total": 347,
+          "ex": 0.6455331412103746
+        },
+        {
+          "graph": "nba",
+          "correct": 204,
+          "total": 270,
+          "ex": 0.7555555555555555
+        },
+        {
+          "graph": "flight_accident",
+          "correct": 161,
+          "total": 189,
+          "ex": 0.8518518518518519
         }
       ],
-      "spend": {
-        "yuan": 11.806434
-      },
-      "commit": "03d2ffdfe5327aa09c060e4de975fdcccc6e7bde",
-      "run": 48159589202,
-      "artifact": 16219102100,
-      "at": "2026-12-09",
-      "note": "Every one of the 2,348 released questions, over all seven released graphs, in one dispatch and one commit; the merge refused nothing, so the seven shards are the corpus. The mean of the seven graph rates is higher than the pooled rate because `flight_accident` is 189 questions and `movie` is 401: the pool is the leaderboard coordinate and the mean of rates is not. Per-shard spend is in `shards` below.",
-      "shards": {
-        "company": {
-          "correct": 223,
-          "total": 347,
-          "exPercent": 64.27,
-          "yuan": 1.505788
-        },
-        "fictional_character": {
-          "correct": 224,
-          "total": 385,
-          "exPercent": 58.18,
-          "yuan": 1.7419
-        },
-        "flight_accident": {
-          "correct": 158,
-          "total": 189,
-          "exPercent": 83.6,
-          "yuan": 0.929246
-        },
-        "geography": {
-          "correct": 238,
-          "total": 366,
-          "exPercent": 65.03,
-          "yuan": 1.888886
-        },
-        "movie": {
-          "correct": 293,
-          "total": 401,
-          "exPercent": 73.07,
-          "yuan": 2.125796
-        },
-        "nba": {
-          "correct": 201,
-          "total": 270,
-          "exPercent": 74.44,
-          "yuan": 1.403844
-        },
-        "politics": {
-          "correct": 261,
-          "total": 390,
-          "exPercent": 66.92,
-          "yuan": 2.210974
+      "psjs": {
+        "rate": 0.823,
+        "total": 2348,
+        "census": {
+          "identical": 0,
+          "scored": 2325,
+          "exception": 19,
+          "absent": 4
         }
-      }
+      },
+      "executable": {
+        "rate": 0.9932,
+        "total": 2348,
+        "census": {
+          "ran": 2332,
+          "failed": 12,
+          "absent": 4
+        }
+      },
+      "spend": {
+        "promptTokens": 3806483,
+        "completionTokens": 525810,
+        "yuan": 11.819
+      },
+      "commit": "1e47ab173d83f504c09529bb73e1f6dfed70abf6",
+      "run": 48491822784,
+      "at": "2026-12-10",
+      "note": "All 2,348 released questions over all seven released graphs, one dispatch, arm llm-link, deepseek-chat, three passes: 1,596/2,348 = 67.97% EX, ¥11.82 (¥0.0050 per question). This is the first reading that carries all three of the board's columns from one commit: PSJS 0.8230 over 2,348 (2,325 scored, 19 refused, 4 unanswered, 0 identical) and executable 99.32% (2,332 ran, 12 the store rejected, 4 the pipeline never wrote). The per-sample rates are 67.76 / 67.50 / 67.25 and the majority judgement is 67.97, so the three passes agree on which questions they fail. Three readings of this arm now sit in a 0.26 pp band (68.06 at 03d2ffdf, 67.80 at 5baf337, 67.97 here) with no product change between them, which is what the flipped-sample evidence in docs/benchmarks.md prices as noise rather than drift."
     },
     "nba-node": {
       "graph": "nba",
@@ -224,7 +200,7 @@
       "exPercent": 80.37,
       "exPerSample": [
         79.63,
-        80.0,
+        80,
         79.26
       ],
       "spend": {
@@ -493,13 +469,13 @@
       "correct": 0,
       "total": 2348,
       "ex": 0,
-      "exPercent": 0.0,
+      "exPercent": 0,
       "exPerSample": [
         0,
         0,
         0
       ],
-      "meanOfGraphRates": 0.0,
+      "meanOfGraphRates": 0,
       "spend": {
         "promptTokens": 0,
         "completionTokens": 0,
@@ -509,6 +485,119 @@
       "run": 48457538031,
       "at": "2026-12-10",
       "why": "Void: 0 of 2,348, no tokens billed, every question `NL2C_E_LLM_UNAVAILABLE`. The provider stopped answering between 02:35 and 02:44 UTC and the runner scored the outage as 270 wrong answers per graph — seven shards green, one artifact per graph, an overall rate of 0.00% and nothing red anywhere. `assertProviderAnswered` now refuses the run on the first such code, because a transport failure is an absence, not an answer."
+    },
+    {
+      "graph": "all",
+      "arm": "llm-link",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "correct": 1598,
+      "total": 2348,
+      "ex": 0.6805792163543442,
+      "exPercent": 68.06,
+      "exPerSample": [
+        67.55,
+        67.04,
+        67.29
+      ],
+      "meanOfGraphRates": 69.36,
+      "graphs": [
+        {
+          "graph": "company",
+          "correct": 223,
+          "total": 347,
+          "ex": 0.6426512968299711
+        },
+        {
+          "graph": "fictional_character",
+          "correct": 224,
+          "total": 385,
+          "ex": 0.5818181818181818
+        },
+        {
+          "graph": "flight_accident",
+          "correct": 158,
+          "total": 189,
+          "ex": 0.8359788359788359
+        },
+        {
+          "graph": "geography",
+          "correct": 238,
+          "total": 366,
+          "ex": 0.6502732240437158
+        },
+        {
+          "graph": "movie",
+          "correct": 293,
+          "total": 401,
+          "ex": 0.7306733167082294
+        },
+        {
+          "graph": "nba",
+          "correct": 201,
+          "total": 270,
+          "ex": 0.7444444444444445
+        },
+        {
+          "graph": "politics",
+          "correct": 261,
+          "total": 390,
+          "ex": 0.6692307692307692
+        }
+      ],
+      "spend": {
+        "yuan": 11.806434
+      },
+      "commit": "03d2ffdfe5327aa09c060e4de975fdcccc6e7bde",
+      "run": 48159589202,
+      "artifact": 16219102100,
+      "at": "2026-12-09",
+      "note": "Every one of the 2,348 released questions, over all seven released graphs, in one dispatch and one commit; the merge refused nothing, so the seven shards are the corpus. The mean of the seven graph rates is higher than the pooled rate because `flight_accident` is 189 questions and `movie` is 401: the pool is the leaderboard coordinate and the mean of rates is not. Per-shard spend is in `shards` below.",
+      "shards": {
+        "company": {
+          "correct": 223,
+          "total": 347,
+          "exPercent": 64.27,
+          "yuan": 1.505788
+        },
+        "fictional_character": {
+          "correct": 224,
+          "total": 385,
+          "exPercent": 58.18,
+          "yuan": 1.7419
+        },
+        "flight_accident": {
+          "correct": 158,
+          "total": 189,
+          "exPercent": 83.6,
+          "yuan": 0.929246
+        },
+        "geography": {
+          "correct": 238,
+          "total": 366,
+          "exPercent": 65.03,
+          "yuan": 1.888886
+        },
+        "movie": {
+          "correct": 293,
+          "total": 401,
+          "exPercent": 73.07,
+          "yuan": 2.125796
+        },
+        "nba": {
+          "correct": 201,
+          "total": 270,
+          "exPercent": 74.44,
+          "yuan": 1.403844
+        },
+        "politics": {
+          "correct": 261,
+          "total": 390,
+          "exPercent": 66.92,
+          "yuan": 2.210974
+        }
+      },
+      "why": "Superseded by the reading at 1e47ab1, which measures the same two columns over the same 2,348 questions and adds the two per-question columns (PSJS, executable) that this one predates. Kept rather than deleted: its 68.06% is the first reading of the pool, and the three readings are the evidence that this arm's spread is 0.26 pp."
     }
   ]
 }
