@@ -185,7 +185,21 @@ export interface RealReading {
   readonly ex: number;
   readonly exPerSample: readonly number[];
   readonly details: readonly RealCaseDetail[];
-  readonly spend: { readonly promptTokens: number; readonly completionTokens: number; readonly yuan?: number };
+  /**
+   * What the endpoint was billed for, in tokens, with the cache share kept apart from the total.
+   *
+   * `yuan` is the list price: every prompt token at the miss rate, which is what every reading before
+   * round 327 was quoted in. The second and third samples of a question send the first one's prompt
+   * again, so a three-sample arm's prompt column is mostly cache hits, and a reader comparing this
+   * reading's cost with a provider that bills them needs the split to be able to. Absent when the
+   * endpoint reported no hit count — which is not the same fact as zero hits.
+   */
+  readonly spend: {
+    readonly promptTokens: number;
+    readonly completionTokens: number;
+    readonly cachedPromptTokens?: number;
+    readonly yuan?: number;
+  };
   /**
    * How many questions the retriever actually reached, on the arm that shows examples.
    *
@@ -443,6 +457,8 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
 
   let promptTokens = 0;
   let completionTokens = 0;
+  let cachedPromptTokens = 0;
+  let cacheReported = false;
   const passes = new Map<string, number>();
   const details = new Map<string, RealCaseDetail>();
   // The mechanisms that fired on this question, unioned across samples. Kept beside `details`
@@ -472,6 +488,10 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
       if (outcome.usage !== undefined) {
         promptTokens += outcome.usage.promptTokens ?? 0;
         completionTokens += outcome.usage.completionTokens ?? 0;
+        if (outcome.usage.cachedPromptTokens !== undefined) {
+          cacheReported = true;
+          cachedPromptTokens += outcome.usage.cachedPromptTokens;
+        }
       }
       if (!answerStatement.has(bench.qid) && outcome.statement !== undefined) {
         answerStatement.set(bench.qid, { statement: outcome.statement, pass: sample });
@@ -547,7 +567,14 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     ex: totalPasses / cases.length,
     exPerSample,
     details: cases.map(verdictOf),
-    spend: { promptTokens, completionTokens, ...(yuan === undefined ? {} : { yuan }) },
+    spend: {
+      promptTokens,
+      completionTokens,
+      // Absent unless the endpoint reported a hit count: an endpoint that says nothing has not said
+      // it cached nothing, and a recorded zero would be indistinguishable from a measured one.
+      ...(cacheReported ? { cachedPromptTokens } : {}),
+      ...(yuan === undefined ? {} : { yuan }),
+    },
     ...(reach === undefined
       ? {}
       : { exemplars: { ...reach, perQuestion: shots, ...(masks ? { crossSchema: true } : {}) } }),
@@ -561,7 +588,11 @@ interface Once {
   readonly detail: RealCaseDetail;
   /** The statement this pass asked the store for, absent when the pipeline refused before writing one. */
   readonly statement?: string;
-  readonly usage?: { readonly promptTokens?: number; readonly completionTokens?: number };
+  readonly usage?: {
+    readonly promptTokens?: number;
+    readonly completionTokens?: number;
+    readonly cachedPromptTokens?: number;
+  };
 }
 
 async function once(

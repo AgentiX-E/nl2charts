@@ -413,6 +413,15 @@ export interface AnswerEvidence {
     readonly source: 'rule' | 'llm';
     readonly promptTokens?: number;
     readonly completionTokens?: number;
+    /**
+     * Prompt tokens the endpoint served from its own prefix cache, when it reported them.
+     *
+     * The second sample of a question sends the first sample's prompt again, so on a multi-sample
+     * reading most of the prompt column is a hit and a bill computed from `promptTokens` alone is an
+     * upper bound. This is the fact that bound was hiding; `promptTokens` stays the total, so a
+     * reader who does not care about caching is not asked to add two numbers.
+     */
+    readonly cachedPromptTokens?: number;
   };
   /**
    * Whether a statement that returned nothing was given a second turn, and whether that turn

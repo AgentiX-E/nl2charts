@@ -15,6 +15,7 @@ import { parseCypherBench } from '../eval/graph/cypherbench.js';
 import type { RealTransport } from '../eval/graph/real.js';
 import { buildIndex, parseTrain } from '../eval/graph/exemplars.js';
 import { armOptionsOf, armUsesExemplars } from '../eval/graph/run.js';
+import { billOf } from '../eval/price.js';
 
 const CASES = [
   { qid: 'nba-1', graph: 'nba', nl_question: 'Which team does A play for?', gold_cypher: "MATCH (p:Player)-[:playsFor]->(t:Team) WHERE p.name = 'A' RETURN t.name", answer_json: JSON.stringify([['T1']]) },
@@ -1139,5 +1140,56 @@ describe('runReal — the width of the value evidence', () => {
     });
     expect(reading.valueLimit).toBeUndefined();
     expect(reading.cappedColumns).toBeUndefined();
+  });
+});
+
+describe('runReal — what the endpoint says it billed', () => {
+  /** A provider whose usage carries the provider's own prefix-cache accounting. */
+  function caching(cachedPromptTokens: number | undefined): LlmProvider {
+    return {
+      id: 'scripted-caching',
+      model: 'scripted-model',
+      async complete(_request: LlmRequest): Promise<LlmResponse> {
+        return {
+          text: '{"query":"MATCH (p:Player) RETURN p.name","kind":"TABLE"}',
+          usage: { promptTokens: 900, completionTokens: 80, ...(cachedPromptTokens === undefined ? {} : { cachedPromptTokens }) },
+          model: 'scripted-model',
+        } as LlmResponse;
+      },
+    };
+  }
+
+  it('records the prompt tokens the endpoint served from its cache, beside the list price', async () => {
+    // `spend.yuan` has always been the list price, because that is the number every earlier reading
+    // is quoted in. It is therefore an upper bound, and the bound was unmeasured: on a three-sample
+    // arm the second and third prompts are the first prompt again, so most of the prompt column is a
+    // cache hit that the bill never saw. Recording the share makes the invoice readable without
+    // changing the column the series is comparable on.
+    const reading = await runReal({
+      graph: 'nba',
+      arm: 'llm',
+      samples: 1,
+      corpus: corpus(),
+      schema: schema(),
+      transport: transport([['T1']]),
+      provider: caching(640),
+    });
+    expect(reading.spend.promptTokens).toBe(1800);
+    expect(reading.spend.cachedPromptTokens).toBe(1280);
+    expect(reading.spend.yuan).toBeCloseTo(billOf('deepseek-chat', { promptTokens: 1800, completionTokens: 160 }) as number, 12);
+  });
+
+  it('says nothing about a cache the endpoint did not report, which is not the same fact as zero', async () => {
+    const reading = await runReal({
+      graph: 'nba',
+      arm: 'llm',
+      samples: 1,
+      corpus: corpus(),
+      schema: schema(),
+      transport: transport([['T1']]),
+      provider: caching(undefined),
+    });
+    expect(reading.spend.promptTokens).toBe(1800);
+    expect(reading.spend.cachedPromptTokens).toBeUndefined();
   });
 });

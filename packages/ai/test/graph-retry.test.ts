@@ -235,6 +235,37 @@ describe('the empty-result turn — a statement that returned nothing is not an 
     expect(answer.evidence.generation).toEqual({ source: 'llm' });
   });
 
+  it('adds the cache share of both turns, on the same rule as the totals', async () => {
+    // A three-sample arm sends the first sample's prompt again, and the endpoint bills most of it at
+    // the hit rate. Two turns are two prompts, so the share is a sum rather than the last turn's
+    // count — and it stays absent when neither turn reported one, which is the test below this one.
+    const provider = {
+      id: 'caching',
+      model: 'caching',
+      async complete(request: { messages: readonly { role: string; content: string }[] }) {
+        const seen = request.messages.some((message) => message.content.includes('returned no rows'));
+        return {
+          text: seen ? reply(SECOND) : reply(FIRST),
+          model: 'caching',
+          usage: { promptTokens: 100, completionTokens: 10, cachedPromptTokens: 64 },
+        };
+      },
+    };
+    const ask = createGraphAsk({
+      ports: [port((query) => (query === FIRST ? rows([]) : rows([['Mira Kestrel']])))],
+      delegate: createGraphLlmGenerator({ provider }),
+      emptyRetry: 'diagnosed',
+    });
+    const answer = await ask.ask(QUESTION);
+    expect(answer.status).toBe('OK');
+    expect(answer.evidence.generation).toEqual({
+      source: 'llm',
+      promptTokens: 200,
+      completionTokens: 20,
+      cachedPromptTokens: 128,
+    });
+  });
+
   it('says only "write it again" in the blind mode, which is the control', async () => {
     const { generator, sink } = generatorOf([]);
     const ask = createGraphAsk({

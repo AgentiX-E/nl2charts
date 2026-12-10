@@ -338,7 +338,11 @@ async function choosePlan(
         source: 'llm',
         ...(result.usage === undefined
           ? {}
-          : { promptTokens: result.usage.promptTokens, completionTokens: result.usage.completionTokens }),
+          : {
+              promptTokens: result.usage.promptTokens,
+              completionTokens: result.usage.completionTokens,
+              ...(result.usage.cachedPromptTokens === undefined ? {} : { cachedPromptTokens: result.usage.cachedPromptTokens }),
+            }),
       },
       reply: result.reply,
     };
@@ -565,6 +569,14 @@ async function retryAfterEmpty(input: {
         : {
             promptTokens: (chosenPlan.generation.promptTokens ?? 0) + (next.usage?.promptTokens ?? 0),
             completionTokens: (chosenPlan.generation.completionTokens ?? 0) + (next.usage?.completionTokens ?? 0),
+            // Summed on the same rule as the totals: a turn that reported a hit count contributes it,
+            // and a turn that did not contributes nothing rather than a zero that would read as one.
+            ...(chosenPlan.generation.cachedPromptTokens === undefined && next.usage?.cachedPromptTokens === undefined
+              ? {}
+              : {
+                  cachedPromptTokens:
+                    (chosenPlan.generation.cachedPromptTokens ?? 0) + (next.usage?.cachedPromptTokens ?? 0),
+                }),
           }),
     },
     reply: next.reply,
