@@ -2,12 +2,12 @@
   "note": "Per-file eval coverage. Enforced by tools/check-eval-coverage.mjs: a number may rise freely and may only fall with an explicit, reviewed edit. `target` is the standard every file must reach before eval/ joins the main gate.",
   "target": 95,
   "tolerancePp": 0.2,
-  "measuredAt": "2026-12-08",
+  "measuredAt": "2026-12-10",
   "totals": {
     "lines": 99.63,
     "statements": 99.63,
     "functions": 100,
-    "branches": 98.44
+    "branches": 98.46
   },
   "files": {
     "eval/ablate.ts": {
@@ -740,7 +740,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 97.82
+      "branches": 100
     },
     "eval/graph/fixture-cinema.ts": {
       "lines": 100,
@@ -772,11 +772,17 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/psjs.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/real.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 96.42
+      "branches": 96.52
     },
     "eval/graph/registry.ts": {
       "lines": 100,
@@ -797,16 +803,16 @@
       "branches": 100
     },
     "eval/graph/run.ts": {
-      "lines": 99.47,
-      "statements": 99.47,
+      "lines": 99.49,
+      "statements": 99.49,
       "functions": 100,
-      "branches": 99.57
+      "branches": 99.58
     },
     "eval/graph/schema.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 96.82
+      "branches": 97.4
     },
     "eval/graph/shard.ts": {
       "lines": 100,

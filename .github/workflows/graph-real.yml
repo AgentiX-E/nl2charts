@@ -160,6 +160,38 @@ jobs:
             --reading eval/out/real-${{ matrix.graph }}.json \
             --corpus /tmp/cb/test.json
 
+      # The corpus's own answers, on the store the reading just ran on: what fraction of the human
+      # queries this fixture reproduces at all. It bounds the reading — a graph the engine cannot
+      # answer 60% of cannot be scored above 60% — and it is zero model calls. The floor is a
+      # fixture-health gate, not an accuracy target: below 40% the archive did not load the way the
+      # release means it to, and a reading on it would be a reading of our loader.
+      - name: Measure the released queries
+        if: always()
+        run: |
+          pnpm tsx eval/graph/fidelity.ts \
+            --corpus /tmp/cb/test.json \
+            --graph ${{ matrix.graph }} \
+            --floor 0.4
+
+      # The second column of the leaderboard, and the only one that can see what EX cannot: a
+      # rerank that keeps the answer and moves the MATCH pattern scores the same on EX. Zero model
+      # calls — it re-reads the statements the reading just recorded — so it costs job time, not
+      # tokens. It is skipped when the measurement produced nothing, because then there is no
+      # statement to ask about and a stack trace would only repeat the failure above.
+      #
+      # Written to a subdirectory on purpose: the merge job reads every `*.json` at the top of the
+      # artifact directory as a shard, and a second file per graph would break it in a way that looks
+      # like a corrupt shard.
+      - name: Measure the subgraph column
+        if: hashFiles('eval/out/real-${{ matrix.graph }}.json') != ''
+        run: |
+          mkdir -p eval/out/psjs
+          pnpm tsx eval/graph/psjs.ts \
+            --corpus /tmp/cb/test.json \
+            --reading eval/out/real-${{ matrix.graph }}.json \
+            --graph ${{ matrix.graph }} \
+            --out eval/out/psjs/psjs-${{ matrix.graph }}.json
+
       # `error`, not `warn`: a job that measured nothing and uploaded nothing must not pass. The
       # first dispatch of this workflow did exactly that — the runner exported `main` and never
       # called it, so every step was green and there was no artifact.
@@ -167,7 +199,9 @@ jobs:
         if: always()
         with:
           name: graph-real-${{ matrix.graph }}
-          path: eval/out/real-${{ matrix.graph }}.json
+          path: |
+            eval/out/real-${{ matrix.graph }}.json
+            eval/out/psjs/psjs-${{ matrix.graph }}.json
           if-no-files-found: error
 
       - name: Stop Neo4j

@@ -67,4 +67,13 @@ describe('the benchmark workflow treats a missing artifact as a failure', () => 
       expect(block.split('steps:')[0]).toContain('if-no-files-found: error');
     }
   });
+
+  it('measures the subgraph column, and writes it where the merge cannot read it as a shard', () => {
+    // Two ways for this wiring to go quietly wrong: the step never runs (the column is claimed and
+    // not produced), or its file lands beside the readings (the merge reads every `*.json` there as
+    // a shard, and a psjs report has no `graph` to merge under — it would look like a corrupt shard).
+    const workflow = readFileSync(new URL('../.github/workflows/graph-real.yml', import.meta.url), 'utf8');
+    expect(workflow).toContain('eval/graph/psjs.ts');
+    expect(workflow).toContain('--out eval/out/psjs/psjs-${{ matrix.graph }}.json');
+  });
 });

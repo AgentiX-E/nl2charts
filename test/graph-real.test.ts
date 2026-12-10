@@ -110,6 +110,57 @@ describe('runReal — scoring against the released answers', () => {
     expect(failed?.answerRows).toBe(1);
   });
 
+  it('records the first pass statement of a question that passed, because a count cannot be scored', async () => {
+    // PSJS asks which subgraph the query fetched, and a question that passed has, by construction,
+    // no failing statement to read that from. Without this field the subgraph column would be
+    // computable exactly on the questions the pipeline got wrong — the one population where it is
+    // the least informative.
+    const reading = await runReal({
+      graph: 'nba',
+      arm: 'llm',
+      samples: 1,
+      corpus: corpus(),
+      schema: schema(),
+      transport: transport([['T1']]),
+      provider: provider(['{"query":"MATCH (p:Player) RETURN p.name","kind":"TABLE"}']),
+    });
+    const passed = reading.details.find((detail) => detail.qid === 'nba-1');
+    expect(passed?.outcome).toBe('passed');
+    expect(passed?.statement).toBe('MATCH (p:Player) RETURN p.name');
+    // The statement is the sample's, not a re-derivation: it is what the product would answer with.
+    expect(passed?.query).toBeUndefined();
+  });
+
+  it('keeps the first pass statement when a later sample is the one that failed', async () => {
+    const varying: RealTransport = {
+      async run(statement: string) {
+        return statement === 'MATCH (n) RETURN n'
+          ? [{ columns: ['x'], cells: [9] }]
+          : [{ columns: ['x'], cells: ['T1'] }];
+      },
+    };
+    const reading = await runReal({
+      graph: 'nba',
+      arm: 'llm',
+      samples: 3,
+      corpus: corpus(),
+      schema: schema(),
+      transport: varying,
+      provider: provider([
+        '{"query":"MATCH (p:Player) RETURN p.name","kind":"TABLE"}',
+        '{"query":"MATCH (p:Player) RETURN p.name","kind":"TABLE"}',
+        '{"query":"MATCH (n) RETURN n","kind":"TABLE"}',
+        '{"query":"MATCH (p:Player) RETURN p.name","kind":"TABLE"}',
+        '{"query":"MATCH (p:Player) RETURN p.name","kind":"TABLE"}',
+        '{"query":"MATCH (n) RETURN n","kind":"TABLE"}',
+      ]),
+    });
+    const first = reading.details.find((detail) => detail.qid === 'nba-1');
+    expect(first?.outcome).toBe('passed');
+    expect(first?.statement).toBe('MATCH (p:Player) RETURN p.name');
+    expect(first?.firstFailure?.query).toBe('MATCH (n) RETURN n');
+  });
+
   it('counts a statement the store refuses as unexecutable, not as a wrong answer', async () => {
     const refusing: RealTransport = {
       async run(statement: string) {

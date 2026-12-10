@@ -161,6 +161,83 @@ describe('main', () => {
     expect(lines).toEqual(['not a released graph: wikidata']);
   });
 
+  it('passes with a rate on stdout when a floor is given and met, because a dispatch is not a regression', async () => {
+    const { corpusPath, kgPath } = writeFixtures();
+    const lines: string[] = [];
+    expect(await main(['--corpus', corpusPath, '--kg', kgPath, '--graph', 'nba', '--floor', '0.5'], (line) => lines.push(line))).toBe(0);
+    expect(lines.join('\n')).toContain('against a floor of 50.0%');
+  });
+
+  it('fails when the floor is not met, so a fixture that stopped loading cannot pass as a reading', async () => {
+    const { corpusPath } = writeFixtures();
+    const directory = mkdtempSync(join(tmpdir(), 'cypherbench-'));
+    const kgPath = join(directory, 'nba_simplekg.json');
+    writeFileSync(kgPath, JSON.stringify({ entities: [], relations: [] }));
+    const lines: string[] = [];
+    expect(await main(['--corpus', corpusPath, '--kg', kgPath, '--graph', 'nba', '--floor', '0.5'], (line) => lines.push(line))).toBe(1);
+  });
+
+  it('asks for a store rather than guessing one when neither --kg nor NEO4J_PASSWORD is given', async () => {
+    const { corpusPath } = writeFixtures();
+    const lines: string[] = [];
+    expect(await main(['--corpus', corpusPath, '--graph', 'nba'], (line) => lines.push(line), { env: {} })).toBe(2);
+    expect(lines[0]).toContain('usage: fidelity');
+  });
+
+  it('measures the dispatch store when only NEO4J_PASSWORD is set, because that is the store the reading ran on', async () => {
+    const { corpusPath } = writeFixtures();
+    const statements: string[] = [];
+    const lines: string[] = [];
+    const code = await main(
+      ['--corpus', corpusPath, '--graph', 'nba', '--floor', '0.9'],
+      (line) => lines.push(line),
+      {
+        env: { NEO4J_PASSWORD: 'benchpass' },
+        transport: {
+          async run(statement: string) {
+            statements.push(statement);
+            return [{ columns: ['name'], cells: ['Kareem'] }, { columns: ['name'], cells: ['Magic'] }];
+          },
+        },
+      },
+    );
+    expect(code).toBe(0);
+    expect(statements).toEqual(['MATCH (p:Player) RETURN p.name AS name']);
+    expect(lines[0]).toBe('graph nba: 1/1 agreed with the released answers');
+  });
+
+  it('builds the client from the environment when none is injected, and records the refusal as a failure', async () => {
+    // The path a dispatch takes: `NEO4J_PASSWORD` set, no `--kg`, no injected transport. The store is
+    // unreachable here on purpose — a transport that never answered must produce `failed` rows, not
+    // an exception out of the instrument, because the reading above it is what a run is judged on.
+    const { corpusPath } = writeFixtures();
+    const lines: string[] = [];
+    const code = await main(
+      ['--corpus', corpusPath, '--graph', 'nba', '--floor', '0'],
+      (line) => lines.push(line),
+      { env: { NEO4J_PASSWORD: 'benchpass', NEO4J_URL: 'http://127.0.0.1:1' } },
+    );
+    expect(code).toBe(0);
+    expect(lines.join('\n')).toContain('failed 1');
+  });
+
+  it('falls back to the documented host and user when only a password is given', async () => {
+    // The defaults are what a dispatch relies on: the workflow sets a password and nothing else
+    // about the URL, because the container is always on the same address.
+    const { corpusPath } = writeFixtures();
+    const lines: string[] = [];
+    const code = await main(['--corpus', corpusPath, '--graph', 'nba', '--floor', '0'], (line) => lines.push(line), { env: { NEO4J_PASSWORD: 'benchpass' } });
+    expect(code).toBe(0);
+    expect(lines.join('\n')).toContain('failed 1');
+  });
+
+  it('refuses a floor that is not a rate', async () => {
+    const { corpusPath, kgPath } = writeFixtures();
+    const lines: string[] = [];
+    expect(await main(['--corpus', corpusPath, '--kg', kgPath, '--graph', 'nba', '--floor', '1.5'], (line) => lines.push(line))).toBe(2);
+    expect(lines[0]).toContain('between 0 and 1');
+  });
+
   it('prints usage rather than throwing when an argument is missing', async () => {
     const lines: string[] = [];
     expect(await main(['--corpus', 'x.json'], (line) => lines.push(line))).toBe(2);
@@ -169,6 +246,14 @@ describe('main', () => {
 });
 
 describe('measureFidelity — a thrown value that is not an Error', () => {
+  it('treats a non-string code as no code, so a numeric one cannot be read as a refusal', async () => {
+    const report = await measureFidelity('nba', [benchCase()], async () => {
+      throw { code: 500, message: 'driver blew up\nat line 2' };
+    });
+    expect(report).toMatchObject({ failed: 1, refused: 0 });
+    expect(report.samples[0]?.detail).toBe('driver blew up');
+  });
+
   it('reports a bare string as a failure with the string as its detail', async () => {
     const report = await measureFidelity('nba', [benchCase()], async () => {
       throw 'engine said no';
@@ -192,7 +277,7 @@ describe('main — the default log', () => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
       expect(await main([])).toBe(2);
-      expect(spy).toHaveBeenCalledWith('usage: fidelity --corpus test.json --kg nba_simplekg.json --graph nba');
+      expect(spy).toHaveBeenCalledWith('usage: fidelity --corpus test.json --kg nba_simplekg.json --graph nba [--floor 0.4]');
     } finally {
       spy.mockRestore();
     }

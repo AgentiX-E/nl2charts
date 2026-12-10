@@ -6,6 +6,48 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 321) — the subgraph column, and a statement to compute it from
+
+`PSJS` is the second column of the CypherBench leaderboard and the only one that can see a change
+execution accuracy is blind to: a rerank that keeps the answer and moves the `MATCH` pattern scores
+the same on EX. `eval/graph/psjs.ts` ports the reference implementation
+(`cypherbench/metrics/provenance_subgraph_jaccard_similarity.py`) clause for clause — `split_by_union`,
+`extract_match_cypher`, `add_variables`, the two variable extractors and the Jaccard — and the port is
+literal on purpose, because the number only means something beside the published one (gpt-4o-mini:
+EX 0.3143 / PSJS 0.4591 / executable 0.8739). Every quirk is kept and each has a test naming it.
+
+The metric needed something the artifact did not have. A question that passed was recorded as a count
+and nothing else, so the subgraph column was computable exactly on the questions the pipeline got
+wrong — the population where it is least informative. `RealCaseDetail.statement` now records the
+**first pass's** statement for every question: the first pass because that is what the product would
+answer with, and a separate field because `query` means "the statement the verdict is about".
+
+| piece | where | cost |
+|---|---|---|
+| rewriter + Jaccard | `eval/graph/psjs.ts`, 39 tests | ¥0 |
+| `statement` on every verdict | `eval/graph/real.ts` | ¥0 |
+| workflow step, subdirectory output | `.github/workflows/graph-real.yml` | job time only |
+| `fidelity --floor`, and it can now run against the dispatch's store | `eval/graph/fidelity.ts` | ¥0 |
+
+Zero model calls: the step re-reads the statements the reading just wrote and asks the engine two
+questions per question. It writes into `eval/out/psjs/` because the merge job reads every `*.json` at
+the top of the artifact directory as a shard, and a second file per graph would arrive looking like a
+corrupt shard.
+
+The two zeros are kept in the denominator, because the published rate divides by every question:
+`exception` is a statement the engine refused to rewrite, and `absent` is a question the pipeline
+refused to answer. Dropping either would raise the number by exactly the amount we are worst at. A
+question that passed but carries no statement is neither — it is an artifact that cannot be asked the
+question — so it is reported as `missing` and the CLI exits non-zero rather than printing a rate over
+a smaller population than the one it claims.
+
+**Measured, zero cost, on the released `nba` corpus:** the provenance rewrite runs on **269 of 270**
+gold queries (99.6%), subgraph sizes min 1 / median 8 / max 4,148. The one refusal is
+`3d3b116c` — `n.date_of_death < date(...)` against a property our fixture stores as `STRING` — which is
+the same dialect gap `fidelity` reports, not a rewriting bug. An end-to-end run over the `rules` arm
+(no provider, in-process engine) recorded a statement for 174 of 270 questions, scored all of them by
+the rules above, and read PSJS 0.0985 — a wiring proof, not a result: that arm answers 0 of 270.
+
 ### Fixed (round 320) — a pass that collapsed was read as a pass that failed
 
 The baseline dispatch of 2026-12-10 reported 66.65% on the pool for `llm-link`, which the arm had read

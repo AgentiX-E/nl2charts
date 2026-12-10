@@ -56,7 +56,9 @@ export interface FidelityReport {
 function describe(error: unknown): { outcome: FidelityOutcome; detail: string } {
   const record = (typeof error === 'object' && error !== null ? error : {}) as Record<string, unknown>;
   const message = typeof record.message === 'string' ? record.message : String(error);
-  const detail = message.split('\n')[0] ?? message;
+  // `split` always yields at least one element, so there is no `?? message` here: a fallback nothing
+  // can reach is a branch no test can cover, and a guard that cannot fire is not a guard.
+  const detail = message.split('\n')[0] as string;
   const code = typeof record.code === 'string' ? record.code : '';
   return { outcome: code === 'NL2C_E_NOT_SUPPORTED' ? 'refused' : 'failed', detail };
 }
@@ -126,11 +128,37 @@ function argument(argv: readonly string[], flag: string): string | undefined {
   return index === -1 ? undefined : argv[index + 1];
 }
 
-export async function main(argv: readonly string[], log: (line: string) => void = (line) => console.log(line)): Promise<number> {  const corpusPath = argument(argv, '--corpus');
+/** What a caller can substitute, so the Neo4j path is testable without a container. */
+export interface FidelityDeps {
+  readonly env?: NodeJS.ProcessEnv;
+  /** A store, in the shape `createNeo4jClient` returns; the CLI builds the real one when absent. */
+  readonly transport?: { run(statement: string): Promise<readonly { readonly columns: readonly string[]; readonly cells: readonly unknown[] }[]> };
+}
+
+export async function main(
+  argv: readonly string[],
+  log: (line: string) => void = (line) => console.log(line),
+  deps: FidelityDeps = {},
+): Promise<number> {
+  const env = deps.env ?? process.env;
+  const corpusPath = argument(argv, '--corpus');
   const kgPath = argument(argv, '--kg');
   const graph = argument(argv, '--graph');
-  if (corpusPath === undefined || kgPath === undefined || graph === undefined) {
-    log('usage: fidelity --corpus test.json --kg nba_simplekg.json --graph nba');
+  const password = env.NEO4J_PASSWORD ?? '';
+  const storeReady = password !== '';
+  if (corpusPath === undefined || graph === undefined || (kgPath === undefined && !storeReady)) {
+    log('usage: fidelity --corpus test.json --kg nba_simplekg.json --graph nba [--floor 0.4]');
+    return 2;
+  }
+  // The exit code answers two different questions and they must not be conflated. With no floor it
+  // asks "is this shard perfectly faithful" — right for a regression run, wrong for a dispatch: the
+  // released corpus has known dialect gaps, so a dispatch would go red on its first question and the
+  // rate, which is why the step exists, would be buried. `--floor` turns the same measurement into a
+  // fixture-health gate: the run fails when the engine reproduces less than the caller says it must.
+  const floor = argument(argv, '--floor');
+  const target = floor === undefined ? undefined : Number(floor);
+  if (target !== undefined && (Number.isNaN(target) || target < 0 || target > 1)) {
+    log('--floor must be a rate between 0 and 1');
     return 2;
   }
   const { parseCypherBench, casesForGraph, toCypherFixture, CYPHERBENCH_GRAPHS } = await import('./cypherbench.js');
@@ -140,11 +168,32 @@ export async function main(argv: readonly string[], log: (line: string) => void 
     return 2;
   }
   const cases = casesForGraph(corpus, graph);
-  const archive = JSON.parse(readFileSync(kgPath, 'utf8')) as Parameters<typeof toCypherFixture>[0];
-  const { createCypherEngine } = await import('@agentix-e/nl2charts-node/graph');
-  const engine = await createCypherEngine(toCypherFixture(archive));
+  // Two stores, one measurement. `--kg` builds the graph in this process, which is the zero-cost
+  // regression arm; a dispatch already paid to load the same archive into Neo4j, and measuring the
+  // store the reading ran on is the difference between a property of the corpus and a property of a
+  // second engine that happens to accept the same Cypher.
+  let close = async (): Promise<void> => undefined;
+  let run: Runner;
+  if (kgPath === undefined) {
+    const { asRunResult } = await import('./real.js');
+    const transport = deps.transport ?? await (async () => {
+      const { createNeo4jClient } = await import('./neo4j.js');
+      return createNeo4jClient({
+        url: env.NEO4J_URL ?? 'http://127.0.0.1:7474',
+        user: env.NEO4J_USER ?? 'neo4j',
+        password,
+      });
+    })();
+    run = async (statement: string) => asRunResult(await transport.run(statement));
+  } else {
+    const archive = JSON.parse(readFileSync(kgPath, 'utf8')) as Parameters<typeof toCypherFixture>[0];
+    const { createCypherEngine } = await import('@agentix-e/nl2charts-node/graph');
+    const engine = await createCypherEngine(toCypherFixture(archive));
+    run = (statement: string) => engine.run(statement);
+    close = () => engine.close();
+  }
   try {
-    const report = await measureFidelity(graph, cases, (statement) => engine.run(statement));
+    const report = await measureFidelity(graph, cases, run);
     const rates = fidelityRates(report);
     log(`graph ${graph}: ${report.agreed}/${report.total} agreed with the released answers`);
     log(`  executed ${report.executed}/${report.total} (${(rates.cover * 100).toFixed(1)}%)`
@@ -159,9 +208,11 @@ export async function main(argv: readonly string[], log: (line: string) => void 
     for (const [reason, count] of [...reasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)) {
       log(`  ${String(count).padStart(4)}  ${reason}`);
     }
-    return report.total === report.agreed ? 0 : 1;
+    if (target === undefined) return report.total === report.agreed ? 0 : 1;
+    log(`  agreement ${(rates.agreement * 100).toFixed(1)}% against a floor of ${(target * 100).toFixed(1)}%`);
+    return rates.agreement >= target ? 0 : 1;
   } finally {
-    await engine.close();
+    await close();
   }
 }
 

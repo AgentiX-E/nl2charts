@@ -107,6 +107,17 @@ export interface RealCaseDetail {
    * read a minority attempt instead.
    */
   readonly query?: string;
+  /**
+   * The statement the first pass produced — what the product would answer with — on every question.
+   *
+   * `query` above is the statement the *verdict* is about, so it exists only where there is a
+   * verdict to explain. This field exists because one column cannot be computed from verdicts at
+   * all: PSJS asks which subgraph the statement fetched, and a question that passed used to leave
+   * only a count. Recording the first pass rather than the majority's keeps the two meanings apart
+   * — the product runs once, and sampling is an evaluation device — and it is written for a pass as
+   * well as a failure, which is the whole point.
+   */
+  readonly statement?: string;
   readonly errorCode?: string;
   readonly error?: string;
   readonly answerRows: number;
@@ -160,7 +171,7 @@ const DEFAULT_ARM: GraphBenchArm = 'llm-link';
  * probe, and a second spelling of that mapping is how the two would disagree about which column is
  * which.
  */
-function asRunResult(
+export function asRunResult(
   rows: readonly { readonly columns: readonly string[]; readonly cells: readonly unknown[] }[],
 ): { columns: string[]; rows: Record<string, unknown>[] } {
   const first = rows[0];
@@ -298,6 +309,9 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
   // because a question that passed has no detail to hang them on, and its reach is exactly what a
   // paired reading needs to know.
   const fired = new Map<string, string[]>();
+  // The statement of the *first* pass, which is what the product would have answered with. Kept for
+  // every question, not only the ones that failed: a pass is a count, and a count has no subgraph.
+  const firstStatement = new Map<string, string>();
   const exPerSample: number[] = [];
   // Questions whose answer never reached the provider. Not failures — absences — and the difference
   // is the whole reason the guard below exists.
@@ -316,6 +330,7 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
         promptTokens += outcome.usage.promptTokens ?? 0;
         completionTokens += outcome.usage.completionTokens ?? 0;
       }
+      if (sample === 1 && outcome.statement !== undefined) firstStatement.set(bench.qid, outcome.statement);
       if (outcome.detail.rewrites !== undefined) {
         const seen = fired.get(bench.qid) ?? [];
         for (const name of outcome.detail.rewrites) if (!seen.includes(name)) seen.push(name);
@@ -348,10 +363,14 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     const counted = passes.get(bench.qid) ?? 0;
     const mechanisms = fired.get(bench.qid);
     const firedNames = mechanisms === undefined ? {} : { rewrites: mechanisms };
+    const statement = firstStatement.get(bench.qid);
+    const firstPass = statement === undefined ? {} : { statement };
     if (failure === undefined) {
-      return { qid: bench.qid, passes: counted, outcome: 'passed', answerRows: bench.answer.length, ...firedNames };
+      return {
+        qid: bench.qid, passes: counted, outcome: 'passed', answerRows: bench.answer.length, ...firedNames, ...firstPass,
+      };
     }
-    if (counted < majority) return { ...failure, passes: counted };
+    if (counted < majority) return { ...failure, passes: counted, ...firstPass };
     // A question that passed by majority still has one failing sample on record. Its statement is
     // not this question's answer, and the answer's statement was never stored, so the failure is
     // filed under a name that says what it is rather than dropped: it is the only evidence left of
@@ -363,6 +382,7 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
       outcome: 'passed',
       answerRows: failure.answerRows,
       ...firedNames,
+      ...firstPass,
       firstFailure: { query, predictedRows, errorCode, error, rewrites: failure.rewrites },
     };
   };
@@ -388,6 +408,8 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
 
 interface Once {
   readonly detail: RealCaseDetail;
+  /** The statement this pass asked the store for, absent when the pipeline refused before writing one. */
+  readonly statement?: string;
   readonly usage?: { readonly promptTokens?: number; readonly completionTokens?: number };
 }
 
@@ -409,6 +431,7 @@ async function once(
         errorCode: answer.errorCode,
         answerRows: bench.answer.length,
       },
+      ...(answer.query === undefined ? {} : { statement: answer.query }),
       ...(usage === undefined ? {} : { usage }),
     };
   }
@@ -429,6 +452,7 @@ async function once(
         error: (error as Error).message,
         answerRows: bench.answer.length,
       },
+      statement: answer.query,
       ...(usage === undefined ? {} : { usage }),
     };
   }
@@ -444,6 +468,7 @@ async function once(
       answerRows: bench.answer.length,
       predictedRows: cells.length,
     },
+    statement: answer.query,
     ...(usage === undefined ? {} : { usage }),
   };
 }

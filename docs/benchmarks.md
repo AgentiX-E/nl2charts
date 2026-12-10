@@ -24351,3 +24351,34 @@ list family** — the same seven `llm-list` turns at 217 and again at 215. The s
 family, which is the price every statement-adjacent change has paid since round 318. Against
 `llm-list`'s 215 the same rewrite reads +1 / −9 (p = 0.022): the eight points between 207 and 215 belong
 to the grouping key.
+
+### The third column, before it has a number (round 321)
+
+The board's row has three columns in the paper — EX, PSJS, executable — and this repository could
+only fill the first. `eval/graph/psjs.ts` now ports PSJS, and the dispatch job computes it in the same
+run that produced the reading, at zero model calls.
+
+What is measured today is the rewriter's coverage of the corpus, not the model's subgraph accuracy:
+
+| check | nba, released corpus | note |
+|---|---:|---|
+| gold queries whose provenance rewrite runs | **269 / 270 (99.6%)** | one refusal: `date_of_death` typed `STRING` in our fixture |
+| subgraph size, min / median / max nodes | 1 / 8 / 4,148 | the tail is a `MATCH` over all 4,148 entities |
+
+An end-to-end run over the `rules` arm (no provider needed, in-process engine) recorded a statement
+for 174 of 270 questions and scored PSJS 0.0985 over them. That number is a wiring proof and not a
+result — the rules arm answers 0 of 270 on this graph — but it is the first time this repository has
+produced the column from an artifact rather than from a plan.
+
+**The provider was still down.** A one-pass `nba` probe on `2904e633` came back with all 270 questions
+carrying `NL2C_E_LLM_UNAVAILABLE`, and the guard added in round 320 failed the job and uploaded
+nothing:
+
+```
+270 of 270 questions on nba came back NL2C_E_LLM_UNAVAILABLE (first: 2d5f1e6f-…):
+the provider did not answer, so this is not a reading — a run that reached no model must fail, not score zero
+```
+
+Round 320 recorded that same outage as a 0.00% reading. This one cost nothing and produced no artifact,
+which is the difference the guard was built for. No model arm was dispatched after it: the next
+reading waits for a probe that reaches the model.
