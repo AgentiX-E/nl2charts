@@ -25053,3 +25053,50 @@ The two batches together are one finding: the endpoint degraded across the first
 0.82 on three concurrent jobs) and stopped answering by the second. Every remaining wide-evidence
 reading — geography and company at 600,000 — is blocked on the provider, not on the code, and the
 ledger keeps no reading for them rather than a zero.
+
+### The width, measured on a graph whose columns were already whole (round 328)
+
+Round 327 ended with a hypothesis and a blocked dispatch: `politics` gave the fit nothing once its
+columns were read whole (9 won, 9 lost, p = 1.0), so the fit looked like a patch for thin evidence,
+and `geography` — where the fit's largest gain lives (+20 questions at the narrow width) — was going
+to decide it. The dispatch ran in round 328 (`48658989034`, arm `llm-link-exemplar-mask-resolve`,
+three samples, `valueLimit: 600000`, probe passed, Measure 15.3 minutes):
+
+| geography | EX | passes | capped columns | spend (list) |
+|---|---:|---:|---|---:|
+| 5,000 values | 79.78% | 292/366 | — | ¥2.5145 |
+| 600,000 values | 79.23% | 290/366 | **none** | ¥2.5091 |
+
+Paired per question: **21 won, 23 lost, p = 0.88**. The width changed nothing on this graph — and the
+reason is in the third column: at 600,000 **no column was capped**, which means the 5,000 reading had
+already read every column it asked about to the end.
+
+That falsifies the hypothesis in its general form. The two levers are **orthogonal and graph-specific**:
+
+| graph | fit, at the narrow width | width, with the fit on | what the graph is |
+|---|---:|---:|---|
+| `politics` | 0 (9–9, p = 1.0) | +6 (10–2, p = 0.039, 15 capped → 0) | literals are in the store; the index was not |
+| `geography` | +20 | 0 (21–23, p = 0.88, 0 capped → 0) | literals are spelled differently; the index was whole |
+
+So "the fit is a thin-evidence patch" was too strong, and so was "the fit is worth +20 everywhere". A
+reading of this arm is a reading at **one width on one graph**, which is why `valueLimit` and
+`cappedColumns` are fields in the artifact: without them the two rows above look like a 0.55pp
+regression rather than two readings of the same configuration.
+
+### What the cache actually paid (round 328)
+
+The wide reading is the first one that records the endpoint's own hit count, and on a three-sample arm
+it is most of the prompt column:
+
+| geography @600,000 | tokens | rate (¥/M) | cost |
+|---|---:|---:|---:|
+| prompt, served from cache | 729,177 (78.0%) | 0.04 | ¥0.029 |
+| prompt, billed at the miss rate | 205,823 | 2 | ¥0.412 |
+| completion | 79,891 | 8 | ¥0.639 |
+| **real bill** | | | **¥1.080** |
+| list price (`spend.yuan`) | | | ¥2.509 |
+
+So the column every earlier reading is quoted in is **2.3× the invoice** on a three-sample arm, and the
+gap is not a discount that might be withdrawn — it is the same prefix sent three times. The board keeps
+quoting the list price, because thirty rounds of readings are comparable on that base; the per-question
+figure a buyer should use at three samples is **¥0.00295**, not ¥0.00686.

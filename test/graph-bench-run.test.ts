@@ -23,7 +23,9 @@ import {
   main,
   medianSample,
   parseArmArgs,
+  armMasksExamples,
   armOptionsOf,
+  armUsesExemplars,
   providerOf,
   runArm,
   sampleArm,
@@ -343,6 +345,21 @@ describe('the prompt-option arms', () => {
     }
   });
 
+  it('prices the empty-result turn on the arm the product ships, not on the arm before it', () => {
+    // The shipped recipe's `emptyRetry` is `'off'` because the pool reading that earned the default
+    // ran without the turn, while the library's default is `'diagnosed'`. That divergence is only
+    // closable by an arm that is the shipped arm plus exactly this one turn: `llm-retry` prices the
+    // turn against `llm-link`, which is four rewrites behind the arm the product runs, and a
+    // difference measured against a weaker arm would be attributed to the turn.
+    const shipped = armOptionsOf('llm-link-exemplar-mask-resolve');
+    expect(armOptionsOf('llm-link-exemplar-mask-resolve-retry')).toEqual({ ...shipped, emptyRetry: 'diagnosed' });
+    // And the prompt coordinates are the shipped arm's: the same three masked examples, from the
+    // same cross-schema block. An arm that got the turn but not the mask would be a different
+    // prompt under a name that says it is the same one plus a turn.
+    expect(armUsesExemplars('llm-link-exemplar-mask-resolve-retry')).toBe(true);
+    expect(armMasksExamples('llm-link-exemplar-mask-resolve-retry')).toBe(true);
+  });
+
   it('answers for every arm in the table, so no arm is defined by falling through', () => {
     // The matrix above pins the arms a reading is about. This one is total: every arm the runner
     // parses has a row here, so adding an arm to the union without deciding its six levers fails
@@ -370,6 +387,8 @@ describe('the prompt-option arms', () => {
       // rewrite has to be priced against the arm the product actually ships. `llm-list` cannot do
       // that — it is `llm-node` plus the rewrite, and its +9 includes the +2.
       'llm-link-list': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: false, listColumns: true, listTypes: false, emptyRetry: 'off', resolveValues: false },
+      'llm-link-exemplar-mask-resolve': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'off', resolveValues: true },
+      'llm-link-exemplar-mask-resolve-retry': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'diagnosed', resolveValues: true },
     };
     for (const [arm, expected] of Object.entries(table)) {
       expect(armOptionsOf(arm as Parameters<typeof armOptionsOf>[0]), arm).toEqual(expected);

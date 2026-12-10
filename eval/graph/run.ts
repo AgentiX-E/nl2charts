@@ -109,6 +109,7 @@ export type GraphBenchArm =
   | 'llm-link-exemplar'
   | 'llm-link-exemplar-mask'
   | 'llm-link-exemplar-mask-resolve'
+  | 'llm-link-exemplar-mask-resolve-retry'
   | 'llm-retry'
   | 'llm-retry-blind';
 
@@ -386,6 +387,7 @@ export function armOptionsOf(arm: GraphBenchArm): {
     arm === 'llm-link-exemplar' ||
     arm === 'llm-link-exemplar-mask' ||
     arm === 'llm-link-exemplar-mask-resolve' ||
+    arm === 'llm-link-exemplar-mask-resolve-retry' ||
     arm === 'llm-retry' ||
     arm === 'llm-retry-blind';
   // The two list arms are `llm-node` plus one thing each: a rewrite of the statement (`llm-list`) or
@@ -423,18 +425,21 @@ export function armOptionsOf(arm: GraphBenchArm): {
     // undefined would run the turn and be one measurement under two names — the exact failure the
     // explicit `strategy` above exists to prevent.
     emptyRetry:
-      arm === 'llm-retry' ? ('diagnosed' as const) : arm === 'llm-retry-blind' ? ('blind' as const) : ('off' as const),
+      arm === 'llm-retry' || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY
+        ? ('diagnosed' as const)
+        : arm === 'llm-retry-blind' ? ('blind' as const) : ('off' as const),
     // `llm-link-exemplar-mask-resolve` is the promoted arm plus the fit, and nothing else. The fit
     // is the only rewrite that can change which entity a name refers to, so it is measured alone
     // rather than folded into `linkValues` where its effect would be indistinguishable from a
     // relink or a respelling.
-    resolveValues: arm === 'llm-link-exemplar-mask-resolve',
+    resolveValues: arm === MASKED_EXEMPLAR_ARM_RESOLVE || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY,
   };
 }
 
 /** Whether the arm shows retrieved examples. One arm, so the lever is one change on `llm-link`. */
 export function armUsesExemplars(arm: GraphBenchArm): boolean {
-  return arm === 'llm-link-exemplar' || arm === 'llm-link-exemplar-mask' || arm === MASKED_EXEMPLAR_ARM_RESOLVE;
+  return arm === 'llm-link-exemplar' || arm === 'llm-link-exemplar-mask' || arm === MASKED_EXEMPLAR_ARM_RESOLVE
+    || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY;
 }
 
 /**
@@ -448,6 +453,18 @@ export function armUsesExemplars(arm: GraphBenchArm): boolean {
 export const MASKED_EXEMPLAR_ARM_RESOLVE = 'llm-link-exemplar-mask-resolve';
 
 /**
+ * The shipped arm plus the empty-result turn — the one reading that can move `emptyRetry` into the
+ * recipe.
+ *
+ * The recipe states `'off'` because the pool reading that earned the default ran without the turn,
+ * while the library's default is `'diagnosed'`. `llm-retry` prices the turn against `llm-link`, four
+ * rewrites behind the arm the product runs, so its delta is the turn *plus* four mechanisms' worth of
+ * interaction. This arm is `llm-link-exemplar-mask-resolve` and one turn, which is the only
+ * construction under which a difference is the turn's.
+ */
+export const MASKED_EXEMPLAR_ARM_RESOLVE_RETRY = 'llm-link-exemplar-mask-resolve-retry';
+
+/**
  * Whether an arm shows examples whose names were rewritten, so they may cross a schema boundary.
  *
  * Stated once because two places ask: the runner that decides whether to mask the retrieved block,
@@ -456,7 +473,7 @@ export const MASKED_EXEMPLAR_ARM_RESOLVE = 'llm-link-exemplar-mask-resolve';
  * examples would come from another database under a name that says they were renamed.
  */
 export function armMasksExamples(arm: GraphBenchArm): boolean {
-  return arm === 'llm-link-exemplar-mask' || arm === MASKED_EXEMPLAR_ARM_RESOLVE;
+  return arm === 'llm-link-exemplar-mask' || arm === MASKED_EXEMPLAR_ARM_RESOLVE || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY;
 }
 
 /** The endpoint every model arm calls unless the environment names another. */

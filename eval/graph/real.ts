@@ -79,6 +79,7 @@ export const REAL_ARMS: readonly GraphBenchArm[] = [
   'llm-link-exemplar',
   'llm-link-exemplar-mask',
   'llm-link-exemplar-mask-resolve',
+  'llm-link-exemplar-mask-resolve-retry',
 ];
 
 /** What the runner needs from a store: statements in, rows out. */

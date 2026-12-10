@@ -1210,5 +1210,11 @@
       "why": "Replaced by a three-column reading of the same arm at f2816110 (run 48571357844). This entry was taken at 6c1dd659 with the headline alone, so `promote.ts` reported that `llm-list` had earned the default on a reading it could not compare — the gate's point was the missing columns, not the rate. The rate is identical (1,677 of 2,348) across the two draws, which is why the replacement is a coordinate rather than a different result."
     }
   ],
-  "declared": []
+  "declared": [
+    {
+      "arm": "llm-link-exemplar-mask-resolve-retry",
+      "why": "The shipped arm plus the empty-result turn, and the only construction under which a difference is the turn's: `llm-retry` prices the turn against `llm-link`, four rewrites behind the arm the product runs. Dispatched in round 328 at three samples over the seven released graphs; this entry is deleted in the round its pool reading lands, and the recipe's `emptyRetry` moves with that reading rather than with this promise.",
+      "price": "¥18 (seven shards, three samples, 2,348 questions)"
+    }
+  ]
 }
