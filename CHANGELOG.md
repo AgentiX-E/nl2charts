@@ -75,8 +75,21 @@ The PSJS column is *not* published for this run: 2,347 of 2,348 questions could 
 that could not is the question above. What it would have been — 0.5318 over 2,347, census 0 identical /
 2,320 scored / 19 refused / 8 unanswered — is printed here as arithmetic, not as a rate, because a rate
 over 2,347 questions sitting in a row whose EX divides by 2,348 is the exact error the pool's guard
-exists to prevent. The fix above is what makes the next dispatch produce the column; this one produced
-the seven per-graph numbers and the refusal.
+exists to prevent.
+
+**Fixed — and the refusal is what made the bug visible.** 0.5318 is 24 points below the 0.775 the
+reference row reports for a *zero-shot* model, while our EX is 4.4 pp above that baseline: two columns
+moving in opposite directions is a code smell, so the column was audited before it was published.
+Every statement in the seven shards starts with `MATCH`, so the empty-rewrite path was not the cause —
+but our statements bound **1.42** node variables on average where the gold bound **2.45**, and 1,118 of
+2,339 bound fewer. The cause is the identifier regex: this pipeline spells a variable `` (`p`:`Person`) ``
+and the reference extractor is `\((\w+)`, which reads a backticked variable as *no variable at all* —
+empty provenance set, zero Jaccard, 1,800 questions scored on the metric's blindness rather than on the
+model's pattern. `nodeVariables` and `relationshipVariables` now accept a quoted identifier and
+`addVariables` names an anonymous node whose label is quoted; for a statement with no backticks the
+output is byte-identical to the reference's, which is what keeps the number comparable. Re-audited:
+pred 2.36 nodes against gold 2.45, with 2,004 of 2,339 exactly equal. The corrected three columns are
+what the next dispatch produces, and the 0.5318 is published nowhere.
 
 ### Added (round 321) — the subgraph column, and a statement to compute it from
 

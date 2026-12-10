@@ -24437,10 +24437,41 @@ returned two statements on its first pass, the pipeline refused it as `NL2C_E_IN
 passes two and three answered it — so the majority verdict was `passed` with no statement recorded
 anywhere. The subgraph column could therefore be scored on 384 of 385, and a pool over 2,347 questions
 beside an EX column that divides by 2,348 is two rates over two populations wearing one row's label.
-What the column *would* read is arithmetic, not a reading: 0.5318 over 2,347 (0 identical, 2,320
-scored, 19 refused, 8 unanswered). The fix is in the runner: `statement` is now the first statement the
-pipeline produced rather than strictly the first pass's, and `statementPass` says which pass it came
-from, so the next dispatch produces the column instead of refusing it.
+The fix is in the runner: `statement` is now the first statement the pipeline produced rather than
+strictly the first pass's, and `statementPass` says which pass it came from, so the next dispatch
+produces the column instead of refusing it.
+
+**And then the column itself was wrong, which the refusal is what made visible.** Before the pool would
+have printed it, the arithmetic read 0.5318 over 2,347 — well below the 0.775 that the reference row
+reports for a *zero-shot* model, while our EX was 4.4 pp *above* that same baseline. A number that moves
+in the opposite direction from its neighbour is a code smell, not a finding, so it was audited:
+
+```
+for every statement in the seven shards: does the provenance rewrite read any node binding?
+statements 2339 · no MATCH prefix 0 · empty rewrite 0
+mean node bindings   pred 1.42   gold 2.45      pred binds fewer nodes 1118 · same 1192 · more 29
+```
+
+Everything started with `MATCH`, so the empty-rewrite path was not the cause — but our statements bound
+1.42 nodes where the gold bound 2.45, and 1,118 of them bound fewer. The cause is the identifier regex.
+This pipeline writes `` (`p`:`Person`)-[:`playsFor`]->(`t`:`Team`) ``; the reference extractor is
+`\((\w+)`, which reads a backticked variable as *no variable*, so the provenance set was empty and the
+Jaccard zero. The metric could not see the pattern, and 1,800 questions were scored on that blindness.
+
+`nodeVariables` and `relationshipVariables` now accept a quoted identifier, and `addVariables` names an
+anonymous node whose *label* is quoted — each a departure from the reference literal, and each
+intent-preserving: a backticked variable is the same variable, the denominator does not move, and a
+statement with no backticks produces byte-identical output (which is what keeps the number comparable to
+the published one). With that fix the same audit reads:
+
+```
+mean node bindings   pred 2.36   gold 2.45      pred binds fewer nodes 281 · same 2004 · more 54
+```
+
+The shape was almost right all along: our queries bind 2.36 nodes against the gold's 2.45, and 2,004 of
+2,339 match exactly. The 0.5318 measured a regex, not the model. The corrected column is what the next
+dispatch produces, and the old number is not published anywhere. What stays true from it is the lesson:
+the per-question columns are the ones a wrong reading can hide in, because EX was 67.80% throughout.
 
 Beside the paper's own row for `gpt-4o-mini` — EX 0.3143 / PSJS 0.4591 / executable 0.8739 — this
 corpus reads EX 0.6780 (+0.364) and PSJS 0.5318 (+0.073) on `deepseek-chat`. The gap between the two

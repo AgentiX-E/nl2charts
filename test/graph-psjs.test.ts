@@ -472,3 +472,48 @@ describe('main — the CLI', () => {
     expect(lines[1]).toContain('carry no statement');
   });
 });
+
+/**
+ * Backticked identifiers, which cost this repository a wrong number before they were recognised.
+ *
+ * The reference implementation's variable extractor is `\((\w+)`, and this pipeline writes
+ * `` (`p`:`Person`) `` — so every node a backticked pattern binds was read as *no node at all*, its
+ * provenance set was the empty set, and the Jaccard was zero. Two thirds of one graph's questions
+ * scored zero for a reason that had nothing to do with the model: the metric could not see the
+ * variables. The fix is intent-preserving — a backticked variable is the same variable — and the
+ * tests below pin both halves of that claim: the quoted spelling is collected, and the unquoted
+ * spelling is still collected exactly as before, so a corpus written without backticks keeps the
+ * number it had.
+ */
+describe('nodeVariables and relationshipVariables — quoted identifiers', () => {
+  it('collects a node variable written with backticks, keeping its spelling', () => {
+    expect(nodeVariables('MATCH (`p`:`Person`)-[:`playsFor`]->(`t`:`Team`)')).toEqual(['`p`', '`t`']);
+    expect(relationshipVariables('MATCH (`p`:`Person`)-[`r`:`playsFor`]->(`t`:`Team`)')).toEqual(['`r`']);
+  });
+
+  it('gives a quoted statement and its unquoted twin the same bindings', () => {
+    const plain = nodeVariables('MATCH (p:Person)-[:playsFor]->(t:Team)');
+    const quoted = nodeVariables('MATCH (`p`:`Person`)-[:`playsFor`]->(`t`:`Team`)').map((name) => name.replace(/`/g, ''));
+    expect(quoted).toEqual(plain);
+  });
+
+  it('names an anonymous node whose label is quoted, so it is collected', () => {
+    // Without this, `` (`:`Person` {`name`: 'Russia'}) `` binds nothing and the anchor the question
+    // is about leaves the subgraph.
+    const named = addVariables('MATCH (:`Person` {`name`: \'Russia\'})-[`r`:`foundedBy`]-()');
+    expect(named).toBe('MATCH (ntmp0:`Person` {`name`: \'Russia\'})-[`r`:`foundedBy`]-()'.replace('foundedBy', 'foundedBy'));
+    expect(nodeVariables(named)).toEqual(['ntmp0']);
+  });
+
+  it('does not read a quoted property name as a node binding', () => {
+    // The property block is masked before the pattern is read, and a quoted key is the case where a
+    // naive `(\w+)` would otherwise find `name` inside `{`name`: 'Russia'}`.
+    expect(nodeVariables('MATCH (p:Person {`name`: \'Russia\'})')).toEqual(['p']);
+  });
+
+  it('collects one binding when a pattern spells the same variable both ways', () => {
+    // One variable, two spellings, one binding — and the spelling kept is the first one seen, because
+    // that is the one the rest of the pattern was written against.
+    expect(nodeVariables('MATCH (p:Person)-[:x]->(`p`:Person)')).toEqual(['p']);
+  });
+});

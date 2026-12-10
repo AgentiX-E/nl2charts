@@ -100,7 +100,9 @@ export function extractMatchCypher(cypher: string): string | undefined {
  *
  * Only anonymous ones: `(p:Player)` already has a name and giving it another would collect a
  * variable the pattern does not bind. The counters run across clauses so two clauses cannot collide,
- * and the node regex requires `(:` so a named node's property block is left byte-identical.
+ * and the node regex requires `(:` so a named node's property block is left byte-identical. A label
+ * may be backtick-quoted, which is how this pipeline spells one when it cannot be sure the name is
+ * not a reserved word; refusing to name such a node would drop it from the subgraph.
  */
 export function addVariables(matchCypher: string): string {
   let nodes = 0;
@@ -109,32 +111,60 @@ export function addVariables(matchCypher: string): string {
     if (!clause.startsWith('MATCH') && !clause.startsWith('OPTIONAL MATCH')) return clause;
     const withRelationships = clause.replace(/(\[)(:.*?)(\])/g, (_all, open: string, body: string, close: string) =>
       `${open}rtmp${relationships++}${body}${close}`);
-    return withRelationships.replace(/(\(:)([A-Za-z]+)(\s*\{.*?\})?\)/g,
+    return withRelationships.replace(/(\(:)(`[^`]+`|[A-Za-z_]\w*)(\s*\{.*?\})?\)/g,
       (_all, _open: string, label: string, properties: string | undefined) =>
         `(ntmp${nodes++}:${label}${properties ?? ''})`);
   });
   return clauses.join(' ');
 }
 
-/** The node variables a MATCH clause binds, sorted and deduplicated, property blocks masked out. */
-export function nodeVariables(matchCypher: string): string[] {
-  const masked = matchCypher.replace(/\{[^}]*\}/g, '{dummy}');
-  const found: string[] = [];
-  for (const clause of splitIntoClauses(masked)) {
-    if (!clause.startsWith('MATCH') && !clause.startsWith('OPTIONAL MATCH')) continue;
-    for (const match of clause.matchAll(/\((\w+)(?::[^)]*|\))/g)) if (match[1] !== undefined) found.push(match[1]);
-  }
-  return [...new Set(found)].sort();
+/** An identifier, bare or backtick-quoted. Neo4j accepts either for the same variable. */
+const IDENTIFIER = '(?:`[^`]+`|[A-Za-z_]\\w*)';
+
+/** The bare name of an identifier: the backticks stripped, everything else untouched. */
+function unquote(identifier: string): string {
+  return identifier.replace(/^`|`$/g, '');
 }
 
-/** The relationship variables a MATCH clause binds, sorted and deduplicated. */
+/**
+ * The node variables a MATCH clause binds, sorted and deduplicated, property blocks masked out.
+ *
+ * Backtick-quoted identifiers are recognised, and this is a deliberate departure from the reference
+ * implementation's `\((\w+)`, which reads `` (`p`:`Person`) `` as binding nothing. The departure is
+ * intent-preserving rather than tidy: the metric asks *which nodes the pattern fetches*, and a
+ * variable spelled with backticks is the same variable. It does not change the denominator, and for
+ * a statement with no backticks the output is byte-identical to the reference's — which is what the
+ * comparability of the number rests on.
+ *
+ * The *spelling* is kept, not the bare name, because it is what the provenance query has to say:
+ * `elementId(p)` and ``elementId(`p`)`` are the same variable to Neo4j, but only the second survives
+ * a variable whose name is a reserved word. Deduplication is on the bare name, so one pattern that
+ * spells a variable both ways is still one binding.
+ */
+export function nodeVariables(matchCypher: string): string[] {
+  const masked = matchCypher.replace(/\{[^}]*\}/g, '{dummy}');
+  const found = new Map<string, string>();
+  for (const clause of splitIntoClauses(masked)) {
+    if (!clause.startsWith('MATCH') && !clause.startsWith('OPTIONAL MATCH')) continue;
+    for (const match of clause.matchAll(new RegExp(`\\((${IDENTIFIER})(?::[^)]*|\\))`, 'g'))) {
+      const spelling = match[1];
+      if (spelling !== undefined && !found.has(unquote(spelling))) found.set(unquote(spelling), spelling);
+    }
+  }
+  return [...found.keys()].sort().map((name) => found.get(name) as string);
+}
+
+/** The relationship variables a MATCH clause binds, sorted and deduplicated. See `nodeVariables`. */
 export function relationshipVariables(matchCypher: string): string[] {
-  const found: string[] = [];
+  const found = new Map<string, string>();
   for (const clause of splitIntoClauses(matchCypher)) {
     if (!clause.startsWith('MATCH') && !clause.startsWith('OPTIONAL MATCH')) continue;
-    for (const match of clause.matchAll(/-\[(\w+)(?::|\])/g)) if (match[1] !== undefined) found.push(match[1]);
+    for (const match of clause.matchAll(new RegExp(`-\\[(${IDENTIFIER})(?::|\\])`, 'g'))) {
+      const spelling = match[1];
+      if (spelling !== undefined && !found.has(unquote(spelling))) found.set(unquote(spelling), spelling);
+    }
   }
-  return [...new Set(found)].sort();
+  return [...found.keys()].sort().map((name) => found.get(name) as string);
 }
 
 /**
