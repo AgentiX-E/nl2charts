@@ -7,7 +7,7 @@
     "lines": 99.63,
     "statements": 99.63,
     "functions": 100,
-    "branches": 98.46
+    "branches": 98.47
   },
   "files": {
     "eval/ablate.ts": {
@@ -38,7 +38,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 99.31
+      "branches": 99.34
     },
     "eval/bill.ts": {
       "lines": 100,
@@ -736,6 +736,12 @@
       "functions": 100,
       "branches": 97.75
     },
+    "eval/graph/executable.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/fidelity.ts": {
       "lines": 100,
       "statements": 100,
@@ -827,6 +833,12 @@
       "branches": 100
     },
     "eval/graph/sparql-fixture.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/graph/store.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,

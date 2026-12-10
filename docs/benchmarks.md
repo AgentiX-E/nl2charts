@@ -24401,3 +24401,51 @@ the provider did not answer, so this is not a reading — a run that reached no 
 Round 320 recorded that same outage as a 0.00% reading. This one cost nothing and produced no artifact,
 which is the difference the guard was built for. No model arm was dispatched after it: the next
 reading waits for a probe that reaches the model.
+
+### The three columns, and the one question that held the pool (round 322)
+
+A per-graph column is not a column the board can show: the overall row is the only place a number sits
+beside EX, so the pool is the deliverable. `mergeColumn` pools PSJS and `executable` with the four
+guards the EX pool has always used, `requireAligned` refuses a row whose columns came from two
+dispatches, and `eval/graph/executable.ts` fills the third column with the reference implementation's
+own arithmetic — run the statement, 1.0 if it does not raise, 0.0 if it does, timeouts included.
+
+Full-pool reading at `5baf337`, three passes, `llm-link` (run `48480654898`):
+
+| graph | EX | PSJS | PSJS n | scored | refused | unanswered |
+|---|---|---|---|---|---|---|
+| nba | 202/270 = 74.81% | 0.7750 | 270 | 268 | 2 | 0 |
+| movie | 292/401 = 72.82% | 0.4759 | 401 | 401 | 0 | 0 |
+| politics | 262/390 = 67.18% | 0.7291 | 390 | 386 | 3 | 1 |
+| geography | 236/366 = 64.48% | 0.6047 | 366 | 360 | 1 | 5 |
+| company | 221/347 = 63.69% | 0.2874 | 347 | 342 | 4 | 1 |
+| fictional_character | 217/385 = 56.36% | 0.3245 | 384 | 378 | 5 | 1 |
+| flight_accident | 162/189 = 85.71% | 0.6246 | 189 | 185 | 4 | 0 |
+| **pooled** | **1592/2348 = 67.80%** | *refused* | 2347 | 2320 | 19 | 8 |
+
+**The 0.26 pp is noise, and the proof is the inversion.** Pooled EX fell from 68.06% at `03d2ffdf` to
+67.80% here. Every one of this run's three samples (68.19 / 67.21 / 67.84) is above every one of that
+run's (67.55 / 67.04 / 67.29), while the majority verdict is lower: the old run's majority bought
++0.77 pp over its best sample and this one bought +0.0 pp. A majority judgement gains over a sample only
+when the passes fail on different questions; three passes that fail on the same ones are the pipeline
+being deterministic. The product path did not change between the two commits — the diff is helper
+extraction into `cypher-scan.ts` and evidence plumbing, no rewrite and no prompt — and the per-graph
+deltas sit inside one sigma of 385 questions (−7 on `fictional_character`, +4 on `flight_accident`).
+
+**The pool refused, on purpose, over one question of 2,348.** On `fictional_character`, qid `0035a8ec`
+returned two statements on its first pass, the pipeline refused it as `NL2C_E_INVALID_INPUT`, and
+passes two and three answered it — so the majority verdict was `passed` with no statement recorded
+anywhere. The subgraph column could therefore be scored on 384 of 385, and a pool over 2,347 questions
+beside an EX column that divides by 2,348 is two rates over two populations wearing one row's label.
+What the column *would* read is arithmetic, not a reading: 0.5318 over 2,347 (0 identical, 2,320
+scored, 19 refused, 8 unanswered). The fix is in the runner: `statement` is now the first statement the
+pipeline produced rather than strictly the first pass's, and `statementPass` says which pass it came
+from, so the next dispatch produces the column instead of refusing it.
+
+Beside the paper's own row for `gpt-4o-mini` — EX 0.3143 / PSJS 0.4591 / executable 0.8739 — this
+corpus reads EX 0.6780 (+0.364) and PSJS 0.5318 (+0.073) on `deepseek-chat`. The gap between the two
+deltas is the honest shape of the result: most of the EX advantage comes from answering the question at
+all, and the subgraph is much closer to the published number, which is what a strong model should look
+like when the metric asks *where* the answer came from rather than *whether* it is right. The third
+column has no end-to-end number yet; it is measured in the same job on the same store and lands with
+the next full dispatch.

@@ -105,3 +105,131 @@ describe('main — a reading that names no model', () => {
     expect(lines.join('\n')).toMatch(/model n\/a, arm n\/a/);
   });
 });
+
+/**
+ * The second column's wiring: the same directory of artifacts, a subdirectory of subgraph readings,
+ * and two numbers written from one dispatch. `--psjs` is optional so that an old artifact directory
+ * still merges, and a *missing reading inside it* is a refusal rather than a shorter pool.
+ */
+function psjsShard(dir: string, graph: string, scores: readonly number[], overrides: Record<string, unknown> = {}): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `psjs-${graph}.json`), JSON.stringify({
+    graph,
+    commit: 'abc1234',
+    arm: 'llm-link',
+    passes: 1,
+    rates: {},
+    missing: [],
+    samples: scores.map((score, index) => ({
+      qid: graph === 'nba' ? `nba-${index + 1}` : 'movie-1',
+      psjs: score,
+      outcome: score === 1 ? 'identical' : 'scored',
+    })),
+    ...overrides,
+  }));
+}
+
+describe('main — the subgraph column', () => {
+  it('pools the column beside EX and writes it to its own file', () => {
+    const { dir, shards, corpus, out } = fixture();
+    shard(shards, 'nba', 1, 2);
+    shard(shards, 'movie', 1, 1);
+    const psjs = join(dir, 'psjs');
+    psjsShard(psjs, 'nba', [1, 0.5]);
+    psjsShard(psjs, 'movie', [0]);
+    const lines: string[] = [];
+    const psjsOut = join(dir, 'psjs-pooled.json');
+    expect(main(
+      ['--shards', shards, '--corpus', corpus, '--graphs', 'nba,movie', '--out', out, '--psjs', psjs, '--psjs-out', psjsOut],
+      { log: (line) => lines.push(line) },
+    )).toBe(0);
+    const pooled = JSON.parse(readFileSync(psjsOut, 'utf8'));
+    expect(pooled.total).toBe(3);
+    expect(pooled.rate).toBeCloseTo(1.5 / 3, 10);
+    expect(pooled.census).toEqual({ identical: 1, scored: 2, exception: 0, absent: 0 });
+    expect(lines.join('\n')).toMatch(/PSJS\s+1\.5\/3/);
+  });
+
+  it('merges without the column when the caller did not name one', () => {
+    const { shards, corpus, out } = fixture();
+    shard(shards, 'nba', 1, 2);
+    shard(shards, 'movie', 1, 1);
+    const lines: string[] = [];
+    expect(main(['--shards', shards, '--corpus', corpus, '--graphs', 'nba,movie', '--out', out], { log: (line) => lines.push(line) })).toBe(0);
+    expect(lines.join('\n')).not.toMatch(/PSJS/);
+  });
+
+  it('refuses a column that is missing a graph, or read at another commit', () => {
+    const { dir, shards, corpus } = fixture();
+    shard(shards, 'nba', 1, 2);
+    shard(shards, 'movie', 1, 1);
+    const psjs = join(dir, 'psjs');
+    psjsShard(psjs, 'nba', [1, 0.5]);
+    expect(() => main(['--shards', shards, '--corpus', corpus, '--graphs', 'nba,movie', '--psjs', psjs])).toThrow(/movie/);
+    psjsShard(psjs, 'movie', [0], { commit: 'def5678' });
+    expect(() => main(['--shards', shards, '--corpus', corpus, '--graphs', 'nba,movie', '--psjs', psjs])).toThrow(/different commits/);
+  });
+
+  it('refuses a directory that is not there, rather than pooling nothing', () => {
+    const { dir, shards, corpus } = fixture();
+    shard(shards, 'nba', 1, 2);
+    shard(shards, 'movie', 1, 1);
+    expect(() => main(['--shards', shards, '--corpus', corpus, '--graphs', 'nba,movie', '--psjs', join(dir, 'absent')])).toThrow(/no psjs readings/);
+  });
+});
+
+/**
+ * The third column's wiring, and the reason it is not a copy of the second: `executable` is a share
+ * shown as a percentage, PSJS an index shown to four places, and both are refused by the same
+ * alignment check. A row that printed the two in one unit would be a row where `0.8739` and `87.39`
+ * look like different measurements of different things.
+ */
+function executableShard(dir: string, graph: string, values: readonly number[], overrides: Record<string, unknown> = {}): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `executable-${graph}.json`), JSON.stringify({
+    graph,
+    commit: 'abc1234',
+    arm: 'llm-link',
+    passes: 1,
+    rates: {},
+    missing: [],
+    samples: values.map((value, index) => ({
+      qid: graph === 'nba' ? `nba-${index + 1}` : 'movie-1',
+      executable: value,
+      outcome: value === 1 ? 'ran' : 'absent',
+    })),
+    ...overrides,
+  }));
+}
+
+describe('main — the executable column', () => {
+  it('pools it as a share, in its own units, and writes it', () => {
+    const { dir, shards, corpus, out } = fixture();
+    shard(shards, 'nba', 1, 2);
+    shard(shards, 'movie', 1, 1);
+    const column = join(dir, 'executable');
+    executableShard(column, 'nba', [1, 1]);
+    executableShard(column, 'movie', [0]);
+    const lines: string[] = [];
+    const columnOut = join(dir, 'executable-pooled.json');
+    expect(main(
+      ['--shards', shards, '--corpus', corpus, '--graphs', 'nba,movie', '--out', out, '--executable', column, '--executable-out', columnOut],
+      { log: (line) => lines.push(line) },
+    )).toBe(0);
+    const pooled = JSON.parse(readFileSync(columnOut, 'utf8'));
+    expect(pooled.metric).toBe('executable');
+    expect(pooled.rate).toBeCloseTo(2 / 3, 10);
+    expect(lines.join('\n')).toMatch(/EXECUTABLE\s+2\.0\/3\s+66\.67% executable/);
+  });
+
+  it('refuses a column read at another commit, the same way it refuses a subgraph one', () => {
+    const { dir, shards, corpus } = fixture();
+    shard(shards, 'nba', 1, 2);
+    shard(shards, 'movie', 1, 1);
+    const column = join(dir, 'executable');
+    executableShard(column, 'nba', [1, 1]);
+    executableShard(column, 'movie', [0], { commit: 'def5678' });
+    expect(() => main(['--shards', shards, '--corpus', corpus, '--graphs', 'nba,movie', '--executable', column]))
+      .toThrow(/different commits/);
+  });
+});

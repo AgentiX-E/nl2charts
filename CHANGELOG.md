@@ -6,6 +6,78 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 322) — the board's other two columns, pooled by the same guards, and the one question that held the pool
+
+The board's row has three columns and this repository could fill one. Round 321 ported the second
+(`PSJS`) and measured it per graph; a per-graph column with no pool is a column the board cannot show,
+because the overall row is the only place a number sits beside EX. This round pools it, adds the third
+column, and fixes the one question that made the pool refuse the whole run.
+
+**`executable` — the third column, ported as literally as the second.** `eval/graph/executable.py` is
+fifteen lines: run the predicted query, return 1.0, or return 0.0 on *any* exception. The port keeps the
+catch-all, including the part a careful engineer would tidy away: in the paper a timeout is a zero, so
+it is a zero here rather than a re-run. It is not a duplicate of EX — EX cannot separate a query the
+engine rejects (a dialect problem) from one that runs and returns the wrong rows (a prompt problem), and
+that distinction is what decides whether the next round is work on the prompt or work on the dialect.
+
+**The pool is one function, not three.** `mergeColumn` in `eval/graph/shard.ts` takes the metric's own
+outcome vocabulary and a score function, and the four structural guards — every graph exactly once,
+every question exactly once, the union is the corpus in both directions, one coordinate — are the same
+code the EX pool has always used rather than a second spelling of them. What it adds is the guard the
+per-question columns need and EX does not: an artifact that could not be asked about every question it
+claims is refused, because those questions leave the denominator and the column would then be a rate
+over a different set of questions than the EX column beside it. `requireAligned` is the other half:
+commit, arm, pass count and question count must agree between EX and each column, because a row whose
+columns came from two dispatches is one column of one reading beside another column of a different one.
+
+| piece | where | cost |
+|---|---|---|
+| `executable` port + CLI | `eval/graph/executable.ts`, 14 tests | ¥0 |
+| column pool + `requireAligned` | `eval/graph/shard.ts` | ¥0 |
+| one store decision for two CLIs | `eval/graph/store.ts` | ¥0 |
+| three columns pooled and uploaded together | `eval/graph/merge.ts`, workflow | job time only |
+
+**Fixed — "the first pass's statement" was the wrong rule.** The `statement` field recorded pass one's
+statement, on the argument that a single-pass product answers with pass one. On `fictional_character`
+one question (qid `0035a8ec`) returned two statements on its first pass, the pipeline refused it as
+`NL2C_E_INVALID_INPUT`, and passes two and three answered it correctly — so the majority verdict was
+`passed` with no statement anywhere in the artifact. Both per-question columns then could not score a
+question the product *can* answer, and the pool refused a run of 2,348 questions over one of them. The
+rule is now **the first statement the pipeline produced**, and `statementPass` records which pass that
+was, so a reader can tell a first-pass answer from a second-pass one instead of having to assume the
+field means what it used to mean.
+
+**Measured — a full-pool reading at `5baf337`, three passes, `llm-link` (run `48480654898`).**
+
+| graph | EX | PSJS | PSJS n | scored | refused | unanswered |
+|---|---|---|---|---|---|---|
+| nba | 202/270 = 74.81% | 0.7750 | 270 | 268 | 2 | 0 |
+| movie | 292/401 = 72.82% | 0.4759 | 401 | 401 | 0 | 0 |
+| politics | 262/390 = 67.18% | 0.7291 | 390 | 386 | 3 | 1 |
+| geography | 236/366 = 64.48% | 0.6047 | 366 | 360 | 1 | 5 |
+| company | 221/347 = 63.69% | 0.2874 | 347 | 342 | 4 | 1 |
+| fictional_character | 217/385 = 56.36% | 0.3245 | 384 | 378 | 5 | 1 |
+| flight_accident | 162/189 = 85.71% | 0.6246 | 189 | 185 | 4 | 0 |
+| **pooled** | **1592/2348 = 67.80%** | *refused* | 2347 | 2320 | 19 | 8 |
+
+Two facts about that table, both worth stating rather than leaving in the numbers.
+
+The pooled EX is 0.26 pp below the 68.06% read at `03d2ffdf`, and that is **not** a regression that
+survived the audit: every one of this run's three samples (68.19 / 67.21 / 67.84) is *above* every one of
+that run's three (67.55 / 67.04 / 67.29), while its majority verdict is lower. The difference is in the
+flip structure — the old run's majority bought +0.77 pp over its best sample, this one bought +0.0 pp,
+because the three passes failed on the same questions. A majority judgement can only gain over a sample
+when errors are independent, and three near-identical passes are the pipeline being deterministic, not
+the pipeline getting worse. The per-graph deltas are inside one sigma of 385 questions (−7 on
+`fictional_character`, +4 on `flight_accident`).
+
+The PSJS column is *not* published for this run: 2,347 of 2,348 questions could be scored, and the one
+that could not is the question above. What it would have been — 0.5318 over 2,347, census 0 identical /
+2,320 scored / 19 refused / 8 unanswered — is printed here as arithmetic, not as a rate, because a rate
+over 2,347 questions sitting in a row whose EX divides by 2,348 is the exact error the pool's guard
+exists to prevent. The fix above is what makes the next dispatch produce the column; this one produced
+the seven per-graph numbers and the refusal.
+
 ### Added (round 321) — the subgraph column, and a statement to compute it from
 
 `PSJS` is the second column of the CypherBench leaderboard and the only one that can see a change

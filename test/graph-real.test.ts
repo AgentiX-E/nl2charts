@@ -127,6 +127,7 @@ describe('runReal — scoring against the released answers', () => {
     const passed = reading.details.find((detail) => detail.qid === 'nba-1');
     expect(passed?.outcome).toBe('passed');
     expect(passed?.statement).toBe('MATCH (p:Player) RETURN p.name');
+    expect(passed?.statementPass).toBe(1);
     // The statement is the sample's, not a re-derivation: it is what the product would answer with.
     expect(passed?.query).toBeUndefined();
   });
@@ -159,6 +160,36 @@ describe('runReal — scoring against the released answers', () => {
     expect(first?.outcome).toBe('passed');
     expect(first?.statement).toBe('MATCH (p:Player) RETURN p.name');
     expect(first?.firstFailure?.query).toBe('MATCH (n) RETURN n');
+  });
+
+  it('records the first statement a question produced, when the first pass was refused', async () => {
+    // `fictional_character` answered one question this way: the first pass returned two statements,
+    // the pipeline refused it as `NL2C_E_INVALID_INPUT`, and passes two and three answered it. A
+    // strictly-first-pass rule left both measured columns unable to score a question the product
+    // can answer, so the pool refused the whole run over one question of 385. The rule is now "the
+    // first statement it produced", and `statementPass` keeps the difference visible rather than
+    // hiding it behind a field that says `statement` and means "usually the first pass".
+    const reading = await runReal({
+      graph: 'nba',
+      arm: 'llm',
+      samples: 3,
+      corpus: corpus(),
+      schema: schema(),
+      transport: transport([['T1']]),
+      provider: provider([
+        '{"query":"MATCH (a) RETURN a; MATCH (b) RETURN b","kind":"TABLE"}',
+        '{"query":"MATCH (p:Player) RETURN p.name","kind":"TABLE"}',
+        '{"query":"MATCH (p:Player) RETURN p.name","kind":"TABLE"}',
+        '{"query":"MATCH (a) RETURN a; MATCH (b) RETURN b","kind":"TABLE"}',
+        '{"query":"MATCH (p:Player) RETURN p.name","kind":"TABLE"}',
+        '{"query":"MATCH (p:Player) RETURN p.name","kind":"TABLE"}',
+      ]),
+    });
+    const detail = reading.details.find((item) => item.qid === 'nba-1');
+    expect(detail?.outcome).toBe('passed');
+    expect(detail?.statement).toBe('MATCH (p:Player) RETURN p.name');
+    expect(detail?.statementPass).toBe(2);
+    expect(detail?.firstFailure?.errorCode).toBe('NL2C_E_INVALID_INPUT');
   });
 
   it('counts a statement the store refuses as unexecutable, not as a wrong answer', async () => {

@@ -29,7 +29,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { casesForGraph, parseCypherBench, type CypherBenchCase } from './cypherbench.js';
 import { runIfEntry } from './entry.js';
 import type { EngineRows, Runner } from './fidelity.js';
-import { asRunResult } from './real.js';
+import { openStore } from './store.js';
 
 /* -------------------------------------------------------------------------------------------- */
 /* The rewriting, ported clause for clause                                                       */
@@ -192,7 +192,10 @@ export function provenanceCypher(cypher: string, options: ProvenanceOptions = {}
  * rate divides by every question: dropping the ones our dialect cannot rewrite, or the ones the
  * pipeline refused to answer, would raise the number by exactly the amount we are worst at.
  */
-export type PsjsOutcome = 'identical' | 'scored' | 'exception' | 'absent';
+export const PSJS_OUTCOMES = ['identical', 'scored', 'exception', 'absent'] as const;
+
+/** The four outcomes, as a value so the pool's census cannot spell a fifth. */
+export type PsjsOutcome = typeof PSJS_OUTCOMES[number];
 
 export interface PsjsScore {
   readonly value: number;
@@ -282,7 +285,11 @@ export interface ReadingDetail {
   readonly qid: string;
   /** The verdict the runner reached; `rejected` and `unexecutable` mean no statement was ever written. */
   readonly outcome?: string;
-  /** The first pass's statement — what the product would answer with — recorded for every question. */
+  /**
+   * The first statement the pipeline produced — what the product would answer with — recorded for
+   * every question, including the ones that passed. See `RealCaseDetail.statement` for why it is the
+   * first *produced* rather than strictly the first pass's.
+   */
   readonly statement?: string;
   /** A failing sample's statement, on an artifact written before `statement` existed. */
   readonly query?: string;
@@ -303,11 +310,12 @@ export interface ReadingLike {
 /**
  * The statement a question was answered with, as the artifact records it.
  *
- * `statement` is the first pass's query, recorded for every question including the ones that passed
- * — which is the change that made this metric computable at all, because a pass used to be a count
- * with no text. The fallbacks keep older artifacts readable: `query` is a failing sample, and
- * `firstFailure.query` is a failing sample on a question that passed, so both are honest but only as
- * *evidence about* the question rather than as its answer. Callers that care say which they used.
+ * `statement` is the first statement the pipeline produced, recorded for every question including
+ * the ones that passed — which is the change that made this metric computable at all, because a pass
+ * used to be a count with no text. The fallbacks keep older artifacts readable: `query` is a failing
+ * sample, and `firstFailure.query` is a failing sample on a question that passed, so both are honest
+ * but only as *evidence about* the question rather than as its answer. Callers that care say which
+ * they used.
  */
 export function statementOf(detail: ReadingDetail): string | undefined {
   return detail.statement ?? detail.query ?? detail.firstFailure?.query;
@@ -421,41 +429,15 @@ export async function main(
     return 2;
   }
   const reading = JSON.parse(readFileSync(readingPath, 'utf8')) as ReadingLike;
-  const kgPath = argument(argv, '--kg');
-  let close = async (): Promise<void> => undefined;
-  let run: Runner;
-  let idOf: ((variable: string) => string) | undefined;
-  if (kgPath === undefined) {
-    const { createNeo4jClient } = await import('./neo4j.js');
-    const password = env.NEO4J_PASSWORD;
-    if (password === undefined || password === '') {
-      log('NEO4J_PASSWORD is required, or pass --kg for the in-process engine');
-      return 2;
-    }
-    const transport = createNeo4jClient({
-      url: env.NEO4J_URL ?? 'http://127.0.0.1:7474',
-      user: env.NEO4J_USER ?? 'neo4j',
-      password,
-    });
-    // The same mapping the runner uses at its port boundary, imported rather than re-spelled: a
-    // second copy of it would be a second opinion about which column is which.
-    run = async (statement: string): Promise<EngineRows> => asRunResult(await transport.run(statement));
-  } else {
-    const { toCypherFixture } = await import('./cypherbench.js');
-    const { createCypherEngine } = await import('@agentix-e/nl2charts-node/graph');
-    const archive = JSON.parse(readFileSync(kgPath, 'utf8')) as Parameters<typeof toCypherFixture>[0];
-    const engine = await createCypherEngine(toCypherFixture(archive));
-    run = (statement: string) => engine.run(statement) as Promise<EngineRows>;
-    idOf = (variable: string) => `id(${variable})`;
-    close = () => engine.close();
-  }
+  const store = await openStore(argv, env, log);
+  if (store === undefined) return 2;
   try {
     const result = await psjsOfReading({
       graph,
       corpus: cases,
       reading,
-      run,
-      ...(idOf === undefined ? {} : { options: { idOf } }),
+      run: store.run,
+      ...(store.idOf === undefined ? {} : { options: { idOf: store.idOf } }),
       log,
     });
     const out = argument(argv, '--out');
@@ -464,7 +446,7 @@ export async function main(
     // so the exit code is about the denominator and not about the number.
     return result.missing.length === 0 ? 0 : 1;
   } finally {
-    await close();
+    await store.close();
   }
 }
 

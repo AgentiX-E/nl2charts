@@ -108,16 +108,23 @@ export interface RealCaseDetail {
    */
   readonly query?: string;
   /**
-   * The statement the first pass produced — what the product would answer with — on every question.
+   * The first statement the pipeline produced for this question — what the product would answer
+   * with — recorded whether that pass passed or failed.
    *
    * `query` above is the statement the *verdict* is about, so it exists only where there is a
-   * verdict to explain. This field exists because one column cannot be computed from verdicts at
-   * all: PSJS asks which subgraph the statement fetched, and a question that passed used to leave
-   * only a count. Recording the first pass rather than the majority's keeps the two meanings apart
-   * — the product runs once, and sampling is an evaluation device — and it is written for a pass as
-   * well as a failure, which is the whole point.
+   * verdict to explain. This field exists because two columns cannot be computed from verdicts at
+   * all: PSJS asks which subgraph the statement fetched and `executable` asks whether it runs, and a
+   * question that passed used to leave only a count.
+   *
+   * "The first one it produced", not "the first pass's": on `fictional_character` one question's
+   * first pass was refused for an empty delegated query (`NL2C_E_INVALID_INPUT`) and the next two
+   * answered it, so a strictly-first-pass rule left both columns unable to score a question the
+   * product can answer. `statementPass` says which pass this came from, so a reader can tell a
+   * first-pass answer from a second-pass one rather than having to assume.
    */
   readonly statement?: string;
+  /** Which pass produced `statement`, counting from one. Absent when no pass produced one. */
+  readonly statementPass?: number;
   readonly errorCode?: string;
   readonly error?: string;
   readonly answerRows: number;
@@ -309,9 +316,12 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
   // because a question that passed has no detail to hang them on, and its reach is exactly what a
   // paired reading needs to know.
   const fired = new Map<string, string[]>();
-  // The statement of the *first* pass, which is what the product would have answered with. Kept for
-  // every question, not only the ones that failed: a pass is a count, and a count has no subgraph.
-  const firstStatement = new Map<string, string>();
+  // The statement of the first pass that produced one, which is what the product would have answered
+  // with. Kept for every question, not only the ones that failed: a pass is a count, and a count has
+  // no subgraph. A question whose first pass was refused is answered on a later pass, and recording
+  // that one is the difference between a column that scores the question and a column that refuses
+  // the whole run over it — `statementPass` keeps the difference visible.
+  const answerStatement = new Map<string, { readonly statement: string; readonly pass: number }>();
   const exPerSample: number[] = [];
   // Questions whose answer never reached the provider. Not failures — absences — and the difference
   // is the whole reason the guard below exists.
@@ -330,7 +340,9 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
         promptTokens += outcome.usage.promptTokens ?? 0;
         completionTokens += outcome.usage.completionTokens ?? 0;
       }
-      if (sample === 1 && outcome.statement !== undefined) firstStatement.set(bench.qid, outcome.statement);
+      if (!answerStatement.has(bench.qid) && outcome.statement !== undefined) {
+        answerStatement.set(bench.qid, { statement: outcome.statement, pass: sample });
+      }
       if (outcome.detail.rewrites !== undefined) {
         const seen = fired.get(bench.qid) ?? [];
         for (const name of outcome.detail.rewrites) if (!seen.includes(name)) seen.push(name);
@@ -363,8 +375,8 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     const counted = passes.get(bench.qid) ?? 0;
     const mechanisms = fired.get(bench.qid);
     const firedNames = mechanisms === undefined ? {} : { rewrites: mechanisms };
-    const statement = firstStatement.get(bench.qid);
-    const firstPass = statement === undefined ? {} : { statement };
+    const answer = answerStatement.get(bench.qid);
+    const firstPass = answer === undefined ? {} : { statement: answer.statement, statementPass: answer.pass };
     if (failure === undefined) {
       return {
         qid: bench.qid, passes: counted, outcome: 'passed', answerRows: bench.answer.length, ...firedNames, ...firstPass,

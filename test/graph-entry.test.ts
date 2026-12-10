@@ -76,4 +76,29 @@ describe('the benchmark workflow treats a missing artifact as a failure', () => 
     expect(workflow).toContain('eval/graph/psjs.ts');
     expect(workflow).toContain('--out eval/out/psjs/psjs-${{ matrix.graph }}.json');
   });
+
+  it('pools the subgraph column in the merge job, and uploads the two columns together', () => {
+    // A per-graph column with no pool is a column the board cannot show: the overall row is the only
+    // place the number sits beside EX. And the pair is uploaded by one step because the merge refuses
+    // to write the second file unless the two agree — a pair that arrived separately could not be
+    // told apart from a pair that had been checked.
+    const workflow = readFileSync(new URL('../.github/workflows/graph-real.yml', import.meta.url), 'utf8');
+    const merge = workflow.slice(workflow.indexOf('Pool the shards'));
+    expect(merge).toContain('--psjs eval/out/shards/psjs');
+    expect(merge).toContain('--psjs-out eval/out/psjs-pooled.json');
+    const pooledUpload = merge.slice(merge.indexOf('uses: actions/upload-artifact'));
+    expect(pooledUpload).toContain('eval/out/psjs-pooled.json');
+  });
+
+  it('measures the executable column in the same job, and pools it beside the other two', () => {
+    // The column is only worth having beside the other two: alone it says the engine accepted a
+    // statement, which EX already implies for every question it scored. It is measured on the store
+    // the reading just ran on, so it costs job time and no tokens.
+    const workflow = readFileSync(new URL('../.github/workflows/graph-real.yml', import.meta.url), 'utf8');
+    expect(workflow).toContain('eval/graph/executable.ts');
+    expect(workflow).toContain('--out eval/out/executable/executable-${{ matrix.graph }}.json');
+    const merge = workflow.slice(workflow.indexOf('Pool the shards'));
+    expect(merge).toContain('--executable eval/out/shards/executable');
+    expect(merge).toContain('--executable-out eval/out/executable-pooled.json');
+  });
 });

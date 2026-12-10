@@ -192,6 +192,19 @@ jobs:
             --graph ${{ matrix.graph }} \
             --out eval/out/psjs/psjs-${{ matrix.graph }}.json
 
+      # The third column, and the one that separates two kinds of wrong: a statement the engine
+      # rejects is a dialect problem, a statement that runs and returns the wrong rows is a prompt
+      # problem. Zero model calls and one execution per question, on the store the reading just used.
+      - name: Measure the executable column
+        if: hashFiles('eval/out/real-${{ matrix.graph }}.json') != ''
+        run: |
+          mkdir -p eval/out/executable
+          pnpm tsx eval/graph/executable.ts \
+            --corpus /tmp/cb/test.json \
+            --reading eval/out/real-${{ matrix.graph }}.json \
+            --graph ${{ matrix.graph }} \
+            --out eval/out/executable/executable-${{ matrix.graph }}.json
+
       # `error`, not `warn`: a job that measured nothing and uploaded nothing must not pass. The
       # first dispatch of this workflow did exactly that — the runner exported `main` and never
       # called it, so every step was green and there was no artifact.
@@ -202,6 +215,7 @@ jobs:
           path: |
             eval/out/real-${{ matrix.graph }}.json
             eval/out/psjs/psjs-${{ matrix.graph }}.json
+            eval/out/executable/executable-${{ matrix.graph }}.json
           if-no-files-found: error
 
       - name: Stop Neo4j
@@ -238,11 +252,22 @@ jobs:
           pnpm tsx eval/graph/merge.ts \
             --shards eval/out/shards \
             --corpus /tmp/cb/test.json \
-            --out eval/out/pooled.json
+            --out eval/out/pooled.json \
+            --psjs eval/out/shards/psjs \
+            --psjs-out eval/out/psjs-pooled.json \
+            --executable eval/out/shards/executable \
+            --executable-out eval/out/executable-pooled.json
 
+      # Two files, one dispatch: the pooled EX row and the pooled subgraph column beside it. They are
+      # uploaded together because the merge refuses to write the second one unless the two agree on
+      # commit, arm, pass count and question count — a pair that arrived separately would be a pair
+      # nobody could tell had been checked.
       - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: graph-real-pooled
-          path: eval/out/pooled.json
+          path: |
+            eval/out/pooled.json
+            eval/out/psjs-pooled.json
+            eval/out/executable-pooled.json
           if-no-files-found: error
