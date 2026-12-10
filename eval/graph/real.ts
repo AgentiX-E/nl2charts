@@ -173,6 +173,43 @@ function asRunResult(
 const DEFAULT_SAMPLES = 3;
 
 /**
+ * How far a pass may sit below the median pass before the run is refused, and the shard size below
+ * which the question cannot be asked.
+ *
+ * The limit is measured rather than invented: three honest passes on one corpus land within 2.5
+ * points of each other (`movie` 71.82 / 71.32 / 71.56, `nba` 79.63 / 79.26 / 79.63), and the
+ * collapsed passes that motivated the guard were 59, 27 and 26 points under their own medians. The
+ * floor exists because a shard of two questions has a resolution of 50 points, so on a shard that
+ * small every pass is an outlier and the guard would be noise wearing a rule's clothes.
+ */
+const SAMPLE_SPREAD_LIMIT = 0.15;
+const SAMPLE_SPREAD_FLOOR = 50;
+
+/**
+ * Refuse a reading one of whose passes collapsed.
+ *
+ * A pass that returns junk still produces a verdict per question, so nothing downstream can tell it
+ * from a pass the pipeline genuinely failed — and majority-of-three turns it into "both of the other
+ * two must pass", which is a stricter rule than the one the reading claims to have applied. On
+ * 2026-12-10 that published 66.65% for an arm whose first two passes read 71.5%, and the number was
+ * believed for an hour. A shard that cannot be read must not be readable.
+ */
+export function assertSamplesHold(perSample: readonly number[], questions: number): void {
+  if (questions < SAMPLE_SPREAD_FLOOR || perSample.length < 3) return;
+  const sorted = [...perSample].sort((left, right) => left - right);
+  const median = sorted[Math.floor(sorted.length / 2)] as number;
+  for (let index = 0; index < perSample.length; index += 1) {
+    const rate = perSample[index] as number;
+    if (median - rate <= SAMPLE_SPREAD_LIMIT) continue;
+    throw new Error(
+      `sample ${index + 1}/${perSample.length} read ${(rate * 100).toFixed(2)}% against a median of `
+      + `${(median * 100).toFixed(2)}% over ${questions} questions: a pass that collapses is not a pass, `
+      + 'and a reading that kept it would report a rate the model never produced',
+    );
+  }
+}
+
+/**
  * Run one graph.
  *
  * The pipeline is the product's: `createGraphAsk` over a `GraphDbPort` backed by the transport,
@@ -298,6 +335,7 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
   };
   const totalPasses = shardCases.filter((item) => item.correct).length;
   const yuan = arm === 'rules' ? undefined : billOf(options.model ?? 'deepseek-chat', { promptTokens, completionTokens });
+  assertSamplesHold(exPerSample, cases.length);
 
   return {
     graph: options.graph,

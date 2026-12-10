@@ -10,7 +10,7 @@ import type { LlmProvider, LlmRequest, LlmResponse } from '@agentix-e/nl2charts-
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { main, parseArgs, runReal, schemaOfRelease } from '../eval/graph/real.js';
+import { main, parseArgs, runReal, assertSamplesHold, schemaOfRelease } from '../eval/graph/real.js';
 import { parseCypherBench } from '../eval/graph/cypherbench.js';
 import type { RealTransport } from '../eval/graph/real.js';
 
@@ -358,6 +358,20 @@ describe('runReal — samples', () => {
       graph: 'nba', samples: 0, corpus: corpus(), schema: schema(),
       transport: transport(), provider: provider(['{}']),
     })).rejects.toThrow(/samples/);
+  });
+
+  it('refuses a pass that collapsed, instead of reading the run it left behind', async () => {
+    // The dispatch on 2026-12-10 read 66.65% on the pool because four of the seven shards lost their
+    // third pass: movie's samples were 71.82 / 71.32 / **12.22**, geography's 64.21 / 63.39 / 36.89,
+    // politics' 67.44 / 66.67 / 41.03. Majority-of-three turns a collapsed pass into "both of the
+    // other two must pass", so the artifact reported a rate the model never produced and every
+    // question the collapse touched was indistinguishable from one the pipeline gets wrong.
+    expect(() => assertSamplesHold([0.7182, 0.7132, 0.1222], 401)).toThrow(/sample 3\/3/);
+    expect(() => assertSamplesHold([0.6421, 0.6339, 0.3689], 366)).toThrow(/sample 3\/3/);
+    // A spread this size is what three honest passes look like on the same corpus.
+    expect(() => assertSamplesHold([0.6744, 0.6715, 0.6744], 347)).not.toThrow();
+    // Two questions cannot support the claim either way: one question is 50 points.
+    expect(() => assertSamplesHold([0.5, 0, 0], 2)).not.toThrow();
   });
 });
 

@@ -24312,3 +24312,42 @@ corpus can price, which fires *after* the arm exists: an arm could be pushed and
 in the commit that noticed. The ledger now has `declared` — an arm, a price in yuan, and why — and the
 guard refuses a declaration that has since been measured, so the table can only shrink and every shrink
 is a dispatch.
+
+### The pool, and the pass that was not there (round 320)
+
+`llm-list` on all seven graphs, three passes, 2026-12-10: **1,677 of 2,348 = 71.42%**, ¥11.83, mean of
+graph rates 72.63. No graph is below the 68.06% read at `03d2ffdf` — `flight_accident` ties at 160 and
+every other graph is above it, `geography` by 29 questions and `movie` by 29.
+
+That is the tree's number, not yet the arm's. The baseline intended to pair against it was void, and the
+reason is worth more than the number would have been:
+
+| shard | sample 1 | sample 2 | sample 3 | reported |
+|---|---:|---:|---:|---:|
+| `movie` | 71.82 | 71.32 | **12.22** | 69.58 |
+| `geography` | 64.21 | 63.39 | **36.89** | 62.84 |
+| `politics` | 67.44 | 66.67 | **41.03** | 67.18 |
+| `fictional_character` | 56.62 | 56.36 | **50.91** | 55.32 |
+
+Four collapsed passes, each finishing in a third of the time its healthy siblings took, none of them
+carrying an error code. Under majority-of-three a collapsed pass silently becomes "both surviving
+passes must pass" — `movie` reported 279 where both healthy passes read ~288 — so the artifact said
+66.65% for an arm that had just read 67.6% twice. `assertSamplesHold` refuses that run now: a pass more
+than 15 points under the median, on a shard of 50 questions or more, throws before the shard is written.
+The floor is not decorative — on a two-question shard one question is 50 points.
+
+The four corners on `nba`, where each pair differs by one change:
+
+| arm | correct | vs `llm-link` |
+|---|---:|---|
+| `llm-link` (the product default) | 206 | — |
+| `llm-node` | 208 | +6 / −4 |
+| `llm-link-list` | 207 | +7 / −6, p = 1.0 |
+| `llm-list` | 215 | +14 / −5, p = 0.064 |
+
+`llm-link-list` and `llm-link` send byte-identical prompts, so that pair is the one place the rewrite's
+text edit is isolated from the model's sampling: **+7 / −6, and all seven gains are the nine-question
+list family** — the same seven `llm-list` turns at 217 and again at 215. The six losses are off the
+family, which is the price every statement-adjacent change has paid since round 318. Against
+`llm-list`'s 215 the same rewrite reads +1 / −9 (p = 0.022): the eight points between 207 and 215 belong
+to the grouping key.

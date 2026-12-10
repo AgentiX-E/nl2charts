@@ -6,6 +6,51 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 320) — a pass that collapsed was read as a pass that failed
+
+The baseline dispatch of 2026-12-10 reported 66.65% on the pool for `llm-link`, which the arm had read
+at 68.06% two days earlier on older code. The cause was not the code: four of the seven shards lost
+their third pass and the run counted it anyway.
+
+| shard | sample 1 | sample 2 | sample 3 |
+|---|---:|---:|---:|
+| `movie` | 71.82 | 71.32 | **12.22** |
+| `geography` | 64.21 | 63.39 | **36.89** |
+| `politics` | 67.44 | 66.67 | **41.03** |
+| `fictional_character` | 56.62 | 56.36 | **50.91** |
+
+Each collapsed pass finished in a third of the time the healthy ones took — fast failures, not slow
+answers — and carried no error code on any question, so nothing downstream could tell it from a pass
+the pipeline genuinely failed. Majority-of-three then became "both surviving passes must pass", which
+is a stricter rule than the reading claims to have applied: `movie` reported 279 passing where its two
+healthy passes each scored ~288.
+
+`assertSamplesHold` now refuses the run. A pass more than 15 points under the median pass, on a shard
+of at least 50 questions, throws before the shard is written — so the job fails, no artifact is
+uploaded, and the merge job refuses the pool. The 15 points is measured: three honest passes land
+within 2.5, the four collapses above were 26 to 59 points under. The 50-question floor is there
+because a two-question shard has a resolution of 50 points and every pass would be an outlier. The
+void reading is kept in `superseded`, because it is the evidence that the instrument could not tell
+the two apart.
+
+### Measured (round 320) — 71.42% on the pool, and what the rewrite is worth on the shipped arm
+
+| reading | arm | correct | rate | spend |
+|---|---|---:|---:|---:|
+| pool, current tree | `llm-list` | 1,677 / 2,348 | **71.42%** | ¥11.83 |
+| `nba` | `llm-link-list` | 207 / 270 | 76.67% | ¥1.41 |
+
+Every graph is at or above the 68.06% read at `03d2ffdf`, and the mean of graph rates is 72.63 against
+69.36. The paired delta against a same-day baseline is not quotable yet: that baseline is the void
+reading above.
+
+`llm-link-list` is the rewrite priced on the arm the product ships. It reads 207 against `llm-link`'s
+206 — `+7 / -6`, McNemar p = 1.0, no verdict — and the shape of the split is the finding: all seven
+gains are the nine-question list family, the same seven `llm-list` turns, and all six losses are off
+it. Against `llm-list`'s 215 the same rewrite is `+1 / -9` (p = 0.022), so the eight-point gap between
+207 and 215 belongs to the grouping key, not to the list rewrite. `llm-link-list` and `llm-link` send
+byte-identical prompts — 469,878 prompt tokens each — which is why that pair can be read at all.
+
 ### Added (round 320) — the rewrite priced on the arm that ships
 
 `llm-list` is `llm-node` plus the list rewrite, and `llm-node` already reads 208 against `llm-link`'s
