@@ -167,6 +167,161 @@ describe('runReal — the arm is the wiring', () => {
   });
 });
 
+describe('runReal — the list arm is the wiring too', () => {
+  // A schema that declares `owners` a list, because the fact comes from the release and not from the
+  // generator: an arm wired to a schema that never mentions a list would be `llm-node` under a third
+  // name, which is the failure each of these tests exists to catch.
+  const SCHEMA_LISTS = {
+    name: 'nba',
+    entities: [{ label: 'Team', properties: { name: 'str', owners: 'list[str]' } }],
+    relations: [{ label: 'partOfDivision', subj_label: 'Team', obj_label: 'Team', properties: {} }],
+  };
+  const CASES_LISTS = [
+    {
+      qid: 'nba-owners',
+      graph: 'nba',
+      nl_question: 'Which owners do the teams of the Southeast Division have?',
+      gold_cypher: "MATCH (t:Team) WHERE 'Joe Lacob' IN t.owners RETURN t.owners",
+      answer_json: JSON.stringify([['Joe Lacob']]),
+    },
+  ];
+  // Both shapes on one statement, and the transport answers whatever it is given with the released
+  // row, so the assertion is about the text the store was asked to run.
+  const STATEMENT =
+    '{"query":"MATCH (t:Team) WHERE t.owners CONTAINS \'Joe Lacob\' RETURN DISTINCT t.owners","kind":"TABLE"}';
+
+  it('rewrites both list shapes when the arm asks, and records the mechanisms on the row', async () => {
+    const run = transport([['Joe Lacob']]);
+    const reading = await runReal({
+      graph: 'nba', arm: 'llm-list', samples: 1,
+      corpus: parseCypherBench(JSON.stringify(CASES_LISTS)),
+      schema: schemaOfRelease(JSON.stringify(SCHEMA_LISTS)),
+      transport: run,
+      provider: provider([STATEMENT]),
+    });
+    expect(run.calls.some((statement) => statement.includes("'Joe Lacob' IN t.owners"))).toBe(true);
+    expect(run.calls.some((statement) => statement.includes('UNWIND t.owners AS _u'))).toBe(true);
+    expect(reading.details[0]?.rewrites).toEqual(['list-member', 'list-unwind']);
+  });
+
+  it('leaves the same statement alone on the arm it is paired against', async () => {
+    const run = transport([['Joe Lacob']]);
+    const reading = await runReal({
+      graph: 'nba', arm: 'llm-node', samples: 1,
+      corpus: parseCypherBench(JSON.stringify(CASES_LISTS)),
+      schema: schemaOfRelease(JSON.stringify(SCHEMA_LISTS)),
+      transport: run,
+      provider: provider([STATEMENT]),
+    });
+    expect(run.calls.every((statement) => !statement.includes('UNWIND t.owners'))).toBe(true);
+    expect(reading.details[0]?.rewrites).toBeUndefined();
+  });
+
+  it('records the mechanisms on a statement that ran and returned nothing', async () => {
+    // The refusal path builds its evidence from the provenance object, and the provenance is where
+    // `rewrites` lives: a mechanism that fired on a question the pipeline then refused is still the
+    // mechanism that fired, and a reading that only attributed passes would call the rule inert on
+    // exactly the questions it was written for.
+    const empty: RealTransport = {
+      async run() {
+        return [];
+      },
+    };
+    const reading = await runReal({
+      graph: 'nba', arm: 'llm-list', samples: 1,
+      corpus: parseCypherBench(JSON.stringify(CASES_LISTS)),
+      schema: schemaOfRelease(JSON.stringify(SCHEMA_LISTS)),
+      transport: empty,
+      provider: provider([STATEMENT]),
+    });
+    expect(reading.details[0]?.outcome).toBe('rejected');
+    expect(reading.details[0]?.errorCode).toBe('NL2C_E_EMPTY_RESULT');
+    expect(reading.details[0]?.rewrites).toEqual(['list-member', 'list-unwind']);
+  });
+
+  it('records them on a statement the store refused to run', async () => {
+    // The value-owner scan runs first and goes through the same transport, so it has to answer: only
+    // the rewritten statement is refused, which is what `LIST was expected` would look like.
+    const refusing: RealTransport = {
+      async run(statement: string) {
+        if (statement.includes('UNWIND')) throw new Error('Neo.ClientError.Statement.TypeError: LIST was expected');
+        return [];
+      },
+    };
+    const reading = await runReal({
+      graph: 'nba', arm: 'llm-list', samples: 1,
+      corpus: parseCypherBench(JSON.stringify(CASES_LISTS)),
+      schema: schemaOfRelease(JSON.stringify(SCHEMA_LISTS)),
+      transport: refusing,
+      provider: provider([STATEMENT]),
+    });
+    expect(reading.details[0]?.outcome).toBe('unexecutable');
+    expect(reading.details[0]?.rewrites).toEqual(['list-member', 'list-unwind']);
+  });
+
+  it('records them on a statement that ran and disagreed', async () => {
+    // The third shape of an answer: it ran, and the rows are not the released ones. A reading that
+    // only attributed passes and refusals would leave the largest class — wrong answers — with no
+    // mechanism attached, which is the class the rules exist for.
+    const reading = await runReal({
+      graph: 'nba', arm: 'llm-list', samples: 1,
+      corpus: parseCypherBench(JSON.stringify(CASES_LISTS)),
+      schema: schemaOfRelease(JSON.stringify(SCHEMA_LISTS)),
+      transport: transport([['Someone Else']]),
+      provider: provider([STATEMENT]),
+    });
+    expect(reading.details[0]?.outcome).toBe('failed');
+    expect(reading.details[0]?.rewrites).toEqual(['list-member', 'list-unwind']);
+  });
+
+  it('records them when the store fails the statement it executed once already', async () => {
+    // The statement ran inside `ask`, so the answer is `OK` and the rewrite is on it; the *scoring*
+    // run then fails. That is the branch where the rewrites have to travel through `answer.evidence`
+    // a second time, and it is the one an arm that lost them would report as a plain refusal.
+    let unwinds = 0;
+    const flaky: RealTransport = {
+      async run(statement: string) {
+        if (!statement.includes('UNWIND')) return [];
+        unwinds += 1;
+        if (unwinds > 1) throw new Error('store closed the connection');
+        return [{ columns: ['x'], cells: ['Joe Lacob'] }];
+      },
+    };
+    const reading = await runReal({
+      graph: 'nba', arm: 'llm-list', samples: 1,
+      corpus: parseCypherBench(JSON.stringify(CASES_LISTS)),
+      schema: schemaOfRelease(JSON.stringify(SCHEMA_LISTS)),
+      transport: flaky,
+      provider: provider([STATEMENT]),
+    });
+    expect(reading.details[0]?.outcome).toBe('unexecutable');
+    expect(reading.details[0]?.error).toContain('closed the connection');
+    expect(reading.details[0]?.rewrites).toEqual(['list-member', 'list-unwind']);
+  });
+
+  it('spells the list column as a list in the prompt on the arm that asks for it', async () => {
+    // Captured from the request rather than from a helper: the prompt is what the model reads, and
+    // an assertion on `schemaDdl` would still pass if the flag never reached `graphPrompt`.
+    const prompts: string[] = [];
+    const capturing: LlmProvider = {
+      id: 'capturing',
+      model: 'scripted-model',
+      async complete(request: LlmRequest): Promise<LlmResponse> {
+        prompts.push(request.messages.map((message) => message.content).join('\n'));
+        return { text: STATEMENT, usage: { promptTokens: 10, completionTokens: 5 }, model: 'scripted-model' } as LlmResponse;
+      },
+    };
+    await runReal({
+      graph: 'nba', arm: 'llm-listddl', samples: 1,
+      corpus: parseCypherBench(JSON.stringify(CASES_LISTS)),
+      schema: schemaOfRelease(JSON.stringify(SCHEMA_LISTS)),
+      transport: transport([['Joe Lacob']]),
+      provider: capturing,
+    });
+    expect(prompts[0]).toContain('`owners` STRING[]');
+  });
+});
+
 describe('runReal — samples', () => {
   it('judges a question by the majority of its passes', async () => {
     // Three passes: the first returns the released rows, the second and third return junk. The

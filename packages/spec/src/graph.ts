@@ -49,11 +49,38 @@ export interface Semiring<T> {
   readonly add: (left: T, right: T) => T;
 }
 
+/**
+ * What a list-valued column holds.
+ *
+ * Three cases rather than the release's five spellings (`int`, `float`, `str`, `bool`, `date`): the
+ * question this answers is what the *store* holds, and the loader writes those five as `INT64`,
+ * `DOUBLE`, `BOOL`, `STRING` and `STRING`. A date arrives as a string because the archive stores
+ * one, and naming it a fourth kind would be describing the release's vocabulary rather than the
+ * table a query runs against.
+ */
+export type SchemaListElement = 'number' | 'string' | 'boolean';
+
 /** A property of a graph schema. `numeric` marks the measures a generator may aggregate. */
 export interface SchemaProperty {
   readonly name: string;
   readonly numeric: boolean;
   readonly aliases?: readonly string[];
+  /**
+   * The element kind of a list-valued column, when the column is one. Presence is the fact.
+   *
+   * A list is a third thing beside a number and a string, and a schema that cannot say so leaves
+   * two readers guessing in opposite directions: the prompt wrote `owners STRING` for a column the
+   * store holds as `STRING[]`, and a model told `STRING` writes `owners CONTAINS 'x'` — which the
+   * engine answers with no rows rather than with an error, because `CONTAINS` on a list is false.
+   *
+   * The element kind is carried rather than a bare flag because a `.len()` on a list of numbers and
+   * a `CONTAINS` on a list of strings are different questions, and a field that flattened the two
+   * would put a false type back into the one artefact whose job is to be true.
+   *
+   * Absent for every scalar column, and for every hand-written schema — which is what keeps a rule
+   * that reads this fact from firing on a deployment that never mentioned a list.
+   */
+  readonly list?: SchemaListElement;
   /**
    * The labels this property actually appears on, when the schema knows.
    *
@@ -309,6 +336,15 @@ export interface ResultEnvelope {
   readonly entities?: readonly string[];
   readonly triples?: readonly (readonly [string, string, string])[];
   readonly stats?: Readonly<Record<string, number>>;
+  /**
+   * The rewrites that edited the statement, by mechanism, in the order they ran.
+   *
+   * Absent when the statement is the generator's own. A rewrite is a fact about the text that ran
+   * rather than about the question, and the text is already edited by the time an answer exists —
+   * so this is the only place a reader can learn that the `IN` was the rewrite's and not the
+   * model's, or that a question passed *because* a mechanism fired on it.
+   */
+  readonly rewrites?: readonly string[];
   readonly sidecar?: Readonly<Record<string, unknown>>;
 }
 
@@ -387,6 +423,15 @@ export interface AnswerEvidence {
    * fires on every empty result look free.
    */
   readonly retry?: { readonly fired: boolean; readonly recovered: boolean };
+  /**
+   * The rewrites that edited the statement, by mechanism, in the order they ran.
+   *
+   * Absent when the statement is the generator's own. A rewrite is a fact about the text that ran
+   * rather than about the question, and the text is already edited by the time an answer exists —
+   * so this is the only place a reader can learn that the `IN` was the rewrite's and not the
+   * model's, or that a question passed *because* a mechanism fired on it.
+   */
+  readonly rewrites?: readonly string[];
   readonly sidecar?: Readonly<Record<string, unknown>>;
 }
 

@@ -103,6 +103,8 @@ export type GraphBenchArm =
   | 'llm-trim'
   | 'llm-link'
   | 'llm-node'
+  | 'llm-list'
+  | 'llm-listddl'
   | 'llm-retry'
   | 'llm-retry-blind';
 
@@ -358,12 +360,25 @@ export function armOptionsOf(arm: GraphBenchArm): {
   trimIdentifiers: boolean;
   linkValues: boolean;
   groupByNode: boolean;
+  listColumns: boolean;
+  listTypes: boolean;
   emptyRetry: 'off' | 'diagnosed' | 'blind';
 } {
   // The three arms that carry every rewrite, named once: `llm-retry` and its control are `llm-link`
   // plus one turn, and a reading of them against `llm` instead would be attributing four changes to
   // the fifth.
-  const linked = arm === 'llm-link' || arm === 'llm-node' || arm === 'llm-retry' || arm === 'llm-retry-blind';
+  const linked =
+    arm === 'llm-link' ||
+    arm === 'llm-node' ||
+    arm === 'llm-list' ||
+    arm === 'llm-listddl' ||
+    arm === 'llm-retry' ||
+    arm === 'llm-retry-blind';
+  // The two list arms are `llm-node` plus one thing each: a rewrite of the statement (`llm-list`) or
+  // a correction to the type the prompt declares (`llm-listddl`). Both build on `llm-node` rather
+  // than on `llm-link` so each pair differs by one change, which is the only construction under
+  // which a two-question difference can be read as anything.
+  const byNode = arm === 'llm-node' || arm === 'llm-list' || arm === 'llm-listddl';
   return {
     relationshipDirection: arm === 'llm-stated' || arm === 'llm-both' ? 'stored' : 'unstated',
     projection: arm === 'llm-columns' || arm === 'llm-both' ? 'asked' : 'unstated',
@@ -376,7 +391,13 @@ export function armOptionsOf(arm: GraphBenchArm): {
     // `llm-node` is `llm-link` plus one rewrite of the grouping key, so a paired reading of the two
     // isolates what grouping by the node adds — the construction that made `llm-trim` against
     // `llm-repair` a statement about the trim alone. See `graph-group.ts`.
-    groupByNode: arm === 'llm-node',
+    groupByNode: byNode,
+    // See `graph-list.ts`: a list column read as one. Off on every other arm, and off by default in
+    // the generator, because the arm that prices it is this one.
+    listColumns: arm === 'llm-list',
+    // See `schemaDdl`: a list column spelled as a list in the prompt. The other half of the same
+    // defect, measured separately because a prompt that changes is a measurement to be re-taken.
+    listTypes: arm === 'llm-listddl',
     // `llm-retry` is `llm-link` plus one turn after a statement that returned nothing, and
     // `llm-retry-blind` is that turn with the diagnosis removed — the pair separates what the
     // feedback bought from a second roll of the dice.
@@ -445,6 +466,8 @@ export async function runArm(
     repair: armChoice.repair,
     trimIdentifiers: armChoice.trimIdentifiers,
     groupByNode: armChoice.groupByNode,
+    listColumns: armChoice.listColumns,
+    listTypes: armChoice.listTypes,
     ...(valueOwners === undefined ? {} : { valueOwners }),
   });
   // The arm names the strategy explicitly. The product default is `llm-first` since round 290, so a

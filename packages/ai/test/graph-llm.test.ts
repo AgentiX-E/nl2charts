@@ -817,3 +817,94 @@ describe('value linking — the third rewrite, and the switch that turns it on',
     await expect(generator.plan('cypher', QUESTION, CINEMA)).rejects.toThrow(/unreachable/);
   });
 });
+
+/**
+ * The list arm, through the whole generator.
+ *
+ * Two switches, and both are off unless named: `listColumns` rewrites the statement after the call
+ * and `listTypes` changes the DDL before it. They are separate measurements because they are
+ * separate claims — one says a text edit is right, the other says the prompt was saying something
+ * false — and an arm that turned both on at once could not tell which of the two bought a question.
+ */
+describe('createGraphLlmGenerator — a list column is read as one', () => {
+  const NBA: GraphSchema = {
+    name: 'nba',
+    labels: ['Player', 'Team'],
+    relationshipTypes: ['playsFor'],
+    properties: [
+      { name: 'name', numeric: false },
+      { name: 'owners', numeric: false, labels: ['Team'], list: 'string' },
+      { name: 'schools_attended', numeric: false, labels: ['Player'], list: 'string' },
+      { name: 'inception_year', numeric: true, labels: ['Team'] },
+    ],
+    relationshipEnds: [{ type: 'playsFor', from: 'Player', to: 'Team' }],
+  };
+  const QUESTION = 'Which owners do the teams of the Southeast Division have?';
+  // One statement that needs both rules: a string test on a list in the filter, and a projection of
+  // the same list. It is the shape of `54f574bd` with `eec765d7`'s predicate attached to it.
+  const BOTH =
+    '{"query":"MATCH (t:Team)-[:partOfDivision]->(d:Division) WHERE d.name = \'Southeast\' AND t.owners CONTAINS \'Joe Lacob\' RETURN DISTINCT t.owners AS owners","kind":"TABLE"}';
+
+  it('rewrites both list shapes when the arm asks, and names both mechanisms', async () => {
+    const generator = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'Southeast', response: BOTH }]),
+      listColumns: true,
+    });
+    const delegated = await generator.plan('cypher', QUESTION, NBA);
+    expect(delegated.plan.query).toBe(
+      'MATCH (t:Team)-[:partOfDivision]->(d:Division) WHERE d.name = \'Southeast\' AND \'Joe Lacob\' IN t.owners ' +
+        'WITH DISTINCT t UNWIND t.owners AS _u RETURN DISTINCT _u AS owners',
+    );
+    expect(delegated.members).toEqual(['t.owners']);
+    expect(delegated.unwound).toEqual(['t.owners']);
+    expect(delegated.rewrites).toEqual(['list-member', 'list-unwind']);
+  });
+
+  it('leaves the statement alone when the arm does not ask, because that is the reading', async () => {
+    const generator = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'Southeast', response: BOTH }]),
+    });
+    const delegated = await generator.plan('cypher', QUESTION, NBA);
+    expect(delegated.plan.query).toBe(
+      'MATCH (t:Team)-[:partOfDivision]->(d:Division) WHERE d.name = \'Southeast\' AND t.owners CONTAINS \'Joe Lacob\' RETURN DISTINCT t.owners AS owners',
+    );
+    expect(delegated.members).toBeUndefined();
+    expect(delegated.unwound).toBeUndefined();
+    expect(delegated.rewrites).toBeUndefined();
+  });
+
+  it('names every mechanism that ran, in the order they ran', async () => {
+    // Three rewrites on one statement: the trim drops an identifier column the question did not ask
+    // for, the list test is respelled, and the list projection is flattened. The order is the order
+    // of the chain, which is what a reader of an artifact needs to reproduce it.
+    const SPECIFIC =
+      '{"query":"MATCH (t:Team)-[:partOfDivision]->(d:Division) WHERE t.owners CONTAINS \'Joe Lacob\' RETURN t.name, t.inception_year AS id, DISTINCT t.owners","kind":"TABLE"}';
+    const generator = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'Southeast', response: SPECIFIC }]),
+      listColumns: true,
+    });
+    const delegated = await generator.plan('cypher', QUESTION, NBA);
+    // The projection has two items, so the flatten refuses — and the test is about the array, not
+    // about the flatten: what it pins is that a rewrite that declined is not named.
+    expect(delegated.rewrites).toEqual(['list-member']);
+    expect(delegated.unwound).toBeUndefined();
+  });
+
+  it('spells a list column as a list in the DDL, and only when the arm asks', async () => {
+    const asked = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'Southeast', response: BOTH }]),
+      listTypes: true,
+    });
+    const typed = await asked.plan('cypher', QUESTION, NBA);
+    expect(typed.prompt).toContain('`owners` STRING[]');
+    expect(typed.prompt).toContain('`inception_year` DOUBLE');
+    const unasked = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'Southeast', response: BOTH }]),
+    });
+    const flat = await unasked.plan('cypher', QUESTION, NBA);
+    expect(flat.prompt).toContain('`owners` STRING, `inception_year` DOUBLE');
+    // Same bytes everywhere else: the arm is one type spelling on the two list columns, not a
+    // rewritten prompt. Two characters each — `[]` — and nothing else.
+    expect(flat.prompt.length - typed.prompt.length).toBe(-4);
+  });
+});

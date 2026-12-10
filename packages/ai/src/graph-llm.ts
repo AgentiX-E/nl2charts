@@ -18,7 +18,7 @@
  */
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import { RESULT_KINDS, quoteCypherIdentifier } from '@agentix-e/nl2charts-spec';
-import type { GraphPlan, GraphSchema, OntologySchema, RelationshipEnd, ResultKind } from '@agentix-e/nl2charts-spec';
+import type { GraphPlan, GraphSchema, OntologySchema, RelationshipEnd, ResultKind, SchemaListElement } from '@agentix-e/nl2charts-spec';
 import { emptyTurnMessages } from './empty.js';
 import { pruneSchema } from './graph-prune.js';
 import { regroupByNode } from './graph-group.js';
@@ -26,6 +26,7 @@ import { repairCypherArrows } from './graph-repair.js';
 import { trimUnaskedColumns } from './graph-columns.js';
 import { relinkCypherLiterals } from './graph-link.js';
 import type { ValueOwners } from './graph-link.js';
+import { listColumnsOf, rewriteListMembership, unwrapListProjection } from './graph-list.js';
 import type { LlmProvider, LlmUsage } from './provider.js';
 
 /** The two dialects a delegated plan can be written in. */
@@ -188,6 +189,31 @@ export interface GraphLlmOptions {
    * residuals in all. See `graph-group.ts` for the rule and for what it declines to touch.
    */
   readonly groupByNode?: boolean;
+  /**
+   * Whether a list column's value is spelled as a list in the DDL. **Off by default**, because the
+   * arm that measures it has not run yet.
+   *
+   * The DDL writer knew two types, so `owners` — a `list[str]` in the release — was written
+   * `owners STRING`. A model told the column is a string writes `t.owners CONTAINS 'Joe Lacob'` and
+   * `RETURN DISTINCT t.owners`, which are the two shapes the nine `nba` residuals in this family
+   * have. `CONTAINS` on a list is not an error in Kuzu; it is false, so the statement runs and
+   * returns nothing.
+   *
+   * This is the root-cause fix and `listColumns` is the guarantee: a prompt that says `STRING[]`
+   * asks the model to get it right, and a rewrite gets it right whether or not the model did. They
+   * are separate flags so the two can be priced apart; see `graph-list.ts`.
+   */
+  readonly listTypes?: boolean;
+  /**
+   * Whether a list column is read as one, by rewriting the two shapes that are not. **Off by
+   * default**, for the same reason.
+   *
+   * `x.p CONTAINS 'k'` becomes `'k' IN x.p`, and `RETURN [DISTINCT] x.p` becomes
+   * `WITH [DISTINCT] x UNWIND x.p AS _u RETURN [DISTINCT] _u`. Both are text edits, so the prompt
+   * bytes and the token count are identical to the arm this extends — the `llm-list` arm is
+   * `llm-node` plus these two rules and nothing else. See `graph-list.ts` for what they refuse.
+   */
+  readonly listColumns?: boolean;
 }
 
 /** A plan and what it cost, kept together so a caller cannot report one without the other. */
@@ -216,6 +242,18 @@ export interface DelegatedPlan {
   readonly recased?: readonly string[];
   /** The node variables the projection was regrouped by, when it was regrouped. Absent means not. */
   readonly regrouped?: readonly string[];
+  /** The `var.prop` operands whose list test was respelled `IN`, when any was. Absent means none. */
+  readonly members?: readonly string[];
+  /** The list columns whose projection was flattened, when one was. Absent means none. */
+  readonly unwound?: readonly string[];
+  /**
+   * Every rewrite that changed the statement, in the order they ran, named by mechanism.
+   *
+   * The per-mechanism fields above say *what* each one touched; this says *that* it ran, in one
+   * list, so an artifact can attribute a question to a mechanism without re-deriving it from a
+   * statement that has already been edited. Absent when the statement is the model's own.
+   */
+  readonly rewrites?: readonly string[];
 }
 
 export interface GraphLlmGenerator {
@@ -400,6 +438,7 @@ export function schemaDdl(
   schema: GraphSchema | OntologySchema,
   dialect: DelegatedDialect,
   relationshipForm: RelationshipForm = 'ddl',
+  listTypes = false,
 ): string {
   if (dialect === 'sparql') {
     const ontology = schema as OntologySchema;
@@ -432,8 +471,22 @@ export function schemaDdl(
   }
   const graph = schema as GraphSchema;
   const lines: string[] = [`# graph ${graph.name}`];
-  const column = (property: { name: string; numeric: boolean }): string =>
-    `${quoteCypherIdentifier(property.name)} ${property.numeric ? 'DOUBLE' : 'STRING'}`;
+  /**
+   * One column, typed as the store has it.
+   *
+   * `listTypes` is the arm, not a style: with it off this says `STRING` for a list column, which is
+   * what every reading before round 319 was taken against. On, the type is the one the loader
+   * creates — `STRING[]`, `DOUBLE[]`, `BOOL[]` — because a prompt that called a list a string asked
+   * the model for `CONTAINS` and for a projection of lists, and got both.
+   */
+  const column = (property: { name: string; numeric: boolean; list?: SchemaListElement }): string => {
+    const element = listTypes ? property.list : undefined;
+    const type =
+      element === undefined
+        ? property.numeric ? 'DOUBLE' : 'STRING'
+        : element === 'number' ? 'DOUBLE[]' : element === 'boolean' ? 'BOOL[]' : 'STRING[]';
+    return `${quoteCypherIdentifier(property.name)} ${type}`;
+  };
   const shared = graph.properties.filter((property) => property.labels === undefined);
   for (const label of graph.labels) {
     // A property whose `labels` names this label, plus every property that named none. Listing the
@@ -522,6 +575,7 @@ interface InstructionOptions {
   readonly relationshipForm: RelationshipForm;
   readonly relationshipDirection: RelationshipDirection;
   readonly projection: Projection;
+  readonly listTypes: boolean;
 }
 
 function instruction(
@@ -533,7 +587,7 @@ function instruction(
     dialect === 'cypher'
       ? 'Translate the question into exactly one read-only Kuzu Cypher query.'
       : 'Translate the question into exactly one read-only SPARQL query.';
-  const shape = options.withSchema ? `\nSchema:\n${schemaDdl(schema, dialect, options.relationshipForm)}` : '';
+  const shape = options.withSchema ? `\nSchema:\n${schemaDdl(schema, dialect, options.relationshipForm, options.listTypes)}` : '';
   // Two sentences, each true of every schema, each absent unless asked for. Neither names a table:
   // a prompt that carried `postHasCreator` as an example would be a lie in the next deployment, and
   // the DDL is the only place a name belongs.
@@ -606,6 +660,8 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
   const projection = options.projection ?? 'unstated';
   const repairArrows = (options.repair ?? 'arrows') === 'arrows';
   const trimIdentifiers = options.trimIdentifiers ?? true;
+  const listTypes = options.listTypes === true;
+  const listColumns = options.listColumns === true;
   const valueOwners = options.valueOwners;
   // One scan per generator, not one per question: `??=` keeps the first promise, so a caller that
   // passed a reader pays for it once and every later plan reads the same index. A rejection is
@@ -640,6 +696,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         relationshipForm,
         relationshipDirection,
         projection,
+        listTypes,
       });
       let response;
       try {
@@ -668,6 +725,13 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         });
       }
       const parsed = planFromReply(response.text, dialect);
+      // Each rewrite reads the text the previous one finished with, carried in one variable. The
+      // alternative — a chain of `a?.query ?? b?.query ?? …` at every call site — is a second place
+      // for "which rewrite saw which statement" to be stated, and the two can disagree: the trim
+      // read `repair?.query ?? parsed.query` at one site and the link read a three-deep chain at
+      // another, so inserting a rewrite meant editing every chain and one of them being missed was
+      // a silent no-op measured as a negative.
+      let current = parsed.query;
       // The repair reads the *store's* schema, not the pruned one the prompt was built from: what
       // a type's ends are is a fact about the data, and narrowing what the model was told cannot
       // narrow what the binder will accept.
@@ -675,37 +739,59 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
       // and a cast would be a claim the compiler could not check.
       const repair =
         repairArrows && dialect === 'cypher' && 'labels' in schema
-          ? repairCypherArrows(parsed.query, schema)
+          ? repairCypherArrows(current, schema)
           : undefined;
+      if (repair !== undefined) current = repair.query;
       // The trim runs after the repair and reads the same whole schema: an arrow flipped into the
       // declared direction does not change which columns are identifiers, so the two rewrites are
       // independent, and running the trim second keeps the repair's edit offsets meaningless in the
       // final text — it edits a string that is already complete.
       const trimmed =
         trimIdentifiers && dialect === 'cypher' && 'labels' in schema
-          ? trimUnaskedColumns(repair?.query ?? parsed.query, question, schema)
+          ? trimUnaskedColumns(current, question, schema)
           : undefined;
-      // Value linking runs last, on the statement the other two have finished with, because it is
-      // the only rewrite that reads the store rather than the schema and it should judge the
-      // statement that will actually run. Its own checks (the column the new label must have, the
-      // relationship the variable must be declared in) are about that final text too.
+      if (trimmed !== undefined) current = trimmed.query;
+      // Value linking runs after the two schema rewrites because it is the only rewrite that reads
+      // the store rather than the schema, and it should judge the statement that will actually run.
+      // Its own checks (the column the new label must have, the relationship the variable must be
+      // declared in) are about that text too.
       const owners = await ownersFor();
       const linked =
         owners !== undefined && dialect === 'cypher' && 'labels' in schema
-          ? relinkCypherLiterals(trimmed?.query ?? repair?.query ?? parsed.query, schema, owners)
+          ? relinkCypherLiterals(current, schema, owners)
           : undefined;
-      // Regrouping runs last because it is the only rewrite that adds a clause: everything above
-      // edits a projection item in place, and a `WITH` inserted before them would move the offsets
-      // they compute. It reads the statement the store is about to see.
+      if (linked !== undefined) current = linked.query;
+      // Regrouping runs after the in-place edits because it is the first rewrite that adds a clause:
+      // a `WITH` inserted before them would move the offsets they compute.
       const regrouped =
-        options.groupByNode === true && dialect === 'cypher'
-          ? regroupByNode(linked?.query ?? trimmed?.query ?? repair?.query ?? parsed.query)
-          : undefined;
-      const query = regrouped?.query ?? linked?.query ?? trimmed?.query ?? repair?.query ?? parsed.query;
+        options.groupByNode === true && dialect === 'cypher' ? regroupByNode(current) : undefined;
+      if (regrouped !== undefined) current = regrouped.query;
+      // The two list rules run last for the same reason, and membership runs before the projection:
+      // a statement that reads a list column in a `WHERE` and projects one is two independent edits,
+      // and flattening the projection first would leave the predicate pointing at a variable the
+      // `WITH` no longer carries.
+      const columns = listColumns && dialect === 'cypher' && 'labels' in schema ? listColumnsOf(schema) : undefined;
+      const membership = columns === undefined ? undefined : rewriteListMembership(current, columns);
+      if (membership !== undefined) current = membership.query;
+      const unwrapped = columns === undefined ? undefined : unwrapListProjection(current, columns);
+      if (unwrapped !== undefined) current = unwrapped.query;
+      const query = current;
       const plan: GraphPlan =
         dialect === 'cypher'
           ? { dialect: 'cypher', query, intent: 'LLM', expectedKind: parsed.kind, slots: {} }
           : { dialect: 'sparql', query, intent: 'LLM', expectedKind: parsed.kind, slots: {} };
+      // The mechanisms that changed the statement, in the order they ran. Built here rather than in
+      // a reader, because a statement that has been edited no longer says what edited it: the two
+      // `IN` operands and the `_u` are the rewrite's spelling, not the model's.
+      const rewrites = [
+        ...(repair === undefined ? [] : ['arrows']),
+        ...(trimmed === undefined ? [] : ['trim']),
+        ...(linked === undefined || linked.relinked.length === 0 ? [] : ['link']),
+        ...(linked === undefined || linked.recased.length === 0 ? [] : ['recase']),
+        ...(regrouped === undefined ? [] : ['node']),
+        ...(membership === undefined ? [] : ['list-member']),
+        ...(unwrapped === undefined ? [] : ['list-unwind']),
+      ];
       return {
         plan,
         usage: response.usage,
@@ -719,6 +805,9 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         ...(linked === undefined || linked.relinked.length === 0 ? {} : { linked: linked.relinked }),
         ...(linked === undefined || linked.recased.length === 0 ? {} : { recased: linked.recased }),
         ...(regrouped === undefined ? {} : { regrouped: regrouped.keys }),
+        ...(membership === undefined ? {} : { members: membership.members }),
+        ...(unwrapped === undefined ? {} : { unwound: [unwrapped.column] }),
+        ...(rewrites.length === 0 ? {} : { rewrites }),
       };
     },
   };

@@ -58,6 +58,7 @@
     "type RelationshipProperty",
     "type ResultEnvelope",
     "type ResultKind",
+    "type SchemaListElement",
     "type SchemaProperty",
     "type Semiring",
     "type SpanEvent",

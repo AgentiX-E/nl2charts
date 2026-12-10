@@ -291,6 +291,15 @@ interface ChosenPlan {
    * which is what makes "no model saw this question" a fact the retry can check rather than assume.
    */
   readonly reply?: string;
+  /**
+   * The rewrites that edited the statement, by mechanism, in the order they ran.
+   *
+   * Carried into `evidence` so the artifact a run writes can attribute a question to a mechanism
+   * without re-deriving it: the stored statement is already post-rewrite, and `IN x.p` or `_u` in it
+   * is the rewrite's spelling rather than the model's. Absent when the statement is the model's own,
+   * the way every other rewrite signal in this package is.
+   */
+  readonly rewrites?: readonly string[];
 }
 
 /**
@@ -324,6 +333,7 @@ async function choosePlan(
     const result = await (delegate as GraphLlmGenerator).plan(dialectOf(port), question, port.schema);
     return {
       plan: result.plan,
+      ...(result.rewrites === undefined ? {} : { rewrites: result.rewrites }),
       generation: {
         source: 'llm',
         ...(result.usage === undefined
@@ -398,7 +408,14 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
         // A failure on the second turn is still a turn that was spent: the refusal says `fired`
         // without `recovered`, which is what lets a reading price the mechanism on the cases it
         // did not save.
-        const provenance = retried ? { retry: { fired: true as const, recovered: false as const } } : {};
+        // Everything an answer says about *how* its statement came to be, in one object, so a new
+        // fact about provenance is added once rather than at each of the six `evidence:` sites
+        // below. A rewrite that fired is a fact about the statement, not about the question, and it
+        // is the only record of it: the statement on the answer has already been edited.
+        const provenance = {
+          ...(retried ? { retry: { fired: true as const, recovered: false as const } } : {}),
+          ...(chosenPlan.rewrites === undefined ? {} : { rewrites: chosenPlan.rewrites }),
+        };
         let envelope: ResultEnvelope;
         try {
           envelope = await (typeof (chosen as GraphDbPort).cypher === 'function'
@@ -446,6 +463,11 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
           rowCount: capped.rows.length,
           truncated: capped.rows.length < envelope.rows.length,
           generation: chosenPlan.generation,
+          // The provenance object above is what a refusal carries; an answer that ran builds its own
+          // evidence, and a rewrite that fired on a statement that passed is exactly the record a
+          // paired reading needs — so the one field is repeated here rather than the whole object,
+          // whose `retry` half the `retried` ternary below already decides.
+          ...(chosenPlan.rewrites === undefined ? {} : { rewrites: chosenPlan.rewrites }),
           ...(envelope.sidecar === undefined ? {} : { sidecar: envelope.sidecar }),
         };
 
@@ -531,6 +553,9 @@ async function retryAfterEmpty(input: {
   }
   const second: ChosenPlan = {
     plan: next.plan,
+    // The second turn wrote a new statement, so the rewrites that shaped it are that turn's, not the
+    // first one's. Reporting the first turn's list here would name a `WITH` that is not in the text.
+    ...(next.rewrites === undefined ? {} : { rewrites: next.rewrites }),
     // Two calls were made for one answer, so the price is the sum. Reporting only the retry's
     // tokens would make an arm that bought a second call look cheaper than one that did not.
     generation: {

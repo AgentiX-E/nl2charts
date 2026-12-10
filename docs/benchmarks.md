@@ -24139,3 +24139,116 @@ side, so a reader can see which of the two claims the twenty-question board supp
 | pairs recorded with their own test | 16 |
 | spend on the same-commit re-read | **¥1.94** (22 arms × 3 samples, `deepseek-chat`) |
 | claims corrected | one: `cinema` `llm → llm-trim`, from +7/−0 (p = 0.016) to +1/−2 (p = 1.00) |
+
+## A list column is not a string, and the prompt is what said it was
+
+Every residual this document has looked at so far was a *shape*: an arrow the wrong way, a column the
+question did not ask for, a grouping key that counted names instead of players. This round's family is
+not a shape. It is a **type**, and the pipeline was telling the model the wrong one.
+
+`schemaDdl` knew two types — `DOUBLE` if the column is a number, `STRING` if it is not — and `nba`
+declares five lists. Build the prompt for the release's own schema and the line is:
+
+```
+CREATE NODE TABLE `Team`(`aliases` STRING, `description` STRING, `head_coach` STRING,
+                          `inception_year` DOUBLE, `name` STRING, `owners` STRING);
+```
+
+The table the loader creates, and the one every query runs against, has `` `owners` STRING[] ``.
+`columnType` in the node package infers it from the archive and its comment says why: inferring
+`STRING` for a list "made every query that reads one fail at bind". The prompt had the same bug and no
+binder to catch it.
+
+Two consequences, and neither is an error message:
+
+| the model was told `STRING` | what it wrote | what the store did |
+|---|---|---|
+| a membership test on `owners` | `t.owners CONTAINS 'Joe Lacob'` | `CONTAINS` on a list is **false**, not a syntax error — the query runs and returns nothing |
+| a projection of `owners` | `RETURN DISTINCT t.owners` | one row per team holding a list, where the answer has one row per owner |
+
+Nine `nba` residuals are in this family, and the second row is the one that hides: `54f574bd` ran,
+returned 3 cells and no error, and the answer is 13 rows. `residual.ts` filed six of the nine under
+`distinct`, because the statement does write `DISTINCT` and the answer does deduplicate — the label was
+true and the cause was a type.
+
+### The fact, and where it is merged
+
+`SchemaProperty.list` now names the element kind: `number`, `string` or `boolean`. Three, not the
+release's five spellings — the question is what the *store* holds, and `date` arrives as a `STRING`
+column because the archive stores one.
+
+The merge is an **intersection**. A column declared `list[str]` on one label and `str` on another is a
+column whose element kind is not known, so the field is omitted and every rule that reads it declines.
+Claiming it would be worse than dropping it: `x.tags CONTAINS 'k'` is *correct* on the scalar label,
+and a rewrite told "some label says list" would turn it into `'k' IN x.tags`, which the binder rejects.
+
+### Two rewrites, and the ones they refuse
+
+`graph-list.ts` edits the statement the model wrote:
+
+| written | rewritten | the claim |
+|---|---|---|
+| `x.p CONTAINS 'k'` | `'k' IN x.p` | the same predicate with the roles the language gives them |
+| `RETURN [DISTINCT] x.p` | `WITH [DISTINCT] x UNWIND x.p AS _u RETURN [DISTINCT] _u` | the same rows, one per element |
+
+`DISTINCT` is mirrored, never added: a rewrite that deduplicated a multiset the model asked to keep
+would be a second change wearing the first one's name. And the second rule declines more than it takes
+— two columns (an `UNWIND` multiplies the *other* columns by the list's length), an aggregate, a
+`var.prop` on a variable the statement never bound in a node pattern, a statement that orders or limits
+its rows (`ORDER BY owners` ordered lists, and there is no such value after flattening), and a `UNION`.
+
+Both are text edits. The prompt bytes and the token count are identical to the arm they extend, so
+`llm-list` is `llm-node` plus an edit to a statement that has already been paid for.
+
+### Measured before spending, on the released graph
+
+The `nba` archive loaded into the in-process Kuzu engine — the same adapter the pipeline uses — and the
+62 residuals from the round-318 artifact, run three ways each: no model, no dispatch, no store service.
+
+| | count |
+|---|---:|
+| residuals that carry a statement | 62 |
+| …whose **human** query reproduces the shipped answer on this fixture | 43 |
+| …whose **model** statement does | 2 |
+| …whose **rewritten** statement does | **7 of the 8 the rule touches** |
+| projections flattened through `UNWIND` | 6 of 6 agree |
+| membership tests respelled `IN` | 1 of 2 agree |
+
+Three things this table says, and one it does not.
+
+It says the six flattenings are *exact*: gold agrees, the model's statement does not, and the rewritten
+statement does. It says the rules have not been observed to break a statement that was right — the two
+questions the model already answered on this fixture (`eec765d7`, `a657a788`) answer after the rewrite
+too. And it says the local fixture is not the CI store: 43 of 62 human queries reproduce their shipped
+answer here, so 19 of the 62 are invisible to this instrument and the seven is a ceiling on this
+fixture rather than a prediction of the dispatch.
+
+The one it does not is `a0e95770`, and the receipt is worth keeping because it is *not* the rewrite:
+
+```
+model  WHERE t.name = 'Denver Nuggets' AND (p.schools_attended IS NULL
+                                            OR NOT p.schools_attended CONTAINS 'Tyler Junior College')
+rule   WHERE t.name = 'Denver Nuggets' AND (p.schools_attended IS NULL
+                                            OR NOT 'Tyler Junior College' IN p.schools_attended)
+```
+
+The rewrite did its job; the `IS NULL` guard is the model's invention, and it admits the 15 players at
+Denver with no school on record. The human query filters them out — 364 rows against 379 — because
+`WHERE NULL` is not true. A rule that dropped the guard would match this answer key and contradict the
+plain reading of "who did not attend X", so the rewrite declines the question the model invented rather
+than the one it was asked. One question, documented, not patched.
+
+### Attribution, because the statement no longer says it
+
+The last two rounds reconstructed "did the rule fire on this question" by hand, from a statement that
+had already been edited. `DelegatedPlan`, `AnswerEvidence` and the artifact row now carry `rewrites`:
+the mechanisms that changed the text, in the order they ran. The artifact records the **union across a
+question's samples**, because the question a paired reading asks is "is this question evidence about
+the mechanism" — and a question that passed leaves no statement at all, since a pass is stored as a
+count.
+
+The same round closes a hole in the ledger guard. It demanded a reading for every arm only the released
+corpus can price, which fires *after* the arm exists: an arm could be pushed and the guard went red only
+in the commit that noticed. The ledger now has `declared` — an arm, a price in yuan, and why — and the
+guard refuses a declaration that has since been measured, so the table can only shrink and every shrink
+is a dispatch.

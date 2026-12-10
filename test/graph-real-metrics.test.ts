@@ -35,6 +35,16 @@ interface Entry {
 const ledger = JSON.parse(readFileSync(new URL('../eval/graph/real-metrics.json', import.meta.url), 'utf8')) as {
   readings: Record<string, Entry>;
   superseded: Entry[];
+  /**
+   * Arms that have shipped and have not been dispatched yet, with what the dispatch costs.
+   *
+   * The guard below used to demand a reading for every arm only the released corpus can price, which
+   * fires *after* the arm exists but says nothing about the commit that added it: an arm can be
+   * pushed, and the guard goes red only in the next commit that notices. A declaration is the state
+   * between the two — the arm is named, its price is stated, and the guard refuses a declaration
+   * that has since been measured, so the table can only shrink and every shrink is a dispatch.
+   */
+  declared?: { arm: string; price: string; why: string }[];
 };
 
 const entries: Entry[] = [...Object.values(ledger.readings), ...ledger.superseded];
@@ -81,14 +91,22 @@ describe('the real-corpus ledger', () => {
     expect(row?.reading?.path).toEqual(['readings', 'pooled', 'exPercent']);
   });
 
-  it('holds a reading for every arm that only the released corpus can price', () => {
+  it('holds a reading, or a declaration with a price, for every arm only the released corpus can price', () => {
     // The board grid has a registry that refuses a cell with neither a reading nor a declaration.
     // An arm in `REAL_ARMS` but not in `BENCH_ARMS` is outside that grid by construction — no board
     // can price it — so this is the one place that can say "an arm shipped and nobody measured it".
     const realOnly = REAL_ARMS.filter((arm) => !BENCH_ARMS.includes(arm));
     expect(realOnly.length).toBeGreaterThan(0);
     const measured = new Set(entries.map((entry) => entry.arm));
-    expect(realOnly.filter((arm) => !measured.has(arm))).toEqual([]);
+    const declared = new Set((ledger.declared ?? []).map((item) => item.arm));
+    expect(realOnly.filter((arm) => !measured.has(arm) && !declared.has(arm))).toEqual([]);
+    // A declaration is a promise with a cost attached, not a shrug: an arm named without a price is
+    // an arm nobody intends to dispatch.
+    for (const item of ledger.declared ?? []) {
+      expect(item.price, item.arm).toMatch(/¥\d/);
+      expect(item.why.length, item.arm).toBeGreaterThan(40);
+      expect(measured.has(item.arm), `${item.arm} is declared and also measured — drop the declaration`).toBe(false);
+    }
   });
 
   it('names every graph in the pool, so the rate can be taken apart', () => {

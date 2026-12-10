@@ -294,6 +294,8 @@ describe('the prompt-option arms', () => {
       trimIdentifiers: false,
       linkValues: false,
       groupByNode: false,
+      listColumns: false,
+      listTypes: false,
       emptyRetry: 'off',
     };
     expect(armOptionsOf('llm')).toEqual(none);
@@ -347,20 +349,22 @@ describe('the prompt-option arms', () => {
     // what keeps the function's branches honest — a predicate that is never false is a predicate
     // nobody has read.
     const table: Record<string, ReturnType<typeof armOptionsOf>> = {
-      rules: { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, groupByNode: false, emptyRetry: 'off' },
-      'rules-llm': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, groupByNode: false, emptyRetry: 'off' },
-      llm: { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, groupByNode: false, emptyRetry: 'off' },
-      'llm-pruned': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, groupByNode: false, emptyRetry: 'off' },
-      'llm-pattern': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, groupByNode: false, emptyRetry: 'off' },
-      'llm-stated': { relationshipDirection: 'stored', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, groupByNode: false, emptyRetry: 'off' },
-      'llm-columns': { relationshipDirection: 'unstated', projection: 'asked', repair: 'none', trimIdentifiers: false, linkValues: false, groupByNode: false, emptyRetry: 'off' },
-      'llm-both': { relationshipDirection: 'stored', projection: 'asked', repair: 'none', trimIdentifiers: false, linkValues: false, groupByNode: false, emptyRetry: 'off' },
-      'llm-repair': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: false, linkValues: false, groupByNode: false, emptyRetry: 'off' },
-      'llm-trim': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: false, groupByNode: false, emptyRetry: 'off' },
-      'llm-link': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: false, emptyRetry: 'off' },
-      'llm-retry': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: false, emptyRetry: 'diagnosed' },
-      'llm-retry-blind': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: false, emptyRetry: 'blind' },
-      'llm-node': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: true, emptyRetry: 'off' },
+      rules: { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'off' },
+      'rules-llm': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'off' },
+      llm: { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'off' },
+      'llm-pruned': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'off' },
+      'llm-pattern': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'off' },
+      'llm-stated': { relationshipDirection: 'stored', projection: 'unstated', repair: 'none', trimIdentifiers: false, linkValues: false, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'off' },
+      'llm-columns': { relationshipDirection: 'unstated', projection: 'asked', repair: 'none', trimIdentifiers: false, linkValues: false, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'off' },
+      'llm-both': { relationshipDirection: 'stored', projection: 'asked', repair: 'none', trimIdentifiers: false, linkValues: false, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'off' },
+      'llm-repair': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: false, linkValues: false, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'off' },
+      'llm-trim': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: false, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'off' },
+      'llm-link': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'off' },
+      'llm-retry': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'diagnosed' },
+      'llm-retry-blind': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'blind' },
+      'llm-node': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: true, listColumns: false, listTypes: false, emptyRetry: 'off' },
+      'llm-list': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: true, listColumns: true, listTypes: false, emptyRetry: 'off' },
+      'llm-listddl': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: true, listColumns: false, listTypes: true, emptyRetry: 'off' },
     };
     for (const [arm, expected] of Object.entries(table)) {
       expect(armOptionsOf(arm as Parameters<typeof armOptionsOf>[0]), arm).toEqual(expected);

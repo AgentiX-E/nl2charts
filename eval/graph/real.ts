@@ -69,6 +69,8 @@ export const REAL_ARMS: readonly GraphBenchArm[] = [
   'llm-trim',
   'llm-link',
   'llm-node',
+  'llm-list',
+  'llm-listddl',
 ];
 
 /** What the runner needs from a store: statements in, rows out. */
@@ -109,6 +111,16 @@ export interface RealCaseDetail {
   readonly answerRows: number;
   readonly predictedRows?: number;
   /**
+   * The rewrites that fired on at least one of this question's samples, in the order they first ran.
+   *
+   * A union rather than one sample's list, and question-level rather than row-level, because the
+   * question a paired reading asks is "is this question evidence about the mechanism": a question
+   * whose statement was rewritten in one sample of three is inside the mechanism's reach, and a
+   * question that passed leaves no statement at all — a pass is recorded as a count — so the
+   * statement itself cannot answer it. Absent when nothing fired.
+   */
+  readonly rewrites?: readonly string[];
+  /**
    * The first sample that did not pass, when the question passed anyway.
    *
    * Same fields as the flat ones, under a name that says what they are: one attempt out of `samples`,
@@ -117,6 +129,7 @@ export interface RealCaseDetail {
    */
   readonly firstFailure?: {
     readonly query?: string;
+    readonly rewrites?: readonly string[];
     readonly errorCode?: string;
     readonly error?: string;
     readonly predictedRows?: number;
@@ -203,6 +216,8 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     repair: armChoice.repair,
     trimIdentifiers: armChoice.trimIdentifiers,
     groupByNode: armChoice.groupByNode,
+    listColumns: armChoice.listColumns,
+    listTypes: armChoice.listTypes,
     ...(valueOwners === undefined ? {} : { valueOwners }),
   });
   const ask = createGraphAsk({
@@ -216,6 +231,10 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
   let completionTokens = 0;
   const passes = new Map<string, number>();
   const details = new Map<string, RealCaseDetail>();
+  // The mechanisms that fired on this question, unioned across samples. Kept beside `details`
+  // because a question that passed has no detail to hang them on, and its reach is exactly what a
+  // paired reading needs to know.
+  const fired = new Map<string, string[]>();
   const exPerSample: number[] = [];
 
   for (let sample = 1; sample <= samples; sample += 1) {
@@ -225,6 +244,11 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
       if (outcome.usage !== undefined) {
         promptTokens += outcome.usage.promptTokens ?? 0;
         completionTokens += outcome.usage.completionTokens ?? 0;
+      }
+      if (outcome.detail.rewrites !== undefined) {
+        const seen = fired.get(bench.qid) ?? [];
+        for (const name of outcome.detail.rewrites) if (!seen.includes(name)) seen.push(name);
+        fired.set(bench.qid, seen);
       }
       if (outcome.detail.outcome === 'passed') grew += 1;
       if (outcome.detail.outcome === 'passed') passes.set(bench.qid, (passes.get(bench.qid) ?? 0) + 1);
@@ -251,8 +275,10 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
   const verdictOf = (bench: CypherBenchCase): RealCaseDetail => {
     const failure = details.get(bench.qid);
     const counted = passes.get(bench.qid) ?? 0;
+    const mechanisms = fired.get(bench.qid);
+    const firedNames = mechanisms === undefined ? {} : { rewrites: mechanisms };
     if (failure === undefined) {
-      return { qid: bench.qid, passes: counted, outcome: 'passed', answerRows: bench.answer.length };
+      return { qid: bench.qid, passes: counted, outcome: 'passed', answerRows: bench.answer.length, ...firedNames };
     }
     if (counted < majority) return { ...failure, passes: counted };
     // A question that passed by majority still has one failing sample on record. Its statement is
@@ -265,7 +291,8 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
       passes: counted,
       outcome: 'passed',
       answerRows: failure.answerRows,
-      firstFailure: { query, predictedRows, errorCode, error },
+      ...firedNames,
+      firstFailure: { query, predictedRows, errorCode, error, rewrites: failure.rewrites },
     };
   };
   const totalPasses = shardCases.filter((item) => item.correct).length;
@@ -305,6 +332,7 @@ async function once(
         passes: 0,
         outcome: answer.errorCode === 'NL2C_E_ENGINE_FAILED' ? 'unexecutable' : 'rejected',
         ...(answer.query === undefined ? {} : { query: answer.query }),
+        ...(answer.evidence.rewrites === undefined ? {} : { rewrites: answer.evidence.rewrites }),
         errorCode: answer.errorCode,
         answerRows: bench.answer.length,
       },
@@ -324,6 +352,7 @@ async function once(
         passes: 0,
         outcome: 'unexecutable',
         query: answer.query,
+        ...(answer.evidence.rewrites === undefined ? {} : { rewrites: answer.evidence.rewrites }),
         error: (error as Error).message,
         answerRows: bench.answer.length,
       },
@@ -338,6 +367,7 @@ async function once(
       passes: verdict.agree ? 1 : 0,
       outcome: verdict.agree ? 'passed' : 'failed',
       query: answer.query,
+      ...(answer.evidence.rewrites === undefined ? {} : { rewrites: answer.evidence.rewrites }),
       answerRows: bench.answer.length,
       predictedRows: cells.length,
     },

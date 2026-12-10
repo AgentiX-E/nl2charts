@@ -11,7 +11,13 @@
  * a numeric column becomes a string column in a prompt, and the resulting `WHERE n.height > '198'`
  * is a wrong answer nobody attributes to the schema reader.
  */
-import type { GraphSchema, RelationshipEnd, RelationshipProperty, SchemaProperty } from '@agentix-e/nl2charts-spec';
+import type {
+  GraphSchema,
+  RelationshipEnd,
+  RelationshipProperty,
+  SchemaListElement,
+  SchemaProperty,
+} from '@agentix-e/nl2charts-spec';
 
 /** One declared entity in a released schema. */
 export interface BenchEntity {
@@ -46,6 +52,21 @@ const LIST = /^list\[(int|float|str|bool|date)\]$/;
 /** Whether the released spelling of a type is a number. A list of numbers is not a number. */
 function isNumeric(type: string): boolean {
   return type === 'int' || type === 'float';
+}
+
+/**
+ * What a released list spelling holds, in the three kinds the store has.
+ *
+ * `date` maps to `string` rather than to a kind of its own: the archive stores an ISO string and the
+ * loader writes a `STRING` column, so a prompt that called it anything else would be describing the
+ * release's vocabulary instead of the table a query runs against.
+ */
+function elementOf(type: string): SchemaListElement | undefined {
+  const matched = LIST.exec(type);
+  if (matched === null) return undefined;
+  if (matched[1] === 'int' || matched[1] === 'float') return 'number';
+  if (matched[1] === 'bool') return 'boolean';
+  return 'string';
 }
 
 function propertiesOf(value: unknown, where: string): Record<string, string> {
@@ -143,9 +164,22 @@ const HOISTED: Readonly<Record<string, string>> = { name: 'str', description: 's
 export function graphSchemaOfBench(schema: BenchSchema): GraphSchema {
   const labels = schema.entities.map((entity) => entity.label);
   const numeric = new Map<string, boolean>();
+  /**
+   * The element kind of each column that is a list on *every* label that declares it.
+   *
+   * The merge is an intersection, not a union. A column declared `list[str]` on one label and `str`
+   * on another is a column whose element kind this schema does not know, and a rewrite that read
+   * "some label says list" would fire on the scalar use — `x.p CONTAINS 'k'` is right there — and
+   * turn a correct predicate into one the binder rejects. Omitting the fact costs a rewrite on a
+   * column that is genuinely mixed; claiming it costs a wrong answer on a column that is not.
+   */
+  const listed = new Map<string, SchemaListElement | undefined>();
   const scoped = new Map<string, Set<string>>();
   const note = (name: string, type: string, label: string): void => {
     numeric.set(name, (numeric.get(name) ?? true) && isNumeric(type));
+    const element = elementOf(type);
+    // `undefined` is sticky: the first declaration that is not a list of this kind settles it.
+    listed.set(name, listed.has(name) && listed.get(name) !== element ? undefined : element);
     const set = scoped.get(name) ?? new Set<string>();
     set.add(label);
     scoped.set(name, set);
@@ -159,6 +193,7 @@ export function graphSchemaOfBench(schema: BenchSchema): GraphSchema {
     name,
     numeric: numeric.get(name) ?? false,
     labels: [...set].sort(),
+    ...(listed.get(name) === undefined ? {} : { list: listed.get(name) as SchemaListElement }),
   }));
   properties.sort((left, right) => left.name.localeCompare(right.name));
 

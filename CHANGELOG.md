@@ -6,6 +6,78 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 319) — the prompt called a list a string, and the model believed it
+
+`schemaDdl` knew two types. A column is `DOUBLE` if it is a number and `STRING` if it is not, and
+`nba` declares five lists (`owners`, `nicknames`, `schools_attended`, `country_of_citizenship`,
+`aliases`), so the prompt said:
+
+    CREATE NODE TABLE `Team`(`owners` STRING, `inception_year` DOUBLE, `name` STRING);
+
+while the table the loader creates — and the one every query runs against — has `owners STRING[]`.
+Two consequences, both of them wrong answers rather than errors:
+
+- a membership test is written as a string test. `'Joe Lacob' IN n.owners` is what the release's own
+  human queries say; `t.owners CONTAINS 'Joe Lacob'` is what a model told `STRING` writes, and Kuzu
+  answers `CONTAINS` on a list with **no rows**, not with an error;
+- a projection of the column returns one row per node holding a list, where the answer is one row per
+  element. `54f574bd` returned 3 cells and the answer has 13 rows.
+
+Nine `nba` residuals are this shape. The fact is now carried: `SchemaProperty.list` names the element
+kind (`number`, `string`, `boolean`), `graphSchemaOfBench` fills it in from the released spelling, and
+the merge is an **intersection** — a column that is a list on one label and a scalar on another is a
+column whose element kind is not known, so the field is omitted and every rule that reads it declines.
+`listTypes` spells the column `STRING[]` in the prompt; it is off until a dispatch prices it, because a
+prompt that changes is a measurement to be re-taken.
+
+### Added (round 319) — the two shapes a list column is not, repaired on the text
+
+`graph-list.ts` rewrites what the model wrote, typed by the schema:
+
+| the model wrote | the rewrite | why it is the same question |
+|---|---|---|
+| `x.p CONTAINS 'k'` | `'k' IN x.p` | `CONTAINS` asks whether a *string* holds a substring; `IN` asks whether a *list* holds an element |
+| `RETURN [DISTINCT] x.p` | `WITH [DISTINCT] x UNWIND x.p AS _u RETURN [DISTINCT] _u` | the same rows, one per element, with the list-ness removed |
+
+`DISTINCT` is mirrored rather than added, and the second rule declines everything else on purpose: a
+projection of two columns (an `UNWIND` multiplies the other columns by the list's length), an
+aggregate, a `var.prop` on a variable the statement never bound in a node pattern, a statement that
+orders or limits its rows, and a `UNION`. Both rules cost zero tokens and buy no turn, so `llm-list`
+is `llm-node` plus an edit to text that has already been paid for.
+
+The round also adds the attribution the last two dispatches were reconstructed by hand: `DelegatedPlan`
+and `AnswerEvidence` carry `rewrites` — the mechanisms that edited the statement, in the order they
+ran — and `real.ts` records the union across a question's samples on the row. A statement on an
+artifact is post-rewrite, so `IN x.p` is the rewrite's spelling and not the model's; without this field
+"did the rule fire on this question" could only be answered by re-deriving it from a statement that no
+longer says.
+
+### Measured (round 319) — what the two rules reach, on the released graph, for nothing
+
+The released `nba` archive (6.5 MB) loaded into the in-process Kuzu engine the pipeline itself uses,
+the 62 residuals from the round-318 artifact, no model and no dispatch:
+
+| | count |
+|---|---:|
+| residuals that carry a statement | 62 |
+| …whose **human** query reproduces the shipped answer on this fixture | 43 |
+| …whose **model** statement does | 2 |
+| …whose **rewritten** statement does | **7 of the 8 the rule touches** |
+| rewrites: 6 projections flattened through `UNWIND` | 6 of 6 agree |
+| rewrites: 2 membership tests respelled `IN` | 1 of 2 agree |
+
+The one that does not is `a0e95770`, and it is not the rewrite: the model wrote
+`(p.schools_attended IS NULL OR NOT p.schools_attended CONTAINS 'Tyler Junior College')`, the rewrite
+turned the predicate into `NOT 'Tyler Junior College' IN p.schools_attended`, and the `IS NULL` guard
+is still there — it admits the 15 players at Denver with no school on record, which the human query
+filters out (364 rows against 379). A rule that dropped the guard would match this answer key and
+contradict the plain reading of "who did not attend X", so the rewrite declines the question the model
+invented rather than the one it was asked.
+
+Two questions that the model statement already answered on this fixture (`eec765d7`, `a657a788`) still
+answer after the rewrite, which is the property that matters more than the seven: the rules have not
+been observed to break a statement that was right.
+
 ### Fixed (round 318) — a statement on a row that passed was a minority's
 
 `real.ts` keeps one detail per question: the *first* sample that did not pass. When the majority

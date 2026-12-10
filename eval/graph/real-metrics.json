@@ -1,5 +1,17 @@
 {
   "$comment": "Paid readings on the released CypherBench corpus, one object per graph. A reading names the commit, the run, the arm, the model, the sample count and what it cost, because a rate without those five cannot be re-found. Superseded readings are kept rather than deleted: the first one is the evidence that the vocabulary was wrong.",
+  "declared": [
+    {
+      "arm": "llm-list",
+      "price": "¥1.41 per shard (270 questions, three passes, deepseek-chat)",
+      "why": "`llm-node` plus the two list rules in `graph-list.ts`. Declared rather than read because the arm was written and not yet dispatched on the commit that added it. What it can reach was measured at zero cost on the released `nba` archive in the in-process engine: of the 62 residuals that carry a statement, the human query reproduces the shipped answer for 43, the model's statement for 2, and the rewritten statement for 7 of the 8 the rule touches — six of six projections flattened through `UNWIND`, one of two membership tests respelled `IN`. That seven is a ceiling, not a result, and the same file is where its reading goes."
+    },
+    {
+      "arm": "llm-listddl",
+      "price": "¥1.41 per shard (270 questions, three passes, deepseek-chat)",
+      "why": "`llm-node` plus one correction to the prompt: a list column is spelled `STRING[]` instead of `STRING`. The DDL writer knew two types, so `owners` — a `list[str]` in the release — was described to the model as a string, and a model told `STRING` writes `CONTAINS` and a projection of lists. This is the root cause and `llm-list` is the guarantee; they are separate arms because a prompt that changes is a measurement to be re-taken, and an arm that turned both on at once could not say which of the two bought a question."
+    }
+  ],
   "readings": {
     "nba": {
       "graph": "nba",

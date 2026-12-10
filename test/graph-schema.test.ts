@@ -75,6 +75,57 @@ describe('graphSchemaOfBench — the vocabulary', () => {
     expect(byName.inception_year).toEqual(['Team']);
   });
 
+  it('carries the element kind of a list column, because `STRING` is the wrong type for it', () => {
+    // The release spells five element types and the loader writes four of them; what a prompt needs
+    // is which one the table has, because `owners STRING` is what taught a model to write
+    // `owners CONTAINS 'Joe Lacob'` — a predicate the engine answers with no rows and no error.
+    const byName = Object.fromEntries(schema.properties.map((property) => [property.name, property.list]));
+    expect(byName.nicknames).toBe('string');
+    expect(byName.teams).toBe('number');
+    expect(byName.owners).toBe('string');
+    expect(byName.aliases).toBe('string');
+    // A scalar column declares no element kind at all: absent is the fact this rule reads, so a
+    // `false` or an empty string here would be a column a rewrite could mistake for a list.
+    expect(byName.height_cm).toBeUndefined();
+    expect(byName.name).toBeUndefined();
+  });
+
+  it('refuses to call a column a list when one label that declares it does not', () => {
+    // The merge is an intersection. `tags` is a list of strings on `Player` and a string on `Team`,
+    // and a rewrite told "some label says list" would turn `x.tags CONTAINS 'k'` — correct on `Team`
+    // — into `'k' IN x.tags`, which the binder rejects on a string column.
+    const mixed = parseCypherBenchSchema(JSON.stringify({
+      name: 'mixed',
+      entities: [
+        { label: 'Player', properties: { tags: 'list[str]', scores: 'list[int]' } },
+        { label: 'Team', properties: { tags: 'str', scores: 'list[float]' } },
+      ],
+      relations: [],
+    }));
+    const properties = graphSchemaOfBench(mixed).properties;
+    expect(properties.find((property) => property.name === 'tags')?.list).toBeUndefined();
+    // Two numeric lists are the same kind, so they survive the merge.
+    expect(properties.find((property) => property.name === 'scores')?.list).toBe('number');
+  });
+
+  it('keeps a list a list after a scalar declaration has been seen, and names booleans', () => {
+    // Order must not matter: `flags` is declared list, then scalar, then list, and the scalar in the
+    // middle is enough — the absence is sticky, because a reader that recovered it at the third
+    // declaration would decide a column's type from whichever label happened to be last.
+    const mixed = parseCypherBenchSchema(JSON.stringify({
+      name: 'mixed',
+      entities: [
+        { label: 'A', properties: { flags: 'list[bool]', maybe: 'list[str]' } },
+        { label: 'B', properties: { maybe: 'str' } },
+        { label: 'C', properties: { maybe: 'list[str]' } },
+      ],
+      relations: [],
+    }));
+    const properties = graphSchemaOfBench(mixed).properties;
+    expect(properties.find((property) => property.name === 'flags')?.list).toBe('boolean');
+    expect(properties.find((property) => property.name === 'maybe')?.list).toBeUndefined();
+  });
+
   it('states where each relationship type runs, because a prompt that guesses is a wrong prompt', () => {
     expect(schema.relationshipEnds).toEqual([
       { type: 'playsFor', from: 'Player', to: 'Team' },

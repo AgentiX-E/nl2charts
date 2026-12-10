@@ -48,6 +48,7 @@ export type {
   RelationshipProperty,
   ResultEnvelope,
   ResultKind,
+  SchemaListElement,
   SchemaProperty,
   Semiring,
   SparqlPlan,
