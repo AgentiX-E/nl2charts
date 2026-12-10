@@ -25100,3 +25100,41 @@ So the column every earlier reading is quoted in is **2.3× the invoice** on a t
 gap is not a discount that might be withdrawn — it is the same prefix sent three times. The board keeps
 quoting the list price, because thirty rounds of readings are comparable on that base; the per-question
 figure a buyer should use at three samples is **¥0.00295**, not ¥0.00686.
+
+### The empty-result turn, priced on the arm it would ship with (round 328)
+
+The library's default for `createGraphAsk` is `emptyRetry: 'diagnosed'`, and the arm that earned the
+default ran without it — a divergence in the direction nobody watches: the product was running a
+mechanism the promoted reading never included. Closing it needed a reading, and a reading needed an
+arm: `llm-retry` prices the turn against `llm-link`, four rewrites behind the arm the product runs.
+
+`llm-link-exemplar-mask-resolve-retry` is the shipped arm and one turn. One dispatch over the seven
+released graphs (`48663745433`, three samples, 5,000 values, 2,348 questions):
+
+| column | shipped arm | + empty-result turn | |
+|---|---:|---:|---|
+| EX | 79.22% (1,860) | **80.88%** (1,899) | +1.66pp |
+| PSJS | 0.8642 | 0.8807 | +1.65pp |
+| executable | 99.45% (2,335) | **99.15%** (2,328) | **−0.30pp** |
+| list price | ¥15.74 | ¥17.55 | +¥1.81 |
+| billed | — | **¥8.03** (75.1% of prompts cached) | |
+
+Paired per question against the shipped pool: **68 won, 29 lost**, exact McNemar **p = 9.3 × 10⁻⁵**.
+Every graph moved up (movie +16, politics +16, geography +10, fictional_character +9, company +9,
+flight_accident +6, nba +2 net), which is what a mechanism that only fires on an empty result should
+look like: it cannot take a correct answer away, only give a wrong one a second chance.
+
+**The gate refuses it, and the refusal is the interesting part.** `promote.ts` requires all three
+columns not to fall, and executable fell by seven statements:
+
+```
+llm-link-exemplar-mask-resolve-retry does not take the default: reads 80.88% against 79.22%
+(+1.66pp) but its executable reads 0.9915 against 0.9945: a statement that does not run is not an improvement
+```
+
+So the default arm is unchanged and `GRAPH_RECIPE.emptyRetry` stays `'off'`. What the refusal costs is
+now measurable rather than rhetorical: of the 19 non-executing statements, **17 sit on questions the
+scorer already counts wrong**, and 2 (both on `company`) sit on questions it counts right — an empty
+gold answer and a statement that returns nothing are the same answer to the scorer. That is the
+arithmetic any refinement of the rule would have to answer for, and it is a decision for a round that
+changes the rule on purpose rather than a knob turned while promoting an arm.

@@ -466,7 +466,15 @@ export async function main(argv: readonly string[], log: (line: string) => void 
       continue;
     }
     const decision = decidePromotion(entry.reading, ledger.evidence);
-    if (decision.adopt) earned.push({ arm: entry.reading.arm, because: decision.because });
+    if (decision.adopt) {
+      earned.push({ arm: entry.reading.arm, because: decision.because });
+      continue;
+    }
+    // A reading that cleared the EX bar and was refused by a guard is a decision, and printing it is
+    // the difference between a ledger that explains itself and one where the reader has to
+    // reconstruct which of three conditions fired. Readings below the bar stay silent: they are not
+    // decisions, they are arms within the noise.
+    if (decision.deltaEx >= PROMOTION_MIN_DELTA) log(`${entry.reading.arm} does not take the default: ${decision.because}`);
   }
   if (earned.length === 0) {
     log(`no arm has earned the default: every comparable reading is within ${pp(PROMOTION_MIN_DELTA)} or below it on a guard`);

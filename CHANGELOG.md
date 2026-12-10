@@ -6,6 +6,37 @@ cannot be argued with.
 
 ## Unreleased
 
+### Measured (round 328) — the empty-result turn is worth +1.66pp, and the gate still says no
+
+The library defaults `emptyRetry` to `'diagnosed'`; the arm that earned the default ran `'off'`. That
+divergence could only be closed by an arm that is the shipped arm plus the turn, so
+`llm-link-exemplar-mask-resolve-retry` exists and one dispatch over the seven released graphs
+(`48663745433`, three samples, 2,348 questions) priced it:
+
+| column | shipped | + turn |
+|---|---:|---:|
+| EX | 79.22% | **80.88%** (+1.66pp) |
+| PSJS | 0.8642 | 0.8807 |
+| executable | 99.45% | **99.15%** (−0.30pp) |
+| list / billed | ¥15.74 / — | ¥17.55 / **¥8.03** |
+
+Paired per question: 68 won, 29 lost, p = 9.3 × 10⁻⁵, and every graph improved. `promote.ts` refuses
+it on the third column — seven more statements that do not run — so the default arm and the recipe
+are unchanged, and `--check` now prints that refusal instead of the generic "nothing was promoted":
+17 of the 19 non-executing statements sit on questions EX already counts wrong, 2 do not, and that
+is the number any change to the rule has to answer for.
+
+### Measured (round 328) — the width, on a graph whose columns were already whole
+
+`geography` was the graph round 327 left blocked, and it answers the hypothesis in the negative: at
+600,000 values it reads 290/366 against 292/366 at 5,000 (paired 21 won, 23 lost, p = 0.88), with
+**no column capped at either width**. So its +20 from the fit was never a capped-column artifact —
+`politics` is the mirror image (width +6, fit 0). The two levers are orthogonal and per-graph, which
+is the reason `valueLimit` and `cappedColumns` are fields in the artifact.
+
+The same reading is the first to carry the endpoint's hit count: 729,177 of 935,000 prompt tokens
+served from cache, so the invoice is ¥1.080 against the ¥2.509 list price the series is quoted in.
+
 ### Added (round 328) — the best combination the experiment found is now something a caller can read
 
 Three facts decided what the product did and they lived three places apart: `eval/graph/default-arm.json`

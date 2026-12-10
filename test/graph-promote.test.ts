@@ -444,6 +444,30 @@ describe('the gate — check and adopt', () => {
     ).rejects.toThrow(/no longer states its literal/);
   });
 
+  it('names the guard that refused a reading which did clear the EX bar', async () => {
+    // The generic sentence ("no arm has earned the default") is true and useless when an arm gained
+    // 1.66pp and lost 0.30pp of executability: the reader has to reconstruct which guard fired. The
+    // gate's own `because` already says it, so a passing check prints it — a refusal recorded is a
+    // decision, a refusal swallowed looks like nobody tried.
+    const { metrics, ledger } = fixture({
+      pooled: pooled(),
+      'pooled-retry': pooled({
+        arm: 'llm-link-exemplar-mask-resolve-retry',
+        ex: 0.8088,
+        psjs: { rate: 0.8807, total: 2348 },
+        executable: { rate: 0.9915, total: 2348 },
+      }),
+    });
+    const lines: string[] = [];
+    expect(await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line))).toBe(0);
+    const said = lines.join('\n');
+    expect(said).toContain('llm-link-exemplar-mask-resolve-retry does not take the default');
+    expect(said).toContain('does not run is not an improvement');
+    // And the sentence about the pool is still there, because the two answer different questions:
+    // "nothing was promoted" and "this was considered and refused".
+    expect(said).toContain('no arm has earned the default');
+  });
+
   it('refuses to adopt an arm that has not earned it, and leaves the ledger alone', async () => {
     const dir = scratch();
     const metrics = join(dir, 'metrics.json');

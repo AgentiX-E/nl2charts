@@ -782,6 +782,96 @@
       "run": 48596933615,
       "at": "2026-12-10",
       "note": "The fit at the same width as readings.politics-wide-326, dispatched the same hour: 305/390 = 78.21%, which is the control's number exactly. Paired against it question by question: 9 won, 9 lost, exact McNemar p = 1.0 — once the index is whole, the fit is worth nothing on this graph. That is not a surprise in hindsight and it is the most useful reading of the round: the fit asks which value *this* column holds one word away, while the relink asks whether the value belongs to another column at all, and with no column capped the relink is admissible — so the cases the fit would have guessed at are answered by the cheaper, better-evidenced claim first. Against the narrow resolve reading (299/390 = 76.67% at 44217c9b) it is 11 won and 5 lost, p = 0.21: the width is the driver on this graph, not the fit. Three `resolve` rewrites fired and cancelled out. ¥2.87."
+    },
+    "pooled-retry": {
+      "graph": "all",
+      "arm": "llm-link-exemplar-mask-resolve-retry",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "shots": 3,
+      "correct": 1899,
+      "total": 2348,
+      "ex": 0.8087734241908007,
+      "exPercent": 80.88,
+      "exPerSample": [
+        80.49,
+        80.37,
+        80.54
+      ],
+      "meanOfGraphRates": 82.44,
+      "graphs": [
+        {
+          "graph": "movie",
+          "correct": 346,
+          "total": 401,
+          "ex": 0.8628428927680798
+        },
+        {
+          "graph": "politics",
+          "correct": 310,
+          "total": 390,
+          "ex": 0.7948717948717948
+        },
+        {
+          "graph": "fictional_character",
+          "correct": 236,
+          "total": 385,
+          "ex": 0.612987012987013
+        },
+        {
+          "graph": "geography",
+          "correct": 295,
+          "total": 366,
+          "ex": 0.8060109289617486
+        },
+        {
+          "graph": "company",
+          "correct": 274,
+          "total": 347,
+          "ex": 0.7896253602305475
+        },
+        {
+          "graph": "nba",
+          "correct": 260,
+          "total": 270,
+          "ex": 0.9629629629629629
+        },
+        {
+          "graph": "flight_accident",
+          "correct": 178,
+          "total": 189,
+          "ex": 0.9417989417989417
+        }
+      ],
+      "psjs": {
+        "rate": 0.8806888900406877,
+        "total": 2348,
+        "census": {
+          "identical": 0,
+          "scored": 2330,
+          "exception": 17,
+          "absent": 1
+        }
+      },
+      "executable": {
+        "rate": 0.9914821124361158,
+        "total": 2348,
+        "census": {
+          "ran": 2328,
+          "failed": 19,
+          "absent": 1
+        }
+      },
+      "spend": {
+        "promptTokens": 6469131,
+        "completionTokens": 576904,
+        "cachedPromptTokens": 4859064,
+        "yuan": 17.5535
+      },
+      "commit": "33b5af362e6cdfb87657725416d89b69b54ddc37",
+      "run": 48663745433,
+      "at": "2026-12-11",
+      "note": "All 2,348 released questions over all seven released graphs in one dispatch (arm llm-link-exemplar-mask-resolve-retry = the shipped arm plus the empty-result turn, three masked cross-schema examples, deepseek-chat, three passes, valueLimit 5,000): 1,899/2,348 = 80.88% EX for ¥17.55 list (¥8.03 billed, 75.1% of the prompt column served from the provider's cache), PSJS 0.8807 (2,330 scored, 17 refused, 1 unanswered) and executable 99.15% (2,328 ran, 19 rejected, 1 never written). The turn buys +1.66pp of EX and +1.65pp of PSJS, and costs 0.30pp of executable — seven more statements that do not run. Paired per question against the shipped arm's pool (readings.pooled-resolve, run 48587307239, same 2,348 questions): 68 won, 29 lost, exact McNemar p = 9.3e-05, zero questions lost on nba and one on flight_accident. The promotion gate refuses it on that third column ('a statement that does not run is not an improvement'), and the default arm is unchanged. The refusal is recorded rather than argued away: of the 19 non-executing statements, 17 sit on questions EX already counts wrong and 2 (both on company) sit on questions the scorer counts correct, which is the arithmetic any refinement of that rule would have to answer for. Per graph: movie 86.28, politics 79.49, fictional_character 61.30, geography 80.60, company 78.96, nba 96.30, flight_accident 94.18 — every graph moved up, by +3.65pp on average, which is why the trade-off is a decision rather than a defect."
     }
   },
   "superseded": [
@@ -1210,11 +1300,5 @@
       "why": "Replaced by a three-column reading of the same arm at f2816110 (run 48571357844). This entry was taken at 6c1dd659 with the headline alone, so `promote.ts` reported that `llm-list` had earned the default on a reading it could not compare — the gate's point was the missing columns, not the rate. The rate is identical (1,677 of 2,348) across the two draws, which is why the replacement is a coordinate rather than a different result."
     }
   ],
-  "declared": [
-    {
-      "arm": "llm-link-exemplar-mask-resolve-retry",
-      "why": "The shipped arm plus the empty-result turn, and the only construction under which a difference is the turn's: `llm-retry` prices the turn against `llm-link`, four rewrites behind the arm the product runs. Dispatched in round 328 at three samples over the seven released graphs; this entry is deleted in the round its pool reading lands, and the recipe's `emptyRetry` moves with that reading rather than with this promise.",
-      "price": "¥18 (seven shards, three samples, 2,348 questions)"
-    }
-  ]
+  "declared": []
 }
