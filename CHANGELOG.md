@@ -61,6 +61,15 @@ the 96 questions `rules` refused to answer are counted as zero, not dropped. And
 on the same arm — 0.0985 × 174 / 270 = 0.0635 locally against 0.0622 on Neo4j, 2% apart — which is what
 makes the in-process arm usable as a proxy, as long as the artifact says which engine produced it.
 
+### Fixed (round 321) — a row that named two metrics and showed one number
+
+The coverage table's CypherBench row read `measured, EX/PSJS = 68.06`. `metrics` held both names and
+the row had one number, so the label claimed two measurements and the cell showed one — on the row
+whose own note says a column cannot be placed beside the official one unless the metric matches. The
+row now carries `metrics: ['EX']` plus `awaiting: ['PSJS']`, and prints
+`EX = 68.06 (PSJS instrumented, no number yet)`: the gap is named instead of implied, and a validation
+refuses a metric that is both measured and awaited.
+
 ### Fixed (round 320) — a pass that collapsed was read as a pass that failed
 
 The baseline dispatch of 2026-12-10 reported 66.65% on the pool for `llm-link`, which the arm had read

@@ -109,6 +109,16 @@ export interface Benchmark {
   readonly source: string;
   readonly corpus: string;
   readonly metrics: readonly string[];
+  /**
+   * Metrics this row's leaderboard publishes that this repository has no number for yet.
+   *
+   * They belong in the row rather than outside it, because a field the table cannot name is a gap
+   * nobody reads as one — but they must not be printed as if they carried the row's number. Before
+   * this field the CypherBench row said `EX/PSJS = 68.06`, which claimed two measurements and
+   * showed one; the column is instrumented (`eval/graph/psjs.ts`) and its cell is empty until a
+   * model arm is dispatched.
+   */
+  readonly awaiting?: readonly string[];
   readonly status: Status;
   readonly reading?: Reading;
   /** Present iff the reading covers fewer questions than the leaderboard's denominator. */
@@ -527,7 +537,8 @@ export const BENCHMARKS: readonly Benchmark[] = [
     source: 'https://aclanthology.org/2025.acl-long.438/ (ACL 2025)',
     corpus: '7,000 questions over eleven modern knowledge graphs; the released test set is 2,348 '
       + 'questions over seven of them',
-    metrics: ['EX', 'PSJS'],
+    metrics: ['EX'],
+    awaiting: ['PSJS'],
     status: 'measured',
     reading: {
       file: 'eval/graph/real-metrics.json',
@@ -871,6 +882,11 @@ export function checkCoverage(rows: readonly Benchmark[], read: Reader): string[
     if (seen.has(row.id)) issues.push(`${row.id}: duplicate id`);
     seen.add(row.id);
     if (row.metrics.length === 0) issues.push(`${row.id}: names no metric`);
+    for (const metric of row.awaiting ?? []) {
+      if (row.metrics.includes(metric)) {
+        issues.push(`${row.id}: ${metric} is both measured and awaited, so one of the two is wrong`);
+      }
+    }
     if (row.status === 'measured' || row.status === 'partial') {
       if (row.reading === undefined) {
         issues.push(`${row.id}: ${row.status} with no reading to check`);
@@ -939,7 +955,10 @@ export function describeCoverage(rows: readonly Benchmark[], read: Reader): stri
       // the second one is true.
       const denominator = row.narrowed === undefined ? '' : ` (${row.narrowed.scored} of ${row.narrowed.of})`;
       const shown = reading === undefined || value === undefined ? '—' : `${value}${qualifier(reading)}${denominator}`;
-      lines.push(`COVERAGE ${domain} ${row.id}: ${row.status}, ${row.metrics.join('/')} = ${shown}`);
+      const pending = row.awaiting === undefined || row.awaiting.length === 0
+        ? ''
+        : ` (${row.awaiting.join('/')} instrumented, no number yet)`;
+      lines.push(`COVERAGE ${domain} ${row.id}: ${row.status}, ${row.metrics.join('/')} = ${shown}${pending}`);
     }
   }
   return lines;

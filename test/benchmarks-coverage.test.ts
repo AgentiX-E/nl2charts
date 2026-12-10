@@ -109,6 +109,11 @@ describe('the rules a row has to keep', () => {
     expect(issues.join('\n')).toContain('duplicate id');
   });
 
+  it('refuses a metric that is both measured and awaited, because then one of the two is wrong', () => {
+    const issues = checkCoverage([row({ metrics: ['EX', 'PSJS'], awaiting: ['PSJS'] })], reader(TREE));
+    expect(issues.join('\n')).toContain('PSJS is both measured and awaited');
+  });
+
   it('refuses a row that names no metric', () => {
     expect(checkCoverage([row({ metrics: [] })], reader(TREE)).join('\n')).toContain('names no metric');
   });
@@ -237,7 +242,10 @@ describe('the gate', () => {
     // The two graph fields print a dash and a status, which is the whole point of the rows: before
     // them the table could not say "cypher" at all, and a field the table cannot name is a field
     // whose absence nobody reads as a gap.
-    expect(lines.some((line) => line.includes('text2cypher cypherbench: measured, EX/PSJS = 68.06'))).toBe(true);
+    // One number, one label. The row used to print `EX/PSJS = 68.06`, which named two measurements
+    // and showed one; PSJS is instrumented now and its cell is empty until a model arm is dispatched,
+    // which the trailing phrase says instead of implying the number covers both.
+    expect(lines.some((line) => line.includes('text2cypher cypherbench: measured, EX = 68.06 (PSJS instrumented, no number yet)'))).toBe(true);
     expect(lines.some((line) => line.includes('text2sparql spider4sparql: instrumented, EA = —'))).toBe(true);
     // Nine, because the CypherBench row stopped being a shard: it now covers the leaderboard's own
     // 2,348 questions rather than 270 of them.
