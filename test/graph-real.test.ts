@@ -806,6 +806,22 @@ describe('runReal — one verdict per question', () => {
  * the test that matters is the one that reads the bytes the provider was sent, not the score: a
  * score can move for a reason other than the examples, and the bytes cannot.
  */
+  it('records why a question was refused, because a code alone is a count', async () => {
+    const reading = await runReal({
+      graph: 'nba',
+      samples: 1,
+      corpus: corpus(),
+      schema: schema(),
+      transport: transport(),
+      provider: provider(['this is not json']),
+    });
+    const detail = reading.details[0];
+    expect(detail?.errorCode).toBe('NL2C_E_INVALID_INPUT');
+    // The sentence the pipeline refused with, kept: 28 identical codes with no reason is what made
+    // the `CALL { … }` guard invisible until the queries were read by hand.
+    expect(detail?.error).toContain('no JSON object');
+  });
+
 describe('runReal — the exemplar arm', () => {
   const train = [
     { qid: 't1', graph: 'nba', nl_question: 'which team did player B play for in 1996', gold_cypher: 'MATCH (p:`Player`)-[:`playsFor`]->(t:`Team`) WHERE p.`name` = \'B\' RETURN t.`name`' },

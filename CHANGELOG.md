@@ -47,6 +47,21 @@ reads as a key at brace depth one, so the rule became "only when `{` is the inne
 scan over both corpora — every `:` or `.` followed by a name that is not a placeholder — now reads **0 in
 2,348 and 0 in 8,534 rows**.
 
+**The masked arm's first dispatch found a bug in the product.** `nba`, 270 questions, three passes, run
+`48541616775`, commit `8707d4e8`: **84.81%** (229/270) against the same questions' 75.56% (204/270) at
+`1e47ab17` — 54 won, 29 lost, exact McNemar **p = 0.008** on 83 discordant pairs. And then the census:
+**28 of the 41 failures are `NL2C_E_INVALID_INPUT`**, all of them `CALL { … UNION … }` — the shape the
+examples had just taught. On those 28 questions the baseline passed **26**.
+
+The guard was `CYPHER_WRITES` counting `CALL` as a write, which it is only when `CALL` calls a
+*procedure*; `CALL { … }` is a subquery, and its body is already scanned by the same keywords. That one
+lookahead refused the released corpus's most common multi-entity shape — **310 of 2,348 gold queries** —
+so the arm was scored 84.81% while discarding the questions its own prompt had made it answer in a form
+the product rejected. The fix is `CALL(?!\s*\{)`, with two tests: a subquery passes, and a write inside
+one still fails. `isReadOnlyCypher` now accepts **0 of 2,348 gold queries refused** (it was 31 on `nba`
+alone), and the re-dispatch that measures the arm without the bug is the next step, not a re-reading of
+this one.
+
 **Reach, measured offline at zero cost.** With `crossSchema`, 269 of 270 `nba` questions retrieve three
 examples, 396 of 401 on `movie`, 187 of 189 on `flight_accident`; the examples turn out to be the *same
 templates* over other graphs' entities, which is the shape transfer the rival's +6.60 was measuring. The

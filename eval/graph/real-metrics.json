@@ -358,6 +358,50 @@
       "artifact": 16356777152,
       "at": "2026-12-10",
       "note": "The rewrite priced on the arm the product ships: 207 of 270 (76.67%), against `llm-link`'s 206 on the same shipped construction and `llm-list`'s 215 on the grouping key. Paired against `llm-link` it is +7 / -6, McNemar p = 1.0 — not a verdict, and the shape is the finding: all seven gains are the nine-question list family (the same seven `llm-list` turns), and the six losses are off the family, which is the same price prompt-adjacent changes have paid in every round since 318. Against `llm-list` it is +1 / -9, p = 0.022, so the eight-point gap between 207 and 215 belongs to the grouping key and not to the rewrite. The prompt is byte-identical to `llm-link` (470,000 prompt tokens either way): the rewrite edits the statement after the model answers, which is why this pair can be read at all."
+    },
+    "nba-mask": {
+      "graph": "nba",
+      "arm": "llm-link-exemplar-mask",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "correct": 229,
+      "total": 270,
+      "ex": 0.8481481481481481,
+      "exPercent": 84.81,
+      "exPerSample": [
+        84.44,
+        84.07,
+        84.81
+      ],
+      "psjs": {
+        "rate": 0.862058813974706,
+        "total": 270,
+        "census": {
+          "identical": 0,
+          "scored": 240,
+          "exception": 2,
+          "absent": 28
+        }
+      },
+      "executable": {
+        "rate": 0.8925925925925926,
+        "total": 270,
+        "census": {
+          "ran": 241,
+          "failed": 1,
+          "absent": 28
+        }
+      },
+      "spend": {
+        "promptTokens": 638526,
+        "completionTokens": 52642,
+        "yuan": 1.698188
+      },
+      "commit": "8707d4e80024a95d893ff95ce2e4468261bdb4f2",
+      "run": 48541616775,
+      "artifact": 16403564787,
+      "at": "2026-12-10",
+      "note": "229 of 270 against the baseline's 204 on the same questions at 1e47ab17: 54 questions won, 29 lost, exact McNemar p = 0.008 on 83 discordant pairs. The 41 failures are not one thing: 28 of them are NL2C_E_INVALID_INPUT from the read-only guard refusing the `CALL { … UNION … }` shape the examples had just taught, and on those 28 the baseline passed 26 — so the arm scored 84.81% while discarding the questions its own prompt had made it answer in a form the product refused. Fixed in the next commit; this reading is the pre-fix coordinate, not the arm's ceiling."
     }
   },
   "superseded": [
@@ -623,13 +667,6 @@
       "artifact": 16391552072,
       "at": "2026-12-10",
       "why": "Void as a few-shot reading, kept as a reading of the pipeline: the retriever reached 0 of 270 questions, so the arm ran with no examples and the artifact's 75.19% is llm-link's number by another name. The released training split covers four graphs the test split does not contain (art, biology, soccer, terrorist_attack against movie, politics, fictional_character, geography, company, nba, flight_accident), and the same-graph filter that keeps another schema's names out of a prompt guarantees an empty block here. `runReal` now refuses that construction instead of running it: a reach of zero is a red job, not a null reading. Kept because it is the evidence that the split is cross-schema by construction, and it is the cheap shard's proof that ¥1.40 buys the answer to 'what graphs does the corpus actually have'."
-    }
-  ],
-  "declared": [
-    {
-      "arm": "llm-link-exemplar-mask",
-      "price": "¥1.60",
-      "why": "270 nba questions, three passes, with the released training split retrieved across schemas and every label, relationship type, property and literal masked. Declared before the dispatch, because a price written afterwards is an explanation of what happened rather than a limit on what may."
     }
   ]
 }

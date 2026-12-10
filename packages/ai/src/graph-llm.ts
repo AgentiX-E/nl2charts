@@ -296,8 +296,18 @@ export interface GraphLlmGenerator {
   ): Promise<DelegatedPlan>;
 }
 
-/** Cypher statements that write. Matched after string literals are blanked, so a value may say `create`. */
-const CYPHER_WRITES = /\b(?:CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|ALTER|COPY|LOAD|INSTALL|ATTACH|CALL)\b/i;
+/**
+ * Cypher statements that write. Matched after string literals are blanked, so a value may say `create`.
+ *
+ * `CALL` is a write only when it calls a *procedure* — `CALL apoc.create.node(…)` writes and cannot
+ * be told from `CALL db.labels()` by syntax, so the conservative side is to refuse both. A `CALL`
+ * followed by a brace is a **subquery**, not a procedure call, and its body is scanned by these same
+ * keywords: `CALL { CREATE … }` is refused by the `CREATE` alternative. The distinction is worth the
+ * lookahead because `CALL { … UNION … }` is the released corpus's most common multi-entity shape —
+ * 310 of its 2,348 questions — and refusing it scored 28 of 270 `nba` questions as the model's
+ * failure when the statement was one this product had itself prompted for.
+ */
+const CYPHER_WRITES = /\b(?:CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|ALTER|COPY|LOAD|INSTALL|ATTACH|CALL(?!\s*\{))\b/i;
 /** SPARQL update forms. `SELECT`/`ASK`/`CONSTRUCT`/`DESCRIBE` are the read forms. */
 const SPARQL_WRITES = /\b(?:INSERT|DELETE|LOAD|CLEAR|DROP|CREATE|ADD|MOVE|COPY|WITH)\b/i;
 

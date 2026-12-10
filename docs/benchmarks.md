@@ -24672,5 +24672,42 @@ retrieves three `soccer` rows with the identical `CALL { … UNION … } WITH DI
 shape and different clubs. That is exactly the kind of transfer the rival's +6.60 was measuring, and it
 is why masking rather than reranking is the right next move: the ranking already found the shape.
 
-The arm is `llm-link-exemplar-mask`; its `nba` dispatch is declared at **¥1.60** in the ledger before it
-runs, and the reading it produces will be recorded with the reach census beside it.
+The arm is `llm-link-exemplar-mask`; its `nba` dispatch was declared at **¥1.60** before it ran and cost
+**¥1.698**.
+
+### The dispatch, and the bug it found in the product
+
+`nba`, 270 questions, three passes, run `48541616775`, commit `8707d4e8`:
+
+| | baseline (`llm-link`, `1e47ab17`) | masked arm | delta |
+|---|---:|---:|---:|
+| EX, majority of three | 204/270 = 75.56% | **229/270 = 84.81%** | **+9.26 pp** |
+| samples | 75.93 / 75.56 / 74.44 | 84.44 / 84.07 / 84.81 | — |
+| PSJS | — (shard) | 0.8621 (240 scored, 2 refused, 28 absent) | — |
+| executable | — (shard) | 89.26% (241 ran, 1 refused, 28 absent) | — |
+| prompt tokens per call | 579 | 788 | +36% |
+| spend | ¥1.4038 | ¥1.6982 | +21% |
+
+Paired on the same 270 questions: **54 won, 29 lost**, exact McNemar **p = 0.008**. By the criterion this
+repository pre-registered (+1.00 pp), the arm earns its next dispatch.
+
+**The 41 failures are not one thing.** 28 of them carry `NL2C_E_INVALID_INPUT`, and every one of those 28
+is a `CALL { … UNION … }` question — the shape the examples had just taught. On those same 28 the
+baseline passed **26**. So the arm discarded, as the model's failure, the questions its own prompt had
+made it answer in a form the product refused:
+
+```
+CYPHER_WRITES = /(?:CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|ALTER|COPY|LOAD|INSTALL|ATTACH|CALL)/i
+```
+
+`CALL` is a write only when it calls a *procedure*; `CALL { … }` is a subquery, and a write inside one is
+already caught by the same keyword list. That single word refused **31 of 270** `nba` gold queries and
+**310 of 2,348** gold queries in the pool — the corpus's most common multi-entity shape. The fix is
+`CALL(?!\s*\{)`, and after it `isReadOnlyCypher` refuses **0 of 2,348** gold queries.
+
+**What this says about the instrument.** The reading was not wrong; its *interpretation* would have been.
+A round that reported "84.81%, +9.26 pp, p = 0.008" and stopped would have shipped a number that is 9.6
+points below what the same arm can do once the product stops refusing the shape it was taught — and the
+gap is invisible unless someone reads the error codes and asks whether the guard or the model is at
+fault. The re-dispatch on the fixed commit is the reading of the arm; this one is the coordinate before
+it, kept in the ledger with its reason.

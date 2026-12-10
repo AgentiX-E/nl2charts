@@ -529,6 +529,11 @@ async function once(
         ...(answer.query === undefined ? {} : { query: answer.query }),
         ...(answer.evidence.rewrites === undefined ? {} : { rewrites: answer.evidence.rewrites }),
         errorCode: answer.errorCode,
+        // The refusal's own sentence. Twelve rejections with the same code and no reason are not a
+        // diagnosis, they are a count: the mask arm's 28 `NL2C_E_INVALID_INPUT` turned out to be the
+        // read-only guard refusing `CALL { … }`, and that was only findable by reading the queries,
+        // not the artifact. The reason is the half of the record the runner was dropping.
+        error: answer.text,
         answerRows: bench.answer.length,
       },
       ...(answer.query === undefined ? {} : { statement: answer.query }),

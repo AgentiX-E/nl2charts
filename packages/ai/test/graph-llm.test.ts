@@ -148,6 +148,22 @@ describe('read-only — a delegated query may not write', () => {
     }
   });
 
+  it('accepts a CALL subquery, which is 310 of the released corpus\'s 2,348 questions', () => {
+    // The regex carried `CALL` as a write because a procedure call can write — and a subquery is not
+    // a procedure call. On the released CypherBench pool 310 gold queries are `CALL { … UNION … }`,
+    // the corpus's most common multi-entity shape; the mask arm wrote 28 of them on `nba` and every
+    // one was refused as a write, which is 10.4% of the shard scored as the model's failure.
+    expect(isReadOnlyCypher(
+      "CALL { MATCH (n:Player)-[r0:playsFor]->(m0:Team {name: 'Kings'}) RETURN n, m0 as m UNION "
+      + "MATCH (n:Player)-[r1:playsFor]->(m1:Team {name: 'Bulls'}) RETURN n, m1 as m } WITH DISTINCT n RETURN count(n)",
+    )).toBe(true);
+  });
+
+  it('refuses a write inside a CALL subquery, because the brace is not a licence', () => {
+    expect(isReadOnlyCypher('CALL { CREATE (n:Person) RETURN n } RETURN n')).toBe(false);
+    expect(isReadOnlyCypher('CALL { MATCH (n) DETACH DELETE n } RETURN 1')).toBe(false);
+  });
+
   it('does not refuse a value that happens to contain a keyword', () => {
     expect(isReadOnlyCypher("MATCH (t:Tag) WHERE t.name = 'Create' RETURN t.name")).toBe(true);
   });
