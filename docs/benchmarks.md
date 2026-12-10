@@ -24830,3 +24830,36 @@ dispatch. `fictional_character`, the weakest graph, holds 75 of the 252 empty-re
 `'v1'`" failure mode; across the pool exactly **1** statement carries a placeholder name, and none of the
 empty-result statements contains `'v1'`. The hypothesis was local to that shard's three failures and does
 not generalise — which is the second time this round that a shard's story failed to survive the pool.
+
+### The list arm's three columns, which the gate had been asking for (round 326)
+
+`promote.ts` has printed the same line since round 322: `llm-list` reads 71.42% and names one column
+— "a shard cannot decide which arm is better". The rate was real and the reading was half a reading.
+It is now taken at `f2816110` over all seven graphs in one dispatch (run `48571357844`, three
+passes):
+
+| graph | EX | PSJS | executable |
+|---|---:|---:|---:|
+| movie | 309/401 = 77.06% | 0.8547 | 99.75% |
+| politics | 272/390 = 69.74% | 0.8788 | 99.74% |
+| fictional_character | 236/385 = 61.30% | 0.6874 | 97.66% |
+| geography | 255/366 = 69.67% | 0.8006 | 98.63% |
+| company | 230/347 = 66.28% | 0.7538 | 98.56% |
+| nba | 213/270 = 78.89% | 0.9354 | 99.63% |
+| flight_accident | 162/189 = 85.71% | 0.9358 | 100.00% |
+| **pooled** | **1,677/2,348 = 71.42%** | **0.8237** | **99.06%** |
+
+¥11.83 (¥0.0050 per question), PSJS census `2,324 scored · 21 refused · 3 unanswered`, executable
+`2,326 ran · 19 rejected · 3 never written`. Every column divides by the same 2,348.
+
+**What the gate can now say instead of asking.** Against the arm the product ships — 77.04% / 0.8340
+/ 99.40% at `3796a22c` — the list arm is **5.62pp behind on EX, 0.90pp behind on PSJS and 0.34pp
+behind on executable**, for 25% less money (¥0.0050 against ¥0.0067 per question). That is a
+documented cheaper alternative and not a default candidate, and the difference is now a claim the
+ledger can support rather than a sentence about one column.
+
+**The same arm, two draws, the same total.** The entry this replaces was taken at `6c1dd659` with the
+headline alone: 1,677 of 2,348 as well, but its passes read 71.98 / 71.25 / 71.25 where this one
+reads 71.17 / 70.91 / 71.25. Two dispatches of one arm landing on the same count with different
+per-pass distributions is the separation between "the arm's rate" and "one draw's rate" that the
+`NOISE` lines quote a sigma for.

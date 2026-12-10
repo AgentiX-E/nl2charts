@@ -319,16 +319,17 @@ describe('relinkCypherLiterals — the store\'s spelling of a constant it does h
     ).toBeUndefined();
   });
 
-  it('refuses when any column was only partly read, for the same reason the relink does', () => {
-    // A folded match found in a whole column can still be one of two spellings in a column nobody
-    // finished reading.
-    expect(
-      relinkCypherLiterals(
-        "MATCH (p:Player)-[:playsPosition]->(pos:Position) WHERE pos.name = 'Shooting Guard' RETURN p.name",
-        POSITION,
-        owners({ 'shooting guard': [['Position', 'name']] }, ['Player.position']),
-      ),
-    ).toBeUndefined();
+  it('respells in a column read whole, whatever another column\'s coverage is', () => {
+    // This claim is about `Position.name`: the store holds `'shooting guard'` there and the statement
+    // wrote `'Shooting Guard'`. `Player.position` being capped says nothing about it — the first
+    // version of this module refused on that ground too, and the scope of that refusal is the scope
+    // of a claim, not of an index.
+    const recased = relinkCypherLiterals(
+      "MATCH (p:Player)-[:playsPosition]->(pos:Position) WHERE pos.name = 'Shooting Guard' RETURN p.name",
+      POSITION,
+      owners({ 'shooting guard': [['Position', 'name']] }, ['Player.position']),
+    );
+    expect(recased?.recased).toEqual(["'Shooting Guard' to 'shooting guard' in Position.name"]);
   });
 
   it('compares the decoded text, so an escaped quote is the same constant rather than a different one', () => {
@@ -542,16 +543,6 @@ describe('resolve — a literal one word away from the value the column holds', 
     ).toBeUndefined();
   });
 
-  it('refuses when any column was only partly read, which is the whole index\'s condition', () => {
-    expect(
-      relinkCypherLiterals(
-        "MATCH (u:FictionalUniverse) WHERE u.name = 'Journey to the West' RETURN u.name",
-        UNIVERSE,
-        owners({ 'Journey to the West universe': [['FictionalUniverse', 'name']] }, ['River.name']),
-        { resolve: true },
-      ),
-    ).toBeUndefined();
-  });
 });
 
 describe('resolve — the two spellings a word comparison exists to see through', () => {
@@ -642,5 +633,90 @@ describe('resolve — the two shapes where a miss is not absence', () => {
       { resolve: true },
     );
     expect(fitted?.query).toContain("u.name = 'Journey to the West universe'");
+  });
+});
+
+/**
+ * The doubt's scope has to match the claim's scope.
+ *
+ * A capped column means "a value missing from here may simply not have been read". That is a
+ * question about *the column the claim is about*: "this column does not hold the value" is answered
+ * by this column, while "exactly one other column holds it" is answered by all of them. The first
+ * version of this module refused the whole index, which is sound for the second claim and wrong for
+ * the first — and the cost was total: `fictional_character`'s `Character.name` holds 23,127 names, so
+ * the column is capped, so the index was refused, so no rewrite of any kind ran on that graph in any
+ * reading this repository has taken.
+ */
+describe('resolve — a capped column refuses the claims about it, not every claim', () => {
+  const SCHEMA: GraphSchema = {
+    name: 'universes',
+    labels: ['FictionalUniverse', 'Work', 'Country'],
+    relationshipTypes: ['setIn'],
+    relationshipEnds: [{ type: 'setIn', from: 'Work', to: 'FictionalUniverse' }],
+    properties: [
+      { name: 'name', numeric: false, labels: ['FictionalUniverse', 'Country'] },
+      { name: 'title', numeric: false, labels: ['Work'] },
+    ],
+  };
+
+  it('fits a value in a column that was read whole while another column was not', () => {
+    const store = owners(
+      { 'Journey to the West universe': [['FictionalUniverse', 'name']] },
+      ['Work.title'],
+    );
+    const fitted = relinkCypherLiterals(
+      "MATCH (u:FictionalUniverse) WHERE u.name = 'Journey to the West' RETURN u.name",
+      SCHEMA,
+      store,
+      { resolve: true },
+    );
+    expect(fitted?.query).toContain("u.name = 'Journey to the West universe'");
+  });
+
+  it('respells a value in a column that was read whole while another column was not', () => {
+    const store = owners(
+      { 'Journey to the West universe': [['FictionalUniverse', 'name']] },
+      ['Work.title'],
+    );
+    const recased = relinkCypherLiterals(
+      "MATCH (u:FictionalUniverse) WHERE u.name = 'Journey To The West Universe' RETURN u.name",
+      SCHEMA,
+      store,
+      { resolve: true },
+    );
+    expect(recased?.recased).toEqual(["'Journey To The West Universe' to 'Journey to the West universe' in FictionalUniverse.name"]);
+  });
+
+  it('refuses the fit inside the column that was only partly read', () => {
+    // The same claim, read where it cannot be answered: this column's silence proves nothing.
+    const store = owners(
+      { 'Journey to the West universe': [['FictionalUniverse', 'name']] },
+      ['FictionalUniverse.name'],
+    );
+    expect(
+      relinkCypherLiterals(
+        "MATCH (u:FictionalUniverse) WHERE u.name = 'Journey to the West' RETURN u.name",
+        SCHEMA,
+        store,
+        { resolve: true },
+      ),
+    ).toBeUndefined();
+  });
+
+  it('still refuses the relink when any column was read in part, because it is a claim about all of them', () => {
+    // "Exactly one other column holds this value" cannot survive a column nobody finished reading:
+    // the second owner may be in it. This is the refusal that was already right, kept apart from the
+    // two that were too broad.
+    const store = owners(
+      { 'Journey to the West universe': [['FictionalUniverse', 'name']] },
+      ['Country.name'],
+    );
+    expect(
+      relinkCypherLiterals(
+        "MATCH (c:Country) WHERE c.name = 'Journey to the West universe' RETURN c.name",
+        SCHEMA,
+        store,
+      ),
+    ).toBeUndefined();
   });
 });

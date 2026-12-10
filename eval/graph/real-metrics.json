@@ -363,65 +363,83 @@
       "ex": 0.7142248722316865,
       "exPercent": 71.42,
       "exPerSample": [
-        71.98,
-        71.25,
+        71.17,
+        70.91,
         71.25
       ],
-      "meanOfGraphRates": 72.63,
+      "meanOfGraphRates": 72.67,
       "graphs": [
         {
-          "graph": "company",
-          "correct": 234,
-          "total": 347,
-          "ex": 0.6744
-        },
-        {
-          "graph": "fictional_character",
-          "correct": 235,
-          "total": 385,
-          "ex": 0.6104
-        },
-        {
-          "graph": "flight_accident",
-          "correct": 160,
-          "total": 189,
-          "ex": 0.8466
-        },
-        {
-          "graph": "geography",
-          "correct": 259,
-          "total": 366,
-          "ex": 0.7077
-        },
-        {
           "graph": "movie",
-          "correct": 308,
+          "correct": 309,
           "total": 401,
-          "ex": 0.7681
-        },
-        {
-          "graph": "nba",
-          "correct": 214,
-          "total": 270,
-          "ex": 0.7926
+          "ex": 0.770573566084788
         },
         {
           "graph": "politics",
-          "correct": 267,
+          "correct": 272,
           "total": 390,
-          "ex": 0.6846
+          "ex": 0.6974358974358974
+        },
+        {
+          "graph": "fictional_character",
+          "correct": 236,
+          "total": 385,
+          "ex": 0.612987012987013
+        },
+        {
+          "graph": "geography",
+          "correct": 255,
+          "total": 366,
+          "ex": 0.6967213114754098
+        },
+        {
+          "graph": "company",
+          "correct": 230,
+          "total": 347,
+          "ex": 0.6628242074927954
+        },
+        {
+          "graph": "nba",
+          "correct": 213,
+          "total": 270,
+          "ex": 0.7888888888888889
+        },
+        {
+          "graph": "flight_accident",
+          "correct": 162,
+          "total": 189,
+          "ex": 0.8571428571428571
         }
       ],
-      "spend": {
-        "promptTokens": 3809598,
-        "completionTokens": 526705,
-        "yuan": 11.833
+      "psjs": {
+        "rate": 0.8237,
+        "total": 2348,
+        "census": {
+          "identical": 0,
+          "scored": 2324,
+          "exception": 21,
+          "absent": 3
+        }
       },
-      "commit": "6c1dd65994f6c3f20720f90a5ce405a8e726378e",
-      "run": 48446374002,
-      "artifact": 16356511829,
+      "executable": {
+        "rate": 0.9906,
+        "total": 2348,
+        "census": {
+          "ran": 2326,
+          "failed": 19,
+          "absent": 3
+        }
+      },
+      "spend": {
+        "promptTokens": 3809286,
+        "completionTokens": 526484,
+        "yuan": 11.8304
+      },
+      "commit": "f281611073799ec957086b5e33fa102d80c5a7f7",
+      "run": 48571357844,
       "at": "2026-12-10",
-      "note": "The pool read with the list rewrite on: 1,677 of 2,348 (71.42%), every graph at or above the 68.06% read at 03d2ffdf and the mean of graph rates 72.63 against 69.36. The paired delta is not quotable yet: the same-day baseline was voided by a collapsed pass (see `superseded`), so what this entry establishes is the tree's own number and one direction — no graph got worse — while the pairing waits for a baseline whose three passes all held."
+      "note": "The list rewrite without examples, over all 2,348 released questions in one dispatch at f2816110 (run 48571357844, three passes): 1,677/2,348 = 71.42% EX, PSJS 0.8237, executable 99.06%, ¥11.83 (¥0.0050 per question). This is the reading the gate kept asking for: the entry it replaces was taken at 6c1dd659 with the headline only, so `promote.ts` could name the arm and could not compare it. All three columns now divide by the same 2,348 from the same dispatch — 2,324 scored, 21 refused, 3 unanswered on PSJS; 2,326 ran, 19 the store rejected, 3 the pipeline never wrote on executable. Against the arm the product ships (77.04 / 0.8340 / 99.40 at 3796a22c) it is 5.62pp behind on EX, 0.90pp behind on PSJS and 0.34pp behind on executable, for 25% less money: a documented cheaper alternative, not a default candidate. The passes read 71.17 / 70.91 / 71.25 and the majority judgement is 71.42. Per graph: movie 77.06, politics 69.74, fictional_character 61.30, geography 69.67, company 66.28, nba 78.89, flight_accident 85.71."
     },
     "nba-link-list": {
       "graph": "nba",
@@ -802,6 +820,77 @@
       "artifact": 16391552072,
       "at": "2026-12-10",
       "why": "Void as a few-shot reading, kept as a reading of the pipeline: the retriever reached 0 of 270 questions, so the arm ran with no examples and the artifact's 75.19% is llm-link's number by another name. The released training split covers four graphs the test split does not contain (art, biology, soccer, terrorist_attack against movie, politics, fictional_character, geography, company, nba, flight_accident), and the same-graph filter that keeps another schema's names out of a prompt guarantees an empty block here. `runReal` now refuses that construction instead of running it: a reach of zero is a red job, not a null reading. Kept because it is the evidence that the split is cross-schema by construction, and it is the cheap shard's proof that ¥1.40 buys the answer to 'what graphs does the corpus actually have'."
+    },
+    {
+      "graph": "all",
+      "arm": "llm-list",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "correct": 1677,
+      "total": 2348,
+      "ex": 0.7142248722316865,
+      "exPercent": 71.42,
+      "exPerSample": [
+        71.98,
+        71.25,
+        71.25
+      ],
+      "meanOfGraphRates": 72.63,
+      "graphs": [
+        {
+          "graph": "company",
+          "correct": 234,
+          "total": 347,
+          "ex": 0.6744
+        },
+        {
+          "graph": "fictional_character",
+          "correct": 235,
+          "total": 385,
+          "ex": 0.6104
+        },
+        {
+          "graph": "flight_accident",
+          "correct": 160,
+          "total": 189,
+          "ex": 0.8466
+        },
+        {
+          "graph": "geography",
+          "correct": 259,
+          "total": 366,
+          "ex": 0.7077
+        },
+        {
+          "graph": "movie",
+          "correct": 308,
+          "total": 401,
+          "ex": 0.7681
+        },
+        {
+          "graph": "nba",
+          "correct": 214,
+          "total": 270,
+          "ex": 0.7926
+        },
+        {
+          "graph": "politics",
+          "correct": 267,
+          "total": 390,
+          "ex": 0.6846
+        }
+      ],
+      "spend": {
+        "promptTokens": 3809598,
+        "completionTokens": 526705,
+        "yuan": 11.833
+      },
+      "commit": "6c1dd65994f6c3f20720f90a5ce405a8e726378e",
+      "run": 48446374002,
+      "artifact": 16356511829,
+      "at": "2026-12-10",
+      "note": "The pool read with the list rewrite on: 1,677 of 2,348 (71.42%), every graph at or above the 68.06% read at 03d2ffdf and the mean of graph rates 72.63 against 69.36. The paired delta is not quotable yet: the same-day baseline was voided by a collapsed pass (see `superseded`), so what this entry establishes is the tree's own number and one direction — no graph got worse — while the pairing waits for a baseline whose three passes all held.",
+      "why": "Replaced by a three-column reading of the same arm at f2816110 (run 48571357844). This entry was taken at 6c1dd659 with the headline alone, so `promote.ts` reported that `llm-list` had earned the default on a reading it could not compare — the gate's point was the missing columns, not the rate. The rate is identical (1,677 of 2,348) across the two draws, which is why the replacement is a coordinate rather than a different result."
     }
   ],
   "declared": [

@@ -450,16 +450,18 @@ export function relinkCypherLiterals(
   owners: ValueOwners,
   options: ValueLinkOptions = {},
 ): { query: string; relinked: readonly string[]; recased: readonly string[]; resolved: readonly string[] } | undefined {
-  // An index with a capped column cannot answer the only question this repair asks. "The store
-  // holds this value in exactly one place" is a claim about every column, so a column nobody read
-  // to the end could hold a second owner and turn a unique candidate into one of two. Checking the
-  // capped set only where a constraint happens to point would miss exactly that case: the
-  // second owner would be in the column that was not read, which no constraint mentions.
+  // A capped column means "a value missing from here may simply not have been read", and the first
+  // version of this module turned that into a refusal of the whole index. That is the right scope for
+  // one of the three claims and the wrong scope for the other two:
   //
-  // Refusing the whole index is the conservative half of a trade that is already conservative. A
-  // caller who wants the repair on a large store raises `limit` until nothing is capped; a caller
-  // who cannot afford that gets no rewrite, which is what "I cannot tell" has to mean.
-  if (owners.capped.size > 0) return undefined;
+  // - the **relink** asks "exactly one other column holds this value", which is a claim about every
+  //   column, so a column nobody finished reading can hide the second owner. Whole index or nothing.
+  // - the **recase** and the **fit** ask what *this* column holds, so this column's coverage is the
+  //   only coverage that matters. Refusing them because an unrelated column was capped was not
+  //   conservative, it was silent: `fictional_character`'s `Character.name` holds 23,127 names, so it
+  //   is capped, so the index was refused, so no rewrite of any kind ran on that graph — including
+  //   the one that graph needed most.
+  const wholeIndex = owners.capped.size === 0;
   const masked = maskLiterals(query);
   const labelOf = labelLookup(masked);
   const edits: { start: number; end: number; text: string }[] = [];
@@ -486,19 +488,21 @@ export function relinkCypherLiterals(
     // The spelling half. It runs only when the exact text is held *nowhere*: if the store holds the
     // text, its spelling is already the store's, and there is nothing to respell. Exactly one other
     // spelling under the fold, or the store has two values and this one names neither.
-    if (found.length === 0) {
-      const spellings = owners.spelled.get(foldValue(constraint.value)) ?? [];
+    // Both same-column claims need this column read whole, and nothing more: the spelling and the
+    // fit are answered by the values this column holds.
+    const columnWhole = !owners.capped.has(current);
+    if (found.length === 0 && columnWhole) {
+      // The spellings *this column* holds, not the spellings the store holds somewhere. Under a
+      // capped index a second spelling could be sitting in the column nobody read, and counting it
+      // would refuse a rewrite this column's own evidence supports.
+      const spellings = (owners.spelled.get(foldValue(constraint.value)) ?? []).filter(
+        (spelling) => (owners.at.get(spelling) ?? []).some((owner) => owner.label === label && owner.property === constraint.property),
+      );
       const stored = spellings.length === 1 ? spellings[0] : undefined;
       if (stored !== undefined && stored !== constraint.value) {
-        // The column the statement compares has to be one the store holds that value in. Otherwise
-        // the empty answer has another cause and a new spelling would not change it: an edit with no
-        // effect is indistinguishable from a repair that did not work.
-        const holders = owners.at.get(stored) ?? [];
-        if (holders.some((owner) => owner.label === label && owner.property === constraint.property)) {
-          edits.push({ start: constraint.literalStart + 1, end: constraint.literalEnd, text: requote(stored, constraint.quote) });
-          recased.push(`${quoteOf(constraint.value)} to ${quoteOf(stored)} in ${current}`);
-          continue;
-        }
+        edits.push({ start: constraint.literalStart + 1, end: constraint.literalEnd, text: requote(stored, constraint.quote) });
+        recased.push(`${quoteOf(constraint.value)} to ${quoteOf(stored)} in ${current}`);
+        continue;
       }
       // The fitting half, checked only where the fold could not answer: the store holds no value
       // with this spelling, so the question is which of *this column's* values the literal is one
@@ -521,6 +525,8 @@ export function relinkCypherLiterals(
     // carries only the respelling, and says so here rather than by leaving an unreachable branch in
     // the rewrite below.
     if (constraint.form === 'map') continue;
+    // The relink is the one claim about every column, so it is the one that needs the whole index.
+    if (!wholeIndex) continue;
     const candidates = found.filter((owner) => owner.label !== label || owner.property !== constraint.property);
     if (candidates.length !== 1) continue;
     const candidate = candidates[0] as ValueOwner;
