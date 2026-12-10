@@ -105,6 +105,7 @@ export type GraphBenchArm =
   | 'llm-node'
   | 'llm-list'
   | 'llm-listddl'
+  | 'llm-link-list'
   | 'llm-retry'
   | 'llm-retry-blind';
 
@@ -372,12 +373,17 @@ export function armOptionsOf(arm: GraphBenchArm): {
     arm === 'llm-node' ||
     arm === 'llm-list' ||
     arm === 'llm-listddl' ||
+    arm === 'llm-link-list' ||
     arm === 'llm-retry' ||
     arm === 'llm-retry-blind';
   // The two list arms are `llm-node` plus one thing each: a rewrite of the statement (`llm-list`) or
   // a correction to the type the prompt declares (`llm-listddl`). Both build on `llm-node` rather
   // than on `llm-link` so each pair differs by one change, which is the only construction under
   // which a two-question difference can be read as anything.
+  //
+  // `llm-link-list` is the third corner: the same rewrite on the arm the product ships. `llm-list`
+  // cannot price the rewrite on its own, because `llm-node` already reads +2 over `llm-link` on nba
+  // (208 against 206), and the rewrite's +9 there was quoted net of a change nobody asked for.
   const byNode = arm === 'llm-node' || arm === 'llm-list' || arm === 'llm-listddl';
   return {
     relationshipDirection: arm === 'llm-stated' || arm === 'llm-both' ? 'stored' : 'unstated',
@@ -394,7 +400,7 @@ export function armOptionsOf(arm: GraphBenchArm): {
     groupByNode: byNode,
     // See `graph-list.ts`: a list column read as one. Off on every other arm, and off by default in
     // the generator, because the arm that prices it is this one.
-    listColumns: arm === 'llm-list',
+    listColumns: arm === 'llm-list' || arm === 'llm-link-list',
     // See `schemaDdl`: a list column spelled as a list in the prompt. The other half of the same
     // defect, measured separately because a prompt that changes is a measurement to be re-taken.
     listTypes: arm === 'llm-listddl',

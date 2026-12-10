@@ -71,6 +71,7 @@ export const REAL_ARMS: readonly GraphBenchArm[] = [
   'llm-node',
   'llm-list',
   'llm-listddl',
+  'llm-link-list',
 ];
 
 /** What the runner needs from a store: statements in, rows out. */

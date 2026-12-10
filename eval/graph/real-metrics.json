@@ -365,5 +365,15 @@
         2.22
       ]
     }
+  ],
+  "declared": [
+    {
+      "arm": "llm-link-list",
+      "graph": "nba",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "price": "¥1.41 — 270 questions × 3 passes, the `llm-link` prompt and call plus a rewrite that edits the statement after the model has answered",
+      "why": "The rewrite was priced against `llm-node` (208 on nba) while the product ships `llm-link` (206), so the +9 that `llm-list` read at 217 carries a +2 that belongs to the grouping key. This arm is the rewrite on the shipped arm: one factor, so the difference is the rewrite's. It is declared rather than measured because its dispatch follows this commit, and a declaration is a promise with a price, not a shrug."
+    }
   ]
 }

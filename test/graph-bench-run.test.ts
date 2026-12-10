@@ -365,6 +365,10 @@ describe('the prompt-option arms', () => {
       'llm-node': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: true, listColumns: false, listTypes: false, emptyRetry: 'off' },
       'llm-list': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: true, listColumns: true, listTypes: false, emptyRetry: 'off' },
       'llm-listddl': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: true, listColumns: false, listTypes: true, emptyRetry: 'off' },
+      // One factor, not two: `llm-node` reads +2 over `llm-link` on nba (208 against 206), so the
+      // rewrite has to be priced against the arm the product actually ships. `llm-list` cannot do
+      // that — it is `llm-node` plus the rewrite, and its +9 includes the +2.
+      'llm-link-list': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: false, listColumns: true, listTypes: false, emptyRetry: 'off' },
     };
     for (const [arm, expected] of Object.entries(table)) {
       expect(armOptionsOf(arm as Parameters<typeof armOptionsOf>[0]), arm).toEqual(expected);

@@ -33,7 +33,7 @@ on:
           - politics
           - all
       arm:
-        description: 'Which arm: llm-link (the product default on this board), llm-node, llm-list, llm-listddl, llm, llm-repair, llm-trim, rules'
+        description: 'Which arm: llm-link (the product default on this board), llm-node, llm-list, llm-listddl, llm-link-list, llm, llm-repair, llm-trim, rules'
         required: true
         default: llm-link
         type: choice
@@ -42,6 +42,7 @@ on:
           - llm-node
           - llm-list
           - llm-listddl
+          - llm-link-list
           - llm
           - llm-repair
           - llm-trim

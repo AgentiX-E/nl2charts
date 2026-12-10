@@ -6,6 +6,16 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 320) — the rewrite priced on the arm that ships
+
+`llm-list` is `llm-node` plus the list rewrite, and `llm-node` already reads 208 against `llm-link`'s
+206 on `nba`. So the +9 that `llm-list` read at 217 credited the rewrite with a change nobody asked
+for — the grouping key — and the product ships `llm-link`, not `llm-node`. `llm-link-list` is the
+third corner: the same rewrite on the arm the product actually runs, one factor, priced at ¥1.41 for
+270 questions × 3 passes. It is declared in `eval/graph/real-metrics.json` with that price and
+dispatched after this commit; the declaration is dropped when the reading arrives, because a reading
+and a promise for the same arm in one ledger is a ledger that cannot say which one is the number.
+
 ### Fixed (round 319) — the prompt called a list a string, and the model believed it
 
 `schemaDdl` knew two types. A column is `DOUBLE` if it is a number and `STRING` if it is not, and
