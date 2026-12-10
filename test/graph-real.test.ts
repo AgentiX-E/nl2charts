@@ -10,7 +10,7 @@ import type { LlmProvider, LlmRequest, LlmResponse } from '@agentix-e/nl2charts-
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { main, parseArgs, runReal, assertSamplesHold, schemaOfRelease } from '../eval/graph/real.js';
+import { main, parseArgs, runReal, assertSamplesHold, schemaOfRelease, defaultArmOf } from '../eval/graph/real.js';
 import { parseCypherBench } from '../eval/graph/cypherbench.js';
 import type { RealTransport } from '../eval/graph/real.js';
 import { buildIndex, parseTrain } from '../eval/graph/exemplars.js';
@@ -869,6 +869,38 @@ describe('runReal — the exemplar arm', () => {
     })).rejects.toThrow(/no example for graph nba.*covers soccer/);
   });
 
+  it('shows a masked example from another graph, and says so above the block', async () => {
+    const model = capturing({
+      'Which team does A play for?': '{"query":"MATCH (p:Player)-[:playsFor]->(t:Team) WHERE p.name = \'A\' RETURN t.name","kind":"SERIES"}',
+      'How many players are there?': '{"query":"MATCH (p:Player) RETURN count(p)","kind":"SCALAR"}',
+    });
+    const reading = await runReal({
+      graph: 'nba',
+      arm: 'llm-link-exemplar-mask',
+      samples: 1,
+      corpus: corpus(),
+      schema: schema(),
+      transport: transport(),
+      provider: model,
+      // From `soccer`, which shares no name with `nba` — the only kind of example the released
+      // split can offer, and the reason the arm exists.
+      exemplars: buildIndex(parseTrain([
+        { qid: 's1', graph: 'soccer', nl_question: 'how many players played for the team', gold_cypher: "MATCH (p:Player)-[:playsFor]->(t:Team) WHERE p.name = 'X' RETURN t.name" },
+      ])),
+      shots: 1,
+    });
+    const prompt = model.prompts[0] as string;
+    // The names are gone and the construction is not: this is the whole claim of the arm. The
+    // assertion is the whole Query line, because `Player` legitimately appears in the schema above
+    // it — what must not appear is an example that names it.
+    expect(prompt).toContain("Query: MATCH (p:N1)-[:R1]->(t:N2) WHERE p.p1 = 'v1' RETURN t.p1");
+    // The heading stops claiming the examples are from this schema, and the placeholders are
+    // explained in the block rather than left as a trap.
+    expect(prompt).not.toContain('same schema');
+    expect(prompt).toContain('renamed N1, N2');
+    expect(reading.exemplars).toEqual({ questions: 2, withExamples: 2, perQuestion: 1, crossSchema: true });
+  });
+
   it('refuses the arm without an index, rather than running llm-link under a new name', async () => {
     await expect(runReal({
       graph: 'nba',
@@ -887,6 +919,9 @@ describe('runReal — the exemplar arm', () => {
     expect(() => parseArgs([...base, '--arm', 'llm-link', '--train', 't', '--exemplars', '3'])).toThrow(/belong to the exemplar arm/);
     expect(() => parseArgs([...base, '--arm', 'llm-link-exemplar', '--train', 't'])).toThrow(/needs --exemplars/);
     expect(parseArgs([...base, '--arm', 'llm-link-exemplar', '--train', 't', '--exemplars', '3'])).toMatchObject({ train: 't', exemplars: 3 });
+    expect(() => parseArgs([...base, '--arm', 'llm-link-exemplar-mask'])).toThrow(/needs --train/);
+    expect(parseArgs([...base, '--arm', 'llm-link-exemplar-mask', '--train', 't', '--exemplars', '2']))
+      .toMatchObject({ arm: 'llm-link-exemplar-mask', train: 't', exemplars: 2 });
   });
 
   it('loads the split from disk and prints its census before writing a reading', async () => {
@@ -908,5 +943,32 @@ describe('runReal — the exemplar arm', () => {
     );
     expect(code).toBe(0);
     expect(readFileSync(out, 'utf8')).toContain('"arm": "llm-link-exemplar"');
+  });
+});
+
+/**
+ * The default arm is read, not written.
+ *
+ * It was a constant for three rounds while `llm-list` read 71.42% against 67.97% on the same pool,
+ * so the two tests below are the whole mechanism: the ledger decides, and a ledger naming an arm
+ * this runner cannot dispatch is refused at import rather than at the first question.
+ */
+describe('defaultArmOf — the ledger decides which arm a dispatch measures', () => {
+  const evidence = (arm: string): Record<string, unknown> => ({
+    arm, ex: 0.6797, psjs: 0.823, executable: 0.9932,
+    commit: '1e47ab17c0ffee0000000000000000000000dead', samples: 3, total: 2348,
+  });
+
+  it('reads the committed ledger', () => {
+    expect(defaultArmOf(new URL('../eval/graph/default-arm.json', import.meta.url).pathname)).toBe('llm-link');
+  });
+
+  it('refuses a ledger naming an arm this runner cannot dispatch', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ledger-'));
+    const path = join(dir, 'default-arm.json');
+    // `llm-pruned` is a board arm: it exists in the suite this repository owns and cannot run
+    // against a store it does not.
+    writeFileSync(path, JSON.stringify({ arm: 'llm-pruned', evidence: evidence('llm-pruned') }));
+    expect(() => defaultArmOf(path)).toThrow(/not an arm this runner can dispatch/);
   });
 });

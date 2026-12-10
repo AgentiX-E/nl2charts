@@ -87,6 +87,15 @@ describe('retrieve — nearest questions, on the same schema only', () => {
     expect(found.every((example) => example.graph === 'nba')).toBe(true);
   });
 
+  it('crosses the schema boundary only when the caller asked to, which is what masking unlocks', () => {
+    const index = buildIndex(parseTrain(train()));
+    const asked = 'how many films did an actor appear in';
+    expect(retrieve(index, 'soccer', asked, 1)).toEqual([]);
+    const crossed = retrieve(index, 'soccer', asked, 1, { crossSchema: true });
+    expect(crossed).toHaveLength(1);
+    expect(crossed[0]?.graph).toBe('movie');
+  });
+
   it('ranks the rare word above the shared one', () => {
     // "teams" appears in two nba rows; "coaches" in one. A question that says `coaches` must reach
     // the coach row first, or the retriever is counting words rather than weighting them.

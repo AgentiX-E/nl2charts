@@ -1,0 +1,359 @@
+/**
+ * The gate on the default arm.
+ *
+ * `DEFAULT_ARM` was a hand-written constant for three rounds. The readings that justified it lived
+ * in an artifact and a table, and the constant lived in a source file, so "which arm does the
+ * product run" was a fact two places could disagree about — and the arm that had earned the default
+ * by measurement (`llm-list`, 71.42% against 67.97% on the same 2,348 questions) was not the arm
+ * that ran. These tests are the agreement: the ledger and the artifact must say the same thing, and
+ * no measured arm may deserve the default while the ledger names another.
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  decidePromotion,
+  main,
+  parseLedger,
+  pooledReadingOf,
+  readingOf,
+} from '../eval/graph/promote.js';
+
+const COMMIT = '1e47ab17c0ffee0000000000000000000000dead';
+
+function pooled(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    graph: 'all',
+    arm: 'llm-link',
+    model: 'deepseek-chat',
+    samples: 3,
+    correct: 1596,
+    total: 2348,
+    ex: 0.6797,
+    psjs: { rate: 0.823, total: 2348, census: { identical: 0, scored: 2325, exception: 19, absent: 4 } },
+    executable: { rate: 0.9932, total: 2348, census: { ran: 2332, failed: 12, absent: 4 } },
+    commit: COMMIT,
+    run: 1,
+    ...overrides,
+  };
+}
+
+const flat = (): Record<string, unknown> => readingOf(pooledReadingOf(pooled(), 'x'), 'x') as unknown as Record<string, unknown>;
+
+const here = new URL('..', import.meta.url).pathname;
+const METRICS = join(here, 'eval/graph/real-metrics.json');
+const LEDGER = join(here, 'eval/graph/default-arm.json');
+
+function scratch(): string {
+  return mkdtempSync(join(tmpdir(), 'promote-'));
+}
+
+/** A metrics file and a ledger that agree with each other, in a scratch directory. */
+function fixture(readings: Record<string, unknown>): { readonly metrics: string; readonly ledger: string } {
+  const dir = scratch();
+  const metrics = join(dir, 'metrics.json');
+  const ledger = join(dir, 'ledger.json');
+  writeFileSync(metrics, JSON.stringify({ readings }));
+  writeFileSync(ledger, JSON.stringify({ arm: 'llm-link', evidence: pooledReadingOf(pooled(), 'x') }));
+  return { metrics, ledger };
+}
+
+describe('pooledReadingOf — a reading that cannot decide is not a reading', () => {
+  it('reads the three columns and the denominator they share', () => {
+    const reading = pooledReadingOf(pooled(), 'the pooled reading');
+    expect(reading).toEqual({
+      arm: 'llm-link',
+      ex: 0.6797,
+      psjs: 0.823,
+      executable: 0.9932,
+      commit: COMMIT,
+      samples: 3,
+      total: 2348,
+    });
+  });
+
+  it('refuses a shard, which names one column', () => {
+    const { psjs: _psjs, executable: _executable, ...shard } = pooled();
+    expect(() => pooledReadingOf(shard, 'readings.nba')).toThrow(/readings\.nba .*PSJS/);
+  });
+
+  it('refuses three columns that do not share one denominator', () => {
+    const reading = pooled({ executable: { rate: 0.99, total: 270 } });
+    expect(() => pooledReadingOf(reading, 'readings.pooled')).toThrow(/denominator/);
+  });
+
+  it('refuses a commit it cannot find the reading at', () => {
+    expect(() => pooledReadingOf(pooled({ commit: 'HEAD' }), 'readings.pooled')).toThrow(/commit/);
+  });
+
+  it('refuses a rate that is not a rate', () => {
+    expect(() => pooledReadingOf(pooled({ ex: 67.97 }), 'readings.pooled')).toThrow(/ex/);
+  });
+
+  it('refuses an entry that is not an object', () => {
+    expect(() => pooledReadingOf(42, 'readings.pooled')).toThrow(/object/);
+  });
+});
+
+describe('readingOf — the flat shape the ledger writes', () => {
+  it('refuses a required field that is not there', () => {
+    const { samples: _samples, ...withoutSamples } = flat();
+    expect(() => parseLedger({ arm: 'llm-link', evidence: withoutSamples })).toThrow(/names no samples/);
+  });
+
+  it('refuses an arm that is not a name', () => {
+    expect(() => readingOf({ ...flat(), arm: 5 }, 'the ledger evidence')).toThrow(/arm must be a name/);
+    expect(() => readingOf({ ...flat(), arm: '   ' }, 'the ledger evidence')).toThrow(/arm must be a name/);
+  });
+
+  it('refuses a reading that is not an object at all', () => {
+    expect(() => readingOf(null, 'the ledger evidence')).toThrow(/must be an object/);
+  });
+
+  it('refuses a total that is not a positive whole number of questions', () => {
+    for (const total of ['2348', 2348.5, 0]) {
+      const reading = pooled({ total, psjs: { rate: 0.8, total }, executable: { rate: 0.9, total } });
+      expect(() => pooledReadingOf(reading, 'readings.pooled')).toThrow(/total must be a positive whole number/);
+    }
+  });
+
+  it('refuses a sample count that is not a positive whole number of passes', () => {
+    for (const samples of ['3', 3.5, 0]) {
+      expect(() => pooledReadingOf(pooled({ samples }), 'readings.pooled')).toThrow(/samples must be a positive whole number/);
+    }
+  });
+
+  it('refuses a column that is not an object with a rate', () => {
+    expect(() => pooledReadingOf(pooled({ psjs: 0.823 }), 'readings.pooled')).toThrow(/psjs must be an object/);
+    expect(() => pooledReadingOf(pooled({ psjs: null }), 'readings.pooled')).toThrow(/psjs must be an object/);
+  });
+});
+
+describe('decidePromotion — what earns the default', () => {
+  const incumbent = pooledReadingOf(pooled(), 'incumbent');
+
+  it('keeps the default when the candidate is the same arm measured again', () => {
+    const decision = decidePromotion(incumbent, incumbent);
+    expect(decision.adopt).toBe(false);
+    expect(decision.because).toContain('same arm');
+  });
+
+  it('keeps the default for a gain under a full point', () => {
+    const candidate = pooledReadingOf(pooled({ arm: 'llm-node', ex: 0.687 }), 'candidate');
+    const decision = decidePromotion(candidate, incumbent);
+    expect(decision.adopt).toBe(false);
+    expect(decision.deltaEx).toBeCloseTo(0.0073, 4);
+    expect(decision.because).toContain('short of');
+  });
+
+  it('adopts a candidate that reads a full point better on the same questions', () => {
+    const candidate = pooledReadingOf(pooled({ arm: 'llm-list', ex: 0.7142 }), 'candidate');
+    expect(decidePromotion(candidate, incumbent).adopt).toBe(true);
+  });
+
+  it('measures the boundary as inclusive', () => {
+    const candidate = pooledReadingOf(pooled({ arm: 'llm-list', ex: 0.6897 }), 'candidate');
+    expect(decidePromotion(candidate, incumbent).adopt).toBe(true);
+  });
+
+  it('refuses a gain bought by fetching the wrong subgraph', () => {
+    const candidate = pooledReadingOf(pooled({ arm: 'llm-list', ex: 0.7142, psjs: { rate: 0.80, total: 2348 } }), 'candidate');
+    const decision = decidePromotion(candidate, incumbent);
+    expect(decision.adopt).toBe(false);
+    expect(decision.because).toContain('PSJS');
+  });
+
+  it('refuses a gain bought by statements that do not run', () => {
+    const candidate = pooledReadingOf(pooled({ arm: 'llm-list', ex: 0.7142, executable: { rate: 0.97, total: 2348 } }), 'candidate');
+    const decision = decidePromotion(candidate, incumbent);
+    expect(decision.adopt).toBe(false);
+    expect(decision.because).toContain('executable');
+  });
+
+  it('refuses to compare two readings that do not share a denominator', () => {
+    const candidate = { ...incumbent, arm: 'llm-list' as const, total: 270 };
+    expect(() => decidePromotion(candidate, incumbent)).toThrow(/denominator/);
+  });
+});
+
+describe('parseLedger — the default arm and the reading that justified it', () => {
+  it('reads the committed ledger', () => {
+    const ledger = parseLedger(JSON.parse(readFileSync(LEDGER, 'utf8')) as unknown);
+    expect(ledger.arm).toBe('llm-link');
+    expect(ledger.evidence.total).toBe(2348);
+  });
+
+  it('refuses a ledger that quotes another arm reading', () => {
+    expect(() => parseLedger({ arm: 'llm-list', evidence: readingOf(flat(), 'x') })).toThrow(/llm-list/);
+  });
+
+  it('refuses a ledger with no arm', () => {
+    expect(() => parseLedger({ evidence: readingOf(flat(), 'x') })).toThrow(/arm/);
+  });
+});
+
+describe('the gate — check and adopt', () => {
+  it('passes on the repository as committed', async () => {
+    const lines: string[] = [];
+    const code = await main(['--check'], (line) => lines.push(line));
+    expect(code).toBe(0);
+    expect(lines.join('\n')).toContain('llm-link');
+  });
+
+  it('fails when a three-column reading has earned the default and the ledger has not', async () => {
+    const dir = scratch();
+    const metrics = join(dir, 'metrics.json');
+    const artifact = JSON.parse(readFileSync(METRICS, 'utf8')) as { readings: Record<string, unknown> };
+    artifact.readings['pooled-list'] = pooled({ arm: 'llm-list', ex: 0.7142 });
+    writeFileSync(metrics, JSON.stringify(artifact));
+    const lines: string[] = [];
+    const code = await main(['--check', '--metrics', metrics], (line) => lines.push(line));
+    expect(code).toBe(1);
+    expect(lines.join('\n')).toContain('llm-list has earned the default');
+  });
+
+  it('fails when the ledger quotes a reading the artifact does not contain', async () => {
+    const dir = scratch();
+    const metrics = join(dir, 'metrics.json');
+    const ledger = join(dir, 'ledger.json');
+    writeFileSync(metrics, JSON.stringify({ readings: {} }));
+    writeFileSync(ledger, JSON.stringify({ arm: 'llm-link', evidence: pooledReadingOf(pooled(), 'x') }));
+    const lines: string[] = [];
+    const code = await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    expect(code).toBe(1);
+    expect(lines.join('\n')).toContain('no reading of llm-link');
+  });
+
+  it('fails when the artifact has moved under a ledger that still quotes the old number', async () => {
+    const dir = scratch();
+    const metrics = join(dir, 'metrics.json');
+    const ledger = join(dir, 'ledger.json');
+    writeFileSync(metrics, JSON.stringify({ readings: { pooled: pooled({ ex: 0.7 }) } }));
+    writeFileSync(ledger, JSON.stringify({ arm: 'llm-link', evidence: pooledReadingOf(pooled(), 'x') }));
+    const lines: string[] = [];
+    const code = await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    expect(code).toBe(1);
+    expect(lines.join('\n')).toContain('has moved');
+  });
+
+  it('skips an entry that is not a reading, and reports the shards it could not use', async () => {
+    const { metrics, ledger } = fixture({
+      pooled: pooled(), 'pooled-list': { arm: 'llm-list', total: 2348, samples: 3, ex: 0.5 }, junk: null,
+    });
+    const lines: string[] = [];
+    const code = await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    expect(code).toBe(0);
+    expect(lines.join('\n')).toContain('readings that name one column: 1');
+  });
+
+  it('names a one-column reading that is ahead, and says what would decide it', async () => {
+    const { metrics, ledger } = fixture({
+      pooled: pooled(),
+      'pooled-list': { arm: 'llm-list', graph: 'all', total: 2348, samples: 3, ex: 0.7142 },
+    });
+    const lines: string[] = [];
+    const code = await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    expect(code).toBe(0);
+    const said = lines.join('\n');
+    expect(said).toContain('pooled-list reads 71.42% (+3.45pp)');
+    expect(said).toContain('has to be re-measured before it can take the default');
+  });
+
+  it('does not pretend an entry with unreadable coordinates is a blocked reading', async () => {
+    const { metrics, ledger } = fixture({
+      pooled: pooled(),
+      a: { arm: 5, ex: 0.7, total: 2348, samples: 3 },
+      b: { arm: 'x', ex: '0.7', total: 2348, samples: 3 },
+      c: { arm: 'x', ex: 0.7, total: '2348', samples: 3 },
+      d: { arm: 'x', ex: 0.7, total: 2348, samples: '3' },
+    });
+    const lines: string[] = [];
+    const code = await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    expect(code).toBe(0);
+    expect(lines.join('\n')).toContain('readings that name one column: 0');
+  });
+
+  it('lets a three-column reading over another denominator stand aside instead of failing', async () => {
+    const shard = pooled({
+      arm: 'llm-list',
+      ex: 0.8037,
+      total: 270,
+      psjs: { rate: 0.9, total: 270 },
+      executable: { rate: 1, total: 270 },
+    });
+    const { metrics, ledger } = fixture({ pooled: pooled(), 'nba-list': shard });
+    const lines: string[] = [];
+    const code = await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    expect(code).toBe(0);
+    expect(lines.join('\n')).toContain('cannot be compared with a pool of 2348');
+  });
+
+  it('adopts an arm that has earned it, and the check then agrees', async () => {
+    const dir = scratch();
+    const metrics = join(dir, 'metrics.json');
+    const ledger = join(dir, 'ledger.json');
+    writeFileSync(metrics, JSON.stringify({
+      readings: {
+        pooled: pooled({ arm: 'llm-link' }),
+        'pooled-list': pooled({ arm: 'llm-list', ex: 0.7142 }),
+      },
+    }));
+    writeFileSync(ledger, JSON.stringify({ arm: 'llm-link', evidence: pooledReadingOf(pooled(), 'x') }));
+    const lines: string[] = [];
+    const adopted = await main(['--adopt', 'llm-list', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    expect(adopted).toBe(0);
+    const written = JSON.parse(readFileSync(ledger, 'utf8')) as { arm: string; evidence: { ex: number } };
+    expect(written.arm).toBe('llm-list');
+    expect(written.evidence.ex).toBeCloseTo(0.7142, 4);
+    const checked = await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    expect(checked).toBe(0);
+  });
+
+  it('refuses to adopt an arm that has not earned it, and leaves the ledger alone', async () => {
+    const dir = scratch();
+    const metrics = join(dir, 'metrics.json');
+    const ledger = join(dir, 'ledger.json');
+    writeFileSync(metrics, JSON.stringify({ readings: { pooled: pooled() } }));
+    const before = JSON.stringify({ arm: 'llm-link', evidence: pooledReadingOf(pooled(), 'x') });
+    writeFileSync(ledger, before);
+    const lines: string[] = [];
+    const code = await main(['--adopt', 'llm-link', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    expect(code).toBe(1);
+    expect(lines.join('\n')).toContain('same arm');
+    expect(readFileSync(ledger, 'utf8')).toBe(before);
+  });
+
+  it('refuses an arm the artifact has no three-column reading for', async () => {
+    const { metrics, ledger } = fixture({ pooled: pooled(), 'pooled-list': { arm: 'llm-list', total: 2348, ex: 0.7142 } });
+    const lines: string[] = [];
+    const code = await main(['--adopt', 'llm-list', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    expect(code).toBe(1);
+    expect(lines.join('\n')).toContain('no three-column reading of llm-list');
+  });
+
+  it('refuses an artifact that names no readings at all', async () => {
+    const dir = scratch();
+    const metrics = join(dir, 'metrics.json');
+    writeFileSync(metrics, JSON.stringify({}));
+    const lines: string[] = [];
+    await expect(main(['--check', '--metrics', metrics], (line) => lines.push(line))).rejects.toThrow(/must name its readings/);
+  });
+
+  it('writes to the console when no logger is given, because a gate that says nothing is a gate nobody runs', async () => {
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      expect(await main(['--check'])).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('refuses a ledger that is not an object', () => {
+    expect(() => parseLedger(null)).toThrow(/ledger must be an object/);
+  });
+
+  it('refuses a flag it does not know', async () => {
+    await expect(main(['--check', '--wat'], () => undefined)).rejects.toThrow(/--wat/);
+  });
+});

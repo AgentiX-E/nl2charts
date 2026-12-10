@@ -218,6 +218,17 @@ export interface GraphLlmOptions {
    * examples are rather than leaving a reader to infer it.
    */
   readonly exemplars?: (question: string) => readonly GraphExample[];
+
+  /**
+   * A sentence shown above the examples when they are *not* from this schema.
+   *
+   * The heading below claims "same schema", and a claim in a prompt is either true or it is a lie
+   * the model is asked to reason from. A caller that retrieved across schemas — because it renamed
+   * every name in the block, as `eval/graph/mask.ts` does — says so here, and the heading stops
+   * claiming what is no longer the case. Absent, nothing changes: the bytes of every arm that shows
+   * same-schema examples are the bytes it showed before this option existed.
+   */
+  readonly exemplarNote?: string;
   /**
    * Whether a list column is read as one, by rewriting the two shapes that are not. **Off by
    * default**, for the same reason.
@@ -639,7 +650,7 @@ function instruction(
  * reason — it would print a `Query:` line with nothing after it, which teaches a shape the parser
  * then rejects.
  */
-function examplesBlock(examples: readonly GraphExample[]): string | undefined {
+function examplesBlock(examples: readonly GraphExample[], note?: string): string | undefined {
   if (examples.length === 0) return undefined;
   const lines = examples.map((example) => {
     if (example.query.trim() === '') {
@@ -647,7 +658,13 @@ function examplesBlock(examples: readonly GraphExample[]): string | undefined {
     }
     return `Question: ${example.question}\nQuery: ${example.query.trim()}`;
   });
-  return `\nExamples (same schema, each answered as one read-only query):\n${lines.join('\n')}`;
+  // The heading is a claim about the block, so it is the heading that changes when the claim does:
+  // examples from another schema are headed by what they are and by the sentence that makes their
+  // placeholders readable, never by "same schema".
+  const heading = note === undefined
+    ? '\nExamples (same schema, each answered as one read-only query):\n'
+    : `\nExamples:\n${note}\n`;
+  return `${heading}${lines.join('\n')}`;
 }
 
 /**
@@ -734,7 +751,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
       // what a model was told, and a caller who narrows it cannot narrow what the store holds —
       // the binder is still the gate that decides whether the query names something real.
       const shown = prune ? pruneSchema(schema, question) : schema;
-      const examples = options.exemplars === undefined ? undefined : examplesBlock(options.exemplars(question));
+      const examples = options.exemplars === undefined ? undefined : examplesBlock(options.exemplars(question), options.exemplarNote);
       const prompt = graphPrompt(dialect, question, shown, {
         withSchema,
         relationshipForm,

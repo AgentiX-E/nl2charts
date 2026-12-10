@@ -46,6 +46,8 @@ import type { CypherBenchCase, CypherBenchCorpus, CypherBenchGraph } from './cyp
 import { graphSchemaOfBench, parseCypherBenchSchema } from './schema.js';
 import { armOptionsOf, armUsesExemplars, providerOf } from './run.js';
 import { DEFAULT_EXEMPLARS, describeIndex, loadTrain, retrieve } from './exemplars.js';
+import { MASKED_CYPHER_PREAMBLE, maskExamples } from './mask.js';
+import { parseLedger } from './promote.js';
 import type { ExemplarIndex } from './exemplars.js';
 import type { GraphBenchArm } from './run.js';
 import type { ShardCase } from './shard.js';
@@ -75,6 +77,7 @@ export const REAL_ARMS: readonly GraphBenchArm[] = [
   'llm-listddl',
   'llm-link-list',
   'llm-link-exemplar',
+  'llm-link-exemplar-mask',
 ];
 
 /** What the runner needs from a store: statements in, rows out. */
@@ -186,10 +189,32 @@ export interface RealReading {
     readonly questions: number;
     readonly withExamples: number;
     readonly perQuestion: number;
+    /** Whether retrieval was allowed to cross a schema boundary, because the examples were masked. */
+    readonly crossSchema?: boolean;
   };
 }
 
-const DEFAULT_ARM: GraphBenchArm = 'llm-link';
+/**
+ * The arm this runner measures when `--arm` is absent, read from the ledger rather than written
+ * here.
+ *
+ * It used to be `const DEFAULT_ARM: GraphBenchArm = 'llm-link'`, which made the single most
+ * consequential choice in this benchmark an edit to a source file: `llm-list` reads 71.42% against
+ * 67.97% on the same 2,348 questions and the constant still named `llm-link` for three rounds,
+ * because promoting it was prose in a report. The ledger (`default-arm.json`) holds the arm *and*
+ * the pooled reading that earned it, `promote.ts` refuses to write one that has not earned it, and
+ * the gate refuses to pass while a comparable reading has. A dispatch therefore measures what the
+ * product ships, and "what the product ships" is a number with a commit on it.
+ */
+export function defaultArmOf(ledger: string): GraphBenchArm {
+  const parsed = parseLedger(JSON.parse(readFileSync(ledger, 'utf8')) as unknown);
+  if (!(REAL_ARMS as readonly string[]).includes(parsed.arm)) {
+    throw new Error(`${parsed.arm} is the ledger's arm but not an arm this runner can dispatch (${REAL_ARMS.join(', ')})`);
+  }
+  return parsed.arm as GraphBenchArm;
+}
+
+const DEFAULT_ARM: GraphBenchArm = defaultArmOf(new URL('./default-arm.json', import.meta.url).pathname);
 
 /**
  * The engine's rows as the shape `envelopeOf` and the value-owner probe both read.
@@ -313,6 +338,12 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     throw new Error(`arm ${arm} needs an exemplar index; without one it is llm-link wearing another name`);
   }
   const shots = options.shots ?? DEFAULT_EXEMPLARS;
+  // The masked arm is the one that may cross a schema boundary, and the mask is what makes it safe:
+  // every label, type, property and literal in the example is renamed, so the block teaches the
+  // construction without teaching names this graph does not have. Unmasked, a cross-schema example
+  // is a word list from another database — the harm `eval/bird/mask.ts` was written to separate.
+  const masks = arm === 'llm-link-exemplar-mask';
+  const retrieval = { crossSchema: masks };
   // The reach is computed before the first question, over the corpus, with no model call: an arm
   // whose retriever reaches none of these questions is `llm-link` with a longer prompt path, and the
   // reading it would produce is a reading of the wrong arm. The first dispatch of this one found
@@ -321,7 +352,7 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
   let reach: { readonly questions: number; readonly withExamples: number } | undefined;
   if (wantsExamples) {
     const index = options.exemplars as ExemplarIndex;
-    const reached = cases.filter((bench) => retrieve(index, options.graph, bench.question, shots).length > 0).length;
+    const reached = cases.filter((bench) => retrieve(index, options.graph, bench.question, shots, retrieval).length > 0).length;
     if (reached === 0) {
       const graphs = [...index.byGraph.keys()].sort().join(', ');
       throw new Error(
@@ -343,8 +374,16 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     listColumns: armChoice.listColumns,
     listTypes: armChoice.listTypes,
     ...(valueOwners === undefined ? {} : { valueOwners }),
+    // Only the masked arm carries the sentence, because only it shows examples that are not from
+    // this schema: the default heading claims "same schema", and a claim is not allowed to be false.
+    ...(masks ? { exemplarNote: MASKED_CYPHER_PREAMBLE } : {}),
     ...(wantsExamples
-      ? { exemplars: (question: string) => retrieve(options.exemplars as ExemplarIndex, options.graph, question, shots) }
+      ? {
+        exemplars: (question: string) => {
+          const found = retrieve(options.exemplars as ExemplarIndex, options.graph, question, shots, retrieval);
+          return masks ? maskExamples(found) : found;
+        },
+      }
       : {}),
   });
   const ask = createGraphAsk({
@@ -463,7 +502,7 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     spend: { promptTokens, completionTokens, ...(yuan === undefined ? {} : { yuan }) },
     ...(reach === undefined
       ? {}
-      : { exemplars: { ...reach, perQuestion: shots } }),
+      : { exemplars: { ...reach, perQuestion: shots, ...(masks ? { crossSchema: true } : {}) } }),
   };
 }
 

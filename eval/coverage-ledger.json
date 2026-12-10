@@ -7,7 +7,7 @@
     "lines": 99.63,
     "statements": 99.63,
     "functions": 100,
-    "branches": 98.47
+    "branches": 98.48
   },
   "files": {
     "eval/ablate.ts": {
@@ -746,7 +746,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 96.15
+      "branches": 96.29
     },
     "eval/graph/fidelity.ts": {
       "lines": 100,
@@ -772,6 +772,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/mask.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/merge.ts": {
       "lines": 100,
       "statements": 100,
@@ -779,6 +785,12 @@
       "branches": 100
     },
     "eval/graph/neo4j.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/graph/promote.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,
@@ -794,7 +806,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 97.09
+      "branches": 97.34
     },
     "eval/graph/registry.ts": {
       "lines": 100,
@@ -818,7 +830,7 @@
       "lines": 99.5,
       "statements": 99.5,
       "functions": 100,
-      "branches": 99.58
+      "branches": 99.59
     },
     "eval/graph/schema.ts": {
       "lines": 100,

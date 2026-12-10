@@ -24574,3 +24574,103 @@ all along — its own description says "training graph examples", and its shapes
 do not. The next attempt therefore has to mask the foreign schema out of the examples before they are
 shown (the technique this repository already uses for BIRD's demonstration block), and the price of that
 attempt is written down before it is dispatched rather than after.
+
+## The default arm is a reading, and an example is a shape
+
+Two changes, both about the distance between a number in a document and a decision in the code.
+
+### The default arm now has to be earned
+
+`DEFAULT_ARM` was `const DEFAULT_ARM: GraphBenchArm = 'llm-link'` for three rounds. The readings that
+justified it were in `eval/graph/real-metrics.json` and in a table in this file, so the one fact that
+decides every published number of this benchmark lived in three places and nothing compared them.
+It was also already behind the evidence: `pooled-list` reads **71.42%** against **67.97%** on the same
+2,348 questions, and the constant still named `llm-link` — because promoting it was a paragraph rather
+than a step something enforced.
+
+The constant is now a ledger (`eval/graph/default-arm.json`) holding the arm *and* the pooled reading
+that earned it, read at import, and `eval/graph/promote.ts` is the gate over it:
+
+| condition | why it is a condition |
+|---|---|
+| three columns (`EX`, `PSJS`, `executable`) | a headline bought by fetching the wrong subgraph, or by statements that do not run, is not an improvement |
+| one denominator (questions and samples) | two rates over different question counts are not comparable, whatever their percentages say |
+| **+1.00 pp** of EX or more | below that the two arms are one arm within the noise this pool resolves |
+| the ledger quotes a reading the artifact contains | a number in one file that is not in the other *is* the split this gate exists to close |
+
+`gate:graph-default` runs it inside `gate:all`, so a default that lags the evidence is a red build. On
+the committed files the gate prints:
+
+```
+default arm: llm-link — EX 67.97%, PSJS 0.8230, executable 99.32%, 3 samples over 2348 questions at 1e47ab17
+readings that name one column: 9 — a shard cannot decide which arm is better
+pooled-list reads 71.42% (+3.45pp) on the same 2348 questions and names no PSJS or executable column:
+  a promotion is decided on three columns, so this arm has to be re-measured before it can take the default
+no arm has earned the default: every comparable reading is within +1.00pp or below it on a guard
+```
+
+The second line is the point: the gate cannot promote `llm-list` and it does not pretend the question is
+closed. `pooled-list` was measured before `PSJS` and `executable` existed for that arm, so the next
+dispatch — a full-pool re-measure of `llm-list` at three columns — is now the gate's own output rather
+than something a reader has to notice.
+
+### The example is masked, because there are no same-schema examples
+
+Round 323 measured reach **0 of 270** on `nba`: the released training split is `art`, `biology`,
+`soccer` and `terrorist_attack`, and the test split is seven other graphs. Any few-shot stage on this
+corpus is therefore transfer across schemas, and the thing that makes a foreign example admissible is
+that its names are removed while its construction survives — the separation `eval/bird/mask.ts` already
+makes for BIRD's demonstration block.
+
+`eval/graph/mask.ts` renames every label to `N1`, `N2`, …, every relationship type to `R1`, `R2`, …,
+every property to `p1`, `p2`, … and every literal to `'v1'`, `'v2'`, …, and
+`MASKED_CYPHER_PREAMBLE` says what the placeholders are. Variables stay because they are structure, and
+numbers stay because a number cannot be mistaken for a name and replacing `1996` with another number
+would teach a binding that is wrong rather than one that is absent.
+
+**What the mask must handle was counted in both corpora before a rule was written**, because a branch no
+input can take is a line the coverage ledger records as measured and no reading can confirm:
+
+| shape | `train.json` (8,534) | `test.json` (2,348) | branch in the mask |
+|---|---:|---:|---|
+| property map `{k: v}` | 8,419 | 2,122 | yes |
+| property after a dot | 7,723 | 2,080 | yes |
+| escaped quote in a literal | 225 | 57 | yes |
+| `CALL { … }` subquery | 947 | 310 | not a mask target — and the reason for two fixes below |
+| backticked identifier | 0 | 0 | no |
+| `\|` type union | 0 | 0 | no |
+| comment | 0 | 0 | no |
+
+Two corrections came out of that count, both before any dispatch:
+
+1. **Every word inside `{…}` is not a key.** The first version masked them all and turned
+   `CALL { MATCH (n:Movie)-[r0:receivesAward]->(m0:Award {name: '…'}) … }` into
+   `p6 (p7:p21)-[p9:p22]->(p11:p23 {p1: 'v17'}) …`. A key is a word *followed by a colon*; the
+   subquery's keywords are not.
+2. **Brace depth is not bracket kind.** With the colon lookahead, `MATCH (n:Movie)` inside the subquery
+   still printed `MATCH (p6:N14)`: the *variable* is followed by a colon at brace depth one, so it read
+   as a map key. The rule is now "only when `{` is the innermost open bracket".
+
+The check is a scan over both corpora for a `:` or `.` followed by any name that is not one of the
+placeholders: **0 rows of 2,348 and 0 rows of 8,534**. That is the evidence that the example teaches a
+shape; the reading that follows prices whether the shape transfers.
+
+### Reach, for nothing
+
+Retrieval with `crossSchema` was measured offline before any token was spent — the retriever is lexical
+and the corpus is on disk, so this is arithmetic:
+
+| graph | questions | reach (≥1 example) | with three |
+|---|---:|---:|---:|
+| `nba` | 270 | 269 | 269 |
+| `movie` | 401 | 396 | 394 |
+| `flight_accident` | 189 | 187 | 182 |
+
+The examples turn out to be the *same templates* over other graphs' entities — the first `nba` question
+("How many players have been part of either the Sacramento Kings or the Chicago Bulls at any time?")
+retrieves three `soccer` rows with the identical `CALL { … UNION … } WITH DISTINCT n RETURN count(n)`
+shape and different clubs. That is exactly the kind of transfer the rival's +6.60 was measuring, and it
+is why masking rather than reranking is the right next move: the ranking already found the shape.
+
+The arm is `llm-link-exemplar-mask`; its `nba` dispatch is declared at **¥1.60** in the ledger before it
+runs, and the reading it produces will be recorded with the reach census beside it.

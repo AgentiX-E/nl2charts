@@ -173,6 +173,7 @@ export function retrieve(
   graph: string,
   question: string,
   k: number = DEFAULT_EXEMPLARS,
+  options: { readonly crossSchema?: boolean } = {},
 ): Exemplar[] {
   if (!Number.isInteger(k) || k < 1) throw new Error('k must be a positive integer');
   const asked = new Set(tokensOf(question));
@@ -180,7 +181,10 @@ export function retrieve(
   const normalized = normalize(question);
   const scored: { readonly example: Exemplar; readonly score: number }[] = [];
   for (const document of index.documents) {
-    if (document.example.graph !== graph) continue;
+    // Same graph unless the caller has a way to make another graph's names harmless. The mask is
+    // that way: `eval/graph/mask.ts` renames every label, type, property and literal, so what
+    // crosses the schema boundary is the construction and not the vocabulary.
+    if (!options.crossSchema && document.example.graph !== graph) continue;
     if (normalize(document.example.question) === normalized) continue;
     let overlap = 0;
     for (const [token, weight] of document.weights) if (asked.has(token)) overlap += weight;

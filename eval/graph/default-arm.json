@@ -1,0 +1,13 @@
+{
+  "$comment": "The arm the released benchmark runs when nobody says, and the pooled reading that earned it. Written by `tsx eval/graph/promote.ts --adopt <arm>`; read by `eval/graph/real.ts` as DEFAULT_ARM. An arm takes the default on three columns (EX, PSJS, executable) over one denominator and at least +1.00pp of EX; anything less is the same arm with a different name.",
+  "arm": "llm-link",
+  "evidence": {
+    "arm": "llm-link",
+    "ex": 0.6797274275979557,
+    "psjs": 0.823,
+    "executable": 0.9932,
+    "commit": "1e47ab173d83f504c09529bb73e1f6dfed70abf6",
+    "samples": 3,
+    "total": 2348
+  }
+}

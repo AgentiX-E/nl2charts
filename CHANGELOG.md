@@ -6,6 +6,52 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 324) — the default arm is a reading, and an example is a shape
+
+Two mechanisms, both about the same failure: a number in a document that nothing enforces.
+
+**The default arm is now derived.** `DEFAULT_ARM` was `const … = 'llm-link'` for three rounds while
+`llm-list` read 71.42% against 67.97% on the same 2,348 questions — the promotion existed as a paragraph
+in a report, so the product kept running the arm the evidence had already left behind. It is now a ledger
+(`eval/graph/default-arm.json`) holding the arm *and* the pooled reading that earned it, read at import by
+`eval/graph/real.ts`, and `eval/graph/promote.ts` is the gate over it:
+
+- an arm takes the default on **three columns** (`EX`, `PSJS`, `executable`) over **one denominator**, at
+  **+1.00pp of EX** or more; a gain bought by fetching the wrong subgraph or by statements that do not run
+  is refused, with the number that refused it in the message;
+- the ledger may not quote a reading the artifact does not contain, and may not name one arm while quoting
+  another's reading;
+- a reading that names one column **cannot decide** — and the gate now says so by name. Its output on the
+  committed files is: `pooled-list reads 71.42% (+3.45pp) on the same 2348 questions and names no PSJS or
+  executable column: a promotion is decided on three columns, so this arm has to be re-measured before it
+  can take the default`. That sentence is the next dispatch, produced by the gate rather than remembered.
+- `gate:graph-default` runs it inside `gate:all`, so a default that lags the evidence is a red build.
+
+**The example is masked, because the benchmark has no same-schema examples.** Round 323 measured reach
+0 of 270 on `nba`: the released training split covers `art`, `biology`, `soccer` and `terrorist_attack`,
+and the test split covers seven other graphs. `eval/graph/mask.ts` is the separation that makes a
+cross-schema example admissible — every label, relationship type, property and literal is renamed
+(`:N1`, `[:R1]`, `.p1`, `'v1'`), and `MASKED_CYPHER_PREAMBLE` says what the placeholders are. The product
+gains one option, `GraphLlmOptions.exemplarNote`, because its heading claimed "same schema" and that claim
+would have been false; absent, every existing arm's prompt bytes are unchanged. `llm-link-exemplar-mask`
+is the arm: retrieval with `crossSchema`, examples masked by one vocabulary per prompt.
+
+**The mask was wrong twice before it was measured, and the corpus said so both times.** Both released
+splits were counted before a rule was written: `{k: v}` maps in 8,419 of 8,534 training rows and 2,122 of
+2,348 test rows, a property after a dot in 7,723 and 2,080, an escaped quote in a literal in 225 and 57,
+and backticks, `|` unions and comments in **none** — which is why there is no branch for them. The first
+version treated every word inside `{…}` as a map key and turned `CALL { MATCH (n:Movie) … }` into
+`p6 (p7:p21)-[p9:p22]->…`: 310 test rows and 947 training rows are `CALL {}` subqueries. Masking only
+words followed by a colon looked right and still printed `MATCH (p6:N14)` — the *variable* of `(n:Movie)`
+reads as a key at brace depth one, so the rule became "only when `{` is the innermost bracket". A leak
+scan over both corpora — every `:` or `.` followed by a name that is not a placeholder — now reads **0 in
+2,348 and 0 in 8,534 rows**.
+
+**Reach, measured offline at zero cost.** With `crossSchema`, 269 of 270 `nba` questions retrieve three
+examples, 396 of 401 on `movie`, 187 of 189 on `flight_accident`; the examples turn out to be the *same
+templates* over other graphs' entities, which is the shape transfer the rival's +6.60 was measuring. The
+dispatch that prices it on `nba` is declared at ¥1.60 in the ledger before it runs.
+
 ### Added (round 323) — the split nobody had fetched, and the sentence it cost ¥1.40 to learn
 
 The rival's drop-one ablation prices few-shot exemplars at +6.60, the largest input-side stage it has,

@@ -937,6 +937,21 @@ describe('createGraphLlmGenerator — worked examples, when the caller has them'
     expect(delegated.prompt.indexOf('Examples (same schema')).toBeLessThan(delegated.prompt.indexOf(`Question: ${asked}`));
   });
 
+  it('drops the same-schema claim when the caller says the examples came from elsewhere', async () => {
+    const note = 'The examples below come from other graphs: their labels are renamed N1, N2, ...';
+    const generator = createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: asked, response: reply }]),
+      exemplarNote: note,
+      exemplars: () => [{ question: 'names of people in Paris', query: 'MATCH (p:N1)-[:R1]->(c:N2) RETURN p' }],
+    });
+    const delegated = await generator.plan('cypher', asked, GRAPH);
+    // The heading is a claim, and the claim is now false: the note replaces it rather than sitting
+    // beside it, or the prompt would assert two contradictory things about the same block.
+    expect(delegated.prompt).not.toContain('same schema');
+    expect(delegated.prompt).toContain(`Examples:\n${note}`);
+    expect(delegated.prompt.indexOf(note)).toBeLessThan(delegated.prompt.indexOf('Question: names of people in Paris'));
+  });
+
   it('adds nothing at all when the caller has none, so an empty retrieval is not a prompt change', async () => {
     const plain = await createGraphLlmGenerator({
       provider: createReplayProvider([{ match: asked, response: reply }]),

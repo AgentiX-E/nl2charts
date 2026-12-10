@@ -537,6 +537,7 @@
     "GraphAsk",
     "GraphAskOptions",
     "GraphAskRequest",
+    "GraphExample",
     "GraphGenerationDialect",
     "GraphLlmGenerator",
     "GraphLlmOptions",
