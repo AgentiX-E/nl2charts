@@ -62,6 +62,16 @@ one still fails. `isReadOnlyCypher` now accepts **0 of 2,348 gold queries refuse
 alone), and the re-dispatch that measures the arm without the bug is the next step, not a re-reading of
 this one.
 
+**The fix, measured.** Re-dispatched at `3796a22c` on the same 270 questions: **95.19% (257/270)**,
+samples 95.19 / 94.81 / 94.81, PSJS **0.9668** (268 scored, 2 refused, none unanswered), executable
+**99.63%** (269 ran, 1 failed). Paired against the baseline's 204: **56 won, 3 lost**, exact McNemar
+**p = 1.2e-13**. The 13 remaining failures are 9 statements that ran and were wrong, 3 that ran and
+returned no rows (the shape of a copied masked literal), and 1 syntax error at column 84.
+
+So the arm reads **+19.63 pp** on `nba` once the product stops refusing the shape it taught, and the
+pre-fix 84.81% was not a measurement of the arm but of the guard. A shard is still not an overall rate —
+the pool dispatch is what can take the default, and it is the next thing this round spends money on.
+
 **Reach, measured offline at zero cost.** With `crossSchema`, 269 of 270 `nba` questions retrieve three
 examples, 396 of 401 on `movie`, 187 of 189 on `flight_accident`; the examples turn out to be the *same
 templates* over other graphs' entities, which is the shape transfer the rival's +6.60 was measuring. The

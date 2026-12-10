@@ -402,6 +402,50 @@
       "artifact": 16403564787,
       "at": "2026-12-10",
       "note": "229 of 270 against the baseline's 204 on the same questions at 1e47ab17: 54 questions won, 29 lost, exact McNemar p = 0.008 on 83 discordant pairs. The 41 failures are not one thing: 28 of them are NL2C_E_INVALID_INPUT from the read-only guard refusing the `CALL { … UNION … }` shape the examples had just taught, and on those 28 the baseline passed 26 — so the arm scored 84.81% while discarding the questions its own prompt had made it answer in a form the product refused. Fixed in the next commit; this reading is the pre-fix coordinate, not the arm's ceiling."
+    },
+    "nba-mask-fixed": {
+      "graph": "nba",
+      "arm": "llm-link-exemplar-mask",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "correct": 257,
+      "total": 270,
+      "ex": 0.9518518518518518,
+      "exPercent": 95.19,
+      "exPerSample": [
+        95.19,
+        94.81,
+        94.81
+      ],
+      "psjs": {
+        "rate": 0.966792836175342,
+        "total": 270,
+        "census": {
+          "identical": 0,
+          "scored": 268,
+          "exception": 2,
+          "absent": 0
+        }
+      },
+      "executable": {
+        "rate": 0.9962962962962963,
+        "total": 270,
+        "census": {
+          "ran": 269,
+          "failed": 1,
+          "absent": 0
+        }
+      },
+      "spend": {
+        "promptTokens": 717738,
+        "completionTokens": 61401,
+        "yuan": 1.926684
+      },
+      "commit": "3796a22cb324d6214a38177c6e994c3a2717abe9",
+      "run": 48546149856,
+      "artifact": 16406970989,
+      "at": "2026-12-10",
+      "note": "257 of 270 against a baseline of 204 on the same questions: 56 won, 3 lost, exact McNemar p = 1.2e-13. The only change from the preceding masked reading is the read-only guard: `CALL { … }` is no longer counted as a write, so the 28 questions it refused are answered. Three of the 13 remaining failures ran and returned no rows, which is the shape of a copied masked literal rather than a wrong join; one is a syntax error at column 84. A shard is not an overall rate — the pool dispatch is what can take the default."
     }
   },
   "superseded": [

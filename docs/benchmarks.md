@@ -24705,6 +24705,22 @@ already caught by the same keyword list. That single word refused **31 of 270** 
 **310 of 2,348** gold queries in the pool — the corpus's most common multi-entity shape. The fix is
 `CALL(?!\s*\{)`, and after it `isReadOnlyCypher` refuses **0 of 2,348** gold queries.
 
+**The fix, measured on the same questions.** Re-dispatched at `3796a22c`, run `48546149856`:
+
+| | baseline `1e47ab17` | masked, pre-fix `8707d4e8` | masked, post-fix `3796a22c` |
+|---|---:|---:|---:|
+| EX | 204/270 = 75.56% | 229/270 = 84.81% | **257/270 = 95.19%** |
+| samples | 75.93 / 75.56 / 74.44 | 84.44 / 84.07 / 84.81 | 95.19 / 94.81 / 94.81 |
+| PSJS | — | 0.8621 | **0.9668** (268 scored, 2 refused, 0 absent) |
+| executable | — | 89.26% | **99.63%** (269 ran, 1 failed) |
+| spend | ¥1.4038 | ¥1.6982 | ¥1.9267 |
+| paired vs baseline | — | 54 won / 29 lost, p = 0.008 | **56 won / 3 lost, p = 1.2e-13** |
+
+The only difference between the two masked columns is the read-only guard. **+19.63 pp** against the
+baseline, and the 13 remaining failures are 9 wrong statements, 3 empty results (the shape of a copied
+masked literal — `'v1'` is a valid string, so it runs and matches nothing) and 1 syntax error. Two of
+those three classes are prompt-level problems with a name, which is what the next round has to price.
+
 **What this says about the instrument.** The reading was not wrong; its *interpretation* would have been.
 A round that reported "84.81%, +9.26 pp, p = 0.008" and stopped would have shipped a number that is 9.6
 points below what the same arm can do once the product stops refusing the shape it was taught — and the
