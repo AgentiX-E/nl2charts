@@ -35,7 +35,7 @@ on:
       arm:
         description: 'Which arm. The default below is the arm eval/graph/default-arm.json names — eval/graph/promote.ts only writes that file for a reading that earned it, and test/graph-entry.test.ts refuses a run where the two disagree. One of: llm-node, llm-list, llm-listddl, llm-link-list, llm-link-exemplar, llm-link-exemplar-mask, llm-link-exemplar-mask-resolve, llm-link, llm, llm-repair, llm-trim, rules'
         required: true
-        default: llm-link-exemplar-mask
+        default: llm-link-exemplar-mask-resolve
         type: choice
         options:
           - llm-link
@@ -58,6 +58,10 @@ on:
         description: 'Retrieved worked examples per question; 0 turns the exemplar arm off, and the arm refuses to run without a number. The default is the count the ledger''s reading was taken at'
         required: true
         default: '3'
+      valueLimit:
+        description: 'Distinct values per column the value index reads before it calls the column capped. Part of the coordinate: a rewrite may only answer for a column that was read whole, so a reading taken at 5,000 and one taken at 200,000 are two pieces of evidence'
+        required: true
+        default: '5000'
 
 permissions:
   contents: read
@@ -162,6 +166,7 @@ jobs:
             --corpus /tmp/cb/test.json \
             --schema /tmp/cb/${{ matrix.graph }}_schema.json \
             --out eval/out/real-${{ matrix.graph }}.json \
+            --value-limit ${{ inputs.valueLimit }} \
             ${{ inputs.exemplars != '0' && format('--train /tmp/cb/train.json --exemplars {0}', inputs.exemplars) || '' }}
 
       # The reading's own diagnosis, in the same job that produced it. Round 314's number was

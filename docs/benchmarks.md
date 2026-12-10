@@ -24852,14 +24852,90 @@ passes):
 ¥11.83 (¥0.0050 per question), PSJS census `2,324 scored · 21 refused · 3 unanswered`, executable
 `2,326 ran · 19 rejected · 3 never written`. Every column divides by the same 2,348.
 
-**What the gate can now say instead of asking.** Against the arm the product ships — 77.04% / 0.8340
-/ 99.40% at `3796a22c` — the list arm is **5.62pp behind on EX, 0.90pp behind on PSJS and 0.34pp
-behind on executable**, for 25% less money (¥0.0050 against ¥0.0067 per question). That is a
-documented cheaper alternative and not a default candidate, and the difference is now a claim the
-ledger can support rather than a sentence about one column.
+**What the gate can now say instead of asking.** Against the arm the product ships — 79.22% / 0.8642
+/ 99.45% at `44217c9b`, the promoted reading below — the list arm is **7.80pp behind on EX, 4.05pp
+behind on PSJS and 0.39pp behind on executable**, for 25% less money (¥0.0050 against ¥0.0067 per
+question). That is a documented cheaper alternative and not a default candidate, and the difference is
+now a claim the ledger can support rather than a sentence about one column.
 
 **The same arm, two draws, the same total.** The entry this replaces was taken at `6c1dd659` with the
 headline alone: 1,677 of 2,348 as well, but its passes read 71.98 / 71.25 / 71.25 where this one
 reads 71.17 / 70.91 / 71.25. Two dispatches of one arm landing on the same count with different
 per-pass distributions is the separation between "the arm's rate" and "one draw's rate" that the
 `NOISE` lines quote a sigma for.
+
+### The fit as its own arm, and the census that explains why it was silent (round 326)
+
+The third value rewrite was priced on the graph whose vocabulary is thinnest, in two dispatches at one
+commit, same 385 questions, same three passes, same prompt bytes:
+
+| arm | EX | PSJS | executable | spend | run |
+|---|---:|---:|---:|---:|---|
+| `llm-link-exemplar-mask` (control) | 222/385 = 57.66% | 0.7082 | 97.92% | ¥2.3665 | `48581890210` |
+| `llm-link-exemplar-mask-resolve` | **229/385 = 59.48%** | **0.7399** | 97.92% | ¥2.3665 | `48581930674` |
+
+Paired on the same questions: **12 won / 5 lost**, exact McNemar **p = 0.1435** — 385 questions cannot
+support a significant claim and none is made. What the artifact *can* support is the fired set: the
+rewrite appears in `details[].rewrites` on **16** questions, all 16 were wrong under the control, and
+9 of them now pass (4 return wrong rows, 2 will not run, 1 is refused by the read-only guard). Zero of
+the 16 got worse, which is what monotonicity predicts.
+
+**The first reading of this arm was negative and the artifact said why.** At `0654f02d` the same arm
+read 221 of 385 with `rewrites: []` on all 385 questions — the mechanism had not run. `Character.name`
+holds 23,127 distinct names, `valueOwnersOf` stops at 5,000, and the rewrite refused the whole index
+when any single column was capped. The fix scopes the refusal to the claim: the relink needs every
+column, the respell and the fit need only their own.
+
+**How much of the corpus that refusal covered**, counted from the archives' own columns (`name`,
+`description` and `aliases` included, as the loader hoists them):
+
+| graph | text columns | capped | questions whose every literal sits in a capped column |
+|---|---:|---:|---:|
+| nba | 28 | 0 | 0/270 |
+| politics | 24 | 15 | **180/390** (49 more partly) |
+
+`politics`'s widest capped columns are `Politician.name` (522,054), `GovernmentOrganization.name`
+(223,752) and `Politician.aliases` (221,847). The cap therefore is not an edge case on that graph — it
+is every column a constant is bound to, which is why its rewrites had been silently off. Two graphs are
+counted here; every reading now records `cappedColumns` and the `valueLimit` it was read at, so the
+remaining five are a dispatch away rather than an inference.
+
+### The fit on the whole pool: 79.22%, and the default arm changed again (round 326)
+
+Two dispatches at one commit, all seven graphs, 2,348 questions, three passes each, the same prompt
+bytes on both arms:
+
+| arm | EX | PSJS | executable | spend |
+|---|---:|---:|---:|---:|
+| `llm-link-exemplar-mask` (control, run `48587727307`) | 1,814/2,348 = 77.26% | 0.8403 | 99.28% | ¥15.75 |
+| `llm-link-exemplar-mask-resolve` (run `48587307239`) | **1,860/2,348 = 79.22%** | **0.8642** | **99.45%** | ¥15.74 |
+
+Paired on the same 2,348 questions: **67 won / 21 lost**, exact McNemar **p = 9.2e-07**; EX +1.96pp,
+PSJS +2.39pp, executable +0.17pp, and the cost is identical to the cent. The fired set is 56
+questions (`details[].rewrites` names `resolve` on each): 53 were wrong under the control, **47 now
+pass**, 9 are still wrong for reasons the rewrite cannot reach, and the 3 that were already correct
+stayed correct — **zero of 56 went from right to wrong**, which is the monotonicity the rule is
+admitted on, observed instead of assumed.
+
+| graph | control | resolve | Δ |
+|---|---:|---:|---:|
+| movie | 334/401 = 83.29% | 334/401 = 83.29% | 0 |
+| politics | 297/390 = 76.15% | 299/390 = 76.67% | +2 |
+| fictional_character | 224/385 = 58.18% | 232/385 = 60.26% | +8 |
+| geography | 272/366 = 74.32% | 292/366 = 79.78% | **+20** |
+| company | 257/347 = 74.06% | 272/347 = 78.39% | **+15** |
+| nba | 257/270 = 95.19% | 258/270 = 95.56% | +1 |
+| flight_accident | 173/189 = 91.53% | 173/189 = 91.53% | 0 |
+
+**The control is the reading that makes the delta a delta.** The pool this replaces (77.04% at
+`3796a22c`) was taken while the value index was refused on every graph with a capped column, so
+comparing a fixed arm against it would have attributed the scope repair and the fit to one number.
+Both arms were therefore dispatched at `44217c9b`, the same day, on the same questions; the control
+reads 77.26%, five questions above the old pool and well inside one sigma (0.87pp), which is what a
+scope repair that unlocks a repair nobody had exercised yet looks like.
+
+`tsx eval/graph/promote.ts --adopt llm-link-exemplar-mask-resolve` rewrote `default-arm.json` and the
+board row moved with it (`readings.pooled-resolve`, EX / PSJS / executable from one dispatch). The
+rule compared it against the ledger's quoted evidence, 77.04%, giving +2.17pp; the same-commit
+control is the honest figure and it is +1.96pp. Both numbers are recorded because they answer two
+different questions, and the promotion rule's job is only the first.

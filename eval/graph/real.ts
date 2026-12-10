@@ -35,7 +35,7 @@
  * overall score, and the merge refuses to call it one.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { envelopeOf, valueOwnersOf } from '@agentix-e/nl2charts-node/graph';
+import { envelopeOf, valueOwnersOf, VALUE_SCAN_LIMIT } from '@agentix-e/nl2charts-node/graph';
 import type { GraphSchema } from '@agentix-e/nl2charts-spec';
 import { createGraphAsk, createGraphLlmGenerator } from '@agentix-e/nl2charts-ai/graph';
 import type { LlmProvider } from '@agentix-e/nl2charts-ai/llm';
@@ -101,6 +101,14 @@ export interface RealOptions {
   readonly exemplars?: ExemplarIndex;
   /** How many examples to show. Defaults to the rival's k. */
   readonly shots?: number;
+  /**
+   * How many distinct values per column the value index reads before it calls the column capped.
+   *
+   * Part of the reading's coordinate rather than a tuning knob: the rewrites that read a column can
+   * only answer for a column that was read to the end, so the width decides which of them may fire
+   * at all. Left absent, the product's own default applies and the reading states it.
+   */
+  readonly valueLimit?: number;
 }
 
 /** One question's outcome over all passes: how many it passed, and the first statement that failed. */
@@ -193,6 +201,24 @@ export interface RealReading {
     /** Whether retrieval was allowed to cross a schema boundary, because the examples were masked. */
     readonly crossSchema?: boolean;
   };
+  /**
+   * The width the value index was read at, present on every arm that builds one.
+   *
+   * An index read to 5,000 values and one read to 50,000 are two pieces of evidence, not one reading
+   * with a setting: the rewrites that consult a column may only answer for one that was read whole,
+   * so this number decides which repairs were even reachable. Recorded even when no column reached
+   * it, so a `cappedColumns: []` can be read as "nothing was capped" rather than "nobody looked".
+   */
+  readonly valueLimit?: number;
+  /**
+   * The columns whose value scan hit that limit, sorted.
+   *
+   * This is the field round 326 paid a dispatch to discover by hand: the fit fired on nothing across
+   * 385 questions and the artifact said only that the arm was three questions worse, because
+   * `Character.name` holds 23,127 names and the scan stopped at 5,000. A capped column's silence is
+   * not evidence, and without this list a rewrite's refusal is indistinguishable from its absence.
+   */
+  readonly cappedColumns?: readonly string[];
 }
 
 /**
@@ -342,10 +368,12 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
   };
 
   const armChoice = armOptionsOf(arm);
+  const valueLimit = options.valueLimit ?? VALUE_SCAN_LIMIT;
   const valueOwners = armChoice.linkValues
     ? await valueOwnersOf(
       { run: async (statement: string) => asRunResult(await run(statement)) },
       options.schema,
+      { limit: valueLimit },
     )
     : undefined;
 
@@ -523,6 +551,9 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     ...(reach === undefined
       ? {}
       : { exemplars: { ...reach, perQuestion: shots, ...(masks ? { crossSchema: true } : {}) } }),
+    ...(valueOwners === undefined
+      ? {}
+      : { valueLimit, cappedColumns: [...valueOwners.capped].sort() }),
   };
 }
 
@@ -613,6 +644,11 @@ export interface RealArgs {
   /** The retrieved examples' corpus, and how many to show. Absent on every arm but one. */
   readonly train?: string;
   readonly exemplars?: number;
+  /**
+   * How wide the value index may be read. Absent means the product's own default, which the reading
+   * then states — the flag exists so a dispatch can widen the evidence without editing a constant.
+   */
+  readonly valueLimit?: number;
 }
 
 export function parseArgs(argv: readonly string[]): RealArgs {
@@ -660,6 +696,12 @@ export function parseArgs(argv: readonly string[]): RealArgs {
     // prompt nobody declared.
     throw new Error(`--exemplars must be a whole number of examples, not ${exemplars}`);
   }
+  const valueLimit = get('--value-limit');
+  if (valueLimit !== undefined && !(Number.isInteger(Number(valueLimit)) && Number(valueLimit) > 0)) {
+    // A width of zero or a fraction is not a narrower index, it is an index that marks every column
+    // capped — the armour that turns the rewrites off while the reading still looks like a reading.
+    throw new Error(`--value-limit must be a positive whole number of values, not ${valueLimit}`);
+  }
   return {
     graph: graph as CypherBenchGraph,
     arm,
@@ -669,6 +711,7 @@ export function parseArgs(argv: readonly string[]): RealArgs {
     out,
     ...(train === undefined ? {} : { train }),
     ...(exemplars === undefined ? {} : { exemplars: Number(exemplars) }),
+    ...(valueLimit === undefined ? {} : { valueLimit: Number(valueLimit) }),
   };
 }
 
@@ -718,6 +761,7 @@ export async function main(
     ...(provider === undefined ? {} : { provider }),
     ...(exemplars === undefined ? {} : { exemplars }),
     ...(args.exemplars === undefined ? {} : { shots: args.exemplars }),
+    ...(args.valueLimit === undefined ? {} : { valueLimit: args.valueLimit }),
     model: env.LLM_MODEL ?? 'deepseek-chat',
     ...(env.GITHUB_SHA === undefined || env.GITHUB_SHA === '' ? {} : { commit: env.GITHUB_SHA }),
     log: deps.log ?? ((line: string) => console.log(line)),

@@ -596,6 +596,7 @@
     "type FileCacheOptions"
   ],
   "node/graph": [
+    "VALUE_SCAN_LIMIT",
     "createCypherEngine",
     "createSparqlEngine",
     "cypherSchemaOf",

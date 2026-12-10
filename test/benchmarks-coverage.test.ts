@@ -50,7 +50,7 @@ const TREE = {
   'eval/graph/real-metrics.json': {
     readings: {
       pooled: { exPercent: 67.97, psjs: { rate: 0.823 }, executable: { rate: 0.9932 } },
-      'pooled-mask': { exPercent: 77.04, psjs: { rate: 0.834 }, executable: { rate: 0.994 } },
+      'pooled-resolve': { exPercent: 79.22, psjs: { rate: 0.8642 }, executable: { rate: 0.9945 } },
     },
   },
 };
@@ -252,7 +252,7 @@ describe('the gate', () => {
     // showed one; it now prints all three columns, each resolved from the ledger rather than written
     // into the sentence, because a row that hard-codes its second number is a row that can disagree
     // with the file the first one comes from.
-    expect(lines.some((line) => line.includes('text2cypher cypherbench: measured, EX = 77.04, PSJS = 0.834, executable = 0.994'))).toBe(true);
+    expect(lines.some((line) => line.includes('text2cypher cypherbench: measured, EX = 79.22, PSJS = 0.8642, executable = 0.9945'))).toBe(true);
     expect(lines.some((line) => line.includes('text2sparql spider4sparql: instrumented, EA = —'))).toBe(true);
     // Nine, because the CypherBench row stopped being a shard: it now covers the leaderboard's own
     // 2,348 questions rather than 270 of them.

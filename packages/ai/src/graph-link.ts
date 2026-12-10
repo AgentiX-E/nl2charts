@@ -23,7 +23,9 @@
  *
  * - **A capped scan is not evidence.** "Not in `Actor.stageName`" is only true of a column that was
  *   read whole. `ValueOwners.capped` names the columns whose scan hit its limit, and a value found
- *   in none of them is a value that may simply not have been read.
+ *   in none of them is a value that may simply not have been read. The *scope* of that doubt is the
+ *   scope of the claim (round 326): a location is a claim about every column, a spelling is a claim
+ *   about the one the statement compared against.
  * - **Two owners is a question, not an answer.** A surname that appears on both `Person.lastName`
  *   and `Person.firstName` names no entity; rewriting it would be picking one at random.
  * - **The rest of the statement must still bind.** A label swap that leaves the variable in a

@@ -632,13 +632,21 @@ export function ontologySchemaOf(
  * caller accepts, so a column reaching it is marked `capped` rather than reported complete — a
  * capped column's silence means nothing, which is what stops a rewrite resting on what it never
  * read. Numeric columns are skipped: a number names no entity.
+ *
+ * The default is exported because the caller that measures a reading has to *state* it: an index
+ * read to 5,000 values and one read to 50,000 are two pieces of evidence, and an artifact that
+ * names neither cannot be dispatched again. It is also the number that decides whether the widest
+ * column in a graph — the one constants are usually bound to — is readable at all: the released
+ * `politics` graph holds 522,054 distinct `Politician.name` values.
  */
+export const VALUE_SCAN_LIMIT = 5000;
+
 export async function valueOwnersOf(
   engine: Pick<GraphEngine, 'run'>,
   schema: GraphSchema,
   options: { readonly limit?: number } = {},
 ): Promise<ValueOwners> {
-  const limit = options.limit ?? 5000;
+  const limit = options.limit ?? VALUE_SCAN_LIMIT;
   const at = new Map<string, ValueOwner[]>();
   // The same scan, keyed by the fold of each value: a constant the question capitalises and the
   // store does not is the same value, and which spelling a database compares equal is a fact about

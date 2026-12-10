@@ -47,9 +47,14 @@ Two shapes dominate, and the corpus contains both directions:
 A repair that can change *which entity a name refers to* has to be narrower than one that cannot,
 so the standard is stated as three conditions and every one of them is checked before an edit:
 
-1. **The value is in the column the statement compared against.** Not another column — that is the
-   relink's claim, and it has the relink's evidence. A fit that crossed columns would be that repair
-   done with a weaker standard.
+1. **The value is in the column the statement compared against, and that column was read whole.**
+   Not another column — that is the relink's claim, and it has the relink's evidence; a fit that
+   crossed columns would be that repair done with a weaker standard. And not a column whose scan hit
+   its limit: "this column does not hold the value" is only true of a column read to the end. A
+   column this wide is the normal case rather than the exception — `fictional_character`'s
+   `Character.name` holds 23,127 names — which is why the doubt is scoped to the column instead of
+   to the whole index, and why the shipped arm's older rewrites had to be fixed before this one could
+   be measured at all.
 2. **Exactly one value in that column is one content word away.** The difference is computed on word
    sets, with stop words dropped and plurals folded, so `Award for Documentary` and
    `Award: Documentary` are the same words in a different style. Two candidates is a column with two
@@ -78,6 +83,42 @@ prompt bytes, the model, the sample count and the bill are the extended arm's ow
 one scan of the store's text columns, which the promoted arm already performs for its two older
 repairs, and one word-set index built from that scan, cached per snapshot (`WeakMap`, so a caller
 that rebuilds the owners after a load gets a new index rather than a stale one).
+
+## Wide columns, and what the cap costs
+
+The relink needs every column of the store read to the end, because "exactly one other column holds
+this value" is a claim about all of them. The same-column repairs do not: the respell and the fit are
+answered by the column the statement compared against. That distinction is not bookkeeping — it is
+the difference between a repair that runs and one that does not, on any graph whose name column is
+wider than the scan limit (5,000 by default, so `fictional_character`'s 23,127 names are enough).
+
+A caller with such a store has two honest options, and the library does not choose for you:
+
+```ts
+// 1. Pay the scan and get the relink too: one query per (label, column), read whole.
+const owners = await valueOwnersOf(engine, schema, { limit: 50_000 });
+
+// 2. Keep the default limit and the same-column repairs: the relink simply does not run,
+//    which is what "I cannot tell" has to mean.
+const owners = await valueOwnersOf(engine, schema);
+```
+
+How much option 1 buys depends on the store, and the default is small enough that it is usually the
+whole repair that is at stake rather than one of the three. Counting the released archives' own
+columns — `name`, `description` and `aliases` included, because the loader hoists them — `nba` has
+**0 capped columns of 28** and `politics` has **15 of 24**, with `Politician.name` alone holding
+522,054 values; **180 of `politics`'s 390 questions bind every literal to a capped column**, so on
+that graph no respell and no fit can fire at all.
+
+A reading therefore records both facts: `cappedColumns` (which columns the scan could not finish) and
+`valueLimit` (how wide it was read). The corpus runner takes the width as a flag, because it is part
+of the reading's coordinate rather than a setting — an index read to 5,000 and one read to 200,000 are
+two pieces of evidence:
+
+```bash
+node eval/graph/cypherbench-fetch.mjs --dir /tmp/cb
+npx tsx eval/graph/real.ts --graph politics --value-limit 600000 …   # the flag the dispatch sets
+```
 
 ## Turning it on
 

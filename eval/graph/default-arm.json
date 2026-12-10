@@ -1,12 +1,12 @@
 {
   "$comment": "The arm the released benchmark runs when nobody says, and the pooled reading that earned it. Written by `tsx eval/graph/promote.ts --adopt <arm>`; read by `eval/graph/real.ts` as DEFAULT_ARM, and as the number of examples a dispatch inherits when the arm reads them. An arm takes the default on three columns (EX, PSJS, executable) over one denominator, at least +1.00pp of EX, and the example count its reading was taken at; anything less is the same arm with a different name.",
-  "arm": "llm-link-exemplar-mask",
+  "arm": "llm-link-exemplar-mask-resolve",
   "evidence": {
-    "arm": "llm-link-exemplar-mask",
-    "ex": 0.770442930153322,
-    "psjs": 0.834,
-    "executable": 0.994,
-    "commit": "3796a22cb324d6214a38177c6e994c3a2717abe9",
+    "arm": "llm-link-exemplar-mask-resolve",
+    "ex": 0.7921635434412265,
+    "psjs": 0.8642,
+    "executable": 0.9945,
+    "commit": "44217c9b85c0b0f536e1674b16f71c2a273fa7ba",
     "samples": 3,
     "total": 2348,
     "shots": 3

@@ -6,6 +6,79 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 326) — a capped column refused every rewrite, not the claims about it
+
+`fictional_character`'s `Character.name` holds 23,127 distinct names and `valueOwnersOf` stops at
+5,000, so that column is capped. `relinkCypherLiterals` refused the whole index when any column was
+capped, so on that graph **no relink, no respell and no fit ever ran**, in any reading this
+repository has taken. The first reading of the fit is what found it: 221 of 385 against 224, with
+not one rewrite recorded on any of the 385 questions.
+
+How much of the corpus that covers is not a guess: a census of the archives' own columns, counting
+`name`, `description` and `aliases` as the loader hoists them, puts `nba` at **0 capped columns of
+28** and `politics` at **15 of 24** — `Politician.name` 522,054, `GovernmentOrganization.name`
+223,752, `Politician.aliases` 221,847 — where **180 of its 390 questions bind every literal to a
+column the scan cannot finish**. Two of the seven graphs are measured; a reading now says which
+columns were capped (`cappedColumns`) and how wide the index was read (`valueLimit`), so the other
+five are a dispatch away rather than an inference.
+
+The doubt's scope is now the claim's scope. The relink asks whether exactly one *other* column holds
+a value, which is a question about every column, and keeps the whole-index refusal. The respell and
+the fit ask what *this* column holds, so only this column's coverage matters, and the respell's
+uniqueness is counted among the spellings this column holds rather than among the spellings the store
+holds anywhere. Four tests pin the scope from both sides, and the two that encoded the old rule now
+assert the narrower truth they stood in for.
+
+### Added (round 326) — the word a column adds to a name
+
+The third value rewrite, behind `resolveValues` and measured as `llm-link-exemplar-mask-resolve`: a
+literal the store holds nowhere is replaced by the only value its column holds one *content* word
+away. Words are compared as sets — camel case split, stop words dropped, plurals folded — so
+`Award for Documentary` and `Award: Documentary` are one name in two styles, and the word that
+differs must be a word of the node's label (`FictionalUniverse` → `universe`) or a word most of the
+column carries (`Genre` → `film`). It refuses a second candidate, a column read only in part, a
+negated constraint and any statement containing an optional match — the shapes where an unmet
+constraint stops meaning "no rows" — which makes it monotone over the arm it extends. Zero tokens:
+it edits a statement the arm already paid for, and the column index it needs is built once per store
+snapshot (`WeakMap`) rather than once per question.
+
+Replaying the rule over the 539 failing statements the promoted reading recorded finds it in every
+graph that names things with a type word. Against the one released archive on disk it fires on 20 of
+`fictional_character`'s 26 candidates and every one of the 20 lands on the value the gold query
+names. See [guide 64](docs/guide/64-column-convention-fit.md).
+
+Measured as its own arm at `44217c9b` on `fictional_character`, against the promoted arm at the same
+commit, same shard, same three passes: **229/385 = 59.48%** against **222/385 = 57.66%**, PSJS
+0.7399 against 0.7082, executable identical at 97.92%, ¥2.3665 either way. It fired on 16 of the 385
+questions and every one of the 16 was wrong under the control — 9 now pass, 4 return wrong rows, 2
+will not run and 1 is refused by the read-only guard. Per question the pair is 12 won to 5 lost
+(exact McNemar p = 0.1435), and the five cannot be the rewrite's: it only fires where the store holds
+nothing, which in a positive constraint can only turn an empty answer into a non-empty one.
+
+### Measured (round 326) — the pool reads 79.22%, and the default arm is the fit
+
+Two dispatches at one commit across all seven released graphs, 2,348 questions, three passes, the
+same prompt bytes on both sides:
+
+| arm | EX | PSJS | executable | spend |
+|---|---:|---:|---:|---:|
+| `llm-link-exemplar-mask` (control) | 1,814/2,348 = 77.26% | 0.8403 | 99.28% | ¥15.75 |
+| `llm-link-exemplar-mask-resolve` | **1,860/2,348 = 79.22%** | **0.8642** | **99.45%** | ¥15.74 |
+
+**67 won / 21 lost** on the same questions, exact McNemar **p = 9.2e-07**; every column moved the
+right way at once, and the cost did not move at all. The 56 questions whose artifact names a
+`resolve` rewrite are the fired set: 53 were wrong under the control, 47 pass now, 9 remain wrong for
+reasons the rewrite cannot reach, and the 3 that were already right stayed right — no question of the
+56 went from right to wrong. The gains are where the evidence exists (geography +20, company +15,
+fictional_character +8) and smallest where the column is capped (politics +2).
+
+`tsx eval/graph/promote.ts --adopt llm-link-exemplar-mask-resolve` rewrote `default-arm.json`, the
+board row moved to `readings.pooled-resolve`, and the workflow's default arm input moved with them —
+three files, one reading, checked against each other by `test/graph-entry.test.ts` and
+`test/graph-real-metrics.test.ts`. The control is dispatched rather than remembered on purpose: the
+pool it supersedes (77.04% at `3796a22c`) was taken while the value index was refused on five of the
+seven graphs, so a delta against it would have credited the scope repair and the fit to one number.
+
 ### Added (round 325) — the pool reads 77.04%, and the default arm changed
 
 The masked exemplar arm was dispatched across all seven released graphs (run `48548688820`, commit

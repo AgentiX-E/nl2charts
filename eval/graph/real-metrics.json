@@ -114,95 +114,6 @@
       "at": "2026-12-10",
       "note": "All 2,348 released questions over all seven released graphs, one dispatch, arm llm-link, deepseek-chat, three passes: 1,596/2,348 = 67.97% EX, ¥11.82 (¥0.0050 per question). This is the first reading that carries all three of the board's columns from one commit: PSJS 0.8230 over 2,348 (2,325 scored, 19 refused, 4 unanswered, 0 identical) and executable 99.32% (2,332 ran, 12 the store rejected, 4 the pipeline never wrote). The per-sample rates are 67.76 / 67.50 / 67.25 and the majority judgement is 67.97, so the three passes agree on which questions they fail. Three readings of this arm now sit in a 0.26 pp band (68.06 at 03d2ffdf, 67.80 at 5baf337, 67.97 here) with no product change between them, which is what the flipped-sample evidence in docs/benchmarks.md prices as noise rather than drift."
     },
-    "pooled-mask": {
-      "graph": "all",
-      "arm": "llm-link-exemplar-mask",
-      "model": "deepseek-chat",
-      "samples": 3,
-      "shots": 3,
-      "correct": 1809,
-      "total": 2348,
-      "ex": 0.770442930153322,
-      "exPercent": 77.04,
-      "exPerSample": [
-        76.96,
-        76.58,
-        77.04
-      ],
-      "meanOfGraphRates": 78.77,
-      "graphs": [
-        {
-          "graph": "movie",
-          "correct": 335,
-          "total": 401,
-          "ex": 0.8354114713216958
-        },
-        {
-          "graph": "politics",
-          "correct": 299,
-          "total": 390,
-          "ex": 0.7666666666666667
-        },
-        {
-          "graph": "fictional_character",
-          "correct": 224,
-          "total": 385,
-          "ex": 0.5818181818181818
-        },
-        {
-          "graph": "geography",
-          "correct": 267,
-          "total": 366,
-          "ex": 0.7295081967213115
-        },
-        {
-          "graph": "company",
-          "correct": 254,
-          "total": 347,
-          "ex": 0.7319884726224783
-        },
-        {
-          "graph": "nba",
-          "correct": 256,
-          "total": 270,
-          "ex": 0.9481481481481482
-        },
-        {
-          "graph": "flight_accident",
-          "correct": 174,
-          "total": 189,
-          "ex": 0.9206349206349206
-        }
-      ],
-      "psjs": {
-        "rate": 0.834,
-        "total": 2348,
-        "census": {
-          "identical": 0,
-          "scored": 2330,
-          "exception": 17,
-          "absent": 1
-        }
-      },
-      "executable": {
-        "rate": 0.994,
-        "total": 2348,
-        "census": {
-          "ran": 2334,
-          "failed": 13,
-          "absent": 1
-        }
-      },
-      "spend": {
-        "promptTokens": 5752275,
-        "completionTokens": 531568,
-        "yuan": 15.757094
-      },
-      "commit": "3796a22cb324d6214a38177c6e994c3a2717abe9",
-      "run": 48548688820,
-      "at": "2026-12-10",
-      "note": "All 2,348 released questions over all seven released graphs in one dispatch: arm llm-link-exemplar-mask, three masked cross-schema examples per question, deepseek-chat, three passes. 1,809/2,348 = 77.04% EX for ¥15.76 (¥0.0067 per question, against ¥0.0050 for llm-link). PSJS 0.8340 over 2,348 (2,330 scored, 17 refused, 1 unanswered) and executable 99.40% (2,334 ran, 13 the store rejected, 1 the pipeline never wrote), all three columns over the same denominator from the same dispatch. Paired with the llm-link pool at 1e47ab17 on the same questions: 355 won, 142 lost, exact McNemar p = 4.4e-22. The per-sample rates are 76.96 / 76.58 / 77.04, so the majority judgement is the last pass and the three passes differ by at most one question per graph. Per graph: movie 83.54, politics 76.67, fictional_character 58.18, geography 72.95, company 73.20, nba 94.81, flight_accident 92.06; the mean of the seven rates (78.77) is not the pool, because movie carries 401 questions and flight_accident 189. Promoted by `tsx eval/graph/promote.ts --adopt llm-link-exemplar-mask`: +9.07pp of EX, +1.10pp of PSJS and +0.08pp of executable on the same 2,348 questions at three samples. The three examples cost a third more per question and buy nine points, which is the trade the default now makes."
-    },
     "nba-node": {
       "graph": "nba",
       "arm": "llm-node",
@@ -555,9 +466,365 @@
       "artifact": 16406970989,
       "at": "2026-12-10",
       "note": "257 of 270 against a baseline of 204 on the same questions: 56 won, 3 lost, exact McNemar p = 1.2e-13. The only change from the preceding masked reading is the read-only guard: `CALL { … }` is no longer counted as a write, so the 28 questions it refused are answered. Three of the 13 remaining failures ran and returned no rows, which is the shape of a copied masked literal rather than a wrong join; one is a syntax error at column 84. A shard is not an overall rate — the pool dispatch is what can take the default."
+    },
+    "fictional-mask-326": {
+      "graph": "fictional_character",
+      "arm": "llm-link-exemplar-mask",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "shots": 3,
+      "correct": 222,
+      "total": 385,
+      "ex": 0.5766233766233766,
+      "exPercent": 57.66,
+      "exPerSample": [
+        58.7,
+        58.44,
+        57.66
+      ],
+      "psjs": {
+        "rate": 0.7082,
+        "total": 385,
+        "census": {
+          "identical": 0,
+          "scored": 377,
+          "exception": 7,
+          "absent": 1
+        }
+      },
+      "executable": {
+        "rate": 0.9792,
+        "total": 385,
+        "census": {
+          "ran": 377,
+          "failed": 7,
+          "absent": 1
+        }
+      },
+      "spend": {
+        "promptTokens": 849673,
+        "completionTokens": 82915,
+        "yuan": 2.3665
+      },
+      "commit": "44217c9b85c0b0f536e1674b16f71c2a273fa7ba",
+      "run": 48581890210,
+      "at": "2026-12-10",
+      "note": "The control half of the fit's paired reading at 44217c9b: the promoted arm, three masked examples, three passes, on the weakest graph. 222/385 = 57.66% EX, PSJS 0.7082, executable 97.92%, ¥2.37. It is the same arm as the pool reading at 3796a22c (224/385) within sampling noise, which is what makes the pair at one commit the measurement of the fit rather than of a re-dispatch."
+    },
+    "fictional-resolve-326": {
+      "graph": "fictional_character",
+      "arm": "llm-link-exemplar-mask-resolve",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "shots": 3,
+      "correct": 229,
+      "total": 385,
+      "ex": 0.5948051948051948,
+      "exPercent": 59.48,
+      "exPerSample": [
+        60.26,
+        61.04,
+        60.0
+      ],
+      "psjs": {
+        "rate": 0.7399,
+        "total": 385,
+        "census": {
+          "identical": 0,
+          "scored": 378,
+          "exception": 6,
+          "absent": 1
+        }
+      },
+      "executable": {
+        "rate": 0.9792,
+        "total": 385,
+        "census": {
+          "ran": 377,
+          "failed": 7,
+          "absent": 1
+        }
+      },
+      "spend": {
+        "promptTokens": 849673,
+        "completionTokens": 82915,
+        "yuan": 2.3665
+      },
+      "commit": "44217c9b85c0b0f536e1674b16f71c2a273fa7ba",
+      "run": 48581930674,
+      "at": "2026-12-10",
+      "note": "The fit, measured as its own arm against the control above at the same commit: 229/385 = 59.48% EX (+7 questions), PSJS 0.7399 (+3.17pp), executable identical at 97.92%. The rewrite fired on 16 of the 385 questions and 9 of those 16 now pass; per question the pair is 12 won to 5 lost, and the five cannot be the fit's — it only fires on a literal the store holds nowhere, which in a positive constraint can only empty an answer that was already empty, so the losses are the sampling difference between two dispatches. `details[].rewrites` carries the mechanism name on exactly those 16 cases, which is what turns \"the fit did nothing\" from an inference into a reading. 9/16 is the hit rate on the fired set; the archive predicted 20 candidates on this graph and 16 fired because four of them had a second value one word away."
+    },
+    "pooled-resolve": {
+      "graph": "all",
+      "arm": "llm-link-exemplar-mask-resolve",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "shots": 3,
+      "correct": 1860,
+      "total": 2348,
+      "ex": 0.7921635434412265,
+      "exPercent": 79.22,
+      "exPerSample": [
+        79.26,
+        78.92,
+        79.22
+      ],
+      "meanOfGraphRates": 80.78,
+      "graphs": [
+        {
+          "graph": "movie",
+          "correct": 334,
+          "total": 401,
+          "ex": 0.8329177057356608
+        },
+        {
+          "graph": "politics",
+          "correct": 299,
+          "total": 390,
+          "ex": 0.7666666666666667
+        },
+        {
+          "graph": "fictional_character",
+          "correct": 232,
+          "total": 385,
+          "ex": 0.6025974025974026
+        },
+        {
+          "graph": "geography",
+          "correct": 292,
+          "total": 366,
+          "ex": 0.7978142076502732
+        },
+        {
+          "graph": "company",
+          "correct": 272,
+          "total": 347,
+          "ex": 0.7838616714697406
+        },
+        {
+          "graph": "nba",
+          "correct": 258,
+          "total": 270,
+          "ex": 0.9555555555555556
+        },
+        {
+          "graph": "flight_accident",
+          "correct": 173,
+          "total": 189,
+          "ex": 0.9153439153439153
+        }
+      ],
+      "psjs": {
+        "rate": 0.8642,
+        "total": 2348,
+        "census": {
+          "identical": 0,
+          "scored": 2331,
+          "exception": 15,
+          "absent": 2
+        }
+      },
+      "executable": {
+        "rate": 0.9945,
+        "total": 2348,
+        "census": {
+          "ran": 2335,
+          "failed": 11,
+          "absent": 2
+        }
+      },
+      "spend": {
+        "promptTokens": 5748337,
+        "completionTokens": 530978,
+        "yuan": 15.744498
+      },
+      "commit": "44217c9b85c0b0f536e1674b16f71c2a273fa7ba",
+      "run": 48587307239,
+      "at": "2026-12-10",
+      "note": "All 2,348 released questions over all seven released graphs in one dispatch (arm llm-link-exemplar-mask-resolve, three masked cross-schema examples, deepseek-chat, three passes): 1,860/2,348 = 79.22% EX for ¥15.74, PSJS 0.8642 (2,331 scored, 15 refused, 2 unanswered) and executable 99.45% (2,335 ran, 11 rejected, 2 never written), all three columns over the same 2,348 from the same dispatch. The per-sample rates are 79.26 / 78.92 / 79.22. Paired against the control arm at the same commit (readings.pooled-mask-326, run 48587727307): 67 questions won, 21 lost, exact McNemar p = 9.2e-07, and all three columns moved the right way at once (EX +1.96pp, PSJS +2.39pp, executable +0.17pp). The fired set is the 56 questions whose artifact names a `resolve` rewrite: 53 of them were wrong under the control, 47 now pass, 9 are still wrong for reasons the rewrite cannot reach (5 wrong rows, 2 refused, 2 that will not run), and the 3 that were already correct stayed correct — zero of 56 went from right to wrong, which is the monotonicity the rule is admitted on, observed rather than assumed. Per graph: movie 83.29, politics 76.67, fictional_character 60.26, geography 79.78, company 78.39, nba 95.56, flight_accident 91.53. It gains least where its evidence is capped and most where it is not (politics +2, geography +20, company +15), which is the mechanism behaving as designed and the reason the next dispatch widens the value scan instead of widening the rule."
+    },
+    "pooled-mask-326": {
+      "graph": "all",
+      "arm": "llm-link-exemplar-mask",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "shots": 3,
+      "correct": 1814,
+      "total": 2348,
+      "ex": 0.772572402044293,
+      "exPercent": 77.26,
+      "exPerSample": [
+        77.09,
+        77.21,
+        77.51
+      ],
+      "meanOfGraphRates": 78.96,
+      "graphs": [
+        {
+          "graph": "movie",
+          "correct": 334,
+          "total": 401,
+          "ex": 0.8329177057356608
+        },
+        {
+          "graph": "politics",
+          "correct": 297,
+          "total": 390,
+          "ex": 0.7615384615384615
+        },
+        {
+          "graph": "fictional_character",
+          "correct": 224,
+          "total": 385,
+          "ex": 0.5818181818181818
+        },
+        {
+          "graph": "geography",
+          "correct": 272,
+          "total": 366,
+          "ex": 0.7431693989071039
+        },
+        {
+          "graph": "company",
+          "correct": 257,
+          "total": 347,
+          "ex": 0.7406340057636888
+        },
+        {
+          "graph": "nba",
+          "correct": 257,
+          "total": 270,
+          "ex": 0.9518518518518518
+        },
+        {
+          "graph": "flight_accident",
+          "correct": 173,
+          "total": 189,
+          "ex": 0.9153439153439153
+        }
+      ],
+      "psjs": {
+        "rate": 0.8403,
+        "total": 2348,
+        "census": {
+          "identical": 0,
+          "scored": 2329,
+          "exception": 18,
+          "absent": 1
+        }
+      },
+      "executable": {
+        "rate": 0.9928,
+        "total": 2348,
+        "census": {
+          "ran": 2331,
+          "failed": 16,
+          "absent": 1
+        }
+      },
+      "spend": {
+        "promptTokens": 5749402,
+        "completionTokens": 531290,
+        "yuan": 15.749124
+      },
+      "commit": "44217c9b85c0b0f536e1674b16f71c2a273fa7ba",
+      "run": 48587727307,
+      "at": "2026-12-10",
+      "note": "The control half of the fit's paired pool reading: the shipped arm, three masked examples, three passes, dispatched the same day at the same commit as readings.pooled-resolve. 1,814/2,348 = 77.26% EX, PSJS 0.8403, executable 99.28%, ¥15.75. It is 5 questions better than readings.pooled-mask (1,809 at 3796a22c, 77.04%), which is inside one sigma (0.87pp) and is the reading this one is compared against — the older pool was taken while every rewrite on a graph with a capped column was silently dead, so a delta between the two would confound the fix with the dispatch. Kept because a paired reading needs both halves at one coordinate, not one half and a memory."
     }
   },
   "superseded": [
+    {
+      "graph": "all",
+      "arm": "llm-link-exemplar-mask",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "shots": 3,
+      "correct": 1809,
+      "total": 2348,
+      "ex": 0.770442930153322,
+      "exPercent": 77.04,
+      "exPerSample": [
+        76.96,
+        76.58,
+        77.04
+      ],
+      "meanOfGraphRates": 78.77,
+      "graphs": [
+        {
+          "graph": "movie",
+          "correct": 335,
+          "total": 401,
+          "ex": 0.8354114713216958
+        },
+        {
+          "graph": "politics",
+          "correct": 299,
+          "total": 390,
+          "ex": 0.7666666666666667
+        },
+        {
+          "graph": "fictional_character",
+          "correct": 224,
+          "total": 385,
+          "ex": 0.5818181818181818
+        },
+        {
+          "graph": "geography",
+          "correct": 267,
+          "total": 366,
+          "ex": 0.7295081967213115
+        },
+        {
+          "graph": "company",
+          "correct": 254,
+          "total": 347,
+          "ex": 0.7319884726224783
+        },
+        {
+          "graph": "nba",
+          "correct": 256,
+          "total": 270,
+          "ex": 0.9481481481481482
+        },
+        {
+          "graph": "flight_accident",
+          "correct": 174,
+          "total": 189,
+          "ex": 0.9206349206349206
+        }
+      ],
+      "psjs": {
+        "rate": 0.834,
+        "total": 2348,
+        "census": {
+          "identical": 0,
+          "scored": 2330,
+          "exception": 17,
+          "absent": 1
+        }
+      },
+      "executable": {
+        "rate": 0.994,
+        "total": 2348,
+        "census": {
+          "ran": 2334,
+          "failed": 13,
+          "absent": 1
+        }
+      },
+      "spend": {
+        "promptTokens": 5752275,
+        "completionTokens": 531568,
+        "yuan": 15.757094
+      },
+      "commit": "3796a22cb324d6214a38177c6e994c3a2717abe9",
+      "run": 48548688820,
+      "at": "2026-12-10",
+      "note": "All 2,348 released questions over all seven released graphs in one dispatch: arm llm-link-exemplar-mask, three masked cross-schema examples per question, deepseek-chat, three passes. 1,809/2,348 = 77.04% EX for ¥15.76 (¥0.0067 per question, against ¥0.0050 for llm-link). PSJS 0.8340 over 2,348 (2,330 scored, 17 refused, 1 unanswered) and executable 99.40% (2,334 ran, 13 the store rejected, 1 the pipeline never wrote), all three columns over the same denominator from the same dispatch. Paired with the llm-link pool at 1e47ab17 on the same questions: 355 won, 142 lost, exact McNemar p = 4.4e-22. The per-sample rates are 76.96 / 76.58 / 77.04, so the majority judgement is the last pass and the three passes differ by at most one question per graph. Per graph: movie 83.54, politics 76.67, fictional_character 58.18, geography 72.95, company 73.20, nba 94.81, flight_accident 92.06; the mean of the seven rates (78.77) is not the pool, because movie carries 401 questions and flight_accident 189. Promoted by `tsx eval/graph/promote.ts --adopt llm-link-exemplar-mask`: +9.07pp of EX, +1.10pp of PSJS and +0.08pp of executable on the same 2,348 questions at three samples. The three examples cost a third more per question and buy nine points, which is the trade the default now makes.",
+      "why": "Superseded by readings.pooled-mask-326, the same arm at 44217c9b: this reading was taken while relinkCypherLiterals refused the whole value index whenever any single column was capped, so on every graph whose name column holds more than 5,000 values no respell and no fit ran at all. Its number is not wrong; its arm was not the arm the product ships today. Kept because it is the reading the 77.04% in the round-325 report and the +9.07pp paired against 1e47ab17 were counted on."
+    },
     {
       "graph": "nba",
       "arm": "llm-link",
@@ -893,13 +1160,5 @@
       "why": "Replaced by a three-column reading of the same arm at f2816110 (run 48571357844). This entry was taken at 6c1dd659 with the headline alone, so `promote.ts` reported that `llm-list` had earned the default on a reading it could not compare — the gate's point was the missing columns, not the rate. The rate is identical (1,677 of 2,348) across the two draws, which is why the replacement is a coordinate rather than a different result."
     }
   ],
-  "declared": [
-    {
-      "arm": "llm-link-exemplar-mask-resolve",
-      "graph": "all",
-      "price": "¥15.76",
-      "samples": 3,
-      "why": "The promoted arm plus one rewrite: a literal the store holds nowhere is fitted to the only value its column holds one word away. The fit is a text edit, so the prompt bytes and the token count are the promoted reading's own (¥15.76); what it can buy is measured against that reading, not against a cheaper arm."
-    }
-  ]
+  "declared": []
 }

@@ -521,6 +521,19 @@ describe('parseArgs — what a dispatch must say', () => {
     expect(() => parseArgs([...base, '--arm', 'llm-pruned'])).toThrow(/--arm/);
     expect(() => parseArgs(['--graph', 'nba'])).toThrow(/required/);
   });
+
+  it('carries the width of the value index as a coordinate, and refuses a width that is not one', () => {
+    // The flag exists so a dispatch can widen the evidence without editing a constant: the fit may
+    // only answer for a column read whole, and the widest column in a released graph holds 522,054
+    // names. A width of zero is not a narrower index — it marks every column capped, which turns
+    // every rewrite off while the reading still looks like a reading.
+    expect(parseArgs([...base, '--train', 't.json', '--value-limit', '200000']))
+      .toMatchObject({ valueLimit: 200000 });
+    expect(parseArgs([...base, '--train', 't.json']).valueLimit).toBeUndefined();
+    expect(() => parseArgs([...base, '--train', 't.json', '--value-limit', '0'])).toThrow(/positive whole number/);
+    expect(() => parseArgs([...base, '--train', 't.json', '--value-limit', '1.5'])).toThrow(/positive whole number/);
+    expect(() => parseArgs([...base, '--train', 't.json', '--value-limit', 'wide'])).toThrow(/positive whole number/);
+  });
 });
 
 describe('main — the runner CLI', () => {
@@ -1045,5 +1058,86 @@ describe('defaultArmOf — the ledger decides which arm a dispatch measures', ()
     // against a store it does not.
     writeFileSync(path, JSON.stringify({ arm: 'llm-pruned', evidence: evidence('llm-pruned') }));
     expect(() => defaultArmOf(path)).toThrow(/not an arm this runner can dispatch/);
+  });
+});
+
+describe('runReal — the width of the value evidence', () => {
+  /**
+   * A transport that answers the value scan with distinct values and every question with one row.
+   *
+   * The scan is `… RETURN DISTINCT n.<column> AS value LIMIT <limit + 1>`, and it is the only
+   * statement in a reading whose row count the store decides rather than the question.
+   */
+  function scanning(values: readonly string[], only = 'name'): RealTransport {
+    return {
+      async run(statement: string) {
+        if (/RETURN DISTINCT/i.test(statement)) {
+          // Only the columns the caller named are wide; the rest answer with one value, because a
+          // schema that hoists `name`, `description` and `aliases` would otherwise make all six
+          // columns capped and the expectation would be about the schema rather than the rewrite.
+          const wide = statement.includes('`' + only + '`');
+          return (wide ? values : [values[0] as string]).map((value) => ({ columns: ['value'], cells: [value] }));
+        }
+        return [{ columns: ['x'], cells: ['T1'] }];
+      },
+    };
+  }
+
+  const ANSWERS = {
+    'Which team does A play for?': '{"query":"MATCH (p:Player)-[:playsFor]->(t:Team) WHERE p.name = \'A\' RETURN t.name","kind":"SERIES"}',
+    'How many players are there?': '{"query":"MATCH (p:Player) RETURN count(p)","kind":"SCALAR"}',
+  };
+
+  it('states the limit the value index was read at, even when no column reached it', async () => {
+    // The width is a coordinate, the same way `shots` is: an index read to 5,000 values and one read
+    // to 50,000 are two pieces of evidence, and a reading that named neither could not be dispatched
+    // again. It is written down even when every column fit, so the field is never an alarm.
+    const reading = await runReal({
+      graph: 'nba',
+      arm: 'llm-link',
+      samples: 1,
+      corpus: corpus(),
+      schema: schema(),
+      transport: scanning(['a', 'b']),
+      provider: byQuestion(ANSWERS),
+    });
+    expect(reading.valueLimit).toBe(5000);
+    expect(reading.cappedColumns).toEqual([]);
+  });
+
+  it('names the columns the scan could not finish, because their silence is not evidence', async () => {
+    // This is the field whose absence cost round 326 a whole dispatch: the fit ran, refused every
+    // constant in the statement, and the artifact said only that the arm was worse.
+    const reading = await runReal({
+      graph: 'nba',
+      arm: 'llm-link',
+      samples: 1,
+      corpus: corpus(),
+      schema: schema(),
+      transport: scanning(['a', 'b', 'c']),
+      provider: byQuestion(ANSWERS),
+      valueLimit: 2,
+    });
+    expect(reading.valueLimit).toBe(2);
+    // Sorted, because a set that leaked its insertion order would make two readings of one store
+    // differ by how the schema happened to be walked.
+    expect(reading.cappedColumns).toEqual(['Player.name', 'Team.name']);
+  });
+
+  it('records no width on an arm that builds no index', async () => {
+    // `llm` never reads the store's values, so `null` and `[]` would both be claims about an index
+    // that does not exist. Absent is the only honest answer, and it is a different fact from
+    // "the index was read and nothing was capped".
+    const reading = await runReal({
+      graph: 'nba',
+      arm: 'llm',
+      samples: 1,
+      corpus: corpus(),
+      schema: schema(),
+      transport: scanning(['a']),
+      provider: byQuestion(ANSWERS),
+    });
+    expect(reading.valueLimit).toBeUndefined();
+    expect(reading.cappedColumns).toBeUndefined();
   });
 });
