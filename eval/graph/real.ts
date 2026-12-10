@@ -207,14 +207,29 @@ export interface RealReading {
  * product ships, and "what the product ships" is a number with a commit on it.
  */
 export function defaultArmOf(ledger: string): GraphBenchArm {
+  return defaultConfigOf(ledger).arm;
+}
+
+/**
+ * The ledger's arm and the example count that reading was taken at.
+ *
+ * The count travels with the arm because the arm alone does not identify the prompt: the promoted
+ * reading read three masked examples, and a dispatch that inherited the arm but not the count would
+ * be measuring a different coordinate under the same name. `shots` is absent on arms that read no
+ * examples, which is why it is optional rather than zero.
+ */
+export function defaultConfigOf(ledger: string): { readonly arm: GraphBenchArm; readonly shots?: number } {
   const parsed = parseLedger(JSON.parse(readFileSync(ledger, 'utf8')) as unknown);
   if (!(REAL_ARMS as readonly string[]).includes(parsed.arm)) {
     throw new Error(`${parsed.arm} is the ledger's arm but not an arm this runner can dispatch (${REAL_ARMS.join(', ')})`);
   }
-  return parsed.arm as GraphBenchArm;
+  const { shots } = parsed.evidence;
+  return { arm: parsed.arm as GraphBenchArm, ...(shots === undefined ? {} : { shots }) };
 }
 
-const DEFAULT_ARM: GraphBenchArm = defaultArmOf(new URL('./default-arm.json', import.meta.url).pathname);
+const DEFAULT: { readonly arm: GraphBenchArm; readonly shots?: number } =
+  defaultConfigOf(new URL('./default-arm.json', import.meta.url).pathname);
+const DEFAULT_ARM: GraphBenchArm = DEFAULT.arm;
 
 /**
  * The engine's rows as the shape `envelopeOf` and the value-owner probe both read.
@@ -613,18 +628,32 @@ export function parseArgs(argv: readonly string[]): RealArgs {
     throw new Error('--corpus, --schema and --out are required');
   }
   const train = get('--train');
-  const exemplars = get('--exemplars');
+  const exemplarsFlag = get('--exemplars');
+  // The ledger's count, when this dispatch is measuring the ledger's arm. A caller who names the arm
+  // explicitly but not the count asked for the product's configuration, which is the one the ledger
+  // holds; a caller who names another exemplar arm has to say how many, because no reading of that
+  // arm is in the ledger to inherit from.
+  const inherited = arm === DEFAULT_ARM ? DEFAULT.shots : undefined;
+  const exemplars = exemplarsFlag ?? (train === undefined ? undefined : inherited);
   // Both directions, because either one alone is a silent no-op: an index passed to an arm that
   // never reads it is a corpus nobody used, and an arm that promises examples without an index
   // would run as `llm-link` under a name that says otherwise.
   if (armUsesExemplars(arm) && train === undefined) {
-    throw new Error(`--arm ${arm} needs --train: the examples come from the released training split`);
+    throw new Error(
+      `--arm ${arm} needs --train: the examples come from the released training split, which `
+      + '`node eval/graph/cypherbench-fetch.mjs --dir /tmp/cb --train` fetches',
+    );
   }
-  if (!armUsesExemplars(arm) && (train !== undefined || exemplars !== undefined)) {
+  if (!armUsesExemplars(arm) && (train !== undefined || exemplarsFlag !== undefined)) {
     throw new Error(`--train/--exemplars belong to the exemplar arm, not to ${arm}`);
   }
   if (train !== undefined && exemplars === undefined) {
     throw new Error('--train needs --exemplars <k>: how many examples to show is part of the coordinate');
+  }
+  if (exemplars !== undefined && !Number.isInteger(Number(exemplars))) {
+    // A fractional count would reach `retrieve` and be sliced to an integer by accident, which is a
+    // prompt nobody declared.
+    throw new Error(`--exemplars must be a whole number of examples, not ${exemplars}`);
   }
   return {
     graph: graph as CypherBenchGraph,

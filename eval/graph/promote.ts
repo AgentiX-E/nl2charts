@@ -48,9 +48,10 @@ export const PROMOTION_MIN_DELTA = 0.01;
  */
 export const LEDGER_COMMENT =
   'The arm the released benchmark runs when nobody says, and the pooled reading that earned it. '
-  + 'Written by `tsx eval/graph/promote.ts --adopt <arm>`; read by `eval/graph/real.ts` as DEFAULT_ARM. '
-  + 'An arm takes the default on three columns (EX, PSJS, executable) over one denominator and at '
-  + 'least +1.00pp of EX; anything less is the same arm with a different name.';
+  + 'Written by `tsx eval/graph/promote.ts --adopt <arm>`; read by `eval/graph/real.ts` as DEFAULT_ARM, '
+  + 'and as the number of examples a dispatch inherits when the arm reads them. An arm takes the '
+  + 'default on three columns (EX, PSJS, executable) over one denominator, at least +1.00pp of EX, and '
+  + 'the example count its reading was taken at; anything less is the same arm with a different name.';
 
 /** One pooled reading: the three columns, and the four things that make them re-findable. */
 export interface PooledReading {
@@ -61,6 +62,14 @@ export interface PooledReading {
   readonly commit: string;
   readonly samples: number;
   readonly total: number;
+  /**
+   * How many worked examples the prompt showed, when the arm reads them.
+   *
+   * Absent on every arm that shows none. It is a coordinate rather than a detail: `llm-link` at
+   * k = 1 and at k = 3 are two readings of two prompts, and the one this benchmark promoted read
+   * three. A rate quoted without it cannot be dispatched again.
+   */
+  readonly shots?: number;
 }
 
 /** One decision, with the arithmetic that produced it. */
@@ -119,6 +128,10 @@ export function readingOf(raw: unknown, where: string): PooledReading {
   if (typeof commit !== 'string' || !/^[0-9a-f]{40}$/.test(commit)) {
     throw new Error(`${where}: commit must be the 40-character sha the reading was taken at`);
   }
+  const shots = row.shots;
+  if (shots !== undefined && (typeof shots !== 'number' || !Number.isInteger(shots) || shots < 1)) {
+    throw new Error(`${where}: shots must be a positive whole number of examples`);
+  }
   return {
     arm: arm.trim(),
     ex: rate(field(row, 'ex', where), 'ex', where),
@@ -127,6 +140,7 @@ export function readingOf(raw: unknown, where: string): PooledReading {
     commit,
     samples,
     total,
+    ...(shots === undefined ? {} : { shots }),
   };
 }
 
@@ -156,7 +170,11 @@ export function pooledReadingOf(raw: unknown, where: string): PooledReading {
       );
     }
   }
-  return readingOf({ ...row, psjs: psjs.rate, executable: executable.rate }, where);
+  // What the shard itself says it showed, ahead of anything a transcriber typed: `perQuestion` is
+  // written by the runner that built the prompt, so it is the coordinate rather than a copy of it.
+  const perQuestion = isRecord(row.exemplars) ? row.exemplars.perQuestion : undefined;
+  const shots = perQuestion ?? row.shots;
+  return readingOf({ ...row, psjs: psjs.rate, executable: executable.rate, ...(shots === undefined ? {} : { shots }) }, where);
 }
 
 function percent(value: number): string {
@@ -289,7 +307,21 @@ function blockedReadingOf(value: unknown, key: string): Blocked | undefined {
 
 function same(a: PooledReading, b: PooledReading): boolean {
   return a.arm === b.arm && a.ex === b.ex && a.psjs === b.psjs && a.executable === b.executable
-    && a.commit === b.commit && a.samples === b.samples && a.total === b.total;
+    && a.commit === b.commit && a.samples === b.samples && a.total === b.total && a.shots === b.shots;
+}
+
+/**
+ * The reading of `entries` that is on the ledger's own denominator.
+ *
+ * An arm can have a shard and a pool in the artifact at the same time — the shard is the reading
+ * that earned a promotion and the pool is the one that justified it — and they share an arm name and
+ * a commit. Either one is a valid reading of the arm and only one is a valid comparison with the
+ * pool, so the denominator decides which; `undefined` leaves the caller to say why the difference
+ * matters instead of picking a reading by its position in the file.
+ */
+function onDenominator(entries: readonly Entry[], evidence: PooledReading): Entry | undefined {
+  return entries.find((entry) => entry.reading.total === evidence.total
+    && entry.reading.samples === evidence.samples);
 }
 
 export interface PromoteArgs {
@@ -335,15 +367,22 @@ export async function main(argv: readonly string[], log: (line: string) => void 
   const ledger = parseLedger(JSON.parse(readFileSync(args.ledger, 'utf8')) as unknown);
   const artifact = JSON.parse(readFileSync(args.metrics, 'utf8')) as { readings?: unknown };
   const { pooled, blocked } = scan(artifact.readings);
-  const current = pooled.find((entry) => entry.reading.arm === ledger.arm && entry.reading.commit === ledger.evidence.commit);
+  const atCommit = pooled.filter((entry) => entry.reading.arm === ledger.arm
+    && entry.reading.commit === ledger.evidence.commit);
+  const current = onDenominator(atCommit, ledger.evidence) ?? atCommit[0];
   if (current === undefined) {
     log(`no reading of ${ledger.arm} at ${ledger.evidence.commit.slice(0, 8)} in the artifact: the ledger quotes a number no file contains`);
     return 1;
   }
   if (!same(current.reading, ledger.evidence)) {
+    // The examples are named separately because a rate that matches on every other coordinate and
+    // differs here is the one case where the two numbers are equal and the prompts were not.
+    const examples = current.reading.shots === ledger.evidence.shots
+      ? ''
+      : ` and names ${String(current.reading.shots ?? 'none')} examples against ${String(ledger.evidence.shots ?? 'none')}`;
     log(
       `the artifact's reading of ${ledger.arm} has moved: it reads ${percent(current.reading.ex)} where the ledger quotes `
-      + `${percent(ledger.evidence.ex)} — the evidence for the default has to be the number that was measured`,
+      + `${percent(ledger.evidence.ex)}${examples} — the evidence for the default has to be the number that was measured`,
     );
     return 1;
   }
@@ -391,11 +430,16 @@ function adoptArm(
   log: (line: string) => void,
 ): number {
   const target = args.adopt as string;
-  const found = pooled.find((entry) => entry.reading.arm === target);
-  if (found === undefined) {
+  const candidates = pooled.filter((entry) => entry.reading.arm === target);
+  if (candidates.length === 0) {
     log(`no three-column reading of ${target} in the artifact: ${target} cannot be adopted on one column`);
     return 1;
   }
+  // The reading over the ledger's own denominator, when there is one: an arm can have a shard and a
+  // pool in the artifact at the same time, and a shard is a valid reading of the arm and an invalid
+  // comparison with the pool. Falling back to the first keeps the refusal in `decidePromotion`,
+  // which says the denominators differ instead of pretending one of them is the other.
+  const found = onDenominator(candidates, ledger.evidence) ?? (candidates[0] as Entry);
   const decision = decidePromotion(found.reading, ledger.evidence);
   if (!decision.adopt) {
     log(`${target} cannot take the default: ${decision.because}`);

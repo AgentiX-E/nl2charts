@@ -48,7 +48,10 @@ const TREE = {
   // denominator. The ledger's arithmetic (`ex == correct/total`, a commit and a run per entry) is
   // checked in `test/graph-real-metrics.test.ts`; here the fixture holds what the manifest resolves.
   'eval/graph/real-metrics.json': {
-    readings: { pooled: { exPercent: 67.97, psjs: { rate: 0.823 }, executable: { rate: 0.9932 } } },
+    readings: {
+      pooled: { exPercent: 67.97, psjs: { rate: 0.823 }, executable: { rate: 0.9932 } },
+      'pooled-mask': { exPercent: 77.04, psjs: { rate: 0.834 }, executable: { rate: 0.994 } },
+    },
   },
 };
 
@@ -249,7 +252,7 @@ describe('the gate', () => {
     // showed one; it now prints all three columns, each resolved from the ledger rather than written
     // into the sentence, because a row that hard-codes its second number is a row that can disagree
     // with the file the first one comes from.
-    expect(lines.some((line) => line.includes('text2cypher cypherbench: measured, EX = 67.97, PSJS = 0.823, executable = 0.9932'))).toBe(true);
+    expect(lines.some((line) => line.includes('text2cypher cypherbench: measured, EX = 77.04, PSJS = 0.834, executable = 0.994'))).toBe(true);
     expect(lines.some((line) => line.includes('text2sparql spider4sparql: instrumented, EA = —'))).toBe(true);
     // Nine, because the CypherBench row stopped being a shard: it now covers the leaderboard's own
     // 2,348 questions rather than 270 of them.

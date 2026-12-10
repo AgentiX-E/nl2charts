@@ -33,9 +33,9 @@ on:
           - politics
           - all
       arm:
-        description: 'Which arm. The default is the arm eval/graph/default-arm.json names, which eval/graph/promote.ts only writes for a reading that earned it: llm-node, llm-list, llm-listddl, llm-link-list, llm-link-exemplar, llm-link-exemplar-mask, llm-link, llm, llm-repair, llm-trim, rules'
+        description: 'Which arm. The default below is the arm eval/graph/default-arm.json names — eval/graph/promote.ts only writes that file for a reading that earned it, and test/graph-entry.test.ts refuses a run where the two disagree. One of: llm-node, llm-list, llm-listddl, llm-link-list, llm-link-exemplar, llm-link-exemplar-mask, llm-link, llm, llm-repair, llm-trim, rules'
         required: true
-        default: llm-link
+        default: llm-link-exemplar-mask
         type: choice
         options:
           - llm-link
@@ -54,9 +54,9 @@ on:
         required: true
         default: '3'
       exemplars:
-        description: 'Retrieved worked examples per question; 0 turns the exemplar arm off, and the arm refuses to run without a number'
+        description: 'Retrieved worked examples per question; 0 turns the exemplar arm off, and the arm refuses to run without a number. The default is the count the ledger''s reading was taken at'
         required: true
-        default: '0'
+        default: '3'
 
 permissions:
   contents: read

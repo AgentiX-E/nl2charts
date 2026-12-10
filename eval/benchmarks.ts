@@ -553,7 +553,7 @@ export const BENCHMARKS: readonly Benchmark[] = [
         metric: 'PSJS',
         reading: {
           file: 'eval/graph/real-metrics.json',
-          path: ['readings', 'pooled', 'psjs', 'rate'],
+          path: ['readings', 'pooled-mask', 'psjs', 'rate'],
           kind: 'run',
           note: 'Provenance-subgraph Jaccard, same dispatch and same 2,348 questions. Printed as a '
             + 'fraction because the published row prints it that way (0.4591, 0.933).',
@@ -563,7 +563,7 @@ export const BENCHMARKS: readonly Benchmark[] = [
         metric: 'executable',
         reading: {
           file: 'eval/graph/real-metrics.json',
-          path: ['readings', 'pooled', 'executable', 'rate'],
+          path: ['readings', 'pooled-mask', 'executable', 'rate'],
           kind: 'run',
           note: 'The share of statements the store accepted, same dispatch and same 2,348 questions. '
             + 'The reference row prints this one as a fraction too (0.8739, 0.9983).',
@@ -573,17 +573,19 @@ export const BENCHMARKS: readonly Benchmark[] = [
     status: 'measured',
     reading: {
       file: 'eval/graph/real-metrics.json',
-      path: ['readings', 'pooled', 'exPercent'],
+      path: ['readings', 'pooled-mask', 'exPercent'],
       kind: 'run',
       note: 'All 2,348 released questions over all seven released graphs, in one dispatch on one '
-        + 'commit (`1e47ab1`, run `48491822784`), arm llm-link, deepseek-chat, three passes: '
-        + '**1,596/2,348 = 67.97% EX, PSJS 0.8230, executable 99.32%**, ¥11.82 (¥0.0050 per '
-        + 'question). All three columns come from that one dispatch and divide by the same 2,348 — '
-        + '`requireAligned` refuses to write a column that does not. The passes read 67.76 / 67.50 / '
-        + '67.25 and the majority judgement is 67.97. Three readings of this arm now sit in a 0.26 pp '
-        + 'band (68.06 at `03d2ffdf`, 67.80 at `5baf337`, 67.97 here) with no product change between '
-        + 'them. The seven shard rates are in `readings.pooled.graphs` and their mean (69.44) is not '
-        + 'the pool: flight_accident is 189 questions and movie is 401.',
+        + 'commit (`3796a22c`, run `48548688820`), arm llm-link-exemplar-mask at three masked '
+        + 'cross-schema examples per question, deepseek-chat, three passes: **1,809/2,348 = 77.04% '
+        + 'EX, PSJS 0.8340, executable 99.40%**, ¥15.76 (¥0.0067 per question). All three columns '
+        + 'come from that one dispatch and divide by the same 2,348 — `requireAligned` refuses to '
+        + 'write a column that does not. Paired with the llm-link pool this row used to quote '
+        + '(`1e47ab1`, 67.97%): 355 questions won, 142 lost, exact McNemar p = 4.4e-22. The passes '
+        + 'read 76.96 / 76.58 / 77.04 and the majority judgement is 77.04. The seven shard rates are '
+        + 'in `readings.pooled-mask.graphs` and their mean (78.77) is not the pool: flight_accident '
+        + 'is 189 questions and movie is 401. This is the arm `eval/graph/default-arm.json` names, so '
+        + 'the row and the product default are the same reading.',
     },
     rival: {
       system: 'CypherGuard',
@@ -604,7 +606,7 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + 'rewrites, which is why the row is filed as instrumented rather than absent. '
         + 'Its drop-one ablation (Table 9, weighted over the seven graphs) splits the +25.08 into: '
         + 'execution loop +10.78, few-shot exemplars +6.60, rule library +4.39, literal grounding '
-        + '+2.34, shape exemplars +1.24. That is the route from this row\'s 67.80 to the top of the '
+        + '+2.34, shape exemplars +1.24. That is the route from this row\'s 77.04 to the top of the '
         + 'table, and it is a per-stage route rather than a prompt-tuning one: the stages are '
         + 'retrieval, execution feedback and a schema-conditioned rule library, none of which this '
         + 'repository has. The corpus for exemplars ships in the same release (`train.json`, 45.6 MB) '

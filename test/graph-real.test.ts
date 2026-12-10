@@ -10,7 +10,7 @@ import type { LlmProvider, LlmRequest, LlmResponse } from '@agentix-e/nl2charts-
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { main, parseArgs, runReal, assertSamplesHold, schemaOfRelease, defaultArmOf } from '../eval/graph/real.js';
+import { main, parseArgs, runReal, assertSamplesHold, schemaOfRelease, defaultArmOf, defaultConfigOf, REAL_ARMS } from '../eval/graph/real.js';
 import { parseCypherBench } from '../eval/graph/cypherbench.js';
 import type { RealTransport } from '../eval/graph/real.js';
 import { buildIndex, parseTrain } from '../eval/graph/exemplars.js';
@@ -497,8 +497,22 @@ describe('runReal — the coordinate', () => {
 describe('parseArgs — what a dispatch must say', () => {
   const base = ['--graph', 'nba', '--corpus', 't.json', '--schema', 's.json', '--out', 'o.json'];
 
-  it('defaults the arm to the product default and the samples to three', () => {
-    expect(parseArgs(base)).toMatchObject({ graph: 'nba', arm: 'llm-link', samples: 3 });
+  it('defaults the arm and the example count to the ledger, and the samples to three', () => {
+    // A dispatch that names neither the arm nor the count is asking for the product's configuration,
+    // and the ledger is where that configuration lives: the promoted reading read three examples, so
+    // inheriting the arm without the count would be measuring a different coordinate.
+    const ledger = defaultConfigOf(new URL('../eval/graph/default-arm.json', import.meta.url).pathname);
+    expect(parseArgs([...base, '--train', 't.json']))
+      .toMatchObject({ graph: 'nba', arm: ledger.arm, exemplars: ledger.shots, samples: 3 });
+  });
+
+  it('refuses the default arm without the released split, and names the fetch that produces it', () => {
+    expect(() => parseArgs(base)).toThrow(/cypherbench-fetch\.mjs --dir \/tmp\/cb --train/);
+  });
+
+  it('lets a dispatch override the ledger\'s example count, and refuses a fractional one', () => {
+    expect(parseArgs([...base, '--train', 't.json', '--exemplars', '1'])).toMatchObject({ exemplars: 1 });
+    expect(() => parseArgs([...base, '--train', 't.json', '--exemplars', '2.5'])).toThrow(/whole number/);
   });
 
   it('refuses a graph outside the seven, an arm that cannot run here, and a missing path', () => {
@@ -518,7 +532,7 @@ describe('main — the runner CLI', () => {
     writeFileSync(schemaPath, JSON.stringify(SCHEMA));
     const lines: string[] = [];
     const code = await main(
-      ['--graph', 'nba', '--samples', '1', '--corpus', corpusPath, '--schema', schemaPath, '--out', outPath],
+      ['--graph', 'nba', '--arm', 'llm-link', '--samples', '1', '--corpus', corpusPath, '--schema', schemaPath, '--out', outPath],
       { GITHUB_SHA: 'deadbeef1234', LLM_MODEL: 'deepseek-chat' },
       {
         transport: transport(),
@@ -539,8 +553,10 @@ describe('main — the runner CLI', () => {
     const schemaPath = join(dir, 'nba_schema.json');
     writeFileSync(corpusPath, JSON.stringify(CASES));
     writeFileSync(schemaPath, JSON.stringify(SCHEMA));
+    // The arm is named because this case is about the password: the product default reads examples
+    // and would be refused for the missing split before a store was ever asked for a password.
     await expect(main(
-      ['--graph', 'nba', '--corpus', corpusPath, '--schema', schemaPath, '--out', join(dir, 'o.json')],
+      ['--graph', 'nba', '--arm', 'llm-link', '--corpus', corpusPath, '--schema', schemaPath, '--out', join(dir, 'o.json')],
       {},
     )).rejects.toThrow(/NEO4J_PASSWORD/);
   });
@@ -606,14 +622,25 @@ describe('main — the client it builds itself', () => {
 });
 
 describe('runReal — the shapes a live store produces', () => {
-  it('defaults the sample count and the arm, so a dispatch may name neither', async () => {
+  it('defaults the sample count, so a dispatch may omit it', async () => {
     const reading = await runReal({
-      graph: 'nba', corpus: corpus(), schema: schema(),
+      graph: 'nba', arm: 'llm-link', corpus: corpus(), schema: schema(),
       transport: transport([['junk']]),
       provider: provider(['{"query":"MATCH (n) RETURN n","kind":"TABLE"}']),
     });
     expect(reading.samples).toBe(3);
     expect(reading.arm).toBe('llm-link');
+  });
+
+  it('refuses the product\'s default arm when no index was handed to it', async () => {
+    // `parseArgs` cannot produce this call — it demands `--train` first — so the refusal is for the
+    // library path: the promoted arm reads examples, and running it without them is `llm-link`
+    // wearing another name, which is the confusion the ledger's `shots` field exists to prevent.
+    await expect(runReal({
+      graph: 'nba', corpus: corpus(), schema: schema(),
+      transport: transport([['junk']]),
+      provider: provider(['{"query":"MATCH (n) RETURN n","kind":"TABLE"}']),
+    })).rejects.toThrow(/needs an exemplar index/);
   });
 
   it('reads a statement that returned no rows as an empty envelope rather than as a failure', async () => {
@@ -711,7 +738,7 @@ describe('main — the environment it reads', () => {
     writeFileSync(corpusPath, JSON.stringify(CASES));
     writeFileSync(schemaPath, JSON.stringify(SCHEMA));
     await expect(main(
-      ['--graph', 'nba', '--corpus', corpusPath, '--schema', schemaPath, '--out', join(dir, 'o.json')],
+      ['--graph', 'nba', '--arm', 'llm-link', '--corpus', corpusPath, '--schema', schemaPath, '--out', join(dir, 'o.json')],
       { NEO4J_PASSWORD: '' },
     )).rejects.toThrow(/NEO4J_PASSWORD/);
   });
@@ -809,6 +836,7 @@ describe('runReal — one verdict per question', () => {
   it('records why a question was refused, because a code alone is a count', async () => {
     const reading = await runReal({
       graph: 'nba',
+      arm: 'llm-link',
       samples: 1,
       corpus: corpus(),
       schema: schema(),
@@ -933,6 +961,9 @@ describe('runReal — the exemplar arm', () => {
     const base = ['--graph', 'nba', '--corpus', 'c', '--schema', 's', '--out', 'o'];
     expect(() => parseArgs([...base, '--arm', 'llm-link-exemplar'])).toThrow(/needs --train/);
     expect(() => parseArgs([...base, '--arm', 'llm-link', '--train', 't', '--exemplars', '3'])).toThrow(/belong to the exemplar arm/);
+    // A count without an index is the other direction: nothing would read it, and a corpus nobody
+    // used looks exactly like a corpus that was used.
+    expect(() => parseArgs([...base, '--arm', 'llm-link', '--exemplars', '3'])).toThrow(/belong to the exemplar arm/);
     expect(() => parseArgs([...base, '--arm', 'llm-link-exemplar', '--train', 't'])).toThrow(/needs --exemplars/);
     expect(parseArgs([...base, '--arm', 'llm-link-exemplar', '--train', 't', '--exemplars', '3'])).toMatchObject({ train: 't', exemplars: 3 });
     expect(() => parseArgs([...base, '--arm', 'llm-link-exemplar-mask'])).toThrow(/needs --train/);
@@ -976,7 +1007,22 @@ describe('defaultArmOf — the ledger decides which arm a dispatch measures', ()
   });
 
   it('reads the committed ledger', () => {
-    expect(defaultArmOf(new URL('../eval/graph/default-arm.json', import.meta.url).pathname)).toBe('llm-link');
+    const path = new URL('../eval/graph/default-arm.json', import.meta.url).pathname;
+    const ledger = JSON.parse(readFileSync(path, 'utf8')) as { arm: string; evidence: { shots?: number } };
+    expect(REAL_ARMS as readonly string[]).toContain(ledger.arm);
+    expect(defaultArmOf(path)).toBe(ledger.arm);
+    // The count travels with the arm: a ledger that names one and not the other is quoting a rate
+    // without the prompt that produced it.
+    expect(defaultConfigOf(path)).toEqual({ arm: ledger.arm, ...(ledger.evidence.shots === undefined ? {} : { shots: ledger.evidence.shots }) });
+  });
+
+  it('names no example count for a ledger that carries none', () => {
+    // Absent rather than zero: an arm that reads no examples has no k, and `0` would read as an arm
+    // that was shown an empty block.
+    const dir = mkdtempSync(join(tmpdir(), 'ledger-'));
+    const path = join(dir, 'default-arm.json');
+    writeFileSync(path, JSON.stringify({ arm: 'llm-link', evidence: evidence('llm-link') }));
+    expect(defaultConfigOf(path)).toEqual({ arm: 'llm-link' });
   });
 
   it('refuses a ledger naming an arm this runner cannot dispatch', () => {

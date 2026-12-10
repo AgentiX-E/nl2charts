@@ -24727,3 +24727,77 @@ points below what the same arm can do once the product stops refusing the shape 
 gap is invisible unless someone reads the error codes and asks whether the guard or the model is at
 fault. The re-dispatch on the fixed commit is the reading of the arm; this one is the coordinate before
 it, kept in the ledger with its reason.
+
+## The pool, and the arm that earned the default
+
+### One dispatch, seven graphs, three examples (round 325)
+
+The masked arm's shard read 95.19% on `nba`. A shard is not an overall rate, so the arm was dispatched
+across all seven graphs — run `48548688820`, commit `3796a22c`, three passes, three masked cross-schema
+examples per question, `deepseek-chat`:
+
+| graph | EX | PSJS | PSJS n | scored | refused | unanswered | executable |
+|---|---|---:|---:|---:|---:|---:|---:|
+| movie | 335/401 = 83.54% | 0.8815 | 401 | 401 | 0 | 0 | 99.75% |
+| politics | 299/390 = 76.67% | 0.8319 | 390 | 388 | 2 | 0 | 100.00% |
+| fictional_character | 224/385 = 58.18% | 0.6966 | 385 | 376 | 8 | 1 | 97.92% |
+| geography | 267/366 = 72.95% | 0.8168 | 366 | 365 | 1 | 0 | 98.91% |
+| company | 254/347 = 73.20% | 0.7877 | 347 | 346 | 1 | 0 | 100.00% |
+| nba | 256/270 = 94.81% | 0.9659 | 270 | 268 | 2 | 0 | 99.63% |
+| flight_accident | 174/189 = 92.06% | 0.9470 | 189 | 186 | 3 | 0 | 100.00% |
+| **pooled** | **1,809/2,348 = 77.04%** | **0.8340** | 2,348 | 2,330 | 17 | 1 | **99.40%** |
+
+Census: PSJS `0 identical · 2,330 scored · 17 refused · 1 unanswered`; executable `2,334 ran · 13
+failed · 1 absent`. Every column divides by the same 2,348, and the per-graph censuses sum to the pooled
+one — 17 refused and 1 unanswered, not the pool's own arithmetic on seven rounded percentages.
+
+**Against the arm it replaced, per question.** The `llm-link` pool at `1e47ab17` passed 1,596 of the same
+2,348 questions; this one passes 1,809. Paired: **355 won, 142 lost**, exact McNemar **p = 4.4e-22**. That
+is +9.07 pp of EX for +33% of the bill (¥11.82 → ¥15.76, ¥0.0050 → ¥0.0067 per question, ¥0.43 per point
+of EX), and the two columns moved the same way: PSJS 0.8230 → 0.8340, executable 99.32% → 99.40%. A gain
+bought by fetching the wrong subgraph or by statements that do not run would have been refused; this one
+bought both.
+
+**The samples agree, and one graph does not.** Per pass: 76.96 / 76.58 / 77.04, so the majority judgement
+is the last pass and the spread is 0.46 pp — the size of the movement three `llm-link` dispatches showed
+with no product change between them (sample means 67.29 / 67.75 / 67.50). `nba` reads 94.81% here against
+the shard's 95.19%: same arm, same commit, one question, and a re-dispatch is the cheapest explanation
+that fits.
+
+**The weakest graph is not the one the shard suggested.** `fictional_character` is 58.18% with PSJS 0.6966
+and executable 97.92% — the only graph where the three columns are all low, and the only one with an
+unanswered question. 224 of 385 means 161 failures; the shard reading that made the arm look solved was
+270 questions of a graph that is now at 94.81%.
+
+### The default arm is now the reading that earned it
+
+`eval/graph/promote.ts --adopt llm-link-exemplar-mask` rewrote `default-arm.json`: EX 77.04%, PSJS
+0.8340, executable 99.40%, 2,348 questions, 3 samples, at `3796a22c`. The gate's output before the
+promotion was the next step, not a paragraph about it:
+
+```
+llm-link-exemplar-mask has earned the default: llm-link-exemplar-mask reads 77.04% against 67.97%
+(+9.07pp) with PSJS 0.8340 and executable 99.40% on the same 2348 questions — run --adopt llm-link-exemplar-mask
+```
+
+The board row for CypherBench moved with it: `readings.pooled-mask`, 77.04%, and the two sub-columns from
+the same entry. Three files now say one thing — the ledger the product reads, the artifact the ledger is
+checked against, and the row a reader quotes — and `test/graph-real-metrics.test.ts` reads all three.
+
+**Two things the gate could not do before, both found by promoting.** The first is a denominator: after a
+promotion the artifact holds the shard *and* the pool of the same arm at the same commit, and the gate
+took the first one it found, so `--check` reported that its own ledger had moved. It now prefers the
+reading over the ledger's own denominator — which is also what `--adopt` already did — and a shard-only
+artifact still gets the true message instead of "no reading at all".
+
+The second is `k`. `llm-link` at one example and at three are two prompts, and the ledger named neither:
+it recorded the arm, the commit, the passes and the denominator, and not the one number the mask arm is
+*about*. `PooledReading.shots` now carries it, read from the shard's own `exemplars.perQuestion` rather
+than from a transcriber's memory, and compared with the artifact before the gate passes.
+
+**A default has to be dispatchable, and this one is not free.** The promoted arm reads the released
+training split, so `parseArgs` demands `--train` and names the fetch that produces it; the example count,
+though, it inherits from the ledger, because "the product's configuration" is a coordinate rather than a
+flag. The workflow's input defaults were a third spelling of the same choice — `arm: llm-link` in YAML
+next to `arm: llm-link-exemplar-mask` in JSON — and `test/graph-entry.test.ts` now refuses a dispatch whose
+defaults disagree with the ledger.

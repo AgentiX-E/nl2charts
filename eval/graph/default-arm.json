@@ -1,13 +1,14 @@
 {
-  "$comment": "The arm the released benchmark runs when nobody says, and the pooled reading that earned it. Written by `tsx eval/graph/promote.ts --adopt <arm>`; read by `eval/graph/real.ts` as DEFAULT_ARM. An arm takes the default on three columns (EX, PSJS, executable) over one denominator and at least +1.00pp of EX; anything less is the same arm with a different name.",
-  "arm": "llm-link",
+  "$comment": "The arm the released benchmark runs when nobody says, and the pooled reading that earned it. Written by `tsx eval/graph/promote.ts --adopt <arm>`; read by `eval/graph/real.ts` as DEFAULT_ARM, and as the number of examples a dispatch inherits when the arm reads them. An arm takes the default on three columns (EX, PSJS, executable) over one denominator, at least +1.00pp of EX, and the example count its reading was taken at; anything less is the same arm with a different name.",
+  "arm": "llm-link-exemplar-mask",
   "evidence": {
-    "arm": "llm-link",
-    "ex": 0.6797274275979557,
-    "psjs": 0.823,
-    "executable": 0.9932,
-    "commit": "1e47ab173d83f504c09529bb73e1f6dfed70abf6",
+    "arm": "llm-link-exemplar-mask",
+    "ex": 0.770442930153322,
+    "psjs": 0.834,
+    "executable": 0.994,
+    "commit": "3796a22cb324d6214a38177c6e994c3a2717abe9",
     "samples": 3,
-    "total": 2348
+    "total": 2348,
+    "shots": 3
   }
 }

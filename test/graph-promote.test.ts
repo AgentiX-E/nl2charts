@@ -13,12 +13,14 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  LEDGER_COMMENT,
   decidePromotion,
   main,
   parseLedger,
   pooledReadingOf,
   readingOf,
 } from '../eval/graph/promote.js';
+import { REAL_ARMS } from '../eval/graph/real.js';
 
 const COMMIT = '1e47ab17c0ffee0000000000000000000000dead';
 
@@ -128,6 +130,34 @@ describe('readingOf — the flat shape the ledger writes', () => {
     expect(() => pooledReadingOf(pooled({ psjs: 0.823 }), 'readings.pooled')).toThrow(/psjs must be an object/);
     expect(() => pooledReadingOf(pooled({ psjs: null }), 'readings.pooled')).toThrow(/psjs must be an object/);
   });
+
+  it('carries how many examples the prompt showed, because k is part of the coordinate', () => {
+    // The same arm at k = 1 and k = 3 are two readings, and the artifact already knows which one it
+    // is: every exemplar shard records `exemplars.perQuestion`. A ledger that drops it is quoting a
+    // rate without the prompt that produced it.
+    const withExamples = pooled({
+      arm: 'llm-link-exemplar-mask',
+      exemplars: { questions: 401, withExamples: 396, perQuestion: 3, crossSchema: true },
+    });
+    expect(pooledReadingOf(withExamples, 'readings.pooled-mask').shots).toBe(3);
+    // A reading that read no examples has no k, and inventing `0` would make it look like an arm
+    // that was shown an empty example block.
+    expect(readingOf(flat(), 'the ledger evidence').shots).toBeUndefined();
+  });
+
+  it('refuses an example count that is not a positive whole number', () => {
+    for (const shots of ['3', 3.5, 0]) {
+      expect(() => readingOf({ ...flat(), shots }, 'the ledger evidence')).toThrow(/shots must be a positive whole number/);
+    }
+  });
+
+  it('reads a count the ledger states, and ignores an exemplars field it cannot read', () => {
+    expect(pooledReadingOf(pooled({ shots: 3 }), 'readings.pooled')).toMatchObject({ shots: 3 });
+    // The count the runner writes and the count a transcriber types are the same coordinate; a
+    // field of some other shape is not a count, and reading it as one would be arithmetic on a
+    // string.
+    expect(pooledReadingOf(pooled({ exemplars: 'three' }), 'readings.pooled').shots).toBeUndefined();
+  });
 });
 
 describe('decidePromotion — what earns the default', () => {
@@ -180,8 +210,19 @@ describe('decidePromotion — what earns the default', () => {
 describe('parseLedger — the default arm and the reading that justified it', () => {
   it('reads the committed ledger', () => {
     const ledger = parseLedger(JSON.parse(readFileSync(LEDGER, 'utf8')) as unknown);
-    expect(ledger.arm).toBe('llm-link');
+    // The arm is asserted to be *a* real arm rather than a name: a test that spells the default
+    // twice is the split this gate exists to close, and it goes red on the commit that promotes
+    // something instead of on the commit that should have.
+    expect(REAL_ARMS as readonly string[]).toContain(ledger.arm);
     expect(ledger.evidence.total).toBe(2348);
+    expect(ledger.evidence.commit).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it('carries the terms it was written under, so the file and the gate agree about what it is for', () => {
+    // The comment is a constant rather than a copy so that a hand edit and a written file cannot
+    // disagree about what the ledger means. This is the test that makes the constant binding.
+    const raw = JSON.parse(readFileSync(LEDGER, 'utf8')) as { $comment?: string };
+    expect(raw.$comment).toBe(LEDGER_COMMENT);
   });
 
   it('refuses a ledger that quotes another arm reading', () => {
@@ -195,17 +236,26 @@ describe('parseLedger — the default arm and the reading that justified it', ()
 
 describe('the gate — check and adopt', () => {
   it('passes on the repository as committed', async () => {
+    const committed = parseLedger(JSON.parse(readFileSync(LEDGER, 'utf8')) as unknown);
     const lines: string[] = [];
     const code = await main(['--check'], (line) => lines.push(line));
     expect(code).toBe(0);
-    expect(lines.join('\n')).toContain('llm-link');
+    expect(lines.join('\n')).toContain(`default arm: ${committed.arm}`);
   });
 
   it('fails when a three-column reading has earned the default and the ledger has not', async () => {
     const dir = scratch();
     const metrics = join(dir, 'metrics.json');
     const artifact = JSON.parse(readFileSync(METRICS, 'utf8')) as { readings: Record<string, unknown> };
-    artifact.readings['pooled-list'] = pooled({ arm: 'llm-list', ex: 0.7142 });
+    const committed = parseLedger(JSON.parse(readFileSync(LEDGER, 'utf8')) as unknown);
+    // Two points ahead of whatever the default reads today, so the case survives a promotion rather
+    // than having to be re-tuned by the commit that changes the default.
+    artifact.readings['pooled-list'] = pooled({
+      arm: 'llm-list',
+      ex: committed.evidence.ex + 0.02,
+      psjs: { rate: committed.evidence.psjs + 0.01, total: 2348 },
+      executable: { rate: committed.evidence.executable, total: 2348 },
+    });
     writeFileSync(metrics, JSON.stringify(artifact));
     const lines: string[] = [];
     const code = await main(['--check', '--metrics', metrics], (line) => lines.push(line));
@@ -230,6 +280,23 @@ describe('the gate — check and adopt', () => {
     const metrics = join(dir, 'metrics.json');
     const ledger = join(dir, 'ledger.json');
     writeFileSync(metrics, JSON.stringify({ readings: { pooled: pooled({ ex: 0.7 }) } }));
+    writeFileSync(ledger, JSON.stringify({ arm: 'llm-link', evidence: pooledReadingOf(pooled(), 'x') }));
+    const lines: string[] = [];
+    const code = await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    expect(code).toBe(1);
+    expect(lines.join('\n')).toContain('has moved');
+  });
+
+  it('reads the only entry at the ledger\'s commit when none of them is on its denominator', async () => {
+    // A shard-only artifact is a legitimate state — a dispatch of one graph writes one — and the
+    // gate's job is then to say the denominators differ, not to report that the arm has no reading
+    // at all. The fallback exists so the message a reader gets is the true one.
+    const dir = scratch();
+    const metrics = join(dir, 'metrics.json');
+    const ledger = join(dir, 'ledger.json');
+    writeFileSync(metrics, JSON.stringify({
+      readings: { nba: pooled({ ex: 0.7444, total: 270, psjs: { rate: 0.93, total: 270 }, executable: { rate: 1, total: 270 } }) },
+    }));
     writeFileSync(ledger, JSON.stringify({ arm: 'llm-link', evidence: pooledReadingOf(pooled(), 'x') }));
     const lines: string[] = [];
     const code = await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
@@ -351,6 +418,78 @@ describe('the gate — check and adopt', () => {
 
   it('refuses a ledger that is not an object', () => {
     expect(() => parseLedger(null)).toThrow(/ledger must be an object/);
+  });
+
+  it('prefers the pool reading of an arm over its shard', async () => {
+    const { metrics, ledger } = fixture({
+      pooled: pooled(),
+      'nba-mask': pooled({ arm: 'llm-link-exemplar-mask', ex: 0.9519, total: 270, psjs: { rate: 0.9668, total: 270 }, executable: { rate: 0.9963, total: 270 } }),
+      'pooled-mask': pooled({ arm: 'llm-link-exemplar-mask', ex: 0.74 }),
+    });
+    const lines: string[] = [];
+    const code = await main(['--adopt', 'llm-link-exemplar-mask', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    expect(code).toBe(0);
+    const written = JSON.parse(readFileSync(ledger, 'utf8')) as { arm: string; evidence: { total: number; ex: number } };
+    expect(written.evidence.total).toBe(2348);
+    expect(written.evidence.ex).toBeCloseTo(0.74, 4);
+  });
+
+  it('falls back to the only reading an arm has, and lets the comparison refuse it', async () => {
+    const { metrics, ledger } = fixture({
+      pooled: pooled(),
+      'nba-mask': pooled({ arm: 'llm-link-exemplar-mask', ex: 0.9519, total: 270, psjs: { rate: 0.9668, total: 270 }, executable: { rate: 0.9963, total: 270 } }),
+    });
+    await expect(main(['--adopt', 'llm-link-exemplar-mask', '--metrics', metrics, '--ledger', ledger]))
+      .rejects.toThrow(/cannot compare/);
+  });
+
+  it('checks a promoted arm against its pool, not against a shard of it at the same commit', async () => {
+    // The shard that earned a promotion stays in the artifact beside the pool that justified it, and
+    // the two share an arm name and a commit. Reading the first match makes `--check` call its own
+    // ledger stale — a red build whose stated reason (the number moved) is not the reason.
+    const { metrics, ledger } = fixture({
+      pooled: pooled(),
+      'nba-mask-fixed': pooled({ arm: 'llm-link-exemplar-mask', ex: 0.9519, total: 270, psjs: { rate: 0.9668, total: 270 }, executable: { rate: 0.9963, total: 270 } }),
+      'pooled-mask': pooled({
+        arm: 'llm-link-exemplar-mask',
+        ex: 0.7704,
+        psjs: { rate: 0.834, total: 2348 },
+        executable: { rate: 0.994, total: 2348 },
+      }),
+    });
+    expect(await main(['--adopt', 'llm-link-exemplar-mask', '--metrics', metrics, '--ledger', ledger], () => undefined)).toBe(0);
+    const lines: string[] = [];
+    expect(await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line))).toBe(0);
+    expect(lines.join('\n')).toContain('3 samples over 2348 questions');
+  });
+
+  it('fails when the artifact read a different number of examples than the ledger quotes', async () => {
+    const dir = scratch();
+    const metrics = join(dir, 'metrics.json');
+    const ledger = join(dir, 'ledger.json');
+    const examples = (perQuestion: number): Record<string, unknown> => ({ questions: 401, withExamples: 396, perQuestion });
+    writeFileSync(metrics, JSON.stringify({
+      readings: { pooled: pooled({ exemplars: examples(5) }) },
+    }));
+    writeFileSync(ledger, JSON.stringify({ arm: 'llm-link', evidence: readingOf(flat(), 'x') }));
+    const lines: string[] = [];
+    const code = await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    expect(code).toBe(1);
+    expect(lines.join('\n')).toContain('names 5 examples against none');
+  });
+
+  it('names the examples the artifact never recorded, against the count the ledger holds', async () => {
+    // The other direction of the same comparison, and the more dangerous one: a reading that has
+    // lost its count looks exactly like a reading of an arm that shows no examples.
+    const dir = scratch();
+    const metrics = join(dir, 'metrics.json');
+    const ledger = join(dir, 'ledger.json');
+    writeFileSync(metrics, JSON.stringify({ readings: { pooled: pooled() } }));
+    writeFileSync(ledger, JSON.stringify({ arm: 'llm-link', evidence: readingOf({ ...flat(), shots: 3 }, 'x') }));
+    const lines: string[] = [];
+    const code = await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    expect(code).toBe(1);
+    expect(lines.join('\n')).toContain('names none examples against 3');
   });
 
   it('refuses a flag it does not know', async () => {

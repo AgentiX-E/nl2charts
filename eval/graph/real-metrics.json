@@ -114,6 +114,95 @@
       "at": "2026-12-10",
       "note": "All 2,348 released questions over all seven released graphs, one dispatch, arm llm-link, deepseek-chat, three passes: 1,596/2,348 = 67.97% EX, ¥11.82 (¥0.0050 per question). This is the first reading that carries all three of the board's columns from one commit: PSJS 0.8230 over 2,348 (2,325 scored, 19 refused, 4 unanswered, 0 identical) and executable 99.32% (2,332 ran, 12 the store rejected, 4 the pipeline never wrote). The per-sample rates are 67.76 / 67.50 / 67.25 and the majority judgement is 67.97, so the three passes agree on which questions they fail. Three readings of this arm now sit in a 0.26 pp band (68.06 at 03d2ffdf, 67.80 at 5baf337, 67.97 here) with no product change between them, which is what the flipped-sample evidence in docs/benchmarks.md prices as noise rather than drift."
     },
+    "pooled-mask": {
+      "graph": "all",
+      "arm": "llm-link-exemplar-mask",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "shots": 3,
+      "correct": 1809,
+      "total": 2348,
+      "ex": 0.770442930153322,
+      "exPercent": 77.04,
+      "exPerSample": [
+        76.96,
+        76.58,
+        77.04
+      ],
+      "meanOfGraphRates": 78.77,
+      "graphs": [
+        {
+          "graph": "movie",
+          "correct": 335,
+          "total": 401,
+          "ex": 0.8354114713216958
+        },
+        {
+          "graph": "politics",
+          "correct": 299,
+          "total": 390,
+          "ex": 0.7666666666666667
+        },
+        {
+          "graph": "fictional_character",
+          "correct": 224,
+          "total": 385,
+          "ex": 0.5818181818181818
+        },
+        {
+          "graph": "geography",
+          "correct": 267,
+          "total": 366,
+          "ex": 0.7295081967213115
+        },
+        {
+          "graph": "company",
+          "correct": 254,
+          "total": 347,
+          "ex": 0.7319884726224783
+        },
+        {
+          "graph": "nba",
+          "correct": 256,
+          "total": 270,
+          "ex": 0.9481481481481482
+        },
+        {
+          "graph": "flight_accident",
+          "correct": 174,
+          "total": 189,
+          "ex": 0.9206349206349206
+        }
+      ],
+      "psjs": {
+        "rate": 0.834,
+        "total": 2348,
+        "census": {
+          "identical": 0,
+          "scored": 2330,
+          "exception": 17,
+          "absent": 1
+        }
+      },
+      "executable": {
+        "rate": 0.994,
+        "total": 2348,
+        "census": {
+          "ran": 2334,
+          "failed": 13,
+          "absent": 1
+        }
+      },
+      "spend": {
+        "promptTokens": 5752275,
+        "completionTokens": 531568,
+        "yuan": 15.757094
+      },
+      "commit": "3796a22cb324d6214a38177c6e994c3a2717abe9",
+      "run": 48548688820,
+      "at": "2026-12-10",
+      "note": "All 2,348 released questions over all seven released graphs in one dispatch: arm llm-link-exemplar-mask, three masked cross-schema examples per question, deepseek-chat, three passes. 1,809/2,348 = 77.04% EX for ¥15.76 (¥0.0067 per question, against ¥0.0050 for llm-link). PSJS 0.8340 over 2,348 (2,330 scored, 17 refused, 1 unanswered) and executable 99.40% (2,334 ran, 13 the store rejected, 1 the pipeline never wrote), all three columns over the same denominator from the same dispatch. Paired with the llm-link pool at 1e47ab17 on the same questions: 355 won, 142 lost, exact McNemar p = 4.4e-22. The per-sample rates are 76.96 / 76.58 / 77.04, so the majority judgement is the last pass and the three passes differ by at most one question per graph. Per graph: movie 83.54, politics 76.67, fictional_character 58.18, geography 72.95, company 73.20, nba 94.81, flight_accident 92.06; the mean of the seven rates (78.77) is not the pool, because movie carries 401 questions and flight_accident 189. Promoted by `tsx eval/graph/promote.ts --adopt llm-link-exemplar-mask`: +9.07pp of EX, +1.10pp of PSJS and +0.08pp of executable on the same 2,348 questions at three samples. The three examples cost a third more per question and buy nine points, which is the trade the default now makes."
+    },
     "nba-node": {
       "graph": "nba",
       "arm": "llm-node",
@@ -364,6 +453,7 @@
       "arm": "llm-link-exemplar-mask",
       "model": "deepseek-chat",
       "samples": 3,
+      "shots": 3,
       "correct": 229,
       "total": 270,
       "ex": 0.8481481481481481,
@@ -408,6 +498,7 @@
       "arm": "llm-link-exemplar-mask",
       "model": "deepseek-chat",
       "samples": 3,
+      "shots": 3,
       "correct": 257,
       "total": 270,
       "ex": 0.9518518518518518,

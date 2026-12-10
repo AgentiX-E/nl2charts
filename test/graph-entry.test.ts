@@ -101,4 +101,29 @@ describe('the benchmark workflow treats a missing artifact as a failure', () => 
     expect(merge).toContain('--executable eval/out/shards/executable');
     expect(merge).toContain('--executable-out eval/out/executable-pooled.json');
   });
+
+  it('dispatches the arm and the example count the ledger names, when nobody chooses', () => {
+    // The product default now lives in three files: the ledger the gate writes, the runner that reads
+    // it, and the input defaults in this workflow. The first two are one file apart and are checked
+    // by `promote.ts` on every push; the third is a literal in YAML that nothing read, so a promotion
+    // could leave the manual dispatch measuring the arm that had just been superseded — and the
+    // number a dispatch reports would be right about the wrong arm.
+    const workflow = readFileSync(new URL('../.github/workflows/graph-real.yml', import.meta.url), 'utf8');
+    const ledger = JSON.parse(
+      readFileSync(new URL('../eval/graph/default-arm.json', import.meta.url), 'utf8'),
+    ) as { arm: string; evidence: { shots?: number } };
+    expect(inputDefault(workflow, 'arm')).toBe(ledger.arm);
+    expect(Number(inputDefault(workflow, 'exemplars'))).toBe(ledger.evidence.shots);
+    // The count and the fetch are one switch: an arm that reads examples needs the split on disk,
+    // and the step that fetches it is gated on the same input.
+    expect(workflow).toContain("if: inputs.exemplars != '0'");
+    expect(workflow).toContain('cypherbench-fetch.mjs --dir /tmp/cb --train');
+  });
 });
+
+/** The `default:` of one `workflow_dispatch` input, as the YAML spells it. */
+function inputDefault(workflow: string, name: string): string {
+  const block = new RegExp(`^ {6}${name}:\\n(?: {8}.*\\n)*? {8}default: (\\S+)$`, 'm').exec(workflow);
+  if (block === null) throw new Error(`the workflow has no ${name} input with a default, so this test is blind`);
+  return (block[1] as string).replace(/^'|'$/g, '');
+}

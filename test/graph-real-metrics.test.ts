@@ -9,8 +9,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { BENCHMARKS } from '../eval/benchmarks.js';
-import { BENCH_ARMS } from '../eval/graph/run.js';
+import { BENCH_ARMS, armUsesExemplars } from '../eval/graph/run.js';
 import { REAL_ARMS } from '../eval/graph/real.js';
+import type { GraphBenchArm } from '../eval/graph/run.js';
 
 interface Entry {
   graph: string;
@@ -27,6 +28,8 @@ interface Entry {
   run: number;
   note?: string;
   why?: string;
+  /** How many examples the prompt showed, on the arms that read them: k is part of the coordinate. */
+  shots?: number;
   /** Present on the pool: the seven shards it is the sum of, and the rate each one reads. */
   graphs?: { graph: string; correct: number; total: number; ex: number }[];
   meanOfGraphRates?: number;
@@ -119,7 +122,40 @@ describe('the real-corpus ledger', () => {
     expect(ledger.readings['pooled']?.total).toBe(2348);
     // The row points at the ledger, not at a sentence: a reading whose file moved is a red build.
     expect(row?.reading?.file).toBe('eval/graph/real-metrics.json');
-    expect(row?.reading?.path).toEqual(['readings', 'pooled', 'exPercent']);
+    expect(row?.reading?.path).toEqual(['readings', 'pooled-mask', 'exPercent']);
+  });
+
+  it('cites the pool of the arm the product runs, on all three of the board\'s columns', () => {
+    // Three files agree about one number: the ledger the gate reads (`default-arm.json`), the
+    // artifact it reads that ledger against, and the board row a reader quotes. Any two of them
+    // agreeing is the state this repository has already shipped twice — the default arm measured
+    // better than the row said, and the row was the number people read.
+    const defaultArm = JSON.parse(
+      readFileSync(new URL('../eval/graph/default-arm.json', import.meta.url), 'utf8'),
+    ) as { arm: string };
+    const row = BENCHMARKS.find((benchmark) => benchmark.id === 'cypherbench');
+    const key = row?.reading?.path?.[1];
+    expect(key).toBeDefined();
+    const cited = ledger.readings[key as string] as Entry | undefined;
+    expect(cited?.arm).toBe(defaultArm.arm);
+    expect(cited?.total).toBe(2348);
+    // And the two sub-columns come from the same entry, because a row is only comparable as a row.
+    for (const column of row?.also ?? []) {
+      expect(column.reading.path?.[1], column.metric).toBe(key);
+    }
+  });
+
+  it('names how many examples a reading showed, when its arm reads them', () => {
+    // `llm-link` at k = 1 and at k = 3 are two readings of two prompts. The pooled reading that
+    // took the default read three, and the shards that led to it record three — a ledger that keeps
+    // the rate and drops the count is quoting a number nobody can dispatch again.
+    for (const entry of entries) {
+      // An arm the runner cannot dispatch has no prompt to under-specify; the ones it can dispatch
+      // are the population this rule is about.
+      if (!(REAL_ARMS as readonly string[]).includes(entry.arm)) continue;
+      if (!armUsesExemplars(entry.arm as GraphBenchArm) || entry.why !== undefined) continue;
+      expect(entry.shots, `${entry.graph}:${entry.arm}`).toBeGreaterThan(0);
+    }
   });
 
   it('holds a reading, or a declaration with a price, for every arm only the released corpus can price', () => {

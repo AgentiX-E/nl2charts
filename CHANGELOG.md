@@ -6,6 +6,45 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 325) — the pool reads 77.04%, and the default arm changed
+
+The masked exemplar arm was dispatched across all seven released graphs (run `48548688820`, commit
+`3796a22c`, three passes, three cross-schema examples per question):
+
+| column | reading |
+|---|---|
+| EX | **1,809/2,348 = 77.04%** (per pass 76.96 / 76.58 / 77.04) |
+| PSJS | 0.8340 — 2,330 scored, 17 refused, 1 unanswered |
+| executable | 99.40% — 2,334 ran, 13 failed, 1 absent |
+| bill | ¥15.76 (¥0.0067 per question, against ¥0.0050 for `llm-link`) |
+
+Paired with the `llm-link` pool at `1e47ab17` on the same questions: **355 won, 142 lost**, exact McNemar
+**p = 4.4e-22**. +9.07 pp for +33% of the bill, with the other two columns moving the same way (PSJS
+0.8230 → 0.8340, executable 99.32% → 99.40%) — which is what the gate demands before it will promote.
+
+**The default arm is now `llm-link-exemplar-mask`.** `tsx eval/graph/promote.ts --adopt` rewrote
+`eval/graph/default-arm.json` against the round's own criteria (three columns, one denominator, +1.00pp),
+and the board row for CypherBench now cites `readings.pooled-mask` for EX, PSJS and executable alike, so
+the ledger the product reads, the artifact the ledger is checked against and the number a reader quotes
+are one reading.
+
+**Two defects the promotion exposed, both in the gate.** After a promotion the artifact holds the shard
+and the pool of the same arm at the same commit, and the gate took whichever came first in the file — so
+`--check` reported that its own ledger had moved. It now prefers the reading over the ledger's own
+denominator (as `--adopt` already did) and keeps the true message for a shard-only artifact.
+
+The second is the example count. `llm-link` at k = 1 and at k = 3 are two prompts; the ledger recorded the
+arm, commit, passes and denominator, and not `k`. `PooledReading.shots` now carries it, read from the
+shard's own `exemplars.perQuestion` rather than from memory, compared with the artifact before the gate
+passes, and required by `test/graph-real-metrics.test.ts` on every reading of an arm that shows examples.
+
+**A default that cannot be dispatched is not a default.** The promoted arm reads the released training
+split, so `parseArgs` demands `--train` and names `cypherbench-fetch.mjs --dir /tmp/cb --train` in the
+error; the count, though, is inherited from the ledger, because the product's configuration is a
+coordinate and not a flag. The workflow's `arm` and `exemplars` input defaults were a third spelling of
+the same choice, and `test/graph-entry.test.ts` now refuses a dispatch whose defaults disagree with the
+ledger.
+
 ### Added (round 324) — the default arm is a reading, and an example is a shape
 
 Two mechanisms, both about the same failure: a number in a document that nothing enforces.
