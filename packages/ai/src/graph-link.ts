@@ -42,6 +42,8 @@
  */
 import { columnKey, foldValue } from '@agentix-e/nl2charts-spec';
 import type { GraphSchema, ValueOwner, ValueOwners } from '@agentix-e/nl2charts-spec';
+import { fitInColumn, indexColumn, wordsOf } from './graph-fit.js';
+import type { ColumnIndex, ColumnWord } from './graph-fit.js';
 import { bare, endsOf, IDENT, labelLookup, maskLiterals, nodeOf, SEGMENT, typeOf } from './graph-repair.js';
 
 // The contract lives in `spec` because both halves of the pipeline need it: `ai` reads it, and
@@ -104,90 +106,6 @@ export interface ValueLinkOptions {
   readonly resolve?: boolean;
 }
 
-/** Words that carry no meaning for a name, so a difference in them is a difference in style. */
-const STOP_WORDS = new Set([
-  'a', 'an', 'the', 'of', 'for', 'in', 'on', 'at', 'and', 'or', 'to', 'de', 'la', 'le', 'les', 'des', 'du', 'di', 'del',
-]);
-
-/**
- * The content words of a name.
- *
- * Camel case is split because the labels are written that way and their words are what a missing
- * type word comes from: `FictionalUniverse` has to answer for `universe`. A plural is folded to its
- * singular for the same reason a case is folded by `foldValue`: a question says "action films" and
- * a store says `'action film'`, and which of the two a database compares equal is a fact about the
- * database rather than about the question. Stop words are dropped so that `Award for Documentary`
- * and `Award: Documentary` are the same words — the difference between them is punctuation, and
- * punctuation is what the comparison is supposed to ignore.
- */
-function wordsOf(text: string): readonly string[] {
-  const spaced = text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
-  const words: string[] = [];
-  for (const word of spaced.split(/[^a-z0-9]+/)) {
-    if (word === '' || STOP_WORDS.has(word)) continue;
-    words.push(word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word);
-  }
-  return words;
-}
-
-/** The words a column's own values carry, counted once per value rather than once per row. */
-interface ColumnValues {
-  readonly value: string;
-  readonly words: ReadonlySet<string>;
-}
-
-/**
- * Every column's values, inverted from the index, once per store snapshot.
- *
- * The index is keyed by value because the relink asks "where is this value"; this repair asks the
- * other question — "what does this column hold" — so the same scan is read the other way, which
- * keeps `ValueOwners` one contract rather than two.
- *
- * Once per snapshot rather than once per question: `ValueOwners` is immutable and the node package
- * builds it once per store, so the same object producing the same index a thousand times is pure
- * waste — a released graph holds thirty thousand values and a shard asks the question three hundred
- * and eighty-five times. A `WeakMap` rather than a `Map` because the index must not outlive the
- * snapshot it describes: a caller that rebuilds the owners after a load gets a rebuilt index, and
- * the old one is collected with the old one.
- */
-const COLUMN_INDEX = new WeakMap<ValueOwners, ReadonlyMap<string, readonly ColumnValues[]>>();
-
-function columnValues(owners: ValueOwners): ReadonlyMap<string, readonly ColumnValues[]> {
-  const cached = COLUMN_INDEX.get(owners);
-  if (cached !== undefined) return cached;
-  const columns = new Map<string, ColumnValues[]>();
-  for (const [value, places] of owners.at) {
-    const entry: ColumnValues = { value, words: new Set(wordsOf(value)) };
-    for (const place of places) {
-      const key = columnKey(place.label, place.property);
-      const held = columns.get(key);
-      if (held === undefined) columns.set(key, [entry]);
-      else if (!held.some((existing) => existing.value === value)) held.push(entry);
-    }
-  }
-  COLUMN_INDEX.set(owners, columns);
-  return columns;
-}
-
-/**
- * The words a column's convention is made of: carried by at least two of its values and by half of
- * them.
- *
- * Both floors matter. "At least two" stops a column of one value from making its own words into a
- * convention, which would let a unique name absorb any literal that is one word away from it. "Half
- * of them" is what makes the word a property of the column rather than a coincidence: a genre column
- * whose values all end in `film` is saying something about how this store spells genres.
- */
-function conventionWords(values: readonly ColumnValues[]): ReadonlySet<string> {
-  const counts = new Map<string, number>();
-  for (const entry of values) for (const word of entry.words) counts.set(word, (counts.get(word) ?? 0) + 1);
-  const words = new Set<string>();
-  for (const [word, count] of counts) {
-    if (count >= 2 && count * 2 >= values.length) words.add(word);
-  }
-  return words;
-}
-
 /**
  * Whether the constraint sits under a `NOT`, where an unmet constraint returns every row instead of
  * none.
@@ -205,35 +123,56 @@ function negatedAt(masked: string, start: number): boolean {
 }
 
 /**
- * The value a literal is one word away from, or `undefined` when the column has no single answer.
+ * Every column's values, inverted from the index, once per store snapshot.
  *
- * Symmetric difference, so the rule reads the same in both directions: the two released corpora
- * contain both `'Journey to the West'` for a stored `'Journey to the West universe'` and
- * `'Natara River'` for a stored `'Natara'`, and neither direction is more a mistake than the other.
- * An empty difference counts too — the same words in another punctuation are the same name — but
- * only when the fold did not already match, since a respelling is the cheaper claim and it is what
- * the caller would otherwise be told happened.
+ * The index is keyed by value because the relink asks "where is this value"; this repair asks the
+ * other question — "what does this column hold" — so the same scan is read the other way, which
+ * keeps `ValueOwners` one contract rather than two.
+ *
+ * Once per snapshot rather than once per question: `ValueOwners` is immutable and the node package
+ * builds it once per store, so the same object producing the same index a thousand times is pure
+ * waste — a released graph holds thirty thousand values and a shard asks the question three hundred
+ * and eighty-five times. A `WeakMap` rather than a `Map` because the index must not outlive the
+ * snapshot it describes: a caller that rebuilds the owners after a load gets a rebuilt index, and
+ * the old one is collected with the old one.
  */
-function fitInColumn(
-  values: readonly ColumnValues[] | undefined,
-  literal: string,
-  label: string,
-): string | undefined {
-  if (values === undefined) return undefined;
-  const wanted = new Set(wordsOf(literal));
-  if (wanted.size === 0) return undefined;
-  const labelWords = new Set(wordsOf(label));
-  const convention = conventionWords(values);
-  const candidates = new Set<string>();
-  for (const entry of values) {
-    const difference = [...wanted].filter((word) => !entry.words.has(word));
-    const added = [...entry.words].filter((word) => !wanted.has(word));
-    if (difference.length + added.length > 1) continue;
-    const word = difference[0] ?? added[0];
-    if (word !== undefined && !labelWords.has(word) && !convention.has(word)) continue;
-    candidates.add(entry.value);
+const COLUMN_VALUES = new WeakMap<ValueOwners, ReadonlyMap<string, readonly ColumnWord[]>>();
+
+function columnValues(owners: ValueOwners): ReadonlyMap<string, readonly ColumnWord[]> {
+  const cached = COLUMN_VALUES.get(owners);
+  if (cached !== undefined) return cached;
+  const columns = new Map<string, ColumnWord[]>();
+  for (const [value, places] of owners.at) {
+    const entry: ColumnWord = { value, words: new Set(wordsOf(value)) };
+    for (const place of places) {
+      const key = columnKey(place.label, place.property);
+      const held = columns.get(key);
+      if (held === undefined) columns.set(key, [entry]);
+      else if (!held.some((existing) => existing.value === value)) held.push(entry);
+    }
   }
-  return candidates.size === 1 ? [...candidates][0] : undefined;
+  COLUMN_VALUES.set(owners, columns);
+  return columns;
+}
+
+/**
+ * A column's word index, built the first time a literal asks about that column.
+ *
+ * Built lazily and not with `columnValues`: a graph has ~150 columns and a shard asks about a
+ * handful of them, and the difference between indexing ten columns and indexing all of them is the
+ * difference between a repair that runs beside the query and one that competes with it. The `WeakMap`
+ * is keyed by the values array rather than by the snapshot, so the index is collected with the
+ * column it describes and a rebuilt snapshot cannot be answered from a stale table.
+ */
+const COLUMN_INDEX = new WeakMap<readonly ColumnWord[], ColumnIndex>();
+
+function columnIndexOf(values: readonly ColumnWord[] | undefined): ColumnIndex | undefined {
+  if (values === undefined) return undefined;
+  const cached = COLUMN_INDEX.get(values);
+  if (cached !== undefined) return cached;
+  const index = indexColumn(values);
+  COLUMN_INDEX.set(values, index);
+  return index;
 }
 
 /**
@@ -515,7 +454,7 @@ export function relinkCypherLiterals(
       // never runs against a value the store already has: the branch above answers that case first.
       const fitted = negatedAt(masked, constraint.start)
         ? undefined
-        : fitInColumn(columns?.get(current), constraint.value, label);
+        : fitInColumn(columnIndexOf(columns?.get(current)), constraint.value, label);
       if (fitted !== undefined) {
         edits.push({ start: constraint.literalStart + 1, end: constraint.literalEnd, text: requote(fitted, constraint.quote) });
         resolved.push(`${quoteOf(constraint.value)} to ${quoteOf(fitted)} in ${current}`);

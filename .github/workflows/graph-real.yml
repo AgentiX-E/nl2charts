@@ -156,7 +156,14 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
         run: pnpm tsx eval/graph/load.ts --kg /tmp/cb/${{ matrix.graph }}_simplekg.json
 
+      # The word index the fit reads is built beside the snapshot it describes, so this step holds one
+      # more table than the reading did before it: `politics`' largest column is 522,054 names, and the
+      # index over it is 2.1 million buckets. That is ~300 MB on top of a store the previous steps
+      # already needed six gigabytes for, so the ceiling is stated here for the same reason it is
+      # stated when the graph is loaded — an inherited default is a coin flip on the biggest graph.
       - name: Measure
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: |
           mkdir -p eval/out
           pnpm tsx eval/graph/real.ts \
