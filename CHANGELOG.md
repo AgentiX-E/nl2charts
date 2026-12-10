@@ -119,8 +119,16 @@ The release writes both conventions. A *set* question — "which owners do these
 human query's `UNWIND … RETURN DISTINCT prop`; a *value* question — "what is his country" — is
 `RETURN n.country_of_citizenship` with the list intact. The `DISTINCT` in the projection is the only
 marker that separates them, and the rule now requires it. All six questions it earns write it; the one
-it lost did not. Requiring it costs nothing on the six and removes the loss, and it is the reason the
-`llm-list` row above is 217 rather than 218.
+it lost did not. Requiring it costs nothing on the six and removes the loss.
+
+**The re-read, and what it says about three samples.** The arm was dispatched again on the commit that
+narrowed the rule, and reads **215 of 270 (79.63%)** against 217 before — the counter-example now
+passes, and five questions with no rewrite on them moved the other way. Pooled against the same
+control that is +10 / −3, McNemar p = 0.092, where the unpatched run read +12 / −3, p = 0.035: the
+same mechanism, the same seven family questions gained and none lost, straddling the significance line
+because five untouched questions move per run. Two reads of one arm at 217 and 215 *is* the noise band,
+and it is the argument for the five-sample confirmation rather than for either number alone. What
+survives both reads is the family split, and that is what the next dispatch buys at five passes.
 
 ### Fixed (round 318) — a statement on a row that passed was a minority's
 

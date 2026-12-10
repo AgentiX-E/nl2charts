@@ -24288,6 +24288,16 @@ This is what the zero-cost proof could not have found. It ran the rules against 
 had *failed*, and `35d4cf0b` passed on the control; a rule can only be shown to break a right answer by
 running it on one. The dispatch is what bought that, for ¥1.41.
 
+**The re-read, and what three samples are worth.** The narrowed arm was dispatched again on the commit
+that narrowed it: **215 of 270 (79.63%)** against 217, with `35d4cf0b` now passing and five questions
+that no rewrite touched moving the other way. Pooled against the same control: +10 / −3, p = 0.092,
+where the unpatched run read +12 / −3, p = 0.035. The same mechanism, the same seven family questions
+gained and none lost — and the pooled test crossing the line between two reads of one arm. That is not
+a contradiction; it is the noise band made visible: at three passes five untouched questions move on
+their own, and a seven-question effect that fires on nine sits close enough to the line that the line
+can be crossed by questions the rule never saw. The family split survived both reads, which is why the
+next dispatch is that split at five passes rather than another three-sample tie-break.
+
 ### Attribution, because the statement no longer says it
 
 The last two rounds reconstructed "did the rule fire on this question" by hand, from a statement that

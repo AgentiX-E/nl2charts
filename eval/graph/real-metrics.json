@@ -262,6 +262,31 @@
       "artifact": 16352100586,
       "at": "2026-12-10",
       "note": "212 of 270 (78.52%): +11 / -7 against the same baseline, McNemar p = 0.48 — no verdict, and the shape of the split is the finding rather than the total. On the nine-question family it is +7 / -0 (p = 0.016), the same seven the rewrite turns, including a0e95770 which the rewrite cannot reach because the model's `IS NULL` guard is a second defect. Off the family it is +4 / -7, which is the pattern round 318 measured for prompt sentences: a true sentence that changes the prompt moves questions it was not written for. It costs 1,028 more prompt tokens (the `[]` on two list columns, 270 times three), and it is not the default."
+    },
+    "nba-list-tight": {
+      "graph": "nba",
+      "arm": "llm-list",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "correct": 215,
+      "total": 270,
+      "ex": 0.7962962962962963,
+      "exPercent": 79.63,
+      "exPerSample": [
+        78.89,
+        79.63,
+        79.26
+      ],
+      "spend": {
+        "promptTokens": 469878,
+        "completionTokens": 58132,
+        "yuan": 1.404812
+      },
+      "commit": "c5d047d8a51543d03200c60992ffd4112b864cab",
+      "run": 48442225881,
+      "artifact": 16353502769,
+      "at": "2026-12-10",
+      "note": "The same arm after the rule was narrowed to require DISTINCT, re-dispatched on the commit that narrowed it: 215 of 270 (79.63%) against 217 before, and the counter-example 35d4cf0b now passes — it is the only question the narrowing moved in the touched direction. The other eight questions that differ between the two runs are endpoint variance with no rewrite on them at all: five that passed at 05f1ad67 fail here, three the other way. Pooled against the control that is +10 / -3, McNemar p = 0.092, where the unpatched run read +12 / -3, p = 0.035 — the same mechanism, the same seven family questions gained and none lost, straddling the line because five untouched questions move per run. Two reads of one arm 217 and 215 is the noise band measured at three samples, which is the argument for the five-sample confirmation rather than for either number alone."
     }
   },
   "superseded": [
