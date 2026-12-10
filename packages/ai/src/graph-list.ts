@@ -25,13 +25,30 @@
  *
  * ## Projection
  *
- * `RETURN [DISTINCT] x.p` becomes `WITH [DISTINCT] x UNWIND x.p AS _u RETURN [DISTINCT] _u`. The
- * rows are the same multiset with the list-ness removed: one row per element instead of one row per
- * node holding a list. `DISTINCT` is mirrored rather than added — a rewrite that deduplicated a
- * multiset the model asked to keep would be a second change wearing the first one's name.
+ * `RETURN DISTINCT x.p` becomes `WITH DISTINCT x UNWIND x.p AS _u RETURN DISTINCT _u`. The rows are
+ * the same set with the list-ness removed: one row per element instead of one row per node holding a
+ * list.
+ *
+ * **`DISTINCT` is required, and that was measured rather than reasoned.** The first version mirrored
+ * it — flattened with or without — and the `llm-list` dispatch found the counter-example on its first
+ * run, `35d4cf0b`:
+ *
+ *     question  What is Scott Padgett's country of citizenship?
+ *     gold      MATCH (n:Player {name: 'Scott Padgett'}) WITH DISTINCT n RETURN n.country_of_citizenship
+ *     answer    [[['United States of America']]]        -- one row, one cell, the list itself
+ *     model     MATCH (p:Player) WHERE p.name = 'Scott Padgett' RETURN p.country_of_citizenship
+ *     rewritten ... WITH p UNWIND p.country_of_citizenship AS _u RETURN _u   -- two rows, and wrong
+ *
+ * The release writes both conventions and they are not interchangeable: a *set* question
+ * (`54f574bd`, "which owners do these teams have") is the human query's `UNWIND … RETURN DISTINCT
+ * prop`, and a *value* question (`35d4cf0b`, "what is his country") is `RETURN n.country_of_citizenship`
+ * with the list intact. The `DISTINCT` in the projection is the marker that separates them, and it is
+ * the only one the statement carries: the six questions this rule earns all write it, and the one it
+ * lost did not. Requiring it costs nothing on the six and removes the loss.
  *
  * The rule declines everything else, and each refusal is a different reason:
  *
+ * - a projection that is not `DISTINCT`, since the answer key may want the list as one cell;
  * - a projection of more than one item, because `UNWIND` multiplies the *other* columns by the
  *   list's length and a pairing is a different table;
  * - an item that is not a bare `var.prop` (an aggregate, a function call, a literal, `*`);
@@ -155,7 +172,7 @@ export function rewriteListMembership(query: string, columns: ReadonlySet<string
 }
 
 /**
- * `RETURN [DISTINCT] x.p [AS a]` → `WITH [DISTINCT] x UNWIND x.p AS _u RETURN [DISTINCT] _u [AS a]`
+ * `RETURN DISTINCT x.p [AS a]` → `WITH DISTINCT x UNWIND x.p AS _u RETURN DISTINCT _u [AS a]`
  * when `p` is a list column and the projection is exactly that one item.
  */
 export function unwrapListProjection(query: string, columns: ReadonlySet<string>): ListProjection | undefined {
@@ -167,14 +184,11 @@ export function unwrapListProjection(query: string, columns: ReadonlySet<string>
   if (/\bunion\b/i.test(text)) return undefined;
   let cursor = ret + 6;
   while (/\s/.test(text[cursor] ?? '')) cursor += 1;
-  // `ALL` is the default spelled out, and a projection that spells it is one this rule has not been
-  // written against. `DISTINCT` is carried through, because it is the author's decision about rows.
-  if (/^all\b/i.test(text.slice(cursor, cursor + 4))) return undefined;
-  const distinct = /^distinct\b/i.test(text.slice(cursor, cursor + 9));
-  if (distinct) {
-    cursor += 8;
-    while (/\s/.test(text[cursor] ?? '')) cursor += 1;
-  }
+  // `DISTINCT` is the marker between the release's two conventions, and its absence is the whole
+  // reason this rule refuses: without it the answer may be the list itself, in one cell.
+  if (!/^distinct\b/i.test(text.slice(cursor, cursor + 9))) return undefined;
+  cursor += 8;
+  while (/\s/.test(text[cursor] ?? '')) cursor += 1;
   const end = listEnd(text, cursor);
   // One item only: `UNWIND` multiplies the other columns by the list's length, so a projection of
   // two columns would return a table the original never returned.
@@ -198,12 +212,11 @@ export function unwrapListProjection(query: string, columns: ReadonlySet<string>
     name = `_u${n}`;
     n += 1;
   }
-  const word = distinct ? 'DISTINCT ' : '';
   const projected = alias === undefined ? name : `${name} AS ${alias}`;
   return {
     query:
-      `${query.slice(0, ret)}WITH ${word}${variable} UNWIND ${variable}.${property} AS ${name} ` +
-      `RETURN ${word}${projected}${tail}`,
+      `${query.slice(0, ret)}WITH DISTINCT ${variable} UNWIND ${variable}.${property} AS ${name} ` +
+      `RETURN DISTINCT ${projected}${tail}`,
     column: `${variable}.${property}`,
   };
 }

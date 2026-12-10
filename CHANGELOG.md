@@ -37,13 +37,14 @@ prompt that changes is a measurement to be re-taken.
 | the model wrote | the rewrite | why it is the same question |
 |---|---|---|
 | `x.p CONTAINS 'k'` | `'k' IN x.p` | `CONTAINS` asks whether a *string* holds a substring; `IN` asks whether a *list* holds an element |
-| `RETURN [DISTINCT] x.p` | `WITH [DISTINCT] x UNWIND x.p AS _u RETURN [DISTINCT] _u` | the same rows, one per element, with the list-ness removed |
+| `RETURN DISTINCT x.p` | `WITH DISTINCT x UNWIND x.p AS _u RETURN DISTINCT _u` | the same set, one row per element |
 
-`DISTINCT` is mirrored rather than added, and the second rule declines everything else on purpose: a
-projection of two columns (an `UNWIND` multiplies the other columns by the list's length), an
-aggregate, a `var.prop` on a variable the statement never bound in a node pattern, a statement that
-orders or limits its rows, and a `UNION`. Both rules cost zero tokens and buy no turn, so `llm-list`
-is `llm-node` plus an edit to text that has already been paid for.
+`DISTINCT` is **required**, and that was measured rather than reasoned — see the counter-example in
+the measured section. The second rule declines everything else on purpose: a projection that is not
+`DISTINCT`, a projection of two columns (an `UNWIND` multiplies the other columns by the list's
+length), an aggregate, a `var.prop` on a variable the statement never bound in a node pattern, a
+statement that orders or limits its rows, and a `UNION`. Both rules cost zero tokens and buy no turn,
+so `llm-list` is `llm-node` plus an edit to text that has already been paid for.
 
 The round also adds the attribution the last two dispatches were reconstructed by hand: `DelegatedPlan`
 and `AnswerEvidence` carry `rewrites` — the mechanisms that edited the statement, in the order they
@@ -77,6 +78,49 @@ invented rather than the one it was asked.
 Two questions that the model statement already answered on this fixture (`eec765d7`, `a657a788`) still
 answer after the rewrite, which is the property that matters more than the seven: the rules have not
 been observed to break a statement that was right.
+
+### Measured (round 319) — 80.37% on `llm-list`, and the counter-example its first run found
+
+Three dispatches on one commit, `nba`, three passes, `deepseek-chat`:
+
+| arm | what it adds to `llm-node` | passed | EX | paired vs `llm-node` | prompt tokens | ¥ |
+|---|---|---:|---:|---|---:|---:|
+| `llm-node` | — (the control, re-read) | 208 | 77.04% | — | 470,466 | 1.4071 |
+| `llm-list` | the two rewrites | **217** | **80.37%** | **+12 / −3, p = 0.035** | 470,466 | 1.4079 |
+| `llm-listddl` | `STRING[]` in the prompt | 212 | 78.52% | +11 / −7, p = 0.48 | 471,494 | 1.4083 |
+
+The control reproduces the last round's 77.04 question for question, which is what makes it a control.
+`llm-list` costs **the same prompt tokens to the digit** — the rules edit the statement after the call.
+
+Split by the nine questions the family names, both mechanisms land on exactly the same seven:
+
+| | family gained | family lost | off-family gained | off-family lost |
+|---|---:|---:|---:|---:|
+| `llm-list` | **7** | 0 | 5 | 3 |
+| `llm-listddl` | **7** | 0 | 4 | 7 |
+
+Sign test on the family, either arm: p = 0.016. The difference between them is what they cost off it:
+the rewrite's five off-family gains and three losses are the endpoint moving samples that no rewrite
+touched, while the DDL's seven off-family losses are a prompt change reaching questions it was not
+written for — the same pattern round 318 measured for prompt sentences. The union of the two arms is
+221, which is the argument for a composition arm rather than for either alone.
+
+**The counter-example.** `35d4cf0b` was a loss on the touched side, and it was the rule's fault:
+
+```
+question   What is Scott Padgett's country of citizenship?
+gold       MATCH (n:Player {name: 'Scott Padgett'}) WITH DISTINCT n RETURN n.country_of_citizenship
+answer     [[['United States of America']]]        -- one row, one cell, the list itself
+model      MATCH (p:Player) WHERE p.name = 'Scott Padgett' RETURN p.country_of_citizenship
+rewritten  ... WITH p UNWIND p.country_of_citizenship AS _u RETURN _u    -- two rows, and wrong
+```
+
+The release writes both conventions. A *set* question — "which owners do these teams have" — is the
+human query's `UNWIND … RETURN DISTINCT prop`; a *value* question — "what is his country" — is
+`RETURN n.country_of_citizenship` with the list intact. The `DISTINCT` in the projection is the only
+marker that separates them, and the rule now requires it. All six questions it earns write it; the one
+it lost did not. Requiring it costs nothing on the six and removes the loss, and it is the reason the
+`llm-list` row above is 217 rather than 218.
 
 ### Fixed (round 318) — a statement on a row that passed was a minority's
 

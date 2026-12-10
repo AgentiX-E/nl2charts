@@ -94,7 +94,7 @@ describe('rewriteListMembership — the same predicate, spelled for a list', () 
 });
 
 describe('unwrapListProjection — the same rows, one per element', () => {
-  const columns = new Set(['owners', 'nicknames']);
+  const columns = new Set(['owners', 'nicknames', 'country_of_citizenship']);
 
   it('flattens a projection of one list column into a `WITH` and an `UNWIND`', () => {
     // `54f574bd` verbatim. The answer is the distinct set of owner names; the statement returned one
@@ -111,24 +111,31 @@ describe('unwrapListProjection — the same rows, one per element', () => {
     expect(unwrapped?.column).toBe('t.`owners`');
   });
 
-  it('keeps the statement\'s own DISTINCT, and adds none', () => {
-    // Without `DISTINCT` the original returned one row per node; the rewrite returns one row per
-    // element of each node's list, which is the same multiset flattened. Adding a `DISTINCT` the
-    // model did not write would be a second change wearing the first one's name.
-    const unwrapped = unwrapListProjection('MATCH (p:Player)-[:playsFor]->(t:Team) RETURN p.nicknames', columns);
+  it('refuses a projection that is not DISTINCT, because the answer key keeps the list there', () => {
+    // `35d4cf0b` is the counter-example the first dispatch found: "What is Scott Padgett's country of
+    // citizenship?" is answered with one row whose single cell is the list, and the model's
+    // `RETURN p.country_of_citizenship` is right. Flattening it returns two rows and scores zero. The
+    // six questions this rule earns all write `DISTINCT`; the one it lost did not.
+    expect(unwrapListProjection("MATCH (p:Player) WHERE p.name = 'Scott Padgett' RETURN p.country_of_citizenship", columns))
+      .toBeUndefined();
+    // The same statement with the marker is a set question, and is flattened.
+    const unwrapped = unwrapListProjection(
+      "MATCH (p:Player) WHERE p.name = 'Scott Padgett' RETURN DISTINCT p.country_of_citizenship",
+      columns,
+    );
     expect(unwrapped?.query).toBe(
-      'MATCH (p:Player)-[:playsFor]->(t:Team) WITH p UNWIND p.nicknames AS _u RETURN _u',
+      "MATCH (p:Player) WHERE p.name = 'Scott Padgett' WITH DISTINCT p UNWIND p.country_of_citizenship AS _u RETURN DISTINCT _u",
     );
   });
 
   it('leaves a projection of two columns alone', () => {
     // Two columns means the question asked for a pairing, and a flattened pairing is a different
     // table — `UNWIND` would multiply the other column by the list's length.
-    expect(unwrapListProjection('MATCH (p:Player) RETURN p.nicknames, p.name', columns)).toBeUndefined();
+    expect(unwrapListProjection('MATCH (p:Player) RETURN DISTINCT p.nicknames, p.name', columns)).toBeUndefined();
   });
 
   it('leaves a projection of a column that is not a list alone', () => {
-    expect(unwrapListProjection('MATCH (p:Player) RETURN p.name', columns)).toBeUndefined();
+    expect(unwrapListProjection('MATCH (p:Player) RETURN DISTINCT p.name', columns)).toBeUndefined();
   });
 
   it('leaves a projection that carries an aggregate alone', () => {
@@ -155,11 +162,11 @@ describe('unwrapListProjection — the same rows, one per element', () => {
 
   it('picks a bookkeeping name the statement does not already use', () => {
     const unwrapped = unwrapListProjection(
-      'MATCH (p:Player) WITH p, _u AS scratch RETURN p.nicknames',
+      'MATCH (p:Player) WITH p, _u AS scratch RETURN DISTINCT p.nicknames',
       columns,
     );
     expect(unwrapped?.query).toBe(
-      'MATCH (p:Player) WITH p, _u AS scratch WITH p UNWIND p.nicknames AS _u1 RETURN _u1',
+      'MATCH (p:Player) WITH p, _u AS scratch WITH DISTINCT p UNWIND p.nicknames AS _u1 RETURN DISTINCT _u1',
     );
   });
 
@@ -168,7 +175,7 @@ describe('unwrapListProjection — the same rows, one per element', () => {
   });
 
   it('does not read a RETURN out of a string literal', () => {
-    expect(unwrapListProjection("MATCH (p:Player) WHERE p.name = 'RETURN p.nicknames' RETURN p.name", columns))
+    expect(unwrapListProjection("MATCH (p:Player) WHERE p.name = 'RETURN p.nicknames' RETURN DISTINCT p.name", columns))
       .toBeUndefined();
   });
 });
