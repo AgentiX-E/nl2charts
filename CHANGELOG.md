@@ -6,6 +6,46 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 327) — the fit answered four hundred times by reading the column each time
+
+The fit asked "which of this column's values is one content word away", and answered it by comparing
+the literal with every value. On `politics` the column it asks about holds **522,054** names, so one
+constraint cost half a million word-set comparisons and a 390-question shard at three passes cost
+≈1.2 × 10⁹ of them: the wide-evidence dispatch took forty minutes and had to be stopped. Nothing in
+the reading said why, because a reading can only report what it computed.
+
+The question is a neighbourhood question, so each column is now written down once as a table keyed by
+its values' word sets **minus one word**. A literal names at most `|words| + 1` keys, and both
+directions of the symmetric difference come out of the same table: a value that adds a word was filed
+under its own subtraction, and a literal that adds a word is looked up under its own. The column's
+**convention** — the words half of it carries — moved into the table for the same reason: it is a
+property of the column and recomputing it per question was the other half of the cost.
+
+Measured on a 522,054-value column: build 2.6 s and 2.1 million entries (≈313 MB), then 1,200 literal
+lookups in **12 ms**. The table is built lazily, per column, once per snapshot, in a `WeakMap` keyed
+by the column's own values array so it cannot outlive the snapshot it describes. `graph-fit.test.ts`
+pins the equivalence against the scan as a reference implementation over 720 generated cases, and
+pins the cost as a count rather than a clock: a 20,000-name column is searched through at most eight
+entries. A degenerate column (`Squad 1 towers … Squad 5,000 towers`) is pinned as the bound: every
+value shares a skeleton, so the bucket is the column — the same work as the scan and the same answer.
+
+The measure step of `graph-real.yml` now states its heap ceiling, because it holds one more table than
+it did before and an inherited default is a coin flip on the biggest graph.
+
+### Added (round 327) — a reading says how much of its prompt the endpoint read from cache
+
+`spend.yuan` has always been the list price, every prompt token at the miss rate, so it is an upper
+bound. A three-sample arm sends the first sample's prompt again on the second and third, and a
+provider that caches prefixes bills most of that at the hit rate — on `politics`, 1,063,944 prompt
+tokens whose hit share the artifact could not state, because `evidence.generation` had no field for
+it. The contract gains one optional field, the pipeline passes it through and sums it across a
+retry's two turns (a turn that reported nothing contributes nothing, not a zero), and the reading
+records it as `spend.cachedPromptTokens`, absent when the endpoint reported no hit count.
+
+`yuan` is deliberately unchanged: a cost column that changed its own base mid-series would make
+thirty rounds of readings incomparable. The invoice is now computable from the artifact instead —
+`(prompt − hits) × input_rate + hits × cache_rate + completion × output_rate`.
+
 ### Fixed (round 326) — a capped column refused every rewrite, not the claims about it
 
 `fictional_character`'s `Character.name` holds 23,127 distinct names and `valueOwnersOf` stops at
