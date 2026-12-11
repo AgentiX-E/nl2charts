@@ -93,6 +93,19 @@ jobs:
             exit 1
           fi
 
+      # The archive is in neither repository, and the hosting service is not reachable from every
+      # machine that needs to reproduce this reading — a sandbox behind a proxy gets a connection
+      # timeout, not a quota refusal. Handing the archive out beside the reading is what makes a
+      # number checkable somewhere else, and what lets a pathological graph be found by reading it
+      # locally instead of dispatching one job per guess.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spider4sparql-kg
+          path: /tmp/kg.zip
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Fetch the corpus and the published predictions
         run: |
           set -euo pipefail
