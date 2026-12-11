@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DEFAULT_CORPUS, main, parseArgs, runStatement, scoreOne } from '../eval/text2sparql/run.js';
+import { DEFAULT_CORPUS, main, parseArgs, runStatement, scoreOne, toConsole } from '../eval/text2sparql/run.js';
 import { StatementStopped } from '../eval/text2sparql/isolate.js';
 import { CHEAP_COUNT, CORRELATED_NOT_EXISTS, denseGraph } from './helpers/sparql-pathological.js';
 
@@ -113,6 +113,17 @@ describe('parseArgs', () => {
   });
 });
 
+describe('toConsole', () => {
+  it('prints the line it is given, so a terminal run and a test read the same reading', () => {
+    // The entry path is a line only the process running the tool reaches; a call a test can make is
+    // the difference between "this is what the tool prints" and "this is what the tool printed once".
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    toConsole('gold replay: 1 returned rows, 0 returned nothing, 0 failed to run');
+    expect(spy).toHaveBeenCalledWith('gold replay: 1 returned rows, 0 returned nothing, 0 failed to run');
+    spy.mockRestore();
+  });
+});
+
 describe('runStatement', () => {
   it('keeps a failure as a value, with the reason on one line', async () => {
     const engine = {
@@ -168,7 +179,108 @@ describe('a graph whose vocabulary is not the corpus\'s', () => {
       pairsUsingAbsent: 1,
       blankGoldsUsingAbsent: 1,
       examples: ['singer#age (1)'],
+      unjudged: 0,
     });
+  });
+
+  it('counts the pairs on a graph that will not load, because the reading needs the text, not the engine', async () => {
+    // The archive's `wta_1` is truncated mid-triple, so no statement over it can run. Its
+    // vocabulary is still on disk, and "this query names a predicate the file never writes" is a
+    // fact about that text. Leaving those pairs out would make a sentence about the whole corpus
+    // quietly a sentence about the subset that happened to parse — the same failure as reading a
+    // board over nineteen graphs and saying twenty.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-broken-vocabulary-'));
+    const corpus = join(dir, 'corpus.json');
+    const out = join(dir, 'reading.json');
+    writeFileSync(corpus, JSON.stringify([
+      { kg_name: 'truncated', question: 'How old is Alice?', query: 'select ?age where { ?s :singer\\#age ?age . }' },
+    ]));
+    const lines: string[] = [];
+    const code = await main(
+      ['--kg-dir', kgDirWith({ 'spider_truncated.ttl': '<http://a> <http://b> "unterminated .\n' }), '--corpus', corpus, '--out', out],
+      (line) => lines.push(line),
+    );
+    expect(code).toBe(0);
+    const text = lines.join('\n');
+    expect(text).toContain('unreadable: truncated — ');
+    expect(text).toContain(
+      'conformance: 1 pairs name a predicate their graph does not hold, 0 of them with a blank gold — singer#age (1)',
+    );
+    const reading = JSON.parse(readFileSync(out, 'utf8')) as {
+      conformance: { pairsUsingAbsent: number; blankGoldsUsingAbsent: number; examples: string[]; unjudged: number };
+    };
+    expect(reading.conformance).toEqual({
+      pairsUsingAbsent: 1,
+      blankGoldsUsingAbsent: 0,
+      examples: ['singer#age (1)'],
+      unjudged: 0,
+    });
+  });
+
+  it('counts a pair whose gold would not run, because the vocabulary is read before the engine is asked', async () => {
+    // The statement is refused with a parse error, which is a fact about the corpus. The predicate
+    // it names is still absent from the graph, which is a fact about the pair of archives — and the
+    // second one does not become untrue because the first one happened.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-broken-gold-vocabulary-'));
+    const corpus = join(dir, 'corpus.json');
+    const out = join(dir, 'reading.json');
+    writeFileSync(corpus, JSON.stringify([
+      { kg_name: 'concert_singer', question: 'How old is Alice?', query: 'select ?age where { ?s :singer\\#age ?age . } }' },
+    ]));
+    const lines: string[] = [];
+    const code = await main(
+      ['--kg-dir', kgDirWith({ 'spider_concert_singer.ttl': TTL }), '--corpus', corpus, '--out', out],
+      (line) => lines.push(line),
+    );
+    expect(code).toBe(0);
+    const text = lines.join('\n');
+    expect(text).toContain('gold replay: 0 returned rows, 0 returned nothing, 1 failed to run');
+    expect(text).toContain(
+      'conformance: 1 pairs name a predicate their graph does not hold, 0 of them with a blank gold — singer#age (1)',
+    );
+  });
+
+  it('counts a pair whose gold was stopped by the budget, which is the corpus\'s own case', async () => {
+    // `world_1` pair 764 is stopped at thirty seconds. Its gold names no absent predicate, but the
+    // tally must not depend on that: a stopped statement is unread, not exempt from arithmetic.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-stopped-vocabulary-'));
+    const corpus = join(dir, 'corpus.json');
+    const out = join(dir, 'reading.json');
+    writeFileSync(corpus, JSON.stringify([
+      { kg_name: 'concert_singer', question: 'How old is Alice?', query: 'select ?age where { ?s :singer\\#age ?age . }' },
+    ]));
+    const lines: string[] = [];
+    const code = await main(
+      ['--kg-dir', kgDirWith({ 'spider_concert_singer.ttl': TTL }), '--corpus', corpus, '--out', out, '--statement-budget', '0'],
+      (line) => lines.push(line),
+    );
+    expect(code).toBe(0);
+    const text = lines.join('\n');
+    expect(text).toContain('budget: 1 statements ran longer than 0ms and were stopped');
+    expect(text).toContain(
+      'conformance: 1 pairs name a predicate their graph does not hold, 0 of them with a blank gold — singer#age (1)',
+    );
+  });
+
+  it('says how many pairs it could not judge, rather than counting them as conforming', async () => {
+    // A graph that is not on disk has no vocabulary to compare against, so the pair is neither
+    // conforming nor absent: it is unjudged, and the count says so. Zero would be a claim.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-unjudged-'));
+    const corpus = join(dir, 'corpus.json');
+    const out = join(dir, 'reading.json');
+    writeFileSync(corpus, JSON.stringify([
+      { kg_name: 'nowhere', question: 'How old is Alice?', query: 'select ?age where { ?s :singer\\#age ?age . }' },
+    ]));
+    const lines: string[] = [];
+    const code = await main(
+      ['--kg-dir', kgDirWith({ 'spider_other.ttl': TTL }), '--corpus', corpus, '--out', out],
+      (line) => lines.push(line),
+    );
+    expect(code).toBe(0);
+    const text = lines.join('\n');
+    expect(text).toContain('conformance: 1 pairs not judged — the graph text is not on disk');
+    const reading = JSON.parse(readFileSync(out, 'utf8')) as { conformance: { pairsUsingAbsent: number; unjudged: number } };
+    expect(reading.conformance).toMatchObject({ pairsUsingAbsent: 0, unjudged: 1 });
   });
 });
 

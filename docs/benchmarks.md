@@ -23865,7 +23865,7 @@ empty: orchestra — the file on disk holds no triples
 [15/20] world_1: 120 pairs in 182.1s
 gold replay: 848 returned rows, 118 returned nothing, 68 failed to run
 budget: 6 statements ran longer than 30000ms and were stopped
-conformance: 130 pairs name a predicate their graph does not hold, 59 of them with a blank gold — airlines#ref-uid (17), …
+conformance: 130 pairs name a predicate their graph does not hold, 68 of them with a blank gold — airlines#ref-uid (26), players#first_name (18), conductor#name (16), matches#winner_name (12), players#birth_date (10)
 unreadable: wta_1 — …wta_1.ttl (ttl, 2228224 chars) did not load: Parser error at line 21668 …: Unexpected end of file
 gpt-3.5 zero-shot (published predictions): 111 EA, 10.78% of 1030 (11.54% of the 962 read); 851 wrong, 68 unread
   of those, 68 answered a question whose gold returned no rows (118 of the 1030 scored have a blank gold)
@@ -23884,14 +23884,17 @@ also what it cannot distinguish from skill. Take those out and the row is 43 of 
 is below 8% rather than above it. So neither reading matches the paper, and the reason a like-for-like
 comparison cannot be made is one level down: the archive's graphs and the corpus's queries do not
 always name the same predicate. `flight_2` holds `flights#join-airline` and no `airlines#ref-uid`, and
-seventeen of its eighty gold queries ask for `airlines#ref-uid`. A pattern over a predicate that does
+twenty-six of its eighty gold queries ask for `airlines#ref-uid`. A pattern over a predicate that does
 not exist cannot match, so those questions were unanswerable before any model was called.
 
 `eval/text2sparql/conformance.ts` counts that without an engine: 130 of the 1,034 questions name a
-predicate their graph does not hold, and 59 of the 118 blank golds are among them. The count is a
+predicate their graph does not hold, and 68 of the 118 blank golds are among them. The count is a
 floor on the mismatch rather than its cause — a filter whose literal is written differently also
 returns nothing — but the other direction is exact, and 130 is enough to make the reference row a
-statement about this archive rather than about GPT-3.5.
+statement about this archive rather than about GPT-3.5. It is read from each file's text before the
+engine is opened, which is why the forty-six pairs on `wta_1` are in it: the graph does not parse,
+but its vocabulary is on disk. A pair whose graph is missing entirely is reported as *unjudged*
+instead, because there is no text to compare against and zero would be a claim.
 
 **One question in the corpus cannot be answered in any time budget.** `world_1` pair 764 asks for the
 average life expectancy of the countries where English is not the official language, and its gold

@@ -235,6 +235,9 @@ export async function main(argv: readonly string[], log: (line: string) => void)
     const file = files.get(key);
     if (file === undefined) {
       log(`[${String(position + 1)}/${String(groups.length)}] ${key}: ${String(group.length)} pairs, no graph on disk`);
+      // No text, so nothing to compare a query against: these pairs are unjudged rather than
+      // conforming, because zero would be a claim and this is the absence of one.
+      conformance.skip(group.length);
       for (const pair of group) {
         failures.push({ index: pair.index, kg: pair.kg, why: 'the graph is not on disk' });
         if (attributed.has(pair.index)) {
@@ -243,6 +246,12 @@ export async function main(argv: readonly string[], log: (line: string) => void)
       }
       continue;
     }
+    // The graph's text, for the one question an engine cannot answer: does it hold the predicate
+    // the query names. Read before the engine, because the answer does not depend on it — a graph
+    // that will not parse still has a vocabulary, and its pairs still belong in the count. Dropped
+    // at the end of the group, like the store it describes.
+    const text = readFileSync(file.path, 'utf8');
+    const held = predicatesHeld(text);
     // A graph that will not load is a fact about the archive, not a reason to abandon the other
     // nineteen. Its questions are counted unread with the parser's sentence, and the file is named
     // in `graphsUnreadable` — a board silently read over nineteen graphs is the failure this whole
@@ -258,6 +267,9 @@ export async function main(argv: readonly string[], log: (line: string) => void)
       log(`[${String(position + 1)}/${String(groups.length)}] ${key}: ${String(group.length)} pairs, the graph did not load`);
 
       for (const pair of group) {
+        // The statement never ran, so whether the gold would have returned nothing is unknown: the
+        // pair counts as naming an absent predicate, and not as a blank one.
+        conformance.add(absentPredicates(pair.gold, held), false);
         failures.push({ index: pair.index, kg: pair.kg, why: unreadable.at(-1)!.why });
         if (attributed.has(pair.index)) {
           scored.push({ pair, verdict: { kind: 'unread', why: unreadable.at(-1)!.why } });
@@ -265,15 +277,16 @@ export async function main(argv: readonly string[], log: (line: string) => void)
       }
       continue;
     }
-    // The graph's text, for the one question an engine cannot answer: does it hold the predicate
-    // the query names. Dropped at the end of the group, like the store it describes.
-    const held = predicatesHeld(readFileSync(file.path, 'utf8'));
     try {
       for (const pair of group) {
-        const result = await runStatement(engine, pair.gold);
+        // Read here rather than after the statement, so a stopped or unparseable gold is still
+        // counted: the vocabulary is a fact about the pair of archives, and it does not stop being
+        // one because the query failed to run.
         const absent = absentPredicates(pair.gold, held);
+        const result = await runStatement(engine, pair.gold);
         if (!result.ok) {
           if (result.stopped === true) stopped += 1;
+          conformance.add(absent, false);
           failures.push({ index: pair.index, kg: pair.kg, why: result.why });
           if (attributed.has(pair.index)) {
             scored.push({ pair, verdict: { kind: 'unread', why: `the gold query did not run: ${result.why}` } });
@@ -311,6 +324,11 @@ export async function main(argv: readonly string[], log: (line: string) => void)
       `conformance: ${String(vocabulary.pairsUsingAbsent)} pairs name a predicate their graph does not hold, `
       + `${String(vocabulary.blankGoldsUsingAbsent)} of them with a blank gold — ${vocabulary.examples.join(', ')}`,
     );
+  }
+  // Said rather than folded in: a pair with no graph text is not evidence of conformance, and the
+  // count above is a sentence about the corpus only if the reader knows how much of it was read.
+  if (vocabulary.unjudged > 0) {
+    log(`conformance: ${String(vocabulary.unjudged)} pairs not judged — the graph text is not on disk`);
   }
   const statementMs = parsed.statementMs ?? DEFAULT_STATEMENT_MS;
   if (stopped > 0) {
@@ -424,8 +442,14 @@ function referenceReading(
   return { ...tally, name: REFERENCE_NAME, unmatched: asked - paired, accuracy: accuracyOf(tally), correctOverEmpty };
 }
 
+/**
+ * The logger a terminal run uses: one line, one call, and exported so the entry path is a call a
+ * test can make rather than a line only the process running the tool can reach.
+ */
+export function toConsole(line: string): void {
+  console.log(line);
+}
+
 // A dispatch runs this file and a test imports it, and round 314 shipped a runner that did nothing
 // when executed because only the second case had been implemented. The guard is the shared one.
-runIfEntry(process.argv[1], import.meta.url, () => main(process.argv.slice(2), (line) => {
-  console.log(line);
-}));
+runIfEntry(process.argv[1], import.meta.url, () => main(process.argv.slice(2), toConsole));

@@ -6,6 +6,30 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 333) — a vocabulary count that only saw the graphs that parsed
+
+The conformance line printed **84** pairs on the real board; a static recount over the same twenty
+files says **130**. The corpus did not change between those two numbers — the tally did. `add` was
+called after a gold statement returned, so every pair whose graph would not load, whose statement was
+stopped, or whose gold would not parse was dropped from a sentence that named all 1,034 questions.
+`wta_1` alone is 46 of them: the file does not parse, and its vocabulary is still on disk.
+
+The reading now computes `predicatesHeld` from each file's text **before the engine is opened**, and
+adds the pair whatever the statement went on to do. A pair whose gold never ran counts as naming an
+absent predicate and **not** as a blank one: "the gold returned nothing" is a fact only a statement
+can establish, and a refusal is not that fact.
+
+A pair whose graph is missing entirely has no text to compare against, so it is neither conforming
+nor absent: it is counted in a new `unjudged` field and printed as
+`conformance: N pairs not judged — the graph text is not on disk`. Counting it as zero would have
+been a claim about a file nobody read.
+
+Four tests, red first: a pair on a graph that will not load, a pair whose gold will not parse, a pair
+stopped by the budget, and a pair whose graph is not on disk. On the benchmark's own twenty graphs
+the reading is unchanged everywhere else and corrected in one place: **130 pairs name a predicate
+their graph does not hold, 68 of them with a blank gold** — `airlines#ref-uid (26)` on `flight_2`,
+which is twenty-six of its eighty questions and not the seventeen this document printed an hour ago.
+
 ### Measured (round 332) — the SPARQL board read for the first time, and the 8% that is not 8%
 
 `sparql-real.yml` reads the benchmark's own 1,034 questions over its own twenty Spider dev graphs and
@@ -15,7 +39,7 @@ produces three readings in one ¥0 dispatch. The numbers, and what each one is a
 |---|---|---|
 | coverage | 20/20 graphs on disk, **1 of them empty** | the archive: `orchestra.ttl` is a zero-byte file |
 | gold replay | 848 rows, 118 blank, **68 failed to run** | the archive: `wta_1.ttl` is truncated at 2,228,224 chars |
-| conformance | **130 pairs name a predicate their graph does not hold**, 59 of them blank | the corpus and the archive disagree on vocabulary |
+| conformance | **130 pairs name a predicate their graph does not hold**, 68 of them blank | the corpus and the archive disagree on vocabulary |
 | reference row | **111 EA, 10.78% of 1,030** (68 of the 111 answered a blank gold) | GPT-3.5 zero-shot, re-scored here |
 
 The published answers score 10.78% under this repository's comparison; the paper reports 8%. The
@@ -23,7 +47,7 @@ difference is not a comparison defect and it is not a model difference: **68 of 
 answers answered a question whose gold returns no rows**, and a blank answer equals a blank answer.
 Without them the row is 43/1,030 = 4.17%, below the paper rather than above. Where the blanks come
 from is measurable without an engine — `flight_2` holds `flights#join-airline` and no
-`airlines#ref-uid`, and seventeen of its eighty gold queries ask for `airlines#ref-uid`. A pattern
+`airlines#ref-uid`, and twenty-six of its eighty gold queries ask for `airlines#ref-uid`. A pattern
 over a predicate the graph does not hold cannot match, so those questions were unanswerable before a
 model was called. Neither reading is the paper's, and the reading now says so in its own output
 rather than leaving the two to be compared as if they were the same measurement.

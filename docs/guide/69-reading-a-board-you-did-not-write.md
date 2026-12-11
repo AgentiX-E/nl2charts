@@ -113,11 +113,11 @@ whether two result sets agree, and two empty result sets agree. So a model that 
 matches nothing is scored **correct** on every question whose gold is blank, and the reference row
 carries 68 such pairs — 61% of its 111 correct answers.
 
-Where the blanks come from is the next trap. 59 of the 118 name a predicate their graph does not hold:
+Where the blanks come from is the next trap. 68 of the 118 name a predicate their graph does not hold:
 
 ```
 flight_2: the graph holds  flights#join-airline
-          the gold asks    airlines#ref-uid      (17 of its 80 questions)
+          the gold asks    airlines#ref-uid      (26 of its 80 questions)
 ```
 
 The archive materialises the foreign key in one direction and the corpus writes the other. A pattern
@@ -125,6 +125,12 @@ over a predicate that is not in the graph cannot match, so the question was unan
 model was called. `eval/text2sparql/conformance.ts` counts this statically — 130 of the 1,034
 questions — and the reading prints it, because a reference row without that line is a number about
 the model when it is a number about the archive.
+
+That count is read from the file's text, before the engine is opened, and that ordering is the
+whole of it: `wta_1` does not parse, and its forty-six pairs are still in the 130, because "this
+query names a predicate the file never writes" is a fact about the text. A pair whose graph is not
+on disk at all is the one case with nothing to read, and it is reported as unjudged rather than as
+counted either way.
 
 The count is a floor, not a cause: a filter whose literal the graph spells differently also returns
 nothing. But the direction that matters is exact. If the predicate is absent, no answer can be right.

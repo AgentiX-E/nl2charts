@@ -71,6 +71,7 @@ describe('ConformanceTally', () => {
       pairsUsingAbsent: 2,
       blankGoldsUsingAbsent: 1,
       examples: ['airlines#ref-uid (2)', 'airlines#country (1)'],
+      unjudged: 0,
     });
   });
 
@@ -89,6 +90,23 @@ describe('ConformanceTally', () => {
   });
 
   it('reads an untouched tally as a board whose vocabulary matches', () => {
-    expect(new ConformanceTally().reading()).toEqual({ pairsUsingAbsent: 0, blankGoldsUsingAbsent: 0, examples: [] });
+    expect(new ConformanceTally().reading()).toEqual({
+      pairsUsingAbsent: 0,
+      blankGoldsUsingAbsent: 0,
+      examples: [],
+      unjudged: 0,
+    });
+  });
+
+  it('keeps the pairs it could not judge out of both columns, and reports how many there were', () => {
+    const tally = new ConformanceTally();
+    tally.add(['singer#age'], true);
+    tally.skip(3);
+    const reading = tally.reading();
+    expect(reading.pairsUsingAbsent).toBe(1);
+    expect(reading.blankGoldsUsingAbsent).toBe(1);
+    expect(reading.unjudged).toBe(3);
+    // A skipped pair must not become an example of anything: there was no text to read.
+    expect(reading.examples).toEqual(['singer#age (1)']);
   });
 });
