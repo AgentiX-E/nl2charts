@@ -64,19 +64,27 @@ jobs:
           # gdown 5 takes the id positionally: `--id` was removed, and a runner that pins the
           # newest gdown fails on it before the download starts.
           gdown "$KG_ID" --output /tmp/kg.zip
-          size=$(stat -c %s /tmp/kg.zip)
-          echo "archive: $size bytes"
-          if [ "$size" -lt 1000000 ]; then
-            echo "::error::the download is $size bytes, which is a refusal page rather than the archive"
+          echo "archive: $(stat -c %s /tmp/kg.zip) bytes"
+          # The first version compared the size to a megabyte, on the assumption that twenty graphs
+          # are large. They are not — the dev archive is 529,553 bytes — and the guard refused a good
+          # download. What actually distinguishes a quota refusal is that it is an HTML page: `unzip
+          # -t` says so, and the file count says whether anything usable came out.
+          unzip -t /tmp/kg.zip > /dev/null || {
+            echo "::error::the download is not a zip; a quota refusal is an HTML page"
             head -c 400 /tmp/kg.zip
             exit 1
-          fi
+          }
           unzip -q -o /tmp/kg.zip -d eval/.cache/spider4sparql/kg
           # `| head` under `pipefail` kills `find` with SIGPIPE and turns a successful unpack into a
           # red step; `sed -n '1,20p'` reads to the end and prints the same first twenty lines.
           echo "--- what the archive holds:"
           find eval/.cache/spider4sparql/kg -type f | sed -n '1,20p'
-          echo "files: $(find eval/.cache/spider4sparql/kg -type f | wc -l)"
+          count=$(find eval/.cache/spider4sparql/kg -type f | wc -l)
+          echo "files: $count"
+          if [ "$count" -eq 0 ]; then
+            echo "::error::the archive unpacked no files"
+            exit 1
+          fi
 
       - name: Fetch the corpus and the published predictions
         run: |
