@@ -133,6 +133,11 @@ export interface Reading {
   readonly reference?: Tally & { readonly name: string; readonly unmatched: number; readonly accuracy: number };
 }
 
+/** Seconds since a timestamp, as the progress line reports them. */
+function secondsSince(started: number): number {
+  return (Date.now() - started) / 1000;
+}
+
 /** The pairs of one graph, in corpus order. */
 function groupsOf(pairs: readonly SparqlPair[]): Map<string, SparqlPair[]> {
   const groups = new Map<string, SparqlPair[]>();
@@ -178,9 +183,15 @@ export async function main(argv: readonly string[], log: (line: string) => void)
   const scored: Scored[] = [];
   let withRows = 0;
 
-  for (const [key, group] of groupsOf(wanted)) {
+  // A line per graph, with the time it took. A board read is two thousand queries over twenty graphs
+  // written by somebody else, and one of them can be expensive enough to look like a hang; without a
+  // progress line the log cannot say which, and the only evidence left is a job that timed out.
+  const groups = [...groupsOf(wanted)];
+  for (const [position, [key, group]] of groups.entries()) {
+    const started = Date.now();
     const file = files.get(key);
     if (file === undefined) {
+      log(`[${String(position + 1)}/${String(groups.length)}] ${key}: ${String(group.length)} pairs, no graph on disk`);
       for (const pair of group) {
         failures.push({ index: pair.index, kg: pair.kg, why: 'the graph is not on disk' });
         if (attributed.has(pair.index)) {
@@ -199,6 +210,8 @@ export async function main(argv: readonly string[], log: (line: string) => void)
       return undefined;
     });
     if (engine === undefined) {
+      log(`[${String(position + 1)}/${String(groups.length)}] ${key}: ${String(group.length)} pairs, the graph did not load`);
+
       for (const pair of group) {
         failures.push({ index: pair.index, kg: pair.kg, why: unreadable.at(-1)!.why });
         if (attributed.has(pair.index)) {
@@ -225,6 +238,10 @@ export async function main(argv: readonly string[], log: (line: string) => void)
     } finally {
       await engine.close();
     }
+    log(
+      `[${String(position + 1)}/${String(groups.length)}] ${key}: ${String(group.length)} pairs in `
+      + `${(secondsSince(started)).toFixed(1)}s`,
+    );
   }
 
   log(

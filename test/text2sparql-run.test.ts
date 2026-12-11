@@ -191,6 +191,16 @@ describe('main', () => {
     expect(reading.reference.wrong).toBe(2);
   });
 
+  it('prints a line per graph with the time it took, so a slow graph is visible while it runs', async () => {
+    // Two thousand queries over graphs written by somebody else: without this line the log of a job
+    // that timed out cannot say which graph it was on.
+    const { corpus } = fixture();
+    const lines: string[] = [];
+    await main(['--kg-dir', kgDirWith({ 'spider_concert_singer.ttl': TTL }), '--corpus', corpus], (line) => lines.push(line));
+    expect(lines.some((line) => /^\[1\/2\] concert_singer: 3 pairs in \d+\.\d+s$/.test(line))).toBe(true);
+    expect(lines).toContain('[2/2] nowhere: 1 pairs, no graph on disk');
+  });
+
   it('keeps reading the other graphs when one of them will not load', async () => {
     // The published dev archive ships one file that is truncated mid-triple. A board that aborted
     // would read nothing; a board that skipped it silently would be a number about nineteen graphs
