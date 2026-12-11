@@ -172,7 +172,8 @@
     "bench:present:shapes": "tsx eval/present/shapes.ts",
     "bench:present:seconds": "tsx eval/present/seconds.ts",
     "bench:present:overflow": "tsx eval/present/overflow.ts",
-    "bench:graph:replay": "tsx eval/graph/replay.ts"
+    "bench:graph:replay": "tsx eval/graph/replay.ts",
+    "bench:sparql:real": "tsx eval/text2sparql/run.ts"
   },
   "devDependencies": {
     "@agentix-e/nl2charts-ai": "workspace:*",

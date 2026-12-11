@@ -149,10 +149,25 @@ interface OxigraphStore {
 }
 
 export interface SparqlEngineOptions {
-  /** N-Triples / N-Quads text, one triple or quad per line. */
+  /**
+   * The graph, as one string per line-oriented record — or, for `ttl`, as the document itself.
+   *
+   * `nt` and `nq` are line formats, so an array of lines is the natural shape and joining it is
+   * lossless. Turtle is not: a prefixed name or a `;` chain spans lines, and an array of lines
+   * that each parse alone is a different document. The array is still accepted for `ttl` because
+   * the caller may have read the file line by line, and joining it restores the document exactly —
+   * what must not happen is a caller handing over lines it has already altered.
+   */
   readonly data: readonly string[];
-  readonly format?: 'nt' | 'nq';
+  readonly format?: 'nt' | 'nq' | 'ttl';
 }
+
+/** The parser a format name asks for. A name outside the union cannot reach here. */
+const SPARQL_MEDIA_TYPE: Readonly<Record<'nt' | 'nq' | 'ttl', string>> = {
+  nt: 'application/n-triples',
+  nq: 'application/n-quads',
+  ttl: 'text/turtle',
+};
 
 /**
  * A SPARQL engine over an in-memory Oxigraph store.
@@ -168,13 +183,15 @@ export async function createSparqlEngine(options: SparqlEngineOptions): Promise<
   // The declared format is the parser the caller asked for, not a hint. It used to be ignored —
   // every store loaded as N-Quads, which parses N-Triples and quads alike — so a fixture that
   // named a graph loaded as a named graph even when the caller said `nt`, and a caller relying on
-  // the stricter parser to reject a malformed fixture was relying on nothing.
-  const format = options.format === 'nt' ? 'application/n-triples' : 'application/n-quads';
+  // the stricter parser to reject a malformed fixture was relying on nothing. Turtle arrives from
+  // a different door: a materialised knowledge graph is written by a store, not by this repository,
+  // so the only honest test of it is the parser that store's output is specified against.
+  const format = SPARQL_MEDIA_TYPE[options.format ?? 'nq'];
   try {
     store.load(options.data.join('\n'), { format, base_iri: 'http://ex/' });
   } catch (error) {
     store.free?.();
-    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'the SPARQL fixture is not valid N-Triples/N-Quads', error, {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `the SPARQL fixture is not valid ${format}`, error, {
       engine: 'sparql',
     });
   }

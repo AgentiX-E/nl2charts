@@ -7,7 +7,7 @@
     "lines": 99.64,
     "statements": 99.64,
     "functions": 100,
-    "branches": 98.49
+    "branches": 98.51
   },
   "files": {
     "eval/ablate.ts": {
@@ -1077,6 +1077,36 @@
       "statements": 98.84,
       "functions": 100,
       "branches": 98.94
+    },
+    "eval/text2sparql/corpus.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/text2sparql/ea.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/text2sparql/kg.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/text2sparql/reference.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/text2sparql/run.ts": {
+      "lines": 99.45,
+      "statements": 99.45,
+      "functions": 100,
+      "branches": 100
     },
     "eval/text2vis/ablate.ts": {
       "lines": 100,

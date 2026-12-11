@@ -658,7 +658,8 @@ export const BENCHMARKS: readonly Benchmark[] = [
     domain: 'text2sparql',
     name: 'Spider4SPARQL (execution accuracy)',
     source: 'https://arxiv.org/abs/2309.16248',
-    corpus: '9,693 questions over SQL-to-SPARQL-translated relational databases; test split 1,034',
+    corpus: '1,034 question/SPARQL pairs over the twenty Spider dev databases '
+      + '(`nl_sparql_pairs/dev/dev.json`, the split the published rows are quoted on); 8,659 more in train',
     metrics: ['EA'],
     status: 'instrumented',
     rival: {
@@ -679,16 +680,16 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + 'prompt-only system on this task.',
     },
     gap:
-      'No Spider4SPARQL number. The device exists and reads its own corpus: `eval/graph/run.ts '
-      + '--suite sparql` executes the generated query and the human query on one store and compares '
-      + 'results, and the shipped path (pruned schema, 7,727 fewer prompt tokens) reads **20/20, 95% '
-      + 'CI [83.9, 100], at ¥0.0012 per question** — while the same corpus with the full schema '
-      + 'reads 20/20 at ¥0.0031, so the pruning is a 2.5x saving with no measurable loss rather than '
-      + 'a trade. Neither number is a Spider4SPARQL row: QALD-9 and Spider4SPARQL golds are bound to '
-      + 'a knowledge graph this repository does not carry (DBpedia, and the SQL-translated '
-      + 'databases), so executing them means standing up the endpoint or the triplestore first. That '
-      + 'is the work item: load the released test triplestore, score 100 stratified questions, and '
-      + 'report EA with the interval. ¥6–10 at deepseek-chat prices, one dispatch.',
+      'The board now loads; a number from this repository is still unread. `eval/text2sparql/` reads the '
+      + 'published corpus over the published graphs and produces three readings in one dispatch: how many '
+      + 'of the twenty graphs the archive holds, how many gold queries run against them (the instrument\'s '
+      + 'self-test), and the published zero-shot GPT-3.5 answers scored with the same comparison. The '
+      + 'third is the calibration: arXiv:2309.16248 reports 8% execution accuracy for those answers, and '
+      + 'a harness that does not reproduce 8% is measuring something else. What is not read is an arm of '
+      + 'this repository: `eval/graph/run.ts --suite sparql` still reads its own twenty questions over its '
+      + 'own sixteen-triple graph (20/20 at ¥0.0012 a question, pruned schema, 2.5x the tokens saved for '
+      + 'no measurable loss), which is a reading about a corpus this repository wrote and therefore not a '
+      + 'row on this leaderboard.',
   },
 ];
 

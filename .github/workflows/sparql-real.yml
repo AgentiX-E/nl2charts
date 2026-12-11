@@ -1,0 +1,103 @@
+name: sparql-real
+
+# The published Text2Sparql board, read over the published knowledge graphs.
+#
+# `eval/graph/run.ts --suite sparql` has measured an arm over twenty questions and a sixteen-triple
+# graph since round 289, and it has been saturated at 20/20 for several rounds: it cannot separate
+# anything, and its number is not comparable to a leaderboard row because the knowledge base is not
+# the benchmark's. This workflow reads the benchmark's own corpus — 1,034 questions over the twenty
+# Spider dev graphs — and produces the three readings that make a row comparable:
+#
+#   1. how many of the twenty graphs the archive holds;
+#   2. how many gold queries run against them (the instrument's self-test);
+#   3. the published zero-shot GPT-3.5 answers, scored with this repository's own comparison. The
+#      paper reports 8% execution accuracy for them; reproducing that number is what makes every
+#      later row comparable to the printed table, and failing to reproduce it means the comparison
+#      is wrong and the finding is the comparison.
+#
+# Nothing here calls a model of this repository, so the dispatch costs ¥0. The archive is fetched
+# from the benchmark's own hosting link because it is not in its git repository and not in ours.
+
+on:
+  workflow_dispatch:
+    inputs:
+      kgDriveId:
+        description: 'Google Drive file id of the dev knowledge-graph archive (the benchmark README''s link)'
+        required: true
+        default: '1S6xaI0VfnFMrsuyjxv2uQPok_CikhLLx'
+      reference:
+        description: 'Also score the published GPT-3.5 zero-shot predictions'
+        required: true
+        type: boolean
+        default: true
+      limit:
+        description: 'Read the first N pairs only (blank reads all 1,034)'
+        required: false
+        default: ''
+
+jobs:
+  measure:
+    name: spider4sparql — coverage, gold replay, reference row
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+      # The archive is on a hosting service, not in a repository, so it arrives through a downloader
+      # written for that service. The size is checked because a quota refusal writes a small HTML
+      # page with a 200 status, and `unzip` on that page fails with a message about a corrupt zip
+      # rather than about a quota — which is the wrong thing to go and look at.
+      - name: Fetch the materialised knowledge graphs
+        env:
+          KG_ID: ${{ inputs.kgDriveId }}
+        run: |
+          set -euo pipefail
+          pip install --quiet gdown
+          mkdir -p eval/.cache/spider4sparql/kg
+          gdown --id "$KG_ID" --output /tmp/kg.zip
+          size=$(stat -c %s /tmp/kg.zip)
+          echo "archive: $size bytes"
+          if [ "$size" -lt 1000000 ]; then
+            echo "::error::the download is $size bytes, which is a refusal page rather than the archive"
+            head -c 400 /tmp/kg.zip
+            exit 1
+          fi
+          unzip -q -o /tmp/kg.zip -d eval/.cache/spider4sparql/kg
+          echo "--- what the archive holds:"
+          find eval/.cache/spider4sparql/kg -type f | head -20
+
+      - name: Fetch the corpus and the published predictions
+        run: |
+          set -euo pipefail
+          base=https://raw.githubusercontent.com/ckosten/Spider4SPARQL/main
+          curl -sSfL "$base/nl_sparql_pairs/dev/dev.json" -o eval/.cache/spider4sparql/dev.json
+          curl -sSfL "$base/GPT-3.5/zero_shot_prediction_dev_complete.json" -o eval/.cache/spider4sparql/zero_shot.json
+
+      - name: Read the board
+        env:
+          LIMIT: ${{ inputs.limit }}
+          REFERENCE: ${{ inputs.reference }}
+        run: |
+          set -euo pipefail
+          args=(--kg-dir eval/.cache/spider4sparql/kg --corpus eval/.cache/spider4sparql/dev.json --out eval/out/sparql4-replay.json)
+          if [ "$REFERENCE" = "true" ]; then
+            args+=(--reference eval/.cache/spider4sparql/zero_shot.json)
+          fi
+          if [ -n "$LIMIT" ]; then
+            args+=(--limit "$LIMIT")
+          fi
+          npx tsx eval/text2sparql/run.ts "${args[@]}"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sparql4-replay
+          path: eval/out/sparql4-replay.json
+          if-no-files-found: error

@@ -444,6 +444,28 @@ and aliases do not matter.
 engine under test. A gold statement that fails is excluded and counted; treating
 it as a model error would understate every arm equally and hide the real problem.
 
+**Gold replay** — Executing every human query of a published corpus against its own
+data, and counting the rows it returns, before any model is called. It is the
+instrument's self-test: a gold that will not parse means the corpus normaliser is
+wrong, and a gold that returns nothing means the graph or the namespace is wrong.
+`eval/text2sparql/run.ts` prints the three numbers (rows, empty, failed) and keeps
+each failure with the parser's own sentence, because a gold fault and a model
+mistake are indistinguishable once both are called "wrong".
+
+**Reference row** — A published system's answers, re-scored with this repository's
+own comparison, printed beside a board so the comparison can be checked against
+the score its authors published. Spider4SPARQL ships the zero-shot GPT-3.5
+predictions and the paper reports 8% execution accuracy; reproducing that number
+is what makes a later row comparable, and failing to reproduce it means the
+finding is the comparison rather than the model.
+
+**Escaped local name** — A character written `\#`, `\/`, `\~` inside a SPARQL
+prefixed name. It is `PN_LOCAL_ESC`: the escape exists because those characters
+would otherwise end the name, and a bare `#` inside a prefixed name starts a
+comment. Deleting the backslash — the obvious "repair" of a file exported from a
+CSV — turns `:singer\#name` into the class `:singer` followed by a comment, which
+is a different query and a parse error in the same step.
+
 **Evidence (BIRD)** — A dataset-provided sentence that defines the business terms
 a question uses, for example how a ratio is computed. An arm either includes it
 or does not; that is the ablation.
