@@ -212,7 +212,19 @@ export async function repairPass(settings: RepairSettings): Promise<RepairReport
       for (const item of group) answers.set(item.row.index, item.row);
       continue;
     }
-    const graph = await settings.open(key);
+    // A graph that will not load is a fact about the archive, not a reason to abandon the other
+    // nineteen — the same rule `run.ts` applies when it scores the board. `wta_1.ttl` is truncated
+    // inside `matches#loser_id`, so its 62 questions have no engine, and a pass that threw here turned
+    // one unreadable file into a red job on the first dispatch that had it.
+    let graph: GraphRunner;
+    try {
+      graph = await settings.open(key);
+    } catch (error: unknown) {
+      const why = error instanceof Error ? error.message.split('\n')[0]! : String(error);
+      settings.log?.(`repair: [${key}] the graph did not load (${why.slice(0, 160)}); its answers are left as they were`);
+      for (const item of group) answers.set(item.row.index, item.row);
+      continue;
+    }
     const verdicts: (Verdict & { why?: string; attempted?: string })[] = [];
     try {
       for (const item of group) {

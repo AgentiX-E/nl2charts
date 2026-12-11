@@ -1142,7 +1142,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 95.4
+      "branches": 97.89
     },
     "eval/text2sparql/run.ts": {
       "lines": 100,

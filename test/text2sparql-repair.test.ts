@@ -299,6 +299,54 @@ describe('repairPass', () => {
     expect(provider.calls).toHaveLength(0);
   });
 
+  it('leaves a graph that will not load alone, and keeps reading the others', async () => {
+    // `wta_1.ttl` is truncated, so `openKg` rejects. The pass must treat that as one unreadable file
+    // rather than as its own failure: the first dispatch that had this crash turned 62 unreadable
+    // questions into a red job and lost the reading for the other 972.
+    const provider = fakeProvider(() => GOOD);
+    const lines: string[] = [];
+    const report = await repairPass({
+      rows: [row(1, 'concert_singer', GOOD), row(3, 'pets_1', GOOD)],
+      pairs: PAIRS,
+      descriptions: DESCRIPTIONS,
+      open: async (kg: string) => {
+        if (kg === 'pets_1') throw new Error('Parser error at line 21668: Unexpected end of file');
+        return fakeGraph({ [GOOD]: 'rows' });
+      },
+      provider,
+      maxTokens: 400,
+      concurrency: 1,
+      log: (line) => lines.push(line),
+    });
+    expect(report.executed).toBe(1);
+    expect(report.rows.map((item) => item.index)).toEqual([1, 3]);
+    expect(provider.calls).toHaveLength(0);
+    expect(lines.join('\n')).toContain('repair: [pets_1] the graph did not load (Parser error at line 21668');
+  });
+
+  it('reports a failure that is not an Error, and counts a run with no row list as empty', async () => {
+    // Two defensive shapes at once: a driver that rejects with a string rather than an Error, and a
+    // runner that reports success without a row list. Neither should throw, and both have to be
+    // counted honestly — a run with no rows is an empty answer, not a broken one.
+    const lines: string[] = [];
+    const report = await repairPass({
+      rows: [row(1, 'concert_singer', GOOD), row(3, 'pets_1', GOOD)],
+      pairs: PAIRS,
+      descriptions: DESCRIPTIONS,
+      open: async (kg: string) => {
+        if (kg === 'pets_1') throw 'the parser gave up';
+        return { run: async () => ({ ok: true }), close: async () => undefined };
+      },
+      provider: fakeProvider(() => GOOD),
+      maxTokens: 400,
+      concurrency: 1,
+      log: (line) => lines.push(line),
+    });
+    expect(report.executed).toBe(1);
+    expect(lines.join('\n')).toContain('the graph did not load (the parser gave up)');
+    expect(report.rows).toHaveLength(2);
+  });
+
   it('opens one graph per graph and closes it, even when the provider throws', async () => {
     const opens: string[] = [];
     const graphs = new Map<string, ReturnType<typeof fakeGraph>>();
