@@ -295,6 +295,12 @@ three mechanisms, and the first thing to measure is which one you are looking at
 dictated by the grammar is not a model call: asking a model to apply a rule it was already given costs a
 thousand prompt tokens and sometimes gets something else back.
 
+Sent through the pass that ships — the clause, then one call for what the clause cannot fix — 136 answers
+became runnable with no model call and 40 with one, 36 repairs did not run either and kept the original
+answer, and the board moved **481 → 556: 75 pairs to 0**, exact McNemar p < 0.001, for ¥0.11. The zero on
+the before-only side is a constraint rather than a result — an answer that ran is never replaced — and
+that is what makes this the one paired reading here that cannot lose a correct answer.
+
 ## One graph in memory at a time
 
 The twenty materialised graphs together are much larger than the questions about them. The corpus is
