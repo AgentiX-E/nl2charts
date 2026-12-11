@@ -54,6 +54,10 @@ const TREE = {
       'pooled-quoting-330': { exPercent: 80.88, psjs: { rate: 0.8816 }, executable: { rate: 0.994 } },
     },
   },
+  // The SPARQL arm's own dispatch. The file holds two dispatches and the manifest cites the first;
+  // the second is what turns the pair into this board's noise floor, which is checked against the
+  // same file in `test/sparql-baseline.test.ts`.
+  'eval/baseline/spider4sparql-arm.json': { accuracyPercent: 46.23, correct: 478, scored: 1034 },
 };
 
 const row = (patch: Partial<Benchmark> = {}): Benchmark => ({
@@ -254,10 +258,10 @@ describe('the gate', () => {
     // into the sentence, because a row that hard-codes its second number is a row that can disagree
     // with the file the first one comes from.
     expect(lines.some((line) => line.includes('text2cypher cypherbench: measured, EX = 80.88, PSJS = 0.8816, executable = 0.994'))).toBe(true);
-    expect(lines.some((line) => line.includes('text2sparql spider4sparql: instrumented, EA = —'))).toBe(true);
-    // Nine, because the CypherBench row stopped being a shard: it now covers the leaderboard's own
-    // 2,348 questions rather than 270 of them.
-    expect(lines.at(-1)).toContain('9 of 11 leaderboards carry a number');
+    expect(lines.some((line) => line.includes('text2sparql spider4sparql: measured, EA = 46.23'))).toBe(true);
+    // Ten: nine leaderboards with a number, plus Spider4SPARQL, which stopped being a board read and
+    // now carries an arm of this repository on it.
+    expect(lines.at(-1)).toContain('10 of 11 leaderboards carry a number');
   });
 
   it('names the failing row and exits non-zero', async () => {
@@ -355,9 +359,9 @@ describe('the defaults the workflow relies on', () => {
     expect(lines).toEqual([]);
     const code = await entryCoverage(fileURLToPath(moduleUrl), moduleUrl, (line) => lines.push(line), []);
     expect(code).toBe(0);
-    // Nine, because the CypherBench row stopped being a shard: it now covers the leaderboard's own
-    // 2,348 questions rather than 270 of them.
-    expect(lines.at(-1)).toContain('9 of 11 leaderboards carry a number');
+    // Ten: nine leaderboards with a number, plus Spider4SPARQL, which stopped being a board read and
+    // now carries an arm of this repository on it.
+    expect(lines.at(-1)).toContain('10 of 11 leaderboards carry a number');
   });
 });
 
@@ -546,10 +550,16 @@ describe('the noise floor', () => {
 
   it('prints a floor per corpus, so the smaller split does not inherit the larger one\'s ruler', () => {
     const lines = noiseLines(NOISE_FLOORS);
-    expect(lines).toHaveLength(2);
+    expect(lines).toHaveLength(3);
     expect(lines[1]).toContain('BIRD Mini-Dev');
     expect(lines[1]).toContain('24 of 496 questions');
     expect(lines[1]).toContain('a delta below 1.98pp is two draws of one arm');
+    // The third is the first one that is not Text2SQL, and its share (4.24%) is inside the dev
+    // split's 4.31% — so the floor is a property of the model, while the points it costs are a
+    // property of the corpus. 1.33pp here against 1.06pp there, same model.
+    expect(lines[2]).toContain('Spider4SPARQL dev');
+    expect(lines[2]).toContain('41 of 966 questions');
+    expect(lines[2]).toContain('a delta below 1.33pp is two draws of one arm');
   });
 });
 

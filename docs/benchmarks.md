@@ -23922,7 +23922,7 @@ returning, and the same shape on a generated graph costs 117 ms at ten countries
 statement in a worker thread — the only place a synchronous WASM query can be stopped — counts it
 `unread` rather than `wrong`, and replaces the worker (150 ms) for the rest of the graph.
 
-## The first arm: 46.23% on the board, for ¥1.31
+## The first arm: 46.23% on the board, for ¥1.31 — and what two dispatches of it differ by
 
 `sparql-real.yml` with `arm: true` asks this repository's own arm, then scores it. One dispatch,
 1,034 questions, one call each:
@@ -23936,12 +23936,50 @@ this repository (one call per question, deepseek-chat): 478 EA, 46.23% of 1034 (
   of those, 46 answered a question whose gold returned no rows (118 of the 1034 scored have a blank gold)
 ```
 
+The same commit, dispatched again to confirm the exit code, answered five more questions:
+
+```
+sparql arm: 1034 of 1034 questions over eval/.cache/spider4sparql/kg
+sparql arm: 1034 questions asked, 0 answered with no query
+tokens: 1182844 prompt (976124 cached) + 95048 completion over 1034 calls
+bill: ¥1.21 for 1034 calls (¥0.0012/question) — deepseek-chat
+this repository (one call per question, deepseek-chat): 483 EA, 46.71% of 1034 (50.05% of the 965 read); 482 wrong, 69 unread
+  of those, 51 answered a question whose gold returned no rows (118 of the 1034 scored have a blank gold)
+```
+
+**The prompt is byte-identical between the two runs and the answers are not.** 1,182,844 prompt tokens
+in both — the description is read from the graphs by the same code, so it cannot drift — while 265 of
+the 1,034 queries are written differently: a variable called `?s` instead of `?singer`, a `DISTINCT`
+present in one and not the other. Most of those are the same answer in different words. Paired on the
+board's own comparison, over the 966 questions whose gold runs:
+
+| | first dispatch | second dispatch |
+|---|---:|---:|
+| correct | 478 (49.48% of 966) | 483 (50.00% of 966) |
+| both correct | 460 | |
+| the other one only | **18** | **23** |
+| both wrong | 465 | |
+| discordant pairs | 41 of 966 = **4.24%** | exact McNemar **p = 0.533** |
+
+**That table is the most useful thing this round bought, and it cost ¥1.21.** A single dispatch of
+this arm moves 41 questions relative to another single dispatch of the same arm; the net is +5, which
+is 0.31σ of the sampling error and p = 0.533 on the pairs. So: **a difference under about one point
+on this board cannot be read from two separate dispatches at all** — it has to be paired, question by
+question, exactly as the CypherBench ladder is. Every arm-to-arm claim this repository makes on
+Spider4SPARQL from here on carries a paired count or carries nothing.
+
+The bill also moved for a reason that has nothing to do with the answers: 925,056 of the prompt tokens
+were served from the provider's prefix cache in the first run and 976,124 in the second, so the same
+work cost ¥1.31 and then ¥1.21. **A price column for a cached model is a reading about the endpoint,
+not about the arm** — which is why the table below quotes the first bill and the note under it quotes
+both.
+
 | system | EA | split | model | cost |
 |---|---:|---|---|---|
 | SCHEMAFORGE (arXiv:2508.01815) | 64.18 | test | agentic, schema realisation | unpublished |
 | AutoGen | 54.86 | test | agentic | unpublished |
 | ReAct | 50.27 | test | agentic | unpublished |
-| **this repository, one call** | **46.23** | **dev** | deepseek-chat | **¥1.31 / 1,034** |
+| **this repository, one call (2 dispatches)** | **46.23 – 46.71** | **dev** | deepseek-chat | **¥1.21 – ¥1.31 / 1,034** |
 | CoT-Planner | 46.38 | test | agentic | unpublished |
 | ValueNet4SPARQL | 42.36 | test | fine-tuned | training cost |
 | vanilla LLM | 38.91 | test | prompt-only | unpublished |
@@ -23962,9 +24000,10 @@ read from triples, never from the ontology file the benchmark ships — the arch
 what is in the archive.
 
 **The arm is not inflated by blank golds the way the reference row was.** 46 of its 478 correct
-answers answered a question whose gold returns no rows — 9.6% of the row, against 70 of 117 (60%) for
-the published answers. So the interesting comparison is the other direction: strip the blanks from
-both and the arm reads 432 of 1,034 = 41.8% while the published answers read 47 of 1,030 = 4.6%.
+answers (51 of 483) answered a question whose gold returns no rows — 9.6% of the row, against 70 of
+117 (60%) for the published answers. So the interesting comparison is the other direction: strip the
+blanks from the numerator and leave the denominator alone, and the arm reads 432 of 1,034 = 41.8%
+while the published answers read 47 of 1,030 = 4.6%.
 
 **Nothing here is a rank, and one number is still missing.** SCHEMAFORGE's 18 points over this row are
 not a deficit this repository has measured: they are a test-split number from a paper, and the two

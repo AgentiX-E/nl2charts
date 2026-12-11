@@ -661,7 +661,18 @@ export const BENCHMARKS: readonly Benchmark[] = [
     corpus: '1,034 question/SPARQL pairs over the twenty Spider dev databases '
       + '(`nl_sparql_pairs/dev/dev.json`, the split the published rows are quoted on); 8,659 more in train',
     metrics: ['EA'],
-    status: 'instrumented',
+    status: 'measured',
+    reading: {
+      file: 'eval/baseline/spider4sparql-arm.json',
+      path: ['accuracyPercent'],
+      kind: 'run',
+      unit: 'percent',
+      note: 'one call a question, no candidate set and no repair loop; 478 of 1,034 (46.23%) for ¥1.31, '
+        + 'and a second dispatch of the same commit read 483 (46.71%) for ¥1.21 — paired over the 966 '
+        + 'questions whose gold runs, 18 right only in the first and 23 only in the second, exact '
+        + 'McNemar p = 0.533. The prompt is byte-identical between the two (1,182,844 tokens both '
+        + 'times); 265 queries are spelled differently and 41 return a different result set',
+    },
     rival: {
       system: 'SCHEMAFORGE',
       score: 64.18,
@@ -680,31 +691,27 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + 'prompt-only system on this task.',
     },
     gap:
-      'The board loads and is calibrated; a number from this repository is still unread. '
-      + '`eval/text2sparql/` reads the published corpus over the published graphs and produces three '
-      + 'readings in one dispatch: how many of the twenty graphs the archive holds, how many gold '
-      + 'queries run against them (the instrument\'s self-test), and the published zero-shot GPT-3.5 '
-      + 'answers scored with the same comparison. The third is the calibration: arXiv:2309.16248 '
-      + 'reports 8% execution accuracy for those answers, and a harness that does not reproduce 8% is '
-      + 'measuring something else. It reads 11.36% (117 of 1,030), and the composition says why that is '
-      + 'not the paper\'s number: 70 of the 117 answered a question whose gold returns no rows, and '
-      + 'without them the row is 47 of 1,030 = 4.56%, below 8% rather than above. Six of those 117 were '
-      + 'the instrument: the gold queries get the default prefix added and the answers did not, so the '
-      + 'same normaliser now runs on both sides. Where the blanks come '
-      + 'from is countable without an engine: 130 of the 1,034 questions name a predicate their graph '
-      + 'does not hold, 68 of the 118 blank golds among them, read from each file\'s text before the '
-      + 'engine is opened so that a graph which does not parse still contributes its vocabulary. '
-      + 'Reading it also settled two facts about the corpus. The archive\'s '
-      + '`orchestra.ttl` is zero bytes, so that graph is on disk and empty. And one question cannot be '
-      + 'answered at all in reasonable time: `world_1` pair 764 correlates a subquery to the outer '
-      + 'solution with `FILTER (?a in (?b))` inside `NOT EXISTS`, which Oxigraph re-plans once per '
-      + 'country, and the statement ran 16m40s without returning on a 38,148-triple graph. A statement '
-      + 'budget (`--statement-budget`, 30 s by default) stops those and counts them unread rather than '
-      + 'wrong, in a worker thread because a synchronous WASM query cannot be interrupted from its own '
-      + 'thread. What is not read is an arm of this repository: `eval/graph/run.ts --suite sparql` '
-      + 'still reads its own twenty questions over its own sixteen-triple graph (20/20 at ¥0.0012 a '
-      + 'question, pruned schema, 2.5x the tokens saved for no measurable loss), which is a reading '
-      + 'about a corpus this repository wrote and therefore not a row on this leaderboard.',
+      'This reading is dev and the published rows are test, so 46.23 is a level and not a placing. '
+      + 'The measurement is one call a question, and where its uncertainty comes from is now measured '
+      + 'rather than assumed: a second dispatch of the same commit read 46.71%, and the paired count '
+      + 'over the 966 questions whose gold runs is 460 both right / 18 right only in the first / 23 only '
+      + 'in the second / 465 both wrong — 41 discordant pairs, exact McNemar p = 0.533. A difference '
+      + 'under about one point on this board therefore cannot be read from two separate dispatches, '
+      + 'which is why every arm-to-arm claim here carries a paired count. The instrument itself is '
+      + 'calibrated against the paper: the published zero-shot GPT-3.5 answers score 11.36% (117 of '
+      + '1,030) under the same comparison, six of those 117 only after the same prefix normaliser ran '
+      + 'on both sides, and 70 of the 117 answered a question whose gold returns no rows (without '
+      + 'them: 47 of 1,030 = 4.56%, below the paper\'s 8% rather than above). '
+      + 'Two facts about the archive bound the row. `orchestra.ttl` is zero bytes, so that graph is on '
+      + 'disk and empty; and `world_1` pair 764 correlates a subquery to the outer solution with '
+      + '`FILTER (?a in (?b))` inside `NOT EXISTS`, which Oxigraph re-plans once per country, so the '
+      + 'statement ran 16m40s without returning on a 38,148-triple graph. A 30 s statement budget '
+      + 'stops those and counts them unread rather than wrong, in a worker thread because a '
+      + 'synchronous WASM query cannot be interrupted from its own thread. '
+      + 'SCHEMAFORGE\'s 18 points over this row are not a deficit measured here: they are a test-split '
+      + 'number from a paper, and the mechanism behind them — validating a query against a '
+      + 'counterfactual schema before answering — is not in this arm. That is the next arm\'s '
+      + 'hypothesis and it costs one dispatch to test. '
   },
 ];
 
@@ -786,6 +793,21 @@ export const NOISE_FLOORS: readonly NoiseFloor[] = [
     cases: 496,
     flipped: 24,
     net: 2,
+  },
+  // The third row is the first one that is not Text2SQL, and it is here because a floor is a
+  // property of the model, not of the task: the same model, prompted one call a question over
+  // Spider4SPARQL's 966 scorable questions, flipped 41 of them (4.24%) between two dispatches of the
+  // same commit. Three corpora, three sizes, the same share: 4.31% (1,532), 4.84% (496), 4.24% (966).
+  // What differs is the points, and by a factor of three, because 4.24% of 966 is 4.24pp and 4.84%
+  // of 496 is 4.84pp — which is the whole argument for quoting a floor per corpus rather than
+  // transferring a ruler.
+  {
+    corpus: 'Spider4SPARQL dev',
+    arm: 'sparql-arm@1',
+    runs: ['48812601596', '48816007403'],
+    cases: 966,
+    flipped: 41,
+    net: -5,
   },
 ];
 

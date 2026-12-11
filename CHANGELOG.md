@@ -6,22 +6,35 @@ cannot be argued with.
 
 ## Unreleased
 
-### Measured (round 334) — the first arm on the SPARQL board: 46.23% for ¥1.31
+### Measured (round 334) — the first arm on the SPARQL board: 46.23% for ¥1.31, and a flip rate of 4.24%
 
 Spider4SPARQL had been read and calibrated for two rounds and had no arm: `instrumented, EA = —`.
 `sparql-real.yml` with `arm: true` now asks this repository's own arm and scores it with the same
 reader that scored GPT-3.5, and the reading is **478 EA, 46.23% of 1,034** (49.53% of the 965 that
 ran) for **¥1.31** at ¥0.0013 a question — 1,182,844 prompt tokens (925,056 of them served from the
-provider's prefix cache) and 94,877 completion tokens over 1,034 calls. The published table's rows are
-a test split and this is dev, so the number is a level rather than a placing; SCHEMAFORGE's 64.18 is
-still 18 points away and its mechanism — validating a query against a counterfactual schema — is not
-in this arm.
+provider's prefix cache) and 94,877 completion tokens over 1,034 calls.
+
+Dispatched a second time, the same commit and the same prompt answered five more: **483 EA, 46.71%**,
+`tokens: 1182844 prompt (976124 cached) + 95048 completion`, ¥1.21. Paired on the board's own
+comparison over the 966 questions whose gold runs: 460 both right, **18 right only in the first run, 23
+only in the second**, 465 both wrong — **41 discordant of 966 = 4.24%**, exact McNemar **p = 0.533**.
+265 of the 1,034 queries are written differently (a variable named `?s` instead of `?singer`, a
+`DISTINCT` in one and not the other) and most of them are the same answer in different words. So the
+prompt is byte-identical between the runs — the 1,182,844 prompt tokens match exactly, which is what a
+description read out of the graphs buys — and the answers are not, which is the model. **A difference
+under about one point on this board cannot be read from two separate dispatches at all.** The bill
+moved ¥1.31 → ¥1.21 for the same work because the prefix cache served 925,056 tokens and then
+976,124: a price column for a cached model is a reading about the endpoint.
+
+The published table's rows are a test split and this is dev, so the number is a level rather than a
+placing; SCHEMAFORGE's 64.18 is still 18 points away and its mechanism — validating a query against a
+counterfactual schema — is not in this arm.
 
 The arm is one call a question, from a description of the graph read out of the graph itself. Three
 facts in that description are why a one-shot prompt is level with CoT-Planner: the query spelling
 (`:singer\#name`), the direction of every join (`#ref-<column> → :class`), and three real values per
-column. 46 of the 478 correct answers answered a question whose gold returns no rows — 9.6% of the
-row, against 60% for the published answers.
+column. 46 of the 478 correct answers (51 of 483) answered a question whose gold returns no rows —
+9.6% of the row, against 60% for the published answers.
 
 ### Fixed (round 334) — two conventions on one comparison, and an exit code of 1,034
 

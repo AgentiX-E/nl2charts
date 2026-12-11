@@ -22,8 +22,11 @@
  *    comparison this board uses. Reproducing the published execution accuracy is what makes the
  *    comparison trustworthy; see `reference.ts`.
  *
- * An arm of this repository is not dispatched from here yet, and the reading says so rather than
- * leaving a reader to assume the number is ours.
+ * An arm of this repository is written by `arm.ts` into a file of the same shape as a published
+ * prediction file, and scored here through `--reference` with `--label`, so there is no second
+ * definition of "correct" in this directory: the row that is ours differs from the reference row only
+ * by the file it reads. What this module does not do is generate: a reading of our own answers and a
+ * reading of somebody else's are the same code path, which is the point.
  *
  * ## One graph in memory at a time
  *

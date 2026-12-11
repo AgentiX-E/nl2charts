@@ -210,6 +210,39 @@ Two conventions that *could* have been the difference are not: scoring the 776 w
 rather than multisets flips **0**, and the denominator (11.36% of 1,030 scored, 12.16% of the 962 that
 ran, 4.56% of 1,030 with the blank golds out) is printed three ways rather than chosen.
 
+## Trap 6: one dispatch is one draw, and this board prints no error bar
+
+The first reading of our own arm was **478 of 1,034 = 46.23%**. Dispatched a second time to confirm a
+fix, the same commit with the same prompt read **483 = 46.71%**.
+
+"The same prompt" is not a claim here, it is a count: 1,182,844 prompt tokens in both runs, identical
+to the token, because the description is read out of the graphs. The *answers* are what differ. Paired
+question by question over the 966 whose gold runs:
+
+| | questions |
+|---|---:|
+| correct in both dispatches | 460 |
+| correct only in the first | **18** |
+| correct only in the second | **23** |
+| wrong in both | 465 |
+| **discordant** | **41 of 966 = 4.24%** |
+
+One standard error on that pair is 0.66pp, so a delta below **1.33pp** is two draws of one arm — the
+exact McNemar p-value for 18 against 23 is 0.533, which is what "no evidence either way" looks like
+when it is computed instead of asserted.
+
+A leaderboard row with no error bar is therefore not a slightly imprecise number. It is a number whose
+resolution is unknown, and every delta under its floor is a story about sampling. The same pair also
+kills a second kind of sentence: 265 of the 1,034 queries are spelled differently between the runs
+(`?s` against `?singer`, a `DISTINCT` present in one and absent in the other) and only 41 of them
+return a different result. **The comparison is on result sets, so "changed 265 queries" is not
+"changed 265 questions"** — and a text diff over the two answer files would report the first number as
+if it were the second.
+
+`eval/benchmarks.ts` carries the floor as data (`NOISE_FLOORS`), one row per corpus, because the
+share is the model's and the points are the corpus's: 4.31% of 1,532, 4.84% of 496, 4.24% of 966 —
+one share, three sizes, three different rulers.
+
 ## One graph in memory at a time
 
 The twenty materialised graphs together are much larger than the questions about them. The corpus is
@@ -219,7 +252,15 @@ which nothing downstream depends on: the gold result is used inside the group th
 
 ## What this does not yet do
 
-It does not dispatch an arm of this repository. The board is loaded, the gold queries run, and a
-published system is scored with the same comparison — that is the instrument, calibrated. Reading
-*our* EA on it needs the ontology per graph turned into a prompt, which is the next step and is
-named as such in `eval/benchmarks.ts` rather than left for a reader to assume.
+It does not validate a query before answering. The arm is one call a question, from a description of
+the graph read out of the graph itself, and it scores 46.23–46.71% that way. The system 18 points
+above it on the published table (SCHEMAFORGE, 64.18 on test) differs in a way the mechanism names:
+it checks a candidate query against a *counterfactual* schema before returning it, so a query that
+names a predicate the graph does not hold is caught before it becomes a confident empty answer. That
+validator is the next arm's hypothesis, and it costs one dispatch to test — which is the whole reason
+the baseline arm exists at this resolution rather than at no resolution.
+
+The row is registered as `measured` in `eval/benchmarks.ts`, resolving to
+`eval/baseline/spider4sparql-arm.json`, and `test/sparql-baseline.test.ts` recomputes its arithmetic
+(percentages from counts, the pair from the two dispatches, the bill from the tokens) so that a
+baseline cannot drift into being a memory.
