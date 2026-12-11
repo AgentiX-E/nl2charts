@@ -667,11 +667,13 @@ export const BENCHMARKS: readonly Benchmark[] = [
       path: ['accuracyPercent'],
       kind: 'run',
       unit: 'percent',
-      note: 'one call a question, no candidate set and no repair loop; 478 of 1,034 (46.23%) for ¥1.31, '
-        + 'and a second dispatch of the same commit read 483 (46.71%) for ¥1.21 — paired over the 966 '
-        + 'questions whose gold runs, 18 right only in the first and 23 only in the second, exact '
-        + 'McNemar p = 0.533. The prompt is byte-identical between the two (1,182,844 tokens both '
-        + 'times); 265 queries are spelled differently and 41 return a different result set',
+      note: 'one call a question, no candidate set, and a repair pass that may only replace an answer '
+        + 'that did not run: 556 of 1,034 (53.77%) for ¥1.33, of which the repair costs ¥0.11. The '
+        + 'same arm without the repair reads 478 (46.23%) for ¥1.31, and a second dispatch of it 483 '
+        + '(46.71%) for ¥1.21 — paired over the 966 questions whose gold runs, 18 right only in the '
+        + 'first and 23 only in the second, exact McNemar p = 0.533, so 4.24% of verdicts are two draws '
+        + 'of one arm. The prompt is byte-identical between those two (1,182,844 tokens both times); '
+        + '265 queries are spelled differently and 41 return a different result set',
     },
     rival: {
       system: 'SCHEMAFORGE',
@@ -691,13 +693,19 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + 'prompt-only system on this task.',
     },
     gap:
-      'This reading is dev and the published rows are test, so 46.23 is a level and not a placing. '
-      + 'The measurement is one call a question, and where its uncertainty comes from is now measured '
-      + 'rather than assumed: a second dispatch of the same commit read 46.71%, and the paired count '
-      + 'over the 966 questions whose gold runs is 460 both right / 18 right only in the first / 23 only '
-      + 'in the second / 465 both wrong — 41 discordant pairs, exact McNemar p = 0.533. A difference '
-      + 'under about one point on this board therefore cannot be read from two separate dispatches, '
-      + 'which is why every arm-to-arm claim here carries a paired count. The instrument itself is '
+      'This reading is dev and the published rows are test, so 53.77 is a level and not a placing. '
+      + 'The measurement is one call a question plus a repair that may only touch an answer that did '
+      + 'not run, and both halves of the uncertainty are now counted rather than assumed. On the arm '
+      + 'alone, a second dispatch of the same commit read 46.71%, and the paired count over the 966 '
+      + 'questions whose gold runs is 460 both right / 18 right only in the first / 23 only in the '
+      + 'second / 465 both wrong — 41 discordant pairs, exact McNemar p = 0.533. A difference under '
+      + 'about one point on this board therefore cannot be read from two separate dispatches, which is '
+      + 'why every arm-to-arm claim here carries a paired count. The repair is not read that way '
+      + 'because it is not a second draw: it is a change of configuration on the same answers, paired '
+      + 'per question over the 965 whose gold runs, 481 right before / 0 right only before / 75 right '
+      + 'only after / 409 neither, discordant 7.77%, one sigma 0.90 points, exact McNemar p < 0.001. '
+      + 'The `beforeOnly` zero is the constraint working and not luck — an answer is replaced only if '
+      + 'it did not run, so the whole gain is the after-only column. The instrument itself is '
       + 'calibrated against the paper: the published zero-shot GPT-3.5 answers score 11.36% (117 of '
       + '1,030) under the same comparison, six of those 117 only after the same prefix normaliser ran '
       + 'on both sides, and 70 of the 117 answered a question whose gold returns no rows (without '
@@ -719,10 +727,14 @@ export const BENCHMARKS: readonly Benchmark[] = [
       + 'the query\'s error). Zero of the findings are repairable, so on this archive the gap is not a '
       + 'validator\'s. What the same replay does show is where the failures are: 254 wrong answers ran '
       + 'and returned different rows, 135 were refused for an aggregate without GROUP BY, 66 put a '
-      + 'subquery inside an expression, 27 ran and returned nothing, 5 were other syntax. Adding the '
-      + 'clause the specification already requires to the 135 makes all of them run and 46 return the '
-      + 'gold\'s rows — +4.45 points for zero tokens, and a floor on what a repair pass attached to the '
-      + 'same failure can reach. '
+      + 'subquery inside an expression, 27 ran and returned nothing, 5 were other syntax — and 201 of '
+      + 'the 487 never ran at all, which is a different population from the ones that answered '
+      + 'wrongly. Adding the clause the specification already requires to the 135 makes all of them '
+      + 'run and 46 return the gold\'s rows, for zero tokens. Sent through the pass that ships, 136 '
+      + 'answers were made runnable that way and 40 more by one call carrying the engine\'s own '
+      + 'sentence, 36 repairs did not run either and kept the original answer: 481 → 556, +75 for 76 '
+      + 'calls and ¥0.11. The 69 unread are not repairable by any of it — they are the graph `wta_1`, '
+      + 'truncated at 2,228,224 bytes inside the published zip. '
   },
 ];
 

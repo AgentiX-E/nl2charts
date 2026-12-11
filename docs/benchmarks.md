@@ -23445,7 +23445,7 @@ because the intervals overlap:
 | field | the field's board | published SOTA | this repository |
 |---|---|---|---|
 | Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **68.06% EX (1,598/2,348, three samples)** — all seven graphs, the leaderboard's own denominator |
-| Text2SPARQL | Spider4SPARQL, test 1,034 | SCHEMAFORGE **64.18 EA** (paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | no arm of ours; the board is read and calibrated — GPT-3.5 zero-shot's published answers score **117/1,030 = 11.36%** here, of which **70 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
+| Text2SPARQL | Spider4SPARQL, test 1,034 | SCHEMAFORGE **64.18 EA** (paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | **53.77% EA (556/1,034), dev** — one call a question plus a repair that may only replace an answer that did not run; the arm alone reads 46.23/46.71. The board itself is calibrated: GPT-3.5 zero-shot's published answers score **117/1,030 = 11.36%** here, of which **70 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
 
 Both leaderboards execute queries against a knowledge graph, and since round 314 the CypherBench
 side of that is no longer a gap in the instrument. The seven released archives total 1.82 GB
@@ -23924,6 +23924,11 @@ statement in a worker thread — the only place a synchronous WASM query can be 
 
 ## The first arm: 46.23% on the board, for ¥1.31 — and what two dispatches of it differ by
 
+This section is the arm **alone**: one call a question, no repair. It is kept as the ablation row, because
+the two dispatches in it are what fixes this board's noise floor. The configuration that ships adds the
+repair measured further down and reads **53.77%**; the leaderboard table below carries both rows, and the
+`armOnly` block of `eval/baseline/spider4sparql-arm.json` carries the numbers on this page.
+
 `sparql-real.yml` with `arm: true` asks this repository's own arm, then scores it. One dispatch,
 1,034 questions, one call each:
 
@@ -23979,7 +23984,8 @@ both.
 | SCHEMAFORGE (arXiv:2508.01815) | 64.18 | test | agentic, schema realisation | unpublished |
 | AutoGen | 54.86 | test | agentic | unpublished |
 | ReAct | 50.27 | test | agentic | unpublished |
-| **this repository, one call (2 dispatches)** | **46.23 – 46.71** | **dev** | deepseek-chat | **¥1.21 – ¥1.31 / 1,034** |
+| **this repository, one call + repair (ships)** | **53.77** | **dev** | deepseek-chat | **¥1.33 / 1,034** |
+| **this repository, one call, arm alone (2 dispatches)** | **46.23 – 46.71** | **dev** | deepseek-chat | **¥1.21 – ¥1.31 / 1,034** |
 | CoT-Planner | 46.38 | test | agentic | unpublished |
 | ValueNet4SPARQL | 42.36 | test | fine-tuned | training cost |
 | vanilla LLM | 38.91 | test | prompt-only | unpublished |
@@ -23987,8 +23993,9 @@ both.
 
 **The split is not the same, and that is the first thing to say.** The published rows are test; the
 only corpus this repository can carry is `nl_sparql_pairs/dev/dev.json`, because the graphs are a
-166-file archive the workflow fetches. So 46.23 is a dev reading and cannot be ranked against a test
-column — it is the level the next dispatch has to move, not a placing.
+166-file archive the workflow fetches. So 53.77 is a dev reading and cannot be ranked against a test
+column, and neither is the 46.23 the arm alone reads: both are levels a later dispatch has to move, not
+placings.
 
 **What the ¥1.31 buys.** A description of each graph read from the graph itself
 (`eval/text2sparql/ontology.ts`), one call, one query, no repair loop. Three facts in that
@@ -24001,17 +24008,18 @@ what is in the archive.
 
 **The arm is not inflated by blank golds the way the reference row was.** 46 of its 478 correct
 answers (51 of 483) answered a question whose gold returns no rows — 9.6% of the row, against 70 of
-117 (60%) for the published answers. So the interesting comparison is the other direction: strip the
-blanks from the numerator and leave the denominator alone, and the arm reads 432 of 1,034 = 41.8%
-while the published answers read 47 of 1,030 = 4.6%.
+117 (60%) for the published answers; with the repair the same bucket is 51 of 556, 9.2%. So the
+interesting comparison is the other direction: strip the blanks from the numerator and leave the
+denominator alone, and the arm reads 432 of 1,034 = 41.8% while the published answers read 47 of
+1,030 = 4.6%.
 
 **Nothing here is a rank, and one number is still missing.** SCHEMAFORGE's 18 points over this row are
 not a deficit this repository has measured: they are a test-split number from a paper, and the two
 mechanisms differ in a way the log can name — SCHEMAFORGE validates a query against a counterfactual
 schema before answering, and this arm has no validator. That is the next arm's hypothesis, and it is
-testable for the price of one dispatch.
-
-testable for the price of one dispatch.
+testable for the price of one dispatch. It was tested, and it failed to move the board: see *A validator
+cannot move this board* below. What did move it was cheaper and is measured in *The repair as
+configured*.
 
 ### What the 487 wrong answers were wrong about
 
@@ -24028,9 +24036,12 @@ nothing but the engine, and it turns "487 wrong" into five mechanisms:
 | ran, returned no rows | 27 | 5.5% | only by executing |
 | other syntax (`DISTINCT`, a truncated expression) | 5 | 1.0% | yes |
 
-**201 of the 487 never ran.** That is not a modelling failure in the usual sense: SPARQL 1.1 says a
-query that aggregates must group by every plain projected variable, and Oxigraph refuses the query
-rather than returning rows. The sentence the engine prints names the clause.
+**201 of the 487 never ran.** (The repair pass, run on its own dispatch, found 212 answers that did not
+run at first attempt — the same population counted on a different sample, and eleven more than this one.
+That gap is not a contradiction: the two dispatches disagree on 41 of 966 questions, so a subpopulation of
+the same size is expected to move by a handful.) That is not a modelling failure in the usual sense:
+SPARQL 1.1 says a query that aggregates must group by every plain projected variable, and Oxigraph
+refuses the query rather than returning rows. The sentence the engine prints names the clause.
 
 ## A validator cannot move this board, and the two graphs that would have tested it cannot be read
 
@@ -24055,7 +24066,8 @@ is involved. The byte count is printed on every dispatch so a size that moves is
 the archive rather than in the reading.
 
 **So the 18 points are not a validator's, at least not on this board.** What was left is the 201 answers
-that never ran — which is a different mechanism with a cheaper implementation.
+that never ran — a different mechanism, and one that turned out to be cheaper: the clause SPARQL already
+requires moves 46 of them before any model is asked, and the pass that ships moves 75.
 
 ## The grouping the specification already requires: 46 questions, for nothing
 
@@ -24078,6 +24090,65 @@ failure can reach, not a ceiling.
 **The patch cannot make an answer worse.** It is applied only to a query the engine has just refused, and
 kept only if the result runs. An answer that ran is never touched, which is what makes the pass's effect
 attributable to the pass.
+
+## The repair as configured: 481 → 556, and 75 pairs to 0
+
+The probe became `--repair` on the arm, dispatched once by `sparql-real.yml` with `armRepair: true`. The
+pass runs before scoring: it normalises the grouping, then sends the answers that still do not run to the
+model once, with the engine's own sentence in the message. It never rewrites an answer that ran.
+
+```
+repair: [wta_1] the graph did not load (… 2228224 chars … Unexpected); its answers are left as they were
+repair: 972 answers executed, 76 did not run, 1 stopped by the budget
+repair: 136 made runnable by the grouping normalisation, 40 by a repair call, 36 kept because the repair did not run either
+repair: 76 calls, 107332 prompt (89720 cached) + 8588 completion
+repair: bill ¥0.11
+tokens: 1182844 prompt (976124 cached) + 95820 completion over 1034 calls
+bill: ¥1.22 for 1034 calls
+this repository (one call per question, deepseek-chat): 556 EA, 53.77% of 1034 (57.62% of the 965 read); 409 wrong, 69 unread
+before the repair: 481 EA, 46.52% of 1034 (49.84% of the 965 read); 484 wrong, 69 unread
+paired: 481 both, 0 only before the repair, 75 only this repository, 409 neither
+paired: discordant 75 of 965 = 7.77%, net +75; one sigma 0.90pp, so a delta below 1.79pp is two draws of one arm
+paired: exact McNemar p = < 0.001 over 75 discordant pairs
+```
+
+The before column is not the 478 in the ablation table, and the difference is not noise: it is the same
+dispatch scored twice, so it is 481 because it is the same answers. The ablation's 478 and 483 are two
+separate samples of the same configuration, 41 pairs apart. **Those are two different measurements and
+must not be subtracted from each other.**
+
+| | before the repair | after |
+|---|---:|---:|
+| correct | 481 (49.84% of 965) | **556 (57.62%)** |
+| both correct | 481 | |
+| right only before | **0** | |
+| right only after | | **75** |
+| both wrong | 409 | |
+| discordant pairs | 75 of 965 = **7.77%** | exact McNemar **p < 0.001** |
+
+**The zero in the before-only column is the constraint, not luck.** An answer is replaced only if it did
+not run, so a correct answer cannot be lost, and the whole net gain has to equal the after-only column:
+556 − 481 = 75. That also means the comparison is one-sided by construction, and it is the only kind of
+paired reading on this board that is: a second dispatch can lose answers, this cannot. The 7.77% discordant
+rate is therefore not the flip rate of the arm (4.24%); it is the share of the board the repair could
+reach, and it happens to be 75 questions for ¥0.11.
+
+| stage | answers | of which return the gold's rows |
+|---|---:|---:|
+| did not run a second time either | 36 | 0 |
+| made runnable by `GROUP BY` (no call) | 136 | 46 |
+| repaired by one call with the engine's sentence | 40 | **29** |
+| **total** | **212** | **75** |
+
+The 29 is by subtraction rather than by a second count — 75 − 46 — and it has to be, because only the
+two stages that produce a running answer can produce a correct one; the 36 kept answers cannot. The
+probe above measured the 46 directly before any of this was wired in.
+
+**36 repairs did not run either, and the original answer was kept** — a pass that could delete a dead
+answer and leave nothing scored would look like a gain on the wrong axis. **69 questions were never
+read by any of it**: they are `wta_1`, whose file is truncated at 2,228,224 bytes inside the published
+zip, and the repair logs that graph as a fact and leaves its answers alone rather than failing the job.
+The first dispatch of this pass did fail the job there, which is why the log line exists at all.
 
 
 ## The third rewrite, and the instrument that measured it for nothing

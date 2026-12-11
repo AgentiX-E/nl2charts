@@ -304,15 +304,21 @@ which nothing downstream depends on: the gold result is used inside the group th
 
 ## What this does not yet do
 
-It does not validate a query before answering. The arm is one call a question, from a description of
-the graph read out of the graph itself, and it scores 46.23–46.71% that way. The system 18 points
-above it on the published table (SCHEMAFORGE, 64.18 on test) differs in a way the mechanism names:
-it checks a candidate query against a *counterfactual* schema before returning it, so a query that
-names a predicate the graph does not hold is caught before it becomes a confident empty answer. That
-validator is the next arm's hypothesis, and it costs one dispatch to test — which is the whole reason
-the baseline arm exists at this resolution rather than at no resolution.
+It does not validate a query before answering. The arm alone is one call a question, from a
+description of the graph read out of the graph itself, and it scores 46.23–46.71% that way; the
+configuration that ships adds a repair that may only replace an answer that did not run, and reads
+**53.77% (556 of 1,034)**. The system 18 points above it on the published table (SCHEMAFORGE, 64.18 on
+test) differs in a way the mechanism names: it checks a candidate query against a *counterfactual*
+schema before returning it, so a query that names a predicate the graph does not hold is caught before
+it becomes a confident empty answer. That validator was built and measured against this archive, and
+it moves nothing: 72 answers name a term their graph does not hold, all 72 on the two graphs whose
+schema cannot be read at all, so none of the findings is repairable. What moved the row was cheaper —
+the `GROUP BY` clause SPARQL 1.1 already requires, applied to answers the engine refused — which is why
+the repair reads the engine's own sentence instead of re-deriving the schema.
 
 The row is registered as `measured` in `eval/benchmarks.ts`, resolving to
 `eval/baseline/spider4sparql-arm.json`, and `test/sparql-baseline.test.ts` recomputes its arithmetic
-(percentages from counts, the pair from the two dispatches, the bill from the tokens) so that a
-baseline cannot drift into being a memory.
+(percentages from counts, both pairs — the arm's two dispatches and the repair's before/after — and
+each half of the bill from the tokens that half reports) so that a baseline cannot drift into being a
+memory. The file's top level is the configuration that ships and `armOnly` is the ablation, in that
+order, because the row a reader compares against a leaderboard should be the one the product runs.

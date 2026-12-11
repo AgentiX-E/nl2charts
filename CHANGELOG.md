@@ -42,6 +42,41 @@ zip**, ending inside `matches#loser_id`, with `world_1.ttl` at 4.7 MB loading fi
 involved. Zero findings are repairable, which is why the 18-point gap to SCHEMAFORGE is not a validator's
 on this archive.
 
+### Measured (round 335) — the repair as configured: 481 → 556 on 75 pairs, for ¥0.11
+
+Dispatched with `armRepair: true`, the same 1,034 answers were scored twice in one run — once as they
+came back and once after the repair — so the two boards are paired per question rather than compared as
+two samples:
+
+```
+repair: 972 answers executed, 76 did not run, 1 stopped by the budget
+repair: 136 made runnable by the grouping normalisation, 40 by a repair call, 36 kept because the repair did not run either
+repair: 76 calls, 107332 prompt (89720 cached) + 8588 completion
+repair: bill ¥0.11
+this repository (one call per question, deepseek-chat): 556 EA, 53.77% of 1034 (57.62% of the 965 read)
+before the repair: 481 EA, 46.52% of 1034 (49.84% of the 965 read)
+paired: 481 both, 0 only before the repair, 75 only this repository, 409 neither
+paired: discordant 75 of 965 = 7.77%, net +75; one sigma 0.90pp, so a delta below 1.79pp is two draws of one arm
+paired: exact McNemar p = < 0.001 over 75 discordant pairs
+```
+
+**The zero is the constraint working.** An answer is replaced only if it did not run, so a correct answer
+cannot be lost and the whole net gain is the after-only column: 556 − 481 = 75. That also makes this the
+one paired reading on the board that is one-sided by construction — a second dispatch can lose answers,
+this cannot. The before column is 481 and not the 478 in the ablation table because it is the same
+dispatch scored twice, while 478 and 483 are two *different* samples 41 pairs apart; subtracting across
+those two would be subtracting a flip rate from a repair.
+
+`wta_1` is logged and skipped rather than thrown: its 69 questions have no engine, so the pass leaves
+their answers exactly as they were. The first dispatch of the pass failed the whole job there, which is
+what `fix(sparql): a graph that will not load is a fact, not a failed job` changed.
+
+`eval/baseline/spider4sparql-arm.json` now opens with the configuration that ships (556 / 53.77% / ¥1.33,
+including the repair's 76 calls) and keeps the arm alone as `armOnly` (478 / 46.23% and the redispatch),
+so the ablation survives the row it explains. `test/sparql-baseline.test.ts` re-derives the repair's four
+buckets from the counts, both halves of the bill from the tokens each half reports, and asserts that
+`beforeOnly` is zero while `correct − 481` equals `afterOnly`.
+
 ### Fixed (round 335) — an empty graph, a misspelt flag, and an answer that could not say what it answered
 
 `checkQuery` flagged every term on a graph that holds nothing, because "absent" and "there is nothing to
