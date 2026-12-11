@@ -121,6 +121,8 @@ export interface Reading {
   readonly graphs: number;
   readonly graphsFound: readonly string[];
   readonly graphsMissing: readonly string[];
+  /** Graphs that are on disk and will not load, with the parser's sentence. */
+  readonly graphsUnreadable: readonly { readonly name: string; readonly why: string }[];
   readonly replay: {
     readonly rows: number;
     readonly empty: number;
@@ -172,6 +174,7 @@ export async function main(argv: readonly string[], log: (line: string) => void)
   const attributed = predictionsByIndex(parsed.reference, wanted, log);
   const failures: { index: number; kg: string; why: string }[] = [];
   const empties: { index: number; kg: string }[] = [];
+  const unreadable: { name: string; why: string }[] = [];
   const scored: Scored[] = [];
   let withRows = 0;
 
@@ -186,7 +189,24 @@ export async function main(argv: readonly string[], log: (line: string) => void)
       }
       continue;
     }
-    const engine = await openKg(file);
+    // A graph that will not load is a fact about the archive, not a reason to abandon the other
+    // nineteen. Its questions are counted unread with the parser's sentence, and the file is named
+    // in `graphsUnreadable` — a board silently read over nineteen graphs is the failure this whole
+    // module is written against.
+    const engine = await openKg(file).catch((error: unknown) => {
+      const why = describe(error);
+      unreadable.push({ name: file.name, why });
+      return undefined;
+    });
+    if (engine === undefined) {
+      for (const pair of group) {
+        failures.push({ index: pair.index, kg: pair.kg, why: unreadable.at(-1)!.why });
+        if (attributed.has(pair.index)) {
+          scored.push({ pair, verdict: { kind: 'unread', why: unreadable.at(-1)!.why } });
+        }
+      }
+      continue;
+    }
     try {
       for (const pair of group) {
         const result = await runStatement(engine, pair.gold);
@@ -211,6 +231,7 @@ export async function main(argv: readonly string[], log: (line: string) => void)
     `gold replay: ${String(withRows)} returned rows, ${String(empties.length)} returned nothing, `
     + `${String(failures.length)} failed to run`,
   );
+  for (const item of unreadable) log(`unreadable: ${item.name} — ${item.why}`);
   for (const failure of failures.slice(0, 10)) {
     log(`  pair ${String(failure.index)} (${failure.kg}): ${failure.why}`);
   }
@@ -221,6 +242,7 @@ export async function main(argv: readonly string[], log: (line: string) => void)
     graphs: inventory.length,
     graphsFound: [...files.keys()].sort(),
     graphsMissing: missing,
+    graphsUnreadable: unreadable,
     replay: {
       rows: withRows,
       empty: empties.length,

@@ -86,6 +86,7 @@ jobs:
           for f in $(find eval/.cache/spider4sparql/kg -type f -name '*.ttl' | sed -n '1,2p'); do
             echo "--- $f ($(stat -c %s "$f") bytes)"
             sed -n '1,6p' "$f"
+            echo "    ... ends with: $(tail -c 120 "$f" | tr '\n' ' ')"
           done
           if [ "$count" -eq 0 ]; then
             echo "::error::the archive unpacked no files"

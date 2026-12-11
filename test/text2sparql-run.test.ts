@@ -191,6 +191,43 @@ describe('main', () => {
     expect(reading.reference.wrong).toBe(2);
   });
 
+  it('keeps reading the other graphs when one of them will not load', async () => {
+    // The published dev archive ships one file that is truncated mid-triple. A board that aborted
+    // would read nothing; a board that skipped it silently would be a number about nineteen graphs
+    // presented as twenty. So the file is named, its questions are counted unread, and the rest is
+    // read.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-broken-graph-'));
+    const corpus = join(dir, 'corpus.json');
+    writeFileSync(corpus, JSON.stringify([
+      { kg_name: 'concert_singer', question: 'Names of all singers.', query: NAMES },
+      { kg_name: 'truncated', question: 'Names of all singers.', query: NAMES },
+    ]));
+    const reference = join(dir, 'predictions.json');
+    writeFileSync(reference, JSON.stringify([
+      { db_id: 'concert_singer', natural_language_question: 'Names of all singers.', predicted_sparql: 'PREFIX : <http://valuenet/ontop/> SELECT ?name WHERE { ?s a :singer ; :singer\\#name ?name }' },
+      { db_id: 'truncated', natural_language_question: 'Names of all singers.', predicted_sparql: 'SELECT ?s WHERE { ?s ?p ?o }' },
+    ]));
+    const out = join(dir, 'reading.json');
+    const lines: string[] = [];
+    await main(
+      ['--kg-dir', kgDirWith({
+        'spider_concert_singer.ttl': TTL,
+        'spider_truncated.ttl': '<http://a> <http://b> "unterminated .\n',
+      }), '--corpus', corpus, '--reference', reference, '--out', out],
+      (line) => lines.push(line),
+    );
+    const text = lines.join('\n');
+    expect(text).toContain('unreadable: truncated — ');
+    expect(text).toContain('gold replay: 1 returned rows, 0 returned nothing, 1 failed to run');
+    const reading = JSON.parse(readFileSync(out, 'utf8')) as {
+      graphsUnreadable: { name: string; why: string }[];
+      reference: { correct: number; wrong: number; unread: number; total: number };
+    };
+    expect(reading.graphsUnreadable).toHaveLength(1);
+    expect(reading.graphsUnreadable[0]?.name).toBe('truncated');
+    expect(reading.reference).toMatchObject({ correct: 1, wrong: 0, unread: 1, total: 2 });
+  });
+
   it('counts a pair whose gold will not parse as unread, not as a wrong answer', async () => {
     // The gold is the harness's own text. A gold query that does not run is a fault here, and
     // reporting it as the system's mistake would be the exact confusion this board exists to avoid.
