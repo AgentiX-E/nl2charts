@@ -2,12 +2,12 @@
   "note": "Per-file eval coverage. Enforced by tools/check-eval-coverage.mjs: a number may rise freely and may only fall with an explicit, reviewed edit. `target` is the standard every file must reach before eval/ joins the main gate.",
   "target": 95,
   "tolerancePp": 0.2,
-  "measuredAt": "2026-12-10",
+  "measuredAt": "2026-12-11",
   "totals": {
-    "lines": 99.63,
-    "statements": 99.63,
+    "lines": 99.64,
+    "statements": 99.64,
     "functions": 100,
-    "branches": 98.48
+    "branches": 98.49
   },
   "files": {
     "eval/ablate.ts": {
@@ -766,6 +766,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/ladder.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/load.ts": {
       "lines": 100,
       "statements": 100,
@@ -836,7 +842,7 @@
       "lines": 99.51,
       "statements": 99.51,
       "functions": 100,
-      "branches": 99.59
+      "branches": 99.6
     },
     "eval/graph/schema.ts": {
       "lines": 100,

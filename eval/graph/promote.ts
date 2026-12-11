@@ -74,11 +74,33 @@ interface Guard {
  */
 export function standardErrorsApart(candidate: number, incumbent: number, total: number): number {
   if (candidate >= incumbent) return 0;
-  const pooled = (candidate + incumbent) / 2;
+  return twoProportionSigma(candidate, incumbent, total);
+}
+
+/**
+ * The distance between two rates on `total` questions, in standard errors, whichever way it points.
+ *
+ * The gate needs the one-sided reading above — a guard is a floor — and the ladder needs the
+ * symmetric one, because a rung that gained two points and a rung that lost two are the same size of
+ * evidence about whether the mechanism did anything. Extract them here rather than twice: two
+ * formulas for one quantity is how the gate and the table come to disagree about a number they both
+ * publish.
+ *
+ * The estimate is pooled, which is the two-proportion standard error under the null that the two
+ * readings are the same rate. It is deliberately not the paired test the EX gain is held to: the
+ * artifact keeps rates, and a paired test needs the per-question vector a pooled reading does not
+ * carry. So this is the conservative interval — an independent-samples one — and every place that
+ * prints it says so.
+ */
+export function twoProportionSigma(first: number, second: number, total: number): number {
+  const distance = Math.abs(first - second);
+  if (distance === 0) return 0;
+  const pooled = (first + second) / 2;
   const variance = (pooled * (1 - pooled) * 2) / total;
-  // Both rates are 0 or both 1 only when they are equal, which the first line has already answered
-  // for, so the denominator here is positive for every comparison this file can receive.
-  return (incumbent - candidate) / Math.sqrt(variance);
+  // A pooled rate of 0 or 1 with a non-zero distance is impossible, but the guard keeps the division
+  // from ever producing `Infinity` in a table a reader is meant to trust.
+  if (variance <= 0) return Number.POSITIVE_INFINITY;
+  return distance / Math.sqrt(variance);
 }
 
 /**
@@ -229,6 +251,76 @@ function pp(value: number): string {
 }
 
 /**
+ * The two columns that can veto a promotion, with the sentence each refusal carries.
+ *
+ * One definition, because two callers ask: the gate that decides an arm and the one that refreshes a
+ * reading of the arm already holding the default. A second spelling of "which columns guard" is how
+ * one of them comes to guard three columns and the other two.
+ */
+function guardsOf(candidate: PooledReading, incumbent: PooledReading): readonly Guard[] {
+  return [
+    {
+      name: 'PSJS',
+      candidate: candidate.psjs,
+      incumbent: incumbent.psjs,
+      why: 'a statement that fetches the wrong subgraph is not an improvement',
+    },
+    {
+      name: 'executable',
+      candidate: candidate.executable,
+      incumbent: incumbent.executable,
+      why: 'a statement that does not run is not an improvement',
+    },
+  ];
+}
+
+/**
+ * Whether a newer reading of the arm that already holds the default replaces the ledger's evidence.
+ *
+ * This is not a promotion and must not be judged as one: the arm is the same, so there is no gain to
+ * require. What it can be is a *regression* — a re-read that loses two standard errors of PSJS or
+ * executable — and then the ledger keeps the reading that earned the default rather than advertising
+ * a decline. Anything else is a refresh: the artifact has a newer measurement of the same arm on the
+ * same denominator, and the ledger's job is to hold the newest one.
+ *
+ * Written because a one-line fix (the dialect quoting repair) changed the third column without
+ * moving EX at all, and the ledger had no way to record that: `--adopt` refused on "the same arm
+ * measured twice", which would have left the shipped evidence permanently one commit behind the code
+ * it describes.
+ */
+export function refreshEvidence(candidate: PooledReading, incumbent: PooledReading): PromotionDecision {
+  if (candidate.arm !== incumbent.arm) {
+    throw new Error(`${candidate.arm} and ${incumbent.arm} are two arms: a refresh is one arm re-read`);
+  }
+  if (candidate.total !== incumbent.total || candidate.samples !== incumbent.samples) {
+    throw new Error(
+      `cannot refresh ${candidate.arm} from ${candidate.total} questions at ${candidate.samples} samples `
+      + `onto ${incumbent.total} at ${incumbent.samples} — a denominator is part of the coordinate`,
+    );
+  }
+  const deltaEx = candidate.ex - incumbent.ex;
+  const headline = `the same arm, re-read: ${percent(candidate.ex)} against ${percent(incumbent.ex)} (${pp(deltaEx)})`;
+  for (const guard of guardsOf(candidate, incumbent)) {
+    const apart = standardErrorsApart(guard.candidate, guard.incumbent, candidate.total);
+    if (apart >= GUARD_SIGMAS) {
+      return {
+        adopt: false,
+        deltaEx,
+        because: `${headline} but its ${guard.name} reads ${guard.candidate.toFixed(4)} against `
+          + `${guard.incumbent.toFixed(4)} (${apart.toFixed(2)} standard errors apart on ${candidate.total} `
+          + `questions): the ledger keeps the reading that earned the default`,
+      };
+    }
+  }
+  return {
+    adopt: true,
+    deltaEx,
+    because: `${headline} with PSJS ${candidate.psjs.toFixed(4)} and executable ${percent(candidate.executable)} `
+      + `— the evidence is refreshed`,
+  };
+}
+
+/**
  * Whether `candidate` has earned the default `incumbent` currently holds.
  *
  * Three conditions, ordered by what they cost to check, each naming the numbers that failed it: a
@@ -264,20 +356,7 @@ export function decidePromotion(candidate: PooledReading, incumbent: PooledReadi
       because: `${headline}, short of ${pp(PROMOTION_MIN_DELTA)}: below that the two arms are one arm`,
     };
   }
-  const guards: readonly Guard[] = [
-    {
-      name: 'PSJS',
-      candidate: candidate.psjs,
-      incumbent: incumbent.psjs,
-      why: 'a statement that fetches the wrong subgraph is not an improvement',
-    },
-    {
-      name: 'executable',
-      candidate: candidate.executable,
-      incumbent: incumbent.executable,
-      why: 'a statement that does not run is not an improvement',
-    },
-  ];
+  const guards = guardsOf(candidate, incumbent);
   for (const guard of guards) {
     const apart = standardErrorsApart(guard.candidate, guard.incumbent, candidate.total);
     if (apart >= GUARD_SIGMAS) {
@@ -404,6 +483,22 @@ function scan(readings: unknown): { readonly pooled: readonly Entry[]; readonly 
 }
 
 /**
+ * The readings the artifact keeps as history, with the name each was filed under.
+ *
+ * `superseded` is an array rather than a map, so an entry only has a key if it was written with one;
+ * a reference from a current reading (`paired.against`) resolves here as well as in `readings`, which
+ * is what lets a re-read point at the reading it replaced without the reference dangling.
+ */
+function historyOf(superseded: unknown): Entry[] {
+  if (!Array.isArray(superseded)) return [];
+  return superseded.flatMap((item, index) => {
+    if (!isRecord(item) || !('psjs' in item)) return [];
+    const key = typeof item['key'] === 'string' ? item['key'] : `superseded[${index}]`;
+    return [{ key, reading: pooledReadingOf(item, `superseded.${key}`) }];
+  });
+}
+
+/**
  * A reading that names one column but enough of the coordinate to be compared.
  *
  * It cannot take the default — the gate is decided on three columns — but saying so is not the same
@@ -483,16 +578,36 @@ export async function main(argv: readonly string[], log: (line: string) => void 
   const root = new URL('../../', import.meta.url).pathname;
   const args = parseArgs(argv, root);
   const ledger = parseLedger(JSON.parse(readFileSync(args.ledger, 'utf8')) as unknown);
-  const artifact = JSON.parse(readFileSync(args.metrics, 'utf8')) as { readings?: unknown };
+  const artifact = JSON.parse(readFileSync(args.metrics, 'utf8')) as { readings?: unknown; superseded?: unknown };
   const { pooled, blocked } = scan(artifact.readings);
+  const history = historyOf(artifact.superseded);
   const atCommit = pooled.filter((entry) => entry.reading.arm === ledger.arm
     && entry.reading.commit === ledger.evidence.commit);
   const current = onDenominator(atCommit, ledger.evidence) ?? atCommit[0];
   if (current === undefined) {
-    log(`no reading of ${ledger.arm} at ${ledger.evidence.commit.slice(0, 8)} in the artifact: the ledger quotes a number no file contains`);
-    return 1;
+    const retired = history.find((entry) => entry.reading.arm === ledger.arm
+      && entry.reading.commit === ledger.evidence.commit);
+    if (retired === undefined) {
+      log(`no reading of ${ledger.arm} at ${ledger.evidence.commit.slice(0, 8)} in the artifact: the ledger quotes a number no file contains`);
+      return 1;
+    }
+    // The number is in a file, and the file has stopped standing behind it: the arm was re-read and
+    // the newer reading replaced this one. `--check` says so, because a default justified by history
+    // is a default nobody re-derived; `--adopt` is the command that fixes it and is allowed through.
+    if (args.mode !== 'adopt') {
+      const newest = pooled.filter((entry) => entry.reading.arm === ledger.arm)
+        .sort((a, b) => b.reading.total - a.reading.total)[0];
+      log(
+        `the ledger quotes a superseded reading of ${ledger.arm} (${retired.key}, ${percent(retired.reading.ex)} at `
+        + `${retired.reading.commit.slice(0, 8)}); the artifact's current reading of that arm is `
+        + `${newest === undefined ? 'missing' : `${percent(newest.reading.ex)} at ${newest.reading.commit.slice(0, 8)}`} `
+        + `— run --adopt ${ledger.arm} to move the evidence with the arm`,
+      );
+      return 1;
+    }
+    if (args.mode === 'adopt') return adoptArm(args, pooled, ledger, log);
   }
-  if (!same(current.reading, ledger.evidence)) {
+  if (current !== undefined && !same(current.reading, ledger.evidence)) {
     // The examples are named separately because a rate that matches on every other coordinate and
     // differs here is the one case where the two numbers are equal and the prompts were not.
     const examples = current.reading.shots === ledger.evidence.shots
@@ -566,18 +681,12 @@ function adoptArm(
   // comparison with the pool. Falling back to the first keeps the refusal in `decidePromotion`,
   // which says the denominators differ instead of pretending one of them is the other.
   const found = onDenominator(candidates, ledger.evidence) ?? (candidates[0] as Entry);
-  // Adopting the arm that already holds the default is not a promotion, but it is not a refusal
-  // either: this command is the only writer of the ledger's comment, and a writer that failed on
-  // "already done" would leave that comment unreachable for every future round. It re-asserts the
-  // two files and says so.
-  const already = target === ledger.arm && same(found.reading, ledger.evidence);
-  const decision = already
-    ? {
-      adopt: true as const,
-      deltaEx: 0,
-      because: `${target} is already the default and the artifact still reads ${percent(found.reading.ex)} `
-        + 'on the same questions — the ledger and the recipe are re-asserted',
-    }
+  // Adopting the arm that already holds the default is not a promotion, so it is judged by the
+  // refresh rule rather than by the promotion one: same arm, same denominator, no gain to require —
+  // but a two-standard-error decline on a guard is refused, and the ledger then keeps the reading
+  // that earned the default.
+  const decision = target === ledger.arm
+    ? refreshEvidence(found.reading, ledger.evidence)
     : decidePromotion(found.reading, ledger.evidence);
   if (!decision.adopt) {
     log(`${target} cannot take the default: ${decision.because}`);

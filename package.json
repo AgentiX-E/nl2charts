@@ -43,6 +43,7 @@
     "bench:graph:live": "tsx eval/graph/run.ts --arm rules-llm --live",
     "bench:graph:board": "tsx eval/graph/board.ts",
     "bench:graph:residual": "tsx eval/graph/residual.ts",
+    "bench:graph:ladder": "tsx eval/graph/ladder.ts",
     "bench:present": "tsx eval/present/run.ts",
     "bench:present:axes": "tsx eval/present/axes.ts",
     "bench:present:channels": "tsx eval/present/channels.ts",

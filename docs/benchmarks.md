@@ -25119,6 +25119,8 @@ released graphs (`48663745433`, three samples, 5,000 values, 2,348 questions):
 | billed | — | **¥8.03** (75.1% of prompts cached) | |
 
 Paired per question against the shipped pool: **68 won, 29 lost**, exact McNemar **p = 9.3 × 10⁻⁵**.
+(Round 330 re-read the same arm after the quoting repair and paired it again: 60 won, 21 lost,
+p = 1.7 × 10⁻⁵ — same +39 net, a different flip set. See the round-330 section below.)
 Every graph moved up (movie +16, politics +16, geography +10, fictional_character +9, company +9,
 flight_accident +6, nba +2 net), which is what a mechanism that only fires on an empty result should
 look like: it cannot take a correct answer away, only give a wrong one a second chance.
@@ -25189,3 +25191,59 @@ literal in the dialect's own escape before the arrow repair, the trim and the va
 `literalValue` decodes both spellings to one value. Four of the eight are repaired (the doubled ones);
 the four that put an unescaped quote mid-literal cannot be read as one value by any scanner, and are
 recorded as the remaining gap rather than papered over.
+
+### The quoting repair moves one column, and the pool's churn is finally measured (round 330)
+
+Round 329's fix was measured the way a fix has to be: the same arm, the same 2,348 questions, one
+dispatch at the commit that carries the repair (`6863161e`, run `48704588163`), paired question by
+question against the same arm before it.
+
+| | before the repair (`pooled-retry`) | with it (`pooled-quoting-330`) |
+|---|---:|---:|
+| EX | 1,899 / 2,348 = 80.88% | **1,899 / 2,348 = 80.88%** |
+| PSJS | 0.8807 | **0.8816** |
+| executable | 99.15% (19 rejected) | **99.40% (12 rejected)** |
+| list price / question | ¥0.0075 | ¥0.0075 (¥0.0033 billed, 76.8% cached) |
+| paired against the other | — | **38 won, 38 lost, exact McNemar p = 1.00** |
+
+Two things are worth separating in that table, because they are the same table.
+
+**The third column moved and the first did not.** Seven more statements run, and every one of them
+was on a question EX already counted wrong — which is what round 329 predicted from the other
+direction (17 of 19 non-executing statements sat on questions the scorer already counts wrong). Three
+of the healed statements are visibly the fix rather than an inference: `rewrites: ["quoting"]` is on
+the case, `'King''s Landing'` in and `'King\'s Landing'` out. The four statements round 329 recorded
+as the remaining gap are still there; no scanner can end `'King's Landing'`.
+
+**The other 73 flips are the pool's run-to-run churn, and this pair is the first measurement of it.**
+38 questions went right-to-wrong and 38 went wrong-to-right, across all seven graphs, and none of them
+carries a rewrite: the prompts differ only because the masking of the retrieved examples runs through
+the same literal scanner the repair changed, and a prompt that differs anywhere produces different
+tokens. **1.6% of the pool flips in each direction between two runs of one arm at temperature 0.** That
+number has been assumed to be small for twenty rounds; it is now measured, and it is the floor under
+every comparison in this file that does not have a paired count.
+
+**The step it prices, and the count that belongs to the artifact.** Against the rung below it
+(`pooled-resolve`) this artifact reads **60 won, 21 lost, p = 1.7 × 10⁻⁵**; the arm read 68/29 at
+`33b5af3`. Both are +39 net, and the eight flips in each direction are the repair: a paired count
+belongs to the artifact it was taken over, not to the arm. That is why the ledger entry now carries
+two counts — the step above (`60/21`) and the re-read against itself (`38/38`) — and why the ladder
+prints one in the step column and the other as a `re-read:` line.
+
+Pairing this artifact straight against `pooled-mask-326`, two rungs down, reads **106 won, 21 lost,
+p = 7.5 × 10⁻¹⁵**, and the two steps between them are 67/21 and 60/21: `46 + 39 = 85 = 106 − 21`, to
+the question. The counts decompose along the ladder rather than being three separate anecdotes.
+
+The gate's reaction is the part that had to change. The ledger's evidence for the shipped arm named a
+commit that the new reading supersedes, and `--adopt` refused on "the same arm measured twice" — a
+rule written for promotions, applied to a re-reading. It now has a second rule:
+
+- **a re-reading is judged by the guards, not by the gain.** Same arm, same denominator, so there is
+  no gain to require; a decline of two standard errors on PSJS or executable is refused and the ledger
+  keeps the reading that earned the default.
+- **a superseded entry keeps its name.** `pooled-retry` moved to `superseded` with `key` and `why`,
+  which is what lets the new reading's `paired.against` still resolve — and `--check` now says "the
+  ledger quotes a superseded reading" instead of the less useful "no reading at that commit".
+
+The evidence therefore moved with the code, by one command, and the reading it replaced is still in
+the file.

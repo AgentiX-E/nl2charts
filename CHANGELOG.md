@@ -6,6 +6,62 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 330) — the ladder: what each mechanism is worth, computed instead of argued
+
+The white paper has promised a price per stage for six rounds, and the material for it has been in
+`eval/graph/real-metrics.json` the whole time: five of the six rungs were measured as they landed. What
+was missing was the arithmetic, and doing it in prose is how a 0.30pp sampling difference came to be
+argued as an effect in public.
+
+`eval/graph/ladder.ts` (`pnpm bench:graph:ladder`) reads the ledger and prints the ladder. Two properties
+make it a reading rather than a table:
+
+- **a step is computed from the switch table, not from the rung's name.** `recipeOf` already answers
+  "which switches does this arm resolve to", and the tool diffs it — so `llm` → `llm-link` prints
+  `repair, trimIdentifiers, linkValues`, which is the true size of the step and the reason no pool reading
+  can price the store vocabulary on its own;
+- **the step is stated in points and in noise, and the denominator is part of the coordinate.** Two rungs
+  over different question counts, sample counts, example counts or models are refused rather than
+  subtracted, and a rung with no pooled reading is printed as `no reading` instead of being skipped — a
+  hole that vanished would price a two-switch step as one.
+
+The noise column is an **unpaired** bound and is labelled as one: the artifact keeps rates, not
+per-question vectors. The readings are paired, and at this denominator the two answers differ by a factor
+of three — the empty-result turn is 1.42σ unpaired and p = 1.7 × 10⁻⁵ paired on the artifact that carries
+the quoting repair (9.3 × 10⁻⁵ on the one before it). So a reading that was published with a paired test
+now carries it as a field — `paired: { against, won, lost }`, or a list of them when the reading answered
+more than one question — and the table prints the exact McNemar p beside the σ. The count that names the
+rung above goes in the step column; the others print underneath as `re-read:` lines, with the arm
+resolved through `superseded` so that "the same arm measured twice" is a fact rather than a guess.
+
+`merge.ts --against <dir> --against-name <entry> --paired-out <file>` produces that field from two
+directories of shard artifacts, refusing three ways the count would be about something else: a question on
+one side and not the other, a question scored twice, and a pair read at different pass counts. The workflow
+exposes it as `againstRun` / `againstName`, so a dispatch that follows another is paired without anyone
+downloading two zips.
+
+### Measured (round 330) — the quoting repair moves the third column and the flip set, not the score
+
+The dialect repair from round 329 was re-read over the whole pool (run `48704588163`, commit `6863161e`,
+seven graphs, 2,348 questions, three passes): **1,899/2,348 = 80.88% EX** — the same questions the arm
+scored before the repair — with executable **99.15% → 99.40%** and PSJS **0.8807 → 0.8816**, for ¥17.53
+list (¥7.81 billed, 76.8% of the prompt column served from the provider cache). Three of the
+doubled-quote statements heal, and the case carries `rewrites: ['quoting']`, which is the fix observed
+rather than argued.
+
+The paired counts are the reading. Against the artifact it replaced (`pooled-retry`, run `48663745433`):
+**38 won, 38 lost, p = 1.00** — the pool's run-to-run churn, measured for the first time at **1.6% in each
+direction**, which is the floor under every unpaired comparison in this ledger. Against the rung below
+(`pooled-resolve`): **60 won, 21 lost, p = 1.7 × 10⁻⁵**. The 68/29 published for the same arm at `33b5af3`
+is not a contradiction — it is the same +39 net over a different flip set, and a paired count belongs to
+the artifact it was taken over rather than to the arm.
+
+Pairing this artifact straight against `pooled-mask-326`, two rungs down, reads **106 won, 21 lost,
+p = 7.5 × 10⁻¹⁵** — and the two steps between them are 67/21 and 60/21, so
+`(67 − 21) + (60 − 21) = 46 + 39 = 85 = 106 − 21` to the question. The counts decompose along the ladder
+because every one of them is the same corpus, pass count and model; a step that did not add would be a
+comparison about something else.
+
 ### Changed (round 329) — the gate answers at the resolution of its denominator, and the turn takes the default
 
 Round 328 ended with a refusal that was really a question: is 0.30pp of executable worth 1.66pp of EX?
@@ -36,7 +92,7 @@ and the recipe instead of refusing on "the same arm measured twice". A writer th
 done" would leave the file's comment unreachable, and the comment is a constant that only that command
 can move.
 
-### Fixed (round 329) — five refused statements were the model's SQL quoting, not the model's inability
+### Fixed (round 329) — eight refused statements were the model's SQL quoting, not the model's inability
 
 Auditing the nineteen non-executing statements — the number that decided the refusal above — turned up a
 defect of ours. Eight of the eighteen that carry an error record are quoting:

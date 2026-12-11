@@ -20,6 +20,9 @@ import {
   pooledReadingOf,
   readingOf,
   recipeOf,
+  refreshEvidence,
+  standardErrorsApart,
+  twoProportionSigma,
   withRecipe,
 } from '../eval/graph/promote.js';
 import { REAL_ARMS } from '../eval/graph/real.js';
@@ -62,7 +65,7 @@ function scratch(): string {
  */
 const SHIPPED_RECIPE_SOURCE = readFileSync(new URL('../packages/ai/src/graph-recipe.ts', import.meta.url), 'utf8');
 
-function fixture(readings: Record<string, unknown>): {
+function fixture(readings: Record<string, unknown>, superseded?: readonly unknown[]): {
   readonly metrics: string;
   readonly ledger: string;
   readonly recipe: string;
@@ -71,7 +74,7 @@ function fixture(readings: Record<string, unknown>): {
   const metrics = join(dir, 'metrics.json');
   const ledger = join(dir, 'ledger.json');
   const recipe = join(dir, 'graph-recipe.ts');
-  writeFileSync(metrics, JSON.stringify({ readings }));
+  writeFileSync(metrics, JSON.stringify({ readings, ...(superseded === undefined ? {} : { superseded }) }));
   writeFileSync(ledger, JSON.stringify({ arm: 'llm-link', evidence: pooledReadingOf(pooled(), 'x') }));
   writeFileSync(recipe, SHIPPED_RECIPE_SOURCE);
   return { metrics, ledger, recipe };
@@ -235,6 +238,74 @@ describe('decidePromotion — what earns the default', () => {
  * regression. Every number below is the real one, so the rule is tested against the reading that
  * produced it rather than against a convenient one.
  */
+describe('twoProportionSigma — one formula, two readings of it', () => {
+  it('is zero for two rates that are the same rate', () => {
+    expect(twoProportionSigma(0.8, 0.8, 2348)).toBe(0);
+    expect(standardErrorsApart(0.8, 0.8, 2348)).toBe(0);
+    expect(standardErrorsApart(0.81, 0.8, 2348)).toBe(0);
+  });
+
+  it('is symmetric, which the guard is not', () => {
+    // The guard is a floor: a candidate above the incumbent needs no test, so it answers zero. The
+    // ladder needs the distance, because "the mechanism gained a point" and "it lost one" are the
+    // same size of evidence about whether it did anything.
+    expect(standardErrorsApart(0.8088, 0.7922, 2348)).toBe(0);
+    expect(twoProportionSigma(0.8088, 0.7922, 2348)).toBeCloseTo(twoProportionSigma(0.7922, 0.8088, 2348), 12);
+    expect(twoProportionSigma(0.8088, 0.7922, 2348)).toBeCloseTo(1.42, 2);
+  });
+
+  it('answers rather than dividing by zero when handed a rate outside the interval', () => {
+    // Not a rate the artifact can produce — but a table that printed `NaN` for one bad row would be
+    // blamed on the reading rather than on the row, so the degenerate case gets a value.
+    expect(twoProportionSigma(1.2, 1.4, 100)).toBe(Number.POSITIVE_INFINITY);
+  });
+});
+
+describe('refreshEvidence — the same arm, re-read', () => {
+  const at = (executable: number, psjs = 0.8807): ReturnType<typeof pooledReadingOf> => pooledReadingOf(
+    pooled({
+      arm: 'llm-link-exemplar-mask-resolve-retry',
+      ex: 0.8088,
+      psjs: { rate: psjs, total: 2348 },
+      executable: { rate: executable, total: 2348 },
+    }),
+    'the re-reading',
+  );
+
+  it('refreshes the evidence when the columns did not fall', () => {
+    // Round 330: a quoting repair moved executable from 99.15% to 99.40% and left EX at 80.88% —
+    // no gain to require, and the ledger has to be able to say so or its evidence is stuck one
+    // commit behind the code it describes.
+    const decision = refreshEvidence(at(0.994, 0.8816), at(0.9915));
+    expect(decision.adopt).toBe(true);
+    expect(decision.deltaEx).toBeCloseTo(0, 10);
+    expect(decision.because).toContain('the evidence is refreshed');
+  });
+
+  it('refuses a re-reading that loses two standard errors of a guard', () => {
+    const decision = refreshEvidence(at(0.97), at(0.9945));
+    expect(decision.adopt).toBe(false);
+    expect(decision.because).toContain('executable');
+    expect(decision.because).toContain('keeps the reading that earned the default');
+  });
+
+  it('does not require a gain, which is the whole difference from a promotion', () => {
+    // A refresh that also gained is fine, but a refresh that did not gain is not a refusal: this is
+    // one arm, and "the same arm measured twice" is a true statement about a promotion, not about a
+    // second measurement of the arm that already shipped.
+    expect(refreshEvidence(at(0.995, 0.89), at(0.9945)).adopt).toBe(true);
+  });
+
+  it('refuses two arms, and two denominators', () => {
+    expect(() => refreshEvidence(pooledReadingOf(pooled({ arm: 'llm-list' }), 'other'), at(0.99)))
+      .toThrow(/one arm re-read/);
+    // The narrowed reading is built by spreading a valid one rather than by asking `pooledReadingOf`
+    // for 270 questions: that constructor refuses a rate that is not its own count over its own
+    // total, so the refusal being tested here would never be reached.
+    expect(() => refreshEvidence({ ...at(0.99), total: 270 }, at(0.99))).toThrow(/denominator/);
+  });
+});
+
 describe('decidePromotion — a guard answers at the resolution of its denominator', () => {
   const shipped = pooledReadingOf(
     pooled({
@@ -304,6 +375,78 @@ describe('decidePromotion — a guard answers at the resolution of its denominat
     const decision = decidePromotion(turn({ executable: { rate: 0.996, total: 2348 } }), shipped);
     expect(decision.adopt).toBe(true);
     expect(decision.because).not.toContain('standard errors');
+  });
+});
+
+describe('a ledger whose evidence has been superseded', () => {
+  // The arm was re-read and the newer reading replaced the one in the ledger. That is not a number no
+  // file contains — it is a number the file has stopped standing behind — and the two need different
+  // sentences, because only one of them can be fixed by re-adopting.
+  const RETIRED = `${'bbbb2222'.repeat(5)}`;
+  const CURRENT = `${'cccc3333'.repeat(5)}`;
+  const retired = pooled({ arm: 'llm-link-exemplar-mask-resolve-retry', ex: 0.8088, commit: RETIRED });
+  const current = pooled({
+    arm: 'llm-link-exemplar-mask-resolve-retry',
+    ex: 0.8088,
+    commit: CURRENT,
+    psjs: { rate: 0.8816, total: 2348 },
+    executable: { rate: 0.994, total: 2348 },
+  });
+
+  it('says so, and names the reading that replaced it', async () => {
+    const { metrics, ledger } = fixture(
+      { 'pooled-quoting': current },
+      [{ key: 'pooled-retry', ...retired, why: 're-read at the commit that carries the quoting repair' }],
+    );
+    writeFileSync(ledger, JSON.stringify({ arm: 'llm-link-exemplar-mask-resolve-retry', evidence: pooledReadingOf(retired, 'x') }));
+    const lines: string[] = [];
+    expect(await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line))).toBe(1);
+    const said = lines.join('\n');
+    expect(said).toContain('superseded reading');
+    expect(said).toContain('pooled-retry');
+    expect(said).toContain('cccc3333');
+    expect(said).toContain('--adopt');
+  });
+
+  it('says the arm is missing when the artifact does not read it at all', async () => {
+    // A superseded entry can outlive the arm it belongs to: the arm was renamed, or its last reading
+    // was retired with the branch that carried it. The sentence still has to name what the artifact
+    // holds — and "missing" is the honest answer, not a rate borrowed from another arm.
+    const { metrics, ledger } = fixture(
+      { 'pooled-link': pooled({ arm: 'llm-link', ex: 0.6797 }) },
+      [{ key: 'pooled-retry', ...retired, why: 're-read at the commit that carries the quoting repair' }],
+    );
+    writeFileSync(
+      ledger,
+      JSON.stringify({ arm: 'llm-link-exemplar-mask-resolve-retry', evidence: pooledReadingOf(retired, 'x') }),
+    );
+    const lines: string[] = [];
+    expect(await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line))).toBe(1);
+    expect(lines.join('\n')).toContain('the artifact\'s current reading of that arm is missing');
+  });
+
+  it('lets --adopt move the evidence with the arm, which is the only way out of that state', async () => {
+    const { metrics, ledger, recipe } = fixture(
+      { 'pooled-quoting': current },
+      [{ key: 'pooled-retry', ...retired, why: 're-read at the commit that carries the quoting repair' }],
+    );
+    writeFileSync(ledger, JSON.stringify({ arm: 'llm-link-exemplar-mask-resolve-retry', evidence: pooledReadingOf(retired, 'x') }));
+    const lines: string[] = [];
+    expect(await main(
+      ['--adopt', 'llm-link-exemplar-mask-resolve-retry', '--metrics', metrics, '--ledger', ledger, '--recipe', recipe],
+      (line) => lines.push(line),
+    )).toBe(0);
+    const written = JSON.parse(readFileSync(ledger, 'utf8')) as { evidence: { commit: string } };
+    expect(written.evidence.commit).toBe(CURRENT);
+    expect(lines.join('\n')).toContain('the evidence is refreshed');
+  });
+
+  it('still refuses a number no file contains at all', async () => {
+    const { metrics, ledger } = fixture({ 'pooled-quoting': current });
+    writeFileSync(ledger, JSON.stringify({ arm: 'llm-link-exemplar-mask-resolve-retry', evidence: pooledReadingOf(retired, 'x') }));
+    const lines: string[] = [];
+    expect(await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line))).toBe(1);
+    expect(lines.join('\n')).toContain('no file contains');
   });
 });
 
@@ -534,7 +677,7 @@ describe('the gate — check and adopt', () => {
     writeFileSync(ledger, JSON.stringify({ ...written, $comment: 'a sentence nobody re-derived' }));
     expect(await run()).toBe(0);
     expect((JSON.parse(readFileSync(ledger, 'utf8')) as { $comment: string }).$comment).toBe(LEDGER_COMMENT);
-    expect(lines.join('\n')).toContain('is already the default');
+    expect(lines.join('\n')).toContain('the evidence is refreshed');
   });
 
   it('refuses a recipe file it cannot find the literal in, rather than appending a second one', async () => {

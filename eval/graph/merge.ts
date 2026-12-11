@@ -21,7 +21,8 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseCypherBench } from './cypherbench.js';
 import { REAL_GRAPHS } from './real.js';
-import { mergeExecutable, mergePsjs, mergeShards, requireAligned, ShardError } from './shard.js';
+import { mergeExecutable, mergePsjs, mergeShards, pairReadings, requireAligned, ShardError } from './shard.js';
+import { mcnemarExact } from '@agentix-e/nl2charts-devkit';
 import type { ColumnShard, PooledColumn, PsjsShardReading, ShardReading } from './shard.js';
 import { EXECUTABLE_OUTCOMES } from './executable.js';
 import type { ExecutableSample } from './executable.js';
@@ -38,6 +39,17 @@ export interface MergeArgs {
   /** The directory of per-graph executable readings, when the dispatch produced them. */
   readonly executable?: string;
   readonly executableOut?: string;
+  /**
+   * A second directory of shard artifacts to pair this dispatch against, question by question.
+   *
+   * The count of flips is what a promotion is decided on, and it used to be computed by hand from two
+   * directories of artifacts — which is the same failure `promote.ts` closed for the default arm: a
+   * number in a document that no command in the repository can reproduce.
+   */
+  readonly against?: string;
+  /** The ledger entry the paired count will be filed under. Required when writing it. */
+  readonly againstName?: string;
+  readonly pairedOut?: string;
   readonly graphs: readonly string[];
 }
 
@@ -59,6 +71,9 @@ export function parseMergeArgs(argv: readonly string[]): MergeArgs {
     ...(value('--psjs-out') === undefined ? {} : { psjsOut: value('--psjs-out') as string }),
     ...(value('--executable') === undefined ? {} : { executable: value('--executable') as string }),
     ...(value('--executable-out') === undefined ? {} : { executableOut: value('--executable-out') as string }),
+    ...(value('--against') === undefined ? {} : { against: value('--against') as string }),
+    ...(value('--against-name') === undefined ? {} : { againstName: value('--against-name') as string }),
+    ...(value('--paired-out') === undefined ? {} : { pairedOut: value('--paired-out') as string }),
   };
 }
 
@@ -97,6 +112,34 @@ export function main(argv: readonly string[], deps: MergeDeps = {}): number {
     const value = poolColumn(column.dir, column.metric, args.graphs, qids, log);
     requireAligned(pooled, value);
     if (column.out !== undefined) writeFileSync(column.out, `${JSON.stringify(value, null, 2)}\n`);
+  }
+
+  // The paired count, when a second dispatch is named. It is printed as the sentence a document
+  // quotes and written as the fields `eval/graph/ladder.ts` reads, because those are the same fact
+  // and the two used to be joined by a human copying one into the other.
+  if (args.against !== undefined) {
+    if (!existsSync(args.against)) {
+      throw new ShardError('no-shards', `no shards at ${args.against}: a pair needs both sides`);
+    }
+    const other = readdirSync(args.against)
+      .filter((name) => name.endsWith('.json'))
+      .map((name) => JSON.parse(readFileSync(join(args.against as string, name), 'utf8')) as ShardReading);
+    const paired = pairReadings(readings, other);
+    const p = mcnemarExact(paired.won, paired.lost);
+    log(
+      `paired             ${paired.won} won, ${paired.lost} lost of ${paired.total} questions `
+      + `against ${args.againstName ?? args.against}, exact McNemar p = ${p.toExponential(1)}`,
+    );
+    if (args.pairedOut !== undefined) {
+      if (args.againstName === undefined) {
+        throw new ShardError(
+          'pair-denominator',
+          '--paired-out needs --against-name: the ledger files a paired count under an entry name, '
+          + 'and a count filed under a directory path is one no reader can look up',
+        );
+      }
+      writeFileSync(args.pairedOut, `${JSON.stringify({ against: args.againstName, won: paired.won, lost: paired.lost, p }, null, 2)}\n`);
+    }
   }
   return 0;
 }

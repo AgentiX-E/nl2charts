@@ -277,7 +277,8 @@ Every push runs the same gates locally and in CI:
 - [The opt-in APEX budget hint](docs/guide/63-apex-budget-hint.md) — why a weak model never converges without a visible step budget, and the evidence-gated A/B that decides whether the hint becomes the default
 - [The word a column adds to a name](docs/guide/64-column-convention-fit.md) — the third value rewrite: a literal the store holds nowhere, fitted to the only value its column holds one content word away, with the two statement shapes where a miss stops meaning "no rows"
 - [Shipping the combination the benchmark measured](docs/guide/66-shipping-the-measured-combination.md) — `GRAPH_RECIPE` as the arm in data, the parity test that makes a promotion one edit, the standard-error rule that stopped a gate refusing noise, and the eight-token probe that asks the endpoint before a graph is loaded
-- [What a refused statement taught](docs/guide/67-what-a-refused-statement-taught.md) — six of nineteen "unexecutable" statements were SQL quoting in a Cypher dialect; the scanner that reads a doubled quote, the repair that respells it, and the two spellings it deliberately refuses to guess at
+- [What a refused statement taught](docs/guide/67-what-a-refused-statement-taught.md) — eight of eighteen "unexecutable" statements were SQL quoting in a Cypher dialect; the scanner that reads a doubled quote, the repair that respells it, and the two spellings it deliberately refuses to guess at
+- [What each mechanism is worth](docs/guide/68-what-each-mechanism-is-worth.md) — `bench:graph:ladder`: the pool readings as a ladder of code states, the step computed from the switch table rather than from the arm's name, and why an unpaired bound sits beside a paired exact test
 
 ## License
 

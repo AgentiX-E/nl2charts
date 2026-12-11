@@ -1,0 +1,169 @@
+# What each mechanism is worth
+
+This repository publishes one number and then asks a reader to trust eleven decisions that produced
+it. This guide is about the second thing: a command that takes the pool readings the benchmark has
+already paid for and prints what each mechanism added, with the size of the step and the size of the
+noise it has to clear.
+
+```
+pnpm bench:graph:ladder
+```
+
+No model is called and nothing is re-run. It reads `eval/graph/real-metrics.json` — the ledger of
+paid readings — and refuses to print a table its input cannot support.
+
+## A rung is a code state, not a headline
+
+The ladder is six arms in the order the code grew:
+
+| rung | what the name claims |
+|---|---|
+| `llm` | no rewrite at all |
+| `llm-link` | arrow repair, identifier trim, the store's own vocabulary |
+| `llm-link-exemplar` | three worked examples, unmasked |
+| `llm-link-exemplar-mask` | those examples renamed so they can cross a schema |
+| `llm-link-exemplar-mask-resolve` | literals fitted to the column's convention |
+| `llm-link-exemplar-mask-resolve-retry` | a second turn after an empty answer |
+
+The order is by construction, not by score. A rung that read *lower* than the one below it stays
+where it is and the table prints the decline with its sign: a mechanism that costs accuracy is a
+finding, and a table sorted by EX would hide the only row worth arguing about.
+
+## The step is computed from the switches, not from the name
+
+Each arm resolves to ten switches (`armOptionsOf`), and the tool diffs the switch tables of two
+consecutive rungs. So a step that changes three things prints three things:
+
+```
+llm → llm-link   repair, trimIdentifiers, linkValues
+```
+
+That is not a name being modest — it is the true size of the step, and it is the reason no pool
+reading can attribute the vocabulary's contribution on its own: `llm-repair` and `llm-trim` exist as
+arms and have never been read over the pool. A table that printed "link" there would be attributing
+three mechanisms to the one named in the arm.
+
+The four rungs above it change one switch each — `shots`, `maskedExamples`, `resolveValues`,
+`emptyRetry` — which is what makes their deltas readable as the mechanism's own.
+
+## What the table refuses
+
+- **Two denominators.** A rung read over 2,348 questions and one read over 390 are two pieces of
+  evidence about two pools; subtracting them is how a shard reading becomes a pool claim.
+- **Two sample counts.** A one-pass run beside a three-pass one is a different reading of the same
+  arm, not a rung of the same ladder.
+- **Two example counts, or two models.** The model is the largest single term in this benchmark, so
+  it cannot be the thing that varies inside one table.
+- **Two readings at the widest denominator that disagree.** The pool is one number; when two entries
+  claim it with different rates, the tool refuses rather than picking one by file order.
+- **A hole.** A rung with no pooled reading is printed as `no reading`, and the step above it is
+  priced against the last rung that *was* read, with the switches it spans printed on both rows.
+  Skipping the hole would price a two-switch step as a one-switch step.
+
+## Points and noise are two different columns, and one of them is a bound
+
+`σ` is the two-proportion standard error with the pooled estimate, computed from the rates the
+artifact carries. It is an **unpaired** bound, and it is labelled that way wherever it is printed,
+because the artifact keeps rates and not per-question vectors.
+
+The readings are in fact paired: both runs answered the same questions. That matters enormously at
+this denominator. The last step of the ladder — the empty-result turn — is **+1.66pp on 2,348
+questions**, which is:
+
+| reading | value |
+|---|---:|
+| as two independent samples | 1.42σ |
+| as a paired count (60 won, 21 lost, against the rung below) | p = 1.7 × 10⁻⁵ |
+
+Both are true and they answer different questions. The unpaired column answers "would another sample
+of questions separate these two rates"; the paired count answers "did the change flip questions in
+one direction", which is the question a promotion gate has to ask. So a reading that records its
+paired count carries it as a field — and a reading that answered two questions at once carries both:
+
+```json
+"paired": [
+  { "against": "pooled-resolve", "won": 60, "lost": 21 },
+  { "against": "pooled-retry",   "won": 38, "lost": 38 }
+]
+```
+
+— and the table prints the exact McNemar p beside the unpaired σ. The count names the entry it was
+taken against rather than relying on position, because a count interpreted by where a rung sits
+becomes a wrong comparison the moment the ladder changes. `test/graph-real-metrics.test.ts` requires
+that every reference resolves — through `readings` or through `superseded` — that the list holds no
+duplicate entry, and that the sentence in the reading's note agrees with each count.
+
+## The count is a command, not a division done by hand
+
+`eval/graph/merge.ts --against <dir> --against-name <entry>` pairs this dispatch's shard artifacts
+against another run's, question by question, and prints:
+
+```
+paired             60 won, 21 lost of 2348 questions against pooled-resolve, exact McNemar p = 1.7e-5
+```
+
+`--paired-out` writes the same numbers as JSON, which is what goes into the ledger. The three
+refusals are the ones that would make the count about something else: a question on one side and not
+the other (two samples, not one), a question scored twice on either side (one question counted as two
+flips), and a pair read at different pass counts (a test of the schedule).
+
+The workflow exposes it as two dispatch inputs, `againstRun` and `againstName`, so a reading that
+follows another can be paired without anyone downloading two zips.
+
+## A count belongs to the artifact it was taken over, not to the arm
+
+Round 330 produced the clearest case in the ledger. The quoting repair landed on top of the
+empty-result turn, and the arm was re-read: the same 1,899 of 2,348 questions, the same +39 net over
+`resolve`, and **different flips**. Against `resolve` the artifact that carries the repair reads
+**60 won, 21 lost**; the artifact before it read **68 won, 29 lost**. Both are +39. The eight
+questions that moved in each direction are the repair.
+
+So the entry names two counts, and the ladder prints both:
+
+```
+| llm-link-exemplar-mask-resolve | resolveValues | 79.22% | … | +1.96pp | 1.63 | 67/21, p = 9.2e-7 |
+| …-resolve-retry               | emptyRetry    | 80.88% | … | +1.66pp | 1.42 | 60/21, p = 1.7e-5 |
+
+re-read: pooled-quoting-330 against pooled-retry — 38 won, 38 lost, exact McNemar p = 1.0e+0
+(the same arm, so this is a re-reading rather than a step)
+```
+
+The step column gets the count that names the rung above. The other one is printed underneath and
+labelled for what it is — the arm measured against itself, which is the only number that says the
+repair moved the third column and nothing else. To know which of the two it is, the table resolves the
+arm of the entry a count names **through `superseded`**: a re-read always points at the reading it
+replaced, and that entry is by definition no longer on the ladder. A key that resolves to nothing is
+printed as "not the rung above" rather than being called a re-read, because guessing would credit the
+rung with a comparison nobody made.
+
+## The counts add along the ladder
+
+That property is testable, and it is what makes the numbers a decomposition rather than three
+anecdotes. Pairing this artifact directly against `pooled-mask-326` — two rungs down, skipping
+`resolve` — reads **106 won, 21 lost**, p = 7.5 × 10⁻¹⁵. The two steps between them read 67/21 and
+60/21:
+
+```
+(67 − 21) + (60 − 21) = 46 + 39 = 85 = 106 − 21
+```
+
+to the question. A ladder whose steps did not add would be three independent comparisons that happen
+to sit in a column; these add because every one of them is the same corpus, the same pass count and
+the same model. The check is a command, not an assertion in this file:
+
+```
+npx tsx eval/graph/merge.ts --shards <this run> --corpus /tmp/cb/test.json \
+  --against <the mask shards> --against-name pooled-mask-326
+```
+
+## Reading the table
+
+- **`Δ EX` and `σ` are about the same comparison** — the step from the rung above that has a reading.
+- **`¥/question` is the rung's own bill divided by its denominator**, so a mechanism that raises the
+  prompt by a thousand tokens shows up as a cost as well as a gain.
+- **The endpoints and the sum of steps are printed together**, because the steps are differences of
+  rounded rates and need not add to the difference of the endpoints to the last digit. A reader who
+  adds them and finds a hundredth of a point missing should find that sentence next to the number.
+- **A hole is the normal state while a measurement is outstanding.** `--strict` turns it into a
+  non-zero exit; it is off by default because a tool that failed while a rung was being measured
+  would be turned off rather than finished.

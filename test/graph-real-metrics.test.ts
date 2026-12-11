@@ -13,6 +13,12 @@ import { BENCH_ARMS, armUsesExemplars } from '../eval/graph/run.js';
 import { REAL_ARMS } from '../eval/graph/real.js';
 import type { GraphBenchArm } from '../eval/graph/run.js';
 
+interface PairedCount {
+  against: string;
+  won: number;
+  lost: number;
+}
+
 interface Entry {
   graph: string;
   arm: string;
@@ -33,6 +39,14 @@ interface Entry {
   /** Present on the pool: the seven shards it is the sum of, and the rate each one reads. */
   graphs?: { graph: string; correct: number; total: number; ex: number }[];
   meanOfGraphRates?: number;
+  /**
+   * The paired comparisons the reading was published with, named by the entry each was taken against.
+   *
+   * Structured rather than left in `note`, because a promotion is a paired test and a table that
+   * prints the p must be able to read the counts without parsing a sentence. A list when one reading
+   * answers two questions — the step above it, and how far it moved against the reading it replaced.
+   */
+  paired?: PairedCount | PairedCount[];
   /** A per-question column read from the same dispatch, with the census its rate divides by. */
   psjs?: { rate: number; total: number; census: Record<string, number> };
   executable?: { rate: number; total: number; census: Record<string, number> };
@@ -122,7 +136,7 @@ describe('the real-corpus ledger', () => {
     expect(ledger.readings['pooled']?.total).toBe(2348);
     // The row points at the ledger, not at a sentence: a reading whose file moved is a red build.
     expect(row?.reading?.file).toBe('eval/graph/real-metrics.json');
-    expect(row?.reading?.path).toEqual(['readings', 'pooled-retry', 'exPercent']);
+    expect(row?.reading?.path).toEqual(['readings', 'pooled-quoting-330', 'exPercent']);
   });
 
   it('cites the pool of the arm the product runs, on all three of the board\'s columns', () => {
@@ -173,6 +187,30 @@ describe('the real-corpus ledger', () => {
       expect(item.price, item.arm).toMatch(/¥\d/);
       expect(item.why.length, item.arm).toBeGreaterThan(40);
       expect(measured.has(item.arm), `${item.arm} is declared and also measured — drop the declaration`).toBe(false);
+    }
+  });
+
+  it('holds a paired count as a field, against an entry that exists', () => {
+    // A promotion decision is a paired test, and the ledger used to carry that test only as a
+    // sentence in `note` — which is why the ladder needed the counts as data to print them. A field
+    // that names an entry the file does not contain is a count nobody can check, so the reference is
+    // checked here rather than discovered by a reader.
+    for (const entry of entries) {
+      if (entry.paired === undefined) continue;
+      const pairs = Array.isArray(entry.paired) ? entry.paired : [entry.paired];
+      // Two counts against the same entry are one comparison stored twice, and the ladder would pick
+      // whichever came first: the list is a set, so a duplicate is a file error rather than a detail.
+      expect(new Set(pairs.map((pair) => pair.against)).size, `${entry.graph}/${entry.arm}`).toBe(pairs.length);
+      for (const pair of pairs) {
+        // A superseded entry keeps the name it was filed under, which is what lets a re-read point at
+        // the reading it replaced: the reference resolves through history or not at all.
+        const retired = (ledger.superseded as { key?: string }[]).find((item) => item.key === pair.against);
+        const against = ledger.readings[pair.against] ?? retired;
+        expect(against, `${entry.graph}/${entry.arm} pairs against ${pair.against}, which is not in the ledger`).toBeDefined();
+        expect(pair.won + pair.lost).toBeGreaterThan(0);
+        // And the sentence has to agree with the field, or the two are two facts about one comparison.
+        expect(entry.note).toMatch(new RegExp(`${pair.won}(?: questions)? won, ${pair.lost} lost`));
+      }
     }
   });
 

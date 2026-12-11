@@ -6,7 +6,7 @@
  * already been wrong, or would be wrong silently.
  */
 import { describe, expect, it } from 'vitest';
-import { mergePsjs, mergeShards, requireAligned, ShardError } from '../eval/graph/shard.js';
+import { mergePsjs, mergeShards, pairReadings, requireAligned, ShardError } from '../eval/graph/shard.js';
 import type { PsjsShardReading, ShardReading } from '../eval/graph/shard.js';
 import type { PsjsOutcome } from '../eval/graph/psjs.js';
 
@@ -421,5 +421,92 @@ describe('requireAligned — the two columns are one reading', () => {
       qids: ['nba-0', 'nba-1', 'nba-2'],
     });
     expect(() => requireAligned(ex, arm)).toThrow(/arm/);
+  });
+});
+
+describe('pairReadings — one dispatch against another, question by question', () => {
+  // A promotion is decided by a paired test: the two runs answer the *same* questions, so what
+  // carries information is the questions that flipped, not the two rates. This is the arithmetic
+  // behind every "68 won, 29 lost, p = 9.3e-05" in this repository, and it used to be done by hand
+  // from two directories of artifacts.
+  const candidate = [
+    shard('nba', 2, 3, { commit: 'bbbb2222', arm: 'llm-link-exemplar' }),
+    shard('movie', 1, 2, { commit: 'bbbb2222', arm: 'llm-link-exemplar' }),
+  ];
+  const incumbent = [
+    shard('nba', 1, 3, { commit: 'aaaa1111' }),
+    shard('movie', 1, 2, { commit: 'aaaa1111' }),
+  ];
+
+  it('counts the questions that flipped, in both directions', () => {
+    const paired = pairReadings(candidate, incumbent);
+    expect(paired).toEqual({ won: 1, lost: 0, total: 5 });
+  });
+
+  it('counts a question lost as well as one won, and they do not cancel', () => {
+    // The count is two numbers, not a net: 2 won and 2 lost is p = 1, while a net of zero could be
+    // 30 and 30 or 0 and 0, and the exact test needs the discordant total.
+    const swapped = [
+      { ...shard('nba', 2, 3, { commit: 'bbbb2222' }), cases: [{ qid: 'nba-0', correct: false }, { qid: 'nba-1', correct: true }, { qid: 'nba-2', correct: false }] },
+      shard('movie', 1, 2, { commit: 'bbbb2222' }),
+    ];
+    const paired = pairReadings(swapped, incumbent);
+    expect(paired.won).toBe(1);
+    expect(paired.lost).toBe(1);
+    expect(paired.total).toBe(5);
+  });
+
+  it('refuses a pair over different question sets, because that is two samples and not one', () => {
+    const narrow = [shard('nba', 2, 3, { commit: 'bbbb2222' }), shard('movie', 1, 1, { commit: 'bbbb2222' })];
+    try {
+      pairReadings(narrow, incumbent);
+      throw new Error('expected a refusal');
+    } catch (error) {
+      expect((error as ShardError).guard).toBe('pair-denominator');
+    }
+  });
+
+  it('refuses a question counted twice on either side', () => {
+    const doubled = [
+      shard('nba', 2, 3, { commit: 'bbbb2222' }),
+      shard('nba', 2, 3, { commit: 'bbbb2222' }),
+    ];
+    expect(() => pairReadings(doubled, incumbent)).toThrow(/twice/);
+  });
+
+  it('refuses a pair read at different pass counts, which would be a test of the schedule', () => {
+    const once = [
+      shard('nba', 2, 3, { commit: 'bbbb2222', samples: 1 }),
+      shard('movie', 1, 2, { commit: 'bbbb2222', samples: 1 }),
+    ];
+    expect(() => pairReadings(once, incumbent)).toThrow(/passes|samples/);
+  });
+
+  it('refuses two question sets of one size that are not the same questions', () => {
+    // The size check alone would pass this pair and the flip count would then be taken over the
+    // intersection: one question silently dropped from each side is a paired test over 4 questions
+    // wearing the label of 5.
+    const shifted = [
+      shard('nba', 2, 3, { commit: 'bbbb2222' }),
+      { ...shard('movie', 1, 2, { commit: 'bbbb2222' }), cases: [{ qid: 'movie-9', correct: true }, { qid: 'movie-1', correct: false }] },
+    ];
+    expect(() => pairReadings(shifted, incumbent)).toThrow(/not the same corpus/);
+  });
+
+  it('names a file with no graph of its own rather than printing undefined', () => {
+    const anonymous = [{ samples: 3, cases: undefined }] as unknown as ShardReading[];
+    expect(() => pairReadings(candidate, anonymous)).toThrow(/a file on the incumbent side carries no cases/);
+  });
+
+  it('refuses a file that is not a shard, naming it instead of failing on an iterable', () => {
+    // A directory downloaded from a run holds the pooled reading beside the shards; a paired test
+    // reads per-question outcomes, and a pooled row is a sum of them rather than a stand-in.
+    const pooledRow = [{ graph: 'pooled', samples: 3, cases: undefined }] as unknown as ShardReading[];
+    expect(() => pairReadings(candidate, pooledRow)).toThrow(/carries no cases/);
+  });
+
+  it('accepts a pair whose arms differ, which is the whole point', () => {
+    // The two sides are two arms on two commits; refusing that would refuse every ablation.
+    expect(pairReadings(candidate, incumbent).won).toBe(1);
   });
 });

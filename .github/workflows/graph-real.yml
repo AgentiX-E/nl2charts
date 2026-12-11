@@ -63,6 +63,14 @@ on:
         description: 'Distinct values per column the value index reads before it calls the column capped. Part of the coordinate: a rewrite may only answer for a column that was read whole, so a reading taken at 5,000 and one taken at 200,000 are two pieces of evidence'
         required: true
         default: '5000'
+      againstRun:
+        description: 'Optional: a previous run id whose shard artifacts are paired against this dispatch, question by question. The count of flips and its exact McNemar test are what a promotion is decided on, and they used to be computed by hand from two directories'
+        required: false
+        default: ''
+      againstName:
+        description: 'Optional: the ledger entry key the paired count is filed under, e.g. pooled-resolve. Required with againstRun — a count filed under a run id is one no reader can look up'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -284,8 +292,38 @@ jobs:
           merge-multiple: true
           path: eval/out/shards
 
-      - name: Pool the shards
+      # The dispatch this one is measured against, when there is one. Its shard artifacts are read
+      # here rather than by a human with two downloaded zips, because the count of flipped questions
+      # — not the difference of two rates — is what a promotion is decided on, and a count divided by
+      # hand is a count nobody can reproduce.
+      - uses: actions/download-artifact@v4
+        if: inputs.againstRun != ''
+        with:
+          # Not `merge-multiple`: that pattern also matches `graph-real-pooled`, whose `pooled.json`
+          # is a reading and not a shard, and a directory the merge reads every `*.json` in would
+          # then be handed a file with no cases. Kept in separate directories so the step below can
+          # take exactly the seven shard files.
+          pattern: graph-real-*
+          path: /tmp/against
+          run-id: ${{ inputs.againstRun }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Collect the shards this dispatch is paired against
+        if: inputs.againstRun != ''
         run: |
+          mkdir -p eval/out/against
+          find /tmp/against -name 'real-*.json' -exec cp {} eval/out/against/ \;
+          ls -1 eval/out/against | wc -l
+
+      - name: Pool the shards
+        env:
+          AGAINST_RUN: ${{ inputs.againstRun }}
+          AGAINST_NAME: ${{ inputs.againstName }}
+        run: |
+          paired=""
+          if [ -n "$AGAINST_RUN" ]; then
+            paired="--against eval/out/against --against-name $AGAINST_NAME --paired-out eval/out/paired.json"
+          fi
           pnpm tsx eval/graph/merge.ts \
             --shards eval/out/shards \
             --corpus /tmp/cb/test.json \
@@ -293,7 +331,8 @@ jobs:
             --psjs eval/out/shards/psjs \
             --psjs-out eval/out/psjs-pooled.json \
             --executable eval/out/shards/executable \
-            --executable-out eval/out/executable-pooled.json
+            --executable-out eval/out/executable-pooled.json \
+            $paired
 
       # Two files, one dispatch: the pooled EX row and the pooled subgraph column beside it. They are
       # uploaded together because the merge refuses to write the second one unless the two agree on
@@ -307,4 +346,5 @@ jobs:
             eval/out/pooled.json
             eval/out/psjs-pooled.json
             eval/out/executable-pooled.json
+            eval/out/paired.json
           if-no-files-found: error

@@ -233,3 +233,76 @@ describe('main — the executable column', () => {
       .toThrow(/different commits/);
   });
 });
+
+describe('main — the paired count, against another dispatch', () => {
+  /** One dispatch's directory, with the questions it answered one way. */
+  function dispatch(root: string, answers: { nba: boolean[]; movie: boolean[] }, commit: string, samples = 1): string {
+    const dir = join(root, `shards-${commit}`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'nba.json'), JSON.stringify({
+      graph: 'nba',
+      commit,
+      model: 'deepseek-chat',
+      arm: commit === 'abc1234' ? 'llm-link' : 'llm-list',
+      samples,
+      cases: answers.nba.map((correct, index) => ({ qid: `nba-${index + 1}`, correct })),
+    }));
+    writeFileSync(join(dir, 'movie.json'), JSON.stringify({
+      graph: 'movie',
+      commit,
+      model: 'deepseek-chat',
+      arm: commit === 'abc1234' ? 'llm-link' : 'llm-list',
+      samples,
+      cases: answers.movie.map((correct) => ({ qid: 'movie-1', correct })),
+    }));
+    return dir;
+  }
+
+  it('prints the flips and the exact test, and writes them under the entry name', () => {
+    const { dir, shards, corpus } = fixture();
+    { // The incumbent: nba-1 right, nba-2 wrong, movie-1 wrong.
+      writeFileSync(join(shards, 'nba.json'), JSON.stringify({
+        graph: 'nba', commit: 'abc1234', model: 'deepseek-chat', arm: 'llm-link', samples: 1,
+        cases: [{ qid: 'nba-1', correct: true }, { qid: 'nba-2', correct: false }],
+      }));
+      writeFileSync(join(shards, 'movie.json'), JSON.stringify({
+        graph: 'movie', commit: 'abc1234', model: 'deepseek-chat', arm: 'llm-link', samples: 1,
+        cases: [{ qid: 'movie-1', correct: false }],
+      }));
+    }
+    // The candidate: nba-2 and movie-1 both flip to right, nba-1 stays right — two wins, no loss.
+    const against = dispatch(dir, { nba: [true, true], movie: [true] }, 'abc1234');
+    const pairedOut = join(dir, 'paired.json');
+    const lines: string[] = [];
+    expect(main([
+      '--shards', against, '--corpus', corpus, '--graphs', 'nba,movie', '--out', join(dir, 'pooled.json'),
+      '--against', shards, '--against-name', 'pooled-incumbent', '--paired-out', pairedOut,
+    ], { log: (line) => lines.push(line) })).toBe(0);
+    const written = JSON.parse(readFileSync(pairedOut, 'utf8'));
+    expect(written).toMatchObject({ against: 'pooled-incumbent', won: 2, lost: 0 });
+    // Two discordant pairs, both in one direction: the exact two-sided test is 0.5, not a small
+    // number — which is the point of printing the exact one rather than a normal approximation.
+    expect(written.p).toBeCloseTo(0.5, 10);
+    expect(lines.join('\n')).toMatch(/paired\s+2 won, 0 lost of 3 questions against pooled-incumbent/);
+  });
+
+  it('refuses to file a count under a directory instead of a name', () => {
+    const { dir, shards, corpus } = fixture();
+    shard(shards, 'nba', 1, 2);
+    shard(shards, 'movie', 1, 1);
+    const other = dispatch(dir, { nba: [true, false], movie: [true] }, 'def5678');
+    expect(() => main([
+      '--shards', shards, '--corpus', corpus, '--graphs', 'nba,movie',
+      '--against', other, '--paired-out', join(dir, 'paired.json'),
+    ])).toThrow(/against-name/);
+  });
+
+  it('refuses a pair whose other side is not there', () => {
+    const { dir, shards, corpus } = fixture();
+    shard(shards, 'nba', 1, 2);
+    shard(shards, 'movie', 1, 1);
+    expect(() => main([
+      '--shards', shards, '--corpus', corpus, '--graphs', 'nba,movie', '--against', join(dir, 'nowhere'),
+    ])).toThrow(/a pair needs both sides/);
+  });
+});

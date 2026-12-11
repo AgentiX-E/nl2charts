@@ -89,6 +89,15 @@ export type ShardGuard =
   | 'missing-qid'
   | 'unknown-qid'
   | 'missing-commit'
+  /**
+   * A paired test whose two sides are not the same questions, or are not the same schedule.
+   *
+   * Separate from `missing-qid` because the two are refusals about different things: that one is
+   * about a merge that lost a question, this one is about a comparison that would be between two
+   * samples rather than one. The arithmetic downstream is a count of flips, and a flip needs both
+   * sides to have answered the same question.
+   */
+  | 'pair-denominator'
   | 'cross-commit'
   | 'coordinate'
   | 'missing-statement'
@@ -384,4 +393,96 @@ export function requireAligned(ex: PooledReading, psjs: PooledColumn): void {
   if (ex.samples !== psjs.passes) {
     throw new ShardError('coordinate', `the columns were read with different numbers of passes: EX ${String(ex.samples)}, PSJS ${String(psjs.passes)}`);
   }
+}
+
+
+/** What a paired comparison found: the questions that flipped, and the ones it was taken over. */
+export interface PairedCount {
+  readonly won: number;
+  readonly lost: number;
+  readonly total: number;
+}
+
+/** One side of a paired comparison, as a question's outcome by id. */
+function outcomesOf(shards: readonly ShardReading[], side: string): Map<string, boolean> {
+  const outcomes = new Map<string, boolean>();
+  for (const reading of shards) {
+    // A file the directory holds that is not a shard — a pooled reading, a summary — is refused with
+    // its name rather than thrown on as `undefined is not iterable`. The two callers are a directory
+    // listing and a glob, so "what is in here" is a question this side has to answer.
+    if (!Array.isArray(reading.cases)) {
+      throw new ShardError(
+        'no-shards',
+        `${reading.graph ?? 'a file'} on the ${side} side carries no cases: a paired test needs the `
+        + 'per-question outcomes, and a pooled reading is a sum of them rather than a stand-in',
+      );
+    }
+    for (const entry of reading.cases) {
+      if (outcomes.has(entry.qid)) {
+        throw new ShardError(
+          'duplicate-qid',
+          `${entry.qid} is scored twice on the ${side} side: a question counted twice is not a partition, `
+          + 'and the flip count would count it twice too',
+        );
+      }
+      outcomes.set(entry.qid, entry.correct);
+    }
+  }
+  return outcomes;
+}
+
+/**
+ * One dispatch against another, question by question.
+ *
+ * A promotion is decided by a paired test, and the number that decides it is not the difference of two
+ * rates but the count of questions that flipped: 68 won and 29 lost is p = 9.3e-05 on 2,348 questions,
+ * while the same 1.66pp read as two independent samples is 1.4 standard errors. Both are true, and
+ * they answer different questions — this one answers "did the change do anything", which is the one a
+ * gate needs.
+ *
+ * Three refusals, each a way the count would be about something else:
+ *
+ * - **the two sides answer the same questions.** A qid on one side and not the other means the two
+ *   runs are two samples, and a paired test between two samples is a test of the sampling.
+ * - **no question is scored twice on either side.** `mergeShards` already refuses this within a
+ *   dispatch; the same qid arriving from two directories would make one question two flips.
+ * - **one pass count.** A three-pass run against a one-pass run is paired by question and measures
+ *   the schedule at least as much as the arm, so it is refused rather than reported with a footnote.
+ *   The commits and the arms are *expected* to differ — that is what is being compared.
+ */
+export function pairReadings(
+  candidate: readonly ShardReading[],
+  incumbent: readonly ShardReading[],
+): PairedCount {
+  const after = outcomesOf(candidate, 'candidate');
+  const before = outcomesOf(incumbent, 'incumbent');
+  const passes = new Set([...candidate, ...incumbent].map((reading) => reading.samples));
+  if (passes.size > 1) {
+    throw new ShardError(
+      'pair-denominator',
+      `a paired comparison needs one pass count, and this pair was read at `
+      + `${[...passes].sort((a, b) => a - b).join(' and ')} passes: that is a test of the schedule, not of the arm`,
+    );
+  }
+  if (after.size !== before.size) {
+    throw new ShardError(
+      'pair-denominator',
+      `${after.size} questions on the candidate side against ${before.size} on the incumbent: `
+      + 'a paired test between two question sets is a test of the sets',
+    );
+  }
+  let won = 0;
+  let lost = 0;
+  for (const [qid, correct] of after) {
+    const was = before.get(qid);
+    if (was === undefined) {
+      throw new ShardError(
+        'pair-denominator',
+        `${qid} is on the candidate side and not on the incumbent's: the two runs are not the same corpus`,
+      );
+    }
+    if (correct && !was) won += 1;
+    if (!correct && was) lost += 1;
+  }
+  return { won, lost, total: after.size };
 }
