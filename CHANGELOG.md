@@ -6,6 +6,37 @@ cannot be argued with.
 
 ## Unreleased
 
+### Measured (round 334) — the first arm on the SPARQL board: 46.23% for ¥1.31
+
+Spider4SPARQL had been read and calibrated for two rounds and had no arm: `instrumented, EA = —`.
+`sparql-real.yml` with `arm: true` now asks this repository's own arm and scores it with the same
+reader that scored GPT-3.5, and the reading is **478 EA, 46.23% of 1,034** (49.53% of the 965 that
+ran) for **¥1.31** at ¥0.0013 a question — 1,182,844 prompt tokens (925,056 of them served from the
+provider's prefix cache) and 94,877 completion tokens over 1,034 calls. The published table's rows are
+a test split and this is dev, so the number is a level rather than a placing; SCHEMAFORGE's 64.18 is
+still 18 points away and its mechanism — validating a query against a counterfactual schema — is not
+in this arm.
+
+The arm is one call a question, from a description of the graph read out of the graph itself. Three
+facts in that description are why a one-shot prompt is level with CoT-Planner: the query spelling
+(`:singer\#name`), the direction of every join (`#ref-<column> → :class`), and three real values per
+column. 46 of the 478 correct answers answered a question whose gold returns no rows — 9.6% of the
+row, against 60% for the published answers.
+
+### Fixed (round 334) — two conventions on one comparison, and an exit code of 1,034
+
+`scoreOne` ran the published answers verbatim while `normaliseGold` added the corpus's default prefix
+to every gold. 27 of the 1,034 answers declare no prefix and six of them are correct once the same
+normaliser runs on both sides: 111 → 117 of 1,030 = **11.36%**, of which 70 answered a question whose
+gold returns no rows (47 without them = 4.56%). Two other conventions were measured and are not the
+difference: set-vs-multiset flips 0 of the 776 wrong answers, and the denominator is printed three
+ways rather than chosen.
+
+The arm's first dispatch answered every question, wrote its file, and failed the job with **exit code
+10**: the shared entry guard assigns the program's return value to `process.exitCode`, and `main`
+returned 1,034. The same reading found `onFailure` setting the code to 1 and returning 0 — a refused
+run would have exited zero. Both return the code the guard should assign, and a test pins it.
+
 ### Fixed (round 333) — a vocabulary count that only saw the graphs that parsed
 
 The conformance line printed **84** pairs on the real board; a static recount over the same twenty

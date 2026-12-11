@@ -680,8 +680,7 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + 'prompt-only system on this task.',
     },
     gap:
-      'The board loads, is calibrated, and an arm of this repository now answers it in one call per '
-      + 'question, scored by the same comparison as the published answers. '
+      'The board loads and is calibrated; a number from this repository is still unread. '
       + '`eval/text2sparql/` reads the published corpus over the published graphs and produces three '
       + 'readings in one dispatch: how many of the twenty graphs the archive holds, how many gold '
       + 'queries run against them (the instrument\'s self-test), and the published zero-shot GPT-3.5 '

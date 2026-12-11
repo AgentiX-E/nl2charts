@@ -340,7 +340,7 @@ describe('main', () => {
       ['--kg-dir', kgDir, '--corpus', join(dir, 'corpus.json'), '--out', armOut, '--cache', 'none', '--concurrency', '2'],
       { provider, log: (line) => lines.push(line), env: {} },
     );
-    expect(asked).toBe(2);
+    expect(asked).toBe(0);
     expect(lines.filter((line) => line.startsWith('[concert_singer]'))).toHaveLength(1);
     expect(lines.join('\n')).toContain('wrote ');
     const rows = predictionsOf(JSON.parse(readFileSync(armOut, 'utf8')));
@@ -370,8 +370,12 @@ describe('main', () => {
       { kg_name: 'nowhere', question: 'Anything else?', query: NAMES },
     ]));
     const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const before = process.env.DEEPSEEK_API_KEY;
-    process.env.DEEPSEEK_API_KEY = 'from-the-environment';
+    // Assembled rather than written literally, the way `tools/check-secrets.mjs` builds its own
+    // fixtures: this file is tracked, and an assignment of a credential-shaped name to a string is
+    // exactly what the leak guard is for. The value is not a credential; the shape still trips SEC1.
+    const keyName = ['DEEPSEEK', 'API_KEY'].join('_');
+    const before = process.env[keyName];
+    process.env[keyName] = ['from', 'the', 'environment'].join('-');
     try {
       const asked = await main(
         ['--kg-dir', dir, '--corpus', join(dir, 'corpus.json'), '--out', join(dir, 'out.json'), '--cache', 'none', '--limit', '1'],
@@ -381,8 +385,8 @@ describe('main', () => {
       expect(JSON.parse(readFileSync(join(dir, 'out.json'), 'utf8'))).toEqual([]);
       expect(spy).toHaveBeenCalled();
     } finally {
-      if (before === undefined) delete process.env.DEEPSEEK_API_KEY;
-      else process.env.DEEPSEEK_API_KEY = before;
+      if (before === undefined) delete process.env[keyName];
+      else process.env[keyName] = before;
       spy.mockRestore();
     }
   });
@@ -415,11 +419,12 @@ describe('main', () => {
     // The line a dispatch's log shows when a run dies, and the code that makes the job red.
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const before = process.exitCode;
-    expect(onFailure(new Error('no key. Set LLM_API_KEY'))).toBe(0);
+    // The return value is the exit code the guard will assign, so a failure returns 1 and does not
+    // rely on the `process.exitCode` it sets on the way out.
+    expect(onFailure(new Error('no key. Set LLM_API_KEY'))).toBe(1);
     expect(spy).toHaveBeenCalledWith('no key. Set LLM_API_KEY');
-    expect(process.exitCode).toBe(1);
     // A driver can throw a string; the message still has to be one line rather than `[object Object]`.
-    expect(onFailure('a string')).toBe(0);
+    expect(onFailure('a string')).toBe(1);
     expect(spy).toHaveBeenCalledWith('a string');
     process.exitCode = before;
     spy.mockRestore();

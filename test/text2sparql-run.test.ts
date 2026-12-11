@@ -488,13 +488,23 @@ describe('main', () => {
       pairs: number;
       graphsMissing: string[];
       replay: { rows: number; empty: number; failed: number };
-      reference: { correct: number; wrong: number; unread: number; total: number; accuracy: number };
+      reference: {
+        correct: number;
+        wrong: number;
+        unread: number;
+        total: number;
+        accuracy: number;
+        accuracyPercent: number;
+      };
     };
     expect(reading.pairs).toBe(4);
     expect(reading.graphsMissing).toEqual(['nowhere']);
     expect(reading.replay).toMatchObject({ rows: 2, empty: 1, failed: 1 });
     expect(reading.reference).toMatchObject({ correct: 1, wrong: 2, unread: 1, total: 4 });
     expect(reading.reference.accuracy).toBeCloseTo(0.25, 6);
+    // The artifact states the same number in the unit a leaderboard quotes, so the registry reads one
+    // field and a reader does not divide by 100 by hand — or forget to.
+    expect(reading.reference.accuracyPercent).toBe(25);
   });
 
   it('counts a de-escaped property as a parse error, which is why the corpus is not repaired', async () => {

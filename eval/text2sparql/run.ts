@@ -176,6 +176,15 @@ export interface Reading {
     readonly name: string;
     readonly unmatched: number;
     readonly accuracy: number;
+    /**
+     * The same number as a percentage of 100, rounded to four places.
+     *
+     * Written here rather than divided by a reader, because a leaderboard column quotes a percentage
+     * and the artifact holds a fraction: `bench:coverage` reads one number out of a file and checks it
+     * is between 0 and 100, and a registry entry that pointed at the fraction would either fail that
+     * check or print 0.46 as "0.46%". One division, done where the number is produced.
+     */
+    readonly accuracyPercent: number;
     /** Of the correct answers, how many answered a question whose gold returned no rows. */
     readonly correctOverEmpty: number;
   };
@@ -442,7 +451,7 @@ function referenceReading(
   empties: readonly { readonly index: number }[],
   name: string,
   log: (line: string) => void,
-): Tally & { name: string; unmatched: number; accuracy: number; correctOverEmpty: number } {
+): Tally & { name: string; unmatched: number; accuracy: number; accuracyPercent: number; correctOverEmpty: number } {
   const tally = tallyOf(scored);
   log(formatTally(name, tally));
   // A blank answer equals a blank answer. On a corpus whose graphs are complete that is a rare
@@ -457,7 +466,15 @@ function referenceReading(
       + `(${String(blank.size)} of the ${String(scored.length)} scored have a blank gold)`,
     );
   }
-  return { ...tally, name, unmatched: asked - paired, accuracy: accuracyOf(tally), correctOverEmpty };
+  const accuracy = accuracyOf(tally);
+  return {
+    ...tally,
+    name,
+    unmatched: asked - paired,
+    accuracy,
+    accuracyPercent: Math.round(accuracy * 10_000) / 100,
+    correctOverEmpty,
+  };
 }
 
 /**

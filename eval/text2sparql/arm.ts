@@ -370,7 +370,14 @@ export interface ArmDeps {
   readonly cache?: ContentStore<StoredArm>;
 }
 
-/** The tool. Returns the number of questions it answered, so a dispatch can see it worked. */
+/**
+ * The tool. Returns zero on success, because the guard turns a return value into an exit code.
+ *
+ * The first version returned the number of questions answered, and a dispatch with 1,034 of them
+ * exited **10**: `runIfEntry` assigns the value to `process.exitCode`, and a code above 255 is
+ * truncated by the shell. The count is printed on the run's own line; the exit code says whether the
+ * run happened, which is the only thing a workflow can act on.
+ */
 export async function main(argv: readonly string[], deps: ArmDeps = {}): Promise<number> {
   const log = deps.log ?? ((line: string) => { console.log(line); });
   const env = deps.env ?? process.env;
@@ -406,7 +413,7 @@ export async function main(argv: readonly string[], deps: ArmDeps = {}): Promise
   // count of refusals without a second file.
   writeFileSync(args.out, `${JSON.stringify(report.rows, null, 2)}\n`);
   log(`wrote ${args.out} (${String(report.rows.length)} rows)`);
-  return report.asked;
+  return 0;
 }
 
 /**
@@ -418,8 +425,9 @@ export async function main(argv: readonly string[], deps: ArmDeps = {}): Promise
  */
 export function onFailure(error: unknown): number {
   console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-  return 0;
+  // One, not zero: the guard assigns this value to `process.exitCode` *after* this returns, so a
+  // handler that set the code and returned success would be overwritten by its own return value.
+  return 1;
 }
 
 // A dispatch runs this file and a test imports it, which is the guard every tool here uses.

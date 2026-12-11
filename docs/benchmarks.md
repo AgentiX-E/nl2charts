@@ -23922,6 +23922,56 @@ returning, and the same shape on a generated graph costs 117 ms at ten countries
 statement in a worker thread — the only place a synchronous WASM query can be stopped — counts it
 `unread` rather than `wrong`, and replaces the worker (150 ms) for the rest of the graph.
 
+## The first arm: 46.23% on the board, for ¥1.31
+
+`sparql-real.yml` with `arm: true` asks this repository's own arm, then scores it. One dispatch,
+1,034 questions, one call each:
+
+```
+sparql arm: 1034 questions asked, 0 answered with no query
+tokens: 1182844 prompt (925056 cached) + 94877 completion over 1034 calls
+bill: ¥1.31 for 1034 calls (¥0.0013/question) — deepseek-chat
+wrote eval/out/sparql4-arm.json (1034 rows)
+this repository (one call per question, deepseek-chat): 478 EA, 46.23% of 1034 (49.53% of the 965 read); 487 wrong, 69 unread
+  of those, 46 answered a question whose gold returned no rows (118 of the 1034 scored have a blank gold)
+```
+
+| system | EA | split | model | cost |
+|---|---:|---|---|---|
+| SCHEMAFORGE (arXiv:2508.01815) | 64.18 | test | agentic, schema realisation | unpublished |
+| AutoGen | 54.86 | test | agentic | unpublished |
+| ReAct | 50.27 | test | agentic | unpublished |
+| **this repository, one call** | **46.23** | **dev** | deepseek-chat | **¥1.31 / 1,034** |
+| CoT-Planner | 46.38 | test | agentic | unpublished |
+| ValueNet4SPARQL | 42.36 | test | fine-tuned | training cost |
+| vanilla LLM | 38.91 | test | prompt-only | unpublished |
+| GPT-3.5 zero-shot (published answers, re-scored) | 11.36 | dev | gpt-3.5-turbo | — |
+
+**The split is not the same, and that is the first thing to say.** The published rows are test; the
+only corpus this repository can carry is `nl_sparql_pairs/dev/dev.json`, because the graphs are a
+166-file archive the workflow fetches. So 46.23 is a dev reading and cannot be ranked against a test
+column — it is the level the next dispatch has to move, not a placing.
+
+**What the ¥1.31 buys.** A description of each graph read from the graph itself
+(`eval/text2sparql/ontology.ts`), one call, one query, no repair loop. Three facts in that
+description are the difference between a prompt and a schema: the query spelling
+(`:singer\#name`, because a bare `#` starts a comment and 992 of the gold queries escape it), the
+direction of every join (`#ref-<column> → :class`, so a foreign key is a lookup and not a guess), and
+three real values per column (`country_code` holds `"SUI"`, not `"Switzerland"`). The description is
+read from triples, never from the ontology file the benchmark ships — the archive is the authority on
+what is in the archive.
+
+**The arm is not inflated by blank golds the way the reference row was.** 46 of its 478 correct
+answers answered a question whose gold returns no rows — 9.6% of the row, against 70 of 117 (60%) for
+the published answers. So the interesting comparison is the other direction: strip the blanks from
+both and the arm reads 432 of 1,034 = 41.8% while the published answers read 47 of 1,030 = 4.6%.
+
+**Nothing here is a rank, and one number is still missing.** SCHEMAFORGE's 18 points over this row are
+not a deficit this repository has measured: they are a test-split number from a paper, and the two
+mechanisms differ in a way the log can name — SCHEMAFORGE validates a query against a counterfactual
+schema before answering, and this arm has no validator. That is the next arm's hypothesis, and it is
+testable for the price of one dispatch.
+
 ## The third rewrite, and the instrument that measured it for nothing
 
 `llm-repair` and `llm-trim` both read the schema. The third rewrite reads the **store**, and the
