@@ -4,8 +4,8 @@
   "tolerancePp": 0.2,
   "measuredAt": "2026-12-11",
   "totals": {
-    "lines": 99.64,
-    "statements": 99.64,
+    "lines": 99.65,
+    "statements": 99.65,
     "functions": 100,
     "branches": 98.51
   },
@@ -1078,6 +1078,12 @@
       "functions": 100,
       "branches": 98.94
     },
+    "eval/text2sparql/arm.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/text2sparql/conformance.ts": {
       "lines": 100,
       "statements": 100,
@@ -1107,6 +1113,12 @@
       "statements": 100,
       "functions": 100,
       "branches": 100
+    },
+    "eval/text2sparql/ontology.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 97.36
     },
     "eval/text2sparql/reference.ts": {
       "lines": 100,

@@ -35,7 +35,7 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { loadPairs, pairsPerKg } from './corpus.js';
+import { loadPairs, normaliseGold, pairsPerKg } from './corpus.js';
 import type { SparqlPair } from './corpus.js';
 import { accuracyOf, formatTally, sameResult, tallyOf } from './ea.js';
 import type { Scored, Tally, Verdict } from './ea.js';
@@ -69,6 +69,15 @@ export interface Args {
   readonly reference?: string;
   readonly limit?: number;
   readonly out?: string;
+  /**
+   * What to call the scored row.
+   *
+   * The file being scored is not always the benchmark's: an arm of this repository writes its answers
+   * in the same shape, and a reading that labelled them `gpt-3.5 zero-shot` would attribute our
+   * score to a system that never ran. The default is the published file's name because that is what
+   * the option was added for.
+   */
+  readonly label?: string;
   /** Milliseconds one statement may run for before it is stopped. */
   readonly statementMs?: number;
 }
@@ -86,7 +95,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
     const flag = argv[index]!;
     if (!flag.startsWith('--')) return `unexpected argument ${flag}`;
     const name = flag.slice(2);
-    if (!['kg-dir', 'corpus', 'reference', 'limit', 'out', 'statement-budget'].includes(name)) {
+    if (!['kg-dir', 'corpus', 'reference', 'limit', 'out', 'label', 'statement-budget'].includes(name)) {
       return `unknown flag ${flag}`;
     }
     const value = argv[index + 1];
@@ -112,6 +121,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
     ...(values.get('reference') === undefined ? {} : { reference: values.get('reference')! }),
     ...(parsed === undefined ? {} : { limit: parsed }),
     ...(values.get('out') === undefined ? {} : { out: values.get('out')! }),
+    ...(values.get('label') === undefined ? {} : { label: values.get('label')! }),
     ...(seconds === undefined ? {} : { statementMs: Math.round(seconds * 1000) }),
   };
 }
@@ -358,7 +368,7 @@ export async function main(argv: readonly string[], log: (line: string) => void)
     conformance: vocabulary,
     ...(parsed.reference === undefined
       ? {}
-      : { reference: referenceReading(scored, attributed.size, wanted.length, empties, log) }),
+      : { reference: referenceReading(scored, attributed.size, wanted.length, empties, parsed.label ?? REFERENCE_NAME, log) }),
   };
 
   if (parsed.out !== undefined) {
@@ -398,7 +408,14 @@ export async function scoreOne(
   gold: Extract<Statement, { ok: true }>,
   query: string,
 ): Promise<{ verdict: Verdict; stopped: boolean }> {
-  const answer = await runStatement(engine, query);
+  // The corpus's own convention, applied to the answer as it is applied to the gold. Every gold query
+  // is written against `:` and declares no prefix, because the benchmark's executor declares it; a
+  // generated query is written against the same ontology by a prompt that names the same prefix, and
+  // 27 of the published answers state `:singer\#name` without declaring anything. Running those
+  // verbatim fails them on a convention, and an instrument that normalises one side of a comparison
+  // and not the other reports the difference between its own habits. `normaliseGold` is idempotent,
+  // so an answer that declared a prefix of its own keeps exactly one.
+  const answer = await runStatement(engine, normaliseGold(query));
   // A prediction this harness stopped for cost is not a wrong answer: nothing was learned about it.
   // A prediction that failed to run *is* one — the model's query is what would not execute.
   if (!answer.ok) {
@@ -423,10 +440,11 @@ function referenceReading(
   paired: number,
   asked: number,
   empties: readonly { readonly index: number }[],
+  name: string,
   log: (line: string) => void,
 ): Tally & { name: string; unmatched: number; accuracy: number; correctOverEmpty: number } {
   const tally = tallyOf(scored);
-  log(formatTally(REFERENCE_NAME, tally));
+  log(formatTally(name, tally));
   // A blank answer equals a blank answer. On a corpus whose graphs are complete that is a rare
   // corner; on this archive it is 118 questions, and 40 of them sit on a file with no triples at
   // all. Printing the composition is what keeps the number comparable to the 8% the paper
@@ -439,7 +457,7 @@ function referenceReading(
       + `(${String(blank.size)} of the ${String(scored.length)} scored have a blank gold)`,
     );
   }
-  return { ...tally, name: REFERENCE_NAME, unmatched: asked - paired, accuracy: accuracyOf(tally), correctOverEmpty };
+  return { ...tally, name, unmatched: asked - paired, accuracy: accuracyOf(tally), correctOverEmpty };
 }
 
 /**

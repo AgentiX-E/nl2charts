@@ -38,6 +38,19 @@ on:
         description: 'Seconds one statement may run before it is stopped and counted unread'
         required: true
         default: '30'
+      arm:
+        description: 'Also answer the board with this repository''s arm, and score that row (costs about ¥4)'
+        required: true
+        type: boolean
+        default: false
+      armModel:
+        description: 'Model the arm asks (deepseek-chat is on the price table; an unpriced name prints tokens and no bill)'
+        required: false
+        default: 'deepseek-chat'
+      armLimit:
+        description: 'Answer the first N questions only (blank answers all 1,034; a smoke run costs a few 分)'
+        required: false
+        default: ''
 
 jobs:
   measure:
@@ -117,15 +130,50 @@ jobs:
           curl -sSfL "$base/nl_sparql_pairs/dev/dev.json" -o eval/.cache/spider4sparql/dev.json
           curl -sSfL "$base/GPT-3.5/zero_shot_prediction_dev_complete.json" -o eval/.cache/spider4sparql/zero_shot.json
 
+      # One call per question, one query out, no repair loop. The answers are written in the published
+      # file's shape, so the next step scores them with the same reader that scored GPT-3.5 — there is
+      # no second comparison in this repository, and therefore no second definition of "correct".
+      #
+      # The key comes from the organisation's secrets and is never written anywhere: `arm.ts` reads it
+      # from the environment and the provider is the only thing that sees it.
+      - name: Answer the board with this repository's arm
+        if: inputs.arm
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          SPARQL_LLM_MODEL: ${{ inputs.armModel }}
+          ARM_LIMIT: ${{ inputs.armLimit }}
+        run: |
+          set -euo pipefail
+          args=(--kg-dir eval/.cache/spider4sparql/kg --corpus eval/.cache/spider4sparql/dev.json --out eval/out/sparql4-arm.json)
+          if [ -n "$ARM_LIMIT" ]; then
+            args+=(--limit "$ARM_LIMIT")
+          fi
+          npx tsx eval/text2sparql/arm.ts "${args[@]}"
+
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.arm
+        with:
+          name: sparql4-arm
+          path: |
+            eval/out/sparql4-arm.json
+            eval/.cache/sparql-arm
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Read the board
         env:
           LIMIT: ${{ inputs.limit }}
           REFERENCE: ${{ inputs.reference }}
           BUDGET: ${{ inputs.statementBudget }}
+          ARM: ${{ inputs.arm }}
+          ARM_MODEL: ${{ inputs.armModel }}
         run: |
           set -euo pipefail
           args=(--kg-dir eval/.cache/spider4sparql/kg --corpus eval/.cache/spider4sparql/dev.json --out eval/out/sparql4-replay.json)
-          if [ "$REFERENCE" = "true" ]; then
+          if [ "$ARM" = "true" ]; then
+            # Our own answers, named as ours: the row's label is how a reader tells the two apart.
+            args+=(--reference eval/out/sparql4-arm.json --label "this repository (one call per question, $ARM_MODEL)")
+          elif [ "$REFERENCE" = "true" ]; then
             args+=(--reference eval/.cache/spider4sparql/zero_shot.json)
           fi
           if [ -n "$LIMIT" ]; then

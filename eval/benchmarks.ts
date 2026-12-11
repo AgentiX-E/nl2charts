@@ -680,15 +680,18 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + 'prompt-only system on this task.',
     },
     gap:
-      'The board loads and is calibrated; a number from this repository is still unread. '
+      'The board loads, is calibrated, and an arm of this repository now answers it in one call per '
+      + 'question, scored by the same comparison as the published answers. '
       + '`eval/text2sparql/` reads the published corpus over the published graphs and produces three '
       + 'readings in one dispatch: how many of the twenty graphs the archive holds, how many gold '
       + 'queries run against them (the instrument\'s self-test), and the published zero-shot GPT-3.5 '
       + 'answers scored with the same comparison. The third is the calibration: arXiv:2309.16248 '
       + 'reports 8% execution accuracy for those answers, and a harness that does not reproduce 8% is '
-      + 'measuring something else. It reads 10.78% (111 of 1,030), and the composition says why that is '
-      + 'not the paper\'s number: 68 of the 111 answered a question whose gold returns no rows, and '
-      + 'without them the row is 43 of 1,030 = 4.17%, below 8% rather than above. Where the blanks come '
+      + 'measuring something else. It reads 11.36% (117 of 1,030), and the composition says why that is '
+      + 'not the paper\'s number: 70 of the 117 answered a question whose gold returns no rows, and '
+      + 'without them the row is 47 of 1,030 = 4.56%, below 8% rather than above. Six of those 117 were '
+      + 'the instrument: the gold queries get the default prefix added and the answers did not, so the '
+      + 'same normaliser now runs on both sides. Where the blanks come '
       + 'from is countable without an engine: 130 of the 1,034 questions name a predicate their graph '
       + 'does not hold, 68 of the 118 blank golds among them, read from each file\'s text before the '
       + 'engine is opened so that a graph which does not parse still contributes its vocabulary. '

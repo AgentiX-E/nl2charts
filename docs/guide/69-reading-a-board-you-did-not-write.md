@@ -43,8 +43,8 @@ the parser's own sentence.
 **A reference row.** `--reference` scores a *published* system's answers with the same comparison:
 
 ```
-gpt-3.5 zero-shot (published predictions): 111 EA, 10.78% of 1030 (11.54% of the 962 read); 851 wrong, 68 unread
-  of those, 68 answered a question whose gold returned no rows (118 of the 1,030 scored have a blank gold)
+gpt-3.5 zero-shot (published predictions): 117 EA, 11.36% of 1030 (12.16% of the 962 read); 845 wrong, 68 unread
+  of those, 70 answered a question whose gold returned no rows (118 of the 1,030 scored have a blank gold)
 ```
 
 That is the point of the whole file. A new measure has no number anyone should trust, only numbers it
@@ -52,10 +52,15 @@ produces; pointing it at answers that were published *with a score attached* is 
 The benchmark paper reports 8% execution accuracy for these answers. Reproduce 8% and every later
 row is comparable to the printed table; read 30% and the finding is the comparison, not the model.
 
-It read 10.78%, and the second line is why that is not the same claim as 8%: **68 of the 111 correct
+It read 11.36%, and the second line is why that is not the same claim as 8%: **70 of the 117 correct
 answers answered a question whose gold returns nothing**, and a blank answer equals a blank answer.
-Take those out and the row is 43 of 1,030 = 4.17%, below 8% rather than above. Neither reading is the
+Take those out and the row is 47 of 1,030 = 4.56%, below 8% rather than above. Neither reading is the
 paper's, and trap 4 is the reason.
+
+The first version of this row read 10.78%, and the six points between the two numbers were the
+instrument: the gold queries get the default prefix added and the *answers* were run verbatim, so 27
+of them were failed for a convention rather than for an answer. An instrument that normalises one side
+of a comparison and not the other reports the difference between its own habits — see trap 5.
 
 ## Trap 1: the backslash is not a typo
 
@@ -111,7 +116,7 @@ ever surface, because both sides would be equally wrong.
 118 of the 1,034 gold queries return no rows. That is not a curiosity: an execution comparison asks
 whether two result sets agree, and two empty result sets agree. So a model that emits a query which
 matches nothing is scored **correct** on every question whose gold is blank, and the reference row
-carries 68 such pairs — 61% of its 111 correct answers.
+carries 70 such pairs — 60% of its 117 correct answers.
 
 Where the blanks come from is the next trap. 68 of the 118 name a predicate their graph does not hold:
 
@@ -178,6 +183,32 @@ reason: a worker thread does not inherit a TypeScript loader, so a `.ts` worker 
 `ERR_UNKNOWN_FILE_EXTENSION` under exactly the runner this repository uses. The Oxigraph module URL
 is resolved by the host from the package that owns the dependency and handed over in the `open`
 message, so the worker cannot disagree with the host about how modules resolve.
+
+## Trap 5: one side of the comparison gets a normaliser and the other does not
+
+No gold query in this corpus declares the default prefix. They are written against `:` and the
+namespace is stated once by the benchmark's executor, so every harness must add it before the gold
+will parse — `normaliseGold` does, and has from the first round.
+
+The published *answers* are queries in exactly the same convention: 27 of the 1,034 write
+`:singer\#name` and begin with `SELECT`. Run verbatim, they fail with `unbound prefix`, which this
+harness scores as a **wrong answer** — the model wrote a query that does not execute, which is
+defensible until you notice that the same text would have executed in the harness that produced the
+number we are trying to reproduce.
+
+```
+111 EA  →  117 EA     (6 answers, 0.58 points, all of it the instrument)
+```
+
+Six of the 27 flip when the same normaliser runs on both sides: four over graphs with rows, and two
+over a zero-byte graph whose gold returns nothing. The rule that generalises is not "add the prefix".
+It is: **if a transformation is applied to one side of a comparison, it has to be applied to the
+other, or the reading is a difference between two conventions.** `ea.ts` makes the same argument for
+numbers, where both sides pass through one canonicaliser before the sort.
+
+Two conventions that *could* have been the difference are not: scoring the 776 wrong answers as sets
+rather than multisets flips **0**, and the denominator (11.36% of 1,030 scored, 12.16% of the 962 that
+ran, 4.56% of 1,030 with the blank golds out) is printed three ways rather than chosen.
 
 ## One graph in memory at a time
 

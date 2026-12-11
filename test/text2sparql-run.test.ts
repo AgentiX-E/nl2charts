@@ -103,6 +103,16 @@ describe('parseArgs', () => {
     expect(typeof parsed === 'string' ? '' : parsed.corpus).toBe(DEFAULT_CORPUS);
   });
 
+  it('takes a label for the row it scores, because an arm is not the published system', () => {
+    // The same file shape scores either a published system's answers or this repository's, and a
+    // reading that called our own arm `gpt-3.5 zero-shot` would credit a score to a system that never
+    // ran. The label is the only thing that distinguishes the two rows in a log.
+    expect(parseArgs(['--kg-dir', 'x'])).not.toHaveProperty('label');
+    expect(parseArgs(['--kg-dir', 'x', '--label', 'this repository (one call per question)'])).toMatchObject({
+      label: 'this repository (one call per question)',
+    });
+  });
+
   it('takes the flags it documents', () => {
     expect(parseArgs(['--kg-dir', 'kg', '--corpus', 'c.json', '--limit', '10', '--out', 'o.json'])).toEqual({
       kgDir: 'kg',
@@ -363,6 +373,31 @@ describe('the statement budget', () => {
       'SELECT',
     );
     expect(failed).toEqual({ verdict: { kind: 'wrong', why: 'SPARQL execution failed: nope' }, stopped: false });
+  });
+
+  it('runs a published answer under the prefix convention the corpus is written in', async () => {
+    // The gold queries need the default prefix declared and none of them declares it; the harness has
+    // always added it there. The published answers are queries in the same convention — 27 of the
+    // 1,034 write `:singer\#name` and no prefix — and an engine handed one answers "unbound prefix".
+    // An instrument that normalises one side and not the other measures the difference between two
+    // conventions rather than the system's answers, so the same function runs on both.
+    const seen: string[] = [];
+    const engine = {
+      run: async (statement: string): Promise<{ columns: readonly string[]; rows: readonly Record<string, unknown>[] }> => {
+        seen.push(statement);
+        if (!/(^|\s)prefix\s*:/i.test(statement)) throw new Error('SPARQL execution failed: unbound prefix :');
+        return { columns: ['n'], rows: [{ n: '1' }] };
+      },
+    };
+    const gold = { ok: true as const, columns: ['n'], rows: [{ n: '1' }] };
+    const bare = await scoreOne(engine, gold, 'SELECT (COUNT(*) AS ?n) WHERE { ?s :singer\\#age ?a }');
+    expect(bare).toEqual({ verdict: { kind: 'correct' }, stopped: false });
+    expect(seen[0]!.startsWith('PREFIX : <http://valuenet/ontop/>')).toBe(true);
+    // And a query that brought its own declaration is not given a second one: two prefixes on one
+    // query is a different text from the answer the system wrote.
+    const declared = await scoreOne(engine, gold, 'PREFIX : <http://valuenet/ontop/>\nSELECT (COUNT(*) AS ?n) WHERE { ?s :singer\\#age ?a }');
+    expect(declared).toEqual({ verdict: { kind: 'correct' }, stopped: false });
+    expect(seen[1]!.match(/prefix\s*:/gi)).toHaveLength(1);
   });
 
   it('stops a published answer that would not return in time, and says how many it stopped', async () => {

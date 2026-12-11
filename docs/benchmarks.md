@@ -23445,7 +23445,7 @@ because the intervals overlap:
 | field | the field's board | published SOTA | this repository |
 |---|---|---|---|
 | Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **68.06% EX (1,598/2,348, three samples)** — all seven graphs, the leaderboard's own denominator |
-| Text2SPARQL | Spider4SPARQL, test 1,034 | SCHEMAFORGE **64.18 EA** (paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | no arm of ours; the board is read and calibrated — GPT-3.5 zero-shot's published answers score **111/1,030 = 10.78%** here, of which **68 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
+| Text2SPARQL | Spider4SPARQL, test 1,034 | SCHEMAFORGE **64.18 EA** (paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | no arm of ours; the board is read and calibrated — GPT-3.5 zero-shot's published answers score **117/1,030 = 11.36%** here, of which **70 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
 
 Both leaderboards execute queries against a knowledge graph, and since round 314 the CypherBench
 side of that is no longer a gap in the instrument. The seven released archives total 1.82 GB
@@ -23867,8 +23867,8 @@ gold replay: 848 returned rows, 118 returned nothing, 68 failed to run
 budget: 6 statements ran longer than 30000ms and were stopped
 conformance: 130 pairs name a predicate their graph does not hold, 68 of them with a blank gold — airlines#ref-uid (26), players#first_name (18), conductor#name (16), matches#winner_name (12), players#birth_date (10)
 unreadable: wta_1 — …wta_1.ttl (ttl, 2228224 chars) did not load: Parser error at line 21668 …: Unexpected end of file
-gpt-3.5 zero-shot (published predictions): 111 EA, 10.78% of 1030 (11.54% of the 962 read); 851 wrong, 68 unread
-  of those, 68 answered a question whose gold returned no rows (118 of the 1030 scored have a blank gold)
+gpt-3.5 zero-shot (published predictions): 117 EA, 11.36% of 1030 (12.16% of the 962 read); 845 wrong, 68 unread
+  of those, 70 answered a question whose gold returned no rows (118 of the 1030 scored have a blank gold)
 ```
 
 **What the four numbers say.** Coverage is total: all twenty graphs are on disk, which took a naming
@@ -23877,10 +23877,10 @@ and one refusal (two files for one graph is a refusal, not a choice). Gold repla
 not near-total, and the shortfall is not ours: 118 of the 1,034 questions have a gold that returns
 no rows, and 68 are on a graph file that will not parse at all.
 
-**The 8% is not reproduced, and the composition says why.** 111 of 1,030 is 10.78%, against the 8%
-the paper reports for the same published answers. Of the 111, **68 answered a question whose gold
+**The 8% is not reproduced, and the composition says why.** 117 of 1,030 is 11.36%, against the 8%
+the paper reports for the same published answers. Of the 117, **70 answered a question whose gold
 returns nothing** — a blank answer equals a blank answer, which is what execution accuracy says and
-also what it cannot distinguish from skill. Take those out and the row is 43 of 1,030 = 4.17%, which
+also what it cannot distinguish from skill. Take those out and the row is 47 of 1,030 = 4.56%, which
 is below 8% rather than above it. So neither reading matches the paper, and the reason a like-for-like
 comparison cannot be made is one level down: the archive's graphs and the corpus's queries do not
 always name the same predicate. `flight_2` holds `flights#join-airline` and no `airlines#ref-uid`, and
@@ -23895,6 +23895,23 @@ statement about this archive rather than about GPT-3.5. It is read from each fil
 engine is opened, which is why the forty-six pairs on `wta_1` are in it: the graph does not parse,
 but its vocabulary is on disk. A pair whose graph is missing entirely is reported as *unjudged*
 instead, because there is no text to compare against and zero would be a claim.
+
+**The instrument was asymmetric, and 6 answers were scored wrong by it.** The gold queries are written
+against the default prefix and none declares it, because the benchmark's executor declares it once;
+`normaliseGold` has always added it there. The *answers* are queries in the same convention — 27 of the
+1,034 write `:singer\#name` and no prefix — and they were run verbatim, so the engine answered "unbound
+prefix" and the reading counted a convention. The same function now runs on both sides. Six answers
+flip: four over graphs with rows (`car_1` 93 and 127, `flight_2` 193, and one `COUNT` over the
+zero-byte `orchestra` graph, which returns one row of `0` on an empty graph) and two over that graph's
+empty golds. 111 → 117 is the size of the defect, and it was found by reading a number that did not
+match the paper rather than by trusting either one.
+
+**Two other conventions were measured and are not the difference.** The comparison treats a result as
+a multiset, so a query without `DISTINCT` where the gold has one reports a film twice and is wrong;
+scoring the same 776 wrong answers as sets flips **0** of them. And the denominator is stated three
+ways in the log rather than chosen: 11.36% of the 1,030 scored, 12.16% of the 962 that ran, 4.56% with
+the blank golds out. None of the three is 8%, so the gap to the paper is about which graphs the
+answers were executed over, not about how the answers were compared.
 
 **One question in the corpus cannot be answered in any time budget.** `world_1` pair 764 asks for the
 average life expectancy of the countries where English is not the official language, and its gold
