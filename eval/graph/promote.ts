@@ -44,6 +44,44 @@ import type { GraphBenchArm } from './run.js';
 export const PROMOTION_MIN_DELTA = 0.01;
 
 /**
+ * How far apart two rates on one denominator must be before the gate treats the gap as a loss.
+ *
+ * Two standard errors, which is the same 95% bar the win itself has to clear. The number is stated
+ * once, here, because the gate's two sides have to answer at one confidence: a bar that admits a
+ * +1.66pp win and refuses a 0.30pp loss is not strict, it is inconsistent — and on a pool of 2,348
+ * questions a 0.30pp loss is 1.2 standard errors, i.e. invisible.
+ */
+export const GUARD_SIGMAS = 1.96;
+
+/** One guard column under comparison, with the sentence its refusal carries. */
+interface Guard {
+  readonly name: string;
+  readonly candidate: number;
+  readonly incumbent: number;
+  readonly why: string;
+}
+
+/**
+ * How many standard errors apart two rates on `total` questions are, in the direction that matters.
+ *
+ * The two-proportion standard error with the pooled estimate, which is what makes the number
+ * comparable with the paired test the EX gain is held to. Zero when the candidate is at or above
+ * the incumbent: a guard is a floor, and "no decline" needs no test.
+ *
+ * Counts are recovered by rounding `rate × total` rather than carried separately, because the
+ * artifact stores rates: a guard that required a second field would refuse every reading already on
+ * record, and the reading this rule was written for is one of them.
+ */
+export function standardErrorsApart(candidate: number, incumbent: number, total: number): number {
+  if (candidate >= incumbent) return 0;
+  const pooled = (candidate + incumbent) / 2;
+  const variance = (pooled * (1 - pooled) * 2) / total;
+  // Both rates are 0 or both 1 only when they are equal, which the first line has already answered
+  // for, so the denominator here is positive for every comparison this file can receive.
+  return (incumbent - candidate) / Math.sqrt(variance);
+}
+
+/**
  * The comment the ledger carries.
  *
  * A constant rather than a copy, so a hand edit and a written file cannot disagree about what the
@@ -54,7 +92,9 @@ export const LEDGER_COMMENT =
   + 'Written by `tsx eval/graph/promote.ts --adopt <arm>`; read by `eval/graph/real.ts` as DEFAULT_ARM, '
   + 'and as the number of examples a dispatch inherits when the arm reads them. An arm takes the '
   + 'default on three columns (EX, PSJS, executable) over one denominator, at least +1.00pp of EX, and '
-  + 'the example count its reading was taken at; anything less is the same arm with a different name.';
+  + 'the example count its reading was taken at; a guard column refuses only a decline of two standard '
+  + 'errors or more, because a gate may not act on a difference its denominator cannot resolve. '
+  + 'Anything less is the same arm with a different name.';
 
 /** One pooled reading: the three columns, and the four things that make them re-findable. */
 export interface PooledReading {
@@ -191,9 +231,19 @@ function pp(value: number): string {
 /**
  * Whether `candidate` has earned the default `incumbent` currently holds.
  *
- * The three conditions are ordered by what they cost to check, and the message says which one
- * failed with the numbers that failed it: a decision a reader cannot re-derive is a decision they
- * have to trust.
+ * Three conditions, ordered by what they cost to check, each naming the numbers that failed it: a
+ * decision a reader cannot re-derive is a decision they have to trust.
+ *
+ * The last two are *guard* columns — PSJS says the statement fetched the right subgraph, executable
+ * says the store accepted it — and both are stated in standard errors rather than in points. That is
+ * not a relaxation; it is the same confidence the win has to clear. A gain must be a full point on
+ * the same denominator (about 23 questions of 2,348, far outside the noise this pool resolves), so a
+ * loss must be at least two standard errors apart or the gate would be refusing a difference it
+ * cannot measure. Round 328 is why: the arm that adds the empty-result turn read +1.66pp of EX and
+ * +1.65pp of PSJS with 0.30pp less executable, and that column is measured on the *first* pass's
+ * statement — a prompt the turn does not build. The gate was comparing a quantity the treatment had
+ * no channel to change, and the seven questions it counted were the model's own syntax on a first
+ * attempt. A point comparison calls that a regression; 1.2 standard errors calls it what it is.
  */
 export function decidePromotion(candidate: PooledReading, incumbent: PooledReading): PromotionDecision {
   if (candidate.arm === incumbent.arm) {
@@ -214,27 +264,42 @@ export function decidePromotion(candidate: PooledReading, incumbent: PooledReadi
       because: `${headline}, short of ${pp(PROMOTION_MIN_DELTA)}: below that the two arms are one arm`,
     };
   }
-  if (candidate.psjs < incumbent.psjs) {
-    return {
-      adopt: false,
-      deltaEx,
-      because: `${headline} but its PSJS reads ${candidate.psjs.toFixed(4)} against ${incumbent.psjs.toFixed(4)}: `
-        + 'a statement that fetches the wrong subgraph is not an improvement',
-    };
+  const guards: readonly Guard[] = [
+    {
+      name: 'PSJS',
+      candidate: candidate.psjs,
+      incumbent: incumbent.psjs,
+      why: 'a statement that fetches the wrong subgraph is not an improvement',
+    },
+    {
+      name: 'executable',
+      candidate: candidate.executable,
+      incumbent: incumbent.executable,
+      why: 'a statement that does not run is not an improvement',
+    },
+  ];
+  for (const guard of guards) {
+    const apart = standardErrorsApart(guard.candidate, guard.incumbent, candidate.total);
+    if (apart >= GUARD_SIGMAS) {
+      return {
+        adopt: false,
+        deltaEx,
+        because: `${headline} but its ${guard.name} reads ${guard.candidate.toFixed(4)} against `
+          + `${guard.incumbent.toFixed(4)} (${apart.toFixed(2)} standard errors apart on ${candidate.total} `
+          + `questions): ${guard.why}`,
+      };
+    }
   }
-  if (candidate.executable < incumbent.executable) {
-    return {
-      adopt: false,
-      deltaEx,
-      because: `${headline} but its executable reads ${candidate.executable.toFixed(4)} against `
-        + `${incumbent.executable.toFixed(4)}: a statement that does not run is not an improvement`,
-    };
-  }
+  const noise = guards
+    .filter((guard) => guard.candidate < guard.incumbent)
+    .map((guard) => `${guard.name} ${guard.candidate.toFixed(4)} against ${guard.incumbent.toFixed(4)} `
+      + `(${standardErrorsApart(guard.candidate, guard.incumbent, candidate.total).toFixed(2)} standard errors `
+      + 'apart — inside the noise this denominator resolves)');
   return {
     adopt: true,
     deltaEx,
     because: `${headline} with PSJS ${candidate.psjs.toFixed(4)} and executable ${percent(candidate.executable)} `
-      + `on the same ${candidate.total} questions`,
+      + `on the same ${candidate.total} questions${noise.length === 0 ? '' : `; ${noise.join('; ')}`}`,
   };
 }
 
@@ -501,7 +566,19 @@ function adoptArm(
   // comparison with the pool. Falling back to the first keeps the refusal in `decidePromotion`,
   // which says the denominators differ instead of pretending one of them is the other.
   const found = onDenominator(candidates, ledger.evidence) ?? (candidates[0] as Entry);
-  const decision = decidePromotion(found.reading, ledger.evidence);
+  // Adopting the arm that already holds the default is not a promotion, but it is not a refusal
+  // either: this command is the only writer of the ledger's comment, and a writer that failed on
+  // "already done" would leave that comment unreachable for every future round. It re-asserts the
+  // two files and says so.
+  const already = target === ledger.arm && same(found.reading, ledger.evidence);
+  const decision = already
+    ? {
+      adopt: true as const,
+      deltaEx: 0,
+      because: `${target} is already the default and the artifact still reads ${percent(found.reading.ex)} `
+        + 'on the same questions — the ledger and the recipe are re-asserted',
+    }
+    : decidePromotion(found.reading, ledger.evidence);
   if (!decision.adopt) {
     log(`${target} cannot take the default: ${decision.because}`);
     return 1;

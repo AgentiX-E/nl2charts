@@ -89,7 +89,9 @@ const ask = createGraphAsk({
 ```
 
 `GRAPH_RECIPE` names the arm and the two coordinates of its prompt (`shots`, `maskedExamples`), and
-`test/graph-recipe-parity.test.ts` keeps it identical to the ledger a promotion writes. See
+`test/graph-recipe-parity.test.ts` keeps it identical to the ledger a promotion writes. It also carries
+`emptyRetry: 'diagnosed'` — the empty-result turn — because round 329 measured that combination at
+80.88% against 79.22% and the gate promoted it. See
 [guide 66](docs/guide/66-shipping-the-measured-combination.md).
 
 ## Quick start: rows to SVG
@@ -274,7 +276,8 @@ Every push runs the same gates locally and in CI:
 - [The independent reference source in DPC](docs/guide/62-independent-reference-source.md) — the `gold` calibration mode versus the `derived`, product-reachable reference; how the artifact names its source, how to reproduce the readout in a product, and why `derived` stays opt-in after a net-0 paired result
 - [The opt-in APEX budget hint](docs/guide/63-apex-budget-hint.md) — why a weak model never converges without a visible step budget, and the evidence-gated A/B that decides whether the hint becomes the default
 - [The word a column adds to a name](docs/guide/64-column-convention-fit.md) — the third value rewrite: a literal the store holds nowhere, fitted to the only value its column holds one content word away, with the two statement shapes where a miss stops meaning "no rows"
-- [Shipping the combination the benchmark measured](docs/guide/66-shipping-the-measured-combination.md) — `GRAPH_RECIPE` as the arm in data, the parity test that makes a promotion one edit, and the eight-token probe that asks the endpoint before a graph is loaded
+- [Shipping the combination the benchmark measured](docs/guide/66-shipping-the-measured-combination.md) — `GRAPH_RECIPE` as the arm in data, the parity test that makes a promotion one edit, the standard-error rule that stopped a gate refusing noise, and the eight-token probe that asks the endpoint before a graph is loaded
+- [What a refused statement taught](docs/guide/67-what-a-refused-statement-taught.md) — six of nineteen "unexecutable" statements were SQL quoting in a Cypher dialect; the scanner that reads a doubled quote, the repair that respells it, and the two spellings it deliberately refuses to guess at
 
 ## License
 

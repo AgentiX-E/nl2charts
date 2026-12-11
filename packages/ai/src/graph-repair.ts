@@ -224,27 +224,126 @@ function encloses(outer: readonly number[], inner: readonly number[]): boolean {
  */
 export function maskLiterals(statement: string): string {
   let out = '';
-  let quote: string | undefined;
-  for (let index = 0; index < statement.length; index += 1) {
+  let index = 0;
+  while (index < statement.length) {
     const char = statement[index] as string;
-    if (quote !== undefined) {
-      if (char === '\\') {
-        out += '  ';
+    if (char !== "'" && char !== '"') {
+      out += char;
+      index += 1;
+      continue;
+    }
+    const end = literalEnd(statement, index + 1, char);
+    // An unterminated literal is a statement the store will reject on its own; blanking the rest is
+    // still the honest reading of it, because everything after the quote was meant as content.
+    const stop = end === -1 ? statement.length : end + 1;
+    out += ' '.repeat(stop - index);
+    index = stop;
+  }
+  return out;
+}
+
+/**
+ * Where the literal that starts before `from` ends, or `-1` when it never does.
+ *
+ * Two escapes, because two dialects are in the model's hands: a backslash (what Cypher defines) and
+ * a doubled quote (what SQL defines, and what a model that has seen more SQL than Cypher writes).
+ * The second is not optional politeness — `'King''s Landing'` was one of the five statements the
+ * released board counted as "the store rejected this", and reading it as `'King'` followed by
+ * `s Landing` is a reading under which no repair downstream can even see the value.
+ *
+ * The doubled form counts only inside a literal that already has content, which is what keeps
+ * `['', '']` — two empty strings — from being read as one literal spanning a comma.
+ */
+export function literalEnd(statement: string, from: number, quote: string): number {
+  for (let index = from; index < statement.length; index += 1) {
+    const char = statement[index];
+    if (char === '\\') {
+      index += 1;
+      continue;
+    }
+    if (char !== quote) continue;
+    if (index > from && statement[index + 1] === quote) {
+      index += 1;
+      continue;
+    }
+    return index;
+  }
+  return -1;
+}
+
+/**
+ * A literal's text, with both escapes the dialect and its neighbours define decoded.
+ *
+ * A value is text rather than source: `King\'s Landing` in a statement and `King's Landing` in the
+ * store are one value, and so are the SQL spelling and either of those. This is the function that
+ * makes the value index able to see a value that carries its own quote at all.
+ */
+export function literalValue(raw: string, quote: string): string {
+  let out = '';
+  for (let index = 0; index < raw.length; index += 1) {
+    const char = raw[index] as string;
+    if (char === '\\' && index + 1 < raw.length) {
+      const next = raw[index + 1] as string;
+      // Only the three escapes the dialect defines are decoded; `\d` is a backslash and a `d`, and
+      // decoding it would change a regular expression into something the store never saw.
+      if (next === quote || next === "'" || next === '"' || next === '\\') {
+        out += next;
         index += 1;
         continue;
       }
-      if (char === quote) quote = undefined;
-      out += ' ';
+      out += char;
       continue;
     }
-    if (char === "'" || char === '"') {
-      quote = char;
-      out += ' ';
+    if (char === quote && raw[index + 1] === quote) {
+      out += quote;
+      index += 1;
       continue;
     }
     out += char;
   }
   return out;
+}
+
+/** The inverse of `literalValue`: text written back into a literal that uses `quote`. */
+export function escapeLiteral(text: string, quote: string): string {
+  return text.replace(/\\/g, '\\\\').split(quote).join(`\\${quote}`);
+}
+
+/**
+ * The statement with every literal respelled in the dialect's own escape, or `undefined`.
+ *
+ * Cypher escapes a quote with a backslash. A model that writes `'King''s Landing'` has written SQL,
+ * and the store answers `Invalid input ''s Landing''` — a statement the pipeline then counts as an
+ * answer it could not give. There is no arm under which that text is a statement, so this is not a
+ * switch: leaving it alone is not a control, it is a guaranteed engine error. It runs before every
+ * other rewrite, so the ones that read literals read a canonical statement.
+ *
+ * `undefined` rather than the unchanged string, on the same rule as every other rewrite here: a
+ * transform that reported itself on every statement would make its own effect unmeasurable.
+ */
+export function repairCypherQuoting(statement: string): { query: string; requoted: readonly string[] } | undefined {
+  const requoted: string[] = [];
+  let out = '';
+  let index = 0;
+  while (index < statement.length) {
+    const char = statement[index] as string;
+    if (char !== "'" && char !== '"') {
+      out += char;
+      index += 1;
+      continue;
+    }
+    const end = literalEnd(statement, index + 1, char);
+    if (end === -1) {
+      out += statement.slice(index);
+      break;
+    }
+    const raw = statement.slice(index + 1, end);
+    const canonical = escapeLiteral(literalValue(raw, char), char);
+    out += `${char}${canonical}${char}`;
+    if (canonical !== raw) requoted.push(`${char}${raw}${char} to ${char}${canonical}${char}`);
+    index = end + 1;
+  }
+  return requoted.length === 0 ? undefined : { query: out, requoted };
 }
 
 /** The ends a type declares. The caller has already established that the list exists. */

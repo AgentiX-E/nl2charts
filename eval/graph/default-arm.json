@@ -1,12 +1,12 @@
 {
-  "$comment": "The arm the released benchmark runs when nobody says, and the pooled reading that earned it. Written by `tsx eval/graph/promote.ts --adopt <arm>`; read by `eval/graph/real.ts` as DEFAULT_ARM, and as the number of examples a dispatch inherits when the arm reads them. An arm takes the default on three columns (EX, PSJS, executable) over one denominator, at least +1.00pp of EX, and the example count its reading was taken at; anything less is the same arm with a different name.",
-  "arm": "llm-link-exemplar-mask-resolve",
+  "$comment": "The arm the released benchmark runs when nobody says, and the pooled reading that earned it. Written by `tsx eval/graph/promote.ts --adopt <arm>`; read by `eval/graph/real.ts` as DEFAULT_ARM, and as the number of examples a dispatch inherits when the arm reads them. An arm takes the default on three columns (EX, PSJS, executable) over one denominator, at least +1.00pp of EX, and the example count its reading was taken at; a guard column refuses only a decline of two standard errors or more, because a gate may not act on a difference its denominator cannot resolve. Anything less is the same arm with a different name.",
+  "arm": "llm-link-exemplar-mask-resolve-retry",
   "evidence": {
-    "arm": "llm-link-exemplar-mask-resolve",
-    "ex": 0.7921635434412265,
-    "psjs": 0.8642,
-    "executable": 0.9945,
-    "commit": "44217c9b85c0b0f536e1674b16f71c2a273fa7ba",
+    "arm": "llm-link-exemplar-mask-resolve-retry",
+    "ex": 0.8087734241908007,
+    "psjs": 0.8806888900406877,
+    "executable": 0.9914821124361158,
+    "commit": "33b5af362e6cdfb87657725416d89b69b54ddc37",
     "samples": 3,
     "total": 2348,
     "shots": 3

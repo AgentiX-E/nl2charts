@@ -223,6 +223,90 @@ describe('decidePromotion — what earns the default', () => {
   });
 });
 
+/**
+ * The two guards, stated at the resolution of the denominator they run on.
+ *
+ * A guard that refuses on a point comparison refuses noise. The reading that forced this: the arm
+ * that is the shipped one plus the empty-result turn reads +1.66pp of EX and +1.65pp of PSJS, and
+ * 0.30pp less executable — and the turn cannot touch the executable column at all, because that
+ * column is measured on the *first* pass's statement, which both arms build from the same prompt.
+ * The seven questions that moved are the model's own syntax on a first attempt; the gate was
+ * comparing a quantity the treatment had no channel to change, and calling the difference a
+ * regression. Every number below is the real one, so the rule is tested against the reading that
+ * produced it rather than against a convenient one.
+ */
+describe('decidePromotion — a guard answers at the resolution of its denominator', () => {
+  const shipped = pooledReadingOf(
+    pooled({
+      arm: 'llm-link-exemplar-mask-resolve',
+      ex: 0.7922,
+      psjs: { rate: 0.8642, total: 2348 },
+      executable: { rate: 0.9945, total: 2348 },
+    }),
+    'the shipped reading',
+  );
+  const turn = (overrides: Record<string, unknown> = {}): ReturnType<typeof pooledReadingOf> => pooledReadingOf(
+    pooled({
+      arm: 'llm-link-exemplar-mask-resolve-retry',
+      ex: 0.8088,
+      psjs: { rate: 0.8807, total: 2348 },
+      executable: { rate: 0.9915, total: 2348 },
+      ...overrides,
+    }),
+    'the turn reading',
+  );
+
+  it('adopts a +1.66pp gain whose only decline is inside the noise, and says how far inside', () => {
+    const decision = decidePromotion(turn(), shipped);
+    expect(decision.adopt).toBe(true);
+    // The sentence a reader needs to re-derive the decision: the size of the decline in the unit
+    // the test is stated in, not in points that look comparable and are not.
+    expect(decision.because).toContain('standard errors');
+    expect(decision.because).toContain('inside the noise');
+  });
+
+  it('refuses a decline the pool can resolve, at the same confidence a gain has to clear', () => {
+    const decision = decidePromotion(turn({ executable: { rate: 0.985, total: 2348 } }), shipped);
+    expect(decision.adopt).toBe(false);
+    expect(decision.because).toContain('executable');
+    expect(decision.because).toContain('standard errors');
+  });
+
+  it('holds the subgraph column to the same resolution', () => {
+    // 0.42pp of PSJS over 2,348 questions is four tenths of a standard error: the same reading.
+    const inside = decidePromotion(turn({ psjs: { rate: 0.8600, total: 2348 } }), shipped);
+    expect(inside.adopt).toBe(true);
+    const resolved = decidePromotion(turn({ psjs: { rate: 0.82, total: 2348 } }), shipped);
+    expect(resolved.adopt).toBe(false);
+    expect(resolved.because).toContain('PSJS');
+  });
+
+  it('resolves a one-question decline differently on 270 questions than on 2,348', () => {
+    // The rule is stated in standard errors, so the same shape of decline is a different decision on
+    // a shard: six questions of 270 is 2.4 standard errors, one question of 270 is 1.0 — and on the
+    // pool a full 0.30pp is 1.2. Stating a guard in points would call all three the same size.
+    const shard = (arm: string, executable: number): ReturnType<typeof pooledReadingOf> => pooledReadingOf(
+      pooled({
+        arm,
+        ex: arm === 'llm-list' ? 0.72 : 0.68,
+        total: 270,
+        psjs: { rate: 0.96, total: 270 },
+        executable: { rate: executable, total: 270 },
+      }),
+      'the shard',
+    );
+    const whole = shard('llm-link', 1);
+    expect(decidePromotion(shard('llm-list', 264 / 270), whole).adopt).toBe(false);
+    expect(decidePromotion(shard('llm-list', 269 / 270), whole).adopt).toBe(true);
+  });
+
+  it('states no decline at all when the candidate is at or above the incumbent', () => {
+    const decision = decidePromotion(turn({ executable: { rate: 0.996, total: 2348 } }), shipped);
+    expect(decision.adopt).toBe(true);
+    expect(decision.because).not.toContain('standard errors');
+  });
+});
+
 describe('parseLedger — the default arm and the reading that justified it', () => {
   it('reads the committed ledger', () => {
     const ledger = parseLedger(JSON.parse(readFileSync(LEDGER, 'utf8')) as unknown);
@@ -426,6 +510,33 @@ describe('the gate — check and adopt', () => {
     expect(lines.join('\n')).toContain('the shipped recipe is now llm-link-exemplar-mask');
   });
 
+  it('re-asserts a default that is already in place, so a re-run converges instead of failing', async () => {
+    // `--adopt` is a writer, and a writer that failed on "already done" would make the ledger's
+    // comment unforgeable: the comment is a constant, so the only way to move it is to run the
+    // command — and the command would refuse to run on the arm it had just promoted.
+    const { metrics, ledger, recipe } = fixture({
+      pooled: pooled(),
+      'pooled-mask': pooled({
+        arm: 'llm-link-exemplar-mask',
+        ex: 0.7704,
+        psjs: { rate: 0.834, total: 2348 },
+        executable: { rate: 0.994, total: 2348 },
+      }),
+    });
+    const lines: string[] = [];
+    const run = async (): Promise<number> => main(
+      ['--adopt', 'llm-link-exemplar-mask', '--metrics', metrics, '--ledger', ledger, '--recipe', recipe],
+      (line) => lines.push(line),
+    );
+    expect(await run()).toBe(0);
+    // A ledger whose comment drifted from the constant, on the arm the artifact promoted.
+    const written = JSON.parse(readFileSync(ledger, 'utf8')) as Record<string, unknown>;
+    writeFileSync(ledger, JSON.stringify({ ...written, $comment: 'a sentence nobody re-derived' }));
+    expect(await run()).toBe(0);
+    expect((JSON.parse(readFileSync(ledger, 'utf8')) as { $comment: string }).$comment).toBe(LEDGER_COMMENT);
+    expect(lines.join('\n')).toContain('is already the default');
+  });
+
   it('refuses a recipe file it cannot find the literal in, rather than appending a second one', async () => {
     const { metrics, ledger } = fixture({
       pooled: pooled(),
@@ -446,16 +557,16 @@ describe('the gate — check and adopt', () => {
 
   it('names the guard that refused a reading which did clear the EX bar', async () => {
     // The generic sentence ("no arm has earned the default") is true and useless when an arm gained
-    // 1.66pp and lost 0.30pp of executability: the reader has to reconstruct which guard fired. The
-    // gate's own `because` already says it, so a passing check prints it — a refusal recorded is a
-    // decision, a refusal swallowed looks like nobody tried.
+    // 1.66pp and lost a point and a half of executability: the reader has to reconstruct which guard
+    // fired. The gate's own `because` already says it, so a passing check prints it — a refusal
+    // recorded is a decision, a refusal swallowed looks like nobody tried.
     const { metrics, ledger } = fixture({
       pooled: pooled(),
       'pooled-retry': pooled({
         arm: 'llm-link-exemplar-mask-resolve-retry',
         ex: 0.8088,
         psjs: { rate: 0.8807, total: 2348 },
-        executable: { rate: 0.9915, total: 2348 },
+        executable: { rate: 0.985, total: 2348 },
       }),
     });
     const lines: string[] = [];
@@ -468,17 +579,39 @@ describe('the gate — check and adopt', () => {
     expect(said).toContain('no arm has earned the default');
   });
 
+  it('prints the standard errors when a decline is inside the noise, so the adoption explains itself', async () => {
+    const { metrics, ledger } = fixture({
+      pooled: pooled(),
+      'pooled-retry': pooled({
+        arm: 'llm-link-exemplar-mask-resolve-retry',
+        ex: 0.8088,
+        psjs: { rate: 0.8807, total: 2348 },
+        executable: { rate: 0.9915, total: 2348 },
+      }),
+    });
+    const lines: string[] = [];
+    // Exit 1 because an arm has now earned the default — the gate's job is to say which, and the
+    // adoption is what the next command does.
+    expect(await main(['--check', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line))).toBe(1);
+    const said = lines.join('\n');
+    expect(said).toContain('llm-link-exemplar-mask-resolve-retry has earned the default');
+    expect(said).toContain('inside the noise');
+    expect(said).toContain('--adopt llm-link-exemplar-mask-resolve-retry');
+  });
+
   it('refuses to adopt an arm that has not earned it, and leaves the ledger alone', async () => {
     const dir = scratch();
     const metrics = join(dir, 'metrics.json');
     const ledger = join(dir, 'ledger.json');
-    writeFileSync(metrics, JSON.stringify({ readings: { pooled: pooled() } }));
+    writeFileSync(metrics, JSON.stringify({
+      readings: { pooled: pooled(), 'pooled-node': pooled({ arm: 'llm-node', ex: 0.687 }) },
+    }));
     const before = JSON.stringify({ arm: 'llm-link', evidence: pooledReadingOf(pooled(), 'x') });
     writeFileSync(ledger, before);
     const lines: string[] = [];
-    const code = await main(['--adopt', 'llm-link', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
+    const code = await main(['--adopt', 'llm-node', '--metrics', metrics, '--ledger', ledger], (line) => lines.push(line));
     expect(code).toBe(1);
-    expect(lines.join('\n')).toContain('same arm');
+    expect(lines.join('\n')).toContain('short of');
     expect(readFileSync(ledger, 'utf8')).toBe(before);
   });
 

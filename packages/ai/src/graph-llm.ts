@@ -25,6 +25,7 @@ import { regroupByNode } from './graph-group.js';
 import { repairCypherArrows } from './graph-repair.js';
 import { trimUnaskedColumns } from './graph-columns.js';
 import { relinkCypherLiterals } from './graph-link.js';
+import { repairCypherQuoting } from './graph-repair.js';
 import type { ValueOwners } from './graph-link.js';
 import { listColumnsOf, rewriteListMembership, unwrapListProjection } from './graph-list.js';
 import type { LlmProvider, LlmUsage } from './provider.js';
@@ -825,6 +826,14 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
       // another, so inserting a rewrite meant editing every chain and one of them being missed was
       // a silent no-op measured as a negative.
       let current = parsed.query;
+      // The dialect's quoting, before any rewrite that reads a literal. A model that writes SQL's
+      // doubled quote (`'King''s Landing'`) has written a statement the store refuses, and every
+      // later rewrite would be reading a literal that ends in the wrong place — the constraint
+      // parser sees `'King'` and `s Landing` as a statement about the store rather than a value.
+      // It is not an arm switch: no arm treats that text as a statement, so leaving it alone is not
+      // a control, it is a guaranteed engine error.
+      const requoted = dialect === 'cypher' ? repairCypherQuoting(current) : undefined;
+      if (requoted !== undefined) current = requoted.query;
       // The repair reads the *store's* schema, not the pruned one the prompt was built from: what
       // a type's ends are is a fact about the data, and narrowing what the model was told cannot
       // narrow what the binder will accept.
@@ -877,6 +886,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
       // a reader, because a statement that has been edited no longer says what edited it: the two
       // `IN` operands and the `_u` are the rewrite's spelling, not the model's.
       const rewrites = [
+        ...(requoted === undefined ? [] : ['quoting']),
         ...(repair === undefined ? [] : ['arrows']),
         ...(trimmed === undefined ? [] : ['trim']),
         ...(linked === undefined || linked.relinked.length === 0 ? [] : ['link']),
@@ -891,6 +901,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         usage: response.usage,
         prompt,
         reply: response.text,
+        ...(requoted === undefined ? {} : { requoted: requoted.requoted }),
         ...(repair === undefined ? {} : { repaired: repair.flipped }),
         ...(trimmed === undefined ? {} : { trimmed: trimmed.dropped }),
         // Both halves are reported the way every other rewrite in this file is: absent when nothing

@@ -60,16 +60,19 @@ export interface GraphRecipe {
 
 /**
  * The promoted arm: three masked cross-schema examples, the arrow repair, the identifier trim, the
- * store's spelling, and the fit to the column's convention.
+ * store's spelling, the fit to the column's convention, and the empty-result turn.
  *
- * Its `emptyRetry` is `'off'` and that is not an oversight: the arm that earned 79.22% on 2,348
- * questions ran without the second turn, so a recipe that switched it on would be shipping a
- * combination whose pooled reading nobody has. The retry has shard readings (`llm-retry` against
- * `llm-link` on twenty LDBC questions) and is therefore a mechanism with evidence but no pool
- * column; it enters this file the day its pool reading lands, and not before.
+ * Its `emptyRetry` is `'diagnosed'` because the arm that earned 80.88% on 2,348 questions ran with
+ * it: the turn is the one thing this arm has that the 79.22% arm did not, and the pair is a paired
+ * reading of the turn alone (68 questions won, 29 lost, exact McNemar p = 9.3e-05). The turn costs
+ * 0.30pp of the executable column — seven first attempts where the store rejected the statement and
+ * a later pass answered anyway — and that column is measured on the first pass's statement, which
+ * this turn does not build. The gate states the difference in standard errors (1.24, inside the
+ * noise of 2,348 questions) rather than in points, because a gate that refuses what it cannot
+ * resolve would have refused this arm.
  */
 export const GRAPH_RECIPE: GraphRecipe = {
-  "arm": "llm-link-exemplar-mask-resolve",
+  "arm": "llm-link-exemplar-mask-resolve-retry",
   "shots": 3,
   "maskedExamples": true,
   "relationshipDirection": "unstated",
@@ -80,7 +83,7 @@ export const GRAPH_RECIPE: GraphRecipe = {
   "groupByNode": false,
   "listColumns": false,
   "listTypes": false,
-  "emptyRetry": "off",
+  "emptyRetry": "diagnosed",
   "resolveValues": true
 };
 

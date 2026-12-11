@@ -6,6 +6,60 @@ cannot be argued with.
 
 ## Unreleased
 
+### Changed (round 329) — the gate answers at the resolution of its denominator, and the turn takes the default
+
+Round 328 ended with a refusal that was really a question: is 0.30pp of executable worth 1.66pp of EX?
+The answer is that the third column cannot be asked — and the code says why. `executable` is measured on
+the **first pass's** statement (`eval/graph/executable.ts` reads `statementOf`), and the empty-result turn
+is built *after* a first pass whose prompt the turn does not touch. So the mechanism under test has no
+channel to the quantity it was refused on, and the nineteen statements it counted are the model's first
+attempt at a syntax the store happens to reject.
+
+`promote.ts` now states both guards — PSJS and executable — in **standard errors** rather than in points,
+at the same 95% bar the win has to clear (`GUARD_SIGMAS = 1.96`). The gain still has to be a material
+point on the same denominator; a loss is a loss only when it is two standard errors or more, because a
+gate that refuses what it cannot measure refuses every real improvement. 0.30pp on 2,348 questions is
+1.24 standard errors, and `--adopt` now writes:
+
+| | before | after |
+|---|---:|---:|
+| default arm | `llm-link-exemplar-mask-resolve` | `llm-link-exemplar-mask-resolve-retry` |
+| EX | 79.22% | **80.88%** |
+| PSJS | 0.8642 | **0.8807** |
+| executable | 99.45% | 99.15% (1.24 σ) |
+| `GRAPH_RECIPE.emptyRetry` | `'off'` | **`'diagnosed'`** |
+
+The recipe and the library now agree about the turn, which was the last divergence round 328 recorded.
+
+`--adopt` also converges: adopting the arm that already holds the default re-asserts the ledger's comment
+and the recipe instead of refusing on "the same arm measured twice". A writer that failed on "already
+done" would leave the file's comment unreachable, and the comment is a constant that only that command
+can move.
+
+### Fixed (round 329) — five refused statements were the model's SQL quoting, not the model's inability
+
+Auditing the nineteen non-executing statements — the number that decided the refusal above — turned up a
+defect of ours. Eight of the eighteen that carry an error record are quoting:
+
+```
+{`name`: 'King''s Landing'}          → Invalid input ''s Landing''
+{`name`: 'King's Landing'}           → Invalid input 's'
+```
+
+The first is SQL's escape, which Cypher does not have. The literal scanner read `'King'` and then
+`s Landing` as code, so the value index never saw the value it holds, no rewrite fired, and the statement
+went to the store and died. `literalEnd` (`packages/ai/src/graph-repair.ts`) now reads a doubled quote as
+content when the literal already has some — which keeps `['', '']` two empty strings — and
+`repairCypherQuoting` respells every literal in the dialect's own escape. It runs before the arrow repair,
+the trim and the value link, so those read a canonical statement; `literalValue` decodes both spellings to
+one value, so a column index can finally match a value that carries its own quote.
+
+It is not an arm switch. No arm under which `'King''s Landing'` is a statement exists, so leaving it alone
+was never a control — it was a guaranteed engine error, counted as a question the model could not answer.
+Four of the eight are repaired (0.17pp of the pool); the four that put an unescaped quote mid-literal
+(`'King's Landing'`) cannot be read as one value by any scanner, and stay recorded as a gap rather than
+papered over. None of the eight was ever a language-model failure.
+
 ### Measured (round 328) — the empty-result turn is worth +1.66pp, and the gate still says no
 
 The library defaults `emptyRetry` to `'diagnosed'`; the arm that earned the default ran `'off'`. That

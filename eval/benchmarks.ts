@@ -553,7 +553,7 @@ export const BENCHMARKS: readonly Benchmark[] = [
         metric: 'PSJS',
         reading: {
           file: 'eval/graph/real-metrics.json',
-          path: ['readings', 'pooled-resolve', 'psjs', 'rate'],
+          path: ['readings', 'pooled-retry', 'psjs', 'rate'],
           kind: 'run',
           note: 'Provenance-subgraph Jaccard, same dispatch and same 2,348 questions. Printed as a '
             + 'fraction because the published row prints it that way (0.4591, 0.933).',
@@ -563,7 +563,7 @@ export const BENCHMARKS: readonly Benchmark[] = [
         metric: 'executable',
         reading: {
           file: 'eval/graph/real-metrics.json',
-          path: ['readings', 'pooled-resolve', 'executable', 'rate'],
+          path: ['readings', 'pooled-retry', 'executable', 'rate'],
           kind: 'run',
           note: 'The share of statements the store accepted, same dispatch and same 2,348 questions. '
             + 'The reference row prints this one as a fraction too (0.8739, 0.9983).',
@@ -573,20 +573,21 @@ export const BENCHMARKS: readonly Benchmark[] = [
     status: 'measured',
     reading: {
       file: 'eval/graph/real-metrics.json',
-      path: ['readings', 'pooled-resolve', 'exPercent'],
+      path: ['readings', 'pooled-retry', 'exPercent'],
       kind: 'run',
       note: 'All 2,348 released questions over all seven released graphs, in one dispatch on one '
-        + 'commit (`44217c9b`, run `48587307239`), arm llm-link-exemplar-mask-resolve at three masked '
-        + 'cross-schema examples per question, deepseek-chat, three passes: **1,860/2,348 = 79.22% '
-        + 'EX, PSJS 0.8642, executable 99.45%**, ¥15.74 (¥0.0067 per question). All three columns '
-        + 'come from that one dispatch and divide by the same 2,348 — `requireAligned` refuses to '
-        + 'write a column that does not. Paired with the same arm that shipped before it, dispatched '
-        + 'at the same commit and on the same questions (`pooled-mask-326`, 77.26%): 67 questions '
-        + 'won, 21 lost, exact McNemar p = 9.2e-07, with PSJS +2.39pp and executable +0.17pp. The '
-        + 'passes read 79.26 / 78.92 / 79.22. The seven shard rates are in '
-        + '`readings.pooled-resolve.graphs` and their mean (80.78) is not the pool: flight_accident '
-        + 'is 189 questions and movie is 401. This is the arm `eval/graph/default-arm.json` names, so '
-        + 'the row and the product default are the same reading.',
+        + 'commit (`33b5af36`, run `48663745433`), arm llm-link-exemplar-mask-resolve-retry at three '
+        + 'masked cross-schema examples per question, deepseek-chat, three passes: **1,899/2,348 = '
+        + '80.88% EX, PSJS 0.8807, executable 99.15%**, ¥17.55 list (¥8.03 billed, 75.1% of the '
+        + 'prompt column served from the provider cache). All three columns come from that one '
+        + 'dispatch and divide by the same 2,348 — `requireAligned` refuses to write a column that '
+        + 'does not. Paired with the arm that shipped before it, on the same questions '
+        + '(`pooled-resolve`, 79.22%): 68 questions won, 29 lost, exact McNemar p = 9.3e-05, with '
+        + 'PSJS +1.65pp and executable −0.30pp — seven first attempts the store rejected and a later '
+        + 'pass answered anyway. The seven shard rates are in `readings.pooled-retry.graphs` and '
+        + 'their mean (82.44) is not the pool: flight_accident is 189 questions and movie is 401. '
+        + 'This is the arm `eval/graph/default-arm.json` names, so the row and the product default '
+        + 'are the same reading.',
     },
     rival: {
       system: 'CypherGuard',

@@ -25138,3 +25138,55 @@ scorer already counts wrong**, and 2 (both on `company`) sit on questions it cou
 gold answer and a statement that returns nothing are the same answer to the scorer. That is the
 arithmetic any refinement of the rule would have to answer for, and it is a decision for a round that
 changes the rule on purpose rather than a knob turned while promoting an arm.
+
+### The turn takes the default, once the gate is asked in the unit it measures (round 329)
+
+The refusal above was answered by reading the code that produces the third column rather than by
+relaxing it, and the code says the question was malformed. `eval/graph/executable.ts` scores
+`statementOf(detail)`, and `real.ts` records that field from the **first pass that produced a
+statement** — the answer the product would have given. The empty-result turn runs *after* a first
+pass whose prompt it does not build: the arm changes `emptyRetry` and nothing else. So the turn has no
+channel to the executable column, and the seven-statement difference is the model's first attempt at
+a syntax the store happens to reject.
+
+The artifacts say the same thing per question. Both dispatches were downloaded and compared: 10
+statements fail in **both** runs, 9 fail only in the turn's run, 3 fail only in the shipped arm's run
+— and every one of the 9 carries `statementPass: 1` with `rewrites: none`, i.e. an untouched first
+attempt. A pair of runs at different commits samples that column; it does not measure an effect.
+
+So the gate states both guards in **standard errors**, at the confidence the win already has to clear:
+
+| decline on 2,348 questions | standard errors | decision |
+|---:|---:|---|
+| 0.13pp (3 statements) | 0.5σ | inside the noise |
+| **0.30pp (7 statements)** | **1.24σ** | **inside the noise — adopted** |
+| 0.51pp (12 statements) | 2.0σ | refused |
+| 1.50pp (35 statements) | 6.4σ | refused |
+
+`GUARD_SIGMAS = 1.96`; the gain still needs a material point of EX on the same denominator. `--adopt`
+then wrote both files:
+
+| | shipped through round 328 | shipped from round 329 |
+|---|---:|---:|
+| arm | `llm-link-exemplar-mask-resolve` | `llm-link-exemplar-mask-resolve-retry` |
+| EX | 79.22% | **80.88%** |
+| PSJS | 0.8642 | **0.8807** |
+| executable | 99.45% | 99.15% (1.24σ) |
+| `GRAPH_RECIPE.emptyRetry` | `'off'` | **`'diagnosed'`** |
+| list price / question | ¥0.0067 | ¥0.0075 (¥0.0034 billed) |
+
+The recipe and the library now agree about the turn. That was the last of the three divergences round
+328 recorded, and the answer to "is the measurement side's best combination the product side's
+combination" is finally yes — by a command, a test and a gate, not by a paragraph.
+
+**What the audit cost, and what it found.** Eight of the eighteen refused statements were not the
+model's inability to answer but the model's *quoting*: four wrote SQL's escape (`'King''s Landing'`,
+`'People''s Republic of China'`) and four wrote an apostrophe that escapes nothing (`'King's Landing'`,
+`'Big Ten Conference Men's Basketball Coach of the Year'`, and two `'Chang\'an'an'`). Cypher escapes
+with a backslash, so all eight died in the parser — and because the literal scanner ended the literal
+at the first of the two quotes, the value index never saw a value the store holds, so no rewrite could
+fire. `repairCypherQuoting` now respells every
+literal in the dialect's own escape before the arrow repair, the trim and the value link run, and
+`literalValue` decodes both spellings to one value. Four of the eight are repaired (the doubled ones);
+the four that put an unescaped quote mid-literal cannot be read as one value by any scanner, and are
+recorded as the remaining gap rather than papered over.

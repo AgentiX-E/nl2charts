@@ -44,7 +44,7 @@ import { columnKey, foldValue } from '@agentix-e/nl2charts-spec';
 import type { GraphSchema, ValueOwner, ValueOwners } from '@agentix-e/nl2charts-spec';
 import { fitInColumn, indexColumn, wordsOf } from './graph-fit.js';
 import type { ColumnIndex } from './graph-fit.js';
-import { bare, endsOf, IDENT, labelLookup, maskLiterals, nodeOf, SEGMENT, typeOf } from './graph-repair.js';
+import { bare, endsOf, escapeLiteral, IDENT, labelLookup, literalEnd, literalValue, maskLiterals, nodeOf, SEGMENT, typeOf } from './graph-repair.js';
 
 // The contract lives in `spec` because both halves of the pipeline need it: `ai` reads it, and
 // `node` is what builds it from a store. Two copies of one shape is two shapes that drift, and the
@@ -183,26 +183,6 @@ function columnIndexOf(owners: ValueOwners, key: string): ColumnIndex | undefine
 }
 
 /**
- * Where a literal ends, skipping escaped quotes.
- *
- * `query.indexOf(quote, ...)` finds the backslash of `\'` and ends the literal one character in, so
- * every statement that bound a value containing its own quote was parsed as a different statement.
- * The scan is the smallest correct answer: a backslash escapes the next character, and the first
- * unescaped quote closes the literal.
- */
-function literalEndOf(query: string, from: number, quote: string): number {
-  for (let index = from; index < query.length; index += 1) {
-    const char = query[index];
-    if (char === '\\') {
-      index += 1;
-      continue;
-    }
-    if (char === quote) return index;
-  }
-  return -1;
-}
-
-/**
  * A node pattern that carries a map, with its variable and label when it states them.
  *
  * `(:Position {name: 'x'})` is how a generator writes an equality constraint on a node it does not
@@ -215,14 +195,14 @@ const NODE_MAP = new RegExp(`\\(\\s*(?:(${IDENT})\\s*)?(?::\\s*(${IDENT}))?\\s*\
 /** One `column: 'value'` entry inside a map body. */
 const MAP_ENTRY = new RegExp(`(${IDENT})\\s*:\\s*(['"])`, 'g');
 
-/** A literal's text, with the escapes the dialect defines decoded. */
-function unquote(raw: string): string {
-  return raw.replace(/\\(['"\\])/g, '$1');
+/** A literal's text, decoded; the scanner that decides where it ends lives in `graph-repair`. */
+function unquote(raw: string, quote: string): string {
+  return literalValue(raw, quote);
 }
 
 /** The inverse: text written back into a literal that uses `quote`. */
 function requote(text: string, quote: string): string {
-  return text.replace(/\\/g, '\\\\').split(quote).join(`\\${quote}`);
+  return escapeLiteral(text, quote);
 }
 
 /**
@@ -243,7 +223,7 @@ function constraintsOf(query: string, masked: string): readonly Constraint[] {
     const property = bare(match[2] as string);
     const quote = match[3] as string;
     const literalStart = start + match[0].length - 1;
-    const end = literalEndOf(query, literalStart + 1, quote);
+    const end = literalEnd(query, literalStart + 1, quote);
     if (end === -1) continue;
     found.push({
       form: 'where',
@@ -253,7 +233,7 @@ function constraintsOf(query: string, masked: string): readonly Constraint[] {
       // `L'Équipe` in the store are one award. Comparing the source form made them two, and the
       // lookup then failed on exactly the values that carry a quote — a defect that reads as "the
       // store does not have this award" rather than "the compare was wrong".
-      value: unquote(query.slice(literalStart + 1, end)),
+      value: unquote(query.slice(literalStart + 1, end), quote),
       variableText: match[1] as string,
       propertyText: match[2] as string,
       start,
@@ -277,14 +257,14 @@ function constraintsOf(query: string, masked: string): readonly Constraint[] {
       const property = bare(entry[1] as string);
       const quote = entry[2] as string;
       const literalStart = entryStart + (entry[0] as string).length - 1;
-      const end = literalEndOf(query, literalStart + 1, quote);
+      const end = literalEnd(query, literalStart + 1, quote);
       if (end === -1) continue;
       found.push({
         form: 'map',
         ...(label === undefined ? {} : { label }),
         variable,
         property,
-        value: unquote(query.slice(literalStart + 1, end)),
+        value: unquote(query.slice(literalStart + 1, end), quote),
         variableText: match[1] ?? '',
         propertyText: entry[1] as string,
         start: entryStart,

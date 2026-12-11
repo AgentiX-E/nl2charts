@@ -17,8 +17,8 @@ Three facts decided what the product did, and they lived in three places:
 The third row is the gap. `GraphLlmOptions` has ten switches and most of them default to off; the
 promoted arm turns on `repair`, `trimIdentifiers`, the store's spelling, the fit, and shows three
 masked examples. A caller who read the benchmark's headline — 79.22% execution accuracy on 2,348
-questions — and then called `createGraphLlmGenerator({ provider })` was running a different product
-than the one that scored 79.22%, and nothing in either repository said so.
+questions, round 326 — and then called `createGraphLlmGenerator({ provider })` was running a different
+product than the one that scored 79.22%, and nothing in either repository said so.
 
 ## The fix: a recipe, and a test that reads both sides
 
@@ -28,7 +28,7 @@ coordinates that identify the *prompt* rather than the options.
 ```ts
 import { GRAPH_RECIPE, shippedGraphOptions } from '@agentix-e/nl2charts-ai';
 
-GRAPH_RECIPE.arm;            // 'llm-link-exemplar-mask-resolve'
+GRAPH_RECIPE.arm;            // 'llm-link-exemplar-mask-resolve-retry'
 GRAPH_RECIPE.shots;          // 3 — worked examples per question
 GRAPH_RECIPE.maskedExamples; // true — the examples are renamed, so they may cross a schema
 
@@ -53,18 +53,29 @@ files in one command and CI refuses the push that updates only one.
   (rounds 292 and 294), stated where they are used. A recipe that restated them could disagree with
   them, and the disagreement would look like configuration.
 
-## One switch is honest about a gap
+## The one switch that was a gap, and what closed it
 
-`GRAPH_RECIPE.emptyRetry` is `'off'`. That is not an oversight and it is worth reading twice:
+Through round 328 `GRAPH_RECIPE.emptyRetry` was `'off'` while the library's default for
+`createGraphAsk` was `'diagnosed'`: the promoted reading had run without the empty-result turn, so the
+product was running a mechanism the benchmark had never priced. The recipe said what was measured —
+which was right — but the divergence was real and pointed the other way from the usual drift.
 
-- the library's default for `createGraphAsk` is `'diagnosed'`, and the empty-result turn is a
-  measured mechanism on shards (`llm-retry` against `llm-link`, twenty LDBC questions);
-- the promoted arm — the pool reading that decided the default — ran **without** it.
+Round 329 closed it by measuring the turn on the arm it would ship with:
+`llm-link-exemplar-mask-resolve-retry` is the shipped arm plus the turn, and one pool dispatch read
+**80.88% against 79.22%** (68 questions won, 29 lost, p = 9.3 × 10⁻⁵, every graph up). The recipe now
+carries `'diagnosed'`, and the library and the benchmark agree.
 
-So the shipped recipe says what was measured, not what is merely believed. `shippedGraphOptions()`
-returns `'off'` and a caller who wants the turn says so explicitly. When the retry's pool reading
-lands, the arm that carries it becomes the promoted arm and this field moves with it — one command,
-one test.
+The interesting part is how it got past the gate, because a gate that is talked into a decision is not
+a gate:
+
+- the third column fell by 0.30pp, and the gate had been refusing any fall at all;
+- reading `eval/graph/executable.ts` shows the column is scored on the **first pass's** statement, and
+  the turn is built after a first pass whose prompt it does not touch — so the turn has no channel to
+  the column it was refused on, and the difference was sampling;
+- so both guards are now stated in standard errors (`GUARD_SIGMAS = 1.96`), the same 95% bar the win
+  must clear, and 0.30pp on 2,348 questions is 1.24σ.
+
+A gate may not act on a difference its denominator cannot resolve. That is the sentence to keep.
 
 ## Checking the endpoint before paying for a graph
 
