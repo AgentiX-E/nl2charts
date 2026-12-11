@@ -242,6 +242,16 @@ export interface RungRow {
     readonly sigma: number;
     readonly yuan?: number;
     readonly paired?: { readonly won: number; readonly lost: number; readonly p: number };
+    /**
+     * The same step on the other two columns, in points and in standard errors.
+     *
+     * A mechanism that raises EX and lowers the executable column is the case the gate exists for, so
+     * the table cannot price one column and leave the other two to the reader. There is no paired count
+     * here: the artifact keeps a rate per column, not a per-question vector for each of them, so these
+     * are unpaired bounds and are labelled with the same σ as Δ EX.
+     */
+    readonly psjs?: { readonly points: number; readonly sigma: number };
+    readonly executable?: { readonly points: number; readonly sigma: number };
   };
   /**
    * The counts this reading carries that are not the step above it, with what they are.
@@ -348,7 +358,12 @@ export function ladderRows(input: Readings): RungRow[] {
   for (let index = 0; index < found.length; index += 1) {
     const entry = found[index]!;
     const previous = GRAPH_LADDER[index - 1]?.arm;
-    const changes = changesBetween(previous, entry.rung.arm);
+    // The switches printed on a row are the ones the *step* carries, so the row is diffed against the
+    // rung it is subtracted from rather than against the rung above it: when a rung between them has
+    // no reading, the anchor is further up and the step spans more than one row's worth of switches.
+    // Printing the adjacent diff there would attribute a two-switch step to the switch named last.
+    const anchor = above?.arm ?? previous;
+    const changes = changesBetween(anchor, entry.rung.arm);
     if (entry.reading === undefined) {
       const reason = blockedByArm.get(entry.rung.arm);
       rows.push({
@@ -367,9 +382,17 @@ export function ladderRows(input: Readings): RungRow[] {
     const step = incumbent === undefined
       ? undefined
       : pairsOf(reading).find((pair) => pair.against === incumbent.reading.key);
+    const stepOf = (before?: { readonly rate: number }, after?: { readonly rate: number }) =>
+      before === undefined || after === undefined
+        ? undefined
+        : { points: (after.rate - before.rate) * 100, sigma: twoProportionSigma(after.rate, before.rate, reading.total) };
+    const psjsStep = above === undefined ? undefined : stepOf(above.reading.psjs, reading.psjs);
+    const executableStep = above === undefined ? undefined : stepOf(above.reading.executable, reading.executable);
     const delta = above === undefined ? undefined : {
       points: (reading.ex - above.reading.ex) * 100,
       sigma: twoProportionSigma(reading.ex, above.reading.ex, reading.total),
+      ...(psjsStep === undefined ? {} : { psjs: psjsStep }),
+      ...(executableStep === undefined ? {} : { executable: executableStep }),
       ...(reading.spend === undefined || above.reading.spend === undefined
         ? {}
         : { yuan: reading.spend.yuan - above.reading.spend.yuan }),
@@ -401,6 +424,11 @@ export function ladderRows(input: Readings): RungRow[] {
 }
 
 const MISSING = 'no reading';
+
+/** A step with its sign, so a decline reads as one rather than as an unsigned number. */
+function signed(points: number): string {
+  return `${points >= 0 ? '+' : ''}${points.toFixed(2)}pp`;
+}
 
 function percent(value: number): string {
   return `${(value * 100).toFixed(2)}%`;
@@ -447,6 +475,28 @@ export function formatLadder(rows: readonly RungRow[]): string[] {
       + `sum of steps ${sum.toFixed(2)}pp over ${measured.length} measured rungs`,
     );
   }
+  // The same steps on the other two columns. Printed as its own small table rather than three more
+  // columns above, because the column a promotion is decided on is the paired EX count, and widening
+  // that row would put the decision and its guardrails at the same visual weight.
+  const columnar = rows.filter((row) => row.delta?.psjs !== undefined || row.delta?.executable !== undefined);
+  if (columnar.length > 0) {
+    lines.push('');
+    lines.push('steps by column — unpaired σ, the same bound as above; no paired count exists for these two');
+    lines.push('| step | Δ EX | Δ PSJS | Δ exec |');
+    lines.push('|---|---:|---:|---:|');
+    for (const row of columnar) {
+      const cell = (step?: { points: number; sigma: number }) =>
+        step === undefined ? '— |' : `${signed(step.points)} (${step.sigma.toFixed(2)}σ) |`;
+      // A row with a delta always spans a switch: two rungs with the same recipe are the same rung,
+      // and the ladder refuses to hold one twice. So the name is never empty here.
+      const name = row.changes.join(', ');
+      lines.push(
+        `| ${name} | ${signed(row.delta!.points)} (${row.delta!.sigma.toFixed(2)}σ) | `
+        + cell(row.delta!.psjs) + ' ' + cell(row.delta!.executable),
+      );
+    }
+  }
+
   // A paired count that is not the step above the rung. Two cases produce one: an arm was re-read
   // (the count is against *itself*, which is a different question from what the mechanism above it
   // added) and a reading compared against a rung it is not adjacent to. Both are printed, and named
@@ -483,8 +533,8 @@ export function formatLadder(rows: readonly RungRow[]): string[] {
     lines.push('');
     lines.push(
       `${holes.length} rung(s) ${MISSING}: ${holes.map((row) => row.rung.arm).join(', ')} — `
-      + 'the step above each of them is priced against the last rung that was read, and the switches '
-      + 'it carries are the union of the ones printed on the rows it spans',
+      + 'the step above each of them is priced against the last rung that was read, and it is diffed '
+      + 'against that rung, so the switches printed on it are the ones the step actually carries',
     );
   }
   lines.push('');

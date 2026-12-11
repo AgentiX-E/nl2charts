@@ -40,6 +40,12 @@ one side and not the other, a question scored twice, and a pair read at differen
 exposes it as `againstRun` / `againstName`, so a dispatch that follows another is paired without anyone
 downloading two zips.
 
+The other two columns are priced too, as a table of their own rather than three more columns in the rung
+grid — the column a promotion is decided on is the paired EX count, and widening that row would put the
+decision and its guardrails at the same weight. The three steps read 0.16σ, 0.73σ and 0.21σ on the
+executable column: this pool cannot resolve that column at 2,348 questions, which is the arithmetic form
+of round 329's argument that the empty-result turn has no channel to it.
+
 ### Measured (round 330) — the quoting repair moves the third column and the flip set, not the score
 
 The dialect repair from round 329 was re-read over the whole pool (run `48704588163`, commit `6863161e`,

@@ -356,6 +356,58 @@ describe('the printed table', () => {
     expect(() => ladderRows(readings)).not.toThrow();
   });
 
+  it('prints the switches the step carries, not the ones on the row above it', () => {
+    // When the rung between two measured ones has no reading, the step spans both of its switch sets.
+    // Diffing against the adjacent rung would print one switch over a two-switch step, which is the
+    // misattribution this whole table is built to avoid.
+    const readings = ledger({
+      'pooled-link': reading('llm-link', 0.6797),
+      'pooled-mask': reading('llm-link-exemplar-mask', 0.7726),
+    });
+    const mask = ladderRows(readings).find((row) => row.rung.arm === 'llm-link-exemplar-mask');
+    expect(mask?.changes).toEqual(['maskedExamples', 'shots']);
+  });
+
+  it('prices the same step on the other two columns, because a gain on one can be a loss on another', () => {
+    // The gate exists because "EX up, executable down" is the shape of a bad promotion. A table that
+    // priced only EX would leave the reader to subtract two columns by hand — the arithmetic this
+    // file exists to do.
+    const readings = ledger({
+      'pooled-link': reading('llm-link', 0.6797, {
+        psjs: { rate: 0.8230, total: POOL },
+        executable: { rate: 0.9932, total: POOL },
+      }),
+      'pooled-mask': reading('llm-link-exemplar-mask', 0.7726, {
+        psjs: { rate: 0.8403, total: POOL },
+        executable: { rate: 0.9928, total: POOL },
+      }),
+    });
+    const text = formatLadder(ladderRows(readings)).join('\n');
+    expect(text).toContain('steps by column');
+    expect(text).toContain('+1.73pp (1.58σ)');
+    expect(text).toContain('-0.04pp (0.16σ)');
+    expect(text).toMatch(/\| maskedExamples, shots \| \+9\.29pp/);
+  });
+
+  it('writes a dash in the small table for a column one side of the step does not carry', () => {
+    const readings = ledger({
+      'pooled-link': reading('llm-link', 0.6797, { psjs: { rate: 0.8230, total: POOL }, executable: undefined }),
+      'pooled-mask': reading('llm-link-exemplar-mask', 0.7726, { psjs: { rate: 0.8403, total: POOL }, executable: undefined }),
+    });
+    const text = formatLadder(ladderRows(readings)).join('\n');
+    expect(text).toContain('steps by column');
+    expect(text).toMatch(/\| maskedExamples, shots \| .* \| \+1\.73pp \(1\.58σ\) \| — \|/);
+  });
+
+  it('leaves a column out of the small table when the reading does not carry it', () => {
+    const readings = ledger({
+      'llm-link': reading('llm-link', 0.6797, { psjs: undefined, executable: undefined }),
+      'llm-link-exemplar-mask': reading('llm-link-exemplar-mask', 0.7726, { psjs: undefined, executable: undefined }),
+    });
+    const text = formatLadder(ladderRows(readings)).join('\n');
+    expect(text).not.toContain('steps by column');
+  });
+
   it('says a count against an entry it cannot name is not the step, rather than calling it a re-read', () => {
     // The arm of the entry a count names is looked up, not inferred: a key that resolves to nothing
     // could be a different arm measured on another pool, and calling that a re-read would credit the

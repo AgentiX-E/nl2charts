@@ -25223,6 +25223,12 @@ tokens. **1.6% of the pool flips in each direction between two runs of one arm a
 number has been assumed to be small for twenty rounds; it is now measured, and it is the floor under
 every comparison in this file that does not have a paired count.
 
+**All three columns, not just EX.** The same steps priced on PSJS and executable, with the same unpaired
+bound: `maskedExamples, shots` +1.73pp (1.58σ) and −0.04pp (0.16σ); `resolveValues` +2.39pp (2.31σ) and
++0.17pp (0.73σ); `emptyRetry` +1.74pp (1.79σ) and −0.05pp (0.21σ). The executable column never moves past
+0.73σ on this pool — which is round 329's argument (the turn cannot touch the statement that column
+measures) stated as arithmetic rather than as code reading.
+
 **The step it prices, and the count that belongs to the artifact.** Against the rung below it
 (`pooled-resolve`) this artifact reads **60 won, 21 lost, p = 1.7 × 10⁻⁵**; the arm read 68/29 at
 `33b5af3`. Both are +39 net, and the eight flips in each direction are the repair: a paired count

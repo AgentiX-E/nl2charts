@@ -114,6 +114,35 @@ flips), and a pair read at different pass counts (a test of the schedule).
 The workflow exposes it as two dispatch inputs, `againstRun` and `againstName`, so a reading that
 follows another can be paired without anyone downloading two zips.
 
+## Three columns, because a step can be a gain on one and a loss on another
+
+The gate exists because "EX up, executable down" is the shape of a bad promotion. A table that priced
+only EX would leave the reader to subtract the other two columns by hand, so the tool prints them:
+
+```
+steps by column — unpaired σ, the same bound as above; no paired count exists for these two
+| step | Δ EX | Δ PSJS | Δ exec |
+|---|---:|---:|---:|
+| maskedExamples, shots | +9.28pp (7.13σ) | +1.73pp (1.58σ) | -0.04pp (0.16σ) |
+| resolveValues | +1.96pp (1.63σ) | +2.39pp (2.31σ) | +0.17pp (0.73σ) |
+| emptyRetry | +1.66pp (1.42σ) | +1.74pp (1.79σ) | -0.05pp (0.21σ) |
+```
+
+Three things in that table are worth saying out loud.
+
+**The executable column never moves significantly.** Its three steps are 0.16σ, 0.73σ and 0.21σ — the
+gate's third column is not a cost of these mechanisms, it is a column this pool cannot resolve at
+2,348 questions. That is exactly what round 329 argued from the code (the turn cannot touch the
+statement the column measures) and it is now visible as arithmetic.
+
+**`resolveValues` is the only step that improves all three columns.** +1.96pp EX, +2.39pp PSJS,
++0.17pp executable. It is also the only step whose paired count (67/21, p = 9.2e-7) clears its
+unpaired bound by a wide margin.
+
+**There is no paired count on the two secondary columns**, and the table says so rather than leaving
+the reader to assume one exists. The artifact keeps a rate per column, not a per-question vector for
+each of them, so these are the same unpaired bound as the σ column above — a conservative one.
+
 ## The hole that turned out not to be a hole
 
 Two rungs have never carried a pooled reading, and the table printed both as `no reading` — which
