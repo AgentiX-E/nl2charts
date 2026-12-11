@@ -81,6 +81,12 @@ jobs:
           find eval/.cache/spider4sparql/kg -type f | sed -n '1,20p'
           count=$(find eval/.cache/spider4sparql/kg -type f | wc -l)
           echo "files: $count"
+          # What the archive actually says, because the runner's log is the only place a reader can
+          # see a serialisation this repository does not own: three lines and a byte count per file.
+          for f in $(find eval/.cache/spider4sparql/kg -type f -name '*.ttl' | sed -n '1,2p'); do
+            echo "--- $f ($(stat -c %s "$f") bytes)"
+            sed -n '1,6p' "$f"
+          done
           if [ "$count" -eq 0 ]; then
             echo "::error::the archive unpacked no files"
             exit 1

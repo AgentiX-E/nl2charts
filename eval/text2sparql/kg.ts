@@ -124,9 +124,44 @@ export function kgFilesIn(dir: string): Map<string, KgFile> {
   return byKey;
 }
 
-/** Open one graph as an engine. The caller closes it. */
+/**
+ * The sentence a parser gave, however deep the wrapper it arrived in.
+ *
+ * `createSparqlEngine` reports a parse failure as `NL2C_E_INVALID_INPUT` and keeps the parser's own
+ * message as the cause, which is right for a caller that branches on a code and useless for the
+ * person reading a runner's log: "the SPARQL fixture is not valid text/turtle" does not say where.
+ * The corpus this reads is written by a tool this repository does not own, so the position is the
+ * only clue there is.
+ */
+export function reasonOf(error: unknown): string {
+  let current: unknown = error;
+  let sentence = '';
+  for (let depth = 0; depth < 5 && current !== undefined && current !== null; depth += 1) {
+    const message = current instanceof Error ? current.message : String(current);
+    const line = message.split('\n')[0]!.trim();
+    if (line.length > 0) sentence = line;
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  return sentence.slice(0, 300);
+}
+
+/**
+ * Open one graph as an engine. The caller closes it.
+ *
+ * A graph that will not load is an error rather than a skipped file: the board would silently be a
+ * number about nineteen graphs, and the reason — an archive that is not what its extension says, a
+ * truncated download, a serialisation this reader does not know — is exactly what a reader needs.
+ */
 export async function openKg(file: KgFile): Promise<GraphEngine> {
-  return createSparqlEngine({ data: [readFileSync(file.path, 'utf8')], format: file.format });
+  const text = readFileSync(file.path, 'utf8');
+  try {
+    return await createSparqlEngine({ data: [text], format: file.format });
+  } catch (error) {
+    throw new Error(
+      `${file.path} (${file.format}, ${String(text.length)} chars) did not load: ${reasonOf(error)}`,
+      { cause: error },
+    );
+  }
 }
 
 /** A column of one-row bindings, read as strings. */

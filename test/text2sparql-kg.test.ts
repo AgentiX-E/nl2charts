@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { kgFilesIn, kgKeyOf, ontologyOf, openKg } from '../eval/text2sparql/kg.js';
+import { kgFilesIn, kgKeyOf, ontologyOf, openKg, reasonOf } from '../eval/text2sparql/kg.js';
 
 /** Two singers, one stadium and one concert, in the shape the benchmark's materialiser writes. */
 const TTL = `
@@ -34,6 +34,37 @@ function dirWith(files: Record<string, string>): string {
   }
   return dir;
 }
+
+describe('reasonOf', () => {
+  it('follows the cause chain to the innermost sentence, which is the parser\'s', () => {
+    // The wrapper says what this repository wanted to do; the innermost says what happened.
+    const parser = new Error('expected one of ... at line 3');
+    expect(reasonOf(new Error('the fixture is not valid text/turtle', { cause: parser }))).toBe(
+      'expected one of ... at line 3',
+    );
+  });
+
+  it('survives a cause that is not an Error, which is what a driver throws', () => {
+    expect(reasonOf(new Error('outer', { cause: 'plain string' }))).toBe('plain string');
+  });
+
+  it('skips an empty message rather than reporting one', () => {
+    expect(reasonOf(new Error('', { cause: new Error('real') }))).toBe('real');
+  });
+
+  it('bounds the walk, so a cyclic cause cannot hang the runner', () => {
+    const first = new Error('first');
+    const second = new Error('second', { cause: first });
+    // A cycle is legal to construct and illegal to walk; the depth cap is what makes it terminate.
+    Object.defineProperty(first, 'cause', { value: second, configurable: true });
+    expect(typeof reasonOf(second)).toBe('string');
+    expect(reasonOf(second).length).toBeGreaterThan(0);
+  });
+
+  it('reads a thrown non-Error at the top level', () => {
+    expect(reasonOf(42)).toBe('42');
+  });
+});
 
 describe('kgKeyOf', () => {
   it('drops the prefix the materialiser writes and the corpus does not', () => {
@@ -146,6 +177,22 @@ describe('ontologyOf', () => {
     } finally {
       await engine.close();
     }
+  });
+
+  it('says which file would not load, and what the parser said about it', async () => {
+    // The corpus is written by a tool this repository does not own, so the parser's position is the
+    // only clue there is when an archive is not what its extension says.
+    const dir = dirWith({ 'spider_broken.ttl': '<http://a> <http://b> "unterminated .\n' });
+    const file = kgFilesIn(dir).get('broken')!;
+    await expect(openKg(file)).rejects.toThrow(/did not load: /);
+    await expect(openKg(file)).rejects.toThrow(/spider_broken\.ttl \(ttl, \d+ chars\)/);
+  });
+
+  it('reports the parser\'s own sentence rather than the wrapper that carries it', async () => {
+    const dir = dirWith({ 'spider_broken.ttl': '<http://a> <http://b> "unterminated .\n' });
+    const file = kgFilesIn(dir).get('broken')!;
+    const message = await openKg(file).then(() => '', (error: Error) => error.message);
+    expect(message).not.toContain('the SPARQL fixture is not valid');
   });
 
   it('answers an empty schema for an empty graph rather than throwing', async () => {
