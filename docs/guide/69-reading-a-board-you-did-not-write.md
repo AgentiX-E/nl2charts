@@ -243,6 +243,58 @@ if it were the second.
 share is the model's and the points are the corpus's: 4.31% of 1,532, 4.84% of 496, 4.24% of 966 —
 one share, three sizes, three different rulers.
 
+## Trap 7: a validator cannot validate against a graph that holds nothing
+
+The most attractive next step on a board with this shape is SCHEMAFORGE's: check the candidate query
+against the schema before returning it, so a query naming a predicate the graph does not hold is caught
+rather than shipped. It was built, and it found **72 of 1,034** answers naming a term their graph lacks.
+
+All 72 are on two graphs, and on neither of them is the finding useful:
+
+| graph | flagged | classes / properties the reader got out of the file |
+|---|---:|---|
+| `orchestra` | 40 | **0 / 0** — the file is zero bytes |
+| `wta_1` | 32 | 2 / 5 — the file is truncated, so the ontology is a fragment |
+
+On `orchestra` every term is absent, because nothing is there; the answer is scored correct anyway,
+because the gold returns nothing too. A checker without a guard would have "repaired" 40 answers toward
+an empty schema — turning a free point into a guaranteed empty. The guard is one line and it is the
+whole lesson: **an empty ontology is not a schema the query is wrong about; it is the absence of one.**
+A small ontology is different and still reports: one class is enough to say that another is missing.
+
+On `wta_1` the ontology is a fragment, so a predicate missing from it may be the reader's gap rather
+than the query's error. The sentence is withheld there and the finding is still reported — a diagnosis
+that costs nothing can be wrong out loud; a repair that costs a call cannot.
+
+The archive itself is the other half of that trap. `wta_1.ttl` is **2,228,224 bytes** inside the
+published zip, dated 2023-06-10, ending inside `matches#loser_id`. It is not a bad download: the next
+largest file is 4,767,608 bytes and loads fine. So 62 questions are unreadable for a reason that will
+never change, and every dispatch prints the byte count of any file that ends mid-statement, so that a
+size which moves is read as a change in the archive rather than in our reading.
+
+## Trap 8: "it did not run" and "it gave the wrong answer" are different populations
+
+487 wrong answers, replayed through the comparator with a verdict per question:
+
+| what happened | count |
+|---|---:|
+| ran, returned different rows | 254 |
+| refused: aggregate without `GROUP BY` | 135 |
+| refused: subquery inside an expression | 66 |
+| ran, returned no rows | 27 |
+| other syntax | 5 |
+
+**201 never ran at all.** They are not failed reasoning in the sense the word usually carries: SPARQL
+1.1 requires a query that aggregates to group by every plain projected variable, and the engine refuses
+the query instead of answering it. Fixing the grammar alone — adding the `GROUP BY` the specification
+mandates — makes all 135 runnable and **46 of them return the gold's rows**, which is +4.45 points for
+zero tokens. The other 89 run and answer differently, because the clause was missing for a reason.
+
+Two lessons follow. A board's "accuracy" is a single number over at least three populations that need
+three mechanisms, and the first thing to measure is which one you are looking at. And a repair that is
+dictated by the grammar is not a model call: asking a model to apply a rule it was already given costs a
+thousand prompt tokens and sometimes gets something else back.
+
 ## One graph in memory at a time
 
 The twenty materialised graphs together are much larger than the questions about them. The corpus is

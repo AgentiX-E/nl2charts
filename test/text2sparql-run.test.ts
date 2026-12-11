@@ -11,6 +11,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_CORPUS, main, parseArgs, runStatement, scoreOne, toConsole } from '../eval/text2sparql/run.js';
+import { readVerdicts } from '../eval/text2sparql/paired.js';
 import { StatementStopped } from '../eval/text2sparql/isolate.js';
 import { CHEAP_COUNT, CORRELATED_NOT_EXISTS, denseGraph } from './helpers/sparql-pathological.js';
 
@@ -111,6 +112,15 @@ describe('parseArgs', () => {
     expect(parseArgs(['--kg-dir', 'x', '--label', 'this repository (one call per question)'])).toMatchObject({
       label: 'this repository (one call per question)',
     });
+  });
+
+  it('takes a verdict file to write, and refuses the flag without a path', () => {
+    // A reading is four counters; a *pair* of readings is a table of four cells, and that table
+    // cannot be built from counters. The verdict file is what makes round 334's 460/18/23/465
+    // recomputable by somebody who was not there when it was measured.
+    expect(parseArgs(['--kg-dir', 'x'])).not.toHaveProperty('verdicts');
+    expect(parseArgs(['--kg-dir', 'x', '--verdicts', 'v.json'])).toMatchObject({ verdicts: 'v.json' });
+    expect(parseArgs(['--kg-dir', 'x', '--verdicts'])).toBe('--verdicts needs a value');
   });
 
   it('takes the flags it documents', () => {
@@ -505,6 +515,97 @@ describe('main', () => {
     // The artifact states the same number in the unit a leaderboard quotes, so the registry reads one
     // field and a reader does not divide by 100 by hand — or forget to.
     expect(reading.reference.accuracyPercent).toBe(25);
+  });
+
+  it('says how many rows a wrong answer returned, so a confident empty is visible as one', async () => {
+    // "Wrong" covers two failures that need different mechanisms: an answer that returned the wrong
+    // rows, and an answer that returned none. On this archive a query naming a predicate the graph
+    // does not hold cannot match, so it comes back empty — and empty is what an execution comparison
+    // calls equal to another empty. Without the count in the sentence, a retry aimed at the empties
+    // would be aimed at a number nobody had measured.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-empty-'));
+    const corpus = join(dir, 'corpus.json');
+    writeFileSync(corpus, JSON.stringify([
+      { kg_name: 'concert_singer', question: 'Names of all singers.', query: NAMES },
+      { kg_name: 'concert_singer', question: 'How many singers?', query: COUNT },
+    ]));
+    const reference = join(dir, 'predictions.json');
+    writeFileSync(reference, JSON.stringify([
+      // Right question, impossible filter: parses, runs, returns nothing.
+      {
+        db_id: 'concert_singer',
+        natural_language_question: 'Names of all singers.',
+        predicted_sparql: 'PREFIX : <http://valuenet/ontop/> SELECT ?name WHERE { ?s :singer\\#name ?name FILTER (?name = "Zoe") }',
+      },
+      // Right row count by accident, wrong column: two rows against one, which is a different failure.
+      {
+        db_id: 'concert_singer',
+        natural_language_question: 'How many singers?',
+        predicted_sparql: 'PREFIX : <http://valuenet/ontop/> SELECT ?name WHERE { ?s :singer\\#name ?name }',
+      },
+    ]));
+    const out = join(dir, 'reading.json');
+    const verdicts = join(dir, 'verdicts.json');
+    await main(
+      ['--kg-dir', kgDirWith({ 'spider_concert_singer.ttl': TTL }), '--corpus', corpus, '--reference', reference,
+        '--out', out, '--verdicts', verdicts],
+      () => undefined,
+    );
+    const file = readVerdicts(JSON.parse(readFileSync(verdicts, 'utf8')));
+    expect(file?.verdicts[0]?.kind).toBe('wrong');
+    expect(file?.verdicts[0]?.why).toBe('the answer returned no rows where the gold returned 2');
+    expect(file?.verdicts[1]?.why).toBe('the answer differs from the human query: 2 rows against 1');
+  });
+
+  it('writes one verdict per pair, so two readings can be paired question by question', async () => {
+    // The fixture is four questions: one right, two wrong, one whose graph is not on disk. The file
+    // has to say exactly that, by index, including the sentence for the ones that are not right —
+    // a reader that dropped the `why` would turn "the gold did not run" into "the model was wrong",
+    // which is the confusion `run.ts` exists to avoid.
+    const { corpus, reference, out } = fixture();
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-verdicts-'));
+    const verdicts = join(dir, 'verdicts.json');
+    const lines: string[] = [];
+    const code = await main(
+      ['--kg-dir', kgDirWith({ 'spider_concert_singer.ttl': TTL }), '--corpus', corpus, '--reference', reference,
+        '--out', out, '--verdicts', verdicts, '--label', 'an arm of this repository'],
+      (line) => lines.push(line),
+    );
+    expect(code).toBe(0);
+    const file = readVerdicts(JSON.parse(readFileSync(verdicts, 'utf8')));
+    expect(file).toBeDefined();
+    expect(file?.label).toBe('an arm of this repository');
+    expect(file?.pairs).toBe(4);
+    expect(file?.verdicts.map((item) => item.kind)).toEqual(['correct', 'wrong', 'wrong', 'unread']);
+    // One-based, like every other pair number in the log: `pair 430` in a failure line and index 430
+    // in a verdict file have to mean the same question, or a reader chasing one lands on the other.
+    expect(file?.verdicts.map((item) => item.index)).toEqual([1, 2, 3, 4]);
+    expect(file?.verdicts.map((item) => item.kg)).toEqual(['concert_singer', 'concert_singer', 'concert_singer', 'nowhere']);
+    // A correct answer carries no sentence, and every other verdict carries one.
+    expect(file?.verdicts[0]?.why).toBeUndefined();
+    expect(file?.verdicts[1]?.why).toMatch(/rows|differ/i);
+    expect(file?.verdicts[3]?.why).toBe('the graph is not on disk');
+    expect(lines.join('\n')).toContain(`wrote ${verdicts} (4 verdicts)`);
+  });
+
+  it('writes no verdict file when no verdict file was asked for, and one without a reference row', async () => {
+    // Pairing needs verdicts, and verdicts need a prediction to judge; a board read with no
+    // prediction still runs, and asking for its verdicts is a request for zero of them rather than
+    // an error, because the gold replay is what such a run is for.
+    const { corpus } = fixture();
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-verdicts-empty-'));
+    const verdicts = join(dir, 'verdicts.json');
+    const lines: string[] = [];
+    await main(
+      ['--kg-dir', kgDirWith({ 'spider_concert_singer.ttl': TTL }), '--corpus', corpus, '--verdicts', verdicts],
+      (line) => lines.push(line),
+    );
+    const file = readVerdicts(JSON.parse(readFileSync(verdicts, 'utf8')));
+    expect(file?.verdicts).toEqual([]);
+    expect(file?.pairs).toBe(4);
+    // Not `gpt-3.5 zero-shot`: this run scored nobody, and a verdict file whose label names a system
+    // that never ran is the misattribution `--label` was added to prevent.
+    expect(file?.label).toBe('no prediction scored');
   });
 
   it('counts a de-escaped property as a parse error, which is why the corpus is not repaired', async () => {

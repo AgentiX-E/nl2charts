@@ -710,8 +710,19 @@ export const BENCHMARKS: readonly Benchmark[] = [
       + 'synchronous WASM query cannot be interrupted from its own thread. '
       + 'SCHEMAFORGE\'s 18 points over this row are not a deficit measured here: they are a test-split '
       + 'number from a paper, and the mechanism behind them — validating a query against a '
-      + 'counterfactual schema before answering — is not in this arm. That is the next arm\'s '
-      + 'hypothesis and it costs one dispatch to test. '
+      + 'counterfactual schema before answering — was built and measured against this archive rather '
+      + 'than assumed. It finds 72 of the 1,034 answers naming a term their graph does not hold, and '
+      + 'all 72 are on the two graphs whose schema cannot be read at all: `orchestra.ttl` is zero '
+      + 'bytes (40 answers, where every term is absent and the gold is blank, so the answer is scored '
+      + 'correct for returning nothing) and `wta_1.ttl` is truncated at 2,228,224 bytes inside the '
+      + 'published zip (32 answers, where a missing predicate may be the reader\'s gap rather than '
+      + 'the query\'s error). Zero of the findings are repairable, so on this archive the gap is not a '
+      + 'validator\'s. What the same replay does show is where the failures are: 254 wrong answers ran '
+      + 'and returned different rows, 135 were refused for an aggregate without GROUP BY, 66 put a '
+      + 'subquery inside an expression, 27 ran and returned nothing, 5 were other syntax. Adding the '
+      + 'clause the specification already requires to the 135 makes all of them run and 46 return the '
+      + 'gold\'s rows — +4.45 points for zero tokens, and a floor on what a repair pass attached to the '
+      + 'same failure can reach. '
   },
 ];
 

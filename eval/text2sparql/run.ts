@@ -83,6 +83,15 @@ export interface Args {
   readonly label?: string;
   /** Milliseconds one statement may run for before it is stopped. */
   readonly statementMs?: number;
+  /**
+   * Where to write one verdict per question.
+   *
+   * A reading is four counters, and a pair of readings is a four-cell table that counters cannot
+   * build: two runs of one arm agreeing on 966 questions is a fact about the 41 they disagree on.
+   * Writing the verdicts is what lets `pair.ts` compute that table later, from files, without
+   * re-running either arm.
+   */
+  readonly verdicts?: string;
 }
 
 /**
@@ -98,7 +107,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
     const flag = argv[index]!;
     if (!flag.startsWith('--')) return `unexpected argument ${flag}`;
     const name = flag.slice(2);
-    if (!['kg-dir', 'corpus', 'reference', 'limit', 'out', 'label', 'statement-budget'].includes(name)) {
+    if (!['kg-dir', 'corpus', 'reference', 'limit', 'out', 'label', 'statement-budget', 'verdicts'].includes(name)) {
       return `unknown flag ${flag}`;
     }
     const value = argv[index + 1];
@@ -126,6 +135,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
     ...(values.get('out') === undefined ? {} : { out: values.get('out')! }),
     ...(values.get('label') === undefined ? {} : { label: values.get('label')! }),
     ...(seconds === undefined ? {} : { statementMs: Math.round(seconds * 1000) }),
+    ...(values.get('verdicts') === undefined ? {} : { verdicts: values.get('verdicts')! }),
   };
 }
 
@@ -212,6 +222,9 @@ function groupsOf(pairs: readonly SparqlPair[]): Map<string, SparqlPair[]> {
 
 /** The name a reference row is printed under. The file it came from is named by the workflow. */
 const REFERENCE_NAME = 'gpt-3.5 zero-shot (published predictions)';
+
+/** The label a verdict file carries when the run scored nobody: a run for the gold replay alone. */
+const NO_PREDICTION_SCORED = 'no prediction scored';
 
 /**
  * Read the board.
@@ -388,6 +401,23 @@ export async function main(argv: readonly string[], log: (line: string) => void)
     writeFileSync(parsed.out, `${JSON.stringify(reading, null, 2)}\n`);
     log(`wrote ${parsed.out}`);
   }
+  if (parsed.verdicts !== undefined) {
+    const verdicts = [...scored]
+      .sort((left, right) => left.pair.index - right.pair.index)
+      .map((item) => ({
+        index: item.pair.index,
+        kg: item.pair.kg,
+        kind: item.verdict.kind,
+        ...(item.verdict.kind === 'correct' ? {} : { why: item.verdict.why }),
+      }));
+    // The label defaults to the row that was scored, not to a name of ours: a file whose label says
+    // `gpt-3.5` while holding this repository's arm would pair two readings and misattribute one.
+    const label = parsed.label
+      ?? (parsed.reference === undefined ? NO_PREDICTION_SCORED : REFERENCE_NAME);
+    mkdirSync(dirname(parsed.verdicts), { recursive: true });
+    writeFileSync(parsed.verdicts, `${JSON.stringify({ label, pairs: wanted.length, verdicts }, null, 2)}\n`);
+    log(`wrote ${parsed.verdicts} (${String(verdicts.length)} verdicts)`);
+  }
   return 0;
 }
 
@@ -434,10 +464,16 @@ export async function scoreOne(
     const stopped = answer.stopped === true;
     return { verdict: stopped ? { kind: 'unread', why: answer.why } : { kind: 'wrong', why: answer.why }, stopped };
   }
-  return {
-    verdict: sameResult(gold, answer) ? { kind: 'correct' } : { kind: 'wrong', why: 'the answer differs from the human query' },
-    stopped: false,
-  };
+  if (sameResult(gold, answer)) return { verdict: { kind: 'correct' }, stopped: false };
+  // The count is in the sentence because the two ways to be wrong need different mechanisms. An
+  // answer that returned nothing is a query that matched nothing — a predicate the graph does not
+  // hold, a filter whose literal is spelled differently — and a retry aimed at it has something to
+  // retry; an answer that returned the wrong rows was understood and answered, and needs a better
+  // plan rather than another attempt. Folding both into "differs" would have hidden that split.
+  const why = answer.rows.length === 0 && gold.rows.length > 0
+    ? `the answer returned no rows where the gold returned ${String(gold.rows.length)}`
+    : `the answer differs from the human query: ${String(answer.rows.length)} rows against ${String(gold.rows.length)}`;
+  return { verdict: { kind: 'wrong', why }, stopped: false };
 }
 
 /**

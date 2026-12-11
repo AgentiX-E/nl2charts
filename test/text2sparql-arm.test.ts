@@ -21,15 +21,19 @@ import {
   onFailure,
   describeArm,
   descriptionsOf,
+  graphsOf,
   main,
   parseArmArgs,
   providerFrom,
+  openerOf,
+  beforePath,
   queryOf,
   replyOf,
   runArm,
   targetOf,
 } from '../eval/text2sparql/arm.js';
 import { predictionsOf } from '../eval/text2sparql/reference.js';
+import type { KgFile } from '../eval/text2sparql/kg.js';
 import { main as readBoard } from '../eval/text2sparql/run.js';
 import { openStore } from '../eval/text2vis/content-store.js';
 import type { LlmProvider, LlmRequest, LlmResponse } from '@agentix-e/nl2charts-ai';
@@ -140,8 +144,11 @@ describe('runArm', () => {
       maxTokens: 400,
     });
     expect(report.refused).toBe(1);
+    // The answer states which question it belongs to: the corpus numbers its pairs from one, and a
+    // pairing that had to rebuild that number from file order is the bug round 334 spent a dispatch
+    // finding.
     expect(report.rows).toEqual([
-      { db_id: 'concert_singer', natural_language_question: 'Names?', predicted_sparql: '', refused: true },
+      { index: 1, db_id: 'concert_singer', natural_language_question: 'Names?', predicted_sparql: '', refused: true },
     ]);
   });
 
@@ -276,6 +283,50 @@ describe('replyOf', () => {
   });
 });
 
+describe('openerOf', () => {
+  const fileAt = (path: string): KgFile => ({ name: 'concert_singer', path, format: 'ttl' });
+
+  it('opens a graph, runs a statement through the scorer\'s own normaliser, and closes it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-open-'));
+    const path = join(dir, 'concert_singer.ttl');
+    writeFileSync(path, TTL);
+    const real = new Map<string, KgFile>([['concert_singer', fileAt(path)]]);
+    const open = openerOf(real);
+    const graph = await open('concert_singer');
+    // No PREFIX line, because the scorer adds one: an answer that needs it is not broken, and a
+    // repair pass that disagreed would rewrite queries the board had already accepted.
+    const outcome = await graph.run('select ?n where { ?s a :singer . ?s :singer\\#name ?n }');
+    expect(outcome.ok).toBe(true);
+    expect(outcome.rows).toHaveLength(3);
+    await graph.close();
+  });
+
+  it('reports a statement the budget stopped as stopped, not as wrong', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-open-stop-'));
+    const path = join(dir, 'concert_singer.ttl');
+    writeFileSync(path, TTL);
+    const real = new Map<string, KgFile>([['concert_singer', fileAt(path)]]);
+    const graph = await openerOf(real, 0)('concert_singer');
+    const outcome = await graph.run('select ?n where { ?s a :singer . ?s :singer\\#name ?n }');
+    expect(outcome.ok).toBe(false);
+    expect(outcome.stopped).toBe(true);
+    await graph.close();
+  });
+
+  it('refuses a graph that is not in the map, rather than opening something else', async () => {
+    const open = openerOf(new Map());
+    await expect(open('concert_singer')).rejects.toThrow('no graph on disk for concert_singer');
+  });
+});
+
+describe('beforePath', () => {
+  it('puts the first pass beside the answers it is compared with', () => {
+    expect(beforePath('eval/out/sparql4-arm.json')).toBe('eval/out/sparql4-arm.before.json');
+    // A path with no `.json` still gets a distinct name instead of overwriting the answers.
+    expect(beforePath('eval/out/answers')).toBe('eval/out/answers.before.json');
+  });
+});
+
 describe('parseArmArgs', () => {
   it('needs a board and a place to write the answers', () => {
     expect(() => parseArmArgs([])).toThrow('--kg-dir is required');
@@ -288,6 +339,27 @@ describe('parseArmArgs', () => {
     expect(() => parseArmArgs(['--kg-dir', 'x', '--out', 'y', '--kg-dir'])).toThrow('--kg-dir needs a value');
     expect(() => parseArmArgs(['stray'])).toThrow('unexpected argument stray');
     expect(() => parseArmArgs(['--kg-dir', 'x', '--out', 'y', '--max-tokens', '0'])).toThrow('--max-tokens');
+    // A misspelt flag used to be read as a flag this tool does not have and then ignored, which made
+    // a dispatch that meant `--max-tokens` run at the default and report a number nobody could place.
+    expect(() => parseArmArgs(['--kg-dir', 'x', '--out', 'y', '--max-token', '400'])).toThrow('unknown flag --max-token');
+    expect(() => parseArmArgs(['--kg-dir', 'x', '--out', 'y', '--statement-budget', 'half'])).toThrow(
+      '--statement-budget must be a number of seconds, not half',
+    );
+    expect(() => parseArmArgs(['--kg-dir', 'x', '--out', 'y', '--statement-budget', '-1'])).toThrow(
+      '--statement-budget must be a number of seconds, not -1',
+    );
+  });
+
+  it('takes --repair as a flag that stands alone, and a statement budget in seconds', () => {
+    expect(parseArmArgs(['--kg-dir', 'x', '--out', 'y']).repair).toBe(false);
+    expect(parseArmArgs(['--kg-dir', 'x', '--out', 'y', '--repair']).repair).toBe(true);
+    // A bare flag does not eat the next argument: `--repair --out y` is two flags, not a value.
+    expect(parseArmArgs(['--kg-dir', 'x', '--out', 'y', '--repair', '--limit', '3'])).toMatchObject({
+      repair: true,
+      limit: 3,
+    });
+    expect(parseArmArgs(['--kg-dir', 'x', '--out', 'y', '--statement-budget', '30']).statementMs).toBe(30_000);
+    expect(parseArmArgs(['--kg-dir', 'x', '--out', 'y', '--statement-budget', '0']).statementMs).toBe(0);
   });
 
   it('takes --cache none as no store at all, so a changed prompt is measured', () => {
@@ -355,6 +427,72 @@ describe('main', () => {
     );
     expect(code).toBe(0);
     expect(printed.join('\n')).toContain('2 EA, 100.00% of 2');
+  });
+
+  it('repairs an answer that does not run, and writes both readings of the same dispatch', async () => {
+    // The measured failure: an aggregate in SELECT with no GROUP BY is refused by the engine, and the
+    // refusal is a sentence the model can act on. The pass must replace that answer with one that
+    // runs, and must leave the first pass's file behind so the two can be paired question by question
+    // inside one dispatch rather than across two.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-arm-repair-'));
+    const kgDir = join(dir, 'kg');
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    writeFileSync(join(dir, 'corpus.json'), JSON.stringify([
+      { kg_name: 'concert_singer', question: 'Names of all singers.', query: NAMES },
+    ]));
+    // A subquery inside a FILTER: the class a normaliser cannot fix and a sentence from the engine can,
+    // so the end-to-end test exercises the call rather than the patch it already covers in its own file.
+    const broken = 'PREFIX : <http://valuenet/ontop/> SELECT ?n WHERE { ?s a :singer . ?s :singer\\#name ?n . '
+      + 'FILTER (?n = (SELECT MIN(?m) WHERE { ?t :singer\\#name ?m })) }';
+    // A model that answers with a query the engine refuses, and with a working one when told why.
+    const provider = fakeProvider((request) => (request.messages.length > 3 ? ANSWER : broken));
+    const armOut = join(dir, 'arm.json');
+    const lines: string[] = [];
+    const code = await main(
+      ['--kg-dir', kgDir, '--corpus', join(dir, 'corpus.json'), '--out', armOut, '--cache', 'none', '--repair'],
+      { provider, log: (line) => lines.push(line), env: {} },
+    );
+    expect(code).toBe(0);
+    expect(provider.calls).toHaveLength(2);
+    expect(provider.calls[1]?.request.messages.at(-1)?.content).toContain('did not run');
+    const repaired = predictionsOf(JSON.parse(readFileSync(armOut, 'utf8')));
+    expect(repaired[0]?.query).toBe(ANSWER);
+    const before = predictionsOf(JSON.parse(readFileSync(join(dir, 'arm.before.json'), 'utf8')));
+    expect(before[0]?.query).toBe(broken);
+    expect(lines.join('\n')).toContain('repair: 1 answers executed, 1 did not run, 0 stopped by the budget');
+    expect(lines.join('\n')).toContain('repair: 0 made runnable by the grouping normalisation, 1 by a repair call');
+    // And the file it wrote is scored by the same reader as any other: 1 of 1.
+    const printed: string[] = [];
+    await readBoard(
+      ['--kg-dir', kgDir, '--corpus', join(dir, 'corpus.json'), '--reference', armOut, '--out', join(dir, 'reading.json')],
+      (line) => printed.push(line),
+    );
+    expect(printed.join('\n')).toContain('1 EA, 100.00% of 1');
+  });
+
+  it('writes the same answers twice when nothing needed repairing, and asks nobody', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-arm-repair-clean-'));
+    const kgDir = join(dir, 'kg');
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    writeFileSync(join(dir, 'corpus.json'), JSON.stringify([
+      { kg_name: 'concert_singer', question: 'Names of all singers.', query: NAMES },
+    ]));
+    const provider = fakeProvider(() => ANSWER);
+    const armOut = join(dir, 'arm.json');
+    const lines: string[] = [];
+    // A store, because a repair run in a dispatch has one: the first pass is cheap on the second
+    // dispatch and the repair calls are the only new spend.
+    await main(
+      ['--kg-dir', kgDir, '--corpus', join(dir, 'corpus.json'), '--out', armOut, '--cache', join(dir, 'store'), '--repair'],
+      { provider, log: (line) => lines.push(line), env: {} },
+    );
+    expect(provider.calls).toHaveLength(1);
+    expect(readFileSync(armOut, 'utf8')).toBe(readFileSync(join(dir, 'arm.before.json'), 'utf8'));
+    expect(lines.join('\n')).toContain('repair: 0 made runnable by the grouping normalisation, 0 by a repair call');
   });
 
   it('runs with nothing injected: the default logger, the process environment and a limit', async () => {
@@ -436,6 +574,16 @@ describe('main', () => {
     await expect(
       main(['--kg-dir', dir, '--corpus', join(dir, 'corpus.json'), '--out', join(dir, 'out.json')], { env: {}, log: () => undefined }),
     ).rejects.toThrow('no key');
+  });
+
+  it('reads the archive once and keeps both the block and the ontology behind it', () => {
+    // The description and the validation have to come from one parse: a graph described from one read
+    // and checked against another would let a finding be about a text the model never saw.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-arm-graphs-'));
+    writeFileSync(join(dir, 'concert_singer.ttl'), TTL);
+    const reading = graphsOf(dir, () => undefined);
+    expect(reading.descriptions.get('concert_singer')).toContain(':singer\\#name');
+    expect(reading.ontologies.get('concert_singer')?.properties.map((item) => item.name)).toContain('name');
   });
 
   it('describes a graph from its file, and says how much of a damaged one it could not read', () => {

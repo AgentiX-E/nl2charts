@@ -24011,6 +24011,75 @@ mechanisms differ in a way the log can name — SCHEMAFORGE validates a query ag
 schema before answering, and this arm has no validator. That is the next arm's hypothesis, and it is
 testable for the price of one dispatch.
 
+testable for the price of one dispatch.
+
+### What the 487 wrong answers were wrong about
+
+The next paragraph in the plan was a validator in SCHEMAFORGE's shape: check a candidate query against
+the schema before returning it. Before spending a dispatch on that, the 478-and-487 answers were replayed
+through the board's own comparator with `--verdicts`, which writes one verdict per question. Costs
+nothing but the engine, and it turns "487 wrong" into five mechanisms:
+
+| what happened | count | share of wrong | can a check catch it before answering? |
+|---|---:|---:|---|
+| ran, returned different rows | **254** | 52.2% | no — the query was understood and answered wrongly |
+| refused: aggregate without `GROUP BY` | **135** | 27.7% | **yes**, and deterministically |
+| refused: subquery inside an expression | **66** | 13.6% | yes, but the fix is a rewrite, not a clause |
+| ran, returned no rows | 27 | 5.5% | only by executing |
+| other syntax (`DISTINCT`, a truncated expression) | 5 | 1.0% | yes |
+
+**201 of the 487 never ran.** That is not a modelling failure in the usual sense: SPARQL 1.1 says a
+query that aggregates must group by every plain projected variable, and Oxigraph refuses the query
+rather than returning rows. The sentence the engine prints names the clause.
+
+## A validator cannot move this board, and the two graphs that would have tested it cannot be read
+
+The schema-shaped check was built and measured before it was wired to anything, and the measurement is
+a negative result worth keeping. Of the 1,034 answers, 72 name at least one term their graph does not
+hold — and they are on exactly two graphs:
+
+| graph | answers flagged | classes / properties read | why the check cannot fire |
+|---|---:|---|---|
+| `orchestra` | 40 | **0 / 0** | `orchestra.ttl` is zero bytes, so every term is "absent" and every answer would be repaired toward nothing |
+| `wta_1` | 32 | 2 / 5 | the file is truncated, so the ontology is a fragment and the sentence is withheld |
+
+That produced a bug in the first version of the checker and a guard against it: an **empty** ontology is
+not a schema a query can be wrong about. Before the guard, 40 answers on `orchestra` were flagged for
+naming classes the graph does not hold — which is true and useless, because the question there has a
+blank gold and the arm is scored correct for returning nothing.
+
+`wta_1` is an archive fact rather than a download problem, and the dispatch now prints it. The published
+zip holds `materialized_triples/wta_1.ttl` at **2,228,224 bytes**, dated 2023-06-10, stopping inside
+`matches#loser_id`; the next largest file, `world_1.ttl`, is 4,767,608 bytes and loads, so no global cap
+is involved. The byte count is printed on every dispatch so a size that moves is visible as a change in
+the archive rather than in the reading.
+
+**So the 18 points are not a validator's, at least not on this board.** What was left is the 201 answers
+that never ran — which is a different mechanism with a cheaper implementation.
+
+## The grouping the specification already requires: 46 questions, for nothing
+
+`replace(/\}\s*$/, '}')` plus `GROUP BY` over the plain projected variables is a normalisation, not a
+guess: it is the clause SPARQL 1.1 mandates, applied to a query that the engine has just refused. Run as
+a probe over the 135 answers with that refusal, using the board's own comparator:
+
+| | count |
+|---|---:|
+| refused with "the SELECT contains a variable that is unbound" | 135 |
+| patchable (aggregate in the projection, no `GROUP BY`) | 135 |
+| ran after the patch | 135 |
+| **returned the gold's rows** | **46** |
+
+46 of 1,034 is **+4.45 points**, above the 1.33pp floor two draws of one arm can produce, and it costs
+no tokens at all. The other 89 run and answer differently — the clause was missing because the plan was
+wrong, not because the syntax was — so the patch is a floor on what a repair pass attached to the same
+failure can reach, not a ceiling.
+
+**The patch cannot make an answer worse.** It is applied only to a query the engine has just refused, and
+kept only if the result runs. An answer that ran is never touched, which is what makes the pass's effect
+attributable to the pass.
+
+
 ## The third rewrite, and the instrument that measured it for nothing
 
 `llm-repair` and `llm-trim` both read the schema. The third rewrite reads the **store**, and the

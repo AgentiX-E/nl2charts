@@ -40,11 +40,13 @@ import { dirname } from 'node:path';
 import { createHttpProvider, withCallCounter, type LlmMessage, type LlmProvider } from '@agentix-e/nl2charts-ai';
 import { billOf, formatYuan } from '../price.js';
 import { cacheKey, openStore, type ContentStore } from '../text2vis/content-store.js';
-import { loadPairs } from './corpus.js';
-import { DEFAULT_CORPUS } from './run.js';
+import { loadPairs, normaliseGold } from './corpus.js';
+import { DEFAULT_CORPUS, runStatement } from './run.js';
 import type { SparqlPair } from './corpus.js';
-import { describeOntology, readOntology } from './ontology.js';
-import { kgFilesIn } from './kg.js';
+import { describeOntology, readOntology, type Ontology } from './ontology.js';
+import { describeValidation, validateAnswers } from './validator.js';
+import { kgFilesIn, openKg, type KgFile } from './kg.js';
+import { repairPass, type GraphRunner } from './repair.js';
 import { runIfEntry } from '../graph/entry.js';
 
 /**
@@ -109,6 +111,16 @@ export function queryOf(reply: string): string | undefined {
 
 /** One answer as the published file states it, so the same reader can score it. */
 export interface ArmPrediction {
+  /**
+   * The question this answers, by the corpus's own one-based number.
+   *
+   * The published files carry no index, and round 334's pairing had to rebuild one by consuming
+   * duplicate questions in file order — a queue whose correctness nobody could check and which was in
+   * fact rebuilt twice before it produced the right count. An answer of ours states its question, so
+   * a pairing reads it rather than inferring it. `predictionsOf` ignores fields it does not use, so
+   * writing one costs a reader of the published shape nothing.
+   */
+  readonly index: number;
   readonly db_id: string;
   readonly natural_language_question: string;
   readonly predicted_sparql: string;
@@ -201,6 +213,7 @@ export async function runArm(settings: ArmSettings): Promise<ArmReport> {
       const query = queryOf(stored.text);
       if (query === undefined) refused += 1;
       rows[index] = {
+        index: pair.index,
         db_id: pair.kg,
         natural_language_question: pair.question,
         predicted_sparql: query ?? '',
@@ -311,7 +324,37 @@ export interface ArmArgs {
   readonly concurrency: number;
   readonly maxTokens: number;
   readonly cacheDir?: string;
+  /**
+   * Ask once more for every answer that did not run.
+   *
+   * A flag rather than a default because it changes what the run costs and what it means: with it, a
+   * dispatch measures a generator plus a correction; without it, the generator alone. Both readings
+   * are written, so the comparison between them is paired inside one dispatch.
+   */
+  readonly repair: boolean;
+  /**
+   * Milliseconds an answer may run before the repair pass gives up on it.
+   *
+   * The same knob the scorer has, in the same unit, because the two have to agree: if the repair pass
+   * ran a statement the board would later stop, it would accept an answer the board counts unread.
+   */
+  readonly statementMs?: number;
 }
+
+/** The flags that stand alone. Everything else consumes the next argument as its value. */
+const BARE_FLAGS: ReadonlySet<string> = new Set(['repair']);
+
+/**
+ * Every flag this tool reads.
+ *
+ * Named because the alternative is silence: the parser used to accept any `--name value` pair and read
+ * the three it knew, so a dispatch spelled `--max-token 400` (one letter short) ran at the default and
+ * reported a reading nobody could attribute. A flag that is not on this list is a typo, and a typo in a
+ * dispatch is a wrong number after the money is spent.
+ */
+const KNOWN_FLAGS: ReadonlySet<string> = new Set([
+  'kg-dir', 'corpus', 'out', 'limit', 'concurrency', 'max-tokens', 'cache', 'repair', 'statement-budget',
+]);
 
 /** Parse the command line, refusing anything this tool does not use. */
 export function parseArmArgs(argv: readonly string[]): ArmArgs {
@@ -319,9 +362,15 @@ export function parseArmArgs(argv: readonly string[]): ArmArgs {
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index] as string;
     if (!flag.startsWith('--')) throw new Error(`unexpected argument ${flag}`);
+    const name = flag.slice(2);
+    if (!KNOWN_FLAGS.has(name)) throw new Error(`unknown flag ${flag}`);
+    if (BARE_FLAGS.has(name)) {
+      values.set(name, 'true');
+      continue;
+    }
     const value = argv[index + 1];
     if (value === undefined || value.startsWith('--')) throw new Error(`${flag} needs a value`);
-    values.set(flag.slice(2), value);
+    values.set(name, value);
     index += 1;
   }
   const kgDir = values.get('kg-dir');
@@ -337,6 +386,11 @@ export function parseArmArgs(argv: readonly string[]): ArmArgs {
   const maxTokens = Number(values.get('max-tokens') ?? 400);
   if (!Number.isInteger(maxTokens) || maxTokens <= 0) throw new Error('--max-tokens must be a positive integer');
   const cacheDir = values.get('cache');
+  const budget = values.get('statement-budget');
+  const seconds = budget === undefined ? undefined : Number(budget);
+  if (budget !== undefined && (!Number.isFinite(seconds) || (seconds as number) < 0)) {
+    throw new Error(`--statement-budget must be a number of seconds, not ${budget}`);
+  }
   return {
     kgDir,
     corpus: values.get('corpus') ?? DEFAULT_CORPUS,
@@ -347,20 +401,70 @@ export function parseArmArgs(argv: readonly string[]): ArmArgs {
     // `--cache none` is how a dispatch measures the prompt it just changed rather than a store it
     // inherited; `undefined` would be a second spelling of the same absence.
     ...(cacheDir === 'none' ? {} : { cacheDir: cacheDir ?? 'eval/.cache/sparql-arm' }),
+    repair: values.get('repair') === 'true',
+    ...(seconds === undefined ? {} : { statementMs: Math.round(seconds * 1000) }),
   };
 }
 
-/** The description of every graph on disk, read once per graph rather than once per question. */
-export function descriptionsOf(kgDir: string, log: (line: string) => void): Map<string, string> {
+/**
+ * The bridge between the archive and the repair pass: a graph open, a statement run, a graph closed.
+ *
+ * Exported because it is where the two halves of the pass have to agree. The scorer runs every answer
+ * through `normaliseGold` before executing it, so an answer that only fails for want of a `PREFIX` line
+ * is not broken and must not be repaired; and the scorer stops a statement at its budget, so a query
+ * that is merely slow must be reported as slow rather than as wrong. A repair pass that skipped either
+ * rule would rewrite answers the board had already accepted.
+ */
+export function openerOf(
+  graphs: ReadonlyMap<string, KgFile>,
+  statementMs?: number,
+): (kg: string) => Promise<GraphRunner> {
+  return async (key: string) => {
+    const file = graphs.get(key);
+    if (file === undefined) throw new Error(`sparql arm: no graph on disk for ${key}`);
+    const engine = await openKg(file, statementMs === undefined ? {} : { statementMs });
+    return {
+      run: async (statement: string) => {
+        const result = await runStatement(engine, normaliseGold(statement));
+        return result.ok
+          ? { ok: true, rows: result.rows }
+          : { ok: false, why: result.why, ...(result.stopped === true ? { stopped: true } : {}) };
+      },
+      close: () => engine.close(),
+    };
+  };
+}
+
+/** What one read of the archive yields: the prompt block per graph, and the ontology behind it. */
+export interface ArchiveReading {
+  readonly descriptions: Map<string, string>;
+  readonly ontologies: Map<string, Ontology>;
+}
+
+/**
+ * Read every graph on disk once, and keep both what the model is shown and what it is checked against.
+ *
+ * Two maps rather than two reads: the description is `describeOntology`'s block, and the validation is
+ * `checkQuery` against the same ontology, so a graph cannot be described from one parse and validated
+ * against another. It also means the archive is parsed once per run, which matters on `world_1`.
+ */
+export function graphsOf(kgDir: string, log: (line: string) => void): ArchiveReading {
   const descriptions = new Map<string, string>();
+  const ontologies = new Map<string, Ontology>();
   for (const [key, file] of kgFilesIn(kgDir)) {
     const ontology = readOntology(readFileSync(file.path, 'utf8'));
     const block = describeOntology(ontology);
     descriptions.set(key, block);
+    ontologies.set(key, ontology);
     const note = ontology.unparsed === 0 ? '' : `, ${String(ontology.unparsed)} lines unreadable`;
     log(`[${key}] ${String(ontology.classes.length)} classes, ${String(ontology.properties.length)} properties, ${String(block.length)} chars${note}`);
   }
-  return descriptions;
+  return { descriptions, ontologies };
+}
+
+/** The description of every graph on disk, read once per graph rather than once per question. */
+export function descriptionsOf(kgDir: string, log: (line: string) => void): Map<string, string> {
+  return graphsOf(kgDir, log).descriptions;
 }
 
 export interface ArmDeps {
@@ -391,7 +495,8 @@ export async function main(argv: readonly string[], deps: ArmDeps = {}): Promise
   if (deps.provider === undefined && target.apiKey === '') {
     throw new Error('sparql arm: no key. Set LLM_API_KEY or DEEPSEEK_API_KEY in the environment, never in the repository');
   }
-  const descriptions = descriptionsOf(args.kgDir, log);
+  const archive = graphsOf(args.kgDir, log);
+  const descriptions = archive.descriptions;
   const provider = deps.provider ?? providerFrom(target);
   // The store is the one `text2vis` wrote and both arms use; a second copy would be a second
   // definition of "the same request", and the key is the correctness argument.
@@ -407,13 +512,51 @@ export async function main(argv: readonly string[], deps: ArmDeps = {}): Promise
     ...(cache === undefined ? {} : { cache }),
     log,
   });
+  // Before scoring, and before any repair: what the answers name that their graphs do not hold. It is a
+  // diagnosis rather than a repair — measured on this archive it finds nothing a repair could use,
+  // because every finding is on a graph whose schema could not be read — and printing it is what makes
+  // that a reading rather than a claim in a commit message.
+  for (const line of describeValidation(validateAnswers(report.rows, archive.ontologies))) log(line);
   mkdirSync(dirname(args.out), { recursive: true });
-  // The published file's own shape, field for field, plus one field of ours. `predictionsOf` ignores
-  // what it does not read, so the extra field costs the reader nothing and the artifact keeps the
-  // count of refusals without a second file.
-  writeFileSync(args.out, `${JSON.stringify(report.rows, null, 2)}\n`);
+  writeAnswers(args.out, report.rows);
   log(`wrote ${args.out} (${String(report.rows.length)} rows)`);
+  if (!args.repair) return 0;
+  // The first pass's answers are kept under their own name before anything is replaced, because the
+  // comparison that decides whether the correction worked has to be paired: same corpus, same graphs,
+  // same dispatch, one difference. Writing the repaired file over the original and comparing against
+  // a previous dispatch would measure the sampling between two runs, which round 334 showed is 4.24%.
+  const before = beforePath(args.out);
+  writeAnswers(before, report.rows);
+  log(`wrote ${before} (the same ${String(report.rows.length)} answers, before any repair)`);
+  const outcome = await repairPass({
+    rows: report.rows,
+    pairs,
+    descriptions,
+    open: openerOf(kgFilesIn(args.kgDir), args.statementMs),
+    provider,
+    maxTokens: args.maxTokens,
+    concurrency: args.concurrency,
+    ...(cache === undefined ? {} : { cache }),
+    log,
+  });
+  writeAnswers(args.out, outcome.rows);
+  log(
+    `wrote ${args.out} (${String(outcome.rows.length)} rows: ${String(outcome.patched)} normalised, `
+    + `${String(outcome.repaired)} repaired by a call)`,
+  );
   return 0;
+}
+
+/** The answer file, in the published shape plus the one field of ours that names the question. */
+function writeAnswers(path: string, rows: readonly ArmPrediction[]): void {
+  // `predictionsOf` ignores what it does not read, so the index costs a reader of the published shape
+  // nothing, and the artifact keeps the count of refusals without a second file.
+  writeFileSync(path, `${JSON.stringify(rows, null, 2)}\n`);
+}
+
+/** Where the first pass's answers go when `--repair` will replace some of them. */
+export function beforePath(out: string): string {
+  return out.endsWith('.json') ? `${out.slice(0, -'.json'.length)}.before.json` : `${out}.before.json`;
 }
 
 /**

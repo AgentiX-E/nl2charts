@@ -51,6 +51,11 @@ on:
         description: 'Answer the first N questions only (blank answers all 1,034; a smoke run costs a few 分)'
         required: false
         default: ''
+      armRepair:
+        description: 'Re-ask once for every answer that does not run, and pair the two readings (costs about ¥0.5)'
+        required: true
+        type: boolean
+        default: false
 
 jobs:
   measure:
@@ -109,6 +114,18 @@ jobs:
             echo "::error::the archive unpacked no files"
             exit 1
           fi
+          # A file whose last byte is not a statement terminator ended mid-triple, and the reader
+          # loses its tail. One file in this archive does (`wta_1.ttl`, 2,228,224 bytes, stopping
+          # inside `matches#loser_id`), and 62 of the 1,034 questions live there; a dispatch that did
+          # not print it would report "unreadable" without saying whether the cause is the archive or
+          # the download. The byte count is on the line so two dispatches can be compared: a size that
+          # moves means the file changed, not the reading.
+          for f in $(find eval/.cache/spider4sparql/kg -type f -name '*.ttl'); do
+            last=$(tail -c 1 "$f" | tr -d '\n')
+            if [ "$last" != "." ]; then
+              echo "truncated: $f ($(stat -c %s "$f") bytes, ends '$last')"
+            fi
+          done
 
       # The archive is in neither repository, and the hosting service is not reachable from every
       # machine that needs to reproduce this reading — a sandbox behind a proxy gets a connection
@@ -142,12 +159,26 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           SPARQL_LLM_MODEL: ${{ inputs.armModel }}
           ARM_LIMIT: ${{ inputs.armLimit }}
+          ARM_REPAIR: ${{ inputs.armRepair }}
+          BUDGET: ${{ inputs.statementBudget }}
         run: |
           set -euo pipefail
           args=(--kg-dir eval/.cache/spider4sparql/kg --corpus eval/.cache/spider4sparql/dev.json --out eval/out/sparql4-arm.json)
           if [ -n "$ARM_LIMIT" ]; then
             args+=(--limit "$ARM_LIMIT")
           fi
+          # The repair pass executes every answer before accepting it, which is the one part of the
+          # run that needs the archive as well as the endpoint. It also writes the first pass's answers
+          # beside the repaired ones, so the comparison between them is paired inside this dispatch:
+          # two dispatches of one arm differ by 4.24% of the board, which is larger than any effect the
+          # repair could have.
+          if [ "$ARM_REPAIR" = "true" ]; then
+            args+=(--repair)
+          fi
+          # The same budget the scorer uses, because the repair pass accepts an answer only if it runs:
+          # a statement the board would later stop must be reported as slow here, not accepted here and
+          # counted unread there.
+          args+=(--statement-budget "$BUDGET")
           npx tsx eval/text2sparql/arm.ts "${args[@]}"
 
       - uses: actions/upload-artifact@v4
@@ -156,6 +187,7 @@ jobs:
           name: sparql4-arm
           path: |
             eval/out/sparql4-arm.json
+            eval/out/sparql4-arm.before.json
             eval/.cache/sparql-arm
           if-no-files-found: warn
           retention-days: 30
@@ -180,11 +212,45 @@ jobs:
             args+=(--limit "$LIMIT")
           fi
           args+=(--statement-budget "$BUDGET")
+          if [ "$ARM" = "true" ]; then
+            # One verdict per question, so this reading can be paired with another without re-running
+            # either arm. A reading is four counters; a pair of readings is a four-cell table that
+            # counters cannot build.
+            args+=(--verdicts eval/out/sparql4-arm-verdicts.json)
+          fi
           npx tsx eval/text2sparql/run.ts "${args[@]}"
+
+      # The comparison the repair has to survive. Same corpus, same graphs, same dispatch: the only
+      # difference between the two verdict files is the correction, so the discordant count is the
+      # repair's effect and nothing else. Printed here rather than left to a reader with two artifacts.
+      - name: Pair the board as it was against the board after the repair
+        if: inputs.arm && inputs.armRepair
+        env:
+          LIMIT: ${{ inputs.limit }}
+          BUDGET: ${{ inputs.statementBudget }}
+        run: |
+          set -euo pipefail
+          base=(--kg-dir eval/.cache/spider4sparql/kg --corpus eval/.cache/spider4sparql/dev.json)
+          if [ -n "$LIMIT" ]; then
+            base+=(--limit "$LIMIT")
+          fi
+          base+=(--statement-budget "$BUDGET")
+          npx tsx eval/text2sparql/run.ts "${base[@]}" \
+            --reference eval/out/sparql4-arm.before.json \
+            --out eval/out/sparql4-before.json \
+            --verdicts eval/out/sparql4-before-verdicts.json \
+            --label "before the repair"
+          npx tsx eval/text2sparql/pair.ts \
+            --left eval/out/sparql4-before-verdicts.json \
+            --right eval/out/sparql4-arm-verdicts.json
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: sparql4-replay
-          path: eval/out/sparql4-replay.json
+          path: |
+            eval/out/sparql4-replay.json
+            eval/out/sparql4-before.json
+            eval/out/sparql4-arm-verdicts.json
+            eval/out/sparql4-before-verdicts.json
           if-no-files-found: error

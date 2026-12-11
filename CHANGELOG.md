@@ -6,6 +6,53 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 335) — a verdict per question, a pairing tool, and a repair pass that costs nothing where the grammar can fix it
+
+`run.ts --verdicts` writes one verdict per question, so two readings of the board can be compared
+question by question instead of by their four counters. `pair.ts` does that comparison: four cells, the
+discordant share, one standard error, the 1.33pp floor, and the exact two-sided McNemar p-value, which
+`paired.ts` computes in log space so a p-value below the double range is reported as a magnitude rather
+than as zero. Round 334's 460/18/23/465 was a throwaway probe; it is now a command anybody can re-run.
+
+`arm.ts --repair` runs every answer before accepting it, and repairs in two stages. The first is
+`groupByPatch`: SPARQL 1.1 requires a query that aggregates to group by every plain projected variable,
+and 135 of round 334's 487 wrong answers were refused for the missing clause. The patch adds it, the
+engine decides whether the result runs, and **no model is called**. The second stage hands the engine's
+own sentence to the model, once, for the answers the patch could not fix — 66 of them put a subquery
+inside a `FILTER`.
+
+`validator.ts` checks a query's classes and predicates against the ontology read out of the graph. It is
+kept as a diagnosis rather than wired to a repair, for the reason the measurement below gives.
+
+### Measured (round 335) — 201 of 487 wrong answers never ran, and 46 of them were one clause away
+
+Replaying the 478-and-487 answers through the board's comparator with a verdict per question splits
+"wrong" into five mechanisms: 254 ran and returned different rows; **135 were refused for an aggregate
+without `GROUP BY`**; **66 put a subquery inside an expression**; 27 ran and returned nothing; 5 were
+other syntax. Applying only the clause the specification mandates to the 135 makes all of them run and
+**46 return the gold's rows** — +4.45 points on 1,034, above the 1.33pp floor, for zero tokens.
+
+### Measured (round 335) — a schema validator cannot move this board, and why
+
+72 of 1,034 answers name a term their graph does not hold. Forty are on `orchestra`, whose file is **zero
+bytes**, where every term is absent and the answer is scored correct because the gold is blank too; a
+checker without an empty-graph guard would have repaired them toward nothing. Thirty-two are on `wta_1`,
+whose ontology is a fragment because the file is truncated — **2,228,224 bytes inside the published
+zip**, ending inside `matches#loser_id`, with `world_1.ttl` at 4.7 MB loading fine, so no download cap is
+involved. Zero findings are repairable, which is why the 18-point gap to SCHEMAFORGE is not a validator's
+on this archive.
+
+### Fixed (round 335) — an empty graph, a misspelt flag, and an answer that could not say what it answered
+
+`checkQuery` flagged every term on a graph that holds nothing, because "absent" and "there is nothing to
+be present in" were the same answer; 40 answers on `orchestra` were false positives before the guard.
+`parseArmArgs` accepted any `--name value` pair and read the seven it knew, so a dispatch spelled
+`--max-token` ran at the default and reported a reading nobody could attribute; unknown flags are now
+refused by name. `ArmPrediction` gained the corpus's own one-based `index`, so an answer states which
+question it answers and a pairing reads it rather than rebuilding it from file order — the queue round
+334 rebuilt twice before it produced the right count.
+
+
 ### Measured (round 334) — the first arm on the SPARQL board: 46.23% for ¥1.31, and a flip rate of 4.24%
 
 Spider4SPARQL had been read and calibrated for two rounds and had no arm: `instrumented, EA = —`.

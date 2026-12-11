@@ -1120,17 +1120,41 @@
       "functions": 100,
       "branches": 97.36
     },
+    "eval/text2sparql/pair.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 96.66
+    },
+    "eval/text2sparql/paired.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 97.14
+    },
     "eval/text2sparql/reference.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,
       "branches": 100
     },
+    "eval/text2sparql/repair.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 95.4
+    },
     "eval/text2sparql/run.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,
       "branches": 100
+    },
+    "eval/text2sparql/validator.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 98.64
     },
     "eval/text2vis/ablate.ts": {
       "lines": 100,
