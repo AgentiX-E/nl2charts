@@ -72,8 +72,11 @@ jobs:
             exit 1
           fi
           unzip -q -o /tmp/kg.zip -d eval/.cache/spider4sparql/kg
+          # `| head` under `pipefail` kills `find` with SIGPIPE and turns a successful unpack into a
+          # red step; `sed -n '1,20p'` reads to the end and prints the same first twenty lines.
           echo "--- what the archive holds:"
-          find eval/.cache/spider4sparql/kg -type f | head -20
+          find eval/.cache/spider4sparql/kg -type f | sed -n '1,20p'
+          echo "files: $(find eval/.cache/spider4sparql/kg -type f | wc -l)"
 
       - name: Fetch the corpus and the published predictions
         run: |
