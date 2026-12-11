@@ -61,7 +61,9 @@ jobs:
           set -euo pipefail
           pip install --quiet gdown
           mkdir -p eval/.cache/spider4sparql/kg
-          gdown --id "$KG_ID" --output /tmp/kg.zip
+          # gdown 5 takes the id positionally: `--id` was removed, and a runner that pins the
+          # newest gdown fails on it before the download starts.
+          gdown "$KG_ID" --output /tmp/kg.zip
           size=$(stat -c %s /tmp/kg.zip)
           echo "archive: $size bytes"
           if [ "$size" -lt 1000000 ]; then
