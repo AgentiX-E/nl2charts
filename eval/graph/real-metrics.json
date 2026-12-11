@@ -1,5 +1,5 @@
 {
-  "$comment": "Paid readings on the released CypherBench corpus, one object per graph. A reading names the commit, the run, the arm, the model, the sample count and what it cost, because a rate without those five cannot be re-found. Superseded readings are kept rather than deleted: the first one is the evidence that the vocabulary was wrong.",
+  "$comment": "Paid readings on the released CypherBench corpus, one object per graph. A reading names the commit, the run, the arm, the model, the sample count and what it cost, because a rate without those five cannot be re-found. Superseded readings are kept rather than deleted: the first one is the evidence that the vocabulary was wrong. `blocked` names an arm the released corpus cannot read at all, with the run that measured the refusal — a rung with no reading and a rung that no dispatch can read are two different facts, and only one of them is worth a purchase.",
   "readings": {
     "nba": {
       "graph": "nba",
@@ -1414,5 +1414,13 @@
       "why": "Superseded by `pooled-quoting-330`: the same arm re-read at the commit that carries the dialect quoting repair. EX is unchanged (1,899 of 2,348 both times), PSJS moved 0.8807 → 0.8816 and executable 99.15% → 99.40%, so the reading is history rather than a contradiction — and keeping it is what lets the pair be checked: 38 won, 38 lost, p = 1.00."
     }
   ],
-  "declared": []
+  "declared": [],
+  "blocked": [
+    {
+      "arm": "llm-link-exemplar",
+      "run": 48714114402,
+      "because": "the unmasked block retrieves examples from the question's own schema, and the released split covers no schema the train split has — all seven graphs refused before the first call",
+      "why": "eval/graph/real.ts computes reach over the corpus before any model call and throws when it is zero: an arm whose retriever reaches no question is llm-link with a longer prompt path, and the reading it would produce is a reading of the wrong arm. The train split covers art, biology, soccer and terrorist_attack; the released test split covers movie, politics, fictional_character, geography, company, nba and flight_accident, and the two sets are disjoint. The rung stays on the ladder as a hole rather than being removed, because the switch it carries (shots) is the first half of the step from llm-link to the masked arm: masking is what makes a cross-schema example safe, so maskedExamples cannot be priced apart from the example count it enables, and a table that dropped the hole would print one switch over a step that adds two. Its one superseded reading is nba at 270 questions, taken on a split whose schemas did overlap, and it is 75.19% — a number about a different corpus, which is why it is not on the ladder."
+    }
+  ]
 }

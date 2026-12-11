@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { BENCHMARKS } from '../eval/benchmarks.js';
 import { BENCH_ARMS, armUsesExemplars } from '../eval/graph/run.js';
 import { REAL_ARMS } from '../eval/graph/real.js';
+import { GRAPH_LADDER } from '../eval/graph/ladder.js';
 import type { GraphBenchArm } from '../eval/graph/run.js';
 
 interface PairedCount {
@@ -65,6 +66,13 @@ const ledger = JSON.parse(readFileSync(new URL('../eval/graph/real-metrics.json'
    * that has since been measured, so the table can only shrink and every shrink is a dispatch.
    */
   declared?: { arm: string; price: string; why: string }[];
+  /**
+   * Arms the released corpus cannot read at all, with the run that measured the refusal.
+   *
+   * A hole a purchase would fill and a rung no dispatch can read are different facts, and the ladder
+   * prints them differently: "no reading" invites a buyer, `blocked` tells them not to look.
+   */
+  blocked?: { arm: string; because: string; run?: number; why: string }[];
 };
 
 const entries: Entry[] = [...Object.values(ledger.readings), ...ledger.superseded];
@@ -211,6 +219,23 @@ describe('the real-corpus ledger', () => {
         // And the sentence has to agree with the field, or the two are two facts about one comparison.
         expect(entry.note).toMatch(new RegExp(`${pair.won}(?: questions)? won, ${pair.lost} lost`));
       }
+    }
+  });
+
+  it('names a rung the corpus cannot read, with the run that measured the refusal', () => {
+    // Round 330 dispatched `llm-link-exemplar` to fill the ladder's last hole and every graph refused
+    // before the first call: the unmasked block retrieves from the question's own schema, and the
+    // released split shares none with the train split. The refusal is worth more than a blank row —
+    // it says the rung cannot be bought — but only if it stays a measurement rather than an opinion.
+    for (const item of ledger.blocked ?? []) {
+      expect(GRAPH_LADDER.map((rung) => rung.arm), `${item.arm} is blocked and not on the ladder`).toContain(item.arm);
+      // A rung with a pooled reading is not blocked; the two statements contradict each other.
+      const pooled = Object.values(ledger.readings).filter((entry) => entry.arm === item.arm && entry.graph === 'all');
+      expect(pooled, `${item.arm} is blocked and also has a pooled reading`).toHaveLength(0);
+      expect(item.because.length).toBeGreaterThan(40);
+      expect(item.why.length).toBeGreaterThan(200);
+      // The run is what makes it a refusal someone can re-read rather than a claim about the corpus.
+      expect(item.run, `${item.arm}: a block without a run is an opinion`).toBeTypeOf('number');
     }
   });
 

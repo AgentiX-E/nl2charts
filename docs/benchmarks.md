@@ -25247,3 +25247,15 @@ rule written for promotions, applied to a re-reading. It now has a second rule:
 
 The evidence therefore moved with the code, by one command, and the reading it replaced is still in
 the file.
+
+**The ladder's other hole cannot be filled, and the attempt is the measurement.** `llm-link-exemplar`
+had never carried a pooled reading, and the dispatch that tried to give it one (run `48714114402`)
+failed on all seven graphs in ninety seconds: `eval/graph/real.ts` computes reach before the first
+model call, an unmasked block is retrieved from the question's own schema, and the train split (art,
+biology, soccer, terrorist_attack) shares no schema with the released split. Reach is zero, so the arm
+is `llm-link` with a longer prompt path — the runner refuses rather than buying 2,348 answers to a
+question nobody asked. The ledger files it under `blocked` with that run, the table prints `blocked:`
+instead of `no reading`, and `--strict` stays quiet: there is nothing to buy. The rung stays because
+`maskedExamples` is the mechanism that makes a cross-schema example safe, so it cannot be priced apart
+from the example count it enables — the step from `llm-link` to the mask rung adds two switches, and
+deleting the blocked row would print one.

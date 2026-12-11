@@ -466,6 +466,83 @@ describe('the printed table', () => {
     expect(await main(['--metrics', metrics, '--strict'], (line) => strict.push(line))).toBe(1);
   });
 
+  it('tells a rung this corpus cannot read from one nobody has bought', async () => {
+    // Round 330 measured the difference by dispatching it: `llm-link-exemplar` reads no question on
+    // the released split, because the unmasked block retrieves from the question's own schema and the
+    // train and test schemas are disjoint. `real.ts` refuses the arm before the first call, so the
+    // rung is not a hole to be filled by a purchase — it is a rung that cannot be read here at all.
+    const dir = mkdtempSync(join(tmpdir(), 'ladder-blocked-'));
+    const metrics = join(dir, 'real-metrics.json');
+    writeFileSync(metrics, JSON.stringify({
+      ...ledger({
+        'pooled-link': reading('llm-link', 0.6797),
+        'pooled-mask': reading('llm-link-exemplar-mask', 0.7726),
+        'pooled-resolve': reading('llm-link-exemplar-mask-resolve', 0.7922),
+        'pooled-retry': reading('llm-link-exemplar-mask-resolve-retry', 0.8088),
+      }),
+      blocked: [{
+        arm: 'llm-link-exemplar',
+        because: "the unmasked block needs the question's own schema, and this corpus shares none with the train split",
+        run: 48714114402,
+      }],
+    }));
+    const lines: string[] = [];
+    expect(await main(['--metrics', metrics, '--strict'], (line) => lines.push(line))).toBe(1);
+    const text = lines.join('\n');
+    expect(text).toContain('blocked: llm-link-exemplar — the unmasked block needs');
+    expect(text).toContain('(run 48714114402)');
+    // It is not counted among the holes: a reader told "2 rungs have no reading" would go looking for
+    // a price for one of them.
+    expect(text).toContain('1 rung(s) no reading: llm');
+  });
+
+  it('ignores a block list that holds something other than a named refusal', () => {
+    // `blocked` is hand-written data in a JSON file, and a file is not a schema. A null, a stray
+    // string, an entry with no arm and one whose arm is not a string all cost a sentence, not the
+    // table: the rung is still printed as a hole rather than the ladder refusing to build.
+    const readings = ledger(
+      { 'pooled-link': reading('llm-link', 0.6797) },
+      [],
+    );
+    readings['blocked'] = [null, 'blocked', { because: 'no arm' }, { arm: 7, because: 'not a name' }, { arm: 'llm-link-exemplar' }];
+    const rows = ladderRows(readings);
+    expect(rows.find((row) => row.rung.arm === 'llm-link-exemplar')?.blocked).toBeUndefined();
+    // And a list that is not a list at all is the same as no list.
+    expect(() => ladderRows({ ...readings, blocked: 'none' })).not.toThrow();
+  });
+
+  it('prints a block without a run, because the reason can stand on its own', () => {
+    const readings = ledger({ 'pooled-link': reading('llm-link', 0.6797) });
+    readings['blocked'] = [{ arm: 'llm-link-exemplar', because: 'the corpus shares no schema with the train split' }];
+    const row = ladderRows(readings).find((entry) => entry.rung.arm === 'llm-link-exemplar');
+    expect(row?.blocked).toEqual({ because: 'the corpus shares no schema with the train split' });
+    const text = formatLadder(ladderRows(readings)).join('\n');
+    expect(text).toContain('blocked: llm-link-exemplar — the corpus shares no schema');
+    expect(text).not.toContain('(run undefined)');
+  });
+
+  it('keeps --strict quiet when the only rung without a reading is one that cannot be read', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ladder-blocked-only-'));
+    const metrics = join(dir, 'real-metrics.json');
+    writeFileSync(metrics, JSON.stringify({
+      ...ledger({
+        'pooled-llm': reading('llm', 0.5, { shots: undefined }),
+        'pooled-link': reading('llm-link', 0.6797),
+        'pooled-mask': reading('llm-link-exemplar-mask', 0.7726),
+        'pooled-resolve': reading('llm-link-exemplar-mask-resolve', 0.7922),
+        'pooled-retry': reading('llm-link-exemplar-mask-resolve-retry', 0.8088),
+      }),
+      blocked: [{ arm: 'llm-link-exemplar', because: 'the unmasked block needs the question\'s own schema' }],
+    }));
+    const lines: string[] = [];
+    // Every other rung is read, and the one that is not has a measured refusal — so there is nothing
+    // left to buy, which is exactly what --strict is asking.
+    expect(await main(['--metrics', metrics, '--strict'], (line) => lines.push(line))).toBe(0);
+    const text = lines.join('\n');
+    expect(text).toContain('blocked: llm-link-exemplar');
+    expect(text).not.toContain('rung(s) no reading');
+  });
+
   it('writes to stdout when no logger is injected', async () => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
     try {

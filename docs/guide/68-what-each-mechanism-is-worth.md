@@ -59,6 +59,10 @@ The four rungs above it change one switch each — `shots`, `maskedExamples`, `r
 - **A hole.** A rung with no pooled reading is printed as `no reading`, and the step above it is
   priced against the last rung that *was* read, with the switches it spans printed on both rows.
   Skipping the hole would price a two-switch step as a one-switch step.
+- **A rung this corpus cannot read.** That is a different fact from a hole, and the ledger states it
+  under `blocked`, with the run that measured the refusal. It is not counted among the holes, and
+  `--strict` does not fail on it: there is nothing a dispatch could buy. Round 330's attempt to fill
+  the last hole is the case — see below.
 
 ## Points and noise are two different columns, and one of them is a bound
 
@@ -109,6 +113,43 @@ flips), and a pair read at different pass counts (a test of the schedule).
 
 The workflow exposes it as two dispatch inputs, `againstRun` and `againstName`, so a reading that
 follows another can be paired without anyone downloading two zips.
+
+## The hole that turned out not to be a hole
+
+Two rungs have never carried a pooled reading, and the table printed both as `no reading` — which
+reads like "not measured yet". Round 330 dispatched the second one, `llm-link-exemplar`, over all
+seven graphs, and every graph refused within ninety seconds:
+
+```
+the exemplar index has no example for graph company, so every question would be asked without one;
+the index covers art, biology, soccer, terrorist_attack
+```
+
+That is `eval/graph/real.ts` computing **reach** over the corpus before the first model call. An
+unmasked example block is retrieved from the question's own schema; the train split covers art,
+biology, soccer and terrorist_attack, the released test split covers movie, politics,
+fictional_character, geography, company, nba and flight_accident, and the two sets are disjoint. Reach
+is zero, and an arm whose retriever reaches no question is `llm-link` with a longer prompt path — the
+reading it would produce is a reading of the wrong arm, so the runner refuses rather than buying 2,348
+answers to a question nobody asked.
+
+So the rung is not unmeasured. It is **unmeasurable on this corpus**, and the two are worth different
+sentences: one invites a purchase, the other forbids it. The ledger names it under `blocked` with the
+run that measured the refusal, and the table prints:
+
+```
+blocked: llm-link-exemplar — the unmasked block retrieves examples from the question's own schema,
+and the released split covers no schema the train split has — all seven graphs refused before the
+first call (run 48714114402)
+```
+
+The rung stays on the ladder rather than being deleted, because the switch it carries is the first
+half of the step to the masked arm. `maskedExamples` is the mechanism that makes a cross-schema
+example safe — that is what the mask is for — so it cannot be priced apart from the example count it
+enables: the step from `llm-link` to the mask rung adds **two** mechanisms, and the table says so by
+printing `shots` on the blocked row and `maskedExamples` on the row below it. A table that dropped the
+blocked rung would print one switch over a two-switch step, which is the error this file exists to
+prevent.
 
 ## A count belongs to the artifact it was taken over, not to the arm
 
@@ -166,4 +207,5 @@ npx tsx eval/graph/merge.ts --shards <this run> --corpus /tmp/cb/test.json \
   adds them and finds a hundredth of a point missing should find that sentence next to the number.
 - **A hole is the normal state while a measurement is outstanding.** `--strict` turns it into a
   non-zero exit; it is off by default because a tool that failed while a rung was being measured
-  would be turned off rather than finished.
+  would be turned off rather than finished. A rung under `blocked` is not a hole: it is printed with
+  its refusal, and `--strict` stays quiet.

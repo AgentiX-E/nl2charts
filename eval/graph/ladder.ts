@@ -259,6 +259,14 @@ export interface RungRow {
     readonly p: number;
     readonly sameArm: boolean;
   }[];
+  /**
+   * Why this rung has no reading and cannot have one on this corpus, when the artifact says so.
+   *
+   * A hole and an impossibility are different facts: one is worth a purchase and the other is worth
+   * a sentence. `blocked` in the ledger carries the run that measured the refusal, so the table can
+   * tell a reader which of the two it is looking at.
+   */
+  readonly blocked?: { readonly because: string; readonly run?: number };
   readonly yuanPerQuestion?: number;
 }
 
@@ -285,6 +293,16 @@ export function ladderRows(input: Readings): RungRow[] {
       if (typeof item !== 'object' || item === null) continue;
       const { key, arm } = item as { key?: unknown; arm?: unknown };
       if (typeof key === 'string' && typeof arm === 'string') armByKey.set(key, arm);
+    }
+  }
+  const blockedByArm = new Map<string, { because: string; run?: number }>();
+  const blocked = input['blocked'];
+  if (Array.isArray(blocked)) {
+    for (const item of blocked) {
+      if (typeof item !== 'object' || item === null) continue;
+      const { arm, because, run } = item as { arm?: unknown; because?: unknown; run?: unknown };
+      if (typeof arm !== 'string' || typeof because !== 'string') continue;
+      blockedByArm.set(arm, { because, ...(typeof run === 'number' ? { run } : {}) });
     }
   }
   const found = GRAPH_LADDER.map((rung) => ({ rung, reading: pooledFor(readings, rung.arm) }));
@@ -332,7 +350,13 @@ export function ladderRows(input: Readings): RungRow[] {
     const previous = GRAPH_LADDER[index - 1]?.arm;
     const changes = changesBetween(previous, entry.rung.arm);
     if (entry.reading === undefined) {
-      rows.push({ rung: entry.rung, changes, ...(above === undefined ? {} : { against: above }) });
+      const reason = blockedByArm.get(entry.rung.arm);
+      rows.push({
+        rung: entry.rung,
+        changes,
+        ...(above === undefined ? {} : { against: above }),
+        ...(reason === undefined ? {} : { blocked: reason }),
+      });
       continue;
     }
     const reading = entry.reading;
@@ -441,7 +465,20 @@ export function formatLadder(rows: readonly RungRow[]): string[] {
     }
   }
 
-  const holes = rows.filter((row) => row.reading === undefined);
+  // A hole the artifact calls impossible is printed before the generic sentence about holes, because
+  // the generic sentence invites a purchase and this one forbids it.
+  for (const row of rows) {
+    if (row.blocked === undefined) continue;
+    lines.push('');
+    lines.push(
+      `blocked: ${row.rung.arm} — ${row.blocked.because}`
+      + (row.blocked.run === undefined ? '' : ` (run ${String(row.blocked.run)})`),
+    );
+  }
+
+  // A blocked rung is not a hole: it has no reading and no dispatch can give it one, so counting it
+  // among the holes would suggest a purchase that cannot be made.
+  const holes = rows.filter((row) => row.reading === undefined && row.blocked === undefined);
   if (holes.length > 0) {
     lines.push('');
     lines.push(
@@ -494,7 +531,7 @@ export async function main(
   const rows = ladderRows(artifact);
   for (const line of formatLadder(rows)) log(line);
   if (!argv.includes('--strict')) return 0;
-  const holes = rows.filter((row) => row.reading === undefined);
+  const holes = rows.filter((row) => row.reading === undefined && row.blocked === undefined);
   if (holes.length === 0) return 0;
   log(`--strict: ${holes.length} rung(s) have no pooled reading`);
   return 1;

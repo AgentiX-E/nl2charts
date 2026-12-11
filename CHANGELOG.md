@@ -62,6 +62,30 @@ p = 7.5 × 10⁻¹⁵** — and the two steps between them are 67/21 and 60/21, 
 because every one of them is the same corpus, pass count and model; a step that did not add would be a
 comparison about something else.
 
+### Measured (round 330) — the last hole in the ladder is not a hole: the corpus cannot read that rung
+
+The ladder printed two rungs as `no reading`, which reads as "not bought yet". Dispatching the second
+of them, `llm-link-exemplar`, over all seven graphs (run `48714114402`) failed on every graph in ninety
+seconds, and the failure is the reading:
+
+```
+the exemplar index has no example for graph company, so every question would be asked without one;
+the index covers art, biology, soccer, terrorist_attack
+```
+
+`eval/graph/real.ts` computes reach over the corpus before the first model call, and an unmasked block
+is retrieved from the question's own schema: the train split covers art, biology, soccer and
+terrorist_attack, the released test split covers the seven released graphs, and the two sets are
+disjoint. Reach is zero, so the arm would be `llm-link` with a longer prompt path — the runner refuses
+instead of buying 2,348 answers to a question nobody asked.
+
+The ledger now states that under `blocked` (arm, the run that measured the refusal, the reason), the
+table prints it as `blocked:` rather than `no reading`, and `--strict` does not fail on it: there is
+nothing a dispatch could buy. The rung stays on the ladder because the switch it carries is the first
+half of the step to the masked arm — `maskedExamples` is what makes a cross-schema example safe, so it
+cannot be priced apart from the example count it enables, and the step from `llm-link` to the mask rung
+adds two mechanisms. A table that deleted the blocked row would print one switch over that step.
+
 ### Changed (round 329) — the gate answers at the resolution of its denominator, and the turn takes the default
 
 Round 328 ended with a refusal that was really a question: is 0.30pp of executable worth 1.66pp of EX?
