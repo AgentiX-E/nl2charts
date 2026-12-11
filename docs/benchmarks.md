@@ -24852,10 +24852,9 @@ passes):
 ¥11.83 (¥0.0050 per question), PSJS census `2,324 scored · 21 refused · 3 unanswered`, executable
 `2,326 ran · 19 rejected · 3 never written`. Every column divides by the same 2,348.
 
-**What the gate can now say instead of asking.** Against the arm the product ships — 79.22% / 0.8642
-/ 99.45% at `44217c9b`, the promoted reading below — the list arm is **7.80pp behind on EX, 4.05pp
-behind on PSJS and 0.39pp behind on executable**, for 25% less money (¥0.0050 against ¥0.0067 per
-question). That is a documented cheaper alternative and not a default candidate, and the difference is
+**What the gate can now say instead of asking.** Against the arm the product shipped through round 328
+— 79.22% / 0.8642 / 99.45% at `44217c9b` — the list arm is **7.80pp behind on EX, 4.05pp behind on
+PSJS and 0.39pp behind on executable**, for 25% less money (¥0.0050 against ¥0.0067 per question). That is a documented cheaper alternative and not a default candidate, and the difference is
 now a claim the ledger can support rather than a sentence about one column.
 
 **The same arm, two draws, the same total.** The entry this replaces was taken at `6c1dd659` with the
