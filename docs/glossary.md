@@ -466,6 +466,14 @@ comment. Deleting the backslash — the obvious "repair" of a file exported from
 CSV — turns `:singer\#name` into the class `:singer` followed by a comment, which
 is a different query and a parse error in the same step.
 
+**Statement budget** — How long one statement may run before the harness stops it and counts the
+pair `unread` rather than `wrong`. A published corpus is not ours to bound, and one of
+Spider4SPARQL's questions cannot be answered in minutes: its gold query correlates a subquery to the
+outer solution with `FILTER (?a in (?b))` inside `NOT EXISTS`, so the engine re-plans the inner join
+once per outer row. `eval/text2sparql/isolate.ts` runs each graph in a worker thread — the only
+place a synchronous WASM query can be stopped — and replaces it after a stop, which costs 150 ms
+against a budget of seconds.
+
 **Evidence (BIRD)** — A dataset-provided sentence that defines the business terms
 a question uses, for example how a ratio is computed. An arm either includes it
 or does not; that is the ablation.

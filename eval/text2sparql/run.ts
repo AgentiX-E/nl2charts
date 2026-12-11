@@ -39,7 +39,11 @@ import { loadPairs, pairsPerKg } from './corpus.js';
 import type { SparqlPair } from './corpus.js';
 import { accuracyOf, formatTally, sameResult, tallyOf } from './ea.js';
 import type { Scored, Tally, Verdict } from './ea.js';
-import { kgFilesIn, openKg } from './kg.js';
+import { readFileSync } from 'node:fs';
+import { absentPredicates, ConformanceTally, predicatesHeld } from './conformance.js';
+import type { Conformance } from './conformance.js';
+import { emptyGraphs, kgFilesIn, openKg } from './kg.js';
+import { DEFAULT_STATEMENT_MS, isStatementStopped } from './isolate.js';
 import { attribute, loadPredictions } from './reference.js';
 import type { Prediction } from './reference.js';
 import { runIfEntry } from '../graph/entry.js';
@@ -52,7 +56,12 @@ export const DEFAULT_CORPUS = resolve(ROOT, 'eval/.cache/spider4sparql/dev.json'
 /** One executed statement, or the reason it did not run. */
 export type Statement =
   | { readonly ok: true; readonly columns: readonly string[]; readonly rows: readonly Record<string, unknown>[] }
-  | { readonly ok: false; readonly why: string };
+  | {
+      readonly ok: false;
+      readonly why: string;
+      /** True when the statement was stopped for overrunning its budget rather than failing. */
+      readonly stopped?: true;
+    };
 
 export interface Args {
   readonly kgDir: string;
@@ -60,16 +69,26 @@ export interface Args {
   readonly reference?: string;
   readonly limit?: number;
   readonly out?: string;
+  /** Milliseconds one statement may run for before it is stopped. */
+  readonly statementMs?: number;
 }
 
-/** The arguments, or the sentence that says which one is wrong. */
+/**
+ * The arguments, or the sentence that says which one is wrong.
+ *
+ * `--statement-budget` is in seconds because that is the unit a person reading a log thinks in, and
+ * it accepts zero because zero is a real instruction — `main` then reads every pair and runs none,
+ * which is how the budget itself is tested without waiting thirty seconds for a slow statement.
+ */
 export function parseArgs(argv: readonly string[]): Args | string {
   const values = new Map<string, string>();
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index]!;
     if (!flag.startsWith('--')) return `unexpected argument ${flag}`;
     const name = flag.slice(2);
-    if (!['kg-dir', 'corpus', 'reference', 'limit', 'out'].includes(name)) return `unknown flag ${flag}`;
+    if (!['kg-dir', 'corpus', 'reference', 'limit', 'out', 'statement-budget'].includes(name)) {
+      return `unknown flag ${flag}`;
+    }
     const value = argv[index + 1];
     if (value === undefined || value.startsWith('--')) return `${flag} needs a value`;
     values.set(name, value);
@@ -82,12 +101,18 @@ export function parseArgs(argv: readonly string[]): Args | string {
   if (limit !== undefined && (parsed === undefined || !Number.isInteger(parsed) || parsed <= 0)) {
     return `--limit must be a positive integer, not ${limit}`;
   }
+  const budget = values.get('statement-budget');
+  const seconds = budget === undefined ? undefined : Number(budget);
+  if (budget !== undefined && (seconds === undefined || !Number.isFinite(seconds) || seconds < 0)) {
+    return `--statement-budget must be a number of seconds, not ${budget}`;
+  }
   return {
     kgDir,
     corpus: values.get('corpus') ?? DEFAULT_CORPUS,
     ...(values.get('reference') === undefined ? {} : { reference: values.get('reference')! }),
     ...(parsed === undefined ? {} : { limit: parsed }),
     ...(values.get('out') === undefined ? {} : { out: values.get('out')! }),
+    ...(seconds === undefined ? {} : { statementMs: Math.round(seconds * 1000) }),
   };
 }
 
@@ -112,7 +137,8 @@ export async function runStatement(
     const result = await engine.run(statement);
     return { ok: true, columns: result.columns, rows: result.rows };
   } catch (error) {
-    return { ok: false, why: describe(error) };
+    const why = describe(error);
+    return isStatementStopped(error) ? { ok: false, why, stopped: true } : { ok: false, why };
   }
 }
 
@@ -121,6 +147,8 @@ export interface Reading {
   readonly graphs: number;
   readonly graphsFound: readonly string[];
   readonly graphsMissing: readonly string[];
+  /** Graphs on disk whose file is zero bytes: read as an empty graph, and named as one. */
+  readonly graphsEmpty: readonly string[];
   /** Graphs that are on disk and will not load, with the parser's sentence. */
   readonly graphsUnreadable: readonly { readonly name: string; readonly why: string }[];
   readonly replay: {
@@ -130,7 +158,17 @@ export interface Reading {
     readonly failures: readonly { readonly index: number; readonly kg: string; readonly why: string }[];
     readonly empties: readonly { readonly index: number; readonly kg: string }[];
   };
-  readonly reference?: Tally & { readonly name: string; readonly unmatched: number; readonly accuracy: number };
+  /** The budget one statement was given, and how many overran it. */
+  readonly budget: { readonly statementMs: number; readonly stopped: number };
+  /** Whether the corpus and the archive are about the same vocabulary. */
+  readonly conformance: Conformance;
+  readonly reference?: Tally & {
+    readonly name: string;
+    readonly unmatched: number;
+    readonly accuracy: number;
+    /** Of the correct answers, how many answered a question whose gold returned no rows. */
+    readonly correctOverEmpty: number;
+  };
 }
 
 /** Seconds since a timestamp, as the progress line reports them. */
@@ -170,10 +208,13 @@ export async function main(argv: readonly string[], log: (line: string) => void)
   const wanted = parsed.limit === undefined ? pairs : pairs.slice(0, parsed.limit);
   const inventory = pairsPerKg(pairs);
   const missing = inventory.filter(([kg]) => !files.has(kg.toLowerCase())).map(([kg]) => kg);
+  const empty = emptyGraphs(files);
   log(
     `spider4sparql: ${String(pairs.length)} pairs over ${String(inventory.length)} graphs; `
-    + `${String(files.size)} graphs on disk, ${String(missing.length)} missing`,
+    + `${String(files.size)} graphs on disk${empty.length === 0 ? '' : ` (${String(empty.length)} empty)`}, `
+    + `${String(missing.length)} missing`,
   );
+  for (const name of empty) log(`empty: ${name} — the file on disk holds no triples`);
   if (wanted.length !== pairs.length) log(`reading the first ${String(wanted.length)} pairs`);
 
   const attributed = predictionsByIndex(parsed.reference, wanted, log);
@@ -181,7 +222,9 @@ export async function main(argv: readonly string[], log: (line: string) => void)
   const empties: { index: number; kg: string }[] = [];
   const unreadable: { name: string; why: string }[] = [];
   const scored: Scored[] = [];
+  const conformance = new ConformanceTally();
   let withRows = 0;
+  let stopped = 0;
 
   // A line per graph, with the time it took. A board read is two thousand queries over twenty graphs
   // written by somebody else, and one of them can be expensive enough to look like a hang; without a
@@ -204,11 +247,13 @@ export async function main(argv: readonly string[], log: (line: string) => void)
     // nineteen. Its questions are counted unread with the parser's sentence, and the file is named
     // in `graphsUnreadable` — a board silently read over nineteen graphs is the failure this whole
     // module is written against.
-    const engine = await openKg(file).catch((error: unknown) => {
-      const why = describe(error);
-      unreadable.push({ name: file.name, why });
-      return undefined;
-    });
+    const engine = await openKg(file, parsed.statementMs === undefined ? {} : { statementMs: parsed.statementMs }).catch(
+      (error: unknown) => {
+        const why = describe(error);
+        unreadable.push({ name: file.name, why });
+        return undefined;
+      },
+    );
     if (engine === undefined) {
       log(`[${String(position + 1)}/${String(groups.length)}] ${key}: ${String(group.length)} pairs, the graph did not load`);
 
@@ -220,10 +265,15 @@ export async function main(argv: readonly string[], log: (line: string) => void)
       }
       continue;
     }
+    // The graph's text, for the one question an engine cannot answer: does it hold the predicate
+    // the query names. Dropped at the end of the group, like the store it describes.
+    const held = predicatesHeld(readFileSync(file.path, 'utf8'));
     try {
       for (const pair of group) {
         const result = await runStatement(engine, pair.gold);
+        const absent = absentPredicates(pair.gold, held);
         if (!result.ok) {
+          if (result.stopped === true) stopped += 1;
           failures.push({ index: pair.index, kg: pair.kg, why: result.why });
           if (attributed.has(pair.index)) {
             scored.push({ pair, verdict: { kind: 'unread', why: `the gold query did not run: ${result.why}` } });
@@ -232,8 +282,13 @@ export async function main(argv: readonly string[], log: (line: string) => void)
         }
         if (result.rows.length === 0) empties.push({ index: pair.index, kg: pair.kg });
         else withRows += 1;
+        conformance.add(absent, result.rows.length === 0);
         const prediction = attributed.get(pair.index);
-        if (prediction !== undefined) scored.push({ pair, verdict: await scoreOne(engine, result, prediction.query) });
+        if (prediction !== undefined) {
+          const scored1 = await scoreOne(engine, result, prediction.query);
+          if (scored1.stopped) stopped += 1;
+          scored.push({ pair, verdict: scored1.verdict });
+        }
       }
     } finally {
       await engine.close();
@@ -248,6 +303,19 @@ export async function main(argv: readonly string[], log: (line: string) => void)
     `gold replay: ${String(withRows)} returned rows, ${String(empties.length)} returned nothing, `
     + `${String(failures.length)} failed to run`,
   );
+  // Said on its own line, because a stopped statement and an unparseable one land in the same
+  // failure list and a reader needs to know whether the count is about the corpus or about us.
+  const vocabulary = conformance.reading();
+  if (vocabulary.pairsUsingAbsent > 0) {
+    log(
+      `conformance: ${String(vocabulary.pairsUsingAbsent)} pairs name a predicate their graph does not hold, `
+      + `${String(vocabulary.blankGoldsUsingAbsent)} of them with a blank gold — ${vocabulary.examples.join(', ')}`,
+    );
+  }
+  const statementMs = parsed.statementMs ?? DEFAULT_STATEMENT_MS;
+  if (stopped > 0) {
+    log(`budget: ${String(stopped)} statements ran longer than ${String(statementMs)}ms and were stopped`);
+  }
   for (const item of unreadable) log(`unreadable: ${item.name} — ${item.why}`);
   for (const failure of failures.slice(0, 10)) {
     log(`  pair ${String(failure.index)} (${failure.kg}): ${failure.why}`);
@@ -259,6 +327,7 @@ export async function main(argv: readonly string[], log: (line: string) => void)
     graphs: inventory.length,
     graphsFound: [...files.keys()].sort(),
     graphsMissing: missing,
+    graphsEmpty: empty,
     graphsUnreadable: unreadable,
     replay: {
       rows: withRows,
@@ -267,9 +336,11 @@ export async function main(argv: readonly string[], log: (line: string) => void)
       failures,
       empties,
     },
+    budget: { statementMs, stopped },
+    conformance: vocabulary,
     ...(parsed.reference === undefined
       ? {}
-      : { reference: referenceReading(scored, attributed.size, wanted.length, log) }),
+      : { reference: referenceReading(scored, attributed.size, wanted.length, empties, log) }),
   };
 
   if (parsed.out !== undefined) {
@@ -303,15 +374,23 @@ function predictionsByIndex(
   return new Map(matched.matched.map((item) => [item.pair.index, item.prediction]));
 }
 
-/** Whether one generated query answers the question its gold answers. */
-async function scoreOne(
+/** Whether one generated query answers the question its gold answers, and whether it was stopped. */
+export async function scoreOne(
   engine: { run: (statement: string) => Promise<{ columns: readonly string[]; rows: readonly Record<string, unknown>[] }> },
   gold: Extract<Statement, { ok: true }>,
   query: string,
-): Promise<Verdict> {
+): Promise<{ verdict: Verdict; stopped: boolean }> {
   const answer = await runStatement(engine, query);
-  if (!answer.ok) return { kind: 'wrong', why: answer.why };
-  return sameResult(gold, answer) ? { kind: 'correct' } : { kind: 'wrong', why: 'the answer differs from the human query' };
+  // A prediction this harness stopped for cost is not a wrong answer: nothing was learned about it.
+  // A prediction that failed to run *is* one — the model's query is what would not execute.
+  if (!answer.ok) {
+    const stopped = answer.stopped === true;
+    return { verdict: stopped ? { kind: 'unread', why: answer.why } : { kind: 'wrong', why: answer.why }, stopped };
+  }
+  return {
+    verdict: sameResult(gold, answer) ? { kind: 'correct' } : { kind: 'wrong', why: 'the answer differs from the human query' },
+    stopped: false,
+  };
 }
 
 /**
@@ -325,11 +404,24 @@ function referenceReading(
   scored: readonly Scored[],
   paired: number,
   asked: number,
+  empties: readonly { readonly index: number }[],
   log: (line: string) => void,
-): Tally & { name: string; unmatched: number; accuracy: number } {
+): Tally & { name: string; unmatched: number; accuracy: number; correctOverEmpty: number } {
   const tally = tallyOf(scored);
   log(formatTally(REFERENCE_NAME, tally));
-  return { ...tally, name: REFERENCE_NAME, unmatched: asked - paired, accuracy: accuracyOf(tally) };
+  // A blank answer equals a blank answer. On a corpus whose graphs are complete that is a rare
+  // corner; on this archive it is 118 questions, and 40 of them sit on a file with no triples at
+  // all. Printing the composition is what keeps the number comparable to the 8% the paper
+  // reports — 111 of 1,030 is not the same claim as 111 of 1,030 where a third were blank.
+  const blank = new Set(empties.map((item) => item.index));
+  const correctOverEmpty = scored.filter((item) => item.verdict.kind === 'correct' && blank.has(item.pair.index)).length;
+  if (correctOverEmpty > 0) {
+    log(
+      `  of those, ${String(correctOverEmpty)} answered a question whose gold returned no rows `
+      + `(${String(blank.size)} of the ${String(scored.length)} scored have a blank gold)`,
+    );
+  }
+  return { ...tally, name: REFERENCE_NAME, unmatched: asked - paired, accuracy: accuracyOf(tally), correctOverEmpty };
 }
 
 // A dispatch runs this file and a test imports it, and round 314 shipped a runner that did nothing

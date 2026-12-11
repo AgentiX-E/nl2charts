@@ -680,16 +680,23 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + 'prompt-only system on this task.',
     },
     gap:
-      'The board now loads; a number from this repository is still unread. `eval/text2sparql/` reads the '
-      + 'published corpus over the published graphs and produces three readings in one dispatch: how many '
-      + 'of the twenty graphs the archive holds, how many gold queries run against them (the instrument\'s '
-      + 'self-test), and the published zero-shot GPT-3.5 answers scored with the same comparison. The '
-      + 'third is the calibration: arXiv:2309.16248 reports 8% execution accuracy for those answers, and '
-      + 'a harness that does not reproduce 8% is measuring something else. What is not read is an arm of '
-      + 'this repository: `eval/graph/run.ts --suite sparql` still reads its own twenty questions over its '
-      + 'own sixteen-triple graph (20/20 at ¥0.0012 a question, pruned schema, 2.5x the tokens saved for '
-      + 'no measurable loss), which is a reading about a corpus this repository wrote and therefore not a '
-      + 'row on this leaderboard.',
+      'The board loads and is calibrated; a number from this repository is still unread. '
+      + '`eval/text2sparql/` reads the published corpus over the published graphs and produces three '
+      + 'readings in one dispatch: how many of the twenty graphs the archive holds, how many gold '
+      + 'queries run against them (the instrument\'s self-test), and the published zero-shot GPT-3.5 '
+      + 'answers scored with the same comparison. The third is the calibration: arXiv:2309.16248 '
+      + 'reports 8% execution accuracy for those answers, and a harness that does not reproduce 8% is '
+      + 'measuring something else. Reading it also settled two facts about the corpus. The archive\'s '
+      + '`orchestra.ttl` is zero bytes, so that graph is on disk and empty. And one question cannot be '
+      + 'answered at all in reasonable time: `world_1` pair 764 correlates a subquery to the outer '
+      + 'solution with `FILTER (?a in (?b))` inside `NOT EXISTS`, which Oxigraph re-plans once per '
+      + 'country, and the statement ran 16m40s without returning on a 38,148-triple graph. A statement '
+      + 'budget (`--statement-budget`, 30 s by default) stops those and counts them unread rather than '
+      + 'wrong, in a worker thread because a synchronous WASM query cannot be interrupted from its own '
+      + 'thread. What is not read is an arm of this repository: `eval/graph/run.ts --suite sparql` '
+      + 'still reads its own twenty questions over its own sixteen-triple graph (20/20 at ¥0.0012 a '
+      + 'question, pruned schema, 2.5x the tokens saved for no measurable loss), which is a reading '
+      + 'about a corpus this repository wrote and therefore not a row on this leaderboard.',
   },
 ];
 

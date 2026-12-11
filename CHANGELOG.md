@@ -6,6 +6,45 @@ cannot be argued with.
 
 ## Unreleased
 
+### Measured (round 332) — the SPARQL board read for the first time, and the 8% that is not 8%
+
+`sparql-real.yml` reads the benchmark's own 1,034 questions over its own twenty Spider dev graphs and
+produces three readings in one ¥0 dispatch. The numbers, and what each one is a fact about:
+
+| reading | value | what it is about |
+|---|---|---|
+| coverage | 20/20 graphs on disk, **1 of them empty** | the archive: `orchestra.ttl` is a zero-byte file |
+| gold replay | 848 rows, 118 blank, **68 failed to run** | the archive: `wta_1.ttl` is truncated at 2,228,224 chars |
+| conformance | **130 pairs name a predicate their graph does not hold**, 59 of them blank | the corpus and the archive disagree on vocabulary |
+| reference row | **111 EA, 10.78% of 1,030** (68 of the 111 answered a blank gold) | GPT-3.5 zero-shot, re-scored here |
+
+The published answers score 10.78% under this repository's comparison; the paper reports 8%. The
+difference is not a comparison defect and it is not a model difference: **68 of the 111 correct
+answers answered a question whose gold returns no rows**, and a blank answer equals a blank answer.
+Without them the row is 43/1,030 = 4.17%, below the paper rather than above. Where the blanks come
+from is measurable without an engine — `flight_2` holds `flights#join-airline` and no
+`airlines#ref-uid`, and seventeen of its eighty gold queries ask for `airlines#ref-uid`. A pattern
+over a predicate the graph does not hold cannot match, so those questions were unanswerable before a
+model was called. Neither reading is the paper's, and the reading now says so in its own output
+rather than leaving the two to be compared as if they were the same measurement.
+
+Reading it also found the statement that cannot be bounded by waiting. `world_1` pair 764 correlates
+a subquery to the outer solution with `FILTER (?a in (?b))` inside `NOT EXISTS`; Oxigraph re-plans
+the inner join once per country, and on a 38,148-triple graph the statement ran **16m40s** without
+returning. The same shape on a generated graph costs 117 ms at ten countries, 4.7 s at twenty, 51.6 s
+at thirty — a 1,200-triple graph and a minute of CPU. So `eval/text2sparql/isolate.ts` runs each graph
+in a worker thread with `--statement-budget` (30 s by default), counts a stopped statement `unread`
+rather than `wrong`, and replaces the worker (150 ms) so the rest of the graph is still read: six
+statements were stopped on the real board, and `world_1` finished in 182 s instead of never.
+
+The worker is `worker.mjs` — plain JavaScript with no bare imports, because a worker thread does not
+inherit a TypeScript loader and fails with `ERR_UNKNOWN_FILE_EXTENSION` under the runner this
+repository uses; the Oxigraph module URL is resolved by the host and handed over in the `open`
+message. The two shaping functions (`sparqlProjection`, `graphStatementHead`) are now exported from
+`node/graph` so a statement run outside the engine is shaped by the engine's own definition of an
+answer, and a differential test asserts the isolated reader and `createSparqlEngine` agree on
+columns and rows for six statements.
+
 ### Added (round 330) — the ladder: what each mechanism is worth, computed instead of argued
 
 The white paper has promised a price per stage for six rounds, and the material for it has been in

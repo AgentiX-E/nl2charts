@@ -24,11 +24,12 @@
  * number was computed over, and picking the first is how two rounds end up incomparable. The
  * directory refuses instead, naming both files.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
-import { createSparqlEngine } from '@agentix-e/nl2charts-node/graph';
 import type { GraphEngine } from '@agentix-e/nl2charts-node/graph';
 import type { OntologyPredicate, OntologySchema } from '@agentix-e/nl2charts-spec';
+import { openIsolatedKg } from './isolate.js';
+import type { IsolatedOptions } from './isolate.js';
 
 /** The serialisations a materialised graph is published in, and the parser each one asks for. */
 const FORMATS = new Map<string, 'ttl' | 'nt' | 'nq'>([
@@ -146,21 +147,37 @@ export function reasonOf(error: unknown): string {
 }
 
 /**
+ * The graphs whose file is zero bytes: on disk, and holding nothing.
+ *
+ * This is not a detail. `orchestra.ttl` in the published dev archive is an empty file, so all forty
+ * of its questions have a blank answer — and a blank answer is what an execution comparison calls
+ * equal to another blank answer. A reading that counted graphs on disk without counting the empty
+ * ones would report `20 on disk, 0 missing` while a twentieth of the board was unanswerable.
+ */
+export function emptyGraphs(files: Map<string, KgFile>): string[] {
+  const empty: string[] = [];
+  for (const [name, file] of files) {
+    if (statSync(file.path, { throwIfNoEntry: false })?.size === 0) empty.push(name);
+  }
+  return empty.sort();
+}
+
+/**
  * Open one graph as an engine. The caller closes it.
  *
  * A graph that will not load is an error rather than a skipped file: the board would silently be a
  * number about nineteen graphs, and the reason — an archive that is not what its extension says, a
  * truncated download, a serialisation this reader does not know — is exactly what a reader needs.
+ *
+ * The engine lives in a worker thread, because the corpus contains statements that a SPARQL engine
+ * will not finish: see `isolate.ts` for the measured case. `statementMs` is the budget one
+ * statement gets before it is stopped and the pair is counted unread.
  */
-export async function openKg(file: KgFile): Promise<GraphEngine> {
-  const text = readFileSync(file.path, 'utf8');
+export async function openKg(file: KgFile, options: IsolatedOptions = {}): Promise<GraphEngine> {
   try {
-    return await createSparqlEngine({ data: [text], format: file.format });
+    return await openIsolatedKg(file, options);
   } catch (error) {
-    throw new Error(
-      `${file.path} (${file.format}, ${String(text.length)} chars) did not load: ${reasonOf(error)}`,
-      { cause: error },
-    );
+    throw new Error(reasonOf(error), { cause: error });
   }
 }
 

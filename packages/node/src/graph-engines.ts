@@ -41,6 +41,11 @@ import {
 /** The dialects the guard understands; a statement is inspected against one of them. */
 export type { GraphDialect, GraphVerdict } from './statement-guard.js';
 export { describeVerdict, inspectGraphStatement } from './statement-guard.js';
+// The two shaping functions travel with the engine because a caller that runs a statement outside
+// this module — an evaluation harness with a per-statement budget, say — has to turn bindings into
+// the same columns and the same rows this engine would, and a second implementation of that shape
+// is a second definition of the answer.
+export { graphStatementHead, sparqlProjection } from './statement-guard.js';
 
 /** A JSON value: what a decoded row cell or a normalized value may be. */
 export type GraphValue = string | number | boolean | null | undefined | readonly GraphValue[] | { readonly [key: string]: GraphValue };

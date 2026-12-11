@@ -1078,6 +1078,12 @@
       "functions": 100,
       "branches": 98.94
     },
+    "eval/text2sparql/conformance.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/text2sparql/corpus.ts": {
       "lines": 100,
       "statements": 100,
@@ -1089,6 +1095,12 @@
       "statements": 100,
       "functions": 100,
       "branches": 100
+    },
+    "eval/text2sparql/isolate.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 96.15
     },
     "eval/text2sparql/kg.ts": {
       "lines": 100,
@@ -1103,8 +1115,8 @@
       "branches": 100
     },
     "eval/text2sparql/run.ts": {
-      "lines": 99.52,
-      "statements": 99.52,
+      "lines": 99.62,
+      "statements": 99.62,
       "functions": 100,
       "branches": 100
     },

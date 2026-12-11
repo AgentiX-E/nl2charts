@@ -34,6 +34,10 @@ on:
         description: 'Read the first N pairs only (blank reads all 1,034)'
         required: false
         default: ''
+      statementBudget:
+        description: 'Seconds one statement may run before it is stopped and counted unread'
+        required: true
+        default: '30'
 
 jobs:
   measure:
@@ -117,6 +121,7 @@ jobs:
         env:
           LIMIT: ${{ inputs.limit }}
           REFERENCE: ${{ inputs.reference }}
+          BUDGET: ${{ inputs.statementBudget }}
         run: |
           set -euo pipefail
           args=(--kg-dir eval/.cache/spider4sparql/kg --corpus eval/.cache/spider4sparql/dev.json --out eval/out/sparql4-replay.json)
@@ -126,6 +131,7 @@ jobs:
           if [ -n "$LIMIT" ]; then
             args+=(--limit "$LIMIT")
           fi
+          args+=(--statement-budget "$BUDGET")
           npx tsx eval/text2sparql/run.ts "${args[@]}"
 
       - uses: actions/upload-artifact@v4

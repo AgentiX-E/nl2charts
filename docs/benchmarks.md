@@ -23445,7 +23445,7 @@ because the intervals overlap:
 | field | the field's board | published SOTA | this repository |
 |---|---|---|---|
 | Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **68.06% EX (1,598/2,348, three samples)** — all seven graphs, the leaderboard's own denominator |
-| Text2SPARQL | Spider4SPARQL, test 1,034 | SCHEMAFORGE **64.18 EA** (paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | no number; 20/20 [83.9, 100] on its own twenty questions |
+| Text2SPARQL | Spider4SPARQL, test 1,034 | SCHEMAFORGE **64.18 EA** (paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | no arm of ours; the board is read and calibrated — GPT-3.5 zero-shot's published answers score **111/1,030 = 10.78%** here, of which **68 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
 
 Both leaderboards execute queries against a knowledge graph, and since round 314 the CypherBench
 side of that is no longer a gap in the instrument. The seven released archives total 1.82 GB
@@ -23848,6 +23848,59 @@ The three persistent cinema misses are shapes, not dialects, and `--cases` print
 
 A string-similarity ruler would score the first as nearly right. Execution agreement scores it as
 what it is, which is why this board compares results and not text.
+
+## The SPARQL board, read over its own graphs — and the number that is not 8%
+
+The CypherBench side above is an arm of this repository on a leaderboard's own corpus. The
+Text2SPARQL side is one step behind: the board is now read and calibrated, and no arm of ours has
+been dispatched on it yet. The reading is worth its section because it did not reproduce the
+published number, and the reason is a defect in the published archive rather than in the comparison.
+
+One dispatch (`sparql-real.yml`, ¥0 — no model is called) reads the benchmark's own 1,034 questions
+over its own twenty Spider dev graphs:
+
+```
+spider4sparql: 1034 pairs over 20 graphs; 20 graphs on disk (1 empty), 0 missing
+empty: orchestra — the file on disk holds no triples
+[15/20] world_1: 120 pairs in 182.1s
+gold replay: 848 returned rows, 118 returned nothing, 68 failed to run
+budget: 6 statements ran longer than 30000ms and were stopped
+conformance: 130 pairs name a predicate their graph does not hold, 59 of them with a blank gold — airlines#ref-uid (17), …
+unreadable: wta_1 — …wta_1.ttl (ttl, 2228224 chars) did not load: Parser error at line 21668 …: Unexpected end of file
+gpt-3.5 zero-shot (published predictions): 111 EA, 10.78% of 1030 (11.54% of the 962 read); 851 wrong, 68 unread
+  of those, 68 answered a question whose gold returned no rows (118 of the 1030 scored have a blank gold)
+```
+
+**What the four numbers say.** Coverage is total: all twenty graphs are on disk, which took a naming
+rule of its own (the corpus says `cre_Doc_Template_Mgt`, the archive holds `spider_cre_doc_template_mgt.ttl`)
+and one refusal (two files for one graph is a refusal, not a choice). Gold replay is 848 of 1,034 —
+not near-total, and the shortfall is not ours: 118 of the 1,034 questions have a gold that returns
+no rows, and 68 are on a graph file that will not parse at all.
+
+**The 8% is not reproduced, and the composition says why.** 111 of 1,030 is 10.78%, against the 8%
+the paper reports for the same published answers. Of the 111, **68 answered a question whose gold
+returns nothing** — a blank answer equals a blank answer, which is what execution accuracy says and
+also what it cannot distinguish from skill. Take those out and the row is 43 of 1,030 = 4.17%, which
+is below 8% rather than above it. So neither reading matches the paper, and the reason a like-for-like
+comparison cannot be made is one level down: the archive's graphs and the corpus's queries do not
+always name the same predicate. `flight_2` holds `flights#join-airline` and no `airlines#ref-uid`, and
+seventeen of its eighty gold queries ask for `airlines#ref-uid`. A pattern over a predicate that does
+not exist cannot match, so those questions were unanswerable before any model was called.
+
+`eval/text2sparql/conformance.ts` counts that without an engine: 130 of the 1,034 questions name a
+predicate their graph does not hold, and 59 of the 118 blank golds are among them. The count is a
+floor on the mismatch rather than its cause — a filter whose literal is written differently also
+returns nothing — but the other direction is exact, and 130 is enough to make the reference row a
+statement about this archive rather than about GPT-3.5.
+
+**One question in the corpus cannot be answered in any time budget.** `world_1` pair 764 asks for the
+average life expectancy of the countries where English is not the official language, and its gold
+correlates a subquery to the outer solution with `FILTER (?a in (?b))` inside `NOT EXISTS`. Oxigraph
+re-plans the inner join once per country: on a 38,148-triple graph the statement ran 16m40s without
+returning, and the same shape on a generated graph costs 117 ms at ten countries, 4.7 s at twenty and
+51.6 s at thirty. A board read is therefore not a `for` loop. `--statement-budget 30` stops such a
+statement in a worker thread — the only place a synchronous WASM query can be stopped — counts it
+`unread` rather than `wrong`, and replaces the worker (150 ms) for the rest of the graph.
 
 ## The third rewrite, and the instrument that measured it for nothing
 

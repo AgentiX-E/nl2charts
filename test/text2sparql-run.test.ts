@@ -10,7 +10,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DEFAULT_CORPUS, main, parseArgs, runStatement } from '../eval/text2sparql/run.js';
+import { DEFAULT_CORPUS, main, parseArgs, runStatement, scoreOne } from '../eval/text2sparql/run.js';
+import { StatementStopped } from '../eval/text2sparql/isolate.js';
+import { CHEAP_COUNT, CORRELATED_NOT_EXISTS, denseGraph } from './helpers/sparql-pathological.js';
 
 const TTL = `
 <http://valuenet/ontop/singer/singer_id=1> a <http://valuenet/ontop/singer> ;
@@ -82,6 +84,19 @@ describe('parseArgs', () => {
     expect(parseArgs(['--kg-dir', 'x', '--limit', '2.5'])).toBe('--limit must be a positive integer, not 2.5');
   });
 
+  it('takes a statement budget in seconds, and refuses one that is not a duration', () => {
+    expect(parseArgs(['--kg-dir', 'x', '--statement-budget', '30'])).toMatchObject({ statementMs: 30_000 });
+    // Zero is a real instruction rather than a typo: it stops every statement, which is how the
+    // budget is exercised without waiting for a statement that overruns it.
+    expect(parseArgs(['--kg-dir', 'x', '--statement-budget', '0'])).toMatchObject({ statementMs: 0 });
+    expect(parseArgs(['--kg-dir', 'x', '--statement-budget', 'half'])).toBe(
+      '--statement-budget must be a number of seconds, not half',
+    );
+    expect(parseArgs(['--kg-dir', 'x', '--statement-budget', '-1'])).toBe(
+      '--statement-budget must be a number of seconds, not -1',
+    );
+  });
+
   it('falls back to the path the workflow leaves the corpus at', () => {
     const parsed = parseArgs(['--kg-dir', 'kg']);
     expect(typeof parsed).not.toBe('string');
@@ -116,6 +131,190 @@ describe('runStatement', () => {
       },
     };
     expect(await runStatement(engine, 'SELECT')).toEqual({ ok: false, why: 'boom' });
+  });
+});
+
+describe('a graph whose vocabulary is not the corpus\'s', () => {
+  it('counts the pairs that name a predicate the graph does not hold, and says which', async () => {
+    // `flight_2` in the published archive is this shape: the corpus writes `:airlines\#ref-uid` and
+    // the graph holds `flights\#join-airline`. The pattern cannot match, so the question is
+    // unanswerable before any model is called — and the count is what makes that visible.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-thin-'));
+    const corpus = join(dir, 'corpus.json');
+    const out = join(dir, 'reading.json');
+    writeFileSync(corpus, JSON.stringify([
+      { kg_name: 'thin', question: 'How old is Alice?', query: 'select ?age where { ?s :singer\\#age ?age . }' },
+      { kg_name: 'thin', question: 'What is Alice called?', query: 'select ?name where { ?s :singer\\#name ?name . }' },
+    ]));
+    const lines: string[] = [];
+    const code = await main(
+      [
+        '--kg-dir', kgDirWith({
+          'spider_thin.ttl': '<http://x> a <http://valuenet/ontop/singer> ; <http://valuenet/ontop/singer#name> "Alice" .',
+        }),
+        '--corpus', corpus, '--out', out,
+      ],
+      (line) => lines.push(line),
+    );
+    expect(code).toBe(0);
+    const text = lines.join('\n');
+    expect(text).toContain(
+      'conformance: 1 pairs name a predicate their graph does not hold, 1 of them with a blank gold — singer#age (1)',
+    );
+    const reading = JSON.parse(readFileSync(out, 'utf8')) as {
+      conformance: { pairsUsingAbsent: number; blankGoldsUsingAbsent: number; examples: string[] };
+    };
+    expect(reading.conformance).toEqual({
+      pairsUsingAbsent: 1,
+      blankGoldsUsingAbsent: 1,
+      examples: ['singer#age (1)'],
+    });
+  });
+});
+
+describe('an empty graph', () => {
+  it('is named in the reading, and a blank answer over it is counted as blank rather than as skill', async () => {
+    // A zero-byte graph answers every question with nothing. Two blank answers are equal, so the
+    // pair is scored correct — and on this corpus that is how a fifth of the reference row is made.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-empty-'));
+    const corpus = join(dir, 'corpus.json');
+    const reference = join(dir, 'predictions.json');
+    const out = join(dir, 'reading.json');
+    writeFileSync(corpus, JSON.stringify([
+      { kg_name: 'hollow', question: 'Any singers at all?', query: 'select ?t1_name where { ?t1 a :singer . ?t1 :singer\\#name ?t1_name . }' },
+    ]));
+    writeFileSync(reference, JSON.stringify([
+      {
+        db_id: 'hollow',
+        natural_language_question: 'Any singers at all?',
+        predicted_sparql: 'PREFIX : <http://valuenet/ontop/> SELECT ?name WHERE { ?s :singer\\#name ?name }',
+      },
+    ]));
+    const lines: string[] = [];
+    const code = await main(
+      ['--kg-dir', kgDirWith({ 'spider_hollow.ttl': '' }), '--corpus', corpus, '--reference', reference, '--out', out],
+      (line) => lines.push(line),
+    );
+    expect(code).toBe(0);
+    const text = lines.join('\n');
+    expect(text).toContain('1 graphs on disk (1 empty), 0 missing');
+    expect(text).toContain('empty: hollow — the file on disk holds no triples');
+    const reading = JSON.parse(readFileSync(out, 'utf8')) as {
+      graphsEmpty: string[];
+      replay: { rows: number; empty: number };
+      reference: { correct: number; correctOverEmpty: number; accuracy: number };
+    };
+    expect(reading.graphsEmpty).toEqual(['hollow']);
+    expect(reading.replay).toMatchObject({ rows: 0, empty: 1 });
+    expect(reading.reference).toMatchObject({ correct: 1, correctOverEmpty: 1 });
+  });
+});
+
+describe('the statement budget', () => {
+  it('marks a stopped statement as stopped rather than as a parse failure', async () => {
+    const engine = {
+      run: async (): Promise<{ columns: readonly string[]; rows: readonly Record<string, unknown>[] }> => {
+        throw new StatementStopped(30_000);
+      },
+    };
+    expect(await runStatement(engine, 'SELECT')).toEqual({
+      ok: false,
+      why: 'the statement ran longer than 30000ms and was stopped',
+      stopped: true,
+    });
+  });
+
+  it('counts a prediction this harness stopped as unread, and one that failed as wrong', async () => {
+    const gold = { ok: true as const, columns: ['n'], rows: [{ n: '1' }] };
+    const stopped = await scoreOne(
+      {
+        run: async (): Promise<{ columns: readonly string[]; rows: readonly Record<string, unknown>[] }> => {
+          throw new StatementStopped(1_000);
+        },
+      },
+      gold,
+      'SELECT',
+    );
+    // Nothing was learned about a query that was never allowed to finish, so it cannot be a model
+    // failure; a query that ran and threw is the model's, so it stays wrong.
+    expect(stopped).toEqual({
+      verdict: { kind: 'unread', why: 'the statement ran longer than 1000ms and was stopped' },
+      stopped: true,
+    });
+    const failed = await scoreOne(
+      {
+        run: async (): Promise<{ columns: readonly string[]; rows: readonly Record<string, unknown>[] }> => {
+          throw new Error('SPARQL execution failed: nope');
+        },
+      },
+      gold,
+      'SELECT',
+    );
+    expect(failed).toEqual({ verdict: { kind: 'wrong', why: 'SPARQL execution failed: nope' }, stopped: false });
+  });
+
+  it('stops a published answer that would not return in time, and says how many it stopped', async () => {
+    // The gold is cheap and the prediction is the corpus's own quadratic answer, so the two buckets
+    // are decided by cost alone: the pair is read, and the answer is unread rather than wrong.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-budget-'));
+    const corpus = join(dir, 'corpus.json');
+    const reference = join(dir, 'predictions.json');
+    const out = join(dir, 'reading.json');
+    writeFileSync(corpus, JSON.stringify([{ kg_name: 'dense', question: 'Countries without English.', query: CHEAP_COUNT }]));
+    writeFileSync(reference, JSON.stringify([
+      { db_id: 'dense', natural_language_question: 'Countries without English.', predicted_sparql: CORRELATED_NOT_EXISTS },
+    ]));
+    const lines: string[] = [];
+    const code = await main(
+      [
+        '--kg-dir', kgDirWith({ 'spider_dense.ttl': denseGraph(20) }),
+        '--corpus', corpus,
+        '--reference', reference,
+        '--out', out,
+        '--statement-budget', '0.2',
+      ],
+      (line) => lines.push(line),
+    );
+    expect(code).toBe(0);
+    const text = lines.join('\n');
+    expect(text).toContain('gold replay: 1 returned rows, 0 returned nothing, 0 failed to run');
+    expect(text).toContain('budget: 1 statements ran longer than 200ms and were stopped');
+    const reading = JSON.parse(readFileSync(out, 'utf8')) as {
+      budget: { statementMs: number; stopped: number };
+      reference: { correct: number; wrong: number; unread: number; total: number };
+    };
+    expect(reading.budget).toEqual({ statementMs: 200, stopped: 1 });
+    expect(reading.reference).toMatchObject({ correct: 0, wrong: 0, unread: 1, total: 1 });
+  });
+
+  it('reads the whole board and runs none of it when the budget is zero', async () => {
+    const { corpus, reference, out } = fixture();
+    const lines: string[] = [];
+    const code = await main(
+      [
+        '--kg-dir', kgDirWith({ 'spider_concert_singer.ttl': TTL }),
+        '--corpus', corpus,
+        '--reference', reference,
+        '--out', out,
+        '--statement-budget', '0',
+      ],
+      (line) => lines.push(line),
+    );
+    expect(code).toBe(0);
+    const text = lines.join('\n');
+    // Every gold statement of the readable graph was stopped, and the missing graph is still
+    // reported as missing rather than as a budget: the two are different facts about the archive.
+    expect(text).toContain('budget: 3 statements ran longer than 0ms and were stopped');
+    expect(text).toContain('gold replay: 0 returned rows, 0 returned nothing, 4 failed to run');
+    expect(text).toContain('(nowhere): the graph is not on disk');
+    const reading = JSON.parse(readFileSync(out, 'utf8')) as {
+      budget: { statementMs: number; stopped: number };
+      replay: { rows: number; empty: number; failed: number };
+      reference: { correct: number; wrong: number; unread: number; total: number };
+    };
+    expect(reading.budget).toEqual({ statementMs: 0, stopped: 3 });
+    expect(reading.replay).toMatchObject({ rows: 0, empty: 0, failed: 4 });
+    expect(reading.reference).toMatchObject({ correct: 0, wrong: 0, unread: 4, total: 4 });
   });
 });
 

@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { kgFilesIn, kgKeyOf, ontologyOf, openKg, reasonOf } from '../eval/text2sparql/kg.js';
+import { emptyGraphs, kgFilesIn, kgKeyOf, ontologyOf, openKg, reasonOf } from '../eval/text2sparql/kg.js';
 
 /** Two singers, one stadium and one concert, in the shape the benchmark's materialiser writes. */
 const TTL = `
@@ -123,6 +123,18 @@ describe('kgFilesIn', () => {
     mkdirSync(join(dir, '.hidden'), { recursive: true });
     writeFileSync(join(dir, '.hidden', 'spider_y.ttl'), TTL);
     expect([...kgFilesIn(dir).keys()]).toEqual(['a']);
+  });
+});
+
+describe('emptyGraphs', () => {
+  it('names the graphs whose file holds no triples, in a fixed order', () => {
+    const files = kgFilesIn(dirWith({ 'spider_full.ttl': '<http://x> <http://y> "z" .', 'spider_hollow.ttl': '' }));
+    expect(emptyGraphs(files)).toEqual(['hollow']);
+  });
+
+  it('says nothing when every graph has triples', () => {
+    const files = kgFilesIn(dirWith({ 'spider_full.ttl': '<http://x> <http://y> "z" .' }));
+    expect(emptyGraphs(files)).toEqual([]);
   });
 });
 

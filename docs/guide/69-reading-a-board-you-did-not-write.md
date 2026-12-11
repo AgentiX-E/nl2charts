@@ -22,14 +22,16 @@ published predictions, and uploads the reading as an artifact.
 
 ## Three readings, in the order they decide anything
 
-**Coverage.** `1,034 pairs over 20 graphs; 20 on disk, 0 missing`. A board read over seventeen graphs
-is a number about seventeen graphs, and the second denominator in every line below is what keeps that
-visible.
+**Coverage.** `1,034 pairs over 20 graphs; 20 graphs on disk (1 empty), 0 missing`. A board read over
+seventeen graphs is a number about seventeen graphs, and the second denominator in every line below is
+what keeps that visible. The `(1 empty)` is not decoration: `orchestra.ttl` in the published archive is
+a zero-byte file, so forty questions have a blank answer and a twentieth of the board is unanswerable
+while every file is present.
 
 **Gold replay.** Every human query is executed against its own graph, and the rows are counted:
 
 ```
-gold replay: 1,031 returned rows, 2 returned nothing, 1 failed to run
+gold replay: 848 returned rows, 118 returned nothing, 68 failed to run
 ```
 
 This is the instrument's self-test, and it has to be near-total. A gold query that will not parse
@@ -41,13 +43,19 @@ the parser's own sentence.
 **A reference row.** `--reference` scores a *published* system's answers with the same comparison:
 
 ```
-gpt-3.5 zero-shot (published predictions): 84 EA, 8.12% of 1034 (8.15% of the 1031 read)
+gpt-3.5 zero-shot (published predictions): 111 EA, 10.78% of 1030 (11.54% of the 962 read); 851 wrong, 68 unread
+  of those, 68 answered a question whose gold returned no rows (118 of the 1,030 scored have a blank gold)
 ```
 
 That is the point of the whole file. A new measure has no number anyone should trust, only numbers it
 produces; pointing it at answers that were published *with a score attached* is how it earns trust.
 The benchmark paper reports 8% execution accuracy for these answers. Reproduce 8% and every later
 row is comparable to the printed table; read 30% and the finding is the comparison, not the model.
+
+It read 10.78%, and the second line is why that is not the same claim as 8%: **68 of the 111 correct
+answers answered a question whose gold returns nothing**, and a blank answer equals a blank answer.
+Take those out and the row is 43 of 1,030 = 4.17%, below 8% rather than above. Neither reading is the
+paper's, and trap 4 is the reason.
 
 ## Trap 1: the backslash is not a typo
 
@@ -97,6 +105,73 @@ Execution accuracy compares result sets, not queries. Three decisions are made o
 The number rule is bounded on one side: a token with a leading zero (`007`) is an identifier, not a
 number, and is left exactly as written. Comparing it as seven is a false match that no reading would
 ever surface, because both sides would be equally wrong.
+
+## Trap 3: a blank answer is a correct answer
+
+118 of the 1,034 gold queries return no rows. That is not a curiosity: an execution comparison asks
+whether two result sets agree, and two empty result sets agree. So a model that emits a query which
+matches nothing is scored **correct** on every question whose gold is blank, and the reference row
+carries 68 such pairs — 61% of its 111 correct answers.
+
+Where the blanks come from is the next trap. 59 of the 118 name a predicate their graph does not hold:
+
+```
+flight_2: the graph holds  flights#join-airline
+          the gold asks    airlines#ref-uid      (17 of its 80 questions)
+```
+
+The archive materialises the foreign key in one direction and the corpus writes the other. A pattern
+over a predicate that is not in the graph cannot match, so the question was unanswerable before any
+model was called. `eval/text2sparql/conformance.ts` counts this statically — 130 of the 1,034
+questions — and the reading prints it, because a reference row without that line is a number about
+the model when it is a number about the archive.
+
+The count is a floor, not a cause: a filter whose literal the graph spells differently also returns
+nothing. But the direction that matters is exact. If the predicate is absent, no answer can be right.
+
+## Trap 4: one question in the corpus cannot be answered in time
+
+`world_1` pair 764 asks for the average life expectancy of the countries where English is not the
+official language. Its gold query correlates the subquery to the outer solution *inside* the
+subquery:
+
+```sparql
+Filter not exists {
+  { select ?t22_name where { ... } }
+  FILTER (?t1_name in (?t22_name))
+}
+```
+
+Oxigraph cannot push that `in` into the subquery's plan, so it re-evaluates the inner join once per
+outer row. The graph is 38,148 triples — small — and the statement ran for **sixteen minutes and
+forty seconds** without returning before it was killed. The same shape on a generated graph is a
+clean scale curve: ten countries cost 117 ms, twenty cost 4.7 s, thirty cost 51.6 s.
+
+A `for` loop over the corpus therefore does not produce a reading; it produces a job that looks hung.
+And it cannot be bounded from the same thread: `store.query` is synchronous WASM, so a timer never
+gets to run. What bounds it is running the statement somewhere disposable — a worker thread, which
+`terminate()` can stop — and that is what `eval/text2sparql/isolate.ts` is:
+
+```
+--statement-budget 30        # seconds one statement may run
+```
+
+```
+budget: 6 statements ran longer than 30000ms and were stopped
+```
+
+A stopped statement is counted **unread**, never wrong. The distinction is the same one the failure
+buckets make everywhere else in this file: a query the model got wrong is a fact about the model, and
+a query this harness refused to finish is a fact about the harness. Folding them together would
+understate every arm by the same six questions and hide the corpus's own defect. On the reference
+row the split matters twice over, because the published GPT-3.5 answers to these questions hit the
+same wall.
+
+The worker is JavaScript with no imports of its own (`eval/text2sparql/worker.mjs`) for a specific
+reason: a worker thread does not inherit a TypeScript loader, so a `.ts` worker fails with
+`ERR_UNKNOWN_FILE_EXTENSION` under exactly the runner this repository uses. The Oxigraph module URL
+is resolved by the host from the package that owns the dependency and handed over in the `open`
+message, so the worker cannot disagree with the host about how modules resolve.
 
 ## One graph in memory at a time
 
