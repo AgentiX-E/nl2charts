@@ -200,6 +200,24 @@ export interface Reading {
     readonly accuracyPercent: number;
     /** Of the correct answers, how many answered a question whose gold returned no rows. */
     readonly correctOverEmpty: number;
+    /** How many of the scored questions have a gold that returned no rows. */
+    readonly blankGolds: number;
+    /**
+     * The same reading with the unjudgeable questions taken out of the denominator.
+     *
+     * 118 of the 1,034 dev golds return no rows on this archive, and 40 of those sit on a graph whose
+     * file holds no triples at all. On those questions "an answer that returns nothing is correct" is
+     * not a measurement — it is the only answer the store can give — so a reader comparing two
+     * systems needs both numbers: the full denominator, which is what the published rows quote, and
+     * this one, which is the fraction of questions either system could be judged on. Neither is the
+     * whole truth and reporting one of them alone is how a blank answer becomes a point.
+     */
+    readonly judgeable: {
+      readonly correct: number;
+      readonly scored: number;
+      /** As a percentage of 100, rounded to four places, for the same reason as above. */
+      readonly accuracyPercent: number;
+    };
   };
 }
 
@@ -490,7 +508,16 @@ function referenceReading(
   empties: readonly { readonly index: number }[],
   name: string,
   log: (line: string) => void,
-): Tally & { name: string; unmatched: number; accuracy: number; accuracyPercent: number; correctOverEmpty: number } {
+): Tally
+  & {
+    name: string;
+    unmatched: number;
+    accuracy: number;
+    accuracyPercent: number;
+    correctOverEmpty: number;
+    blankGolds: number;
+    judgeable: { correct: number; scored: number; accuracyPercent: number };
+  } {
   const tally = tallyOf(scored);
   log(formatTally(name, tally));
   // A blank answer equals a blank answer. On a corpus whose graphs are complete that is a rare
@@ -506,6 +533,20 @@ function referenceReading(
     );
   }
   const accuracy = accuracyOf(tally);
+  // The second denominator. It is printed whenever the first one contained a question no answer could
+  // be judged on, because the difference between the two is the only place that fact is visible: a
+  // row that quotes 60.93 and not 62.55 leaves a reader unable to tell a hard board from a board with
+  // 118 questions that score an empty answer.
+  const judgeableCorrect = tally.correct - correctOverEmpty;
+  const judgeableScored = scored.length - blank.size;
+  const judgeableAccuracy = judgeableScored === 0 ? 0 : judgeableCorrect / judgeableScored;
+  if (blank.size > 0) {
+    log(
+      `  judgeable: ${String(judgeableCorrect)} of ${String(judgeableScored)} = `
+      + `${(judgeableAccuracy * 100).toFixed(2)}% — excluding ${String(blank.size)} with a blank gold `
+      + `(${String(correctOverEmpty)} of those were correct by returning nothing)`,
+    );
+  }
   return {
     ...tally,
     name,
@@ -513,6 +554,12 @@ function referenceReading(
     accuracy,
     accuracyPercent: Math.round(accuracy * 10_000) / 100,
     correctOverEmpty,
+    blankGolds: blank.size,
+    judgeable: {
+      correct: judgeableCorrect,
+      scored: judgeableScored,
+      accuracyPercent: Math.round(judgeableAccuracy * 10_000) / 100,
+    },
   };
 }
 

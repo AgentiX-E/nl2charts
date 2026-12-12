@@ -7,227 +7,59 @@
   "reading": {
     "run": 48946348339,
     "correct": 630,
-    "note": "The bucket table for the reading this repository ships from round 340: the arm takes the empty turn as well as the repair. It is the left side of the next ablation, and the round-339 table it replaced is kept beside it as `spider4sparql-failures-339.json`, because this round's attribution is read from that file's `assignments` and this one."
+    "columnReordered": 41,
+    "note": "Re-cut from the 340 answers with the `reordered` diagnosis added: the 41 answers whose rows are the gold's rows in another column order move out of `values-differ` (105 -> 64) and keep their own row. Nothing about the score moved — `sameResult` is still positional — so this table explains the same 630 it always did, with one more thing named."
   },
   "buckets": [
     {
       "bucket": "equal",
       "count": 630,
-      "examples": [
-        {
-          "index": 1,
-          "kg": "concert_singer",
-          "question": "How many singers do we have?",
-          "statement": "SELECT (COUNT(?singer) AS ?count) WHERE { ?singer a <http://valuenet/ontop/singer> . }"
-        },
-        {
-          "index": 2,
-          "kg": "concert_singer",
-          "question": "What is the total number of singers?",
-          "statement": "SELECT (COUNT(?singer) AS ?count) WHERE { ?singer a <http://valuenet/ontop/singer> . }"
-        },
-        {
-          "index": 3,
-          "kg": "concert_singer",
-          "question": "Show name, country, age for all singers ordered by age from the oldest to the youngest.",
-          "statement": "PREFIX c: <http://valuenet/ontop/singer#>\nSELECT ?name ?country ?age WHERE { ?s a <http://valuenet/ontop/singer> . ?s c:name ?name . ?s c:country ?country . ?s c:age ?age . } ORDER BY DESC(?age)"
-        }
-      ]
+      "examples": []
     },
     {
       "bucket": "answer-would-not-run:other",
       "count": 8,
-      "examples": [
-        {
-          "index": 98,
-          "kg": "car_1",
-          "question": "Find the model of the car whose weight is below the average weight.",
-          "statement": "PREFIX car_names: <http://valuenet/ontop/car_names#>\nPREFIX cars_data: <http://valuenet/ontop/cars_data#>\nSELECT ?model WHERE {\n  ?car a <http://valuenet/ontop/cars_data> .\n  ?car cars_data#weight ?weight .\n  ?car cars_data#ref-id ?name .\n …",
-          "why": "SPARQL execution failed: error at 6:17: expected one of \".\", \":\", ['-' | '0' ..= '9' | '\\u{00B7}' | '\\u{0300}'..='\\u{036F}' |"
-        },
-        {
-          "index": 99,
-          "kg": "car_1",
-          "question": "What is the model for the car with a weight smaller than the average?",
-          "statement": "PREFIX car_names: <http://valuenet/ontop/car_names#>\nPREFIX cars_data: <http://valuenet/ontop/cars_data#>\nSELECT ?model WHERE {\n  ?car a <http://valuenet/ontop/cars_data> .\n  ?car cars_data#weight ?weight .\n  ?car cars_data#ref-id ?name .\n …",
-          "why": "SPARQL execution failed: error at 6:17: expected one of \".\", \":\", ['-' | '0' ..= '9' | '\\u{00B7}' | '\\u{0300}'..='\\u{036F}' |"
-        },
-        {
-          "index": 103,
-          "kg": "car_1",
-          "question": "What is the maker of the carr produced in the earliest year and what year was it?",
-          "statement": "PREFIX car_makers: <http://valuenet/ontop/car_makers#>\nPREFIX car_names: <http://valuenet/ontop/car_names#>\nPREFIX cars_data: <http://valuenet/ontop/cars_data#>\nPREFIX model_list: <http://valuenet/ontop/model_list#>\nSELECT ?maker ?year WHER…",
-          "why": "SPARQL execution failed: error at 8:17: expected one of \".\", \":\", ['-' | '0' ..= '9' | '\\u{00B7}' | '\\u{0300}'..='\\u{036F}' |"
-        }
-      ]
+      "examples": []
     },
     {
       "bucket": "answer-returned-nothing",
       "count": 61,
-      "examples": [
-        {
-          "index": 24,
-          "kg": "concert_singer",
-          "question": "For each stadium, how many concerts play there?",
-          "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT ?stadium (COUNT(?concert) AS ?count) WHERE { ?concert a c:concert . ?concert c:ref-stadium_id ?stadium . ?stadium a s:stadium . } GROUP BY ?stadium"
-        },
-        {
-          "index": 25,
-          "kg": "concert_singer",
-          "question": "Show the stadium name and capacity with most number of concerts in year 2014 or after.",
-          "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT ?name ?capacity (COUNT(?concert) AS ?count) WHERE { ?concert a c:concert . ?concert c:ref-stadium_id ?stadium . ?concert c:year ?year . FILTER(?yea…"
-        },
-        {
-          "index": 26,
-          "kg": "concert_singer",
-          "question": "What is the name and capacity of the stadium with the most concerts after 2013 ?",
-          "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT ?name ?capacity WHERE { ?stadium a <http://valuenet/ontop/stadium> . ?stadium s:name ?name . ?stadium s:capacity ?capacity . ?concert a <http://val…"
-        }
-      ]
+      "examples": []
     },
     {
       "bucket": "columns-differ",
       "count": 70,
-      "examples": [
-        {
-          "index": 67,
-          "kg": "pets_1",
-          "question": "What is the first name of every student who has a dog but does not have a cat?",
-          "statement": "PREFIX hp: <http://valuenet/ontop/has_pet#> PREFIX p: <http://valuenet/ontop/pets#> PREFIX s: <http://valuenet/ontop/student#> SELECT ?fname WHERE { ?st a <http://valuenet/ontop/student> . ?st s:fname ?fname . ?h a <http://valuenet/ontop/ha…"
-        },
-        {
-          "index": 111,
-          "kg": "car_1",
-          "question": "What is the number of car models that are produced by each maker and what is the id and full name of each maker?",
-          "statement": "PREFIX cm: <http://valuenet/ontop/car_makers#> PREFIX ml: <http://valuenet/ontop/model_list#> SELECT ?id ?fullname (COUNT(?model) AS ?count) WHERE { ?maker a <http://valuenet/ontop/car_makers> . ?maker cm:id ?id . ?maker cm:fullname ?fullna…"
-        },
-        {
-          "index": 129,
-          "kg": "car_1",
-          "question": "What is the average weight and year for each year?",
-          "statement": "PREFIX cd: <http://valuenet/ontop/cars_data#> SELECT ?year (AVG(?weight) AS ?avg_weight) (AVG(?year) AS ?avg_year) WHERE { ?c a <http://valuenet/ontop/cars_data> . ?c cd:year ?year . ?c cd:weight ?weight . } GROUP BY ?year"
-        }
-      ]
+      "examples": []
+    },
+    {
+      "bucket": "columns-reordered",
+      "count": 41,
+      "examples": []
     },
     {
       "bucket": "row-count-differs",
       "count": 84,
-      "examples": [
-        {
-          "index": 17,
-          "kg": "concert_singer",
-          "question": "What is the maximum capacity and the average of all stadiums ?",
-          "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT (MAX(?capacity) AS ?max_capacity) (AVG(?capacity) AS ?avg_capacity) WHERE { ?stadium a <http://valuenet/ontop/stadium> . ?stadium s:capacity ?capac…"
-        },
-        {
-          "index": 18,
-          "kg": "concert_singer",
-          "question": "What is the average and maximum capacities for all stadiums ?",
-          "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT (AVG(?capacity) AS ?avg_capacity) (MAX(?capacity) AS ?max_capacity) WHERE { ?stadium a <http://valuenet/ontop/stadium> . ?stadium s:capacity ?capac…"
-        },
-        {
-          "index": 32,
-          "kg": "concert_singer",
-          "question": "Show names for all stadiums except for stadiums having a concert in year 2014.",
-          "statement": "PREFIX c: <http://valuenet/ontop/concert#>\nPREFIX s: <http://valuenet/ontop/stadium#>\nSELECT ?name WHERE {\n  ?stadium a <http://valuenet/ontop/stadium> .\n  ?stadium s:name ?name .\n  FILTER NOT EXISTS {\n    ?concert a <http://valuenet/ontop/…"
-        }
-      ]
+      "examples": []
     },
     {
       "bucket": "duplicates-differ",
       "count": 8,
-      "examples": [
-        {
-          "index": 38,
-          "kg": "concert_singer",
-          "question": "List all singer names in concerts in year 2014.",
-          "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/singer#> PREFIX sic: <http://valuenet/ontop/singer_in_concert#> SELECT DISTINCT ?name WHERE { ?concert a <http://valuenet/ontop/concert> . ?concert c:year \"2014\" . …"
-        },
-        {
-          "index": 39,
-          "kg": "concert_singer",
-          "question": "What are the names of the singers who performed in a concert in 2014?",
-          "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/singer#> PREFIX sic: <http://valuenet/ontop/singer_in_concert#> SELECT DISTINCT ?name WHERE { ?concert a <http://valuenet/ontop/concert> . ?concert c:year \"2014\" . …"
-        },
-        {
-          "index": 76,
-          "kg": "pets_1",
-          "question": "Find the first name and age of students who have a pet.",
-          "statement": "PREFIX ont: <http://valuenet/ontop/>\nSELECT ?fname ?age WHERE {\n  ?hp a ont:has_pet .\n  ?hp ont:has_pet\\#ref-stuid ?s .\n  ?s ont:student\\#fname ?fname .\n  ?s ont:student\\#age ?age .\n}"
-        }
-      ]
+      "examples": []
     },
     {
       "bucket": "values-differ",
-      "count": 105,
-      "examples": [
-        {
-          "index": 7,
-          "kg": "concert_singer",
-          "question": "Show the name and the release year of the song by the youngest singer.",
-          "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/singer#> SELECT ?name ?song_release_year WHERE { ?singer a <http://valuenet/ontop/singer> . ?singer s:name ?name . ?singer s:song_release_year ?song_release_year . …"
-        },
-        {
-          "index": 8,
-          "kg": "concert_singer",
-          "question": "What are the names and release years for all the songs of the youngest singer?",
-          "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/singer#> SELECT ?name ?song_release_year WHERE { ?singer a <http://valuenet/ontop/singer> . ?singer s:age ?age . ?singer s:name ?name . ?singer s:song_release_year …"
-        },
-        {
-          "index": 22,
-          "kg": "concert_singer",
-          "question": "How many concerts occurred in 2014 or 2015?",
-          "statement": "PREFIX c: <http://valuenet/ontop/concert#> SELECT (COUNT(DISTINCT ?concert) AS ?count) WHERE { ?concert a <http://valuenet/ontop/concert> . ?concert c:year ?year . FILTER(?year IN (2014, 2015)) }"
-        }
-      ]
+      "count": 64,
+      "examples": []
     },
     {
       "bucket": "gold-would-not-run",
       "count": 6,
-      "examples": [
-        {
-          "index": 765,
-          "kg": "world_1",
-          "question": "What is average life expectancy in the countries where English is not the official language?",
-          "statement": "PREFIX c: <http://valuenet/ontop/country#> PREFIX cl: <http://valuenet/ontop/countrylanguage#> SELECT (AVG(?lifeexpectancy) AS ?avg) WHERE { ?country a <http://valuenet/ontop/country> . ?country c:lifeexpectancy ?lifeexpectancy . ?lang a <h…"
-        },
-        {
-          "index": 766,
-          "kg": "world_1",
-          "question": "Give the mean life expectancy of countries in which English is not the official language.",
-          "statement": "PREFIX vl: <http://valuenet/ontop/> SELECT (AVG(?lifeexpectancy) AS ?mean) WHERE { ?country a vl:country . ?country vl:country\\#lifeexpectancy ?lifeexpectancy . FILTER NOT EXISTS { ?cl a vl:countrylanguage . ?cl vl:countrylanguage\\#ref-coun…"
-        },
-        {
-          "index": 767,
-          "kg": "world_1",
-          "question": "What is the total number of people living in the nations that do not use English?",
-          "statement": "PREFIX c: <http://valuenet/ontop/country#> PREFIX cl: <http://valuenet/ontop/countrylanguage#> SELECT (SUM(?pop) AS ?total) WHERE { ?country a <http://valuenet/ontop/country> . ?country c:population ?pop . FILTER NOT EXISTS { ?cl a <http://…"
-        }
-      ]
+      "examples": []
     },
     {
       "bucket": "graph-unreadable",
       "count": 62,
-      "examples": [
-        {
-          "index": 430,
-          "kg": "wta_1",
-          "question": "Find the total number of players.",
-          "statement": ""
-        },
-        {
-          "index": 431,
-          "kg": "wta_1",
-          "question": "How many players are there?",
-          "statement": ""
-        },
-        {
-          "index": 432,
-          "kg": "wta_1",
-          "question": "Find the total number of matches.",
-          "statement": ""
-        }
-      ]
+      "examples": []
     }
   ],
   "assignments": [
@@ -433,7 +265,7 @@
     ],
     [
       51,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       52,
@@ -517,19 +349,19 @@
     ],
     [
       72,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       73,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       74,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       75,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       76,
@@ -549,11 +381,11 @@
     ],
     [
       80,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       81,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       82,
@@ -669,7 +501,7 @@
     ],
     [
       110,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       111,
@@ -741,7 +573,7 @@
     ],
     [
       128,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       129,
@@ -789,11 +621,11 @@
     ],
     [
       140,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       141,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       142,
@@ -1285,11 +1117,11 @@
     ],
     [
       264,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       265,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       266,
@@ -1301,11 +1133,11 @@
     ],
     [
       268,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       269,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       270,
@@ -1381,11 +1213,11 @@
     ],
     [
       288,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       289,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       290,
@@ -1725,11 +1557,11 @@
     ],
     [
       374,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       375,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       376,
@@ -1901,7 +1733,7 @@
     ],
     [
       418,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       419,
@@ -2293,11 +2125,11 @@
     ],
     [
       516,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       517,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       518,
@@ -2517,7 +2349,7 @@
     ],
     [
       572,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       573,
@@ -2525,11 +2357,11 @@
     ],
     [
       574,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       575,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       576,
@@ -2701,7 +2533,7 @@
     ],
     [
       618,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       619,
@@ -2741,11 +2573,11 @@
     ],
     [
       628,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       629,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       630,
@@ -3385,15 +3217,15 @@
     ],
     [
       789,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       790,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       791,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       792,
@@ -3401,35 +3233,35 @@
     ],
     [
       793,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       794,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       795,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       796,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       797,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       798,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       799,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       800,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       801,
@@ -3953,7 +3785,7 @@
     ],
     [
       931,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       932,
@@ -3977,7 +3809,7 @@
     ],
     [
       937,
-      "values-differ"
+      "columns-reordered"
     ],
     [
       938,

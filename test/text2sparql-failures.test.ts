@@ -143,6 +143,19 @@ describe('bucketOf', () => {
     })).toBe('values-differ');
   });
 
+  it('separates a projection written in another order from a different answer', () => {
+    // The gold projects the aggregate before the key it groups by, because its SQL does; an answer
+    // that projects the key first returns the same table and is counted differently. 41 of the 1,034
+    // answers are this, and the bucket exists so that the number can be quoted without re-deciding
+    // what "the same answer" means for the rows that are not.
+    const pair = { ok: true as const, columns: ['m', 'type'], rows: [{ m: '13.4', type: 'dog' }] };
+    expect(bucketOf({
+      statement: 'q',
+      gold: pair,
+      answer: { ok: true, columns: ['pettype', 'maxweight'], rows: [{ pettype: 'dog', maxweight: '13.4' }] },
+    })).toBe('columns-reordered');
+  });
+
   it('lets "returned nothing" win over the shape of nothing', () => {
     // Both statements are wrong and only one of them is actionable: the empty answer can be retried
     // with a better filter, and reading it as an arity difference would send a reader to the wrong fix.
@@ -334,6 +347,7 @@ describe('describeDissection', () => {
 
   it('lists every bucket the schema knows, in one place, so two dispatches stay comparable', () => {
     expect(BUCKETS).toContain('answer-would-not-run:bare-hash');
+    expect(BUCKETS).toContain('columns-reordered');
     expect(new Set(BUCKETS).size).toBe(BUCKETS.length);
   });
 });

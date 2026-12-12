@@ -6,6 +6,37 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 341) — the two conventions the row is quoted against, counted instead of described
+
+A board's score is a number about an arm **and** about two decisions the board makes before the arm is
+asked anything. Neither was visible in the row, so both are now produced by the tooling.
+
+**The denominator, twice.** 118 of the 1,034 dev golds return no rows on this archive (40 of them on a
+graph whose file holds no triples), so an answer that returns nothing is scored correct there without
+measuring anything. `run.ts` now prints a second line beside the first — `judgeable: 573 of 916 =
+62.55%` — and writes `blankGolds` and `judgeable` into the reading. The direction was checked rather
+than assumed: the blank-gold questions are answered at 48.31%, below the row's own rate, so they
+**drag the headline down by 1.62 points**. An earlier note in the ledger claimed the opposite.
+
+**The column order.** The gold is generated from SQL, so its projection order is the SQL `SELECT`'s:
+aggregate first, grouping key last. `diagnose` gains a `reordered` verdict — the answer's rows are the
+gold's rows through some permutation of its columns — and `failures.ts` gains a
+`columns-reordered` bucket. It is diagnosed and **not forgiven**: `sameResult` stays positional,
+because the published rows this board is ranked against are. The bucket moves 41 answers out of
+`values-differ` (**105 → 64**) and leaves the score untouched.
+
+**The ceiling those two make visible.** 630 + 41 = **671 of 1,034 = 64.89%**, and 573 + 41 = **614 of
+916 = 67.03%** on the judgeable denominator. `eval/baseline/spider4sparql-arm.json` carries it as
+`ceiling`, with the arithmetic asserted in `test/sparql-baseline.test.ts`: every wrong answer is either
+a content error (295) or a column order (41), and every unread one is the archive's (68). The leader of
+this field reads 64.18, which is **inside** this ceiling — so the 3.25 points between the rows are not
+all capability.
+
+**Measured and dropped.** 17 golds filter on a quoted number and 30 answers filter on a bare one (9 do
+both); on `world_1` the property holds `"2014"`, so the bare filter matches nothing. Nine questions,
+0.87 points, below this board's noise floor — recorded in `docs/benchmarks.md` so it is not
+rediscovered.
+
 ### Added (round 340) — the arm takes the empty turn the product takes
 
 `createGraphAsk` retries an answer that ran and returned nothing (`options.emptyRetry ?? 'diagnosed'`).

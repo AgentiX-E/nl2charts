@@ -115,6 +115,25 @@ interface Baseline {
   readonly refused: number;
   readonly correctOverEmpty: number;
   readonly blankGolds: number;
+  readonly denominators: {
+    readonly scored: number;
+    readonly blankGolds: number;
+    readonly judgeable: { readonly correct: number; readonly scored: number; readonly accuracyPercent: number };
+    readonly blankGoldCorrect: number;
+    readonly note: string;
+  };
+  readonly ceiling: {
+    readonly scored: number;
+    readonly correct: number;
+    readonly unreachable: { readonly graphUnreadable: number; readonly goldWouldNotRun: number; readonly total: number };
+    readonly convention: { readonly columnOrder: number; readonly note: string };
+    readonly answerWrong: number;
+    readonly reachableCorrect: number;
+    readonly reachablePercent: number;
+    readonly reachableJudgeableCorrect: number;
+    readonly reachableJudgeablePercent: number;
+    readonly note: string;
+  };
   readonly calls: number;
   readonly cost: { readonly calls: number; readonly measuredYuan: number; readonly basis: string };
   readonly run: number;
@@ -279,6 +298,40 @@ describe('the SPARQL arm baseline', () => {
     expect(before.refused).toBe(0);
     expect(before.correctOverEmpty).toBeGreaterThan(0);
     expect(before.correctOverEmpty).toBeLessThan(before.correct);
+  });
+
+  it('states the denominator twice, because 118 golds return no rows', () => {
+    const file = read();
+    const d = file.denominators;
+    expect(d.scored).toBe(file.scored);
+    expect(d.blankGolds).toBe(file.blankGolds);
+    expect(d.judgeable.scored).toBe(d.scored - d.blankGolds);
+    expect(d.judgeable.correct).toBe(file.correct - file.correctOverEmpty);
+    expect(d.judgeable.accuracyPercent).toBeCloseTo((100 * d.judgeable.correct) / d.judgeable.scored, 2);
+    // Below the row's own rate. The blank-gold questions are a drag on this denominator, not a
+    // subsidy: an empty answer is scored correct there, and this row returns one anyway only 57 times
+    // out of 118. The ledger's earlier wording claimed the opposite and the number settled it.
+    expect(d.blankGoldCorrect).toBeLessThan(file.accuracyPercent);
+    expect(d.blankGoldCorrect).toBeCloseTo((100 * file.correctOverEmpty) / d.blankGolds, 2);
+  });
+
+  it('says what this build could reach, so a gap is not read as a capability', () => {
+    const file = read();
+    const c = file.ceiling;
+    expect(c.correct).toBe(file.correct);
+    expect(c.scored).toBe(file.scored);
+    // Every wrong answer is either a content error or a projection written in another order.
+    expect(c.answerWrong + c.convention.columnOrder).toBe(file.scored - file.correct - file.unread);
+    // And every unread one is the archive's doing, not the arm's.
+    expect(c.unreachable.total).toBe(file.unread);
+    expect(c.reachableCorrect).toBe(file.correct + c.convention.columnOrder);
+    expect(c.reachablePercent).toBeCloseTo((100 * c.reachableCorrect) / c.scored, 2);
+    expect(c.reachableJudgeableCorrect).toBe(file.denominators.judgeable.correct + c.convention.columnOrder);
+    expect(c.reachableJudgeablePercent)
+      .toBeCloseTo((100 * c.reachableJudgeableCorrect) / file.denominators.judgeable.scored, 2);
+    // The point of the paragraph, asserted rather than described: the leader of this field is inside
+    // the ceiling, so the 3.25 points between the rows are not all capability.
+    expect(c.reachablePercent).toBeGreaterThan(64.18);
   });
 
   it('accounts for every answer the previous repair pass executed', () => {

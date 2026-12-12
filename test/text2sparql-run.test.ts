@@ -334,11 +334,22 @@ describe('an empty graph', () => {
     const reading = JSON.parse(readFileSync(out, 'utf8')) as {
       graphsEmpty: string[];
       replay: { rows: number; empty: number };
-      reference: { correct: number; correctOverEmpty: number; accuracy: number };
+      reference: {
+        correct: number;
+        correctOverEmpty: number;
+        blankGolds: number;
+        judgeable: { correct: number; scored: number; accuracyPercent: number };
+        accuracy: number;
+      };
     };
     expect(reading.graphsEmpty).toEqual(['hollow']);
     expect(reading.replay).toMatchObject({ rows: 0, empty: 1 });
-    expect(reading.reference).toMatchObject({ correct: 1, correctOverEmpty: 1 });
+    expect(reading.reference).toMatchObject({ correct: 1, correctOverEmpty: 1, blankGolds: 1 });
+    // The one question on this board has a blank gold, so with it taken out there is nothing left to
+    // judge. The zero is not a failure and it is printed as a zero with its denominator, which is what
+    // keeps "no question could be judged" apart from "every question was judged and all were wrong".
+    expect(reading.reference.judgeable).toEqual({ correct: 0, scored: 0, accuracyPercent: 0 });
+    expect(text).toContain('judgeable: 0 of 0 = 0.00% — excluding 1 with a blank gold (1 of those were correct by returning nothing)');
   });
 });
 
@@ -505,6 +516,9 @@ describe('main', () => {
         total: number;
         accuracy: number;
         accuracyPercent: number;
+        correctOverEmpty: number;
+        blankGolds: number;
+        judgeable: { correct: number; scored: number; accuracyPercent: number };
       };
     };
     expect(reading.pairs).toBe(4);
@@ -515,6 +529,11 @@ describe('main', () => {
     // The artifact states the same number in the unit a leaderboard quotes, so the registry reads one
     // field and a reader does not divide by 100 by hand — or forget to.
     expect(reading.reference.accuracyPercent).toBe(25);
+    // And the second denominator: the one question whose gold returns no rows is taken out, leaving
+    // three that either system could be judged on, of which this row answers one.
+    expect(reading.reference).toMatchObject({ blankGolds: 1, correctOverEmpty: 0 });
+    expect(reading.reference.judgeable).toEqual({ correct: 1, scored: 3, accuracyPercent: 33.33 });
+    expect(text).toContain('judgeable: 1 of 3 = 33.33% — excluding 1 with a blank gold (0 of those were correct by returning nothing)');
   });
 
   it('says how many rows a wrong answer returned, so a confident empty is visible as one', async () => {

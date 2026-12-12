@@ -12,6 +12,7 @@ import {
   accuracyOf,
   canonical,
   cellsAgree,
+  diagnose,
   formatTally,
   keyOf,
   sameResult,
@@ -117,6 +118,62 @@ describe('sameResult', () => {
     // and the cell separator is what keeps them apart.
     expect(sameResult(result(['a', 'b'], [1], [10]), result(['a', 'b'], [10], [1]))).toBe(true);
     expect(sameResult(result(['a', 'b'], [1, 0], [10]), result(['a', 'b'], [1], [0, 10]))).toBe(false);
+  });
+});
+
+describe('a projection written in another order', () => {
+  it('names the order rather than forgiving it, because the board it quotes is positional', () => {
+    // The gold is generated from SQL, so its projection order is the SQL SELECT's: aggregate first,
+    // grouping key last. A model that writes the key first returns the same table and is scored
+    // wrong — 41 of the 1,034 answers on this board are exactly this, and the number is worth
+    // knowing without changing the comparison the published rows were read by.
+    const gold = result(['m', 'type'], ['13.4', 'dog'], ['12', 'cat']);
+    const answer = result(['pettype', 'maxweight'], ['dog', '13.4'], ['cat', '12']);
+    expect(diagnose(gold, answer)).toEqual({ kind: 'reordered', columns: 2, order: [1, 0] });
+    expect(sameResult(gold, answer)).toBe(false);
+  });
+
+  it('finds the one permutation that works out of six', () => {
+    const gold = result(['a', 'b', 'c'], [1, 2, 3]);
+    const answer = result(['x', 'y', 'z'], [3, 1, 2]);
+    expect(diagnose(gold, answer)).toEqual({ kind: 'reordered', columns: 3, order: [1, 2, 0] });
+  });
+
+  it('does not call a different set of rows a reordering, however the columns are permuted', () => {
+    // Only one of the two rows is transposed: no single order of the columns repairs both, which is
+    // the difference between a projection written oddly and two rows written by different plans.
+    const gold = result(['a', 'b'], [1, 2], [3, 4]);
+    const answer = result(['x', 'y'], [2, 1], [3, 4]);
+    expect(diagnose(gold, answer)).toMatchObject({ kind: 'values', shared: 1 });
+  });
+
+  it('stops at five columns, because past that a different order is a different plan', () => {
+    const six = ['a', 'b', 'c', 'd', 'e', 'f'];
+    const gold = result(six, [1, 2, 3, 4, 5, 6]);
+    const answer = result(six, [6, 5, 4, 3, 2, 1]);
+    expect(diagnose(gold, answer).kind).not.toBe('reordered');
+    // Five is still tried, and one column has nothing to permute.
+    const five = ['a', 'b', 'c', 'd', 'e'];
+    expect(diagnose(result(five, [1, 2, 3, 4, 5]), result(five, [5, 4, 3, 2, 1]))).toMatchObject({ kind: 'reordered' });
+    expect(diagnose(result(['a'], [1]), result(['a'], [2])).kind).toBe('values');
+  });
+
+  it('reuses the permutation table, because a board asks this of every unequal pair', () => {
+    // The cache is not an optimisation a reader can see, so it is asserted by asking twice and
+    // getting the same answer: a table that was rebuilt per call would be correct and slow, and a
+    // table that was shared but keyed by the wrong width would be fast and wrong.
+    const first = diagnose(result(['a', 'b'], [1, 2]), result(['x', 'y'], [2, 1]));
+    const second = diagnose(result(['a', 'b'], [3, 4]), result(['x', 'y'], [4, 3]));
+    expect(first).toEqual({ kind: 'reordered', columns: 2, order: [1, 0] });
+    expect(second).toEqual(first);
+  });
+
+  it('keeps the duplicate diagnosis ahead of nothing, and behind a real reordering', () => {
+    // Same support, one row repeated, and the columns in another order: the reordering is the
+    // smaller statement about what is wrong, and the duplicate is what remains once it is read.
+    const gold = result(['a', 'b'], [1, 2], [1, 2]);
+    const answer = result(['x', 'y'], [2, 1]);
+    expect(diagnose(gold, answer)).toMatchObject({ kind: 'row-count' });
   });
 });
 

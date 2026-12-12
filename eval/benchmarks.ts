@@ -676,6 +676,11 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + 'The row this one replaces is 636 (61.51%), the same prompt with the failure repair alone: '
         + 'the empty turn is +12 on its own pairing and returns 10 answers whose gold is blank, and the '
         + '6 points between the rows are mostly two first passes (622, then 618) rather than the turn. '
+        + 'Two conventions are counted beside the row: 118 of the 1,034 golds return no rows, so the '
+        + 'judgeable reading is 573 of 916 (62.55%) and the blank golds drag the headline down rather '
+        + 'than inflating it; and 41 answers are the gold\'s rows in another column order '
+        + '(`columns-reordered`, values-differ 105 -> 64), which puts what this build could reach at '
+        + '671 of 1,034 (64.89%) — inside the ceiling, not above it, is where the 64.18 leader sits. '
         + 'Every earlier reading is kept beside it: 550 (53.19%) measured as a repeat of 539 (52.13%), '
         + 'which is the arm\'s own noise floor at 7.77% of verdicts, and 53.77% before that, which was '
         + 'produced by a prompt that lived in the harness rather than in the product',

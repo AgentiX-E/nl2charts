@@ -24351,6 +24351,49 @@ passes, 622 then 618 — two draws of one arm on this board differ by 4.24% of v
 points" would be reading a pairing off two different dispatches, which is the mistake this board already
 has a noise floor against.
 
+### Two conventions the row is quoted against, and what the row would read without them
+
+The 60.93 above is a number about an arm on a board, and two properties of that board decide part of
+it before the arm is asked anything. Both are now counted by the tooling rather than described in
+prose, and neither is forgiven — the published rows this one is ranked against are read the same way,
+and a scorer that quietly relaxed either would be quoting a different benchmark.
+
+**1,034 questions, 916 of which either system can be judged on.** 118 gold queries return no rows on
+this archive, and 40 of those sit on a graph whose file holds no triples at all. On those questions
+"an answer that returns nothing is correct" is not a measurement: it is the only answer the store can
+give. Keeping them in the headline denominator is what makes the row comparable to the published ones;
+taking them out gives **573 of 916 = 62.55%**, printed by the runner as a second line beside the first.
+The direction matters and was checked: those questions are answered at 48.31%, below the row's own
+rate, so they **drag the headline down by 1.62 points** rather than inflating it. The ledger said the
+opposite in an earlier note, before the denominator was computed.
+
+**41 answers are the gold's rows in another order of the columns.** The gold is generated from SQL, so
+its projection order is the SQL `SELECT`'s — aggregate first, grouping key last. A model that writes
+`SELECT ?type (MAX(?weight) AS ?m) ... GROUP BY ?type` returns the same table as
+`SELECT (MAX(?weight) AS ?m) ?type ... GROUP BY ?type` and is scored wrong by a positional comparison.
+`diagnose` now names this case (`columns-reordered`) instead of folding it into `values-differ`, which
+moved 41 answers out of that bucket: **values-differ 105 → 64, columns-reordered 41**, with the score
+untouched. Every one of the 41 was verified by permuting the answer's columns and comparing multisets,
+not by reading the queries.
+
+**What the arm could reach.** 630 + 41 = **671 of 1,034 = 64.89%**, and over the judgeable
+denominator 573 + 41 = **614 of 916 = 67.03%**. Two consequences are worth stating rather than
+implying. The leader of this field reads 64.18 on the paper's test split, which is **inside this
+ceiling rather than above it** — so the 3.25 points between the two rows are not all capability, and
+some of them are the 41. And 295 answers are wrong on content, which is where the next three buckets
+sit: `values-differ` 64, `row-count-differs` 84, `columns-differ` 70.
+
+**Why the 41 are not simply taken.** A prompt rule that told the model to put the aggregate first
+would move them, and it was considered and rejected: the rule exists to match a generator's habit
+rather than to answer a question, and a row bought that way would be a row about the gold's SQL
+dialect. The honest move is to publish the ceiling, which is what this section is.
+
+**One candidate was measured and dropped.** 17 golds compare a number written in quotes (`FILTER(?y =
+'2014')`) and 30 answers compare one written bare (`FILTER(?y IN (2014, 2015))`); 9 do both. On
+`world_1` and `concert_singer` the property holds the string `"2014"`, so the bare filter matches
+nothing — a real mechanism, worth 9 questions (0.87 points), below this board's noise floor. It is
+recorded here so the next round does not rediscover it.
+
 ## A validator cannot move this board, and the two graphs that would have tested it cannot be read
 
 The schema-shaped check was built and measured before it was wired to anything, and the measurement is

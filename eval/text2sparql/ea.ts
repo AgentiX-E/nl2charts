@@ -118,10 +118,54 @@ export type Disagreement =
    * rows when it collapsed them. `distinct` is the count both sides share.
    */
   | { readonly kind: 'duplicates'; readonly left: number; readonly right: number; readonly distinct: number }
+  /**
+   * The same rows, in a projection written in a different order.
+   *
+   * `SELECT (MAX(?weight) AS ?m) ?type` and `SELECT ?type (MAX(?weight) AS ?m)` return one answer
+   * with two spellings, and the gold is generated from SQL, so its order is the SQL `SELECT`'s:
+   * aggregate first, grouping key last. A model writing the group key first has answered the
+   * question and is scored wrong by a positional comparison.
+   *
+   * This is reported and not forgiven: `sameResult` stays positional, because the published rows
+   * this board is ranked against are positional and a scorer that quietly reorders columns would be
+   * measuring a different benchmark than the one it quotes. What the bucket buys is the size of the
+   * gap — 41 of the 150 answers in `columns-differ` and `values-differ` are this, and a prompt rule
+   * that follows the question's own order can take them without touching the comparison.
+   */
+  | { readonly kind: 'reordered'; readonly columns: number; readonly order: readonly number[] }
   /** Different rows altogether: `shared` of the answer's distinct tuples also occur in the gold. */
   | { readonly kind: 'values'; readonly shared: number; readonly left: number; readonly right: number };
 
 const ORDER = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The largest projection whose permutations are tried. 5! = 120, and past five columns a different
+ * order is a different plan rather than a different spelling of the same answer.
+ */
+const REORDER_LIMIT = 5;
+
+/** Every permutation of `count` positions, memoised: a board asks this of every unequal pair. */
+const PERMUTATIONS = new Map<number, readonly (readonly number[])[]>();
+
+function permutationsOf(count: number): readonly (readonly number[])[] {
+  const cached = PERMUTATIONS.get(count);
+  if (cached !== undefined) return cached;
+  const build = (size: number): number[][] => {
+    if (size === 0) return [[]];
+    const out: number[][] = [];
+    for (const rest of build(size - 1)) {
+      for (let at = 0; at <= rest.length; at += 1) {
+        const next = [...rest];
+        next.splice(at, 0, size - 1);
+        out.push(next);
+      }
+    }
+    return out;
+  };
+  const built = build(count);
+  PERMUTATIONS.set(count, built);
+  return built;
+}
 
 /**
  * The reason two result sets disagree, or `equal`.
@@ -144,6 +188,23 @@ export function diagnose(left: TabularResult, right: TabularResult): Disagreemen
     if (a[index] !== b[index]) same = false;
   }
   if (same) return { kind: 'equal' };
+  // The same multiset of tuples, read through a different order of the answer's columns. Tried
+  // before the duplicate and row-count branches because those are diagnoses of *content*, and a
+  // projection written in another order has the content right. The identity permutation cannot
+  // match here — it is the comparison that just returned `equal` — so a hit is a real reordering.
+  if (left.columns.length > 1 && left.columns.length <= REORDER_LIMIT) {
+    const wanted = a.join('\u0002');
+    for (const order of permutationsOf(left.columns.length)) {
+      const candidate = b
+        .map((key) => {
+          const cells = key.split('\u0001');
+          return order.map((at) => cells[at]).join('\u0001');
+        })
+        .sort(ORDER)
+        .join('\u0002');
+      if (candidate === wanted) return { kind: 'reordered', columns: left.columns.length, order };
+    }
+  }
   // Before the row count, because the duplicate case is *defined* by the counts differing: two
   // multisets of the same size with the same support are the same multiset, so a check placed after
   // the row-count branch could only ever be reached on inputs that already returned above. Found by

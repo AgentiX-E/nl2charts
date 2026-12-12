@@ -13,6 +13,36 @@
   "unread": 68,
   "refused": 0,
   "correctOverEmpty": 57,
+  "denominators": {
+    "scored": 1034,
+    "blankGolds": 118,
+    "judgeable": {
+      "correct": 573,
+      "scored": 916,
+      "accuracyPercent": 62.55
+    },
+    "blankGoldCorrect": 48.31,
+    "note": "Two denominators, because 118 of the 1,034 golds return no rows on this archive and 40 of those sit on a graph whose file holds no triples at all. On those questions an answer that returns nothing is the only answer the store can give, so it is scored correct without measuring anything: 57 of the 118 are correct that way in the 630 row and 67 in the 636 row. Keeping them in the headline denominator is what makes the row comparable to the published ones; taking them out gives 573 of 916 = 62.55%, which is the fraction of this board either system could be judged on. Note the direction: the blank-gold questions are answered at 48.31%, below the row's own rate, so they drag the headline down by 1.62 points rather than inflating it — an earlier note in this file claimed the opposite before the denominator was computed."
+  },
+  "ceiling": {
+    "scored": 1034,
+    "correct": 630,
+    "unreachable": {
+      "graphUnreadable": 62,
+      "goldWouldNotRun": 6,
+      "total": 68
+    },
+    "convention": {
+      "columnOrder": 41,
+      "note": "41 answers return the gold's rows through a different order of their columns. The gold is generated from SQL, so its projection order is the SQL SELECT's — aggregate first, grouping key last — and a model that writes the key first has answered the question and is scored wrong by a positional comparison. They are counted by `diagnose(...).kind === 'reordered'` and are NOT forgiven: the published rows this board is ranked against are positional, and a scorer that quietly reordered columns would be quoting a different benchmark. What the number says is how much of the gap is a convention of the comparison rather than a capability of the arm."
+    },
+    "answerWrong": 295,
+    "reachableCorrect": 671,
+    "reachablePercent": 64.89,
+    "reachableJudgeableCorrect": 614,
+    "reachableJudgeablePercent": 67.03,
+    "note": "What this build could reach without a better model: every answer that is wrong for a reason the arm controls, plus the 41 that are the same rows in another column order, over the same 1,034 questions. 630 + 41 = 671 is 64.89%, and over the 916 judgeable questions 573 + 41 = 614 is 67.03%. Two consequences are worth stating rather than implying: the leader of this field reads 64.18 on the paper's test split, which is inside this ceiling and not above it; and 295 answers are wrong on content, which is where the next three buckets (values 64, row-count 84, columns 70) are."
+  },
   "blankGolds": 118,
   "calls": 1369,
   "cost": {
@@ -75,6 +105,17 @@
     "unread": 68,
     "refused": 0,
     "correctOverEmpty": 66,
+    "denominators": {
+      "scored": 1034,
+      "blankGolds": 118,
+      "judgeable": {
+        "correct": 570,
+        "scored": 916,
+        "accuracyPercent": 62.23
+      },
+      "blankGoldCorrect": 55.93,
+      "note": "The same two denominators for the 636 row: 66 of the 118 blank-gold questions were answered by returning nothing, so the judgeable reading of that row is 570 of 916 = 62.23%. This row's 66 and the 630 row's 57 are not a paired difference — the 340 dispatch read 67 before its turns and 57 after, and 66 is what the 339 dispatch read on its own draw of the same arm."
+    },
     "blankGolds": 118,
     "calls": 1068,
     "promptTokens": 1671838,

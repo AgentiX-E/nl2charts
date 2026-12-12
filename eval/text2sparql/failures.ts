@@ -60,6 +60,7 @@ export const BUCKETS = [
   'answer-would-not-run:stopped',
   'answer-returned-nothing',
   'columns-differ',
+  'columns-reordered',
   'row-count-differs',
   'duplicates-differ',
   'values-differ',
@@ -179,6 +180,8 @@ export function bucketOf(one: {
   switch (diagnosis.kind) {
     case 'arity':
       return 'columns-differ';
+    case 'reordered':
+      return 'columns-reordered';
     case 'row-count':
       return 'row-count-differs';
     case 'duplicates':

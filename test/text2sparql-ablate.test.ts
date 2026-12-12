@@ -240,21 +240,27 @@ describe('the committed bucket table', () => {
       const named = dissection.assignments?.filter(([, bucket]) => bucket === tally.bucket).length ?? 0;
       expect(named).toBe(tally.count);
     }
-    // The same nine mechanisms the tool has named since round 338, counted on the reading this
-    // repository ships: a change to the tool cannot quietly re-bucket the archive without this test
-    // moving first, and neither can a new reading be substituted for the old one unnoticed.
+    // The mechanisms the tool names, counted on the reading this repository ships: a change to the tool
+    // cannot quietly re-bucket the archive without this test moving first, and neither can a new
+    // reading be substituted for the old one unnoticed. Ten rows since round 341: 41 answers whose
+    // rows are the gold's rows in another column order left `values-differ` (105 -> 64) and took a row
+    // of their own, which is the difference between "the answer is wrong" and "the answer is spelled
+    // in another order" — a distinction the score does not use and the diagnosis cannot omit.
     const counts = Object.fromEntries(dissection.buckets.map((tally) => [tally.bucket, tally.count]));
     expect(counts).toMatchObject({
       equal: 630,
       'answer-would-not-run:other': 8,
       'answer-returned-nothing': 61,
       'columns-differ': 70,
+      'columns-reordered': 41,
       'row-count-differs': 84,
       'duplicates-differ': 8,
-      'values-differ': 105,
+      'values-differ': 64,
       'gold-would-not-run': 6,
       'graph-unreadable': 62,
     });
+    // The two buckets that changed must add up to the one that did not: nothing was re-scored.
+    expect((counts['columns-reordered'] ?? 0) + (counts['values-differ'] ?? 0)).toBe(105);
   });
 });
 
