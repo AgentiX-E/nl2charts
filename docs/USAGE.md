@@ -1605,3 +1605,37 @@ is how a benchmark starts measuring its own download.
 Nothing here calls a model. The table costs engine time on an archive the dispatch already has, which
 is why it runs inside the job that produced the answers and why its output is committed beside the
 ledger instead of left in an artifact.
+
+### 9.16 Which sentence paid for itself
+
+Changing a prompt changes one number, and the number is a net: forty questions fixed and ten broken
+reads exactly like thirty fixed and none. The bucket table above says how many questions each
+mechanism held *before* a change; a pair of verdict files says whether each question is right *after*
+it. Joined on the question index, the difference stops being one number and becomes one per
+mechanism:
+
+```bash
+tsx eval/text2sparql/ablate.ts \
+  --before eval/baseline/spider4sparql-failures.json \
+  --after  eval/out/sparql4-arm-verdicts.json \
+  --out    eval/out/sparql4-ablation.json
+```
+
+It prints one line for the pair and one row per bucket. Three things to read in that output, and
+each is a reason the tool exists:
+
+- **`broke` only ever appears on the `equal` row.** Every other bucket was already wrong, so a question
+  in it cannot get worse; a rule's cost is visible in exactly one place, and a table that spread it
+  across buckets would make a net of zero look like two opposite successes.
+- **The rows are ordered by what each earned**, not by bucket order, because the question is where the
+  money went. A rule aimed at the largest bucket can be the smallest row.
+- **`kept wrong` is the honest residue.** A bucket that held 126 questions and fixed some of them did
+  not fail on the rest: the remainder is a population this sentence does not reach, and the next
+  sentence is chosen from that remainder rather than from the total.
+
+A question that neither file judges — an answer that did not parse, a run that stopped early — is
+counted as `unsettled` rather than wrong. That is the same rule as everywhere else in this chapter: a
+truncated file must not read as a rule that broke the board.
+
+Nothing here calls a model either. The join is arithmetic over two JSON files, which is why a round
+can afford to ask "which sentence paid for itself" as often as it changes a prompt.

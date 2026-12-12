@@ -24146,6 +24146,44 @@ rounds. That is not a contradiction: the flip rate is a property of the configur
 board, and the configuration changed when the prompt did. The old figure was used as a threshold for
 this one comparison, which is exactly the mistake the pair exists to prevent.
 
+### The bucket a rule is aimed at, counted before the rule was written
+
+A bucket name is not a mechanism until its members are counted, and the three examples a bucket keeps
+are chosen by the tool, not by the mechanism. So the 338 assignments were classified offline, once,
+against the answer and the gold that produced them — no model, and no second dispatch:
+
+| bucket | n | what the members actually do | rule added |
+|---|---:|---|---|
+| `answer-returned-nothing` | 126 | 102 write a class with a predicate prefix — `?s a s:singer`, where the class is `<…/singer>` and `s:` abbreviates `<…/singer#>`; 11 compute a nested `MIN`/`MAX` instead of ordering; 23 filter on an unquoted number | `classed`, `superlative`, `literal` |
+| `columns-differ` | 78 | 47 answer "which thing has the most" without the count the gold carries; 27 project an identifier the question never named | `counted`, `projected` |
+| `values-differ` | 88 | 22 compare an unquoted number against a column the store holds as text | `literal` |
+| `answer-would-not-run:bare-hash` | 52 | all 52 write a prefixed name with an unescaped `#` — that is the bucket — and all 52 also abbreviate a class; the escape sentence is already in the prompt, so it is repeated in the turn where the engine said the query did not run | failure turn |
+| `row-count-differs` | 69 | **no single mechanism**: 32 are otherwise-equivalent answers, 18 of those with a `DISTINCT` the gold does not have; 22 group at a different grain; 9 differ by `MINUS` vs `NOT EXISTS`; 5 are a gold that groups by a plain property | **none — see below** |
+
+Five sentences went into the product prompt, each conditional on the schema where the condition is
+checkable, and the fifth mechanism is left alone on purpose.
+
+**Why `row-count-differs` got no sentence.** The one rule that looked defensible is "write `DISTINCT`
+only when the question asks for distinct things", and it would be aimed at 18 of the 69. Against
+that, 29 of the 550 *correct* answers also add a `DISTINCT` the gold does not have — 5.3% of the
+bucket this repository gets right. A sentence that fires on 18 questions in one bucket and 29 in the
+other is not aimed at a mechanism; it is a coin with a recorded history of landing both ways. The
+honest entry in a queue is "18 questions, and a baseline of 29 that the same sentence would have to
+not break", and it is priced as one dispatch rather than guessed at now.
+
+**What the classifier cannot say.** It reads the statement, not the intent: "otherwise-equivalent"
+means the two queries have the same clauses and differ in a `DISTINCT`, and the 32 are counted that
+way because that is what the text shows. A question whose answer is equivalent *and* wrong — a join
+that multiplies rows the gold does not multiply — would be counted the same way, and the bucket would
+need a per-question read to separate them.
+
+**The join that makes the next round an ablation.** `eval/text2sparql/ablate.ts` pairs a bucket table
+with a verdict file and prints, per mechanism, `fixed` / `kept wrong` / `broke`. The committed table is
+`eval/baseline/spider4sparql-failures.json` — the 338 assignments — because a delta that cannot be
+attributed to a bucket is a delta that cannot choose the next rule. `broke` appears only on the
+`equal` row: every other bucket was already wrong, so a question in it cannot get worse, and a rule's
+cost therefore has exactly one place to show up.
+
 ### What the 487 wrong answers were wrong about
 
 The next paragraph in the plan was a validator in SCHEMAFORGE's shape: check a candidate query against

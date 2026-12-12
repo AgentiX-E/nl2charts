@@ -6,6 +6,37 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 339) — per-mechanism attribution, and five sentences that each had a bucket behind them
+
+`eval/text2sparql/ablate.ts` joins a bucket table against a verdict file on the question index and
+prints, per mechanism, `fixed` / `kept wrong` / `broke`. Round 338 could pair two dispatches and could
+not say which rule earned the difference; this makes the next round an ablation rather than a
+comparison. `diagnoseAnswers` now returns `assignments: [index, bucket]`, so a table carries membership
+as well as counts — the replay already ran, and the only thing that changed is that it is recorded.
+
+The five SPARQL prompt sentences were chosen from those assignments, not from the three examples a
+bucket keeps. Counted against the answer and the gold, offline:
+
+| bucket | n | mechanism | sentence |
+|---|---:|---|---|
+| `answer-returned-nothing` | 126 | 102 write a class with a predicate prefix (`?s a s:singer` where the class is `<…/singer>`); 11 compute a nested extreme; 23 filter on an unquoted number | `classed`, `superlative`, `literal` |
+| `columns-differ` | 78 | 47 omit the count a "which thing has the most" gold carries; 27 project an identifier the question never named | `counted`, `projected` |
+| `values-differ` | 88 | 22 compare an unquoted number against text | `literal` |
+| `bare-hash` | 52 | a prefixed name with an unescaped `#`; the first-turn prompt already says so | the failure turn now repeats it |
+
+`row-count-differs` (69) gets **no** sentence, and the reason is a number: the only defensible rule —
+"DISTINCT only when the question asks" — is aimed at 18 of the 69, and 29 of the 550 *correct* answers
+add the same `DISTINCT` the gold does not have. A sentence that fires on both sides of the board is not
+a mechanism.
+
+Compressed before shipping: the first draft of the five sentences was 1,395 characters, the shipped set
+is 1,010 — 95 tokens per call saved across 1,134 calls. `budgets.json` moves 158,000 → 159,500 with the
+measurement (158,412 B gzip) and the reason beside it.
+
+`eval/baseline/spider4sparql-failures.json` is committed as the left side of every later ablation, and
+a test asserts it partitions the board so a tool change cannot silently re-bucket the archive.
+
+
 ### Added (round 338) — the board says what the other 484 were, and how loud it is
 
 `eval/text2sparql/failures.ts` replays every answer through the board's own engine and sorts each
