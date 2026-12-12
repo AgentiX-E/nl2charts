@@ -1,0 +1,28 @@
+name: probe-write
+
+# A one-shot probe: may a workflow commit to this repository?
+#
+# The dissection step produced its table and the step that keeps it failed, and neither the job log nor
+# the artifact is readable from outside without a token that this repository's readers do not have. So
+# the write path itself is tested for ¥0 before another dispatch is paid for. Deleted after it answers.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -euo pipefail
+          git config user.name Lambertyan
+          git config user.email lambertyan@noreply.github.com
+          date -u +%FT%TZ > eval/.write-probe
+          git add eval/.write-probe
+          git commit -m "chore: probe whether a workflow may write to this repository"
+          git push origin HEAD:master
+          git log --oneline -1
