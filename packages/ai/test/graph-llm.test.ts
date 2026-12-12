@@ -546,6 +546,25 @@ describe('createGraphLlmGenerator — a provider, measured', () => {
       expect(delegated.prompt).toContain('exactly the columns the question asks for');
     });
 
+    it('states the projection rule on every SPARQL prompt, whether or not the option is set', async () => {
+      // This is the fact round 343 had to establish before spending a dispatch: the sentence a
+      // question-side projection rule would add is **already in the prompt**, and has been since
+      // d4a2c41. The 29 answers that project a column the question never asked for were written with
+      // it in front of them, so they are not a missing rule — and a plan that priced them as one
+      // would have spent a dispatch to learn nothing. The pin is here rather than in a document so
+      // no later round can claim the sentence's absence as a finding: deleting it fails this test.
+      const sparql = { match: 'population', response: '{"query":"SELECT ?o WHERE { ?s <http://ex/population> ?o }","kind":"SERIES"}' };
+      const delegated = await createGraphLlmGenerator({ provider: createReplayProvider([sparql]) })
+        .plan('sparql', 'population', ONTO);
+      expect(delegated.prompt).toContain('Project exactly the variables the question names, in that order, and no identifier it did not name.');
+
+      // Cypher's default stays the ablation: there the sentence is opt-in, and an arm that turned it
+      // on is the only difference between two prompts.
+      const cypher = await createGraphLlmGenerator({ provider: createReplayProvider([reply]) })
+        .plan('cypher', asked, GRAPH);
+      expect(cypher.prompt).not.toContain('Project exactly the variables');
+    });
+
     it('refuses a stored-direction prompt where there is no stored side, before spending a call', async () => {
       // `FROM A TO B` is a fact about a relationship table. SPARQL has triples, and a sentence
       // describing a table it does not have is exactly the class of false statement the prompt

@@ -24383,31 +24383,52 @@ multiset of values each column holds and then comparing the joined rows — not 
 | what the answer is | count | what would fix it |
 |---|---:|---|
 | about different rows | **29** | nothing on the projection side: the content is wrong |
-| the gold's table plus a column the question never asked for (a rank key, a join id) | **29** | drop the column — this serves the question |
-| the gold's table minus a column the gold projects for its own `ORDER BY` | **12** | only adding that column back — this serves the annotation |
+| the gold's table plus columns the question never asked for | **29 answers, 41 columns** | drop them — if the question is on your side |
+| the gold's table minus a column the gold projects for itself | **12 answers, 12 columns** | only adding it back — this serves the annotation |
 
 So 41 of the 70 are the same rows, and the remaining 29 are the `columns-differ` the bucket was named
 for. Nothing was re-scored: `sameResult` still compares arity and position, and `equal` is still 630.
 
-**Three ceilings, because two of them are not the arm's to take.** `reachable` is 630 + 41
+**What the extra column is for decides whose fix it is, and a count cannot say it.** The tool now
+classifies every extra column by the role it plays in the query that showed it — `derived` when it is
+a computed expression, `key` when it is a variable the query orders or groups by, `bare` when it
+appears in the projection and nowhere else:
+
+| direction | answers | columns | computed | sorted by | plain |
+|---|---:|---:|---:|---:|---:|
+| the answer is wider | 29 | 41 | **14** | **11** | **16** |
+| the gold is wider | 12 | 12 | **11** | 0 | **1** |
+
+Only the 16 plain columns resemble the "extra identifier" a prompt sentence can forbid. The other 25
+are the arithmetic a query needs in order to filter on a count or sort by a key — and 11 of the 12
+golds on the other side are their own `aggregation_*` alias, the same shape in the other direction.
+
+**The rule that was going to take them already ships, and it moved none of them.** The SPARQL prompt has
+carried *"Project exactly the variables the question names, in that order, and no identifier it did not
+name"* since commit `d4a2c41`; run `48946348339`, the run that read 60.93, was built from a commit that
+has it as an ancestor. So the 29 answers were written with the sentence in front of them, and are still in the bucket.
+`packages/ai/test/graph-llm.test.ts` now pins the sentence's presence, which is what turns "the rule is
+already there" from a claim into a fact a later round cannot quietly invert.
+
+**And the habit behind the 29 is right 258 times.** Of the 630 answers the board counts correct, **258
+project a computed column** — the same behaviour that produced the 29. A rule that suppressed it would
+be trading 29 wrong answers for up to 258 right ones: a 90% precision habit, not a bug. That ratio is
+why the round dispatched nothing, and it is why the reading below is now called `questionSide` rather
+than `adoptable`: it is an upper bound on a mechanism, not a plan.
+
+**Four readings, because three of them are not the arm's to take.** `reachable` is 630 + 41
 column-order = **671 = 64.89%** (and 614 of 916 = 67.03% judgeable): what a prompt rule could take by
 following the gold generator's projection order. `semantic` is 630 + 41 + 41 = **712 = 68.86%** (655 of
 916 = 71.51%): every answer that answered its question and lost to a convention of the comparison.
-`adoptable` is 630 + 29 = **659 = 63.73%** (602 of 916 = 65.72%): the projection cases whose fix is on
-the question's side. `answerWrong` is now **254**, because the 41 projection answers are not content
-errors; the content buckets are `values-differ` 64, `row-count-differs` 84 and `columns-differ` 29.
+`questionSide` is 630 + 29 = **659 = 63.73%** (602 of 916 = 65.72%): the projection answers whose fix
+is on the question's side, unreachable at the measured base rate. `answerWrong` is **254**, because the
+41 projection answers are not content errors; the content buckets are `values-differ` 64,
+`row-count-differs` 84 and `columns-differ` 29.
 
-The leader of this field reads 64.18 on the paper's test split. That is **inside all three readings**,
+The leader of this field reads 64.18 on the paper's test split. That is **inside all four readings**,
 and above the one the arm currently ships — so the 3.25 points between the two rows are not all
 capability, and the honest description of the gap is "some of it is convention, and 254 answers are
 wrong on content".
-
-**Why only one of the two projection directions is adoptable.** The 29 answers that project an unasked
-column are wrong in the way a product should care about: the question asked for a name and the answer
-added a count. Dropping it is a rule about answering, not about the annotation. The 12 answers in the
-other direction can only be matched by projecting the gold's `ORDER BY` key, which is the same move as
-the column-order rule below: it buys a point about the generator. A rule that takes both directions
-does not exist — the same prompt change that fixes the 29 breaks the 12.
 
 **Why the 41 column-order cases are not simply taken.** A prompt rule that told the model to put the
 aggregate first would move them, and it was considered and rejected: the rule exists to match a

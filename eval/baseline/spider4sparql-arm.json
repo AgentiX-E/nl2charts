@@ -39,8 +39,39 @@
         "total": 41,
         "modelMore": 29,
         "goldMore": 12,
-        "adoptable": 29,
-        "note": "41 answers are the gold's table with one side's columns missing, decided by pairing columns on their multiset of values and comparing the joined rows. They are two opposite fixes: 29 answers project a column the question never asked for (a rank key, a join id), and 12 project fewer columns than the gold because the gold projects its own ORDER BY key. Dropping the unasked column serves the question, so those 29 are adoptable; adding the gold's rank key back serves the annotation, so those 12 are not. Nothing here is forgiven: `sameResult` still checks arity."
+        "shapes": {
+          "modelMore": {
+            "answers": 29,
+            "extraColumns": 41,
+            "derived": 14,
+            "key": 11,
+            "bare": 16
+          },
+          "goldMore": {
+            "answers": 12,
+            "extraColumns": 12,
+            "derived": 11,
+            "key": 0,
+            "bare": 1
+          }
+        },
+        "habit": {
+          "correctCarryingAlias": 258,
+          "wrongCarryingAlias": 29
+        },
+        "rule": {
+          "sentence": "Project exactly the variables the question names, in that order, and no identifier it did not name.",
+          "sinceCommit": "d4a2c41",
+          "inArm": true,
+          "evidence": "run 48946348339 was built from b43923e8, which has d4a2c41 as an ancestor, so the 29 answers were written with the sentence in front of them and are still in the bucket; packages/ai/test/graph-llm.test.ts pins the sentence's presence so a later round cannot read its absence as a finding",
+          "stillInBucket": 29
+        },
+        "questionSide": {
+          "correct": 29,
+          "reachable": false,
+          "why": "the sentence that would take them already ships and moved none of them, and the habit that produces them is the habit behind 258 of the 630 answers the board counts correct: the model computes a count or a sort key and shows it. Suppressing that would trade 29 wrong for up to 258 right."
+        },
+        "note": "41 answers are the gold's table with a column one side does not have: 29 where the answer is wider by 41 columns between them (14 computed, 11 the query sorts by, 16 plain), and 12 where the gold is wider by one column each (11 of them its own `aggregation_*` alias, 1 a plain column). All three shapes are columns the wider query needed or chose to show; only the 16 plain ones resemble the `extra identifier` the shipped sentence forbids. The 258 is the base rate: the same habit is right 258 times, so the 29 are not a free 2.8 points and no rule was dispatched for them. Nothing here is forgiven: `sameResult` still checks arity."
       }
     },
     "answerWrong": 254,
@@ -48,15 +79,15 @@
     "reachablePercent": 64.89,
     "reachableJudgeableCorrect": 614,
     "reachableJudgeablePercent": 67.03,
-    "note": "What this build could reach without a better model, in three readings over the same 1,034 questions. `reachable` is 630 + 41 column-order = 671 (64.89%), the row a prompt rule could take by following the gold generator's projection order — counted, not adopted. `semantic` is 630 + 41 column-order + 41 projection = 712 (68.86%): every answer that answered the question and lost to a convention of the comparison. `adoptable` is 630 + 29 = 659 (63.73%): the projection cases whose fix is on the question's side rather than the annotation's. `answerWrong` is now 254 — the content bucket — because the 41 projection answers are not content errors. The leader of this field reads 64.18 on the paper's test split, which sits inside all three readings; the 3.96-point gap to 64.89 is at most half convention, and 254 answers are wrong on content, which is where the next three buckets (values 64, row-count 84, columns-differ 29) are.",
+    "note": "What this build could reach without a better model, in three readings over the same 1,034 questions. `reachable` is 630 + 41 column-order = 671 (64.89%), the row a prompt rule could take by following the gold generator's projection order — counted, not adopted. `semantic` is 630 + 41 + 41 projection = 712 (68.86%): every answer that answered the question and lost to a convention of the comparison. `questionSide` is 630 + 29 = 659 (63.73%): the projection answers whose fix is on the question's side rather than the annotation's — an upper bound, not a plan, because round 343 measured the habit behind them at 258 correct against 29 wrong and cancelled the dispatch that was going to chase it. `answerWrong` is 254, the content bucket. The leader of this field reads 64.18 on the paper's test split, which sits inside all three readings; the 3.96-point gap to 64.89 is at most half convention, and 254 answers are wrong on content.",
     "semanticCorrect": 712,
     "semanticPercent": 68.86,
     "semanticJudgeableCorrect": 655,
     "semanticJudgeablePercent": 71.51,
-    "adoptableCorrect": 659,
-    "adoptablePercent": 63.73,
-    "adoptableJudgeableCorrect": 602,
-    "adoptableJudgeablePercent": 65.72
+    "questionSideCorrect": 659,
+    "questionSidePercent": 63.73,
+    "questionSideJudgeableCorrect": 602,
+    "questionSideJudgeablePercent": 65.72
   },
   "blankGolds": 118,
   "calls": 1369,

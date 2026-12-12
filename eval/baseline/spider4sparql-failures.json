@@ -17,7 +17,25 @@
       "modelMore": 29,
       "goldMore": 12
     },
-    "note": "Re-cut a second time, with the `projection` diagnosis added: the 41 answers whose table is the gold's table with one side's columns missing move out of `columns-differ` (70 -> 29) and keep their own two rows, named by which side is wider. Nothing about the score moved — `sameResult` is still arity-then-position — so this table explains the same 630 it always did. The `answers` path above is a name the next dispatch overwrites; `answersDigest` is the identity, and `eval/baseline/spider4sparql-answers.json` says which artifact holds it."
+    "note": "Re-cut a second time, with the `projection` diagnosis added: the 41 answers whose table is the gold's table with one side's columns missing move out of `columns-differ` (70 -> 29) and keep their own two rows, named by which side is wider. Nothing about the score moved — `sameResult` is still arity-then-position — so this table explains the same 630 it always did. The `answers` path above is a name the next dispatch overwrites; `answersDigest` is the identity, and `eval/baseline/spider4sparql-answers.json` says which artifact holds it.",
+    "projection": {
+      "modelMore": {
+        "answers": 29,
+        "extraColumns": 41,
+        "derived": 14,
+        "key": 11,
+        "bare": 16
+      },
+      "goldMore": {
+        "answers": 12,
+        "extraColumns": 12,
+        "derived": 11,
+        "key": 0,
+        "bare": 1
+      },
+      "equalCarryingAlias": 258,
+      "note": "Added in round 343: the projection rows say which side is wider, and this says what the extra column is for in the wider query — `derived` (a computed expression), `key` (a variable the query orders or groups by) or `bare` (a column that appears in the projection and nowhere else). `equalCarryingAlias` is the base rate: 258 of the 630 answers the board counts correct also project a computed column, which is why the 29 are a habit's failure rate rather than a missing rule."
+    }
   },
   "buckets": [
     {
@@ -4218,5 +4236,22 @@
       1034,
       "row-count-differs"
     ]
-  ]
+  ],
+  "projection": {
+    "modelMore": {
+      "answers": 29,
+      "extraColumns": 41,
+      "derived": 14,
+      "key": 11,
+      "bare": 16
+    },
+    "goldMore": {
+      "answers": 12,
+      "extraColumns": 12,
+      "derived": 11,
+      "key": 0,
+      "bare": 1
+    },
+    "equalCarryingAlias": 258
+  }
 }

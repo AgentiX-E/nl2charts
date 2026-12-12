@@ -290,6 +290,38 @@ describe('diagnoseAnswers', () => {
     ).resolves.toMatchObject({ asked: 3 });
   });
 
+  it('says what the extra column is for, and how often the same habit is right', async () => {
+    // Two answers, one habit: each computes a count. The first shows the count where the gold does
+    // not and lands in a projection bucket; the second shows it where the gold does too and is
+    // scored equal. On the board that ratio is 29 wrong against 271 right, which is the number a
+    // rule written for the 29 has to be worth losing — so the census carries both sides.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-projection-'));
+    const kgDir = join(dir, 'kg');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    const corpus = join(dir, 'dev.json');
+    const counted = 'SELECT ?t1_name (COUNT(?t1) AS ?count) WHERE { ?t1 a :singer ; :singer\\#name ?t1_name } GROUP BY ?t1_name';
+    const plain = 'SELECT ?t1_name WHERE { ?t1 a :singer ; :singer\\#name ?t1_name }';
+    writeFileSync(corpus, JSON.stringify([
+      { kg_name: 'concert_singer', question: 'Names only.', query: plain },
+      { kg_name: 'concert_singer', question: 'Names counted.', query: counted },
+      { kg_name: 'concert_singer', question: 'Counted, answer plain.', query: counted },
+    ]));
+    const answers = join(dir, 'answers.json');
+    writeFileSync(answers, JSON.stringify([
+      { db_id: 'concert_singer', natural_language_question: 'Names only.', predicted_sparql: counted },
+      { db_id: 'concert_singer', natural_language_question: 'Names counted.', predicted_sparql: counted },
+      { db_id: 'concert_singer', natural_language_question: 'Counted, answer plain.', predicted_sparql: plain },
+    ]));
+    const report = await diagnoseAnswers({ kgDir, corpus, answers, samples: 0, log: () => {} });
+    expect(report.projection.modelMore)
+      .toEqual({ answers: 1, extraColumns: 1, derived: 1, key: 0, bare: 0 });
+    // The other direction: the gold is the wider table, and the column it carries is its own alias.
+    expect(report.projection.goldMore)
+      .toEqual({ answers: 1, extraColumns: 1, derived: 1, key: 0, bare: 0 });
+    expect(report.projection.equalCarryingAlias).toBe(1);
+  });
+
   it('reports an answer file that does not line up, rather than scoring it anyway', async () => {
     const { dir, kgDir, corpus } = archive();
     const answers = join(dir, 'short.json');
@@ -404,6 +436,11 @@ describe('describeDissection', () => {
       asked: 3,
       scored: 3,
       blankGolds: 0,
+      projection: {
+        modelMore: { answers: 0, extraColumns: 0, derived: 0, key: 0, bare: 0 },
+        goldMore: { answers: 0, extraColumns: 0, derived: 0, key: 0, bare: 0 },
+        equalCarryingAlias: 0,
+      },
       buckets: [
         { bucket: 'equal', count: 1, examples: [] },
         {
@@ -417,6 +454,10 @@ describe('describeDissection', () => {
     expect(lines[0]).toBe('dissection: 3 asked, 3 replayed, 0 with a blank gold');
     expect(lines[1]).toContain('equal');
     expect(lines[2]).toContain('e.g. 7 (concert_singer)');
+    // The two lines a count cannot carry: what the extra columns are for, and how often the same
+    // habit is right. Both are printed on every run so a dispatch log answers "was it worth it".
+    expect(lines[3]).toContain('projection: 0 answers wider by 0 columns');
+    expect(lines[4]).toContain('base rate: 0 answers scored correct also project a computed column');
   });
 
   it('lists every bucket the schema knows, in one place, so two dispatches stay comparable', () => {

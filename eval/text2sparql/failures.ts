@@ -40,6 +40,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { diagnose } from './ea.js';
+import { aliasesInSelect, roleOfColumn, type ColumnRole } from './projection.js';
 import { kgFilesIn, openKg } from './kg.js';
 import { loadPairs, normaliseGold } from './corpus.js';
 import { DEFAULT_CORPUS, runStatement, type Statement } from './run.js';
@@ -184,6 +185,39 @@ export interface FailureReport {
    * two dispatches can be joined without loading either one's answers.
    */
   readonly assignments: readonly (readonly [number, Bucket])[];
+  /**
+   * What the 41 projection answers are made of, by the role the extra column plays in the query that
+   * showed it.
+   *
+   * The bucket says the answer is the gold's table with a column on one side. This says which side
+   * and what for, because the three roles have different fixes — and, as it turned out, wildly
+   * different populations: the habit behind a `derived` column is behind 271 of the 630 answers the
+   * board counts *correct*, which is why `equalCarryingAlias` sits beside the tallies rather than in
+   * a document. A round that priced the 29 as free would have been pricing a 90%-correct habit.
+   */
+  readonly projection: ProjectionReading;
+}
+
+/** How many answers of one direction are wider, and what each extra column is for. */
+export interface ProjectionCensus {
+  /** Answers with a column the other side does not have. */
+  readonly answers: number;
+  /** Columns those answers carry between them: one answer can be wide by eleven. */
+  readonly extraColumns: number;
+  /** The extra column is a computed expression in the wider query. */
+  readonly derived: number;
+  /** The extra column is a variable the wider query orders or groups by. */
+  readonly key: number;
+  /** The extra column appears in the projection and nowhere else. */
+  readonly bare: number;
+}
+
+/** The projection census, both directions, plus the base rate the decision needs. */
+export interface ProjectionReading {
+  readonly modelMore: ProjectionCensus;
+  readonly goldMore: ProjectionCensus;
+  /** Of the answers scored `equal`, how many project a column they computed: 271 of 630. */
+  readonly equalCarryingAlias: number;
 }
 
 /**
@@ -287,6 +321,21 @@ export async function diagnoseAnswers(settings: DissectionSettings): Promise<Fai
   const counts = new Map<Bucket, number>();
   const examples = new Map<Bucket, FailureExample[]>();
   const assignments: (readonly [number, Bucket])[] = [];
+  const censusOf = (): { answers: number; extraColumns: number; derived: number; key: number; bare: number } =>
+    ({ answers: 0, extraColumns: 0, derived: 0, key: 0, bare: 0 });
+  const modelMore = censusOf();
+  const goldMore = censusOf();
+  const bump = (
+    census: { answers: number; extraColumns: number; derived: number; key: number; bare: number },
+    roles: readonly ColumnRole[],
+  ): void => {
+    census.answers += 1;
+    for (const role of roles) {
+      census.extraColumns += 1;
+      census[role] += 1;
+    }
+  };
+  let equalCarryingAlias = 0;
   const files = kgFilesIn(settings.kgDir);
   let scored = 0;
   let blankGolds = 0;
@@ -331,6 +380,18 @@ export async function diagnoseAnswers(settings: DissectionSettings): Promise<Fai
         if (answer !== undefined) scored += 1;
         const bucket = bucketOf({ statement, gold, ...(answer === undefined ? {} : { answer }) });
         const why = answer !== undefined && !answer.ok ? answer.why : undefined;
+        if (bucket === 'equal' && aliasesInSelect(statement).size > 0) equalCarryingAlias += 1;
+        if (answer !== undefined && answer.ok && gold.ok
+          && (bucket === 'columns-projection:model-more' || bucket === 'columns-projection:gold-more')) {
+          // The same diagnosis `bucketOf` just made, read for the wider side's column names instead
+          // of for the bucket: a bucket is a count and a name is what a rule has to be written for.
+          const verdict = diagnose(gold, answer);
+          if (verdict.kind === 'projection') {
+            const widerQuery = verdict.wider === 'right' ? statement : pair.gold;
+            const census = bucket === 'columns-projection:model-more' ? modelMore : goldMore;
+            bump(census, verdict.columns.map((column) => roleOfColumn(column, widerQuery)));
+          }
+        }
         record(bucket, {
           index: pair.index,
           kg: pair.kg,
@@ -363,6 +424,7 @@ export async function diagnoseAnswers(settings: DissectionSettings): Promise<Fai
     // happened to group its graphs in: `wta_1` sorts differently from `world_1`, and a report whose
     // rows move when a file is added is a report nobody can diff.
     assignments: assignments.sort((left, right) => left[0] - right[0]),
+    projection: { modelMore, goldMore, equalCarryingAlias },
   };
   for (const line of describeDissection(report)) log(line);
   return report;
@@ -380,6 +442,21 @@ export function describeDissection(report: FailureReport): readonly string[] {
     const where = first === undefined ? '' : `  e.g. ${String(first.index)} (${first.kg})`;
     lines.push(`  ${tally.bucket.padEnd(32)} ${String(tally.count).padStart(5)}${where}`);
   }
+  // The projection rows are the two that a count cannot explain on its own: what the extra column is
+  // for decides which side's fix it is, and `equalCarryingAlias` is the base rate the decision needs.
+  const { modelMore, goldMore, equalCarryingAlias } = report.projection;
+  const shape = (census: typeof modelMore): string =>
+    `${String(census.derived)} computed, ${String(census.key)} sorted-by, ${String(census.bare)} plain`;
+  lines.push(
+    `  projection: ${String(modelMore.answers)} answers wider by ${String(modelMore.extraColumns)} `
+    + `columns (${shape(modelMore)}); ${String(goldMore.answers)} wider on the gold's side by `
+    + `${String(goldMore.extraColumns)} (${shape(goldMore)})`,
+  );
+  lines.push(
+    `  base rate: ${String(equalCarryingAlias)} answers scored correct also project a computed column, `
+    + `so the habit behind them is right ${String(equalCarryingAlias)} times and wrong `
+    + `${String(modelMore.answers)}`,
+  );
   return lines;
 }
 

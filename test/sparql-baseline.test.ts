@@ -103,6 +103,14 @@ interface BucketRow {
   readonly unsettled: number;
 }
 
+interface ProjectionCensus {
+  readonly answers: number;
+  readonly extraColumns: number;
+  readonly derived: number;
+  readonly key: number;
+  readonly bare: number;
+}
+
 interface Baseline {
   readonly promptVersion: string;
   readonly asked: number;
@@ -132,7 +140,19 @@ interface Baseline {
         readonly total: number;
         readonly modelMore: number;
         readonly goldMore: number;
-        readonly adoptable: number;
+        readonly shapes: {
+          readonly modelMore: ProjectionCensus;
+          readonly goldMore: ProjectionCensus;
+        };
+        readonly habit: { readonly correctCarryingAlias: number; readonly wrongCarryingAlias: number };
+        readonly rule: {
+          readonly sentence: string;
+          readonly sinceCommit: string;
+          readonly inArm: boolean;
+          readonly stillInBucket: number;
+          readonly evidence: string;
+        };
+        readonly questionSide: { readonly correct: number; readonly reachable: boolean; readonly why: string };
         readonly note: string;
       };
       readonly note: string;
@@ -146,10 +166,10 @@ interface Baseline {
     readonly semanticPercent: number;
     readonly semanticJudgeableCorrect: number;
     readonly semanticJudgeablePercent: number;
-    readonly adoptableCorrect: number;
-    readonly adoptablePercent: number;
-    readonly adoptableJudgeableCorrect: number;
-    readonly adoptableJudgeablePercent: number;
+    readonly questionSideCorrect: number;
+    readonly questionSidePercent: number;
+    readonly questionSideJudgeableCorrect: number;
+    readonly questionSideJudgeablePercent: number;
     readonly note: string;
   };
   readonly calls: number;
@@ -353,28 +373,53 @@ describe('the SPARQL arm baseline', () => {
     // the ceiling, so the 3.25 points between the rows are not all capability.
     expect(c.reachablePercent).toBeGreaterThan(64.18);
 
-    // The projection cases are two opposite fixes, and only the side that serves the question is
-    // adoptable: an answer that projects a count nobody asked for is repaired by dropping it, while a
-    // gold that projects its own ORDER BY key is matched only by adding that key back.
-    expect(c.convention.projection.modelMore + c.convention.projection.goldMore)
-      .toBe(c.convention.projection.total);
-    expect(c.convention.projection.adoptable).toBe(c.convention.projection.modelMore);
+    // The projection cases are two opposite fixes: an answer that projects a column the question
+    // never asked for, and a gold that projects its own ORDER BY key. Round 343 counted what the
+    // extra column is *for* rather than how many there are.
+    const projection = c.convention.projection;
+    expect(projection.modelMore + projection.goldMore).toBe(projection.total);
+
+    // Every answer carries at least one extra column, and every column is one of the three roles:
+    // no column may be counted twice or dropped.
+    for (const side of [projection.shapes.modelMore, projection.shapes.goldMore]) {
+      expect(side.answers).toBeGreaterThan(0);
+      expect(side.extraColumns).toBeGreaterThanOrEqual(side.answers);
+      expect(side.derived + side.key + side.bare).toBe(side.extraColumns);
+    }
+    expect(projection.shapes.modelMore.answers).toBe(projection.modelMore);
+    expect(projection.shapes.goldMore.answers).toBe(projection.goldMore);
+
+    // The sentence a question-side rule would add already ships, and moved none of the 29: the arm
+    // that read 630 was written after the commit that added it. This is the fact that cancelled the
+    // dispatch, so it is asserted rather than described.
+    expect(projection.rule.inArm).toBe(true);
+    expect(projection.rule.stillInBucket).toBe(projection.modelMore);
+    expect(projection.rule.sentence).toContain('no identifier it did not name');
+    expect(projection.questionSide.reachable).toBe(false);
+
+    // And the base rate that makes it unreachable: the habit behind the 29 is behind 258 of the 630
+    // the board counts correct. A rule aimed at the 29 would be betting against the 258.
+    expect(projection.habit.wrongCarryingAlias).toBe(projection.modelMore);
+    expect(projection.habit.correctCarryingAlias).toBeGreaterThan(projection.habit.wrongCarryingAlias * 8);
+    expect(projection.habit.correctCarryingAlias).toBeLessThan(file.correct / 2);
 
     // Three ceilings on one row, each with its own arithmetic, so no reader has to take a percentage
     // on trust: the convention-inclusive one, the content one, and the one a rule may actually take.
     expect(c.semanticCorrect)
       .toBe(file.correct + c.convention.columnOrder + c.convention.projection.total);
     expect(c.semanticPercent).toBeCloseTo((100 * c.semanticCorrect) / c.scored, 2);
-    expect(c.adoptableCorrect).toBe(file.correct + c.convention.projection.adoptable);
-    expect(c.adoptablePercent).toBeCloseTo((100 * c.adoptableCorrect) / c.scored, 2);
-    expect(c.adoptablePercent).toBeGreaterThan(file.accuracyPercent);
-    expect(c.adoptablePercent).toBeLessThan(c.reachablePercent);
+    expect(c.questionSideCorrect).toBe(file.correct + c.convention.projection.modelMore);
+    expect(c.questionSidePercent).toBeCloseTo((100 * c.questionSideCorrect) / c.scored, 2);
+    expect(c.questionSidePercent).toBeGreaterThan(file.accuracyPercent);
+    expect(c.questionSidePercent).toBeLessThan(c.reachablePercent);
     expect(c.semanticJudgeableCorrect)
       .toBe(file.denominators.judgeable.correct + c.convention.columnOrder + c.convention.projection.total);
     expect(c.semanticJudgeablePercent)
       .toBeCloseTo((100 * c.semanticJudgeableCorrect) / file.denominators.judgeable.scored, 2);
-    expect(c.adoptableJudgeableCorrect)
-      .toBe(file.denominators.judgeable.correct + c.convention.projection.adoptable);
+    expect(c.questionSideJudgeableCorrect)
+      .toBe(file.denominators.judgeable.correct + c.convention.projection.modelMore);
+    expect(c.questionSideJudgeablePercent)
+      .toBeCloseTo((100 * c.questionSideJudgeableCorrect) / file.denominators.judgeable.scored, 2);
   });
 
   it('accounts for every answer the previous repair pass executed', () => {
@@ -500,5 +545,36 @@ describe('the answer file the bucket table was read from', () => {
     expect(contract.run).toBeGreaterThan(0);
     expect(contract.artifact).toBe('sparql4-arm');
     expect(contract.artifactBytes).toBeGreaterThan(0);
+  });
+});
+
+describe('the projection census the bucket table carries', () => {
+  interface Table {
+    readonly projection: {
+      readonly modelMore: ProjectionCensus;
+      readonly goldMore: ProjectionCensus;
+      readonly equalCarryingAlias: number;
+    };
+    readonly buckets: { readonly bucket: string; readonly count: number }[];
+  }
+  const table = (): Table =>
+    JSON.parse(readFileSync(new URL('../eval/baseline/spider4sparql-failures.json', import.meta.url), 'utf8')) as Table;
+  const ledger = (): Baseline =>
+    JSON.parse(readFileSync(new URL('../eval/baseline/spider4sparql-arm.json', import.meta.url), 'utf8')) as Baseline;
+
+  it('says the same thing in both files, because one is quoted and the other is read', () => {
+    // The bucket table is what a reader opens to ask "which ones", and the ledger is what a
+    // percentage is quoted from. Two files that disagree about the census would make the sentence
+    // "258 of 630" a claim about neither.
+    expect(table().projection.modelMore).toEqual(ledger().ceiling.convention.projection.shapes.modelMore);
+    expect(table().projection.goldMore).toEqual(ledger().ceiling.convention.projection.shapes.goldMore);
+    expect(table().projection.equalCarryingAlias)
+      .toBe(ledger().ceiling.convention.projection.habit.correctCarryingAlias);
+  });
+
+  it('matches the rows it explains: 29 answers wider by 41 columns, against 12 by 12', () => {
+    const counts = new Map(table().buckets.map((tally) => [tally.bucket, tally.count]));
+    expect(table().projection.modelMore.answers).toBe(counts.get('columns-projection:model-more'));
+    expect(table().projection.goldMore.answers).toBe(counts.get('columns-projection:gold-more'));
   });
 });

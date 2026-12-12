@@ -213,7 +213,8 @@ describe('the projection diagnosis', () => {
     // an answer that is right and wide. This is the second one, and it is the one a rule can fix.
     const gold = result(['name'], ['Alice'], ['Bob']);
     const answer = result(['n', 'count'], ['Alice', 1], ['Bob', 1]);
-    expect(diagnose(gold, answer)).toEqual({ kind: 'projection', left: 1, right: 2, extra: 1 });
+    expect(diagnose(gold, answer))
+      .toEqual({ kind: 'projection', left: 1, right: 2, extra: 1, wider: 'right', columns: ['count'] });
   });
 
   it('names the same shape with the gold wider, which needs the opposite fix', () => {
@@ -221,8 +222,10 @@ describe('the projection diagnosis', () => {
     // answer has to add one the question did not ask for, and that is the annotation's habit.
     const gold = result(['name', 'count'], ['Alice', 1], ['Bob', 2]);
     const answer = result(['n'], ['Alice'], ['Bob']);
-    expect(diagnose(gold, answer)).toEqual({ kind: 'projection', left: 2, right: 1, extra: 1 });
-    expect(diagnose(answer, gold)).toEqual({ kind: 'projection', left: 1, right: 2, extra: 1 });
+    expect(diagnose(gold, answer))
+      .toEqual({ kind: 'projection', left: 2, right: 1, extra: 1, wider: 'left', columns: ['count'] });
+    expect(diagnose(answer, gold))
+      .toEqual({ kind: 'projection', left: 1, right: 2, extra: 1, wider: 'right', columns: ['count'] });
   });
 
   it('pairs columns by value rather than by position', () => {

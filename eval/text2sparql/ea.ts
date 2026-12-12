@@ -123,7 +123,16 @@ export type Disagreement =
    * answered something else" and "the model answered the same thing with a column the question never
    * asked for" — 41 of the 70 answers in `columns-differ`.
    */
-  | { readonly kind: 'projection'; readonly left: number; readonly right: number; readonly extra: number }
+  | {
+    readonly kind: 'projection';
+    readonly left: number;
+    readonly right: number;
+    readonly extra: number;
+    /** Which side carries the columns the other does not, which decides whose fix it is. */
+    readonly wider: 'left' | 'right';
+    /** The wider side's columns that the narrower side has no counterpart for, by name. */
+    readonly columns: readonly string[];
+  }
   | { readonly kind: 'arity'; readonly left: number; readonly right: number }
   | { readonly kind: 'row-count'; readonly left: number; readonly right: number }
   /**
@@ -215,7 +224,14 @@ function columnSignatures(tuples: readonly (readonly string[])[], width: number)
 function projectionMatch(
   left: TabularResult,
   right: TabularResult,
-): { readonly kind: 'projection'; readonly left: number; readonly right: number; readonly extra: number } | undefined {
+): {
+  readonly kind: 'projection';
+  readonly left: number;
+  readonly right: number;
+  readonly extra: number;
+  readonly wider: 'left' | 'right';
+  readonly columns: readonly string[];
+} | undefined {
   const leftWidth = left.columns.length;
   const rightWidth = right.columns.length;
   // `diagnose` calls this only when the widths differ; the row count is the first thing that can
@@ -255,7 +271,17 @@ function projectionMatch(
     return false;
   };
   if (!found(0)) return undefined;
-  return { kind: 'projection', left: leftWidth, right: rightWidth, extra: Math.abs(leftWidth - rightWidth) };
+  // Which side is wider, and by which columns, is the difference between two opposite fixes. The
+  // names come from the wider table, so a caller can ask what the query did with a column it need
+  // not have shown; the count alone answers "how wide" and not "what is the wide column for".
+  return {
+    kind: 'projection',
+    left: leftWidth,
+    right: rightWidth,
+    extra: Math.abs(leftWidth - rightWidth),
+    wider: leftWidth > rightWidth ? 'left' : 'right',
+    columns: wide.columns.filter((_, at) => !chosen.includes(at)),
+  };
 }
 
 /**

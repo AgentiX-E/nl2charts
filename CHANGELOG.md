@@ -6,6 +6,36 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 343) — the rule we were about to buy was already in the prompt
+
+**A dispatch was priced at ¥2–3 and cancelled for ¥0.** Round 342 read the 29 answers that project a
+column the gold does not have as "a rule could drop it", and the next round was going to spend a
+dispatch learning whether it could. It could not, for two reasons that were measurable offline. The
+SPARQL prompt has carried *"Project exactly the variables the question names, in that order, and no
+identifier it did not name"* since `d4a2c41`, and run `48946348339` — the run that read 60.93 — was
+built from a commit that has it as an ancestor, so those 29 answers were written with the sentence in
+front of them and are still in the bucket. `packages/ai/test/graph-llm.test.ts` now pins the sentence's presence, because "the
+rule is already shipped" is the kind of fact a later round can invert by deleting a line.
+
+**The 29 are not identifiers, and the census says what they are.** `diagnose` reports which side is
+wider and by which columns; a new `projection.ts` classifies each extra column by the role it plays in
+the wider query — `derived` (a computed expression), `key` (a variable the query orders or groups by),
+`bare` (in the projection and nowhere else). The 29 answers are wider by **41 columns: 14 computed, 11
+sorted by, 16 plain**; the 12 gold-side answers are wider by **12 columns, 11 of them the gold's own
+`aggregation_*` alias**. Only the 16 plain ones are the shape a sentence can forbid.
+
+**And the habit behind them is right 258 times.** Of the 630 answers the board counts correct, **258
+project a computed column** — the same behaviour. A rule aimed at the 29 would bet 258 right answers
+against 29 wrong ones, so `ceiling.adoptable*` is renamed `questionSide*` (659 = 63.73%) and carries
+`reachable: false` with the arithmetic that says why. Nothing about the score moved: `equal` is still
+630 and `sameResult` still compares arity and position.
+
+**Two items for the next round's plan, counted the same way.** `values-differ` 64 is 58 answers that
+traverse a different set of predicates (a schema-linking choice, not a value), 4 literals and 2 that
+differ with identical predicate and literal sets. `row-count-differs` 84 is 20 missing `DISTINCT`, 15
+missing the gold's global aggregation, 7 missing a `LIMIT`, and 31 where no structural flag differs at
+all — four mechanisms, not one rule.
+
 ### Fixed (round 342) — a bucket table that named its answers by a file name, and the two things those answers were
 
 **The table and its input had come apart, silently.** `eval/baseline/spider4sparql-failures.json` names
