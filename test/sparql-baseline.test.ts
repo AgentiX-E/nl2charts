@@ -79,6 +79,15 @@ interface Baseline {
       readonly paired: Paired;
     };
   };
+  readonly reproduction?: {
+    readonly run: number;
+    readonly correct: number;
+    readonly accuracyPercent: number;
+    readonly read: number;
+    readonly unread: number;
+    readonly paired: Paired;
+    readonly note: string;
+  };
 }
 
 const read = (): Baseline =>
@@ -212,5 +221,27 @@ describe('the SPARQL arm baseline', () => {
     // The ablation's two totals differ by five and the pair says eighteen and twenty-three, which is
     // the only reason the repair's +75 is quoted with a pair rather than as a difference of totals.
     expect(arm.redispatch.correct - arm.correct).toBe(paired.secondOnly - paired.firstOnly);
+  });
+
+  it('records the repeat dispatch, and refuses to call its +11 an improvement', () => {
+    const file = read();
+    const again = file.reproduction;
+    expect(again).toBeDefined();
+    const repeat = again as NonNullable<typeof again>;
+    expect((100 * repeat.correct) / file.scored).toBeCloseTo(repeat.accuracyPercent, 2);
+    expect(repeat.read + repeat.unread).toBe(file.scored);
+    const paired = repeat.paired;
+    expect(paired.bothRight + paired.firstOnly + paired.secondOnly + paired.bothWrong).toBe(paired.scored);
+    expect(paired.discordant).toBe(paired.firstOnly + paired.secondOnly);
+    // One configuration dispatched twice: each reading's total has to come back out of the other's
+    // through the flipped questions alone, or the pair is measuring two different things.
+    expect(paired.bothRight + paired.firstOnly).toBe(file.correct);
+    expect(paired.bothRight + paired.secondOnly).toBe(repeat.correct);
+    expect(repeat.correct - file.correct).toBe(paired.secondOnly - paired.firstOnly);
+    expect(paired.mcnemarExactP).toBeCloseTo(exact(paired.discordant, paired.firstOnly), 6);
+    // The point of the record. 75 of 965 verdicts flipped between two dispatches of the same code, so a
+    // delta smaller than this board's own noise cannot be quoted as an effect of anything.
+    expect(paired.mcnemarExactP).toBeGreaterThan(0.05);
+    expect(paired.discordantPercent).toBeGreaterThan(4.24);
   });
 });

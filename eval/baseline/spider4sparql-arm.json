@@ -85,5 +85,26 @@
     "accuracyPercent": 49.61,
     "readPercent": 53.16,
     "note": "the same dispatch, before the repair pass: the number a caller who does not repair would read"
+  },
+  "reproduction": {
+    "instrument": "the dispatch before it, repeated: same code, same prompt, same corpus, a fresh store",
+    "run": 48923190743,
+    "correct": 550,
+    "accuracyPercent": 53.19,
+    "readPercent": 56.94,
+    "read": 966,
+    "unread": 68,
+    "paired": {
+      "scored": 965,
+      "bothRight": 507,
+      "firstOnly": 32,
+      "secondOnly": 43,
+      "bothWrong": 383,
+      "discordant": 75,
+      "discordantPercent": 7.77,
+      "mcnemarExactP": 0.24804574189252795,
+      "note": "the two dispatches differ by 11 questions and 75 of 965 verdicts flipped: exact McNemar p = 0.248, so the difference is one draw of one arm rather than an improvement. Recorded and not promoted: the reading this file leads with stays the first dispatch, because that is the one the repair is paired against."
+    },
+    "note": "890 of the 965 scored questions were decided the same way by both dispatches (507 right in both, 383 wrong in both); the 75 that flipped are the board's own sampling noise, and they set the smallest delta a later round may call an effect."
   }
 }

@@ -24090,6 +24090,62 @@ testable for the price of one dispatch. It was tested, and it failed to move the
 cannot move this board* below. What did move it was cheaper and is measured in *The repair as
 configured*.
 
+### The other 484, by mechanism — and how loud this board is
+
+Two things the total could not say, both measured on the dispatch that carries the repair.
+
+**First, what the other 484 are.** `eval/text2sparql/failures.ts` replays every answer through the same
+engine and sorts each question into exactly one bucket, using `diagnose` — the function `sameResult` is
+defined as — so the `equal` bucket is the number the board counted:
+
+| bucket | count | share of wrong | what would fix it |
+|---|---:|---:|---|
+| `equal` | 550 | — | nothing; it is the score |
+| `answer-returned-nothing` | 126 | 26.0% | a literal's spelling, a predicate's direction |
+| `values-differ` | 88 | 18.2% | a better plan |
+| `columns-differ` | 78 | 16.1% | the projection rule |
+| `row-count-differs` | 69 | 14.3% | a `DISTINCT` or an aggregate's grain |
+| `answer-would-not-run:bare-hash` | 52 | 10.7% | the escape sentence, again — it is in the prompt |
+| `graph-unreadable` | 62 | — | nothing on our side: `wta_1.ttl` is truncated |
+| `gold-would-not-run` | 6 | — | nothing on our side: the corpus's own query fails |
+| `duplicates-differ` | 2 | 0.4% | `DISTINCT` |
+| `no-query` | 1 | 0.2% | the envelope |
+| **sum** | **1,034** | | a partition: one bucket per question, no question twice |
+
+Two rows are the round's real news, and both are comparisons against the harness-prompt dispatch of
+round 335 rather than against a competitor:
+
+- **`answer-would-not-run:other` went from 206 to 0.** That bucket is every parse failure that is not a
+  bare `#`, and the product's prompt eliminated all of them — because the schema it carries now states
+  each predicate's direction and three real values per column, which is what an answer needs in order
+  not to invent a term.
+- **`answer-returned-nothing` went from 27 to 126.** The repair pass makes answers run; an answer that
+  runs and matches nothing is a different failure, and it is now the largest single bucket a rule can
+  reach. It is also the one the schema is closest to fixing: a filter's literal is a spelling, and the
+  schema already lists the spellings.
+
+**Second, how loud the board is.** The same configuration was dispatched a second time — same code, same
+prompt, same corpus, fresh store — and read **550** instead of 539. The pair says what that means:
+
+| | count |
+|---|---:|
+| both right | 507 |
+| only the first dispatch | 32 |
+| only the second | 43 |
+| both wrong | 383 |
+| **discordant** | **75 of 965 = 7.77%** |
+
+Exact McNemar **p = 0.248**. The +11 is one draw of one arm, not an improvement, and it is recorded in
+the ledger as `reproduction` rather than promoted into the headline: the number this board leads with
+stays the first dispatch, because that is the one the repair is paired against. The practical
+consequence is a threshold — **a delta below about 1.8 points between two dispatches is not an effect**,
+and every later round is read against that, not against the size of the number it wants.
+
+The 7.77% is larger than the 4.24% this repository measured on a different arm and quoted for two
+rounds. That is not a contradiction: the flip rate is a property of the configuration, not of the
+board, and the configuration changed when the prompt did. The old figure was used as a threshold for
+this one comparison, which is exactly the mistake the pair exists to prevent.
+
 ### What the 487 wrong answers were wrong about
 
 The next paragraph in the plan was a validator in SCHEMAFORGE's shape: check a candidate query against

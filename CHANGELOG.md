@@ -6,35 +6,45 @@ cannot be argued with.
 
 ## Unreleased
 
-### Added (round 338) — a dissection, so the next rule is chosen from a table
+### Added (round 338) — the board says what the other 484 were, and how loud it is
 
 `eval/text2sparql/failures.ts` replays every answer through the board's own engine and sorts each
-question into exactly one mechanism, so that "492 of 1,034 are wrong" becomes a disjoint, exhaustive
-list a rule can be aimed at:
+question into exactly one bucket, with `sameResult` defined as `diagnose(...).kind === 'equal'` so the
+`equal` bucket is the score rather than a second opinion about it. On the shipped configuration:
 
-```
-equal · answer-would-not-run:{bare-hash,stopped,other} · answer-returned-nothing
-columns-differ · row-count-differs · duplicates-differ · values-differ
-no-query · gold-would-not-run · graph-not-on-disk
-```
+| bucket | count |
+|---|---:|
+| `equal` | 550 |
+| `answer-returned-nothing` | 126 |
+| `values-differ` | 88 |
+| `columns-differ` | 78 |
+| `row-count-differs` | 69 |
+| `answer-would-not-run:bare-hash` | 52 |
+| `graph-unreadable` | 62 |
+| `gold-would-not-run` | 6 |
+| `duplicates-differ` | 2 |
+| `no-query` | 1 |
 
-The last three are the archive's, not the arm's, and they are separate buckets so a missing graph is
-never reported as a model failure. The equality verdict comes from `diagnose`, and `sameResult` is now
-`diagnose(...).kind === 'equal'` — one definition, so the `equal` bucket is the score and not a second
-opinion about it.
+Two movements against the harness-prompt dispatch explain the round-337 result better than the totals
+did: `answer-would-not-run:other` fell from 206 to 0 (the schema's directions and values removed every
+parse failure that was not a bare `#`), and `answer-returned-nothing` rose from 27 to 126 (the repair
+makes answers run, and an answer that runs and matches nothing is the largest bucket a rule can now
+reach).
 
-The tool calls no model: the table costs engine time on the archive the dispatch already downloaded,
-and the dispatch commits it to `eval/baseline/spider4sparql-failures.json` beside the ledger, because
-an artifact needs a token to read and a table nobody can read is not a measurement.
+The same configuration was dispatched twice. The second read 550 against 539, and the pair says 75 of
+965 verdicts flipped — exact McNemar p = 0.248, so +11 is one draw of one arm. It is recorded in the
+ledger as `reproduction` and deliberately **not** promoted into the headline, and it sets the
+threshold every later round is read against: a delta below about 1.8 points between two dispatches is
+not an effect.
 
-Two defects were found by writing the buckets, both invisible in a total:
+### Fixed (round 338) — three defects the buckets found, two of which would have inflated every future reading
 
-- `duplicates` was placed after the row-count branch and could never be reached — two multisets of the
-  same size with the same support are the same multiset. A `UNION` answer that multiplied every row
-  was reported as `row-count`. It now runs before the count, and reports both sides' row counts.
-- Moving it exposed a comparison bug that would have inflated every future reading: the positional
-  loop stopped at the shorter side, so `['a']` and `['a','a']` compared equal and a missing `DISTINCT`
-  scored correct. `test/text2sparql-ea.test.ts` already pinned that case; it failed immediately.
+- `duplicates` was checked after the row count, which made it unreachable — a multiset fact, not a style
+  choice. A `UNION` answer that multiplied every row was reported as `row-count`.
+- Moving it exposed a worse one: the positional comparison stopped at the shorter side, so `['a']` and
+  `['a','a']` compared equal and a missing `DISTINCT` would have scored correct on every dispatch.
+- A graph that will not load took the whole table down: `wta_1.ttl` is truncated at line 21,668 and its
+  62 questions emptied the other 972. Unreadable graphs now have their own bucket and a log line.
 
 
 ### Changed (round 337) — the board now measures the product's prompt
