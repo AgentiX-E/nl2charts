@@ -9,8 +9,8 @@
  * repository had ever answered a question on that board. Every other field has one; this one had
  * `instrumented, EA = -`.
  *
- * The arm below closes that: one question, one call, one query, written against a description of the
- * graph read from the graph itself. It writes its answers in **the published file's own format**, so
+ * The arm below closes that: one question, one call, one query, written against a schema of the graph
+ * read from the graph itself. It writes its answers in **the published file's own format**, so
  * the reading is not a second scorer. `run.ts --reference <this file>` is the same code path that
  * scored GPT-3.5's answers, and `predictionsOf` validates the file before a query runs.
  *
@@ -42,9 +42,9 @@
  *
  * ## The cost, before it is spent
  *
- * One call per question, `maxTokens: 300`, temperature 0, and every reply stored under a key that
+ * One call per question, `maxTokens: 512`, temperature 0, and every reply stored under a key that
  * hashes the exact request. A second run over the same board reads the store and costs nothing, so
- * the price of improving the description is paid once per change rather than once per experiment.
+ * the price of improving the prompt is paid once per change rather than once per experiment.
  * The bill is printed with the run, priced by `billOf` — an unpriced model prints tokens and says so
  * rather than reporting zero.
  */
@@ -490,9 +490,10 @@ export interface ArchiveReading {
 /**
  * Read every graph on disk once, and keep both what the model is shown and what it is checked against.
  *
- * Two maps rather than two reads: the description is `describeOntology`'s block, and the validation is
- * `checkQuery` against the same ontology, so a graph cannot be described from one parse and validated
- * against another. It also means the archive is parsed once per run, which matters on `world_1`.
+ * Two maps rather than two reads: the schema is `schemaOf`'s translation of the same parse the
+ * validator checks `checkQuery` against, so a graph cannot be described from one reading of the file
+ * and validated against another. It also means the archive is parsed once per run, which matters on
+ * `world_1`.
  */
 export function graphsOf(kgDir: string, log: (line: string) => void): ArchiveReading {
   const schemas = new Map<string, OntologySchema>();

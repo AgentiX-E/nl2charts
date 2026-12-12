@@ -132,11 +132,16 @@ describe('openIsolatedKg', () => {
   });
 
   it('fails a statement that is in flight when the worker is ended, rather than waiting forever', async () => {
-    const engine = await openIsolatedKg(graphOnDisk(TTL));
+    // The statement has to still be running when the worker is ended, and the three-triple fixture
+    // does not guarantee that: on a fast machine it returned its two rows before `close` landed, so
+    // the test asserted a timing rather than a contract — it went red on CI and green locally on the
+    // same commit. The shape below is the corpus's own pathological query at a measured 4.7 s, so
+    // "in flight" is a fact about the statement instead of a hope about the scheduler.
+    const engine = await openIsolatedKg(graphOnDisk(denseGraph(20)));
     // Not awaited: the statement is in flight when `close` ends the worker, which is the way a
     // dead worker is met in practice — a WASM trap, an out-of-memory, a kill. The host has to hear
     // about it, because the alternative is a run that waits for a reply nobody will send.
-    const running = engine.run(`${PREFIX}SELECT ?s WHERE { ?s a :singer }`);
+    const running = engine.run(CORRELATED_NOT_EXISTS);
     await engine.close();
     await expect(running).rejects.toThrow(/exited with code|engine is closed|not running/);
   });
