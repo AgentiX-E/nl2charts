@@ -26,6 +26,7 @@ import {
   providerFrom,
   openerOf,
   beforePath,
+  reportPath,
   replyOf,
   runArm,
   targetOf,
@@ -715,5 +716,39 @@ describe('the seams the hand-off added', () => {
     graphsOf(dir, (line) => lines.push(line));
     expect(lines.join('\n')).toContain('[concert_singer] 2 classes, 2 properties (1 with values)');
     expect(lines.join('\n')).toContain('[singer] 1 classes, 0 properties (0 with values)');
+  });
+});
+
+describe('the report it writes beside the answers', () => {
+  it('names the file beside the answers, not instead of them', () => {
+    expect(reportPath('eval/out/sparql4-arm.json')).toBe('eval/out/sparql4-arm-report.json');
+    expect(reportPath('out/arm')).toBe('out/arm.report.json');
+  });
+
+  it('writes what the run cost, so a round can cite its bill without a job log', async () => {
+    // Round 339 printed its bill and its repair counts and left them in a log that is not reachable
+    // from outside without a token: the round could cite 61.51 and not its cost. This is that gap.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-arm-report-'));
+    const kgDir = join(dir, 'kg');
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    const corpus = join(dir, 'corpus.json');
+    writeFileSync(corpus, JSON.stringify([{ kg_name: 'concert_singer', question: 'Who sings?', query: NAMES }]));
+    const out = join(dir, 'arm.json');
+    const code = await main(
+      ['--kg-dir', kgDir, '--corpus', corpus, '--out', out, '--cache', 'none'],
+      { provider: fakeProvider(() => REPLY), log: () => {}, env: {} },
+    );
+    expect(code).toBe(0);
+    const report = JSON.parse(readFileSync(reportPath(out), 'utf8')) as {
+      rows: unknown[]; asked: number; model: string; promptTokens: number; completionTokens: number;
+    };
+    expect(report.rows).toHaveLength(1);
+    expect(report.asked).toBe(1);
+    expect(report.model).toBe('deepseek-chat');
+    // The three numbers the bill is computed from, present in the file rather than only in a log.
+    expect(report.promptTokens).toBe(100);
+    expect(report.completionTokens).toBe(20);
   });
 });

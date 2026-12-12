@@ -1,9 +1,9 @@
 /**
  * The ledger and the product, joined: the clause the reading was bought with is in the pipeline.
  *
- * `eval/baseline/spider4sparql-arm.json` says the shipped reading is 556 of 1,034 for ¥1.33, and
- * that 136 of the answers it scored were made runnable by adding the grouping clause SPARQL 1.1
- * requires. A reading like that is only a fact about the product if the product applies the same
+ * `eval/baseline/spider4sparql-arm.json` keeps, under `previous`, the reading whose 136 answers were
+ * made runnable by adding the grouping clause SPARQL 1.1 requires — and the round after it, whose 636
+ * were bought with five prompt sentences and no repair of a *correct* answer. A reading like that is only a fact about the product if the product applies the same
  * rewrite to the same statements — and the failure this file exists for is the one this project has
  * already paid for once, in the SQL side: the best combination the experiment found was not the
  * prompt the product sent, and nothing noticed for three rounds.
@@ -16,10 +16,12 @@
  * - the product's statement must contain the clause, and its evidence must name the mechanism;
  * - a Cypher reply must not be touched by it, because Cypher groups by its projection.
  *
- * The arithmetic half is the other direction of the same join: the ledger's buckets have to describe
- * one population, and the gain has to be the column the constraint allows. If a later round replaces
- * the repair with something that can also replace a working answer, `beforeOnly` stops being zero and
- * this file says so before the board does.
+ * The arithmetic half is the other direction of the same join, and it has two shapes now, because the
+ * two readings were bought differently. A *repair* may only replace an answer that did not run, so its
+ * `beforeOnly` is zero by construction and the whole gain is the after-only column — that is asserted
+ * against `previous.repair`. A *prompt change* may replace anything, so its pairing is two-sided: 47
+ * answers that were right became wrong, `beforeOnly` is 47 rather than 0, and the ledger has to say so
+ * instead of borrowing the repair's one-sidedness.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -35,14 +37,26 @@ const LEDGER = JSON.parse(
   instrument: string;
   correct: number;
   scored: number;
-  repair: {
+  paired: {
+    leftCorrect: number;
+    scored: number;
+    bothRight: number;
+    beforeOnly: number;
+    afterOnly: number;
+    bothWrong: number;
+  };
+  rules: { readonly ablation: readonly { bucket: string; held: number; fixed: number; broken: number }[] };
+  previous: {
+    correct: number;
+    repair: {
     executed: number;
     didNotRun: number;
     stopped: number;
     normalised: number;
     repairedByCall: number;
     keptBecauseTheRepairDidNotRun: number;
-    paired: { scored: number; bothRight: number; beforeOnly: number; afterOnly: number; bothWrong: number };
+      paired: { scored: number; bothRight: number; beforeOnly: number; afterOnly: number; bothWrong: number };
+    };
   };
 };
 
@@ -70,7 +84,7 @@ describe('the shipped reading and the shipped pipeline', () => {
     // the shipper does not repair what the pipeline already wrote. The assertion is the pair — a
     // pipeline that adds the clause and a ledger that records nothing left for the repair to
     // normalise — and either half alone would be satisfied by a pipeline that had stopped doing it.
-    expect(LEDGER.repair.normalised).toBe(0);
+    expect(LEDGER.previous.repair.normalised).toBe(0);
     expect(delegated.plan.query).toContain('GROUP BY ?country');
     expect(delegated.grouped).toEqual(['country']);
     expect(delegated.rewrites).toContain('group');
@@ -90,25 +104,39 @@ describe('the shipped reading and the shipped pipeline', () => {
   });
 
   it('counts the pass and the clause as two stages, not as one population', () => {
-    const { normalised, didNotRun, repairedByCall } = LEDGER.repair;
+    const { normalised, didNotRun, repairedByCall } = LEDGER.previous.repair;
     // What the pass itself did is bounded by what was left for it, and the bound is the whole claim:
     // 47 answers cost 100 calls, and the 53 it could not fix were kept as they were rather than
     // dropped. `normalised` is zero here rather than absent, because a reader has to be able to tell
     // "the clause ran and moved nothing" from "the clause was not part of this reading".
     expect(repairedByCall).toBeGreaterThan(0);
     expect(repairedByCall).toBeLessThanOrEqual(didNotRun);
-    expect(repairedByCall + LEDGER.repair.keptBecauseTheRepairDidNotRun).toBe(didNotRun);
+    expect(repairedByCall + LEDGER.previous.repair.keptBecauseTheRepairDidNotRun).toBe(didNotRun);
     expect(normalised).toBe(0);
   });
 
   it('keeps the gain in the one column the constraint allows', () => {
-    const { paired, didNotRun } = LEDGER.repair;
+    const { paired, didNotRun } = LEDGER.previous.repair;
     expect(paired.bothRight + paired.beforeOnly + paired.afterOnly + paired.bothWrong).toBe(paired.scored);
     // An answer that ran is never replaced, so nothing can be right before and wrong after.
     expect(paired.beforeOnly).toBe(0);
-    expect(LEDGER.correct - paired.bothRight).toBe(paired.afterOnly);
+    expect(LEDGER.previous.correct - paired.bothRight).toBe(paired.afterOnly);
     // The answers the pass could have changed are the ones that did not run: a gain larger than that
     // would be claiming answers it never touched.
-    expect(paired.afterOnly).toBeLessThanOrEqual(didNotRun + LEDGER.repair.normalised);
+    expect(paired.afterOnly).toBeLessThanOrEqual(didNotRun + LEDGER.previous.repair.normalised);
+  });
+
+  it('states the prompt change as two-sided, because it can break an answer the repair could not', () => {
+    const paired = LEDGER.paired;
+    expect(paired.bothRight + paired.beforeOnly + paired.afterOnly + paired.bothWrong).toBe(paired.scored);
+    // The difference from the repair's pair, and the reason this test exists: a sentence may replace a
+    // correct answer, so `beforeOnly` is a count of damage rather than a zero held by construction.
+    expect(paired.beforeOnly).toBeGreaterThan(0);
+    expect(paired.leftCorrect + paired.afterOnly - paired.beforeOnly).toBe(LEDGER.correct);
+    // Damage is visible in exactly one bucket, and every other bucket was already wrong.
+    const rows = LEDGER.rules.ablation;
+    expect(rows.filter((row) => row.bucket !== 'equal').every((row) => row.broken === 0)).toBe(true);
+    expect(rows.reduce((total, row) => total + row.broken, 0)).toBe(paired.beforeOnly);
+    expect(rows.reduce((total, row) => total + row.fixed, 0)).toBe(paired.afterOnly);
   });
 });

@@ -1,184 +1,178 @@
 {
  "corpus": "eval/.cache/spider4sparql/dev.json",
- "answers": "eval/out/sparql4-arm.json (dispatch 48923190743, promptVersion sparql-arm@2)",
+ "answers": "eval/out/sparql4-arm.json (dispatch 48931501820, promptVersion sparql-arm@3)",
  "asked": 1034,
- "scored": 971,
+ "scored": 972,
  "blankGolds": 118,
  "buckets": [
   {
    "bucket": "equal",
-   "count": 550,
+   "count": 636,
    "examples": [
     {
      "index": 1,
      "kg": "concert_singer",
      "question": "How many singers do we have?",
-     "statement": "SELECT (COUNT(DISTINCT ?singer) AS ?count) WHERE { ?singer a <http://valuenet/ontop/singer> . }"
+     "statement": "SELECT (COUNT(?singer) AS ?count) WHERE { ?singer a <http://valuenet/ontop/singer> . }"
     },
     {
      "index": 2,
      "kg": "concert_singer",
      "question": "What is the total number of singers?",
-     "statement": "SELECT (COUNT(DISTINCT ?singer) AS ?count) WHERE { ?singer a <http://valuenet/ontop/singer> . }"
+     "statement": "SELECT (COUNT(?singer) AS ?count) WHERE { ?singer a <http://valuenet/ontop/singer> . }"
     },
     {
      "index": 3,
      "kg": "concert_singer",
      "question": "Show name, country, age for all singers ordered by age from the oldest to the youngest.",
-     "statement": "PREFIX singer: <http://valuenet/ontop/singer#>\nSELECT ?name ?country ?age WHERE {\n  ?s a <http://valuenet/ontop/singer> .\n  ?s singer:name ?name .\n  ?s singer:country ?country .\n  ?s singer:age ?age .\n}\nORDER BY DESC(?age)"
+     "statement": "PREFIX c: <http://valuenet/ontop/singer#>\nSELECT ?name ?country ?age WHERE {\n  ?s a <http://valuenet/ontop/singer> .\n  ?s c:name ?name .\n  ?s c:country ?country .\n  ?s c:age ?age .\n}\nORDER BY DESC(?age)"
     }
    ]
   },
   {
-   "bucket": "answer-would-not-run:bare-hash",
-   "count": 52,
+   "bucket": "answer-would-not-run:other",
+   "count": 4,
    "examples": [
     {
-     "index": 67,
-     "kg": "pets_1",
-     "question": "What is the first name of every student who has a dog but does not have a cat?",
-     "statement": "PREFIX ont: <http://valuenet/ontop/> SELECT ?fname WHERE { ?s a ont:student . ?s ont:student#fname ?fname . ?hp a ont:has_pet . ?hp ont:has_pet#ref-stuid ?s . ?hp ont:has_pet#ref-petid ?dog . ?dog a ont:pets . ?dog ont:pets#pettype \"dog\" . …",
-     "why": "SPARQL execution failed: error at 2:399: expected one of \"$\", \"'\", \"'''\", \"(\", \"*\", \"+\", \"-\", \".\", \"/\", \":\", \"<\", \"<<\", \"<<(\", \"?\", \"[\", \"\\\"\", \"\\\"\\\"\\\"\", \"_:\", \"false\", \"true\", \"|\", ['0'..='9'], ['A' ..= 'Z' | 'a' ..= 'z' | '\\u{00C0}'..='\\u{00D6}' | '\\u{00D8}'..='\\u{00F6}'"
+     "index": 99,
+     "kg": "car_1",
+     "question": "What is the model for the car with a weight smaller than the average?",
+     "statement": "PREFIX car_names: <http://valuenet/ontop/car_names#>\nPREFIX cars_data: <http://valuenet/ontop/cars_data#>\nSELECT ?model WHERE {\n  ?car a <http://valuenet/ontop/cars_data> .\n  ?car cars_data#weight ?weight .\n  ?car cars_data#ref-id ?name .\n …",
+     "why": "SPARQL execution failed: error at 6:17: expected one of \".\", \":\", ['-' | '0' ..= '9' | '\\u{00B7}' | '\\u{0300}'..='\\u{036F}' |"
     },
     {
-     "index": 82,
-     "kg": "pets_1",
-     "question": "Find the first name and gender of student who have more than one pet.",
-     "statement": "PREFIX ont: <http://valuenet/ontop/> SELECT ?fname ?sex WHERE { ?s a ont:student . ?s ont:student#fname ?fname . ?s ont:student#sex ?sex . ?h a ont:has_pet . ?h ont:has_pet#ref-stuid ?s . } GROUP BY ?s ?fname ?sex HAVING (COUNT(?h) > 1)",
-     "why": "SPARQL execution failed: error at 2:237: expected one of \"$\", \"'\", \"'''\", \"(\", \"*\", \"+\", \"-\", \".\", \"/\", \":\", \"<\", \"<<\", \"<<(\", \"?\", \"[\", \"\\\"\", \"\\\"\\\"\\\"\", \"_:\", \"false\", \"true\", \"|\", ['0'..='9'], ['A' ..= 'Z' | 'a' ..= 'z' | '\\u{00C0}'..='\\u{00D6}' | '\\u{00D8}'..='\\u{00F6}'"
+     "index": 104,
+     "kg": "car_1",
+     "question": "Which distinct car models are the produced after 1980?",
+     "statement": "PREFIX car_names: <http://valuenet/ontop/car_names#>\nPREFIX cars_data: <http://valuenet/ontop/cars_data#>\nSELECT DISTINCT ?model WHERE { ?c a <http://valuenet/ontop/cars_data> . ?c cars_data#ref-id ?n . ?n car_names#model ?model . ?c cars_d…",
+     "why": "SPARQL execution failed: error at 4:85: expected one of \".\", \":\", ['-' | '0' ..= '9' | '\\u{00B7}' | '\\u{0300}'..='\\u{036F}' |"
     },
     {
-     "index": 83,
-     "kg": "pets_1",
-     "question": "What is the first name and gender of the all the students who have more than one pet?",
-     "statement": "PREFIX ont: <http://valuenet/ontop/> SELECT ?fname ?sex WHERE { ?s a ont:student . ?s ont:student#fname ?fname . ?s ont:student#sex ?sex . ?h a ont:has_pet . ?h ont:has_pet#ref-stuid ?s . ?h ont:has_pet#petid ?petid . } GROUP BY ?s ?fname ?…",
-     "why": "SPARQL execution failed: error at 2:271: expected one of \"$\", \"'\", \"'''\", \"(\", \"*\", \"+\", \"-\", \".\", \"/\", \":\", \"<\", \"<<\", \"<<(\", \"?\", \"[\", \"\\\"\", \"\\\"\\\"\\\"\", \"_:\", \"false\", \"true\", \"|\", ['0'..='9'], ['A' ..= 'Z' | 'a' ..= 'z' | '\\u{00C0}'..='\\u{00D6}' | '\\u{00D8}'..='\\u{00F6}'"
+     "index": 168,
+     "kg": "car_1",
+     "question": "Among the cars with more than lowest horsepower, which ones do not have more than 3 cylinders? List the car makeid and make name.",
+     "statement": "PREFIX car_names: <http://valuenet/ontop/car_names#>\nPREFIX cars_data: <http://valuenet/ontop/cars_data#>\nSELECT ?makeid ?make WHERE {\n  ?c a <http://valuenet/ontop/cars_data> .\n  ?c cars_data#horsepower ?hp .\n  ?c cars_data#cylinders ?cyl …",
+     "why": "SPARQL execution failed: error at 6:15: expected one of \".\", \":\", ['-' | '0' ..= '9' | '\\u{00B7}' | '\\u{0300}'..='\\u{036F}' |"
     }
    ]
   },
   {
    "bucket": "answer-returned-nothing",
-   "count": 126,
+   "count": 74,
    "examples": [
     {
-     "index": 7,
+     "index": 13,
      "kg": "concert_singer",
-     "question": "Show the name and the release year of the song by the youngest singer.",
-     "statement": "PREFIX s: <http://valuenet/ontop/singer#> SELECT ?name ?song_release_year WHERE { ?singer a s:singer . ?singer s:name ?name . ?singer s:song_release_year ?song_release_year . ?singer s:age ?age . { SELECT (MIN(?a) AS ?minage) WHERE { ?x a s…"
+     "question": "List all song names by singers above the average age.",
+     "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/singer#> SELECT ?song_name WHERE { ?singer a s:singer . ?singer s:song_name ?song_name . ?singer s:age ?age . { SELECT (AVG(?a) AS ?avg) WHERE { ?x a s:singer . ?x …"
     },
     {
-     "index": 8,
+     "index": 25,
      "kg": "concert_singer",
-     "question": "What are the names and release years for all the songs of the youngest singer?",
-     "statement": "PREFIX s: <http://valuenet/ontop/singer#> SELECT ?name ?song_release_year WHERE { ?singer a s:singer . ?singer s:age ?age . ?singer s:name ?name . ?singer s:song_release_year ?song_release_year . { SELECT (MIN(?a) AS ?minage) WHERE { ?x a s…"
+     "question": "Show the stadium name and capacity with most number of concerts in year 2014 or after.",
+     "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT ?name ?capacity (COUNT(?concert) AS ?count) WHERE { ?concert a c:concert . ?concert c:ref-stadium_id ?stadium . ?concert c:year ?year . FILTER(?yea…"
     },
     {
-     "index": 9,
+     "index": 26,
      "kg": "concert_singer",
-     "question": "What are all distinct countries where singers above age 20 are from?",
-     "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/singer#> SELECT DISTINCT ?country WHERE { ?singer a s:singer . ?singer s:age ?age . ?singer s:country ?country . FILTER(?age > 20) }"
+     "question": "What is the name and capacity of the stadium with the most concerts after 2013 ?",
+     "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT ?name ?capacity WHERE { ?stadium a <http://valuenet/ontop/stadium> . ?stadium s:name ?name . ?stadium s:capacity ?capacity . ?concert a <http://val…"
     }
    ]
   },
   {
    "bucket": "columns-differ",
-   "count": 78,
+   "count": 70,
    "examples": [
     {
-     "index": 28,
-     "kg": "concert_singer",
-     "question": "What is the year that had the most concerts?",
-     "statement": "PREFIX c: <http://valuenet/ontop/concert#> SELECT ?year WHERE { ?concert a <http://valuenet/ontop/concert> . ?concert c:year ?year . } GROUP BY ?year ORDER BY DESC(COUNT(?concert)) LIMIT 1"
-    },
-    {
-     "index": 63,
+     "index": 67,
      "kg": "pets_1",
-     "question": "What major is every student who does not own a cat as a pet, and also how old are they?",
-     "statement": "PREFIX ont: <http://valuenet/ontop/> SELECT ?stuid ?major ?age WHERE { ?s a ont:student . ?s ont:student\\#stuid ?stuid . ?s ont:student\\#major ?major . ?s ont:student\\#age ?age . FILTER NOT EXISTS { ?h a ont:has_pet . ?h ont:has_pet\\#ref-st…"
+     "question": "What is the first name of every student who has a dog but does not have a cat?",
+     "statement": "PREFIX : <http://valuenet/ontop/> SELECT ?fname WHERE { ?s a :student . ?s :student\\#fname ?fname . ?hp a :has_pet . ?hp :has_pet\\#ref-stuid ?s . ?hp :has_pet\\#ref-petid ?dog . ?dog a :pets . ?dog :pets\\#pettype \"dog\" . FILTER NOT EXISTS { …"
     },
     {
-     "index": 109,
+     "index": 111,
      "kg": "car_1",
-     "question": "What is the name of the country with the most car makers?",
-     "statement": "PREFIX cm: <http://valuenet/ontop/car_makers#> PREFIX c: <http://valuenet/ontop/countries#> SELECT ?countryname WHERE { ?maker a <http://valuenet/ontop/car_makers> . ?maker cm:ref-country ?country . ?country c:countryname ?countryname . } G…"
+     "question": "What is the number of car models that are produced by each maker and what is the id and full name of each maker?",
+     "statement": "SELECT ?maker_id ?fullname (COUNT(?model) AS ?count) WHERE { ?maker a <http://valuenet/ontop/car_makers> . ?maker <http://valuenet/ontop/car_makers#id> ?maker_id . ?maker <http://valuenet/ontop/car_makers#fullname> ?fullname . ?model a <htt…"
+    },
+    {
+     "index": 129,
+     "kg": "car_1",
+     "question": "What is the average weight and year for each year?",
+     "statement": "SELECT ?year (AVG(?weight) AS ?avgWeight) (AVG(?year) AS ?avgYear) WHERE { ?c a <http://valuenet/ontop/cars_data> . ?c <http://valuenet/ontop/cars_data#year> ?year . ?c <http://valuenet/ontop/cars_data#weight> ?weight . } GROUP BY ?year"
     }
    ]
   },
   {
    "bucket": "row-count-differs",
-   "count": 69,
+   "count": 75,
    "examples": [
     {
      "index": 17,
      "kg": "concert_singer",
      "question": "What is the maximum capacity and the average of all stadiums ?",
-     "statement": "SELECT (MAX(?capacity) AS ?maxCapacity) (AVG(?capacity) AS ?avgCapacity) WHERE { ?stadium a <http://valuenet/ontop/stadium> . ?stadium <http://valuenet/ontop/stadium#capacity> ?capacity . }"
+     "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT (MAX(?capacity) AS ?max_capacity) (AVG(?capacity) AS ?avg_capacity) WHERE { ?stadium a <http://valuenet/ontop/stadium> . ?stadium s:capacity ?capac…"
     },
     {
      "index": 18,
      "kg": "concert_singer",
      "question": "What is the average and maximum capacities for all stadiums ?",
-     "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT (AVG(?capacity) AS ?avgCapacity) (MAX(?capacity) AS ?maxCapacity) WHERE { ?stadium a <http://valuenet/ontop/stadium> . ?stadium s:capacity ?capacit…"
+     "statement": "PREFIX c: <http://valuenet/ontop/stadium#>\nSELECT (AVG(?capacity) AS ?avg_capacity) (MAX(?capacity) AS ?max_capacity) WHERE { ?s a <http://valuenet/ontop/stadium> . ?s c:capacity ?capacity . }"
     },
     {
      "index": 32,
      "kg": "concert_singer",
      "question": "Show names for all stadiums except for stadiums having a concert in year 2014.",
-     "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT DISTINCT ?name WHERE { ?stadium a <http://valuenet/ontop/stadium> . ?stadium s:name ?name . FILTER NOT EXISTS { ?concert a <http://valuenet/ontop/c…"
+     "statement": "PREFIX c: <http://valuenet/ontop/concert#>\nPREFIX s: <http://valuenet/ontop/stadium#>\nSELECT ?name WHERE {\n  ?stadium a <http://valuenet/ontop/stadium> .\n  ?stadium s:name ?name .\n  FILTER NOT EXISTS {\n    ?concert a <http://valuenet/ontop/…"
     }
    ]
   },
   {
    "bucket": "duplicates-differ",
-   "count": 2,
+   "count": 6,
    "examples": [
+    {
+     "index": 38,
+     "kg": "concert_singer",
+     "question": "List all singer names in concerts in year 2014.",
+     "statement": "PREFIX c: <http://valuenet/ontop/concert#>\nPREFIX s: <http://valuenet/ontop/singer#>\nPREFIX sic: <http://valuenet/ontop/singer_in_concert#>\nSELECT DISTINCT ?name WHERE {\n  ?concert a <http://valuenet/ontop/concert> .\n  ?concert c:year \"2014…"
+    },
     {
      "index": 536,
      "kg": "student_transcripts_tracking",
      "question": "Who is enrolled in a Bachelor degree program? List the first name, middle name, last name.",
-     "statement": "PREFIX st: <http://valuenet/ontop/students#> PREFIX se: <http://valuenet/ontop/student_enrolment#> PREFIX dp: <http://valuenet/ontop/degree_programs#> SELECT ?first_name ?middle_name ?last_name WHERE { ?enrolment a <http://valuenet/ontop/st…"
+     "statement": "PREFIX st: <http://valuenet/ontop/students#> PREFIX se: <http://valuenet/ontop/student_enrolment#> PREFIX dp: <http://valuenet/ontop/degree_programs#> SELECT ?first_name ?middle_name ?last_name WHERE { ?s a <http://valuenet/ontop/students> …"
     },
     {
      "index": 537,
      "kg": "student_transcripts_tracking",
      "question": "What are the first, middle, and last names for everybody enrolled in a Bachelors program?",
-     "statement": "PREFIX st: <http://valuenet/ontop/students#> PREFIX se: <http://valuenet/ontop/student_enrolment#> PREFIX dp: <http://valuenet/ontop/degree_programs#> SELECT ?first_name ?middle_name ?last_name WHERE { ?student a <http://valuenet/ontop/stud…"
+     "statement": "PREFIX st: <http://valuenet/ontop/students#> PREFIX se: <http://valuenet/ontop/student_enrolment#> PREFIX dp: <http://valuenet/ontop/degree_programs#> SELECT ?first_name ?middle_name ?last_name WHERE { ?s a <http://valuenet/ontop/students> …"
     }
    ]
   },
   {
    "bucket": "values-differ",
-   "count": 88,
+   "count": 101,
    "examples": [
     {
-     "index": 21,
+     "index": 7,
      "kg": "concert_singer",
-     "question": "How many concerts are there in year 2014 or 2015?",
-     "statement": "PREFIX c: <http://valuenet/ontop/concert#> SELECT (COUNT(DISTINCT ?concert) AS ?count) WHERE { ?concert a <http://valuenet/ontop/concert> . ?concert c:year ?year . FILTER(?year IN (2014, 2015)) }"
+     "question": "Show the name and the release year of the song by the youngest singer.",
+     "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/singer#> SELECT ?name ?song_release_year WHERE { ?singer a <http://valuenet/ontop/singer> . ?singer s:name ?name . ?singer s:song_release_year ?song_release_year . …"
+    },
+    {
+     "index": 8,
+     "kg": "concert_singer",
+     "question": "What are the names and release years for all the songs of the youngest singer?",
+     "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/singer#> SELECT ?name ?song_release_year WHERE { ?singer a <http://valuenet/ontop/singer> . ?singer s:age ?age . ?singer s:name ?name . ?singer s:song_release_year …"
     },
     {
      "index": 22,
      "kg": "concert_singer",
      "question": "How many concerts occurred in 2014 or 2015?",
-     "statement": "PREFIX c: <http://valuenet/ontop/concert#> SELECT (COUNT(DISTINCT ?concert) AS ?count) WHERE { ?concert a <http://valuenet/ontop/concert> . ?concert c:year ?year . FILTER(?year IN (2014, 2015)) }"
-    },
-    {
-     "index": 44,
-     "kg": "concert_singer",
-     "question": "Find the number of concerts happened in the stadium with the highest capacity .",
-     "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT (COUNT(?concert) AS ?count) WHERE { ?stadium a s:stadium . ?stadium s:capacity ?capacity . ?concert a c:concert . ?concert c:ref-stadium_id ?stadiu…"
-    }
-   ]
-  },
-  {
-   "bucket": "no-query",
-   "count": 1,
-   "examples": [
-    {
-     "index": 548,
-     "kg": "student_transcripts_tracking",
-     "question": "What's the name of the course with most number of enrollments?",
-     "statement": ""
+     "statement": "PREFIX c: <http://valuenet/ontop/concert#>\nSELECT (COUNT(DISTINCT ?concert) AS ?count) WHERE { ?concert a <http://valuenet/ontop/concert> . ?concert c:year ?year . FILTER(?year IN (2014, 2015)) }"
     }
    ]
   },
@@ -190,20 +184,19 @@
      "index": 765,
      "kg": "world_1",
      "question": "What is average life expectancy in the countries where English is not the official language?",
-     "statement": "PREFIX c: <http://valuenet/ontop/city#> PREFIX co: <http://valuenet/ontop/country#> PREFIX cl: <http://valuenet/ontop/countrylanguage#> SELECT (AVG(?le) AS ?avgLifeExpectancy) WHERE { ?country a <http://valuenet/ontop/country> . ?country co…"
+     "statement": "PREFIX c: <http://valuenet/ontop/country#> PREFIX cl: <http://valuenet/ontop/countrylanguage#> SELECT (AVG(?lifeexpectancy) AS ?avg) WHERE { ?country a <http://valuenet/ontop/country> . ?country c:lifeexpectancy ?lifeexpectancy . ?lang a <h…"
     },
     {
      "index": 766,
      "kg": "world_1",
      "question": "Give the mean life expectancy of countries in which English is not the official language.",
-     "statement": "PREFIX vl: <http://valuenet/ontop/> SELECT (AVG(?le) AS ?meanLifeExpectancy) WHERE { ?c a vl:country . ?c vl:country#lifeexpectancy ?le . FILTER NOT EXISTS { ?cl a vl:countrylanguage . ?cl vl:countrylanguage#ref-countrycode ?c . ?cl vl:coun…",
-     "why": "SPARQL execution failed: error at 2:315: expected one of \"$\", \"'\", \"'''\", \"(\", \"*\", \"+\", \"-\", \".\", \"/\", \":\", \"<\", \"<<\", \"<<(\", \"?\", \"[\", \"\\\"\", \"\\\"\\\"\\\"\", \"_:\", \"false\", \"true\", \"|\", ['0'..='9'], ['A' ..= 'Z' | 'a' ..= 'z' | '\\u{00C0}'..='\\u{00D6}' | '\\u{00D8}'..='\\u{00F6}'"
+     "statement": "PREFIX vl: <http://valuenet/ontop/> SELECT (AVG(?lifeexpectancy) AS ?mean) WHERE { ?country a vl:country . ?country vl:lifeexpectancy ?lifeexpectancy . FILTER NOT EXISTS { ?cl a vl:countrylanguage . ?cl vl:ref-countrycode ?country . ?cl vl:…"
     },
     {
      "index": 767,
      "kg": "world_1",
      "question": "What is the total number of people living in the nations that do not use English?",
-     "statement": "PREFIX c: <http://valuenet/ontop/city#> PREFIX co: <http://valuenet/ontop/country#> PREFIX cl: <http://valuenet/ontop/countrylanguage#> SELECT (SUM(?pop) AS ?total) WHERE { ?country a co:country . ?country co:population ?pop . FILTER NOT EX…"
+     "statement": "PREFIX c: <http://valuenet/ontop/city#> PREFIX co: <http://valuenet/ontop/country#> PREFIX cl: <http://valuenet/ontop/countrylanguage#> SELECT (SUM(?pop) AS ?total) WHERE { ?country a <http://valuenet/ontop/country> . ?country co:population…"
     }
    ]
   },
@@ -259,19 +252,19 @@
   ],
   [
    7,
-   "answer-returned-nothing"
+   "values-differ"
   ],
   [
    8,
-   "answer-returned-nothing"
+   "values-differ"
   ],
   [
    9,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    10,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    11,
@@ -283,11 +276,11 @@
   ],
   [
    13,
-   "equal"
+   "answer-returned-nothing"
   ],
   [
    14,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    15,
@@ -307,7 +300,7 @@
   ],
   [
    19,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    20,
@@ -315,7 +308,7 @@
   ],
   [
    21,
-   "values-differ"
+   "equal"
   ],
   [
    22,
@@ -327,7 +320,7 @@
   ],
   [
    24,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    25,
@@ -343,7 +336,7 @@
   ],
   [
    28,
-   "columns-differ"
+   "equal"
   ],
   [
    29,
@@ -355,7 +348,7 @@
   ],
   [
    31,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    32,
@@ -375,7 +368,7 @@
   ],
   [
    36,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    37,
@@ -383,7 +376,7 @@
   ],
   [
    38,
-   "answer-returned-nothing"
+   "duplicates-differ"
   ],
   [
    39,
@@ -391,7 +384,7 @@
   ],
   [
    40,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    41,
@@ -399,11 +392,11 @@
   ],
   [
    42,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    43,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    44,
@@ -411,7 +404,7 @@
   ],
   [
    45,
-   "values-differ"
+   "equal"
   ],
   [
    46,
@@ -431,7 +424,7 @@
   ],
   [
    50,
-   "values-differ"
+   "equal"
   ],
   [
    51,
@@ -455,11 +448,11 @@
   ],
   [
    56,
-   "equal"
+   "row-count-differs"
   ],
   [
    57,
-   "equal"
+   "row-count-differs"
   ],
   [
    58,
@@ -483,7 +476,7 @@
   ],
   [
    63,
-   "columns-differ"
+   "equal"
   ],
   [
    64,
@@ -499,7 +492,7 @@
   ],
   [
    67,
-   "answer-would-not-run:bare-hash"
+   "columns-differ"
   ],
   [
    68,
@@ -543,7 +536,7 @@
   ],
   [
    78,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    79,
@@ -559,23 +552,23 @@
   ],
   [
    82,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    83,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    84,
-   "answer-would-not-run:bare-hash"
+   "answer-returned-nothing"
   ],
   [
    85,
-   "answer-would-not-run:bare-hash"
+   "answer-returned-nothing"
   ],
   [
    86,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    87,
@@ -611,15 +604,15 @@
   ],
   [
    95,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    96,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    97,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    98,
@@ -627,27 +620,27 @@
   ],
   [
    99,
-   "answer-returned-nothing"
+   "answer-would-not-run:other"
   ],
   [
    100,
-   "values-differ"
+   "answer-returned-nothing"
   ],
   [
    101,
-   "values-differ"
+   "answer-returned-nothing"
   ],
   [
    102,
-   "answer-returned-nothing"
+   "row-count-differs"
   ],
   [
    103,
-   "values-differ"
+   "row-count-differs"
   ],
   [
    104,
-   "answer-returned-nothing"
+   "answer-would-not-run:other"
   ],
   [
    105,
@@ -663,11 +656,11 @@
   ],
   [
    108,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    109,
-   "columns-differ"
+   "equal"
   ],
   [
    110,
@@ -679,11 +672,11 @@
   ],
   [
    112,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    113,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    114,
@@ -711,7 +704,7 @@
   ],
   [
    120,
-   "values-differ"
+   "answer-returned-nothing"
   ],
   [
    121,
@@ -747,19 +740,19 @@
   ],
   [
    129,
-   "values-differ"
+   "columns-differ"
   ],
   [
    130,
-   "equal"
+   "columns-differ"
   ],
   [
    131,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    132,
-   "row-count-differs"
+   "equal"
   ],
   [
    133,
@@ -767,7 +760,7 @@
   ],
   [
    134,
-   "answer-returned-nothing"
+   "columns-differ"
   ],
   [
    135,
@@ -783,7 +776,7 @@
   ],
   [
    138,
-   "values-differ"
+   "equal"
   ],
   [
    139,
@@ -799,11 +792,11 @@
   ],
   [
    142,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    143,
-   "answer-returned-nothing"
+   "values-differ"
   ],
   [
    144,
@@ -823,11 +816,11 @@
   ],
   [
    148,
-   "values-differ"
+   "equal"
   ],
   [
    149,
-   "values-differ"
+   "equal"
   ],
   [
    150,
@@ -855,15 +848,15 @@
   ],
   [
    156,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    157,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    158,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    159,
@@ -899,11 +892,11 @@
   ],
   [
    167,
-   "equal"
+   "columns-differ"
   ],
   [
    168,
-   "answer-returned-nothing"
+   "answer-would-not-run:other"
   ],
   [
    169,
@@ -935,7 +928,7 @@
   ],
   [
    176,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    177,
@@ -979,7 +972,7 @@
   ],
   [
    187,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    188,
@@ -1039,11 +1032,11 @@
   ],
   [
    202,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    203,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    204,
@@ -1083,7 +1076,7 @@
   ],
   [
    213,
-   "equal"
+   "values-differ"
   ],
   [
    214,
@@ -1099,7 +1092,7 @@
   ],
   [
    217,
-   "equal"
+   "values-differ"
   ],
   [
    218,
@@ -1107,7 +1100,7 @@
   ],
   [
    219,
-   "equal"
+   "values-differ"
   ],
   [
    220,
@@ -1123,7 +1116,7 @@
   ],
   [
    223,
-   "columns-differ"
+   "equal"
   ],
   [
    224,
@@ -1131,31 +1124,31 @@
   ],
   [
    225,
-   "columns-differ"
+   "equal"
   ],
   [
    226,
-   "columns-differ"
+   "equal"
   ],
   [
    227,
-   "columns-differ"
+   "equal"
   ],
   [
    228,
-   "columns-differ"
+   "equal"
   ],
   [
    229,
-   "columns-differ"
+   "equal"
   ],
   [
    230,
-   "columns-differ"
+   "row-count-differs"
   ],
   [
    231,
-   "columns-differ"
+   "row-count-differs"
   ],
   [
    232,
@@ -1171,7 +1164,7 @@
   ],
   [
    235,
-   "row-count-differs"
+   "equal"
   ],
   [
    236,
@@ -1199,19 +1192,19 @@
   ],
   [
    242,
-   "row-count-differs"
+   "columns-differ"
   ],
   [
    243,
-   "row-count-differs"
+   "columns-differ"
   ],
   [
    244,
-   "row-count-differs"
+   "columns-differ"
   ],
   [
    245,
-   "row-count-differs"
+   "columns-differ"
   ],
   [
    246,
@@ -1219,7 +1212,7 @@
   ],
   [
    247,
-   "equal"
+   "row-count-differs"
   ],
   [
    248,
@@ -1279,7 +1272,7 @@
   ],
   [
    262,
-   "equal"
+   "columns-differ"
   ],
   [
    263,
@@ -1315,7 +1308,7 @@
   ],
   [
    271,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    272,
@@ -1339,11 +1332,11 @@
   ],
   [
    277,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    278,
-   "columns-differ"
+   "equal"
   ],
   [
    279,
@@ -1367,11 +1360,11 @@
   ],
   [
    284,
-   "columns-differ"
+   "equal"
   ],
   [
    285,
-   "columns-differ"
+   "equal"
   ],
   [
    286,
@@ -1479,7 +1472,7 @@
   ],
   [
    312,
-   "answer-returned-nothing"
+   "columns-differ"
   ],
   [
    313,
@@ -1487,7 +1480,7 @@
   ],
   [
    314,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    315,
@@ -1519,7 +1512,7 @@
   ],
   [
    322,
-   "equal"
+   "answer-returned-nothing"
   ],
   [
    323,
@@ -1551,7 +1544,7 @@
   ],
   [
    330,
-   "equal"
+   "answer-returned-nothing"
   ],
   [
    331,
@@ -1559,7 +1552,7 @@
   ],
   [
    332,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    333,
@@ -1567,7 +1560,7 @@
   ],
   [
    334,
-   "equal"
+   "answer-returned-nothing"
   ],
   [
    335,
@@ -1587,7 +1580,7 @@
   ],
   [
    339,
-   "answer-returned-nothing"
+   "values-differ"
   ],
   [
    340,
@@ -1607,7 +1600,7 @@
   ],
   [
    344,
-   "columns-differ"
+   "answer-returned-nothing"
   ],
   [
    345,
@@ -1711,11 +1704,11 @@
   ],
   [
    370,
-   "row-count-differs"
+   "equal"
   ],
   [
    371,
-   "row-count-differs"
+   "equal"
   ],
   [
    372,
@@ -1727,19 +1720,19 @@
   ],
   [
    374,
-   "columns-differ"
+   "values-differ"
   ],
   [
    375,
-   "columns-differ"
+   "values-differ"
   ],
   [
    376,
-   "columns-differ"
+   "values-differ"
   ],
   [
    377,
-   "columns-differ"
+   "values-differ"
   ],
   [
    378,
@@ -1823,11 +1816,11 @@
   ],
   [
    398,
-   "equal"
+   "columns-differ"
   ],
   [
    399,
-   "equal"
+   "columns-differ"
   ],
   [
    400,
@@ -1875,7 +1868,7 @@
   ],
   [
    411,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    412,
@@ -1883,7 +1876,7 @@
   ],
   [
    413,
-   "equal"
+   "columns-differ"
   ],
   [
    414,
@@ -1935,11 +1928,11 @@
   ],
   [
    426,
-   "values-differ"
+   "equal"
   ],
   [
    427,
-   "equal"
+   "row-count-differs"
   ],
   [
    428,
@@ -2235,7 +2228,7 @@
   ],
   [
    501,
-   "columns-differ"
+   "values-differ"
   ],
   [
    502,
@@ -2243,7 +2236,7 @@
   ],
   [
    503,
-   "equal"
+   "row-count-differs"
   ],
   [
    504,
@@ -2263,11 +2256,11 @@
   ],
   [
    508,
-   "equal"
+   "columns-differ"
   ],
   [
    509,
-   "columns-differ"
+   "equal"
   ],
   [
    510,
@@ -2295,15 +2288,15 @@
   ],
   [
    516,
-   "answer-would-not-run:bare-hash"
+   "values-differ"
   ],
   [
    517,
-   "answer-returned-nothing"
+   "values-differ"
   ],
   [
    518,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    519,
@@ -2335,7 +2328,7 @@
   ],
   [
    526,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    527,
@@ -2351,7 +2344,7 @@
   ],
   [
    530,
-   "columns-differ"
+   "answer-returned-nothing"
   ],
   [
    531,
@@ -2383,23 +2376,23 @@
   ],
   [
    538,
-   "equal"
-  ],
-  [
-   539,
    "answer-returned-nothing"
   ],
   [
+   539,
+   "equal"
+  ],
+  [
    540,
-   "columns-differ"
+   "values-differ"
   ],
   [
    541,
-   "columns-differ"
+   "answer-returned-nothing"
   ],
   [
    542,
-   "columns-differ"
+   "values-differ"
   ],
   [
    543,
@@ -2407,7 +2400,7 @@
   ],
   [
    544,
-   "answer-would-not-run:bare-hash"
+   "answer-returned-nothing"
   ],
   [
    545,
@@ -2423,7 +2416,7 @@
   ],
   [
    548,
-   "no-query"
+   "values-differ"
   ],
   [
    549,
@@ -2439,11 +2432,11 @@
   ],
   [
    552,
-   "values-differ"
+   "answer-returned-nothing"
   ],
   [
    553,
-   "values-differ"
+   "equal"
   ],
   [
    554,
@@ -2467,7 +2460,7 @@
   ],
   [
    559,
-   "equal"
+   "values-differ"
   ],
   [
    560,
@@ -2483,7 +2476,7 @@
   ],
   [
    563,
-   "columns-differ"
+   "values-differ"
   ],
   [
    564,
@@ -2499,7 +2492,7 @@
   ],
   [
    567,
-   "row-count-differs"
+   "columns-differ"
   ],
   [
    568,
@@ -2519,7 +2512,7 @@
   ],
   [
    572,
-   "row-count-differs"
+   "values-differ"
   ],
   [
    573,
@@ -2531,7 +2524,7 @@
   ],
   [
    575,
-   "columns-differ"
+   "values-differ"
   ],
   [
    576,
@@ -2599,7 +2592,7 @@
   ],
   [
    592,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    593,
@@ -2611,7 +2604,7 @@
   ],
   [
    595,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    596,
@@ -2627,11 +2620,11 @@
   ],
   [
    599,
-   "equal"
+   "values-differ"
   ],
   [
    600,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    601,
@@ -2639,11 +2632,11 @@
   ],
   [
    602,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    603,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    604,
@@ -2679,11 +2672,11 @@
   ],
   [
    612,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    613,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    614,
@@ -2691,7 +2684,7 @@
   ],
   [
    615,
-   "columns-differ"
+   "answer-returned-nothing"
   ],
   [
    616,
@@ -2739,7 +2732,7 @@
   ],
   [
    627,
-   "equal"
+   "answer-returned-nothing"
   ],
   [
    628,
@@ -2759,27 +2752,27 @@
   ],
   [
    632,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    633,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    634,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    635,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    636,
-   "answer-returned-nothing"
+   "row-count-differs"
   ],
   [
    637,
-   "answer-returned-nothing"
+   "row-count-differs"
   ],
   [
    638,
@@ -2787,11 +2780,11 @@
   ],
   [
    639,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    640,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    641,
@@ -2803,11 +2796,11 @@
   ],
   [
    643,
-   "row-count-differs"
+   "equal"
   ],
   [
    644,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    645,
@@ -2815,11 +2808,11 @@
   ],
   [
    646,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    647,
-   "answer-returned-nothing"
+   "duplicates-differ"
   ],
   [
    648,
@@ -2843,7 +2836,7 @@
   ],
   [
    653,
-   "columns-differ"
+   "equal"
   ],
   [
    654,
@@ -2855,7 +2848,7 @@
   ],
   [
    656,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    657,
@@ -2863,7 +2856,7 @@
   ],
   [
    658,
-   "values-differ"
+   "equal"
   ],
   [
    659,
@@ -2883,7 +2876,7 @@
   ],
   [
    663,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    664,
@@ -2899,7 +2892,7 @@
   ],
   [
    667,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    668,
@@ -2907,11 +2900,11 @@
   ],
   [
    669,
-   "equal"
+   "answer-returned-nothing"
   ],
   [
    670,
-   "values-differ"
+   "equal"
   ],
   [
    671,
@@ -2919,7 +2912,7 @@
   ],
   [
    672,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    673,
@@ -2943,11 +2936,11 @@
   ],
   [
    678,
-   "equal"
+   "columns-differ"
   ],
   [
    679,
-   "equal"
+   "columns-differ"
   ],
   [
    680,
@@ -2991,7 +2984,7 @@
   ],
   [
    690,
-   "equal"
+   "answer-would-not-run:other"
   ],
   [
    691,
@@ -3015,7 +3008,7 @@
   ],
   [
    696,
-   "answer-would-not-run:bare-hash"
+   "columns-differ"
   ],
   [
    697,
@@ -3027,7 +3020,7 @@
   ],
   [
    699,
-   "values-differ"
+   "columns-differ"
   ],
   [
    700,
@@ -3055,7 +3048,7 @@
   ],
   [
    706,
-   "values-differ"
+   "equal"
   ],
   [
    707,
@@ -3067,7 +3060,7 @@
   ],
   [
    709,
-   "row-count-differs"
+   "equal"
   ],
   [
    710,
@@ -3083,7 +3076,7 @@
   ],
   [
    713,
-   "equal"
+   "columns-differ"
   ],
   [
    714,
@@ -3147,7 +3140,7 @@
   ],
   [
    729,
-   "equal"
+   "answer-returned-nothing"
   ],
   [
    730,
@@ -3155,7 +3148,7 @@
   ],
   [
    731,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    732,
@@ -3175,7 +3168,7 @@
   ],
   [
    736,
-   "equal"
+   "row-count-differs"
   ],
   [
    737,
@@ -3199,11 +3192,11 @@
   ],
   [
    742,
-   "columns-differ"
+   "equal"
   ],
   [
    743,
-   "values-differ"
+   "answer-returned-nothing"
   ],
   [
    744,
@@ -3259,11 +3252,11 @@
   ],
   [
    757,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    758,
-   "columns-differ"
+   "equal"
   ],
   [
    759,
@@ -3275,11 +3268,11 @@
   ],
   [
    761,
-   "columns-differ"
+   "equal"
   ],
   [
    762,
-   "columns-differ"
+   "equal"
   ],
   [
    763,
@@ -3331,19 +3324,19 @@
   ],
   [
    775,
-   "equal"
+   "columns-differ"
   ],
   [
    776,
-   "equal"
+   "columns-differ"
   ],
   [
    777,
-   "row-count-differs"
+   "columns-differ"
   ],
   [
    778,
-   "row-count-differs"
+   "columns-differ"
   ],
   [
    779,
@@ -3351,7 +3344,7 @@
   ],
   [
    780,
-   "row-count-differs"
+   "equal"
   ],
   [
    781,
@@ -3359,7 +3352,7 @@
   ],
   [
    782,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    783,
@@ -3391,7 +3384,7 @@
   ],
   [
    790,
-   "answer-returned-nothing"
+   "values-differ"
   ],
   [
    791,
@@ -3399,7 +3392,7 @@
   ],
   [
    792,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    793,
@@ -3411,11 +3404,11 @@
   ],
   [
    795,
-   "answer-returned-nothing"
+   "values-differ"
   ],
   [
    796,
-   "answer-returned-nothing"
+   "values-differ"
   ],
   [
    797,
@@ -3447,7 +3440,7 @@
   ],
   [
    804,
-   "row-count-differs"
+   "columns-differ"
   ],
   [
    805,
@@ -3495,7 +3488,7 @@
   ],
   [
    816,
-   "answer-would-not-run:bare-hash"
+   "columns-differ"
   ],
   [
    817,
@@ -3551,7 +3544,7 @@
   ],
   [
    830,
-   "equal"
+   "columns-differ"
   ],
   [
    831,
@@ -3587,11 +3580,11 @@
   ],
   [
    839,
-   "equal"
+   "columns-differ"
   ],
   [
    840,
-   "equal"
+   "columns-differ"
   ],
   [
    841,
@@ -3611,11 +3604,11 @@
   ],
   [
    845,
-   "columns-differ"
+   "equal"
   ],
   [
    846,
-   "columns-differ"
+   "equal"
   ],
   [
    847,
@@ -3647,7 +3640,7 @@
   ],
   [
    854,
-   "columns-differ"
+   "equal"
   ],
   [
    855,
@@ -3679,7 +3672,7 @@
   ],
   [
    862,
-   "columns-differ"
+   "equal"
   ],
   [
    863,
@@ -3751,15 +3744,15 @@
   ],
   [
    880,
-   "columns-differ"
+   "equal"
   ],
   [
    881,
-   "equal"
+   "columns-differ"
   ],
   [
    882,
-   "equal"
+   "columns-differ"
   ],
   [
    883,
@@ -3779,11 +3772,11 @@
   ],
   [
    887,
-   "columns-differ"
+   "row-count-differs"
   ],
   [
    888,
-   "columns-differ"
+   "row-count-differs"
   ],
   [
    889,
@@ -3835,11 +3828,11 @@
   ],
   [
    901,
-   "equal"
+   "duplicates-differ"
   ],
   [
    902,
-   "equal"
+   "duplicates-differ"
   ],
   [
    903,
@@ -3859,15 +3852,15 @@
   ],
   [
    907,
-   "answer-would-not-run:bare-hash"
+   "values-differ"
   ],
   [
    908,
-   "columns-differ"
+   "values-differ"
   ],
   [
    909,
-   "equal"
+   "row-count-differs"
   ],
   [
    910,
@@ -3879,7 +3872,7 @@
   ],
   [
    912,
-   "row-count-differs"
+   "equal"
   ],
   [
    913,
@@ -3915,35 +3908,35 @@
   ],
   [
    921,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    922,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    923,
-   "answer-returned-nothing"
+   "row-count-differs"
   ],
   [
    924,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    925,
-   "answer-returned-nothing"
+   "row-count-differs"
   ],
   [
    926,
-   "answer-would-not-run:bare-hash"
+   "row-count-differs"
   ],
   [
    927,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    928,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    929,
@@ -3955,23 +3948,23 @@
   ],
   [
    931,
-   "answer-would-not-run:bare-hash"
+   "values-differ"
   ],
   [
    932,
-   "answer-returned-nothing"
+   "columns-differ"
   ],
   [
    933,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    934,
-   "answer-would-not-run:bare-hash"
+   "answer-returned-nothing"
   ],
   [
    935,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    936,
@@ -3979,31 +3972,31 @@
   ],
   [
    937,
-   "answer-returned-nothing"
+   "values-differ"
   ],
   [
    938,
-   "answer-returned-nothing"
+   "values-differ"
   ],
   [
    939,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    940,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    941,
-   "answer-would-not-run:bare-hash"
+   "values-differ"
   ],
   [
    942,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    943,
-   "answer-would-not-run:bare-hash"
+   "row-count-differs"
   ],
   [
    944,
@@ -4011,11 +4004,11 @@
   ],
   [
    945,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    946,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    947,
@@ -4035,23 +4028,23 @@
   ],
   [
    951,
-   "answer-would-not-run:bare-hash"
+   "values-differ"
   ],
   [
    952,
-   "answer-would-not-run:bare-hash"
+   "values-differ"
   ],
   [
    953,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    954,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    955,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    956,
@@ -4059,7 +4052,7 @@
   ],
   [
    957,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    958,
@@ -4071,27 +4064,27 @@
   ],
   [
    960,
-   "answer-would-not-run:bare-hash"
-  ],
-  [
-   961,
-   "answer-returned-nothing"
-  ],
-  [
-   962,
-   "answer-would-not-run:bare-hash"
-  ],
-  [
-   963,
    "equal"
   ],
   [
+   961,
+   "row-count-differs"
+  ],
+  [
+   962,
+   "row-count-differs"
+  ],
+  [
+   963,
+   "answer-returned-nothing"
+  ],
+  [
    964,
-   "answer-would-not-run:bare-hash"
+   "answer-returned-nothing"
   ],
   [
    965,
-   "columns-differ"
+   "equal"
   ],
   [
    966,
@@ -4099,31 +4092,31 @@
   ],
   [
    967,
-   "answer-would-not-run:bare-hash"
-  ],
-  [
-   968,
-   "answer-would-not-run:bare-hash"
-  ],
-  [
-   969,
-   "answer-would-not-run:bare-hash"
-  ],
-  [
-   970,
-   "answer-would-not-run:bare-hash"
-  ],
-  [
-   971,
-   "answer-would-not-run:bare-hash"
-  ],
-  [
-   972,
    "equal"
   ],
   [
+   968,
+   "equal"
+  ],
+  [
+   969,
+   "equal"
+  ],
+  [
+   970,
+   "equal"
+  ],
+  [
+   971,
+   "answer-returned-nothing"
+  ],
+  [
+   972,
+   "answer-returned-nothing"
+  ],
+  [
    973,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    974,
@@ -4147,27 +4140,27 @@
   ],
   [
    979,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    980,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    981,
-   "values-differ"
+   "equal"
   ],
   [
    982,
-   "values-differ"
+   "equal"
   ],
   [
    983,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    984,
-   "answer-would-not-run:bare-hash"
+   "equal"
   ],
   [
    985,
@@ -4207,7 +4200,7 @@
   ],
   [
    994,
-   "equal"
+   "columns-differ"
   ],
   [
    995,
@@ -4223,7 +4216,7 @@
   ],
   [
    998,
-   "equal"
+   "values-differ"
   ],
   [
    999,
@@ -4231,7 +4224,7 @@
   ],
   [
    1000,
-   "answer-would-not-run:bare-hash"
+   "answer-returned-nothing"
   ],
   [
    1001,
@@ -4267,11 +4260,11 @@
   ],
   [
    1009,
-   "equal"
+   "answer-returned-nothing"
   ],
   [
    1010,
-   "equal"
+   "answer-returned-nothing"
   ],
   [
    1011,
@@ -4323,7 +4316,7 @@
   ],
   [
    1023,
-   "answer-returned-nothing"
+   "equal"
   ],
   [
    1024,
@@ -4331,7 +4324,7 @@
   ],
   [
    1025,
-   "equal"
+   "row-count-differs"
   ],
   [
    1026,
@@ -4347,7 +4340,7 @@
   ],
   [
    1029,
-   "answer-returned-nothing"
+   "row-count-differs"
   ],
   [
    1030,
@@ -4363,16 +4356,16 @@
   ],
   [
    1033,
-   "row-count-differs"
+   "equal"
   ],
   [
    1034,
-   "answer-would-not-run:bare-hash"
+   "row-count-differs"
   ]
  ],
  "reading": {
-  "run": 48923190743,
-  "correct": 550,
-  "note": "The bucket table for the reading this repository shipped before round 339. Every later round joins its verdicts against these assignments, so a delta is reported per mechanism rather than as one number: the table is the left side of the ablation, not a second score."
+  "run": 48931501820,
+  "correct": 636,
+  "note": "The bucket table for the reading this repository ships from round 339. It is the left side of the next ablation; the round-338 table it replaced is kept beside it as `spider4sparql-failures-338.json`, because the round-339 attribution is reproduced from that file and this one."
  }
 }

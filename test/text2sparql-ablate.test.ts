@@ -127,6 +127,9 @@ describe('describeAblation', () => {
     // Ties keep the bucket order, so the panel does not reshuffle when two buckets recover the same.
     expect(order).toEqual(['answer-returned-nothing', 'columns-differ', 'values-differ', 'equal']);
     expect(lines.at(-1)).toContain('broke 1');
+    // A question nobody judged is named as unjudged, not as one that got better.
+    const half = attributeDelta(TABLE, verdicts([[0, 'correct']]));
+    expect(describeAblation(half).join('\n')).toContain('unjudged 1');
   });
 });
 
@@ -241,16 +244,29 @@ describe('the committed bucket table', () => {
     // the archive without this test moving first.
     const counts = Object.fromEntries(dissection.buckets.map((tally) => [tally.bucket, tally.count]));
     expect(counts).toMatchObject({
-      equal: 550,
-      'answer-would-not-run:bare-hash': 52,
-      'answer-returned-nothing': 126,
-      'columns-differ': 78,
-      'row-count-differs': 69,
-      'duplicates-differ': 2,
-      'values-differ': 88,
-      'no-query': 1,
+      equal: 636,
+      'answer-would-not-run:other': 4,
+      'answer-returned-nothing': 74,
+      'columns-differ': 70,
+      'row-count-differs': 75,
+      'duplicates-differ': 6,
+      'values-differ': 101,
       'gold-would-not-run': 6,
       'graph-unreadable': 62,
     });
+  });
+});
+
+describe('the archived table the round-339 attribution is reproduced from', () => {
+  const path = join(import.meta.dirname, '..', 'eval', 'baseline', 'spider4sparql-failures-338.json');
+
+  it('still holds the 550-reading buckets, so an old attribution can be re-run', () => {
+    // The committed table moves forward with each reading, which would make the previous round's
+    // per-bucket numbers irreproducible. The archive is why they are not: `--before` this file and
+    // `--after` the round-339 verdicts is the ablation the ledger records.
+    const table = readDissection(JSON.parse(readFileSync(path, 'utf8'))) as Dissection;
+    const counts = Object.fromEntries(table.buckets.map((tally) => [tally.bucket, tally.count]));
+    expect(counts).toMatchObject({ equal: 550, 'answer-would-not-run:bare-hash': 52, 'answer-returned-nothing': 126 });
+    expect(table.assignments).toHaveLength(table.asked);
   });
 });

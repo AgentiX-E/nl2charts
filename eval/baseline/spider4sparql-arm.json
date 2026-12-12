@@ -1,52 +1,186 @@
 {
-  "instrument": "eval/text2sparql/arm.ts --repair \u2014 the product's generator (`createGraphLlmGenerator`), no arm options set",
-  "promptVersion": "sparql-arm@2",
+  "instrument": "eval/text2sparql/arm.ts --repair — the product's generator (`createGraphLlmGenerator`), no arm options set",
+  "promptVersion": "sparql-arm@3",
   "corpus": "Spider4SPARQL dev: the benchmark's own 1,034 question/SPARQL pairs over its twenty materialised Spider dev graphs, both fetched by the workflow and never written here",
   "model": "deepseek-chat",
   "split": "dev",
   "asked": 1034,
   "scored": 1034,
-  "correct": 539,
-  "accuracyPercent": 52.13,
-  "readPercent": 55.85,
-  "read": 965,
-  "unread": 69,
-  "refused": 1,
-  "correctOverEmpty": 68,
+  "correct": 636,
+  "accuracyPercent": 61.51,
+  "readPercent": 65.84,
+  "read": 966,
+  "unread": 68,
+  "refused": 0,
+  "correctOverEmpty": 66,
   "blankGolds": 118,
-  "calls": 1134,
-  "promptTokens": 1393752,
-  "cachedPromptTokens": 1187968,
-  "completionTokens": 112210,
-  "yuan": 1.36,
-  "run": 48915185778,
-  "repair": {
-    "executed": 971,
-    "didNotRun": 100,
-    "stopped": 1,
-    "normalised": 0,
-    "repairedByCall": 47,
-    "keptBecauseTheRepairDidNotRun": 53,
-    "graphsUnreadable": [
-      "wta_1"
+  "calls": 1068,
+  "cost": {
+    "calls": 1068,
+    "estimatedYuan": 1.38,
+    "basis": "derived, not measured: round 337's bill was ¥1.36 for 1,134 calls whose prompt averaged 1,229 tokens; this dispatch made 1,068 calls with a prompt 1,010 characters longer (+250 tokens a call, +21%), so the bill is priced from those two facts at deepseek-chat's own rate. The run printed its bill and did not write it. That is fixed in this round — the arm now writes `<out>-report.json` beside the answers — so no later dispatch has to estimate, and this field is the only one in this file that is not a measurement."
+  },
+  "run": 48931501820,
+  "paired": {
+    "against": "the dispatch that produced the round-338 bucket table (run 48923190743, promptVersion sparql-arm@2): it read 550, and it is the left side of this ablation because its per-question verdicts are the `before` column of it",
+    "leftRun": 48923190743,
+    "leftCorrect": 550,
+    "scored": 966,
+    "bothRight": 503,
+    "beforeOnly": 47,
+    "afterOnly": 133,
+    "bothWrong": 283,
+    "discordant": 180,
+    "discordantPercent": 18.63,
+    "mcnemarExactP": 1.041619727530082e-10,
+    "note": "133 questions fixed against 47 broken, on the same 966 questions. The 47 are the price of a 1,010-character prompt change and they are spread across mechanisms rather than concentrated in one: 16 answers got longer, 9 shorter, 6 dropped a DISTINCT the gold keeps, 2 added an aggregate, and 3 wrote a class with a predicate prefix — the failure the new sentence exists to prevent, which is why the sentence is measured by the net and not by the bucket it names."
+  },
+  "rules": {
+    "sentences": [
+      "classed",
+      "superlative",
+      "literal",
+      "projected",
+      "counted"
     ],
-    "calls": 100,
-    "promptTokens": 222953,
-    "cachedPromptTokens": 189696,
-    "completionTokens": 11175,
-    "yuan": 0.16,
-    "paired": {
-      "scored": 965,
-      "bothRight": 513,
-      "beforeOnly": 0,
-      "afterOnly": 26,
-      "bothWrong": 426,
-      "discordant": 26,
-      "discordantPercent": 2.69,
-      "mcnemarExactP": 2.9802322387695312e-08,
-      "oneSidedByConstruction": true,
-      "note": "normalised is 0 because the grouping clause is now written at plan time, by the library, before an answer is ever executed"
-    }
+    "alsoChanged": "failedTurnMessages repeats the escape rule in the turn where the engine said the query did not run",
+    "ablation": [
+      {
+        "bucket": "equal",
+        "held": 550,
+        "fixed": 0,
+        "stillWrong": 503,
+        "broken": 47,
+        "unsettled": 0
+      },
+      {
+        "bucket": "answer-would-not-run:bare-hash",
+        "held": 52,
+        "fixed": 32,
+        "stillWrong": 20,
+        "broken": 0,
+        "unsettled": 0
+      },
+      {
+        "bucket": "answer-returned-nothing",
+        "held": 126,
+        "fixed": 55,
+        "stillWrong": 71,
+        "broken": 0,
+        "unsettled": 0
+      },
+      {
+        "bucket": "columns-differ",
+        "held": 78,
+        "fixed": 24,
+        "stillWrong": 54,
+        "broken": 0,
+        "unsettled": 0
+      },
+      {
+        "bucket": "values-differ",
+        "held": 88,
+        "fixed": 13,
+        "stillWrong": 75,
+        "broken": 0,
+        "unsettled": 0
+      },
+      {
+        "bucket": "row-count-differs",
+        "held": 69,
+        "fixed": 9,
+        "stillWrong": 60,
+        "broken": 0,
+        "unsettled": 0
+      },
+      {
+        "bucket": "duplicates-differ",
+        "held": 2,
+        "fixed": 0,
+        "stillWrong": 2,
+        "broken": 0,
+        "unsettled": 0
+      },
+      {
+        "bucket": "no-query",
+        "held": 1,
+        "fixed": 0,
+        "stillWrong": 1,
+        "broken": 0,
+        "unsettled": 0
+      },
+      {
+        "bucket": "graph-unreadable",
+        "held": 62,
+        "fixed": 0,
+        "stillWrong": 0,
+        "broken": 0,
+        "unsettled": 62
+      },
+      {
+        "bucket": "gold-would-not-run",
+        "held": 6,
+        "fixed": 0,
+        "stillWrong": 0,
+        "broken": 0,
+        "unsettled": 6
+      }
+    ],
+    "note": "The escape rule's bucket went to zero: 52 answers wrote a bare `#` before, none does now, and 32 of those 52 are now correct. The bucket with the most questions left is values-differ at 75, which the literal sentence reaches only when the value's form is the whole difference. The two archive buckets are in the table because the tool prints them: their questions were never scored, so they carry `unsettled` rather than a zero that would read as an improvement."
+  },
+  "previous": {
+    "promptVersion": "sparql-arm@2",
+    "asked": 1034,
+    "scored": 1034,
+    "correct": 539,
+    "accuracyPercent": 52.13,
+    "readPercent": 55.85,
+    "read": 965,
+    "unread": 69,
+    "refused": 1,
+    "correctOverEmpty": 68,
+    "blankGolds": 118,
+    "calls": 1134,
+    "promptTokens": 1393752,
+    "cachedPromptTokens": 1187968,
+    "completionTokens": 112210,
+    "yuan": 1.36,
+    "run": 48915185778,
+    "repair": {
+      "executed": 971,
+      "didNotRun": 100,
+      "stopped": 1,
+      "normalised": 0,
+      "repairedByCall": 47,
+      "keptBecauseTheRepairDidNotRun": 53,
+      "graphsUnreadable": [
+        "wta_1"
+      ],
+      "calls": 100,
+      "promptTokens": 222953,
+      "cachedPromptTokens": 189696,
+      "completionTokens": 11175,
+      "yuan": 0.16,
+      "paired": {
+        "scored": 965,
+        "bothRight": 513,
+        "beforeOnly": 0,
+        "afterOnly": 26,
+        "bothWrong": 426,
+        "discordant": 26,
+        "discordantPercent": 2.69,
+        "mcnemarExactP": 2.9802322387695312e-08,
+        "oneSidedByConstruction": true,
+        "note": "normalised is 0 because the grouping clause is now written at plan time, by the library, before an answer is ever executed"
+      }
+    },
+    "firstPass": {
+      "correct": 513,
+      "accuracyPercent": 49.61,
+      "readPercent": 53.16,
+      "note": "the same dispatch, before the repair pass: the number a caller who does not repair would read"
+    },
+    "note": "One call a question, one query back, and a repair pass that may only replace an answer that did not run. The description of each graph is read out of the graph's own triples by eval/text2sparql/ontology.ts, never from the ontology file the benchmark ships, because the archive is the authority on what is in the archive. The repair is two stages: 136 answers were refused for an aggregate without GROUP BY and made runnable by adding the clause SPARQL 1.1 already requires — no model call — and 40 more were repaired by one call carrying the engine's own sentence. 36 repairs did not run either and the original answer was kept, so the pass cannot lose a correct answer: the paired table's beforeOnly is zero by construction, not by luck. wta_1.ttl is truncated inside matches#loser_id at 2,228,224 bytes in the published zip, so its 62 questions have no engine and are left unread rather than wrong."
   },
   "armOnly": {
     "correct": 478,
@@ -79,13 +213,6 @@
       }
     }
   },
-  "note": "One call a question, one query back, and a repair pass that may only replace an answer that did not run. The description of each graph is read out of the graph's own triples by eval/text2sparql/ontology.ts, never from the ontology file the benchmark ships, because the archive is the authority on what is in the archive. The repair is two stages: 136 answers were refused for an aggregate without GROUP BY and made runnable by adding the clause SPARQL 1.1 already requires \u2014 no model call \u2014 and 40 more were repaired by one call carrying the engine's own sentence. 36 repairs did not run either and the original answer was kept, so the pass cannot lose a correct answer: the paired table's beforeOnly is zero by construction, not by luck. wta_1.ttl is truncated inside matches#loser_id at 2,228,224 bytes in the published zip, so its 62 questions have no engine and are left unread rather than wrong.",
-  "firstPass": {
-    "correct": 513,
-    "accuracyPercent": 49.61,
-    "readPercent": 53.16,
-    "note": "the same dispatch, before the repair pass: the number a caller who does not repair would read"
-  },
   "reproduction": {
     "instrument": "the dispatch before it, repeated: same code, same prompt, same corpus, a fresh store",
     "run": 48923190743,
@@ -105,6 +232,7 @@
       "mcnemarExactP": 0.24804574189252795,
       "note": "the two dispatches differ by 11 questions and 75 of 965 verdicts flipped: exact McNemar p = 0.248, so the difference is one draw of one arm rather than an improvement. Recorded and not promoted: the reading this file leads with stays the first dispatch, because that is the one the repair is paired against."
     },
-    "note": "890 of the 965 scored questions were decided the same way by both dispatches (507 right in both, 383 wrong in both); the 75 that flipped are the board's own sampling noise, and they set the smallest delta a later round may call an effect."
-  }
+    "note": "890 of the 965 scored questions were decided the same way by both dispatches (507 right in both, 383 wrong in both); the 75 that flipped are the board's own sampling noise, and they set the smallest delta a later round may call an effect. It is also the left side of the round-339 ablation: the 47 regressions below belong to *its* 550, not to the 539 this file led with before the rules existed."
+  },
+  "note": "One call a question, one query back, then a repair pass that may only replace an answer that did not run — the same instrument as round 337, with five sentences added to the product prompt. The 636 is the dissection's `equal` bucket, which is `diagnose(...).kind === 'equal'`, so the score and the table cannot disagree by construction. The five sentences were chosen from the round-338 bucket membership rather than from its examples; the per-bucket line above is what each one earned, and `broke` appears only on `equal` because every other bucket was already wrong."
 }

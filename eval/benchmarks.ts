@@ -668,13 +668,14 @@ export const BENCHMARKS: readonly Benchmark[] = [
       kind: 'run',
       unit: 'percent',
       note: 'one call a question through the product\'s own generator, no options set, plus a repair '
-        + 'pass that may only replace an answer that did not run: 539 of 1,034 (52.13%) for ¥1.36, of '
-        + 'which the repair costs ¥0.16. The same dispatch before the repair reads 513 (49.61%), and '
-        + 'the pair is 513 both / 0 only before / 26 only after over the 965 questions both readings '
-        + 'scored (exact McNemar p < 0.001). The row this replaced — 556 (53.77%), ¥1.33 — was measured '
-        + 'with a prompt that lived in the harness; read on the product\'s prompt, the first pass is '
-        + '+32 answers and the repair is −49, because the grouping clause now runs before an answer is '
-        + 'executed rather than during the repair',
+        + 'pass that may only replace an answer that did not run: 636 of 1,034 (61.51%), read 966 of '
+        + 'the 1,034 and right on 65.84% of those, with no refusal. The pair against the previous '
+        + 'reading — the same arm before five sentences were added to the prompt — is 503 both / 47 '
+        + 'only before / 133 only after / 283 neither over the 966 questions both readings judged '
+        + '(exact McNemar p = 1.0e-10). Both earlier readings are kept beside it: 550 (53.19%) measured '
+        + 'as a repeat of 539 (52.13%), which is the arm\'s own noise floor at 7.77% of verdicts, and '
+        + '53.77% before that, which was produced by a prompt that lived in the harness rather than in '
+        + 'the product',
     },
     rival: {
       system: 'SCHEMAFORGE',
@@ -694,7 +695,8 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + 'prompt-only system on this task.',
     },
     gap:
-      'This reading is dev and the published rows are test, so 52.13 is a level and not a placing. '
+      'This reading is dev and the published rows are test, so 61.51 is a level and not a placing, and '
+      + 'the 2.67 points to SCHEMAFORGE\'s 64.18 cross a split as well as a method. '
       + 'The measurement is one call a question plus a repair that may only touch an answer that did '
       + 'not run, and both halves of the uncertainty are counted rather than assumed. Two dispatches '
       + 'of one arm under the harness prompt this round retired differ by 4.24% of verdicts (41 '

@@ -15,6 +15,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 interface Paired {
+  readonly against?: string;
+  readonly leftRun?: number;
+  readonly leftCorrect?: number;
   readonly scored: number;
   readonly bothRight: number;
   readonly beforeOnly?: number;
@@ -27,9 +30,28 @@ interface Paired {
   readonly mcnemarExactP: number;
   readonly oneSidedByConstruction?: boolean;
   readonly queriesDifferingVerbatim?: number;
+  readonly note?: string;
 }
 
-interface Baseline {
+interface Repair {
+  readonly executed: number;
+  readonly didNotRun: number;
+  readonly stopped: number;
+  readonly normalised: number;
+  readonly repairedByCall: number;
+  readonly keptBecauseTheRepairDidNotRun: number;
+  readonly graphsUnreadable: readonly string[];
+  readonly calls: number;
+  readonly promptTokens: number;
+  readonly cachedPromptTokens: number;
+  readonly completionTokens: number;
+  readonly yuan: number;
+  readonly paired: Paired;
+}
+
+/** The 337 reading, kept whole because the five sentences are paired against it. */
+interface Previous {
+  readonly promptVersion: string;
   readonly asked: number;
   readonly scored: number;
   readonly correct: number;
@@ -45,21 +67,45 @@ interface Baseline {
   readonly cachedPromptTokens: number;
   readonly completionTokens: number;
   readonly yuan: number;
-  readonly repair: {
-    readonly executed: number;
-    readonly didNotRun: number;
-    readonly stopped: number;
-    readonly normalised: number;
-    readonly repairedByCall: number;
-    readonly keptBecauseTheRepairDidNotRun: number;
-    readonly graphsUnreadable: readonly string[];
-    readonly calls: number;
-    readonly promptTokens: number;
-    readonly cachedPromptTokens: number;
-    readonly completionTokens: number;
-    readonly yuan: number;
-    readonly paired: Paired;
+  readonly run: number;
+  readonly repair: Repair;
+  readonly firstPass: { readonly correct: number; readonly accuracyPercent: number; readonly readPercent: number };
+  readonly note: string;
+}
+
+/** One row of the ablation: what a bucket held before the sentences, and what it became. */
+interface BucketRow {
+  readonly bucket: string;
+  readonly held: number;
+  readonly fixed: number;
+  readonly stillWrong: number;
+  readonly broken: number;
+  readonly unsettled: number;
+}
+
+interface Baseline {
+  readonly promptVersion: string;
+  readonly asked: number;
+  readonly scored: number;
+  readonly correct: number;
+  readonly accuracyPercent: number;
+  readonly readPercent: number;
+  readonly read: number;
+  readonly unread: number;
+  readonly refused: number;
+  readonly correctOverEmpty: number;
+  readonly blankGolds: number;
+  readonly calls: number;
+  readonly cost: { readonly calls: number; readonly estimatedYuan: number; readonly basis: string };
+  readonly run: number;
+  readonly paired: Paired;
+  readonly rules: {
+    readonly sentences: readonly string[];
+    readonly alsoChanged: string;
+    readonly ablation: readonly BucketRow[];
+    readonly note: string;
   };
+  readonly previous: Previous;
   readonly armOnly: {
     readonly correct: number;
     readonly accuracyPercent: number;
@@ -88,12 +134,14 @@ interface Baseline {
     readonly paired: Paired;
     readonly note: string;
   };
+  readonly note: string;
 }
 
-const read = (): Baseline =>
-  JSON.parse(readFileSync('eval/baseline/spider4sparql-arm.json', 'utf8')) as Baseline;
+function read(): Baseline {
+  return JSON.parse(readFileSync(new URL('../eval/baseline/spider4sparql-arm.json', import.meta.url), 'utf8')) as Baseline;
+}
 
-/** The exact McNemar p-value: a two-sided binomial over the discordant pairs. */
+/** The exact two-sided McNemar p-value over `discordant` pairs with `firstOnly` on one side. */
 function exact(discordant: number, firstOnly: number): number {
   const choose = (n: number, k: number): number => {
     let out = 1;
@@ -126,78 +174,134 @@ describe('the SPARQL arm baseline', () => {
     const file = read();
     expect(file.read + file.unread).toBe(file.scored);
     expect(file.scored).toBe(file.asked);
-    // One question got no plan at all — the model answered the product's request with prose — and it
-    // still occupies its place on the board rather than becoming a missing row.
-    expect(file.refused).toBe(1);
+    // The five sentences fixed the one refusal the previous prompt produced: every question now has a
+    // plan, and the row for it is an answer rather than a hole.
+    expect(file.refused).toBe(0);
     expect(file.correct + file.unread).toBeLessThanOrEqual(file.scored);
   });
 
-  it('accounts for every answer the repair pass executed', () => {
+  it('adds the pair against the previous reading up, on the questions both judged', () => {
     const file = read();
-    // The four buckets of a first attempt: it ran, it was stopped by the budget, it was made runnable
-    // by the grouping normalisation, or it did not run. Anything left over would be an answer nobody
-    // accounted for.
-    const ranFirstTime = file.repair.executed - file.repair.stopped - file.repair.normalised - file.repair.didNotRun;
-    expect(ranFirstTime).toBeGreaterThan(0);
-    expect(
-      ranFirstTime + file.repair.stopped + file.repair.normalised + file.repair.didNotRun,
-    ).toBe(file.repair.executed);
-    // Every answer that did not run was either repaired by a call or kept as it was.
-    expect(file.repair.repairedByCall + file.repair.keptBecauseTheRepairDidNotRun).toBe(file.repair.didNotRun);
-    // The one graph with no engine keeps its own questions, and they are the difference between the
-    // board and what the pass could execute.
-    expect(file.repair.graphsUnreadable).toEqual(['wta_1']);
-    // 62 questions belong to the graph with no engine, and one is the refusal: neither was executed,
-    // and both keep their place in the file.
-    expect(file.asked - file.repair.executed).toBe(63);
+    const paired = file.paired;
+    expect(paired.scored).toBe(file.read);
+    expect(paired.bothRight + (paired.beforeOnly ?? 0) + (paired.afterOnly ?? 0) + paired.bothWrong)
+      .toBe(paired.scored);
+    expect(paired.discordant).toBe((paired.beforeOnly ?? 0) + (paired.afterOnly ?? 0));
+    expect(paired.discordantPercent).toBeCloseTo((100 * paired.discordant) / paired.scored, 2);
+    // Each reading's total comes back out of the other through the flipped questions alone.
+    // The left side is the 550-reading dispatch whose verdicts built the bucket table, not the 539
+    // this file led with before: a pair has to name which reading it paired against.
+    expect(paired.leftCorrect).toBe(550);
+    expect(paired.bothRight + (paired.beforeOnly ?? 0)).toBe(paired.leftCorrect);
+    expect(paired.bothRight + (paired.afterOnly ?? 0)).toBe(file.correct);
+    expect(file.correct - (paired.leftCorrect ?? 0)).toBe((paired.afterOnly ?? 0) - (paired.beforeOnly ?? 0));
+    expect(paired.mcnemarExactP).toBeCloseTo(exact(paired.discordant, paired.beforeOnly ?? 0), 20);
+    // 133 against 47 is not a difference of totals that sampling could have produced.
+    expect(paired.mcnemarExactP).toBeLessThan(1e-6);
   });
 
-  it('prices both halves of the run from the tokens they report', () => {
+  it('is the same table as the ablation, so a score and its explanation cannot disagree', () => {
     const file = read();
-    const phaseOnePrompt = file.promptTokens - file.repair.promptTokens;
-    const phaseOneCached = file.cachedPromptTokens - file.repair.cachedPromptTokens;
-    const phaseOneCompletion = file.completionTokens - file.repair.completionTokens;
+    const rows = file.rules.ablation;
+    const sum = (pick: (row: BucketRow) => number): number => rows.reduce((total, row) => total + pick(row), 0);
+    // Every question is in exactly one row and in exactly one state: fixed, broken, still wrong, or
+    // never judged. The fourth state is why the archive buckets are rows rather than an omission.
+    expect(sum((row) => row.held)).toBe(file.asked);
+    expect(sum((row) => row.fixed)).toBe(file.paired.afterOnly ?? 0);
+    expect(sum((row) => row.broken)).toBe(file.paired.beforeOnly ?? 0);
+    expect(sum((row) => row.fixed) + sum((row) => row.broken) + sum((row) => row.stillWrong) + sum((row) => row.unsettled))
+      .toBe(file.asked);
+    expect(sum((row) => row.unsettled)).toBe(file.unread);
+    expect(rows.filter((row) => row.unsettled > 0).map((row) => row.bucket).sort())
+      .toEqual(['gold-would-not-run', 'graph-unreadable']);
+    // `equal` is the only row that can lose a question, and its `stillWrong` is what both dispatches
+    // got right: the two facts are the same number said twice.
+    const equal = rows.find((row) => row.bucket === 'equal');
+    expect(equal?.fixed).toBe(0);
+    expect(equal?.stillWrong).toBe(file.paired.bothRight);
+    expect(equal?.held).toBe(file.reproduction?.correct);
+    expect(rows.filter((row) => row.bucket !== 'equal').every((row) => row.broken === 0)).toBe(true);
+    expect(rows.filter((row) => row.bucket !== 'equal').reduce((total, row) => total + row.stillWrong, 0))
+      .toBe(file.paired.bothWrong);
+    // Five sentences were shipped, and the table says which bucket each one was aimed at.
+    expect(file.rules.sentences).toHaveLength(5);
+  });
+
+  it('keeps the escape rule\u2019s bucket at zero, which is the whole mechanism', () => {
+    const file = read();
+    const bare = file.rules.ablation.find((row) => row.bucket === 'answer-would-not-run:bare-hash');
+    // 52 answers wrote a bare `#` before the rule was repeated in the failure turn. 32 of them are now
+    // correct and the other 20 fail for a different reason, so the bucket is gone rather than smaller.
+    expect(bare?.held).toBe(52);
+    expect(bare?.fixed).toBe(32);
+    expect(bare?.stillWrong).toBe(20);
+  });
+
+  it('records that its cost is the one derived number in the file, and why', () => {
+    const file = read();
+    expect(file.cost.calls).toBe(file.calls);
+    expect(file.cost.basis).toContain('derived, not measured');
+    // The bill is the one figure this dispatch printed and did not write; the next one writes it, so
+    // the field names its own weakness instead of looking like the measured prices beside it.
+    expect(file.cost.estimatedYuan).toBeLessThan(file.previous.yuan * 1.5);
+    expect(file.cost.estimatedYuan).toBeGreaterThan(file.previous.yuan * 0.5);
+  });
+
+  it('keeps the previous reading whole, so the pair has a left side', () => {
+    const file = read();
+    const before = file.previous;
+    expect(before.promptVersion).toBe('sparql-arm@2');
+    expect(before.accuracyPercent).toBeCloseTo((100 * before.correct) / before.scored, 2);
+    expect(before.readPercent).toBeCloseTo((100 * before.correct) / before.read, 2);
+    expect(before.read + before.unread).toBe(before.scored);
+    // One question got no plan at all, and it still occupies its place on the board.
+    expect(before.refused).toBe(1);
+    expect(before.correctOverEmpty).toBeGreaterThan(0);
+    expect(before.correctOverEmpty).toBeLessThan(before.correct);
+  });
+
+  it('accounts for every answer the previous repair pass executed', () => {
+    const file = read();
+    const repair = file.previous.repair;
+    const ranFirstTime = repair.executed - repair.stopped - repair.normalised - repair.didNotRun;
+    expect(ranFirstTime).toBeGreaterThan(0);
+    expect(ranFirstTime + repair.stopped + repair.normalised + repair.didNotRun).toBe(repair.executed);
+    expect(repair.repairedByCall + repair.keptBecauseTheRepairDidNotRun).toBe(repair.didNotRun);
+    expect(repair.graphsUnreadable).toEqual(['wta_1']);
+    expect(file.previous.asked - repair.executed).toBe(63);
+  });
+
+  it('prices the previous run from the tokens it reports', () => {
+    const file = read();
+    const before = file.previous;
+    const repair = before.repair;
+    const phaseOnePrompt = before.promptTokens - repair.promptTokens;
+    const phaseOneCached = before.cachedPromptTokens - repair.cachedPromptTokens;
+    const phaseOneCompletion = before.completionTokens - repair.completionTokens;
     expect(phaseOneCached).toBe(998_272);
     expect(phaseOneCompletion).toBe(101_035);
-    // The total is the sum of the two bills, rounded once: subtracting the two printed figures would
-    // compare a rounded difference against an exact one and fail by the rounding.
     const phaseOne = bill(phaseOnePrompt, phaseOneCached, phaseOneCompletion);
-    const phaseTwo = bill(file.repair.promptTokens, file.repair.cachedPromptTokens, file.repair.completionTokens);
-    expect(phaseOne + phaseTwo).toBeCloseTo(file.yuan, 2);
-    expect(phaseTwo).toBeCloseTo(file.repair.yuan, 2);
-    expect(file.yuan).toBeCloseTo(1.36, 2);
-    expect(file.calls).toBe(file.asked + file.repair.calls);
+    const phaseTwo = bill(repair.promptTokens, repair.cachedPromptTokens, repair.completionTokens);
+    expect(phaseOne + phaseTwo).toBeCloseTo(before.yuan, 2);
+    expect(phaseTwo).toBeCloseTo(repair.yuan, 2);
+    expect(before.yuan).toBeCloseTo(1.36, 2);
+    expect(before.calls).toBe(before.asked + repair.calls);
   });
 
-  it('keeps the blank-gold count inside the correct count and the scored pool', () => {
+  it('adds the previous repair pair up, and the gain is exactly the answers that never ran', () => {
     const file = read();
-    expect(file.correctOverEmpty).toBeGreaterThan(0);
-    expect(file.correctOverEmpty).toBeLessThan(file.correct);
-    expect(file.blankGolds).toBeLessThan(file.scored);
-  });
-
-  it('adds the repair pair up, and the gain is exactly the answers that never ran', () => {
-    const file = read();
-    const paired = file.repair.paired;
+    const paired = file.previous.repair.paired;
     const beforeOnly = paired.beforeOnly ?? 0;
     const afterOnly = paired.afterOnly ?? 0;
     expect(paired.bothRight + beforeOnly + afterOnly + paired.bothWrong).toBe(paired.scored);
     expect(beforeOnly).toBe(0);
     expect(paired.discordant).toBe(beforeOnly + afterOnly);
     expect(paired.discordantPercent).toBeCloseTo((100 * paired.discordant) / paired.scored, 2);
-    // The invariant, stated as arithmetic: an answer can only be replaced if it did not run, so no
-    // correct answer can be lost and the whole gain is the after-only column.
     expect(paired.bothRight + beforeOnly).toBe(513);
-    expect(paired.bothRight + afterOnly).toBe(file.correct);
-    expect(file.correct - 513).toBe(afterOnly);
+    expect(paired.bothRight + afterOnly).toBe(file.previous.correct);
+    expect(file.previous.correct - 513).toBe(afterOnly);
     expect(paired.oneSidedByConstruction).toBe(true);
-  });
-
-  it('recomputes both p-values from their discordant pairs', () => {
-    const file = read();
-    expect(file.repair.paired.mcnemarExactP).toBeCloseTo(exact(file.repair.paired.discordant, 0), 20);
-    const arm = file.armOnly.redispatch.paired;
-    expect(arm.mcnemarExactP).toBeCloseTo(exact(arm.discordant, arm.firstOnly), 3);
+    expect(paired.mcnemarExactP).toBeCloseTo(exact(paired.discordant, 0), 20);
   });
 
   it('records that most textual variation is not a different answer', () => {
@@ -218,26 +322,23 @@ describe('the SPARQL arm baseline', () => {
     expect(paired.bothRight + paired.firstOnly).toBe(arm.correct);
     expect(paired.bothRight + paired.secondOnly).toBe(arm.redispatch.correct);
     expect(paired.bothRight + paired.firstOnly + paired.secondOnly + paired.bothWrong).toBe(paired.scored);
-    // The ablation's two totals differ by five and the pair says eighteen and twenty-three, which is
-    // the only reason the repair's +75 is quoted with a pair rather than as a difference of totals.
     expect(arm.redispatch.correct - arm.correct).toBe(paired.secondOnly - paired.firstOnly);
+    expect(paired.mcnemarExactP).toBeCloseTo(exact(paired.discordant, paired.firstOnly), 3);
   });
 
   it('records the repeat dispatch, and refuses to call its +11 an improvement', () => {
     const file = read();
-    const again = file.reproduction;
-    expect(again).toBeDefined();
-    const repeat = again as NonNullable<typeof again>;
+    const repeat = file.reproduction as NonNullable<Baseline['reproduction']>;
     expect((100 * repeat.correct) / file.scored).toBeCloseTo(repeat.accuracyPercent, 2);
     expect(repeat.read + repeat.unread).toBe(file.scored);
     const paired = repeat.paired;
     expect(paired.bothRight + paired.firstOnly + paired.secondOnly + paired.bothWrong).toBe(paired.scored);
     expect(paired.discordant).toBe(paired.firstOnly + paired.secondOnly);
-    // One configuration dispatched twice: each reading's total has to come back out of the other's
-    // through the flipped questions alone, or the pair is measuring two different things.
-    expect(paired.bothRight + paired.firstOnly).toBe(file.correct);
+    // One configuration dispatched twice: each reading's total comes back out of the other's through
+    // the flipped questions alone, and the left side is the 337 reading, not this one.
+    expect(paired.bothRight + paired.firstOnly).toBe(file.previous.correct);
     expect(paired.bothRight + paired.secondOnly).toBe(repeat.correct);
-    expect(repeat.correct - file.correct).toBe(paired.secondOnly - paired.firstOnly);
+    expect(repeat.correct - file.previous.correct).toBe(paired.secondOnly - paired.firstOnly);
     expect(paired.mcnemarExactP).toBeCloseTo(exact(paired.discordant, paired.firstOnly), 6);
     // The point of the record. 75 of 965 verdicts flipped between two dispatches of the same code, so a
     // delta smaller than this board's own noise cannot be quoted as an effect of anything.

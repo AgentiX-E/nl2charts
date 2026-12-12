@@ -61,7 +61,7 @@ import type { SparqlPair } from './corpus.js';
 import { readOntology, schemaOf, type Ontology } from './ontology.js';
 import { describeValidation, validateAnswers } from './validator.js';
 import { kgFilesIn, openKg, type KgFile } from './kg.js';
-import { repairPass, type GraphRunner } from './repair.js';
+import { repairPass, type GraphRunner, type RepairReport } from './repair.js';
 import { runIfEntry } from '../graph/entry.js';
 
 /**
@@ -571,7 +571,11 @@ export async function main(argv: readonly string[], deps: ArmDeps = {}): Promise
   mkdirSync(dirname(args.out), { recursive: true });
   writeAnswers(args.out, report.rows);
   log(`wrote ${args.out} (${String(report.rows.length)} rows)`);
-  if (!args.repair) return 0;
+  if (!args.repair) {
+    writeReport(reportPath(args.out), report);
+    log(`wrote ${reportPath(args.out)} (what the run cost)`);
+    return 0;
+  }
   // The first pass's answers are kept under their own name before anything is replaced, because the
   // comparison that decides whether the correction worked has to be paired: same corpus, same graphs,
   // same dispatch, one difference. Writing the repaired file over the original and comparing against
@@ -591,11 +595,29 @@ export async function main(argv: readonly string[], deps: ArmDeps = {}): Promise
     log,
   });
   writeAnswers(args.out, outcome.rows);
+  // The report is written beside the answers, not only printed.
+  //
+  // Round 339's dispatch printed its bill and its repair counts and left them in a job log, and the
+  // job log is not reachable from outside without a token this repository's readers do not have — so
+  // the round could cite its accuracy and not its cost, which is the one number a benchmark about
+  // cost control cannot afford to lose. The answers file holds predictions for the published shape;
+  // this one holds what the run cost, and it is a separate file because a reader of the published
+  // shape must not have to ignore a field that is not part of it.
+  writeReport(reportPath(args.out), outcome);
   log(
     `wrote ${args.out} (${String(outcome.rows.length)} rows: ${String(outcome.patched)} normalised, `
     + `${String(outcome.repaired)} repaired by a call)`,
   );
   return 0;
+}
+
+/** Where the run's own report goes: beside the answers, distinguishable from them. */
+export function reportPath(out: string): string {
+  return out.endsWith('.json') ? `${out.slice(0, -'.json'.length)}-report.json` : `${out}.report.json`;
+}
+
+function writeReport(path: string, report: ArmReport | RepairReport): void {
+  writeFileSync(path, `${JSON.stringify(report, null, 2)}\n`);
 }
 
 /** The answer file, in the published shape plus the one field of ours that names the question. */

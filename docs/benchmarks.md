@@ -23984,9 +23984,11 @@ both.
 | SCHEMAFORGE (arXiv:2508.01815) | 64.18 | test | agentic, schema realisation | unpublished |
 | AutoGen | 54.86 | test | agentic | unpublished |
 | ReAct | 50.27 | test | agentic | unpublished |
-| **this repository, the product's own prompt + repair (ships)** | **52.13** | **dev** | deepseek-chat | **¥1.36 / 1,034** |
+| **this repository, the product's own prompt + repair (ships)** | **61.51** | **dev** | deepseek-chat | ≈¥1.38 / 1,034 |
+| this repository, the product's prompt, five sentences earlier (round 338) | 53.19 | dev | deepseek-chat | ¥1.36 / 1,034 |
+| this repository, the same reading as the row the repair was paired against (round 337) | 52.13 | dev | deepseek-chat | ¥1.36 / 1,034 |
 | this repository, the harness prompt + repair (retired in round 337) | 53.77 | dev | deepseek-chat | ¥1.33 / 1,034 |
-| **this repository, same dispatch before the repair** | **49.61** | **dev** | deepseek-chat | ¥1.20 / 1,034 |
+| this repository, same dispatch before the repair | 49.61 | dev | deepseek-chat | ¥1.20 / 1,034 |
 | this repository, the harness prompt, arm alone (2 dispatches) | 46.23 – 46.71 | dev | deepseek-chat | ¥1.21 – ¥1.31 / 1,034 |
 | CoT-Planner | 46.38 | test | agentic | unpublished |
 | ValueNet4SPARQL | 42.36 | test | fine-tuned | training cost |
@@ -23995,10 +23997,57 @@ both.
 
 **The split is not the same, and that is the first thing to say.** The published rows are test; the
 only corpus this repository can carry is `nl_sparql_pairs/dev/dev.json`, because the graphs are a
-166-file archive the workflow fetches. So 52.13 is a dev reading and cannot be ranked against a test
-column, and neither is the 49.61 the same dispatch reads before its repair: both are levels a later
-dispatch has to move, not
-placings.
+166-file archive the workflow fetches. So 61.51 is a dev reading and cannot be ranked against a test
+column: **2.67 points below SCHEMAFORGE is a level and a method difference at once, and only the level
+is arithmetic.** The 49.61 in the table is what the round-337 dispatch read before its repair, kept
+because that pair is what made the repair measurable.
+
+### Five sentences, and the buckets they were aimed at
+
+Round 338 left a table of mechanisms and no rule for any of them. Round 339 wrote five, and the table
+is how each one was chosen and what each one earned:
+
+| bucket | held before | sentence aimed at it | fixed | kept wrong |
+|---|---:|---|---:|---:|
+| `answer-returned-nothing` | 126 | `classed`, `superlative`, `literal` | 55 | 71 |
+| `values-differ` | 88 | `literal` | 13 | 75 |
+| `columns-differ` | 78 | `projected`, `counted` | 24 | 54 |
+| `answer-would-not-run:bare-hash` | 52 | the escape rule, in the failure turn | 32 | 20 |
+| `row-count-differs` | 69 | **none** | 9 | 60 |
+| `duplicates-differ` | 2 | **none** | 0 | 2 |
+| `no-query` | 1 | **none** | 0 | 1 |
+| `equal` | 550 | — | 0 | 503 (and **47 broken**) |
+| **sum** | **966** | | **133** | **786** |
+
+The table is per bucket, not per sentence, because three sentences were aimed at parts of one bucket
+and one sentence at two: the classifier could say which mechanism a bucket's members used, not which
+sentence would reach them. Read it as where the money went and where it did not:
+
+- **The escape rule's bucket is gone.** 52 answers wrote a bare `#`; none does. Thirty-two became
+  correct, and the other twenty now fail for a different reason — which is what a rule that removes a
+  mechanism looks like, as opposed to one that shrinks a bucket.
+- **`answer-returned-nothing` is 74, from 126.** Fifty-five of its questions became correct and 71
+  stayed wrong; the arithmetic only closes because three answers from other buckets fell into it. A
+  bucket can gain members when a prompt changes, which is why its count alone is not a score and why
+  this table carries `held` beside `fixed`.
+- **`values-differ` is now the largest bucket a rule can reach** — 101, from 88, of which 13 fixed.
+  The growth is the same effect in the other direction: a sentence that changes a query can turn one
+  wrong answer into a different wrong answer. A literal's *form* is one cause of it; a different plan is
+  another, and the second is not a sentence.
+
+**What it cost, and the one number this round could not cite.** 550 → 636 on the same 966 judged
+questions: **133 fixed against 47 broken, exact McNemar p = 1.0e-10**, so the net is not a draw of the
+arm's own noise — which this board now knows is 7.77% of verdicts, measured by dispatching one
+configuration twice. The 47 are the price of a 1,010-character prompt change and they are spread out
+rather than concentrated: 16 answers got longer, 9 shorter, 6 dropped a `DISTINCT` the gold keeps, 2
+added an aggregate, and 3 wrote a class with a predicate prefix — the failure the new sentence exists
+to prevent, in three cases where the model invented *another* prefix. That last group is why the
+sentence was priced by the net and not by the bucket it names.
+
+The bill is the one figure this round cannot cite as measured. The dispatch printed it and did not
+write it, and the job log is not reachable without a token this repository's readers do not have; so
+`eval/baseline/spider4sparql-arm.json` carries `cost.estimatedYuan` with its derivation written beside
+it, and the arm now writes `<out>-report.json` so no later round has to estimate.
 
 ### The reading the product earns, and what eight points were
 

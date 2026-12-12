@@ -6,6 +6,42 @@ cannot be argued with.
 
 ## Unreleased
 
+### Changed (round 339) — the SPARQL board moves from 53.19 to 61.51 on five sentences
+
+The reading this repository ships is now **636 of 1,034 (61.51%)**, against the 550 the previous
+dispatch read: **133 questions fixed and 47 broken on the same 966 judged questions, exact McNemar
+p = 1.04e-10**. Every earlier reading is kept beside it in the ledger — 539, the 550 that repeated it
+(7.77% of verdicts flipped, p = 0.248, which is this board's noise floor), the 52.13 that was paired
+against a repair, and the 53.77 that came from a prompt living in `eval/`.
+
+| bucket | held | fixed | kept wrong |
+|---|---:|---:|---:|
+| `answer-would-not-run:bare-hash` | 52 | 32 | 20 |
+| `answer-returned-nothing` | 126 | 55 | 71 |
+| `columns-differ` | 78 | 24 | 54 |
+| `values-differ` | 88 | 13 | 75 |
+| `row-count-differs` | 69 | 9 | 60 |
+
+The escape rule's bucket is **gone**: 52 answers wrote a bare `#` before the rule was repeated in the
+failure turn, none does now, and the twenty that are still wrong fail for a different reason.
+
+The 47 regressions are the price of a 1,010-character prompt change and they are diffuse rather than
+concentrated — 16 longer, 9 shorter, 6 dropped a `DISTINCT` the gold keeps, 2 added an aggregate, 3
+wrote a class with a predicate prefix — which is why the sentences were priced by the net and not by
+the bucket each names.
+
+`eval/baseline/spider4sparql-failures.json` now carries this reading's bucket table, and the round-338
+table is archived beside it because the per-bucket attribution is reproduced from that file.
+
+### Added (round 339) — the arm writes its own bill
+
+`sparql4-arm-report.json` lands beside the answers, holding the call count, the three token counts and
+the price. Round 339's dispatch printed its bill and left it in a job log that is not reachable without
+a token, so the one number this round could not cite is its cost — which is exactly the number a
+benchmark about cost control cannot afford to lose. The ledger records the gap as
+`cost.estimatedYuan` with its derivation written beside it, and the next dispatch will not need to.
+
+
 ### Added (round 339) — per-mechanism attribution, and five sentences that each had a bucket behind them
 
 `eval/text2sparql/ablate.ts` joins a bucket table against a verdict file on the question index and

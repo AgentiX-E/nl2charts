@@ -1621,17 +1621,36 @@ tsx eval/text2sparql/ablate.ts \
   --out    eval/out/sparql4-ablation.json
 ```
 
-It prints one line for the pair and one row per bucket. Three things to read in that output, and
-each is a reason the tool exists:
+It prints one line for the pair and one row per bucket. On the round that added five sentences to the
+product's prompt it printed this:
+
+```
+ablation: 550 -> 636 correct (+86: 133 fixed, 47 broken), exact McNemar p = 1.04e-10
+  answer-returned-nothing          held  126  fixed   55  kept wrong   71
+  answer-would-not-run:bare-hash   held   52  fixed   32  kept wrong   20
+  columns-differ                   held   78  fixed   24  kept wrong   54
+  values-differ                    held   88  fixed   13  kept wrong   75
+  row-count-differs                held   69  fixed    9  kept wrong   60
+  equal                            held  550  fixed    0  kept wrong  503  broke 47
+  graph-unreadable                 held   62  fixed    0  kept wrong    0  unjudged 62
+  gold-would-not-run               held    6  fixed    0  kept wrong    0  unjudged 6
+  duplicates-differ                held    2  fixed    0  kept wrong    2
+  no-query                         held    1  fixed    0  kept wrong    1
+```
+
+Three things to read in that output, and each is a reason the tool exists:
 
 - **`broke` only ever appears on the `equal` row.** Every other bucket was already wrong, so a question
   in it cannot get worse; a rule's cost is visible in exactly one place, and a table that spread it
   across buckets would make a net of zero look like two opposite successes.
 - **The rows are ordered by what each earned**, not by bucket order, because the question is where the
   money went. A rule aimed at the largest bucket can be the smallest row.
-- **`kept wrong` is the honest residue.** A bucket that held 126 questions and fixed some of them did
-  not fail on the rest: the remainder is a population this sentence does not reach, and the next
-  sentence is chosen from that remainder rather than from the total.
+- **`kept wrong` is the honest residue.** A bucket that held 126 questions and fixed 55 did not fail on
+  the rest: the 71 are a population that sentence does not reach, and the next sentence is chosen from
+  those rather than from the total.
+- **`unjudged` is not a zero.** The two archive buckets print `kept wrong 0` beside `unjudged 62` and
+  `unjudged 6`: their questions were never scored — a truncated graph, a gold that will not run — and a
+  report that read that zero as "they got better" would be flattering itself.
 
 A question that neither file judges — an answer that did not parse, a run that stopped early — is
 counted as `unsettled` rather than wrong. That is the same rule as everywhere else in this chapter: a

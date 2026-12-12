@@ -186,10 +186,15 @@ export function describeAblation(report: AblationReport): readonly string[] {
   // did the money go", and a table in `BUCKETS` order makes them sort it themselves.
   const rows = [...report.buckets].sort((left, right) => right.fixed - left.fixed || right.held - left.held);
   for (const row of rows) {
+    // `unjudged` rather than a silent zero: a bucket whose questions were never scored — the graph
+    // would not load, the corpus's own query fails — would otherwise print `kept wrong 0`, which reads
+    // as "all of them got better". The repair pair on this board has 62 such questions and 6 more, and
+    // a report that calls them fixed is a report that flatters itself.
+    const unjudged = row.unsettled > 0 ? `  unjudged ${String(row.unsettled)}` : '';
     const tail = row.broken > 0 ? `  broke ${String(row.broken)}` : '';
     lines.push(
       `  ${row.bucket.padEnd(32)} held ${String(row.held).padStart(4)}  `
-      + `fixed ${String(row.fixed).padStart(4)}  kept wrong ${String(row.stillWrong).padStart(4)}${tail}`,
+      + `fixed ${String(row.fixed).padStart(4)}  kept wrong ${String(row.stillWrong).padStart(4)}${tail}${unjudged}`,
     );
   }
   return lines;
