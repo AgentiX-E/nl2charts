@@ -1,6 +1,11 @@
 {
   "corpus": "eval/.cache/spider4sparql/dev.json",
   "answers": "eval/out/sparql4-arm.json",
+  "answersDigest": {
+    "algorithm": "sha256",
+    "hex": "f24ebdc783316426626f60902bbda8a5acfd2af80791da401c4f5ddcba327112",
+    "bytes": 523758
+  },
   "asked": 1034,
   "scored": 972,
   "blankGolds": 118,
@@ -8,7 +13,11 @@
     "run": 48946348339,
     "correct": 630,
     "columnReordered": 41,
-    "note": "Re-cut from the 340 answers with the `reordered` diagnosis added: the 41 answers whose rows are the gold's rows in another column order move out of `values-differ` (105 -> 64) and keep their own row. Nothing about the score moved — `sameResult` is still positional — so this table explains the same 630 it always did, with one more thing named."
+    "columnProjection": {
+      "modelMore": 29,
+      "goldMore": 12
+    },
+    "note": "Re-cut a second time, with the `projection` diagnosis added: the 41 answers whose table is the gold's table with one side's columns missing move out of `columns-differ` (70 -> 29) and keep their own two rows, named by which side is wider. Nothing about the score moved — `sameResult` is still arity-then-position — so this table explains the same 630 it always did. The `answers` path above is a name the next dispatch overwrites; `answersDigest` is the identity, and `eval/baseline/spider4sparql-answers.json` says which artifact holds it."
   },
   "buckets": [
     {
@@ -28,7 +37,17 @@
     },
     {
       "bucket": "columns-differ",
-      "count": 70,
+      "count": 29,
+      "examples": []
+    },
+    {
+      "bucket": "columns-projection:model-more",
+      "count": 29,
+      "examples": []
+    },
+    {
+      "bucket": "columns-projection:gold-more",
+      "count": 12,
       "examples": []
     },
     {
@@ -329,7 +348,7 @@
     ],
     [
       67,
-      "columns-differ"
+      "columns-projection:gold-more"
     ],
     [
       68,
@@ -505,7 +524,7 @@
     ],
     [
       111,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       112,
@@ -577,11 +596,11 @@
     ],
     [
       129,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       130,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       131,
@@ -597,7 +616,7 @@
     ],
     [
       134,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       135,
@@ -729,7 +748,7 @@
     ],
     [
       167,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       168,
@@ -965,7 +984,7 @@
     ],
     [
       226,
-      "columns-differ"
+      "columns-projection:gold-more"
     ],
     [
       227,
@@ -1109,7 +1128,7 @@
     ],
     [
       262,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       263,
@@ -1177,7 +1196,7 @@
     ],
     [
       279,
-      "columns-differ"
+      "columns-projection:gold-more"
     ],
     [
       280,
@@ -1309,11 +1328,11 @@
     ],
     [
       312,
-      "columns-differ"
+      "columns-projection:gold-more"
     ],
     [
       313,
-      "columns-differ"
+      "columns-projection:gold-more"
     ],
     [
       314,
@@ -1653,11 +1672,11 @@
     ],
     [
       398,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       399,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       400,
@@ -1713,7 +1732,7 @@
     ],
     [
       413,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       414,
@@ -1749,7 +1768,7 @@
     ],
     [
       422,
-      "columns-differ"
+      "columns-projection:gold-more"
     ],
     [
       423,
@@ -2037,7 +2056,7 @@
     ],
     [
       494,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       495,
@@ -2381,7 +2400,7 @@
     ],
     [
       580,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       581,
@@ -2389,7 +2408,7 @@
     ],
     [
       582,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       583,
@@ -2773,11 +2792,11 @@
     ],
     [
       678,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       679,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       680,
@@ -2913,7 +2932,7 @@
     ],
     [
       713,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       714,
@@ -3313,7 +3332,7 @@
     ],
     [
       813,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       814,
@@ -3337,19 +3356,19 @@
     ],
     [
       819,
-      "columns-differ"
+      "columns-projection:gold-more"
     ],
     [
       820,
-      "columns-differ"
+      "columns-projection:gold-more"
     ],
     [
       821,
-      "columns-differ"
+      "columns-projection:gold-more"
     ],
     [
       822,
-      "columns-differ"
+      "columns-projection:gold-more"
     ],
     [
       823,
@@ -3377,11 +3396,11 @@
     ],
     [
       829,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       830,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       831,
@@ -3409,19 +3428,19 @@
     ],
     [
       837,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       838,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       839,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       840,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       841,
@@ -3465,11 +3484,11 @@
     ],
     [
       851,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       852,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       853,
@@ -3533,7 +3552,7 @@
     ],
     [
       868,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       869,
@@ -3585,11 +3604,11 @@
     ],
     [
       881,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       882,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       883,
@@ -3789,7 +3808,7 @@
     ],
     [
       932,
-      "columns-differ"
+      "columns-projection:gold-more"
     ],
     [
       933,
@@ -3805,7 +3824,7 @@
     ],
     [
       936,
-      "columns-differ"
+      "columns-projection:gold-more"
     ],
     [
       937,
@@ -4033,11 +4052,11 @@
     ],
     [
       993,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       994,
-      "columns-differ"
+      "columns-projection:model-more"
     ],
     [
       995,

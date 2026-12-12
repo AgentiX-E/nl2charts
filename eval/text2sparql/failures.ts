@@ -36,13 +36,14 @@
  * questions runs in the time the scorer takes to replay the gold — which is why it can run inside the
  * dispatch that produced the answers, for the price of the archive it already downloaded.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { diagnose } from './ea.js';
 import { kgFilesIn, openKg } from './kg.js';
 import { loadPairs, normaliseGold } from './corpus.js';
 import { DEFAULT_CORPUS, runStatement, type Statement } from './run.js';
-import { attribute, loadPredictions } from './reference.js';
+import { attribute, predictionsOf } from './reference.js';
 import type { SparqlPair } from './corpus.js';
 import { runIfEntry } from '../graph/entry.js';
 
@@ -60,6 +61,15 @@ export const BUCKETS = [
   'answer-would-not-run:stopped',
   'answer-returned-nothing',
   'columns-differ',
+  /**
+   * The answer is the gold's table with one side's columns missing, and the rows agree once the
+   * columns are paired by value. Split by which side is wider, because the two need opposite fixes:
+   * an answer that projects a count the question never asked for is repaired by dropping it, while a
+   * gold that projects its own `ORDER BY` key can only be matched by adding it back — which is
+   * serving the annotation rather than the question.
+   */
+  'columns-projection:model-more',
+  'columns-projection:gold-more',
   'columns-reordered',
   'row-count-differs',
   'duplicates-differ',
@@ -113,6 +123,25 @@ export function reasonFor(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * The identity of an answer file, so a table can name the bytes it was read from.
+ *
+ * A committed table names an answer file by path, and the path is a name that the next dispatch
+ * overwrites — `eval/out/sparql4-arm.json` has held a 46.23% arm and a 60.93% arm within a day. A
+ * replay against the wrong one produces a different table with no error, which is how a bucket table
+ * stops being evidence. The digest is the file's identity and the run id is where to fetch it.
+ */
+export function digestOf(bytes: Buffer | string): AnswersDigest {
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  return { algorithm: 'sha256', hex: hash, bytes: typeof bytes === 'string' ? Buffer.byteLength(bytes) : bytes.length };
+}
+
+export interface AnswersDigest {
+  readonly algorithm: 'sha256';
+  readonly hex: string;
+  readonly bytes: number;
+}
+
 /** The evidence a bucket keeps: enough to look at one question, not enough to bloat a dispatch. */
 export interface FailureExample {
   readonly index: number;
@@ -132,6 +161,11 @@ export interface BucketTally {
 export interface FailureReport {
   readonly corpus: string;
   readonly answers: string;
+  /**
+   * The bytes the table was read from. A replay against a file with the same name and different
+   * bytes is a different measurement, and this is what lets a reader say so without re-deriving it.
+   */
+  readonly answersDigest: AnswersDigest;
   readonly asked: number;
   /** Pairs that had an answer to replay. The rest are `no-query` or `graph-not-on-disk`. */
   readonly scored: number;
@@ -180,6 +214,8 @@ export function bucketOf(one: {
   switch (diagnosis.kind) {
     case 'arity':
       return 'columns-differ';
+    case 'projection':
+      return diagnosis.right > diagnosis.left ? 'columns-projection:model-more' : 'columns-projection:gold-more';
     case 'reordered':
       return 'columns-reordered';
     case 'row-count':
@@ -200,6 +236,14 @@ export interface DissectionSettings {
   readonly samples: number;
   readonly limit?: number;
   readonly log?: (line: string) => void;
+  /**
+   * The digest the caller believes this answer file has.
+   *
+   * Supplied, a mismatch is a refusal rather than a warning: the cost of replaying the wrong file is
+   * a full bucket table that looks plausible and explains a different measurement, and no reader can
+   * see that from the table alone.
+   */
+  readonly expectDigest?: string;
 }
 
 /**
@@ -213,7 +257,16 @@ export async function diagnoseAnswers(settings: DissectionSettings): Promise<Fai
   const log = settings.log ?? ((line: string) => { console.log(line); });
   const all = loadPairs(settings.corpus);
   const pairs = settings.limit === undefined ? all : all.slice(0, settings.limit);
-  const matched = attribute(pairs, loadPredictions(settings.answers));
+  const bytes = readFileSync(settings.answers);
+  const answersDigest = digestOf(bytes);
+  if (settings.expectDigest !== undefined && settings.expectDigest !== answersDigest.hex) {
+    throw new Error(
+      `${settings.answers} is not the answer file this table was made from: `
+      + `expected sha256 ${settings.expectDigest}, read ${answersDigest.hex} (${String(answersDigest.bytes)} bytes) — `
+      + 'fetch the artifact the table names rather than replaying a file that happens to share its name',
+    );
+  }
+  const matched = attribute(pairs, predictionsOf(JSON.parse(bytes.toString('utf8')) as unknown));
   if (matched.pairsWithoutPrediction > 0 || matched.predictionsWithoutPair > 0) {
     log(
       `attribution: ${String(matched.pairsWithoutPrediction)} pairs have no answer, `
@@ -301,6 +354,7 @@ export async function diagnoseAnswers(settings: DissectionSettings): Promise<Fai
   const report: FailureReport = {
     corpus: settings.corpus,
     answers: settings.answers,
+    answersDigest,
     asked: pairs.length,
     scored,
     blankGolds,
@@ -337,11 +391,13 @@ export interface DissectionArgs {
   readonly samples: number;
   readonly statementMs?: number;
   readonly limit?: number;
+  /** The digest of the answer file this table is expected to be made from, when the caller knows it. */
+  readonly expectDigest?: string;
 }
 
 /** Everything this tool reads. A flag that is not here is a typo, and a typo is a paid-for wrong number. */
 const KNOWN_FLAGS: ReadonlySet<string> = new Set([
-  'kg-dir', 'corpus', 'answers', 'out', 'samples', 'statement-budget', 'limit',
+  'kg-dir', 'corpus', 'answers', 'out', 'samples', 'statement-budget', 'limit', 'expect-digest',
 ]);
 
 export function parseDissectionArgs(argv: readonly string[]): DissectionArgs {
@@ -372,6 +428,10 @@ export function parseDissectionArgs(argv: readonly string[]): DissectionArgs {
     throw new Error(`--statement-budget must be a number of seconds, not ${budget}`);
   }
   const out = values.get('out');
+  const expectDigest = values.get('expect-digest');
+  if (expectDigest !== undefined && !/^[0-9a-f]{64}$/u.test(expectDigest)) {
+    throw new Error(`--expect-digest must be a sha256 in lower-case hex, not ${expectDigest}`);
+  }
   return {
     kgDir,
     corpus: values.get('corpus') ?? DEFAULT_CORPUS,
@@ -380,6 +440,7 @@ export function parseDissectionArgs(argv: readonly string[]): DissectionArgs {
     samples,
     ...(limit === undefined ? {} : { limit: Number(limit) }),
     ...(seconds === undefined ? {} : { statementMs: Math.round(seconds * 1000) }),
+    ...(expectDigest === undefined ? {} : { expectDigest }),
   };
 }
 
@@ -398,6 +459,7 @@ export async function main(argv: readonly string[], deps: DissectionDeps = {}): 
     samples: args.samples,
     ...(args.statementMs === undefined ? {} : { statementMs: args.statementMs }),
     ...(args.limit === undefined ? {} : { limit: args.limit }),
+    ...(args.expectDigest === undefined ? {} : { expectDigest: args.expectDigest }),
     log,
   });
   if (args.out !== undefined) {

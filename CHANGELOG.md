@@ -6,6 +6,40 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 342) — a bucket table that named its answers by a file name, and the two things those answers were
+
+**The table and its input had come apart, silently.** `eval/baseline/spider4sparql-failures.json` names
+the answers it explains as `eval/out/sparql4-arm.json`, and that path had held a **46.23% arm** the day
+before it held the **60.93% arm** the table is about. Replaying whatever sits there produced a
+different bucket table — 478 equal instead of 630 — with no error, because a file name is not an
+identity. Each table now carries `answersDigest` (sha256 and byte count) computed from the bytes it
+read, `--expect-digest` refuses a replay against a file that is not the one, and
+`eval/baseline/spider4sparql-answers.json` holds the contract: run `48946348339`, artifact
+`sparql4-arm`, digest `f24ebdc7…`. Downloading that artifact and replaying it reproduces all twelve
+buckets exactly, which is what made the rest of this round possible.
+
+**`columns-differ` was two mechanisms.** 70 answers differed in width; 41 of them are the gold's table
+with one side's columns missing. `diagnose` gains a `projection` verdict that decides this by pairing
+columns on the multiset of values each holds and then comparing the joined rows — not by counting
+columns, which cannot tell "one column too many" from "about other rows". The bucket splits into
+`columns-projection:model-more` (29: the answer projects a count or join id the question never asked
+for) and `columns-projection:gold-more` (12: the gold projects its own `ORDER BY` key). Nothing is
+forgiven: `sameResult` still compares arity and position, and `equal` is still 630.
+
+**Three ceilings instead of one.** `reachable` stays 630 + 41 column-order = 671 (64.89%).
+`semantic` is 630 + 41 + 41 = **712 (68.86%)**: every answer that answered its question and lost to a
+convention. `adoptable` is 630 + 29 = **659 (63.73%)**: the projection cases whose fix is on the
+question's side — dropping a column nobody asked for — rather than the annotation's. `answerWrong`
+falls from 295 to **254**, and the leader's 64.18 sits inside all three readings.
+
+**Two bugs found by not believing a number.** A replay that disagreed with the shipped table on 39 of
+70 questions was first blamed on the engine; the cause was this repository's own walker filtering the
+corpus *before* attributing predictions, and attribution is a queue keyed on `(graph, question)`, so
+filtering first hands a repeated question's answer to a different question. And the projection check
+initially kept a `leftWidth === rightWidth` guard that its only caller makes unreachable — deleted
+rather than tested, because a branch no test can enter is a branch the coverage gate reports as
+untested code.
+
 ### Added (round 341) — the two conventions the row is quoted against, counted instead of described
 
 A board's score is a number about an arm **and** about two decisions the board makes before the arm is

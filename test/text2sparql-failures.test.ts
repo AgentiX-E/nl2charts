@@ -27,6 +27,7 @@ import {
   bucketOf,
   describeDissection,
   diagnoseAnswers,
+  digestOf,
   main,
   onFailure,
   parseDissectionArgs,
@@ -92,6 +93,24 @@ describe('bucketOf', () => {
       .toBe('gold-would-not-run');
   });
 
+  it('separates a wider answer from an answer about other rows', () => {
+    // The gold projects one name column; the answer projects that column and a count. Both fail a
+    // positional comparison, and only one of them is repaired by deleting a column.
+    const wide: Statement = {
+      ok: true,
+      columns: ['n', 'count'],
+      rows: TWO_NAMES.rows.map((row) => ({ n: row.t1_name, count: 1 })),
+    };
+    expect(bucketOf({ statement: 'SELECT ?n (COUNT(*) AS ?count) { ?s :singer\\#name ?n }', gold, answer: wide }))
+      .toBe('columns-projection:model-more');
+    const narrow: Statement = { ok: true, columns: ['t1_name'], rows: TWO_NAMES.rows };
+    expect(bucketOf({
+      statement: 'SELECT ?n { ?s :singer\\#name ?n }',
+      gold: { ok: true, columns: ['n', 'count'], rows: TWO_NAMES.rows.map((row) => ({ n: row.t1_name, count: 1 })) },
+      answer: narrow,
+    })).toBe('columns-projection:gold-more');
+  });
+
   it('calls a missing answer a failure of the run, not of the query', () => {
     expect(bucketOf({ statement: 'SELECT ?x { ?x ?y ?z }', gold })).toBe('answer-would-not-run:other');
   });
@@ -127,8 +146,14 @@ describe('bucketOf', () => {
   });
 
   it('names the arity, the count and the multiplicity apart', () => {
+    // One column wider and the same names: the table is the gold's with a column added, which the
+    // projection bucket says and the arity bucket cannot.
     expect(bucketOf({
       statement: 'q', gold, answer: { ok: true, columns: ['n', 's'], rows: [{ n: 'Alice', s: 'x' }, { n: 'Bob', s: 'y' }] },
+    })).toBe('columns-projection:model-more');
+    // One column wider and a different name in it: the answer is about other rows.
+    expect(bucketOf({
+      statement: 'q', gold, answer: { ok: true, columns: ['n', 's'], rows: [{ n: 'Carol', s: 'x' }, { n: 'Bob', s: 'y' }] },
     })).toBe('columns-differ');
     expect(bucketOf({
       statement: 'q', gold, answer: { ok: true, columns: ['n'], rows: [{ n: 'Alice' }] },
@@ -243,6 +268,28 @@ describe('diagnoseAnswers', () => {
     );
   });
 
+  it('names the bytes it read, so a replay can say which file produced a table', async () => {
+    const { kgDir, corpus, answers } = archive();
+    const report = await diagnoseAnswers({ kgDir, corpus, answers, samples: 1, log: () => {} });
+    expect(report.answersDigest).toEqual(digestOf(readFileSync(answers)));
+    expect(report.answersDigest.bytes).toBe(readFileSync(answers).length);
+    expect(report.answersDigest.hex).toMatch(/^[0-9a-f]{64}$/u);
+  });
+
+  it('refuses to replay a file that is not the one the table was made from', async () => {
+    // The failure this prevents is silent: `eval/out/sparql4-arm.json` has held a 46.23% arm and a
+    // 60.93% arm under one name, and replaying the wrong one produces a plausible table explaining a
+    // different measurement.
+    const { kgDir, corpus, answers } = archive();
+    await expect(
+      diagnoseAnswers({ kgDir, corpus, answers, samples: 1, log: () => {}, expectDigest: 'b'.repeat(64) }),
+    ).rejects.toThrow('is not the answer file this table was made from');
+    const hex = digestOf(readFileSync(answers)).hex;
+    await expect(
+      diagnoseAnswers({ kgDir, corpus, answers, samples: 1, log: () => {}, expectDigest: hex }),
+    ).resolves.toMatchObject({ asked: 3 });
+  });
+
   it('reports an answer file that does not line up, rather than scoring it anyway', async () => {
     const { dir, kgDir, corpus } = archive();
     const answers = join(dir, 'short.json');
@@ -286,6 +333,14 @@ describe('parseDissectionArgs', () => {
     expect(() => parseDissectionArgs(['--kg-dir'])).toThrow('--kg-dir needs a value');
   });
 
+  it('refuses a digest that is not a sha256, and keeps one that is', () => {
+    const hex = 'a'.repeat(64);
+    expect(parseDissectionArgs(['--kg-dir', 'k', '--answers', 'a', '--expect-digest', hex]).expectDigest).toBe(hex);
+    expect(() => parseDissectionArgs(['--kg-dir', 'k', '--answers', 'a', '--expect-digest', 'abc']))
+      .toThrow('sha256 in lower-case hex');
+    expect(parseDissectionArgs(['--kg-dir', 'k', '--answers', 'a']).expectDigest).toBeUndefined();
+  });
+
   it('reads an out path when one is given, and omits it otherwise', () => {
     expect(parseDissectionArgs(['--kg-dir', 'k', '--answers', 'a', '--out', 'o.json']).out).toBe('o.json');
     expect(parseDissectionArgs(['--kg-dir', 'k', '--answers', 'a']).out).toBeUndefined();
@@ -317,6 +372,24 @@ describe('main', () => {
     expect(lines.at(-1)).toContain('1 buckets');
   });
 
+  it('carries the expected digest to the replay, and refuses a file that is not it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-dissection-digest-'));
+    const kgDir = join(dir, 'kg');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    const corpus = join(dir, 'dev.json');
+    writeFileSync(corpus, JSON.stringify([{ kg_name: 'concert_singer', question: 'q', query: GOLD }]));
+    const answers = join(dir, 'a.json');
+    writeFileSync(answers, JSON.stringify([
+      { db_id: 'concert_singer', natural_language_question: 'q', predicted_sparql: 'SELECT ?t1_name WHERE { ?t1 a :singer ; :singer\\#name ?t1_name }' },
+    ]));
+    const base = ['--kg-dir', kgDir, '--corpus', corpus, '--answers', answers];
+    const hex = digestOf(readFileSync(answers)).hex;
+    await expect(main([...base, '--expect-digest', hex], { log: () => {} })).resolves.toBe(0);
+    await expect(main([...base, '--expect-digest', 'c'.repeat(64)], { log: () => {} }))
+      .rejects.toThrow('is not the answer file this table was made from');
+  });
+
   it('returns one for a run that could not happen, so the guard exits non-zero', () => {
     expect(onFailure(new Error('no archive'))).toBe(1);
   });
@@ -327,6 +400,7 @@ describe('describeDissection', () => {
     const lines = describeDissection({
       corpus: 'dev.json',
       answers: 'a.json',
+      answersDigest: { algorithm: 'sha256', hex: '0'.repeat(64), bytes: 2 },
       asked: 3,
       scored: 3,
       blankGolds: 0,
@@ -517,7 +591,9 @@ describe('the assignments a later round joins against', () => {
     // Indices are the corpus's, which are 1-based: a join against a verdict file is only right if
     // both sides count from the same place, and the verdict files count from one.
     expect(indices).toEqual([1, 2, 3]);
-    expect(report.assignments.map(([, bucket]) => bucket)).toEqual(['equal', 'answer-returned-nothing', 'columns-differ']);
+    // The third answer is a constant column beside the gold's column: the same rows, one wider.
+    expect(report.assignments.map(([, bucket]) => bucket))
+      .toEqual(['equal', 'answer-returned-nothing', 'columns-projection:model-more']);
     // And the two views of the same run agree, so the table cannot say one thing and the join another.
     for (const tally of report.buckets) {
       const named = report.assignments.filter(([, bucket]) => bucket === tally.bucket).length;
@@ -600,5 +676,15 @@ describe('the optional flags and the paths they open', () => {
 
   it('prints a failure that is not an Error as itself', () => {
     expect(onFailure('the archive was not there')).toBe(1);
+  });
+});
+
+describe('digestOf', () => {
+  it('is the sha256 of the bytes, which is the one thing two files with one name cannot share', () => {
+    expect(digestOf('abc')).toEqual({
+      algorithm: 'sha256',
+      hex: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+      bytes: 3,
+    });
   });
 });

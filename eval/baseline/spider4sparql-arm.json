@@ -34,14 +34,29 @@
     },
     "convention": {
       "columnOrder": 41,
-      "note": "41 answers return the gold's rows through a different order of their columns. The gold is generated from SQL, so its projection order is the SQL SELECT's — aggregate first, grouping key last — and a model that writes the key first has answered the question and is scored wrong by a positional comparison. They are counted by `diagnose(...).kind === 'reordered'` and are NOT forgiven: the published rows this board is ranked against are positional, and a scorer that quietly reordered columns would be quoting a different benchmark. What the number says is how much of the gap is a convention of the comparison rather than a capability of the arm."
+      "note": "41 answers return the gold's rows through a different order of their columns. The gold is generated from SQL, so its projection order is the SQL SELECT's — aggregate first, grouping key last — and a model that writes the key first has answered the question and is scored wrong by a positional comparison. They are counted by `diagnose(...).kind === 'reordered'` and are NOT forgiven: the published rows this board is ranked against are positional, and a scorer that quietly reordered columns would be quoting a different benchmark. What the number says is how much of the gap is a convention of the comparison rather than a capability of the arm.",
+      "projection": {
+        "total": 41,
+        "modelMore": 29,
+        "goldMore": 12,
+        "adoptable": 29,
+        "note": "41 answers are the gold's table with one side's columns missing, decided by pairing columns on their multiset of values and comparing the joined rows. They are two opposite fixes: 29 answers project a column the question never asked for (a rank key, a join id), and 12 project fewer columns than the gold because the gold projects its own ORDER BY key. Dropping the unasked column serves the question, so those 29 are adoptable; adding the gold's rank key back serves the annotation, so those 12 are not. Nothing here is forgiven: `sameResult` still checks arity."
+      }
     },
-    "answerWrong": 295,
+    "answerWrong": 254,
     "reachableCorrect": 671,
     "reachablePercent": 64.89,
     "reachableJudgeableCorrect": 614,
     "reachableJudgeablePercent": 67.03,
-    "note": "What this build could reach without a better model: every answer that is wrong for a reason the arm controls, plus the 41 that are the same rows in another column order, over the same 1,034 questions. 630 + 41 = 671 is 64.89%, and over the 916 judgeable questions 573 + 41 = 614 is 67.03%. Two consequences are worth stating rather than implying: the leader of this field reads 64.18 on the paper's test split, which is inside this ceiling and not above it; and 295 answers are wrong on content, which is where the next three buckets (values 64, row-count 84, columns 70) are."
+    "note": "What this build could reach without a better model, in three readings over the same 1,034 questions. `reachable` is 630 + 41 column-order = 671 (64.89%), the row a prompt rule could take by following the gold generator's projection order — counted, not adopted. `semantic` is 630 + 41 column-order + 41 projection = 712 (68.86%): every answer that answered the question and lost to a convention of the comparison. `adoptable` is 630 + 29 = 659 (63.73%): the projection cases whose fix is on the question's side rather than the annotation's. `answerWrong` is now 254 — the content bucket — because the 41 projection answers are not content errors. The leader of this field reads 64.18 on the paper's test split, which sits inside all three readings; the 3.96-point gap to 64.89 is at most half convention, and 254 answers are wrong on content, which is where the next three buckets (values 64, row-count 84, columns-differ 29) are.",
+    "semanticCorrect": 712,
+    "semanticPercent": 68.86,
+    "semanticJudgeableCorrect": 655,
+    "semanticJudgeablePercent": 71.51,
+    "adoptableCorrect": 659,
+    "adoptablePercent": 63.73,
+    "adoptableJudgeableCorrect": 602,
+    "adoptableJudgeablePercent": 65.72
   },
   "blankGolds": 118,
   "calls": 1369,

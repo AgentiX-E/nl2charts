@@ -206,3 +206,81 @@ describe('the tally', () => {
     expect(formatTally('arm', { correct: 0, wrong: 0, unread: 4, total: 4 })).toContain('none of them read');
   });
 });
+
+describe('the projection diagnosis', () => {
+  it('names an answer that is the gold’s table with a column the question never asked for', () => {
+    // The `columns-differ` bucket used to hold two different things: an answer about other rows, and
+    // an answer that is right and wide. This is the second one, and it is the one a rule can fix.
+    const gold = result(['name'], ['Alice'], ['Bob']);
+    const answer = result(['n', 'count'], ['Alice', 1], ['Bob', 1]);
+    expect(diagnose(gold, answer)).toEqual({ kind: 'projection', left: 1, right: 2, extra: 1 });
+  });
+
+  it('names the same shape with the gold wider, which needs the opposite fix', () => {
+    // A gold that projects its own `ORDER BY` count cannot be matched by dropping a column: the
+    // answer has to add one the question did not ask for, and that is the annotation's habit.
+    const gold = result(['name', 'count'], ['Alice', 1], ['Bob', 2]);
+    const answer = result(['n'], ['Alice'], ['Bob']);
+    expect(diagnose(gold, answer)).toEqual({ kind: 'projection', left: 2, right: 1, extra: 1 });
+    expect(diagnose(answer, gold)).toEqual({ kind: 'projection', left: 1, right: 2, extra: 1 });
+  });
+
+  it('pairs columns by value rather than by position', () => {
+    // `?name ?count` against `?count ?name`: the columns are in another order *and* there is one
+    // more, and both facts are recoverable because the values say which column is which.
+    const gold = result(['name'], ['Alice'], ['Bob']);
+    const answer = result(['count', 'n'], [1, 'Alice'], [2, 'Bob']);
+    expect(diagnose(gold, answer)).toMatchObject({ kind: 'projection' });
+  });
+
+  it('refuses the projection reading when the extra column changes the rows', () => {
+    // Same width difference, different content: this is an answer about something else, and calling
+    // it a projection would move a wrong answer into a bucket a rule is about to target.
+    const gold = result(['name'], ['Alice'], ['Bob']);
+    const answer = result(['n', 'count'], ['Carol', 1], ['Bob', 1]);
+    expect(diagnose(gold, answer)).toMatchObject({ kind: 'arity' });
+  });
+
+  it('refuses it when the heights differ, because a subset of columns says nothing about that', () => {
+    const gold = result(['name'], ['Alice']);
+    const answer = result(['n', 'count'], ['Alice', 1], ['Bob', 1]);
+    expect(diagnose(gold, answer)).toMatchObject({ kind: 'arity' });
+  });
+
+  it('does not try a projection past six columns', () => {
+    // Seven gold columns is a `SELECT *`, and its width is the schema's rather than the question's.
+    const seven = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+    const eight = [...seven, 'h'];
+    const gold = result(seven, [1, 2, 3, 4, 5, 6, 7]);
+    const answer = result(eight, [1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(diagnose(gold, answer)).toMatchObject({ kind: 'arity' });
+  });
+
+  it('backtracks when the first pairing of equal signatures does not reproduce the rows', () => {
+    // Two answer columns share the gold's column signature, so the first assignment that fits is not
+    // always the one that works: `1,2` and `2,1` sort to the same signature, and only one pairing
+    // reproduces the gold's rows.
+    const gold = result(['a', 'b'], [1, 'a'], [2, 'b']);
+    const answer = result(['x', 'y', 'z'], [1, 'b', 2], [2, 'a', 1]);
+    expect(diagnose(gold, answer)).toMatchObject({ kind: 'projection', extra: 1 });
+  });
+
+  it('gives up when every pairing of a duplicate signature fails, and says arity', () => {
+    // Both gold columns hold the same two values, so every injective assignment has to be tried and
+    // every one of them fails: this is the difference between "no pairing works" and "no pairing
+    // exists", and both are `arity` rather than a projection.
+    const gold = result(['a', 'b'], [1, 1], [2, 2]);
+    const answer = result(['x', 'y', 'z'], [1, 2, 9], [2, 1, 9]);
+    expect(diagnose(gold, answer)).toEqual({ kind: 'arity', left: 2, right: 3 });
+  });
+
+  it('does not call an answer with no projected column a projection of anything', () => {
+    expect(diagnose(result([], []), result(['a', 'b'], [1, 2]))).toEqual({ kind: 'arity', left: 0, right: 2 });
+  });
+
+  it('leaves equal widths to the content branches, and equal tables equal', () => {
+    const gold = result(['a', 'b'], [1, 2]);
+    expect(diagnose(gold, result(['x', 'y'], [1, 2]))).toEqual({ kind: 'equal' });
+    expect(diagnose(gold, result(['x', 'y'], [2, 1]))).toMatchObject({ kind: 'reordered' });
+  });
+});

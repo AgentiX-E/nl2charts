@@ -242,16 +242,18 @@ describe('the committed bucket table', () => {
     }
     // The mechanisms the tool names, counted on the reading this repository ships: a change to the tool
     // cannot quietly re-bucket the archive without this test moving first, and neither can a new
-    // reading be substituted for the old one unnoticed. Ten rows since round 341: 41 answers whose
-    // rows are the gold's rows in another column order left `values-differ` (105 -> 64) and took a row
-    // of their own, which is the difference between "the answer is wrong" and "the answer is spelled
-    // in another order" — a distinction the score does not use and the diagnosis cannot omit.
+    // reading be substituted for the old one unnoticed. Twelve rows since round 342: the 70 answers in
+    // `columns-differ` were two mechanisms — 41 are the gold's table with a column missing on one side,
+    // and only 29 are about other rows — so the projection cases took two rows named by which side is
+    // wider. Round 341 had already taken `columns-reordered` out of `values-differ` (105 -> 64).
     const counts = Object.fromEntries(dissection.buckets.map((tally) => [tally.bucket, tally.count]));
     expect(counts).toMatchObject({
       equal: 630,
       'answer-would-not-run:other': 8,
       'answer-returned-nothing': 61,
-      'columns-differ': 70,
+      'columns-differ': 29,
+      'columns-projection:model-more': 29,
+      'columns-projection:gold-more': 12,
       'columns-reordered': 41,
       'row-count-differs': 84,
       'duplicates-differ': 8,
@@ -259,8 +261,15 @@ describe('the committed bucket table', () => {
       'gold-would-not-run': 6,
       'graph-unreadable': 62,
     });
-    // The two buckets that changed must add up to the one that did not: nothing was re-scored.
+    // Every re-cut must add up to the row it came from: 41 + 64 is the 105 that `values-differ` held
+    // before the column-order diagnosis, and 29 + 29 + 12 is the 70 that `columns-differ` held before
+    // the projection one. Nothing was re-scored — `equal` is still 630.
     expect((counts['columns-reordered'] ?? 0) + (counts['values-differ'] ?? 0)).toBe(105);
+    expect(
+      (counts['columns-differ'] ?? 0)
+      + (counts['columns-projection:model-more'] ?? 0)
+      + (counts['columns-projection:gold-more'] ?? 0),
+    ).toBe(70);
   });
 });
 

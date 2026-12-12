@@ -106,6 +106,24 @@ export function keyOf(tuple: readonly string[]): string {
  */
 export type Disagreement =
   | { readonly kind: 'equal' }
+  /**
+   * The same rows read through a different number of columns.
+   *
+   * `SELECT ?name (COUNT(*) AS ?n)` and `SELECT ?name` return one table with a column too many, and
+   * the board's arity check has no way to tell that from an answer about different rows. This is the
+   * prior question: is the gold's table *inside* the answer's, column for column, with the same rows?
+   *
+   * It is decided by matching columns on their multiset of values and then comparing the joined rows,
+   * so it cannot be satisfied by an answer that merely has the right number of columns. `left` and
+   * `right` are the two widths and `extra` the difference, in the caller's own order — the bucket is
+   * named after the mechanism, and which side is wider is a fact the caller reads off.
+   *
+   * Like `reordered`, this is diagnosed and not forgiven: the published rows this board is quoted
+   * against compare positionally and by arity. What it buys is the size of the gap between "the model
+   * answered something else" and "the model answered the same thing with a column the question never
+   * asked for" — 41 of the 70 answers in `columns-differ`.
+   */
+  | { readonly kind: 'projection'; readonly left: number; readonly right: number; readonly extra: number }
   | { readonly kind: 'arity'; readonly left: number; readonly right: number }
   | { readonly kind: 'row-count'; readonly left: number; readonly right: number }
   /**
@@ -168,6 +186,79 @@ function permutationsOf(count: number): readonly (readonly number[])[] {
 }
 
 /**
+ * The largest projection whose column-subset match is attempted.
+ *
+ * 6! = 720 candidate mappings, and a gold projection wider than six columns is a `SELECT *` whose
+ * width is the schema's, not the question's — the projection question does not apply to it.
+ */
+const PROJECTION_LIMIT = 6;
+
+/** The multiset of one column's values, as a string that two columns can be compared by. */
+function columnSignatures(tuples: readonly (readonly string[])[], width: number): string[] {
+  const out: string[] = [];
+  for (let column = 0; column < width; column += 1) {
+    const values: string[] = [];
+    for (const tuple of tuples) values.push(tuple[column] as string);
+    out.push(values.sort(ORDER).join('\u0001'));
+  }
+  return out;
+}
+
+/**
+ * Whether the narrower side's columns occur in the wider side's, with the same rows.
+ *
+ * Rows must already be the same height: two tables of different heights answer different questions,
+ * and a subset relation between their columns would say nothing about that. Columns are paired only
+ * when their value multisets are equal — a necessary condition for the join to reproduce a table,
+ * and the reason this runs in milliseconds rather than in `12!`.
+ */
+function projectionMatch(
+  left: TabularResult,
+  right: TabularResult,
+): { readonly kind: 'projection'; readonly left: number; readonly right: number; readonly extra: number } | undefined {
+  const leftWidth = left.columns.length;
+  const rightWidth = right.columns.length;
+  // `diagnose` calls this only when the widths differ; the row count is the first thing that can
+  // still rule it out, and a subset of columns says nothing about a table of another height.
+  if (left.rows.length !== right.rows.length) return undefined;
+  const narrow = leftWidth < rightWidth ? left : right;
+  const wide = leftWidth < rightWidth ? right : left;
+  const narrowWidth = narrow.columns.length;
+  if (narrowWidth === 0 || narrowWidth > PROJECTION_LIMIT) return undefined;
+  const narrowTuples = tuplesOf(narrow);
+  const wideTuples = tuplesOf(wide);
+  const wideSignatures = columnSignatures(wideTuples, wide.columns.length);
+  const options = columnSignatures(narrowTuples, narrowWidth).map((signature) =>
+    wideSignatures.flatMap((other, at) => (other === signature ? [at] : [])));
+  // A column of the narrow side that no column of the wide side can stand for means the tables are
+  // about different things, and no permutation will recover it.
+  if (options.some((list) => list.length === 0)) return undefined;
+  const wanted = narrowTuples.map(keyOf).sort(ORDER).join('\u0002');
+  const chosen: number[] = [];
+  const used = new Set<number>();
+  const found = (at: number): boolean => {
+    if (at === narrowWidth) {
+      const projected = wideTuples
+        .map((tuple) => chosen.map((column) => tuple[column] as string).join('\u0001'))
+        .sort(ORDER)
+        .join('\u0002');
+      return projected === wanted;
+    }
+    for (const column of options[at] as number[]) {
+      if (used.has(column)) continue;
+      used.add(column);
+      chosen.push(column);
+      if (found(at + 1)) return true;
+      chosen.pop();
+      used.delete(column);
+    }
+    return false;
+  };
+  if (!found(0)) return undefined;
+  return { kind: 'projection', left: leftWidth, right: rightWidth, extra: Math.abs(leftWidth - rightWidth) };
+}
+
+/**
  * The reason two result sets disagree, or `equal`.
  *
  * Arity, then row count, then the sorted multiset of canonicalised tuples — the same order
@@ -176,7 +267,10 @@ function permutationsOf(count: number): readonly (readonly number[])[] {
  */
 export function diagnose(left: TabularResult, right: TabularResult): Disagreement {
   if (left.columns.length !== right.columns.length) {
-    return { kind: 'arity', left: left.columns.length, right: right.columns.length };
+    // Before `arity`, because "the answer is the gold's table plus a column" and "the answer is about
+    // different rows" are the same failure to a positional comparison and different mechanisms to a
+    // reader deciding what to fix.
+    return projectionMatch(left, right) ?? { kind: 'arity', left: left.columns.length, right: right.columns.length };
   }
   const a = tuplesOf(left).map(keyOf).sort(ORDER);
   const b = tuplesOf(right).map(keyOf).sort(ORDER);

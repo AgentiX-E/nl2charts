@@ -1,0 +1,13 @@
+{
+  "run": 48946348339,
+  "runUrl": "https://github.com/AgentiX-E/nl2charts/actions/runs/48946348339",
+  "artifact": "sparql4-arm",
+  "artifactBytes": 701991,
+  "path": "eval/out/sparql4-arm.json",
+  "answersDigest": {
+    "algorithm": "sha256",
+    "hex": "f24ebdc783316426626f60902bbda8a5acfd2af80791da401c4f5ddcba327112",
+    "bytes": 523758
+  },
+  "note": "The answer file the committed bucket table was read from. `eval/out/` is not in git, and the path is a name every dispatch overwrites: replaying whatever sits at that path reproduces a different table under the same file name. This file is the contract — digest, bytes and the run to download — and `test/sparql-baseline.test.ts` holds the two committed files to it."
+}

@@ -681,6 +681,11 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + 'than inflating it; and 41 answers are the gold\'s rows in another column order '
         + '(`columns-reordered`, values-differ 105 -> 64), which puts what this build could reach at '
         + '671 of 1,034 (64.89%) — inside the ceiling, not above it, is where the 64.18 leader sits. '
+        + 'A second 41 answers are the gold\'s table with one side\'s columns missing, decided by pairing '
+        + 'columns on their values: 29 project a column the question never asked for, which a question-side '
+        + 'rule can drop (the adoptable reading, 659 = 63.73%), and 12 are missing the gold\'s own ORDER BY '
+        + 'key, which only the annotation would want back. With both conventions set aside the same answers '
+        + 'read 712 = 68.86%, and 254 answers are wrong on content rather than 295. '
         + 'Every earlier reading is kept beside it: 550 (53.19%) measured as a repeat of 539 (52.13%), '
         + 'which is the arm\'s own noise floor at 7.77% of verdicts, and 53.77% before that, which was '
         + 'produced by a prompt that lived in the harness rather than in the product',

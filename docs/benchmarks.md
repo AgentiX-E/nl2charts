@@ -24376,17 +24376,43 @@ moved 41 answers out of that bucket: **values-differ 105 → 64, columns-reorder
 untouched. Every one of the 41 was verified by permuting the answer's columns and comparing multisets,
 not by reading the queries.
 
-**What the arm could reach.** 630 + 41 = **671 of 1,034 = 64.89%**, and over the judgeable
-denominator 573 + 41 = **614 of 916 = 67.03%**. Two consequences are worth stating rather than
-implying. The leader of this field reads 64.18 on the paper's test split, which is **inside this
-ceiling rather than above it** — so the 3.25 points between the two rows are not all capability, and
-some of them are the 41. And 295 answers are wrong on content, which is where the next three buckets
-sit: `values-differ` 64, `row-count-differs` 84, `columns-differ` 70.
+**A second 41 are the gold's rows through a different width.** `columns-differ` held 70 answers that
+were two different things, and the difference is decided by pairing the two tables' columns on the
+multiset of values each column holds and then comparing the joined rows — not by counting columns:
 
-**Why the 41 are not simply taken.** A prompt rule that told the model to put the aggregate first
-would move them, and it was considered and rejected: the rule exists to match a generator's habit
-rather than to answer a question, and a row bought that way would be a row about the gold's SQL
-dialect. The honest move is to publish the ceiling, which is what this section is.
+| what the answer is | count | what would fix it |
+|---|---:|---|
+| about different rows | **29** | nothing on the projection side: the content is wrong |
+| the gold's table plus a column the question never asked for (a rank key, a join id) | **29** | drop the column — this serves the question |
+| the gold's table minus a column the gold projects for its own `ORDER BY` | **12** | only adding that column back — this serves the annotation |
+
+So 41 of the 70 are the same rows, and the remaining 29 are the `columns-differ` the bucket was named
+for. Nothing was re-scored: `sameResult` still compares arity and position, and `equal` is still 630.
+
+**Three ceilings, because two of them are not the arm's to take.** `reachable` is 630 + 41
+column-order = **671 = 64.89%** (and 614 of 916 = 67.03% judgeable): what a prompt rule could take by
+following the gold generator's projection order. `semantic` is 630 + 41 + 41 = **712 = 68.86%** (655 of
+916 = 71.51%): every answer that answered its question and lost to a convention of the comparison.
+`adoptable` is 630 + 29 = **659 = 63.73%** (602 of 916 = 65.72%): the projection cases whose fix is on
+the question's side. `answerWrong` is now **254**, because the 41 projection answers are not content
+errors; the content buckets are `values-differ` 64, `row-count-differs` 84 and `columns-differ` 29.
+
+The leader of this field reads 64.18 on the paper's test split. That is **inside all three readings**,
+and above the one the arm currently ships — so the 3.25 points between the two rows are not all
+capability, and the honest description of the gap is "some of it is convention, and 254 answers are
+wrong on content".
+
+**Why only one of the two projection directions is adoptable.** The 29 answers that project an unasked
+column are wrong in the way a product should care about: the question asked for a name and the answer
+added a count. Dropping it is a rule about answering, not about the annotation. The 12 answers in the
+other direction can only be matched by projecting the gold's `ORDER BY` key, which is the same move as
+the column-order rule below: it buys a point about the generator. A rule that takes both directions
+does not exist — the same prompt change that fixes the 29 breaks the 12.
+
+**Why the 41 column-order cases are not simply taken.** A prompt rule that told the model to put the
+aggregate first would move them, and it was considered and rejected: the rule exists to match a
+generator's habit rather than to answer a question, and a row bought that way would be a row about the
+gold's SQL dialect. The honest move is to publish the ceiling, which is what this section is.
 
 **One candidate was measured and dropped.** 17 golds compare a number written in quotes (`FILTER(?y =
 '2014')`) and 30 answers compare one written bare (`FILTER(?y IN (2014, 2015))`); 9 do both. On

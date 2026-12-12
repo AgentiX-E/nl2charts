@@ -126,12 +126,30 @@ interface Baseline {
     readonly scored: number;
     readonly correct: number;
     readonly unreachable: { readonly graphUnreadable: number; readonly goldWouldNotRun: number; readonly total: number };
-    readonly convention: { readonly columnOrder: number; readonly note: string };
+    readonly convention: {
+      readonly columnOrder: number;
+      readonly projection: {
+        readonly total: number;
+        readonly modelMore: number;
+        readonly goldMore: number;
+        readonly adoptable: number;
+        readonly note: string;
+      };
+      readonly note: string;
+    };
     readonly answerWrong: number;
     readonly reachableCorrect: number;
     readonly reachablePercent: number;
     readonly reachableJudgeableCorrect: number;
     readonly reachableJudgeablePercent: number;
+    readonly semanticCorrect: number;
+    readonly semanticPercent: number;
+    readonly semanticJudgeableCorrect: number;
+    readonly semanticJudgeablePercent: number;
+    readonly adoptableCorrect: number;
+    readonly adoptablePercent: number;
+    readonly adoptableJudgeableCorrect: number;
+    readonly adoptableJudgeablePercent: number;
     readonly note: string;
   };
   readonly calls: number;
@@ -320,8 +338,10 @@ describe('the SPARQL arm baseline', () => {
     const c = file.ceiling;
     expect(c.correct).toBe(file.correct);
     expect(c.scored).toBe(file.scored);
-    // Every wrong answer is either a content error or a projection written in another order.
-    expect(c.answerWrong + c.convention.columnOrder).toBe(file.scored - file.correct - file.unread);
+    // Every wrong answer is a content error, a projection written in another order, or a table that
+    // is the gold's with a column missing on one side.
+    expect(c.answerWrong + c.convention.columnOrder + c.convention.projection.total)
+      .toBe(file.scored - file.correct - file.unread);
     // And every unread one is the archive's doing, not the arm's.
     expect(c.unreachable.total).toBe(file.unread);
     expect(c.reachableCorrect).toBe(file.correct + c.convention.columnOrder);
@@ -332,6 +352,29 @@ describe('the SPARQL arm baseline', () => {
     // The point of the paragraph, asserted rather than described: the leader of this field is inside
     // the ceiling, so the 3.25 points between the rows are not all capability.
     expect(c.reachablePercent).toBeGreaterThan(64.18);
+
+    // The projection cases are two opposite fixes, and only the side that serves the question is
+    // adoptable: an answer that projects a count nobody asked for is repaired by dropping it, while a
+    // gold that projects its own ORDER BY key is matched only by adding that key back.
+    expect(c.convention.projection.modelMore + c.convention.projection.goldMore)
+      .toBe(c.convention.projection.total);
+    expect(c.convention.projection.adoptable).toBe(c.convention.projection.modelMore);
+
+    // Three ceilings on one row, each with its own arithmetic, so no reader has to take a percentage
+    // on trust: the convention-inclusive one, the content one, and the one a rule may actually take.
+    expect(c.semanticCorrect)
+      .toBe(file.correct + c.convention.columnOrder + c.convention.projection.total);
+    expect(c.semanticPercent).toBeCloseTo((100 * c.semanticCorrect) / c.scored, 2);
+    expect(c.adoptableCorrect).toBe(file.correct + c.convention.projection.adoptable);
+    expect(c.adoptablePercent).toBeCloseTo((100 * c.adoptableCorrect) / c.scored, 2);
+    expect(c.adoptablePercent).toBeGreaterThan(file.accuracyPercent);
+    expect(c.adoptablePercent).toBeLessThan(c.reachablePercent);
+    expect(c.semanticJudgeableCorrect)
+      .toBe(file.denominators.judgeable.correct + c.convention.columnOrder + c.convention.projection.total);
+    expect(c.semanticJudgeablePercent)
+      .toBeCloseTo((100 * c.semanticJudgeableCorrect) / file.denominators.judgeable.scored, 2);
+    expect(c.adoptableJudgeableCorrect)
+      .toBe(file.denominators.judgeable.correct + c.convention.projection.adoptable);
   });
 
   it('accounts for every answer the previous repair pass executed', () => {
@@ -420,5 +463,42 @@ describe('the SPARQL arm baseline', () => {
     // delta smaller than this board's own noise cannot be quoted as an effect of anything.
     expect(paired.mcnemarExactP).toBeGreaterThan(0.05);
     expect(paired.discordantPercent).toBeGreaterThan(4.24);
+  });
+});
+
+describe('the answer file the bucket table was read from', () => {
+  interface Contract {
+    readonly run: number;
+    readonly artifact: string;
+    readonly artifactBytes: number;
+    readonly path: string;
+    readonly answersDigest: { readonly algorithm: string; readonly hex: string; readonly bytes: number };
+  }
+  const readContract = (): Contract =>
+    JSON.parse(readFileSync(new URL('../eval/baseline/spider4sparql-answers.json', import.meta.url), 'utf8')) as Contract;
+  const readTable = (): { readonly answers: string; readonly answersDigest: Contract['answersDigest'] } =>
+    JSON.parse(readFileSync(new URL('../eval/baseline/spider4sparql-failures.json', import.meta.url), 'utf8')) as {
+      readonly answers: string;
+      readonly answersDigest: Contract['answersDigest'];
+    };
+
+  it('binds the table to bytes rather than to a file name a dispatch overwrites', () => {
+    // The defect this prevents is silent and was real: `eval/out/sparql4-arm.json` held a 46.23% arm
+    // and a 60.93% arm within a day, and replaying the wrong one reproduces a different bucket table
+    // under the same file name with no error at all.
+    const table = readTable();
+    const contract = readContract();
+    expect(table.answersDigest).toEqual(contract.answersDigest);
+    expect(table.answers).toBe(contract.path);
+    expect(table.answersDigest.algorithm).toBe('sha256');
+    expect(table.answersDigest.hex).toMatch(/^[0-9a-f]{64}$/u);
+    expect(table.answersDigest.bytes).toBeGreaterThan(100_000);
+  });
+
+  it('says which run to download, so the bytes can be fetched rather than trusted', () => {
+    const contract = readContract();
+    expect(contract.run).toBeGreaterThan(0);
+    expect(contract.artifact).toBe('sparql4-arm');
+    expect(contract.artifactBytes).toBeGreaterThan(0);
   });
 });
