@@ -34,8 +34,8 @@ const SUBPATHS = {
   spec: { present: 'present.d.ts' },
   core: { guard: 'guard.d.ts', normalize: 'normalize.d.ts', negotiate: 'negotiate.d.ts', semantic: 'semantic/index.d.ts' },
   ai: { linking: 'linking.d.ts', llm: 'provider.d.ts', graph: 'graph.d.ts' },
-  node: { duckdb: 'duckdb.d.ts', cache: 'cache.d.ts', graph: 'graph-engines.d.ts' },
-  openui: { react: 'react.d.ts' },
+  node: { duckdb: 'duckdb.d.ts', cache: 'cache.d.ts', graph: 'graph-engines.d.ts', 'graph-remote': 'graph-remote.d.ts' },
+  openui: { host: 'host.d.ts', react: 'react.d.ts' },
 };
 
 export function extractExports(dts) {

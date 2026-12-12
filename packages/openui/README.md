@@ -10,12 +10,27 @@ directly needs `@agentix-e/nl2charts-chart` and nothing here.
 pnpm add @agentix-e/nl2charts-openui
 ```
 
-## Two entries
+## Three entries
 
 | entry | what it is for | what it pulls in |
 | --- | --- | --- |
 | `@agentix-e/nl2charts-openui` | prompt, argument boundary, merge, A2UI and email projection, chart compilation, scoring and cost | `acorn`, `spec`, `core`, `chart` |
-| `@agentix-e/nl2charts-openui/react` | component specs, an injected React library, the data registry | the same, plus whatever the host injects |
+| `@agentix-e/nl2charts-openui/host` | component specs, an injected host library, the data registry | the same, plus whatever the host injects |
+| `@agentix-e/nl2charts-openui/react` | **deprecated** alias of `/host` — the same functions, renamed | the same as `/host` |
+
+`/host` is the canonical entry and names no framework: a host passes its own `defineComponent` and
+`createLibrary` and receives the component table assembled into its library. React, Vue, Svelte and
+Angular hosts all call the same function; `createReactLibraryContract` and the `ReactLibrary*` types
+remain as deprecated aliases of the *same* function object (`toBe`, not an equivalent wrapper), so an
+existing React integration runs unchanged and will keep working for at least one major version.
+
+```ts
+import { hostAdapter } from '@agentix-e/nl2charts-openui/host';
+
+const contract = hostAdapter('vue', { defineComponent, createLibrary });
+contract.prompt;      // rendered from the same component table
+contract.signatures;  // what the components were built from
+```
 
 `react`, `react-dom` and `zod` are optional peers. Nothing in the main entry imports a UI
 framework, so a server can generate a prompt and answer a tool call without one.

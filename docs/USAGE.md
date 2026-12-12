@@ -278,8 +278,16 @@ Four things are worth knowing before you deploy this:
    MCP server only for the languages a registered port actually speaks, so a deployment with
    no Cypher engine does not advertise one.
 
-The engines are embedded references over a fixture: Oxigraph for SPARQL 1.1 and Kuzu for
+The engines are embedded references over a fixture: Oxigraph for SPARQL 1.1 and LadybugDB for
 Cypher, both loaded with `import()` so neither reaches a browser bundle or a SQL-only install.
+
+> **Cypher engine, round 344.** Kùzu was archived in October 2025 after its company was acquired,
+> so it is no longer a dependency of `@agentix-e/nl2charts-node`. The default embedded Cypher engine
+> is now **LadybugDB** — the community fork that continued the same code under MIT — through the
+> `lbug` package. The adapter did not change: a `CypherDriver` is two constructors and five methods,
+> `createCypherEngine({ driver })` takes any module with that shape, and `loadCypherDriver('kuzu')`
+> still loads the archived engine by name if the host installs it itself. A store that is not
+> embedded at all is a *port* instead: see §9.17.
 
 ### 9.1 What the engines execute, measured
 
@@ -290,7 +298,7 @@ is supposed to be refused. **No row is a blank**: the five forms an earlier repo
 unmeasured — `FROM`, `FROM NAMED`, `GRAPH`, `SERVICE`, `WITH` — now have verdicts, because the
 fixture carries one quad in a named graph and the engine can therefore be asked.
 
-| Promise | SPARQL (Oxigraph 0.5.13) | Cypher (Kuzu 0.11.3) |
+| Promise | SPARQL (Oxigraph 0.5.13) | Cypher (LadybugDB 0.14.3) |
 |---|---|---|
 | Answers | 43 forms: `FROM`, `FROM NAMED`, `GRAPH` over a named graph, `PREFIX`/`BASE`, `FILTER` with a comparison, `regex` or `IN`, `OPTIONAL` including a nested one, `UNION`, `MINUS`, `BIND`, `VALUES`, `GROUP BY` with `COUNT`/`SUM`/`AVG`/`GROUP_CONCAT`, `HAVING`, `ORDER BY` with `LIMIT`/`OFFSET`, `DISTINCT`/`REDUCED`, a subquery, property paths (`+`, `*`, `/`, `^`), `EXISTS`/`NOT EXISTS`, `ASK`, `CONSTRUCT`, `DESCRIBE`, `lang`, `str`, an alias expression, a typed literal, `a` | 36 forms: `MATCH` with a label or property map, directed, undirected and variable-length relationships, type alternation, `WHERE` with a comparison, `AND`/`OR`/`NOT`, `STARTS WITH`, `CONTAINS` or `IN`, `DISTINCT`, `ORDER BY` with `SKIP`/`LIMIT`, `count`/`sum`/`avg`/`min`/`max`/`collect`, implicit grouping, `WITH … WHERE`, `UNWIND`, `OPTIONAL MATCH`, `CASE`, `EXISTS { … }`, `labels()`, `label()`, string and arithmetic functions, list index and `size()` |
 | Refused at the door | 7 forms: `INSERT DATA`, `DELETE`, `CLEAR`, `WITH … DELETE`, a write behind a `PREFIX`, a write as a second statement, an unclassifiable head | 9 forms: `CREATE`, `MERGE`, `DELETE`, `DETACH DELETE`, `SET`, `REMOVE`, `CALL`, a write as a second statement, `EXPLAIN` |
@@ -298,18 +306,24 @@ fixture carries one quad in a named graph and the engine can therefore be asked.
 | Refused as unsupported | — | 1 form: a multi-label node pattern, for the reason below |
 
 Three constructs answer something openCypher does not say. None of them throws, none is empty,
-and each is pinned by a test that spells out the observed value, so a future Kuzu that behaves
-differently fails the suite instead of quietly changing an answer:
+and each is pinned by a test that spells out the observed value, so a future engine that behaves
+differently fails the suite instead of quietly changing an answer. Both engines were measured,
+because the second one is a fork and a fork is a claim about behaviour that only a run settles:
 
-| Written | openCypher | Kuzu 0.11.3 |
-|---|---|---|
-| `substring("Beijing", 0, 3)` | `"Bei"` — counted from 0 | `""` — counted from 1 |
-| `id(c)` | the node's identity | `{ offset, table }` — an internal offset |
-| `RETURN r` (a relationship) | the relationship | `{ _src, _dst, _label, _id, … }` — the internal structure |
+| Written | openCypher | Kuzu 0.11.3 | LadybugDB 0.14.3 |
+|---|---|---|---|
+| `substring("Beijing", 0, 3)` | `"Bei"` — counted from 0 | `""` — counted from 1 | `""` — identical |
+| `id(c)` | the node's identity | `{ offset, table }` — an internal offset | `{ offset, table }` — identical |
+| `RETURN r` (a relationship) | the relationship | `{ _src, _dst, _label, _id, … }` — the internal structure | the same keys, in the same order |
+
+The fork changed none of the three, which is the reading that matters: continuing a codebase
+continues its deviations too, so a migration is not a licence to delete a guard.
 
 A multi-label pattern is refused rather than executed. `(:City:Country)` means "carries both
-labels" — on the conformance fixture, no rows — and Kuzu answers it as a union: measured 3 rows for
-`(:Country:City)`, 2 for `(:City:Country)`, on a graph where no node carries both. A wrong row count
+labels" — on the conformance fixture, no rows — and both engines answer it as a union: measured 3
+rows for `(:Country:City)`, 2 for `(:City:Country)`, on a graph where no node carries both; on a
+five-node fixture, 5 rows for either order on both engines (`packages/node/src/cypher-limits.ts`
+carries the table). A wrong row count
 with no sign of being wrong is worse than a refusal, so the adapter throws
 `NL2C_E_NOT_SUPPORTED` and names both labels. `(:A|B)` on a *relationship* is a union by
 definition and is accepted.
@@ -336,8 +350,8 @@ CREATE NODE TABLE City(id STRING, name STRING, label STRING, order INT64, popula
 Quoting is unconditional rather than "only when needed", because the alternative needs a complete
 list of reserved words, and that list belongs to the engine version rather than to this library —
 `order` looks like a column name to every reader who is not a parser. Two names are refused rather
-than quoted: an empty one (`NL2C_E_INVALID_INPUT`), and one containing a backtick, because Kuzu has
-no escape for it — a name written with a doubled backtick is read as a name *containing* those two
+than quoted: an empty one (`NL2C_E_INVALID_INPUT`), and one containing a backtick, because the Cypher
+grammar has no escape for it — a name written with a doubled backtick is read as a name *containing* those two
 characters, so quoting it would name something the caller did not write.
 
 Two consequences worth knowing:
@@ -351,8 +365,8 @@ Two consequences worth knowing:
   declares it and a fixture that did would collide with the key the adapter adds.
 - **A schema property called `label` still answers.** The catch-all derives a column from
   `labels(n)`; when your schema already owns the name `label`, the derived column becomes `label_1`
-  rather than a second column with the same name (which Kuzu refuses with a binder error on every
-  call). Your column keeps its name; the derived one moves.
+  rather than a second column with the same name (which the embedded engine refuses with a binder
+  error on every call). Your column keeps its name; the derived one moves.
 
 Every rule in that table is asked by at least one golden case, and a build fails if one is not: a
 rule is a predicate over questions, so a rule no question reaches runs zero times, and zero times
@@ -1658,3 +1672,57 @@ truncated file must not read as a rule that broke the board.
 
 Nothing here calls a model either. The join is arithmetic over two JSON files, which is why a round
 can afford to ask "which sentence paid for itself" as often as it changes a prompt.
+
+### 9.17 A backend is a port, not a package
+
+There are three ways to run a graph statement, and only the third has a driver:
+
+| Shape | Entry | What the host installs |
+| --- | --- | --- |
+| embedded, shipped adapter | `createCypherEngine` / `createSparqlEngine` (`nl2charts-node/graph`) | `lbug` / `oxigraph` — optional, loaded with `import()` |
+| embedded, your binding | `createCypherEngine({ driver })` | anything with `Database` + `Connection` |
+| a server | `cypherHttpPort` / `sparqlHttpPort` (`nl2charts-node/graph-remote`) | nothing |
+
+`GraphDbPort` and `OntologyDbPort` are the contracts the rest of the pipeline takes, so a store is
+usable everywhere an embedded one is — `graphAsk`, the MCP tools, the generator and the golden
+cases do not know which of the three they were handed.
+
+```ts
+import { cypherHttpPort, sparqlHttpPort } from '@agentix-e/nl2charts-node/graph-remote';
+
+// SPARQL 1.1 Protocol: Fuseki, Blazegraph, GraphDB, Neptune, QLever…
+const triples = sparqlHttpPort({
+  name: 'fuseki',
+  url: 'https://fuseki.example/dataset/query',
+  headers: { authorization: `Bearer ${token}` },
+  schema: ontologySchema,
+});
+
+// Cypher over HTTP: Neo4j, Memgraph, or any service answering {columns, rows}
+const graph = cypherHttpPort({ name: 'neo4j', url: 'https://neo4j.example/db/neo4j/tx/commit', schema });
+```
+
+Three properties are worth stating because each is a test rather than a promise:
+
+1. **The guard runs before the request.** A refused statement is refused with zero network traffic,
+   so `sparqlHttpPort({…}).sparql('DELETE WHERE { ?s ?p ?o }')` rejects with
+   `NL2C_E_GUARD_REJECTED` and a transport that was never called. The gate is the same
+   `inspectGraphStatement` the embedded engines use, imported rather than re-implemented.
+2. **Answers are read by shape, not by server.** `{columns, rows}` and Neo4j's
+   `{results:[{columns, data:[{row}]}]}` are both accepted; a backend nobody wrote an adapter for
+   works if it answers in either. A server's own error sentence travels as `detail`, because a 400
+   from a parser and a 400 from an auth proxy are otherwise the same event.
+3. **Nothing product-specific is refused on a server's behalf.** The multi-label refusal is *not*
+   applied to a remote port: it exists because the embedded engines read `(:A:B)` as a union, and a
+   server that reads it as an intersection would be punished for another engine's bug.
+
+What a remote port does not do: it does not discover your schema. `schema` is an argument, because
+a store with four hundred million triples cannot be enumerated and a prompt without a vocabulary
+produces queries against names that do not exist. Read it from the store (or from your own
+catalogue) and pass it in.
+
+SQL has the same shape without needing a new module: `Engine` is `{id, dialect, streaming, run}`,
+`createRunner({ engine })` takes any `Engine`, and the SQL engines under `nl2charts-node` are
+adapters over `pg`/`mysql2`/`@duckdb/node-api`/`node:sqlite` — all optional, all loaded on first
+call. A database with an HTTP-only API is an `Engine` whose `run` posts a query; the row cap, the
+guard, the timeout and the provenance are the runner's, not the driver's.

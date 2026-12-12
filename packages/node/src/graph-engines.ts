@@ -1,17 +1,31 @@
 /**
- * Graph-query engines: SPARQL over Oxigraph and Cypher over Kuzu.
+ * Graph-query engines: SPARQL over a triple store and Cypher over a property-graph store.
  *
  * Both are first-class `Engine` implementations, so a graph statement is a `run()`
  * argument rather than a protocol change: the rest of the pipeline (guard, row cap,
  * timeout, classification, rendering) does not know which dialect produced a row.
+ *
+ * **Nothing here names a database product at the type level.** A `CypherDriver` is the two
+ * constructors every embedded Cypher binding exposes — a database and a connection — and a
+ * SPARQL store is the four methods below. The default implementations are adapters, not the
+ * only door: `createCypherEngine({ driver })` takes any module with that shape, and a remote
+ * backend is a port (`graph-remote.ts`) rather than a driver. That is what makes the product
+ * able to run on a store it ships no dependency for.
+ *
+ * The default Cypher driver is `lbug` (LadybugDB). Kùzu — the project LadybugDB forked — was
+ * archived in October 2025 after its company was acquired, so it is no longer a dependency of
+ * this package; a caller that still needs it injects `kuzu` as `driver`, and the adapter's
+ * shape is the same one it was measured against.
  *
  * Two runtime facts are load-bearing and were found by running the engines, not by
  * reading their types:
  *
  * 1. Oxigraph's WASM store frees with `free()`, not `close()`, and the type definition
  *    omits it — so it is called through a narrow assertion and kept idempotent.
- * 2. Kuzu's `query()` returns a `QueryResult` (or an array of them); a single statement
- *    is read with the async `getAll()`. Reading a result synchronously yields no rows.
+ * 2. An embedded Cypher `query()` returns a `QueryResult` (or an array of them); a single
+ *    statement is read with the async `getAll()`. Reading a result synchronously yields no
+ *    rows, and leaving a result set unreleased frees it twice at process exit (measured on
+ *    Kùzu 0.11.3, kept for LadybugDB because the release path is the same code).
  *
  * Both engines refuse after `close()` with `NL2C_E_ENGINE_UNAVAILABLE` rather than
  * reaching into a freed handle, because a caller that double-closes is a real caller.
@@ -29,6 +43,7 @@ import type {
   ValueOwners,
 } from '@agentix-e/nl2charts-spec';
 import { readDriverError } from './engine-error.js';
+import { importOptionalDriver } from './optional-driver.js';
 import { cypherUnsupported } from './cypher-limits.js';
 import {
   describeVerdict,
@@ -115,10 +130,10 @@ function refuse(message: string, cause?: unknown): never {
  *
  * This lives in `run` rather than in the caller. The first version documented "a read-only
  * statement the caller has already gated" and no caller gated anything: `CREATE` and
- * `DETACH DELETE` reached a real Kuzu database and changed it. A guarantee that every caller
+ * `DETACH DELETE` reached a real embedded database and changed it. A guarantee that every caller
  * must remember is not a guarantee, so the gate is unbypassable at the only door there is.
  */
-function assertReadOnly(query: string, dialect: GraphDialect): void {
+export function assertReadOnly(query: string, dialect: GraphDialect): void {
   const verdict = inspectGraphStatement(query, dialect);
   if (verdict.ok) return;
   throw toNl2ChartsError(
@@ -263,25 +278,65 @@ export async function createSparqlEngine(options: SparqlEngineOptions): Promise<
   };
 }
 
-/** The minimal shape of a Kuzu connection this adapter uses. */
 /**
- * The slice of a Kuzu result set this module uses.
+ * The slice of a Cypher result set this module uses.
  *
  * `close` is in the shape because the binding's own `.d.ts` declares it and because leaving a
  * result set unreleased is not a leak of bytes: the native destructor runs twice at process exit
  * and the process dies with SIGSEGV. A fixture that only reads never showed it, which is why the
  * type was silently wrong until a write was measured.
  */
-interface KuzuQueryResult {
+export interface CypherQueryResult {
   getAll: () => Promise<Record<string, unknown>[]>;
   close: () => void;
 }
-interface KuzuConnection {
-  query: (query: string) => Promise<KuzuQueryResult | KuzuQueryResult[]>;
+
+/** A Cypher connection: one statement in, one result (or a result per statement) out. */
+export interface CypherConnection {
+  query: (query: string) => Promise<CypherQueryResult | CypherQueryResult[]>;
   close: () => Promise<void>;
 }
-interface KuzuDatabase {
+
+/** A Cypher database handle; `:memory:` is the constructor argument an embedded store takes. */
+export interface CypherDatabase {
   close: () => Promise<void>;
+}
+
+/**
+ * The two constructors an embedded Cypher binding has to expose.
+ *
+ * This is the whole coupling: two names and five methods. Every openCypher binding surveyed for
+ * this adapter — Kùzu 0.11, LadybugDB 0.14, and the drivers written for both — has exactly this
+ * shape, because LadybugDB is a fork of Kùzu and kept its binding. A backend that does not (a
+ * server, a Bolt client) is a port instead: see `graph-remote.ts`, which speaks HTTP and needs
+ * no driver at all.
+ *
+ * `id` is only used to name the engine in provenance; the adapter never branches on it.
+ */
+export interface CypherDriver {
+  readonly Database: new (path: string) => CypherDatabase;
+  readonly Connection: new (database: CypherDatabase) => CypherConnection;
+  readonly id?: string;
+}
+
+/** The driver this package ships an adapter for, and the archived one a caller may still inject. */
+export const CYPHER_DRIVERS = ['ladybug', 'kuzu'] as const;
+export type CypherDriverName = (typeof CYPHER_DRIVERS)[number];
+
+/**
+ * Load an embedded Cypher driver by name.
+ *
+ * `ladybug` is the default because Kùzu was archived in October 2025: shipping a dependency on an
+ * unmaintained native engine is a security decision, not a neutral one, and a fork that fixed
+ * vulnerabilities is the maintained half of the same code. `kuzu` stays loadable *by name* so a
+ * measurement taken against it can be reproduced without this package depending on it — the
+ * import fails with `NL2C_E_ENGINE_UNAVAILABLE` and a sentence that says which package to install,
+ * rather than a module-not-found from three frames down.
+ */
+export async function loadCypherDriver(name: CypherDriverName = 'ladybug'): Promise<CypherDriver> {
+  const specifier = name === 'ladybug' ? 'lbug' : 'kuzu';
+  const loaded = await importOptionalDriver<CypherDriver>(specifier, 'cypher', `the ${name} Cypher driver is not installed`);
+  return { Database: loaded.Database, Connection: loaded.Connection, id: name };
 }
 
 export interface CypherEngineOptions {
@@ -305,10 +360,17 @@ export interface CypherEngineOptions {
    * carry that fact to the generator, rather than a pipeline guessing from the column's spelling.
    */
   readonly identifierProperty?: string;
+  /**
+   * The binding to load the fixture into. Defaults to `loadCypherDriver('ladybug')`.
+   *
+   * Passing one is how a host runs on a store this package does not depend on, and how a
+   * measurement replays on the engine it was taken on.
+   */
+  readonly driver?: CypherDriver;
 }
 
 /**
- * Infer a Kuzu column type from the first defined value across the fixture.
+ * Infer a column type from the first defined value across the fixture.
  *
  * A list is a column type, not a string: the released CypherBench archive stores `owners` and
  * `aliases` as lists, and inferring `STRING` for them made every query that reads one fail at bind
@@ -327,7 +389,7 @@ function columnType(values: readonly unknown[]): string {
 }
 
 /**
- * A value as a Cypher literal, with the two characters Kuzu treats as syntax neutralized.
+ * A value as a Cypher literal, with the two characters the grammar treats as syntax neutralized.
  *
  * The escaping used to be SQL's `''`, which Cypher does not read: `'a''b'` is a parser exception.
  * And a backslash is an escape character here, so `C:\temp` was stored as `C:temp` — the quote
@@ -346,20 +408,20 @@ function literal(value: unknown): string {
 }
 
 /**
- * A Cypher engine over an in-memory Kuzu database.
+ * A Cypher engine over an in-memory store.
  *
  * The fixture is materialized into node and relationship tables once, then `run`
  * executes a read-only statement the caller has already gated. A query returns one
  * `QueryResult`; reading it with the async `getAll()` is what yields rows. Values are
  * normalized so a BigInt id becomes a JSON-safe number or string.
+ *
+ * The store is whatever the driver opens; `:memory:` is what this adapter asks for, so nothing
+ * is written to disk and two engines cannot see each other's fixture.
  */
 export async function createCypherEngine(options: CypherEngineOptions): Promise<GraphEngine> {
-  const kuzu = (await import('kuzu')) as unknown as {
-    Database: new (path: string) => KuzuDatabase;
-    Connection: new (database: KuzuDatabase) => KuzuConnection;
-  };
-  const database = new kuzu.Database(':memory:');
-  const connection = new kuzu.Connection(database);
+  const driver = options.driver ?? (await loadCypherDriver('ladybug'));
+  const database = new driver.Database(':memory:');
+  const connection = new driver.Connection(database);
 
   cypherSchema(options);
   try {
@@ -373,8 +435,11 @@ export async function createCypherEngine(options: CypherEngineOptions): Promise<
   }
 
   let closed = false;
+  // The id is provenance, not a branch: a host that injects its own binding sees its own name in
+  // the span and nothing else changes. `cypher-ladybug` is the shipped default.
+  const engineId = driver.id === undefined || driver.id === 'ladybug' ? 'cypher-ladybug' : `cypher-${driver.id}`;
   return {
-    id: 'cypher-kuzu',
+    id: engineId,
     dialect: 'cypher',
     streaming: false,
     async run(query: string): Promise<GraphRunResult> {
@@ -387,7 +452,7 @@ export async function createCypherEngine(options: CypherEngineOptions): Promise<
           construct: unsupported.construct,
         });
       }
-      let result: KuzuQueryResult | KuzuQueryResult[];
+      let result: CypherQueryResult | CypherQueryResult[];
       try {
         result = await connection.query(query);
       } catch (error) {
@@ -396,14 +461,14 @@ export async function createCypherEngine(options: CypherEngineOptions): Promise<
           engine: 'cypher',
         });
       }
-      // Every result set is a native handle. Kuzu does not free it on its own, and a handle that
+      // Every result set is a native handle. The engine does not free it on its own, and a handle that
       // outlives the process is freed twice during teardown: the fixture that loads two nodes and
       // closes cleanly still exits 139. So each one is closed, including the discarded results of
       // a multi-statement query, and closed even when reading threw.
       const results = Array.isArray(result) ? result : [result];
       // A statement that ran produced at least one result, so the last element exists; a check
       // here would be a branch no query can reach.
-      const single = results[results.length - 1] as KuzuQueryResult;
+      const single = results[results.length - 1] as CypherQueryResult;
       try {
         const raw = await single.getAll();
         // A row exists here only when `raw.length > 0`, so the first one is present; a `?? {}`
@@ -411,6 +476,15 @@ export async function createCypherEngine(options: CypherEngineOptions): Promise<
         const columns = raw.length > 0 ? Object.keys(raw[0] as Record<string, unknown>) : [];
         const rows = raw.map((row) => normalizeValue(row)) as Record<string, GraphValue>[];
         return { columns, rows };
+      } catch (error) {
+        // Reading is where a native engine can still fail — it has executed the statement and is
+        // streaming rows — so an untyped throw here would reach the caller as an Error from no
+        // layer in particular, outside the code set every refusal is mapped through. Found by a
+        // driver fake whose `getAll()` rejected: the query path was typed and this one was not.
+        const fields = readDriverError(error);
+        throw toNl2ChartsError('NL2C_E_ENGINE_FAILED', `Cypher result could not be read: ${fields.message}`, error, {
+          engine: 'cypher',
+        });
       } finally {
         for (const item of results) item.close();
       }
@@ -438,24 +512,24 @@ const NODE_KEY = '__key';
 
 /** Build the DDL that mirrors the fixture's labels and relationship types. */
 /**
- * Refuse a fixture the adapter cannot name, before Kuzu sees it.
+ * Refuse a fixture the adapter cannot name, before the engine sees it.
  *
  * Both refusals are about one thing: the adapter adds one column of its own, and the fixture's
- * labels and properties are names a caller wrote in whatever language their data is in. Kuzu's
- * answer to a collision or a stray backtick is a binder or parser sentence about a column, which is
- * a true sentence and an unhelpful one — it does not say which node, and the node is the thing the
- * caller wrote.
+ * labels and properties are names a caller wrote in whatever language their data is in. An
+ * embedded engine's answer to a collision or a stray backtick is a binder or parser sentence about
+ * a column, which is a true sentence and an unhelpful one — it does not say which node, and the
+ * node is the thing the caller wrote.
  */
 function assertNameable(options: CypherEngineOptions): void {
   for (const node of options.nodes) {
-    // Kuzu compares column names without case, so `__KEY` collides with the adapter's `__key` just
+    // The engine compares column names without case, so `__KEY` collides with the adapter's `__key` just
     // as `__key` does — and the engine's answer is "Duplicated column name: __KEY", a sentence about
     // a column that does not name the node.
     const colliding = Object.keys(node.props).find((name) => name.toLowerCase() === NODE_KEY);
     if (colliding !== undefined) {
       throw toNl2ChartsError(
         'NL2C_E_INVALID_INPUT',
-        `node ${node.id} declares a property named ${colliding}, which collides with the key the adapter adds to address nodes (Kuzu compares column names without case)`,
+        `node ${node.id} declares a property named ${colliding}, which collides with the key the adapter adds to address nodes (the engine compares column names without case)`,
         undefined,
         { engine: 'cypher', node: node.id, property: colliding },
       );
@@ -530,16 +604,16 @@ function cypherSchema(options: CypherEngineOptions): string[] {
  * unreleased one makes the process segfault on exit. Loading the fixture is the busiest writer
  * in this module, so it is also where the leak was largest.
  */
-async function runAndRelease(connection: KuzuConnection, statement: string): Promise<void> {
+async function runAndRelease(connection: CypherConnection, statement: string): Promise<void> {
   // Every caller passes one statement, so the driver returns one result set; a multi-statement
   // fixture load is not a shape this function accepts, and its `run()` counterpart is where the
   // array form is handled.
-  const result = (await connection.query(statement)) as KuzuQueryResult;
+  const result = (await connection.query(statement)) as CypherQueryResult;
   result.close();
 }
 
-/** Create the schema and load every node and edge into Kuzu. */
-async function materialize(connection: KuzuConnection, options: CypherEngineOptions): Promise<void> {
+/** Create the schema and load every node and edge into the store. */
+async function materialize(connection: CypherConnection, options: CypherEngineOptions): Promise<void> {
   for (const ddl of cypherSchema(options)) await runAndRelease(connection, ddl);
   for (const node of options.nodes) {
     const names = [NODE_KEY, ...Object.keys(node.props)].map(quoteCypherIdentifier);
@@ -562,7 +636,7 @@ async function materialize(connection: KuzuConnection, options: CypherEngineOpti
     const props = edge.props === undefined || Object.keys(edge.props).length === 0
       ? ''
       : ` {${Object.entries(edge.props).map(([name, value]) => `${quoteCypherIdentifier(name)}: ${literal(value)}`).join(', ')}}`;
-    // The endpoint is the node's *first* label: a relationship has one start and one end in Kuzu,
+    // The endpoint is the node's *first* label: a relationship has one start and one end in the store,
     // and a node materialized under two labels has two rows. Naming the first is the documented
     // choice, and it is the reason a multi-label node is an addressable node twice but an edge
     // endpoint once.

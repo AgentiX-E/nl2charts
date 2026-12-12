@@ -6,10 +6,38 @@
 | --- | --- | --- |
 | Node.js | 20.19+ (22 recommended) | ESM, `AbortSignal`, native test runner |
 | pnpm | 10.x | workspace protocol and lockfile format |
-| Platform | macOS, Linux, Windows | `@duckdb/node-api` ships prebuilt binaries for all three |
+| Platform | macOS, Linux, Windows | every driver ships prebuilt binaries for all three |
 
-There is no build toolchain requirement: DuckDB arrives as a prebuilt native
-binding, not as something you compile.
+There is no build toolchain requirement: DuckDB and LadybugDB arrive as prebuilt
+native bindings, not as something you compile.
+
+## Drivers are optional, and you choose them
+
+No database product is a dependency of the library. `@agentix-e/nl2charts-node`
+declares its drivers as **optional** dependencies, so installing the package does
+not install five engines, and importing it does not load one:
+
+| You want | Install | What you get |
+| --- | --- | --- |
+| DuckDB | `@duckdb/node-api` | `createDuckDbEngine`, via `nl2charts-node/duckdb` |
+| PostgreSQL | `pg` | `createPostgresEngine` |
+| MySQL | `mysql2` | `createMysqlEngine` |
+| SQLite | nothing | `createSqliteEngine` (Node's built-in `node:sqlite`) |
+| embedded Cypher | `lbug` (LadybugDB) | `createCypherEngine`, via `nl2charts-node/graph` |
+| embedded SPARQL | `oxigraph` | `createSparqlEngine`, same subpath |
+| any Cypher or SPARQL **server** | nothing | `cypherHttpPort` / `sparqlHttpPort`, via `nl2charts-node/graph-remote` |
+
+A missing driver is a refusal that names the package — `NL2C_E_ENGINE_UNAVAILABLE`
+with "add lbug as a dependency of the host" — rather than a module-not-found at
+import time. `pnpm install` at the repository root installs the optional set, which
+is why the suite measures every adapter.
+
+**LadybugDB runs an install script**: `lbug` copies its prebuilt `.node` out of the
+tarball's `prebuilt/` directory during `install`, and pnpm, from major version ten, runs
+only allow-listed scripts. The root `package.json` therefore lists `lbug` (with `esbuild`) under
+`pnpm.onlyBuiltDependencies`; without that entry the package is present and the
+binding is not. DuckDB needs no such entry — its binary is a separate prebuilt
+package, not a script.
 
 ## From source (npm packages are not published yet)
 

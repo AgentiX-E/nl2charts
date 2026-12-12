@@ -4,7 +4,8 @@
  * It translates: the trusted kernel's ports, contracts and errors on one side, a generative-UI
  * host's components, tools and messages on the other. It decides nothing the kernel decides —
  * the mark, the guard, the provenance and the semantic compilation all stay in `core` and
- * `chart` — and it imports no framework: React lives behind `/react` as injected functions.
+ * `chart` — and it imports no framework: a host's component factories arrive through `/host` as
+ * injected functions, with `/react` kept as the deprecated spelling of the same entry.
  *
  * The modules are grouped by the question they answer:
  *

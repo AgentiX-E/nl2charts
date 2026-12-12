@@ -166,7 +166,10 @@ classifier and the renderer above them never learn which dialect produced a row.
 
 ```
 spec/graph          GraphSchema | OntologySchema | Plan | ResultEnvelope | GraphAnswer
-node/graph          createSparqlEngine (Oxigraph 0.5.13)   createCypherEngine (Kuzu 0.11.3)
+node/graph          createSparqlEngine — SPARQL over a triple store (Oxigraph adapter, optional)
+                    createCypherEngine — Cypher over a property-graph store (LadybugDB adapter via
+                    `lbug`, optional; any `CypherDriver` injectable)
+node/graph-remote   sparqlHttpPort | cypherHttpPort — the same two ports over HTTP, no driver
 ai/graph            generateSparqlPlan | generateCypherPlan → ask()
 mcp                 ask_sparql | ask_cypher
 devkit              GRAPH_GOLDEN_CASES + runGraphGolden
@@ -174,7 +177,17 @@ devkit              GRAPH_GOLDEN_CASES + runGraphGolden
 
 Each piece is a subpath, not a package, and the drivers are `import()`-ed: a
 deployment that only writes SQL pays for neither an RDF store nor a graph
-database, and neither reaches a browser bundle.
+database, and neither reaches a browser bundle. They are also **optional
+dependencies**, so installing `-node` does not install a graph engine at all, and
+a missing driver is a refusal that names the package rather than a
+module-not-found at import.
+
+The product names no engine at the type level. `CypherDriver` is two constructors —
+`Database` and `Connection` — which is the whole surface every embedded openCypher
+binding exposes (Kùzu 0.11.3 and its maintained fork LadybugDB 0.14.3 share it),
+so `createCypherEngine({ driver })` runs on a binding this package never shipped.
+A store that is not embedded is a *port* (`GraphDbPort` / `OntologyDbPort`) and is
+reached over HTTP by `graph-remote`, which is the only place a URL is a backend.
 
 Generation is schema-driven and has no vocabulary of its own. A question naming a
 class, a relationship or a property that the schema does not declare is refused
@@ -196,9 +209,10 @@ than by reading their documentation:
 | Fact | What it costs if assumed otherwise |
 | --- | --- |
 | Oxigraph frees with `store.free()`, not `close()`, and its type definition omits it | a store that is never freed keeps a WASM heap per engine |
-| Kuzu's `getAll()` is async; a synchronous read returns no rows | every query would look empty |
-| A Kuzu `REL TABLE` has no `id` column | writing one during fixture load fails every edge insert |
-| Every Kuzu `QueryResult` is a native handle and must be `close()`d | **the process dies with SIGSEGV at exit** — after every test has passed |
+| An embedded Cypher binding's `getAll()` is async; a synchronous read returns no rows | every query would look empty |
+| A Cypher `REL TABLE` has no `id` column | writing one during fixture load fails every edge insert |
+| Every Cypher `QueryResult` is a native handle and must be `close()`d | **the process dies with SIGSEGV at exit** — after every test has passed |
+| A read can throw *after* the statement ran, while rows stream | found in round 344 by a driver fake whose `getAll()` rejected: the error reached the caller untyped, outside the code set every refusal is mapped through |
 
 The last one is the reason `test/graph-engine-exit.test.ts` exists. It runs a
 fixture in its own process and asserts the exit code, because an unreleased
@@ -210,7 +224,7 @@ removing one `close()` makes both of its tests fail with `SIGSEGV`.
 
 `inspectGraphStatement` existed, was exported, had twelve tests and was called by
 nothing. `run` documented "a read-only statement the caller has already gated",
-and no caller gated: `CREATE` and `DETACH DELETE` reached a real Kuzu database
+and no caller gated: `CREATE` and `DETACH DELETE` reached a real embedded database
 and changed it — a node count measured at 1, then 2, then 0. A guarantee every
 caller must remember is not a guarantee, so `run` now refuses at the door with
 `NL2C_E_GUARD_REJECTED`.
@@ -256,7 +270,7 @@ runs 95 statements against the real engines with a verdict per statement — ans
 at the door (15), typed engine error (3), unsupported by this adapter (1) — and a sentinel read
 afterwards proves the store is unchanged by every refusal. Two rows of that corpus are the
 reason it exists: `CONSTRUCT` threw, and a multi-label pattern answers. `(:City:Country)` is an
-intersection in openCypher and a union in Kuzu — 3 and 2 rows for the two label orders on a graph
+intersection in openCypher and a union in both embedded engines — 3 and 2 rows for the two label orders on a graph
 where no node carries both — so it is refused with `NL2C_E_NOT_SUPPORTED` instead of answered.
 
 Three differences this engine has cannot be refused, because they are syntax the language
@@ -322,7 +336,8 @@ pipeline observed:
   and the tables agree, which is the only thing that makes a model's query executable.
 
 A layer below that one has the same shape: **the words in a schema are data, and the syntax around
-them is not.** Round 289 started from a probe — a node with a property called `order` — and Kuzu
+them is not.** Round 289 started from a probe — a node with a property called `order` — and the
+embedded engine then in use (Kùzu 0.11.3)
 answered with a parser exception on `CREATE NODE TABLE … order INT64 …`. Four defects came out of
 that one observation, and they are one defect seen from four sides:
 
@@ -339,7 +354,7 @@ that one observation, and they are one defect seen from four sides:
   and both sides call it: a query is executable only if the table and the query were named the same
   way, and that is a contract between two packages, not a detail of either.
 - The catch-all derived a column called `label` from `labels(n)`; a schema with a property of that
-  name projected two columns with one name and Kuzu refused the statement with a binder error on
+  name projected two columns with one name and the engine refused the statement with a binder error on
   every call. The derived column now takes the first free suffix (`label_1`); the caller's column
   never moves.
 

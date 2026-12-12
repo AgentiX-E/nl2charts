@@ -1,21 +1,65 @@
 # @agentix-e/nl2charts-node
 
-Node-only bindings for the nl2charts runtime: native DuckDB, SQLite, PostgreSQL and MySQL
-drivers, filesystem access and the file cache. The core runtime is environment-agnostic; this
-is the package that gives it concrete engines on Node.
+Node-only bindings for the nl2charts runtime: SQL engines, graph engines, filesystem access and the
+file cache. The core runtime is environment-agnostic; this is the package that gives it concrete
+engines on Node.
 
 ```bash
 npm install @agentix-e/nl2charts-node
 ```
 
-Subpath exports:
+**No database is a dependency.** Every driver below is declared under `optionalDependencies` and
+loaded with `import()` at first use, so installing this package installs no engine, and importing it
+loads none. A missing driver refuses with `NL2C_E_ENGINE_UNAVAILABLE` and the package name to
+install.
 
-- `@agentix-e/nl2charts-node/duckdb` — the native DuckDB binding.
-- `@agentix-e/nl2charts-node/sqlite` — the SQLite binding.
-- `@agentix-e/nl2charts-node/cache` — the file cache.
+| Subpath | What it is | Optional driver |
+| --- | --- | --- |
+| `nl2charts-node` | SQL connectors, the file cache, connector metadata | `pg`, `mysql2`, `@duckdb/node-api` |
+| `nl2charts-node/duckdb` | the native DuckDB engine | `@duckdb/node-api` |
+| `nl2charts-node/sqlite` | the built-in SQLite engine | none (Node's `node:sqlite`) |
+| `nl2charts-node/graph` | embedded SPARQL and Cypher engines | `oxigraph`, `lbug` (LadybugDB) |
+| `nl2charts-node/graph-remote` | the same two ports over HTTP — any SPARQL or Cypher server | none at all |
+
+## The embedded Cypher engine is LadybugDB
+
+Kùzu was archived in October 2025 after its company was acquired, so this package no longer depends
+on it. The default is **LadybugDB** (`lbug`), the community fork that continued the same code under
+MIT, and the adapter did not change: a `CypherDriver` is two constructors and five methods.
+
+```ts
+import { createCypherEngine, loadCypherDriver } from '@agentix-e/nl2charts-node/graph';
+
+const engine = await createCypherEngine({ nodes, edges });                     // LadybugDB
+const injected = await createCypherEngine({ nodes, edges, driver: myDriver });  // any binding
+```
+
+`loadCypherDriver('kuzu')` resolves the archived engine only if the host installed it — reproducing
+an old measurement is a legitimate need; shipping an unmaintained native binding to every user is
+not.
+
+## A backend that is not embedded needs no driver
+
+```ts
+import { cypherHttpPort, sparqlHttpPort } from '@agentix-e/nl2charts-node/graph-remote';
+
+const graph = cypherHttpPort({ name: 'neo4j', url, schema });
+const triples = sparqlHttpPort({ name: 'fuseki', url, schema });
+```
+
+Both are `GraphDbPort` / `OntologyDbPort`, both run the read-only gate *before* building a request
+(a refused statement produces zero traffic), and both read answers by shape rather than by server —
+a plain `{columns, rows}` envelope or Neo4j's transactional one for Cypher, the SPARQL 1.1 results
+format or N-Triples for SPARQL.
+
+## Install notes
+
+`lbug` copies its prebuilt native binding during `install`, and pnpm 10 runs only allow-listed
+scripts — a pnpm workspace needs `lbug` in `pnpm.onlyBuiltDependencies`. npm and yarn run it by
+default.
 
 Integration tests run against real engines, not mocks. See the
 [installation guide](https://github.com/AgentiX-E/nl2charts/blob/master/docs/guide/02-installation.md)
-for driver requirements.
+and [bringing your own backend](https://github.com/AgentiX-E/nl2charts/blob/master/docs/guide/70-bring-your-own-backend.md).
 
 Part of the [nl2charts](https://github.com/AgentiX-E/nl2charts) toolkit. Apache-2.0.

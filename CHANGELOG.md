@@ -6,6 +6,47 @@ cannot be argued with.
 
 ## Unreleased
 
+### Changed (round 344) — the product names no database and no framework
+
+**Five engines were hard dependencies; now none is.** `@agentix-e/nl2charts-node` declared
+`@duckdb/node-api`, `mysql2`, `pg`, `oxigraph` and `kuzu` as `dependencies`, and `duckdb.ts` opened
+with a static import — so installing the package installed five engines and importing it loaded a
+native binding. All five are `optionalDependencies` loaded with `import()` at first use, and a missing
+one refuses with `NL2C_E_ENGINE_UNAVAILABLE` plus the package name. Measured: `pnpm test packages/node`
+passes with the same 254 assertions, and `createDuckDbEngine` still opens a real database when the
+binding is present.
+
+**Kùzu was archived in October 2025; the embedded Cypher engine is now LadybugDB.** The fork (`lbug`
+0.14.3) kept the binding shape, so the adapter is unchanged and the default engine id is
+`cypher-ladybug`. The coupling is now a contract — `CypherDriver` is `Database` + `Connection` — and
+`createCypherEngine({ driver })` runs on any binding with that shape. `loadCypherDriver('kuzu')` still
+resolves the archived engine if the host installed it, which is how a measurement is reproduced
+without shipping an unmaintained native dependency to every user.
+
+**The fork did not fix the quirks, and the guard stays.** Measured on both engines over the same
+fixtures: `MATCH (c:City:Country)` returns 5 rows where openCypher says 0 (a union of the labels),
+`substring("Beijing", 0, 3)` is still 1-based, `id(c)` is still `{offset, table}`, and `RETURN r` is
+still the internal structure. `cypher-limits.ts` now carries a column per engine, and the conformance
+suite runs the same 100 statements against the new one.
+
+**A read could throw outside the error set.** A driver fake whose `getAll()` rejected produced a raw
+`Error` rather than `NL2C_E_ENGINE_FAILED`: only `connection.query()` was typed, and reading rows is
+where an engine that has already executed a statement can still fail. Found by the injection test,
+fixed in `createCypherEngine`.
+
+**`react.ts` is now `host.ts`, with the React name kept as an alias.** The module never imported
+`react`; it takes `defineComponent` and `createLibrary` from the host. `createHostLibraryContract` /
+`HostLibraryInjection` / `HostLibraryContract` are canonical, `hostAdapter(framework, injection)`
+records the host and branches on nothing, and `createReactLibraryContract` is the *same function
+object* (§`toBe`) re-exported from `./react` with an `@deprecated` note. Six host names produce
+byte-identical signatures and prompts.
+
+**New: any SPARQL or Cypher server needs no driver.** `packages/node/src/graph-remote.ts` implements
+`GraphDbPort` / `OntologyDbPort` over HTTP: the SPARQL 1.1 Protocol for triples, and `{query}` JSON
+for Cypher with two accepted answer shapes (a column envelope, or Neo4j's transactional one). The
+read-only gate runs **before** the request is built — a refused statement produces zero traffic, and
+the test counts it.
+
 ### Fixed (round 343) — the rule we were about to buy was already in the prompt
 
 **A dispatch was priced at ¥2–3 and cancelled for ¥0.** Round 342 read the 29 answers that project a

@@ -603,7 +603,9 @@
     "type FileCacheOptions"
   ],
   "node/graph": [
+    "CYPHER_DRIVERS",
     "VALUE_SCAN_LIMIT",
+    "assertReadOnly",
     "createCypherEngine",
     "createSparqlEngine",
     "cypherSchemaOf",
@@ -611,10 +613,16 @@
     "envelopeOf",
     "graphStatementHead",
     "inspectGraphStatement",
+    "loadCypherDriver",
     "normalizeValue",
     "ontologySchemaOf",
     "sparqlProjection",
+    "type CypherConnection",
+    "type CypherDatabase",
+    "type CypherDriver",
+    "type CypherDriverName",
     "type CypherEngineOptions",
+    "type CypherQueryResult",
     "type GraphDialect",
     "type GraphEngine",
     "type GraphRunResult",
@@ -622,6 +630,14 @@
     "type GraphVerdict",
     "type SparqlEngineOptions",
     "valueOwnersOf"
+  ],
+  "node/graph-remote": [
+    "cypherHttpPort",
+    "sparqlHttpPort",
+    "type CypherHttpOptions",
+    "type FetchLike",
+    "type RemoteGraphOptions",
+    "type SparqlHttpOptions"
   ],
   "chart": [
     "CHART_CUES",
@@ -879,16 +895,36 @@
     "type Usage",
     "type Verdict"
   ],
-  "openui/react": [
+  "openui/host": [
     "COMPONENT_SPECS",
+    "HOST_FRAMEWORKS",
     "clearData",
-    "createReactLibraryContract",
+    "createHostLibraryContract",
+    "hostAdapter",
     "normalizeOption",
     "numericPropNames",
     "readData",
     "registerData",
     "type DataRows",
-    "type ReactLibraryContract",
-    "type ReactLibraryInjection"
+    "type HostAdapter",
+    "type HostFramework",
+    "type HostLibraryContract",
+    "type HostLibraryInjection"
+  ],
+  "openui/react": [
+    "COMPONENT_SPECS",
+    "DataRows",
+    "HOST_FRAMEWORKS",
+    "HostFramework",
+    "ReactHostAdapter",
+    "ReactLibraryContract",
+    "ReactLibraryInjection",
+    "clearData",
+    "createReactLibraryContract",
+    "hostAdapter",
+    "normalizeOption",
+    "numericPropNames",
+    "readData",
+    "registerData"
   ]
 }

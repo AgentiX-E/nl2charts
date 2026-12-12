@@ -2,7 +2,7 @@
  * The component specifications: the single source of truth for what a host must implement.
  *
  * Everything downstream is derived from this table and nothing duplicates it — the system prompt
- * is rendered from it, the React library is assembled from it, and the numeric-prop check reads
+ * is rendered from it, the host's library is assembled from it, and the numeric-prop check reads
  * it. A second copy of "Nl2Chart takes a queryRef and an alt" is how a prompt starts offering a
  * component the host does not have.
  *

@@ -2,18 +2,24 @@
  * The Cypher constructs this adapter refuses because the engine would answer them wrongly.
  *
  * This module is not a syntax gate — that is `statement-guard`, and it asks one question ("is
- * this statement a read?"). This one asks a narrower question: *would Kuzu answer what openCypher
- * says the statement means?* A construct that fails loudly does not belong here: `type(r)` and
+ * this statement a read?"). This one asks a narrower question: *would the engine answer what
+ * openCypher says the statement means?* A construct that fails loudly does not belong here: `type(r)` and
  * `properties(n)` raise a binder exception, the adapter types it as `NL2C_E_ENGINE_FAILED`, and
  * the caller sees the reason. A construct that fails **silently** does belong here, because the
  * answer looks like data.
  *
- * Measured on a five-node fixture (three `City`, two `Country`, no node carrying both labels):
+ * Measured on a five-node fixture (three `City`, two `Country`, no node carrying both labels), on
+ * both engines this package can drive — the archived one and the maintained fork it became:
  *
- * | statement | openCypher | Kuzu 0.11.3 |
- * |---|---|---|
- * | `MATCH (c:City:Country) RETURN c.id` | 0 rows — no node has both labels | **3 and 2 rows for the two label orders, 5 for the pair — a union** |
- * | `MATCH (c:City:City) RETURN c.id` | 3 rows | 3 rows (a union of one set, by accident) |
+ * | statement | openCypher | Kuzu 0.11.3 | LadybugDB 0.14.3 |
+ * |---|---|---|---|
+ * | `MATCH (c:City:Country) RETURN c.id` | 0 rows — no node has both labels | **5 rows: a union** | **5 rows: the same union** |
+ * | `MATCH (c:City:City) RETURN c.id` | 3 rows | 3 rows (a union of one set, by accident) | 3 rows (likewise) |
+ *
+ * The fork did not change this, which is why the guard is not driver-scoped: a five-row answer to a
+ * question whose answer is empty is wrong on both engines, and "the new one might be fixed" is the
+ * assumption a measurement replaces. A future driver that returns the intersection would need this
+ * refusal to become a per-driver fact — the table above is the test that would notice.
  *
  * A union where an intersection was asked for invents rows that do not exist, and the answer
  * carries no sign of it. Refusing names the construct and the two labels, so a caller can fix the
@@ -32,7 +38,7 @@ export interface CypherLimit {
  *
  * A node pattern is the token run between `(` and `)`. A `:` inside `{ … }` is a map key and not
  * a label, so brace depth is tracked; a `:` inside `[ … ]` belongs to a relationship type, and
- * that run is not parentheses at all. A backtick identifier is a label too — Kuzu accepts
+ * that run is not parentheses at all. A backtick identifier is a label too — the engine accepts
  * `` `City` `` as a table name — so `quoted` counts alongside `word`.
  */
 function labelsIn(tokens: readonly GraphToken[], open: number): string[] {
@@ -71,7 +77,7 @@ export function cypherUnsupported(query: string): CypherLimit | undefined {
     return {
       construct: 'multi-label',
       message:
-        `refused a multi-label node pattern (${labels.join(', ')}): Kuzu reads it as a union ` +
+        `refused a multi-label node pattern (${labels.join(', ')}): the engine reads it as a union ` +
         'of the labels while openCypher reads it as an intersection, so the row count would be ' +
         'wrong without any sign of it',
     };
