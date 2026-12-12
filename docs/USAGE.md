@@ -1564,3 +1564,44 @@ closing brace included. Measured on Spider4SPARQL: 121 of the 1,034 answers fail
 this, and the sentence that says it recovered 67 of them (45.65% → 52.13%). The generator writes the
 sentence only when some predicate IRI holds a `#`, so an ontology under `/` sends the prompt it always
 sent.
+
+### 9.15 What the answers that did not answer were
+
+A board that reports a total cannot be improved one rule at a time: "492 of 1,034 are wrong" does not
+say whether the next sentence should teach `DISTINCT`, a filter's literal, or the escape above. The
+dissection turns the total into mechanisms, and it is a file you can run:
+
+```bash
+tsx eval/text2sparql/failures.ts \
+  --kg-dir eval/.cache/spider4sparql/kg \
+  --corpus eval/.cache/spider4sparql/dev.json \
+  --answers eval/out/sparql4-arm.json \
+  --out eval/out/sparql4-failures.json \
+  --statement-budget 30
+```
+
+It replays every answer through the same engine, and the same comparison, that produced the score —
+`sameResult` is `diagnose(...).kind === 'equal'`, so the `equal` bucket is the number the board
+counted rather than a second opinion about it. Each question lands in exactly one bucket:
+
+| bucket | what it means | what would fix it |
+|---|---|---|
+| `equal` | the answer is the gold's answer | nothing; it is the score |
+| `answer-would-not-run:bare-hash` | a prefixed name wrote `#` unescaped, so the rest of the line became a comment | the escape rule |
+| `answer-would-not-run:stopped` | the statement overran its budget | a cheaper plan, not a different rule |
+| `answer-would-not-run:other` | it did not parse for another reason | the engine's own sentence, kept as evidence |
+| `answer-returned-nothing` | it ran and matched nothing | a literal's spelling, a predicate's direction |
+| `columns-differ` | the right rows, the wrong projection | the projection rule |
+| `duplicates-differ` | the two agree once duplicates are dropped | `DISTINCT`, present or absent |
+| `values-differ` | it answered a different question | a better plan |
+| `no-query` | the reply held no query | the envelope, or the model |
+| `gold-would-not-run` | the corpus's own query fails | nothing on our side: it is the archive |
+| `graph-not-on-disk` | the question's graph was not downloaded | the archive, not the arm |
+
+The last two exist so that the archive's gaps are never reported as the arm's errors: on this corpus
+130 questions name a predicate their graph does not hold, and folding them into "the model was wrong"
+is how a benchmark starts measuring its own download.
+
+Nothing here calls a model. The table costs engine time on an archive the dispatch already has, which
+is why it runs inside the job that produced the answers and why its output is committed beside the
+ledger instead of left in an artifact.

@@ -6,6 +6,37 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 338) — a dissection, so the next rule is chosen from a table
+
+`eval/text2sparql/failures.ts` replays every answer through the board's own engine and sorts each
+question into exactly one mechanism, so that "492 of 1,034 are wrong" becomes a disjoint, exhaustive
+list a rule can be aimed at:
+
+```
+equal · answer-would-not-run:{bare-hash,stopped,other} · answer-returned-nothing
+columns-differ · row-count-differs · duplicates-differ · values-differ
+no-query · gold-would-not-run · graph-not-on-disk
+```
+
+The last three are the archive's, not the arm's, and they are separate buckets so a missing graph is
+never reported as a model failure. The equality verdict comes from `diagnose`, and `sameResult` is now
+`diagnose(...).kind === 'equal'` — one definition, so the `equal` bucket is the score and not a second
+opinion about it.
+
+The tool calls no model: the table costs engine time on the archive the dispatch already downloaded,
+and the dispatch commits it to `eval/baseline/spider4sparql-failures.json` beside the ledger, because
+an artifact needs a token to read and a table nobody can read is not a measurement.
+
+Two defects were found by writing the buckets, both invisible in a total:
+
+- `duplicates` was placed after the row-count branch and could never be reached — two multisets of the
+  same size with the same support are the same multiset. A `UNION` answer that multiplied every row
+  was reported as `row-count`. It now runs before the count, and reports both sides' row counts.
+- Moving it exposed a comparison bug that would have inflated every future reading: the positional
+  loop stopped at the shorter side, so `['a']` and `['a','a']` compared equal and a missing `DISTINCT`
+  scored correct. `test/text2sparql-ea.test.ts` already pinned that case; it failed immediately.
+
+
 ### Changed (round 337) — the board now measures the product's prompt
 
 The Text2Sparql arm carried its own system message. Its 53.77% was therefore a number about a test

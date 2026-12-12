@@ -24048,6 +24048,24 @@ clause, applied at repair time), while the product applies the clause before any
 `normalised: 0` — so its 100 failures are a different, harder population: 47 repaired, 53 that a
 second call could not make run. The next round's target is that population, not the first pass.
 
+**The next rule is chosen from a table, not from the total.** `eval/text2sparql/failures.ts` replays
+every answer through this board's own engine and sorts each question into exactly one mechanism —
+`answer-would-not-run:{bare-hash,stopped,other}`, `answer-returned-nothing`, `columns-differ`,
+`row-count-differs`, `duplicates-differ`, `values-differ`, plus the three buckets that are not the
+arm's fault (`no-query`, `gold-would-not-run`, `graph-not-on-disk`). The equality verdict is
+`diagnose`, and `sameResult` is now defined as `diagnose(...).kind === 'equal'`, so the `equal` bucket
+is the score rather than a second opinion about it. The dispatch writes the table to
+`eval/baseline/spider4sparql-failures.json` and commits it, because a bucket table that lives only in
+an artifact is a table nobody without a token can read. It costs no model calls: the price is engine
+time on the archive the dispatch already downloaded.
+
+Two of the buckets were unreachable when they were first written, and both are worth recording.
+`duplicates` sat after the row-count branch, which made it dead — two multisets of the same size with
+the same support are the same multiset — so a `UNION` answer that multiplied every row was reported as
+a row count. Moving it exposed a worse defect: the positional comparison stopped at the shorter side,
+so `['a']` and `['a','a']` compared equal and a missing `DISTINCT` would have scored correct on every
+future dispatch. `test/text2sparql-ea.test.ts` already pinned that case, which is how it was found.
+
 **What the ¥1.31 buys.** A description of each graph read from the graph itself
 (`eval/text2sparql/ontology.ts`), one call, one query, no repair loop. Three facts in that
 description are the difference between a prompt and a schema: the query spelling
