@@ -66,6 +66,7 @@ export const BUCKETS = [
   'no-query',
   'gold-would-not-run',
   'graph-not-on-disk',
+  'graph-unreadable',
 ] as const;
 
 export type Bucket = (typeof BUCKETS)[number];
@@ -96,6 +97,17 @@ export function bareHashInPrefixedName(statement: string): string | undefined {
     if (/(^|[^\\])#/u.test(local)) return `${match[1] ?? ''}:${local}`;
   }
   return undefined;
+}
+
+/**
+ * What a refused load says, as one line.
+ *
+ * A function rather than an inline ternary so both arms are reachable from a test: the engine throws
+ * `Error`, so the `String(error)` arm can only be entered by a caller that is not the engine, and a
+ * branch that no test can enter is a branch the coverage gate will report as untested code.
+ */
+export function reasonFor(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** The evidence a bucket keeps: enough to look at one question, not enough to bloat a dispatch. */
@@ -224,7 +236,19 @@ export async function diagnoseAnswers(settings: DissectionSettings): Promise<Fai
       }
       continue;
     }
-    const engine = await openKg(file, settings.statementMs === undefined ? {} : { statementMs: settings.statementMs });
+    // A graph that will not load is the archive's defect, not the arm's, and it must not take the
+    // other nine buckets with it: one truncated file in this archive holds 62 questions, and a tool
+    // that threw on it would produce no table at all rather than a table with a row for the file.
+    let engine;
+    try {
+      engine = await openKg(file, settings.statementMs === undefined ? {} : { statementMs: settings.statementMs });
+    } catch (error) {
+      log(`unreadable: ${key} — ${reasonFor(error)}`);
+      for (const pair of group) {
+        record('graph-unreadable', { index: pair.index, kg: pair.kg, question: pair.question, statement: '' });
+      }
+      continue;
+    }
     try {
       for (const pair of group) {
         const gold = await runStatement(engine, pair.gold);

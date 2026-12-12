@@ -30,6 +30,7 @@ import {
   main,
   onFailure,
   parseDissectionArgs,
+  reasonFor,
 } from '../eval/text2sparql/failures.js';
 import { diagnose, sameResult, type TabularResult } from '../eval/text2sparql/ea.js';
 import type { Statement } from '../eval/text2sparql/run.js';
@@ -436,5 +437,42 @@ describe('what an example keeps, and when it stops keeping', () => {
     const statement = equal?.examples[0]?.statement ?? '';
     expect(statement).toHaveLength(241);
     expect(statement.endsWith('…')).toBe(true);
+  });
+});
+
+describe('a graph the archive cannot load', () => {
+  it('lands in its own bucket instead of taking the whole table down', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-dissection-broken-'));
+    const kgDir = join(dir, 'kg');
+    mkdirSync(kgDir, { recursive: true });
+    // The shape of `wta_1.ttl` in the published archive: a file that stops mid-triple. Sixty-two of
+    // the 1,034 questions live on it, so a tool that threw here would report nothing about any of them.
+    writeFileSync(join(kgDir, 'wta_1.ttl'), '<http://valuenet/ontop/x> <http://valuenet/ontop/y> "unterminated');
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    const corpus = join(dir, 'dev.json');
+    writeFileSync(corpus, JSON.stringify([
+      { kg_name: 'wta_1', question: 'on the broken graph', query: GOLD },
+      { kg_name: 'concert_singer', question: 'on the good graph', query: GOLD },
+    ]));
+    const answers = join(dir, 'answers.json');
+    writeFileSync(answers, JSON.stringify([
+      { db_id: 'wta_1', natural_language_question: 'on the broken graph', predicted_sparql: 'SELECT ?x {}' },
+      { db_id: 'concert_singer', natural_language_question: 'on the good graph', predicted_sparql: 'SELECT ?t1_name WHERE { ?t1 a :singer ; :singer\\#name ?t1_name }' },
+    ]));
+    const lines: string[] = [];
+    const report = await diagnoseAnswers({ kgDir, corpus, answers, samples: 1, log: (line) => lines.push(line) });
+    const counts = Object.fromEntries(report.buckets.map((tally) => [tally.bucket, tally.count]));
+    expect(counts['graph-unreadable']).toBe(1);
+    expect(counts['equal']).toBe(1);
+    expect(lines.some((line) => line.startsWith('unreadable: wta_1'))).toBe(true);
+  });
+});
+
+describe('reasonFor', () => {
+  it('reads an error\u2019s message, and anything else as itself', () => {
+    expect(reasonFor(new Error('the file stopped mid-triple'))).toBe('the file stopped mid-triple');
+    expect(reasonFor('a string thrown by something that is not the engine')).toBe(
+      'a string thrown by something that is not the engine',
+    );
   });
 });
