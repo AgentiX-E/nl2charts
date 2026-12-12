@@ -2,7 +2,7 @@
   "note": "Per-file eval coverage. Enforced by tools/check-eval-coverage.mjs: a number may rise freely and may only fall with an explicit, reviewed edit. `target` is the standard every file must reach before eval/ joins the main gate.",
   "target": 95,
   "tolerancePp": 0.2,
-  "measuredAt": "2026-12-11",
+  "measuredAt": "2026-12-12",
   "totals": {
     "lines": 99.65,
     "statements": 99.65,
@@ -1102,6 +1102,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/text2sparql/failures.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 94.16
+    },
     "eval/text2sparql/isolate.ts": {
       "lines": 100,
       "statements": 100,
@@ -1118,7 +1124,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 97.36
+      "branches": 97.58
     },
     "eval/text2sparql/pair.ts": {
       "lines": 100,
@@ -1142,7 +1148,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 97.89
+      "branches": 100
     },
     "eval/text2sparql/run.ts": {
       "lines": 100,

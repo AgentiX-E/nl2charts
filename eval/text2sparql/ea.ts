@@ -96,6 +96,72 @@ export function keyOf(tuple: readonly string[]): string {
 }
 
 /**
+ * Why two result sets are not the same answer, named so a bucket can be counted.
+ *
+ * `sameResult` is a yes/no, and a board that only says no cannot say what to fix: "the answer
+ * returned nothing" and "the answer returned the right films twice" are the same no and different
+ * mechanisms. The split is derived from the same comparison rather than from a second one — a
+ * diagnosis that decided equality its own way would eventually disagree with the score, and a bucket
+ * table that disagrees with the number it explains is worse than no table.
+ */
+export type Disagreement =
+  | { readonly kind: 'equal' }
+  | { readonly kind: 'arity'; readonly left: number; readonly right: number }
+  | { readonly kind: 'row-count'; readonly left: number; readonly right: number }
+  /**
+   * The two agree once duplicates are dropped: a `DISTINCT` the answer has and the gold does not, or
+   * the other way round.
+   *
+   * Both counts are reported, not one. The first version reported the left side's, which is the gold
+   * when this is called from the scorer and the answer when it is called from the dissection — a
+   * field whose meaning depends on the caller is how a report ends up saying an answer multiplied
+   * rows when it collapsed them. `distinct` is the count both sides share.
+   */
+  | { readonly kind: 'duplicates'; readonly left: number; readonly right: number; readonly distinct: number }
+  /** Different rows altogether: `shared` of the answer's distinct tuples also occur in the gold. */
+  | { readonly kind: 'values'; readonly shared: number; readonly left: number; readonly right: number };
+
+const ORDER = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The reason two result sets disagree, or `equal`.
+ *
+ * Arity, then row count, then the sorted multiset of canonicalised tuples — the same order
+ * `sameResult` used before this function existed, which is why the diagnosis cannot drift from the
+ * score: `sameResult` is now defined as `diagnose(...).kind === 'equal'`.
+ */
+export function diagnose(left: TabularResult, right: TabularResult): Disagreement {
+  if (left.columns.length !== right.columns.length) {
+    return { kind: 'arity', left: left.columns.length, right: right.columns.length };
+  }
+  const a = tuplesOf(left).map(keyOf).sort(ORDER);
+  const b = tuplesOf(right).map(keyOf).sort(ORDER);
+  // The length is part of "the same multiset", and it has to be compared here rather than in a
+  // separate branch above: a positional loop that stops at the shorter side calls `['a']` and
+  // `['a','a']` equal, which is the `DISTINCT` strictness this benchmark's every point rests on.
+  let same = a.length === b.length;
+  for (let index = 0; same && index < a.length; index += 1) {
+    if (a[index] !== b[index]) same = false;
+  }
+  if (same) return { kind: 'equal' };
+  // Before the row count, because the duplicate case is *defined* by the counts differing: two
+  // multisets of the same size with the same support are the same multiset, so a check placed after
+  // the row-count branch could only ever be reached on inputs that already returned above. Found by
+  // the test that expected `duplicates` for a `UNION` answer and got `row-count`.
+  const setA = new Set(a);
+  const setB = new Set(b);
+  let shared = 0;
+  for (const key of setA) if (setB.has(key)) shared += 1;
+  if (setA.size === setB.size && shared === setA.size) {
+    return { kind: 'duplicates', left: left.rows.length, right: right.rows.length, distinct: setA.size };
+  }
+  if (left.rows.length !== right.rows.length) {
+    return { kind: 'row-count', left: left.rows.length, right: right.rows.length };
+  }
+  return { kind: 'values', shared, left: setA.size, right: setB.size };
+}
+
+/**
  * Whether two result sets are the same answer.
  *
  * Arity, then row count, then the sorted multiset of canonicalised tuples. The sort is what makes
@@ -103,15 +169,7 @@ export function keyOf(tuple: readonly string[]): string {
  * the multiset, which is exactly the `DISTINCT` strictness the corpus intends.
  */
 export function sameResult(left: TabularResult, right: TabularResult): boolean {
-  if (left.columns.length !== right.columns.length) return false;
-  if (left.rows.length !== right.rows.length) return false;
-  const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-  const a = tuplesOf(left).map(keyOf).sort(order);
-  const b = tuplesOf(right).map(keyOf).sort(order);
-  for (let index = 0; index < a.length; index += 1) {
-    if (a[index] !== b[index]) return false;
-  }
-  return true;
+  return diagnose(left, right).kind === 'equal';
 }
 
 /** How one pair was decided, with the reason kept for the bucket it landed in. */

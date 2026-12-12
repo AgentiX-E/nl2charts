@@ -1,0 +1,440 @@
+/**
+ * The dissection: which mechanism each answer that did not answer belongs to.
+ *
+ * The tool exists so that "492 wrong" can be replaced by a table of disjoint buckets, and the tests
+ * here pin the three places that table can lie:
+ *
+ * 1. **The `#` detector.** It has to fire on `:singer#name` and stay silent on `:singer\#name`, on a
+ *    full IRI, on a string literal and on a comment — five texts that differ by one backslash or one
+ *    angle bracket, which is exactly the kind of rule that is right in the case someone looked at and
+ *    wrong in the four they did not.
+ * 2. **The order of the rules.** "Did not run" must win over "returned the wrong rows", or a syntax
+ *    error is reported as an arity difference and the rule written for it fixes nothing.
+ * 3. **The agreement with the score.** `sameResult` is `diagnose(...).kind === 'equal'`, and a test
+ *    asserts that equivalence over a table, because a bucket named `equal` that is not the number the
+ *    board counts is a report that contradicts the reading it explains.
+ *
+ * The end-to-end case runs over a real graph with the real engine: three answers, three mechanisms,
+ * and the counts are read off the file the tool writes.
+ */
+import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  BUCKETS,
+  bareHashInPrefixedName,
+  bucketOf,
+  describeDissection,
+  diagnoseAnswers,
+  main,
+  onFailure,
+  parseDissectionArgs,
+} from '../eval/text2sparql/failures.js';
+import { diagnose, sameResult, type TabularResult } from '../eval/text2sparql/ea.js';
+import type { Statement } from '../eval/text2sparql/run.js';
+
+const TTL = `
+<http://valuenet/ontop/singer/singer_id=1> a <http://valuenet/ontop/singer> ;
+    <http://valuenet/ontop/singer#name> "Alice" .
+<http://valuenet/ontop/singer/singer_id=2> a <http://valuenet/ontop/singer> ;
+    <http://valuenet/ontop/singer#name> "Bob" .
+`;
+
+const GOLD = 'select ?t1_name where { ?t1 a :singer . ?t1 :singer\\#name ?t1_name . }';
+
+/** A result set, as the engine hands one back. */
+function result(columns: readonly string[], rows: readonly Record<string, unknown>[]): TabularResult {
+  return { columns, rows };
+}
+
+const TWO_NAMES = result(['t1_name'], [{ t1_name: 'Alice' }, { t1_name: 'Bob' }]);
+
+/** The same answer under the other spelling of its column, which is a fact about the query, not the row. */
+const NAMES_BY_N: readonly Record<string, unknown>[] = [{ n: 'Alice' }, { n: 'Bob' }];
+
+describe('bareHashInPrefixedName', () => {
+  it('finds the `#` the parser reads as a comment', () => {
+    expect(bareHashInPrefixedName('?s ont:pets . ?s ont:pets#pettype ?t .')).toBe('ont:pets#pettype');
+  });
+
+  it('leaves the escape alone, because `\\#` is how the corpus spells the same name', () => {
+    expect(bareHashInPrefixedName('?t1 :singer\\#name ?name .')).toBeUndefined();
+  });
+
+  it('does not read a full IRI as a prefixed name', () => {
+    expect(bareHashInPrefixedName('<http://valuenet/ontop/singer#name> ?n .')).toBeUndefined();
+  });
+
+  it('does not read a string literal as a name', () => {
+    expect(bareHashInPrefixedName('?s :name "a#b" .')).toBeUndefined();
+  });
+
+  it('does not read a prefix declaration as a name', () => {
+    expect(bareHashInPrefixedName('PREFIX ont: <http://valuenet/ontop/>\nSELECT ?s { ?s a ont:singer }')).toBeUndefined();
+  });
+
+  it('names the whole abbreviation in the finding, so the fix is visible', () => {
+    expect(bareHashInPrefixedName('?s :has_pet#ref-petid ?p .')).toBe(':has_pet#ref-petid');
+  });
+});
+
+describe('bucketOf', () => {
+  const gold: Statement = { ok: true, columns: ['t1_name'], rows: TWO_NAMES.rows };
+
+  it('calls an empty answer a refusal rather than a wrong answer', () => {
+    expect(bucketOf({ statement: '   ', gold })).toBe('no-query');
+  });
+
+  it('calls a corpus row that cannot run the corpus\u2019s problem', () => {
+    expect(bucketOf({ statement: 'SELECT ?x { ?x ?y ?z }', gold: { ok: false, why: 'parse error' } }))
+      .toBe('gold-would-not-run');
+  });
+
+  it('calls a missing answer a failure of the run, not of the query', () => {
+    expect(bucketOf({ statement: 'SELECT ?x { ?x ?y ?z }', gold })).toBe('answer-would-not-run:other');
+  });
+
+  it('separates a statement stopped for its budget from one that would not parse', () => {
+    expect(bucketOf({ statement: 'SELECT ?x { ?x ?y ?z }', gold, answer: { ok: false, why: 'timeout', stopped: true } }))
+      .toBe('answer-would-not-run:stopped');
+  });
+
+  it('puts a bare `#` in its own bucket, because one sentence is the whole fix', () => {
+    expect(bucketOf({
+      statement: 'SELECT ?n { ?s a :singer ; :singer#name ?n }',
+      gold,
+      answer: { ok: false, why: 'Parse error: expected }' },
+    })).toBe('answer-would-not-run:bare-hash');
+  });
+
+  it('puts every other parse failure in `other`, where the message is the evidence', () => {
+    expect(bucketOf({ statement: 'SELECT ?n { ?s :missing ?n }', gold, answer: { ok: false, why: 'Undefined prefix' } }))
+      .toBe('answer-would-not-run:other');
+  });
+
+  it('counts the answer the board counts', () => {
+    // Columns compare by position, not by name: `?n` and `?t1_name` are two spellings of one column.
+    expect(bucketOf({
+      statement: 'SELECT ?n { ?s :name ?n }', gold, answer: { ok: true, columns: ['n'], rows: NAMES_BY_N },
+    })).toBe('equal');
+  });
+
+  it('separates an answer that matched nothing from one that matched the wrong rows', () => {
+    expect(bucketOf({ statement: 'SELECT ?n { ?s :name ?n FILTER(?n = "Zoe") }', gold, answer: { ok: true, columns: ['n'], rows: [] } }))
+      .toBe('answer-returned-nothing');
+  });
+
+  it('names the arity, the count and the multiplicity apart', () => {
+    expect(bucketOf({
+      statement: 'q', gold, answer: { ok: true, columns: ['n', 's'], rows: [{ n: 'Alice', s: 'x' }, { n: 'Bob', s: 'y' }] },
+    })).toBe('columns-differ');
+    expect(bucketOf({
+      statement: 'q', gold, answer: { ok: true, columns: ['n'], rows: [{ n: 'Alice' }] },
+    })).toBe('row-count-differs');
+    expect(bucketOf({
+      statement: 'q',
+      gold,
+      answer: { ok: true, columns: ['n'], rows: [...NAMES_BY_N, ...NAMES_BY_N] },
+    })).toBe('duplicates-differ');
+    expect(bucketOf({
+      statement: 'q', gold, answer: { ok: true, columns: ['n'], rows: [{ n: 'Alice' }, { n: 'Carol' }] },
+    })).toBe('values-differ');
+  });
+
+  it('lets "returned nothing" win over the shape of nothing', () => {
+    // Both statements are wrong and only one of them is actionable: the empty answer can be retried
+    // with a better filter, and reading it as an arity difference would send a reader to the wrong fix.
+    expect(bucketOf({
+      statement: 'q', gold, answer: { ok: true, columns: ['a', 'b'], rows: [] },
+    })).toBe('answer-returned-nothing');
+  });
+});
+
+describe('diagnose and sameResult', () => {
+  it('agree on every shape, including the ones that differ only in multiplicity', () => {
+    const cases: readonly [TabularResult, TabularResult][] = [
+      [TWO_NAMES, TWO_NAMES],
+      [TWO_NAMES, result(['t1_name'], [{ t1_name: 'Bob' }, { t1_name: 'Alice' }])],
+      [TWO_NAMES, result(['t1_name'], [{ t1_name: 'Alice' }])],
+      [TWO_NAMES, result(['t1_name'], [{ t1_name: 'Alice' }, { t1_name: 'Alice' }])],
+      [TWO_NAMES, result(['t1_name', 'x'], [{ t1_name: 'Alice', x: '1' }, { t1_name: 'Bob', x: '2' }])],
+      [TWO_NAMES, result(['t1_name'], [])],
+      [result(['n'], [{ n: '3.0' }]), result(['n'], [{ n: '3' }])],
+    ];
+    for (const [left, right] of cases) {
+      expect(sameResult(left, right)).toBe(diagnose(left, right).kind === 'equal');
+    }
+  });
+
+  it('says how many distinct tuples the two sides share', () => {
+    expect(diagnose(TWO_NAMES, result(['t1_name'], [{ t1_name: 'Alice' }, { t1_name: 'Carol' }])))
+      .toEqual({ kind: 'values', shared: 1, left: 2, right: 2 });
+  });
+
+  it('calls a multiset that differs only in duplicates a duplicate problem, with both counts', () => {
+    expect(diagnose(result(['n'], NAMES_BY_N), result(['n'], [...NAMES_BY_N, ...NAMES_BY_N])))
+      .toEqual({ kind: 'duplicates', left: 2, right: 4, distinct: 2 });
+  });
+});
+
+describe('diagnoseAnswers', () => {
+  function archive(): { dir: string; kgDir: string; corpus: string; answers: string } {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-dissection-'));
+    const kgDir = join(dir, 'kg');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    const corpus = join(dir, 'dev.json');
+    writeFileSync(corpus, JSON.stringify([
+      { kg_name: 'concert_singer', question: 'How many singers?', query: GOLD },
+      { kg_name: 'concert_singer', question: 'All names, once.', query: GOLD },
+      { kg_name: 'concert_singer', question: 'Names by filter.', query: GOLD },
+    ]));
+    const answers = join(dir, 'answers.json');
+    writeFileSync(answers, JSON.stringify([
+      { db_id: 'concert_singer', natural_language_question: 'How many singers?', predicted_sparql: 'SELECT ?t1_name WHERE { ?t1 a :singer ; :singer\\#name ?t1_name }' },
+      { db_id: 'concert_singer', natural_language_question: 'All names, once.', predicted_sparql: 'SELECT ?t1_name WHERE { { ?t1 a :singer ; :singer\\#name ?t1_name } UNION { ?t1 a :singer ; :singer\\#name ?t1_name } }' },
+      { db_id: 'concert_singer', natural_language_question: 'Names by filter.', predicted_sparql: 'SELECT ?t1_name WHERE { ?t1 a :singer ; :singer#name ?t1_name }' },
+    ]));
+    return { dir, kgDir, corpus, answers };
+  }
+
+  it('sorts three answers into three mechanisms and keeps an example for each', async () => {
+    const { kgDir, corpus, answers } = archive();
+    const report = await diagnoseAnswers({ kgDir, corpus, answers, samples: 2, log: () => {} });
+    expect(report.asked).toBe(3);
+    expect(report.scored).toBe(3);
+    const counts = Object.fromEntries(report.buckets.map((tally) => [tally.bucket, tally.count]));
+    expect(counts['equal']).toBe(1);
+    expect(counts['duplicates-differ']).toBe(1);
+    expect(counts['answer-would-not-run:bare-hash']).toBe(1);
+    const hash = report.buckets.find((tally) => tally.bucket === 'answer-would-not-run:bare-hash');
+    expect(hash?.examples[0]?.index).toBe(3);
+    expect(hash?.examples[0]?.why).toMatch(/error at/);
+  });
+
+  it('keeps only the number of examples it was asked for', async () => {
+    const { kgDir, corpus, answers } = archive();
+    const report = await diagnoseAnswers({ kgDir, corpus, answers, samples: 0, log: () => {} });
+    for (const tally of report.buckets) expect(tally.examples).toHaveLength(0);
+  });
+
+  it('counts a question whose graph is absent as the archive\u2019s gap, not the arm\u2019s', async () => {
+    const { kgDir, corpus, answers } = archive();
+    const report = await diagnoseAnswers({ kgDir, corpus, answers, samples: 1, limit: 3, log: () => {} });
+    const counts = Object.fromEntries(report.buckets.map((tally) => [tally.bucket, tally.count]));
+    expect(counts['graph-not-on-disk']).toBeUndefined();
+    expect(report.buckets.map((tally) => tally.bucket)).toEqual(
+      expect.arrayContaining(['equal', 'duplicates-differ']),
+    );
+  });
+
+  it('reports an answer file that does not line up, rather than scoring it anyway', async () => {
+    const { dir, kgDir, corpus } = archive();
+    const answers = join(dir, 'short.json');
+    writeFileSync(answers, JSON.stringify([
+      { db_id: 'concert_singer', natural_language_question: 'How many singers?', predicted_sparql: 'SELECT ?x { ?x ?y ?z }' },
+    ]));
+    const lines: string[] = [];
+    const report = await diagnoseAnswers({ kgDir, corpus, answers, samples: 1, log: (line) => lines.push(line) });
+    expect(report.buckets.find((tally) => tally.bucket === 'no-query')?.count).toBe(2);
+    expect(lines[0]).toContain('2 pairs have no answer');
+  });
+});
+
+describe('parseDissectionArgs', () => {
+  it('refuses to run without the two arguments it cannot invent', () => {
+    expect(() => parseDissectionArgs([])).toThrow('--kg-dir is required');
+    expect(() => parseDissectionArgs(['--kg-dir', 'k'])).toThrow('--answers is required');
+  });
+
+  it('refuses a flag it does not read, because a typo in a dispatch is a paid-for wrong number', () => {
+    expect(() => parseDissectionArgs(['--kg-dir', 'k', '--answers', 'a', '--sample', '3']))
+      .toThrow('unknown flag --sample');
+  });
+
+  it('reads the budget in seconds and stores it in milliseconds, like the scorer does', () => {
+    expect(parseDissectionArgs(['--kg-dir', 'k', '--answers', 'a', '--statement-budget', '2.5']).statementMs).toBe(2500);
+  });
+
+  it('defaults to three examples and refuses a negative count', () => {
+    expect(parseDissectionArgs(['--kg-dir', 'k', '--answers', 'a']).samples).toBe(3);
+    expect(() => parseDissectionArgs(['--kg-dir', 'k', '--answers', 'a', '--samples', '-1']))
+      .toThrow('non-negative integer');
+  });
+
+  it('refuses a limit that is not a positive integer', () => {
+    expect(() => parseDissectionArgs(['--kg-dir', 'k', '--answers', 'a', '--limit', '0']))
+      .toThrow('positive integer');
+  });
+
+  it('refuses a value that is missing', () => {
+    expect(() => parseDissectionArgs(['--kg-dir'])).toThrow('--kg-dir needs a value');
+  });
+
+  it('reads an out path when one is given, and omits it otherwise', () => {
+    expect(parseDissectionArgs(['--kg-dir', 'k', '--answers', 'a', '--out', 'o.json']).out).toBe('o.json');
+    expect(parseDissectionArgs(['--kg-dir', 'k', '--answers', 'a']).out).toBeUndefined();
+  });
+});
+
+describe('main', () => {
+  it('writes the report and says how many buckets it found', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-dissection-main-'));
+    const kgDir = join(dir, 'kg');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    const corpus = join(dir, 'dev.json');
+    writeFileSync(corpus, JSON.stringify([{ kg_name: 'concert_singer', question: 'q', query: GOLD }]));
+    const answers = join(dir, 'a.json');
+    writeFileSync(answers, JSON.stringify([
+      { db_id: 'concert_singer', natural_language_question: 'q', predicted_sparql: 'SELECT ?t1_name WHERE { ?t1 a :singer ; :singer\\#name ?t1_name }' },
+    ]));
+    const out = join(dir, 'nested', 'failures.json');
+    const lines: string[] = [];
+    const code = await main(
+      ['--kg-dir', kgDir, '--corpus', corpus, '--answers', answers, '--out', out],
+      { log: (line) => lines.push(line) },
+    );
+    expect(code).toBe(0);
+    const written = JSON.parse(readFileSync(out, 'utf8')) as { asked: number; buckets: { bucket: string }[] };
+    expect(written.asked).toBe(1);
+    expect(written.buckets.map((tally) => tally.bucket)).toEqual(['equal']);
+    expect(lines.at(-1)).toContain('1 buckets');
+  });
+
+  it('returns one for a run that could not happen, so the guard exits non-zero', () => {
+    expect(onFailure(new Error('no archive'))).toBe(1);
+  });
+});
+
+describe('describeDissection', () => {
+  it('prints the total, then one aligned line per bucket, with an example where it has one', () => {
+    const lines = describeDissection({
+      corpus: 'dev.json',
+      answers: 'a.json',
+      asked: 3,
+      scored: 3,
+      blankGolds: 0,
+      buckets: [
+        { bucket: 'equal', count: 1, examples: [] },
+        {
+          bucket: 'values-differ',
+          count: 2,
+          examples: [{ index: 7, kg: 'concert_singer', question: 'q', statement: 'SELECT ?x {}' }],
+        },
+      ],
+    });
+    expect(lines[0]).toBe('dissection: 3 asked, 3 replayed, 0 with a blank gold');
+    expect(lines[1]).toContain('equal');
+    expect(lines[2]).toContain('e.g. 7 (concert_singer)');
+  });
+
+  it('lists every bucket the schema knows, in one place, so two dispatches stay comparable', () => {
+    expect(BUCKETS).toContain('answer-would-not-run:bare-hash');
+    expect(new Set(BUCKETS).size).toBe(BUCKETS.length);
+  });
+});
+
+describe('the paths a report takes when the archive is incomplete', () => {
+  /** One graph on disk, one question about a graph that is not. */
+  function splitArchive(): { kgDir: string; corpus: string; answers: string } {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-dissection-split-'));
+    const kgDir = join(dir, 'kg');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    const corpus = join(dir, 'dev.json');
+    writeFileSync(corpus, JSON.stringify([
+      { kg_name: 'concert_singer', question: 'first', query: GOLD },
+      { kg_name: 'concert_singer', question: 'second', query: GOLD },
+      { kg_name: 'cre_Doc_Template_Mgt', question: 'nowhere', query: GOLD },
+    ]));
+    const answers = join(dir, 'answers.json');
+    writeFileSync(answers, JSON.stringify([
+      { db_id: 'concert_singer', natural_language_question: 'first', predicted_sparql: 'SELECT ?t1_name WHERE { ?t1 a :singer ; :singer\\#name ?t1_name }' },
+      { db_id: 'concert_singer', natural_language_question: 'second', predicted_sparql: 'SELECT ?t1_name WHERE { ?t1 a :singer ; :singer\\#name ?t1_name }' },
+      { db_id: 'cre_Doc_Template_Mgt', natural_language_question: 'nowhere', predicted_sparql: 'SELECT ?x WHERE { ?x ?y ?z }' },
+      { db_id: 'concert_singer', natural_language_question: 'an answer to no question', predicted_sparql: 'SELECT ?x {}' },
+    ]));
+    return { kgDir, corpus, answers };
+  }
+
+  it('calls a question over an absent graph the archive\u2019s gap, and keeps two examples of a bucket', async () => {
+    const { kgDir, corpus, answers } = splitArchive();
+    const lines: string[] = [];
+    const report = await diagnoseAnswers({ kgDir, corpus, answers, samples: 2, log: (line) => lines.push(line) });
+    const absent = report.buckets.find((tally) => tally.bucket === 'graph-not-on-disk');
+    expect(absent?.count).toBe(1);
+    expect(absent?.examples[0]?.statement).toBe('');
+    const equal = report.buckets.find((tally) => tally.bucket === 'equal');
+    expect(equal?.count).toBe(2);
+    expect(equal?.examples).toHaveLength(2);
+    // Both directions of a mismatch are stated: a pair with no answer, and an answer with no pair.
+    expect(lines[0]).toContain('0 pairs have no answer, 1 answers have no pair');
+  });
+
+  it('prints its own lines when no logger is handed in, which is how a dispatch runs it', async () => {
+    const { kgDir, corpus, answers } = splitArchive();
+    const report = await diagnoseAnswers({ kgDir, corpus, answers, samples: 0 });
+    expect(report.asked).toBe(3);
+  });
+
+  it('runs from the command line without an output path, and still returns zero', async () => {
+    const { kgDir, corpus, answers } = splitArchive();
+    const code = await main(['--kg-dir', kgDir, '--corpus', corpus, '--answers', answers, '--samples', '0']);
+    expect(code).toBe(0);
+  });
+});
+
+describe('parseDissectionArgs, continued', () => {
+  it('accepts zero examples, which is what a dispatch that only wants counts asks for', () => {
+    expect(parseDissectionArgs(['--kg-dir', 'k', '--answers', 'a', '--samples', '0']).samples).toBe(0);
+  });
+
+  it('refuses a budget that is not a number of seconds', () => {
+    expect(() => parseDissectionArgs(['--kg-dir', 'k', '--answers', 'a', '--statement-budget', 'soon']))
+      .toThrow('must be a number of seconds');
+  });
+
+  it('refuses an argument that is not a flag at all', () => {
+    expect(() => parseDissectionArgs(['kg-dir', 'k'])).toThrow('unexpected argument kg-dir');
+  });
+
+  it('refuses a negative budget', () => {
+    expect(() => parseDissectionArgs(['--kg-dir', 'k', '--answers', 'a', '--statement-budget', '-1']))
+      .toThrow('must be a number of seconds');
+  });
+});
+
+describe('what an example keeps, and when it stops keeping', () => {
+  function threeAlike(): { kgDir: string; corpus: string; answers: string } {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-dissection-samples-'));
+    const kgDir = join(dir, 'kg');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    const questions = ['one', 'two', 'three'];
+    const corpus = join(dir, 'dev.json');
+    writeFileSync(corpus, JSON.stringify(questions.map((question) => ({ kg_name: 'concert_singer', question, query: GOLD }))));
+    const answers = join(dir, 'answers.json');
+    // The first statement is padded past the 240-character example budget on purpose: a report that
+    // quoted a whole query per bucket would be a second copy of the artifact it summarises.
+    const long = `# ${'p'.repeat(260)}\nSELECT ?t1_name WHERE { ?t1 a :singer ; :singer\\#name ?t1_name }`;
+    writeFileSync(answers, JSON.stringify(questions.map((question, offset) => ({
+      db_id: 'concert_singer',
+      natural_language_question: question,
+      predicted_sparql: offset === 0 ? long : 'SELECT ?t1_name WHERE { ?t1 a :singer ; :singer\\#name ?t1_name }',
+    }))));
+    return { kgDir, corpus, answers };
+  }
+
+  it('keeps at most `samples` examples, and truncates the one it keeps', async () => {
+    const { kgDir, corpus, answers } = threeAlike();
+    const report = await diagnoseAnswers({ kgDir, corpus, answers, samples: 2, log: () => {} });
+    const equal = report.buckets.find((tally) => tally.bucket === 'equal');
+    expect(equal?.count).toBe(3);
+    expect(equal?.examples).toHaveLength(2);
+    const statement = equal?.examples[0]?.statement ?? '';
+    expect(statement).toHaveLength(241);
+    expect(statement.endsWith('…')).toBe(true);
+  });
+});
