@@ -77,9 +77,10 @@ import { runIfEntry } from '../graph/entry.js';
  * The messages are hashed into the cache key, so a change in what was sent is a clean miss by
  * construction. This number guards the one case a hash cannot see: the bytes are identical and the
  * record means something else. Round 337 bumped it, because the bytes changed wholesale — the prompt
- * is the product's now.
+ * is the product's now. Round 339 bumps it again: the same product prompt gained five sentences, and a
+ * cached answer from version 2 would be an answer to a prompt that no longer exists.
  */
-export const ARM_PROMPT_VERSION = 2;
+export const ARM_PROMPT_VERSION = 3;
 
 /**
  * The provider, with the store in front of it.

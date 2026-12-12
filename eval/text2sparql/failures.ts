@@ -83,7 +83,7 @@ export type Bucket = (typeof BUCKETS)[number];
  * every gold query writes `:singer\#name`, so the failure that cost 121 answers is `:has_pet#ref-petid`
  * and a pattern that required a name before the colon would miss all of it.
  */
-const PREFIXED_NAME = /([A-Za-z_][A-Za-z0-9_]*)?:([^\s{}()"'<>]*)/gu;
+const PREFIXED_NAME = /([A-Za-z_][A-Za-z0-9_]*)?:([^\s{}()"'<>]+)/gu;
 
 export function bareHashInPrefixedName(statement: string): string | undefined {
   // Blanked rather than removed, so an offset in the finding still points at the same place in the
@@ -93,7 +93,9 @@ export function bareHashInPrefixedName(statement: string): string | undefined {
     .replace(/"(?:[^"\\]|\\.)*"/gu, (literal) => ' '.repeat(literal.length))
     .replace(/'(?:[^'\\]|\\.)*'/gu, (literal) => ' '.repeat(literal.length));
   for (const match of bare.matchAll(PREFIXED_NAME)) {
-    const local = match[2] ?? '';
+    // The local part is at least one character: `ont:` with nothing after it is a namespace, not a
+    // name, and it cannot hold a `#` that the parser would read as a comment.
+    const local = match[2] as string;
     if (/(^|[^\\])#/u.test(local)) return `${match[1] ?? ''}:${local}`;
   }
   return undefined;
@@ -134,6 +136,19 @@ export interface FailureReport {
   readonly scored: number;
   readonly blankGolds: number;
   readonly buckets: readonly BucketTally[];
+  /**
+   * Which bucket each question landed in, `[index, bucket]`, ordered by index.
+   *
+   * The tallies alone answer "how many" and not "which ones", and the next round needs "which ones":
+   * a rule is judged by the questions it moved, and a delta can only be attributed to a mechanism if
+   * the bucket a question was in *before* the rule is on the same row as the verdict it has *after*.
+   * Round 338 could pair two dispatches and could not attribute the difference; this field is what
+   * makes the next pairing an ablation instead of a comparison.
+   *
+   * It costs no model time — it is a by-product of the replay that already ran — and it is ordered so
+   * two dispatches can be joined without loading either one's answers.
+   */
+  readonly assignments: readonly (readonly [number, Bucket])[];
 }
 
 /**
@@ -215,13 +230,15 @@ export async function diagnoseAnswers(settings: DissectionSettings): Promise<Fai
 
   const counts = new Map<Bucket, number>();
   const examples = new Map<Bucket, FailureExample[]>();
+  const assignments: (readonly [number, Bucket])[] = [];
   const files = kgFilesIn(settings.kgDir);
   let scored = 0;
   let blankGolds = 0;
 
-  const record = (bucket: Bucket, example?: FailureExample): void => {
+  const record = (bucket: Bucket, example: FailureExample): void => {
     counts.set(bucket, (counts.get(bucket) ?? 0) + 1);
-    if (example === undefined || settings.samples === 0) return;
+    assignments.push([example.index, bucket]);
+    if (settings.samples === 0) return;
     const kept = examples.get(bucket);
     if (kept === undefined) examples.set(bucket, [example]);
     else if (kept.length < settings.samples) kept.push(example);
@@ -285,6 +302,10 @@ export async function diagnoseAnswers(settings: DissectionSettings): Promise<Fai
     scored,
     blankGolds,
     buckets,
+    // Ordered by index because a join across two dispatches must not depend on the order the archive
+    // happened to group its graphs in: `wta_1` sorts differently from `world_1`, and a report whose
+    // rows move when a file is added is a report nobody can diff.
+    assignments: assignments.sort((left, right) => left[0] - right[0]),
   };
   for (const line of describeDissection(report)) log(line);
   return report;

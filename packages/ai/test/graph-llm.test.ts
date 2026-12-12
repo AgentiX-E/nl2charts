@@ -1190,6 +1190,87 @@ describe('the escape rule — a `#` in an abbreviated predicate is a comment', (
   });
 });
 
+describe('the rules the board paid for, and where each one applies', () => {
+  /** A vocabulary written under `/`, so every `#`-conditional sentence is absent by construction. */
+  const PLAIN = { name: 'plain', classes: ['http://ex/Thing'], predicates: [{ name: 'http://ex/kind', numeric: false }] };
+  /** The archive's shape: a `#` vocabulary with one profiled value list. */
+  const HASHED = {
+    name: 'hashed',
+    classes: ['http://valuenet/ontop/singer'],
+    predicates: [
+      { name: 'http://valuenet/ontop/singer#name', numeric: false, values: ['"Alice"', '"Bob"'] },
+      { name: 'http://valuenet/ontop/singer#chartposition', numeric: true },
+    ],
+  };
+  const answer = '{"query":"SELECT ?x WHERE { ?x <http://ex/kind> ?y }","kind":"TABLE"}';
+  const promptOf = async (dialect: 'sparql' | 'cypher', schema: unknown, question: string): Promise<string> => {
+    const delegated = await createGraphLlmGenerator({ provider: createReplayProvider([{ match: question, response: answer }]) })
+      .plan(dialect, question, schema as never);
+    return delegated.prompt;
+  };
+
+  it('names a class as its own IRI, because a predicate prefix is not a class namespace', async () => {
+    // 126 answers parsed and matched nothing; the ones that were read wrote `?s a ont:student` where
+    // the class is `<http://valuenet/ontop/student>`. The schema carries both IRIs; what it lacked was
+    // the sentence that says they are different.
+    const prompt = await promptOf('sparql', HASHED, 'who sings');
+    expect(prompt).toContain('written in angle brackets rather than abbreviated');
+    expect(prompt).toContain('and names no class');
+    // A vocabulary under `/` cannot make this mistake, so the sentence is not in its prompt.
+    expect(await promptOf('sparql', PLAIN, 'who sings')).not.toContain('rather than abbreviated');
+  });
+
+  it('answers a superlative with an ordering and one row, not with a nested extreme', async () => {
+    const prompt = await promptOf('sparql', PLAIN, 'who is the youngest');
+    expect(prompt).toContain('ORDER BY … LIMIT 1');
+    expect(prompt).toContain('does not join to the outer variables it does not project');
+    expect(await promptOf('cypher', GRAPH, 'who is the youngest')).not.toContain('ORDER BY … LIMIT 1');
+  });
+
+  it('writes a literal in the form the store writes it, and only when the schema shows one', async () => {
+    // `FILTER(?year IN (2014, 2015))` against a text column is a SPARQL error, not a false filter, so
+    // the count comes back zero and the answer is scored as a different answer.
+    const prompt = await promptOf('sparql', HASHED, 'concerts in 2014');
+    expect(prompt).toContain('Write a literal as the store spells it');
+    expect(prompt).toContain('is an error here, not a false filter');
+    // `PLAIN` holds no values, so there is no form to point at and the sentence would be about nothing.
+    expect(await promptOf('sparql', PLAIN, 'concerts in 2014')).not.toContain('the way the store spells it');
+  });
+
+  it('asks for the thing and its count when the question asks which thing has most', async () => {
+    const prompt = await promptOf('sparql', PLAIN, 'which country has the most makers');
+    expect(prompt).toContain('project the thing and the count');
+    expect(await promptOf('cypher', GRAPH, 'which country has the most makers')).not.toContain('project the thing and the count');
+  });
+
+  it('projects what the question names, in the order it names it, and no identifier it did not', async () => {
+    // This board compares columns positionally, so an extra leading `?stuid` misaligns every row.
+    const prompt = await promptOf('sparql', PLAIN, 'what major is each student');
+    expect(prompt).toContain('in that order, and no identifier it did not name');
+    // Cypher keeps its own sentence, which is behind `projection: 'asked'` and measured separately.
+    expect(await promptOf('cypher', GRAPH, 'what major is each student')).not.toContain('and no identifier it did not name');
+  });
+
+  it('leaves the Cypher prompt byte-identical, so a SPARQL rule cannot move a Cypher reading', async () => {
+    const plain = await promptOf('cypher', GRAPH, 'how many people');
+    for (const sentence of [
+      'its own `# class` line', 'ORDER BY … LIMIT 1', 'as the store spells it',
+      'project the thing and the count', 'and no identifier it did not name',
+    ]) {
+      expect(plain).not.toContain(sentence);
+    }
+  });
+
+  it('repeats the escape rule in the turn a statement that did not run earns', () => {
+    // The rule is in the first-turn prompt and 52 answers still wrote a bare `#`: this is the turn
+    // where the engine has already said the query did not run, so the rule is repeated there.
+    const sparql = failedTurnMessages('error at 2:399: expected one of', 'q', 'sparql');
+    expect(sparql[1]?.content).toContain('a `#` inside the');
+    expect(sparql[1]?.content).toContain('the rest of the line becomes a comment');
+    expect(failedTurnMessages('nope', 'q', 'cypher')[1]?.content).not.toContain('becomes a comment');
+  });
+});
+
 describe('failedTurnMessages — the turn a statement that did not run earns', () => {
   it('puts the statement in the assistant turn and the engine sentence after it', () => {
     const messages = failedTurnMessages('error at 5:2: expected GROUP BY', 'SELECT ?c (COUNT(?s) AS ?n) WHERE { }', 'sparql');

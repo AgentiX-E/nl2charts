@@ -325,6 +325,7 @@ describe('describeDissection', () => {
           examples: [{ index: 7, kg: 'concert_singer', question: 'q', statement: 'SELECT ?x {}' }],
         },
       ],
+      assignments: [[0, 'equal'], [7, 'values-differ']],
     });
     expect(lines[0]).toBe('dissection: 3 asked, 3 replayed, 0 with a blank gold');
     expect(lines[1]).toContain('equal');
@@ -474,5 +475,116 @@ describe('reasonFor', () => {
     expect(reasonFor('a string thrown by something that is not the engine')).toBe(
       'a string thrown by something that is not the engine',
     );
+  });
+});
+
+describe('the assignments a later round joins against', () => {
+  it('names every question once, and agrees with the tallies it was built from', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-dissection-assign-'));
+    const kgDir = join(dir, 'kg');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    const questions = ['right', 'nothing', 'wrong columns'];
+    const corpus = join(dir, 'dev.json');
+    writeFileSync(corpus, JSON.stringify(questions.map((question) => ({ kg_name: 'concert_singer', question, query: GOLD }))));
+    const answers = join(dir, 'answers.json');
+    writeFileSync(answers, JSON.stringify([
+      { db_id: 'concert_singer', natural_language_question: 'right', predicted_sparql: 'SELECT ?t1_name WHERE { ?t1 a :singer ; :singer\\#name ?t1_name }' },
+      { db_id: 'concert_singer', natural_language_question: 'nothing', predicted_sparql: 'SELECT ?t1_name WHERE { ?t1 a :singer ; :singer\\#name ?t1_name FILTER(?t1_name = "nobody") }' },
+      // Two columns for a one-column gold, and rows that exist: a projection error, not an empty answer.
+      { db_id: 'concert_singer', natural_language_question: 'wrong columns', predicted_sparql: 'SELECT ?t1_name ("x" AS ?extra) WHERE { ?t1 a :singer ; :singer\\#name ?t1_name }' },
+    ]));
+    const report = await diagnoseAnswers({ kgDir, corpus, answers, samples: 0, log: () => {} });
+    const indices = report.assignments.map(([index]) => index);
+    // Unique, in range and complete: a join against a later dispatch is wrong in a way nobody sees
+    // when a question is missing from the left side of it.
+    expect(new Set(indices).size).toBe(indices.length);
+    expect(indices).toEqual([...indices].sort((left, right) => left - right));
+    // Indices are the corpus's, which are 1-based: a join against a verdict file is only right if
+    // both sides count from the same place, and the verdict files count from one.
+    expect(indices).toEqual([1, 2, 3]);
+    expect(report.assignments.map(([, bucket]) => bucket)).toEqual(['equal', 'answer-returned-nothing', 'columns-differ']);
+    // And the two views of the same run agree, so the table cannot say one thing and the join another.
+    for (const tally of report.buckets) {
+      const named = report.assignments.filter(([, bucket]) => bucket === tally.bucket).length;
+      expect(named).toBe(tally.count);
+    }
+  });
+
+  it('keeps the assignment even when no example is asked for', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-dissection-noexamples-'));
+    const kgDir = join(dir, 'kg');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    const corpus = join(dir, 'dev.json');
+    writeFileSync(corpus, JSON.stringify([{ kg_name: 'concert_singer', question: 'q', query: GOLD }]));
+    const answers = join(dir, 'answers.json');
+    writeFileSync(answers, JSON.stringify([
+      { db_id: 'concert_singer', natural_language_question: 'q', predicted_sparql: 'SELECT ?t1_name WHERE { ?t1 a :singer ; :singer\\#name ?t1_name }' },
+    ]));
+    const report = await diagnoseAnswers({ kgDir, corpus, answers, samples: 0, log: () => {} });
+    // `--samples 0` is the mode a dispatch uses when it only wants counts; the join needs the indices
+    // anyway, and an example budget of zero is about report size, not about knowing where a question went.
+    expect(report.buckets[0]?.examples).toHaveLength(0);
+    expect(report.assignments).toEqual([[1, 'equal']]);
+  });
+});
+
+describe('the optional flags and the paths they open', () => {
+  it('carries a statement budget into the engine and a limit into the corpus', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-dissection-flags-'));
+    const kgDir = join(dir, 'kg');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    const corpus = join(dir, 'dev.json');
+    writeFileSync(corpus, JSON.stringify([
+      { kg_name: 'concert_singer', question: 'one', query: GOLD },
+      { kg_name: 'concert_singer', question: 'two', query: GOLD },
+    ]));
+    const answers = join(dir, 'answers.json');
+    writeFileSync(answers, JSON.stringify([
+      { db_id: 'concert_singer', natural_language_question: 'one', predicted_sparql: 'SELECT ?t1_name WHERE { ?t1 a :singer ; :singer\\#name ?t1_name }' },
+    ]));
+    // A budget and a limit are both passed through: the first sets the engine's own timeout, the
+    // second stops the run before the second question, which is how a dispatch tries one graph.
+    const report = await diagnoseAnswers({ kgDir, corpus, answers, samples: 1, statementMs: 5_000, limit: 1, log: () => {} });
+    expect(report.asked).toBe(1);
+  });
+
+  it('counts a gold that returns nothing, which is a fact about the corpus and not about the answer', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-dissection-blank-'));
+    const kgDir = join(dir, 'kg');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    const corpus = join(dir, 'dev.json');
+    writeFileSync(corpus, JSON.stringify([
+      { kg_name: 'concert_singer', question: 'nobody', query: 'SELECT ?t1_name WHERE { ?t1 a :singer ; :singer\\#name ?t1_name FILTER(?t1_name = "nobody") }' },
+    ]));
+    const answers = join(dir, 'answers.json');
+    writeFileSync(answers, JSON.stringify([
+      { db_id: 'concert_singer', natural_language_question: 'nobody', predicted_sparql: 'SELECT ?t1_name WHERE { ?t1 a :singer ; :singer\\#name ?t1_name FILTER(?t1_name = "nobody") }' },
+    ]));
+    const report = await diagnoseAnswers({ kgDir, corpus, answers, samples: 0, log: () => {} });
+    expect(report.blankGolds).toBe(1);
+  });
+
+  it('accepts a limit on the command line and writes the report it printed', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-dissection-cli-'));
+    const kgDir = join(dir, 'kg');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    const corpus = join(dir, 'dev.json');
+    writeFileSync(corpus, JSON.stringify([{ kg_name: 'concert_singer', question: 'one', query: GOLD }]));
+    const answers = join(dir, 'answers.json');
+    writeFileSync(answers, JSON.stringify([
+      { db_id: 'concert_singer', natural_language_question: 'one', predicted_sparql: 'SELECT ?t1_name WHERE { ?t1 a :singer ; :singer\\#name ?t1_name }' },
+    ]));
+    expect(parseDissectionArgs(['--kg-dir', kgDir, '--corpus', corpus, '--answers', answers, '--limit', '1']).limit).toBe(1);
+    const code = await main(['--kg-dir', kgDir, '--corpus', corpus, '--answers', answers, '--limit', '1', '--statement-budget', '10']);
+    expect(code).toBe(0);
+  });
+
+  it('prints a failure that is not an Error as itself', () => {
+    expect(onFailure('the archive was not there')).toBe(1);
   });
 });

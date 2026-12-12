@@ -278,3 +278,30 @@ jobs:
             args+=(--limit "$LIMIT")
           fi
           npx tsx eval/text2sparql/failures.ts "${args[@]}"
+
+      # The table says how many questions each mechanism held *last* time; the verdicts say whether
+      # each question is right *this* time. Joined on the question index, the difference is no longer
+      # one number but one number per mechanism — which is what makes a rule's contribution measurable
+      # instead of inferred. Skipped when no table is committed, because a first dispatch has nothing
+      # to be an ablation of.
+      - name: Attribute the difference to the bucket that earned it
+        if: inputs.arm
+        run: |
+          set -euo pipefail
+          if [ ! -f eval/baseline/spider4sparql-failures.json ]; then
+            echo "no committed bucket table: this dispatch is a reading, not an ablation"
+            exit 0
+          fi
+          npx tsx eval/text2sparql/ablate.ts \
+            --before eval/baseline/spider4sparql-failures.json \
+            --after eval/out/sparql4-arm-verdicts.json \
+            --out eval/out/sparql4-ablation.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sparql4-buckets
+          path: |
+            eval/out/sparql4-failures.json
+            eval/out/sparql4-ablation.json
+          if-no-files-found: warn

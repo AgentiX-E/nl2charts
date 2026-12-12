@@ -683,7 +683,8 @@ export function failedTurnMessages(
 ): LlmMessage[] {
   const grammar = dialect === 'sparql'
     ? ' Obey the SPARQL grammar: an aggregate in SELECT needs every plain projected variable in GROUP BY,'
-      + ' and a subquery belongs in the WHERE clause rather than inside an expression.'
+      + ' a subquery belongs in the WHERE clause rather than inside an expression, and a `#` inside the'
+      + ' local part of a prefixed name is written `\\#` or the rest of the line becomes a comment.'
     : ' Obey the dialect the schema declares.';
   return [
     { role: 'assistant', content: previous },
@@ -750,16 +751,81 @@ function instruction(
   // abbreviation with a bare `#` in the local part (`:has_pet#ref-petid`), where the `#` starts a
   // comment and the rest of the line is not read. The sentence appears only when some predicate IRI
   // holds a `#`, because a vocabulary written under `/` cannot make this mistake.
-  const escaped =
-    dialect === 'sparql' && (schema as OntologySchema).predicates.some((predicate) => predicate.name.includes('#'))
-      ? '\nA prefix may abbreviate a predicate. When it does, a `#` in the local part is written `\\#`: an unescaped `#` starts a comment and the rest of the line is not read.'
+  const hashed =
+    dialect === 'sparql' && (schema as OntologySchema).predicates.some((predicate) => predicate.name.includes('#'));
+  const escaped = hashed
+    ? '\nIn a prefixed name, a `#` in the local part is written `\\#`: an unescaped `#` starts a comment and the rest of the line is not read.'
+    : '';
+  /**
+   * A class is its own IRI, and a predicate's namespace is not a class's namespace.
+   *
+   * Measured on the 1,034-question board after the prompt became the product's: 126 answers parsed and
+   * matched nothing, and the ones that were read all shared one line — `?s a ont:student` where the
+   * ontology's class is `<http://valuenet/ontop/student>` and `ont:` abbreviates
+   * `<http://valuenet/ontop/>`, so the class the query asks for is `student#student`, which no triple
+   * mentions. The schema already says both IRIs; what it did not say is that they are different
+   * things, and a model that abbreviated the class with the predicate's prefix got a query that runs
+   * and returns nothing — the most expensive kind of wrong, because it looks like an answer.
+   */
+  const classed = hashed
+    ? '\nA class is the IRI on its own `# class` line, written in angle brackets rather than abbreviated: a prefix that abbreviates a predicate here ends in `#`, so `p:x` expands to `<…#x>` and names no class.'
+    : '';
+  /**
+   * A superlative is an ordering with one row, not an extreme computed and compared.
+   *
+   * Of the 126 answers that ran and matched nothing, "the youngest singer", "the year with the most
+   * concerts" and "the country with the most makers" are the recurring shape: the model writes a
+   * nested `SELECT (MIN(?a) AS ?x)` and then `FILTER(?age = ?x)`, and SPARQL's subquery scope means the
+   * outer query never joins to `?x`, so the filter removes every row. The golds for these questions are
+   * `ORDER BY … LIMIT 1`, which is also what the question means.
+   */
+  const superlative = dialect === 'sparql'
+    ? '\nFor a superlative ("the youngest", "the one with the most") sort by the value and keep one row: `ORDER BY … LIMIT 1`. A subquery extreme does not join to the outer variables it does not project, and the filter then matches nothing.'
+    : '';
+  /**
+   * A literal is written in the form the store writes it.
+   *
+   * `FILTER(?year IN (2014, 2015))` against a column that holds `"2014"` compares a number with a
+   * string, which in SPARQL is an error rather than false, so the count comes back zero and the answer
+   * is scored as a different answer. The schema's value lists are already quoted exactly as the store
+   * spells them, so the rule is about the *form* of a value the list does not show: write it the way
+   * the listed ones are written.
+   */
+  const literal =
+    dialect === 'sparql' && (schema as OntologySchema).predicates.some((predicate) => (predicate.values?.length ?? 0) > 0)
+      ? '\nWrite a literal as the store spells it: copy a listed value with its quotes, and quote a value no line lists. Comparing a number with a text value is an error here, not a false filter.'
       : '';
+  /**
+   * The thing that has the most, and how many it has.
+   *
+   * 78 answers returned the wrong columns, and the ones that were read fall into two groups: an
+   * identifier the question did not ask for (`?stuid` beside `?major ?age`), which the projection
+   * sentence covers, and a superlative question answered with only the thing — "the year that had the
+   * most concerts" answered `SELECT ?year` where the gold carries the count beside it. The second is a
+   * property of how this board states an answer, so it is stated: the count is part of the answer.
+   */
+  /**
+   * The projection is what the question names, in the order it names it.
+   *
+   * 78 answers had the wrong columns and the recurring shape is an identifier the question never
+   * asked for — `SELECT ?stuid ?major ?age` for "what major is every student … and how old are they".
+   * This board compares columns positionally, so an extra leading column is not a cosmetic
+   * difference: every row is compared against a gold it no longer aligns with. Cypher has the same
+   * sentence behind `projection: 'asked'`; SPARQL needs it unconditionally because the comparison is
+   * positional there and the golds are written to the question.
+   */
+  const projected = dialect === 'sparql'
+    ? '\nProject exactly the variables the question names, in that order, and no identifier it did not name.'
+    : '';
+  const counted = dialect === 'sparql'
+    ? '\nWhen it asks which thing has the most or fewest of something, project the thing and the count, order by the count, keep one row.'
+    : '';
   const json = 'Reply with JSON only: {"query": "<the query>", "kind": "<TABLE|SCALAR|SERIES|BOOLEAN|GRAPH|EMPTY>"}.';
   const rules =
     dialect === 'cypher'
       ? 'Use only names from the schema and quote every identifier with backticks. No writes. No comments.'
       : 'Use only predicates from the ontology, in angle brackets, and write a class with `a`. When the question names a thing, use the entity whose label matches it, as the IRI given. No updates.';
-  return `${header}${shape}${stored}${columns}${examples}\n${rules}${escaped}${filtered}\n${json}`;
+  return `${header}${shape}${stored}${columns}${examples}\n${rules}${escaped}${classed}${filtered}${literal}${superlative}${projected}${counted}\n${json}`;
 }
 
 /**
