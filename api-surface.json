@@ -561,10 +561,12 @@
     "planFromReply",
     "pruneSchema",
     "questionTokens",
+    "regroupByAggregate",
     "renderText",
     "repairCypherArrows",
     "schemaDdl",
-    "trimUnaskedColumns"
+    "trimUnaskedColumns",
+    "type RegroupedAggregate"
   ],
   "node": [
     "CONNECTORS",

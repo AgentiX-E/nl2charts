@@ -485,6 +485,20 @@ assertion and so could not express "film"; the human query reached for `releaseY
 The fixture types its individuals now, the DDL writes `# class <http://ex/Film>`, and the gold
 query counts the class.
 
+**A SPARQL reply that aggregates without `GROUP BY` is not a query, and the library now writes the
+clause.** SPARQL 1.1 requires a query whose projection aggregates to group by every plain projected
+variable; a store that reads the specification refuses the string rather than guessing a grouping. On
+Spider4SPARQL that one sentence was 135 of 487 wrong answers, and adding the clause made all 135
+runnable — 46 of them returned the human query's rows, 4.45 points on 1,034 questions for no tokens.
+`createGraphLlmGenerator` applies it to a `sparql` plan before the statement leaves the library
+(`regroupByAggregate`, exported from `@agentix-e/nl2charts-ai/graph`), for the same reason it repairs
+a Cypher quoting: a statement the grammar does not describe is not a control, it is an engine error.
+It is not an option, because there is no configuration in which the ungrouped text is the text a
+caller wanted, and it moves nothing else: no aggregate, already grouped, or a projection with no plain
+variable returns the statement untouched. `delegated.grouped` names the keys when it fired, and
+`delegated.rewrites` carries `'group'`, so an artifact can attribute an answer to the clause rather
+than to the model.
+
 ### 9.4 The prompt is a statement about the store, and it has to be true
 
 Three readings moved the SPARQL arm from 16/20 to 20/20, and each of them was a sentence the prompt

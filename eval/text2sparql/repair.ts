@@ -28,6 +28,7 @@
  */
 
 import { withCallCounter, type LlmMessage, type LlmProvider } from '@agentix-e/nl2charts-ai';
+import { regroupByAggregate } from '@agentix-e/nl2charts-ai/graph';
 import { billOf } from '../price.js';
 import { cacheKey, type ContentStore } from '../text2vis/content-store.js';
 import type { ArmPrediction, StoredArm } from './arm.js';
@@ -83,63 +84,6 @@ export interface RepairReport {
   readonly cachedPromptTokens: number;
   readonly yuan?: number;
   readonly rows: readonly ArmPrediction[];
-}
-
-/**
- * The grouping the specification already requires, added where it is missing.
- *
- * `SELECT ?country (COUNT(?singer) AS ?count) WHERE { … }` has no `GROUP BY`, and SPARQL 1.1 says a
- * query that aggregates must group by every plain projected variable — so the query is not an
- * approximation of an answer, it is not a query. 135 of round 334's 487 wrong answers had exactly this
- * shape, and the fix is dictated by the grammar rather than guessed from the data: group by the plain
- * variables the query already projects.
- *
- * ## Why this is not a model call
- *
- * Because there is nothing to decide. A model asked to rewrite this query would be asked to apply a
- * rule it was already told, at a cost of a thousand prompt tokens, and would sometimes do something
- * else instead. A patch that is wrong is refused by the engine on the next line and the pass falls
- * through to the model; a patch that is right costs nothing. It also cannot make an answer worse: it is
- * only applied to a query that did not run, and only kept if the result runs.
- *
- * ## What it deliberately does not touch
- *
- * A query with no aggregate, where an unbound variable is a different mistake; a query that already
- * groups; and a projection with no plain variable, where there is nothing to group by. In each case
- * the honest answer is "this is not the error I fix" and the pass moves on.
- */
-export function groupByPatch(query: string): string | undefined {
-  const selectAt = query.search(/\bSELECT\b/i);
-  const whereAt = query.search(/\bWHERE\b/i);
-  if (selectAt < 0 || whereAt < 0) return undefined;
-  if (/\bGROUP\s+BY\b/i.test(query)) return undefined;
-  const clause = query.slice(selectAt + 'SELECT'.length, whereAt);
-  if (!/\b(COUNT|SUM|AVG|MIN|MAX|SAMPLE|GROUP_CONCAT)\s*\(/i.test(clause)) return undefined;
-  // Top-level tokens of the projection: anything inside parentheses is an aggregate expression and
-  // anything outside that is a bare `?name` is a variable the grouping has to include.
-  const plain: string[] = [];
-  let depth = 0;
-  let token = '';
-  const tokens: string[] = [];
-  for (const character of clause) {
-    if (character === '(') depth += 1;
-    if (character === ')') depth -= 1;
-    if (depth === 0 && /\s/.test(character)) {
-      if (token !== '') tokens.push(token);
-      token = '';
-      continue;
-    }
-    token += character;
-  }
-  if (token !== '') tokens.push(token);
-  for (const item of tokens) {
-    const bare = /^\?([A-Za-z_]\w*)$/.exec(item);
-    if (bare !== null) plain.push(bare[1]!);
-  }
-  if (plain.length === 0) return undefined;
-  // The clause goes before the closing brace of the group pattern, which is where `queryOf` cut the
-  // reply: a trailing `ORDER BY` was already dropped by that reader, so nothing else can follow it.
-  return `${query.replace(/\}\s*$/, '}')} GROUP BY ${plain.map((name) => `?${name}`).join(' ')}`;
 }
 
 /**
@@ -242,7 +186,7 @@ export async function repairPass(settings: RepairSettings): Promise<RepairReport
           verdicts.push({ row: item.row, outcome: 'stopped' });
         } else {
           failed += 1;
-          const grouped = groupByPatch(query);
+          const grouped = regroupByAggregate(query)?.query;
           if (grouped !== undefined) {
             const retried = await graph.run(grouped);
             if (retried.ok) {

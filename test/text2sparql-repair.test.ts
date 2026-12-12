@@ -9,7 +9,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { LlmProvider, LlmRequest, LlmResponse } from '@agentix-e/nl2charts-ai';
-import { describeRepair, groupByPatch, repairMessages, repairPass } from '../eval/text2sparql/repair.js';
+import { describeRepair, repairMessages, repairPass } from '../eval/text2sparql/repair.js';
 import type { GraphRunner } from '../eval/text2sparql/repair.js';
 import type { ArmPrediction } from '../eval/text2sparql/arm.js';
 import { openStore } from '../eval/text2vis/content-store.js';
@@ -51,6 +51,10 @@ function fakeGraph(table: Record<string, string>): GraphRunner & { readonly aske
       if (answer === 'stopped') return { ok: false, why: 'the statement ran longer than 30000ms', stopped: true };
       if (answer === 'fails') return { ok: false, why: 'error at 5:2: expected one of The SELECT contains a variable that is unbound' };
       if (answer === 'empty') return { ok: true, rows: [] };
+      // An engine that accepts a statement and reports no row list at all: the pass reads the row
+      // count to decide whether the answer is empty, so an absent list must read as zero rather
+      // than throw. This is the branch the patched answers never took in the other cases.
+      if (answer === 'absent') return { ok: true };
       return { ok: true, rows: [{ a: 1 }] };
     },
     close: async () => {
@@ -94,52 +98,6 @@ describe('repairMessages', () => {
     const messages = repairMessages({ question: 'q' }, 'd', BROKEN, `${'x'.repeat(400)}END`);
     expect(messages[3]?.content).not.toContain('END');
     expect(messages[3]?.content).toContain('x'.repeat(300));
-  });
-});
-
-describe('groupByPatch', () => {
-  it('adds the GROUP BY the specification requires, over the plain projected variables', () => {
-    // The measured shape: `SELECT ?country (COUNT(?singer) AS ?count)` with no GROUP BY is refused by
-    // every conforming engine, and the query is otherwise identical to the one that answers. Adding
-    // the clause the spec mandates is a normalisation, not a guess about the answer.
-    const broken = 'PREFIX : <http://valuenet/ontop/> SELECT ?country (COUNT(?singer) AS ?count) WHERE { ?singer a :singer . ?singer :singer\\#country ?country . }';
-    expect(groupByPatch(broken)).toBe(
-      'PREFIX : <http://valuenet/ontop/> SELECT ?country (COUNT(?singer) AS ?count) WHERE { ?singer a :singer . ?singer :singer\\#country ?country . } GROUP BY ?country',
-    );
-  });
-
-  it('takes every plain variable and no aggregated one', () => {
-    const broken = 'SELECT ?a ?b (COUNT(DISTINCT ?x) AS ?n) (SUM(?y) AS ?s) WHERE { ?a ?p ?b }';
-    expect(groupByPatch(broken)).toContain('GROUP BY ?a ?b');
-  });
-
-  it('keeps DISTINCT, which is part of the projection rather than a variable', () => {
-    const broken = 'SELECT DISTINCT ?a (COUNT( *) AS ?n) WHERE { ?a ?p ?y }';
-    expect(groupByPatch(broken)).toContain('GROUP BY ?a');
-  });
-
-  it('leaves a query alone when it has no aggregate: an unbound variable there is another mistake', () => {
-    // The patch is only a repair for the one error it understands. Applying it to a query with no
-    // aggregate would add a clause that changes nothing and hide the real failure behind a re-run.
-    expect(groupByPatch('SELECT ?a WHERE { ?b ?p ?c }')).toBeUndefined();
-  });
-
-  it('leaves a query that already groups, and one it cannot read', () => {
-    expect(groupByPatch('SELECT ?a (COUNT( *) AS ?n) WHERE { ?a ?p ?y } GROUP BY ?a')).toBeUndefined();
-    expect(groupByPatch('ASK { ?a ?p ?y }')).toBeUndefined();
-    expect(groupByPatch('SELECT (COUNT( *) AS ?n) WHERE { ?a ?p ?y }')).toBeUndefined();
-  });
-
-  it('refuses a projection with no separator, because the tokens are not then variables', () => {
-    // `?a(COUNT(...))` is one token, not a variable followed by an aggregate: the grammar requires the
-    // separation, so a query without it is not the error this patch fixes and it says so by returning
-    // nothing rather than by grouping on a name it invented.
-    expect(groupByPatch('SELECT ?a(COUNT( *) AS ?n)WHERE { ?a ?p ?y }')).toBeUndefined();
-  });
-
-  it('does not confuse a subquery inside the WHERE with the projection', () => {
-    const broken = 'SELECT ?a (COUNT( *) AS ?n) WHERE { ?a ?p ?y . { SELECT ?z WHERE { ?z ?q ?w } } }';
-    expect(groupByPatch(broken)).toContain('GROUP BY ?a');
   });
 });
 
@@ -224,6 +182,25 @@ describe('repairPass', () => {
     expect(provider.calls[0]?.messages[2]?.content).toBe(patched);
     expect(report.patched).toBe(0);
     expect(report.repaired).toBe(1);
+  });
+
+  it('treats a patched answer the engine accepted with no row list as empty, not as a crash', async () => {
+    const provider = fakeProvider(() => GOOD);
+    const patched = ' select ?c (count(?s) as ?n) where { ?s a :singer . ?s :singer\\#country ?c } GROUP BY ?c';
+    const graph = fakeGraph({ [UNGROUPED]: 'fails', [patched.trim()]: 'absent' });
+    const report = await repairPass({
+      rows: [row(1, 'concert_singer', UNGROUPED)],
+      pairs: PAIRS,
+      descriptions: DESCRIPTIONS,
+      open: async () => graph,
+      provider,
+      maxTokens: 400,
+      concurrency: 1,
+    });
+    expect(provider.calls).toHaveLength(0);
+    expect(report.patched).toBe(1);
+    expect(report.failed).toBe(0);
+    expect(report.rows[0]?.predicted_sparql).toContain('GROUP BY ?c');
   });
 
   it('keeps the first answer when the repair does not run either', async () => {

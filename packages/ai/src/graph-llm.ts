@@ -22,6 +22,7 @@ import type { GraphPlan, GraphSchema, OntologySchema, RelationshipEnd, ResultKin
 import { emptyTurnMessages } from './empty.js';
 import { pruneSchema } from './graph-prune.js';
 import { regroupByNode } from './graph-group.js';
+import { regroupByAggregate } from './sparql-group.js';
 import { repairCypherArrows } from './graph-repair.js';
 import { trimUnaskedColumns } from './graph-columns.js';
 import { relinkCypherLiterals } from './graph-link.js';
@@ -286,6 +287,15 @@ export interface DelegatedPlan {
   readonly resolved?: readonly string[];
   /** The node variables the projection was regrouped by, when it was regrouped. Absent means not. */
   readonly regrouped?: readonly string[];
+  /**
+   * The plain projected variables a SPARQL statement's grouping clause was written from, when the
+   * clause was added. Absent means the statement already grouped or did not aggregate.
+   *
+   * A separate field from `regrouped` because the two are different claims: that one says the
+   * projection was split into a `WITH` and a `RETURN`, this one says a clause the grammar requires
+   * was missing and is now there.
+   */
+  readonly grouped?: readonly string[];
   /** The `var.prop` operands whose list test was respelled `IN`, when any was. Absent means none. */
   readonly members?: readonly string[];
   /** The list columns whose projection was flattened, when one was. Absent means none. */
@@ -834,6 +844,14 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
       // a control, it is a guaranteed engine error.
       const requoted = dialect === 'cypher' ? repairCypherQuoting(current) : undefined;
       if (requoted !== undefined) current = requoted.query;
+      // SPARQL's grouping clause, which the grammar requires rather than suggests — and the second
+      // rewrite in this file that is not an arm. A statement that aggregates without it cannot run,
+      // so leaving it alone is not a control, it is a guaranteed engine error; the clause it wants
+      // is the plain variables the statement already projects, which is what `sparql-group.ts` adds.
+      // It is placed with the quoting repair rather than with the arms because both answer "is this
+      // the statement the grammar describes", and a statement that is not one has no rows to compare.
+      const grouped = dialect === 'sparql' ? regroupByAggregate(current) : undefined;
+      if (grouped !== undefined) current = grouped.query;
       // The repair reads the *store's* schema, not the pruned one the prompt was built from: what
       // a type's ends are is a fact about the data, and narrowing what the model was told cannot
       // narrow what the binder will accept.
@@ -887,6 +905,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
       // `IN` operands and the `_u` are the rewrite's spelling, not the model's.
       const rewrites = [
         ...(requoted === undefined ? [] : ['quoting']),
+        ...(grouped === undefined ? [] : ['group']),
         ...(repair === undefined ? [] : ['arrows']),
         ...(trimmed === undefined ? [] : ['trim']),
         ...(linked === undefined || linked.relinked.length === 0 ? [] : ['link']),
@@ -902,6 +921,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         prompt,
         reply: response.text,
         ...(requoted === undefined ? {} : { requoted: requoted.requoted }),
+        ...(grouped === undefined ? {} : { grouped: grouped.keys }),
         ...(repair === undefined ? {} : { repaired: repair.flipped }),
         ...(trimmed === undefined ? {} : { trimmed: trimmed.dropped }),
         // Both halves are reported the way every other rewrite in this file is: absent when nothing

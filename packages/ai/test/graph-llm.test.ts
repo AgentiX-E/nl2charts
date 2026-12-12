@@ -1043,3 +1043,55 @@ describe('createGraphLlmGenerator — worked examples, when the caller has them'
     );
   });
 });
+
+describe('createGraphLlmGenerator — the grouping clause a SPARQL reply is missing', () => {
+  /** A reply of the shape 135 of the benchmark's wrong answers had: aggregation, no clause. */
+  const UNGROUPED = '{"query":"SELECT ?country (COUNT(?singer) AS ?n) WHERE { ?singer <http://ex/country> ?country }","kind":"TABLE"}';
+
+  it('adds the clause a SPARQL reply needs to be a query, and says which variables it grouped by', async () => {
+    const delegated = await createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'how many singers each country has', response: UNGROUPED }]),
+    }).plan('sparql', 'how many singers each country has', ONTO);
+    expect(delegated.plan.query).toBe(
+      'SELECT ?country (COUNT(?singer) AS ?n) WHERE { ?singer <http://ex/country> ?country } GROUP BY ?country',
+    );
+    expect(delegated.grouped).toEqual(['country']);
+    expect(delegated.rewrites).toEqual(['group']);
+    // The reply is what the model wrote, unchanged: the empty-result turn shows it back, and a turn
+    // that showed the edited statement would be answering a conversation that did not happen.
+    expect(delegated.reply).toContain(JSON.parse(UNGROUPED).query);
+    expect(delegated.reply).not.toContain('GROUP BY');
+  });
+
+  it('leaves a reply that already groups alone, and reports no rewrite', async () => {
+    const grouped = '{"query":"SELECT ?country (COUNT(?singer) AS ?n) WHERE { ?singer <http://ex/country> ?country } GROUP BY ?country","kind":"TABLE"}';
+    const delegated = await createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'how many singers each country has', response: grouped }]),
+    }).plan('sparql', 'how many singers each country has', ONTO);
+    expect(delegated.plan.query).toBe(JSON.parse(grouped).query);
+    expect(delegated.grouped).toBeUndefined();
+    expect(delegated.rewrites).toBeUndefined();
+  });
+
+  it('does not apply a SPARQL rule to a Cypher reply, where grouping is the projection itself', async () => {
+    // The same words in the other dialect are a complete statement: Cypher groups by whatever the
+    // projection computes outside its aggregates. A rewrite that fired here would add a clause the
+    // language does not have.
+    const reply = '{"query":"MATCH (p:Person) RETURN p.firstName, count(*)","kind":"TABLE"}';
+    const delegated = await createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'how many people share each name', response: reply }]),
+    }).plan('cypher', 'how many people share each name', GRAPH);
+    expect(delegated.plan.query).toBe(JSON.parse(reply).query);
+    expect(delegated.grouped).toBeUndefined();
+  });
+
+  it('keeps a solution modifier after the clause it added', async () => {
+    const reply = '{"query":"SELECT ?c (COUNT(?s) AS ?n) WHERE { ?s <http://ex/country> ?c } ORDER BY DESC(?n) LIMIT 3","kind":"TABLE"}';
+    const delegated = await createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'the three countries with the most singers', response: reply }]),
+    }).plan('sparql', 'the three countries with the most singers', ONTO);
+    expect(delegated.plan.query).toBe(
+      'SELECT ?c (COUNT(?s) AS ?n) WHERE { ?s <http://ex/country> ?c } GROUP BY ?c ORDER BY DESC(?n) LIMIT 3',
+    );
+  });
+});

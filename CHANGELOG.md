@@ -6,6 +6,34 @@ cannot be argued with.
 
 ## Unreleased
 
+### Changed (round 336) — the clause the benchmark measured is the clause the library writes
+
+`regroupByAggregate` moves out of `eval/text2sparql/repair.ts` and into `packages/ai/src/sparql-group.ts`,
+and `createGraphLlmGenerator` applies it to a `sparql` plan before the statement leaves the library. The
+benchmark's number and the product's behaviour are now the same function rather than two implementations
+that agree today: `eval/` imports the package, so a change to the rule cannot move one without moving the
+other.
+
+The rewrite is unconditional rather than an arm, for the reason the Cypher quoting repair is: a SPARQL
+query whose projection aggregates and which has no `GROUP BY` cannot run, so there is no configuration in
+which leaving it alone is the control. The four statements it refuses are each a different error — no
+aggregate, already grouped, no plain variable to group by, a projection this scan cannot read — and a
+refusal returns `undefined` rather than the unchanged text, so a reading can tell "it ran and moved
+nothing" from "it did not run".
+
+`DelegatedPlan.grouped` names the keys the clause was written from, `rewrites` carries `'group'`, and a
+`cypher` plan is never touched: that dialect groups by its projection and has no such clause.
+
+Two properties the product needed and the benchmark's reader had never exercised: the clause goes **before**
+a solution modifier (`… } GROUP BY ?c ORDER BY DESC(?n) LIMIT 3`), and the brace, `#` and quote it scans for
+are read from a copy whose literals, IRIs and comments are blanked — including the archive's own `:singer\#country`,
+where an unescaped reading of `#` would have blanked the group's closing brace and lost the rewrite.
+
+`test/sparql-shipment.test.ts` joins the two halves: it asks the shipped generator for a statement and
+requires the clause the ledger credits with 136 answers to be there, refuses to let the ledger's buckets
+describe more answers than the pass had in hand, and re-states the constraint that makes the paired reading
+one-sided (`beforeOnly` is zero, so the gain is the after-only column).
+
 ### Added (round 335) — a verdict per question, a pairing tool, and a repair pass that costs nothing where the grammar can fix it
 
 `run.ts --verdicts` writes one verdict per question, so two readings of the board can be compared
