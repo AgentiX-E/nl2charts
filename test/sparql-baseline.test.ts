@@ -117,8 +117,9 @@ describe('the SPARQL arm baseline', () => {
     const file = read();
     expect(file.read + file.unread).toBe(file.scored);
     expect(file.scored).toBe(file.asked);
-    // Nothing was refused, so `refused` is a count and not a leftover bucket.
-    expect(file.refused).toBe(0);
+    // One question got no plan at all — the model answered the product's request with prose — and it
+    // still occupies its place on the board rather than becoming a missing row.
+    expect(file.refused).toBe(1);
     expect(file.correct + file.unread).toBeLessThanOrEqual(file.scored);
   });
 
@@ -137,7 +138,9 @@ describe('the SPARQL arm baseline', () => {
     // The one graph with no engine keeps its own questions, and they are the difference between the
     // board and what the pass could execute.
     expect(file.repair.graphsUnreadable).toEqual(['wta_1']);
-    expect(file.asked - file.repair.executed).toBe(62);
+    // 62 questions belong to the graph with no engine, and one is the refusal: neither was executed,
+    // and both keep their place in the file.
+    expect(file.asked - file.repair.executed).toBe(63);
   });
 
   it('prices both halves of the run from the tokens they report', () => {
@@ -145,12 +148,15 @@ describe('the SPARQL arm baseline', () => {
     const phaseOnePrompt = file.promptTokens - file.repair.promptTokens;
     const phaseOneCached = file.cachedPromptTokens - file.repair.cachedPromptTokens;
     const phaseOneCompletion = file.completionTokens - file.repair.completionTokens;
-    expect(phaseOneCached).toBe(976_124);
-    expect(phaseOneCompletion).toBe(95_820);
-    expect(bill(phaseOnePrompt, phaseOneCached, phaseOneCompletion)).toBeCloseTo(file.yuan - file.repair.yuan, 2);
-    expect(bill(file.repair.promptTokens, file.repair.cachedPromptTokens, file.repair.completionTokens))
-      .toBeCloseTo(file.repair.yuan, 2);
-    expect(file.yuan).toBeCloseTo(1.33, 2);
+    expect(phaseOneCached).toBe(998_272);
+    expect(phaseOneCompletion).toBe(101_035);
+    // The total is the sum of the two bills, rounded once: subtracting the two printed figures would
+    // compare a rounded difference against an exact one and fail by the rounding.
+    const phaseOne = bill(phaseOnePrompt, phaseOneCached, phaseOneCompletion);
+    const phaseTwo = bill(file.repair.promptTokens, file.repair.cachedPromptTokens, file.repair.completionTokens);
+    expect(phaseOne + phaseTwo).toBeCloseTo(file.yuan, 2);
+    expect(phaseTwo).toBeCloseTo(file.repair.yuan, 2);
+    expect(file.yuan).toBeCloseTo(1.36, 2);
     expect(file.calls).toBe(file.asked + file.repair.calls);
   });
 
@@ -172,9 +178,9 @@ describe('the SPARQL arm baseline', () => {
     expect(paired.discordantPercent).toBeCloseTo((100 * paired.discordant) / paired.scored, 2);
     // The invariant, stated as arithmetic: an answer can only be replaced if it did not run, so no
     // correct answer can be lost and the whole gain is the after-only column.
-    expect(paired.bothRight + beforeOnly).toBe(481);
+    expect(paired.bothRight + beforeOnly).toBe(513);
     expect(paired.bothRight + afterOnly).toBe(file.correct);
-    expect(file.correct - 481).toBe(afterOnly);
+    expect(file.correct - 513).toBe(afterOnly);
     expect(paired.oneSidedByConstruction).toBe(true);
   });
 

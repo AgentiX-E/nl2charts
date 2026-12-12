@@ -62,11 +62,15 @@ describe('the shipped reading and the shipped pipeline', () => {
     expect(existsSync(resolve(ROOT, file))).toBe(true);
   });
 
-  it('applies the clause the ledger credits with 136 answers, in the pipeline that ships', async () => {
+  it('applies the clause the ledger used to credit the repair pass with, in the pipeline that ships', async () => {
     const delegated = await createGraphLlmGenerator({
       provider: createReplayProvider([{ match: 'how many singers each country has', response: UNGROUPED }]),
     }).plan('sparql', 'how many singers each country has', ONTO);
-    expect(LEDGER.repair.normalised).toBeGreaterThan(0);
+    // The ledger's `normalised` is zero *because* the clause now runs before an answer is executed:
+    // the shipper does not repair what the pipeline already wrote. The assertion is the pair — a
+    // pipeline that adds the clause and a ledger that records nothing left for the repair to
+    // normalise — and either half alone would be satisfied by a pipeline that had stopped doing it.
+    expect(LEDGER.repair.normalised).toBe(0);
     expect(delegated.plan.query).toContain('GROUP BY ?country');
     expect(delegated.grouped).toEqual(['country']);
     expect(delegated.rewrites).toContain('group');
@@ -87,13 +91,14 @@ describe('the shipped reading and the shipped pipeline', () => {
 
   it('counts the pass and the clause as two stages, not as one population', () => {
     const { normalised, didNotRun, repairedByCall } = LEDGER.repair;
-    // `normalised` is counted before the pass and `didNotRun` after it, so a reader who added the two
-    // and expected the board's denominator would be counting the clause twice. What the pass itself
-    // did is bounded by what was left for it, and the bound is the whole claim: 40 answers cost 76
-    // calls, and the 36 it could not fix were kept as they were rather than dropped.
+    // What the pass itself did is bounded by what was left for it, and the bound is the whole claim:
+    // 47 answers cost 100 calls, and the 53 it could not fix were kept as they were rather than
+    // dropped. `normalised` is zero here rather than absent, because a reader has to be able to tell
+    // "the clause ran and moved nothing" from "the clause was not part of this reading".
     expect(repairedByCall).toBeGreaterThan(0);
     expect(repairedByCall).toBeLessThanOrEqual(didNotRun);
-    expect(normalised).toBeGreaterThan(0);
+    expect(repairedByCall + LEDGER.repair.keptBecauseTheRepairDidNotRun).toBe(didNotRun);
+    expect(normalised).toBe(0);
   });
 
   it('keeps the gain in the one column the constraint allows', () => {

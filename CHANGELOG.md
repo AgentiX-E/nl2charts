@@ -33,6 +33,17 @@ provider (`cachedProvider`, in the arm), which is what let the prompt leave the 
 generator puts on the wire is what the cache key covers. A hit answers with zero usage, so a re-run
 costs nothing while the bill still counts only what the endpoint was asked.
 
+**The board then reported that the shipped prompt was weaker, with a count.** The first reading of the
+product's own prompt was 45.65% (472 of 1,034), eight points below the harness prompt it replaced. Of
+the 144 statements that did not parse, **121** abbreviated a predicate with a prefix and left the `#`
+bare (`:has_pet#ref-petid`), where the `#` starts a comment and the rest of the line is dropped. The
+instruction now carries the rule — `PN_LOCAL_ESC`, written only for a vocabulary whose predicate IRIs
+hold a `#` — and the board reads **52.13% (539 of 1,034) for ¥1.36**. The same dispatch before its
+repair reads 49.61% (513), which is **+32 answers** over the harness prompt's first pass: the two facts
+the harness had and the schema type did not are the reason the prompt was worth moving rather than
+copying. The residual 17-answer gap to the retired 53.77 row is the repair pass (net +26 against +75,
+because the grouping clause now runs before an answer is executed and leaves `normalised: 0`).
+
 Two facts are removed rather than added: the old prompt's prefix declaration and its backslash rule,
 because a prompt that writes full IRIs never puts a `#` inside a name where it would begin a comment.
 `ai` 157000 -> 158000 B gzip (+431 B, 0.27%).

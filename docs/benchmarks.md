@@ -23984,8 +23984,10 @@ both.
 | SCHEMAFORGE (arXiv:2508.01815) | 64.18 | test | agentic, schema realisation | unpublished |
 | AutoGen | 54.86 | test | agentic | unpublished |
 | ReAct | 50.27 | test | agentic | unpublished |
-| **this repository, one call + repair (ships)** | **53.77** | **dev** | deepseek-chat | **¥1.33 / 1,034** |
-| **this repository, one call, arm alone (2 dispatches)** | **46.23 – 46.71** | **dev** | deepseek-chat | **¥1.21 – ¥1.31 / 1,034** |
+| **this repository, the product's own prompt + repair (ships)** | **52.13** | **dev** | deepseek-chat | **¥1.36 / 1,034** |
+| this repository, the harness prompt + repair (retired in round 337) | 53.77 | dev | deepseek-chat | ¥1.33 / 1,034 |
+| **this repository, same dispatch before the repair** | **49.61** | **dev** | deepseek-chat | ¥1.20 / 1,034 |
+| this repository, the harness prompt, arm alone (2 dispatches) | 46.23 – 46.71 | dev | deepseek-chat | ¥1.21 – ¥1.31 / 1,034 |
 | CoT-Planner | 46.38 | test | agentic | unpublished |
 | ValueNet4SPARQL | 42.36 | test | fine-tuned | training cost |
 | vanilla LLM | 38.91 | test | prompt-only | unpublished |
@@ -23993,9 +23995,58 @@ both.
 
 **The split is not the same, and that is the first thing to say.** The published rows are test; the
 only corpus this repository can carry is `nl_sparql_pairs/dev/dev.json`, because the graphs are a
-166-file archive the workflow fetches. So 53.77 is a dev reading and cannot be ranked against a test
-column, and neither is the 46.23 the arm alone reads: both are levels a later dispatch has to move, not
+166-file archive the workflow fetches. So 52.13 is a dev reading and cannot be ranked against a test
+column, and neither is the 49.61 the same dispatch reads before its repair: both are levels a later
+dispatch has to move, not
 placings.
+
+### The reading the product earns, and what eight points were
+
+Until round 337 this board measured a prompt that lived in `eval/`: the arm carried its own system
+message, so 53.77% described a test harness and no deployment could send it. Round 337 deleted that
+message and called `createGraphLlmGenerator` with a schema built from the archive — one prompt, the
+product's. The first reading of it was **eight points lower**, and the difference was not an opinion
+about prompts:
+
+| reading | EA | first pass | repair | prompt tokens | bill |
+|---|---:|---|---:|---:|---:|
+| harness prompt (round 335) | 53.77 | 481 (46.52%) | +75 | 1,290,176 | ¥1.33 |
+| the product's prompt, unchanged | 45.65 | 447 (43.23%) | +25 | 1,348,028 | ¥1.39 |
+| the product's prompt + the escape rule | **52.13** | **513 (49.61%)** | +26 | 1,393,752 | ¥1.36 |
+
+**The 144 statements that did not run had one cause between them.** Running all 1,034 answers through
+the engine and grouping the refusals found 144 that did not parse, and **121 of them** wrote a prefix
+abbreviation with a bare `#` in the local part:
+
+```sparql
+PREFIX ont: <http://valuenet/ontop/>
+?s a ont:pets . ?s ont:pets#pettype ?t .        # the `#` starts a comment; the rest is dropped
+```
+
+That is `PN_LOCAL_ESC`: a `#` inside a prefixed name must be written `\#`, or the parser treats
+everything after it as a comment — which also eats the closing brace. All 121 fail; the engine's
+messages split them 118 / 2 / 1 across three different "expected …" sentences, which is why the cause
+was found by reading the answers rather than by reading the messages. The harness prompt had the rule
+(it had to: it wrote prefixed names); the product's did not, because it asks for full IRIs and a full
+IRI never puts a `#` in a name. The moment a model decides to abbreviate — which it does, 121 times —
+the missing sentence is the whole difference.
+
+The rule is now in the product, conditional on the vocabulary: it is written only when some predicate
+IRI holds a `#`, so a schema under `/` sends the prompt it always sent. The cost of the sentence is 192
+bytes of bundle and about 130 characters per prompt.
+
+**Two things the product's prompt does better, which the totals hide.** Its first pass is **+32
+answers** over the harness's first pass (513 vs 481) — the two facts the harness had and the schema
+type did not (`OntologyPredicate.values` and `DelegatedFollowUp.failure`) were the reason it was worth
+moving rather than copying. And `validate: 0 of 1,033 answers name a term their graph does not hold`,
+against 19 under the harness prompt: a prompt that carries the predicates as the store spells them
+leaves nothing to invent.
+
+**What the 17 remaining answers are.** The repair pass nets +26 here and +75 there, and that is the
+whole of the residual gap: the harness's repair had 136 answers to normalise *for free* (the grouping
+clause, applied at repair time), while the product applies the clause before any answer is executed —
+`normalised: 0` — so its 100 failures are a different, harder population: 47 repaired, 53 that a
+second call could not make run. The next round's target is that population, not the first pass.
 
 **What the ¥1.31 buys.** A description of each graph read from the graph itself
 (`eval/text2sparql/ontology.ts`), one call, one query, no repair loop. Three facts in that

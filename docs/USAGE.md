@@ -1555,3 +1555,12 @@ still did not run, for ¥0.11 over the whole board.
 
 Both facts are optional and both are absent-safe: a schema without values and a follow-up without a
 failure produce exactly the prompt and the turn they produced before these fields existed.
+
+**One sentence the generator adds by itself, and why it has to.** A predicate IRI with a `#` in it is
+written in angle brackets and needs nothing else; but if a model abbreviates it with a prefix — which
+it will, because `<http://valuenet/ontop/has_pet#ref-petid>` is long — the `#` inside the local part
+starts a comment unless it is escaped as `\#`, and the parser then drops the rest of the line,
+closing brace included. Measured on Spider4SPARQL: 121 of the 1,034 answers failed to parse for exactly
+this, and the sentence that says it recovered 67 of them (45.65% → 52.13%). The generator writes the
+sentence only when some predicate IRI holds a `#`, so an ontology under `/` sends the prompt it always
+sent.

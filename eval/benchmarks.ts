@@ -667,13 +667,14 @@ export const BENCHMARKS: readonly Benchmark[] = [
       path: ['accuracyPercent'],
       kind: 'run',
       unit: 'percent',
-      note: 'one call a question, no candidate set, and a repair pass that may only replace an answer '
-        + 'that did not run: 556 of 1,034 (53.77%) for ¥1.33, of which the repair costs ¥0.11. The '
-        + 'same arm without the repair reads 478 (46.23%) for ¥1.31, and a second dispatch of it 483 '
-        + '(46.71%) for ¥1.21 — paired over the 966 questions whose gold runs, 18 right only in the '
-        + 'first and 23 only in the second, exact McNemar p = 0.533, so 4.24% of verdicts are two draws '
-        + 'of one arm. The prompt is byte-identical between those two (1,182,844 tokens both times); '
-        + '265 queries are spelled differently and 41 return a different result set',
+      note: 'one call a question through the product\'s own generator, no options set, plus a repair '
+        + 'pass that may only replace an answer that did not run: 539 of 1,034 (52.13%) for ¥1.36, of '
+        + 'which the repair costs ¥0.16. The same dispatch before the repair reads 513 (49.61%), and '
+        + 'the pair is 513 both / 0 only before / 26 only after over the 965 questions both readings '
+        + 'scored (exact McNemar p < 0.001). The row this replaced — 556 (53.77%), ¥1.33 — was measured '
+        + 'with a prompt that lived in the harness; read on the product\'s prompt, the first pass is '
+        + '+32 answers and the repair is −49, because the grouping clause now runs before an answer is '
+        + 'executed rather than during the repair',
     },
     rival: {
       system: 'SCHEMAFORGE',
@@ -693,17 +694,16 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + 'prompt-only system on this task.',
     },
     gap:
-      'This reading is dev and the published rows are test, so 53.77 is a level and not a placing. '
+      'This reading is dev and the published rows are test, so 52.13 is a level and not a placing. '
       + 'The measurement is one call a question plus a repair that may only touch an answer that did '
-      + 'not run, and both halves of the uncertainty are now counted rather than assumed. On the arm '
-      + 'alone, a second dispatch of the same commit read 46.71%, and the paired count over the 966 '
-      + 'questions whose gold runs is 460 both right / 18 right only in the first / 23 only in the '
-      + 'second / 465 both wrong — 41 discordant pairs, exact McNemar p = 0.533. A difference under '
-      + 'about one point on this board therefore cannot be read from two separate dispatches, which is '
-      + 'why every arm-to-arm claim here carries a paired count. The repair is not read that way '
-      + 'because it is not a second draw: it is a change of configuration on the same answers, paired '
-      + 'per question over the 965 whose gold runs, 481 right before / 0 right only before / 75 right '
-      + 'only after / 409 neither, discordant 7.77%, one sigma 0.90 points, exact McNemar p < 0.001. '
+      + 'not run, and both halves of the uncertainty are counted rather than assumed. Two dispatches '
+      + 'of one arm under the harness prompt this round retired differ by 4.24% of verdicts (41 '
+      + 'discordant pairs of 966, exact McNemar p = 0.533), so a difference under about one point on '
+      + 'this board cannot be read from two separate dispatches; every arm-to-arm claim here carries a '
+      + 'paired count. The repair is not read that way because it is not a second draw: it is a change '
+      + 'of configuration on the same answers, paired per question over the 965 whose gold runs, 513 '
+      + 'right before / 0 right only before / 26 right only after / 426 neither, discordant 2.69%, one '
+      + 'sigma 0.53 points, exact McNemar p < 0.001. '
       + 'The `beforeOnly` zero is the constraint working and not luck — an answer is replaced only if '
       + 'it did not run, so the whole gain is the after-only column. The instrument itself is '
       + 'calibrated against the paper: the published zero-shot GPT-3.5 answers score 11.36% (117 of '
@@ -826,7 +826,7 @@ export const NOISE_FLOORS: readonly NoiseFloor[] = [
   // transferring a ruler.
   {
     corpus: 'Spider4SPARQL dev',
-    arm: 'sparql-arm@1',
+    arm: 'sparql-arm@2',
     runs: ['48812601596', '48816007403'],
     cases: 966,
     flipped: 41,
