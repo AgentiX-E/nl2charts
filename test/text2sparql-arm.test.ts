@@ -428,8 +428,8 @@ describe('main', () => {
       { kg_name: 'concert_singer', question: 'Who sings?', query: NAMES },
     ]));
     writeFileSync(join(dir, 'graph.ttl'), TTL);
-    // `descriptionsOf` reads a directory, and `kgFilesIn` maps a file's name to the key the corpus
-    // uses, so the fixture is made with the same mkdir rather than a single file at the root.
+    // `graphsOf` reads a directory, and `kgFilesIn` maps a file's name to the key the corpus uses,
+    // so the fixture is made with the same mkdir rather than a single file at the root.
     const armOut = join(dir, 'arm.json');
     const reading = join(dir, 'reading.json');
     // Two questions, one graph: the description is read once and both rows are asked.

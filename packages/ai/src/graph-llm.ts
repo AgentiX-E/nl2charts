@@ -745,12 +745,21 @@ function instruction(
     dialect === 'sparql' && (schema as OntologySchema).predicates.some((predicate) => (predicate.values?.length ?? 0) > 0)
       ? '\nA predicate line that lists values shows spellings the store actually holds: filter with one of them, copied exactly, rather than with a word from the question.'
       : '';
+  // The escape rule is conditional on the vocabulary, and it is measured rather than defensive: of the
+  // 144 statements this board failed to run after the prompt became the product's, 118 were a prefix
+  // abbreviation with a bare `#` in the local part (`:has_pet#ref-petid`), where the `#` starts a
+  // comment and the rest of the line is not read. The sentence appears only when some predicate IRI
+  // holds a `#`, because a vocabulary written under `/` cannot make this mistake.
+  const escaped =
+    dialect === 'sparql' && (schema as OntologySchema).predicates.some((predicate) => predicate.name.includes('#'))
+      ? '\nA prefix may abbreviate a predicate. When it does, a `#` in the local part is written `\\#`: an unescaped `#` starts a comment and the rest of the line is not read.'
+      : '';
   const json = 'Reply with JSON only: {"query": "<the query>", "kind": "<TABLE|SCALAR|SERIES|BOOLEAN|GRAPH|EMPTY>"}.';
   const rules =
     dialect === 'cypher'
       ? 'Use only names from the schema and quote every identifier with backticks. No writes. No comments.'
       : 'Use only predicates from the ontology, in angle brackets, and write a class with `a`. When the question names a thing, use the entity whose label matches it, as the IRI given. No updates.';
-  return `${header}${shape}${stored}${columns}${examples}\n${rules}${filtered}\n${json}`;
+  return `${header}${shape}${stored}${columns}${examples}\n${rules}${escaped}${filtered}\n${json}`;
 }
 
 /**

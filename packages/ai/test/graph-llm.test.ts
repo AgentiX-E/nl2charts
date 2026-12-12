@@ -1161,6 +1161,35 @@ describe('the spellings a predicate holds — the fact a filter needs', () => {
   });
 });
 
+describe('the escape rule — a `#` in an abbreviated predicate is a comment', () => {
+  it('tells the model how to abbreviate a predicate whose IRI holds a `#`', async () => {
+    // Measured: 118 of the 144 statements this board failed to run wrote `:has_pet#ref-petid` after a
+    // prefix declaration, and the `#` started a comment. The rule is the only thing that prevents it,
+    // and it is about SPARQL rather than about this vocabulary.
+    const delegated = await createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'how many singers', response: '{"query":"SELECT (COUNT(*) AS ?n) WHERE { ?s <http://valuenet/ontop/singer#age> ?a }","kind":"SCALAR"}' }]),
+    }).plan('sparql', 'how many singers', { name: 'v', classes: [], predicates: [{ name: 'http://valuenet/ontop/singer#age', numeric: true }] });
+    expect(delegated.prompt).toContain('a `#` in the local part is written `\\#`');
+    expect(delegated.prompt).toContain('an unescaped `#` starts a comment');
+  });
+
+  it('leaves the prompt alone for a vocabulary written under a slash', async () => {
+    // `http://ex/population` cannot be abbreviated into a comment, so the sentence is not true of
+    // anything here and the prompt does not carry it.
+    const delegated = await createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'how many', response: '{"query":"SELECT (COUNT(*) AS ?n) WHERE { ?s <http://ex/population> ?n }","kind":"SCALAR"}' }]),
+    }).plan('sparql', 'how many', ONTO);
+    expect(delegated.prompt).not.toContain('starts a comment');
+  });
+
+  it('is not carried into the Cypher prompt, where a `#` is an ordinary character', async () => {
+    const delegated = await createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'how many people', response: '{"query":"MATCH (p:Person) RETURN count(*)","kind":"SCALAR"}' }]),
+    }).plan('cypher', 'how many people', GRAPH);
+    expect(delegated.prompt).not.toContain('starts a comment');
+  });
+});
+
 describe('failedTurnMessages — the turn a statement that did not run earns', () => {
   it('puts the statement in the assistant turn and the engine sentence after it', () => {
     const messages = failedTurnMessages('error at 5:2: expected GROUP BY', 'SELECT ?c (COUNT(?s) AS ?n) WHERE { }', 'sparql');
