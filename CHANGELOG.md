@@ -6,6 +6,29 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 345) — a driver that is installed and was never prepared
+
+**`lbug` ships no entry point; its install script writes one.** The published tarball holds
+`prebuilt/lbugjs-<platform>-<arch>.node` and `install.js` and nothing importable: `install.js` copies
+the JS files and the binary into place. pnpm, from major version ten, runs install scripts only for
+allow-listed packages, so a host that installs `lbug` and does not allow it back gets
+`ERR_MODULE_NOT_FOUND: Cannot find module '…/node_modules/lbug/index.mjs'` — measured in a clean
+directory with `--ignore-scripts`. The refusal for that case used to be "the lbug Cypher driver is
+not installed: add lbug as a dependency of the host", which is advice the caller has already
+followed and which cannot work.
+
+**The refusal now distinguishes the two absences.** `importOptionalDriver` classifies the failure by
+its text — a path under `node_modules/<package>/` means the package was found and its files were
+never produced — and prints one of two sentences: add the dependency, or allow the install script and
+reinstall. `details.missing` carries `'package'` or `'prepared-files'` for a caller that wants to
+branch, and the original error stays as the `cause`. `withoutItsInstallScript` is exported and tested
+against Node's own two message shapes, including a dlopen failure and a Windows path.
+
+**`npm pack` does not produce an installable tarball.** Measured: the manifest declares two
+`workspace:*` dependencies, and `npm pack` leaves them in place, so `npm install <tarball>` fails with
+`EUNSUPPORTEDPROTOCOL`. `pnpm pack` rewrites them to `1.0.0`. Publishing goes through pnpm; this entry
+exists because the difference is invisible until someone installs the file.
+
 ### Changed (round 344) — the product names no database and no framework
 
 **Five engines were hard dependencies; now none is.** `@agentix-e/nl2charts-node` declared

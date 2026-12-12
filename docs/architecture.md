@@ -798,8 +798,8 @@ still recognizes the error. `instanceof` is forbidden across package boundaries.
 ## Repository layout
 
 ```
-packages/          8 packages, one responsibility each
-  spec/ core/ ai/ node/ chart/ mcp/ studio/ devkit/
+packages/          9 packages, one responsibility each
+  spec/ core/ ai/ node/ chart/ mcp/ studio/ devkit/ openui/
 eval/              golden set, deterministic fixture, baseline, ablations
 tools/             gates: layering, platform, exports, budgets, coverage, summary
 test/              cross-package public-surface snapshot

@@ -1174,6 +1174,12 @@
       "functions": 100,
       "branches": 98.64
     },
+    "eval/text2sparql/values.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/text2vis/ablate.ts": {
       "lines": 100,
       "statements": 100,

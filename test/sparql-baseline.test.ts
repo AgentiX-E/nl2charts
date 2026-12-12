@@ -548,12 +548,37 @@ describe('the answer file the bucket table was read from', () => {
   });
 });
 
+/** One relation count, named so a typo in a sum is a type error rather than a silent zero. */
+interface Relations {
+  readonly equal: number;
+  readonly subset: number;
+  readonly superset: number;
+  readonly mixed: number;
+}
+
+/** The four shapes a dropped predicate can have. */
+interface Missing {
+  readonly class: number;
+  readonly literal: number;
+  readonly join: number;
+  readonly path: number;
+}
+
 describe('the projection census the bucket table carries', () => {
   interface Table {
     readonly projection: {
       readonly modelMore: ProjectionCensus;
       readonly goldMore: ProjectionCensus;
       readonly equalCarryingAlias: number;
+    };
+    readonly values: {
+      readonly correct: Relations;
+      readonly failing: {
+        readonly relations: Relations;
+        readonly missing: Missing;
+        readonly literals: { readonly stated: number; readonly unstated: number };
+        readonly substituted: number;
+      };
     };
     readonly buckets: { readonly bucket: string; readonly count: number }[];
   }
@@ -570,6 +595,28 @@ describe('the projection census the bucket table carries', () => {
     expect(table().projection.goldMore).toEqual(ledger().ceiling.convention.projection.shapes.goldMore);
     expect(table().projection.equalCarryingAlias)
       .toBe(ledger().ceiling.convention.projection.habit.correctCarryingAlias);
+  });
+
+  it('counts the values bucket as the rows it explains, in both directions', () => {
+    // The same arithmetic as the projection census, on the other bucket: the relations of the
+    // failing answers must add up to the bucket, and the relations of the correct ones to `equal`.
+    // A census whose rows do not sum to the tallies is counting a different population under the
+    // same name — and the number the next round's decision rests on (`correct.subset`) is one of
+    // those rows, so it has to be the right row.
+    const counts = new Map(table().buckets.map((tally) => [tally.bucket, tally.count]));
+    const values = table().values;
+    const sum = (relations: Relations): number =>
+      relations.equal + relations.subset + relations.superset + relations.mixed;
+    expect(sum(values.failing.relations)).toBe(counts.get('values-differ'));
+    expect(sum(values.correct)).toBe(counts.get('equal'));
+    // Every dropped predicate landed in exactly one shape, and on this archive they are all joins:
+    // a class assertion or a literal-valued property would be a different repair, so the split has
+    // to be exhaustive rather than merely non-empty.
+    const dropped = values.failing.missing;
+    expect(dropped.class + dropped.literal + dropped.join + dropped.path)
+      .toBeGreaterThanOrEqual(values.failing.relations.subset);
+    expect(dropped.join).toBeGreaterThan(0);
+    expect(values.failing.literals.stated + values.failing.literals.unstated).toBe(dropped.literal);
   });
 
   it('matches the rows it explains: 29 answers wider by 41 columns, against 12 by 12', () => {

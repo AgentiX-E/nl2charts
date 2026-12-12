@@ -27,17 +27,27 @@ not install five engines, and importing it does not load one:
 | embedded SPARQL | `oxigraph` | `createSparqlEngine`, same subpath |
 | any Cypher or SPARQL **server** | nothing | `cypherHttpPort` / `sparqlHttpPort`, via `nl2charts-node/graph-remote` |
 
-A missing driver is a refusal that names the package — `NL2C_E_ENGINE_UNAVAILABLE`
-with "add lbug as a dependency of the host" — rather than a module-not-found at
-import time. `pnpm install` at the repository root installs the optional set, which
+A missing driver is a refusal that names what to do — `NL2C_E_ENGINE_UNAVAILABLE`,
+either "add `lbug` as a dependency of the host" or "installed but was never
+prepared". `pnpm install` at the repository root installs the optional set, which
 is why the suite measures every adapter.
 
-**LadybugDB runs an install script**: `lbug` copies its prebuilt `.node` out of the
-tarball's `prebuilt/` directory during `install`, and pnpm, from major version ten, runs
-only allow-listed scripts. The root `package.json` therefore lists `lbug` (with `esbuild`) under
-`pnpm.onlyBuiltDependencies`; without that entry the package is present and the
-binding is not. DuckDB needs no such entry — its binary is a separate prebuilt
-package, not a script.
+**LadybugDB runs an install script, and the script is what produces the package.**
+`lbug`'s published tarball holds `prebuilt/lbugjs-<platform>-<arch>.node` and
+`install.js`, and no entry point: `install.js` copies the JS files and the binary into
+place. pnpm, from major version ten, runs only allow-listed scripts, so without an
+entry the package is present and unusable — `import('lbug')` fails with
+
+```
+Error [ERR_MODULE_NOT_FOUND]: Cannot find module '…/node_modules/lbug/index.mjs'
+```
+
+which is a file *inside* a package that is installed. The root `package.json`
+therefore lists `lbug` (with `esbuild`) under `pnpm.onlyBuiltDependencies`. The loader
+tells the two absences apart by the error text — a path under
+`node_modules/<package>/` means the package was found and its install script was not
+run — and prints the sentence that can help. DuckDB needs no such entry: its binary is
+a separate prebuilt package, not a script.
 
 ## From source (npm packages are not published yet)
 
@@ -53,17 +63,17 @@ Verify the checkout before using it:
 
 ```bash
 pnpm typecheck        # strict TypeScript, no emit
-pnpm test:coverage    # 200+ tests, per-package coverage gate
+pnpm test:coverage    # 11,000+ tests, per-package coverage gate
 pnpm verify           # everything, including the benchmark
 ```
 
 `pnpm verify` should end with:
 
 ```
-coverage gate: 8 packages, all dimensions >= 95%
-layering: 8 packages, 0 forbidden edges
+coverage gate: 9 packages, all dimensions >= 95%
+layering: 9 packages, 0 forbidden edges
 platform: PLT1-PLT7 clean
-api surface: 128 symbols across 8 packages, no drift
+api surface: 882 symbols across 9 packages, no drift
 harness: controls hold (oracle 100%, empty 0%)
 ```
 

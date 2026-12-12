@@ -335,7 +335,7 @@ export type CypherDriverName = (typeof CYPHER_DRIVERS)[number];
  */
 export async function loadCypherDriver(name: CypherDriverName = 'ladybug'): Promise<CypherDriver> {
   const specifier = name === 'ladybug' ? 'lbug' : 'kuzu';
-  const loaded = await importOptionalDriver<CypherDriver>(specifier, 'cypher', `the ${name} Cypher driver is not installed`);
+  const loaded = await importOptionalDriver<CypherDriver>(specifier, 'cypher', `the ${name} Cypher driver`);
   return { Database: loaded.Database, Connection: loaded.Connection, id: name };
 }
 

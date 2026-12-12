@@ -17,7 +17,7 @@
       "modelMore": 29,
       "goldMore": 12
     },
-    "note": "Re-cut a second time, with the `projection` diagnosis added: the 41 answers whose table is the gold's table with one side's columns missing move out of `columns-differ` (70 -> 29) and keep their own two rows, named by which side is wider. Nothing about the score moved — `sameResult` is still arity-then-position — so this table explains the same 630 it always did. The `answers` path above is a name the next dispatch overwrites; `answersDigest` is the identity, and `eval/baseline/spider4sparql-answers.json` says which artifact holds it.",
+    "note": "Re-cut a second time, with the `projection` diagnosis added: the 41 answers whose table is the gold's table with one side's columns missing move out of `columns-differ` (70 -> 29) and keep their own two rows, named by which side is wider. Nothing about the score moved \u2014 `sameResult` is still arity-then-position \u2014 so this table explains the same 630 it always did. The `answers` path above is a name the next dispatch overwrites; `answersDigest` is the identity, and `eval/baseline/spider4sparql-answers.json` says which artifact holds it.",
     "projection": {
       "modelMore": {
         "answers": 29,
@@ -34,7 +34,7 @@
         "bare": 1
       },
       "equalCarryingAlias": 258,
-      "note": "Added in round 343: the projection rows say which side is wider, and this says what the extra column is for in the wider query — `derived` (a computed expression), `key` (a variable the query orders or groups by) or `bare` (a column that appears in the projection and nowhere else). `equalCarryingAlias` is the base rate: 258 of the 630 answers the board counts correct also project a computed column, which is why the 29 are a habit's failure rate rather than a missing rule."
+      "note": "Added in round 343: the projection rows say which side is wider, and this says what the extra column is for in the wider query \u2014 `derived` (a computed expression), `key` (a variable the query orders or groups by) or `bare` (a column that appears in the projection and nowhere else). `equalCarryingAlias` is the base rate: 258 of the 630 answers the board counts correct also project a computed column, which is why the 29 are a habit's failure rate rather than a missing rule."
     }
   },
   "buckets": [
@@ -4253,5 +4253,33 @@
       "bare": 1
     },
     "equalCarryingAlias": 258
+  },
+  "values": {
+    "correct": {
+      "equal": 442,
+      "subset": 58,
+      "superset": 17,
+      "mixed": 113
+    },
+    "failing": {
+      "relations": {
+        "equal": 13,
+        "subset": 4,
+        "superset": 4,
+        "mixed": 43
+      },
+      "missing": {
+        "class": 0,
+        "literal": 0,
+        "join": 59,
+        "path": 0
+      },
+      "literals": {
+        "stated": 0,
+        "unstated": 0
+      },
+      "substituted": 73
+    },
+    "note": "Added in round 345: the 64 `values-differ` answers read as predicate sets, and the same reading on the 630 that scored correct. `correct.subset` is the base rate \u2014 58 answers drop a predicate and are right anyway, against 4 that are wrong \u2014 which is why no rule was written for the missing-constraint half: it is 4 answers, not the 58 the previous round's plan named. `failing.relations.equal` is this census's blind spot printed rather than hidden: a value constraint written as a FILTER leaves no triple whose object is the literal, so two answers that differ only in a filter's value compare equal."
   }
 }

@@ -38,7 +38,7 @@ interface DuckDbModule {
  * refusal goes through the shared loader, which names the package to install.
  */
 function loadDuckDb(): Promise<DuckDbModule> {
-  return importOptionalDriver<DuckDbModule>('@duckdb/node-api', 'duckdb-native', 'the DuckDB binding is not installed');
+  return importOptionalDriver<DuckDbModule>('@duckdb/node-api', 'duckdb-native', 'the DuckDB binding');
 }
 
 /**

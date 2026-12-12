@@ -41,6 +41,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { diagnose } from './ea.js';
 import { aliasesInSelect, roleOfColumn, type ColumnRole } from './projection.js';
+import { censusOf as gapCensusOf, describeValues, valueGapOf, type GapCensus, type GapRow } from './values.js';
 import { kgFilesIn, openKg } from './kg.js';
 import { loadPairs, normaliseGold } from './corpus.js';
 import { DEFAULT_CORPUS, runStatement, type Statement } from './run.js';
@@ -196,6 +197,17 @@ export interface FailureReport {
    * a document. A round that priced the 29 as free would have been pricing a 90%-correct habit.
    */
   readonly projection: ProjectionReading;
+  /**
+   * What the `values-differ` answers did to the gold's predicate set, and how often the same
+   * behaviour produced a correct answer.
+   *
+   * The bucket name says values and the cause is usually a property: round 344 measured that 58 of
+   * the 64 traverse a different predicate set, and split them into "dropped a constraint" and
+   * "chose a different property" — the two halves a rule can and cannot reach. `correct.subset` is
+   * the half of that table a document cannot supply: how many of the board's *right* answers also
+   * dropped a predicate, which is the base rate that decides whether the drop is a defect.
+   */
+  readonly values: GapCensus;
 }
 
 /** How many answers of one direction are wider, and what each extra column is for. */
@@ -336,6 +348,7 @@ export async function diagnoseAnswers(settings: DissectionSettings): Promise<Fai
     }
   };
   let equalCarryingAlias = 0;
+  const gapRows: GapRow[] = [];
   const files = kgFilesIn(settings.kgDir);
   let scored = 0;
   let blankGolds = 0;
@@ -381,6 +394,13 @@ export async function diagnoseAnswers(settings: DissectionSettings): Promise<Fai
         const bucket = bucketOf({ statement, gold, ...(answer === undefined ? {} : { answer }) });
         const why = answer !== undefined && !answer.ok ? answer.why : undefined;
         if (bucket === 'equal' && aliasesInSelect(statement).size > 0) equalCarryingAlias += 1;
+        // Only the two populations the census is about. Both are text facts about a statement that
+        // was written, so neither needs the engine — but a row for a bucket the census ignores would
+        // be a row nobody reads, and one comparison per question is cheap only while it is honest
+        // about being skipped.
+        if (bucket === 'equal' || bucket === 'values-differ') {
+          gapRows.push({ bucket, gap: valueGapOf(statement, pair.gold, pair.question) });
+        }
         if (answer !== undefined && answer.ok && gold.ok
           && (bucket === 'columns-projection:model-more' || bucket === 'columns-projection:gold-more')) {
           // The same diagnosis `bucketOf` just made, read for the wider side's column names instead
@@ -425,6 +445,7 @@ export async function diagnoseAnswers(settings: DissectionSettings): Promise<Fai
     // rows move when a file is added is a report nobody can diff.
     assignments: assignments.sort((left, right) => left[0] - right[0]),
     projection: { modelMore, goldMore, equalCarryingAlias },
+    values: gapCensusOf(gapRows),
   };
   for (const line of describeDissection(report)) log(line);
   return report;
@@ -457,6 +478,7 @@ export function describeDissection(report: FailureReport): readonly string[] {
     + `so the habit behind them is right ${String(equalCarryingAlias)} times and wrong `
     + `${String(modelMore.answers)}`,
   );
+  for (const line of describeValues(report.values)) lines.push(line);
   return lines;
 }
 

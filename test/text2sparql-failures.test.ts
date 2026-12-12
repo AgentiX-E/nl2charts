@@ -320,6 +320,12 @@ describe('diagnoseAnswers', () => {
     expect(report.projection.goldMore)
       .toEqual({ answers: 1, extraColumns: 1, derived: 1, key: 0, bare: 0 });
     expect(report.projection.equalCarryingAlias).toBe(1);
+    // The predicate census rides on the same replay and must add up to the bucket it explains: a
+    // relation table whose rows do not sum to the correct answers would be counting a different
+    // population under the same name.
+    const correct = report.values.correct;
+    expect(correct.equal + correct.subset + correct.superset + correct.mixed)
+      .toBe(report.buckets.find((tally) => tally.bucket === 'equal')?.count ?? 0);
   });
 
   it('reports an answer file that does not line up, rather than scoring it anyway', async () => {
@@ -441,6 +447,15 @@ describe('describeDissection', () => {
         goldMore: { answers: 0, extraColumns: 0, derived: 0, key: 0, bare: 0 },
         equalCarryingAlias: 0,
       },
+      values: {
+        correct: { equal: 1, subset: 0, superset: 0, mixed: 0 },
+        failing: {
+          relations: { equal: 0, subset: 1, superset: 0, mixed: 1 },
+          missing: { class: 0, literal: 1, join: 0, path: 0 },
+          literals: { stated: 1, unstated: 0 },
+          substituted: 0,
+        },
+      },
       buckets: [
         { bucket: 'equal', count: 1, examples: [] },
         {
@@ -458,6 +473,10 @@ describe('describeDissection', () => {
     // habit is right. Both are printed on every run so a dispatch log answers "was it worth it".
     expect(lines[3]).toContain('projection: 0 answers wider by 0 columns');
     expect(lines[4]).toContain('base rate: 0 answers scored correct also project a computed column');
+    // Two more lines, and the first of them carries the base rate the values decision needs: the
+    // failing count alone cannot separate a dropped constraint from a defect in the plan.
+    expect(lines[5]).toContain('values: 1 correct');
+    expect(lines[6]).toContain('values gap: 1 dropped predicates');
   });
 
   it('lists every bucket the schema knows, in one place, so two dispatches stay comparable', () => {

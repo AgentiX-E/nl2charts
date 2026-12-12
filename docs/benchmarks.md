@@ -24441,6 +24441,43 @@ gold's SQL dialect. The honest move is to publish the ceiling, which is what thi
 nothing — a real mechanism, worth 9 questions (0.87 points), below this board's noise floor. It is
 recorded here so the next round does not rediscover it.
 
+## The missing-constraint half of `values-differ` is four questions, not fifty-eight
+
+The bucket is named after the result — the two answers' values differ — and the repair depends on the
+plan. Read as predicate sets, with `<http://valuenet/ontop/singer#name>` and `:singer\#name` normalised
+to one key (`eval/text2sparql/values.ts`), the 64 answers that ran and differed are:
+
+| predicate sets | the 64 failing | the 630 correct |
+|---|---:|---:|
+| equal — the difference is a value, a filter or a subquery's scope | 13 | 442 |
+| subset — the answer dropped a predicate the gold used | **4** | **58** |
+| superset — the answer added one | 4 | 17 |
+| mixed — the answer substituted one | **43** | 113 |
+
+**58 : 4 is the number that decided the round.** Dropping a predicate is a habit that produced 58
+*correct* answers and 4 wrong ones: a sentence forbidding it would be written against fourteen right
+answers for every wrong one it could reach. The same shape cancelled round 343's projection dispatch at
+258 : 29, and this one is worse odds. No rule was written, and nothing was dispatched.
+
+**The 59 dropped predicates are all joins, and the 73 substituted ones are all property names.** That is
+schema-linking — the model took another path through the graph, or picked another property for the same
+noun — and it is the mechanism behind the 7.62-point gap on Text2Cypher, not a missing sentence in a
+prompt.
+
+**Thirteen answers use exactly the gold's predicates, and four of those are defects in the pair, not in
+the answer.** Run against the local graphs:
+
+| questions | what the gold says | what the answer says | what the question asks |
+|---|---|---|---|
+| 120, 121 | `cylinders = 4` → weight 1649 | `cylinders = 8` → weight 4141 | "with **8** cylinders" |
+| 162, 163 | projects `COUNT(*)` beside `GROUP BY`, so it returns **4 rows** | the same 4 rows, different values | "the **number** of countries" |
+
+The first pair contradicts its question; the second does not answer one. **A perfect arm cannot pass
+these four**, which is the honest bound on this board: every competitor is measured by the same pairs,
+so the ranking is unaffected, but "100%" is not a claim this table supports. The other nine are the
+model's: a literal written as a number against a store that holds text (`1980` against `"1980"`, which
+matches nothing), and subqueries whose variables the outer query does not join to.
+
 ## A validator cannot move this board, and the two graphs that would have tested it cannot be read
 
 The schema-shaped check was built and measured before it was wired to anything, and the measurement is
