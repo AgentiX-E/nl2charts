@@ -240,9 +240,44 @@ describe('the committed bucket table', () => {
       const named = dissection.assignments?.filter(([, bucket]) => bucket === tally.bucket).length ?? 0;
       expect(named).toBe(tally.count);
     }
-    // The same eight mechanisms round 338 measured, so a change to the tool cannot quietly re-bucket
-    // the archive without this test moving first.
+    // The same nine mechanisms the tool has named since round 338, counted on the reading this
+    // repository ships: a change to the tool cannot quietly re-bucket the archive without this test
+    // moving first, and neither can a new reading be substituted for the old one unnoticed.
     const counts = Object.fromEntries(dissection.buckets.map((tally) => [tally.bucket, tally.count]));
+    expect(counts).toMatchObject({
+      equal: 630,
+      'answer-would-not-run:other': 8,
+      'answer-returned-nothing': 61,
+      'columns-differ': 70,
+      'row-count-differs': 84,
+      'duplicates-differ': 8,
+      'values-differ': 105,
+      'gold-would-not-run': 6,
+      'graph-unreadable': 62,
+    });
+  });
+});
+
+describe('the archived table each older attribution is reproduced from', () => {
+  const path = join(import.meta.dirname, '..', 'eval', 'baseline', 'spider4sparql-failures-338.json');
+
+  it('still holds the 550-reading buckets, so an old attribution can be re-run', () => {
+    // The committed table moves forward with each reading, which would make the previous round's
+    // per-bucket numbers irreproducible. The archive is why they are not: `--before` this file and
+    // `--after` the round-339 verdicts is the ablation the ledger records.
+    const table = readDissection(JSON.parse(readFileSync(path, 'utf8'))) as Dissection;
+    const counts = Object.fromEntries(table.buckets.map((tally) => [tally.bucket, tally.count]));
+    expect(counts).toMatchObject({ equal: 550, 'answer-would-not-run:bare-hash': 52, 'answer-returned-nothing': 126 });
+    expect(table.assignments).toHaveLength(table.asked);
+  });
+
+  it('keeps the round-339 table beside the round-340 one, because the empty turn moved it', () => {
+    // The table this repository shipped before the empty turn is not history to be overwritten: the
+    // difference between the two is the turn's own footprint, and a 630 that cannot be taken apart
+    // against a 636 is a number with no mechanism behind it. 24 answers replaced, 22 gained, 10 lost.
+    const path339 = join(import.meta.dirname, '..', 'eval', 'baseline', 'spider4sparql-failures-339.json');
+    const table = readDissection(JSON.parse(readFileSync(path339, 'utf8'))) as Dissection;
+    const counts = Object.fromEntries(table.buckets.map((tally) => [tally.bucket, tally.count]));
     expect(counts).toMatchObject({
       equal: 636,
       'answer-would-not-run:other': 4,
@@ -254,19 +289,7 @@ describe('the committed bucket table', () => {
       'gold-would-not-run': 6,
       'graph-unreadable': 62,
     });
-  });
-});
-
-describe('the archived table the round-339 attribution is reproduced from', () => {
-  const path = join(import.meta.dirname, '..', 'eval', 'baseline', 'spider4sparql-failures-338.json');
-
-  it('still holds the 550-reading buckets, so an old attribution can be re-run', () => {
-    // The committed table moves forward with each reading, which would make the previous round's
-    // per-bucket numbers irreproducible. The archive is why they are not: `--before` this file and
-    // `--after` the round-339 verdicts is the ablation the ledger records.
-    const table = readDissection(JSON.parse(readFileSync(path, 'utf8'))) as Dissection;
-    const counts = Object.fromEntries(table.buckets.map((tally) => [tally.bucket, tally.count]));
-    expect(counts).toMatchObject({ equal: 550, 'answer-would-not-run:bare-hash': 52, 'answer-returned-nothing': 126 });
     expect(table.assignments).toHaveLength(table.asked);
+    expect(table.asked).toBe(1034);
   });
 });

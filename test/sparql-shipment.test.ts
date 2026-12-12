@@ -19,9 +19,13 @@
  * The arithmetic half is the other direction of the same join, and it has two shapes now, because the
  * two readings were bought differently. A *repair* may only replace an answer that did not run, so its
  * `beforeOnly` is zero by construction and the whole gain is the after-only column — that is asserted
- * against `previous.repair`. A *prompt change* may replace anything, so its pairing is two-sided: 47
- * answers that were right became wrong, `beforeOnly` is 47 rather than 0, and the ledger has to say so
- * instead of borrowing the repair's one-sidedness.
+ * against `previous.repair`. A *prompt change* and an *empty turn* may both replace an answer that was
+ * already right, so their pairings are two-sided: 47 answers became wrong under the sentences and 10
+ * under the empty turn, `beforeOnly` is 47 and 10 rather than 0, and the ledger has to say so instead
+ * of borrowing the repair's one-sidedness. The two objects are kept apart for exactly that reason —
+ * `paired` is this dispatch against its own first pass, `previous.paired` is the sentence change
+ * against the dispatch before it — and the bucket table belongs to the latter, whose left run is the
+ * one that produced it.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -37,17 +41,37 @@ const LEDGER = JSON.parse(
   instrument: string;
   correct: number;
   scored: number;
+  correctOverEmpty: number;
   paired: {
+    leftRun: number;
     leftCorrect: number;
     scored: number;
     bothRight: number;
     beforeOnly: number;
     afterOnly: number;
     bothWrong: number;
+    mcnemarExactP: number;
+    firstPass: { correct: number; correctOverEmpty: number };
   };
-  rules: { readonly ablation: readonly { bucket: string; held: number; fixed: number; broken: number }[] };
   previous: {
     correct: number;
+    paired: {
+      leftCorrect: number;
+      scored: number;
+      bothRight: number;
+      beforeOnly: number;
+      afterOnly: number;
+      bothWrong: number;
+    };
+    rules: {
+      readonly ablation: readonly {
+        bucket: string;
+        held: number;
+        fixed: number;
+        broken: number;
+        unsettled: number;
+      }[];
+    };
     repair: {
     executed: number;
     didNotRun: number;
@@ -126,17 +150,35 @@ describe('the shipped reading and the shipped pipeline', () => {
     expect(paired.afterOnly).toBeLessThanOrEqual(didNotRun + LEDGER.previous.repair.normalised);
   });
 
-  it('states the prompt change as two-sided, because it can break an answer the repair could not', () => {
+  it('states the correction turn as two-sided, and names the only place its damage can come from', () => {
     const paired = LEDGER.paired;
     expect(paired.bothRight + paired.beforeOnly + paired.afterOnly + paired.bothWrong).toBe(paired.scored);
-    // The difference from the repair's pair, and the reason this test exists: a sentence may replace a
+    // The difference from the repair's pair, and the reason this test exists: a turn may replace a
     // correct answer, so `beforeOnly` is a count of damage rather than a zero held by construction.
     expect(paired.beforeOnly).toBeGreaterThan(0);
     expect(paired.leftCorrect + paired.afterOnly - paired.beforeOnly).toBe(LEDGER.correct);
-    // Damage is visible in exactly one bucket, and every other bucket was already wrong.
-    const rows = LEDGER.rules.ablation;
+    // And the damage is not diffuse: the ten answers lost are exactly the ten points of
+    // `correctOverEmpty`, the questions whose gold returns no rows and whose empty answer therefore
+    // counted as right until a turn replaced it with a statement that runs and returns a row.
+    expect(paired.firstPass.correctOverEmpty - LEDGER.correctOverEmpty).toBe(paired.beforeOnly);
+    // Which is also why the turn is recorded as unproven rather than as a gain of twelve.
+    expect(paired.mcnemarExactP).toBeGreaterThan(0.01);
+  });
+
+  it('keeps the damage of the prompt change inside one bucket, against the run that produced the table', () => {
+    const paired = LEDGER.previous.paired;
+    expect(paired.bothRight + paired.beforeOnly + paired.afterOnly + paired.bothWrong).toBe(paired.scored);
+    expect(paired.leftCorrect + paired.afterOnly - paired.beforeOnly).toBe(LEDGER.previous.correct);
+    // Damage is visible in exactly one bucket, and every other bucket was already wrong. The table is
+    // the sentence change's, so it is read against the sentence change's pair — a bucket table and a
+    // pairing taken from different dispatches would reconcile by coincidence or not at all.
+    const rows = LEDGER.previous.rules.ablation;
     expect(rows.filter((row) => row.bucket !== 'equal').every((row) => row.broken === 0)).toBe(true);
     expect(rows.reduce((total, row) => total + row.broken, 0)).toBe(paired.beforeOnly);
     expect(rows.reduce((total, row) => total + row.fixed, 0)).toBe(paired.afterOnly);
+    // The table covers all 1,034 questions while the pair covers only the 966 the store could read:
+    // the two buckets that never reached a comparison are the difference, and it has to be exactly that.
+    const read = rows.filter((row) => row.unsettled === 0).reduce((total, row) => total + row.held, 0);
+    expect(read).toBe(paired.scored);
   });
 });

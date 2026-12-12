@@ -23445,7 +23445,7 @@ because the intervals overlap:
 | field | the field's board | published SOTA | this repository |
 |---|---|---|---|
 | Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **80.88% EX (1,899/2,348)** — shipped arm, all seven graphs, the leaderboard's own denominator; the three-sample arm at `03d2ffdf` read 68.06 on the same rows |
-| Text2SPARQL | Spider4SPARQL, test 1,034 | SCHEMAFORGE **64.18 EA** (paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | **61.51% EA (636/1,034), dev** — 65.84% of the 966 the arm could read, one call a question plus a repair that may only replace an answer that did not run; the arm alone reads 46.23/46.71, and the reading this one is paired against (round 338) is 53.19. The board itself is calibrated: GPT-3.5 zero-shot's published answers score **117/1,030 = 11.36%** here, of which **70 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
+| Text2SPARQL | Spider4SPARQL, test 1,034 | SCHEMAFORGE **64.18 EA** (paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | **60.93% EA (630/1,034), dev** — 65.22% of the 966 the arm could read, one call a question plus the two turns the product takes: a repair that may only replace an answer that did not run, and a diagnosed turn for an answer that ran and matched nothing; the arm alone reads 46.23/46.71, the same prompt with one turn reads 61.51, and the reading that pairing is against (round 338) is 53.19. The board itself is calibrated: GPT-3.5 zero-shot's published answers score **117/1,030 = 11.36%** here, of which **70 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
 
 Both leaderboards execute queries against a knowledge graph, and since round 314 the CypherBench
 side of that is no longer a gap in the instrument. The seven released archives total 1.82 GB
@@ -23925,9 +23925,10 @@ statement in a worker thread — the only place a synchronous WASM query can be 
 ## The first arm: 46.23% on the board, for ¥1.31 — and what two dispatches of it differ by
 
 This section is the arm **alone**: one call a question, no repair. It is kept as the ablation row, because
-the two dispatches in it are what fixes this board's noise floor. The configuration that ships adds the
-repair measured further down and reads **61.51%**; the leaderboard table below carries every row, and the
-`armOnly` block of `eval/baseline/spider4sparql-arm.json` carries the numbers on this page.
+the two dispatches in it are what fixes this board's noise floor. The configuration that ships takes both
+turns the product takes — the failure repair measured further down and the empty turn after it — and reads
+**60.93%**; the leaderboard table below carries every row, and the `armOnly` block of
+`eval/baseline/spider4sparql-arm.json` carries the numbers on this page.
 
 `sparql-real.yml` with `arm: true` asks this repository's own arm, then scores it. One dispatch,
 1,034 questions, one call each:
@@ -23984,7 +23985,8 @@ both.
 | SCHEMAFORGE (arXiv:2508.01815) | 64.18 | test | agentic, schema realisation | unpublished |
 | AutoGen | 54.86 | test | agentic | unpublished |
 | ReAct | 50.27 | test | agentic | unpublished |
-| **this repository, the product's own prompt + repair (ships)** | **61.51** | **dev** | deepseek-chat | ≈¥1.38 / 1,034 |
+| **this repository, the product's own prompt + both turns (ships)** | **60.93** | **dev** | deepseek-chat | ¥1.72 / 1,034 |
+| this repository, the same prompt, failure repair only (round 339) | 61.51 | dev | deepseek-chat | ¥1.50 / 1,034 |
 | this repository, the product's prompt, five sentences earlier (round 338) | 53.19 | dev | deepseek-chat | ¥1.36 / 1,034 |
 | this repository, the same reading as the row the repair was paired against (round 337) | 52.13 | dev | deepseek-chat | ¥1.36 / 1,034 |
 | this repository, the harness prompt + repair (retired in round 337) | 53.77 | dev | deepseek-chat | ¥1.33 / 1,034 |
@@ -23997,10 +23999,13 @@ both.
 
 **The split is not the same, and that is the first thing to say.** The published rows are test; the
 only corpus this repository can carry is `nl_sparql_pairs/dev/dev.json`, because the graphs are a
-166-file archive the workflow fetches. So 61.51 is a dev reading and cannot be ranked against a test
-column: **2.67 points below SCHEMAFORGE is a level and a method difference at once, and only the level
+166-file archive the workflow fetches. So 60.93 is a dev reading and cannot be ranked against a test
+column: **3.25 points below SCHEMAFORGE is a level and a method difference at once, and only the level
 is arithmetic.** The 49.61 in the table is what the round-337 dispatch read before its repair, kept
-because that pair is what made the repair measurable.
+because that pair is what made the repair measurable. The row above it — 61.51, the same prompt with
+only the failure repair — is not a better configuration: it is the same configuration measured by a
+caller that stops after one turn, which the product does not do. Round 340 measured the turn that row
+was missing and the row moved to 60.93; the section on that turn is below.
 
 ### Five sentences, and the buckets they were aimed at
 
@@ -24272,9 +24277,10 @@ other population was never asked again:
 | `answer-returned-nothing` | 74 | nothing: the statement ran, so the failure repair could not see it |
 | `row-count-differs`, aggregate over an empty set | 21 | nothing: a `COUNT` over no rows returns `0`, which runs |
 
-So the board's 61.51 is a reading of a caller that stops after one turn, while a deployment that uses
+So the board's 61.51 was a reading of a caller that stops after one turn, while a deployment that uses
 `createGraphAsk` takes two on these answers. That is the round-337 defect inverted: 337 shipped a
-reading the product could not produce; 339 measured a product that produces more than the reading.
+reading the product could not produce; 339 measured a product that produces more than the reading. Round
+340 gave the arm the second turn and re-read the board, and the row it moved to is 60.93.
 
 **The turn is the product's, not a copy of it.** `askForEmptyTurn` calls the same `generator.plan` with
 `{ previous, statement, mode: 'diagnosed' }`, so `graph-llm.ts` builds `emptyTurnMessages` from the same
@@ -24292,6 +24298,58 @@ denominator is known. What is *not* known — and is the reason to measure rathe
 of the 74 are recoverable by being told the store holds no row: of the literals those answers filter on,
 55 are held nowhere in the graph, 90 are held by several columns, and only 13 are held under a single
 predicate the statement already names. A diagnosed turn names the cause; it does not supply the value.
+
+### What the turn did: 22 fixed, 10 returned, and a p-value that does not clear the line
+
+`armEmptyTurn: true` on `sparql-real.yml`, dispatch `48946348339`, one dispatch, both turns, 1,034
+questions:
+
+```
+bill: ¥1.39 for 1034 calls (¥0.0013/question) — deepseek-chat
+repair: 972 answers executed, 35 did not run, 0 stopped by the budget
+repair: 0 made runnable by the grouping normalisation, 27 by a repair call, 8 kept because the repair did not run either
+repair: 185 calls, 350186 prompt (273408 cached) + 20952 completion
+empty turn: 150 calls, 24 replaced by a statement that runs and returns a row, 126 kept
+repair: bill ¥0.33
+this repository (one call per question, deepseek-chat): 630 EA, 60.93% of 1034 (65.22% of the 966 read); 336 wrong, 68 unread
+  of those, 57 answered a question whose gold returned no rows (118 of the 1034 scored have a blank gold)
+before the repair: 618 EA, 59.77% of 1034 (63.98% of the 966 read)
+paired: 608 both, 10 only before the repair, 22 only this repository, 326 neither
+paired: discordant 32 of 966 = 3.31%, net +12; exact McNemar p = 0.050
+```
+
+**The turn is worth +12 answers, and that is not a demonstrated gain.** 22 questions moved from wrong to
+right and 10 from right to wrong, 32 discordant pairs of the 966 the store could read; exact McNemar gives
+p = 0.0501, which does not clear 0.05. The ledger records the number and the reasoning beside it rather
+than the 60.93 alone, because a reader who only sees 60.93 cannot tell a working mechanism from a draw.
+
+**The population is larger than registered, and the reason is order.** 95 answers were registered (the 74
+in `answer-returned-nothing` plus 21 aggregates over an empty set). The turn was offered 150. The
+registration counted the board *before* the failure repair; the turn runs *after* it, and the repair
+replaces 27 answers and re-buckets the rest. What the turn was offered is the set of empty verdicts that
+exist at its point in the pipeline, and that is 150 — 61 of them still in `answer-returned-nothing` in the
+new table, the rest spread through `row-count-differs`, which is where a `COUNT` over no rows lands: it
+returns `0`, so it ran, and nothing before this turn could tell it apart from a correct count.
+
+**24 replaced, 22 gained, and the two missing answers are the invariant working.** A replacement is kept
+only if it runs and returns a row; two of the 24 ran, returned rows, and were still wrong. That is the
+turn's remaining error, and it is smaller than the error it removes.
+
+**The ten answers it took back are the blank golds, and that is the whole cost.** `correctOverEmpty` falls
+67 → 57 across the two turns: of the 10 answers that were right and are now wrong, every one is a question
+whose gold returns no rows — an empty answer was scored correct there, and the turn replaced it with a
+statement that runs and returns a row, which the gold cannot match. Nine of the ten sit on `world_1`,
+where `country_language`'s name column is a `CHAR(40)`, so the store holds `"Anguilla"` padded and the gold
+`FILTER(?name = 'Anguilla')` matches nothing: the gold is empty, our empty answer was "correct", and the
+turn is what exposes it. That is not damage to the reading — it is ten points of self-certification being
+returned — but it is damage to the *count*, and the count is what the board is.
+
+**So the row moved 61.51 → 60.93, and the turn is not why.** Two facts have to be held apart. The turn's
+own measurement is a paired +12 (p = 0.050). The row's −6 is dominated by the two dispatches' first
+passes, 622 then 618 — two draws of one arm on this board differ by 4.24% of verdicts, about ±1.2 points
+— plus those ten blank-gold points, minus the 22 real ones. Reading 60.93 as "the turn cost us 0.58
+points" would be reading a pairing off two different dispatches, which is the mistake this board already
+has a noise floor against.
 
 ## A validator cannot move this board, and the two graphs that would have tested it cannot be read
 

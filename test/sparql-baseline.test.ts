@@ -70,6 +70,26 @@ interface Previous {
   readonly run: number;
   readonly repair: Repair;
   readonly firstPass: { readonly correct: number; readonly accuracyPercent: number; readonly readPercent: number };
+  /** The five sentences, their ablation, and the pairing they were measured against — all of `Previous`. */
+  readonly rules: {
+    readonly sentences: readonly string[];
+    readonly alsoChanged: string;
+    readonly ablation: readonly BucketRow[];
+    readonly note: string;
+  };
+  readonly paired: {
+    readonly against: string;
+    readonly leftRun: number;
+    readonly leftCorrect: number;
+    readonly scored: number;
+    readonly bothRight: number;
+    readonly beforeOnly: number;
+    readonly afterOnly: number;
+    readonly bothWrong: number;
+    readonly discordant: number;
+    readonly discordantPercent: number;
+    readonly mcnemarExactP: number;
+  };
   readonly note: string;
 }
 
@@ -96,15 +116,9 @@ interface Baseline {
   readonly correctOverEmpty: number;
   readonly blankGolds: number;
   readonly calls: number;
-  readonly cost: { readonly calls: number; readonly estimatedYuan: number; readonly basis: string };
+  readonly cost: { readonly calls: number; readonly measuredYuan: number; readonly basis: string };
   readonly run: number;
   readonly paired: Paired;
-  readonly rules: {
-    readonly sentences: readonly string[];
-    readonly alsoChanged: string;
-    readonly ablation: readonly BucketRow[];
-    readonly note: string;
-  };
   readonly previous: Previous;
   readonly armOnly: {
     readonly correct: number;
@@ -191,24 +205,28 @@ describe('the SPARQL arm baseline', () => {
     // Each reading's total comes back out of the other through the flipped questions alone.
     // The left side is the 550-reading dispatch whose verdicts built the bucket table, not the 539
     // this file led with before: a pair has to name which reading it paired against.
-    expect(paired.leftCorrect).toBe(550);
+    // The left side is this dispatch's own first pass: the correction turns were added on top of it,
+    // so the pair prices the turns and nothing else — not two dispatches of one arm.
+    expect(paired.leftCorrect).toBe(618);
     expect(paired.bothRight + (paired.beforeOnly ?? 0)).toBe(paired.leftCorrect);
     expect(paired.bothRight + (paired.afterOnly ?? 0)).toBe(file.correct);
     expect(file.correct - (paired.leftCorrect ?? 0)).toBe((paired.afterOnly ?? 0) - (paired.beforeOnly ?? 0));
     expect(paired.mcnemarExactP).toBeCloseTo(exact(paired.discordant, paired.beforeOnly ?? 0), 20);
-    // 133 against 47 is not a difference of totals that sampling could have produced.
-    expect(paired.mcnemarExactP).toBeLessThan(1e-6);
+    // 22 against 10 is the turn's whole claim, and it does not clear 0.05. The file records that
+    // rather than rounding it up: p = 0.050 is not a demonstration.
+    expect(paired.mcnemarExactP).toBeCloseTo(exact(32, 10), 20);
+    expect(paired.mcnemarExactP).toBeGreaterThan(0.01);
   });
 
   it('is the same table as the ablation, so a score and its explanation cannot disagree', () => {
     const file = read();
-    const rows = file.rules.ablation;
+    const rows = file.previous.rules.ablation;
     const sum = (pick: (row: BucketRow) => number): number => rows.reduce((total, row) => total + pick(row), 0);
     // Every question is in exactly one row and in exactly one state: fixed, broken, still wrong, or
     // never judged. The fourth state is why the archive buckets are rows rather than an omission.
     expect(sum((row) => row.held)).toBe(file.asked);
-    expect(sum((row) => row.fixed)).toBe(file.paired.afterOnly ?? 0);
-    expect(sum((row) => row.broken)).toBe(file.paired.beforeOnly ?? 0);
+    expect(sum((row) => row.fixed)).toBe(file.previous.paired.afterOnly ?? 0);
+    expect(sum((row) => row.broken)).toBe(file.previous.paired.beforeOnly ?? 0);
     expect(sum((row) => row.fixed) + sum((row) => row.broken) + sum((row) => row.stillWrong) + sum((row) => row.unsettled))
       .toBe(file.asked);
     expect(sum((row) => row.unsettled)).toBe(file.unread);
@@ -218,18 +236,20 @@ describe('the SPARQL arm baseline', () => {
     // got right: the two facts are the same number said twice.
     const equal = rows.find((row) => row.bucket === 'equal');
     expect(equal?.fixed).toBe(0);
-    expect(equal?.stillWrong).toBe(file.paired.bothRight);
-    expect(equal?.held).toBe(file.reproduction?.correct);
+    expect(equal?.stillWrong).toBe(file.previous.paired.bothRight);
+    // The row's `held` is the left side of that ablation: the 550-reading dispatch whose bucket
+    // table the five sentences were aimed at.
+    expect(equal?.held).toBe(file.previous.paired.leftCorrect);
     expect(rows.filter((row) => row.bucket !== 'equal').every((row) => row.broken === 0)).toBe(true);
     expect(rows.filter((row) => row.bucket !== 'equal').reduce((total, row) => total + row.stillWrong, 0))
-      .toBe(file.paired.bothWrong);
+      .toBe(file.previous.paired.bothWrong);
     // Five sentences were shipped, and the table says which bucket each one was aimed at.
-    expect(file.rules.sentences).toHaveLength(5);
+    expect(file.previous.rules.sentences).toHaveLength(5);
   });
 
   it('keeps the escape rule\u2019s bucket at zero, which is the whole mechanism', () => {
     const file = read();
-    const bare = file.rules.ablation.find((row) => row.bucket === 'answer-would-not-run:bare-hash');
+    const bare = file.previous.rules.ablation.find((row) => row.bucket === 'answer-would-not-run:bare-hash');
     // 52 answers wrote a bare `#` before the rule was repeated in the failure turn. 32 of them are now
     // correct and the other 20 fail for a different reason, so the bucket is gone rather than smaller.
     expect(bare?.held).toBe(52);
@@ -240,22 +260,23 @@ describe('the SPARQL arm baseline', () => {
   it('records that its cost is the one derived number in the file, and why', () => {
     const file = read();
     expect(file.cost.calls).toBe(file.calls);
-    expect(file.cost.basis).toContain('derived, not measured');
-    // The bill is the one figure this dispatch printed and did not write; the next one writes it, so
-    // the field names its own weakness instead of looking like the measured prices beside it.
-    expect(file.cost.estimatedYuan).toBeLessThan(file.previous.yuan * 1.5);
-    expect(file.cost.estimatedYuan).toBeGreaterThan(file.previous.yuan * 0.5);
+    // Round 339's bill was derived and said so. This one is measured: two bills were printed, one for
+    // each phase, and the file adds them.
+    expect(file.cost.basis).toContain('measured');
+    expect(file.cost.basis).not.toContain('derived');
+    expect(file.cost.measuredYuan).toBeCloseTo(1.72, 2);
+    expect(file.cost.measuredYuan).toBeGreaterThan(file.previous.yuan);
   });
 
   it('keeps the previous reading whole, so the pair has a left side', () => {
     const file = read();
     const before = file.previous;
-    expect(before.promptVersion).toBe('sparql-arm@2');
+    expect(before.promptVersion).toBe('sparql-arm@3');
     expect(before.accuracyPercent).toBeCloseTo((100 * before.correct) / before.scored, 2);
     expect(before.readPercent).toBeCloseTo((100 * before.correct) / before.read, 2);
     expect(before.read + before.unread).toBe(before.scored);
     // One question got no plan at all, and it still occupies its place on the board.
-    expect(before.refused).toBe(1);
+    expect(before.refused).toBe(0);
     expect(before.correctOverEmpty).toBeGreaterThan(0);
     expect(before.correctOverEmpty).toBeLessThan(before.correct);
   });
@@ -268,7 +289,7 @@ describe('the SPARQL arm baseline', () => {
     expect(ranFirstTime + repair.stopped + repair.normalised + repair.didNotRun).toBe(repair.executed);
     expect(repair.repairedByCall + repair.keptBecauseTheRepairDidNotRun).toBe(repair.didNotRun);
     expect(repair.graphsUnreadable).toEqual(['wta_1']);
-    expect(file.previous.asked - repair.executed).toBe(63);
+    expect(file.previous.asked - repair.executed).toBe(62);
   });
 
   it('prices the previous run from the tokens it reports', () => {
@@ -278,13 +299,13 @@ describe('the SPARQL arm baseline', () => {
     const phaseOnePrompt = before.promptTokens - repair.promptTokens;
     const phaseOneCached = before.cachedPromptTokens - repair.cachedPromptTokens;
     const phaseOneCompletion = before.completionTokens - repair.completionTokens;
-    expect(phaseOneCached).toBe(998_272);
-    expect(phaseOneCompletion).toBe(101_035);
+    expect(phaseOneCached).toBe(1_361_792);
+    expect(phaseOneCompletion).toBe(115_323);
     const phaseOne = bill(phaseOnePrompt, phaseOneCached, phaseOneCompletion);
     const phaseTwo = bill(repair.promptTokens, repair.cachedPromptTokens, repair.completionTokens);
     expect(phaseOne + phaseTwo).toBeCloseTo(before.yuan, 2);
     expect(phaseTwo).toBeCloseTo(repair.yuan, 2);
-    expect(before.yuan).toBeCloseTo(1.36, 2);
+    expect(before.yuan).toBeCloseTo(1.50, 2);
     expect(before.calls).toBe(before.asked + repair.calls);
   });
 
@@ -297,9 +318,9 @@ describe('the SPARQL arm baseline', () => {
     expect(beforeOnly).toBe(0);
     expect(paired.discordant).toBe(beforeOnly + afterOnly);
     expect(paired.discordantPercent).toBeCloseTo((100 * paired.discordant) / paired.scored, 2);
-    expect(paired.bothRight + beforeOnly).toBe(513);
+    expect(paired.bothRight + beforeOnly).toBe(622);
     expect(paired.bothRight + afterOnly).toBe(file.previous.correct);
-    expect(file.previous.correct - 513).toBe(afterOnly);
+    expect(file.previous.correct - 622).toBe(afterOnly);
     expect(paired.oneSidedByConstruction).toBe(true);
     expect(paired.mcnemarExactP).toBeCloseTo(exact(paired.discordant, 0), 20);
   });
@@ -336,9 +357,11 @@ describe('the SPARQL arm baseline', () => {
     expect(paired.discordant).toBe(paired.firstOnly + paired.secondOnly);
     // One configuration dispatched twice: each reading's total comes back out of the other's through
     // the flipped questions alone, and the left side is the 337 reading, not this one.
-    expect(paired.bothRight + paired.firstOnly).toBe(file.previous.correct);
+    // The left side of this pair is the 539 reading, which this record no longer sits beside: it is
+    // kept because it is the measurement of the board's own flip rate, and its own arithmetic carries it.
+    expect(paired.bothRight + paired.firstOnly).toBe(539);
     expect(paired.bothRight + paired.secondOnly).toBe(repeat.correct);
-    expect(repeat.correct - file.previous.correct).toBe(paired.secondOnly - paired.firstOnly);
+    expect(repeat.correct - 539).toBe(paired.secondOnly - paired.firstOnly);
     expect(paired.mcnemarExactP).toBeCloseTo(exact(paired.discordant, paired.firstOnly), 6);
     // The point of the record. 75 of 965 verdicts flipped between two dispatches of the same code, so a
     // delta smaller than this board's own noise cannot be quoted as an effect of anything.

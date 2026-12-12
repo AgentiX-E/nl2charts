@@ -667,15 +667,18 @@ export const BENCHMARKS: readonly Benchmark[] = [
       path: ['accuracyPercent'],
       kind: 'run',
       unit: 'percent',
-      note: 'one call a question through the product\'s own generator, no options set, plus a repair '
-        + 'pass that may only replace an answer that did not run: 636 of 1,034 (61.51%), read 966 of '
-        + 'the 1,034 and right on 65.84% of those, with no refusal. The pair against the previous '
-        + 'reading — the same arm before five sentences were added to the prompt — is 503 both / 47 '
-        + 'only before / 133 only after / 283 neither over the 966 questions both readings judged '
-        + '(exact McNemar p = 1.0e-10). Both earlier readings are kept beside it: 550 (53.19%) measured '
-        + 'as a repeat of 539 (52.13%), which is the arm\'s own noise floor at 7.77% of verdicts, and '
-        + '53.77% before that, which was produced by a prompt that lived in the harness rather than in '
-        + 'the product',
+      note: 'one call a question through the product\'s own generator, no options set, plus the two '
+        + 'turns the product takes: a repair that may only replace an answer that did not run, and a '
+        + 'diagnosed turn for an answer that ran and matched nothing. 630 of 1,034 (60.93%), read 966 '
+        + 'of the 1,034 and right on 65.22% of those, with no refusal. The pair against the same '
+        + 'dispatch before either turn is 608 both / 10 only before / 22 only after / 326 neither over '
+        + 'the 966 questions both judged (exact McNemar p = 0.050 — measured, and short of the line). '
+        + 'The row this one replaces is 636 (61.51%), the same prompt with the failure repair alone: '
+        + 'the empty turn is +12 on its own pairing and returns 10 answers whose gold is blank, and the '
+        + '6 points between the rows are mostly two first passes (622, then 618) rather than the turn. '
+        + 'Every earlier reading is kept beside it: 550 (53.19%) measured as a repeat of 539 (52.13%), '
+        + 'which is the arm\'s own noise floor at 7.77% of verdicts, and 53.77% before that, which was '
+        + 'produced by a prompt that lived in the harness rather than in the product',
     },
     rival: {
       system: 'SCHEMAFORGE',
@@ -695,14 +698,17 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + 'prompt-only system on this task.',
     },
     gap:
-      'This reading is dev and the published rows are test, so 61.51 is a level and not a placing, and '
-      + 'the 2.67 points to SCHEMAFORGE\'s 64.18 cross a split as well as a method. '
+      'This reading is dev and the published rows are test, so 60.93 is a level and not a placing, and '
+      + 'the 3.25 points to SCHEMAFORGE\'s 64.18 cross a split as well as a method. '
       + 'The measurement is one call a question plus a repair that may only touch an answer that did '
       + 'not run, and both halves of the uncertainty are counted rather than assumed. Two dispatches '
       + 'of one arm under the harness prompt this round retired differ by 4.24% of verdicts (41 '
       + 'discordant pairs of 966, exact McNemar p = 0.533), so a difference under about one point on '
       + 'this board cannot be read from two separate dispatches; every arm-to-arm claim here carries a '
-      + 'paired count. The repair is not read that way because it is not a second draw: it is a change '
+      + 'paired count. The empty turn is priced the same way and lands short of the line: 150 calls, 22 '
+      + 'answers fixed against 10 returned, discordant 3.31% of 966, exact McNemar p = 0.050 — shipped, '
+      + 'because the product already takes it, and recorded as a measured gain that is not proven. '
+      + 'The repair is not read that way because it is not a second draw: it is a change '
       + 'of configuration on the same answers, paired per question over the 965 whose gold runs, 513 '
       + 'right before / 0 right only before / 26 right only after / 426 neither, discordant 2.69%, one '
       + 'sigma 0.53 points, exact McNemar p < 0.001. '

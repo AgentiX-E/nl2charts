@@ -16,9 +16,38 @@ after one turn, while the product takes two.
 `repairPass` now takes `emptyTurn`, and `arm.ts` takes `--empty-turn`. The turn is the product's own
 (`generator.plan` with `{ previous, statement, mode: 'diagnosed' }` builds `emptyTurnMessages`; a test
 asserts byte equality with `emptyRetryMessages`). A reply replaces the answer only if it runs **and
-returns at least one row**, so the pass can move nothing that was already right and every move is
-accepted by the engine.
+returns at least one row**, so the pass can fill an empty answer but not overwrite one that has rows —
+which, as the measurement below shows, is not the same as "can move nothing that was already right".
 
+Measured, dispatch `48946348339`, both turns on 1,034 questions: **630 of 1,034 (60.93%)**, 150 calls to
+the turn, 24 answers replaced by a statement that runs and returns a row, 126 kept.
+
+| | count |
+|---|---:|
+| questions the turn was offered | 150 |
+| replaced (runs and returns a row) | 24 |
+| wrong → right | 22 |
+| right → wrong | 10 |
+| kept (failed, empty, or no query) | 126 |
+| discordant pairs of the 966 judged | 32 (3.31%) |
+| exact McNemar p | **0.050** |
+
+**The gain is measured and not proven.** p = 0.0501 is above the line, so the ledger records the
+mechanism and the number rather than a win. The ten answers it took back are all questions whose gold
+returns no rows (`correctOverEmpty` 67 → 57): an empty answer was scored correct there, and the turn
+replaces it with one that runs and returns a row, which a blank gold cannot match. Nine sit on `world_1`,
+whose name column is a `CHAR(40)` that stores `"Anguilla"` padded, so the gold's own filter matches
+nothing — ten points of self-certification returned rather than ten real answers lost.
+
+### Changed (round 340) — the shipped row is 60.93, because the row that read 61.51 was not the product
+
+Round 339's 636 was read by an arm that stopped after the failure repair. The product does not: it takes
+the empty turn too, so the configuration this repository ships reads **630 of 1,034 (60.93%)**. The six
+points between the rows are not the turn's doing — the turn's own pairing is +12, and two dispatches of
+one arm on this board differ by 4.24% of verdicts (±1.2 points), which is where 622 against 618 comes
+from. `eval/baseline/spider4sparql-arm.json` now carries 630 at the top and the whole 636 reading under
+`previous`, with both pairings and both bills (¥1.39 first pass + ¥0.33 for 335 correction calls =
+¥1.72), and `spider4sparql-failures-339.json` keeps the bucket table the previous row was taken from.
 
 ### Changed (round 339) — the SPARQL board moves from 53.19 to 61.51 on five sentences
 

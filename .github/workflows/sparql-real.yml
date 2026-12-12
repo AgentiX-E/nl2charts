@@ -197,6 +197,9 @@ jobs:
           args+=(--statement-budget "$BUDGET")
           npx tsx eval/text2sparql/arm.ts "${args[@]}"
 
+      # The report is the run's own account of what it cost and what each correction moved. Every
+      # number transcribed into the ledger came from it, so it travels with the answers rather than
+      # living only in the job log, where it cannot be fetched after the fact.
       - uses: actions/upload-artifact@v4
         if: always() && inputs.arm
         with:
@@ -204,6 +207,7 @@ jobs:
           path: |
             eval/out/sparql4-arm.json
             eval/out/sparql4-arm.before.json
+            eval/out/sparql4-arm-report.json
             eval/.cache/sparql-arm
           if-no-files-found: warn
           retention-days: 30
