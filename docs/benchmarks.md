@@ -23444,8 +23444,8 @@ because the intervals overlap:
 
 | field | the field's board | published SOTA | this repository |
 |---|---|---|---|
-| Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **68.06% EX (1,598/2,348, three samples)** — all seven graphs, the leaderboard's own denominator |
-| Text2SPARQL | Spider4SPARQL, test 1,034 | SCHEMAFORGE **64.18 EA** (paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | **53.77% EA (556/1,034), dev** — one call a question plus a repair that may only replace an answer that did not run; the arm alone reads 46.23/46.71. The board itself is calibrated: GPT-3.5 zero-shot's published answers score **117/1,030 = 11.36%** here, of which **70 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
+| Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **80.88% EX (1,899/2,348)** — shipped arm, all seven graphs, the leaderboard's own denominator; the three-sample arm at `03d2ffdf` read 68.06 on the same rows |
+| Text2SPARQL | Spider4SPARQL, test 1,034 | SCHEMAFORGE **64.18 EA** (paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | **61.51% EA (636/1,034), dev** — 65.84% of the 966 the arm could read, one call a question plus a repair that may only replace an answer that did not run; the arm alone reads 46.23/46.71, and the reading this one is paired against (round 338) is 53.19. The board itself is calibrated: GPT-3.5 zero-shot's published answers score **117/1,030 = 11.36%** here, of which **70 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
 
 Both leaderboards execute queries against a knowledge graph, and since round 314 the CypherBench
 side of that is no longer a gap in the instrument. The seven released archives total 1.82 GB
@@ -23926,7 +23926,7 @@ statement in a worker thread — the only place a synchronous WASM query can be 
 
 This section is the arm **alone**: one call a question, no repair. It is kept as the ablation row, because
 the two dispatches in it are what fixes this board's noise floor. The configuration that ships adds the
-repair measured further down and reads **53.77%**; the leaderboard table below carries both rows, and the
+repair measured further down and reads **61.51%**; the leaderboard table below carries every row, and the
 `armOnly` block of `eval/baseline/spider4sparql-arm.json` carries the numbers on this page.
 
 `sparql-real.yml` with `arm: true` asks this repository's own arm, then scores it. One dispatch,
