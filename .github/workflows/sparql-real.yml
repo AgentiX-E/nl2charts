@@ -56,6 +56,11 @@ on:
         required: true
         type: boolean
         default: false
+      armEmptyTurn:
+        description: 'Also take the empty turn the product takes: one call for an answer that ran and matched nothing'
+        required: true
+        type: boolean
+        default: false
 
 jobs:
   measure:
@@ -164,6 +169,7 @@ jobs:
           SPARQL_LLM_MODEL: ${{ inputs.armModel }}
           ARM_LIMIT: ${{ inputs.armLimit }}
           ARM_REPAIR: ${{ inputs.armRepair }}
+          ARM_EMPTY_TURN: ${{ inputs.armEmptyTurn }}
           BUDGET: ${{ inputs.statementBudget }}
         run: |
           set -euo pipefail
@@ -178,6 +184,12 @@ jobs:
           # repair could have.
           if [ "$ARM_REPAIR" = "true" ]; then
             args+=(--repair)
+          fi
+          # The turn `createGraphAsk` takes by default (`options.emptyRetry ?? 'diagnosed'`). The arm
+          # calls the generator directly, so without this flag the board measures a caller that stops
+          # after one turn — which is what every reading before round 340 did.
+          if [ "$ARM_EMPTY_TURN" = "true" ]; then
+            args+=(--empty-turn)
           fi
           # The same budget the scorer uses, because the repair pass accepts an answer only if it runs:
           # a statement the board would later stop must be reported as slow here, not accepted here and

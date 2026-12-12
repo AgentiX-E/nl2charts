@@ -6,6 +6,20 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 340) — the arm takes the empty turn the product takes
+
+`createGraphAsk` retries an answer that ran and returned nothing (`options.emptyRetry ?? 'diagnosed'`).
+The arm calls the generator directly, so its repair pass saw only the answers that **did not run** and
+the 74 that ran and matched nothing were never asked again — a board that measures a caller stopping
+after one turn, while the product takes two.
+
+`repairPass` now takes `emptyTurn`, and `arm.ts` takes `--empty-turn`. The turn is the product's own
+(`generator.plan` with `{ previous, statement, mode: 'diagnosed' }` builds `emptyTurnMessages`; a test
+asserts byte equality with `emptyRetryMessages`). A reply replaces the answer only if it runs **and
+returns at least one row**, so the pass can move nothing that was already right and every move is
+accepted by the engine.
+
+
 ### Changed (round 339) — the SPARQL board moves from 53.19 to 61.51 on five sentences
 
 The reading this repository ships is now **636 of 1,034 (61.51%)**, against the 550 the previous

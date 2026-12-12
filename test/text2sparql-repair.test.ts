@@ -9,6 +9,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { LlmProvider, LlmRequest, LlmResponse } from '@agentix-e/nl2charts-ai';
+import { emptyRetryMessages } from '@agentix-e/nl2charts-ai';
 import { ONTOLOGY_BASE } from '../eval/text2sparql/ontology.js';
 import type { OntologySchema } from '@agentix-e/nl2charts-spec';
 import { describeRepair, repairPass } from '../eval/text2sparql/repair.js';
@@ -549,5 +550,229 @@ describe('repairPass', () => {
     });
     expect(log.mock.calls.map((call) => call[0])).toContain('repair: [concert_singer] 1 answers, 0 did not run');
     expect(log.mock.calls.map((call) => call[0])).toContain('repair: [pets_1] 1 answers, 0 did not run');
+  });
+});
+
+/**
+ * The empty turn: the one the product takes and the arm did not.
+ *
+ * `createGraphAsk` retries an answer that ran and returned nothing (`options.emptyRetry ?? 'diagnosed'`),
+ * and the message it sends is the product's own `emptyTurnMessages`. Round 339's board was produced by
+ * an arm that calls the generator directly, so it never took that turn — a reading of a caller that
+ * stops halfway. These tests pin the three properties that make the turn attributable: it fires only on
+ * the empty population, it replaces an answer only with one that returns a row, and it sends the
+ * product's message rather than a second copy of it.
+ */
+describe('the empty turn', () => {
+  const EMPTY = 'select ?n where { ?s a :singer . ?s :singer\\#name ?n . FILTER (?n = "Nobody") }';
+  const RECOVERED = 'select ?n where { ?s a :singer . ?s :singer\\#name ?n . FILTER (?n = "Nobody Else") }';
+
+  it('is off by default: an empty answer costs nothing, as the round-339 board measured', async () => {
+    const provider = fakeProvider(() => replyWith(RECOVERED));
+    const graph = fakeGraph({ [EMPTY]: 'empty', [RECOVERED]: 'rows' });
+    const report = await repairPass({
+      rows: [row(1, 'concert_singer', EMPTY)],
+      pairs: PAIRS,
+      schemas: SCHEMAS,
+      open: async () => graph,
+      provider,
+      maxTokens: 400,
+      concurrency: 1,
+    });
+    expect(provider.calls).toHaveLength(0);
+    expect(report.emptyAsked).toBe(0);
+    expect(report.rows[0]?.predicted_sparql).toBe(EMPTY);
+  });
+
+  it('asks once, and keeps the answer only when the reply runs and returns a row', async () => {
+    const provider = fakeProvider(() => replyWith(RECOVERED));
+    const graph = fakeGraph({ [EMPTY]: 'empty', [RECOVERED]: 'rows' });
+    const report = await repairPass({
+      rows: [row(1, 'concert_singer', EMPTY)],
+      pairs: PAIRS,
+      schemas: SCHEMAS,
+      open: async () => graph,
+      provider,
+      maxTokens: 400,
+      concurrency: 1,
+      emptyTurn: true,
+    });
+    expect(provider.calls).toHaveLength(1);
+    expect(report.emptyAsked).toBe(1);
+    expect(report.emptyRecovered).toBe(1);
+    expect(report.emptyKept).toBe(0);
+    expect(report.rows[0]?.predicted_sparql).toBe(RECOVERED);
+    // The old statement and the new one were both executed: an accepted answer is accepted by the
+    // engine, never by the pass.
+    expect(graph.asked).toEqual([EMPTY, RECOVERED]);
+  });
+
+  it('keeps the original when the second statement returns nothing too', async () => {
+    // The invariant shared with the failure turn: the pass may fail to help and may not make an
+    // answer worse. A second empty statement is not an improvement on the first.
+    const provider = fakeProvider(() => replyWith(RECOVERED));
+    const graph = fakeGraph({ [EMPTY]: 'empty', [RECOVERED]: 'empty' });
+    const report = await repairPass({
+      rows: [row(1, 'concert_singer', EMPTY)],
+      pairs: PAIRS,
+      schemas: SCHEMAS,
+      open: async () => graph,
+      provider,
+      maxTokens: 400,
+      concurrency: 1,
+      emptyTurn: true,
+    });
+    expect(report.emptyRecovered).toBe(0);
+    expect(report.emptyKept).toBe(1);
+    expect(report.rows[0]?.predicted_sparql).toBe(EMPTY);
+  });
+
+  it('keeps the original when the second statement does not run', async () => {
+    const provider = fakeProvider(() => replyWith(BROKEN));
+    const graph = fakeGraph({ [EMPTY]: 'empty', [BROKEN]: 'fails' });
+    const report = await repairPass({
+      rows: [row(1, 'concert_singer', EMPTY)],
+      pairs: PAIRS,
+      schemas: SCHEMAS,
+      open: async () => graph,
+      provider,
+      maxTokens: 400,
+      concurrency: 1,
+      emptyTurn: true,
+    });
+    expect(report.emptyRecovered).toBe(0);
+    expect(report.emptyKept).toBe(1);
+    expect(report.rows[0]?.predicted_sparql).toBe(EMPTY);
+  });
+
+  it('does not ask about a blank statement: there is no query to diagnose', async () => {
+    // A reply that carried no query is the `no-query` bucket. Telling the model "your query returned
+    // nothing" about a statement that does not exist is a false diagnosis, and it would spend a call.
+    const provider = fakeProvider(() => replyWith(RECOVERED));
+    const graph = fakeGraph({ [RECOVERED]: 'rows' });
+    const report = await repairPass({
+      rows: [row(1, 'concert_singer', '   ')],
+      pairs: PAIRS,
+      schemas: SCHEMAS,
+      open: async () => graph,
+      provider,
+      maxTokens: 400,
+      concurrency: 1,
+      emptyTurn: true,
+    });
+    expect(provider.calls).toHaveLength(0);
+    expect(report.emptyAsked).toBe(0);
+  });
+
+  it("sends the product's own empty turn, not a second copy of it", async () => {
+    // Byte equality with `emptyRetryMessages` is the whole claim of the measurement: an arm that wrote
+    // its own sentence would be measuring that sentence.
+    const provider = fakeProvider(() => replyWith(RECOVERED));
+    const graph = fakeGraph({ [EMPTY]: 'empty', [RECOVERED]: 'rows' });
+    await repairPass({
+      rows: [row(1, 'concert_singer', EMPTY)],
+      pairs: PAIRS,
+      schemas: SCHEMAS,
+      open: async () => graph,
+      provider,
+      maxTokens: 400,
+      concurrency: 1,
+      emptyTurn: true,
+    });
+    const sent = provider.calls[0]?.messages ?? [];
+    expect(sent).toHaveLength(3);
+    expect(sent[0]?.role).toBe('user');
+    expect(sent.slice(1)).toEqual(emptyRetryMessages('diagnosed', EMPTY, EMPTY));
+  });
+
+  it('treats a reply that carries no query as a kept answer, not as a failure', async () => {
+    // A refusal in prose is the product's `NL2C_E_INVALID_INPUT`, and the pass reads it as "this turn
+    // produced nothing usable" rather than as a reason to fail the dispatch.
+    const provider = fakeProvider(() => 'I cannot write that query.');
+    const graph = fakeGraph({ [EMPTY]: 'empty' });
+    const report = await repairPass({
+      rows: [row(1, 'concert_singer', EMPTY)],
+      pairs: PAIRS,
+      schemas: SCHEMAS,
+      open: async () => graph,
+      provider,
+      maxTokens: 400,
+      concurrency: 1,
+      emptyTurn: true,
+    });
+    expect(report.emptyAsked).toBe(1);
+    expect(report.emptyKept).toBe(1);
+    expect(report.rows[0]?.predicted_sparql).toBe(EMPTY);
+  });
+
+  it('reads an accepted statement with no row list as empty, and says so without a logger', async () => {
+    // The engine may accept a statement and report no row list at all; the turn keeps the original
+    // answer rather than calling that a recovery. No logger is passed, which is how a library caller
+    // runs the pass: the line is optional and its absence must not be a crash.
+    const provider = fakeProvider(() => replyWith(RECOVERED));
+    const graph = fakeGraph({ [EMPTY]: 'empty', [RECOVERED]: 'absent' });
+    const report = await repairPass({
+      rows: [row(1, 'concert_singer', EMPTY)],
+      pairs: PAIRS,
+      schemas: SCHEMAS,
+      open: async () => graph,
+      provider,
+      maxTokens: 400,
+      concurrency: 1,
+      emptyTurn: true,
+    });
+    expect(report.emptyRecovered).toBe(0);
+    expect(report.emptyKept).toBe(1);
+    expect(report.rows[0]?.predicted_sparql).toBe(EMPTY);
+  });
+
+  it('lets a provider failure out: not reaching the model is not an answer', async () => {
+    const provider: LlmProvider = {
+      id: 'broken',
+      model: 'deepseek-chat',
+      complete: async () => {
+        throw new Error('connection reset by peer');
+      },
+    };
+    await expect(
+      repairPass({
+        rows: [row(1, 'concert_singer', EMPTY)],
+        pairs: PAIRS,
+        schemas: SCHEMAS,
+        open: async () => fakeGraph({ [EMPTY]: 'empty' }),
+        provider,
+        maxTokens: 400,
+        concurrency: 1,
+        emptyTurn: true,
+      }),
+    ).rejects.toThrow(/could not reach its provider/);
+  });
+
+  it('prints the empty turn only when it was taken', async () => {
+    const provider = fakeProvider(() => replyWith(RECOVERED));
+    const graph = fakeGraph({ [EMPTY]: 'empty', [RECOVERED]: 'rows' });
+    const log = vi.fn();
+    const report = await repairPass({
+      rows: [row(1, 'concert_singer', EMPTY)],
+      pairs: PAIRS,
+      schemas: SCHEMAS,
+      open: async () => graph,
+      provider,
+      maxTokens: 400,
+      concurrency: 1,
+      emptyTurn: true,
+      log,
+    });
+    // One line per graph while it works, so a dispatch that takes minutes says what it is doing.
+    expect(log.mock.calls.map((call) => call[0])).toContain(
+      'empty turn: [concert_singer] 1 answered nothing, 1 recovered so far',
+    );
+    const lines = describeRepair(report);
+    expect(lines.some((line) => line.startsWith('empty turn: 1 calls, 1 replaced'))).toBe(true);
+    // And not a line about the failure population, which this run never touched.
+    expect(lines[1]).toBe(
+      'repair: 0 made runnable by the grouping normalisation, 0 by a repair call, '
+      + '0 kept because the repair did not run either',
+    );
   });
 });

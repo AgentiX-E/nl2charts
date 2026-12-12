@@ -24255,6 +24255,44 @@ the same size is expected to move by a handful.) That is not a modelling failure
 SPARQL 1.1 says a query that aggregates must group by every plain projected variable, and Oxigraph
 refuses the query rather than returning rows. The sentence the engine prints names the clause.
 
+## The turn the board never took: 74 answers that ran, matched nothing, and were never asked again
+
+`createGraphAsk` retries an answer that returned no rows. The retry is not an option a caller has to
+find: `retryAfterEmpty` fires with `options.emptyRetry ?? 'diagnosed'`, and the message it sends is
+`emptyTurnMessages` — "the statement ran and the store has no row for it", which is the one fact the
+first turn could not have.
+
+The arm does not call `createGraphAsk`. It calls the generator (`createGraphLlmGenerator`) and runs its
+own repair pass, because the pass has to price itself per turn and the arm has to write a file in the
+published shape. That pass covered exactly one population — answers that **did not run** — and the
+other population was never asked again:
+
+| round 339 bucket | questions | what the arm did |
+|---|---:|---|
+| `answer-returned-nothing` | 74 | nothing: the statement ran, so the failure repair could not see it |
+| `row-count-differs`, aggregate over an empty set | 21 | nothing: a `COUNT` over no rows returns `0`, which runs |
+
+So the board's 61.51 is a reading of a caller that stops after one turn, while a deployment that uses
+`createGraphAsk` takes two on these answers. That is the round-337 defect inverted: 337 shipped a
+reading the product could not produce; 339 measured a product that produces more than the reading.
+
+**The turn is the product's, not a copy of it.** `askForEmptyTurn` calls the same `generator.plan` with
+`{ previous, statement, mode: 'diagnosed' }`, so `graph-llm.ts` builds `emptyTurnMessages` from the same
+two arguments a deployment would pass. A test asserts byte equality with `emptyRetryMessages('diagnosed',
+statement, statement)`; an arm that wrote its own sentence would be measuring that sentence.
+
+**The invariant is the failure turn's, and it is what makes the effect attributable.** A reply replaces
+the answer only if it **runs and returns at least one row**. A reply that fails, that returns nothing, or
+that carries no query keeps the first answer. So the pass can only move questions that were wrong for
+being empty, and every move is accepted by the engine rather than by the pass.
+
+**Registered before the dispatch.** 74 answers are in the population; 21 more are aggregates over an
+empty set. The turn costs one call each (~¥0.1 at the arm's price), so the reading is cheap and its
+denominator is known. What is *not* known — and is the reason to measure rather than argue — is how many
+of the 74 are recoverable by being told the store holds no row: of the literals those answers filter on,
+55 are held nowhere in the graph, 90 are held by several columns, and only 13 are held under a single
+predicate the statement already names. A diagnosed turn names the cause; it does not supply the value.
+
 ## A validator cannot move this board, and the two graphs that would have tested it cannot be read
 
 The schema-shaped check was built and measured before it was wired to anything, and the measurement is

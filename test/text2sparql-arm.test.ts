@@ -752,3 +752,76 @@ describe('the report it writes beside the answers', () => {
     expect(report.completionTokens).toBe(20);
   });
 });
+
+describe('the empty turn, from the command line to the file', () => {
+  it('takes --empty-turn as a flag of its own, and does not need --repair to open the pass', () => {
+    expect(parseArmArgs(['--kg-dir', 'x', '--out', 'y']).emptyTurn).toBe(false);
+    expect(parseArmArgs(['--kg-dir', 'x', '--out', 'y', '--empty-turn']).emptyTurn).toBe(true);
+    expect(parseArmArgs(['--kg-dir', 'x', '--out', 'y', '--empty-turn']).repair).toBe(false);
+    // Two bare flags in a row: neither eats the other, and the value flag after them still lands.
+    expect(parseArmArgs(['--kg-dir', 'x', '--out', 'y', '--repair', '--empty-turn', '--limit', '3'])).toMatchObject({
+      repair: true,
+      emptyTurn: true,
+      limit: 3,
+    });
+  });
+
+  it('replaces an answer that returned nothing, and leaves the first pass on disk for the pairing', async () => {
+    // The product takes this turn by default (`createGraphAsk`: `options.emptyRetry ?? 'diagnosed'`);
+    // the round-339 arm did not, so its board measured a caller that stops after one turn. This is the
+    // end-to-end proof that the arm now does, and that the file it writes is still the published shape.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-arm-empty-'));
+    const kgDir = join(dir, 'kg');
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    writeFileSync(join(dir, 'corpus.json'), JSON.stringify([
+      { kg_name: 'concert_singer', question: 'Name of the singer called Nobody.', query: NAMES },
+    ]));
+    // It runs, and matches nothing: the population the failure repair cannot reach.
+    const empty = 'PREFIX : <http://valuenet/ontop/>\nSELECT ?name WHERE { ?s a :singer . '
+      + '?s :singer\\#name ?name . FILTER (?name = "Nobody") }';
+    const provider = fakeProvider((request) => replyWith(request.messages.length > 1 ? ANSWER : empty));
+    const armOut = join(dir, 'arm.json');
+    const lines: string[] = [];
+    const code = await main(
+      [
+        '--kg-dir', kgDir, '--corpus', join(dir, 'corpus.json'), '--out', armOut,
+        '--cache', 'none', '--empty-turn',
+      ],
+      { provider, log: (line) => lines.push(line), env: {} },
+    );
+    expect(code).toBe(0);
+    expect(provider.calls).toHaveLength(2);
+    // The second turn says what the engine found, not what a parse error was.
+    const second = provider.calls[1]?.request.messages.at(-1)?.content ?? '';
+    expect(second).toContain('no rows');
+    expect(second).not.toContain('did not run');
+    const recovered = predictionsOf(JSON.parse(readFileSync(armOut, 'utf8')));
+    expect(recovered[0]?.query).toBe(ANSWER);
+    const before = predictionsOf(JSON.parse(readFileSync(join(dir, 'arm.before.json'), 'utf8')));
+    expect(before[0]?.query).toBe(empty);
+    expect(lines.join('\n')).toContain('empty turn: 1 calls, 1 replaced by a statement that runs and returns a row');
+  });
+
+  it('spends no call on it when the flag is absent', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-arm-empty-off-'));
+    const kgDir = join(dir, 'kg');
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    writeFileSync(join(dir, 'corpus.json'), JSON.stringify([
+      { kg_name: 'concert_singer', question: 'Name of the singer called Nobody.', query: NAMES },
+    ]));
+    const empty = 'PREFIX : <http://valuenet/ontop/>\nSELECT ?name WHERE { ?s a :singer . '
+      + '?s :singer\\#name ?name . FILTER (?name = "Nobody") }';
+    const provider = fakeProvider(() => replyWith(empty));
+    const lines: string[] = [];
+    await main(
+      ['--kg-dir', kgDir, '--corpus', join(dir, 'corpus.json'), '--out', join(dir, 'arm.json'), '--cache', 'none'],
+      { provider, log: (line) => lines.push(line), env: {} },
+    );
+    expect(provider.calls).toHaveLength(1);
+    expect(lines.join('\n')).not.toContain('empty turn:');
+  });
+});

@@ -375,6 +375,14 @@ export interface ArmArgs {
    */
   readonly repair: boolean;
   /**
+   * Take the empty turn as well: one more call for an answer that ran and matched nothing.
+   *
+   * A separate flag from `repair` because the two populations are disjoint and the product fires both
+   * by default — `createGraphAsk` retries an answer that did not run and an answer that returned
+   * nothing. An arm that fires only the first is measuring a caller that stops halfway.
+   */
+  readonly emptyTurn: boolean;
+  /**
    * Milliseconds an answer may run before the repair pass gives up on it.
    *
    * The same knob the scorer has, in the same unit, because the two have to agree: if the repair pass
@@ -384,7 +392,7 @@ export interface ArmArgs {
 }
 
 /** The flags that stand alone. Everything else consumes the next argument as its value. */
-const BARE_FLAGS: ReadonlySet<string> = new Set(['repair']);
+const BARE_FLAGS: ReadonlySet<string> = new Set(['repair', 'empty-turn']);
 
 /**
  * Every flag this tool reads.
@@ -395,7 +403,8 @@ const BARE_FLAGS: ReadonlySet<string> = new Set(['repair']);
  * dispatch is a wrong number after the money is spent.
  */
 const KNOWN_FLAGS: ReadonlySet<string> = new Set([
-  'kg-dir', 'corpus', 'out', 'limit', 'concurrency', 'max-tokens', 'cache', 'repair', 'statement-budget',
+  'kg-dir', 'corpus', 'out', 'limit', 'concurrency', 'max-tokens', 'cache', 'repair', 'empty-turn',
+  'statement-budget',
 ]);
 
 /** Parse the command line, refusing anything this tool does not use. */
@@ -447,6 +456,7 @@ export function parseArmArgs(argv: readonly string[]): ArmArgs {
     // inherited; `undefined` would be a second spelling of the same absence.
     ...(cacheDir === 'none' ? {} : { cacheDir: cacheDir ?? 'eval/.cache/sparql-arm' }),
     repair: values.get('repair') === 'true',
+    emptyTurn: values.get('empty-turn') === 'true',
     ...(seconds === undefined ? {} : { statementMs: Math.round(seconds * 1000) }),
   };
 }
@@ -571,7 +581,9 @@ export async function main(argv: readonly string[], deps: ArmDeps = {}): Promise
   mkdirSync(dirname(args.out), { recursive: true });
   writeAnswers(args.out, report.rows);
   log(`wrote ${args.out} (${String(report.rows.length)} rows)`);
-  if (!args.repair) {
+  // Either correction opens the pass: they are two disjoint populations, and a dispatch that takes
+  // only the empty turn is a legitimate reading of the product with its failure repair switched off.
+  if (!args.repair && !args.emptyTurn) {
     writeReport(reportPath(args.out), report);
     log(`wrote ${reportPath(args.out)} (what the run cost)`);
     return 0;
@@ -592,6 +604,7 @@ export async function main(argv: readonly string[], deps: ArmDeps = {}): Promise
     maxTokens: args.maxTokens,
     concurrency: args.concurrency,
     ...(cache === undefined ? {} : { cache }),
+    ...(args.emptyTurn ? { emptyTurn: true } : {}),
     log,
   });
   writeAnswers(args.out, outcome.rows);

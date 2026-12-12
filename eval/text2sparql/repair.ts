@@ -64,6 +64,15 @@ export interface RepairSettings {
   readonly concurrency: number;
   readonly cache?: ContentStore<StoredArm>;
   readonly log?: (line: string) => void;
+  /**
+   * Whether to take the turn the product takes when a statement runs and returns nothing.
+   *
+   * Off by default, because a reading has to be able to say which configuration produced it and the
+   * board's rows were taken without this turn. `createGraphAsk` fires it by default
+   * (`options.emptyRetry ?? 'diagnosed'`), so an arm that never fires it is measuring a caller that
+   * does not retry — understating the shipped product by whatever the turn recovers.
+   */
+  readonly emptyTurn?: boolean;
 }
 
 export interface RepairReport {
@@ -79,6 +88,12 @@ export interface RepairReport {
   readonly replacedUnchanged: number;
   /** Questions whose statement was stopped by the budget: slow, not broken, and not repaired. */
   readonly stopped: number;
+  /** Empty answers the empty turn was spent on. Zero unless `emptyTurn` is set. */
+  readonly emptyAsked: number;
+  /** Of those, the ones a reply replaced with a statement that runs and returns at least one row. */
+  readonly emptyRecovered: number;
+  /** Empty-turn replies that were thrown away: they did not run, or they returned nothing too. */
+  readonly emptyKept: number;
   readonly calls: number;
   readonly promptTokens: number;
   readonly completionTokens: number;
@@ -122,6 +137,37 @@ async function askForRepair(
   }
 }
 
+/**
+ * The turn after a statement ran and returned nothing.
+ *
+ * The product already takes this turn: `createGraphAsk` fires `retryAfterEmpty` with
+ * `options.emptyRetry ?? 'diagnosed'`, and the message it sends is `emptyTurnMessages`, which is what
+ * `generator.plan` builds here from the same two arguments. Nothing is re-implemented, so an arm that
+ * takes the turn and a deployment that takes it cannot drift into two prompts.
+ *
+ * `previous` is the statement, not the reply: a run stores answers, and the answer is the query. The
+ * assistant turn therefore carries the query rather than the JSON the model wrote it in — the same
+ * compromise the repair turn makes, for the same reason.
+ */
+async function askForEmptyTurn(
+  generator: ReturnType<typeof createGraphLlmGenerator>,
+  pair: { readonly question: string },
+  schema: OntologySchema,
+  previous: string,
+): Promise<string | undefined> {
+  try {
+    const delegated = await generator.plan('sparql', pair.question, schema, {
+      previous,
+      statement: previous,
+      mode: 'diagnosed',
+    });
+    return delegated.plan.query;
+  } catch (error) {
+    if (isNl2ChartsError(error) && error.code === 'NL2C_E_INVALID_INPUT') return undefined;
+    throw error;
+  }
+}
+
 /** What a graph's answers came to, before the report is written. */
 interface Verdict {
   readonly row: ArmPrediction;
@@ -158,6 +204,9 @@ export async function repairPass(settings: RepairSettings): Promise<RepairReport
   let repaired = 0;
   let replacedUnchanged = 0;
   let stopped = 0;
+  let emptyAsked = 0;
+  let emptyRecovered = 0;
+  let emptyKept = 0;
 
   for (const [key, group] of [...byKg].sort((left, right) => left[0].localeCompare(right[0]))) {
     const schema = settings.schemas.get(key);
@@ -248,6 +297,41 @@ export async function repairPass(settings: RepairSettings): Promise<RepairReport
         }
       };
       await Promise.all(Array.from({ length: Math.max(1, Math.min(settings.concurrency, broken.length)) }, worker));
+
+      // The second pass, over a disjoint population: statements that ran and matched nothing. A blank
+      // statement is not one of them — there is no query to tell the model about, and its bucket is
+      // `no-query`, which no turn in this pass can reach.
+      if (settings.emptyTurn === true) {
+        const empty = verdicts.filter(
+          (verdict) => verdict.outcome === 'empty' && verdict.row.predicted_sparql.trim() !== '',
+        );
+        let nextEmpty = 0;
+        const emptyWorker = async (): Promise<void> => {
+          for (;;) {
+            const position = nextEmpty;
+            nextEmpty += 1;
+            if (position >= empty.length) return;
+            const item = empty[position] as Verdict;
+            const pair = group.find((entry) => entry.row.index === item.row.index)!.pair;
+            emptyAsked += 1;
+            const reply = await askForEmptyTurn(generator, pair, schema, item.row.predicted_sparql);
+            if (reply !== undefined) {
+              const outcome = await graph.run(reply);
+              // Kept only when it runs and returns a row: an answer that was wrong for being empty is
+              // not improved by a second statement that is empty too, and the pass may not make an
+              // answer worse — the invariant both turns share.
+              if (outcome.ok && (outcome.rows?.length ?? 0) > 0) {
+                emptyRecovered += 1;
+                answers.set(item.row.index, { ...item.row, predicted_sparql: reply, refused: false });
+                continue;
+              }
+            }
+            emptyKept += 1;
+          }
+        };
+        await Promise.all(Array.from({ length: Math.max(1, Math.min(settings.concurrency, empty.length)) }, emptyWorker));
+        settings.log?.(`empty turn: [${key}] ${String(empty.length)} answered nothing, ${String(emptyRecovered)} recovered so far`);
+      }
       settings.log?.(`repair: [${key}] ${String(group.length)} answers, ${String(broken.length)} did not run`);
     } finally {
       await graph.close();
@@ -269,6 +353,9 @@ export async function repairPass(settings: RepairSettings): Promise<RepairReport
     repaired,
     replacedUnchanged,
     stopped,
+    emptyAsked,
+    emptyRecovered,
+    emptyKept,
     calls: metered.calls(),
     promptTokens: usage.promptTokens,
     completionTokens: usage.completionTokens,
@@ -291,6 +378,12 @@ export function describeRepair(report: RepairReport): readonly string[] {
     `repair: ${String(report.calls)} calls, ${String(report.promptTokens)} prompt `
       + `(${String(report.cachedPromptTokens)} cached) + ${String(report.completionTokens)} completion`,
   ];
+  if (report.emptyAsked > 0) {
+    lines.push(
+      `empty turn: ${String(report.emptyAsked)} calls, ${String(report.emptyRecovered)} replaced by a `
+        + `statement that runs and returns a row, ${String(report.emptyKept)} kept`,
+    );
+  }
   if (report.yuan !== undefined) lines.push(`repair: bill ¥${report.yuan.toFixed(2)}`);
   return lines;
 }
