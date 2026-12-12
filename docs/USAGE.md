@@ -1499,3 +1499,59 @@ it look free.
 The turn needs a statement a model wrote. Under `rules-first` a rule-placed question has no reply to
 show back, and no turn is taken — the option's content is "here is the query you wrote", and there is
 no one to show it to.
+
+### 9.14 The values a predicate holds, and the turn a broken query earns
+
+Two facts a SPARQL deployment usually has and usually forgets to send.
+
+**A filter's literal is a spelling, not a word.** `?s :country "Switzerland"` returns nothing when
+the store holds `"SUI"`, and no amount of grammar knowledge derives one from the other. The schema
+type has carried individuals for that reason, but a triple store built from a relational dump has
+millions of them and cannot list them; what it can list is the handful of distinct values a column
+holds. That is `OntologyPredicate.values`, and it is the same fact `ValueOwners` carries for a Cypher
+store:
+
+```ts
+const schema: OntologySchema = {
+  name: 'valunet',
+  classes: ['http://valuenet/ontop/singer'],
+  predicates: [{
+    name: 'http://valuenet/ontop/singer#country',
+    numeric: false,
+    from: ['http://valuenet/ontop/singer'],
+    values: ['SUI', 'CHE', 'FRA'],          // what the store holds, not a vocabulary
+  }],
+};
+```
+
+The line becomes `# predicate <…singer#country> from …singer values "SUI"|"CHE"|"FRA"`, and when at
+least one predicate has values the instruction gains one sentence saying what such a line means — a
+sentence that is absent otherwise, because a rule about a line that is not there is a rule about
+nothing. Six values are written per predicate and the rest are counted (`(+12 more)`), each value is
+clipped at 24 characters and quoted through JSON, so a value holding a quote cannot break the line it
+is on. On Spider4SPARQL this is the difference between a description of names and a description of
+data: 46 of the answers the arm gained over a value-less description were filters.
+
+**A statement that did not run earns a different second turn from one that found nothing.** If you
+run the statement yourself and the engine refuses it, hand the sentence back:
+
+```ts
+const again = await generator.plan('sparql', question, schema, {
+  previous: reply,              // the assistant turn: what the model wrote
+  statement: reply,
+  mode: 'diagnosed',
+  failure: 'error at 5:2: expected GROUP BY',   // the engine's own words, clipped at 300 chars
+});
+```
+
+`failure` is not a mode of `mode: 'diagnosed'`, and the two must not be folded together: "it ran and
+found nothing" is a fact about the data, "it did not run" is a fact about the grammar, and a repair
+loop that priced one as the other would report a parse error as an empty answer. The turn names the
+two SPARQL rules that account for most refusals of this shape — an aggregate in `SELECT` needs every
+plain projected variable in `GROUP BY`, and a subquery belongs in the group pattern — and nothing
+else, because a correction that also taught the dialect would be a second prompt to maintain. On
+Spider4SPARQL the same sentence rescued 40 of the 76 answers that survived the grouping clause and
+still did not run, for ¥0.11 over the whole board.
+
+Both facts are optional and both are absent-safe: a schema without values and a follow-up without a
+failure produce exactly the prompt and the turn they produced before these fields existed.

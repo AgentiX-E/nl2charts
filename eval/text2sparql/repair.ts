@@ -27,13 +27,14 @@
  * attributable: every changed answer is one that could not execute before.
  */
 
-import { withCallCounter, type LlmMessage, type LlmProvider } from '@agentix-e/nl2charts-ai';
-import { regroupByAggregate } from '@agentix-e/nl2charts-ai/graph';
+import { withCallCounter, type LlmProvider } from '@agentix-e/nl2charts-ai';
+import { createGraphLlmGenerator, regroupByAggregate } from '@agentix-e/nl2charts-ai/graph';
+import { isNl2ChartsError, type OntologySchema } from '@agentix-e/nl2charts-spec';
 import { billOf } from '../price.js';
-import { cacheKey, type ContentStore } from '../text2vis/content-store.js';
+import type { ContentStore } from '../text2vis/content-store.js';
 import type { ArmPrediction, StoredArm } from './arm.js';
+import { cachedProvider } from './arm.js';
 import type { SparqlPair } from './corpus.js';
-import { buildMessages, queryOf, PROMPT_VERSION } from './arm.js';
 
 /** One statement's outcome, as `run.ts` already reports it. */
 export interface RunOutcome {
@@ -54,8 +55,8 @@ export interface RepairSettings {
   readonly rows: readonly ArmPrediction[];
   /** The same questions, for the prompt the first pass was given. */
   readonly pairs: readonly SparqlPair[];
-  /** The description of each graph, by lower-cased name. */
-  readonly descriptions: ReadonlyMap<string, string>;
+  /** The schema of each graph, by lower-cased name: the same value the first pass was given. */
+  readonly schemas: ReadonlyMap<string, OntologySchema>;
   /** Opens one graph; called once per graph rather than once per question. */
   readonly open: (kg: string) => Promise<GraphRunner>;
   readonly provider: LlmProvider;
@@ -89,30 +90,36 @@ export interface RepairReport {
 /**
  * The turn that asks for a working query, given the one that did not work.
  *
- * The error is cut at 300 characters: an Oxigraph message names the position and the token it wanted,
- * which is the whole value, and the rest is a parser trace. The instruction repeats the description's
- * authority rather than adding rules of its own — a correction that also taught SPARQL would be a
- * second prompt to maintain, and the arm's first prompt is the one whose effect was measured.
+ * Delegated to the product, and that is the whole of round 337's second half: the message that asks
+ * for a repair is the message a deployment would send, so an arm that repairs and a product that
+ * repairs cannot drift into two prompts. The product builds it from the first turn it built itself —
+ * `failure` is the engine's own sentence, which is the one fact the first turn could not have.
+ *
+ * `previous` is the statement rather than the reply the model sent, because the reply is not stored:
+ * a run keeps answers, and the answer is the query. The model reads its own query in the assistant
+ * turn, which is what it needs to see in order to change it.
  */
-export function repairMessages(
+async function askForRepair(
+  generator: ReturnType<typeof createGraphLlmGenerator>,
   pair: { readonly question: string },
-  description: string,
+  schema: OntologySchema,
   previous: string,
   why: string,
-): readonly LlmMessage[] {
-  const first = buildMessages(pair, description);
-  return [
-    ...first,
-    { role: 'assistant', content: previous },
-    {
-      role: 'user',
-      content: `That query did not run: ${why.slice(0, 300)}\n\n`
-        + 'Write the query again so that it runs. Use only the classes and properties named in the '
-        + 'description, obey the SPARQL grammar — an aggregate in SELECT needs every plain projected '
-        + 'variable in GROUP BY, and a subquery belongs in the WHERE clause rather than inside an '
-        + 'expression — and answer with one query and no explanation.',
-    },
-  ];
+): Promise<string | undefined> {
+  try {
+    const delegated = await generator.plan('sparql', pair.question, schema, {
+      previous,
+      statement: previous,
+      mode: 'diagnosed',
+      failure: why,
+    });
+    return delegated.plan.query;
+  } catch (error) {
+    // A reply that is not a plan is a failed repair, not a failed run: the pass keeps the original
+    // answer, which is the invariant that lets its effect be attributed.
+    if (isNl2ChartsError(error) && error.code === 'NL2C_E_INVALID_INPUT') return undefined;
+    throw error;
+  }
 }
 
 /** What a graph's answers came to, before the report is written. */
@@ -142,6 +149,8 @@ export async function repairPass(settings: RepairSettings): Promise<RepairReport
   }
 
   const metered = withCallCounter(settings.provider);
+  const provider = settings.cache === undefined ? metered.provider : cachedProvider(metered.provider, settings.cache);
+  const generator = createGraphLlmGenerator({ provider, maxTokens: settings.maxTokens });
   const answers = new Map<number, ArmPrediction>();
   let executed = 0;
   let failed = 0;
@@ -151,8 +160,8 @@ export async function repairPass(settings: RepairSettings): Promise<RepairReport
   let stopped = 0;
 
   for (const [key, group] of [...byKg].sort((left, right) => left[0].localeCompare(right[0]))) {
-    const description = settings.descriptions.get(key);
-    if (description === undefined) {
+    const schema = settings.schemas.get(key);
+    if (schema === undefined) {
       for (const item of group) answers.set(item.row.index, item.row);
       continue;
     }
@@ -219,22 +228,13 @@ export async function repairPass(settings: RepairSettings): Promise<RepairReport
           // The turn carries the query that failed last, which is the patched one when there was a
           // patch: telling the model about a clause that has already been fixed would invite it to
           // remove the fix.
-          const messages = repairMessages(pair, description, item.attempted ?? item.row.predicted_sparql, item.why);
-          const identity = {
-            messages,
-            model: settings.provider.model,
-            thinking: undefined,
-            maxTokens: settings.maxTokens,
-            temperature: 0,
-          };
-          const cacheId = cacheKey(identity, PROMPT_VERSION);
-          let stored = settings.cache?.get(cacheId, { model: settings.provider.model });
-          if (stored === undefined) {
-            const response = await metered.provider.complete({ messages, temperature: 0, maxTokens: settings.maxTokens });
-            stored = { text: response.text, model: settings.provider.model };
-            settings.cache?.put(cacheId, stored);
-          }
-          const reply = queryOf(stored.text);
+          const reply = await askForRepair(
+            generator,
+            pair,
+            schema,
+            item.attempted ?? item.row.predicted_sparql,
+            item.why,
+          );
           if (reply === undefined) continue;
           const outcome = await graph.run(reply);
           if (!outcome.ok) {

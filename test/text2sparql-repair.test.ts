@@ -9,7 +9,10 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { LlmProvider, LlmRequest, LlmResponse } from '@agentix-e/nl2charts-ai';
-import { describeRepair, repairMessages, repairPass } from '../eval/text2sparql/repair.js';
+import { ONTOLOGY_BASE } from '../eval/text2sparql/ontology.js';
+import type { OntologySchema } from '@agentix-e/nl2charts-spec';
+import { describeRepair, repairPass } from '../eval/text2sparql/repair.js';
+import { failedTurnMessages } from '@agentix-e/nl2charts-ai/graph';
 import type { GraphRunner } from '../eval/text2sparql/repair.js';
 import type { ArmPrediction } from '../eval/text2sparql/arm.js';
 import { openStore } from '../eval/text2vis/content-store.js';
@@ -72,43 +75,56 @@ const PAIRS = [
   { kg: 'concert_singer', question: 'question 2', gold: GOOD, index: 2 },
   { kg: 'pets_1', question: 'question 3', gold: GOOD, index: 3 },
 ];
-const DESCRIPTIONS = new Map([
-  ['concert_singer', 'Classes: :singer (2)'],
-  ['pets_1', 'Classes: :pets (2)'],
-]);
+/** The schema the first pass was given, which the repair turn has to repeat rather than restate. */
+const schemaOfName = (name: string): OntologySchema => ({
+  name,
+  classes: [`${ONTOLOGY_BASE}${name.split('_')[0]!}`],
+  predicates: [{ name: `${ONTOLOGY_BASE}${name.split('_')[0]!}#name`, numeric: false }],
+});
+const SCHEMAS = new Map([['concert_singer', schemaOfName('concert_singer')], ['pets_1', schemaOfName('pets_1')]]);
 
-describe('repairMessages', () => {
-  it('adds the query that failed and the engine sentence, and keeps the original prompt', () => {
-    const messages = repairMessages({ question: 'How many singers per country?' }, 'Classes: :singer (2)', BROKEN, 'error at 5:2: expected GROUP BY');
-    expect(messages).toHaveLength(4);
-    expect(messages[1]?.content).toContain('Classes: :singer (2)');
-    expect(messages[2]).toEqual({ role: 'assistant', content: BROKEN });
-    expect(messages[3]?.content).toContain('That query did not run: error at 5:2: expected GROUP BY');
+/** The reply the product asks for, so a canned answer is a plan rather than prose. */
+const replyWith = (query: string): string => JSON.stringify({ query, kind: 'TABLE' });
+
+describe('failedTurnMessages', () => {
+  it('adds the query that failed and the engine sentence after it', () => {
+    const messages = failedTurnMessages('error at 5:2: expected GROUP BY', BROKEN, 'sparql');
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toEqual({ role: 'assistant', content: BROKEN });
+    expect(messages[1]?.content).toContain('That query did not run: error at 5:2: expected GROUP BY');
   });
 
   it('repeats the two grammar rules the measured failures broke, in the instruction', () => {
-    // The pass is a correction, not a second prompt: it names the two rules that account for 201 of
-    // the 487 wrong answers and leaves everything else to the description the arm was already given.
-    const messages = repairMessages({ question: 'q' }, 'd', BROKEN, 'why');
-    expect(messages[3]?.content).toContain('every plain projected variable in GROUP BY');
-    expect(messages[3]?.content).toContain('a subquery belongs in the WHERE clause');
+    // The turn is a correction, not a second prompt: it names the two rules that account for 201 of
+    // the 487 wrong answers and leaves everything else to the schema the first turn carried.
+    const messages = failedTurnMessages('why', BROKEN, 'sparql');
+    expect(messages[1]?.content).toContain('every plain projected variable in GROUP BY');
+    expect(messages[1]?.content).toContain('a subquery belongs in the WHERE clause');
   });
 
   it('cuts a parser trace at 300 characters, because the position is the value', () => {
-    const messages = repairMessages({ question: 'q' }, 'd', BROKEN, `${'x'.repeat(400)}END`);
-    expect(messages[3]?.content).not.toContain('END');
-    expect(messages[3]?.content).toContain('x'.repeat(300));
+    const messages = failedTurnMessages(`${'x'.repeat(400)}END`, BROKEN, 'sparql');
+    expect(messages[1]?.content).not.toContain('END');
+    expect(messages[1]?.content).toContain('x'.repeat(300));
+  });
+
+  it('does not carry SPARQL grammar into a dialect that has no such clause', () => {
+    // A sentence about GROUP BY in a Cypher prompt is a false statement about the dialect, and the
+    // prompt's own rule is that every sentence in it is true or absent.
+    const messages = failedTurnMessages('why', 'MATCH (n) RETURN n', 'cypher');
+    expect(messages[1]?.content).not.toContain('GROUP BY');
+    expect(messages[1]?.content).toContain('Answer with the same JSON object as before');
   });
 });
 
 describe('repairPass', () => {
   it('leaves an answer that ran alone, and makes no call', async () => {
-    const provider = fakeProvider(() => GOOD);
+    const provider = fakeProvider(() => replyWith(GOOD));
     const graph = fakeGraph({ [GOOD]: 'rows' });
     const report = await repairPass({
       rows: [row(1, 'concert_singer', GOOD)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => graph,
       provider,
       maxTokens: 400,
@@ -122,12 +138,12 @@ describe('repairPass', () => {
   });
 
   it('asks once for an answer that did not run, and takes the one that does', async () => {
-    const provider = fakeProvider(() => GOOD);
+    const provider = fakeProvider(() => replyWith(GOOD));
     const graph = fakeGraph({ [GOOD]: 'rows', [BROKEN]: 'fails' });
     const report = await repairPass({
       rows: [row(1, 'concert_singer', BROKEN)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => graph,
       provider,
       maxTokens: 400,
@@ -147,12 +163,12 @@ describe('repairPass', () => {
     // recovers 46 outright. Spending a call on a clause the specification already dictates would be
     // paying a model to apply a grammar rule.
     const patched = `${UNGROUPED} GROUP BY ?c`;
-    const provider = fakeProvider(() => GOOD);
+    const provider = fakeProvider(() => replyWith(GOOD));
     const graph = fakeGraph({ [UNGROUPED]: 'fails', [patched]: 'rows' });
     const report = await repairPass({
       rows: [row(1, 'concert_singer', UNGROUPED)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => graph,
       provider,
       maxTokens: 400,
@@ -167,31 +183,31 @@ describe('repairPass', () => {
 
   it('asks the model only for what the normalisation could not fix', async () => {
     const patched = `${UNGROUPED} GROUP BY ?c`;
-    const provider = fakeProvider(() => GOOD);
+    const provider = fakeProvider(() => replyWith(GOOD));
     const graph = fakeGraph({ [UNGROUPED]: 'fails', [patched]: 'fails', [GOOD]: 'rows' });
     const report = await repairPass({
       rows: [row(1, 'concert_singer', UNGROUPED)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => graph,
       provider,
       maxTokens: 400,
       concurrency: 1,
     });
     expect(provider.calls).toHaveLength(1);
-    expect(provider.calls[0]?.messages[2]?.content).toBe(patched);
+    expect(provider.calls[0]?.messages[1]?.content).toBe(patched);
     expect(report.patched).toBe(0);
     expect(report.repaired).toBe(1);
   });
 
   it('treats a patched answer the engine accepted with no row list as empty, not as a crash', async () => {
-    const provider = fakeProvider(() => GOOD);
+    const provider = fakeProvider(() => replyWith(GOOD));
     const patched = ' select ?c (count(?s) as ?n) where { ?s a :singer . ?s :singer\\#country ?c } GROUP BY ?c';
     const graph = fakeGraph({ [UNGROUPED]: 'fails', [patched.trim()]: 'absent' });
     const report = await repairPass({
       rows: [row(1, 'concert_singer', UNGROUPED)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => graph,
       provider,
       maxTokens: 400,
@@ -207,12 +223,12 @@ describe('repairPass', () => {
     // The invariant that makes the pass safe: it can only replace a query that failed with one that
     // runs. If the second one fails too, the answer stays as it was — so no answer can get worse.
     const second = 'select ?x where { ?x a :nothing }';
-    const provider = fakeProvider(() => second);
+    const provider = fakeProvider(() => replyWith(second));
     const graph = fakeGraph({ [BROKEN]: 'fails', [second]: 'fails' });
     const report = await repairPass({
       rows: [row(1, 'concert_singer', BROKEN)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => graph,
       provider,
       maxTokens: 400,
@@ -229,7 +245,7 @@ describe('repairPass', () => {
     const report = await repairPass({
       rows: [row(1, 'concert_singer', BROKEN)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => graph,
       provider,
       maxTokens: 400,
@@ -243,12 +259,12 @@ describe('repairPass', () => {
   it('does not repair a statement the budget stopped, because slow is not broken', async () => {
     // 30 seconds of work is a fact about a query's cost, not about its grammar. Repairing it would
     // spend a call to rewrite something that may already be right.
-    const provider = fakeProvider(() => GOOD);
+    const provider = fakeProvider(() => replyWith(GOOD));
     const graph = fakeGraph({ [BROKEN]: 'stopped' });
     const report = await repairPass({
       rows: [row(1, 'concert_singer', BROKEN)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => graph,
       provider,
       maxTokens: 400,
@@ -260,12 +276,12 @@ describe('repairPass', () => {
   });
 
   it('does not execute a row that refused, and does not repair it', async () => {
-    const provider = fakeProvider(() => GOOD);
+    const provider = fakeProvider(() => replyWith(GOOD));
     const graph = fakeGraph({});
     const report = await repairPass({
       rows: [row(1, 'concert_singer', '')],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => graph,
       provider,
       maxTokens: 400,
@@ -280,12 +296,12 @@ describe('repairPass', () => {
     // `wta_1.ttl` is truncated, so `openKg` rejects. The pass must treat that as one unreadable file
     // rather than as its own failure: the first dispatch that had this crash turned 62 unreadable
     // questions into a red job and lost the reading for the other 972.
-    const provider = fakeProvider(() => GOOD);
+    const provider = fakeProvider(() => replyWith(GOOD));
     const lines: string[] = [];
     const report = await repairPass({
       rows: [row(1, 'concert_singer', GOOD), row(3, 'pets_1', GOOD)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async (kg: string) => {
         if (kg === 'pets_1') throw new Error('Parser error at line 21668: Unexpected end of file');
         return fakeGraph({ [GOOD]: 'rows' });
@@ -309,12 +325,12 @@ describe('repairPass', () => {
     const report = await repairPass({
       rows: [row(1, 'concert_singer', GOOD), row(3, 'pets_1', GOOD)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async (kg: string) => {
         if (kg === 'pets_1') throw 'the parser gave up';
         return { run: async () => ({ ok: true }), close: async () => undefined };
       },
-      provider: fakeProvider(() => GOOD),
+      provider: fakeProvider(() => replyWith(GOOD)),
       maxTokens: 400,
       concurrency: 1,
       log: (line) => lines.push(line),
@@ -338,7 +354,7 @@ describe('repairPass', () => {
       repairPass({
         rows: [row(1, 'concert_singer', BROKEN), row(3, 'pets_1', BROKEN)],
         pairs: PAIRS,
-        descriptions: DESCRIPTIONS,
+        schemas: SCHEMAS,
         open: async (kg: string) => {
           opens.push(kg);
           const graph = fakeGraph({ [BROKEN]: 'fails' });
@@ -349,13 +365,13 @@ describe('repairPass', () => {
         maxTokens: 400,
         concurrency: 1,
       }),
-    ).rejects.toThrow('the endpoint went away');
+    ).rejects.toThrow('could not reach its provider');
     expect(opens).toEqual(['concert_singer']);
     expect(graphs.get('concert_singer')?.closed()).toBe(true);
   });
 
   it('runs repairs at the concurrency it was given, and no more', async () => {
-    const provider = fakeProvider(() => GOOD);
+    const provider = fakeProvider(() => replyWith(GOOD));
     let peak = 0;
     let live = 0;
     const original = provider.complete;
@@ -371,7 +387,7 @@ describe('repairPass', () => {
     const report = await repairPass({
       rows,
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => fakeGraph({ [BROKEN]: 'fails' }),
       provider,
       maxTokens: 400,
@@ -383,11 +399,11 @@ describe('repairPass', () => {
 
   it('prices what it spent, from the tokens the provider reported', async () => {
     // 1,000 prompt (none cached) + 50 completion at deepseek-chat's ¥2 / ¥8 per million: 0.002 + 0.0004.
-    const provider = fakeProvider(() => GOOD);
+    const provider = fakeProvider(() => replyWith(GOOD));
     const report = await repairPass({
       rows: [row(1, 'concert_singer', BROKEN)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => fakeGraph({ [BROKEN]: 'fails' }),
       provider,
       maxTokens: 400,
@@ -401,11 +417,11 @@ describe('repairPass', () => {
 
   it('reads the store on a second pass instead of paying twice', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'repair-store-'));
-    const provider = fakeProvider(() => GOOD);
+    const provider = fakeProvider(() => replyWith(GOOD));
     const settings = {
       rows: [row(1, 'concert_singer', BROKEN)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => fakeGraph({ [BROKEN]: 'fails' }),
       provider,
       maxTokens: 400,
@@ -427,11 +443,11 @@ describe('repairPass', () => {
       run: async (statement: string) => (statement === BROKEN ? { ok: false } : { ok: true }),
       close: async () => undefined,
     };
-    const provider = fakeProvider(() => GOOD);
+    const provider = fakeProvider(() => replyWith(GOOD));
     const report = await repairPass({
       rows: [row(1, 'concert_singer', BROKEN)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => graph,
       provider,
       maxTokens: 400,
@@ -446,11 +462,11 @@ describe('repairPass', () => {
     // guard keeps such a row rather than executing it: running an answer against a graph whose
     // description is unknown would be judging it by a prompt it never saw.
     const opened: string[] = [];
-    const provider = fakeProvider(() => GOOD);
+    const provider = fakeProvider(() => replyWith(GOOD));
     const report = await repairPass({
       rows: [row(1, 'concert_singer', GOOD)],
       pairs: PAIRS,
-      descriptions: new Map(),
+      schemas: new Map(),
       open: async (kg: string) => {
         opened.push(kg);
         return fakeGraph({});
@@ -465,11 +481,11 @@ describe('repairPass', () => {
   });
 
   it('keeps a row whose graph is not described, and whose question is not in the corpus', async () => {
-    const provider = fakeProvider(() => GOOD);
+    const provider = fakeProvider(() => replyWith(GOOD));
     const report = await repairPass({
       rows: [row(99, 'nowhere', BROKEN), row(1, 'concert_singer', GOOD)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => fakeGraph({}),
       provider,
       maxTokens: 400,
@@ -480,11 +496,11 @@ describe('repairPass', () => {
   });
 
   it('says what it did in three lines, and a fourth when the model has a price', async () => {
-    const provider = fakeProvider(() => GOOD);
+    const provider = fakeProvider(() => replyWith(GOOD));
     const report = await repairPass({
       rows: [row(1, 'concert_singer', BROKEN)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => fakeGraph({ [BROKEN]: 'fails' }),
       provider,
       maxTokens: 400,
@@ -509,7 +525,7 @@ describe('repairPass', () => {
     const report = await repairPass({
       rows: [row(1, 'concert_singer', BROKEN)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => fakeGraph({ [BROKEN]: 'fails' }),
       provider,
       maxTokens: 400,
@@ -524,9 +540,9 @@ describe('repairPass', () => {
     await repairPass({
       rows: [row(1, 'concert_singer', GOOD), row(3, 'pets_1', GOOD)],
       pairs: PAIRS,
-      descriptions: DESCRIPTIONS,
+      schemas: SCHEMAS,
       open: async () => fakeGraph({ [GOOD]: 'rows' }),
-      provider: fakeProvider(() => GOOD),
+      provider: fakeProvider(() => replyWith(GOOD)),
       maxTokens: 400,
       concurrency: 1,
       log,

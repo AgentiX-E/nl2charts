@@ -54,6 +54,8 @@
  * the same graph must send the same request or the cache key and the reading are both meaningless.
  */
 
+import type { OntologyPredicate, OntologySchema } from '@agentix-e/nl2charts-spec';
+
 /** The namespace every subject, class and property IRI in these graphs is written under. */
 export const ONTOLOGY_BASE = 'http://valuenet/ontop/';
 
@@ -557,4 +559,52 @@ export function describeOntology(ontology: {
     lines.push('Some example values were left out to keep this description short; every property above is complete.');
   }
   return lines.join('\n');
+}
+
+/** Whether every sampled lexical value parses as a number, which is what a sum or a mean needs. */
+function numericValues(values: readonly string[]): boolean {
+  return values.length > 0 && values.every((value) => /^-?\d+(?:\.\d+)?$/.test(value));
+}
+
+/**
+ * The same archive, as the schema type the product's SPARQL generator accepts.
+ *
+ * This is the bridge round 337 built, and it is deliberately a translation and not a second
+ * description: every fact here is a fact `describeOntology` already prints, moved into the fields the
+ * product reads. `values` is the one that matters — 46 of the questions this board gained over a
+ * description without them were filters, and a filter's literal is a spelling rather than a word.
+ *
+ * Three translations are worth stating:
+ *
+ * - **A prefixed name becomes a full IRI.** The corpus writes `:singer\#age`, which the engine reads as
+ *   `<…/singer#age>`; the product asks for predicates in angle brackets, so the `#` never sits in a
+ *   name where it would begin a comment. The escape rule the old description had to teach is not
+ *   needed by a prompt that never writes a prefixed name, which is why it is gone rather than lost.
+ * - **`from` is the owning class and `to` is the target class.** A join's direction is a fact about
+ *   the foreign key, and the description printed it as an arrow; the schema states it as two lists.
+ * - **Only literal properties carry values.** An object property's values are IRIs of other entities,
+ *   and offering `concert_id=1` as something to filter a literal on would teach a comparison the
+ *   graph would answer with nothing.
+ */
+export function schemaOf(
+  ontology: { readonly classes: readonly OntologyClass[]; readonly properties: readonly OntologyProperty[] },
+  name: string,
+): OntologySchema {
+  const predicates: OntologyPredicate[] = ontology.properties.map((property) => ({
+    name: `${ONTOLOGY_BASE}${property.owner}#${property.name}`,
+    numeric: property.kind === 'data' && numericValues(property.values),
+    from: [`${ONTOLOGY_BASE}${property.owner}`],
+    ...(property.kind === 'object' && property.target !== undefined
+      ? { to: [`${ONTOLOGY_BASE}${property.target}`] }
+      : {}),
+    ...(property.kind === 'data' && property.values.length > 0 ? { values: property.values } : {}),
+  }));
+  // Sorted, because a prompt is hashed: two reads of the same file must produce the same request, and
+  // a map built from a directory walk is ordered by the file system rather than by the data.
+  predicates.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+  return {
+    name,
+    classes: ontology.classes.map((entry) => `${ONTOLOGY_BASE}${entry.name}`).sort(),
+    predicates,
+  };
 }

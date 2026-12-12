@@ -6,6 +6,37 @@ cannot be argued with.
 
 ## Unreleased
 
+### Changed (round 337) — the board now measures the product's prompt
+
+The Text2Sparql arm carried its own system message. Its 53.77% was therefore a number about a test
+harness: the prompt that produced it lived in `eval/`, and no deployment could send it. The arm now
+calls `createGraphLlmGenerator` with a schema built from the archive's triples and no options set, and
+it no longer contains a single line of prompt text — `test/sparql-shipment.test.ts` asserts the answer
+a dispatch reads is the answer the product writes.
+
+Two product facts were missing and are now in the schema type, because the archive's description had
+them and the product's ontology type did not:
+
+- **`OntologyPredicate.values`** — the lexical spellings a predicate holds. A filter's literal is a
+  spelling rather than a word (`"SUI"`, not `"Switzerland"`), and this is the same fact `ValueOwners`
+  carries for a Cypher store. Six values per predicate are written, the rest are counted, each is
+  clipped and JSON-quoted, and the instruction gains one sentence about them **only** when a predicate
+  has values.
+- **`DelegatedFollowUp.failure`** — the engine's own sentence, for a statement that did not run. It is
+  a different turn from `mode: 'diagnosed'` (which is about a statement that ran and found nothing),
+  and folding the two would price a parse error as an empty answer. `failedTurnMessages` is exported
+  from `@agentix-e/nl2charts-ai/graph` and names the two SPARQL grammar rules that account for 201 of
+  the 487 wrong answers.
+
+The store that has to hash a request before the request exists moved to a decorator around the
+provider (`cachedProvider`, in the arm), which is what let the prompt leave the harness: whatever the
+generator puts on the wire is what the cache key covers. A hit answers with zero usage, so a re-run
+costs nothing while the bill still counts only what the endpoint was asked.
+
+Two facts are removed rather than added: the old prompt's prefix declaration and its backslash rule,
+because a prompt that writes full IRIs never puts a `#` inside a name where it would begin a comment.
+`ai` 157000 -> 158000 B gzip (+431 B, 0.27%).
+
 ### Changed (round 336) — the clause the benchmark measured is the clause the library writes
 
 `regroupByAggregate` moves out of `eval/text2sparql/repair.ts` and into `packages/ai/src/sparql-group.ts`,

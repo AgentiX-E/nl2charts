@@ -14,11 +14,24 @@
  * the reading is not a second scorer. `run.ts --reference <this file>` is the same code path that
  * scored GPT-3.5's answers, and `predictionsOf` validates the file before a query runs.
  *
+ * ## What round 337 changed, and why it had to
+ *
+ * The first version of this arm carried its own system message and built its own messages. It scored
+ * 53.77% on the board, and the number was not a number about this product: the prompt that produced it
+ * was a second implementation, living in a test harness, of the one a deployment sends. A board like
+ * that measures the board.
+ *
+ * So the arm now calls `createGraphLlmGenerator` with a schema built from the archive's own triples
+ * and no options set, and the store — which has to hash a request before the request exists — moved
+ * to a decorator around the provider. The arm no longer contains a single line of prompt text, and
+ * `test/sparql-shipment.test.ts` asserts that the answer a dispatch reads is the answer the product
+ * writes: the same function, in the same order, with the grouping clause the library adds.
+ *
  * ## Three decisions, each of which could have made the number meaningless
  *
- * 1. **The prompt carries the ontology, not the gold.** The description comes from `ontology.ts`,
- *    which reads triples; the gold query is never in the message. A prompt that leaked the answer
- *    would score the harness's ability to copy.
+ * 1. **The prompt carries the schema, not the gold.** The schema is read from the archive's triples
+ *    by `ontology.ts`; the gold query is never in the message. A prompt that leaked the answer would
+ *    score the harness's ability to copy.
  * 2. **One call, one query, no repair loop.** A self-correcting arm is a different mechanism with a
  *    different price, and an arm that repaired would make "the model cannot write SPARQL" and "the
  *    model writes it in two tries" the same reading. The repair loop is a separate arm, priced
@@ -37,13 +50,15 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { createHttpProvider, withCallCounter, type LlmMessage, type LlmProvider } from '@agentix-e/nl2charts-ai';
+import { createHttpProvider, withCallCounter, type LlmProvider } from '@agentix-e/nl2charts-ai';
+import { createGraphLlmGenerator, schemaDdl } from '@agentix-e/nl2charts-ai/graph';
+import { isNl2ChartsError, type OntologySchema } from '@agentix-e/nl2charts-spec';
 import { billOf, formatYuan } from '../price.js';
 import { cacheKey, openStore, type ContentStore } from '../text2vis/content-store.js';
 import { loadPairs, normaliseGold } from './corpus.js';
 import { DEFAULT_CORPUS, runStatement } from './run.js';
 import type { SparqlPair } from './corpus.js';
-import { describeOntology, readOntology, type Ontology } from './ontology.js';
+import { readOntology, schemaOf, type Ontology } from './ontology.js';
 import { describeValidation, validateAnswers } from './validator.js';
 import { kgFilesIn, openKg, type KgFile } from './kg.js';
 import { repairPass, type GraphRunner } from './repair.js';
@@ -56,57 +71,59 @@ import { runIfEntry } from '../graph/entry.js';
  * the same messages is the only case this number guards; a bump turns a store full of answers to the
  * old question into a clean miss.
  */
-export const PROMPT_VERSION = 1;
-
-/** The prefix every query on this board is written against. */
-const PREFIX = 'PREFIX : <http://valuenet/ontop/>';
-
-/** The instruction. Static text, so the cache key changes only with the question and the graph. */
-export const SYSTEM = [
-  'You write SPARQL 1.1 queries over the knowledge graph described by the user.',
-  'Answer with one query and nothing else, inside a ```sparql fenced block.',
-  '',
-  'Rules:',
-  `1. Start the query with exactly one prefix declaration: ${PREFIX}`,
-  '2. Use only the classes and properties in the description. Do not invent names.',
-  '3. Write every property exactly as the description spells it, backslash included:',
-  '   `:singer\\#age` is one property. Without the backslash the `#` starts a comment.',
-  '4. Match a class with `?x a :class`. Match a join with the `#ref-` property:',
-  '   `?child :child\\#ref-other_id ?other .` points from the child to the other class.',
-  '5. Filter a literal with the values shown in the description; they are the spellings the',
-  '   graph holds (for example `"SUI"`, not `"Switzerland"`).',
-  '6. Project the columns the question asks for, in the order it asks for them. Use DISTINCT',
-  '   when the question asks for a set of things and the same answer could repeat; use an',
-  '   aggregate (COUNT, MAX, MIN, SUM, AVG) when the question asks for a number.',
-  '7. Do not explain the query. Do not add comments.',
-].join('\n');
-
-/** The message pair one question becomes. */
-export function buildMessages(pair: { readonly question: string }, description: string): readonly LlmMessage[] {
-  return [
-    { role: 'system', content: SYSTEM },
-    { role: 'user', content: `Graph description:\n\n${description}\n\nQuestion: ${pair.question}` },
-  ];
-}
+/**
+ * The record type's version, bumped by hand when the meaning of a stored reply changes.
+ *
+ * The messages are hashed into the cache key, so a change in what was sent is a clean miss by
+ * construction. This number guards the one case a hash cannot see: the bytes are identical and the
+ * record means something else. Round 337 bumped it, because the bytes changed wholesale — the prompt
+ * is the product's now.
+ */
+export const ARM_PROMPT_VERSION = 2;
 
 /**
- * The query in a reply, or `undefined` when the reply does not contain one.
+ * The provider, with the store in front of it.
  *
- * Three shapes are accepted because three are what models actually write, and the third is the one
- * that matters: a reply that opens with prose and then gives the query is a refusal only if this
- * function says so, and calling it a refusal when the query is right there would understate the arm.
- * Text after the last closing brace is dropped — an explanation appended to a query is not part of it
- * and would not parse.
+ * The arm used to build its own messages so that it could hash them before asking, and that made the
+ * prompt a second implementation of the product's: a board that measures a prompt the product never
+ * sends measures the board. Hashing at the transport is the fix — whatever the generator puts on the
+ * wire is what the key covers, and the arm knows nothing about the text. A hit answers with the
+ * stored reply and zero usage, so a second run over the same board costs nothing while the bill still
+ * counts only what the endpoint was asked.
+ *
+ * `json` is not in the key because this generator always sends it, and a key that varied on a
+ * constant would be noise. Everything the endpoint may answer differently on is in it: the messages,
+ * the model, the thinking switch and the caps.
  */
-export function queryOf(reply: string): string | undefined {
-  const fenced = /```(?:sparql|rdf|ttl)?\s*\n([\s\S]*?)```/i.exec(reply);
-  const candidate = fenced === null ? reply : (fenced[1] as string);
-  const start = /(?:^|\n)\s*(PREFIX|SELECT|ASK|CONSTRUCT|DESCRIBE)\b/i.exec(candidate);
-  const text = start === null ? candidate.trim() : candidate.slice(start.index).trim();
-  if (text.length === 0) return undefined;
-  const close = text.lastIndexOf('}');
-  const trimmed = close < 0 ? text : text.slice(0, close + 1);
-  return /\b(SELECT|ASK|CONSTRUCT|DESCRIBE)\b/i.test(trimmed) ? trimmed.trim() : undefined;
+export function cachedProvider(inner: LlmProvider, store: ContentStore<StoredArm>): LlmProvider {
+  return {
+    id: inner.id,
+    model: inner.model,
+    ...(inner.capabilities === undefined ? {} : { capabilities: inner.capabilities }),
+    async complete(request, options) {
+      const key = cacheKey(
+        {
+          messages: request.messages,
+          model: inner.model,
+          thinking: request.thinking,
+          maxTokens: request.maxTokens,
+          temperature: request.temperature ?? null,
+        },
+        ARM_PROMPT_VERSION,
+      );
+      const stored = store.get(key, { model: inner.model });
+      if (stored !== undefined) {
+        return {
+          text: stored.text,
+          model: inner.model,
+          usage: { promptTokens: 0, completionTokens: 0, cachedPromptTokens: 0 },
+        };
+      }
+      const response = await inner.complete(request, options);
+      store.put(key, { text: response.text, model: inner.model });
+      return response;
+    },
+  };
 }
 
 /** One answer as the published file states it, so the same reader can score it. */
@@ -136,8 +153,13 @@ export interface StoredArm {
 
 export interface ArmSettings {
   readonly pairs: readonly SparqlPair[];
-  /** The description of each graph, by lower-cased name. A graph absent here was not on disk. */
-  readonly descriptions: ReadonlyMap<string, string>;
+  /**
+   * The schema of each graph, by lower-cased name. A graph absent here was not on disk.
+   *
+   * A schema and not a rendered description: the arm hands the product the same value type a
+   * deployment hands it, so the prompt this board measures is the prompt a deployment sends.
+   */
+  readonly schemas: ReadonlyMap<string, OntologySchema>;
   readonly provider: LlmProvider;
   readonly concurrency: number;
   readonly maxTokens: number;
@@ -151,6 +173,14 @@ export interface ArmReport {
   readonly refused: number;
   readonly missingGraphs: readonly string[];
   readonly calls: number;
+  /**
+   * Answers the product rewrote before returning them.
+   *
+   * Evidence that the arm ran the product's pipeline rather than a model and a regex: the grouping
+   * clause, the quoting repair and the schema rewrites live in the generator, and an answer that
+   * carries one is an answer this repository's library produced.
+   */
+  readonly rewritten: number;
   readonly promptTokens: number;
   readonly completionTokens: number;
   readonly cachedPromptTokens: number;
@@ -179,12 +209,19 @@ export function replyOf(parsed: unknown, expect: { readonly model: string } | un
  * reordered them would attribute two identical questions' answers to each other.
  */
 export async function runArm(settings: ArmSettings): Promise<ArmReport> {
+  // The counter sits inside the store, so a cached answer is not a call and a stored run's token
+  // counts stay a statement about what the endpoint was asked.
   const metered = withCallCounter(settings.provider);
+  const provider = settings.cache === undefined ? metered.provider : cachedProvider(metered.provider, settings.cache);
+  // The product's generator, with the product's defaults. Not one arm option is set here: an arm
+  // that turned pruning off or asked for a pattern schema would be measuring a different pipeline.
+  const generator = createGraphLlmGenerator({ provider, maxTokens: settings.maxTokens });
   const rows: ArmPrediction[] = new Array<ArmPrediction>(settings.pairs.length);
   const missing = new Set<string>();
   let next = 0;
   let asked = 0;
   let refused = 0;
+  let rewritten = 0;
   const before = { hits: settings.cache?.hits ?? 0, misses: settings.cache?.misses ?? 0 };
 
   const worker = async (): Promise<void> => {
@@ -193,24 +230,26 @@ export async function runArm(settings: ArmSettings): Promise<ArmReport> {
       next += 1;
       if (index >= settings.pairs.length) return;
       const pair = settings.pairs[index] as SparqlPair;
-      const description = settings.descriptions.get(pair.kg.toLowerCase());
-      if (description === undefined) {
+      const schema = settings.schemas.get(pair.kg.toLowerCase());
+      if (schema === undefined) {
         // A question whose graph is not on disk is not asked: an answer to it would be about a graph
         // the model never saw, and the row is left out of the file rather than filled with a guess.
         missing.add(pair.kg);
         continue;
       }
       asked += 1;
-      const messages = buildMessages(pair, description);
-      const identity = { messages, model: settings.provider.model, thinking: undefined, maxTokens: settings.maxTokens, temperature: 0 };
-      const key = cacheKey(identity, PROMPT_VERSION);
-      let stored = settings.cache?.get(key, { model: settings.provider.model });
-      if (stored === undefined) {
-        const response = await metered.provider.complete({ messages, temperature: 0, maxTokens: settings.maxTokens });
-        stored = { text: response.text, model: settings.provider.model };
-        settings.cache?.put(key, stored);
+      let query: string | undefined;
+      try {
+        const delegated = await generator.plan('sparql', pair.question, schema);
+        query = delegated.plan.query;
+        if ((delegated.rewrites?.length ?? 0) > 0) rewritten += 1;
+      } catch (error) {
+        // A reply that is not a JSON plan, or a plan that is not one read-only statement, is a
+        // refusal: the model was asked for a query and did not give one. Anything else — an endpoint
+        // that could not be reached, a key that was not set — is a failed run and must not be
+        // counted as a board full of refusals.
+        if (!isNl2ChartsError(error) || error.code !== 'NL2C_E_INVALID_INPUT') throw error;
       }
-      const query = queryOf(stored.text);
       if (query === undefined) refused += 1;
       rows[index] = {
         index: pair.index,
@@ -234,6 +273,7 @@ export async function runArm(settings: ArmSettings): Promise<ArmReport> {
     model: settings.provider.model,
     asked,
     refused,
+    rewritten,
     missingGraphs: [...missing].sort(),
     calls: metered.calls(),
     promptTokens: usage.promptTokens,
@@ -252,7 +292,8 @@ export async function runArm(settings: ArmSettings): Promise<ArmReport> {
 export function describeArm(report: ArmReport): readonly string[] {
   const lines: string[] = [];
   lines.push(
-    `sparql arm: ${String(report.asked)} questions asked, ${String(report.refused)} answered with no query`
+    `sparql arm: ${String(report.asked)} questions asked, ${String(report.refused)} answered with no query, `
+    + `${String(report.rewritten)} rewritten by the product`
     + (report.missingGraphs.length === 0 ? '' : `, ${String(report.missingGraphs.length)} graphs not on disk`),
   );
   const perQuestion = report.calls === 0 ? undefined : (report.yuan ?? 0) / report.calls;
@@ -383,7 +424,10 @@ export function parseArmArgs(argv: readonly string[]): ArmArgs {
   }
   const concurrency = Number(values.get('concurrency') ?? 6);
   if (!Number.isInteger(concurrency) || concurrency <= 0) throw new Error('--concurrency must be a positive integer');
-  const maxTokens = Number(values.get('max-tokens') ?? 400);
+  // 512 and not 400: the reply is a JSON object that carries the query, so the cap has to hold an
+  // envelope as well as a statement, and a query cut by four tokens over is a refusal rather than a
+  // shorter answer.
+  const maxTokens = Number(values.get('max-tokens') ?? 512);
   if (!Number.isInteger(maxTokens) || maxTokens <= 0) throw new Error('--max-tokens must be a positive integer');
   const cacheDir = values.get('cache');
   const budget = values.get('statement-budget');
@@ -437,7 +481,9 @@ export function openerOf(
 
 /** What one read of the archive yields: the prompt block per graph, and the ontology behind it. */
 export interface ArchiveReading {
-  readonly descriptions: Map<string, string>;
+  /** The schema the product is handed, per graph. */
+  readonly schemas: Map<string, OntologySchema>;
+  /** The same parse, kept for the validator, so a graph is not read twice. */
   readonly ontologies: Map<string, Ontology>;
 }
 
@@ -449,22 +495,25 @@ export interface ArchiveReading {
  * against another. It also means the archive is parsed once per run, which matters on `world_1`.
  */
 export function graphsOf(kgDir: string, log: (line: string) => void): ArchiveReading {
-  const descriptions = new Map<string, string>();
+  const schemas = new Map<string, OntologySchema>();
   const ontologies = new Map<string, Ontology>();
   for (const [key, file] of kgFilesIn(kgDir)) {
     const ontology = readOntology(readFileSync(file.path, 'utf8'));
-    const block = describeOntology(ontology);
-    descriptions.set(key, block);
+    const schema = schemaOf(ontology, key);
+    schemas.set(key, schema);
     ontologies.set(key, ontology);
+    // The block is measured rather than estimated, because it is the largest part of a prompt and the
+    // one that a profile can quietly grow: it is rendered here by the same function the generator
+    // calls, so the count on this line is the count the model was charged for.
+    const block = schemaDdl(schema, 'sparql');
     const note = ontology.unparsed === 0 ? '' : `, ${String(ontology.unparsed)} lines unreadable`;
-    log(`[${key}] ${String(ontology.classes.length)} classes, ${String(ontology.properties.length)} properties, ${String(block.length)} chars${note}`);
+    const valued = schema.predicates.filter((predicate) => (predicate.values?.length ?? 0) > 0).length;
+    log(
+      `[${key}] ${String(ontology.classes.length)} classes, ${String(ontology.properties.length)} properties `
+      + `(${String(valued)} with values), ${String(block.length)} chars${note}`,
+    );
   }
-  return { descriptions, ontologies };
-}
-
-/** The description of every graph on disk, read once per graph rather than once per question. */
-export function descriptionsOf(kgDir: string, log: (line: string) => void): Map<string, string> {
-  return graphsOf(kgDir, log).descriptions;
+  return { schemas, ontologies };
 }
 
 export interface ArmDeps {
@@ -496,16 +545,16 @@ export async function main(argv: readonly string[], deps: ArmDeps = {}): Promise
     throw new Error('sparql arm: no key. Set LLM_API_KEY or DEEPSEEK_API_KEY in the environment, never in the repository');
   }
   const archive = graphsOf(args.kgDir, log);
-  const descriptions = archive.descriptions;
+  const schemas = archive.schemas;
   const provider = deps.provider ?? providerFrom(target);
   // The store is the one `text2vis` wrote and both arms use; a second copy would be a second
   // definition of "the same request", and the key is the correctness argument.
   const cache = deps.cache ?? (args.cacheDir === undefined
     ? undefined
-    : openStore<StoredArm>(args.cacheDir, PROMPT_VERSION, replyOf));
+    : openStore<StoredArm>(args.cacheDir, ARM_PROMPT_VERSION, replyOf));
   const report = await runArm({
     pairs,
-    descriptions,
+    schemas,
     provider,
     concurrency: args.concurrency,
     maxTokens: args.maxTokens,
@@ -531,7 +580,7 @@ export async function main(argv: readonly string[], deps: ArmDeps = {}): Promise
   const outcome = await repairPass({
     rows: report.rows,
     pairs,
-    descriptions,
+    schemas,
     open: openerOf(kgFilesIn(args.kgDir), args.statementMs),
     provider,
     maxTokens: args.maxTokens,

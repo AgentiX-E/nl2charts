@@ -16,22 +16,22 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  SYSTEM,
-  buildMessages,
+  ARM_PROMPT_VERSION,
+  cachedProvider,
   onFailure,
   describeArm,
-  descriptionsOf,
   graphsOf,
   main,
   parseArmArgs,
   providerFrom,
   openerOf,
   beforePath,
-  queryOf,
   replyOf,
   runArm,
   targetOf,
 } from '../eval/text2sparql/arm.js';
+import { readOntology, schemaOf } from '../eval/text2sparql/ontology.js';
+import { schemaDdl } from '@agentix-e/nl2charts-ai/graph';
 import { predictionsOf } from '../eval/text2sparql/reference.js';
 import type { KgFile } from '../eval/text2sparql/kg.js';
 import { main as readBoard } from '../eval/text2sparql/run.js';
@@ -47,6 +47,19 @@ const TTL = `
 
 const NAMES = 'select ?t1_name where { ?t1 a :singer . ?t1 :singer\\#name ?t1_name . }';
 const ANSWER = 'PREFIX : <http://valuenet/ontop/>\nSELECT ?name WHERE { ?s a :singer ; :singer\\#name ?name }';
+
+/**
+ * The schema the arm hands the product, built from the bytes the arm reads.
+ *
+ * A fixture rather than a literal because `schemaOf` is the bridge the round is about: a hand-written
+ * schema here would let the arm tests pass while the bridge dropped the values the prompt needs.
+ */
+const SCHEMA = schemaOf(readOntology(TTL), 'concert_singer');
+const SCHEMAS = new Map([['concert_singer', SCHEMA]]);
+
+/** The reply shape the product asks for: one JSON object, the query and the kind it expects. */
+const replyWith = (query: string, kind = 'TABLE'): string => JSON.stringify({ query, kind });
+const REPLY = replyWith(ANSWER);
 
 interface Call {
   readonly request: LlmRequest;
@@ -70,55 +83,70 @@ function pair(kg: string, question: string, index: number): { kg: string; questi
   return { kg, question, gold: NAMES, index };
 }
 
-describe('buildMessages', () => {
-  it('carries the graph description and the question, and never the gold query', () => {
-    // The gold is the answer. A prompt that contains it scores the harness's ability to copy, so the
-    // test passes a pair whose gold is a distinctive string and asserts it is nowhere in the request.
-    const messages = buildMessages(pair('concert_singer', 'Names of all singers.', 1), 'Classes: :singer (2)');
-    expect(messages[0]).toEqual({ role: 'system', content: SYSTEM });
-    expect(messages[1]?.content).toContain('Classes: :singer (2)');
-    expect(messages[1]?.content).toContain('Question: Names of all singers.');
-    expect(JSON.stringify(messages)).not.toContain(NAMES);
+describe('cachedProvider', () => {
+  it('answers a repeated request from the store, with no call and no usage', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-provider-cache-'));
+    const store = openStore<{ text: string; model: string }>(dir, ARM_PROMPT_VERSION, replyOf);
+    const inner = fakeProvider(() => REPLY, { promptTokens: 100, completionTokens: 20 });
+    const provider = cachedProvider(inner, store);
+    const request = { messages: [{ role: 'user' as const, content: 'one question' }], temperature: 0, maxTokens: 512 };
+    const first = await provider.complete(request);
+    const second = await provider.complete(request);
+    // The second is the same bytes the first stored: one call, and a hit that reports nothing spent,
+    // because a cached answer was not billed to this run.
+    expect(inner.calls).toHaveLength(1);
+    expect(second.text).toBe(first.text);
+    expect(second.usage).toEqual({ promptTokens: 0, completionTokens: 0, cachedPromptTokens: 0 });
+    expect(store.hits).toBe(1);
   });
 
-  it('states the prefix, the escaped property spelling and the join direction in the instruction', () => {
-    // The three facts a model gets wrong on this board, said once where the model reads them.
-    expect(SYSTEM).toContain('PREFIX : <http://valuenet/ontop/>');
-    expect(SYSTEM).toContain(':singer\\#age');
-    expect(SYSTEM).toContain(':child\\#ref-other_id ?other');
+  it('keys on the request, so a changed prompt is a miss rather than the old answer', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-provider-cache-key-'));
+    const store = openStore<{ text: string; model: string }>(dir, ARM_PROMPT_VERSION, replyOf);
+    const inner = fakeProvider(() => REPLY);
+    const provider = cachedProvider(inner, store);
+    await provider.complete({ messages: [{ role: 'user', content: 'one question' }], temperature: 0 });
+    await provider.complete({ messages: [{ role: 'user', content: 'a different question' }], temperature: 0 });
+    expect(inner.calls).toHaveLength(2);
+    expect(store.misses).toBe(2);
   });
 });
 
-describe('queryOf', () => {
-  it('reads a fenced block, a bare query and a query behind prose', () => {
-    expect(queryOf('Here you go:\n```sparql\nSELECT * WHERE { ?s ?p ?o }\n```\n')).toBe('SELECT * WHERE { ?s ?p ?o }');
-    expect(queryOf('SELECT * WHERE { ?s ?p ?o }')).toBe('SELECT * WHERE { ?s ?p ?o }');
-    expect(queryOf('Sure. This counts them:\nSELECT (COUNT(*) AS ?n) WHERE { ?s a :singer }')).toBe(
-      'SELECT (COUNT(*) AS ?n) WHERE { ?s a :singer }',
-    );
+describe('the request is the product\'s prompt', () => {
+  it('carries the archive schema, its value spellings and the question, and never the gold', async () => {
+    // What replaces the two tests the arm used to own: the text is no longer this file's to write, so
+    // the assertions are about facts that must survive the hand-off — the classes, the predicates, the
+    // spellings a filter needs, and the gold staying out of the message.
+    const provider = fakeProvider(() => REPLY);
+    await runArm({ pairs: [pair('concert_singer', 'Names?', 1)], schemas: SCHEMAS, provider, concurrency: 1, maxTokens: 512 });
+    const prompt = provider.calls[0]?.request.messages[0]?.content ?? '';
+    expect(prompt).toContain('# class <http://valuenet/ontop/singer>');
+    expect(prompt).toContain('# predicate <http://valuenet/ontop/singer#name>');
+    expect(prompt).toContain('values "Alice"|"Bob"');
+    expect(prompt).toContain('Question: Names?');
+    expect(prompt).not.toContain(NAMES);
+    // The spelling rule of the old prompt is not needed: a prompt that writes full IRIs never puts a
+    // `#` inside a name where it would begin a comment.
+    expect(prompt).not.toContain(':singer\\#name');
   });
 
-  it('keeps ASK, and drops an explanation appended after the closing brace', () => {
-    expect(queryOf('```\nASK { ?s a :singer }\n```')).toBe('ASK { ?s a :singer }');
-    expect(queryOf('SELECT * WHERE { ?s ?p ?o } This returns every triple.')).toBe('SELECT * WHERE { ?s ?p ?o }');
-  });
-
-  it('reads prose with no query as a refusal rather than as an answer', () => {
-    // These must be refusals: scoring an explanation as a query would report a parse error where the
-    // model's answer was "I cannot".
-    expect(queryOf('I am not able to answer that from this graph.')).toBeUndefined();
-    expect(queryOf('')).toBeUndefined();
-    expect(queryOf('```sparql\n```')).toBeUndefined();
+  it('asks for the JSON object, at the temperature and cap the run declared', async () => {
+    const provider = fakeProvider(() => REPLY);
+    await runArm({ pairs: [pair('concert_singer', 'Names?', 1)], schemas: SCHEMAS, provider, concurrency: 1, maxTokens: 512 });
+    const request = provider.calls[0]?.request;
+    expect(request?.temperature).toBe(0);
+    expect(request?.maxTokens).toBe(512);
+    expect(request?.json).toBe(true);
   });
 });
 
 describe('runArm', () => {
   it('asks every question once and writes one row per question, in corpus order', async () => {
-    const provider = fakeProvider(() => ANSWER);
+    const provider = fakeProvider(() => REPLY);
     const pairs = [pair('concert_singer', 'Names of all singers.', 1), pair('concert_singer', 'Names again?', 2)];
     const report = await runArm({
       pairs,
-      descriptions: new Map([['concert_singer', 'Classes: :singer (2)']]),
+      schemas: SCHEMAS,
       provider,
       concurrency: 2,
       maxTokens: 400,
@@ -138,7 +166,7 @@ describe('runArm', () => {
     const provider = fakeProvider(() => 'I cannot answer that.');
     const report = await runArm({
       pairs: [pair('concert_singer', 'Names?', 1)],
-      descriptions: new Map([['concert_singer', 'Classes: :singer (2)']]),
+      schemas: SCHEMAS,
       provider,
       concurrency: 1,
       maxTokens: 400,
@@ -153,10 +181,10 @@ describe('runArm', () => {
   });
 
   it('does not ask a question whose graph is not on disk, and names the graph', async () => {
-    const provider = fakeProvider(() => ANSWER);
+    const provider = fakeProvider(() => REPLY);
     const report = await runArm({
       pairs: [pair('concert_singer', 'Names?', 1), pair('nowhere', 'Anything?', 2)],
-      descriptions: new Map([['concert_singer', 'Classes: :singer (2)']]),
+      schemas: SCHEMAS,
       provider,
       concurrency: 1,
       maxTokens: 400,
@@ -171,11 +199,11 @@ describe('runArm', () => {
 
   it('reads a second run of the same board from the store and asks nothing', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'sparql-arm-cache-'));
-    const store = openStore<{ text: string; model: string }>(dir, 1, replyOf);
-    const first = fakeProvider(() => ANSWER);
+    const store = openStore<{ text: string; model: string }>(dir, ARM_PROMPT_VERSION, replyOf);
+    const first = fakeProvider(() => REPLY);
     const settings = {
       pairs: [pair('concert_singer', 'Names?', 1)],
-      descriptions: new Map([['concert_singer', 'Classes: :singer (2)']]),
+      schemas: SCHEMAS,
       concurrency: 1,
       maxTokens: 400,
       cache: store,
@@ -201,13 +229,13 @@ describe('runArm', () => {
         peak = Math.max(peak, inFlight);
         await new Promise((resolve) => setTimeout(resolve, 5));
         inFlight -= 1;
-        return { text: ANSWER, model: 'deepseek-chat' };
+        return { text: REPLY, model: 'deepseek-chat' };
       },
     };
     const pairs = [1, 2, 3, 4, 5, 6].map((index) => pair('concert_singer', `Question ${String(index)}?`, index));
     await runArm({
       pairs,
-      descriptions: new Map([['concert_singer', 'Classes: :singer (2)']]),
+      schemas: SCHEMAS,
       provider,
       concurrency: 2,
       maxTokens: 400,
@@ -216,10 +244,10 @@ describe('runArm', () => {
   });
 
   it('prices the run from the tokens the provider reported', async () => {
-    const provider = fakeProvider(() => ANSWER, { promptTokens: 1_000, completionTokens: 200 });
+    const provider = fakeProvider(() => REPLY, { promptTokens: 1_000, completionTokens: 200 });
     const report = await runArm({
       pairs: [pair('concert_singer', 'Names?', 1)],
-      descriptions: new Map([['concert_singer', 'Classes: :singer (2)']]),
+      schemas: SCHEMAS,
       provider,
       concurrency: 1,
       maxTokens: 400,
@@ -236,14 +264,14 @@ describe('runArm', () => {
       id: 'unpriced',
       model: 'a-model-nobody-priced',
       complete: async (): Promise<LlmResponse> => ({
-        text: ANSWER,
+        text: REPLY,
         model: 'a-model-nobody-priced',
         usage: { promptTokens: 10, completionTokens: 2 },
       }),
     };
     const report = await runArm({
       pairs: [pair('concert_singer', 'Names?', 1)],
-      descriptions: new Map([['concert_singer', 'Classes: :singer (2)']]),
+      schemas: SCHEMAS,
       provider,
       concurrency: 1,
       maxTokens: 400,
@@ -257,6 +285,7 @@ describe('runArm', () => {
       model: 'some-model-nobody-priced',
       asked: 1,
       refused: 0,
+      rewritten: 0,
       missingGraphs: [],
       calls: 1,
       promptTokens: 900,
@@ -404,7 +433,7 @@ describe('main', () => {
     const armOut = join(dir, 'arm.json');
     const reading = join(dir, 'reading.json');
     // Two questions, one graph: the description is read once and both rows are asked.
-    const provider = fakeProvider(() => ANSWER);
+    const provider = fakeProvider(() => REPLY);
     const { mkdirSync } = await import('node:fs');
     mkdirSync(kgDir, { recursive: true });
     writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
@@ -447,7 +476,7 @@ describe('main', () => {
     const broken = 'PREFIX : <http://valuenet/ontop/> SELECT ?n WHERE { ?s a :singer . ?s :singer\\#name ?n . '
       + 'FILTER (?n = (SELECT MIN(?m) WHERE { ?t :singer\\#name ?m })) }';
     // A model that answers with a query the engine refuses, and with a working one when told why.
-    const provider = fakeProvider((request) => (request.messages.length > 3 ? ANSWER : broken));
+    const provider = fakeProvider((request) => replyWith(request.messages.length > 1 ? ANSWER : broken));
     const armOut = join(dir, 'arm.json');
     const lines: string[] = [];
     const code = await main(
@@ -481,7 +510,7 @@ describe('main', () => {
     writeFileSync(join(dir, 'corpus.json'), JSON.stringify([
       { kg_name: 'concert_singer', question: 'Names of all singers.', query: NAMES },
     ]));
-    const provider = fakeProvider(() => ANSWER);
+    const provider = fakeProvider(() => REPLY);
     const armOut = join(dir, 'arm.json');
     const lines: string[] = [];
     // A store, because a repair run in a dispatch has one: the first pass is cheap on the second
@@ -544,7 +573,7 @@ describe('main', () => {
       '--cache', join(dir, 'store'),
       '--concurrency', '1',
     ];
-    const first = fakeProvider(() => ANSWER);
+    const first = fakeProvider(() => REPLY);
     await main(args, { provider: first, log: () => undefined, env: {} });
     const second = fakeProvider(() => 'must not be used');
     await main([...args, '--out', join(dir, 'second.json')], { provider: second, log: () => undefined, env: {} });
@@ -582,7 +611,7 @@ describe('main', () => {
     const dir = mkdtempSync(join(tmpdir(), 'sparql-arm-graphs-'));
     writeFileSync(join(dir, 'concert_singer.ttl'), TTL);
     const reading = graphsOf(dir, () => undefined);
-    expect(reading.descriptions.get('concert_singer')).toContain(':singer\\#name');
+    expect(schemaDdl(reading.schemas.get('concert_singer')!, 'sparql')).toContain('singer#name');
     expect(reading.ontologies.get('concert_singer')?.properties.map((item) => item.name)).toContain('name');
   });
 
@@ -590,26 +619,11 @@ describe('main', () => {
     const dir = mkdtempSync(join(tmpdir(), 'sparql-arm-desc-'));
     writeFileSync(join(dir, 'concert_singer.ttl'), `${TTL}<http://valuenet/ontop/broken`);
     const lines: string[] = [];
-    const descriptions = descriptionsOf(dir, (line) => lines.push(line));
-    expect(descriptions.get('concert_singer')).toContain(':singer\\#name');
+    const reading = graphsOf(dir, (line) => lines.push(line));
+    // The block is what the model is charged for, so the line measures it by rendering it: a render
+    // that grew without the log saying so is a prompt whose price moved silently.
     expect(lines[0]).toContain('1 lines unreadable');
-  });
-});
-
-describe('the description is part of the request', () => {
-  it('sends the graph description as the user turn, so a changed description is a cache miss', async () => {
-    const provider = fakeProvider(() => ANSWER);
-    await runArm({
-      pairs: [pair('concert_singer', 'Names?', 1)],
-      descriptions: new Map([['concert_singer', 'Classes: :singer (2)']]),
-      provider,
-      concurrency: 1,
-      maxTokens: 400,
-    });
-    const request = provider.calls[0]?.request;
-    expect(request?.temperature).toBe(0);
-    expect(request?.maxTokens).toBe(400);
-    expect(request?.messages[1]?.content).toContain('Classes: :singer (2)');
+    expect(lines[0]).toContain(`properties (1 with values), ${String(schemaDdl(reading.schemas.get('concert_singer')!, 'sparql').length)} chars`);
   });
 });
 
@@ -619,6 +633,7 @@ describe('describeArm', () => {
       model: 'deepseek-chat',
       asked: 10,
       refused: 1,
+      rewritten: 3,
       missingGraphs: ['nowhere'],
       calls: 8,
       promptTokens: 800,
@@ -630,8 +645,75 @@ describe('describeArm', () => {
       rows: [],
     });
     const text = lines.join('\n');
-    expect(text).toContain('10 questions asked, 1 answered with no query, 1 graphs not on disk');
+    expect(text).toContain('10 questions asked, 1 answered with no query, 3 rewritten by the product, 1 graphs not on disk');
     expect(text).toContain('cache: 2 answers read from the store, 8 asked for');
     expect(vi.isMockFunction(text)).toBe(false);
+  });
+});
+
+describe('the seams the hand-off added', () => {
+  it('carries a provider that declares its capabilities, and one that does not', async () => {
+    // A provider built by `createHttpProvider` always declares them; a hand-written one in a test or
+    // a deployment may not. Both must reach the generator unchanged, because the generator sends a
+    // request the endpoint can accept only if it knows what the endpoint accepts.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-provider-capabilities-'));
+    const store = openStore<{ text: string; model: string }>(dir, ARM_PROMPT_VERSION, replyOf);
+    const declared = { id: 'd', model: 'm', capabilities: { json: true, images: false }, complete: async () => ({ text: REPLY, model: 'm' }) };
+    expect(cachedProvider(declared as never, store).capabilities).toEqual({ json: true, images: false });
+    expect(cachedProvider(fakeProvider(() => REPLY), store).capabilities).toBeUndefined();
+  });
+
+  it('keys an absent temperature and an absent cap as stated absences, not as defaults', async () => {
+    // `undefined` in a request means "this repository's default"; the key records it as null so a
+    // stored answer to a request that named nothing is not served to one that named a value.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-provider-absent-'));
+    const store = openStore<{ text: string; model: string }>(dir, ARM_PROMPT_VERSION, replyOf);
+    const inner = fakeProvider(() => REPLY);
+    const provider = cachedProvider(inner, store);
+    await provider.complete({ messages: [{ role: 'user', content: 'q' }] });
+    await provider.complete({ messages: [{ role: 'user', content: 'q' }] });
+    expect(inner.calls).toHaveLength(1);
+  });
+
+  it('counts an answer the product rewrote, and does not count one it left alone', async () => {
+    // The count is the evidence that the pipeline ran: a plain projection is returned as written, and
+    // an aggregate with no grouping clause comes back with one.
+    const ungrouped = replyWith('SELECT ?c (COUNT(?s) AS ?n) WHERE { ?s <http://valuenet/ontop/singer#country> ?c }');
+    const plain = await runArm({ pairs: [pair('concert_singer', 'Names?', 1)], schemas: SCHEMAS, provider: fakeProvider(() => REPLY), concurrency: 1, maxTokens: 512 });
+    expect(plain.rewritten).toBe(0);
+    const grouped = await runArm({ pairs: [pair('concert_singer', 'Names?', 1)], schemas: SCHEMAS, provider: fakeProvider(() => ungrouped), concurrency: 1, maxTokens: 512 });
+    expect(grouped.rewritten).toBe(1);
+    expect(grouped.rows[0]?.predicted_sparql).toContain('GROUP BY ?c');
+  });
+
+  it('lets an endpoint failure fail the run rather than counting it as twenty refusals', async () => {
+    const provider: LlmProvider = {
+      id: 'down',
+      model: 'deepseek-chat',
+      complete: async () => {
+        throw new Error('the endpoint went away');
+      },
+    };
+    await expect(
+      runArm({ pairs: [pair('concert_singer', 'Names?', 1)], schemas: SCHEMAS, provider, concurrency: 1, maxTokens: 512 }),
+    ).rejects.toThrow('could not reach its provider');
+  });
+
+  it('says how many predicates carry values, and says zero rather than leaving the count out', () => {
+    // Two graphs in one directory: one property profiled in the first, and a graph with no property
+    // at all in the second. The line is a fact about the archive, so a zero has to be written.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-arm-novalues-'));
+    // One literal property (which is profiled) and one object property (which cannot be): a value list
+    // is a list of spellings, and an IRI is a thing rather than a spelling.
+    writeFileSync(
+      join(dir, 'concert_singer.ttl'),
+      `${TTL}<http://valuenet/ontop/concert/concert_id=1> a <http://valuenet/ontop/concert> .\n`
+      + '<http://valuenet/ontop/singer/singer_id=1> <http://valuenet/ontop/singer#ref-concert_id> <http://valuenet/ontop/concert/concert_id=1> .\n',
+    );
+    writeFileSync(join(dir, 'singer.ttl'), '<http://valuenet/ontop/singer/singer_id=1> a <http://valuenet/ontop/singer> .\n');
+    const lines: string[] = [];
+    graphsOf(dir, (line) => lines.push(line));
+    expect(lines.join('\n')).toContain('[concert_singer] 2 classes, 2 properties (1 with values)');
+    expect(lines.join('\n')).toContain('[singer] 1 classes, 0 properties (0 with values)');
   });
 });

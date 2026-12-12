@@ -552,6 +552,7 @@
     "classifyEnvelope",
     "createGraphAsk",
     "createGraphLlmGenerator",
+    "failedTurnMessages",
     "generateCypherPlan",
     "generateSparqlPlan",
     "graphGeneratorRules",

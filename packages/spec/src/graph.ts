@@ -282,6 +282,18 @@ export interface OntologyPredicate extends SchemaProperty {
   readonly from?: readonly string[];
   /** The classes it has been seen to reach, when it reaches a named individual rather than a literal. */
   readonly to?: readonly string[];
+  /**
+   * Lexical spellings the store holds for this predicate, when a caller profiled them.
+   *
+   * The same fact `ValueOwners` carries for a Cypher store, stated for a triple store: a filter's
+   * literal has to be a spelling the data uses, and no amount of grammar knowledge derives `"SUI"`
+   * from the word Switzerland. Measured on Spider4SPARQL: the description that listed values per
+   * property answered 46 more questions than one of the same classes and predicates without them.
+   *
+   * Absent means "not profiled", which is what every hand-written ontology means. A caller caps the
+   * list, because the schema is a prompt and a free-text column has more spellings than one holds.
+   */
+  readonly values?: readonly string[];
 }
 
 /** The vocabulary a SPARQL generator may use: classes, predicates and entities. */

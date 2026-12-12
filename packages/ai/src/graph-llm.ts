@@ -20,6 +20,7 @@ import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import { RESULT_KINDS, quoteCypherIdentifier } from '@agentix-e/nl2charts-spec';
 import type { GraphPlan, GraphSchema, OntologySchema, RelationshipEnd, ResultKind, SchemaListElement } from '@agentix-e/nl2charts-spec';
 import { emptyTurnMessages } from './empty.js';
+import type { LlmMessage } from './provider.js';
 import { pruneSchema } from './graph-prune.js';
 import { regroupByNode } from './graph-group.js';
 import { regroupByAggregate } from './sparql-group.js';
@@ -485,6 +486,28 @@ export function jsonObjectIn(reply: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
+/** How many of a predicate's spellings a prompt shows, and how long one may be. */
+const VALUES_SHOWN = 6;
+const VALUE_CHARS = 24;
+
+/**
+ * The literals a predicate holds, when a caller profiled them, as a clause on its line.
+ *
+ * Quoted with `JSON.stringify` rather than by hand, because a value may hold the quote and the
+ * backslash that a hand-written `"${value}"` would leave in the prompt as a literal the store does
+ * not have. Clipped and capped, because this is a prompt and a free-text property has more
+ * spellings than one holds; the count of what was left out is printed, so the block stays a true
+ * statement rather than a list that silently looks complete.
+ */
+function spellings(values: readonly string[] | undefined): string {
+  if (values === undefined || values.length === 0) return '';
+  const shown = values.slice(0, VALUES_SHOWN).map((value) =>
+    JSON.stringify(value.length <= VALUE_CHARS ? value : `${value.slice(0, VALUE_CHARS - 1)}…`),
+  );
+  const rest = values.length - shown.length;
+  return ` values ${shown.join('|')}${rest === 0 ? '' : ` (+${String(rest)} more)`}`;
+}
+
 /**
  * The schema as a statement about the store, in the spelling that measured best per fact.
  *
@@ -516,7 +539,7 @@ export function schemaDdl(
       const numeric = predicate.numeric ? ' (numeric)' : '';
       const from = predicate.from === undefined ? '' : ` from ${predicate.from.join('|')}`;
       const to = predicate.to === undefined ? '' : ` to ${predicate.to.join('|')}`;
-      return `# predicate <${predicate.name}>${numeric}${from}${to}`;
+      return `# predicate <${predicate.name}>${numeric}${from}${to}${spellings(predicate.values)}`;
     });
     // Classes before individuals, because a class is what a count without a named member needs:
     // "how many films" has no constant to match, and until round 292 the ontology had a `classes`
@@ -610,8 +633,8 @@ export function schemaDdl(
 }
 
 /**
- * A second turn on the same question: the reply the first turn produced, and the fact that the
- * statement it carried ran and returned nothing.
+ * A second turn on the same question: the reply the first turn produced, and one fact the first turn
+ * did not have — that the statement ran and returned nothing, or that it did not run at all.
  *
  * The generator does not decide what to say. It is handed a `mode` and builds the message with
  * `emptyRetryMessages`, the module the SQL pipeline uses, so the two dialects are diagnosed by one
@@ -619,9 +642,10 @@ export function schemaDdl(
  * reply reads the exchange as a conversation, which is what makes "write it again" a different
  * request from "write it".
  *
- * Why the turn is not a repair: the statement it replaces was accepted by every gate — it is
+ * Why the empty turn is not a repair: the statement it replaces was accepted by every gate — it is
  * one statement, read-only, and it named only real tables. It ran. What is wrong with it is
- * something only its result says, and the result is the one fact the first turn did not have.
+ * something only its result says, and the result is the one fact the first turn did not have. A
+ * statement that did not run is the other case, and `failure` is where its reason goes.
  */
 export interface DelegatedFollowUp {
   /** The reply the first turn produced, in full. Becomes the assistant turn. */
@@ -630,6 +654,46 @@ export interface DelegatedFollowUp {
   readonly statement: string;
   /** `diagnosed` names the causes; `blind` says only "write it again" and is the control. */
   readonly mode: 'diagnosed' | 'blind';
+  /**
+   * The engine's own sentence, when the statement did not run.
+   *
+   * Present means a different second turn: not "it ran and found nothing", which the caller could
+   * diagnose, but "it did not run, and here is the parser's reason". The two are different
+   * populations and a caller that folded one into the other would be pricing a parse error as an
+   * empty result. `mode` is unused when this is set, because a sentence that says what is wrong is
+   * the diagnosis — a blind variant of it would not be a control, it would be a different turn.
+   */
+  readonly failure?: string;
+}
+
+/**
+ * The turn that asks for a statement which runs, given the one that did not and the engine's reason.
+ *
+ * The reason is clipped at 300 characters because an engine message names the position and the token
+ * it wanted at the front and continues into a parser trace, and the whole of the value is in the
+ * front. The grammar sentence is SPARQL's, and it is a fact about the specification rather than a
+ * hint: an aggregate in `SELECT` requires every plain projected variable in `GROUP BY`, and a
+ * subquery belongs in the group pattern. Both were measured — 135 and 66 of 487 wrong answers — and
+ * both are the shape a model writing SPARQL from memory gets wrong.
+ */
+export function failedTurnMessages(
+  failure: string,
+  previous: string,
+  dialect: DelegatedDialect,
+): LlmMessage[] {
+  const grammar = dialect === 'sparql'
+    ? ' Obey the SPARQL grammar: an aggregate in SELECT needs every plain projected variable in GROUP BY,'
+      + ' and a subquery belongs in the WHERE clause rather than inside an expression.'
+    : ' Obey the dialect the schema declares.';
+  return [
+    { role: 'assistant', content: previous },
+    {
+      role: 'user',
+      content: `That query did not run: ${failure.slice(0, 300)}\n\n`
+        + `Write the query again so that it runs. Use only the classes and properties named in the schema.${grammar}`
+        + ' Answer with the same JSON object as before, and no explanation.',
+    },
+  ];
 }
 
 /** One retrieved question and the query a human (or the release) wrote for it. */
@@ -672,12 +736,21 @@ function instruction(
       ? '\nProject exactly the columns the question asks for, and nothing else: a column the question did not name is an extra column, and an answer with one is a different answer.'
       : '';
   const examples = options.examples === undefined ? '' : options.examples;
+  // The values sentence is conditional for the same reason the stored-direction one is: an ontology
+  // that was never profiled has no value line to point at, and a rule about a line that is not
+  // there is a sentence about nothing. It is not an arm — a model told the spellings the store
+  // holds is being told the data, and writing `"Switzerland"` for `"SUI"` is not a stylistic
+  // choice the model made.
+  const filtered =
+    dialect === 'sparql' && (schema as OntologySchema).predicates.some((predicate) => (predicate.values?.length ?? 0) > 0)
+      ? '\nA predicate line that lists values shows spellings the store actually holds: filter with one of them, copied exactly, rather than with a word from the question.'
+      : '';
   const json = 'Reply with JSON only: {"query": "<the query>", "kind": "<TABLE|SCALAR|SERIES|BOOLEAN|GRAPH|EMPTY>"}.';
   const rules =
     dialect === 'cypher'
       ? 'Use only names from the schema and quote every identifier with backticks. No writes. No comments.'
       : 'Use only predicates from the ontology, in angle brackets, and write a class with `a`. When the question names a thing, use the entity whose label matches it, as the IRI given. No updates.';
-  return `${header}${shape}${stored}${columns}${examples}\n${rules}\n${json}`;
+  return `${header}${shape}${stored}${columns}${examples}\n${rules}${filtered}\n${json}`;
 }
 
 /**
@@ -814,7 +887,9 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
               ? [{ role: 'user', content: prompt }]
               : [
                   { role: 'user', content: prompt },
-                  ...emptyTurnMessages(followUp.mode, followUp.statement, followUp.previous),
+                  ...(followUp.failure === undefined
+                    ? emptyTurnMessages(followUp.mode, followUp.statement, followUp.previous)
+                    : failedTurnMessages(followUp.failure, followUp.previous, dialect)),
                 ],
           temperature: options.temperature ?? 0,
           maxTokens: options.maxTokens ?? 512,

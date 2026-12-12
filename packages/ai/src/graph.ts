@@ -8,7 +8,7 @@
  */
 export { generateCypherPlan, generateSparqlPlan, graphGeneratorRules } from './graph-generate.js';
 export type { GraphGenerationDialect } from './graph-generate.js';
-export { createGraphLlmGenerator, isReadOnlyCypher, isReadOnlySparql, planFromReply, schemaDdl } from './graph-llm.js';
+export { createGraphLlmGenerator, failedTurnMessages, isReadOnlyCypher, isReadOnlySparql, planFromReply, schemaDdl } from './graph-llm.js';
 export { nameParts, pruneSchema, questionTokens } from './graph-prune.js';
 export { repairCypherArrows } from './graph-repair.js';
 export { regroupByAggregate } from './sparql-group.js';

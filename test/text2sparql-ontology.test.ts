@@ -13,6 +13,7 @@ import {
   DEFAULT_LIMITS,
   closingQuote,
   describeOntology,
+  schemaOf,
   parseTerm,
   queryName,
   readOntology,
@@ -310,5 +311,45 @@ not a statement at all .
     const ontology = readOntology('');
     expect(ontology.classes).toEqual([]);
     expect(describeOntology(ontology)).toContain('(none stated)');
+  });
+});
+
+describe('schemaOf — the translation into the product\'s type', () => {
+  it('states a join as two classes, a literal property as its values, and sorts the result', () => {
+    // The three translations, each on the case that decides it: an object property with a known target
+    // (the direction), one without (unknown is not a guess), a data property with values (what a filter
+    // reads), and one with none (nothing to say). Written in reverse order so the sort has to move
+    // something: a prompt is hashed, and two reads of one file must send the same bytes.
+    const schema = schemaOf(
+      {
+        classes: [{ name: 'singer', instances: 2 }],
+        properties: [
+          { owner: 'singer', name: 'zname', kind: 'data', values: ['Alice'], distinct: 1 },
+          { owner: 'singer', name: 'ref-concert', kind: 'object', target: 'concert', values: [], distinct: 1 },
+          { owner: 'singer', name: 'no-values', kind: 'data', values: [], distinct: 0 },
+          { owner: 'singer', name: 'ref-dangling', kind: 'object', values: [], distinct: 1 },
+          // A second `zname`, so the comparator's equal branch is reachable: a sort is stable, and a
+          // comparator that never says "equal" would reorder two properties that share a name.
+          { owner: 'singer', name: 'zname', kind: 'data', values: ['Bob'], distinct: 1 },
+        ],
+      },
+      'concert_singer',
+    );
+    expect(schema.classes).toEqual([`${BASE}singer`]);
+    expect(schema.predicates.map((predicate) => predicate.name)).toEqual([
+      `${BASE}singer#no-values`,
+      `${BASE}singer#ref-concert`,
+      `${BASE}singer#ref-dangling`,
+      `${BASE}singer#zname`,
+      `${BASE}singer#zname`,
+    ]);
+    const byName = new Map(schema.predicates.map((predicate) => [predicate.name.split('#')[1]!, predicate]));
+    expect(byName.get('ref-concert')?.to).toEqual([`${BASE}concert`]);
+    expect(byName.get('ref-dangling')?.to).toBeUndefined();
+    // Position, not name: the fixture carries two `zname` properties on purpose, and a map keyed by
+    // name would answer with the last one.
+    expect(schema.predicates[3]?.values).toEqual(['Alice']);
+    expect(byName.get('no-values')?.values).toBeUndefined();
+    expect(schema.predicates[3]?.numeric).toBe(false);
   });
 });

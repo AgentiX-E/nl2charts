@@ -4,6 +4,7 @@ import type { GraphSchema, OntologySchema, ValueOwners } from '@agentix-e/nl2cha
 import { createReplayProvider } from '../src/replay.js';
 import {
   createGraphLlmGenerator,
+  failedTurnMessages,
   isReadOnlyCypher,
   isReadOnlySparql,
   jsonObjectIn,
@@ -1093,5 +1094,105 @@ describe('createGraphLlmGenerator — the grouping clause a SPARQL reply is miss
     expect(delegated.plan.query).toBe(
       'SELECT ?c (COUNT(?s) AS ?n) WHERE { ?s <http://ex/country> ?c } GROUP BY ?c ORDER BY DESC(?n) LIMIT 3',
     );
+  });
+});
+
+describe('the spellings a predicate holds — the fact a filter needs', () => {
+  const VALUED: OntologySchema = {
+    name: 'valunet',
+    classes: ['http://valuenet/ontop/singer'],
+    predicates: [
+      {
+        name: 'http://valuenet/ontop/singer#country',
+        numeric: false,
+        from: ['http://valuenet/ontop/singer'],
+        values: ['SUI', 'CHE', 'FRA'],
+      },
+      { name: 'http://valuenet/ontop/singer#age', numeric: true },
+    ],
+  };
+
+  it('writes the values on the predicate line, and nothing on a line that has none', () => {
+    const ddl = schemaDdl(VALUED, 'sparql');
+    expect(ddl).toContain('# predicate <http://valuenet/ontop/singer#country> from http://valuenet/ontop/singer values "SUI"|"CHE"|"FRA"');
+    expect(ddl).toContain('# predicate <http://valuenet/ontop/singer#age> (numeric)\n');
+  });
+
+  it('caps the list and says how many it left out, so the block is still a true statement', () => {
+    // Six are shown and the rest are counted: a prompt that printed the first six and said nothing
+    // would be a list that reads as complete when it is not.
+    const many = { ...VALUED, predicates: [{ name: 'http://ex/p', numeric: false, values: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] }] };
+    const ddl = schemaDdl(many, 'sparql');
+    expect(ddl).toContain('values "a"|"b"|"c"|"d"|"e"|"f" (+2 more)');
+    expect(ddl).not.toContain('"g"');
+  });
+
+  it('quotes through JSON, so a value holding a quote does not break the line it is on', () => {
+    const quoted = { ...VALUED, predicates: [{ name: 'http://ex/p', numeric: false, values: ['say "hi"', 'back\\slash'] }] };
+    expect(schemaDdl(quoted, 'sparql')).toContain('values "say \\"hi\\""|"back\\\\slash"');
+  });
+
+  it('clips a long value, because one paragraph of free text is not a spelling', () => {
+    const long = { ...VALUED, predicates: [{ name: 'http://ex/p', numeric: false, values: ['x'.repeat(60)] }] };
+    const line = schemaDdl(long, 'sparql').split('\n').find((entry) => entry.startsWith('# predicate <http://ex/p>'))!;
+    expect(line).toContain('…');
+    expect(line.length).toBeLessThan(80);
+  });
+
+  it('leaves the prompt byte-identical when nothing was profiled', () => {
+    // The condition is what makes this a capability rather than a tax on every SPARQL deployment: an
+    // ontology without values sends exactly the prompt it sent before the field existed.
+    const before = schemaDdl(ONTO, 'sparql');
+    expect(before).not.toContain('values');
+    expect(schemaDdl({ ...ONTO, predicates: ONTO.predicates.map((p) => ({ ...p, values: [] })) }, 'sparql')).toBe(before);
+  });
+
+  it('tells the model what the list means, and only when there is a list', async () => {
+    const valued = await createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'how many singers from Switzerland', response: '{"query":"SELECT (COUNT(*) AS ?n) WHERE { ?s <http://valuenet/ontop/singer#country> \\"SUI\\" }","kind":"SCALAR"}' }]),
+    }).plan('sparql', 'how many singers from Switzerland', VALUED);
+    expect(valued.prompt).toContain('filter with one of them, copied exactly');
+    // And not for an ontology that was never profiled: a rule about a line that is not there is a
+    // sentence about nothing.
+    const plain = await createGraphLlmGenerator({
+      provider: createReplayProvider([{ match: 'how many countries', response: '{"query":"SELECT (COUNT(*) AS ?n) WHERE { ?s <http://ex/population> ?n }","kind":"SCALAR"}' }]),
+    }).plan('sparql', 'how many countries', ONTO);
+    expect(plain.prompt).not.toContain('filter with one of them');
+  });
+});
+
+describe('failedTurnMessages — the turn a statement that did not run earns', () => {
+  it('puts the statement in the assistant turn and the engine sentence after it', () => {
+    const messages = failedTurnMessages('error at 5:2: expected GROUP BY', 'SELECT ?c (COUNT(?s) AS ?n) WHERE { }', 'sparql');
+    expect(messages[0]).toEqual({ role: 'assistant', content: 'SELECT ?c (COUNT(?s) AS ?n) WHERE { }' });
+    expect(messages[1]?.content).toContain('That query did not run: error at 5:2: expected GROUP BY');
+    expect(messages[1]?.content).toContain('every plain projected variable in GROUP BY');
+  });
+
+  it('cuts the sentence at 300 characters, because the position is the value', () => {
+    const messages = failedTurnMessages(`${'y'.repeat(400)}TAIL`, 'q', 'sparql');
+    expect(messages[1]?.content).not.toContain('TAIL');
+  });
+
+  it('is what the generator sends when a follow-up carries a failure', async () => {
+    // The contract, exercised through the generator rather than the function: a caller with an engine
+    // sentence gets the failure turn, a caller with an empty result gets the empty one.
+    let sent: readonly { readonly role: string; readonly content: string }[] = [];
+    const provider = {
+      id: 'spy',
+      model: 'm',
+      complete: async (request: { messages: readonly { readonly role: string; readonly content: string }[] }) => {
+        sent = request.messages;
+        return { text: '{"query":"SELECT * WHERE { ?s ?p ?o }","kind":"TABLE"}', model: 'm' };
+      },
+    };
+    await createGraphLlmGenerator({ provider }).plan('sparql', 'everything', ONTO, {
+      previous: 'SELECT ?x WHERE { }',
+      statement: 'SELECT ?x WHERE { }',
+      mode: 'diagnosed',
+      failure: 'expected a group pattern',
+    });
+    expect(sent).toHaveLength(3);
+    expect(sent[2]?.content).toContain('That query did not run: expected a group pattern');
   });
 });
