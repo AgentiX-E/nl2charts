@@ -289,6 +289,22 @@ Cypher, both loaded with `import()` so neither reaches a browser bundle or a SQL
 > still loads the archived engine by name if the host installs it itself. A store that is not
 > embedded at all is a *port* instead: see §9.17.
 
+> **Truncated documents, round 346.** A Turtle file that stops inside its last statement is loaded up
+> to the last statement that ended, instead of being refused whole. `createSparqlEngine` takes
+> `onTruncated: (cut: TailCut) => void`, and the argument carries how many characters were dropped —
+> log it, because "this graph is complete" and "this graph is complete up to character N" are
+> different claims about every answer that comes out of it.
+>
+> The load is retried against up to eight candidate cut points, longest first, because whether a `.`
+> ends a statement cannot be decided from the text: this archive's cut falls on one inside an IRI.
+> Only the parser can say which prefix is a document, so the loader asks it.
+>
+> Two cases are not repaired. A document that fails for any reason other than the end of the input is
+> a defect in the middle, and cutting it would silently drop everything after the defect. A document
+> with no ended statement has no prefix to keep, and loading it as an empty graph would answer every
+> question on it with nothing — which reads as an answer. Both keep the parser's own sentence, which
+> names the file you handed over.
+
 ### 9.1 What the engines execute, measured
 
 The supported subset is a table with a verdict per row, not a sentence. 100 statements run against

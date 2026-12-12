@@ -51,6 +51,15 @@ const LEDGER = JSON.parse(
     afterOnly: number;
     bothWrong: number;
     mcnemarExactP: number;
+    /**
+     * Each side's own correct count, stated by the pair rather than recomputed from the current row.
+     *
+     * Round 346 made the whole board scorable, which moved the row from 630 to 677 without moving a
+     * single verdict in the pair. A test that recomputed the right side from the row would have been
+     * asserting that the repair changed answers it never touched.
+     */
+    rightCorrect: number;
+    rightCorrectOverEmpty: number;
     firstPass: { correct: number; correctOverEmpty: number };
   };
   previous: {
@@ -156,11 +165,14 @@ describe('the shipped reading and the shipped pipeline', () => {
     // The difference from the repair's pair, and the reason this test exists: a turn may replace a
     // correct answer, so `beforeOnly` is a count of damage rather than a zero held by construction.
     expect(paired.beforeOnly).toBeGreaterThan(0);
-    expect(paired.leftCorrect + paired.afterOnly - paired.beforeOnly).toBe(LEDGER.correct);
+    // The pair's own right-hand total, not the current row: `correctOverEmpty` and `correct` both
+    // move when a round makes the board scorable, and the pair is a record of two dispatches that
+    // both read 966 questions. Round 346 is that round; nothing about the pair changed.
+    expect(paired.leftCorrect + paired.afterOnly - paired.beforeOnly).toBe(paired.rightCorrect);
     // And the damage is not diffuse: the ten answers lost are exactly the ten points of
     // `correctOverEmpty`, the questions whose gold returns no rows and whose empty answer therefore
     // counted as right until a turn replaced it with a statement that runs and returns a row.
-    expect(paired.firstPass.correctOverEmpty - LEDGER.correctOverEmpty).toBe(paired.beforeOnly);
+    expect(paired.firstPass.correctOverEmpty - paired.rightCorrectOverEmpty).toBe(paired.beforeOnly);
     // Which is also why the turn is recorded as unproven rather than as a gain of twelve.
     expect(paired.mcnemarExactP).toBeGreaterThan(0.01);
   });

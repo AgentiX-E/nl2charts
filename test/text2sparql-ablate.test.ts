@@ -242,34 +242,40 @@ describe('the committed bucket table', () => {
     }
     // The mechanisms the tool names, counted on the reading this repository ships: a change to the tool
     // cannot quietly re-bucket the archive without this test moving first, and neither can a new
-    // reading be substituted for the old one unnoticed. Twelve rows since round 342: the 70 answers in
-    // `columns-differ` were two mechanisms — 41 are the gold's table with a column missing on one side,
-    // and only 29 are about other rows — so the projection cases took two rows named by which side is
-    // wider. Round 341 had already taken `columns-reordered` out of `values-differ` (105 -> 64).
+    // reading be substituted for the old one unnoticed. Eleven rows since round 346: `graph-unreadable`
+    // is gone because `wta_1`'s graph loads now — it was cut inside its last IRI and the loader keeps
+    // every statement that ended — and the 62 questions that had never been scored moved into the
+    // buckets they belong to. Twelve rows before that: the 70 answers in `columns-differ` were two
+    // mechanisms — 41 are the gold's table with a column missing on one side, and only 29 are about
+    // other rows — so the projection cases took two rows named by which side is wider.
     const counts = Object.fromEntries(dissection.buckets.map((tally) => [tally.bucket, tally.count]));
     expect(counts).toMatchObject({
-      equal: 630,
-      'answer-would-not-run:other': 8,
-      'answer-returned-nothing': 61,
+      equal: 677,
+      'answer-would-not-run:other': 11,
+      'answer-returned-nothing': 63,
       'columns-differ': 29,
-      'columns-projection:model-more': 29,
-      'columns-projection:gold-more': 12,
+      'columns-projection:model-more': 32,
+      'columns-projection:gold-more': 19,
       'columns-reordered': 41,
       'row-count-differs': 84,
       'duplicates-differ': 8,
       'values-differ': 64,
       'gold-would-not-run': 6,
-      'graph-unreadable': 62,
     });
+    // A graph that cannot be read is not a bucket any more: every question on this board is now
+    // scored, which is the whole of what round 346 changed. The assertion is the absence of the row,
+    // not the number it held, because 62 was the size of a hole rather than a mechanism.
+    expect(counts['graph-unreadable']).toBeUndefined();
     // Every re-cut must add up to the row it came from: 41 + 64 is the 105 that `values-differ` held
-    // before the column-order diagnosis, and 29 + 29 + 12 is the 70 that `columns-differ` held before
-    // the projection one. Nothing was re-scored — `equal` is still 630.
+    // before the column-order diagnosis, and 29 + 32 + 19 is the 80 that `columns-differ` held before
+    // the projection one. The second total grew from 70 to 80 because eight of the recovered
+    // questions are projection cases on `wta_1`.
     expect((counts['columns-reordered'] ?? 0) + (counts['values-differ'] ?? 0)).toBe(105);
     expect(
       (counts['columns-differ'] ?? 0)
       + (counts['columns-projection:model-more'] ?? 0)
       + (counts['columns-projection:gold-more'] ?? 0),
-    ).toBe(70);
+    ).toBe(80);
   });
 });
 

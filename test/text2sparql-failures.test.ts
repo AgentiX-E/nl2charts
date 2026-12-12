@@ -238,6 +238,32 @@ describe('diagnoseAnswers', () => {
     return { dir, kgDir, corpus, answers };
   }
 
+  it('counts a blank gold that scored correct beside the blank gold itself', async () => {
+    // A gold that matches nothing and an answer that matches nothing are equal under the board's
+    // rule, and the count has to say so, because the rule alone would let a graph the archive
+    // materialised without a single `rdf:type` triple look like thirty-two answers the model got
+    // right. The rule stays — the two results *are* equal — but the total no longer reads as ability.
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-blank-'));
+    const kgDir = join(dir, 'kg');
+    mkdirSync(kgDir, { recursive: true });
+    writeFileSync(join(kgDir, 'concert_singer.ttl'), TTL);
+    const nothing = 'select ?t1_name where { ?t1 a :singer . ?t1 :singer\\#name ?t1_name . FILTER(?t1_name = "Nobody") }';
+    const corpus = join(dir, 'dev.json');
+    writeFileSync(corpus, JSON.stringify([
+      { kg_name: 'concert_singer', question: 'Nobody by that name', query: nothing },
+    ]));
+    const answers = join(dir, 'answers.json');
+    writeFileSync(answers, JSON.stringify([
+      { db_id: 'concert_singer', natural_language_question: 'Nobody by that name', predicted_sparql: nothing },
+    ]));
+    const lines: string[] = [];
+    const report = await diagnoseAnswers({ kgDir, corpus, answers, samples: 0, log: (line) => lines.push(line) });
+    expect(report.blankGolds).toBe(1);
+    expect(report.blankGoldCorrect).toBe(1);
+    expect(report.buckets.find((tally) => tally.bucket === 'equal')?.count).toBe(1);
+    expect(lines[0]).toContain('1 with a blank gold (1 of them scored correct)');
+  });
+
   it('sorts three answers into three mechanisms and keeps an example for each', async () => {
     const { kgDir, corpus, answers } = archive();
     const report = await diagnoseAnswers({ kgDir, corpus, answers, samples: 2, log: () => {} });
@@ -441,7 +467,8 @@ describe('describeDissection', () => {
       answersDigest: { algorithm: 'sha256', hex: '0'.repeat(64), bytes: 2 },
       asked: 3,
       scored: 3,
-      blankGolds: 0,
+      blankGolds: 2,
+      blankGoldCorrect: 1,
       projection: {
         modelMore: { answers: 0, extraColumns: 0, derived: 0, key: 0, bare: 0 },
         goldMore: { answers: 0, extraColumns: 0, derived: 0, key: 0, bare: 0 },
@@ -466,7 +493,9 @@ describe('describeDissection', () => {
       ],
       assignments: [[0, 'equal'], [7, 'values-differ']],
     });
-    expect(lines[0]).toBe('dissection: 3 asked, 3 replayed, 0 with a blank gold');
+    // The parenthesised count is what makes the total usable: a blank gold scores an answer that
+    // also returns nothing, and a reader subtracting nothing would read that as ability.
+    expect(lines[0]).toBe('dissection: 3 asked, 3 replayed, 2 with a blank gold (1 of them scored correct)');
     expect(lines[1]).toContain('equal');
     expect(lines[2]).toContain('e.g. 7 (concert_singer)');
     // The two lines a count cannot carry: what the extra columns are for, and how often the same

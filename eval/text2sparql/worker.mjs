@@ -37,12 +37,22 @@ const sentenceOf = (error) => {
 };
 
 async function open(message) {
-  let text = '';
-  try {
-    text = readFileSync(message.path, 'utf8');
-  } catch (error) {
-    post({ t: 'failed', id: message.id, why: sentenceOf(error), chars: 0 });
-    return;
+  /**
+   * The document to load: the host's repaired text when it sent one, else the file.
+   *
+   * The host sends text only after this worker has already refused the file for ending in the middle
+   * of a statement. The cut is the host's business because it is policy — which parser sentences
+   * mean "the document ran out", where a document may be cut, and what is logged about it — and this
+   * worker is deliberately policy-free so that the two cannot disagree about whether a graph loaded.
+   */
+  let text = message.text;
+  if (text === undefined) {
+    try {
+      text = readFileSync(message.path, 'utf8');
+    } catch (error) {
+      post({ t: 'failed', id: message.id, why: sentenceOf(error), chars: 0 });
+      return;
+    }
   }
   try {
     const oxigraph = await import(message.oxigraph);

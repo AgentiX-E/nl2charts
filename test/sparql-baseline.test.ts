@@ -33,6 +33,20 @@ interface Paired {
   readonly note?: string;
 }
 
+/**
+ * The pair on the row this file leads with.
+ *
+ * A nested pair — `previous.paired`, `armOnly.paired` — only ever needs the counts its two readings
+ * contributed, because the thing a reader compares it to is another pair. The top-level pair also
+ * names each side's own total, which is what lets a later round move the row without moving the
+ * pair: round 346 re-read the board for a reason that had nothing to do with these two dispatches.
+ */
+interface LedgerPaired extends Paired {
+  readonly rightCorrect: number;
+  readonly rightCorrectOverEmpty: number;
+  readonly rightNote?: string;
+}
+
 interface Repair {
   readonly executed: number;
   readonly didNotRun: number;
@@ -175,7 +189,7 @@ interface Baseline {
   readonly calls: number;
   readonly cost: { readonly calls: number; readonly measuredYuan: number; readonly basis: string };
   readonly run: number;
-  readonly paired: Paired;
+  readonly paired: LedgerPaired;
   readonly previous: Previous;
   readonly armOnly: {
     readonly correct: number;
@@ -254,7 +268,11 @@ describe('the SPARQL arm baseline', () => {
   it('adds the pair against the previous reading up, on the questions both judged', () => {
     const file = read();
     const paired = file.paired;
-    expect(paired.scored).toBe(file.read);
+    // Not `toBe(file.read)`: the pair was formed by two dispatches that each read 966 questions, and
+    // the questions they could not read are not in it. Round 346 made the whole board readable, which
+    // does not retroactively judge the questions a past dispatch never ran — a pair whose denominator
+    // grew without a second verdict would be counting agreements nobody observed.
+    expect(paired.scored).toBeLessThanOrEqual(file.read);
     expect(paired.bothRight + (paired.beforeOnly ?? 0) + (paired.afterOnly ?? 0) + paired.bothWrong)
       .toBe(paired.scored);
     expect(paired.discordant).toBe((paired.beforeOnly ?? 0) + (paired.afterOnly ?? 0));
@@ -266,8 +284,13 @@ describe('the SPARQL arm baseline', () => {
     // so the pair prices the turns and nothing else — not two dispatches of one arm.
     expect(paired.leftCorrect).toBe(618);
     expect(paired.bothRight + (paired.beforeOnly ?? 0)).toBe(paired.leftCorrect);
-    expect(paired.bothRight + (paired.afterOnly ?? 0)).toBe(file.correct);
-    expect(file.correct - (paired.leftCorrect ?? 0)).toBe((paired.afterOnly ?? 0) - (paired.beforeOnly ?? 0));
+    // The right side is the row this file led with when the pair was formed, which is `previous` once
+    // a later round re-reads the board for a reason that has nothing to do with the pair. Round 346 is
+    // exactly that: the answers did not move, the denominator did, so the pair's own total stays 630
+    // and the current row moves to 677 without either number being wrong.
+    expect(paired.bothRight + (paired.afterOnly ?? 0)).toBe(paired.rightCorrect);
+    expect(paired.rightCorrect - (paired.leftCorrect ?? 0))
+      .toBe((paired.afterOnly ?? 0) - (paired.beforeOnly ?? 0));
     expect(paired.mcnemarExactP).toBeCloseTo(exact(paired.discordant, paired.beforeOnly ?? 0), 20);
     // 22 against 10 is the turn's whole claim, and it does not clear 0.05. The file records that
     // rather than rounding it up: p = 0.050 is not a demonstration.
@@ -286,7 +309,11 @@ describe('the SPARQL arm baseline', () => {
     expect(sum((row) => row.broken)).toBe(file.previous.paired.beforeOnly ?? 0);
     expect(sum((row) => row.fixed) + sum((row) => row.broken) + sum((row) => row.stillWrong) + sum((row) => row.unsettled))
       .toBe(file.asked);
-    expect(sum((row) => row.unsettled)).toBe(file.unread);
+    // The archive's own holes, as the dispatch that produced this table read them: 62 questions on a
+    // graph whose file ends inside its last IRI and 6 whose gold will not run in any budget. Round 346
+    // closed the first hole for the *current* reading; the table stays what it was, because it is the
+    // record of a change and not a claim about today's board.
+    expect(sum((row) => row.unsettled)).toBe(file.previous.unread);
     expect(rows.filter((row) => row.unsettled > 0).map((row) => row.bucket).sort())
       .toEqual(['gold-would-not-run', 'graph-unreadable']);
     // `equal` is the only row that can lose a question, and its `stillWrong` is what both dispatches

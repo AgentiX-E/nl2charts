@@ -613,10 +613,13 @@
     "envelopeOf",
     "graphStatementHead",
     "inspectGraphStatement",
+    "isTruncation",
     "loadCypherDriver",
+    "loadRepairingTruncation",
     "normalizeValue",
     "ontologySchemaOf",
     "sparqlProjection",
+    "truncatedTails",
     "type CypherConnection",
     "type CypherDatabase",
     "type CypherDriver",
@@ -629,6 +632,7 @@
     "type GraphValue",
     "type GraphVerdict",
     "type SparqlEngineOptions",
+    "type TailCut",
     "valueOwnersOf"
   ],
   "node/graph-remote": [

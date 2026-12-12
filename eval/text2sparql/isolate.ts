@@ -36,11 +36,12 @@
  * in `wrong`; a query this harness refused to finish is this harness's budget and belongs in
  * `unread`. The two are told apart by `StatementStopped` travelling out of `run`.
  */
+import { readFileSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { graphStatementHead, sparqlProjection } from '@agentix-e/nl2charts-node/graph';
+import { graphStatementHead, isTruncation, sparqlProjection, truncatedTails } from '@agentix-e/nl2charts-node/graph';
 import type { GraphEngine, GraphRunResult } from '@agentix-e/nl2charts-node/graph';
 import type { KgFile } from './kg.js';
 
@@ -86,6 +87,16 @@ export function isStatementStopped(error: unknown): error is StatementStopped {
 export interface IsolatedOptions {
   /** Milliseconds one statement may run for. A budget of zero stops every statement. */
   readonly statementMs?: number;
+  /**
+   * Where a repaired load says so.
+   *
+   * A graph cut at its last ended statement is a graph with fewer triples than its author wrote, and
+   * the reading it produces has to carry that fact or the board silently mixes "answered" with
+   * "answered on what was left of the file". The line names the file, how many characters were
+   * dropped, and that it was the parser's end-of-file that decided — the three things a reader needs
+   * to judge how much of the graph the score was computed against.
+   */
+  readonly log?: (line: string) => void;
 }
 
 /** One message the worker answers, always carrying the id the host gave it. */
@@ -101,10 +112,33 @@ type Reply =
 type OpenReply = Extract<Reply, { t: 'opened' | 'failed' }>;
 type RunReply = Extract<Reply, { t: 'rows' | 'ask' | 'triples' | 'error' }>;
 
-interface Waiting {
+export interface Waiting {
   readonly resolve: (reply: Reply) => void;
   readonly reject: (error: Error) => void;
   readonly timer?: NodeJS.Timeout;
+}
+
+/**
+ * Resolve the question a reply names, if that question is still being asked. Returns whether it was.
+ *
+ * Almost every reply names a question that is waiting for it. The exception is the reason this is a
+ * function rather than three lines inside the worker's `message` handler: a statement that overran
+ * its budget is stopped, and the worker may have posted its rows before the stop landed, so the rows
+ * arrive at a host with nothing waiting for them. Resolving a waiter that is not there would throw
+ * inside an event callback, which in Node takes the process down — a late answer to a question
+ * nobody asks any more is the one thing a harness must survive silently.
+ *
+ * Exported so the guard can be tested as itself. A branch reachable only through a race between a
+ * timer and a worker's message is a branch no test can ask for, and an unmeasured guard is a claim
+ * of coverage rather than coverage.
+ */
+export function settleWaiting(waiting: Map<number, Waiting>, reply: Reply): boolean {
+  const entry = waiting.get(reply.id);
+  if (entry === undefined) return false;
+  waiting.delete(reply.id);
+  if (entry.timer !== undefined) clearTimeout(entry.timer);
+  entry.resolve(reply);
+  return true;
 }
 
 /**
@@ -129,8 +163,12 @@ function deferred(): { promise: Promise<Reply>; resolve: (reply: Reply) => void;
  * A worker that overruns is terminated rather than left running: a synchronous WASM loop keeps a
  * core busy forever otherwise, and a run that stops twenty statements would end with twenty cores
  * pegged and a process that will not exit.
+ *
+ * Exported so the one contract a stopped session has — a question asked of it fails at once instead
+ * of waiting for a worker that is gone — is tested as that contract. The engine above it happens to
+ * replace a stopped session before asking, which is exactly why nothing else exercises the guard.
  */
-class Session {
+export class Session {
   readonly #worker: Worker;
   readonly #waiting = new Map<number, Waiting>();
   #dead = false;
@@ -151,11 +189,7 @@ class Session {
   }
 
   #settle(reply: Reply): void {
-    const waiting = this.#waiting.get(reply.id);
-    if (waiting === undefined) return;
-    this.#waiting.delete(reply.id);
-    if (waiting.timer !== undefined) clearTimeout(waiting.timer);
-    waiting.resolve(reply);
+    settleWaiting(this.#waiting, reply);
   }
 
   #fail(why: string): void {
@@ -270,7 +304,7 @@ export async function openIsolatedKg(file: KgFile, options: IsolatedOptions = {}
    * about this run, and a message that said the first for both would send somebody to re-download
    * a file that was fine.
    */
-  const openInto = async (target: Session, verb: 'load' | 'reopen'): Promise<void> => {
+  const openInto = async (target: Session, verb: 'load' | 'reopen'): Promise<Session> => {
     const reply = await target.ask<OpenReply>({
       t: 'open',
       path: file.path,
@@ -278,15 +312,52 @@ export async function openIsolatedKg(file: KgFile, options: IsolatedOptions = {}
       mediaType,
       oxigraph: oxigraphUrl(),
     });
-    if (reply.t === 'failed') {
-      target.stop();
-      throw new Error(`${file.path} (${file.format}, ${String(reply.chars)} chars) did not ${verb}: ${reply.why}`);
+    if (reply.t === 'opened') return target;
+    const refusal = `${file.path} (${file.format}, ${String(reply.chars)} chars) did not ${verb}: ${reply.why}`;
+    target.stop();
+    if (!isTruncation(reply.why)) throw new Error(refusal);
+    /**
+     * The document ended inside its last statement, so the statement is not a statement.
+     *
+     * The archive this board is read on holds one such graph — `wta_1`, cut mid-IRI at 2,228,224
+     * characters — and refusing it whole cost 62 of 1,034 questions without saying so: an unscored
+     * question is not a wrong one and does not appear in any tally. The repair keeps every statement
+     * that ended and drops only the one that did not, which is the whole of what the file still is.
+     */
+    // The text layer cannot say which prefix is a document — a `.` ends a statement and also occurs
+    // inside an IRI, and this archive's cut is in the second sense — so the parser is asked about
+    // each candidate in turn, longest first. The first prefix that loads is the document the file
+    // still is.
+    const tails = truncatedTails(readFileSync(file.path, 'utf8'));
+    for (const tail of tails) {
+      const retry = new Session();
+      const again = await retry.ask<OpenReply>({
+        t: 'open',
+        path: file.path,
+        text: tail.text,
+        format: file.format,
+        mediaType,
+        oxigraph: oxigraphUrl(),
+      });
+      if (again.t === 'failed') {
+        retry.stop();
+        continue;
+      }
+      options.log?.(
+        `repaired: ${file.path} ended inside a statement; kept every statement before it and dropped `
+        + `${String(tail.dropped)} characters`,
+      );
+      return retry;
     }
+    // The first refusal is the one reported: it is about the file the caller has, and the others are
+    // about documents that existed only inside this function.
+    throw new Error(refusal);
   };
-  let session = new Session();
   /** Closing is final. A worker stopped by a budget is reopened; an engine the caller closed is not. */
   let closed = false;
-  await openInto(session, 'load');
+  // `openInto` may hand back a different worker: a cut document is retried on a fresh session,
+  // because the one that refused it has been stopped and a stopped worker cannot be reused.
+  let session = await openInto(new Session(), 'load');
 
   /**
    * The next statement needs a store, and a worker that was stopped is replaced here.
@@ -295,8 +366,7 @@ export async function openIsolatedKg(file: KgFile, options: IsolatedOptions = {}
    * seconds, so the replacement is made when it is needed rather than eagerly at every stop.
    */
   const live = async (): Promise<Session> => {
-    session = new Session();
-    await openInto(session, 'reopen');
+    session = await openInto(new Session(), 'reopen');
     return session;
   };
 

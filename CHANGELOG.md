@@ -6,6 +6,37 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 346) — a truncated graph loads up to its last ended statement
+
+`createSparqlEngine` accepts `onTruncated`, and `@agentix-e/nl2charts-node/graph` exports
+`isTruncation`, `truncatedTails` and `loadRepairingTruncation`. A Turtle document that stops inside a
+statement is loaded up to the last statement that ended instead of being refused whole, and the
+callback carries how many characters were dropped.
+
+The reading that motivated it: `wta_1`'s graph in the Spider4SPARQL archive is 2,228,224 characters
+and ends inside its last IRI (in the archive itself — the file's timestamp is the release's). The
+parser was right to refuse it and the harness was wrong to call that "this graph cannot be read":
+**62 of 1,034 questions live on that graph and had never been scored**. With the repair the board
+reads **65.47% (677/1,034)** instead of 60.93% (630/1,034, 972 readable), of which **+1.45 is answers
+and +3.09 is measurement** — 15 questions the model answered, 32 it answered with nothing because the
+graph holds no `rdf:type` triple at all, and 15 it got wrong.
+
+**Why a list of cut points.** Cutting at "the last line ending in `.`" does not work on this file: the
+line does end in `.`, inside `www.`. Cutting at "the last `.` preceded by whitespace" would work here
+and fail on `"abc".` or `<http://ex/>.`, which are legal Turtle. Only the parser can say which prefix
+is a document, so the text layer offers up to eight candidates, longest first, and the loader asks the
+parser about each.
+
+Two behaviours are refusals rather than repairs: a document that fails for any reason other than the
+end of the input is not cut (a defect in the middle would be silently dropped), and if no prefix loads
+the caller gets the sentence about the file it handed over, never one about a document that existed
+only inside the loader.
+
+The failure dissection also prints how many blank-gold questions scored correct — 162 blank golds, 89
+of them correct on this board — because two empty results are equal under the board's rule and that is
+not a measurement of the model.
+
+
 ### Fixed (round 345) — a driver that is installed and was never prepared
 
 **`lbug` ships no entry point; its install script writes one.** The published tarball holds

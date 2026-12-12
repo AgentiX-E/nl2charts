@@ -172,6 +172,17 @@ export interface FailureReport {
   /** Pairs that had an answer to replay. The rest are `no-query` or `graph-not-on-disk`. */
   readonly scored: number;
   readonly blankGolds: number;
+  /**
+   * How many of those blank-gold questions were scored correct.
+   *
+   * A blank gold says the human query returned nothing on the graph as materialised, and the board's
+   * rule then scores an answer correct when it also returns nothing. That is the right rule — the two
+   * results are equal — but it is not a measurement of the model, and a total that folded it in would
+   * read as one. The count is beside `blankGolds` so a reader can subtract: this round's archive has
+   * one graph whose materialisation holds no `rdf:type` triple at all, so every class-scoped question
+   * on it can only be answered with nothing, and 32 of its questions scored correct on exactly that.
+   */
+  readonly blankGoldCorrect: number;
   readonly buckets: readonly BucketTally[];
   /**
    * Which bucket each question landed in, `[index, bucket]`, ordered by index.
@@ -352,6 +363,7 @@ export async function diagnoseAnswers(settings: DissectionSettings): Promise<Fai
   const files = kgFilesIn(settings.kgDir);
   let scored = 0;
   let blankGolds = 0;
+  let blankGoldCorrect = 0;
 
   const record = (bucket: Bucket, example: FailureExample): void => {
     counts.set(bucket, (counts.get(bucket) ?? 0) + 1);
@@ -394,6 +406,7 @@ export async function diagnoseAnswers(settings: DissectionSettings): Promise<Fai
         const bucket = bucketOf({ statement, gold, ...(answer === undefined ? {} : { answer }) });
         const why = answer !== undefined && !answer.ok ? answer.why : undefined;
         if (bucket === 'equal' && aliasesInSelect(statement).size > 0) equalCarryingAlias += 1;
+        if (bucket === 'equal' && gold.ok && gold.rows.length === 0) blankGoldCorrect += 1;
         // Only the two populations the census is about. Both are text facts about a statement that
         // was written, so neither needs the engine — but a row for a bucket the census ignores would
         // be a row nobody reads, and one comparison per question is cheap only while it is honest
@@ -439,6 +452,7 @@ export async function diagnoseAnswers(settings: DissectionSettings): Promise<Fai
     asked: pairs.length,
     scored,
     blankGolds,
+    blankGoldCorrect,
     buckets,
     // Ordered by index because a join across two dispatches must not depend on the order the archive
     // happened to group its graphs in: `wta_1` sorts differently from `world_1`, and a report whose
@@ -456,7 +470,7 @@ export function describeDissection(report: FailureReport): readonly string[] {
   const lines: string[] = [];
   lines.push(
     `dissection: ${String(report.asked)} asked, ${String(report.scored)} replayed, `
-    + `${String(report.blankGolds)} with a blank gold`,
+    + `${String(report.blankGolds)} with a blank gold (${String(report.blankGoldCorrect)} of them scored correct)`,
   );
   for (const tally of report.buckets) {
     const first = tally.examples[0];

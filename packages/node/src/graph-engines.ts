@@ -44,6 +44,18 @@ import type {
 } from '@agentix-e/nl2charts-spec';
 import { readDriverError } from './engine-error.js';
 import { importOptionalDriver } from './optional-driver.js';
+import { loadRepairingTruncation, type TailCut } from './rdf-text.js';
+
+/**
+ * The truncation policy, re-exported beside the engine that applies it.
+ *
+ * A caller that reads an archive needs both halves: the engine cuts a document at its last ended
+ * statement, and the harness that owns the file wants to say so in its own log. Two entry points
+ * would let a caller import the policy and the engine from different versions of the package, which
+ * is the drift this repository spends most of its budget on avoiding.
+ */
+export { isTruncation, loadRepairingTruncation, truncatedTails } from './rdf-text.js';
+export type { TailCut } from './rdf-text.js';
 import { cypherUnsupported } from './cypher-limits.js';
 import {
   describeVerdict,
@@ -180,6 +192,17 @@ export interface SparqlEngineOptions {
    */
   readonly data: readonly string[];
   readonly format?: 'nt' | 'nq' | 'ttl';
+  /**
+   * Called once when the document had to be cut at its last ended statement.
+   *
+   * A callback rather than a field on the engine because the fact belongs to the load and the engine
+   * is used for thousands of statements: a caller that wants to log it gets it while it happens, and
+   * a caller that does not want to know is not handed a field it has to ignore. The count is in the
+   * argument, so "this graph is complete" and "this graph is complete up to character N" stay two
+   * different sentences — the archive this repository is measured on has a graph that is cut in the
+   * middle of its last IRI, and reading it as complete would be a claim its own bytes contradict.
+   */
+  readonly onTruncated?: (cut: TailCut) => void;
 }
 
 /** The parser a format name asks for. A name outside the union cannot reach here. */
@@ -199,7 +222,7 @@ const SPARQL_MEDIA_TYPE: Readonly<Record<'nt' | 'nq' | 'ttl', string>> = {
  */
 export async function createSparqlEngine(options: SparqlEngineOptions): Promise<GraphEngine> {
   const oxigraph = (await import('oxigraph')) as unknown as { Store: new () => OxigraphStore };
-  const store = new oxigraph.Store();
+  let store = new oxigraph.Store();
   // The declared format is the parser the caller asked for, not a hint. It used to be ignored —
   // every store loaded as N-Quads, which parses N-Triples and quads alike — so a fixture that
   // named a graph loaded as a named graph even when the caller said `nt`, and a caller relying on
@@ -207,14 +230,31 @@ export async function createSparqlEngine(options: SparqlEngineOptions): Promise<
   // a different door: a materialised knowledge graph is written by a store, not by this repository,
   // so the only honest test of it is the parser that store's output is specified against.
   const format = SPARQL_MEDIA_TYPE[options.format ?? 'nq'];
+  let attempted = false;
+  let cut: TailCut | undefined;
   try {
-    store.load(options.data.join('\n'), { format, base_iri: 'http://ex/' });
+    // A document that stops in the middle of a statement gets one retry without that statement. The
+    // archive this repository is measured on holds such a file, and refusing it whole discarded 62 of
+    // 1,034 questions — six percent of the board, silently, because an unscored question is not a
+    // wrong one. The policy lives in `rdf-text.ts` beside the two functions that decide when a
+    // document is cut and where it may be cut; this call is only where it is applied.
+    cut = loadRepairingTruncation(options.data.join('\n'), (document) => {
+      // A store that rejected a document is not a store to reuse. Oxigraph commits the statements it
+      // read before the cut, so loading the prefix into the same store would count those twice.
+      if (attempted) {
+        store.free?.();
+        store = new oxigraph.Store();
+      }
+      attempted = true;
+      store.load(document, { format, base_iri: 'http://ex/' });
+    });
   } catch (error) {
     store.free?.();
     throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `the SPARQL fixture is not valid ${format}`, error, {
       engine: 'sparql',
     });
   }
+  if (cut !== undefined) options.onTruncated?.(cut);
 
   let closed = false;
   return {

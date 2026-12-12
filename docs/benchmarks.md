@@ -23445,7 +23445,7 @@ because the intervals overlap:
 | field | the field's board | published SOTA | this repository |
 |---|---|---|---|
 | Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **80.88% EX (1,899/2,348)** — shipped arm, all seven graphs, the leaderboard's own denominator; the three-sample arm at `03d2ffdf` read 68.06 on the same rows |
-| Text2SPARQL | Spider4SPARQL, test 1,034 | SCHEMAFORGE **64.18 EA** (paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | **60.93% EA (630/1,034), dev** — 65.22% of the 966 the arm could read, one call a question plus the two turns the product takes: a repair that may only replace an answer that did not run, and a diagnosed turn for an answer that ran and matched nothing; the arm alone reads 46.23/46.71, the same prompt with one turn reads 61.51, and the reading that pairing is against (round 338) is 53.19. The board itself is calibrated: GPT-3.5 zero-shot's published answers score **117/1,030 = 11.36%** here, of which **70 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
+| Text2SPARQL | Spider4SPARQL, dev 1,034 (test split unpublished) | SCHEMAFORGE **64.18 EA** (test, paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | **65.47% EA (677/1,034), dev** — every question on the board is now scored: `wta_1`'s graph is truncated inside its last IRI in the archive itself, and the loader keeps every statement that ended instead of refusing the file, which recovered the 62 questions (6%) that had never been counted. **67.43% of the 872 whose gold returns rows**, because 162 questions have a gold that returns nothing and 89 of those score correct on two empty results — 32 of them on `wta_1`, whose materialisation holds no `rdf:type` triple at all. One call a question plus the two turns the product takes: a repair that may only replace an answer that did not run, and a diagnosed turn for an answer that ran and matched nothing; the arm alone reads 46.23/46.71, the same prompt with one turn reads 61.51. The board itself is calibrated: GPT-3.5 zero-shot's published answers score **117/1,030 = 11.36%** here, of which **70 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
 
 Both leaderboards execute queries against a knowledge graph, and since round 314 the CypherBench
 side of that is no longer a gap in the instrument. The seven released archives total 1.82 GB
@@ -23985,7 +23985,8 @@ both.
 | SCHEMAFORGE (arXiv:2508.01815) | 64.18 | test | agentic, schema realisation | unpublished |
 | AutoGen | 54.86 | test | agentic | unpublished |
 | ReAct | 50.27 | test | agentic | unpublished |
-| **this repository, the product's own prompt + both turns (ships)** | **60.93** | **dev** | deepseek-chat | ¥1.72 / 1,034 |
+| **this repository, the product's own prompt + both turns (ships, whole board)** | **65.47** | **dev** | deepseek-chat | ¥1.72 / 1,034 |
+| this repository, the same configuration before every graph could be read (round 340) | 60.93 | dev | deepseek-chat | ¥1.72 / 972 readable |
 | this repository, the same prompt, failure repair only (round 339) | 61.51 | dev | deepseek-chat | ¥1.50 / 1,034 |
 | this repository, the product's prompt, five sentences earlier (round 338) | 53.19 | dev | deepseek-chat | ¥1.36 / 1,034 |
 | this repository, the same reading as the row the repair was paired against (round 337) | 52.13 | dev | deepseek-chat | ¥1.36 / 1,034 |
@@ -23999,9 +24000,19 @@ both.
 
 **The split is not the same, and that is the first thing to say.** The published rows are test; the
 only corpus this repository can carry is `nl_sparql_pairs/dev/dev.json`, because the graphs are a
-166-file archive the workflow fetches. So 60.93 is a dev reading and cannot be ranked against a test
-column: **3.25 points below SCHEMAFORGE is a level and a method difference at once, and only the level
-is arithmetic.** The 49.61 in the table is what the round-337 dispatch read before its repair, kept
+166-file archive the workflow fetches. So this is a dev reading and cannot be ranked against a test
+column: **1.29 points above SCHEMAFORGE is a level and a method difference at once, and only the level
+is arithmetic.**
+
+**The row moved 60.93 → 65.47 in round 346, and no answer changed.** The arm's answers are the same
+bytes; what changed is how many questions the board could score. `wta_1`'s graph is 2,228,224
+characters and ends inside its last IRI, in the archive itself — the file's timestamp is the
+release's — so the parser refused it whole and 62 questions were never scored. A question that is not
+scored is not a wrong one and does not appear in any bucket, which is how a board with a six-percent
+hole read as a complete board for four rounds. The loader now keeps every statement that ended and
+drops only the one that did not; the section on that repair is below, with the arithmetic that
+separates the 15 questions the model actually answered from the 32 it answered with nothing because
+the graph it was asked about holds no `rdf:type` triple at all. The 49.61 in the table is what the round-337 dispatch read before its repair, kept
 because that pair is what made the repair measurable. The row above it — 61.51, the same prompt with
 only the failure repair — is not a better configuration: it is the same configuration measured by a
 caller that stops after one turn, which the product does not do. Round 340 measured the turn that row
@@ -24477,6 +24488,74 @@ these four**, which is the honest bound on this board: every competitor is measu
 so the ranking is unaffected, but "100%" is not a claim this table supports. The other nine are the
 model's: a literal written as a number against a store that holds text (`1980` against `"1980"`, which
 matches nothing), and subqueries whose variables the outer query does not join to.
+
+## Six percent of this board was never scored, and the file said so on its last line
+
+`wta_1`'s graph is 2,228,224 characters long and stops in the middle of an IRI:
+
+```
+_:82ebdf30… <http://valuenet/ontop/matches#loser_id> "201493"^^<http://www
+```
+
+That is not a download that died. The file's timestamp is the release's, the archive ships it that
+way, and the cut is inside the last triple rather than at the end of the buffer. Turtle's parser is
+right to refuse the document — a document that stops inside a term is not a document — and the
+harness was wrong to read that refusal as "this graph cannot be read": **62 of the 1,034 questions
+live on that graph**, so six percent of the board was not scored at all. An unscored question is not
+a wrong one, it belongs to no bucket, and a board with a silent hole reads exactly like a complete
+one. Four rounds of plans were built on that board.
+
+**The repair, and why it is a list and not a position.** The obvious rule — cut the document at its
+last line that ends with `.` — does not work on this file, because the last line does end with `.`:
+the full stop is inside `www.`. A rule about which characters may precede a full stop would work here
+and fail on `"abc".` or `<http://ex/>.`, both legal Turtle. Only the parser knows which prefix is a
+document, so the text layer offers candidates — every line ending in a full stop, longest first,
+bounded at eight — and the caller gives each to the parser until one loads. `packages/node/src/rdf-text.ts`
+holds all of it, imports nothing, and is the one place the in-process engine and the eval worker agree
+about what "the document ran out" means.
+
+Two things it refuses to do, and both are tests:
+
+- **A document that fails for any other reason is not cut.** `Expected '.' or '}'` is a defect in the
+  middle, and a cut would drop everything after it and report a clean load.
+- **A cut that fails is not reported as the caller's error.** The sentence a caller sees names the
+  file it handed over, because the second sentence is about a document that existed only inside the
+  loader.
+
+**What the 62 questions turned out to be.** Every one of them was replayed against the repaired graph
+and scored with the board's own comparison:
+
+| the 62 questions | count | what it means |
+|---|---:|---|
+| equal, gold returned rows, answer matched | **15** | the model answered them; they were invisible for four rounds |
+| equal, gold returned nothing and so did the answer | **32** | `wta_1`'s materialisation holds **no `rdf:type` triple at all**, so every class-scoped question can only be answered with nothing |
+| wrong | 15 | the model's own; now they count against the score instead of vanishing |
+
+So the row moved **60.93 → 65.47** and the honest split is **+1.45 from answers and +3.09 from
+measurement**. The 32 are the part that has to be said out loud: the board's rule is that two equal
+results are equal, and two empty results are equal, which is the right rule — but a graph materialised
+without a single type triple cannot distinguish a model that understood the question from one that
+wrote a query naming nothing. **162 of the 1,034 questions now have a blank gold, 89 of them scored
+correct**, and the dissection prints that parenthesised count on its totals line so the number cannot
+be read as ability by anyone who only sees the percentage. Against the 872 questions whose gold
+returns rows the score is **67.43%**.
+
+**The same repair is a product feature, not a harness patch.** `createSparqlEngine` takes an
+`onTruncated` callback and retries once on a fresh store, because a real deployment is handed files by
+a pipeline that can be cut short, and refusing a 99.9%-complete graph whole is not a safer default —
+it is a silent zero. The callback carries the dropped character count, so "this graph is complete"
+and "this graph is complete up to character 2,228,160" stay two different sentences in a log.
+
+**And the port was finally pointed at a real server.** Everything `sparqlHttpPort` claimed had been
+checked against a fake `fetch`. One Fuseki container, one 212-triple graph, four statements:
+
+| statement | Fuseki | the embedded store | |
+|---|---|---:|---|
+| `SELECT ?name … ORDER BY ?name` | 6 rows | 6 rows, same values | agree |
+| `ASK { … }` | `true` | `true` | agree |
+| `CONSTRUCT { … }` | 6 triples | 6 triples | agree |
+| `SELECT … FILTER(?name = "Nobody At All")` | 0 rows | 0 rows | agree |
+| `INSERT DATA { … }` | **no request sent** | — | the guard refused first |
 
 ## A validator cannot move this board, and the two graphs that would have tested it cannot be read
 

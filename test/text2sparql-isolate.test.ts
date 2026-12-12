@@ -12,7 +12,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSparqlEngine } from '@agentix-e/nl2charts-node/graph';
-import { isStatementStopped, openIsolatedKg, StatementStopped } from '../eval/text2sparql/isolate.js';
+import { isStatementStopped, openIsolatedKg, Session, settleWaiting, StatementStopped } from '../eval/text2sparql/isolate.js';
+import type { Waiting } from '../eval/text2sparql/isolate.js';
 import type { KgFile } from '../eval/text2sparql/kg.js';
 import { CHEAP_COUNT, CORRELATED_NOT_EXISTS, denseGraph } from './helpers/sparql-pathological.js';
 
@@ -158,5 +159,51 @@ describe('openIsolatedKg', () => {
   it('does not read an engine failure as a budget stop', () => {
     expect(isStatementStopped(new Error('SPARQL execution failed: nope'))).toBe(false);
     expect(isStatementStopped('not an error at all')).toBe(false);
+  });
+});
+
+/**
+ * The two facts a reply meets when it is late, and the one thing a stopped session must do.
+ *
+ * The engine replaces a stopped session before asking it anything, so nothing on the ordinary path
+ * asks a dead worker a question. That is why these are tested here rather than through the engine:
+ * the guard is a contract of the session, and a contract exercised only by luck is not tested.
+ */
+describe('a session whose question is no longer being asked', () => {
+  it('resolves the waiter the reply names and cancels its budget', async () => {
+    const waiting = new Map<number, Waiting>();
+    const resolved: string[] = [];
+    let fired = false;
+    const timer = setTimeout(() => {
+      fired = true;
+    }, 0);
+    waiting.set(7, {
+      resolve: (reply) => {
+        resolved.push(reply.t);
+      },
+      reject: () => {
+        throw new Error('a waiter that was resolved must not be rejected');
+      },
+      timer,
+    });
+    expect(settleWaiting(waiting, { t: 'ask', id: 7, value: true })).toBe(true);
+    expect(resolved).toEqual(['ask']);
+    expect(waiting.has(7)).toBe(false);
+    // The budget is cancelled, not merely ignored: a timer left running would stop a session for a
+    // statement that has already answered.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fired).toBe(false);
+  });
+
+  it('drops a reply nobody is waiting for, rather than throwing into the event loop', () => {
+    // A statement that overran its budget is stopped; the worker may have posted its rows before the
+    // stop landed. Those rows reach a host with no waiter, and resolving nothing is the whole answer.
+    expect(settleWaiting(new Map<number, Waiting>(), { t: 'rows', id: 7, rows: [] })).toBe(false);
+  });
+
+  it('refuses a question asked of a session that was stopped', async () => {
+    const session = new Session();
+    session.stop();
+    await expect(session.ask({ t: 'open' })).rejects.toThrow(/not running/u);
   });
 });
