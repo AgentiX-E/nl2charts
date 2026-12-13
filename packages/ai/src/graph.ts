@@ -15,6 +15,11 @@ export { regroupByAggregate } from './sparql-group.js';
 export type { RegroupedAggregate } from './sparql-group.js';
 export { repairVocabulary, vocabularyOfSchema } from './sparql-vocabulary.js';
 export type { VocabularyRenaming, VocabularyRepair } from './sparql-vocabulary.js';
+// The term scanner is part of the surface rather than an implementation detail: a reader that needs
+// to know which names a statement writes (a census, a linter, a rewrite) must use the same scan the
+// repair uses, or it will disagree with it about what a name is.
+export { masked, prefixesOf, prologueEnd, termsOf } from './sparql-terms.js';
+export type { SparqlTerm, SparqlTermKind } from './sparql-terms.js';
 export { trimUnaskedColumns } from './graph-columns.js';
 export type {
   DelegatedDialect,

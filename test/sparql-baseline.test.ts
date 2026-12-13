@@ -713,6 +713,37 @@ describe('the projection census the bucket table carries', () => {
       };
     };
     readonly buckets: { readonly bucket: string; readonly count: number }[];
+    readonly blankGoldCorrect: number;
+    readonly empties: {
+      readonly instrument: string;
+      readonly population: number;
+      readonly counts: {
+        readonly blankGold: number;
+        readonly goldWouldNotRun: number;
+        readonly nameAbsent: number;
+        readonly literalAbsent: number;
+        readonly structure: number;
+        readonly wouldNotRun: number;
+      };
+      readonly reconciled: {
+        readonly bucket: string;
+        readonly size: number;
+        readonly nameAbsent: number;
+        readonly structure: number;
+      };
+      readonly blankGold: {
+        readonly total: number;
+        readonly scoredCorrect: number;
+        readonly projection: { readonly modelMore: number; readonly goldMore: number };
+      };
+      readonly literalAbsent: { readonly count: number; readonly written: readonly string[] };
+      readonly structure: { readonly count: number; readonly noQuotedLiteral: number };
+      readonly nameAbsent: {
+        readonly count: number;
+        readonly names: readonly string[];
+        readonly uniqueCandidate: { readonly rewrites: number; readonly rows: number; readonly rowsThatThenReturned: number };
+      };
+    };
   }
   const table = (): Table =>
     JSON.parse(readFileSync(new URL('../eval/baseline/spider4sparql-failures.json', import.meta.url), 'utf8')) as Table;
@@ -755,5 +786,51 @@ describe('the projection census the bucket table carries', () => {
     const counts = new Map(table().buckets.map((tally) => [tally.bucket, tally.count]));
     expect(table().projection.modelMore.answers).toBe(counts.get('columns-projection:model-more'));
     expect(table().projection.goldMore.answers).toBe(counts.get('columns-projection:gold-more'));
+  });
+
+  it('partitions the empty bucket exactly, by two classes computed by different code', () => {
+    // The bucket table is the scorer's answer and the census is the classifier's. If they disagree,
+    // one of them is describing a different population; if they agree to the question, the census is
+    // a decomposition of the bucket rather than a second opinion about it.
+    const counts = new Map(table().buckets.map((tally) => [tally.bucket, tally.count]));
+    const empties = table().empties;
+    const size = counts.get('answer-returned-nothing');
+    expect(size).toBe(empties.reconciled.size);
+    expect(empties.nameAbsent.count + empties.structure.count).toBe(size);
+    expect(empties.reconciled.nameAbsent).toBe(empties.nameAbsent.count);
+    expect(empties.reconciled.structure).toBe(empties.structure.count);
+    // Nothing in the bucket is in the literal class. That is the row the purchase decision rests on:
+    // the empty-result turn was priced as the fix for "a value the graph stores differently", and
+    // there is not one of those here.
+    expect(empties.literalAbsent.count).toBe(0);
+    expect(empties.literalAbsent.written).toEqual([]);
+  });
+
+  it('adds the classes up to the population it read, and prices the free repair at zero rows', () => {
+    const empties = table().empties;
+    const { counts } = empties;
+    expect(counts.blankGold + counts.goldWouldNotRun + counts.nameAbsent + counts.literalAbsent + counts.structure + counts.wouldNotRun)
+      .toBe(empties.population);
+    // The two rows that decide the next round: the free repair rewrote 27 names across 15 of the 22
+    // rows and returned nothing, so another name rule buys nothing on this population; and 11 of the
+    // 27 structural answers wrote no quoted literal, which is the census's own blind spot printed as
+    // a size rather than left as a silence.
+    expect(empties.nameAbsent.uniqueCandidate.rowsThatThenReturned).toBe(0);
+    expect(empties.nameAbsent.uniqueCandidate.rows).toBeLessThanOrEqual(empties.nameAbsent.count);
+    expect(empties.structure.noQuotedLiteral).toBeLessThanOrEqual(empties.structure.count);
+    expect(empties.instrument).toContain('empties.ts');
+  });
+
+  it('says a blank gold is only "equal" when the projections agree too', () => {
+    // 110 answers returned nothing against a blank gold; 88 are scored correct and 22 are not,
+    // because `columns-projection` is decided before the rows are compared. A census that called all
+    // 110 correct would tell the next round that 22 questions need nothing.
+    const empties = table().empties;
+    expect(empties.blankGold.scoredCorrect).toBe(table().blankGoldCorrect);
+    expect(empties.blankGold.projection.modelMore + empties.blankGold.projection.goldMore)
+      .toBe(empties.blankGold.total - empties.blankGold.scoredCorrect);
+    const counts = new Map(table().buckets.map((tally) => [tally.bucket, tally.count]));
+    expect(empties.blankGold.projection.modelMore).toBeLessThanOrEqual(counts.get('columns-projection:model-more') ?? 0);
+    expect(empties.blankGold.projection.goldMore).toBeLessThanOrEqual(counts.get('columns-projection:gold-more') ?? 0);
   });
 });

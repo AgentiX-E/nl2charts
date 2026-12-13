@@ -26167,3 +26167,61 @@ instead of `no reading`, and `--strict` stays quiet: there is nothing to buy. Th
 `maskedExamples` is the mechanism that makes a cross-schema example safe, so it cannot be priced apart
 from the example count it enables — the step from `llm-link` to the mask rung adds two switches, and
 deleting the blocked row would print one.
+
+## The 49 that still return nothing: twenty-two names, twenty-seven structures, no values
+
+Round 347 took the `answer-returned-nothing` bucket from 63 to 49 by rewriting names the graph does not
+hold. That leaves a population whose composition nothing had counted, and the plan for round 348
+refused to spend on the empty-result turn until it was known. This is that census.
+
+`eval/text2sparql/empties.ts` classifies every answer that returned nothing, in an order that goes from
+the strongest statement about the question to the weakest about the answer:
+
+| Class | What it means | Answers |
+|---|---|---:|
+| blank gold | the gold returns no rows on this graph, so an empty answer may be what the board scores | 110 |
+| gold failed | the gold itself does not run — the board has a bucket for this, and it is not about the answer | 0 |
+| name absent | the answer writes a name under the archive's namespace that the schema does not declare | **22** |
+| literal absent | every name resolves and a quoted literal the answer wrote occurs nowhere in the graph | **0** |
+| structure | names and literals both resolve and the statement still returns nothing | **27** |
+| would not run | the engine rejected the statement | 11 |
+
+The bucket and the census were computed by different code and agree to the question: **22 + 27 = 49**.
+Nothing in the bucket is in the literal class, and nothing the census calls a literal is outside it.
+
+**The purchase this cancels.** The empty-result turn was priced at ¥2–3 as a full re-dispatch of 1,034
+questions. Its target is the 49, and that target contains **no value the graph stores differently** —
+this archive materialises the filter values the golds use, so "the model wrote `'Anguilla'` where the
+store padded `'Anguilla'`" is not a mechanism here. A turn priced for that mechanism has nothing to
+fix; a turn priced for the 49 costs about **¥0.07** at this arm's measured rate, and its upside is
+bounded by 49 rather than by the board.
+
+**The free repair is spent on this population, measured rather than assumed.** `--probe-names` rewrites
+every absent name that has exactly one same-leaf candidate — the strongest case a name rule could
+ever have — and re-executes the statement:
+
+```
+empties probe: 27 names rewritten to their only same-leaf candidate in 15 answers; 0 of them then returned rows
+```
+
+Twenty-seven rewrites across fifteen of the twenty-two rows, and not one statement stopped being empty.
+**In those statements the name is not the only defect.** Round 347's thirty were the half where the
+name was the whole defect; another name rule buys nothing on the other half, and a round spent writing
+one would report zero.
+
+**A blank gold is only "equal" when the projections agree.** Of the 110 answers that returned nothing
+against a blank gold, **88 are scored correct and 22 are not**: 14 sit in `columns-projection:model-more`
+and 8 in `gold-more`. `columns-projection` is decided before the rows are compared, so two empty results
+are equal only when they project the same columns. That bounds the round-346 sentence — "two empty
+results are equal" holds for 88 of the 162 blank golds, not for all of them — and it says those 22
+questions cannot be won by an empty-result turn either, because what differs is the projection.
+
+**What is left, and what it is worth.** The 27 structural answers are the only population an
+empty-result turn can plausibly move, and 11 of them write no quoted literal at all — a filter with a
+bare number is invisible to the literal class, which is this census's stated blind spot printed as a
+size rather than left as a silence. To reproduce:
+
+```
+tsx eval/text2sparql/empties.ts --kg-dir <archive> --answers eval/out/sparql4-arm-vocabulary.json \
+  --out eval/out/sparql4-empties.json --probe-names
+```

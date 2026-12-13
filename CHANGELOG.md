@@ -6,6 +6,31 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 348) — the empty bucket is 22 names and 27 structures, and the free repair is spent
+
+`eval/text2sparql/empties.ts` classifies every answer that returned nothing, because round 347 emptied
+that bucket from 63 to 49 and nothing had said what the 49 were. The order is the point: a blank gold is
+not a failure, a name the graph does not hold is a defect in a repair that was supposed to be free, a
+literal the graph does not hold is the class a paid turn can plausibly fix, and a statement whose names
+and literals all resolve but which returns nothing is a structural error.
+
+The census and the scorer were computed by different code and agree to the question: the bucket is
+**22 name-absent + 27 structure**, and **zero** answers are in the literal class. The empty-result turn
+was priced at ¥2–3 as a re-dispatch of 1,034 questions; its target is 49, it contains no value the graph
+stores differently, and at this arm's measured rate it costs about **¥0.07**.
+
+`--probe-names` answers "would another name rule help?" as a measurement rather than an opinion: rewrite
+every absent name that has exactly one same-leaf candidate — the strongest case such a rule could have —
+and re-execute. **27 rewrites across 15 of the 22 rows, and 0 statements came back with rows.** In those
+statements the name was not the only defect, so another rule would report zero.
+
+Three defects the tests found while being written, all of the shape "the number looked plausible":
+a `PREFIX` namespace counted as a name (which would have called every statement with a prefix absent), a
+local name left escaped (`ref\#department_id`), and one relation table shared by every verdict. Plus
+`cre_Doc_Template_Mgt`'s 84 answers dropped for being spelled the published way rather than the lower-cased
+way the archive keys its files, and 950 "empty" answers reported on a board whose empty bucket holds 49 —
+the pass classified every row of the answer file instead of the rows that returned nothing.
+
 ### Added (round 347) — an empty answer is retried with the schema's own spelling, for nothing
 
 `@agentix-e/nl2charts-ai/graph` exports `repairVocabulary` and `vocabularyOfSchema`, and both the product
