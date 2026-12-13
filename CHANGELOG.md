@@ -46,6 +46,16 @@ would fail on every call.
 `packages/chart/src/marks.ts` and is exported: the generated page and the MCP tool now read the same
 function, and `knowledgeTables()` uses it too.
 
+**The third arm, and the one-question move that argues for the note it is filed under.** Run
+`49136742492` measured three arms on `deepseek-chat`: `rules` **0 of 20**, `llm-link` **19 of 20**,
+`llm-link-exemplar-mask-resolve` **20 of 20** (the arm `default-arm.json` promotes adds a fourth
+turn after an empty answer, and becomes the instrument's fourth name this round) — 57 nodes, 0 skipped edges, golds 20/20 and verdicts
+20/20 on every arm. `llm-link` read 20 of 20 one round earlier with the same model and fixture; the
+question that moved came back `NL2C_E_EMPTY_RESULT` on *both* stores, so it is a miss rather than a
+store difference, and the artifact now carries the earlier reading in a `history` block. A
+twenty-question fixture licenses the interpreter; it cannot resolve a generative arm, and the file says
+so instead of keeping only the newer number.
+
 **Measured.** 10 packages; exported surface **957 -> 970** symbols across the nine libraries (`cli` has
 no snapshot: a binary has no export contract to break). `chart` 51,095 B gzip (52,000), `mcp` 14,666
 (15,600), `cli` 4,581 (5,200), each reasoned in `budgets.json`. Layering self-test 7 -> **8/8**

@@ -134,15 +134,15 @@ jobs:
             --arm=llm-link \
             --out=eval/out/endpoint-llm-link.json
 
-      # The arm the product ships, measured the same way. `llm-link` is the arm the endpoint was first
-      # read with; this one adds the literal fit, and a licence for the first is not a licence for the
-      # construction a user actually runs.
+      # The arm `default-arm.json` promotes, measured the same way. `llm-link` is the arm the endpoint
+      # was first read with; `-resolve` adds the literal fit and `-resolve-retry` the second turn after
+      # an empty answer, and a licence for one is not a licence for the next.
       - name: Measure the shipped arm
         if: inputs.arms == 'shipped' || inputs.arms == 'both'
         run: |
           mkdir -p eval/out
           pnpm tsx eval/graph/endpoint.ts \
-            --arm=llm-link-exemplar-mask-resolve \
+            --arm=llm-link-exemplar-mask-resolve-retry \
             --out=eval/out/endpoint-shipped.json
 
       # `error`, not `warn`: a job that measured nothing and uploaded nothing must not pass.

@@ -431,13 +431,21 @@ describe('the arm name decides whether a key is needed', () => {
     // The arm the product ships, accepted by name: a licence for `llm-link` is not a licence for the
     // construction that adds the literal fit, so the instrument has to be able to measure both.
     expect(asEndpointArm('llm-link-exemplar-mask-resolve')).toBe('llm-link-exemplar-mask-resolve');
-    expect([...ENDPOINT_ARMS]).toEqual(['rules', 'llm-link', 'llm-link-exemplar-mask-resolve']);
+    // The promoted arm, by the name `default-arm.json` carries: a licence for the literal fit is not a
+    // licence for the construction that adds the second turn.
+    expect(asEndpointArm('llm-link-exemplar-mask-resolve-retry')).toBe('llm-link-exemplar-mask-resolve-retry');
+    expect([...ENDPOINT_ARMS]).toEqual([
+      'rules',
+      'llm-link',
+      'llm-link-exemplar-mask-resolve',
+      'llm-link-exemplar-mask-resolve-retry',
+    ]);
   });
 
   it('refuses an arm it cannot build, naming the ones it can', () => {
     // A typo must not silently measure the default arm: `--arm llm-lnik` reading 20/20 as the rule
     // table is the exact confusion this function exists to prevent.
-    expect(() => asEndpointArm('llm-lnik')).toThrow('--arm must be one of rules, llm-link, llm-link-exemplar-mask-resolve; got "llm-lnik"');
+    expect(() => asEndpointArm('llm-lnik')).toThrow('--arm must be one of rules, llm-link, llm-link-exemplar-mask-resolve, llm-link-exemplar-mask-resolve-retry; got "llm-lnik"');
     // A name the *runner* knows but this instrument does not is refused too: `llm-pruned` is a real arm
     // of `run.ts` and measuring it here would be a new reading rather than a parameter.
     expect(() => asEndpointArm('llm-pruned')).toThrow('rules, llm-link');
@@ -486,9 +494,9 @@ describe('the gold column is a comparison of its own', () => {
  *
  * `eval/baseline/graph-endpoint.json` is the artifact of a dispatch that costs money, and a file
  * nothing reads is a document that drifts — the failure this repository already paid for with a
- * metrics ledger nobody parsed. The assertions are the three claims the file makes: the fixture
- * loaded whole, the golds agree, and each arm's verdicts agree; plus the sentence that keeps it from
- * being quoted as a score.
+ * metrics ledger nobody parsed. The assertions are the claims the file makes: the fixture loaded
+ * whole, the golds agree, each arm's verdicts agree, and the sentence that keeps it from being quoted
+ * as a score; plus the three arms' *scores*, which is where the interesting part is.
  */
 describe('the committed reading says what it is', () => {
   const committed = JSON.parse(
@@ -505,17 +513,27 @@ describe('the committed reading says what it is', () => {
       memory: { outcome: string }[];
       real: { outcome: string }[];
     }[];
+    history: { arm: string; model: string; passed: number; rejected: number; run: string }[];
   };
 
-  it('holds both arms of the dispatch, each naming what answered', () => {
-    expect(committed.readings.map((entry) => entry.arm)).toEqual(['rules', 'llm-link']);
+  const passed = (arm: { memory: { outcome: string }[] }): number =>
+    arm.memory.filter((entry) => entry.outcome === 'passed').length;
+
+  it('holds three arms of the dispatch, each naming what answered', () => {
+    expect(committed.readings.map((entry) => entry.arm)).toEqual([
+      'rules',
+      'llm-link',
+      'llm-link-exemplar-mask-resolve',
+    ]);
     expect(committed.readings[0]?.model).toBeUndefined();
     expect(committed.readings[1]?.model).toBe('deepseek-chat');
-    expect(committed.dispatch.run).toBe('49126953255');
+    expect(committed.readings[2]?.model).toBe('deepseek-chat');
+    expect(committed.dispatch.run).toBe('49136742492');
+    expect(committed.dispatch.calls).toBe(40);
     expect(committed.dispatch.neo4j).toBe('neo4j:5.26-community');
   });
 
-  it('loaded the same fixture on both arms, whole, with no dropped edge', () => {
+  it('loaded the same fixture on every arm, whole, with no dropped edge', () => {
     for (const reading of committed.readings) {
       expect(reading.load.stored).toBe(57);
       expect(reading.load.skipped).toBe(0);
@@ -535,13 +553,32 @@ describe('the committed reading says what it is', () => {
     expect(committed.note).toContain('not a board reading');
   });
 
-  it('separates the two arms in what they achieved, which is the point of measuring both', () => {
-    // 20/20 *agreement* on the rule table is not 20/20 correct: that arm answers nothing. Reading
-    // the first column as accuracy is the confusion the note exists to prevent, and the artifact
-    // would allow it if both arms carried the same outcome counts.
-    const [rules, llm] = committed.readings;
-    expect(rules?.memory.filter((entry) => entry.outcome === 'passed')).toHaveLength(0);
-    expect(llm?.memory.filter((entry) => entry.outcome === 'passed')).toHaveLength(20);
-    expect(llm?.real.filter((entry) => entry.outcome === 'passed')).toHaveLength(20);
+  it('separates the arms in what they achieved, which is the point of measuring three', () => {
+    // 20/20 *agreement* on the rule table is not 20/20 correct: that arm answers nothing. Reading the
+    // first column as accuracy is the confusion the note exists to prevent, and the artifact would
+    // allow it if every arm carried the same outcome counts.
+    const [rules, llm, shipped] = committed.readings;
+    expect(passed(rules!)).toBe(0);
+    expect(passed(shipped!)).toBe(20);
+    expect(shipped!.real.filter((entry) => entry.outcome === 'passed')).toHaveLength(20);
+    // And the arm that reads 19: one question came back `NL2C_E_EMPTY_RESULT`, on both stores, which
+    // is a miss rather than a store difference — the verdict columns agree, and the score does not.
+    expect(passed(llm!)).toBe(19);
+    expect(llm!.memory.filter((entry) => entry.outcome === 'rejected')).toHaveLength(1);
+    expect(llm!.real.map((entry) => entry.outcome)).toEqual(llm!.memory.map((entry) => entry.outcome));
+  });
+
+  it('keeps the earlier reading of the same arm, because a 20-question fixture cannot resolve one', () => {
+    // The reason this block exists: rounds 355 and 356 read 20 and 19 with the same arm, the same
+    // model and the same fixture, and the instrument agreed with itself 20/20 both times. A delta of
+    // one question on a corpus of twenty is what a second sample looks like, and a file that held
+    // only the newer number would let a reader believe the arm had regressed.
+    expect(committed.history).toHaveLength(1);
+    const [earlier] = committed.history;
+    expect(earlier?.arm).toBe('llm-link');
+    expect(earlier?.run).toBe('49126953255');
+    expect(earlier?.passed).toBe(20);
+    expect(earlier?.rejected).toBe(0);
+    expect(passed(committed.readings[1]!)).toBeLessThan(earlier!.passed);
   });
 });
