@@ -209,6 +209,34 @@ interface Baseline {
     readonly questionSideJudgeablePercent: number;
     readonly note: string;
   };
+  /**
+   * Round 349's targeted empty turn, kept beside the row it moved rather than inside it.
+   *
+   * The two questions it recovered are on the far side of the vocabulary repair's paired table (which
+   * was computed inside that dispatch's 1,028 questions), so the attribution below needs this block
+   * to be a separate term instead of being folded into `correct`.
+   */
+  readonly targetedEmptyTurn: {
+    readonly round: number;
+    readonly run: number;
+    readonly what: string;
+    readonly plan: string;
+    readonly population: number;
+    readonly asked: number;
+    readonly replied: number;
+    readonly adopted: number;
+    readonly recovered: number;
+    readonly lost: number;
+    readonly byClass: Record<string, { readonly asked: number; readonly recovered: number }>;
+    readonly calls: number;
+    readonly promptTokens: number;
+    readonly completionTokens: number;
+    readonly cachedPromptTokens: number;
+    readonly yuan: number;
+    readonly recovered_questions: readonly number[];
+    readonly adopted_but_wrong: readonly number[];
+    readonly note: string;
+  };
   readonly calls: number;
   readonly cost: { readonly calls: number; readonly measuredYuan: number; readonly basis: string };
   readonly run: number;
