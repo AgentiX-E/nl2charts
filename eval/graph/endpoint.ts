@@ -409,8 +409,16 @@ export interface EndpointDeps {
   readonly log?: (line: string) => void;
 }
 
-/** The arms this instrument accepts. `rules` is the cheap one; every other name needs a key. */
-export const ENDPOINT_ARMS = ['rules', 'llm-link'] as const;
+/**
+ * The arms this instrument accepts. `rules` is the cheap one; every other name needs a key.
+ *
+ * Three names, and the third is the one the product actually ships: `llm-link` is the arm the
+ * endpoint was first measured with, `llm-link-exemplar-mask-resolve` adds the literal fit on top of
+ * it, and the difference between the two is what distinguishes "the endpoint agrees with the
+ * interpreter" from "the arm a user runs agrees with the interpreter". A licence for the first is not
+ * a licence for the second, which is why this is a name and not a flag on one arm.
+ */
+export const ENDPOINT_ARMS = ['rules', 'llm-link', 'llm-link-exemplar-mask-resolve'] as const;
 export type EndpointArm = (typeof ENDPOINT_ARMS)[number];
 
 export function asEndpointArm(value: string | undefined): EndpointArm {

@@ -140,9 +140,10 @@ describe('runbook: version rollback', () => {
         version: string;
       })
       .map((manifest) => ({ name: manifest.name, version: manifest.version }));
-    // The count is the promise, not an incidental fact: a ninth package is a ninth thing to
-    // roll back, and this runbook is where an operator reads that there are nine of them.
-    expect(packages).toHaveLength(9);
+    // The count is the promise, not an incidental fact: a tenth package is a tenth thing to roll back,
+    // and this runbook is where an operator reads how many there are. It went from nine to ten in round
+    // 356, when the host arrived — and the version set below is what makes the count survive the change.
+    expect(packages).toHaveLength(10);
     const versions = new Set(packages.map((pkg) => pkg.version));
     expect([...versions]).toHaveLength(1);
     // Releasing `1.0.0` is a promise about the A1-A5 rules. A mixed workspace is
@@ -180,14 +181,16 @@ describe('runbook: version rollback', () => {
     expect([...listed].sort()).toEqual([...onDisk].sort());
   });
 
-  it('records the public surface of all nine packages, so a rollback is visible', () => {
+  it('records the public surface of all nine libraries, so a rollback is visible', () => {
     const surface = JSON.parse(readFileSync(join(ROOT, 'api-surface.json'), 'utf8')) as {
       packages?: Record<string, unknown>;
     };
     const recorded = surface.packages ?? (surface as unknown as Record<string, unknown>);
     const keys = Object.keys(recorded);
     // The snapshot also carries subpaths (`core/semantic`, `ai/graph`, `node/graph`), so the
-    // check is that every package is represented, not that the key count is nine.
+    // check is that every library is represented, not that the key count is nine. `cli` is deliberately
+    // absent: a binary has no export contract to break, and a host whose `main` a caller built against
+    // would be a library with an unusual name.
     for (const name of ['spec', 'core', 'ai', 'node', 'chart', 'mcp', 'studio', 'devkit', 'openui']) {
       expect(keys, name).toContain(name);
     }

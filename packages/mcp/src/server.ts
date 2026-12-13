@@ -7,6 +7,8 @@ import type { AskOptions } from './ask.js';
 import { SEMANTIC_TOOLS, explainMetric, runQueryMetric } from './semantic.js';
 import { askGraph, graphToolsFor } from './graph-tools.js';
 import type { GraphToolOptions } from './graph-tools.js';
+import { explainLintRule, explainMark, knowledgeToolsFor } from './knowledge.js';
+import type { KnowledgeTables } from './knowledge.js';
 import type { ToolFailure } from './semantic.js';
 
 export interface ToolDefinition {
@@ -37,6 +39,18 @@ export interface McpServerOptions {
    * `cypher`, and the list is built from the same value that dispatches the call.
    */
   readonly graph?: GraphToolOptions;
+  /**
+   * The sentences behind the closed sets, when this deployment has them to hand.
+   *
+   * Absent means the server offers neither knowledge tool, which is a real deployment: a host that
+   * cannot name the marks must not advertise a tool whose every answer is "unknown". Present means
+   * `explain_mark` and `explain_lint_rule` are listed and callable, and the list is built from the
+   * same value the dispatcher reads — the property `ask` and `graph` already rely on.
+   *
+   * The tables arrive here rather than from an import because this package may not depend on
+   * `chart` (PLT4): the server's bundle would then carry the renderer. The host injects them.
+   */
+  readonly knowledge?: KnowledgeTables;
 }
 
 const BASE_TOOLS: readonly ToolDefinition[] = [
@@ -71,6 +85,7 @@ export function toolsFor(options: McpServerOptions): readonly ToolDefinition[] {
   if (options.ask !== undefined) tools.push(ASK_TOOL);
   tools.push(...BASE_TOOLS.slice(1));
   if (options.graph !== undefined) tools.push(...graphToolsFor(options.graph.ports));
+  if (options.knowledge !== undefined) tools.push(...knowledgeToolsFor(options.knowledge));
   return tools;
 }
 
@@ -124,6 +139,14 @@ export function createMcpServer(options: McpServerOptions): {
     }
     if (toolName === 'explain_metric') {
       const payload = explainMetric(args);
+      if (isFailure(payload)) return failureResponse(id, payload);
+      return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }], isError: false } };
+    }
+    if (toolName === 'explain_mark' || toolName === 'explain_lint_rule') {
+      // Unreachable while the list is built from `options`, and checked anyway: a client may call a
+      // tool it never listed, and this reads better than `unknown tool`.
+      if (options.knowledge === undefined) return errorResponse(id, -32602, `${toolName} requires injected knowledge tables`);
+      const payload = toolName === 'explain_mark' ? explainMark(options.knowledge, args) : explainLintRule(options.knowledge, args);
       if (isFailure(payload)) return failureResponse(id, payload);
       return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }], isError: false } };
     }

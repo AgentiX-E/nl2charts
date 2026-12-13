@@ -11,9 +11,9 @@ export interface KnowledgeTables {
   errorCodes: readonly string[];
   errorMap: Record<string, { message: string; repair: string; retryable: boolean }>;
   presentationCodes: readonly string[];
+  /** Read from `chart`'s build rather than re-implemented here: the MCP tool answers with the same clause. */
+  needsClause(spec: KnowledgeTables['marks'][string]): string;
 }
-
-export function needsClause(spec: KnowledgeTables['marks'][string]): string;
 export function renderReadme(tables: KnowledgeTables): string;
 export function renderMarks(tables: KnowledgeTables): string;
 export function renderRules(tables: KnowledgeTables): string;

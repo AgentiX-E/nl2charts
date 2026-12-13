@@ -41,8 +41,11 @@
  * `MARK_GLOSS` in `assist.ts` is the string `eval/text2vis/llm.ts` sends, and editing it here would
  * change a task without changing its measurement.
  */
+import { SERIES_TYPES } from '@agentix-e/nl2charts-spec';
 import type { ChartType } from '@agentix-e/nl2charts-spec';
+import { LINT_RULES } from './lint.js';
 import type { LintRule } from './lint.js';
+import { describeMark, needsClause } from './marks.js';
 
 /** When a mark is the right picture, and the mistake it invites. */
 export interface MarkChoice {
@@ -257,4 +260,46 @@ export const RULE_KNOWLEDGE: Readonly<Record<LintRule, RuleKnowledge>> = {
 /** The repair sentence for a rule, total over the rule list. */
 export function ruleKnowledge(rule: LintRule): RuleKnowledge {
   return RULE_KNOWLEDGE[rule];
+}
+
+/** One mark, as a consumer that must not import this package can hold it: strings only. */
+export interface MarkKnowledgeEntry {
+  readonly mark: ChartType;
+  /** The question shape this mark answers. */
+  readonly when: string;
+  /** The failure it makes easy. */
+  readonly pitfall: string;
+  /** What it needs before it can draw: channels, tuple size, host registrations. */
+  readonly needs: string;
+}
+
+/** One lint rule, likewise. */
+export interface RuleKnowledgeEntry {
+  readonly rule: LintRule;
+  readonly catches: string;
+  readonly fix: string;
+}
+
+/**
+ * The knowledge layer as data, for a consumer that is not allowed to depend on this package.
+ *
+ * `README` of the knowledge pages and this function are two readers of one table; a server that wants
+ * to answer "when should I use a boxplot" must not import `chart` (the MCP package is forbidden that
+ * edge, because the server's bundle would then carry the renderer). It is handed this instead, and the
+ * `needs` clause is derived by `needsClause` — the same function the generated pages use, so the two
+ * answers to one question cannot diverge.
+ *
+ * The order is the contract's, not this file's: `SERIES_TYPES` and `LINT_RULES` decide it, so a member
+ * added there appears here without an edit, and `gate:knowledge` notices if its paragraph did not.
+ */
+export function knowledgeTables(): { readonly marks: readonly MarkKnowledgeEntry[]; readonly rules: readonly RuleKnowledgeEntry[] } {
+  return {
+    marks: SERIES_TYPES.map((mark) => ({
+      mark,
+      when: MARK_CHOICE[mark].when,
+      pitfall: MARK_CHOICE[mark].pitfall,
+      needs: needsClause(describeMark(mark)),
+    })),
+    rules: LINT_RULES.map((rule) => ({ rule, catches: RULE_KNOWLEDGE[rule].catches, fix: RULE_KNOWLEDGE[rule].fix })),
+  };
 }

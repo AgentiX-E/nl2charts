@@ -682,9 +682,9 @@ index, both report "nothing to relink", which reads exactly like a measured nega
 
 ## Current status and gap
 
-Measured in this repository: nine packages; graph query shipped as subpaths of
+Measured in this repository: ten packages; graph query shipped as subpaths of
 `spec`, `node`, `ai`, `mcp` and `devkit`; the presentation adapter shipped as the
-`openui` leaf. Nine of nine packages pass the four-dimension coverage gate at
+`openui` leaf. Ten of ten packages pass the four-dimension coverage gate at
 ≥95%, the bundle budget gate, the layering gate, the export-drift gate and the
 credential scan (`pnpm gate:all`).
 

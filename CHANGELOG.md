@@ -1,10 +1,58 @@
 # Changelog
 
-The nine packages share one version. Each entry records what changed and what was
+The ten packages share one version. Each entry records what changed and what was
 measured, because a release note that only lists features is a release note that
 cannot be argued with.
 
 ## Unreleased
+
+### Added (round 356) — a process, and the three defects the first run of it found
+
+**The repository had a server and no way to start it.** `createMcpServer` was called only by tests, and
+the reason was structural rather than an oversight: `mcp` may not import `chart` or `node`, `node` may
+not import `mcp`, and no other package may reach both — so **no module in the tree could construct a
+runner and a server at the same time**. `packages/cli` is that module. It is the tenth package, it is
+not a library, and `check-layering` names it rather than relaxing the rule for the packages that have
+one; the only edge it is denied is `devkit`, because a binary must not ship the test toolkit.
+
+```bash
+npx @agentix-e/nl2charts-cli mcp --db sales.duckdb
+```
+
+`--db` takes a `.duckdb`/`.ddb` file, a `.sqlite`/`.db`/`.sqlite3` file, `:memory:`, a `postgres://` URL
+or a `mysql://` URL, and refuses anything else before a connection is opened. A scheme wins over a
+suffix, so `postgres://host/db.sqlite` is a server. Every target with a backing store is opened
+read-only.
+
+**Six tools.** `run_sql`, `engine_info`, `query_metric`, `explain_metric`, and the knowledge layer's
+`explain_mark` and `explain_lint_rule` — the last two injected by the host, because `mcp` may not import
+`chart`. `ask_question` is not listed: it needs a schema reader (four dialects, four catalog queries)
+that no module in this repository has, and the server omits it rather than advertising a tool that
+would fail on every call.
+
+**Three defects, found by running it.**
+1. **DuckDB refuses a read-only in-memory database** — `Cannot launch in-memory database in read-only
+   mode`, on the one target a reader tries first. The promise became data (`Target.readOnly`) instead of
+   a flag passed everywhere.
+2. **readline strips the separator.** The first version read stdin through `createInterface`, which hands
+   over lines *without* their newline; `attachStreams` frames by that newline, so every message would
+   have been an unframeable buffer. It reads `process.stdin` directly now.
+3. **`stale-build` hard-coded the shape of a library.** It looked for `dist/index.d.ts`, so a binary
+   whose declaration is `main.d.ts` reported `dist is missing` after a successful build. It resolves the
+   path from `package.json.types` now, which is what made the tenth package measurable by both gates that
+   share it (API snapshot, gzip budget).
+
+**One sentence, one implementation.** `needsClause` moved from `tools/knowledge-docs.mjs` into
+`packages/chart/src/marks.ts` and is exported: the generated page and the MCP tool now read the same
+function, and `knowledgeTables()` uses it too.
+
+**Measured.** 10 packages; exported surface **957 -> 970** symbols across the nine libraries (`cli` has
+no snapshot: a binary has no export contract to break). `chart` 51,095 B gzip (52,000), `mcp` 14,666
+(15,600), `cli` 4,581 (5,200), each reasoned in `budgets.json`. Layering self-test 7 -> **8/8**
+mutations, and its summary is read from the case count rather than typed. **11,599 tests / 416 files /
+0 skipped** with real PostgreSQL 16 and MariaDB 10.11; four dimensions **99.81 / 97.83 / 99.89 /
+99.81**; all ten packages at or above 95% on every dimension (`cli` 100 / 98.59 / 100 / 100). New
+public doc: `docs/guide/75-running-the-server.md`.
 
 ### Added (round 355) — one answer executed on two stores, and the column that catches a dead one
 

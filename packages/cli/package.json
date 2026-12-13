@@ -1,0 +1,37 @@
+{
+  "name": "@agentix-e/nl2charts-cli",
+  "version": "1.0.0",
+  "description": "The host: a binary that wires the engine, the server and the knowledge layer together.",
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "bin": {
+    "nl2charts": "./dist/main.js"
+  },
+  "main": "./dist/main.cjs",
+  "module": "./dist/main.js",
+  "types": "./dist/main.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/main.d.ts",
+      "import": "./dist/main.js",
+      "require": "./dist/main.cjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup src/main.ts --format esm,cjs --dts --clean"
+  },
+  "dependencies": {
+    "@agentix-e/nl2charts-chart": "workspace:*",
+    "@agentix-e/nl2charts-core": "workspace:*",
+    "@agentix-e/nl2charts-mcp": "workspace:*",
+    "@agentix-e/nl2charts-node": "workspace:*",
+    "@agentix-e/nl2charts-spec": "workspace:*"
+  }
+}

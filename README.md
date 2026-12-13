@@ -42,10 +42,30 @@ these numbers do and do not mean.
 | Query a SQLite file | `@agentix-e/nl2charts-node` | `createSqliteEngine({ path })` |
 | Model validation | `@agentix-e/nl2charts-studio` | `validateModel(doc)` |
 | MCP tools over stdio | `@agentix-e/nl2charts-mcp` | `attachStreams(server, input, write)` |
+| A running server, not just the library | `@agentix-e/nl2charts-cli` | `npx @agentix-e/nl2charts-cli mcp --db sales.duckdb` |
 | Contract tests and golden cases | `@agentix-e/nl2charts-devkit` | `runContractSuite(runner, cases)` |
 | SPARQL 1.1 and Cypher engines | `@agentix-e/nl2charts-node/graph` | `createSparqlEngine({ data })`, `createCypherEngine(fixture)` |
 | Question to graph query, one `ask()` | `@agentix-e/nl2charts-ai/graph` | `createGraphAsk({ ports }).ask('list city name, population and area')` |
 | Generative-UI host projection | `@agentix-e/nl2charts-openui` | `compileChart(ir, question)`, `PRESENT_CONTRACT` |
+
+## Quick start: run it as a server
+
+The libraries below are the product. This is the process:
+
+```bash
+npx @agentix-e/nl2charts-cli mcp --db sales.duckdb
+```
+
+It speaks the Model Context Protocol over stdio — newline-delimited JSON-RPC in, responses out — so
+any MCP client can launch it. `--db` takes a `.duckdb`/`.ddb` file, a `.sqlite`/`.db` file,
+`:memory:`, a `postgres://` or a `mysql://` URL, and refuses anything else instead of guessing. The
+tools it lists are the ones it can answer for that database: `run_sql`, `engine_info`,
+`query_metric`, `explain_metric`, plus `explain_mark` and `explain_lint_rule` from the knowledge
+layer. `ask_question` is not among them yet — it needs a schema reader this repository does not have —
+and the server omits it rather than advertising a tool that would fail.
+
+See [Running it](docs/guide/75-running-the-server.md) for the four engines, the exit codes, and why a
+capability with no entry point was the gap this package closed.
 
 ## Quick start: a question to a graph answer
 
@@ -216,9 +236,9 @@ Every push runs the same gates locally and in CI:
 | Gate | Rule |
 | --- | --- |
 | Coverage | ≥95% statements, branches, functions and lines **per package** |
-| Layering | 9 packages, no forbidden dependency edge, `devkit` never a production dependency, nothing imports `openui` |
+| Layering | 10 packages, no forbidden dependency edge, `devkit` never a production dependency, nothing imports `openui` |
 | Platform | `core`'s browser graph contains no `node:`, driver or `ai` import; declarations leak no driver types (PLT1–PLT7, with 7 mutation tests) |
-| API surface | An export that disappears fails the build (957 symbols snapshotted) |
+| API surface | An export that disappears fails the build (970 symbols snapshotted) |
 | Gate parity | `gate:all` runs every check command the quality job runs, expanded through the scripts |
 | Configuration | Seventeen levers in five groups, each read by a named consumer and documented once; a lever no package reads fails, and a path a package reads that the table does not declare fails (`pnpm gate:config`, 9 tampered tables refused) |
 | Knowledge layer | The three closed sets — 22 series types, 15 lint rules, 15 error codes — rendered into `docs/knowledge/` from the tables that own them; a hand edit, a stale row, a count that disagrees or a page no table generates fails (`pnpm gate:knowledge`, 10 tampered renders refused) |
@@ -297,7 +317,7 @@ Every push runs the same gates locally and in CI:
 - [Glossary](docs/glossary.md)
 - [Benchmarks and ablations](docs/benchmarks.md)
 - [What a reading costs](docs/cost.md) — the ledger, the store that makes a second reading nearly free, and the rules that keep a bill from arriving as a surprise
-- [Publishing the packages with OIDC](docs/guide/58-oidc-release.md) — the nine packages, the one-time npmjs.com trusted-publisher setup, and the tag/manual-dry-run release path
+- [Publishing the packages with OIDC](docs/guide/58-oidc-release.md) — the ten packages, the one-time npmjs.com trusted-publisher setup, and the tag/manual-dry-run release path
 - [DPC candidate selection](docs/guide/59-dpc-dual-paradigm.md) — normalize, align rows by optimal matching, and rank SQL candidates by bipartite-set F1 against an independent reference
 - [APEX agentic exploration](docs/guide/60-apex-exploration.md) — the provider-agnostic EXPLORE/REFINE/SQL/CONFIRM Hypothesis-Verification loop and its paired readout
 - [Producing credentialed DPC/APEX artifacts](docs/guide/61-dpc-apex-producer.md) — the dispatched producer that executes real candidates and gold rows, prices the run, and feeds the paired readouts
@@ -313,6 +333,7 @@ Every push runs the same gates locally and in CI:
 - [The card under a token budget](docs/guide/72-the-card-under-a-token-budget.md) — `tokenBudget` on `renderMacSqlCard`: the positional policy against the weighted one, why the output stays in card order while the selection does not, and the two numbers from BIRD Mini-Dev — 400 tokens keeps 58.8% of the columns the gold statement needs against 49.5%, plus the finding that a relevance-weighted order keeps *fewer* fields while keeping the right ones
 - [The configuration a caller can see](docs/guide/73-the-configuration-a-caller-can-see.md) — seventeen levers in five groups, the trace that says why each value is what it is, the rejections that name the typo, and the three things this deliberately does not let you configure
 - [What a failure means](docs/guide/74-what-a-failure-means.md) — the diagnostic that carries its repair, the codes and whether a retry can help, and why the three closed sets are generated rather than written
+- [Running it: the server this repository now has](docs/guide/75-running-the-server.md) — one subcommand over stdio, the four engines and their read-only rule, the six tools a deployment can answer, and why `ask_question` is not one of them yet
 - [The knowledge layer](docs/knowledge/README.md) — one page per closed set: what each of the 22 series types is for, what each of the 15 lint rules catches, and what each of the 15 error codes means
 - [Bringing your own backend, and your own host](docs/guide/70-bring-your-own-backend.md) — the three seams (engine, driver, port) with their optional-dependency manifest, LadybugDB as the embedded Cypher engine after Kùzu was archived, the two HTTP graph ports that need no driver, and why the injection path is `./host` while `./react` stays as a deprecated alias of the same function
 

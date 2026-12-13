@@ -32,8 +32,9 @@ on:
           - both
           - rules
           - llm-link
+          - shipped
       model:
-        description: 'Model for the llm-link arm (blank = the alias every published reading used)'
+        description: 'Model for the model arms (blank = the alias every published reading used)'
         required: false
         default: ''
 
@@ -132,6 +133,17 @@ jobs:
           pnpm tsx eval/graph/endpoint.ts \
             --arm=llm-link \
             --out=eval/out/endpoint-llm-link.json
+
+      # The arm the product ships, measured the same way. `llm-link` is the arm the endpoint was first
+      # read with; this one adds the literal fit, and a licence for the first is not a licence for the
+      # construction a user actually runs.
+      - name: Measure the shipped arm
+        if: inputs.arms == 'shipped' || inputs.arms == 'both'
+        run: |
+          mkdir -p eval/out
+          pnpm tsx eval/graph/endpoint.ts \
+            --arm=llm-link-exemplar-mask-resolve \
+            --out=eval/out/endpoint-shipped.json
 
       # `error`, not `warn`: a job that measured nothing and uploaded nothing must not pass.
       - uses: actions/upload-artifact@v5

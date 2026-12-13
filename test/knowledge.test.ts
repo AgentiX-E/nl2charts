@@ -17,17 +17,22 @@ import {
   MARK_CHOICE,
   MARKS,
   RULE_KNOWLEDGE,
+  knowledgeTables,
   lint,
+  needsClause,
   ruleKnowledge,
   toChartIR,
 } from '../packages/chart/src/index.js';
 import { ERROR_CODES, SERIES_TYPES } from '../packages/spec/src/index.js';
-import { PAGES, diffPages, needsClause, renderPages, unexpectedPages } from '../tools/knowledge-docs.mjs';
+import { PAGES, diffPages, renderPages, unexpectedPages } from '../tools/knowledge-docs.mjs';
 
 const ROOT = join(new URL('..', import.meta.url).pathname);
 const tables = {
   seriesTypes: SERIES_TYPES,
   marks: MARKS as unknown as Record<string, { channels: readonly string[]; tuple?: number; requiresGeo: boolean; requiresRenderItem: boolean }>,
+  // The same binding the generator takes from `chart`'s build: a test that supplied its own clause
+  // would pass while the page and the library said different things.
+  needsClause: needsClause as unknown as (spec: { channels: readonly string[]; tuple?: number; requiresGeo: boolean; requiresRenderItem: boolean }) => string,
   markChoice: MARK_CHOICE,
   rules: LINT_RULES,
   ruleKnowledge: RULE_KNOWLEDGE,
@@ -76,6 +81,44 @@ describe('the tables are total over the sets they describe', () => {
   });
 });
 
+describe('the tables travel, for a consumer that may not import this package', () => {
+  const tables = knowledgeTables();
+
+  it('hands over every mark and every rule, in the sets’ own order', () => {
+    expect(tables.marks.map((entry) => entry.mark)).toEqual([...SERIES_TYPES]);
+    expect(tables.rules.map((entry) => entry.rule)).toEqual([...LINT_RULES]);
+  });
+
+  it('carries the sentences the tables hold, unchanged', () => {
+    for (const entry of tables.marks) {
+      expect(entry.when).toBe(MARK_CHOICE[entry.mark].when);
+      expect(entry.pitfall).toBe(MARK_CHOICE[entry.mark].pitfall);
+    }
+    for (const entry of tables.rules) {
+      expect(entry.catches).toBe(RULE_KNOWLEDGE[entry.rule].catches);
+      expect(entry.fix).toBe(RULE_KNOWLEDGE[entry.rule].fix);
+    }
+  });
+
+  it('derives what each mark needs through the one function the pages use too', () => {
+    for (const entry of tables.marks) {
+      expect(entry.needs).toBe(needsClause(MARKS[entry.mark]));
+      expect(entry.needs.length).toBeGreaterThan(0);
+    }
+    // The tuple marks are where the clause earns its keep, and the exact spelling is asserted so a
+    // second rendering cannot appear here without this failing.
+    expect(tables.marks.find((entry) => entry.mark === 'boxplot')?.needs).toBe('`x`, `y`; five numbers per row');
+  });
+
+  it('is a plain snapshot rather than a live view of the objects', () => {
+    // Structural, and it matters for the consumer: the MCP server compares and serialises these
+    // entries, so a proxy or a getter would answer differently between the list and the answer.
+    const first = knowledgeTables();
+    expect(JSON.parse(JSON.stringify(first))).toEqual(JSON.parse(JSON.stringify(tables)));
+    expect(Object.isFrozen(tables)).toBe(false);
+  });
+});
+
 describe('every lint issue carries the repair sentence', () => {
   it('attaches the table’s sentence, not a copy of the message written beside the rule', () => {
     const ir = toChartIR('revenue by month', [{ month: '2024-01', revenue: 1 }]);
@@ -119,12 +162,14 @@ describe('the pages are the sets, rendered', () => {
   });
 
   it('derives what a mark needs from its spec rather than restating it', () => {
-    expect(needsClause(tables.marks.boxplot!)).toContain('five numbers per row');
-    expect(needsClause(tables.marks.map!)).toContain('registerMap');
-    expect(needsClause(tables.marks.custom!)).toContain('renderItem');
-    expect(needsClause(tables.marks.bar!)).toBe('`x`, `y`, `series`');
+    // Through the generator's table, which is `chart`'s own function: the assertion moved here with
+    // the implementation, so this test now fails if the page and the library disagree about a spec.
+    expect(tables.needsClause(tables.marks.boxplot!)).toContain('five numbers per row');
+    expect(tables.needsClause(tables.marks.map!)).toContain('registerMap');
+    expect(tables.needsClause(tables.marks.custom!)).toContain('renderItem');
+    expect(tables.needsClause(tables.marks.bar!)).toBe('`x`, `y`, `series`');
     // A tuple mark says its size; a plain one must not invent a count.
-    expect(needsClause(tables.marks.line!)).not.toContain('numbers per row');
+    expect(tables.needsClause(tables.marks.line!)).not.toContain('numbers per row');
   });
 
   it('quotes the host-facing map instead of writing a second error table', () => {

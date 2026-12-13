@@ -36,37 +36,9 @@ const DIR = 'docs/knowledge';
 /** The four pages, in the order the index lists them. */
 export const PAGES = ['README.md', 'marks.md', 'lint-rules.md', 'errors.md'];
 
-const NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-
 /** A sentence that ends with a period even if the table omitted it. */
 function sentence(text) {
   return text.endsWith('.') ? text : `${text}.`;
-}
-
-/**
- * `three`, not `3`, inside a sentence.
- *
- * Only the small numbers a clause spells out — "five numbers per row" reads as prose and "5 numbers
- * per row" reads as a table cell. The counts in the headings stay digits: a reader scanning 22 of
- * them does not want to spell it.
- */
-function countWord(count) {
-  return NUMBERS[count] ?? String(count);
-}
-
-/**
- * What a mark takes to draw, as one clause.
- *
- * Derived from `MarkSpec` rather than written beside it: a sentence that says "five numbers per row"
- * next to a `tuple: 5` is two answers to one question, and the one a reader checks is never the one
- * the compiler uses.
- */
-export function needsClause(spec) {
-  const parts = [spec.channels.map((channel) => `\`${channel}\``).join(', ')];
-  if (spec.tuple !== undefined) parts.push(`${countWord(spec.tuple)} numbers per row`);
-  if (spec.requiresGeo) parts.push('a map the host registered with `registerMap`');
-  if (spec.requiresRenderItem) parts.push('a `renderItem` function');
-  return parts.join('; ');
 }
 
 /** The overview: what the layer is, what is in it, and what keeps it true. */
@@ -128,7 +100,7 @@ export function renderMarks(tables) {
 
 **Choose it when** — ${sentence(choice.when)}
 
-**What it needs** — ${needsClause(spec)}.
+**What it needs** — ${tables.needsClause(spec)}.
 
 **The mistake it invites** — ${sentence(choice.pitfall)}
 `;
@@ -273,6 +245,10 @@ async function load() {
   return {
     seriesTypes: spec.SERIES_TYPES,
     marks: chart.MARKS,
+    // Read from the package that owns `MarkSpec`, not re-implemented here: the same clause is what
+    // the MCP tool answers "what does this mark need" with, and two spellings of one fact is the
+    // drift this generator exists to delete.
+    needsClause: chart.needsClause,
     markChoice: chart.MARK_CHOICE,
     rules: chart.LINT_RULES,
     ruleKnowledge: chart.RULE_KNOWLEDGE,

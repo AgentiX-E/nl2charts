@@ -6,9 +6,17 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const EXPECTED = ['ai', 'chart', 'core', 'devkit', 'mcp', 'node', 'openui', 'spec', 'studio'];
+/** The packages that must exist, in the order the gate reports them. */
+export const EXPECTED = ['ai', 'chart', 'cli', 'core', 'devkit', 'mcp', 'node', 'openui', 'spec', 'studio'];
 
-const FORBIDDEN = {
+/**
+ * What each package may not depend on.
+ *
+ * Exported because it is data, not an implementation detail: a diagram that claims to show the layering
+ * must draw *this* table, and the moment it draws a copy the two disagree. `--self-test` is what keeps
+ * the table itself honest.
+ */
+export const FORBIDDEN = {
   spec: ['*'],
   core: ['chart', 'node', 'ai', 'mcp', 'studio', 'devkit', 'openui'],
   chart: ['core', 'ai', 'node', 'mcp', 'studio', 'devkit', 'openui'],
@@ -26,6 +34,12 @@ const FORBIDDEN = {
   // package that imported the adapter would put a UI host's vocabulary inside the kernel, which
   // is the one edge the whole separation exists to prevent.
   openui: ['ai', 'node', 'mcp', 'studio', 'devkit'],
+  // `cli` is the host, and it is the only package allowed to see a driver and a server at once — the
+  // reason it exists. Its forbidden list is therefore short and of a different kind: not "this edge
+  // would break a runtime" but "a binary must not depend on the test toolkit". Everything else it
+  // wires is the point, and the edges it takes are the ones every library above is denied, so a
+  // library that wants them has to become a host and say so.
+  cli: ['devkit'],
 };
 
 export function checkPackages(packages) {
@@ -82,6 +96,7 @@ function selfTest() {
     ['mcp depends on devkit', base.map((pkg) => (pkg.short === 'mcp' ? { ...pkg, dependencies: { '@agentix-e/nl2charts-devkit': 'workspace:*' } } : pkg)), 'PKG2'],
     ['core depends on openui', base.map((pkg) => (pkg.short === 'core' ? { ...pkg, dependencies: { '@agentix-e/nl2charts-openui': 'workspace:*' } } : pkg)), 'PLT4'],
     ['openui depends on node', base.map((pkg) => (pkg.short === 'openui' ? { ...pkg, dependencies: { '@agentix-e/nl2charts-node': 'workspace:*' } } : pkg)), 'PLT4'],
+    ['cli depends on devkit', base.map((pkg) => (pkg.short === 'cli' ? { ...pkg, dependencies: { '@agentix-e/nl2charts-devkit': 'workspace:*' } } : pkg)), 'PKG2'],
     ['a package is missing', base.filter((pkg) => pkg.short !== 'studio'), 'PKG1'],
   ];
   let failures = 0;
@@ -91,15 +106,16 @@ function selfTest() {
     console.log(`${hit ? 'PASS' : 'FAIL'} mutation: ${name} -> ${issues.join('; ') || 'no issue'}`);
     if (!hit) failures += 1;
   }
+  // The count comes from the case list, not from a literal: the literal said "7/7" while the list grew
+  // to eight, and a self-test whose summary is typed by hand reports on itself.
+  console.log(failures === 0 ? `layering self-test: ${String(cases.length)}/${String(cases.length)} mutations detected` : `layering self-test: ${String(failures)} missed`);
   return failures;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
   const root = resolve(new URL('..', import.meta.url).pathname);
   if (process.argv.includes('--self-test')) {
-    const failures = selfTest();
-    console.log(failures === 0 ? 'layering self-test: 7/7 mutations detected' : `layering self-test: ${failures} missed`);
-    process.exit(failures === 0 ? 0 : 1);
+    process.exit(selfTest() === 0 ? 0 : 1);
   }
   const packages = loadPackages(root);
   const issues = checkPackages(packages);

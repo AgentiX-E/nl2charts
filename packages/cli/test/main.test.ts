@@ -1,0 +1,314 @@
+/**
+ * The host, end to end: a command line in, JSON-RPC out, a database opened and closed.
+ *
+ * ## What these tests are for
+ *
+ * `createMcpServer` had tests and no caller for several rounds, so every one of them asserted that the
+ * server behaved when a test constructed it. What none of them could assert is that the product has a
+ * process which does it — and the first run of this binary found two defects that no unit test could
+ * see: DuckDB refuses `:memory:` in read-only mode, and readline hands over lines *without* their
+ * separator, so a reader built on it delivers one buffer that no frame decoder can split.
+ *
+ * So the tests below drive `main()` with a real engine where they can and a scripted one where they
+ * cannot, and assert the things a user would notice: which tools are listed, that the answer is the
+ * answer, that a refusal is a refusal, and that the store is closed on the way out.
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { knowledgeTables } from '@agentix-e/nl2charts-chart';
+import type { Runner } from '@agentix-e/nl2charts-core';
+import { USAGE, main, reasonOf, runCli, runnerFor } from '../src/main.js';
+import type { CliDeps } from '../src/main.js';
+
+/** A run whose stdout and stderr were captured, and whose lines are parsed for it. */
+interface Run {
+  readonly code: number;
+  readonly out: string;
+  readonly err: string;
+  readonly messages: readonly { id?: number; result?: Record<string, unknown>; error?: { code: number; message: string; data?: unknown } }[];
+}
+
+/** One command line, with the streams the test supplies. */
+async function run(argv: readonly string[], deps: Omit<CliDeps, 'stdout' | 'stderr'> = {}): Promise<Run> {
+  let out = '';
+  let err = '';
+  const code = await main(argv, {
+    ...deps,
+    stdout: (chunk) => { out += chunk; },
+    stderr: (chunk) => { err += chunk; },
+  });
+  // On the `mcp` stream every line must parse: a log line there is a parse error at the client, which
+  // is the failure mode this repository would otherwise discover from a user's issue. The other
+  // commands print prose by design, so only that stream is parsed.
+  const speaks = argv[0] === 'mcp';
+  const messages = speaks && out.trim() !== ''
+    ? out.trim().split('\n').map((line) => JSON.parse(line) as Run['messages'][number])
+    : [];
+  return { code, out, err, messages };
+}
+
+/** A client's frames, as a stream: the transport the server was written for. */
+async function* frames(...requests: readonly Record<string, unknown>[]): AsyncGenerator<string> {
+  for (const request of requests) yield `${JSON.stringify(request)}\n`;
+}
+
+/** One `tools/call`, as a client sends it. */
+const call = (id: number, name: string, args: Record<string, unknown>): Record<string, unknown> => ({
+  jsonrpc: '2.0',
+  id,
+  method: 'tools/call',
+  params: { name, arguments: args },
+});
+
+/** The payload a tool answered with, parsed back out of the MCP content envelope. */
+function payloadOf(message: Run['messages'][number] | undefined): Record<string, unknown> {
+  const content = (message?.result as { content?: { text?: string }[] } | undefined)?.content;
+  return JSON.parse(content?.[0]?.text ?? '{}') as Record<string, unknown>;
+}
+
+describe('the command line', () => {
+  it('prints its usage when asked, and offers exactly one command', async () => {
+    const result = await run(['--help']);
+    expect(result.code).toBe(0);
+    expect(result.out).toBe(USAGE);
+    expect(result.out).toContain('nl2charts mcp --db <target>');
+    // The absence is a claim too: `ask_question` is not listed, because the schema reader it needs
+    // does not exist yet. A usage line that promised it would be the claim this round refused to make.
+    expect(result.out).toContain('ask_question is not listed yet');
+    expect((await run([])).out).toBe(USAGE);
+    expect((await run(['help'])).out).toBe(USAGE);
+  });
+
+  it('prints a version, from the environment it was built in', async () => {
+    const result = await run(['--version'], { env: { npm_package_version: '9.9.9' } });
+    expect(result.out).toBe('9.9.9\n');
+    // Absent is `0.0.0` rather than a crash: a tarball run from a directory has no npm environment.
+    expect((await run(['--version'], { env: {} })).out).toBe('0.0.0\n');
+  });
+
+  it('refuses a command it does not have, naming the one it does', async () => {
+    const result = await run(['serve']);
+    expect(result.code).toBe(2);
+    expect(result.err).toBe('unknown command "serve"; the only command is mcp. Try --help.\n');
+  });
+
+  it('refuses mcp without a database before it opens anything', async () => {
+    let opened = 0;
+    const result = await run(['mcp'], { openRunner: async () => { opened += 1; throw new Error('never'); } });
+    expect(result.code).toBe(2);
+    expect(result.err).toContain('mcp needs --db');
+    // The count is the assertion: a usage error that opened a connection would leave a lock behind for
+    // a run that did nothing.
+    expect(opened).toBe(0);
+  });
+
+  it('refuses a target it cannot place, and a row cap that is not one', async () => {
+    const unknown = await run(['mcp', '--db', 'sales.csv']);
+    expect(unknown.code).toBe(2);
+    expect(unknown.err).toContain('cannot tell what "sales.csv" is');
+    const cap = await run(['mcp', '--db', ':memory:', '--max-rows', '0']);
+    expect(cap.code).toBe(2);
+    expect(cap.err).toContain('--max-rows needs a positive integer; got "0"');
+    const fraction = await run(['mcp', '--db', ':memory:', '--max-rows', '2.5']);
+    expect(fraction.code).toBe(2);
+    expect(fraction.err).toContain('positive integer');
+  });
+
+  it('takes a flag in either spelling', async () => {
+    // `--db=x` is the form a shell line usually ends up with; `--db x` is the form a person types.
+    const result = await run(['mcp', '--db=:memory:', '--max-rows=1'], {
+      input: frames(call(1, 'run_sql', { sql: 'select * from range(5) as t(i)' })),
+    });
+    expect(result.code).toBe(0);
+    expect(payloadOf(result.messages[0]).rows).toHaveLength(1);
+  });
+
+  it('writes to the real streams when none were injected', async () => {
+    // The two defaults are what the binary actually does, so they are exercised through a spy rather
+    // than left to the one process nobody runs in a test.
+    const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      expect(await main(['--version'], { env: { npm_package_version: '3.2.1' } })).toBe(0);
+      expect(await main(['bogus'])).toBe(2);
+      expect(out).toHaveBeenCalledWith('3.2.1\n');
+      expect(err).toHaveBeenCalledWith('unknown command "bogus"; the only command is mcp. Try --help.\n');
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+    }
+  });
+
+  it('reports a throw that is not an Error as text, rather than as `[object Object]`', () => {
+    // `throw 'boom'` is legal and a host that lost it would print nothing at all. The branch lives in
+    // one function so both of its answers are testable here rather than being an unreachable ternary.
+    expect(reasonOf(new Error('the engine refused'))).toBe('the engine refused');
+    expect(reasonOf('boom')).toBe('boom');
+    expect(reasonOf({ code: 7 })).toBe('[object Object]');
+  });
+
+  it('reports a failure to open as exit 1, with the reason on stderr', async () => {
+    const result = await run(['mcp', '--db', ':memory:'], {
+      openRunner: async () => { throw new Error('native binding missing'); },
+    });
+    expect(result.code).toBe(1);
+    expect(result.err).toBe('native binding missing\n');
+    expect(result.out).toBe('');
+  });
+});
+
+describe('the server a client gets', () => {
+  it('answers initialize, lists six tools, and runs a statement', async () => {
+    const result = await run(['mcp', '--db', ':memory:'], {
+      input: frames(
+        { jsonrpc: '2.0', id: 1, method: 'initialize' },
+        { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+        call(3, 'run_sql', { sql: 'select 41 + 1 as n' }),
+      ),
+    });
+    expect(result.code).toBe(0);
+    expect((result.messages[0]?.result as { protocolVersion?: string }).protocolVersion).toBe('2025-06-18');
+    const listed = (result.messages[1]?.result as { tools: { name: string }[] }).tools.map((tool) => tool.name);
+    expect(listed).toEqual(['run_sql', 'engine_info', 'query_metric', 'explain_metric', 'explain_mark', 'explain_lint_rule']);
+    expect(payloadOf(result.messages[2]).rows).toEqual([{ n: 42 }]);
+  });
+
+  it('answers the knowledge tools with the tables verbatim, not a paraphrase', async () => {
+    const tables = knowledgeTables();
+    const boxplot = tables.marks.find((entry) => entry.mark === 'boxplot');
+    const rule = tables.rules.find((entry) => entry.rule === 'tuple-columns-missing');
+    const result = await run(['mcp', '--db', ':memory:'], {
+      input: frames(
+        call(1, 'explain_mark', { mark: 'boxplot' }),
+        call(2, 'explain_lint_rule', { rule: 'tuple-columns-missing' }),
+      ),
+    });
+    // Equality rather than `toContain`: a tool that rewrote the sentence would be a second answer to a
+    // question the library already answers, and the rewrite is the copy that goes stale.
+    expect(payloadOf(result.messages[0])).toEqual({
+      mark: 'boxplot',
+      when: boxplot?.when,
+      needs: '`x`, `y`; five numbers per row',
+      pitfall: boxplot?.pitfall,
+    });
+    expect(payloadOf(result.messages[1])).toEqual({
+      rule: 'tuple-columns-missing',
+      catches: rule?.catches,
+      fix: rule?.fix,
+    });
+  });
+
+  it('names the whole set when a caller asks about a mark that does not exist', async () => {
+    const result = await run(['mcp', '--db', ':memory:'], {
+      input: frames(call(1, 'explain_mark', { mark: 'boxplt' })),
+    });
+    const error = result.messages[0]?.error;
+    expect(error?.code).toBe(-32602);
+    expect(error?.message).toBe('unknown mark "boxplt"; this deployment knows 22 marks');
+    // A wrong guess at the nearest name costs a caller a second call with the wrong word; the set is
+    // one field and it is the answer to "what could I have meant".
+    expect((error?.data as { known: string[] }).known).toContain('boxplot');
+  });
+
+  it('reports a refused statement as a tool error and keeps the session open', async () => {
+    const result = await run(['mcp', '--db', ':memory:'], {
+      input: frames(
+        call(1, 'run_sql', { sql: 'insert into t values (1)' }),
+        call(2, 'run_sql', { sql: 'select 1 as n' }),
+      ),
+    });
+    // The guard refuses the write with a named code, and the second call is answered: a server that
+    // dropped the session on a rejected statement would lose every conversation that tried one.
+    expect(result.messages[0]?.error?.message).toContain('NL2C_E_GUARD_REJECTED');
+    expect(payloadOf(result.messages[1]).rows).toEqual([{ n: 1 }]);
+  });
+
+  it('closes the store when the stream ends', async () => {
+    let closed = 0;
+    // A runner that answers nothing: this test is about the *close*, and a real engine would make the
+    // count depend on the engine rather than on the host.
+    const runner: Runner = {
+      sql: () => Promise.reject(new Error('the host under test answers no statement')),
+      // eslint-disable-next-line require-yield
+      async *stream() { throw new Error('the host under test streams nothing'); },
+      close: async () => { closed += 1; },
+      capabilities: { engine: 'fake', dialect: 'sqlite', streaming: false, maxRows: 10 },
+    };
+    const result = await run(['mcp', '--db', ':memory:'], { input: frames({ jsonrpc: '2.0', id: 1, method: 'initialize' }), openRunner: async () => runner });
+    expect(result.code).toBe(0);
+    expect(closed).toBe(1);
+  });
+
+  it('runs only when the module is the one the runtime was asked to run', async () => {
+    // The guard returns the work rather than branching at module scope, which is what makes both
+    // answers to "was this the entry point" a call a test can make — the shape `eval/entry.ts` argues
+    // for, and the reason this file has no uncovered branch. Importing this test did not start a
+    // server, which is the first assertion; the second is that a match does.
+    expect(runCli(undefined, import.meta.url, ['--help'])).toBeUndefined();
+    expect(runCli('/somewhere/else.js', 'file:///tmp/actual.js', ['--help'])).toBeUndefined();
+    let out = '';
+    const started = runCli('/tmp/entry.js', 'file:///tmp/entry.js', ['--version'], {
+      env: { npm_package_version: '4.5.6' },
+      stdout: (chunk) => { out += chunk; },
+    });
+    expect(started).toBeInstanceOf(Promise);
+    expect(await started).toBe(0);
+    expect(out).toBe('4.5.6\n');
+  });
+});
+
+describe('the runner a target becomes', () => {
+  it('opens DuckDB in memory writable, and answers a statement', async () => {
+    const runner = await runnerFor({ kind: 'duckdb', value: ':memory:', readOnly: false }, undefined);
+    try {
+      const result = await runner.sql('select 2 + 3 as n');
+      expect(result.rows).toEqual([{ n: 5 }]);
+    } finally {
+      await runner.close();
+    }
+  });
+
+  it('reaches the engine factory each target names', async () => {
+    const duck = await runnerFor({ kind: 'duckdb', value: ':memory:', readOnly: false }, undefined);
+    // The native binding's own id, which is the string the engine reports and not the target's kind:
+    // the two are deliberately different, so this asserts the factory that ran rather than the flag.
+    expect(duck.capabilities.engine).toBe('duckdb-native');
+    // No cap: the runner's own default, which is the branch a caller who omits the flag takes.
+    expect(duck.capabilities.maxRows).toBe(10_000);
+    await duck.close();
+
+    const lite = await runnerFor({ kind: 'sqlite', value: ':memory:', readOnly: false }, undefined);
+    expect(lite.capabilities.engine).toBe('sqlite');
+    await lite.close();
+
+    // PostgreSQL connects on first use, so this proves the branch without needing a server: the engine
+    // the host built is the PostgreSQL one. `close` then releases a pool that never opened.
+    const pg = await runnerFor({ kind: 'postgres', value: 'postgres://u:p@127.0.0.1:1/none', readOnly: true }, 10);
+    expect(pg.capabilities.engine).toBe('postgres');
+    await pg.close();
+  });
+
+  it('builds the MySQL engine from the URL, and reports a refused connection as one', async () => {
+    // Two facts, and the second is the one worth having: the branch reaches the driver, and a database
+    // that is not there fails as a *connection* rather than as an argument. The engine is created
+    // lazily, so this test needs no server on either path.
+    const mysql = await runnerFor({ kind: 'mysql', value: 'mysql://u:p@127.0.0.1:1/none', readOnly: true }, undefined);
+    expect(mysql.capabilities.engine).toBe('mysql');
+    try {
+      await expect(mysql.sql('select 1')).rejects.toThrow();
+    } finally {
+      await mysql.close();
+    }
+  });
+
+  it('caps rows at the flag, not at what a caller asks for', async () => {
+    const runner = await runnerFor({ kind: 'duckdb', value: ':memory:', readOnly: false }, 2);
+    try {
+      expect(runner.capabilities.maxRows).toBe(2);
+      const result = await runner.sql('select * from range(10) as t(i)');
+      expect(result.rows).toHaveLength(2);
+      expect(result.truncated).toBe(true);
+    } finally {
+      await runner.close();
+    }
+  });
+});

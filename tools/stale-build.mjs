@@ -12,7 +12,7 @@
  * a check that only looked at `src/index.ts` would miss exactly the new module that caused
  * both failures.
  */
-import { readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
@@ -23,7 +23,7 @@ import { join } from 'node:path';
 export function staleBuild(root, name) {
   let built;
   try {
-    built = statSync(join(root, 'packages', name, 'dist', 'index.d.ts')).mtimeMs;
+    built = statSync(join(root, 'packages', name, declarationOf(root, name))).mtimeMs;
   } catch {
     return 'missing';
   }
@@ -41,6 +41,27 @@ export function assertBuilt(root, names, rule = 'A0') {
     problems.push(`${rule}: packages/${name}/dist is ${state}; run \`pnpm build\` before this check`);
   }
   return problems;
+}
+
+/**
+ * The declaration file a package's build produces, as its manifest names it.
+ *
+ * `dist/index.d.ts` was the only spelling this reader knew, which was true of the nine libraries and
+ * false of the host: a binary's entry is `main.ts`, so its declaration is `main.d.ts`, and the check
+ * reported `dist is missing` for a package that had just been built. The manifest is the authority on
+ * where a package's types live; a hard-coded name is a second opinion that goes wrong the first time
+ * a package is not a library.
+ */
+function declarationOf(root, name) {
+  try {
+    const manifest = JSON.parse(readFileSync(join(root, 'packages', name, 'package.json'), 'utf8'));
+    const types = typeof manifest.types === 'string' ? manifest.types : undefined;
+    if (types !== undefined) return types.replace(/^\.\//, '');
+  } catch {
+    // A package without a readable manifest falls through to the convention, and the caller's
+    // `missing` answer is the one that names the real problem.
+  }
+  return join('dist', 'index.d.ts');
 }
 
 /** The newest modification time under a source tree. */

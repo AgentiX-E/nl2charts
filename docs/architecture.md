@@ -798,14 +798,23 @@ still recognizes the error. `instanceof` is forbidden across package boundaries.
 ## Repository layout
 
 ```
-packages/          9 packages, one responsibility each
-  spec/ core/ ai/ node/ chart/ mcp/ studio/ devkit/ openui/
+packages/          10 packages, one responsibility each
+  spec/ core/ ai/ node/ chart/ mcp/ studio/ devkit/ openui/ cli/
 eval/              golden set, deterministic fixture, baseline, ablations
 tools/             gates: layering, platform, exports, budgets, coverage, summary
 test/              cross-package public-surface snapshot
 .github/workflows/ ci.yml (five jobs: changes, quality, benchmark, and the two
                    model-measuring jobs that the first gates)
 ```
+
+### The one package that is allowed to see everything
+
+Every edge above is forbidden to some package, and the sum of the forbiddances had a consequence
+nobody had written down: no module could construct a `Runner` and a server at once, so
+`createMcpServer` was called only by tests. `cli` is the host that closes that — it is not a library,
+it exports nothing a caller should build against, and `check-layering` names it explicitly rather than
+relaxing the rule for the packages that have one. The rule it keeps is the one that matters: a host
+may not depend on `devkit`, because a binary whose import graph reached the test toolkit would ship it.
 
 ## Quality gates
 

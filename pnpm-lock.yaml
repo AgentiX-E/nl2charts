@@ -93,6 +93,24 @@ importers:
         specifier: ^6.1.0
         version: 6.1.0
 
+  packages/cli:
+    dependencies:
+      '@agentix-e/nl2charts-chart':
+        specifier: workspace:*
+        version: link:../chart
+      '@agentix-e/nl2charts-core':
+        specifier: workspace:*
+        version: link:../core
+      '@agentix-e/nl2charts-mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@agentix-e/nl2charts-node':
+        specifier: workspace:*
+        version: link:../node
+      '@agentix-e/nl2charts-spec':
+        specifier: workspace:*
+        version: link:../spec
+
   packages/core:
     dependencies:
       '@agentix-e/nl2charts-spec':

@@ -25,6 +25,7 @@ import { planLoad } from '../eval/graph/load.js';
 import type { Neo4jRow } from '../eval/graph/neo4j.js';
 import { openSuite } from '../eval/graph/run.js';
 import {
+  ENDPOINT_ARMS,
   compareGolds,
   compareOutcomes,
   asEndpointArm,
@@ -427,13 +428,19 @@ describe('the arm name decides whether a key is needed', () => {
     expect(asEndpointArm(undefined)).toBe('rules');
     expect(asEndpointArm('rules')).toBe('rules');
     expect(asEndpointArm('llm-link')).toBe('llm-link');
+    // The arm the product ships, accepted by name: a licence for `llm-link` is not a licence for the
+    // construction that adds the literal fit, so the instrument has to be able to measure both.
+    expect(asEndpointArm('llm-link-exemplar-mask-resolve')).toBe('llm-link-exemplar-mask-resolve');
+    expect([...ENDPOINT_ARMS]).toEqual(['rules', 'llm-link', 'llm-link-exemplar-mask-resolve']);
   });
 
   it('refuses an arm it cannot build, naming the ones it can', () => {
     // A typo must not silently measure the default arm: `--arm llm-lnik` reading 20/20 as the rule
     // table is the exact confusion this function exists to prevent.
-    expect(() => asEndpointArm('llm-lnik')).toThrow('--arm must be one of rules, llm-link; got "llm-lnik"');
-    expect(() => asEndpointArm('llm-link-exemplar-mask-resolve')).toThrow('rules, llm-link');
+    expect(() => asEndpointArm('llm-lnik')).toThrow('--arm must be one of rules, llm-link, llm-link-exemplar-mask-resolve; got "llm-lnik"');
+    // A name the *runner* knows but this instrument does not is refused too: `llm-pruned` is a real arm
+    // of `run.ts` and measuring it here would be a new reading rather than a parameter.
+    expect(() => asEndpointArm('llm-pruned')).toThrow('rules, llm-link');
   });
 
   it('fails before the store is touched when a model arm has no key', async () => {

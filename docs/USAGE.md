@@ -56,7 +56,7 @@ npm install @agentix-e/nl2charts-ai             # optional: natural language
 npm install @agentix-e/nl2charts-studio @agentix-e/nl2charts-mcp @agentix-e/nl2charts-devkit  # optional tools
 ```
 
-Node.js ≥ 22 is required. The nine packages are published under `@agentix-e`, all at
+Node.js ≥ 22 is required. The ten packages are published under `@agentix-e`, all at
 version `1.0.0` with public access.
 
 | Package | Use |

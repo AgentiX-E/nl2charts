@@ -73,3 +73,29 @@ export const MARKS: Readonly<Record<ChartType, MarkSpec>> = {
 export function describeMark(name: ChartType): MarkSpec {
   return MARKS[name];
 }
+
+const NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
+/**
+ * A count a clause spells out: "five numbers per row" reads as prose, "5 numbers per row" as a cell.
+ */
+function countWord(count: number): string {
+  return NUMBERS[count] ?? String(count);
+}
+
+/**
+ * What a mark takes to draw, as one clause.
+ *
+ * Derived from `MarkSpec` rather than written beside it: a sentence that says "five numbers per row"
+ * next to a `tuple: 5` is two answers to one question, and the one a reader checks is never the one
+ * the compiler uses. Two readers exist — `docs/knowledge/marks.md`, which is generated, and the MCP
+ * tool that answers "what does this mark need" — and until this function moved here each of them had
+ * its own copy of the sentence.
+ */
+export function needsClause(spec: MarkSpec): string {
+  const parts = [spec.channels.map((channel) => `\`${channel}\``).join(', ')];
+  if (spec.tuple !== undefined) parts.push(`${countWord(spec.tuple)} numbers per row`);
+  if (spec.requiresGeo) parts.push('a map the host registered with `registerMap`');
+  if (spec.requiresRenderItem) parts.push('a `renderItem` function');
+  return parts.join('; ');
+}
