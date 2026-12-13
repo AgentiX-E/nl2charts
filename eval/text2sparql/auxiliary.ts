@@ -14,19 +14,18 @@
  * reference rows on the same page. So this module does **not** change the board. It computes a
  * second number beside it, out of the same answer file, and reports it as such.
  *
- * ## The rule, exactly
+ * ## The rule is the kit's, and this file is the reading
  *
- * A column is shed from a pair when **both** of these hold:
+ * `compareIgnoringAuxiliary` — the shedding rule, its two guards and the tail parser it depends on —
+ * lives in `@agentix-e/nl2charts-devkit`, exported beside `sameResult`. It was moved there in round
+ * 351 for one reason: a caller who owns a gold answer has to be able to compute the same second
+ * number without importing a benchmark harness, and a rule that exists twice is a rule that will
+ * one day exist in two versions. This file keeps what only a reading needs — open the graphs, run
+ * both statements, count, report — and passes the board's own comparison (`ea.ts`'s `sameResult`) as
+ * the equality, so `strict` here is the board's verdict and not a lookalike.
  *
- * 1. **Exactly one side projects it.** A column both sides project is part of the answer the two
- *    agreed to give, whatever it is used for afterwards; dropping it would be dropping agreement.
- * 2. **The side that projects it binds it in a modifier** — `ORDER BY`, `GROUP BY`, `HAVING`.
- *    That is the observable form of "the column is there for the query, not for the reader": the
- *    value had to exist to sort, group or filter, and the projection then showed it.
- *
- * Then the two tables are compared by the board's own comparison, on what is left. A pair is
- * *recovered* when it was unequal before and is equal now, and *lost* when it was equal before and
- * is not now. Both are reported; the difference is not the number.
+ * A pair is *recovered* when it was unequal before and is equal now, and *lost* when it was equal
+ * before and is not now. Both are reported; the difference is not the number.
  *
  * ## Why `lost` is possible, and therefore counted
  *
@@ -44,79 +43,16 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { compareIgnoringAuxiliary, modifierVariables } from '@agentix-e/nl2charts-devkit';
+import type { AuxiliaryVerdict, Shed } from '@agentix-e/nl2charts-devkit';
 import { loadPairs, normaliseGold } from './corpus.js';
 import type { SparqlPair } from './corpus.js';
 import { sameResult } from './ea.js';
-import type { TabularResult } from './ea.js';
 import { runIfEntry } from '../graph/entry.js';
 import { kgFilesIn, openKg } from './kg.js';
-import { modifierClauses, modifierVariables, variablesOutsideSelect } from './projection.js';
-import type { Modifier } from './projection.js';
+import { variablesOutsideSelect } from './projection.js';
 import { DEFAULT_CORPUS, runStatement } from './run.js';
 import type { Statement } from './run.js';
-
-/**
- * The columns of one result that its own query bound only in order to order, group or filter by.
- *
- * Case-insensitive on both sides: the engine reports `?count` as `count`, and a query is free to
- * spell the same variable `?Count` in one clause and `?count` in another.
- */
-export function auxiliaryOf(query: string, columns: readonly string[]): Set<string> {
-  return new Set(auxiliaryBindings(query, columns).keys());
-}
-
-/**
- * The same columns, each with the clauses that bound it.
- *
- * One pass over `modifierClauses` answers both questions the shedding rule asks — *is* this column
- * auxiliary and *what* was it auxiliary for — so the attribution cannot disagree with the selection.
- * Written as a map rather than a set because the reader needs the second answer too, and asking the
- * query twice for it is how two readings of the same tail start disagreeing.
- */
-export function auxiliaryBindings(
-  query: string,
-  columns: readonly string[],
-): Map<string, readonly Modifier[]> {
-  const present = new Set(columns.map((column) => column.toLowerCase()));
-  const found = new Map<string, readonly Modifier[]>();
-  for (const [name, clauses] of modifierClauses(query)) {
-    if (present.has(name)) found.set(name, [...clauses].sort());
-  }
-  return found;
-}
-
-/** One column this reading removes, and the evidence for removing it. */
-export interface Shed {
-  readonly column: string;
-  readonly side: 'model' | 'gold';
-  readonly clauses: readonly Modifier[];
-}
-
-/**
- * The columns to shed from one side, given what the other side projects.
- *
- * `theirs` is the other side's column list. A name that appears there is never shed: it is a column
- * the two answers both chose to show, and the fact that one of them also sorts by it says nothing
- * about whether it belongs in the answer.
- */
-export function shedFrom(
-  side: 'model' | 'gold',
-  result: TabularResult,
-  query: string,
-  theirs: readonly string[],
-): Shed[] {
-  const bindings = auxiliaryBindings(query, result.columns);
-  const other = new Set(theirs.map((column) => column.toLowerCase()));
-  const shed: Shed[] = [];
-  for (const column of result.columns) {
-    const clauses = bindings.get(column.toLowerCase());
-    // A column the query bound nowhere outside the projection has nothing to explain, and a column
-    // both sides show is an agreement rather than a difference. Both are skips, not sheds.
-    if (clauses === undefined || other.has(column.toLowerCase())) continue;
-    shed.push({ column, side, clauses });
-  }
-  return shed;
-}
 
 /**
  * The first line of whatever was thrown, as one line.
@@ -127,63 +63,6 @@ export function shedFrom(
  */
 export function reasonOf(error: unknown): string {
   return error instanceof Error ? (error.message.split('\n')[0] as string) : String(error);
-}
-
-/** A result with the named columns removed, in place order, with every row rebuilt to match. */
-export function project(result: TabularResult, drop: readonly string[]): TabularResult {
-  const gone = new Set(drop.map((column) => column.toLowerCase()));
-  const columns = result.columns.filter((column) => !gone.has(column.toLowerCase()));
-  return {
-    columns,
-    rows: result.rows.map((row) => {
-      const kept: Record<string, unknown> = {};
-      for (const column of columns) kept[column] = row[column];
-      return kept;
-    }),
-  };
-}
-
-/** What one pair looks like under both readings. */
-export interface AuxiliaryVerdict {
-  readonly strict: boolean;
-  readonly loose: boolean;
-  readonly shed: readonly Shed[];
-}
-
-/**
- * One pair, both ways.
- *
- * Two conditions guard the rule and both are about *not* touching what the board already decided:
- *
- * - `strict` is computed first, and a pair whose two sides are the same width is returned untouched.
- *   Equal width means there are no extra columns to explain, and dropping a column by name from two
- *   tables the board compares by position is how a name mismatch (`?t1_name` against `?name`, which
- *   the board ignores) turns into a shed on both sides and two empty tables that compare equal.
- * - Only the wider side sheds. A column is removed to explain a width difference, so a side that is
- *   not wider has nothing to explain.
- *
- * Together they make `lost` structurally zero: a pair the board counts as right has equal width and
- * is therefore returned unchanged. A reading that could move a right answer to wrong would be a
- * trade, and this one is not.
- */
-export function compareIgnoringAuxiliary(
-  gold: TabularResult,
-  goldQuery: string,
-  model: TabularResult,
-  modelQuery: string,
-): AuxiliaryVerdict {
-  const strict = sameResult(gold, model);
-  if (gold.columns.length === model.columns.length) return { strict, loose: strict, shed: [] };
-  const goldWider = gold.columns.length > model.columns.length;
-  const shed = goldWider
-    ? shedFrom('gold', gold, goldQuery, model.columns)
-    : shedFrom('model', model, modelQuery, gold.columns);
-  if (shed.length === 0) return { strict, loose: strict, shed };
-  const loose = sameResult(
-    goldWider ? project(gold, shed.map((each) => each.column)) : gold,
-    goldWider ? model : project(model, shed.map((each) => each.column)),
-  );
-  return { strict, loose, shed };
 }
 
 /**
@@ -412,6 +291,9 @@ export async function readAuxiliary(settings: AuxiliarySettings): Promise<Auxili
           goldQuery,
           { columns: model.columns, rows: model.rows },
           statement,
+          // The board's comparison, not the kit's default: `strict` has to be the number the board
+          // publishes, or this reading would be measuring a second scorer rather than a second view.
+          sameResult,
         );
         answered += 1;
         if (gold.columns.length !== model.columns.length) widthOnly += 1;

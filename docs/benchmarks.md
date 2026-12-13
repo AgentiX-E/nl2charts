@@ -5748,7 +5748,10 @@ table with the caveat attached is still the only honest way to say where 64.50% 
 
 | system | BIRD EX (test unless the row says dev) | what it adds over a prompt |
 | --- | --- | --- |
-| AskData (2025) | 78.49% dev | GPT-4o with profiling metadata, task-aligned schema linking and a result-set vote; **no training** |
+| AskData (2025) | 83.40% test / 78.49% dev | GPT-4o with profiling metadata, task-aligned schema linking and a result-set vote; **no training** |
+| GrainSQL | 82.95% | the 2026 leaderboard entry recorded in round 351; self-reported, not re-run here |
+| DataGallery | 82.39% | EX on the same board, recorded in round 351; self-reported, not re-run here |
+| DataGallery (R-VES) | 77.64% | the same system's R-VES variant: the row prices the *judge*, not the generator |
 | CHASE-SQL (2024) | 76.02% | divide-and-conquer decomposition, plan-based CoT, fine-tuned binary selector |
 | XiYan-SQL (2025) | 75.63% | multi-generator ensemble of fine-tuned models, schema filter, fine-tuned selector |
 | CSC-SQL (2025) | 73.67% | self-consistency plus GRPO-trained generation and merge-revision models |
@@ -5765,8 +5768,22 @@ over the same candidates reads 63.17%. A second draw of the same arm (`449175625
 600`, 65.00%; the row quotes the lower of the two, because two readings of one policy are an interval
 and the flattering end of an interval is not a leaderboard entry.
 
-The gap is 7 to 14pp, and the decomposition that matters is not "which model" but **which parts of
-the pipeline are trained**. XiYan-SQL's own ablation prices three of them: removing the schema
+The gap is 7.3pp (to Distillery's 71.83%) to **18.9pp** (to AskData's 83.40% on test), and the
+decomposition that matters is not "which model" but **which parts of the pipeline are trained**.
+
+Three of those rows arrived in round 351 and are recorded rather than re-measured: a published number
+is a baseline the moment it is read, and re-running somebody else's system to confirm their own split
+is a dispatch that buys nothing this document can use. Two of them change what the table says. The
+first is that **AskData's test row belongs in it** — the 83.40 was already quoted further down this
+document, and a table whose highest entry is 78.49 while its own prose cites 83.40 is a table that
+understates the field by 4.91pp. The second is GrainSQL at 82.95 with DataGallery at 82.39: two
+independent systems now sit within 1.5pp of each other above 82, which is the strongest evidence so
+far that the top of this board is a **plateau** rather than a single paper's result — and a plateau
+is a target one can aim at with structure instead of with a larger backbone. DataGallery's R-VES row
+(77.64) is the useful one for this repository's own open question: it is the same generator with a
+different verification/selection step, and the 4.75pp between 82.39 and 77.64 is the price of that
+step — larger than any selection gain this document has measured, which says the gap is not where a
+prompt-shaped selector can reach it. XiYan-SQL's own ablation prices three of them: removing the schema
 filter costs 1.24pp, dropping to a single generator costs 4.04pp, and replacing the selector with
 majority vote costs 3.13pp — 8.4pp of their 75.63% comes from structure this repository either has
 in a weaker form or does not have at all. CSC-SQL's 73.67% is built on self-correction, which is the
@@ -26306,6 +26323,11 @@ side projects it and the query that does binds it in an `ORDER BY`, `GROUP BY` o
 observable form of "the value had to exist to sort, group or filter". Then the two tables are compared
 with the board's own `sameResult`, on what is left. Nothing about the row above changes; this is a
 second number computed from the same answer file.
+
+The rule is not private to this harness: it ships as `compareIgnoringAuxiliary` in
+`@agentix-e/nl2charts-devkit`, exported beside `sameResult`, with the equality as a parameter so a
+caller's `strict` is the number they publish. [The second reading of an answer](guide/71-the-second-reading-of-an-answer.md)
+is the contract, the two guards, and the reason `lost` is structurally zero.
 
 | Read over the same answers | Count |
 |---|---:|

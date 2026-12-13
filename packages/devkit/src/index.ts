@@ -2,6 +2,18 @@ export { formatReport, recordCase, runContractSuite } from './contract.js';
 export type { CaseResult, ContractCase, ContractExpectation } from './contract.js';
 export { compareArms, pairByOccurrence, sameResult, sameRows, summarise } from './bench.js';
 export type { AlignedPair, ArmResult, CaseOutcome, PairedComparison, Pairing, ResultSet } from './bench.js';
+export {
+  auxiliaryBindings,
+  auxiliaryOf,
+  closeOfPattern,
+  compareIgnoringAuxiliary,
+  modifierClauses,
+  modifierVariables,
+  project,
+  shedFrom,
+  sparqlSyntaxOf,
+} from './sparql-auxiliary.js';
+export type { AuxiliaryVerdict, Modifier, Shed, TablesEqual } from './sparql-auxiliary.js';
 export { casesForEffect, mcnemarExact, pairedResolution, wilsonInterval } from './stats.js';
 export type { Interval, PairedResolution } from './stats.js';
 export { judgeOfficial, judgeOfficialResult, judgeStrict, judgeStrictResult, resultKey, toTuples } from './judge.js';

@@ -17,23 +17,22 @@ import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { compareIgnoringAuxiliary } from '@agentix-e/nl2charts-devkit';
 import {
-  auxiliaryOf,
   boundaryOfRows,
-  compareIgnoringAuxiliary,
   describeAuxiliary,
   main,
   pairsByKg,
   parseAuxiliaryArgs,
   predictionsOf,
-  project,
   reasonOf,
   readAuxiliary,
-  shedFrom,
   tallyOfRows,
   type AuxiliaryRow,
 } from '../eval/text2sparql/auxiliary.js';
-import { modifierClauses } from '../eval/text2sparql/projection.js';
+import { sameResult } from '../eval/text2sparql/ea.js';
+
+const ROOT = process.cwd();
 import { normaliseGold } from '../eval/text2sparql/corpus.js';
 import type { SparqlPair } from '../eval/text2sparql/corpus.js';
 
@@ -98,155 +97,10 @@ const row = (
   extra: AuxiliaryRow['extra'] = [],
 ): AuxiliaryRow => ({ index, kg: 'concert_singer', strict, loose, shed, extra });
 
-describe('modifierClauses', () => {
-  it('attributes the sort column to ORDER BY', () => {
-    const clauses = modifierClauses('SELECT ?name WHERE { ?s :name ?name ; :age ?age } ORDER BY ?age');
-    expect([...(clauses.get('age') ?? [])]).toEqual(['order']);
-  });
-
-  it('separates the grouping from the filter in one tail', () => {
-    // `GROUP BY ?town HAVING (COUNT(?x) > 1)` is two clauses in one tail, and a reader that split on
-    // the keywords first would attribute `?x` to the grouping it does not appear in.
-    const clauses = modifierClauses(
-      'SELECT ?town WHERE { ?t :town ?town ; :teacher ?x } GROUP BY ?town HAVING (COUNT(?x) > 1)',
-    );
-    expect([...(clauses.get('town') ?? [])]).toEqual(['group']);
-    expect([...(clauses.get('x') ?? [])]).toEqual(['filter']);
-  });
-
-  it('attributes a variable in the tail before any clause keyword to other', () => {
-    // The tail is read textually, so a variable that no keyword introduced still lands somewhere —
-    // and `other` is that somewhere. It is counted rather than dropped, because an unattributable
-    // shed is exactly the case a reader has to see.
-    const clauses = modifierClauses('SELECT ?name WHERE { ?s :name ?name } ?name');
-    expect([...(clauses.get('name') ?? [])]).toEqual(['other']);
-  });
-
-  it('does not read a clause keyword inside a literal as a clause', () => {
-    // A filter on a string that contains the words would otherwise attribute everything after it.
-    const clauses = modifierClauses('SELECT ?name WHERE { ?s :name ?name } FILTER(?name != "ORDER BY ?b")');
-    expect(clauses.has('b')).toBe(false);
-  });
-
-  it('finds nothing in a query with no group pattern, because there is no tail to read', () => {
-    expect(modifierClauses('DESCRIBE ?x').size).toBe(0);
-  });
-});
-
-describe('auxiliaryOf', () => {
-  it('finds every projected column a modifier names, including one that is also grouped by', () => {
-    // `?name` is the grouping key as well as a column, so it is a modifier. That does not make it
-    // shedable: `shedFrom` refuses a column the other side projects too, and this function is
-    // deliberately the narrower question ("was it used outside the projection").
-    expect([...auxiliaryOf(WIDER, ['name', 'n'])]).toEqual(['name', 'n']);
-  });
-
-  it('leaves a column the query only projected', () => {
-    expect([...auxiliaryOf(WIDER, ['nothing'])]).toEqual([]);
-  });
-
-  it('matches a variable spelled in another case in the query', () => {
-    expect([...auxiliaryOf('SELECT ?name WHERE { ?s :name ?name } ORDER BY ?NAME', ['name'])]).toEqual(['name']);
-  });
-});
-
-describe('shedFrom', () => {
-  it('sheds an ordering column the other side does not project', () => {
-    const shed = shedFrom('model', { columns: ['name', 'n'], rows: [] }, WIDER, ['name']);
-    expect(shed).toEqual([{ column: 'n', side: 'model', clauses: ['order'] }]);
-  });
-
-  it('never sheds a column both sides project', () => {
-    // Agreement is not the thing being explained: the gold sorting by a column it shows says nothing
-    // about whether the model should have shown it too.
-    expect(shedFrom('gold', { columns: ['name', 'n'], rows: [] }, WIDER, ['name', 'n'])).toEqual([]);
-  });
-
-  it('does not shed a column the query bound nowhere outside the projection', () => {
-    expect(shedFrom('model', { columns: ['name', 'age'], rows: [] }, GOLD, ['name']))
-      .toEqual([]);
-  });
-});
-
 describe('reasonOf', () => {
   it('keeps the first line of an Error and passes a thrown string through', () => {
     expect(reasonOf(new Error('parser stopped\nat line 3'))).toBe('parser stopped');
     expect(reasonOf('the driver threw a string')).toBe('the driver threw a string');
-  });
-});
-
-describe('project', () => {
-  it('drops the column from the header and from every row, keeping place order', () => {
-    const kept = project(
-      { columns: ['name', 'n', 'age'], rows: [{ name: 'Alice', n: '1', age: '20' }] },
-      ['N'],
-    );
-    expect(kept.columns).toEqual(['name', 'age']);
-    expect(kept.rows).toEqual([{ name: 'Alice', age: '20' }]);
-  });
-
-  it('returns the table unchanged when there is nothing to drop', () => {
-    expect(project({ columns: ['a'], rows: [{ a: 1 }] }, []).rows).toEqual([{ a: 1 }]);
-  });
-});
-
-describe('compareIgnoringAuxiliary', () => {
-  it('recovers a pair whose only difference is the column the model sorted by', () => {
-    const verdict = compareIgnoringAuxiliary(
-      { columns: ['name'], rows: [{ name: 'Alice' }, { name: 'Bob' }] },
-      GOLD,
-      { columns: ['name', 'n'], rows: [{ name: 'Alice', n: '1' }, { name: 'Bob', n: '1' }] },
-      WIDER,
-    );
-    expect(verdict.strict).toBe(false);
-    expect(verdict.loose).toBe(true);
-    expect(verdict.shed.map((each) => each.column)).toEqual(['n']);
-  });
-
-  it('leaves a pair alone when the extra column was not bound in a modifier', () => {
-    const verdict = compareIgnoringAuxiliary(
-      { columns: ['name'], rows: [{ name: 'Alice' }] },
-      GOLD,
-      { columns: ['name', 'age'], rows: [{ name: 'Alice', age: '20' }] },
-      'select ?name ?age where { ?t1 a :singer . ?t1 :singer\\#name ?name . ?t1 :singer\\#age ?age . }',
-    );
-    expect(verdict.shed).toEqual([]);
-    expect(verdict.loose).toBe(false);
-  });
-
-  it('does not touch a pair that was already equal', () => {
-    const verdict = compareIgnoringAuxiliary(
-      { columns: ['name'], rows: [{ name: 'Alice' }] },
-      GOLD,
-      { columns: ['name'], rows: [{ name: 'Alice' }] },
-      GOLD,
-    );
-    expect(verdict).toMatchObject({ strict: true, loose: true, shed: [] });
-  });
-
-  it('leaves a pair of equal width alone, even when the two sides name the columns differently', () => {
-    // The board compares position, not name: `[a b]` and `[a c]` with the same values are equal, and
-    // `a`'s partner is a name mismatch it ignores. Shedding by name here would remove one column from
-    // one side only and turn a right answer into a wrong one — which is why equal width returns
-    // before the rule is consulted at all, and why `lost` cannot be non-zero.
-    const verdict = compareIgnoringAuxiliary(
-      { columns: ['a', 'b'], rows: [{ a: 'x', b: 'y' }] },
-      'SELECT ?a ?b WHERE { ?s :p ?a ; :q ?b } ORDER BY ?b',
-      { columns: ['a', 'c'], rows: [{ a: 'x', c: 'y' }] },
-      'SELECT ?a ?c WHERE { ?s :p ?a ; :q ?c }',
-    );
-    expect(verdict).toMatchObject({ strict: true, loose: true, shed: [] });
-  });
-
-  it('sheds from the gold when the gold is the wider side', () => {
-    const verdict = compareIgnoringAuxiliary(
-      { columns: ['name', 'n'], rows: [{ name: 'Alice', n: '1' }] },
-      'SELECT ?name (COUNT(?age) AS ?n) WHERE { ?s :name ?name ; :age ?age } GROUP BY ?name ORDER BY ?n',
-      { columns: ['name'], rows: [{ name: 'Alice' }] },
-      GOLD,
-    );
-    expect(verdict).toMatchObject({ strict: false, loose: true });
-    expect(verdict.shed.map((each) => each.side)).toEqual(['gold']);
   });
 });
 
@@ -592,5 +446,52 @@ describe('main', () => {
 
   it('reports a refusal as a usage error rather than an empty reading', async () => {
     await expect(main(['--kg-dir', 'kg'])).resolves.toBe(2);
+  });
+});
+
+describe('the rule under the board’s comparison', () => {
+  const QUERY = 'SELECT ?n WHERE { ?s :p ?n }';
+
+  it('is the board’s comparison that is passed in, so `strict` cannot drift from the board', () => {
+    // The kit's default is shape-preserving: `1` and `'1'` are different cells there. The board
+    // canonicalises numeric lexical forms, because a SPARQL engine is free to print either. The two
+    // are both defensible and they disagree on this pair — which is exactly why the equality is a
+    // parameter, and why the reading hands in the board's rather than inheriting a default.
+    const gold = { columns: ['n'], rows: [{ n: '1' }] };
+    const model = { columns: ['n'], rows: [{ n: 1 }] };
+    expect(compareIgnoringAuxiliary(gold, QUERY, model, QUERY).strict).toBe(false);
+    expect(compareIgnoringAuxiliary(gold, QUERY, model, QUERY, sameResult).strict).toBe(true);
+    expect(sameResult(gold, model)).toBe(true);
+  });
+
+  it('agrees with the board on every verdict, over the shapes a width difference takes', () => {
+    const shapes = [
+      { gold: { columns: ['a'], rows: [{ a: 'x' }] }, model: { columns: ['a'], rows: [{ a: 'x' }] } },
+      { gold: { columns: ['a'], rows: [{ a: 'x' }] }, model: { columns: ['a'], rows: [{ a: 'y' }] } },
+      { gold: { columns: ['a'], rows: [{ a: 'x' }] }, model: { columns: ['a'], rows: [] } },
+      { gold: { columns: ['a'], rows: [{ a: 'x' }] }, model: { columns: ['a', 'b'], rows: [{ a: 'x', b: '1' }] } },
+      { gold: { columns: ['a', 'b'], rows: [{ a: 'x', b: '1' }] }, model: { columns: ['a'], rows: [{ a: 'x' }] } },
+      { gold: { columns: ['a'], rows: [{ a: '1' }] }, model: { columns: ['a'], rows: [{ a: 1 }] } },
+    ];
+    for (const shape of shapes) {
+      expect(compareIgnoringAuxiliary(shape.gold, QUERY, shape.model, QUERY, sameResult).strict)
+        .toBe(sameResult(shape.gold, shape.model));
+    }
+  });
+});
+
+describe('one implementation, in the kit', () => {
+  it('leaves no second copy of the rule in eval, so the two readings cannot drift', () => {
+    // Round 351 moved the rule to `@agentix-e/nl2charts-devkit` and this assertion is what keeps it
+    // moved: a re-fork is not a compile error and not a failing number — it is two functions that
+    // agree today. The names below are the surface that must have exactly one definition.
+    const reading = readFileSync(join(ROOT, 'eval/text2sparql/auxiliary.ts'), 'utf8');
+    const projection = readFileSync(join(ROOT, 'eval/text2sparql/projection.ts'), 'utf8');
+    for (const name of ['compareIgnoringAuxiliary', 'modifierClauses', 'closeOfPattern', 'sparqlSyntaxOf']) {
+      expect(reading, name).not.toContain(`function ${name}`);
+      expect(projection, name).not.toContain(`function ${name}`);
+    }
+    expect(reading).toContain("from '@agentix-e/nl2charts-devkit'");
+    expect(projection).toContain("from '@agentix-e/nl2charts-devkit'");
   });
 });

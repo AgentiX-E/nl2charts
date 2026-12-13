@@ -6,6 +6,37 @@ cannot be argued with.
 
 ## Unreleased
 
+### Changed (round 351) — the rule ships beside `sameResult`, and one comparison becomes one function
+
+The second reading of an answer is not a property of this benchmark. A caller who owns a gold answer
+has to be able to compute the same number without importing a harness, and a rule that exists twice is
+a rule that will one day exist in two versions. `compareIgnoringAuxiliary` now lives in
+`@agentix-e/nl2charts-devkit`, exported beside `sameResult`, with the tail scanners it depends on.
+
+**What moved, and what did not change.** `sparqlSyntaxOf`, `closeOfPattern`, `modifierClauses` and
+`modifierVariables` moved into the kit unchanged; `eval/text2sparql/projection.ts` imports them and
+keeps only the SELECT span and `variablesOutsideSelect`, and `eval/text2sparql/auxiliary.ts` keeps only
+the reading — open the graphs, run both statements, count, report. The reading's numbers are unchanged,
+which is the point of the move: 624 like the board, 639 under the rule, 15 recovered, 0 lost, asserted
+by the same pinned tests as before.
+
+**The equality became a parameter.** `compareIgnoringAuxiliary(gold, goldQuery, model, modelQuery,
+equals = sameResult)` — because *which columns may be left out* is a rule about a query, and *which
+cells are equal* is a property of an engine's value model. `1` against `'1'` is equal to the board's
+canonicalising comparison and unequal to the kit's shape-preserving default; both are defensible, and a
+scorer that passes its own gets `strict` equal to the number it publishes. The harness passes its own,
+and a parity test asserts the two agree on every shape a width difference takes.
+
+**Two defects fixed while shipping.** `README.md` listed the round-69 guide twice, the second copy
+appended to the first on the same line, so the bullet rendered as one run-on sentence; and the README's
+gate table quoted 896 snapshotted symbols against a snapshot that held 909 after the new exports — the
+count is read from the same check that writes the snapshot, but the prose had been typed by hand.
+
+**The surface grew by 13 symbols** (`api-surface.json`: 909 across nine packages), all in `devkit`, and
+[the guide](docs/guide/71-the-second-reading-of-an-answer.md) is the contract: the two conditions, the
+equal-width guard that makes `lost` structurally zero, the boundary the rule cannot reach, and the
+three numbers a reader should take from it — 624, 639, and 0.
+
 ### Added (round 350) — a second convention for the same answers, and the 15 questions it buys
 
 The board compares arity first: one column more than the gold is wrong before a value is read. That is

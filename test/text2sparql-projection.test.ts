@@ -10,14 +10,7 @@
  * a name — a literal, an IRI, a comment, and a `#` that is part of a prefixed name.
  */
 import { describe, expect, it } from 'vitest';
-import {
-  aliasesInSelect,
-  closeOfPattern,
-  modifierClauses,
-  modifierVariables,
-  roleOfColumn,
-  variablesOutsideSelect,
-} from '../eval/text2sparql/projection.js';
+import { aliasesInSelect, roleOfColumn, variablesOutsideSelect } from '../eval/text2sparql/projection.js';
 
 describe('aliasesInSelect', () => {
   it('finds the variable an aggregate is bound to', () => {
@@ -58,52 +51,6 @@ describe('aliasesInSelect', () => {
     // shape that arrives in this archive rather than a shape that cannot. Ending at the `WHERE`
     // keyword keeps the alias readable instead of swallowing it into the clause.
     expect([...aliasesInSelect('SELECT (COUNT(*) AS ?n) WHERE')]).toEqual(['n']);
-  });
-});
-
-describe('modifierVariables', () => {
-  it('finds the variable the answer sorts by', () => {
-    expect([...modifierVariables('SELECT ?name WHERE { ?s :name ?name ; :age ?age } ORDER BY ?age')])
-      .toEqual(['age']);
-  });
-
-  it('reads an IRI as one token, so a `#` inside it is not the start of a comment', () => {
-    // This is the archive's own spelling: `<http://valuenet/ontop/cars_data#year>`. A scan that does
-    // not mask the IRI blanks the rest of the line at that `#` and loses the ORDER BY variable with
-    // it, which turns every key into a `bare` column.
-    const query = 'SELECT ?a WHERE { ?s <http://valuenet/ontop/cars_data#year> ?a } ORDER BY ?a';
-    expect(modifierVariables(query).has('a')).toBe(true);
-  });
-
-  it('skips a quote escaped inside a literal rather than ending the literal at it', () => {
-    const query = 'SELECT ?a WHERE { ?s :p "a\\"b" } ORDER BY ?a';
-    expect(modifierVariables(query).has('a')).toBe(true);
-  });
-
-  it('finds one used by GROUP BY and by HAVING', () => {
-    const query = 'SELECT ?town WHERE { ?t :town ?town ; :teacher ?x } GROUP BY ?town HAVING (COUNT(?x) > 1)';
-    expect([...modifierVariables(query)].sort()).toEqual(['town', 'x']);
-  });
-
-  it('does not call a variable a key just because the pattern binds it', () => {
-    // Every projected variable is bound inside the braces. Reading "outside the projection" instead
-    // of "after the pattern" would make all 29 extra columns keys, which is the mistake this test
-    // exists to make impossible.
-    const query = 'SELECT ?city ?population WHERE { ?c :city ?city ; :pop ?population }';
-    expect(modifierVariables(query).size).toBe(0);
-  });
-
-  it('does not read a variable name out of a literal or a comment', () => {
-    const query = 'SELECT ?a WHERE { ?s :p ?a } # ?hidden\nORDER BY ?a';
-    const found = modifierVariables(query);
-    expect(found.has('hidden')).toBe(false);
-    expect(found.has('a')).toBe(true);
-  });
-
-  it('keeps a prefixed name whose local part holds an escaped hash', () => {
-    // `\#` is not a comment; an unescaped `#` is, and everything after it is not read.
-    expect(modifierVariables('SELECT ?n { ?s :singer\\#name ?n } ORDER BY ?n').has('n')).toBe(true);
-    expect(modifierVariables('SELECT ?n { ?s :singer#name ?n } ORDER BY ?n').has('n')).toBe(false);
   });
 });
 
@@ -152,40 +99,3 @@ describe('variablesOutsideSelect', () => {
   });
 });
 
-describe('modifierClauses', () => {
-  it('names every clause a variable was consumed by, and the order they appear in', () => {
-    const clauses = modifierClauses(
-      'SELECT ?name WHERE { ?s :name ?name ; :age ?age } '
-      + 'GROUP BY ?name HAVING (COUNT(?age) > 1) ORDER BY ?name LIMIT 5',
-    );
-    expect([...(clauses.get('name') ?? [])].sort()).toEqual(['group', 'order']);
-    expect([...(clauses.get('age') ?? [])].sort()).toEqual(['filter']);
-  });
-
-  it('attributes a variable before the first keyword to `other`, which is where LIMIT and OFFSET live', () => {
-    // `LIMIT 10` carries no variables, so the `other` bucket is empty for a legal query — it exists
-    // so a variable that is spelled before any clause keyword is still counted rather than dropped.
-    const clauses = modifierClauses('SELECT ?name WHERE { ?s :name ?name } VALUES ?name { "Alice" }');
-    expect([...(clauses.get('name') ?? [])]).toEqual(['other']);
-  });
-});
-
-describe('closeOfPattern', () => {
-  it('finds the brace that closes the pattern, not the last brace in the query', () => {
-    // The defect this replaces: `lastIndexOf('}')` reads the VALUES block's own braces, so the tail is
-    // empty and every modifier is reported absent — silently, and in the direction that makes an
-    // answer look like it shows a helper column for nothing.
-    const query = 'SELECT ?name WHERE { ?s :name ?name } VALUES ?name { "Alice" }';
-    expect(query[closeOfPattern(query)]).toBe('}');
-    expect(closeOfPattern(query)).toBe(query.indexOf('}'));
-  });
-
-  it('counts depth, so a nested group inside the pattern does not close it', () => {
-    const query = 'SELECT ?x WHERE { { ?s :p ?x } UNION { ?s :q ?x } } ORDER BY ?x';
-    expect(query.slice(closeOfPattern(query))).toBe('} ORDER BY ?x');
-  });
-
-  it('says there is no pattern when the braces never balance', () => {
-    expect(closeOfPattern('SELECT ?x WHERE { ?s :p ?x')).toBe(-1);
-  });
-});

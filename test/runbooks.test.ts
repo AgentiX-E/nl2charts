@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createRunner } from '@agentix-e/nl2charts-core';
@@ -148,6 +148,26 @@ describe('runbook: version rollback', () => {
     // Releasing `1.0.0` is a promise about the A1-A5 rules. A mixed workspace is
     // how that promise quietly stops being true.
     expect([...versions][0]).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+
+  it('lists each guide once, and links nothing that is not on disk', () => {
+    // The round-69 bullet was listed twice, the second copy appended to the first on the same line,
+    // so the index rendered as one 300-word run-on sentence. Nothing compared the list to itself: a
+    // guide named twice is not a broken link, and a broken link was the only thing being checked.
+    //
+    // The property is about the *index*, not the file: a guide may also be named mid-sentence (guide
+    // 66 is, twice, in prose about `GRAPH_RECIPE`), and that is a reference rather than a second
+    // entry. So the check reads bullets only — and the floor keeps it from passing on an empty match.
+    const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    const bullets = readme.split('\n').filter((line) => line.startsWith('- ['));
+    // Every link on a bullet, not the first one: the defect was two bullets glued onto one line,
+    // which a `exec` reads as a single well-formed entry.
+    const listed = bullets.flatMap((line) =>
+      [...line.matchAll(/\]\((docs\/guide\/[0-9a-z-]+\.md)\)/gu)].map((match) => match[1] as string));
+    expect(listed.length).toBeGreaterThan(30);
+    expect(new Set(listed).size).toBe(listed.length);
+    const missing = listed.filter((path) => !existsSync(join(ROOT, path)));
+    expect(missing).toEqual([]);
   });
 
   it('records the public surface of all nine packages, so a rollback is visible', () => {
