@@ -6,6 +6,53 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 352) — the card's budget becomes a policy with a floor
+
+`renderMacSqlCard` could only count a card in **lines**, and the policy behind that count was the
+loader's order: walk the columns, stop at the first one that does not fit. `tokenBudget` is the same
+card priced in tokens, and `context-budget.ts` is the policy — two arms over one field list, one cost
+model and one counter.
+
+**Both policies, stated as one function.** `positional` is the shipped rule. `weighted` walks the
+fields in descending weight and *skips* what does not fit instead of ending the card behind it. That
+skip is the whole difference, and it is written once so a change to the cost model cannot reach one
+arm and miss the other. A table header is charged to the first column of that table that survives, and
+a table that keeps nothing keeps no header either. The output stays in **card order** under both arms:
+selection is by weight, presentation is a schema, and a card reordered per question is a card whose
+prefix changes on every question — which is the part a provider can cache.
+
+**`weight` and `required` are different facts.** A key column outranks a value column; that is a guess
+about usefulness with two values and no more, because a card carries no signal about which non-key
+column matters until a question is read. A column the question spells out is `required` rather than
+heavy: no budget may drop it, and a budget too small to hold it is reported (`overCommitted`) rather
+than silently overrun.
+
+**The counter is a parameter.** `estimateTokens` prices a CJK character at one token and Latin text at
+3.5 characters per token, and is biased upward on purpose. `text.length / 4` prices ten Chinese
+characters at three tokens, so a card that is mostly Chinese goes 2.7x over the budget it thought it
+had; a caller with a real tokenizer passes it.
+
+**Measured, not asserted.** `eval/bird/card-budget.ts` prices both arms over BIRD Mini-Dev's 11
+databases, 798 columns and 500 questions with no model calls: at 400 tokens the card keeps 40.8% of
+the schema under the shipped policy and 44.5% under the weighted one, and — the number that matters —
+49.5% against **58.8%** of the columns the gold statement names. An extra arm weighted by the gold
+statement keeps *fewer* fields (41.7%) while keeping the right ones, which is why a count-based
+retention read alone would say weighting is harmful.
+
+**Two defects fixed while shipping.** The card's line renderer was duplicated — the budget priced one
+string and the card sent another — so `columnLine` is now the only renderer and an A/B over 21,600
+fixtures (descriptions on/off, samples on/off, six line limits, random schemas up to four tables) shows
+the refactored path byte-identical to the one it replaced. And the stop was added only when a
+description ended in `.`, so a description ending in `?` became `?.` — the docstring already said a
+stop is added only when missing, which makes it a code/comment mismatch rather than a choice. Zero of
+Mini-Dev's 799 descriptions end in `?` or `!`, so the fix is a no-op on every card this repository has
+measured, and a test pins the intent for the one that does.
+
+**The surface grew by 17 symbols** (`api-surface.json`: 926 across nine packages) and `ai`'s bundle
+budget rises 165,000 -> 172,000 B gzip (measured 166,947, +1.2%), with the reason in `budgets.json`:
+the line renderer moved into the package rather than being duplicated, so the budget prices one card
+renderer instead of two that could disagree about a byte.
+
 ### Changed (round 351) — the rule ships beside `sameResult`, and one comparison becomes one function
 
 The second reading of an answer is not a property of this benchmark. A caller who owns a gold answer

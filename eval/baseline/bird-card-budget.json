@@ -1,0 +1,198 @@
+{
+  "corpus": "BIRD Mini-Dev",
+  "split": "minidev",
+  "databases": 11,
+  "columns": 798,
+  "questions": 500,
+  "tiers": [
+    {
+      "tier": 200,
+      "pinning": "oracle",
+      "positional": 0.2189905897631267,
+      "weighted": 0.22591497650697456,
+      "oracleWeighted": 0.23364012586154398,
+      "positionalGold": 1,
+      "weightedGold": 1,
+      "oracleGold": 1,
+      "deltaPp": 0.692438674384789,
+      "questions": 312,
+      "tokensPositional": 191.854,
+      "tokensWeighted": 202.388
+    },
+    {
+      "tier": 400,
+      "pinning": "oracle",
+      "positional": 0.40598339047746984,
+      "weighted": 0.4373647508859148,
+      "oracleWeighted": 0.41663920456893666,
+      "positionalGold": 1,
+      "weightedGold": 1,
+      "oracleGold": 1,
+      "deltaPp": 3.1381360408444947,
+      "questions": 387,
+      "tokensPositional": 375.178,
+      "tokensWeighted": 386.996
+    },
+    {
+      "tier": 800,
+      "pinning": "oracle",
+      "positional": 0.5939980327290709,
+      "weighted": 0.62142653384377,
+      "oracleWeighted": 0.6066899721146346,
+      "positionalGold": 1,
+      "weightedGold": 1,
+      "oracleGold": 1,
+      "deltaPp": 2.7428501114699086,
+      "questions": 357,
+      "tokensPositional": 682.248,
+      "tokensWeighted": 694.814
+    },
+    {
+      "tier": 200,
+      "pinning": "question",
+      "positional": 0.20739840160782025,
+      "weighted": 0.2425853650368215,
+      "oracleWeighted": 0.23320380028720203,
+      "positionalGold": 0.3238859986418811,
+      "weightedGold": 0.45008382663088514,
+      "oracleGold": 0.9612087624793502,
+      "deltaPp": 3.5186963429001223,
+      "questions": 396,
+      "tokensPositional": 184.474,
+      "tokensWeighted": 197.076
+    },
+    {
+      "tier": 400,
+      "pinning": "question",
+      "positional": 0.40816524825633077,
+      "weighted": 0.4460143249966969,
+      "oracleWeighted": 0.41816010384461694,
+      "positionalGold": 0.5569835654541536,
+      "weightedGold": 0.6513437382878555,
+      "oracleGold": 0.9991846153846154,
+      "deltaPp": 3.784907674036617,
+      "questions": 402,
+      "tokensPositional": 376.702,
+      "tokensWeighted": 386.724
+    },
+    {
+      "tier": 800,
+      "pinning": "question",
+      "positional": 0.5932872485504606,
+      "weighted": 0.6201122944936602,
+      "oracleWeighted": 0.6080754411401981,
+      "positionalGold": 0.7301394461747399,
+      "weightedGold": 0.7898566822066837,
+      "oracleGold": 1,
+      "deltaPp": 2.6825045943199712,
+      "questions": 367,
+      "tokensPositional": 682.404,
+      "tokensWeighted": 694.546
+    },
+    {
+      "tier": 200,
+      "pinning": "none",
+      "positional": 0.20693619470249336,
+      "weighted": 0.24335063978551108,
+      "oracleWeighted": 0.23248614984632876,
+      "positionalGold": 0.23207613073201333,
+      "weightedGold": 0.35737706084764903,
+      "oracleGold": 0.980020670832435,
+      "deltaPp": 3.641444508301771,
+      "questions": 374,
+      "tokensPositional": 182.022,
+      "tokensWeighted": 196.566
+    },
+    {
+      "tier": 400,
+      "pinning": "none",
+      "positional": 0.407721292697967,
+      "weighted": 0.4450475246334675,
+      "oracleWeighted": 0.41661792797319197,
+      "positionalGold": 0.4952061892356009,
+      "weightedGold": 0.5883196235137416,
+      "oracleGold": 0.9997999999999999,
+      "deltaPp": 3.7326231935500456,
+      "questions": 430,
+      "tokensPositional": 378.48,
+      "tokensWeighted": 386.614
+    },
+    {
+      "tier": 800,
+      "pinning": "none",
+      "positional": 0.5908962480946006,
+      "weighted": 0.6177834551119654,
+      "oracleWeighted": 0.6066899721146346,
+      "positionalGold": 0.6839397902750846,
+      "weightedGold": 0.7442358419358422,
+      "oracleGold": 1,
+      "deltaPp": 2.6887207017364743,
+      "questions": 382,
+      "tokensPositional": 680.166,
+      "tokensWeighted": 694.894
+    }
+  ],
+  "fieldsPerDatabase": [
+    {
+      "db": "european_football_2",
+      "columns": 199,
+      "tokens": 3560
+    },
+    {
+      "db": "card_games",
+      "columns": 115,
+      "tokens": 3333
+    },
+    {
+      "db": "formula_1",
+      "columns": 94,
+      "tokens": 1851
+    },
+    {
+      "db": "california_schools",
+      "columns": 89,
+      "tokens": 3225
+    },
+    {
+      "db": "codebase_community",
+      "columns": 71,
+      "tokens": 1413
+    },
+    {
+      "db": "thrombosis_prediction",
+      "columns": 64,
+      "tokens": 1573
+    },
+    {
+      "db": "financial",
+      "columns": 55,
+      "tokens": 1215
+    },
+    {
+      "db": "student_club",
+      "columns": 48,
+      "tokens": 389
+    },
+    {
+      "db": "superhero",
+      "columns": 31,
+      "tokens": 933
+    },
+    {
+      "db": "debit_card_specializing",
+      "columns": 21,
+      "tokens": 254
+    },
+    {
+      "db": "toxicology",
+      "columns": 11,
+      "tokens": 331
+    }
+  ],
+  "pinnedByMode": {
+    "oracle": 8370,
+    "question": 2088,
+    "none": 0
+  },
+  "notAnEffect": "A retention is how much of the schema a budgeted card still shows. It is not an accuracy: this reading makes no model calls and a promotion to a shipped default needs a paired run."
+}

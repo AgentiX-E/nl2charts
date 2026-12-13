@@ -44,6 +44,7 @@
  * the prompt rather than of the arm.
  */
 
+import { cardFieldsOf, columnLine, defaultHeaderOf, trimToBudget } from './context-budget.js';
 import type { SchemaTable } from './linking.js';
 
 /** The templates a caller can ask for instead of the assembled prompt. */
@@ -282,15 +283,33 @@ const EXAMPLE_TWO = [
  * is empty of prose is still a table, and dropping the line would make the arm's card a
  * different card from the one its parent sends.
  */
-function stop(text: string): string {
-  return text.endsWith('.') ? text : `${text}.`;
+export interface MacSqlCardOptions {
+  readonly descriptions?: boolean;
+  readonly samples?: boolean;
+  readonly limit?: number;
+  /**
+   * A token budget for the card, which replaces the line budget when present.
+   *
+   * Absent by default, and absent has to stay byte-identical: every reading this repository has
+   * taken of this card was taken under the line budget, so a card that silently started trimming
+   * by tokens would make those readings describe a prompt nobody sends. A caller that wants the
+   * token budget opts in, and `context-budget.ts` names the policy it gets.
+   *
+   * Two budgets rather than one converted into the other, because a line is not a token: the same
+   * forty lines are 180 tokens of bare column names or 900 with the descriptions on, so a
+   * conversion would have to assume which card it is converting, and the assumption would be wrong
+   * for exactly the cards that need a budget.
+   */
+  readonly tokenBudget?: number;
 }
 
 export function renderMacSqlCard(
   schema: readonly SchemaTable[],
-  options: { readonly descriptions?: boolean; readonly samples?: boolean; readonly limit?: number } = {},
+  options: MacSqlCardOptions = {},
 ): string {
-  const withDescriptions = options.descriptions !== false;
+  if (options.tokenBudget !== undefined) {
+    return renderBudgetedCard(schema, options.tokenBudget, options);
+  }
   // The same budget the assembled prompt gives its card, counted the only way this format can
   // count it: one line per column. It was not honoured at first, and the omission is the reason
   // the first clean reading of the template was confounded — the arm sent 12,668 characters of
@@ -303,24 +322,55 @@ export function renderMacSqlCard(
   for (const table of schema) {
     if (written >= limit) break;
     const lines = table.columns.slice(0, Math.max(0, limit - written)).map((column) => {
-      const parts: string[] = [];
-      if (withDescriptions && column.comment !== undefined && column.comment.trim().length > 0) parts.push(column.comment.trim());
-      if (options.samples === true && column.samples !== undefined && column.samples.length > 0) {
-        parts.push(`Value examples: [${column.samples.join(', ')}]`);
-      }
-      // The sentence ends with a full stop in their format, and the trailing comma belongs to the
-      // list rather than to the sentence: `(name, desc.),` is what their own renderer produces.
-      // Their renderer appends the stop unconditionally, which turns a description that already
-      // ends in one into `order..`; a prompt is read by a model and paid for by the token, so the
-      // stop is added only when it is missing.
-      const body = [`${column.name},`, stop(column.type), ...parts.map(stop)].join(' ');
-      return `  (${body})`;
+      // The same function the budgeted card uses, so that a budget computed from a line and a card
+      // that renders one are the same string. Two renderings of one line is how a budget ends up
+      // pricing a prompt nobody sends.
+      return `  ${columnLine(column, options)}`;
     });
     if (lines.length === 0) break;
     written += lines.length;
     blocks.push([`# Table: ${table.table}`, '[', lines.join(',\n'), ']'].join('\n'));
   }
   return blocks.join('\n');
+}
+
+/**
+ * The card, trimmed to a token budget instead of a line count.
+ *
+ * Same format as the shipped card, byte for byte, because the point of the budget is to send a
+ * *smaller* card rather than a different one: a table that survives keeps its header, its columns
+ * stay in schema order, and the only difference a reader can see is which columns are gone.
+ *
+ * A table that loses every column loses its header with them — the header is a shared cost, and a
+ * header with nothing under it is a line the model pays for and cannot use. `trimToBudget` charges
+ * the header to the first surviving column of each table, so the two facts are one decision rather
+ * than two.
+ */
+function renderBudgetedCard(
+  schema: readonly SchemaTable[],
+  budget: number,
+  options: MacSqlCardOptions,
+): string {
+  const fields = cardFieldsOf(schema, [], options);
+  const trimmed = trimToBudget(fields, { budget, headerOf: defaultHeaderOf });
+  if (trimmed.kept.length === 0) return '';
+  const blocks: string[] = [];
+  let current: { table: string; lines: string[] } | undefined;
+  for (const field of trimmed.kept) {
+    if (current?.table !== field.table) {
+      if (current !== undefined) blocks.push(blockOf(current.table, current.lines));
+      current = { table: field.table, lines: [] };
+    }
+    // `field.text` already carries the trailing stop; the two-space indent is the block's, and the
+    // comma between lines belongs to the list rather than to the column.
+    current.lines.push(`  ${field.text}`);
+  }
+  if (current !== undefined) blocks.push(blockOf(current.table, current.lines));
+  return blocks.join('\n');
+}
+
+function blockOf(table: string, lines: readonly string[]): string {
+  return [`# Table: ${table}`, '[', lines.join(',\n'), ']'].join('\n');
 }
 
 /**

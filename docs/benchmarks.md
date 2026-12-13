@@ -26400,3 +26400,59 @@ To reproduce it (no key, no model call, the engine only):
 tsx eval/text2sparql/auxiliary.ts --kg-dir <archive> --corpus <dev.json> \
   --answers <arm answers> --out eval/out/sparql4-auxiliary.json
 ```
+
+## What a 400-token card still shows: 58.8% of the columns the answer needs, and 9.3 points a policy buys back
+
+The schema card is the prompt. On BIRD's eleven databases the card for a single question is up to
+199 column lines, and at any tier a budget costs something — the question is what. Until round 352
+this repository could not answer it: the card's budget was a **line** count (`schemaLines: 400`) and
+the policy behind it was "walk the columns in card order and stop at the first one that does not
+fit", which is a policy about the loader's order rather than about the answer.
+
+`eval/bird/card-budget.ts` prices two policies on the schemas this repository sends. Zero model
+calls, zero keys, 11 databases, 798 columns, 500 Mini-Dev questions. Both arms are handed the same
+field list, the same budget and the same token estimator; they differ only in whether a field that
+does not fit ends the card.
+
+| tier | schema kept (positional → weighted) | gold columns kept | questions where they differ |
+| ---: | --- | --- | ---: |
+| 200 | 20.7% → 24.3% | 23.2% → 35.7% | 374 |
+| 400 | 40.8% → 44.5% | 49.5% → **58.8%** | 430 |
+| 800 | 59.1% → 61.8% | 68.4% → 74.4% | 382 |
+
+*Gold columns* are the columns the gold statement names — the upper half of what a card is for. The
+retention is a fraction of fields, not of tokens, because the question the budget answers is "how
+much of the schema can the model still see".
+
+**The first reading is that a budget's cost is not spread evenly.** At 400 tokens the card shows
+44.5% of the schema and 58.8% of the columns the answer needs: the loss lands where it hurts, which
+is the argument for treating a budget as a policy with a floor rather than as a number to set as low
+as it goes.
+
+**The second reading contradicts the obvious explanation for the first, and is the more useful one.**
+An extra arm weights fields by the gold statement — a relevance weight, which is what the external
+plan used when it reported 63.15% against 46.08%. That arm scores *worse* on field retention than the
+flat key-weighted one: 41.7% against 44.5% at 400 tokens. The reason is arithmetic rather than
+subtle: **a count is maximised by small fields**, and a relevance-weighted order spends its budget on
+the large ones. The metric on which the relevance arm wins is gold retention, where it reaches 100%
+by construction. A report quoting only the first number would have concluded that weighting is
+harmful, which is the opposite of what the second number says.
+
+So the claim this round is not "relevance weighting is worth 17pp". It is: **at the tier the
+external plan priced, the policy this repository can ship today keeps 58.8% of the columns the answer
+needs instead of 49.5%, at no cost and with no model call** — and the remaining gap to a
+relevance-weighted arm is the size of a retrieval lever, which EXP-01 priced at +10.92pp and which
+this repository has not built.
+
+What this is not: an accuracy. The fourteenth acceptance clause applies — a deterministic offline
+reading is a pre-price, it does not join the board, and promoting the budget to a shipped default
+needs a paired run. `pnpm gate:context-budget` refuses a ledger whose `deltaPp` does not follow from
+its own two arms, whose weighted arm lost at any tier, or whose oracle row fails to keep a gold
+column it pinned.
+
+To reproduce it (no key, no model call):
+
+```
+tsx eval/bird/card-budget.ts --tables <dev_tables.json> --questions <mini_dev_sqlite.json> \
+  --descriptions <dev_databases> --out eval/baseline/bird-card-budget.json
+```

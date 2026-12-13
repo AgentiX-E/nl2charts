@@ -218,7 +218,7 @@ Every push runs the same gates locally and in CI:
 | Coverage | ≥95% statements, branches, functions and lines **per package** |
 | Layering | 9 packages, no forbidden dependency edge, `devkit` never a production dependency, nothing imports `openui` |
 | Platform | `core`'s browser graph contains no `node:`, driver or `ai` import; declarations leak no driver types (PLT1–PLT7, with 7 mutation tests) |
-| API surface | An export that disappears fails the build (909 symbols snapshotted) |
+| API surface | An export that disappears fails the build (926 symbols snapshotted) |
 | Gate parity | `gate:all` runs every check command the quality job runs, expanded through the scripts |
 | Budgets | gzip size ceilings per package |
 | Benchmark | Oracle must score 100%, empty predictor 0%, or the run fails |
@@ -260,6 +260,32 @@ Every push runs the same gates locally and in CI:
 - [Reading LIDA at the source — a training-free Text2Viz peer, checked mechanism by mechanism](docs/guide/29-lida-source-audit.md)
 - [Two training-free leaders run on our runner under our model, and what the generation-side gap really supports](docs/guide/30-same-model-competitor-run.md)
 - [Making a same-model run affordable — small-database subsets and a scorer input that lands](docs/guide/31-dispatchable-small-db-subset.md)
+- [The optional chart advisor](docs/guide/32-optional-chart-advisor.md) — the best measured mark, available in the product and off by default: what it costs per refused row and why the default path is deliberately free
+- [The pre-dispatch alignment guard and the opt-in judge](docs/guide/33-alignment-guard-and-advisor-judge.md) — two instruments that spend no model call: one refuses a dispatch whose prompt does not carry what it claims, the other prices an advisor's answer after the fact
+- [The closed-lever registry](docs/guide/34-closed-lever-registry.md) — why a paid experiment can be refused before it is bought, and why an unregistered lever is allowed through rather than blocked
+- [When a guard misses the lever it was built to stop](docs/guide/35-when-a-guard-misses-the-lever.md) — a correction: the registry that closed seven levers let the eighth through under a spelling it had not foreseen
+- [A closed lever must stay closed under respelling](docs/guide/36-normalizing-closed-lever-names.md) — case, padding and separators fold to one name, so `Cross-Vendor` cannot reopen `cross_vendor`
+- [A same-model gap is only as fair as the weaker arm](docs/guide/37-arm-parity-not-mechanism-exhaustion.md) — why comparing a prompt to a competitor means holding the model fixed and checking the weaker arm is not the one being improved
+- [When a stronger aggregator loses](docs/guide/38-when-a-stronger-aggregator-loses.md) — pool width and conversion are a product: five votes over a weaker pool can beat three over a stronger one
+- [The generation arm](docs/guide/39-generation-arm.md) — a model writes the chart program: the second Text2Viz arm, its allowlist, and what it is allowed to import
+- [Reading the generation arm](docs/guide/40-generation-readout.md) — two denominators and one pre-registered verdict, so a rate cannot be quoted over the row set that flatters it
+- [Reverse-ablation pricing](docs/guide/41-generation-ablation.md) — what the committed answers already contain, priced without a dispatch
+- [Dispatching a reverse-ablation variant](docs/guide/42-ablation-dispatch.md) — the arm that removes one mechanism at a time and the pre-registration that fixes the verdict before the run
+- [Execution-feedback self-repair](docs/guide/43-generation-repair.md) — the next training-free lever, priced before it is bought: which failures a second turn can fix and which ones it cannot
+- [The generation guard](docs/guide/44-generation-guard.md) — a real file-IO bypass, found and closed, and the test that would have caught it
+- [Why the render worker has a second isolation layer](docs/guide/45-worker-sandbox.md) — what stops a generated program from reaching the machine, beyond the first layer
+- [An allowlisted module is not a filesystem capability grant](docs/guide/46-file-capability-boundary.md) — the difference between importing `os.path` and holding the capability to read a file
+- [A renamed capability is still a capability](docs/guide/47-alias-capability.md) — a live file-read escape that survived a name-based check
+- [The reference is the boundary](docs/guide/48-reference-site-boundary.md) — why call-site alias tracking is not enough, and what to track instead
+- [The boundary is only as complete as its member list](docs/guide/49-member-list-completeness.md) — an inventory of what a sandbox must enumerate, and the member it had missed
+- [Auditing file-facing members by signature, not by name](docs/guide/50-signature-surface-audit.md) — the members whose *signature* reaches the filesystem whatever they are called
+- [Why `io`, `StringIO` and `BytesIO` are reserved names](docs/guide/51-reserved-memory-names.md) — the in-memory file objects that are a file capability with a different noun
+- [Why the sandbox allowlists import paths, not just root modules](docs/guide/52-import-path-boundary.md) — `import a.b.c` reaches a module the root allowlist never saw
+- [Why the sandbox refuses `from X import *`](docs/guide/53-star-import-boundary.md) — the one import form whose members cannot be checked before they are bound
+- [What has to be true before these packages can be published](docs/guide/54-npm-publication-readiness.md) — the readiness gate: entry points, types, licences and the dry-run that does not spend a token
+- [Why the sandbox audits attributes of an imported root](docs/guide/55-attribute-reachable-children.md) — a reachable child is a capability even when the root is allowlisted
+- [Why the sandbox gates names brought in by `from … import …`](docs/guide/56-from-import-name-boundary.md) — the names an import binds, which is a different set from the module it binds them from
+- [Why the sandbox guards what a module attribute resolves to](docs/guide/57-reexport-module-guard.md) — a re-export is a second name for the same capability
 - [Runbooks: six failures and their drills](docs/runbooks/README.md)
 - [Changelog](CHANGELOG.md)
 - [Production checklist](docs/guide/07-production.md)
@@ -276,11 +302,13 @@ Every push runs the same gates locally and in CI:
 - [The independent reference source in DPC](docs/guide/62-independent-reference-source.md) — the `gold` calibration mode versus the `derived`, product-reachable reference; how the artifact names its source, how to reproduce the readout in a product, and why `derived` stays opt-in after a net-0 paired result
 - [The opt-in APEX budget hint](docs/guide/63-apex-budget-hint.md) — why a weak model never converges without a visible step budget, and the evidence-gated A/B that decides whether the hint becomes the default
 - [The word a column adds to a name](docs/guide/64-column-convention-fit.md) — the third value rewrite: a literal the store holds nowhere, fitted to the only value its column holds one content word away, with the two statement shapes where a miss stops meaning "no rows"
+- [The word index for the fit](docs/guide/65-word-index-for-the-fit.md) — the question the fit asks four hundred times, and the index that answers it without a scan
 - [Shipping the combination the benchmark measured](docs/guide/66-shipping-the-measured-combination.md) — `GRAPH_RECIPE` as the arm in data, the parity test that makes a promotion one edit, the standard-error rule that stopped a gate refusing noise, and the eight-token probe that asks the endpoint before a graph is loaded
 - [What a refused statement taught](docs/guide/67-what-a-refused-statement-taught.md) — eight of eighteen "unexecutable" statements were SQL quoting in a Cypher dialect; the scanner that reads a doubled quote, the repair that respells it, and the two spellings it deliberately refuses to guess at
 - [What each mechanism is worth](docs/guide/68-what-each-mechanism-is-worth.md) — `bench:graph:ladder`: the pool readings as a ladder of code states, the step computed from the switch table rather than from the arm's name, and why an unpaired bound sits beside a paired exact test
 - [Reading a board you did not write](docs/guide/69-reading-a-board-you-did-not-write.md) — the Text2Sparql board over the published corpus: coverage, a gold replay that fails loudly when the harness is wrong, and a published system re-scored as the calibration — plus the two silent traps, a backslash that is `PN_LOCAL_ESC` rather than damage, and a graph the archive names differently from the corpus
 - [The second reading of an answer](docs/guide/71-the-second-reading-of-an-answer.md) — `compareIgnoringAuxiliary` in the kit beside `sameResult`: the two conditions that let a column be left out, the equal-width guard that makes `lost` structurally zero, the equality you pass in so `strict` is the number you publish, and why 624 and 639 are one file read twice rather than a score and its replacement
+- [The card under a token budget](docs/guide/72-the-card-under-a-token-budget.md) — `tokenBudget` on `renderMacSqlCard`: the positional policy against the weighted one, why the output stays in card order while the selection does not, and the two numbers from BIRD Mini-Dev — 400 tokens keeps 58.8% of the columns the gold statement needs against 49.5%, plus the finding that a relevance-weighted order keeps *fewer* fields while keeping the right ones
 - [Bringing your own backend, and your own host](docs/guide/70-bring-your-own-backend.md) — the three seams (engine, driver, port) with their optional-dependency manifest, LadybugDB as the embedded Cypher engine after Kùzu was archived, the two HTTP graph ports that need no driver, and why the injection path is `./host` while `./react` stays as a deprecated alias of the same function
 
 ## License

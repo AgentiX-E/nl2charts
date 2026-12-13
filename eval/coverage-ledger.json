@@ -106,6 +106,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/bird/card-budget.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/bird/card.ts": {
       "lines": 99.7,
       "statements": 99.7,

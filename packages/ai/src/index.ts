@@ -22,7 +22,19 @@ export type { AlignOptions, AlignResult, ReplacedLiteral } from './infoAlignment
 export { buildAskMessages, buildSqlPrompt, choosePromptProfile, createPipeline, extractSql, readStatement } from './pipeline.js';
 export type { StatementReaderOptions } from './pipeline.js';
 export { assertTemplateCarries, MACSQL_CONSTRAINTS, PROMPT_TEMPLATES, renderMacSqlBirdPrompt, renderMacSqlCard, renderMacSqlForeignKeys, TEMPLATE_CONFLICTS, TEMPLATE_SHAPES } from './template.js';
-export type { MacSqlPromptInput, PromptTemplate, SyntheticExample } from './template.js';
+export type { MacSqlCardOptions, MacSqlPromptInput, PromptTemplate, SyntheticExample } from './template.js';
+export {
+  CARD_POLICIES,
+  cardFieldsOf,
+  columnLine,
+  comparePolicies,
+  defaultHeaderOf,
+  estimateTokens,
+  fold,
+  isKeyColumn,
+  trimToBudget,
+} from './context-budget.js';
+export type { BudgetOptions, BudgetResult, CardField, CardPolicy, DroppedField, FieldTextOptions, TokenCounter } from './context-budget.js';
 export { buildExamplePrompt, parseExamples } from './examples.js';
 export { ASSEMBLED_SQL, findSqlRecipe, resolvePrompt, resolveShipment, SHIPPED_SQL, SQL_RECIPES } from './recipe.js';
 export type { RecipePayload, ResolvedPrompt, SqlRecipe, SqlRecipeName } from './recipe.js';

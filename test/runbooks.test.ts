@@ -168,6 +168,16 @@ describe('runbook: version rollback', () => {
     expect(new Set(listed).size).toBe(listed.length);
     const missing = listed.filter((path) => !existsSync(join(ROOT, path)));
     expect(missing).toEqual([]);
+
+    // And the other direction, which is the defect that lasted twenty-five rounds: 27 guides sat on
+    // disk and were named nowhere in the index. Uniqueness and reachability both held — there were
+    // no duplicates and no broken links — because the check only ever asked whether what the list
+    // *said* was true, never whether the list was complete. A documentation index that omits a third
+    // of its guides is not a smaller index, it is an index of a different product.
+    const onDisk = readdirSync(join(ROOT, 'docs/guide'))
+      .filter((name) => name.endsWith('.md'))
+      .map((name) => `docs/guide/${name}`);
+    expect([...listed].sort()).toEqual([...onDisk].sort());
   });
 
   it('records the public surface of all nine packages, so a rollback is visible', () => {
