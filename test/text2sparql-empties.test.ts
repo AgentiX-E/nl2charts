@@ -600,6 +600,49 @@ describe('parsing the census`s arguments', () => {
   });
 });
 
+describe('emitting the population a paid turn would be spent on', () => {
+  it('writes one target per answer a turn can address, with the statement it returned nothing with', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sparql-empties-plan-'));
+    const kgDir = join(dir, 'kg');
+    const kg = join(kgDir, 'spider4sparql', 'kg');
+    mkdirSync(kg, { recursive: true });
+    writeFileSync(join(kg, 'spider_concert_singer.ttl'), GRAPH);
+    const corpus = join(dir, 'corpus.json');
+    writeFileSync(corpus, JSON.stringify([
+      { kg_name: 'concert_singer', question: 'Which stadiums host a concert?', query: GOLD },
+    ]));
+    const answers = join(dir, 'answers.json');
+    writeFileSync(answers, JSON.stringify([
+      { index: 1, db_id: 'concert_singer', natural_language_question: 'Which stadiums host a concert?', predicted_sparql: EMPTY_ANSWER, refused: false },
+    ]));
+    const planPath = join(dir, 'plan.json');
+    const lines: string[] = [];
+    await readEmpties({
+      kgDir,
+      corpus,
+      answers,
+      out: join(dir, 'out.json'),
+      emitPlan: planPath,
+      log: (line) => lines.push(line),
+    });
+    const plan = JSON.parse(readFileSync(planPath, 'utf8')) as {
+      population: number;
+      targets: { index: number; kg: string; previous: string }[];
+    };
+    expect(plan.population).toBe(1);
+    expect(plan.targets).toEqual([
+      { index: 1, kg: 'concert_singer', previous: EMPTY_ANSWER, class: 'structure' },
+    ]);
+    expect(lines.join('\n')).toContain('1 answers a turn could be spent on');
+  });
+
+  it('reads --emit-plan as a path, and leaves it unset when the flag is absent', () => {
+    const args = ['--kg-dir', 'kg', '--answers', 'a.json', '--out', 'o.json'];
+    expect(parseEmptiesArgs([...args, '--emit-plan', 'plan.json']).emitPlan).toBe('plan.json');
+    expect(parseEmptiesArgs(args).emitPlan).toBeUndefined();
+  });
+});
+
 describe('reading an answer file whose rows disagree with the corpus', () => {
   it('pairs by question, and says how many did not meet', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'sparql-empties-odd-'));

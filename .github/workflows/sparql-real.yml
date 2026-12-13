@@ -61,6 +61,11 @@ on:
         required: true
         type: boolean
         default: false
+      armEmptyTurnPlan:
+        description: 'Spend that turn only on the 49 answers a census named (the plan is committed; costs about ¥0.07)'
+        required: true
+        type: boolean
+        default: false
 
 jobs:
   measure:
@@ -196,6 +201,35 @@ jobs:
           # counted unread there.
           args+=(--statement-budget "$BUDGET")
           npx tsx eval/text2sparql/arm.ts "${args[@]}"
+
+      # The turn the census priced. `armEmptyTurn` above spends it on every empty answer of a fresh
+      # 1,034-question pass, which is how it was costed at ¥2–3 before anyone knew the population;
+      # this spends it on the 49 a free census named, and writes one row per question so the
+      # recovered count can be read against the statement that earned it. The plan is committed
+      # because it is the census's output, and a plan read from an artifact would be a population
+      # nobody could check.
+      - name: Spend the empty-result turn on the population the census named
+        if: inputs.armEmptyTurnPlan
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          SPARQL_LLM_MODEL: ${{ inputs.armModel }}
+          BUDGET: ${{ inputs.statementBudget }}
+        run: |
+          set -euo pipefail
+          npx tsx eval/text2sparql/emptyTurn.ts \
+            --kg-dir eval/.cache/spider4sparql/kg \
+            --corpus eval/.cache/spider4sparql/dev.json \
+            --plan eval/baseline/spider4sparql-empty-turn.json \
+            --out eval/out/sparql4-empty-turn.json \
+            --statement-budget "$BUDGET"
+
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.armEmptyTurnPlan
+        with:
+          name: sparql4-empty-turn
+          path: eval/out/sparql4-empty-turn.json
+          if-no-files-found: warn
+          retention-days: 30
 
       # The report is the run's own account of what it cost and what each correction moved. Every
       # number transcribed into the ledger came from it, so it travels with the answers rather than

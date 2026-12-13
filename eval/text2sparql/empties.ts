@@ -53,7 +53,7 @@ import { kgFilesIn } from './kg.js';
 import { attribute, predictionsOf } from './reference.js';
 import type { GraphRunner } from './repair.js';
 import { DEFAULT_CORPUS } from './run.js';
-import { valueGapOf, type GapKind } from './values.js';
+import { valueGapOf, type GapKind, type MissingShape } from './values.js';
 
 /** The namespace the published archive materialises into. A name outside it is not ours to check. */
 const ARCHIVE_HOST = 'http://valuenet';
@@ -83,6 +83,22 @@ export interface EmptyReading {
   readonly index: number;
   readonly kg: string;
   readonly verdict: EmptyVerdict;
+  /**
+   * The statement that returned nothing.
+   *
+   * Carried on the reading rather than looked up again, because the paid pass needs the exact text
+   * and a second lookup would be a place for the census and the plan to disagree about which
+   * statement was classified.
+   */
+  readonly query: string;
+  /**
+   * What each predicate only the gold used was doing there.
+   *
+   * A count of these is what separates "the answer dropped a filter" from "the answer dropped a hop":
+   * both are a missing predicate, and only the gold's own triple says which. Empty when the answer
+   * uses every predicate the gold does, which is the class no prompt rule can reach by adding text.
+   */
+  readonly shapes: readonly MissingShape[];
   /** Names the answer wrote under the archive's namespace that the schema does not declare. */
   readonly absentNames: readonly string[];
   /** Quoted literals the answer wrote that the graph holds nowhere. */
@@ -105,6 +121,8 @@ export interface EmptyCensus {
   readonly counts: Readonly<Record<EmptyVerdict, number>>;
   /** Verdict by relation, so "the structure was right" is a number per class rather than a claim. */
   readonly relations: Readonly<Record<EmptyVerdict, Readonly<Record<GapKind, number>>>>;
+  /** Every predicate only the gold used, by what it was for. The missing-hop population, counted. */
+  readonly shapes: Readonly<Record<MissingShape, number>>;
   /** The absent names, most written first: the repair's remaining work, if any. */
   readonly absentNames: readonly { readonly name: string; readonly times: number }[];
   readonly absentLiterals: readonly string[];
@@ -269,19 +287,30 @@ const emptyGrid = <T>(make: () => T): Record<EmptyVerdict, T> => ({
 const noRelations = (): Record<GapKind, number> => ({ equal: 0, subset: 0, superset: 0, mixed: 0 });
 
 async function judge(graph: GraphRunner, row: EmptyRow, schema: OntologySchema): Promise<EmptyReading> {
-  const relation = valueGapOf(row.query, row.gold, row.question).kind;
+  const gap = valueGapOf(row.query, row.gold, row.question);
+  const relation = gap.kind;
+  const shapes = gap.shapes.map((shape) => shape.shape);
   const goldOutcome = await graph.run(row.gold);
   if (!goldOutcome.ok) {
     // The board has a bucket for this, and it is not a statement about the answer. Carried as its
     // own class so the census cannot be read as "the model failed here".
-    return { index: row.index, kg: row.kg, verdict: 'goldWouldNotRun', absentNames: [], absentLiterals: [], relation };
+    return {
+      index: row.index, kg: row.kg, verdict: 'goldWouldNotRun', query: row.query, shapes,
+      absentNames: [], absentLiterals: [], relation,
+    };
   }
   if ((goldOutcome.rows?.length ?? 0) === 0) {
-    return { index: row.index, kg: row.kg, verdict: 'blankGold', absentNames: [], absentLiterals: [], relation };
+    return {
+      index: row.index, kg: row.kg, verdict: 'blankGold', query: row.query, shapes,
+      absentNames: [], absentLiterals: [], relation,
+    };
   }
   const absent = absentNamesIn(row.query, vocabularyOfSchema(schema));
   if (absent.length > 0) {
-    return { index: row.index, kg: row.kg, verdict: 'nameAbsent', absentNames: absent, absentLiterals: [], relation };
+    return {
+      index: row.index, kg: row.kg, verdict: 'nameAbsent', query: row.query, shapes,
+      absentNames: absent, absentLiterals: [], relation,
+    };
   }
   const missing: string[] = [];
   for (const literal of literalsWritten(row.query)) {
@@ -291,6 +320,8 @@ async function judge(graph: GraphRunner, row: EmptyRow, schema: OntologySchema):
     index: row.index,
     kg: row.kg,
     verdict: missing.length > 0 ? 'literalAbsent' : 'structure',
+    query: row.query,
+    shapes,
     absentNames: [],
     absentLiterals: missing,
     relation,
@@ -307,6 +338,7 @@ export async function emptyCensus(settings: EmptySettings): Promise<EmptyCensus>
   const nameCounts = new Map<string, number>();
   const literalSet = new Set<string>();
   let noQuotedLiteral = 0;
+  const shapeCounts: Record<MissingShape, number> = { class: 0, literal: 0, join: 0, path: 0 };
   const probe = { rewrites: 0, rows: 0, returnedRows: 0, returned: [] as number[] };
 
   const byGraph = new Map<string, EmptyRow[]>();
@@ -341,16 +373,22 @@ export async function emptyCensus(settings: EmptySettings): Promise<EmptyCensus>
       for (const row of group) {
         if (row.query.trim() === '') {
           const relation = valueGapOf(row.query, row.gold, row.question).kind;
-          rows.push({ index: row.index, kg, verdict: 'wouldNotRun', absentNames: [], absentLiterals: [], relation });
+          rows.push({
+            index: row.index, kg, verdict: 'wouldNotRun', query: row.query,
+            shapes: valueGapOf(row.query, row.gold, row.question).shapes.map((shape) => shape.shape),
+            absentNames: [], absentLiterals: [], relation,
+          });
           continue;
         }
         let reading: EmptyReading | undefined;
         try {
           const outcome = await graph.run(row.query);
           if (!outcome.ok) {
+            const gap = valueGapOf(row.query, row.gold, row.question);
             reading = {
-              index: row.index, kg, verdict: 'wouldNotRun', absentNames: [], absentLiterals: [],
-              relation: valueGapOf(row.query, row.gold, row.question).kind,
+              index: row.index, kg, verdict: 'wouldNotRun', query: row.query,
+              shapes: gap.shapes.map((shape) => shape.shape),
+              absentNames: [], absentLiterals: [], relation: gap.kind,
             };
           } else if ((outcome.rows?.length ?? 0) > 0) {
             // Not this population. The census classifies answers that returned nothing, and an
@@ -361,9 +399,11 @@ export async function emptyCensus(settings: EmptySettings): Promise<EmptyCensus>
             reading = await judge(graph, row, schema);
           }
         } catch {
+          const gap = valueGapOf(row.query, row.gold, row.question);
           reading = {
-            index: row.index, kg, verdict: 'wouldNotRun', absentNames: [], absentLiterals: [],
-            relation: valueGapOf(row.query, row.gold, row.question).kind,
+            index: row.index, kg, verdict: 'wouldNotRun', query: row.query,
+            shapes: gap.shapes.map((shape) => shape.shape),
+            absentNames: [], absentLiterals: [], relation: gap.kind,
           };
         }
         if (reading === undefined) continue;
@@ -381,6 +421,7 @@ export async function emptyCensus(settings: EmptySettings): Promise<EmptyCensus>
             }
           }
         }
+        for (const shape of reading.shapes) shapeCounts[shape] += 1;
         for (const name of reading.absentNames) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
         for (const literal of reading.absentLiterals) literalSet.add(literal);
       }
@@ -398,6 +439,7 @@ export async function emptyCensus(settings: EmptySettings): Promise<EmptyCensus>
     rows,
     counts,
     relations,
+    shapes: shapeCounts,
     absentNames: [...nameCounts.entries()]
       .map(([name, times]) => ({ name, times }))
       .sort((left, right) => right.times - left.times || left.name.localeCompare(right.name)),
@@ -407,6 +449,10 @@ export async function emptyCensus(settings: EmptySettings): Promise<EmptyCensus>
     ...(settings.probeNames === true ? { nameProbe: probe } : {}),
   };
 }
+
+/** How many predicates the answers missed, over every class. */
+const missingTotal = (census: EmptyCensus): number =>
+  census.shapes.class + census.shapes.literal + census.shapes.join + census.shapes.path;
 
 /** The lines a dissection prints for this census. */
 export function describeEmpties(census: EmptyCensus): readonly string[] {
@@ -426,6 +472,11 @@ export function describeEmpties(census: EmptyCensus): readonly string[] {
       : `  empties structure: ${String(equalShare('literalAbsent'))} of the ${String(counts.literalAbsent)} literal `
         + `answers write the gold's own predicate set; ${String(census.noQuotedLiteral)} of the `
         + `${String(counts.structure)} structural answers wrote no quoted literal at all`,
+    ...(missingTotal(census) === 0
+      ? []
+      : [`  empties shapes: ${String(missingTotal(census))} predicates only the gold used — `
+        + `class ${String(census.shapes.class)}, literal ${String(census.shapes.literal)}, `
+        + `join ${String(census.shapes.join)}, path ${String(census.shapes.path)}`]),
     ...(census.nameProbe === undefined
       ? []
       : [`  empties probe: ${String(census.nameProbe.rewrites)} names rewritten to their only same-leaf `
@@ -444,10 +495,22 @@ export interface EmptiesArgs {
   readonly out: string;
   readonly probeNames?: boolean;
   readonly statementMs?: number;
+  /**
+   * Where to write the population a paid turn would be spent on.
+   *
+   * The census classifies; this names the rows it classified as addressable (`nameAbsent` and
+   * `structure` — the two classes where the gold returns rows). A dispatch that buys the empty turn
+   * needs the 49 indices and the statements that returned nothing, and it does not need the other
+   * 985 answers: shipping the whole file into the job would make the job's input larger than the
+   * job's effect. Written by the free pass so the paid pass has nothing to decide.
+   */
+  readonly emitPlan?: string;
   readonly log?: (line: string) => void;
 }
 
-const KNOWN_FLAGS = new Set(['kg-dir', 'corpus', 'answers', 'out', 'statement-budget', 'probe-names']);
+const KNOWN_FLAGS = new Set([
+  'kg-dir', 'corpus', 'answers', 'out', 'statement-budget', 'probe-names', 'emit-plan',
+]);
 /** Flags that carry no value: they turn a measurement on rather than naming a path. */
 const SWITCHES = new Set(['probe-names']);
 
@@ -485,6 +548,7 @@ export function parseEmptiesArgs(argv: readonly string[]): Omit<EmptiesArgs, 'lo
     answers,
     out,
     ...(values.get('probe-names') === 'true' ? { probeNames: true } : {}),
+    ...(values.get('emit-plan') === undefined ? {} : { emitPlan: values.get('emit-plan') as string }),
     ...(seconds === undefined ? {} : { statementMs: Math.round(seconds * 1000) }),
   };
 }
@@ -525,6 +589,30 @@ export async function readEmpties(settings: EmptiesArgs): Promise<EmptyCensus> {
   const basket = census.rows.filter((row) => row.verdict !== 'blankGold' && row.verdict !== 'wouldNotRun');
   writeFileSync(settings.out, `${JSON.stringify({ ...census, rows: basket }, null, 1)}\n`);
   writeFileSync(settings.out.replace(/\.json$/u, '-reading.json'), `${JSON.stringify({ ...census, rows: undefined }, null, 2)}\n`);
+  if (settings.emitPlan !== undefined) {
+    // The statement, not the verdict: a turn is a conversation continued from the answer that
+    // returned nothing, and the classification is already in the census beside it. Read back from
+    // the rows rather than from the readings because the readings dropped the text — and in corpus
+    // order, so two emissions of one answer file are the same file.
+    // The class travels with the target so the paid pass can attribute what it recovered: "22 names
+    // and 27 structures" is the reason the turn was bought, and a report that could not say which
+    // class paid would answer a different question than the one the census asked.
+    const targets = basket.map((reading) => ({
+      index: reading.index,
+      kg: reading.kg,
+      previous: reading.query,
+      class: reading.verdict,
+    }));
+    mkdirSync(dirname(settings.emitPlan), { recursive: true });
+    writeFileSync(settings.emitPlan, `${JSON.stringify({
+      note: 'The answers that returned nothing where the gold returns rows: the population an empty-result '
+        + 'turn can address. `previous` is the statement the turn is continued from. Emitted by the free '
+        + 'census so the paid pass has nothing to choose.',
+      population: targets.length,
+      targets,
+    }, null, 1)}\n`);
+    log(`wrote ${settings.emitPlan} (${String(targets.length)} answers a turn could be spent on)`);
+  }
   for (const line of describeEmpties(census)) log(line);
   log(`wrote ${settings.out} (${String(basket.length)} answers to classify, ${String(rows.length)} read)`);
   return census;

@@ -6,6 +6,36 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 349) — the empty turn is spent on 49 answers, and the plan is a committed file
+
+Round 348 priced the empty-result turn at ¥0.07 and could not spend it: the only way to fire it was a
+full re-dispatch of 1,034 questions, which would have spent 985 calls on answers that were not empty.
+`eval/text2sparql/emptyTurn.ts` spends it on the population instead.
+
+The population travels as a file. `empties.ts --emit-plan` writes
+`eval/baseline/spider4sparql-empty-turn.json`: the 49 indices, the statement each returned nothing with,
+and the census class that put it there (22 `nameAbsent`, 27 `structure`). A dispatch reads the plan, the
+corpus and the graphs, and never the 512 kB answer file the census was computed from — that file is not
+in git, and its path is a name every dispatch overwrites. The job's input is the size of its effect.
+
+Three properties make the reading attributable rather than plausible. **The message is the product's**:
+the turn is `emptyTurnMessages` through `createGraphLlmGenerator` with a follow-up, which is what
+`createGraphAsk` sends when `options.emptyRetry ?? 'diagnosed'` fires — a test asserts the diagnosis and
+the previous statement are in the request, so an arm that wrote its own sentence would fail it. **Before
+and after are both measured**: `recovered` is a difference, and a pass that only measured the reply could
+not tell a turn that fixed a wrong answer from one that broke a right one; `lost` is printed beside it.
+**Adoption and correctness are different numbers**: the product adopts a reply that runs and returns a
+row, and the board counts it right only when it equals the gold under `sameResult` — the comparison that
+needs the column names, which is why `openerWithColumns` exists beside `openerOf`.
+
+`byClass` answers the census's own question: what each class asked for and what it recovered. A plan with
+no class is still a plan and is counted under `unclassified`, so a hand-written plan cannot silently
+shrink the population. A duplicated index is refused before the money is spent — a 49-row plan with a
+repeated question would read as a 50-row one.
+
+The workflow gains `armEmptyTurnPlan`, which runs this pass alone; `armEmptyTurn` still exists and still
+spends the turn on every empty answer of a fresh pass, which is the arm a full dispatch measures.
+
 ### Added (round 348) — the empty bucket is 22 names and 27 structures, and the free repair is spent
 
 `eval/text2sparql/empties.ts` classifies every answer that returned nothing, because round 347 emptied

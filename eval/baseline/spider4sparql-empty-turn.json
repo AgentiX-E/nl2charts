@@ -1,0 +1,300 @@
+{
+ "note": "The answers that returned nothing where the gold returns rows: the population an empty-result turn can address. `previous` is the statement the turn is continued from. Emitted by the free census so the paid pass has nothing to choose.",
+ "population": 49,
+ "targets": [
+  {
+   "index": 25,
+   "kg": "concert_singer",
+   "previous": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT ?name ?capacity (COUNT(?concert) AS ?count) WHERE { ?concert a c:concert . ?concert c:ref-stadium_id ?stadium . ?concert c:year ?year . FILTER(?year >= 2014) ?stadium s:name ?name . ?stadium s:capacity ?capacity . } GROUP BY ?name ?capacity ORDER BY DESC(?count) LIMIT 1",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 26,
+   "kg": "concert_singer",
+   "previous": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT ?name ?capacity WHERE { ?stadium a <http://valuenet/ontop/stadium> . ?stadium s:name ?name . ?stadium s:capacity ?capacity . ?concert a <http://valuenet/ontop/concert> . ?concert c:ref-stadium_id ?stadium . ?concert c:year ?year . FILTER(?year > 2013) } GROUP BY ?stadium ?name ?capacity ORDER BY DESC(COUNT(?concert)) LIMIT 1",
+   "class": "structure"
+  },
+  {
+   "index": 42,
+   "kg": "concert_singer",
+   "previous": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT DISTINCT ?name ?location WHERE { ?stadium a <http://valuenet/ontop/stadium> . ?stadium s:name ?name . ?stadium s:location ?location . ?concert1 a <http://valuenet/ontop/concert> . ?concert1 c:ref-stadium_id ?stadium . ?concert1 c:year ?year1 . FILTER(?year1 = 2014) . ?concert2 a <http://valuenet/ontop/concert> . ?concert2 c:ref-stadium_id ?stadium . ?concert2 c:year ?year2 . FILTER(?year2 = 2015) }",
+   "class": "structure"
+  },
+  {
+   "index": 60,
+   "kg": "pets_1",
+   "previous": "PREFIX hp: <http://valuenet/ontop/has_pet#> PREFIX p: <http://valuenet/ontop/pets#> PREFIX s: <http://valuenet/ontop/student#> SELECT DISTINCT ?fname WHERE { ?h1 a <http://valuenet/ontop/has_pet> . ?h1 hp:ref-stuid ?st . ?h1 hp:ref-petid ?pet1 . ?pet1 p:pettype \"cat\" . ?h2 a <http://valuenet/ontop/has_pet> . ?h2 hp:ref-stuid ?st . ?h2 hp:ref-petid ?pet2 . ?pet2 p:pettype \"dog\" . ?st a <http://valuenet/ontop/student> . ?st s:fname ?fname . }",
+   "class": "structure"
+  },
+  {
+   "index": 84,
+   "kg": "pets_1",
+   "previous": "PREFIX ontop: <http://valuenet/ontop/>\nPREFIX has_pet: <http://valuenet/ontop/has_pet#>\nPREFIX pets: <http://valuenet/ontop/pets#>\nPREFIX student: <http://valuenet/ontop/student#>\nSELECT ?lname WHERE {\n  ?hp a ontop:has_pet .\n  ?hp has_pet:ref-petid ?pet .\n  ?hp has_pet:ref-stuid ?stu .\n  ?pet a ontop:pets .\n  ?pet pets:pettype \"cat\" .\n  ?pet pets:pet_age \"3\" .\n  ?stu a ontop:student .\n  ?stu student:lname ?lname .\n}",
+   "class": "structure"
+  },
+  {
+   "index": 85,
+   "kg": "pets_1",
+   "previous": "PREFIX hp: <http://valuenet/ontop/has_pet#> PREFIX p: <http://valuenet/ontop/pets#> PREFIX s: <http://valuenet/ontop/student#> SELECT ?lname WHERE { ?h a <http://valuenet/ontop/has_pet> . ?h hp:ref-petid ?pet . ?h hp:ref-stuid ?stu . ?pet a <http://valuenet/ontop/pets> . ?pet p:pettype \"cat\" . ?pet p:pet_age \"3\" . ?stu a <http://valuenet/ontop/student> . ?stu s:lname ?lname . }",
+   "class": "structure"
+  },
+  {
+   "index": 91,
+   "kg": "car_1",
+   "previous": "PREFIX ont: <http://valuenet/ontop/> SELECT ?contid ?continent (COUNT(?country) AS ?count) WHERE { ?c a ont:continents . ?c ont:contid ?contid . ?c ont:continent ?continent . ?country a ont:countries . ?country ont:continent ?contid . } GROUP BY ?contid ?continent",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 166,
+   "kg": "car_1",
+   "previous": "PREFIX car_names: <http://valuenet/ontop/car_names#> PREFIX cars_data: <http://valuenet/ontop/cars_data#> SELECT ?model ?horsepower WHERE { ?c a <http://valuenet/ontop/cars_data> . ?c cars_data:cylinders \"4\" . ?c cars_data:horsepower ?horsepower . ?c cars_data:ref-id ?n . ?n car_names:model ?model . } ORDER BY DESC(?horsepower) LIMIT 1",
+   "class": "structure"
+  },
+  {
+   "index": 168,
+   "kg": "car_1",
+   "previous": "PREFIX car_names: <http://valuenet/ontop/car_names#> PREFIX cars_data: <http://valuenet/ontop/cars_data#> SELECT ?makeid ?make WHERE { ?c a <http://valuenet/ontop/cars_data> . ?c cars_data:horsepower ?hp . ?c cars_data:ref-id ?n . ?n car_names:makeid ?makeid . ?n car_names:make ?make . ?c cars_data:cylinders ?cyl . FILTER(?hp > 130) FILTER(?cyl <= 3) }",
+   "class": "structure"
+  },
+  {
+   "index": 314,
+   "kg": "cre_Doc_Template_Mgt",
+   "previous": "PREFIX t: <http://valuenet/ontop/templates#> PREFIX d: <http://valuenet/ontop/documents#> SELECT ?template_id WHERE { ?doc a d:document . ?doc d:ref-template_id ?tpl . ?tpl t:template_id ?template_id . } GROUP BY ?template_id HAVING (COUNT(?doc) > 1)",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 324,
+   "kg": "cre_Doc_Template_Mgt",
+   "previous": "PREFIX t: <http://valuenet/ontop/templates#>\nSELECT ?template_id WHERE { ?s a <http://valuenet/ontop/templates> . ?s t:template_id ?template_id . ?s t:template_type_code ?code . FILTER(?code IN (\"PP             \", \"PPT            \")) }",
+   "class": "structure"
+  },
+  {
+   "index": 332,
+   "kg": "cre_Doc_Template_Mgt",
+   "previous": "PREFIX t: <http://valuenet/ontop/templates#> PREFIX r: <http://valuenet/ontop/ref_template_types#> SELECT ?template_type_code (COUNT(?template) AS ?count) WHERE { ?template a <http://valuenet/ontop/templates> . ?template t:ref-template_type_code ?tt . ?tt r:template_type_code ?template_type_code . } GROUP BY ?template_type_code ORDER BY DESC(?count) LIMIT 1",
+   "class": "structure"
+  },
+  {
+   "index": 334,
+   "kg": "cre_Doc_Template_Mgt",
+   "previous": "PREFIX t: <http://valuenet/ontop/templates#>\nPREFIX r: <http://valuenet/ontop/ref_template_types#>\nSELECT ?template_type_code ?cnt WHERE {\n  {\n    SELECT ?template_type_code (COUNT(?t) AS ?cnt) WHERE {\n      ?t a <http://valuenet/ontop/templates> .\n      ?t t:ref-template_type_code ?r .\n      ?r r:template_type_code ?template_type_code .\n    }\n    GROUP BY ?template_type_code\n  }\n  FILTER(?cnt < 3)\n}",
+   "class": "structure"
+  },
+  {
+   "index": 335,
+   "kg": "cre_Doc_Template_Mgt",
+   "previous": "PREFIX documents: <http://valuenet/ontop/documents#> PREFIX paragraphs: <http://valuenet/ontop/paragraphs#> PREFIX ref_template_types: <http://valuenet/ontop/ref_template_types#> PREFIX templates: <http://valuenet/ontop/templates#> SELECT ?template_type_code (COUNT(?template) AS ?count) WHERE { ?template a <http://valuenet/ontop/templates> . ?template templates:ref-template_type_code ?tt . ?tt ref_template_types:template_type_code ?template_type_code . } GROUP BY ?template_type_code HAVING (COUNT(?template) < 3)",
+   "class": "structure"
+  },
+  {
+   "index": 342,
+   "kg": "cre_Doc_Template_Mgt",
+   "previous": "PREFIX d: <http://valuenet/ontop/documents#>\nPREFIX t: <http://valuenet/ontop/templates#>\nPREFIX r: <http://valuenet/ontop/ref_template_types#>\nSELECT ?template_type_code (COUNT(?document) AS ?count) WHERE {\n  ?document a <http://valuenet/ontop/documents> .\n  ?document d:ref-template_id ?template .\n  ?template t:ref-template_type_code ?type .\n  ?type r:template_type_code ?template_type_code .\n}\nGROUP BY ?template_type_code",
+   "class": "structure"
+  },
+  {
+   "index": 343,
+   "kg": "cre_Doc_Template_Mgt",
+   "previous": "PREFIX d: <http://valuenet/ontop/documents#> PREFIX t: <http://valuenet/ontop/templates#> PREFIX r: <http://valuenet/ontop/ref_template_types#> SELECT ?template_type_code (COUNT(?document) AS ?count) WHERE { ?document a <http://valuenet/ontop/documents> . ?document d:ref-template_id ?template . ?template t:ref-template_type_code ?type . ?type r:template_type_code ?template_type_code . } GROUP BY ?template_type_code",
+   "class": "structure"
+  },
+  {
+   "index": 345,
+   "kg": "cre_Doc_Template_Mgt",
+   "previous": "PREFIX d: <http://valuenet/ontop/documents#>\nPREFIX t: <http://valuenet/ontop/templates#>\nPREFIX r: <http://valuenet/ontop/ref_template_types#>\nSELECT ?template_type_code (COUNT(?document) AS ?count) WHERE {\n  ?document a <http://valuenet/ontop/documents> .\n  ?document d:ref-template_id ?template .\n  ?template t:ref-template_type_code ?type .\n  ?type r:template_type_code ?template_type_code .\n}\nGROUP BY ?template_type_code\nORDER BY DESC(?count)\nLIMIT 1",
+   "class": "structure"
+  },
+  {
+   "index": 420,
+   "kg": "museum_visit",
+   "previous": "PREFIX museum: <http://valuenet/ontop/museum#>\nPREFIX visit: <http://valuenet/ontop/visit#>\nPREFIX visitor: <http://valuenet/ontop/visitor#>\nSELECT DISTINCT ?id ?name ?age WHERE {\n  ?v a <http://valuenet/ontop/visitor> .\n  ?v visitor:id ?id .\n  ?v visitor:name ?name .\n  ?v visitor:age ?age .\n  ?vis a <http://valuenet/ontop/visit> .\n  ?vis visit:ref-visitor_id ?v .\n  ?vis visit:ref-museum_id ?m .\n  ?vis2 a <http://valuenet/ontop/visit> .\n  ?vis2 visit:ref-visitor_id ?v .\n  ?vis2 visit:ref-museum_id ?m .\n  FILTER(?vis != ?vis2)\n}",
+   "class": "structure"
+  },
+  {
+   "index": 440,
+   "kg": "wta_1",
+   "previous": "PREFIX m: <http://valuenet/ontop/matches#> PREFIX p: <http://valuenet/ontop/players#> SELECT ?loser_id WHERE { ?match a <http://valuenet/ontop/matches> . ?match m:loser_id ?loser_id . ?match m:ref-loser_id ?player . ?player p:rank ?rank . } ORDER BY DESC(?rank) LIMIT 1",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 441,
+   "kg": "wta_1",
+   "previous": "PREFIX m: <http://valuenet/ontop/matches#> PREFIX p: <http://valuenet/ontop/players#> SELECT ?rank WHERE { ?match a <http://valuenet/ontop/matches> . ?match m:ref-loser_id ?player . ?player p:rank ?rank . } ORDER BY ASC(?rank) LIMIT 1",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 500,
+   "kg": "battle_death",
+   "previous": "PREFIX b: <http://valuenet/ontop/battle#>\nPREFIX d: <http://valuenet/ontop/death#>\nPREFIX s: <http://valuenet/ontop/ship#>\nSELECT ?id ?name WHERE {\n  ?battle a <http://valuenet/ontop/battle> .\n  ?battle b:id ?id .\n  ?battle b:name ?name .\n  ?ship a <http://valuenet/ontop/ship> .\n  ?ship s:lost_in_battle ?battle .\n  ?death a <http://valuenet/ontop/death> .\n  ?death d:ref-caused_by_ship_id ?ship .\n  ?death d:killed ?killed .\n}\nGROUP BY ?id ?name\nHAVING (SUM(?killed) > 10)",
+   "class": "structure"
+  },
+  {
+   "index": 530,
+   "kg": "student_transcripts_tracking",
+   "previous": "PREFIX st: <http://valuenet/ontop/> SELECT ?semester_name ?semester_id (COUNT(?enrolment) AS ?count) WHERE { ?enrolment a st:student_enrolment . ?enrolment st:ref-semester_id ?semester . ?semester st:semester_name ?semester_name . ?semester st:semester_id ?semester_id . } GROUP BY ?semester_name ?semester_id ORDER BY DESC(?count) LIMIT 1",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 531,
+   "kg": "student_transcripts_tracking",
+   "previous": "PREFIX st: <http://valuenet/ontop/> SELECT ?semester_name ?semester_id (COUNT(?enrolment) AS ?count) WHERE { ?enrolment a st:student_enrolment . ?enrolment st:ref-semester_id ?semester . ?semester st:semester_name ?semester_name . ?semester st:semester_id ?semester_id . } GROUP BY ?semester_name ?semester_id ORDER BY DESC(?count) LIMIT 1",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 540,
+   "kg": "student_transcripts_tracking",
+   "previous": "PREFIX st: <http://valuenet/ontop/> SELECT ?degree_program_id ?degree_summary_description (COUNT(?student_enrolment_id) AS ?count) WHERE { ?se a st:student_enrolment . ?se st:degree_program_id ?degree_program_id . ?se st:student_enrolment_id ?student_enrolment_id . ?dp a st:degree_programs . ?dp st:degree_program_id ?degree_program_id . ?dp st:degree_summary_description ?degree_summary_description . } GROUP BY ?degree_program_id ?degree_summary_description ORDER BY DESC(?count) LIMIT 1",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 541,
+   "kg": "student_transcripts_tracking",
+   "previous": "PREFIX st: <http://valuenet/ontop/> SELECT ?degree_program_id ?degree_summary_description (COUNT(?se) AS ?cnt) WHERE { ?se a st:student_enrolment . ?se st:ref-degree_program_id ?dp . ?dp st:degree_program_id ?degree_program_id . ?dp st:degree_summary_description ?degree_summary_description . } GROUP BY ?degree_program_id ?degree_summary_description ORDER BY DESC(?cnt) LIMIT 1",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 546,
+   "kg": "student_transcripts_tracking",
+   "previous": "PREFIX st: <http://valuenet/ontop/> SELECT DISTINCT ?course_name WHERE { ?sec a st:sections . ?sec st:ref-course_id ?c . ?c st:course_name ?course_name . ?sec_course a st:student_enrolment_courses . ?sec_course st:ref-course_id ?c . }",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 547,
+   "kg": "student_transcripts_tracking",
+   "previous": "PREFIX st: <http://valuenet/ontop/> SELECT DISTINCT ?course_name WHERE { ?sec a st:sections . ?sec st:ref-course_id ?c . ?c st:course_name ?course_name . ?sec_c a st:student_enrolment_courses . ?sec_c st:ref-course_id ?c . }",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 549,
+   "kg": "student_transcripts_tracking",
+   "previous": "PREFIX st: <http://valuenet/ontop/> SELECT ?course_name (COUNT(?student_enrolment_courses) AS ?count) WHERE { ?student_enrolment_courses a st:student_enrolment_courses . ?student_enrolment_courses st:ref-course_id ?courses . ?courses st:course_name ?course_name . } GROUP BY ?course_name ORDER BY DESC(?count) LIMIT 1",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 550,
+   "kg": "student_transcripts_tracking",
+   "previous": "PREFIX st: <http://valuenet/ontop/students#> PREFIX se: <http://valuenet/ontop/student_enrolment#> PREFIX addr: <http://valuenet/ontop/addresses#> SELECT ?last_name WHERE { ?s a <http://valuenet/ontop/students> . ?s st:last_name ?last_name . ?s st:ref-current_address_id ?a . ?a addr:state_province_county \"North Carolina\" . FILTER NOT EXISTS { ?e a <http://valuenet/ontop/student_enrolment> . ?e se:ref-student_id ?s } }",
+   "class": "structure"
+  },
+  {
+   "index": 551,
+   "kg": "student_transcripts_tracking",
+   "previous": "PREFIX st: <http://valuenet/ontop/students#> PREFIX a: <http://valuenet/ontop/addresses#> PREFIX se: <http://valuenet/ontop/student_enrolment#> SELECT DISTINCT ?last_name WHERE { ?s a <http://valuenet/ontop/students> . ?s st:last_name ?last_name . ?s st:ref-current_address_id ?addr . ?addr a:state_province_county \"North Carolina\" . FILTER NOT EXISTS { ?e a <http://valuenet/ontop/student_enrolment> . ?e se:ref-student_id ?s } }",
+   "class": "structure"
+  },
+  {
+   "index": 573,
+   "kg": "student_transcripts_tracking",
+   "previous": "PREFIX st: <http://valuenet/ontop/> SELECT ?student_enrolment_id (COUNT(?transcript_id) AS ?count) WHERE { ?tc a st:transcript_contents . ?tc st:ref-student_course_id ?sec . ?sec st:student_enrolment_id ?student_enrolment_id . ?tc st:ref-transcript_id ?t . ?t st:transcript_id ?transcript_id } GROUP BY ?student_enrolment_id ORDER BY DESC(?count) LIMIT 1",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 577,
+   "kg": "student_transcripts_tracking",
+   "previous": "PREFIX st: <http://valuenet/ontop/> SELECT DISTINCT ?semester_id WHERE { ?enrol a st:student_enrolment . ?enrol st:ref-semester_id ?sem . ?sem st:semester_id ?semester_id . ?enrol st:ref-degree_program_id ?dp1 . ?dp1 st:degree_summary_name \"Master\" . ?enrol2 a st:student_enrolment . ?enrol2 st:ref-semester_id ?sem . ?enrol2 st:ref-degree_program_id ?dp2 . ?dp2 st:degree_summary_name \"Bachelor\" . }",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 610,
+   "kg": "tvshow",
+   "previous": "PREFIX c: <http://valuenet/ontop/cartoon#> PREFIX t: <http://valuenet/ontop/tv_channel#> SELECT ?series_name WHERE { ?cartoon a <http://valuenet/ontop/cartoon> . ?cartoon c:title \"The Rise of the Blue Be…\" . ?cartoon c:ref-channel ?channel . ?channel a <http://valuenet/ontop/tv_channel> . ?channel t:series_name ?series_name . }",
+   "class": "structure"
+  },
+  {
+   "index": 611,
+   "kg": "tvshow",
+   "previous": "PREFIX c: <http://valuenet/ontop/cartoon#> PREFIX t: <http://valuenet/ontop/tv_channel#> SELECT ?series_name WHERE { ?cartoon a <http://valuenet/ontop/cartoon> . ?cartoon c:title \"The Rise of the Blue Be…\" . ?cartoon c:ref-channel ?channel . ?channel t:series_name ?series_name . }",
+   "class": "structure"
+  },
+  {
+   "index": 638,
+   "kg": "tvshow",
+   "previous": "PREFIX c: <http://valuenet/ontop/cartoon#> PREFIX t: <http://valuenet/ontop/tv_channel#> SELECT ?series_name ?country WHERE { ?cartoon a <http://valuenet/ontop/cartoon> . ?cartoon c:directed_by \"Ben Jones\" . ?cartoon c:directed_by \"Michael Chang\" . ?cartoon c:ref-channel ?channel . ?channel a <http://valuenet/ontop/tv_channel> . ?channel t:series_name ?series_name . ?channel t:country ?country . }",
+   "class": "structure"
+  },
+  {
+   "index": 720,
+   "kg": "world_1",
+   "previous": "PREFIX c: <http://valuenet/ontop/country#> SELECT ?lifeexpectancy WHERE { ?country a <http://valuenet/ontop/country> . ?country c:region \"Central Africa         \" . ?country c:lifeexpectancy ?lifeexpectancy . }",
+   "class": "structure"
+  },
+  {
+   "index": 729,
+   "kg": "world_1",
+   "previous": "PREFIX c: <http://valuenet/ontop/city#> SELECT ?population WHERE { ?city a <http://valuenet/ontop/city> . ?city c:district \"Gelderland\" . ?city c:population ?population }",
+   "class": "structure"
+  },
+  {
+   "index": 773,
+   "kg": "world_1",
+   "previous": "PREFIX c: <http://valuenet/ontop/country#> SELECT ?name ?surfacearea WHERE { ?country a <http://valuenet/ontop/country> . ?country c:name ?name . ?country c:surfacearea ?surfacearea . { SELECT (MAX(?sa) AS ?maxsa) WHERE { ?e a <http://valuenet/ontop/country> . ?e c:continent \"Europe\" . ?e c:surfacearea ?sa } } FILTER(?surfacearea > ?maxsa) }",
+   "class": "structure"
+  },
+  {
+   "index": 774,
+   "kg": "world_1",
+   "previous": "PREFIX c: <http://valuenet/ontop/country#> SELECT ?name ?surfacearea WHERE { ?country a <http://valuenet/ontop/country> . ?country c:name ?name . ?country c:surfacearea ?surfacearea . ?country c:continent ?continent . FILTER(?continent != \"Europe\") { SELECT (MAX(?euroarea) AS ?maxeuro) WHERE { ?eurocountry a <http://valuenet/ontop/country> . ?eurocountry c:continent ?eurocontinent . ?eurocountry c:surfacearea ?euroarea . FILTER(?eurocontinent = \"Europe\") } } FILTER(?surfacearea > ?maxeuro) }",
+   "class": "structure"
+  },
+  {
+   "index": 871,
+   "kg": "network_1",
+   "previous": "PREFIX hs: <http://valuenet/ontop/highschooler#> SELECT ?name WHERE { ?s a <http://valuenet/ontop/highschooler> . ?s hs:grade \"10\" . ?s hs:name ?name . }",
+   "class": "structure"
+  },
+  {
+   "index": 872,
+   "kg": "network_1",
+   "previous": "PREFIX hs: <http://valuenet/ontop/highschooler#>\nSELECT ?name WHERE {\n  ?s a <http://valuenet/ontop/highschooler> .\n  ?s hs:grade \"10\" .\n  ?s hs:name ?name .\n}",
+   "class": "structure"
+  },
+  {
+   "index": 929,
+   "kg": "dog_kennels",
+   "previous": "PREFIX p: <http://valuenet/ontop/> SELECT ?professional_id ?role_code ?email_address WHERE { ?prof a <http://valuenet/ontop/professionals> . ?prof p:professional_id ?professional_id . ?prof p:role_code ?role_code . ?prof p:email_address ?email_address . FILTER NOT EXISTS { ?t a <http://valuenet/ontop/treatments> . ?t p:ref-professional_id ?prof . } }",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 930,
+   "kg": "dog_kennels",
+   "previous": "PREFIX p: <http://valuenet/ontop/> SELECT ?professional_id ?role_code ?email_address WHERE { ?prof a <http://valuenet/ontop/professionals> . ?prof p:professional_id ?professional_id . ?prof p:role_code ?role_code . ?prof p:email_address ?email_address . FILTER NOT EXISTS { ?t a <http://valuenet/ontop/treatments> . ?t p:ref-professional_id ?prof . } }",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 963,
+   "kg": "dog_kennels",
+   "previous": "PREFIX p: <http://valuenet/ontop/> SELECT ?email_address WHERE { ?professionals a <http://valuenet/ontop/professionals> . ?professionals p:email_address ?email_address . ?professionals p:state ?state . FILTER (?state = \"Hawaii\" || ?state = \"Wisconsin\") }",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 964,
+   "kg": "dog_kennels",
+   "previous": "PREFIX p: <http://valuenet/ontop/> SELECT ?email_address WHERE { ?professionals a <http://valuenet/ontop/professionals> . ?professionals p:email_address ?email_address . ?professionals p:state ?state . FILTER (?state = \"Hawaii\" || ?state = \"Wisconsin\") }",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 972,
+   "kg": "dog_kennels",
+   "previous": "PREFIX p: <http://valuenet/ontop/> SELECT ?role_code ?street ?city ?state WHERE { ?prof a <http://valuenet/ontop/professionals> . ?prof p:role_code ?role_code . ?prof p:street ?street . ?prof p:city ?city . ?prof p:state ?state . FILTER(CONTAINS(?city, 'West')) }",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 996,
+   "kg": "dog_kennels",
+   "previous": "PREFIX p: <http://valuenet/ontop/> SELECT ?email_address ?cell_number ?home_phone WHERE { ?professional a <http://valuenet/ontop/professionals> . ?professional p:email_address ?email_address . ?professional p:cell_number ?cell_number . ?professional p:home_phone ?home_phone }",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 999,
+   "kg": "dog_kennels",
+   "previous": "PREFIX p: <http://valuenet/ontop/> SELECT ?first_name ?treatment_type_description WHERE { ?t a <http://valuenet/ontop/treatments> . ?t p:ref-professional_id ?pr . ?pr p:first_name ?first_name . ?t p:ref-treatment_type_code ?tt . ?tt p:treatment_type_description ?treatment_type_description . }",
+   "class": "nameAbsent"
+  },
+  {
+   "index": 1000,
+   "kg": "dog_kennels",
+   "previous": "PREFIX ont: <http://valuenet/ontop/>\nSELECT ?first_name ?treatment_type_description WHERE {\n  ?professional a ont:professionals .\n  ?professional ont:first_name ?first_name .\n  ?treatment a ont:treatments .\n  ?treatment ont:ref-professional_id ?professional .\n  ?treatment ont:ref-treatment_type_code ?treatment_type .\n  ?treatment_type ont:treatment_type_description ?treatment_type_description .\n}",
+   "class": "nameAbsent"
+  }
+ ]
+}
