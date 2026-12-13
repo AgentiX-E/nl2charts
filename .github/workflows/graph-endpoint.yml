@@ -1,0 +1,146 @@
+name: graph-endpoint
+
+# The licence for every Cypher reading in this repository, taken on a real server.
+#
+# Every graph number in `docs/benchmarks.md` is scored on an interpreter vendored into
+# `eval/graph/store.ts`, because a released graph is 6.5 MB to 700 MB per shard. That trade is only
+# defensible if the interpreter answers what Cypher answers, and the only instrument that can say so
+# is a real Neo4j loaded with the same fixture: `eval/graph/endpoint.ts`.
+#
+# This dispatch buys three facts over twenty questions, and it is not a leaderboard reading:
+#
+# 1. the load (57 nodes, 0 skipped edges), 2. the golds — every human statement run on both stores,
+# with the row count each returned — and 3. per-case agreement of the arm's verdicts. The second is
+# first because a store that answers nothing *agrees* with itself: gold zero rows, answer zero rows,
+# rows equal. Only the gold column sees a dead store.
+#
+# Two arms, and the second one is why this file exists rather than a sentence in the docs:
+# `--arm=rules` names no endpoint and costs nothing, `--arm=llm-link` is the arm the product ships
+# and costs one call per question. The fixture's rule-table reading was taken in round 354; whether
+# the *model* arm's 20/20 survives a real engine is a separate claim, and the model is named in the
+# artifact because "20/20 with a model" without a model name is not reproducible.
+
+on:
+  workflow_dispatch:
+    inputs:
+      arms:
+        description: 'Which arms to compare. `both` is the default because the pair is the reading'
+        required: true
+        default: both
+        type: choice
+        options:
+          - both
+          - rules
+          - llm-link
+      model:
+        description: 'Model for the llm-link arm (blank = the alias every published reading used)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  LLM_BASE_URL: https://api.deepseek.com/v1
+  LLM_MODEL: ${{ inputs.model || 'deepseek-chat' }}
+  DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+  NEO4J_USER: neo4j
+  NEO4J_PASSWORD: benchpass
+  NEO4J_URL: http://127.0.0.1:7474
+
+# One slot per provider, shared with every other DeepSeek run in this repository. Twenty calls is
+# small, and it is the same quota: a run queued behind a dev-split dispatch waits, rather than
+# putting a second concurrent client on an endpoint whose rate limit is already the binding cost.
+concurrency:
+  group: bird-eval-DEEPSEEK_API_KEY
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+      # Before the image pulls: a model arm with no key is a dispatch that would load a graph and
+      # then answer nothing, which is 30 000 tokens of logs and no reading.
+      - name: Refuse a model arm without a key
+        if: inputs.arms != 'rules'
+        run: |
+          if [ -z "$DEEPSEEK_API_KEY" ]; then
+            echo "::error::DEEPSEEK_API_KEY is empty; the llm-link arm needs it"
+            exit 1
+          fi
+
+      # Eight tokens at minute one, for the same reason `graph-real.yml` does it: a dead endpoint
+      # discovered after the load is a dispatch that spent its wall clock on nothing.
+      - name: Probe the endpoint before paying for anything
+        if: inputs.arms != 'rules'
+        run: npx tsx eval/graph/probe.ts
+
+      - uses: actions/cache@v4
+        id: neo4j-image
+        with:
+          path: /tmp/neo4j.tar
+          key: neo4j-image-5.26-community
+
+      - name: Start Neo4j
+        run: |
+          if [ -f /tmp/neo4j.tar ]; then
+            docker load -i /tmp/neo4j.tar
+          else
+            docker pull neo4j:5.26-community
+            docker save neo4j:5.26-community -o /tmp/neo4j.tar
+          fi
+          docker run -d --name bench \
+            -p 7474:7474 -p 7687:7687 \
+            -e NEO4J_AUTH=neo4j/$NEO4J_PASSWORD \
+            -e NEO4J_server_memory_heap_max__size=1G \
+            neo4j:5.26-community
+          for attempt in $(seq 1 90); do
+            if curl -fsS -u "neo4j:$NEO4J_PASSWORD" http://127.0.0.1:7474 > /dev/null; then
+              echo "neo4j answered after $attempt attempt(s)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::neo4j did not answer in 180 s"
+          docker logs bench | tail -50
+          exit 1
+
+      # The rule table first: it costs nothing, and if the fixture does not load there is no point
+      # spending a token on the arm that does.
+      - name: Measure the rule-table arm
+        if: inputs.arms != 'llm-link'
+        run: |
+          mkdir -p eval/out
+          pnpm tsx eval/graph/endpoint.ts \
+            --arm=rules \
+            --out=eval/out/endpoint-rules.json
+
+      - name: Measure the llm-link arm
+        if: inputs.arms != 'rules'
+        run: |
+          mkdir -p eval/out
+          pnpm tsx eval/graph/endpoint.ts \
+            --arm=llm-link \
+            --out=eval/out/endpoint-llm-link.json
+
+      # `error`, not `warn`: a job that measured nothing and uploaded nothing must not pass.
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: graph-endpoint
+          path: eval/out/endpoint-*.json
+          if-no-files-found: error
+
+      - name: Stop Neo4j
+        if: always()
+        run: docker rm -f bench || true

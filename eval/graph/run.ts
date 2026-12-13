@@ -80,6 +80,7 @@ import {
 import type { GraphDbPort, GraphSchema, OntologyDbPort, OntologySchema, ResultEnvelope } from '@agentix-e/nl2charts-spec';
 import type { GraphEngine } from '@agentix-e/nl2charts-node/graph';
 import { createGraphAsk, createGraphLlmGenerator } from '@agentix-e/nl2charts-ai/graph';
+import type { GraphAsk } from '@agentix-e/nl2charts-ai/graph';
 import { createHttpProvider } from '@agentix-e/nl2charts-ai/llm';
 import type { LlmProvider } from '@agentix-e/nl2charts-ai/llm';
 import { billOf, formatYuan } from '../price.js';
@@ -265,7 +266,7 @@ export function resolverOf(schema: GraphSchema | OntologySchema): ((cell: string
 }
 
 /** One suite's engine, port and questions, opened together and closed together. */
-interface OpenSuite {
+export interface OpenSuite {
   readonly engine: GraphEngine;
   readonly port: GraphDbPort | OntologyDbPort;
   readonly cases: readonly BenchCase[];
@@ -505,25 +506,28 @@ export function providerOf(arm: GraphBenchArm, env: NodeJS.ProcessEnv, model: st
   return providerFromEnv(env, model);
 }
 
-/** Run one arm over the corpus. */
-export async function runArm(
-  arm: GraphBenchArm,
-  options: {
-    readonly env?: NodeJS.ProcessEnv;
-    readonly model?: string;
-    readonly provider?: LlmProvider;
-    readonly suite?: GraphBenchSuite;
-  } = {},
-): Promise<ArmReading> {
-  const env = options.env ?? process.env;
-  const model = options.model ?? env.LLM_MODEL ?? 'deepseek-chat';
-  const suite = options.suite ?? 'cypher';
-  const open = await openSuite(suite);
-  const { engine, port, cases } = open;
-  const resolve = resolverOf(port.schema);
-  // An injected provider is how the arms are tested without a network: the runner's own path —
-  // schema, engine, comparison, pricing — is the same one a live dispatch takes.
-  const provider = options.provider ?? providerOf(arm, env, model);
+/**
+ * The `ask` an arm runs, built from the suite it is measured against and the provider it names.
+ *
+ * A function rather than a block inside `runArm`, because a second caller needs *the same arm* and
+ * not a copy of it: `eval/graph/endpoint.ts` asks one question once and executes the answer on two
+ * stores, and a copy of this construction there would be the failure every arm in the table exists
+ * to prevent — two prompts under one name. That is why the arm's axes are read here, by name, and
+ * not defaulted anywhere.
+ *
+ * The value index is read from the suite's own engine, which is a decision with a consequence for
+ * the endpoint instrument: both stores are then handed a statement linked against the *vendored*
+ * store's view of where a literal lives, so a verdict that differs between the two is a difference
+ * in **execution** rather than in linking. Reading it off the server instead would make the two
+ * stores differ in two places at once, and the count of differences would say nothing about either.
+ */
+export async function askForArm(options: {
+  readonly arm: GraphBenchArm;
+  readonly open: OpenSuite;
+  readonly provider?: LlmProvider;
+}): Promise<GraphAsk> {
+  const { arm, open, provider } = options;
+  const { engine, port } = open;
   // Pruning is asked for by name, never inherited. The product default may change on the strength
   // of this reading; if the runner relied on it, the two arms would silently become one, which is
   // the failure the explicit `strategy` below exists to prevent and this is the same mistake one
@@ -555,7 +559,7 @@ export async function runArm(
   // The arm names the strategy explicitly. The product default is `llm-first` since round 290, so a
   // runner that relied on the default would have measured the same arm twice under two names — the
   // failure a paired reading exists to avoid, arriving from the side nobody checks.
-  const ask = createGraphAsk({
+  return createGraphAsk({
     ports: [port],
     ...(delegate === undefined ? {} : { delegate }),
     ...(delegate === undefined
@@ -563,6 +567,28 @@ export async function runArm(
       : { strategy: arm === 'rules-llm' ? ('rules-first' as const) : ('llm-first' as const) }),
     emptyRetry: armChoice.emptyRetry,
   });
+}
+
+/** Run one arm over the corpus. */
+export async function runArm(
+  arm: GraphBenchArm,
+  options: {
+    readonly env?: NodeJS.ProcessEnv;
+    readonly model?: string;
+    readonly provider?: LlmProvider;
+    readonly suite?: GraphBenchSuite;
+  } = {},
+): Promise<ArmReading> {
+  const env = options.env ?? process.env;
+  const model = options.model ?? env.LLM_MODEL ?? 'deepseek-chat';
+  const suite = options.suite ?? 'cypher';
+  const open = await openSuite(suite);
+  const { engine, port, cases } = open;
+  const resolve = resolverOf(port.schema);
+  // An injected provider is how the arms are tested without a network: the runner's own path —
+  // schema, engine, comparison, pricing — is the same one a live dispatch takes.
+  const provider = options.provider ?? providerOf(arm, env, model);
+  const ask = await askForArm({ arm, open, ...(provider === undefined ? {} : { provider }) });
 
   const readings: CaseReading[] = [];
   let promptTokens = 0;

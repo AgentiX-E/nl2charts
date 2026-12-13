@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { envelopeOf } from '@agentix-e/nl2charts-node/graph';
+import type { LlmProvider } from '@agentix-e/nl2charts-ai/llm';
 import { GRAPH_BENCH_CASES } from '../eval/graph/corpus.js';
 import type { GraphBenchCase } from '../eval/graph/corpus.js';
 import { LDBC_FIXTURE } from '../eval/graph/fixture.js';
@@ -24,11 +25,16 @@ import { planLoad } from '../eval/graph/load.js';
 import type { Neo4jRow } from '../eval/graph/neo4j.js';
 import { openSuite } from '../eval/graph/run.js';
 import {
+  compareGolds,
   compareOutcomes,
+  asEndpointArm,
+  endpointNote,
+  judge,
   kgOf,
   loadInto,
   main,
   measure,
+  passedCount,
   runEndpoint,
   verdictOf,
 } from '../eval/graph/endpoint.js';
@@ -47,9 +53,23 @@ function recordingStore(stored = 57): { run: (statement: string, params?: unknow
   };
 }
 
+/**
+ * The Cypher suite, opened once for the whole file.
+ *
+ * Each `openSuite` call builds a DuckDB instance that maps eight terabytes of address space, and a
+ * file that opens one per test runs the process out of mappings before the last test — which is how
+ * this memo came to exist: two tests failed with `Mmap for size 8796093022208 failed`, an error that
+ * says nothing about the code under test. The suite is read-only and deterministic, so one is enough.
+ */
+let cachedSuite: Promise<Awaited<ReturnType<typeof openSuite>>> | undefined;
+function suiteOnce(): Promise<Awaited<ReturnType<typeof openSuite>>> {
+  cachedSuite ??= openSuite('cypher');
+  return cachedSuite;
+}
+
 /** A store backed by the vendored engine: the two sides then agree by construction. */
 async function engineStore() {
-  const suite = await openSuite('cypher');
+  const suite = await suiteOnce();
   return {
     suite,
     async run(statement: string): Promise<Neo4jRow[]> {
@@ -225,24 +245,31 @@ describe('the reading runs the same arm on two stores', () => {
     const store = await engineStore();
     const lines: string[] = [];
     const result = await measure({ store, cases: GRAPH_BENCH_CASES.slice(0, 3), log: (line) => lines.push(line) });
+    expect(result.gold.identical).toBe(3);
     expect(result.agreement.identical).toBe(3);
     expect(result.agreement.differences).toEqual([]);
-    expect(lines[0]).toBe('3 of 3 verdicts identical');
+    // The golds are compared first and the two lines are separate on purpose: a reading whose gold
+    // line is short is not a reading whose verdict line means anything.
+    expect(lines).toEqual(['gold: 3 of 3 cases return the same rows', 'verdicts: 3 of 3 identical']);
   });
 
-  it('reports a store that answers nothing as differences rather than as agreement', async () => {
-    const suite = await openSuite('cypher');
+  it('catches a store that answers nothing in the gold column, which the verdict column misses', async () => {
+    const suite = await suiteOnce();
     const empty = {
       async run(): Promise<Neo4jRow[]> {
         return [];
       },
     };
-    const result = await measure({ store: empty, cases: GRAPH_BENCH_CASES.slice(0, 2) });
-    // The memory side answers; the empty store returns no rows for gold or for the answer, so every
-    // case that ran in memory disagrees. A reading that folded this into "0 passed" would report a
-    // broken dispatch as an arm that got every question wrong.
-    expect(result.agreement.differences.length).toBeGreaterThan(0);
-    expect(result.real.every((entry) => entry.outcome !== 'passed')).toBe(true);
+    const result = await measure({ store: empty, cases: GRAPH_BENCH_CASES });
+    // The trap this test exists for, measured: a dead store returns zero rows for the gold and zero
+    // for the answer, and `agrees` compares rows — so the verdict column credits it with ten passes
+    // it did not earn. Only the gold column sees it: eighteen of the twenty questions have a gold
+    // that returns rows, and all eighteen come back empty.
+    expect(passedCount(result.real)).toBeGreaterThan(0);
+    expect(passedCount(result.memory)).toBe(0);
+    expect(result.gold.differences).toHaveLength(18);
+    expect(result.gold.identical).toBe(2);
+    expect(result.gold.differences.every((entry) => entry.real === 0 && entry.memory > 0)).toBe(true);
     expect(suite.port.name).toBeTruthy();
   });
 });
@@ -263,11 +290,15 @@ describe('the dispatch writes a reading and fails only when the store is empty',
     expect(existsSync(out)).toBe(true);
     const written = JSON.parse(readFileSync(out, 'utf8')) as {
       note: string;
+      arm: string;
       load: { stored: number };
+      gold: { identical: number };
       agreement: { identical: number };
     };
     expect(written.note).toContain('instrument self-test, not a board reading');
+    expect(written.arm).toBe('rules');
     expect(written.load.stored).toBe(57);
+    expect(written.gold.identical).toBe(GRAPH_BENCH_CASES.length);
     expect(written.agreement.identical).toBe(GRAPH_BENCH_CASES.length);
   });
 
@@ -311,5 +342,134 @@ describe('the dispatch writes a reading and fails only when the store is empty',
     expect(reading.store).toBe('http://127.0.0.1:7474');
     expect(reading.load.stored).toBe(57);
     expect(reading.memory).toHaveLength(1);
+  });
+});
+
+/**
+ * The arm is asked once. This is the construction the instrument exists for.
+ *
+ * An earlier version asked each store for its own answer, which is invisible under the rule table —
+ * it is deterministic, so two asks are one answer — and wrong the moment the arm names a model: a
+ * difference would then be attributable to sampling as easily as to the endpoint, and the reading
+ * would say "the stores disagree" about two rolls of one die.
+ */
+describe('one answer, executed on both stores', () => {
+  /** A provider that answers with the question's gold, found by looking the question up in the prompt. */
+  function goldProvider(cases: readonly GraphBenchCase[]): { provider: LlmProvider; calls: () => number } {
+    let calls = 0;
+    const provider: LlmProvider = {
+      id: 'scripted',
+      model: 'scripted-1',
+      async complete(request) {
+        calls += 1;
+        const prompt = request.messages.map((message) => message.content).join('\n');
+        const bench = cases.find((entry) => prompt.includes(entry.question));
+        // The reply shape the generator asks for; a fenced statement is rejected as "no JSON object",
+        // which is why this is the object and not the statement on its own.
+        return { text: JSON.stringify({ query: bench?.gold ?? 'MATCH (n) RETURN count(n) AS n', kind: 'TABLE' }), model: 'scripted-1' };
+      },
+    };
+    return { provider, calls: () => calls };
+  }
+
+  it('asks once per case and executes the same statement on both', async () => {
+    const cases = GRAPH_BENCH_CASES.slice(0, 3);
+    const store = await engineStore();
+    const scripted = goldProvider(cases);
+    const result = await measure({ store, cases, arm: 'llm-link', provider: scripted.provider });
+    expect(scripted.calls()).toBe(cases.length);
+    expect(result.memory.map((entry) => entry.query)).toEqual(result.real.map((entry) => entry.query));
+    expect(result.memory.every((entry) => entry.outcome === 'passed')).toBe(true);
+    expect(result.gold.differences).toEqual([]);
+    expect(result.agreement.differences).toEqual([]);
+  });
+
+  it('judges an answer on the store it is given — including when that store answers nothing', async () => {
+    // The half that knows nothing about generation: one answer, two runners, two verdicts. And the
+    // reason `compareGolds` exists, in one assertion: the dead runner returns no rows for the *gold*
+    // too, so a self-consistent store passes a question it cannot answer. `judge` cannot see that on
+    // its own — a verdict is always relative to the store's own gold — which is why the reading
+    // compares the golds first and refuses to license anything when they disagree.
+    const bench = GRAPH_BENCH_CASES[0] as GraphBenchCase;
+    const suite = await suiteOnce();
+    const gold = envelopeOf(await suite.engine.run(bench.gold));
+    const answer = { status: 'OK', query: bench.gold };
+    const honest = await judge(bench, answer, async (statement: string) => envelopeOf(await suite.engine.run(statement)));
+    const dead = await judge(bench, answer, async () => ({ form: 'rows' as const, columns: gold.columns, rows: [] }));
+    expect(gold.rows.length).toBeGreaterThan(0);
+    expect(honest.outcome).toBe('passed');
+    expect(dead.outcome).toBe('passed');
+    expect(dead.goldRows).toBe(0);
+  });
+
+  it('records the model in the reading, because 20/20 with a model unnamed is not reproducible', async () => {
+    const cases = GRAPH_BENCH_CASES.slice(0, 1);
+    const store = await shellStore();
+    const scripted = goldProvider(cases);
+    const reading = await runEndpoint({
+      url: 'http://127.0.0.1:7474',
+      user: 'neo4j',
+      password: 'x',
+      client: store,
+      cases,
+      arm: 'llm-link',
+      provider: scripted.provider,
+      model: 'deepseek-chat',
+    });
+    expect(reading.arm).toBe('llm-link');
+    expect(reading.model).toBe('deepseek-chat');
+    expect(endpointNote(reading.arm, reading.model)).toContain('`llm-link` arm (deepseek-chat)');
+  });
+});
+
+describe('the arm name decides whether a key is needed', () => {
+  it('defaults to the rule table, which names no endpoint', () => {
+    expect(asEndpointArm(undefined)).toBe('rules');
+    expect(asEndpointArm('rules')).toBe('rules');
+    expect(asEndpointArm('llm-link')).toBe('llm-link');
+  });
+
+  it('refuses an arm it cannot build, naming the ones it can', () => {
+    // A typo must not silently measure the default arm: `--arm llm-lnik` reading 20/20 as the rule
+    // table is the exact confusion this function exists to prevent.
+    expect(() => asEndpointArm('llm-lnik')).toThrow('--arm must be one of rules, llm-link; got "llm-lnik"');
+    expect(() => asEndpointArm('llm-link-exemplar-mask-resolve')).toThrow('rules, llm-link');
+  });
+
+  it('fails before the store is touched when a model arm has no key', async () => {
+    await expect(main(['--arm=llm-link'], { NEO4J_PASSWORD: 'x' })).rejects.toThrow('DEEPSEEK_API_KEY');
+  });
+
+  it('names the rule table in the note when no model answered', () => {
+    const note = endpointNote('rules');
+    expect(note).toContain('the rule table over the LDBC fixture');
+    expect(note).toContain('not a board reading');
+    expect(note).not.toContain('arm (');
+  });
+});
+
+describe('the gold column is a comparison of its own', () => {
+  const caseOf = (id: string, goldRows: number): EndpointCase => ({ id, outcome: 'passed', goldRows, answerRows: 1 });
+
+  it('counts the cases whose gold returns the same number of rows', () => {
+    const gold = compareGolds([caseOf('a', 1), caseOf('b', 2)], [caseOf('a', 1), caseOf('b', 0)]);
+    expect(gold).toEqual({ identical: 1, total: 2, differences: [{ id: 'b', memory: 2, real: 0 }] });
+  });
+
+  it('reports a case the server never answered as minus one, not as a zero-row agreement', () => {
+    // The distinction is the whole point of the column: "returned no rows" and "was never asked" are
+    // different facts, and folding them would let a store that dropped a case read as one that
+    // agreed it was empty.
+    const gold = compareGolds([caseOf('a', 1)], []);
+    expect(gold.differences).toEqual([{ id: 'a', memory: 1, real: -1 }]);
+    expect(gold.total).toBe(1);
+    expect(gold.identical).toBe(0);
+  });
+
+  it('counts a case only the server was asked as a difference, and keeps the total in step', () => {
+    const gold = compareGolds([caseOf('a', 1)], [caseOf('a', 1), caseOf('b', 3)]);
+    expect(gold.differences).toEqual([{ id: 'b', memory: -1, real: 3 }]);
+    expect(gold.total).toBe(1);
+    expect(gold.identical).toBe(1);
   });
 });
