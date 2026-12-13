@@ -1,302 +1,631 @@
 {
- "note": "instrument self-test, not a board reading: the same rule-table arm over the LDBC fixture on two stores, compared case by case. A difference is a finding about the vendored store; a match is the licence to trust the readings taken on it.",
- "corpus": "ldbc / 20 questions",
- "arm": "rules",
- "load": {
-  "constraints": 8,
-  "nodes": 8,
-  "edges": 19,
-  "skipped": 0,
-  "stored": 57
+ "note": "instrument self-test, not a board reading: two arms over the LDBC fixture on two stores (the vendored interpreter and Neo4j 5.26), each asked once and executed on both, compared case by case. The gold column comes first because a store that answers nothing agrees with itself.",
+ "dispatch": {
+  "workflow": "graph-endpoint",
+  "run": "49126953255",
+  "url": "https://github.com/AgentiX-E/nl2charts/actions/runs/49126953255",
+  "commit": "6336e865",
+  "date": "2026-12-13",
+  "neo4j": "neo4j:5.26-community",
+  "calls": 20,
+  "yuan": 0.13,
+  "priceNote": "20 calls at one sample, no metering in the instrument; the figure is the pooled arm's measured rate (¥15.74 per 2,348 questions) applied to 20, which is an upper bound rather than an invoice line"
  },
- "memory": [
+ "readings": [
   {
-   "id": "exact-names-glasgow-napoleon",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 9,
-   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+   "note": "instrument self-test, not a board reading: the rule table over the LDBC fixture on two stores, asked once and executed on both, compared case by case. A difference is a finding about the vendored store; a match is the licence to trust the readings taken on it.",
+   "corpus": "ldbc / 20 questions",
+   "arm": "rules",
+   "load": {
+    "constraints": 8,
+    "nodes": 8,
+    "edges": 19,
+    "skipped": 0,
+    "stored": 57
+   },
+   "memory": [
+    {
+     "id": "exact-names-glasgow-napoleon",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 9,
+     "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+    },
+    {
+     "id": "exact-post-ids-lei-zhang-zulu",
+     "outcome": "rejected",
+     "goldRows": 1,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "exact-long-comments-alfredo",
+     "outcome": "rejected",
+     "goldRows": 1,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "exact-employees-nova-air-bravo",
+     "outcome": "rejected",
+     "goldRows": 2,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "exact-commenters-on-cate-posts",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 9,
+     "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+    },
+    {
+     "id": "agg-top-employer-not-university",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (n:`Person`) RETURN count(n) AS `count`"
+    },
+    {
+     "id": "agg-athlete-tagclass-forums",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 9,
+     "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+    },
+    {
+     "id": "agg-oxford-shakespeare-interest",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 9,
+     "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+    },
+    {
+     "id": "agg-mumbai-copernicus-posts",
+     "outcome": "rejected",
+     "goldRows": 1,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "agg-likes-on-rafael-comments",
+     "outcome": "rejected",
+     "goldRows": 1,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "bool-bill-moore-liked-post",
+     "outcome": "rejected",
+     "goldRows": 1,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "bool-paris-cate-interest",
+     "outcome": "rejected",
+     "goldRows": 0,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "bool-amit-knows-mit-student",
+     "outcome": "rejected",
+     "goldRows": 0,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "bool-gurung-moderates-norah-forum",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 9,
+     "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+    },
+    {
+     "id": "bool-justine-safari-post",
+     "outcome": "rejected",
+     "goldRows": 1,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "hop-johansson-knows-tallinn-graduate",
+     "outcome": "rejected",
+     "goldRows": 1,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "hop-most-comments-by-place",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (n:`Place`) RETURN count(n) AS `count`"
+    },
+    {
+     "id": "hop-top-interest-at-iisc",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 9,
+     "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+    },
+    {
+     "id": "hop-member-forum-tags",
+     "outcome": "wrong",
+     "goldRows": 2,
+     "answerRows": 9,
+     "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+    },
+    {
+     "id": "hop-toronto-churchill-comment",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 9,
+     "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+    }
+   ],
+   "real": [
+    {
+     "id": "exact-names-glasgow-napoleon",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 9,
+     "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+    },
+    {
+     "id": "exact-post-ids-lei-zhang-zulu",
+     "outcome": "rejected",
+     "goldRows": 1,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "exact-long-comments-alfredo",
+     "outcome": "rejected",
+     "goldRows": 1,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "exact-employees-nova-air-bravo",
+     "outcome": "rejected",
+     "goldRows": 2,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "exact-commenters-on-cate-posts",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 9,
+     "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+    },
+    {
+     "id": "agg-top-employer-not-university",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (n:`Person`) RETURN count(n) AS `count`"
+    },
+    {
+     "id": "agg-athlete-tagclass-forums",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 9,
+     "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+    },
+    {
+     "id": "agg-oxford-shakespeare-interest",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 9,
+     "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+    },
+    {
+     "id": "agg-mumbai-copernicus-posts",
+     "outcome": "rejected",
+     "goldRows": 1,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "agg-likes-on-rafael-comments",
+     "outcome": "rejected",
+     "goldRows": 1,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "bool-bill-moore-liked-post",
+     "outcome": "rejected",
+     "goldRows": 1,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "bool-paris-cate-interest",
+     "outcome": "rejected",
+     "goldRows": 0,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "bool-amit-knows-mit-student",
+     "outcome": "rejected",
+     "goldRows": 0,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "bool-gurung-moderates-norah-forum",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 9,
+     "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+    },
+    {
+     "id": "bool-justine-safari-post",
+     "outcome": "rejected",
+     "goldRows": 1,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "hop-johansson-knows-tallinn-graduate",
+     "outcome": "rejected",
+     "goldRows": 1,
+     "answerRows": 0,
+     "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+    },
+    {
+     "id": "hop-most-comments-by-place",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (n:`Place`) RETURN count(n) AS `count`"
+    },
+    {
+     "id": "hop-top-interest-at-iisc",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 9,
+     "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+    },
+    {
+     "id": "hop-member-forum-tags",
+     "outcome": "wrong",
+     "goldRows": 2,
+     "answerRows": 9,
+     "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+    },
+    {
+     "id": "hop-toronto-churchill-comment",
+     "outcome": "wrong",
+     "goldRows": 1,
+     "answerRows": 9,
+     "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+    }
+   ],
+   "gold": {
+    "identical": 20,
+    "total": 20,
+    "differences": []
+   },
+   "agreement": {
+    "identical": 20,
+    "total": 20,
+    "differences": []
+   },
+   "store": "http://127.0.0.1:7474"
   },
   {
-   "id": "exact-post-ids-lei-zhang-zulu",
-   "outcome": "rejected",
-   "goldRows": 1,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "exact-long-comments-alfredo",
-   "outcome": "rejected",
-   "goldRows": 1,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "exact-employees-nova-air-bravo",
-   "outcome": "rejected",
-   "goldRows": 2,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "exact-commenters-on-cate-posts",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 9,
-   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
-  },
-  {
-   "id": "agg-top-employer-not-university",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 1,
-   "query": "MATCH (n:`Person`) RETURN count(n) AS `count`"
-  },
-  {
-   "id": "agg-athlete-tagclass-forums",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 9,
-   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
-  },
-  {
-   "id": "agg-oxford-shakespeare-interest",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 9,
-   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
-  },
-  {
-   "id": "agg-mumbai-copernicus-posts",
-   "outcome": "rejected",
-   "goldRows": 1,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "agg-likes-on-rafael-comments",
-   "outcome": "rejected",
-   "goldRows": 1,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "bool-bill-moore-liked-post",
-   "outcome": "rejected",
-   "goldRows": 1,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "bool-paris-cate-interest",
-   "outcome": "rejected",
-   "goldRows": 0,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "bool-amit-knows-mit-student",
-   "outcome": "rejected",
-   "goldRows": 0,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "bool-gurung-moderates-norah-forum",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 9,
-   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
-  },
-  {
-   "id": "bool-justine-safari-post",
-   "outcome": "rejected",
-   "goldRows": 1,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "hop-johansson-knows-tallinn-graduate",
-   "outcome": "rejected",
-   "goldRows": 1,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "hop-most-comments-by-place",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 1,
-   "query": "MATCH (n:`Place`) RETURN count(n) AS `count`"
-  },
-  {
-   "id": "hop-top-interest-at-iisc",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 9,
-   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
-  },
-  {
-   "id": "hop-member-forum-tags",
-   "outcome": "wrong",
-   "goldRows": 2,
-   "answerRows": 9,
-   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
-  },
-  {
-   "id": "hop-toronto-churchill-comment",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 9,
-   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+   "note": "instrument self-test, not a board reading: the `llm-link` arm (deepseek-chat) over the LDBC fixture on two stores, asked once and executed on both, compared case by case. A difference is a finding about the vendored store; a match is the licence to trust the readings taken on it.",
+   "corpus": "ldbc / 20 questions",
+   "arm": "llm-link",
+   "model": "deepseek-chat",
+   "load": {
+    "constraints": 8,
+    "nodes": 8,
+    "edges": 19,
+    "skipped": 0,
+    "stored": 57
+   },
+   "memory": [
+    {
+     "id": "exact-names-glasgow-napoleon",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (p:`Person`)-[:`personIsLocatedIn`]->(pl:`Place`), (p)-[:`hasInterest`]->(t:`Tag`) WHERE pl.`name` = 'Glasgow' AND t.`name` = 'Napoleon' RETURN p.`firstName`, p.`lastName`"
+    },
+    {
+     "id": "exact-post-ids-lei-zhang-zulu",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (`p`:`Post`)-[:`postHasCreator`]->(`person`:`Person`) WHERE `person`.`firstName` = 'Lei' AND `person`.`lastName` = 'Zhang' AND `p`.`content` CONTAINS 'Zulu' RETURN `p`.`pid`"
+    },
+    {
+     "id": "exact-long-comments-alfredo",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (`c`:`Comment`)-[:`commentHasCreator`]->(`p`:`Person`) WHERE `p`.`firstName` = 'Alfredo' AND `p`.`lastName` = 'Gomez' AND `c`.`length` > 100 RETURN `c`.`pid`"
+    },
+    {
+     "id": "exact-employees-nova-air-bravo",
+     "outcome": "passed",
+     "goldRows": 2,
+     "answerRows": 2,
+     "query": "MATCH (`p`:`Person`)-[:`workAt`]->(`o`:`Organisation`) WHERE `o`.`name` = 'Nova_Air' AND `p`.`lastName` = 'Bravo' RETURN `p`.`pid`"
+    },
+    {
+     "id": "exact-commenters-on-cate-posts",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (`p`:`Person`)<-[:`commentHasCreator`]-(`c`:`Comment`)-[:`replyOfPost`]->(`po`:`Post`)-[:`postHasTag`]->(`t`:`Tag`) WHERE `t`.`name` = 'Cate_Blanchett' RETURN DISTINCT `p`.`pid`"
+    },
+    {
+     "id": "agg-top-employer-not-university",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (o:`Organisation`)<-[:`workAt`]-(p:`Person`) WHERE o.`type` <> 'university' RETURN o.`name`, count(p) AS employees ORDER BY employees DESC LIMIT 1"
+    },
+    {
+     "id": "agg-athlete-tagclass-forums",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (`Forum`)-[:`forumHasTag`]->(`Tag`)-[:`hasType`]->(`Tagclass`) WHERE `Tagclass`.`name` = 'Athlete' RETURN count(DISTINCT `Forum`)"
+    },
+    {
+     "id": "agg-oxford-shakespeare-interest",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (p:`Person`)-[:`studyAt`]->(o:`Organisation`), (p)-[:`hasInterest`]->(t:`Tag`) WHERE o.`name` = 'The_Oxford_Educational_Institutions' AND t.`name` = 'William_Shakespeare' RETURN count(DISTINCT p) AS count"
+    },
+    {
+     "id": "agg-mumbai-copernicus-posts",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (`p`:`Post`)-[:`postHasCreator`]->(`person`:`Person`)-[:`personIsLocatedIn`]->(`place`:`Place`) WHERE `place`.`name` = 'Mumbai' AND `p`.`content` CONTAINS 'Copernicus' RETURN count(`p`)"
+    },
+    {
+     "id": "agg-likes-on-rafael-comments",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (`p`:`Person`)-[:`likeComment`]->(`c`:`Comment`)-[:`commentHasCreator`]->(`creator`:`Person`) WHERE `creator`.`firstName` = 'Rafael' AND `creator`.`lastName` = 'Alonso' RETURN count(DISTINCT `p`) AS `total`"
+    },
+    {
+     "id": "bool-bill-moore-liked-post",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (p:`Person`)-[:`likePost`]->(post:`Post`) WHERE p.`firstName` = 'Bill' AND p.`lastName` = 'Moore' AND post.`pid` = 1649268446863 RETURN COUNT(*) > 0 AS `result`"
+    },
+    {
+     "id": "bool-paris-cate-interest",
+     "outcome": "passed",
+     "goldRows": 0,
+     "answerRows": 1,
+     "query": "MATCH (p:`Person`)-[:`personIsLocatedIn`]->(pl:`Place`), (p)-[:`hasInterest`]->(t:`Tag`) WHERE pl.`name` = 'Paris' AND t.`name` = 'Cate_Blanchett' RETURN COUNT(*) > 0 AS `result`"
+    },
+    {
+     "id": "bool-amit-knows-mit-student",
+     "outcome": "passed",
+     "goldRows": 0,
+     "answerRows": 1,
+     "query": "MATCH (p:`Person`)-[:`knows`]->(q:`Person`)-[:`studyAt`]->(o:`Organisation`) WHERE p.`firstName` = 'Amit' AND p.`lastName` = 'Singh' AND o.`name` = 'MIT_School_of_Engineering' RETURN COUNT(*) > 0 AS result"
+    },
+    {
+     "id": "bool-gurung-moderates-norah-forum",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (`p`:`Person`)-[:`hasModerator`]-(`f`:`Forum`)-[:`forumHasTag`]-(`t`:`Tag`) WHERE `p`.`lastName` = 'Gurung' AND `t`.`name` = 'Norah_Jones' RETURN COUNT(*) > 0 AS `result`"
+    },
+    {
+     "id": "bool-justine-safari-post",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (post:`Post`)-[:`postHasCreator`]->(p:`Person`) WHERE p.`firstName` = 'Justine' AND p.`lastName` = 'Fenter' AND post.`browserUsed` = 'Safari' RETURN COUNT(*) > 0 AS `result`"
+    },
+    {
+     "id": "hop-johansson-knows-tallinn-graduate",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (p1:`Person`)-[:`knows`]->(p2:`Person`)-[:`studyAt`]->(o:`Organisation`)-[:`organisationIsLocatedIn`]->(pl:`Place`) WHERE p1.`lastName` = 'Johansson' AND o.`type` = 'university' AND pl.`name` = 'Tallinn' RETURN DISTINCT p1.`firstName`, p1.`lastName`"
+    },
+    {
+     "id": "hop-most-comments-by-place",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (`c`:`Comment`)-[:`commentHasTag`]->(`t`:`Tag`), (`c`)-[:`commentIsLocatedIn`]->(`p`:`Place`) WHERE `t`.`name` CONTAINS 'Copernicus' RETURN `p`.`name`, count(`c`) AS `cnt` ORDER BY `cnt` DESC LIMIT 1"
+    },
+    {
+     "id": "hop-top-interest-at-iisc",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (p:`Person`)-[:`studyAt`]->(o:`Organisation` {`name`: 'Indian_Institute_of_Science'}), (p)-[:`hasInterest`]->(t:`Tag`) RETURN t.`name` AS tag, COUNT(*) AS cnt ORDER BY cnt DESC LIMIT 1"
+    },
+    {
+     "id": "hop-member-forum-tags",
+     "outcome": "passed",
+     "goldRows": 2,
+     "answerRows": 1,
+     "query": "MATCH (`Person` {`pid`: 10995116287854})<-[:`hasMember`]-(`Forum`)-[:`forumHasTag`]->(`Tag`) RETURN COUNT(*) > 0 AS `result`"
+    },
+    {
+     "id": "hop-toronto-churchill-comment",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (p:`Person`)-[:`personIsLocatedIn`]->(pl:`Place`), (c:`Comment`)-[:`commentHasCreator`]->(p), (c)-[:`commentHasTag`]->(t:`Tag`) WHERE pl.`name` = 'Toronto' AND t.`name` = 'Winston_Churchill' RETURN COUNT(*) > 0 AS result"
+    }
+   ],
+   "real": [
+    {
+     "id": "exact-names-glasgow-napoleon",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (p:`Person`)-[:`personIsLocatedIn`]->(pl:`Place`), (p)-[:`hasInterest`]->(t:`Tag`) WHERE pl.`name` = 'Glasgow' AND t.`name` = 'Napoleon' RETURN p.`firstName`, p.`lastName`"
+    },
+    {
+     "id": "exact-post-ids-lei-zhang-zulu",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (`p`:`Post`)-[:`postHasCreator`]->(`person`:`Person`) WHERE `person`.`firstName` = 'Lei' AND `person`.`lastName` = 'Zhang' AND `p`.`content` CONTAINS 'Zulu' RETURN `p`.`pid`"
+    },
+    {
+     "id": "exact-long-comments-alfredo",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (`c`:`Comment`)-[:`commentHasCreator`]->(`p`:`Person`) WHERE `p`.`firstName` = 'Alfredo' AND `p`.`lastName` = 'Gomez' AND `c`.`length` > 100 RETURN `c`.`pid`"
+    },
+    {
+     "id": "exact-employees-nova-air-bravo",
+     "outcome": "passed",
+     "goldRows": 2,
+     "answerRows": 2,
+     "query": "MATCH (`p`:`Person`)-[:`workAt`]->(`o`:`Organisation`) WHERE `o`.`name` = 'Nova_Air' AND `p`.`lastName` = 'Bravo' RETURN `p`.`pid`"
+    },
+    {
+     "id": "exact-commenters-on-cate-posts",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (`p`:`Person`)<-[:`commentHasCreator`]-(`c`:`Comment`)-[:`replyOfPost`]->(`po`:`Post`)-[:`postHasTag`]->(`t`:`Tag`) WHERE `t`.`name` = 'Cate_Blanchett' RETURN DISTINCT `p`.`pid`"
+    },
+    {
+     "id": "agg-top-employer-not-university",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (o:`Organisation`)<-[:`workAt`]-(p:`Person`) WHERE o.`type` <> 'university' RETURN o.`name`, count(p) AS employees ORDER BY employees DESC LIMIT 1"
+    },
+    {
+     "id": "agg-athlete-tagclass-forums",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (`Forum`)-[:`forumHasTag`]->(`Tag`)-[:`hasType`]->(`Tagclass`) WHERE `Tagclass`.`name` = 'Athlete' RETURN count(DISTINCT `Forum`)"
+    },
+    {
+     "id": "agg-oxford-shakespeare-interest",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (p:`Person`)-[:`studyAt`]->(o:`Organisation`), (p)-[:`hasInterest`]->(t:`Tag`) WHERE o.`name` = 'The_Oxford_Educational_Institutions' AND t.`name` = 'William_Shakespeare' RETURN count(DISTINCT p) AS count"
+    },
+    {
+     "id": "agg-mumbai-copernicus-posts",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (`p`:`Post`)-[:`postHasCreator`]->(`person`:`Person`)-[:`personIsLocatedIn`]->(`place`:`Place`) WHERE `place`.`name` = 'Mumbai' AND `p`.`content` CONTAINS 'Copernicus' RETURN count(`p`)"
+    },
+    {
+     "id": "agg-likes-on-rafael-comments",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (`p`:`Person`)-[:`likeComment`]->(`c`:`Comment`)-[:`commentHasCreator`]->(`creator`:`Person`) WHERE `creator`.`firstName` = 'Rafael' AND `creator`.`lastName` = 'Alonso' RETURN count(DISTINCT `p`) AS `total`"
+    },
+    {
+     "id": "bool-bill-moore-liked-post",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (p:`Person`)-[:`likePost`]->(post:`Post`) WHERE p.`firstName` = 'Bill' AND p.`lastName` = 'Moore' AND post.`pid` = 1649268446863 RETURN COUNT(*) > 0 AS `result`"
+    },
+    {
+     "id": "bool-paris-cate-interest",
+     "outcome": "passed",
+     "goldRows": 0,
+     "answerRows": 1,
+     "query": "MATCH (p:`Person`)-[:`personIsLocatedIn`]->(pl:`Place`), (p)-[:`hasInterest`]->(t:`Tag`) WHERE pl.`name` = 'Paris' AND t.`name` = 'Cate_Blanchett' RETURN COUNT(*) > 0 AS `result`"
+    },
+    {
+     "id": "bool-amit-knows-mit-student",
+     "outcome": "passed",
+     "goldRows": 0,
+     "answerRows": 1,
+     "query": "MATCH (p:`Person`)-[:`knows`]->(q:`Person`)-[:`studyAt`]->(o:`Organisation`) WHERE p.`firstName` = 'Amit' AND p.`lastName` = 'Singh' AND o.`name` = 'MIT_School_of_Engineering' RETURN COUNT(*) > 0 AS result"
+    },
+    {
+     "id": "bool-gurung-moderates-norah-forum",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (`p`:`Person`)-[:`hasModerator`]-(`f`:`Forum`)-[:`forumHasTag`]-(`t`:`Tag`) WHERE `p`.`lastName` = 'Gurung' AND `t`.`name` = 'Norah_Jones' RETURN COUNT(*) > 0 AS `result`"
+    },
+    {
+     "id": "bool-justine-safari-post",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (post:`Post`)-[:`postHasCreator`]->(p:`Person`) WHERE p.`firstName` = 'Justine' AND p.`lastName` = 'Fenter' AND post.`browserUsed` = 'Safari' RETURN COUNT(*) > 0 AS `result`"
+    },
+    {
+     "id": "hop-johansson-knows-tallinn-graduate",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (p1:`Person`)-[:`knows`]->(p2:`Person`)-[:`studyAt`]->(o:`Organisation`)-[:`organisationIsLocatedIn`]->(pl:`Place`) WHERE p1.`lastName` = 'Johansson' AND o.`type` = 'university' AND pl.`name` = 'Tallinn' RETURN DISTINCT p1.`firstName`, p1.`lastName`"
+    },
+    {
+     "id": "hop-most-comments-by-place",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (`c`:`Comment`)-[:`commentHasTag`]->(`t`:`Tag`), (`c`)-[:`commentIsLocatedIn`]->(`p`:`Place`) WHERE `t`.`name` CONTAINS 'Copernicus' RETURN `p`.`name`, count(`c`) AS `cnt` ORDER BY `cnt` DESC LIMIT 1"
+    },
+    {
+     "id": "hop-top-interest-at-iisc",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (p:`Person`)-[:`studyAt`]->(o:`Organisation` {`name`: 'Indian_Institute_of_Science'}), (p)-[:`hasInterest`]->(t:`Tag`) RETURN t.`name` AS tag, COUNT(*) AS cnt ORDER BY cnt DESC LIMIT 1"
+    },
+    {
+     "id": "hop-member-forum-tags",
+     "outcome": "passed",
+     "goldRows": 2,
+     "answerRows": 1,
+     "query": "MATCH (`Person` {`pid`: 10995116287854})<-[:`hasMember`]-(`Forum`)-[:`forumHasTag`]->(`Tag`) RETURN COUNT(*) > 0 AS `result`"
+    },
+    {
+     "id": "hop-toronto-churchill-comment",
+     "outcome": "passed",
+     "goldRows": 1,
+     "answerRows": 1,
+     "query": "MATCH (p:`Person`)-[:`personIsLocatedIn`]->(pl:`Place`), (c:`Comment`)-[:`commentHasCreator`]->(p), (c)-[:`commentHasTag`]->(t:`Tag`) WHERE pl.`name` = 'Toronto' AND t.`name` = 'Winston_Churchill' RETURN COUNT(*) > 0 AS result"
+    }
+   ],
+   "gold": {
+    "identical": 20,
+    "total": 20,
+    "differences": []
+   },
+   "agreement": {
+    "identical": 20,
+    "total": 20,
+    "differences": []
+   },
+   "store": "http://127.0.0.1:7474"
   }
- ],
- "real": [
-  {
-   "id": "exact-names-glasgow-napoleon",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 9,
-   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
-  },
-  {
-   "id": "exact-post-ids-lei-zhang-zulu",
-   "outcome": "rejected",
-   "goldRows": 1,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "exact-long-comments-alfredo",
-   "outcome": "rejected",
-   "goldRows": 1,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "exact-employees-nova-air-bravo",
-   "outcome": "rejected",
-   "goldRows": 2,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "exact-commenters-on-cate-posts",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 9,
-   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
-  },
-  {
-   "id": "agg-top-employer-not-university",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 1,
-   "query": "MATCH (n:`Person`) RETURN count(n) AS `count`"
-  },
-  {
-   "id": "agg-athlete-tagclass-forums",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 9,
-   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
-  },
-  {
-   "id": "agg-oxford-shakespeare-interest",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 9,
-   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
-  },
-  {
-   "id": "agg-mumbai-copernicus-posts",
-   "outcome": "rejected",
-   "goldRows": 1,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "agg-likes-on-rafael-comments",
-   "outcome": "rejected",
-   "goldRows": 1,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "bool-bill-moore-liked-post",
-   "outcome": "rejected",
-   "goldRows": 1,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "bool-paris-cate-interest",
-   "outcome": "rejected",
-   "goldRows": 0,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "bool-amit-knows-mit-student",
-   "outcome": "rejected",
-   "goldRows": 0,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "bool-gurung-moderates-norah-forum",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 9,
-   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
-  },
-  {
-   "id": "bool-justine-safari-post",
-   "outcome": "rejected",
-   "goldRows": 1,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "hop-johansson-knows-tallinn-graduate",
-   "outcome": "rejected",
-   "goldRows": 1,
-   "answerRows": 0,
-   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
-  },
-  {
-   "id": "hop-most-comments-by-place",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 1,
-   "query": "MATCH (n:`Place`) RETURN count(n) AS `count`"
-  },
-  {
-   "id": "hop-top-interest-at-iisc",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 9,
-   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
-  },
-  {
-   "id": "hop-member-forum-tags",
-   "outcome": "wrong",
-   "goldRows": 2,
-   "answerRows": 9,
-   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
-  },
-  {
-   "id": "hop-toronto-churchill-comment",
-   "outcome": "wrong",
-   "goldRows": 1,
-   "answerRows": 9,
-   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
-  }
- ],
- "agreement": {
-  "identical": 20,
-  "total": 20,
-  "differences": []
- },
- "store": "http://127.0.0.1:7474"
+ ]
 }

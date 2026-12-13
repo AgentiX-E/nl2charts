@@ -473,3 +473,68 @@ describe('the gold column is a comparison of its own', () => {
     expect(gold.identical).toBe(1);
   });
 });
+
+/**
+ * The committed reading, checked rather than decorated.
+ *
+ * `eval/baseline/graph-endpoint.json` is the artifact of a dispatch that costs money, and a file
+ * nothing reads is a document that drifts — the failure this repository already paid for with a
+ * metrics ledger nobody parsed. The assertions are the three claims the file makes: the fixture
+ * loaded whole, the golds agree, and each arm's verdicts agree; plus the sentence that keeps it from
+ * being quoted as a score.
+ */
+describe('the committed reading says what it is', () => {
+  const committed = JSON.parse(
+    readFileSync(new URL('../eval/baseline/graph-endpoint.json', import.meta.url), 'utf8'),
+  ) as {
+    note: string;
+    dispatch: { run: string; calls: number; neo4j: string };
+    readings: {
+      arm: string;
+      model?: string;
+      load: { stored: number; skipped: number };
+      gold: { identical: number; total: number; differences: unknown[] };
+      agreement: { identical: number; total: number; differences: unknown[] };
+      memory: { outcome: string }[];
+      real: { outcome: string }[];
+    }[];
+  };
+
+  it('holds both arms of the dispatch, each naming what answered', () => {
+    expect(committed.readings.map((entry) => entry.arm)).toEqual(['rules', 'llm-link']);
+    expect(committed.readings[0]?.model).toBeUndefined();
+    expect(committed.readings[1]?.model).toBe('deepseek-chat');
+    expect(committed.dispatch.run).toBe('49126953255');
+    expect(committed.dispatch.neo4j).toBe('neo4j:5.26-community');
+  });
+
+  it('loaded the same fixture on both arms, whole, with no dropped edge', () => {
+    for (const reading of committed.readings) {
+      expect(reading.load.stored).toBe(57);
+      expect(reading.load.skipped).toBe(0);
+    }
+  });
+
+  it('records agreement in both columns, with no difference to explain away', () => {
+    for (const reading of committed.readings) {
+      expect(reading.gold.identical).toBe(reading.gold.total);
+      expect(reading.gold.differences).toEqual([]);
+      expect(reading.agreement.identical).toBe(reading.agreement.total);
+      expect(reading.agreement.differences).toEqual([]);
+    }
+  });
+
+  it('keeps the sentence that stops it being read as a score', () => {
+    expect(committed.note).toContain('not a board reading');
+  });
+
+  it('separates the two arms in what they achieved, which is the point of measuring both', () => {
+    // 20/20 *agreement* on the rule table is not 20/20 correct: that arm answers nothing. Reading
+    // the first column as accuracy is the confusion the note exists to prevent, and the artifact
+    // would allow it if both arms carried the same outcome counts.
+    const [rules, llm] = committed.readings;
+    expect(rules?.memory.filter((entry) => entry.outcome === 'passed')).toHaveLength(0);
+    expect(llm?.memory.filter((entry) => entry.outcome === 'passed')).toHaveLength(20);
+    expect(llm?.real.filter((entry) => entry.outcome === 'passed')).toHaveLength(20);
+  });
+});

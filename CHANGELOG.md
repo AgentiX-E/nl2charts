@@ -6,6 +6,32 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 355) — one answer executed on two stores, and the column that catches a dead one
+
+**The instrument was asking twice.** `eval/graph/endpoint.ts` compared the vendored store with Neo4j
+by asking each store for its own answer. Under the rule table that is invisible — the table is
+deterministic, so two asks are one answer — and wrong the moment the arm names a model: a difference
+would be attributable to sampling as easily as to the engine. The arm is now built once, by
+`askForArm`, which is the same construction `runArm` uses (extracted, so there is one prompt per
+name), and that single answer is judged on both stores.
+
+**The gold column comes first, because a dead store agrees with itself.** Splitting the ask from the
+judge exposed a defect the old shape hid: `agrees` compares rows, so a store that returns nothing
+returns nothing for the gold too, and the verdict column credited such a store with **ten passes out
+of twenty**. Every reading now carries a gold comparison — each human statement run on both stores,
+with the row count it returned on each — and `main` prints it first. Against a store holding no rows
+that column reads 2 of 20, which is what a finding looks like.
+
+**The shipped arm now has a licence, not just the rule table.** New workflow `graph-endpoint.yml`
+loads the LDBC fixture into Neo4j 5.26 and measures two arms: `rules` (zero calls) and `llm-link`
+(one call per question). Run `49126953255` on `deepseek-chat`, 20 calls, ≈¥0.13: 57 nodes, 0 skipped
+edges, golds **20/20**, verdicts **20/20 identical**, and the arm passes 20 of 20 on both stores.
+That is an instrument self-test, not a board number — the artifact says so in its first field.
+
+**Measured.** No package changed: exported surface stays at 957 symbols across nine packages and no
+gzip budget moved. `test/graph-endpoint.test.ts` is 36 tests over both arms, the one-answer
+construction, the gold column and the committed artifact; the graph group is 758 tests.
+
 ### Added (round 354) — the knowledge layer, and a real Neo4j to check the fixture against
 
 **A diagnostic now carries its repair.** `lint()` used to say what broke and not what to do:

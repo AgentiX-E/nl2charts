@@ -23472,6 +23472,18 @@ carry an archive into a store, run the shipped pipeline against it, and score th
 released answers; `graph-real.yml` runs one graph per job and merges the seven with four guards
 (every graph exactly once, each question once, the union equal to the corpus, one commit).
 
+Every number in this section is scored on an interpreter vendored into `eval/graph/store.ts`, because
+a released graph is 6.5 MB to 700 MB per shard and a CI job cannot carry seven. That trade is only
+defensible if the interpreter answers what Cypher answers, so `graph-endpoint.yml` loads a
+paragraph-sized fixture into a real Neo4j 5.26 and asks two arms — the rule table and the shipped
+`llm-link` with `deepseek-chat` — the same twenty questions through the same pipeline: 57 nodes, 0
+skipped edges, the twenty human statements reproducing **20/20** on both stores, and **20 of 20
+verdicts identical** for each arm. It is an instrument self-test and not a score; what it buys is the
+licence to believe the rows above. The comparison also carries a **gold column** ahead of the verdict
+column, because a store that answers nothing agrees with itself — zero rows for the human statement
+and zero for the answer compare equal — and the verdict column alone credited such a store with ten
+passes out of twenty.
+
 What that produced — and what it cost, because the first attempt was wrong in a way only a paid
 reading could show:
 
