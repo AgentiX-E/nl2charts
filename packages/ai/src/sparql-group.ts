@@ -42,6 +42,8 @@
  * so a `}` inside `"a } b"` or inside `<http://ex/a#b>` is never mistaken for the end of the group.
  */
 
+import { masked } from './sparql-terms.js';
+
 /**
  * An identifier that is a variable. SPARQL spells one `?name` or `$name`, and the two spell the
  * same variable, so both are read here and the clause is written with `?`, which is the reading a
@@ -60,69 +62,6 @@ export interface RegroupedAggregate {
   readonly query: string;
   /** The plain projected variables it now groups by, as the statement spelled them. */
   readonly keys: readonly string[];
-}
-
-/**
- * The statement with its literals, IRIs and comments blanked to spaces.
- *
- * Same length as the input, so an offset found here is an offset there. A comment is blanked rather
- * than cut, because cutting would move every offset after it and the rewrite edits the original.
- */
-function masked(text: string): string {
-  let out = '';
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index] as string;
-    if (char === '"' || char === "'") {
-      // A long literal (`"""…"""`, `'''…'''`) is one token in SPARQL and can hold a `{`, a `}` and
-      // the word `SELECT`; the closing triple is found before the single quote is considered.
-      const triple = text.slice(index, index + 3) === char.repeat(3);
-      const stop = char.repeat(triple ? 3 : 1);
-      out += ' '.repeat(triple ? 3 : 1);
-      index += triple ? 2 : 0;
-      while (index + 1 < text.length) {
-        if (text[index + 1] === '\\') {
-          out += '  ';
-          index += 2;
-          continue;
-        }
-        if (text.slice(index + 1, index + 1 + stop.length) === stop) {
-          out += ' '.repeat(stop.length);
-          index += stop.length;
-          break;
-        }
-        out += ' ';
-        index += 1;
-      }
-      continue;
-    }
-    if (char === '<' && /^<[A-Za-z][A-Za-z0-9+.-]*:/u.test(text.slice(index, index + 32))) {
-      const close = text.indexOf('>', index);
-      const stop = close === -1 ? text.length : close + 1;
-      out += ' '.repeat(stop - index);
-      index = stop - 1;
-      continue;
-    }
-    if (char === '\\') {
-      // Outside a literal a backslash only ever escapes one character of a prefixed name, and the
-      // archive's own queries spell the separator that way (`:singer\#country`). Reading that `#` as
-      // the start of a comment would blank the rest of the line, including the group's closing brace.
-      out += '  ';
-      index += 1;
-      continue;
-    }
-    if (char === '#') {
-      while (index < text.length && text[index] !== '\n') {
-        out += ' ';
-        index += 1;
-      }
-      if (index < text.length) out += '\n';
-      continue;
-    }
-    out += char;
-  }
-  // An unterminated literal ends the scan early; padding keeps the copy's length equal to the
-  // statement's, which is the one property every offset below depends on.
-  return out.padEnd(text.length, ' ');
 }
 
 /** The offsets of the group pattern that follows a projection: the first top-level `{` and its match. */

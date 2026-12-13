@@ -13,6 +13,8 @@ export { nameParts, pruneSchema, questionTokens } from './graph-prune.js';
 export { repairCypherArrows } from './graph-repair.js';
 export { regroupByAggregate } from './sparql-group.js';
 export type { RegroupedAggregate } from './sparql-group.js';
+export { repairVocabulary, vocabularyOfSchema } from './sparql-vocabulary.js';
+export type { VocabularyRenaming, VocabularyRepair } from './sparql-vocabulary.js';
 export { trimUnaskedColumns } from './graph-columns.js';
 export type {
   DelegatedDialect,

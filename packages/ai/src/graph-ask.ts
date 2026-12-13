@@ -38,6 +38,7 @@ import type {
   ResultKind,
 } from '@agentix-e/nl2charts-spec';
 import { generateCypherPlan, generateSparqlPlan } from './graph-generate.js';
+import { repairVocabulary, vocabularyOfSchema, type VocabularyRenaming } from './sparql-vocabulary.js';
 import type { GraphLlmGenerator } from './graph-llm.js';
 
 /** The ceiling on rows an answer may return when the host names none. */
@@ -420,11 +421,54 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
           ...(retried ? { retry: { fired: true as const, recovered: false as const } } : {}),
           ...(chosenPlan.rewrites === undefined ? {} : { rewrites: chosenPlan.rewrites }),
         };
+        // The statement the answer was produced from: the plan's own, until a repair replaces it.
+        // Every reader below takes this rather than `plan.query`, so the one place that can change
+        // the text is the one place that reports having changed it.
+        let statement = plan.query;
+        let vocabularyRepair: readonly VocabularyRenaming[] | undefined;
+        const execute = (query: string): Promise<ResultEnvelope> =>
+          typeof (chosen as GraphDbPort).cypher === 'function'
+            ? (chosen as GraphDbPort).cypher(query)
+            : (chosen as OntologyDbPort).sparql(query);
         let envelope: ResultEnvelope;
         try {
-          envelope = await (typeof (chosen as GraphDbPort).cypher === 'function'
-            ? (chosen as GraphDbPort).cypher(plan.query)
-            : (chosen as OntologyDbPort).sparql(plan.query));
+          envelope = await execute(statement);
+          // An empty result, read before the turn that would be spent on it. A statement that names
+          // a class the graph does not hold — the published ontology's `…/concert#concert` for a
+          // graph whose class is `…/concert` — matches nothing, and the store does not call that an
+          // error: it returns the empty table a genuinely answerless question returns. The schema
+          // the prompt was built from already lists the real spelling, so it is looked up here
+          // rather than asked for again: of the 63 empty answers on the shipped board, 11 came back
+          // correct when only the names were changed, for no tokens at all.
+          // The shape is checked before the kind, because a port that broke the contract must be
+          // reported as that: reading `kind` off a malformed envelope throws, and a throw would
+          // reach the catch below and turn a contract violation into an engine failure.
+          if (
+            envelopeProblems(envelope).length === 0
+            && classifyEnvelope(envelope).kind === 'EMPTY'
+            && typeof (chosen as GraphDbPort).cypher !== 'function'
+          ) {
+            const repair = repairVocabulary(statement, vocabularyOfSchema((chosen as OntologyDbPort).schema));
+            if (repair !== undefined) {
+              try {
+                const mended = await execute(repair.query);
+                // Adopted only when it answers the question *and* the answer is usable: a repair
+                // that returns nothing leaves the first statement, and the turn after it, exactly
+                // as they were. The shape is checked here rather than only downstream because a
+                // malformed envelope from our own second statement is a fault of this probe, not an
+                // answer to the caller's question — surfacing it would refuse a question with a
+                // contract violation about a statement the caller never wrote.
+                if (envelopeProblems(mended).length === 0 && classifyEnvelope(mended).kind !== 'EMPTY') {
+                  statement = repair.query;
+                  vocabularyRepair = repair.renamed;
+                  envelope = mended;
+                }
+              } catch {
+                // A repaired statement the engine refuses is a suggestion that was wrong. The empty
+                // answer stands, and the turn after it is still available.
+              }
+            }
+          }
         } catch (error) {
           // The reader must be able to tell "the engine timed out" from "the question is out of
           // scope": the engine's own code is carried through when it has one.
@@ -433,7 +477,7 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
             backend,
             isNl2ChartsError(error) ? error.code : 'NL2C_E_ENGINE_FAILED',
             messageOf(error),
-            { query: plan.query, evidence: { generation: chosenPlan.generation, ...provenance } },
+            { query: statement, evidence: { generation: chosenPlan.generation, ...provenance } },
           );
         }
 
@@ -444,7 +488,7 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
             backend,
             'NL2C_E_CONTRACT_VIOLATION',
             `the ${backend} port returned no usable envelope: ${malformed.join(', ')}`,
-            { query: plan.query, evidence: { generation: chosenPlan.generation, ...provenance } },
+            { query: statement, evidence: { generation: chosenPlan.generation, ...provenance } },
           );
         }
 
@@ -456,7 +500,7 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
         const evidence: AnswerEvidence = {
           question,
           backend,
-          query: plan.query,
+          query: statement,
           intent: plan.intent,
           // The rule id *is* the intent in this generator; naming both keeps a reading of the
           // evidence self-describing when a future generator separates them.
@@ -472,12 +516,13 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
           // paired reading needs — so the one field is repeated here rather than the whole object,
           // whose `retry` half the `retried` ternary below already decides.
           ...(chosenPlan.rewrites === undefined ? {} : { rewrites: chosenPlan.rewrites }),
+          ...(vocabularyRepair === undefined ? {} : { vocabularyRepair }),
           ...(envelope.sidecar === undefined ? {} : { sidecar: envelope.sidecar }),
         };
 
         if (observed.kind === 'EMPTY') {
           const first = refuse(question, backend, 'NL2C_E_EMPTY_RESULT', text, {
-            query: plan.query,
+            query: statement,
             kind: 'EMPTY',
             evidence,
           });
@@ -503,7 +548,7 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
           status: 'OK',
           question,
           backend,
-          query: plan.query,
+          query: statement,
           kind: observed.kind,
           text,
           evidence: retried ? { ...evidence, retry: { fired: true, recovered: true } } : evidence,

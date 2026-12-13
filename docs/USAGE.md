@@ -887,422 +887,6 @@ further rule change is unfalsifiable on them — the next measurement has to com
 questions this product gets wrong. That is why the registry files both fields as `instrumented`
 against CypherBench and Spider4SPARQL rather than as `measured` against their own twenty questions.
 
-## 10. Presenting charts in a host
-
-`@agentix-e/nl2charts-openui` is optional. It draws nothing: it translates the frozen port into
-the props a generative-UI host component expects, and refuses a program that names data by value.
-Install it only if you are rendering through such a host.
-
-```ts
-import { MARK_GROUPS, PRESENT_CONTRACT, compileChart, markGroupsCoverChart } from '@agentix-e/nl2charts-openui';
-
-const chart = compileChart({ question: 'sales by region and month', rows });
-// { mark: 'heatmap', decidedBy: 'server', preferredMarkAdopted: false,
-//   option: <ECharts option>, props: { queryRef: 'query:…', alt: 'sales by region and month' },
-//   numericProps: 0, renderable: true, ir: <ChartIR>, lint: [], support: { supported: true, missing: [] } }
-
-markGroupsCoverChart();          // true: every mark the renderer draws is claimed by one group
-```
-
-`compileChart` takes the question and the result rows, not a chart. It calls
-`profileRows → recommendChart → toChartIR → lint → supportOf → compileToECharts` in that order and
-returns the decision, the option and the record of who decided. A caller that already has a
-`ChartIR` wants `compileToECharts` from `@agentix-e/nl2charts-chart` instead — this function is for
-the case where nobody has decided yet.
-
-Three rules make it an adapter rather than another renderer:
-
-1. **It decides nothing.** `compileChart` asks `chart` what to draw; the adapter reshapes the
-   answer. `MARK_GROUPS` comes from `spec`, so a host pins to one vocabulary instead of a copy.
-2. **A model may name data, never write it.** `numericValuesIn` walks an acorn AST and refuses a
-   numeric literal inside a data-bearing call (`Nl2Chart("q1", 2154)`), while numbers under
-   `encoding` are the data contract and stay allowed.
-3. **Nothing imports it.** It is a leaf — `check-layering` fails if a core package imports it —
-   so a deployment without a host adapter pays none of its 22,925 B gzip.
-
-### 10.1 Which mark it draws, on somebody else's benchmark
-
-Every number this project has published about mark choice came from its own 1,470-row corpus, and
-every cue in the recommender was priced against that corpus. That is the right instrument for "did
-this change help" and the wrong one for "is it any good": a table it was fitted to cannot answer the
-second question. So the adapter is measured on **nvBench 2.0's dev split** — 750 questions over 92
-tables written and normalised by other people, with gold charts drawn by other people — and on the
-one part of the answer the adapter decides, the mark.
-
-```bash
-node eval/nvbench2/fetch.mjs        # 22 MB: dev.json, test.json, database_csv.zip
-pnpm bench:present --split dev      # no model is called; the step costs nothing
-```
-
-| arm | how it decides | mark right | refused |
-|---|---|---|---|
-| `adapter` | `compileChart(question, rows)` | **647 / 750 — 86.3%** | 0 |
-| `noRows` | `recommendChart(question, profiles)` | 269 / 750 — 35.9% | 324 (43.2%) |
-| `blind` | `recommendChart('', profiles, { rows })` | 194 / 750 — 25.9% | 0 |
-
-Three readings in one table, and each is an ablation of a different thing:
-
-- **`adapter` against `noRows` is one argument.** Until round 296 the adapter passed the profiles and
-  not the row count. The recommender cannot infer it — twelve countries and twelve thousand sales
-  profile the same — so three admissions that read it were not merely unlikely but unreachable: the
-  derived boxplot, a candlestick's sequence, and the counted measure of a table with no measure
-  column. 324 questions were answered "no mark can draw this result set"; 83 of them were
-  distribution questions that became boxplots, and 240 were tables whose count the recommender could
-  not see. Paired: **+378 / −0, McNemar p = 3.3 × 10⁻¹¹⁴.**
-- **`adapter` against `blind` is the question's words.** +454 / −1, p = 9.8 × 10⁻¹³⁵. The one loss is
-  `"How many records exist for customer identifiers related to address identifiers 5, 12, or 14?"`,
-  where `related` fires the correlation cue and the corpus wants a bar; six of the corpus's seven
-  uses of that word are heatmap questions, so the cue is right on balance and the sentence is a join
-  predicate rather than a request.
-- **The 60 refusals are gone, and the rule that produced them was the defect.** They shared one
-  shape: every column unique per row, so no dimension to count over. The rule was
-  `countMeasure`'s "a count over unique values is a row of equal bars" — and a corpus that draws
-  exactly that bar, 60 times, is telling us the rule was a taste rather than a constraint. Worse, it
-  was *incoherent*: the same four suppliers plus a `status` column of two values were charted, so
-  whether the product could draw depended on an unrelated column happening to repeat. The condition
-  is now "an axis with two labels"; a table where every column holds one value is still refused. The
-  change was priced on both corpora before it moved — own corpus **664 → 676 of 1,470 (45.17% →
-  45.99%), declined 27 → 6** — so this is not a reading bought by spending the fitted corpus. All
-  sixty become answers here; 54 hit, and the six misses are four questions whose gold is a heatmap or
-  a line over a four-to-fifteen-row entity table (a bar is the honest reading of "how many addresses
-  are there in total?") and two pies over fifteen slices, which the twelve-slice ceiling refuses
-  whichever rule admits them.
-
-Two limits, stated because a number without them is a claim:
-
-- **Mark-only is a component metric.** It is not comparable with the corpus's F1@3, which also scores
-  fields, channels, aggregates and filters. The project's F1@3 on this split is a separate reading in
-  `eval/nvbench2`.
-- **A table is read to 5,000 rows**, with the *true* row count passed beside them, because the count
-  is the one number a cap would otherwise falsify. Four of the 750 questions hit the cap.
-
-The harness refuses to write a number the adapter and the recommender disagree about: the two are one
-decision reached twice, and a reading assembled from two decisions describes neither.
-
-### 10.2 Which column it puts on the axis
-
-The mark is the first decision a chart makes and the axis is the second, and the mark reading above
-cannot see the second one. The corpus can: every gold chart names its fields, so *is this the axis the
-corpus drew* is a question the gold answers without a model.
-
-```bash
-pnpm bench:present:axes --split dev    # and --split test
-```
-
-| rule | dev | test |
-|---|---|---|
-| shipped — the one category the question names, else the first (§10.8) | **184 / 261 — 70.5%** | **153 / 218 — 70.2%** |
-| rejected — widest column with at most twelve values | 158 / 261 — 60.5% | 118 / 218 — 54.1% |
-
-Only the questions whose **mark already matches** enter the denominator: an axis reading taken over a
-chart with the wrong mark compares a bar with a boxplot, and no axis makes that right. The candidate
-was the plan's next item — on a table whose first column is a key with one value per row, `dims[0]` is
-a column no reader can use as an axis — and 126 of 265 bar questions were shown to change axis under
-it. What the change was never priced at is whether it is *right*, and on the corpus's own axes it is
-not: of the 147 questions where the two rules disagree on dev, the candidate takes a column a gold drew
-21 times and gives one up 47 (**−26**); on test the same exchange reads **+14 / −49**. The candidate is
-closed by measurement rather than by intuition, which is the reason this instrument exists and why it
-runs in CI beside the mark reading.
-
-For two rounds the table's first dimension stayed as well, at 62.1% of dev and 59.1% of test on the 261
-and 215 questions this reading then counted. §10.8 is the rule that replaced it, and it moved the axis
-on a *narrower* condition than any of the four rules this table rejected: exactly one column named. The
-denominator is 218 on test rather than 215 because this instrument used to take its population from the
-*candidate's* vocabulary — nominal and ordinal columns — and so dropped every table whose categories are
-all dates, which is exactly a bar of years.
-
-### 10.3 A bar drawn twice in one place
-
-`lint` reports `measure-without-aggregate` for a bar whose measure carries no aggregate. Its premise
-used to be exactly that — no aggregate — and on Text2Vis it fired on **786 of 1,969 charts (39.9%)**,
-770 of them charts built from result sets that are *already grouped* (`SELECT region, SUM(sales) …
-GROUP BY region`): one row per bar, nothing left to fold, and a warning telling the caller their query
-had forgotten a step it had taken.
-
-The premise is now the defect rather than a suspicion about it: **two rows draw in the same bar**, on
-the same axis and the same series. The same 1,969 charts read **16** (0.8%), and those sixteen are
-real overlaps. A grouped bar is not an overlap — the series is the second half of a bar's position,
-and the rule reads it as one.
-
-### 10.4 What the chart is made of
-
-The mark reading says which drawing, §10.2 says which column runs along the bottom, and a chart is not
-right until its contents are: the columns it groups by, the values it plots, and the fold applied to
-them. `pnpm bench:present:channels` reads that against the same corpus, with no model called.
-
-```bash
-pnpm bench:present:channels --split dev    # and --split test
-```
-
-| reading | dev 563 | test 547 |
-|---|---|---|
-| **ingredients** — same groupings *and* same values as a gold | **40.3%** | **44.6%** |
-| groupings — the same columns grouped by | 53.3% | 54.8% |
-| columns — the same value columns, folds dropped | 84.4% | 79.7% |
-| values — the same value columns, folds included | 73.0% | 75.0% |
-| `x` (cartesian marks) | 67.1% | 68.5% |
-| `y` (cartesian marks) | 74.9% | 77.5% |
-| `color` (cartesian marks) | 26.3% | 32.1% |
-
-Two populations are **counted apart rather than scored**, and the difference matters to anyone reading
-the table. A question whose every gold is a `boxplot` (84 dev, 105 test) is not read at all: the corpus
-names the observations and lets the renderer derive the five numbers, this product names the five
-numbers, and a set of column names cannot say that two charts agree — scoring it would be scoring a
-vocabulary. The pie is in the ingredients reading but not in the by-name one, for the same reason: the
-corpus puts a slice's size on `theta` and its category on `color`, this product puts the category on
-`theta` and the size on `y`. That is why `theta` has no line of its own — a channel that cannot be hit
-is not a measurement.
-
-`columns` and `values` differ by the fold, and the distance between them is what the product's
-`askedFold` rule closed in round 301: `the total revenue by region` now carries `aggregate: 'sum'` and
-one row per region, `the number of orders by region` carries a count, and `the average price` a mean.
-The fold fires on the question's own words — `number of`, `how many`, `total`, `average`,
-`distribution` and their Chinese equivalents — and never on a chart whose question asked for none, so a
-result set the query already grouped is drawn exactly as it arrived. A total or a mean over one row is
-that row, which is why neither needs the rows to repeat; a count is of rows, and the one column it
-will not count over is one that already counts (`number_cities`, `num_of_shops`).
-
-### 10.5 A table with two categories is a chart with a legend
-
-A result set of `region, channel, revenue` used to be drawn as one series over every row: the second
-category was dropped, and two rows that agreed on the region drew in the same place. That is the same
-collision §10.3 names, seen from the other side, and it is the largest single disagreement with the
-corpus: 126 of 563 dev questions are grouped by two columns there and by one here.
-
-`toChartIR` now puts the second category on the IR's `series` channel, which both renderers already
-read — ECharts as one series per group with a scrollable legend, matplotlib as side-by-side bars or
-one line per group. Nothing new was invented for it; the channel existed, the wide-table path already
-used it, and the two backends already agreed about what it means.
-
-**The axis does not move.** That is the measurement, not a preference: moving the axis to the category
-the question names gained 38 dev questions and lost 45, because a `GROUP BY` writes its key first and
-the corpus's charts were drawn from those queries. The second category has no such evidence behind it
-— its place in the `SELECT` is arbitrary — so the question's own words are the only evidence there is,
-and they are worth 25 gains against 0 losses. When the question names nothing, the table's next column
-is the fallback (43 more gains, 12 losses).
-
-A legend is not a pie, so it has its own cap: `maxSeries`, default **20**, priced on the same corpus
-(45.6% at ten, 49.6% at sixteen, 49.9% at twenty, 49.6% at thirty, 49.7% unbounded — a plateau from
-sixteen to twenty-two, and the test split reads the same shape). A candidate over the cap is not
-replaced by a narrower column: the question named that column, or the table put it there, and drawing
-a different one is the substitution this layer exists to avoid. Pass `maxSeries` to raise it.
-
-Two things the rule deliberately does **not** do. It does not refuse a count split by a column that
-holds one value per row — a chart of ones — because the corpus draws those (28 gained against 1 lost
-on dev when the guard was priced). And it does not gate a second category whose cardinality equals the
-axis's, though that looked like a duplicate column; the gate cost 38 gains against 4 saved.
-
-### 10.6 One rule decides the second category, in every mark
-
-The pie and the heatmap did not read the question at all. A pie sliced the **widest** column small
-enough to slice: over a table of `payment_method_code, customer_name`, "the distribution of customer
-names" was drawn as a pie of payment methods. A heatmap used the first two categories the query wrote:
-over `fault_log_entry_id, asset_id, fault_description`, "faults by description" got the entry id and
-the asset as its two lanes, and the description — the only column the question mentioned — was not on
-the chart.
-
-Both now read the same rule the bar's series has used since §10.5: **the column the question names,
-else the table's next**. On nvBench 2.0 that is worth 12 dev questions and 21 test ones for the
-heatmap's second lane, against none lost on either split, and 8 and 3 for the pie's category, against
-1 and 2. The heatmap's gain is the larger one for a structural reason: a second lane has no
-competition for its position — the table's next column is arbitrary — while a pie's category competes
-with a cap, and the cap wins.
-
-**The cap wins over the name.** Fifteen slices are not a pie, so a column the question names that is
-wider than `maxSlices` is not sliced, and the widest column that fits is. This is the one place the
-layer prefers the table's shape to the question's words, and it is deliberate: the alternative is a
-chart nobody can read, drawn from a column the cap exists to refuse. Letting a named category through
-uncapped was priced at +12 / −2 on dev and +7 / −3 on test — four questions better on each split — and
-refused on that ground.
-
-**The axis still does not move**, and §10.5's measurement has now been taken four ways. The fourth was
-"skip the first column when it holds one value per row", which is what the corpus does: 16 gains
-against 22 losses on dev bars, 15 against 14 on test ones — a rule that looks right and disagrees with
-itself across splits, like the three before it.
-
-```bash
-pnpm bench:present:shapes --split dev     # how far off a chart is, not only whether it is wrong
-```
-
-`bench:present:shapes` is the reading behind all of this. It classifies every question by the sizes of
-its grouping sets — the corpus's nearest chart against this product's — so "wrong column" and "no
-column to put it in" stop being the same number. Dev reads `gold2xours2` 297 questions (160 hit),
-`gold1xours1` 174 (125 hit), `gold1xours2` 28, `gold2xours1` 17.
-
-### 10.7 A column's name has two kinds of word in it
-
-`job_title_code` is about job titles. `code` is what the schema calls its shape, and an English
-question almost never says it — nvBench 2.0 asks "the number of staff in each job title" and the corpus
-groups by `job_title_code`, so a rule that required *every* word of the name missed the column. It was
-not rare: of 123 one-column misses in the corpus's two-by-two grouping cell, 109 were a second column
-the question never named, and a third of those were one schema suffix away (`time_slot_id` for "time
-slot", `product_category_code` for "product category").
-
-So the rule that chooses the second grouping now asks two questions, in this order:
-
-1. does the sentence spell **every** word of the column's name? (`namesColumn`)
-2. does it spell every word once a trailing `id`, `code` or `name` is set aside? (`mentionsColumn`)
-3. otherwise, the table's next column — the fallback it always had.
-
-**The order is the rule, not a detail.** Asking only the second question gains 27 dev questions and
-loses 15, because `customer_id` and `customer_name` both "mention" a question about the customer's name
-and then the earlier column wins. Asking exact first and tolerant second gains 26 and loses 1.
-
-What the second question is **not** is the partial match this layer rejected in §10.5. That rule
-accepted any subset of a column's words, so `payment_method_code` answered yes to a question about
-payments. This one drops three declared schema words and still requires every other one: "the total
-payments by region" names `payment_method_code` under neither rule. There is still no synonym table —
-"nation" does not name `country` — because a dictionary of English fitted to one corpus is a rule that
-cannot be argued with.
-
-The three suffixes were priced as a set on both splits. `id`, `code` and `name` give dev 325 / test 323
-groupings; `id` and `code` 322 / 321; adding `type` 322 / 320; adding `type`, `description`, `desc` and
-`category` 323 / 319. The wider lists lose because those words are substantive in a question: "the
-distribution by type" names `..._type` and means it.
-
-| reading | round 303 | now |
-|---|---|---|
-| groupings | 53.3% / 54.8% | **57.7% / 59.0%** |
-| ingredients | 40.3% / 44.6% | **44.4% / 48.6%** |
-| `y` (the heatmap's second lane) | 74.9% / 77.5% | **78.1% / 78.9%** |
-
-```bash
-pnpm bench:present:seconds --split dev    # which column was swapped, not only that one was
-```
-
-`bench:present:seconds` is the census behind the change. It takes every miss whose two grouping sets
-are the same size and differ by one column and reads the corpus's differing column in the tiers above,
-plus `undrawable` for a column the product cannot group by at all. Dev reads 146 one column apart:
-`exact` 22, `suffix` 31, `unnamed` 93 — so 53 of the 146 are columns these two questions *can* name and
-still did not get, which is the next round's question, and 93 are the ones that need a dictionary and
-are not getting one.
-
-### 10.8 Which column a bar runs along
-
-A bar or a line puts a category on `x`. That category is **the one the question names, when it names
-exactly one**, and otherwise the table's first category:
-
-```ts
-toChartIR('the number of units for each product', rows, { mark: 'bar' });
-// x = product_id, series = shipment_id   — the question named `product`, so it takes the axis
-toChartIR('the number of units shipped', rows, { mark: 'bar' });
-// x = shipment_id                        — no column named, so the table's order decides
-toChartIR('the number of units for each product and warehouse', rows, { mark: 'bar' });
-// x = shipment_id                        — two columns named is not a choice
-```
-
-The quantifier is the rule, not a detail. A result set whose first column is a key holds one value per
-row, and that key is often not what the question is about — but a `GROUP BY` writes its key first, and
-statements are what a chart is drawn from, so the column order is evidence. It stays the deciding
-evidence on 206 of the 261 bar and line questions in nvBench 2.0's dev split, where the sentence names
-no category or several. Only when the sentence points at exactly one column does it outrank the table.
-
-Three details worth knowing:
-
-- **Naming is two tiers**, the same ones §10.7 describes: every word of the column's name, then every
-  word once a trailing `id`, `code` or `name` is set aside. Asking only the stricter tier is worth five
-  fewer questions on dev and four fewer on test.
-- **A line keeps its timeline.** A line's axis is its ordered column (a date, a month) before the
-  question is read at all: an axis that does not carry its own order cannot carry a trend.
-- **A heatmap's lanes do not move.** Its two lanes are one decision and its second lane already reads
-  the question, so the first lane stays the table's first category. A pie's category is the cap's
-  business (§10.5).
-
-The reading is `pnpm bench:present:axes`: `x` agrees with the corpus on 72.4% of dev and 75.1% of test
-questions, against 67.1% and 68.5% before the rule.
-
-### 10.9 A pie of fifteen slices is a bar, and what that costs
-
-`maxSlices` (default 12) is an **admission condition**, not a drawing style. A category with more than
-twelve values is not admitted to the pie, so the layer draws the widest column that fits, and on a
-table with no second column it draws a bar. This is deliberate and it is priced:
-
-```ts
-toChartIR('what share does each label hold', rows, { mark: 'pie' });
-// 15 labels: the pie is refused; the bar is drawn
-toChartIR('what share does each label hold', rows, { mark: 'pie', maxSlices: 15 });
-// the caller who knows its reader can say 15, and gets the pie
-```
-
-`pnpm bench:present:overflow` prints the receipt for the default. On nvBench 2.0's dev split, 45 of
-165 arc golds are wider than twelve slices; **29** of those 45 are answered with a pie through a
-*narrower* column (the mark matches, the content does not), **12** with a bar and **4** with a
-boxplot. Raising the cap to 18 buys six dev questions and twelve test ones, all `bar`→`arc`, and
-costs a pie of up to eighteen slices — the contract, at the price the contract charges.
-
-Two things to take from the reading:
-
-- **A capped question is not a refusal.** The product answers something on every one of them; the
-  ceiling decides which chart, not whether there is one.
-- **A mark match is not a chart match.** The 29 pies through narrower columns are why the mark
-  reading (§10.1) is labelled a component metric and why the grouping readings exist beside it.
-
-## 11. Configuration reference
-
-| Option | Where | Default | Meaning |
-|---|---|---|---|
-| `maxSeries` | `toChartIR` / `recommendChart` | `20` | groups the second channel may name before one series is drawn |
-| `maxSlices` | `toChartIR` / `recommendChart` | `12` | slices a pie or funnel may carry before the widest drawable category is sliced instead |
-| `maxRows` | `createRunner` | `10000` | row cap before `truncated` |
-| `timeoutMs` | `createRunner` | none | query deadline |
-| `policy` | `createRunner` | `DEFAULT_POLICY` | guard rule set |
-| `onSpan` | `createRunner` | none | observability sink (never throws into the query) |
-| `maxRepairs` | `createPipeline` | `3` | diagnose-and-retry turns |
-| `topK` | `createPipeline` | `12` | candidates considered |
-| `temperature` | `createPipeline` / `explore` | `0` | `undefined` = default zero; `null` = omit the field |
-| `maxSteps` | `explore` | required | hard loop ceiling |
-
-`limit` and `signal` can be passed per `runner.sql(text, { limit, signal })` call.
-
-## 12. MCP, validation and contract tests
-
-- **MCP**: `attachStreams(server, input, write)` exposes tools that speak metrics over stdio.
-- **Validation**: `validateModel(model)` returns `Diagnostic[]` for a model document.
-- **Contract tests**: `runContractSuite(runner, cases)` from `devkit` runs golden cases
-  against any runner.
-
-## 13. Troubleshooting
-
-### `NL2C_E_GUARD_REJECTED`
-The statement was banned by the guard before execution. Fix the **statement** (remove the
-disallowed construct); do not change the engine.
-
-### `NL2C_E_ENGINE_FAILED` with a `shape:` reason
-The reply was not a statement — the model wrote prose or a fenced block the reader could
-not parse. Fix the **prompt or format profile**, not the SQL.
-
-### The gate refused a statement you believe is a read
-`NL2C_E_GUARD_REJECTED` names the reason. `banned-keyword` prints the word it matched, so
-`ex:delete` in a prefixed name is not the cause — check for a bare `CREATE`, `SET`, `DETACH` or
-`INSERT` in statement position. `unclassified-statement` means the head is not `SELECT`, `ASK`,
-`CONSTRUCT`, `DESCRIBE` (SPARQL) or `MATCH`, `OPTIONAL`, `UNWIND`, `WITH`, `RETURN` (Cypher):
-`EXPLAIN`, `PROFILE` and `CALL` are refused on purpose. The guard never rewrites; fix the
-statement.
-
-### Engine refused a valid-looking statement
-Dialect mismatch. Check the connector's promised dialect with `connectorFor` and normalize
-spellings (`<>`, casts) before execution — see [guide 12](guide/12-connectors.md).
-
-### Integration suites skipped locally
-PostgreSQL/MySQL coverage suites are gated on `PG_TEST_URL` / `MYSQL_TEST_URL`. Start the
-local services with the repository's `db:up` script and export the URLs CI uses, or the
-coverage gate will report a partial run.
-
-### An accuracy number changed between two runs
-Repeated arms on this corpus move by up to ±6.2pp. Read paired, within-run differences
-and the resolution stated in [benchmarks.md](benchmarks.md) before attributing a delta
-to a mechanism.
-
-## 14. Further reading
-
-- [Concepts](guide/01-concepts.md) · [Installation](guide/02-installation.md) ·
-  [Production checklist](guide/07-production.md) · [Architecture](architecture.md)
-- [Benchmarks and ablations](benchmarks.md) · [What a reading costs](cost.md) ·
-  [Glossary](glossary.md)
-- [DPC candidate selection](guide/59-dpc-dual-paradigm.md) ·
-  [APEX agentic exploration](guide/60-apex-exploration.md) ·
-  [Producing DPC/APEX artifacts](guide/61-dpc-apex-producer.md)
-
 ### 9.11 A second graph, because one graph cannot separate a rule from a habit
 
 `--suite` takes three corpora: `cypher` (LDBC's social network, twenty questions a human wrote),
@@ -1742,3 +1326,463 @@ SQL has the same shape without needing a new module: `Engine` is `{id, dialect, 
 adapters over `pg`/`mysql2`/`@duckdb/node-api`/`node:sqlite` — all optional, all loaded on first
 call. A database with an HTTP-only API is an `Engine` whose `run` posts a query; the row cap, the
 guard, the timeout and the provenance are the runner's, not the driver's.
+
+### 9.18 An answer that came back empty, and the name that caused it
+
+An empty result is the least useful answer a graph can give, and it is often not an answer at all.
+A model writing SPARQL against an ontology that publishes class IRIs with a fragment — the usual way
+a generated vocabulary is spelled — writes `<http://valuenet/ontop/concert#concert>` for a class the
+graph materialised as `<http://valuenet/ontop/concert>`. The statement is grammatical, the engine runs
+it, and it matches nothing: no error, no warning, the same empty table a genuinely answerless question
+returns.
+
+So before an empty SPARQL answer is returned to you, and before any paid turn is spent on it, the
+pipeline looks each name up in the schema the prompt was built from and rewrites the ones the graph
+does not hold. Three rules, each refused when it cannot be certain:
+
+- **a class with a fragment it must not have** — `<…/concert#concert>` becomes `<…/concert>` when the
+  fragment is the head's own name and the head is a name the schema declares. A real property such as
+  `<…/concert#ref-stadium_id>` keeps its `#`.
+- **a property under the wrong owner** — `<…/semester#ref-semester_id>` becomes the schema's entry with
+  that fragment, and only when exactly one entry has it. Two candidates is ambiguity, and a rule that
+  picked one would be inventing the join.
+- **a column spelled at table level** — `<…/course_name>` becomes `<…/courses#course_name>` under the
+  same uniqueness condition.
+
+The rewrite is applied and then executed. It replaces your answer only if it returns a usable,
+non-empty result; if it returns nothing, or the engine refuses it, or the envelope is malformed, you
+get the first answer untouched and the turn after it is still available. **It costs no tokens**: it is
+a lookup, not a request.
+
+When a rewrite was adopted, the answer says so, because the query on the answer is then one the model
+never wrote:
+
+```ts
+const answer = await ask('Which stadium hosted each concert?');
+if (answer.status === 'OK' && answer.evidence.vocabularyRepair !== undefined) {
+  // e.g. [{ from: 'http://valuenet/ontop/concert#concert', to: 'http://valuenet/ontop/concert' }]
+  console.log(answer.evidence.query);   // the statement that was actually executed
+}
+```
+
+Two things this does not do, both by design. It does not resolve a **choice of materialisation**: when
+a relationship is written on three tables and the human query picked one, the name is not wrong, it is
+elsewhere, and no rewrite can know which side a reference answer chose. And it does not apply to
+Cypher, whose definitions are labels and relationship types the schema already fixes — a name the
+graph does not hold there is a different failure with a different repair.
+
+## 10. Presenting charts in a host
+
+`@agentix-e/nl2charts-openui` is optional. It draws nothing: it translates the frozen port into
+the props a generative-UI host component expects, and refuses a program that names data by value.
+Install it only if you are rendering through such a host.
+
+```ts
+import { MARK_GROUPS, PRESENT_CONTRACT, compileChart, markGroupsCoverChart } from '@agentix-e/nl2charts-openui';
+
+const chart = compileChart({ question: 'sales by region and month', rows });
+// { mark: 'heatmap', decidedBy: 'server', preferredMarkAdopted: false,
+//   option: <ECharts option>, props: { queryRef: 'query:…', alt: 'sales by region and month' },
+//   numericProps: 0, renderable: true, ir: <ChartIR>, lint: [], support: { supported: true, missing: [] } }
+
+markGroupsCoverChart();          // true: every mark the renderer draws is claimed by one group
+```
+
+`compileChart` takes the question and the result rows, not a chart. It calls
+`profileRows → recommendChart → toChartIR → lint → supportOf → compileToECharts` in that order and
+returns the decision, the option and the record of who decided. A caller that already has a
+`ChartIR` wants `compileToECharts` from `@agentix-e/nl2charts-chart` instead — this function is for
+the case where nobody has decided yet.
+
+Three rules make it an adapter rather than another renderer:
+
+1. **It decides nothing.** `compileChart` asks `chart` what to draw; the adapter reshapes the
+   answer. `MARK_GROUPS` comes from `spec`, so a host pins to one vocabulary instead of a copy.
+2. **A model may name data, never write it.** `numericValuesIn` walks an acorn AST and refuses a
+   numeric literal inside a data-bearing call (`Nl2Chart("q1", 2154)`), while numbers under
+   `encoding` are the data contract and stay allowed.
+3. **Nothing imports it.** It is a leaf — `check-layering` fails if a core package imports it —
+   so a deployment without a host adapter pays none of its 22,925 B gzip.
+
+### 10.1 Which mark it draws, on somebody else's benchmark
+
+Every number this project has published about mark choice came from its own 1,470-row corpus, and
+every cue in the recommender was priced against that corpus. That is the right instrument for "did
+this change help" and the wrong one for "is it any good": a table it was fitted to cannot answer the
+second question. So the adapter is measured on **nvBench 2.0's dev split** — 750 questions over 92
+tables written and normalised by other people, with gold charts drawn by other people — and on the
+one part of the answer the adapter decides, the mark.
+
+```bash
+node eval/nvbench2/fetch.mjs        # 22 MB: dev.json, test.json, database_csv.zip
+pnpm bench:present --split dev      # no model is called; the step costs nothing
+```
+
+| arm | how it decides | mark right | refused |
+|---|---|---|---|
+| `adapter` | `compileChart(question, rows)` | **647 / 750 — 86.3%** | 0 |
+| `noRows` | `recommendChart(question, profiles)` | 269 / 750 — 35.9% | 324 (43.2%) |
+| `blind` | `recommendChart('', profiles, { rows })` | 194 / 750 — 25.9% | 0 |
+
+Three readings in one table, and each is an ablation of a different thing:
+
+- **`adapter` against `noRows` is one argument.** Until round 296 the adapter passed the profiles and
+  not the row count. The recommender cannot infer it — twelve countries and twelve thousand sales
+  profile the same — so three admissions that read it were not merely unlikely but unreachable: the
+  derived boxplot, a candlestick's sequence, and the counted measure of a table with no measure
+  column. 324 questions were answered "no mark can draw this result set"; 83 of them were
+  distribution questions that became boxplots, and 240 were tables whose count the recommender could
+  not see. Paired: **+378 / −0, McNemar p = 3.3 × 10⁻¹¹⁴.**
+- **`adapter` against `blind` is the question's words.** +454 / −1, p = 9.8 × 10⁻¹³⁵. The one loss is
+  `"How many records exist for customer identifiers related to address identifiers 5, 12, or 14?"`,
+  where `related` fires the correlation cue and the corpus wants a bar; six of the corpus's seven
+  uses of that word are heatmap questions, so the cue is right on balance and the sentence is a join
+  predicate rather than a request.
+- **The 60 refusals are gone, and the rule that produced them was the defect.** They shared one
+  shape: every column unique per row, so no dimension to count over. The rule was
+  `countMeasure`'s "a count over unique values is a row of equal bars" — and a corpus that draws
+  exactly that bar, 60 times, is telling us the rule was a taste rather than a constraint. Worse, it
+  was *incoherent*: the same four suppliers plus a `status` column of two values were charted, so
+  whether the product could draw depended on an unrelated column happening to repeat. The condition
+  is now "an axis with two labels"; a table where every column holds one value is still refused. The
+  change was priced on both corpora before it moved — own corpus **664 → 676 of 1,470 (45.17% →
+  45.99%), declined 27 → 6** — so this is not a reading bought by spending the fitted corpus. All
+  sixty become answers here; 54 hit, and the six misses are four questions whose gold is a heatmap or
+  a line over a four-to-fifteen-row entity table (a bar is the honest reading of "how many addresses
+  are there in total?") and two pies over fifteen slices, which the twelve-slice ceiling refuses
+  whichever rule admits them.
+
+Two limits, stated because a number without them is a claim:
+
+- **Mark-only is a component metric.** It is not comparable with the corpus's F1@3, which also scores
+  fields, channels, aggregates and filters. The project's F1@3 on this split is a separate reading in
+  `eval/nvbench2`.
+- **A table is read to 5,000 rows**, with the *true* row count passed beside them, because the count
+  is the one number a cap would otherwise falsify. Four of the 750 questions hit the cap.
+
+The harness refuses to write a number the adapter and the recommender disagree about: the two are one
+decision reached twice, and a reading assembled from two decisions describes neither.
+
+### 10.2 Which column it puts on the axis
+
+The mark is the first decision a chart makes and the axis is the second, and the mark reading above
+cannot see the second one. The corpus can: every gold chart names its fields, so *is this the axis the
+corpus drew* is a question the gold answers without a model.
+
+```bash
+pnpm bench:present:axes --split dev    # and --split test
+```
+
+| rule | dev | test |
+|---|---|---|
+| shipped — the one category the question names, else the first (§10.8) | **184 / 261 — 70.5%** | **153 / 218 — 70.2%** |
+| rejected — widest column with at most twelve values | 158 / 261 — 60.5% | 118 / 218 — 54.1% |
+
+Only the questions whose **mark already matches** enter the denominator: an axis reading taken over a
+chart with the wrong mark compares a bar with a boxplot, and no axis makes that right. The candidate
+was the plan's next item — on a table whose first column is a key with one value per row, `dims[0]` is
+a column no reader can use as an axis — and 126 of 265 bar questions were shown to change axis under
+it. What the change was never priced at is whether it is *right*, and on the corpus's own axes it is
+not: of the 147 questions where the two rules disagree on dev, the candidate takes a column a gold drew
+21 times and gives one up 47 (**−26**); on test the same exchange reads **+14 / −49**. The candidate is
+closed by measurement rather than by intuition, which is the reason this instrument exists and why it
+runs in CI beside the mark reading.
+
+For two rounds the table's first dimension stayed as well, at 62.1% of dev and 59.1% of test on the 261
+and 215 questions this reading then counted. §10.8 is the rule that replaced it, and it moved the axis
+on a *narrower* condition than any of the four rules this table rejected: exactly one column named. The
+denominator is 218 on test rather than 215 because this instrument used to take its population from the
+*candidate's* vocabulary — nominal and ordinal columns — and so dropped every table whose categories are
+all dates, which is exactly a bar of years.
+
+### 10.3 A bar drawn twice in one place
+
+`lint` reports `measure-without-aggregate` for a bar whose measure carries no aggregate. Its premise
+used to be exactly that — no aggregate — and on Text2Vis it fired on **786 of 1,969 charts (39.9%)**,
+770 of them charts built from result sets that are *already grouped* (`SELECT region, SUM(sales) …
+GROUP BY region`): one row per bar, nothing left to fold, and a warning telling the caller their query
+had forgotten a step it had taken.
+
+The premise is now the defect rather than a suspicion about it: **two rows draw in the same bar**, on
+the same axis and the same series. The same 1,969 charts read **16** (0.8%), and those sixteen are
+real overlaps. A grouped bar is not an overlap — the series is the second half of a bar's position,
+and the rule reads it as one.
+
+### 10.4 What the chart is made of
+
+The mark reading says which drawing, §10.2 says which column runs along the bottom, and a chart is not
+right until its contents are: the columns it groups by, the values it plots, and the fold applied to
+them. `pnpm bench:present:channels` reads that against the same corpus, with no model called.
+
+```bash
+pnpm bench:present:channels --split dev    # and --split test
+```
+
+| reading | dev 563 | test 547 |
+|---|---|---|
+| **ingredients** — same groupings *and* same values as a gold | **40.3%** | **44.6%** |
+| groupings — the same columns grouped by | 53.3% | 54.8% |
+| columns — the same value columns, folds dropped | 84.4% | 79.7% |
+| values — the same value columns, folds included | 73.0% | 75.0% |
+| `x` (cartesian marks) | 67.1% | 68.5% |
+| `y` (cartesian marks) | 74.9% | 77.5% |
+| `color` (cartesian marks) | 26.3% | 32.1% |
+
+Two populations are **counted apart rather than scored**, and the difference matters to anyone reading
+the table. A question whose every gold is a `boxplot` (84 dev, 105 test) is not read at all: the corpus
+names the observations and lets the renderer derive the five numbers, this product names the five
+numbers, and a set of column names cannot say that two charts agree — scoring it would be scoring a
+vocabulary. The pie is in the ingredients reading but not in the by-name one, for the same reason: the
+corpus puts a slice's size on `theta` and its category on `color`, this product puts the category on
+`theta` and the size on `y`. That is why `theta` has no line of its own — a channel that cannot be hit
+is not a measurement.
+
+`columns` and `values` differ by the fold, and the distance between them is what the product's
+`askedFold` rule closed in round 301: `the total revenue by region` now carries `aggregate: 'sum'` and
+one row per region, `the number of orders by region` carries a count, and `the average price` a mean.
+The fold fires on the question's own words — `number of`, `how many`, `total`, `average`,
+`distribution` and their Chinese equivalents — and never on a chart whose question asked for none, so a
+result set the query already grouped is drawn exactly as it arrived. A total or a mean over one row is
+that row, which is why neither needs the rows to repeat; a count is of rows, and the one column it
+will not count over is one that already counts (`number_cities`, `num_of_shops`).
+
+### 10.5 A table with two categories is a chart with a legend
+
+A result set of `region, channel, revenue` used to be drawn as one series over every row: the second
+category was dropped, and two rows that agreed on the region drew in the same place. That is the same
+collision §10.3 names, seen from the other side, and it is the largest single disagreement with the
+corpus: 126 of 563 dev questions are grouped by two columns there and by one here.
+
+`toChartIR` now puts the second category on the IR's `series` channel, which both renderers already
+read — ECharts as one series per group with a scrollable legend, matplotlib as side-by-side bars or
+one line per group. Nothing new was invented for it; the channel existed, the wide-table path already
+used it, and the two backends already agreed about what it means.
+
+**The axis does not move.** That is the measurement, not a preference: moving the axis to the category
+the question names gained 38 dev questions and lost 45, because a `GROUP BY` writes its key first and
+the corpus's charts were drawn from those queries. The second category has no such evidence behind it
+— its place in the `SELECT` is arbitrary — so the question's own words are the only evidence there is,
+and they are worth 25 gains against 0 losses. When the question names nothing, the table's next column
+is the fallback (43 more gains, 12 losses).
+
+A legend is not a pie, so it has its own cap: `maxSeries`, default **20**, priced on the same corpus
+(45.6% at ten, 49.6% at sixteen, 49.9% at twenty, 49.6% at thirty, 49.7% unbounded — a plateau from
+sixteen to twenty-two, and the test split reads the same shape). A candidate over the cap is not
+replaced by a narrower column: the question named that column, or the table put it there, and drawing
+a different one is the substitution this layer exists to avoid. Pass `maxSeries` to raise it.
+
+Two things the rule deliberately does **not** do. It does not refuse a count split by a column that
+holds one value per row — a chart of ones — because the corpus draws those (28 gained against 1 lost
+on dev when the guard was priced). And it does not gate a second category whose cardinality equals the
+axis's, though that looked like a duplicate column; the gate cost 38 gains against 4 saved.
+
+### 10.6 One rule decides the second category, in every mark
+
+The pie and the heatmap did not read the question at all. A pie sliced the **widest** column small
+enough to slice: over a table of `payment_method_code, customer_name`, "the distribution of customer
+names" was drawn as a pie of payment methods. A heatmap used the first two categories the query wrote:
+over `fault_log_entry_id, asset_id, fault_description`, "faults by description" got the entry id and
+the asset as its two lanes, and the description — the only column the question mentioned — was not on
+the chart.
+
+Both now read the same rule the bar's series has used since §10.5: **the column the question names,
+else the table's next**. On nvBench 2.0 that is worth 12 dev questions and 21 test ones for the
+heatmap's second lane, against none lost on either split, and 8 and 3 for the pie's category, against
+1 and 2. The heatmap's gain is the larger one for a structural reason: a second lane has no
+competition for its position — the table's next column is arbitrary — while a pie's category competes
+with a cap, and the cap wins.
+
+**The cap wins over the name.** Fifteen slices are not a pie, so a column the question names that is
+wider than `maxSlices` is not sliced, and the widest column that fits is. This is the one place the
+layer prefers the table's shape to the question's words, and it is deliberate: the alternative is a
+chart nobody can read, drawn from a column the cap exists to refuse. Letting a named category through
+uncapped was priced at +12 / −2 on dev and +7 / −3 on test — four questions better on each split — and
+refused on that ground.
+
+**The axis still does not move**, and §10.5's measurement has now been taken four ways. The fourth was
+"skip the first column when it holds one value per row", which is what the corpus does: 16 gains
+against 22 losses on dev bars, 15 against 14 on test ones — a rule that looks right and disagrees with
+itself across splits, like the three before it.
+
+```bash
+pnpm bench:present:shapes --split dev     # how far off a chart is, not only whether it is wrong
+```
+
+`bench:present:shapes` is the reading behind all of this. It classifies every question by the sizes of
+its grouping sets — the corpus's nearest chart against this product's — so "wrong column" and "no
+column to put it in" stop being the same number. Dev reads `gold2xours2` 297 questions (160 hit),
+`gold1xours1` 174 (125 hit), `gold1xours2` 28, `gold2xours1` 17.
+
+### 10.7 A column's name has two kinds of word in it
+
+`job_title_code` is about job titles. `code` is what the schema calls its shape, and an English
+question almost never says it — nvBench 2.0 asks "the number of staff in each job title" and the corpus
+groups by `job_title_code`, so a rule that required *every* word of the name missed the column. It was
+not rare: of 123 one-column misses in the corpus's two-by-two grouping cell, 109 were a second column
+the question never named, and a third of those were one schema suffix away (`time_slot_id` for "time
+slot", `product_category_code` for "product category").
+
+So the rule that chooses the second grouping now asks two questions, in this order:
+
+1. does the sentence spell **every** word of the column's name? (`namesColumn`)
+2. does it spell every word once a trailing `id`, `code` or `name` is set aside? (`mentionsColumn`)
+3. otherwise, the table's next column — the fallback it always had.
+
+**The order is the rule, not a detail.** Asking only the second question gains 27 dev questions and
+loses 15, because `customer_id` and `customer_name` both "mention" a question about the customer's name
+and then the earlier column wins. Asking exact first and tolerant second gains 26 and loses 1.
+
+What the second question is **not** is the partial match this layer rejected in §10.5. That rule
+accepted any subset of a column's words, so `payment_method_code` answered yes to a question about
+payments. This one drops three declared schema words and still requires every other one: "the total
+payments by region" names `payment_method_code` under neither rule. There is still no synonym table —
+"nation" does not name `country` — because a dictionary of English fitted to one corpus is a rule that
+cannot be argued with.
+
+The three suffixes were priced as a set on both splits. `id`, `code` and `name` give dev 325 / test 323
+groupings; `id` and `code` 322 / 321; adding `type` 322 / 320; adding `type`, `description`, `desc` and
+`category` 323 / 319. The wider lists lose because those words are substantive in a question: "the
+distribution by type" names `..._type` and means it.
+
+| reading | round 303 | now |
+|---|---|---|
+| groupings | 53.3% / 54.8% | **57.7% / 59.0%** |
+| ingredients | 40.3% / 44.6% | **44.4% / 48.6%** |
+| `y` (the heatmap's second lane) | 74.9% / 77.5% | **78.1% / 78.9%** |
+
+```bash
+pnpm bench:present:seconds --split dev    # which column was swapped, not only that one was
+```
+
+`bench:present:seconds` is the census behind the change. It takes every miss whose two grouping sets
+are the same size and differ by one column and reads the corpus's differing column in the tiers above,
+plus `undrawable` for a column the product cannot group by at all. Dev reads 146 one column apart:
+`exact` 22, `suffix` 31, `unnamed` 93 — so 53 of the 146 are columns these two questions *can* name and
+still did not get, which is the next round's question, and 93 are the ones that need a dictionary and
+are not getting one.
+
+### 10.8 Which column a bar runs along
+
+A bar or a line puts a category on `x`. That category is **the one the question names, when it names
+exactly one**, and otherwise the table's first category:
+
+```ts
+toChartIR('the number of units for each product', rows, { mark: 'bar' });
+// x = product_id, series = shipment_id   — the question named `product`, so it takes the axis
+toChartIR('the number of units shipped', rows, { mark: 'bar' });
+// x = shipment_id                        — no column named, so the table's order decides
+toChartIR('the number of units for each product and warehouse', rows, { mark: 'bar' });
+// x = shipment_id                        — two columns named is not a choice
+```
+
+The quantifier is the rule, not a detail. A result set whose first column is a key holds one value per
+row, and that key is often not what the question is about — but a `GROUP BY` writes its key first, and
+statements are what a chart is drawn from, so the column order is evidence. It stays the deciding
+evidence on 206 of the 261 bar and line questions in nvBench 2.0's dev split, where the sentence names
+no category or several. Only when the sentence points at exactly one column does it outrank the table.
+
+Three details worth knowing:
+
+- **Naming is two tiers**, the same ones §10.7 describes: every word of the column's name, then every
+  word once a trailing `id`, `code` or `name` is set aside. Asking only the stricter tier is worth five
+  fewer questions on dev and four fewer on test.
+- **A line keeps its timeline.** A line's axis is its ordered column (a date, a month) before the
+  question is read at all: an axis that does not carry its own order cannot carry a trend.
+- **A heatmap's lanes do not move.** Its two lanes are one decision and its second lane already reads
+  the question, so the first lane stays the table's first category. A pie's category is the cap's
+  business (§10.5).
+
+The reading is `pnpm bench:present:axes`: `x` agrees with the corpus on 72.4% of dev and 75.1% of test
+questions, against 67.1% and 68.5% before the rule.
+
+### 10.9 A pie of fifteen slices is a bar, and what that costs
+
+`maxSlices` (default 12) is an **admission condition**, not a drawing style. A category with more than
+twelve values is not admitted to the pie, so the layer draws the widest column that fits, and on a
+table with no second column it draws a bar. This is deliberate and it is priced:
+
+```ts
+toChartIR('what share does each label hold', rows, { mark: 'pie' });
+// 15 labels: the pie is refused; the bar is drawn
+toChartIR('what share does each label hold', rows, { mark: 'pie', maxSlices: 15 });
+// the caller who knows its reader can say 15, and gets the pie
+```
+
+`pnpm bench:present:overflow` prints the receipt for the default. On nvBench 2.0's dev split, 45 of
+165 arc golds are wider than twelve slices; **29** of those 45 are answered with a pie through a
+*narrower* column (the mark matches, the content does not), **12** with a bar and **4** with a
+boxplot. Raising the cap to 18 buys six dev questions and twelve test ones, all `bar`→`arc`, and
+costs a pie of up to eighteen slices — the contract, at the price the contract charges.
+
+Two things to take from the reading:
+
+- **A capped question is not a refusal.** The product answers something on every one of them; the
+  ceiling decides which chart, not whether there is one.
+- **A mark match is not a chart match.** The 29 pies through narrower columns are why the mark
+  reading (§10.1) is labelled a component metric and why the grouping readings exist beside it.
+
+## 11. Configuration reference
+
+| Option | Where | Default | Meaning |
+|---|---|---|---|
+| `maxSeries` | `toChartIR` / `recommendChart` | `20` | groups the second channel may name before one series is drawn |
+| `maxSlices` | `toChartIR` / `recommendChart` | `12` | slices a pie or funnel may carry before the widest drawable category is sliced instead |
+| `maxRows` | `createRunner` | `10000` | row cap before `truncated` |
+| `timeoutMs` | `createRunner` | none | query deadline |
+| `policy` | `createRunner` | `DEFAULT_POLICY` | guard rule set |
+| `onSpan` | `createRunner` | none | observability sink (never throws into the query) |
+| `maxRepairs` | `createPipeline` | `3` | diagnose-and-retry turns |
+| `topK` | `createPipeline` | `12` | candidates considered |
+| `temperature` | `createPipeline` / `explore` | `0` | `undefined` = default zero; `null` = omit the field |
+| `maxSteps` | `explore` | required | hard loop ceiling |
+
+`limit` and `signal` can be passed per `runner.sql(text, { limit, signal })` call.
+
+## 12. MCP, validation and contract tests
+
+- **MCP**: `attachStreams(server, input, write)` exposes tools that speak metrics over stdio.
+- **Validation**: `validateModel(model)` returns `Diagnostic[]` for a model document.
+- **Contract tests**: `runContractSuite(runner, cases)` from `devkit` runs golden cases
+  against any runner.
+
+## 13. Troubleshooting
+
+### `NL2C_E_GUARD_REJECTED`
+The statement was banned by the guard before execution. Fix the **statement** (remove the
+disallowed construct); do not change the engine.
+
+### `NL2C_E_ENGINE_FAILED` with a `shape:` reason
+The reply was not a statement — the model wrote prose or a fenced block the reader could
+not parse. Fix the **prompt or format profile**, not the SQL.
+
+### The gate refused a statement you believe is a read
+`NL2C_E_GUARD_REJECTED` names the reason. `banned-keyword` prints the word it matched, so
+`ex:delete` in a prefixed name is not the cause — check for a bare `CREATE`, `SET`, `DETACH` or
+`INSERT` in statement position. `unclassified-statement` means the head is not `SELECT`, `ASK`,
+`CONSTRUCT`, `DESCRIBE` (SPARQL) or `MATCH`, `OPTIONAL`, `UNWIND`, `WITH`, `RETURN` (Cypher):
+`EXPLAIN`, `PROFILE` and `CALL` are refused on purpose. The guard never rewrites; fix the
+statement.
+
+### Engine refused a valid-looking statement
+Dialect mismatch. Check the connector's promised dialect with `connectorFor` and normalize
+spellings (`<>`, casts) before execution — see [guide 12](guide/12-connectors.md).
+
+### Integration suites skipped locally
+PostgreSQL/MySQL coverage suites are gated on `PG_TEST_URL` / `MYSQL_TEST_URL`. Start the
+local services with the repository's `db:up` script and export the URLs CI uses, or the
+coverage gate will report a partial run.
+
+### An accuracy number changed between two runs
+Repeated arms on this corpus move by up to ±6.2pp. Read paired, within-run differences
+and the resolution stated in [benchmarks.md](benchmarks.md) before attributing a delta
+to a mechanism.
+
+## 14. Further reading
+
+- [Concepts](guide/01-concepts.md) · [Installation](guide/02-installation.md) ·
+  [Production checklist](guide/07-production.md) · [Architecture](architecture.md)
+- [Benchmarks and ablations](benchmarks.md) · [What a reading costs](cost.md) ·
+  [Glossary](glossary.md)
+- [DPC candidate selection](guide/59-dpc-dual-paradigm.md) ·
+  [APEX agentic exploration](guide/60-apex-exploration.md) ·
+  [Producing DPC/APEX artifacts](guide/61-dpc-apex-producer.md)

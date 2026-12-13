@@ -23445,7 +23445,7 @@ because the intervals overlap:
 | field | the field's board | published SOTA | this repository |
 |---|---|---|---|
 | Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **80.88% EX (1,899/2,348)** — shipped arm, all seven graphs, the leaderboard's own denominator; the three-sample arm at `03d2ffdf` read 68.06 on the same rows |
-| Text2SPARQL | Spider4SPARQL, dev 1,034 (test split unpublished) | SCHEMAFORGE **64.18 EA** (test, paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | **65.47% EA (677/1,034), dev** — every question on the board is now scored: `wta_1`'s graph is truncated inside its last IRI in the archive itself, and the loader keeps every statement that ended instead of refusing the file, which recovered the 62 questions (6%) that had never been counted. **67.43% of the 872 whose gold returns rows**, because 162 questions have a gold that returns nothing and 89 of those score correct on two empty results — 32 of them on `wta_1`, whose materialisation holds no `rdf:type` triple at all. One call a question plus the two turns the product takes: a repair that may only replace an answer that did not run, and a diagnosed turn for an answer that ran and matched nothing; the arm alone reads 46.23/46.71, the same prompt with one turn reads 61.51. The board itself is calibrated: GPT-3.5 zero-shot's published answers score **117/1,030 = 11.36%** here, of which **70 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
+| Text2SPARQL | Spider4SPARQL, dev 1,034 (test split unpublished) | SCHEMAFORGE **64.18 EA** (test, paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | **66.44% EA (687/1,034), dev** — every question on the board is now scored: `wta_1`'s graph is truncated inside its last IRI in the archive itself, and the loader keeps every statement that ended instead of refusing the file, which recovered the 62 questions (6%) that had never been counted. **68.69% of the 872 whose gold returns rows**, because 162 questions have a gold that returns nothing and 88 of those score correct on two empty results — 32 of them on `wta_1`, whose materialisation holds no `rdf:type` triple at all. One call a question plus the three corrections the product applies: a grammar repair, a diagnosed turn for an answer that ran and matched nothing, and a free rewrite of a name the graph does not hold (32 rewritten, 15 adopted, 11 right, 1 made wrong, p = 0.0063, zero calls); the arm alone reads 46.23/46.71, the same prompt with one turn reads 61.51. The board itself is calibrated: GPT-3.5 zero-shot's published answers score **117/1,030 = 11.36%** here, of which **70 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
 
 Both leaderboards execute queries against a knowledge graph, and since round 314 the CypherBench
 side of that is no longer a gap in the instrument. The seven released archives total 1.82 GB
@@ -23985,7 +23985,8 @@ both.
 | SCHEMAFORGE (arXiv:2508.01815) | 64.18 | test | agentic, schema realisation | unpublished |
 | AutoGen | 54.86 | test | agentic | unpublished |
 | ReAct | 50.27 | test | agentic | unpublished |
-| **this repository, the product's own prompt + both turns (ships, whole board)** | **65.47** | **dev** | deepseek-chat | ¥1.72 / 1,034 |
+| **this repository, the product's own prompt + three corrections (ships)** | **66.44** | **dev** | deepseek-chat | ¥1.72 / 1,034 |
+| this repository, the same answers before the free vocabulary repair (round 346) | 65.47 | dev | deepseek-chat | ¥1.72 / 1,034 |
 | this repository, the same configuration before every graph could be read (round 340) | 60.93 | dev | deepseek-chat | ¥1.72 / 972 readable |
 | this repository, the same prompt, failure repair only (round 339) | 61.51 | dev | deepseek-chat | ¥1.50 / 1,034 |
 | this repository, the product's prompt, five sentences earlier (round 338) | 53.19 | dev | deepseek-chat | ¥1.36 / 1,034 |
@@ -24001,8 +24002,10 @@ both.
 **The split is not the same, and that is the first thing to say.** The published rows are test; the
 only corpus this repository can carry is `nl_sparql_pairs/dev/dev.json`, because the graphs are a
 166-file archive the workflow fetches. So this is a dev reading and cannot be ranked against a test
-column: **1.29 points above SCHEMAFORGE is a level and a method difference at once, and only the level
-is arithmetic.**
+column: **2.26 points above SCHEMAFORGE is a level and a method difference at once, and only the level
+is arithmetic.** The gap closed in round 347 without a model being asked anything, and that is exactly
+why it is not a claim about a placing: a free rewrite can move a dev row past a test number without
+saying anything about the test split.
 
 **The row moved 60.93 → 65.47 in round 346, and no answer changed.** The arm's answers are the same
 bytes; what changed is how many questions the board could score. `wta_1`'s graph is 2,228,224
@@ -24017,6 +24020,18 @@ because that pair is what made the repair measurable. The row above it — 61.51
 only the failure repair — is not a better configuration: it is the same configuration measured by a
 caller that stops after one turn, which the product does not do. Round 340 measured the turn that row
 was missing and the row moved to 60.93; the section on that turn is below.
+
+**The row then moved 65.47 → 66.44 in round 347, and this time the answers did change — 32 of them,
+by a rename.** A model asked for a class in these graphs writes `<…/concert#concert>`, because the
+published ontology spells a class with a fragment, and the materialised triples spell it `<…/concert>`.
+The statement is grammatical, runs, and matches nothing; the store does not call that an error, it
+returns the same empty table a genuinely answerless question returns. The schema the prompt was built
+from already lists the real spelling, so the pipeline looks it up instead of asking again: 32 names
+were rewritten, 15 statements came back with rows, 11 of those were the gold's rows and **1 was an
+answer that had been right by returning nothing** — question 1,033, whose gold is blank, so the
+repair gave it five rows and the board took a point away. Net **+10**, exact McNemar p = 0.0063 on
+the twelve that moved, and **zero calls**: the pass is handed a provider that throws if it is used.
+The section on the rule is below.
 
 ### Five sentences, and the buckets they were aimed at
 
@@ -24663,6 +24678,77 @@ answer and leave nothing scored would look like a gain on the wrong axis. **69 q
 read by any of it**: they are `wta_1`, whose file is truncated at 2,228,224 bytes inside the published
 zip, and the repair logs that graph as a fact and leaves its answers alone rather than failing the job.
 The first dispatch of this pass did fail the job there, which is why the log line exists at all.
+
+
+## A name the graph does not hold: ten questions, and the one it cost
+
+A model asked for a class in these graphs writes `<http://valuenet/ontop/concert#concert>`, because
+the published Spider4SPARQL ontology spells a class with a fragment, and then declares
+`PREFIX c: <http://valuenet/ontop/concert#>` so that `c:concert` resolves to exactly that. The
+materialised triples this board is scored over spell the class `<http://valuenet/ontop/concert>` — no
+fragment — and every property of it as `<http://valuenet/ontop/concert#ref-stadium_id>`. The statement
+is grammatical, runs, and matches nothing. The store does not call that an error: it returns the same
+empty table a genuinely answerless question returns, which is why this failure is invisible in a
+bucket named "returned nothing" and why it looked like a model that could not answer.
+
+The schema the prompt was built from already lists the real spelling. So the pipeline looks it up
+rather than asking again, under three rules, each of which states what it needs to be *certain*
+rather than plausible:
+
+| rule | what it rewrites | what it refuses |
+|---|---|---|
+| a class with a fragment it must not have | `<…/concert#concert>` → `<…/concert>`, when the fragment is the head's own name and the head is held | `<…/concert#ref-stadium_id>`, a real property, keeps its `#` |
+| a property under the wrong owner | `<…/semester#ref-semester_id>` → the vocabulary's entry with that fragment | two entries with that name: two is ambiguity, and picking one would be inventing the join |
+| a column spelled at table level | `<…/course_name>` → `<…/courses#course_name>` | any name the vocabulary already holds |
+
+Measured on the shipped answers, by `eval/text2sparql/normalise.ts` — the pass is handed a provider
+that throws if it is called, so "this reading spent no tokens" is a property of the code rather than
+a claim about a bill:
+
+| | count |
+|---|---:|
+| answers that returned nothing and were scored wrong | 63 |
+| of those, wrote a name the graph does not hold | 30 |
+| statements whose names were rewritten, whole file | 32 |
+| rewritten statements that came back with rows | 15 |
+| …returning the gold's rows | **11** |
+| …that had been right by returning nothing | **1** |
+| net | **+10** |
+
+**The one loss is the interesting one.** Question 1,033 asks for property-type descriptions of
+properties belonging to a code; its gold returns no rows on this archive, so an answer that returned
+nothing was scored correct. The repair gave it a statement that returns five rows, and five rows are
+not nothing, so the board took the point away. That is the blank-gold convention running in reverse —
+round 346 counted it 89 times in the other direction, and this file now carries 88. The product keeps
+the rule anyway, and the counts are why: the same rewrite is right eleven times for every one it
+costs, and a caller asking a question prefers five rows to none. What it does not do is claim the
+eleven are free of the one.
+
+| bucket | before | after |
+|---|---:|---:|
+| `equal` | 677 | **687** |
+| `answer-returned-nothing` | 63 | 49 |
+| `columns-projection:model-more` | 32 | 33 |
+| `row-count-differs` | 84 | 85 |
+| `values-differ` | 64 | 66 |
+
+The three rewritten answers that are not the gold's are wrong for their values or their columns and
+still wrong — they moved bucket without moving the score, which is the arithmetic of the table above
+summing to zero. The pairing is inside one file: 676 right in both, 1 only before, 11 only after, 340
+neither over the 1,028 judged, **exact McNemar p = 0.0063**. Two dispatches of this arm differ by
+4.24% of verdicts, so a +10 read from two runs would have been unreadable; read from one answer file
+corrected twice, it is the first mechanism on this board that is both free and significant.
+
+**What the rule cannot reach is the materialisation itself.** Round 346's census found the join side
+of `values-differ` at 79 wrong against 133 right (2.6×) and traced it to three spellings of one
+relation — `dogs#size_code` against `sizes#size_description`, `airlines#ref-uid` against
+`flights#join-airline`. Those are not misnamed terms: they are three choices of which table a
+relationship is written on, and the gold's choice is not something a prompt or a rewrite can know.
+The 30 rewrites here are the subset where the name is *wrong* rather than *chosen elsewhere*.
+
+To reproduce: `tsx eval/text2sparql/normalise.ts --kg-dir <archive> --answers eval/out/sparql4-arm.json
+--out eval/out/sparql4-arm-vocabulary.json`, then score the file; `eval/baseline/spider4sparql-arm.json`
+carries the block, its digest, and the arithmetic.
 
 
 ## The third rewrite, and the instrument that measured it for nothing

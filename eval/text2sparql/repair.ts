@@ -29,6 +29,7 @@
 
 import { withCallCounter, type LlmProvider } from '@agentix-e/nl2charts-ai';
 import { createGraphLlmGenerator, regroupByAggregate } from '@agentix-e/nl2charts-ai/graph';
+import { repairVocabulary, vocabularyOfSchema, type VocabularyRepair } from '@agentix-e/nl2charts-ai/graph';
 import { isNl2ChartsError, type OntologySchema } from '@agentix-e/nl2charts-spec';
 import { billOf } from '../price.js';
 import type { ContentStore } from '../text2vis/content-store.js';
@@ -65,6 +66,17 @@ export interface RepairSettings {
   readonly cache?: ContentStore<StoredArm>;
   readonly log?: (line: string) => void;
   /**
+   * Whether a statement that did not run is worth a call.
+   *
+   * On by default, because that is the shipped configuration and the pass exists to measure it. Off
+   * for a reading of the free corrections alone: those two rules rewrite text, so their effect is a
+   * function of the answers rather than a sample of the model, and measuring them on a fixed file is
+   * the only way to separate +1.06 points from the arm's own 4.24% of verdict noise. A pass with
+   * this off cannot call the model at all — `normalise.ts` hands it a provider that refuses — which
+   * makes "this reading spent no tokens" a property of the code rather than a claim about a bill.
+   */
+  readonly repairCall?: boolean;
+  /**
    * Whether to take the turn the product takes when a statement runs and returns nothing.
    *
    * Off by default, because a reading has to be able to say which configuration produced it and the
@@ -82,6 +94,21 @@ export interface RepairReport {
   readonly failed: number;
   /** Failed answers the grouping normalisation alone made runnable. No call was made for these. */
   readonly patched: number;
+  /**
+   * Empty answers the vocabulary repair had something to say about: a rewrite was proposed.
+   *
+   * The denominator of the rule's own effect, and the reason it is a separate counter: a proposal
+   * that returns nothing is a statement the graph still cannot answer, so "30 names changed, 15
+   * answers adopted, 11 became right" is three facts and a reading that printed only the last one
+   * could not tell a rule that fires rarely from one that fires and fails.
+   */
+  readonly vocabularyProposed: number;
+  /**
+   * Empty answers the schema's own spelling of their names made answerable. No call was made for
+   * these either, and they are counted apart from `patched` because the two rules answer different
+   * questions: one is grammar, the other is a name the graph does not hold.
+   */
+  readonly vocabularyPatched: number;
   /** Failed answers that a repair reply replaced with one that runs. */
   readonly repaired: number;
   /** Repair replies that ran but were kept only because the original did not run either. */
@@ -201,6 +228,8 @@ export async function repairPass(settings: RepairSettings): Promise<RepairReport
   let executed = 0;
   let failed = 0;
   let patched = 0;
+  let vocabularyProposed = 0;
+  let vocabularyPatched = 0;
   let repaired = 0;
   let replacedUnchanged = 0;
   let stopped = 0;
@@ -237,8 +266,19 @@ export async function repairPass(settings: RepairSettings): Promise<RepairReport
         }
         const outcome = await graph.run(query);
         executed += 1;
-        if (outcome.ok) {
-          verdicts.push({ row: item.row, outcome: (outcome.rows?.length ?? 0) === 0 ? 'empty' : 'ran' });
+        if (outcome.ok && (outcome.rows?.length ?? 0) > 0) {
+          verdicts.push({ row: item.row, outcome: 'ran' });
+        } else if (outcome.ok) {
+          const proposed = repairVocabulary(query, vocabularyOfSchema(schema));
+          if (proposed !== undefined) vocabularyProposed += 1;
+          const mended = proposed === undefined ? undefined : await answerByVocabulary(graph, proposed);
+          if (mended === undefined) {
+            verdicts.push({ row: item.row, outcome: 'empty' });
+          } else {
+            vocabularyPatched += 1;
+            answers.set(item.row.index, { ...item.row, predicted_sparql: mended, refused: false });
+            verdicts.push({ row: item.row, outcome: 'ran' });
+          }
         } else if (outcome.stopped === true) {
           stopped += 1;
           verdicts.push({ row: item.row, outcome: 'stopped' });
@@ -252,6 +292,20 @@ export async function repairPass(settings: RepairSettings): Promise<RepairReport
               // did not run, and the replacement was accepted by the engine rather than by us.
               patched += 1;
               failed -= 1;
+              // The grouping can make a statement runnable and still leave it empty, which is the
+              // same population the vocabulary repair is for: the second rule is applied to the text
+              // the first one produced, because that is the statement the engine last read.
+              const proposed = (retried.rows?.length ?? 0) === 0
+                ? repairVocabulary(grouped, vocabularyOfSchema(schema))
+                : undefined;
+              if (proposed !== undefined) vocabularyProposed += 1;
+              const mended = proposed === undefined ? undefined : await answerByVocabulary(graph, proposed);
+              if (mended !== undefined) {
+                vocabularyPatched += 1;
+                answers.set(item.row.index, { ...item.row, predicted_sparql: mended, refused: false });
+                verdicts.push({ row: item.row, outcome: 'ran' });
+                continue;
+              }
               verdicts.push({ row: item.row, outcome: (retried.rows?.length ?? 0) === 0 ? 'empty' : 'ran' });
               answers.set(item.row.index, { ...item.row, predicted_sparql: grouped, refused: false });
               continue;
@@ -296,7 +350,9 @@ export async function repairPass(settings: RepairSettings): Promise<RepairReport
           answers.set(item.row.index, { ...item.row, predicted_sparql: reply, refused: false });
         }
       };
-      await Promise.all(Array.from({ length: Math.max(1, Math.min(settings.concurrency, broken.length)) }, worker));
+      if (settings.repairCall !== false) {
+        await Promise.all(Array.from({ length: Math.max(1, Math.min(settings.concurrency, broken.length)) }, worker));
+      }
 
       // The second pass, over a disjoint population: statements that ran and matched nothing. A blank
       // statement is not one of them — there is no query to tell the model about, and its bucket is
@@ -350,6 +406,8 @@ export async function repairPass(settings: RepairSettings): Promise<RepairReport
     executed,
     failed,
     patched,
+    vocabularyProposed,
+    vocabularyPatched,
     repaired,
     replacedUnchanged,
     stopped,
@@ -367,12 +425,33 @@ export async function repairPass(settings: RepairSettings): Promise<RepairReport
   return report;
 }
 
+/**
+ * An empty answer, read again with the names the schema declares.
+ *
+ * The statement ran and matched nothing, which is what a class the graph does not hold looks like
+ * from the outside: the published ontology spells a class `…/concert#concert`, the materialised
+ * graph spells it `…/concert`, and a pattern over a name no subject carries is empty rather than
+ * refused. The schema the first pass was given already lists the real spelling, so the repair is a
+ * lookup — the same function the product applies before it spends a turn — and the statement it
+ * produces is adopted only when it returns a row. That is the invariant the two turns share: this
+ * pass may fail to help an empty answer and may not make one worse.
+ */
+async function answerByVocabulary(
+  graph: GraphRunner,
+  repair: VocabularyRepair,
+): Promise<string | undefined> {
+  const outcome = await graph.run(repair.query);
+  return outcome.ok && (outcome.rows?.length ?? 0) > 0 ? repair.query : undefined;
+}
+
 /** The lines a repair pass prints, one fact per line. */
 export function describeRepair(report: RepairReport): readonly string[] {
   const lines = [
     `repair: ${String(report.executed)} answers executed, ${String(report.failed)} did not run, `
       + `${String(report.stopped)} stopped by the budget`,
     `repair: ${String(report.patched)} made runnable by the grouping normalisation, `
+      + `${String(report.vocabularyProposed)} names rewritten by the schema's spelling `
+      + `(${String(report.vocabularyPatched)} answered), `
       + `${String(report.repaired)} by a repair call, `
       + `${String(report.replacedUnchanged)} kept because the repair did not run either`,
     `repair: ${String(report.calls)} calls, ${String(report.promptTokens)} prompt `

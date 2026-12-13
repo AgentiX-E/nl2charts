@@ -242,40 +242,46 @@ describe('the committed bucket table', () => {
     }
     // The mechanisms the tool names, counted on the reading this repository ships: a change to the tool
     // cannot quietly re-bucket the archive without this test moving first, and neither can a new
-    // reading be substituted for the old one unnoticed. Eleven rows since round 346: `graph-unreadable`
-    // is gone because `wta_1`'s graph loads now — it was cut inside its last IRI and the loader keeps
-    // every statement that ended — and the 62 questions that had never been scored moved into the
-    // buckets they belong to. Twelve rows before that: the 70 answers in `columns-differ` were two
-    // mechanisms — 41 are the gold's table with a column missing on one side, and only 29 are about
-    // other rows — so the projection cases took two rows named by which side is wider.
+    // reading be substituted for the old one unnoticed. Eleven rows, and the ones that moved in round
+    // 347 are the vocabulary repair's own footprint: fourteen answers left `answer-returned-nothing`
+    // (eleven to `equal`, two to `values-differ`, one to `columns-projection:model-more`) and one left
+    // `equal` for `row-count-differs` — question 1,033, whose gold is blank, so an answer that was
+    // right by returning nothing now returns five rows. Eleven rows since round 346, when
+    // `graph-unreadable` disappeared because `wta_1`'s graph loads now. Twelve rows before that: the 70
+    // answers in `columns-differ` were two mechanisms — 41 are the gold's table with a column missing
+    // on one side, and only 29 are about other rows — so the projection cases took two rows named by
+    // which side is wider.
     const counts = Object.fromEntries(dissection.buckets.map((tally) => [tally.bucket, tally.count]));
     expect(counts).toMatchObject({
-      equal: 677,
+      equal: 687,
       'answer-would-not-run:other': 11,
-      'answer-returned-nothing': 63,
+      'answer-returned-nothing': 49,
       'columns-differ': 29,
-      'columns-projection:model-more': 32,
+      'columns-projection:model-more': 33,
       'columns-projection:gold-more': 19,
       'columns-reordered': 41,
-      'row-count-differs': 84,
+      'row-count-differs': 85,
       'duplicates-differ': 8,
-      'values-differ': 64,
+      'values-differ': 66,
       'gold-would-not-run': 6,
     });
     // A graph that cannot be read is not a bucket any more: every question on this board is now
     // scored, which is the whole of what round 346 changed. The assertion is the absence of the row,
     // not the number it held, because 62 was the size of a hole rather than a mechanism.
     expect(counts['graph-unreadable']).toBeUndefined();
-    // Every re-cut must add up to the row it came from: 41 + 64 is the 105 that `values-differ` held
-    // before the column-order diagnosis, and 29 + 32 + 19 is the 80 that `columns-differ` held before
-    // the projection one. The second total grew from 70 to 80 because eight of the recovered
-    // questions are projection cases on `wta_1`.
-    expect((counts['columns-reordered'] ?? 0) + (counts['values-differ'] ?? 0)).toBe(105);
+    // Every re-cut must add up to the row it came from: 41 + 66 is the 107 that `values-differ` held
+    // before the column-order diagnosis, and 29 + 33 + 19 is the 81 that `columns-differ` held before
+    // the projection one. Both totals grew by two and one in round 347 because three answers the
+    // repair made return rows are wrong for their values or for their columns, and one answer that
+    // was in `equal` left it by returning five rows where the gold returns none. The totals before
+    // that were 105 and 80 (round 346, when eight recovered questions turned out to be projection
+    // cases on `wta_1`) and 105 and 70 before that.
+    expect((counts['columns-reordered'] ?? 0) + (counts['values-differ'] ?? 0)).toBe(107);
     expect(
       (counts['columns-differ'] ?? 0)
       + (counts['columns-projection:model-more'] ?? 0)
       + (counts['columns-projection:gold-more'] ?? 0),
-    ).toBe(80);
+    ).toBe(81);
   });
 });
 

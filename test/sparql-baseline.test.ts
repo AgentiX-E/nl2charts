@@ -137,6 +137,29 @@ interface Baseline {
   readonly refused: number;
   readonly correctOverEmpty: number;
   readonly blankGolds: number;
+  readonly vocabularyRepair: {
+    readonly round: number;
+    readonly previous: { readonly correct: number; readonly accuracyPercent: number; readonly read: number; readonly unread: number; readonly correctOverEmpty: number };
+    readonly proposed: number;
+    readonly adopted: number;
+    readonly gained: number;
+    readonly lost: number;
+    readonly net: number;
+    readonly paired: Record<string, number>;
+    readonly noModelWasCalled: boolean;
+    readonly cause: string;
+    readonly split: {
+      readonly emptyBefore: number;
+      readonly proposedInThatBucket: number;
+      readonly stoppedBeingEmpty: number;
+      readonly returnedTheGoldsRows: number;
+      readonly stillEmpty: number;
+      readonly note: string;
+      readonly bucketMove: Record<string, [number, number]>;
+    };
+    readonly whyItIsSignificant: string;
+    readonly instrument: string;
+  };
   readonly denominators: {
     readonly scored: number;
     readonly blankGolds: number;
@@ -339,6 +362,64 @@ describe('the SPARQL arm baseline', () => {
     expect(bare?.held).toBe(52);
     expect(bare?.fixed).toBe(32);
     expect(bare?.stillWrong).toBe(20);
+  });
+
+  it('states the free repair as a pairing inside one file, and adds it up', () => {
+    // The vocabulary repair is the first mechanism on this board that is both free and significant,
+    // and the two halves of that claim are different kinds of statement. Free: the pass is handed a
+    // provider that throws, so the call count is zero by construction rather than by a bill. Paired:
+    // the same answers were corrected twice and scored twice, so the difference is not a second draw
+    // of the arm — 11 won and 1 lost out of 1,028 judged is exact McNemar p = 0.0063, while two
+    // dispatches of this arm differ by 4.24% of verdicts.
+    const file = read();
+    const repair = file.vocabularyRepair;
+    expect(repair.round).toBe(347);
+    expect(repair.noModelWasCalled).toBe(true);
+    expect(repair.previous.correct).toBe(677);
+    expect(file.correct - repair.previous.correct).toBe(repair.net);
+    // Every proposed rewrite was either adopted or left alone, and every adoption either fixed the
+    // answer, broke it, or left it wrong for a different reason. Three numbers, no room for a count
+    // that drifted.
+    expect(repair.proposed).toBeGreaterThanOrEqual(repair.adopted);
+    expect(repair.adopted).toBeGreaterThanOrEqual(repair.gained);
+    expect(repair.gained + repair.lost).toBeLessThanOrEqual(repair.adopted);
+    const moved = repair.paired as {
+      readonly scored: number;
+      readonly bothRight: number;
+      readonly beforeOnly: number;
+      readonly afterOnly: number;
+      readonly bothWrong: number;
+      readonly discordant: number;
+      readonly discordantPercent: number;
+      readonly mcnemarExactP: number;
+    };
+    expect(moved.bothRight + moved.beforeOnly + moved.afterOnly + moved.bothWrong).toBe(moved.scored);
+    expect(moved.bothRight + moved.beforeOnly).toBe(repair.previous.correct);
+    expect(moved.bothRight + moved.afterOnly).toBe(file.correct);
+    expect(moved.beforeOnly).toBe(repair.lost);
+    expect(moved.afterOnly).toBe(repair.gained);
+    expect(moved.discordant).toBe(moved.beforeOnly + moved.afterOnly);
+    expect(moved.discordantPercent).toBeCloseTo((100 * moved.discordant) / moved.scored, 2);
+    expect(moved.mcnemarExactP).toBeCloseTo(exact(moved.discordant, moved.beforeOnly), 20);
+    expect(moved.mcnemarExactP).toBeLessThan(0.01);
+  });
+
+  it('moves questions between buckets without changing how many there are', () => {
+    // The repair cannot create or destroy a question: every move out of one bucket is a move into
+    // another, and the only bucket that gains more than it loses is `equal`. A table whose moves do
+    // not sum to zero is counting two populations under one heading.
+    const repair = read().vocabularyRepair;
+    const moves = Object.entries(repair.split.bucketMove) as [string, [number, number]][];
+    expect(moves.length).toBeGreaterThan(2);
+    let total = 0;
+    for (const [bucket, [before, after]] of moves) {
+      expect(before, `${bucket} before`).toBeGreaterThanOrEqual(0);
+      expect(after, `${bucket} after`).toBeGreaterThanOrEqual(0);
+      total += after - before;
+      if (bucket === 'equal') expect(after - before).toBe(repair.net);
+      if (bucket === 'answer-returned-nothing') expect(before - after).toBe(repair.split.stoppedBeingEmpty);
+    }
+    expect(total).toBe(0);
   });
 
   it('records that its cost is the one derived number in the file, and why', () => {
@@ -545,6 +626,11 @@ describe('the answer file the bucket table was read from', () => {
     readonly artifactBytes: number;
     readonly path: string;
     readonly answersDigest: { readonly algorithm: string; readonly hex: string; readonly bytes: number };
+    readonly derived?: {
+      readonly by: string;
+      readonly from: { readonly path: string; readonly hex: string; readonly bytes: number };
+      readonly calls: number;
+    };
   }
   const readContract = (): Contract =>
     JSON.parse(readFileSync(new URL('../eval/baseline/spider4sparql-answers.json', import.meta.url), 'utf8')) as Contract;
@@ -565,6 +651,25 @@ describe('the answer file the bucket table was read from', () => {
     expect(table.answersDigest.algorithm).toBe('sha256');
     expect(table.answersDigest.hex).toMatch(/^[0-9a-f]{64}$/u);
     expect(table.answersDigest.bytes).toBeGreaterThan(100_000);
+  });
+
+  it('names the one derivation between the artifact and the bytes, and prices it at zero', () => {
+    // The commit before this one could say "these bytes came from that run". Round 347's table came
+    // from the same answers after a rewrite, and the difference between "derived by a named tool with
+    // no calls" and "we edited a file" is the whole of whether the number can be reproduced. So the
+    // derivation is part of the contract: a tool, the digest it read, and the count of calls it made.
+    const contract = readContract();
+    const derived = contract.derived;
+    expect(derived).toBeDefined();
+    expect(derived?.by).toContain('eval/text2sparql/normalise.ts');
+    expect(derived?.calls).toBe(0);
+    expect(derived?.from.hex).toMatch(/^[0-9a-f]{64}$/u);
+    // The derived bytes are not the artifact's bytes, and the file says so rather than leaving a
+    // reader to notice that the digest moved. No direction is asserted: the rewrite shortens a
+    // class IRI and lengthens a table-level one into a property, so the size is a fact of this
+    // measurement rather than a property of the rule.
+    expect(derived?.from.hex).not.toBe(contract.answersDigest.hex);
+    expect(derived?.from.bytes).not.toBe(contract.answersDigest.bytes);
   });
 
   it('says which run to download, so the bytes can be fetched rather than trusted', () => {

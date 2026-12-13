@@ -565,9 +565,13 @@
     "regroupByAggregate",
     "renderText",
     "repairCypherArrows",
+    "repairVocabulary",
     "schemaDdl",
     "trimUnaskedColumns",
-    "type RegroupedAggregate"
+    "type RegroupedAggregate",
+    "type VocabularyRenaming",
+    "type VocabularyRepair",
+    "vocabularyOfSchema"
   ],
   "node": [
     "CONNECTORS",

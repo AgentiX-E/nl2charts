@@ -1,19 +1,19 @@
 {
-  "corpus": "eval/.cache/spider4sparql/dev.json",
-  "answers": "eval/out/sparql4-arm.json",
+  "corpus": "/workspace/nl2charts/eval/.cache/spider4sparql/dev.json",
+  "answers": "eval/out/sparql4-arm-vocabulary.json",
   "answersDigest": {
     "algorithm": "sha256",
-    "hex": "f24ebdc783316426626f60902bbda8a5acfd2af80791da401c4f5ddcba327112",
-    "bytes": 523758
+    "hex": "95c2fa6b87661429e9ec0b0bae1aec114938d3c2d465caffe47c1c73bfab5942",
+    "bytes": 512287
   },
   "asked": 1034,
   "scored": 1034,
   "blankGolds": 162,
-  "blankGoldCorrect": 89,
+  "blankGoldCorrect": 88,
   "buckets": [
     {
       "bucket": "equal",
-      "count": 677,
+      "count": 687,
       "examples": [
         {
           "index": 1,
@@ -64,14 +64,8 @@
     },
     {
       "bucket": "answer-returned-nothing",
-      "count": 63,
+      "count": 49,
       "examples": [
-        {
-          "index": 24,
-          "kg": "concert_singer",
-          "question": "For each stadium, how many concerts play there?",
-          "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT ?stadium (COUNT(?concert) AS ?count) WHERE { ?concert a c:concert . ?concert c:ref-stadium_id ?stadium . ?stadium a s:stadium . } GROUP BY ?stadium"
-        },
         {
           "index": 25,
           "kg": "concert_singer",
@@ -83,6 +77,12 @@
           "kg": "concert_singer",
           "question": "What is the name and capacity of the stadium with the most concerts after 2013 ?",
           "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT ?name ?capacity WHERE { ?stadium a <http://valuenet/ontop/stadium> . ?stadium s:name ?name . ?stadium s:capacity ?capacity . ?concert a <http://val…"
+        },
+        {
+          "index": 42,
+          "kg": "concert_singer",
+          "question": "Find the name and location of the stadiums which some concerts happened in the years of both 2014 and 2015.",
+          "statement": "PREFIX c: <http://valuenet/ontop/concert#> PREFIX s: <http://valuenet/ontop/stadium#> SELECT DISTINCT ?name ?location WHERE { ?stadium a <http://valuenet/ontop/stadium> . ?stadium s:name ?name . ?stadium s:location ?location . ?concert1 a <…"
         }
       ]
     },
@@ -112,7 +112,7 @@
     },
     {
       "bucket": "columns-projection:model-more",
-      "count": 32,
+      "count": 33,
       "examples": [
         {
           "index": 111,
@@ -184,7 +184,7 @@
     },
     {
       "bucket": "row-count-differs",
-      "count": 84,
+      "count": 85,
       "examples": [
         {
           "index": 17,
@@ -232,7 +232,7 @@
     },
     {
       "bucket": "values-differ",
-      "count": 64,
+      "count": 66,
       "examples": [
         {
           "index": 7,
@@ -374,7 +374,7 @@
     ],
     [
       24,
-      "answer-returned-nothing"
+      "values-differ"
     ],
     [
       25,
@@ -402,7 +402,7 @@
     ],
     [
       31,
-      "answer-returned-nothing"
+      "equal"
     ],
     [
       32,
@@ -2266,7 +2266,7 @@
     ],
     [
       497,
-      "answer-returned-nothing"
+      "equal"
     ],
     [
       498,
@@ -2274,7 +2274,7 @@
     ],
     [
       499,
-      "answer-returned-nothing"
+      "equal"
     ],
     [
       500,
@@ -2298,7 +2298,7 @@
     ],
     [
       505,
-      "answer-returned-nothing"
+      "equal"
     ],
     [
       506,
@@ -2330,7 +2330,7 @@
     ],
     [
       513,
-      "answer-returned-nothing"
+      "equal"
     ],
     [
       514,
@@ -2430,7 +2430,7 @@
     ],
     [
       538,
-      "answer-returned-nothing"
+      "equal"
     ],
     [
       539,
@@ -2454,11 +2454,11 @@
     ],
     [
       544,
-      "answer-returned-nothing"
+      "equal"
     ],
     [
       545,
-      "answer-returned-nothing"
+      "equal"
     ],
     [
       546,
@@ -2582,7 +2582,7 @@
     ],
     [
       576,
-      "answer-returned-nothing"
+      "values-differ"
     ],
     [
       577,
@@ -2738,7 +2738,7 @@
     ],
     [
       615,
-      "answer-returned-nothing"
+      "columns-projection:model-more"
     ],
     [
       616,
@@ -2946,11 +2946,11 @@
     ],
     [
       667,
-      "answer-returned-nothing"
+      "equal"
     ],
     [
       668,
-      "answer-returned-nothing"
+      "equal"
     ],
     [
       669,
@@ -2970,7 +2970,7 @@
     ],
     [
       673,
-      "answer-returned-nothing"
+      "equal"
     ],
     [
       674,
@@ -4410,7 +4410,7 @@
     ],
     [
       1033,
-      "equal"
+      "row-count-differs"
     ],
     [
       1034,
@@ -4419,10 +4419,10 @@
   ],
   "projection": {
     "modelMore": {
-      "answers": 32,
-      "extraColumns": 44,
+      "answers": 33,
+      "extraColumns": 45,
       "derived": 16,
-      "key": 11,
+      "key": 12,
       "bare": 17
     },
     "goldMore": {
@@ -4432,33 +4432,33 @@
       "key": 4,
       "bare": 3
     },
-    "equalCarryingAlias": 284
+    "equalCarryingAlias": 285
   },
   "values": {
     "correct": {
-      "equal": 467,
-      "subset": 59,
+      "equal": 475,
+      "subset": 60,
       "superset": 17,
-      "mixed": 134
+      "mixed": 135
     },
     "failing": {
       "relations": {
         "equal": 13,
-        "subset": 4,
+        "subset": 5,
         "superset": 4,
-        "mixed": 43
+        "mixed": 44
       },
       "missing": {
         "class": 0,
         "literal": 0,
-        "join": 59,
+        "join": 61,
         "path": 0
       },
       "literals": {
         "stated": 0,
         "unstated": 0
       },
-      "substituted": 73
+      "substituted": 75
     }
   }
 }

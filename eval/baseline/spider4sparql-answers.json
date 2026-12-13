@@ -3,11 +3,22 @@
   "runUrl": "https://github.com/AgentiX-E/nl2charts/actions/runs/48946348339",
   "artifact": "sparql4-arm",
   "artifactBytes": 701991,
-  "path": "eval/out/sparql4-arm.json",
+  "path": "eval/out/sparql4-arm-vocabulary.json",
   "answersDigest": {
     "algorithm": "sha256",
-    "hex": "f24ebdc783316426626f60902bbda8a5acfd2af80791da401c4f5ddcba327112",
-    "bytes": 523758
+    "hex": "95c2fa6b87661429e9ec0b0bae1aec114938d3c2d465caffe47c1c73bfab5942",
+    "bytes": 512287
   },
-  "note": "The answer file the committed bucket table was read from. `eval/out/` is not in git, and the path is a name every dispatch overwrites: replaying whatever sits at that path reproduces a different table under the same file name. This file is the contract — digest, bytes and the run to download — and `test/sparql-baseline.test.ts` holds the two committed files to it."
+  "derived": {
+    "by": "eval/text2sparql/normalise.ts --kg-dir … --answers eval/out/sparql4-arm.json --out eval/out/sparql4-arm-vocabulary.json",
+    "from": {
+      "path": "eval/out/sparql4-arm.json",
+      "hex": "f24ebdc783316426626f60902bbda8a5acfd2af80791da401c4f5ddcba327112",
+      "bytes": 523758
+    },
+    "calls": 0,
+    "what": "the free vocabulary repair: 32 statements had a name rewritten to the spelling the schema declares, 15 of them then returned a row",
+    "why": "The artifact holds the arm's answers, not the corrected ones, because the correction is a rewrite the pipeline applies rather than a call a dispatch makes. The table's bytes are therefore one deterministic step away from the artifact, and the step is named here so that a reader can reproduce them instead of trusting them. A step that spent a token could not be described this way: the answers file is the only input, and the pass is given a provider that throws if called."
+  },
+  "note": "The answer file the committed bucket table was read from. `eval/out/` is not in git, and the path is a name every dispatch overwrites: replaying whatever sits at that path reproduces a different table under the same file name. This file is the contract — digest, bytes, the run to download, and the one derivation applied to it — and `test/sparql-baseline.test.ts` holds the two committed files to it."
 }

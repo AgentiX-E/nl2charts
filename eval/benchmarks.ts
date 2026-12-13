@@ -667,31 +667,25 @@ export const BENCHMARKS: readonly Benchmark[] = [
       path: ['accuracyPercent'],
       kind: 'run',
       unit: 'percent',
-      note: 'one call a question through the product\'s own generator, no options set, plus the two '
-        + 'turns the product takes: a repair that may only replace an answer that did not run, and a '
-        + 'diagnosed turn for an answer that ran and matched nothing. 630 of 1,034 (60.93%), read 966 '
-        + 'of the 1,034 and right on 65.22% of those, with no refusal. The pair against the same '
-        + 'dispatch before either turn is 608 both / 10 only before / 22 only after / 326 neither over '
-        + 'the 966 questions both judged (exact McNemar p = 0.050 — measured, and short of the line). '
-        + 'The row this one replaces is 636 (61.51%), the same prompt with the failure repair alone: '
-        + 'the empty turn is +12 on its own pairing and returns 10 answers whose gold is blank, and the '
-        + '6 points between the rows are mostly two first passes (622, then 618) rather than the turn. '
-        + 'Two conventions are counted beside the row: 118 of the 1,034 golds return no rows, so the '
-        + 'judgeable reading is 573 of 916 (62.55%) and the blank golds drag the headline down rather '
-        + 'than inflating it; and 41 answers are the gold\'s rows in another column order '
-        + '(`columns-reordered`, values-differ 105 -> 64), which puts what this build could reach at '
-        + '671 of 1,034 (64.89%) — inside the ceiling, not above it, is where the 64.18 leader sits. '
-        + 'A second 41 answers are the gold\'s table with one side\'s columns missing, decided by pairing '
-        + 'columns on their values: 29 are wider than the gold by 41 columns (14 computed, 11 the query '
-        + 'sorts by, 16 plain) and 12 are narrower than a gold that projects its own aggregation alias. '
-        + 'The question-side reading is 659 = 63.73% and it is an upper bound rather than a plan: the '
-        + 'prompt sentence that would take them has shipped since d4a2c41 and moved none of them, and 258 '
-        + 'of the 630 answers the board counts correct also project a computed column, so the habit is '
-        + 'right 258 times and wrong 29. With both conventions set aside the same answers read '
-        + '712 = 68.86%, and 254 answers are wrong on content rather than 295. '
+      note: "one call a question through the product's own generator, no options set, then the three "
+        + 'corrections the pipeline applies to what came back: the grammar repair, the turn for an answer '
+        + 'that ran and matched nothing, and the vocabulary repair, which rewrites a name the graph does '
+        + 'not hold and costs nothing. 687 of 1,034 (66.44%), read 1,028 of the 1,034 and right on '
+        + '66.83% of those, with no refusal. The chain, one step per line: 636 was round 339\'s dispatch, '
+        + '630 the same answers on a board that could read 966 questions because `wta_1` ships truncated '
+        + '(round 346), 677 once the whole board could be scored, and 687 after the vocabulary repair '
+        + '(+11, -1, exact McNemar p = 0.0063, zero calls). The two correction turns on their own read '
+        + '618 -> 630 = +12 at p = 0.050, short of the line. Two conventions are counted beside the row: '
+        + '162 of the 1,034 golds return no rows, so the judgeable reading is 599 of 872 (68.69%) and '
+        + 'the blank golds drag the headline down rather than inflating it — 88 answers are right by '
+        + 'returning nothing, including the one the vocabulary repair cost; and 41 answers are the gold\'s '
+        + 'rows in another column order, which puts what this build could reach at 728 of 1,034 (70.41%). '
+        + 'A second 52 answers are the gold\'s table with one side\'s columns missing (33 wider, 19 '
+        + 'narrower), and the habit behind the wider ones is right 285 times, which is why the 33 are not '
+        + 'a free 3.1 points. With both conventions set aside the same answers read 780 = 75.44%. '
         + 'Every earlier reading is kept beside it: 550 (53.19%) measured as a repeat of 539 (52.13%), '
-        + 'which is the arm\'s own noise floor at 7.77% of verdicts, and 53.77% before that, which was '
-        + 'produced by a prompt that lived in the harness rather than in the product',
+        + 'which is the arm\'s own noise floor at 7.77% of verdicts, and 53.77% before that, produced by '
+        + 'a prompt that lived in the harness rather than in the product',
     },
     rival: {
       system: 'SCHEMAFORGE',
@@ -711,17 +705,25 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + 'prompt-only system on this task.',
     },
     gap:
-      'This reading is dev and the published rows are test, so 60.93 is a level and not a placing, and '
-      + 'the 3.25 points to SCHEMAFORGE\'s 64.18 cross a split as well as a method. '
-      + 'The measurement is one call a question plus a repair that may only touch an answer that did '
-      + 'not run, and both halves of the uncertainty are counted rather than assumed. Two dispatches '
+      'This reading is dev and the published rows are test, so 66.44 is a level and not a placing: it '
+      + 'sits 2.26 points above SCHEMAFORGE\'s 64.18, and that comparison crosses a split as well as a '
+      + 'method, which is why this row claims a level and not a rank. The ranking that matters is the '
+      + 'test split, and no submission of this repository has been scored on it. '
+      + 'The measurement is one call a question plus the three corrections the pipeline applies to what '
+      + 'came back — a grammar repair, a turn for an answer that matched nothing, and a free rewrite of '
+      + 'a name the graph does not hold — and every one of them is paired per question rather than '
+      + 'compared across dispatches. Two dispatches '
       + 'of one arm under the harness prompt this round retired differ by 4.24% of verdicts (41 '
       + 'discordant pairs of 966, exact McNemar p = 0.533), so a difference under about one point on '
       + 'this board cannot be read from two separate dispatches; every arm-to-arm claim here carries a '
       + 'paired count. The empty turn is priced the same way and lands short of the line: 150 calls, 22 '
       + 'answers fixed against 10 returned, discordant 3.31% of 966, exact McNemar p = 0.050 — shipped, '
       + 'because the product already takes it, and recorded as a measured gain that is not proven. '
-      + 'The repair is not read that way because it is not a second draw: it is a change '
+      + 'The vocabulary repair is read inside one answer file, which is the strongest form available: '
+      + '32 statements had a name rewritten, 15 returned a row, 11 were then right and 1 was made '
+      + 'wrong, 676 both / 1 only before / 11 only after / 340 neither over 1,028 judged, exact McNemar '
+      + 'p = 0.0063, and no call was made — the pass is handed a provider that throws if called. '
+      + 'The grammar repair is not read that way because it is not a second draw: it is a change '
       + 'of configuration on the same answers, paired per question over the 965 whose gold runs, 513 '
       + 'right before / 0 right only before / 26 right only after / 426 neither, discordant 2.69%, one '
       + 'sigma 0.53 points, exact McNemar p < 0.001. '
@@ -1085,6 +1087,20 @@ export function checkCoverage(rows: readonly Benchmark[], read: Reader): string[
  * because the row that answers "what does this project score on this leaderboard" may not be a
  * threshold on an arm the product does not send.
  */
+/**
+ * The number as a line should show it.
+ *
+ * A ratio read out of a ledger is a float — `0.8815770186002498` — and a log line that prints it is
+ * quoting the representation rather than the measurement. Four places keeps what the column is for
+ * (0.8816 against 0.8814 is a different run) and drops the rest; an integer stays an integer, so a
+ * count never grows a decimal point. This was masked until round 347: the gate's test read its
+ * numbers from a hand-written fixture that had already rounded them, so the table's own output was
+ * never the thing asserted.
+ */
+export function formatValue(value: number): string {
+  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(4)));
+}
+
 function qualifier(reading: Reading): string {
   if (reading.kind === 'floor') return ' (floor)';
   if (reading.kind === 'census' || reading.unit === 'count') return ' (count)';
@@ -1102,12 +1118,15 @@ export function describeCoverage(rows: readonly Benchmark[], read: Reader): stri
       // "56.56% R-VES" and "56.56% R-VES over 600 of 1,532 questions" are different claims, and only
       // the second one is true.
       const denominator = row.narrowed === undefined ? '' : ` (${row.narrowed.scored} of ${row.narrowed.of})`;
-      const shown = reading === undefined || value === undefined ? '—' : `${value}${qualifier(reading)}${denominator}`;
+      const shown = reading === undefined || value === undefined ? '—' : `${formatValue(value)}${qualifier(reading)}${denominator}`;
       const pending = row.awaiting === undefined || row.awaiting.length === 0
         ? ''
         : ` (${row.awaiting.join('/')} instrumented, no number yet)`;
       const columns = (row.also ?? [])
-        .map((column) => `${column.metric} = ${resolveReading(column.reading, read) ?? '—'}`)
+        .map((column) => {
+          const resolved = resolveReading(column.reading, read);
+          return `${column.metric} = ${resolved === undefined ? '—' : formatValue(resolved)}`;
+        })
         .join(', ');
       const beside = columns === '' ? '' : `, ${columns}`;
       lines.push(`COVERAGE ${domain} ${row.id}: ${row.status}, ${row.metrics.join('/')} = ${shown}${beside}${pending}`);

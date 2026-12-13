@@ -453,6 +453,16 @@ export interface AnswerEvidence {
    * model's, or that a question passed *because* a mechanism fired on it.
    */
   readonly rewrites?: readonly string[];
+  /**
+   * The names an empty answer wrote that the schema does not hold, and the spelling it gives them.
+   *
+   * Present only when the repair ran *and* the statement it produced returned rows, so an entry here
+   * is a question that would otherwise have been refused as empty. The names are whole IRIs rather
+   * than local parts, because what a reading needs to know is which convention the model used — the
+   * published ontology's `…/concert#concert` or the graph's `…/concert` — and a local part cannot
+   * tell the two apart.
+   */
+  readonly vocabularyRepair?: readonly { readonly from: string; readonly to: string }[];
   readonly sidecar?: Readonly<Record<string, unknown>>;
 }
 

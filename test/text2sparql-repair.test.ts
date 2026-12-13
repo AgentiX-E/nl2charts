@@ -13,7 +13,7 @@ import { emptyRetryMessages } from '@agentix-e/nl2charts-ai';
 import { ONTOLOGY_BASE } from '../eval/text2sparql/ontology.js';
 import type { OntologySchema } from '@agentix-e/nl2charts-spec';
 import { describeRepair, repairPass } from '../eval/text2sparql/repair.js';
-import { failedTurnMessages } from '@agentix-e/nl2charts-ai/graph';
+import { failedTurnMessages, regroupByAggregate, repairVocabulary, vocabularyOfSchema } from '@agentix-e/nl2charts-ai/graph';
 import type { GraphRunner } from '../eval/text2sparql/repair.js';
 import type { ArmPrediction } from '../eval/text2sparql/arm.js';
 import { openStore } from '../eval/text2vis/content-store.js';
@@ -510,8 +510,8 @@ describe('repairPass', () => {
     const lines = describeRepair(report);
     expect(lines[0]).toBe('repair: 1 answers executed, 1 did not run, 0 stopped by the budget');
     expect(lines[1]).toBe(
-      'repair: 0 made runnable by the grouping normalisation, 1 by a repair call, '
-      + '0 kept because the repair did not run either',
+      'repair: 0 made runnable by the grouping normalisation, 0 names rewritten by the schema\'s '
+      + 'spelling (0 answered), 1 by a repair call, 0 kept because the repair did not run either',
     );
     expect(lines[2]).toContain('1 calls, 1000 prompt (0 cached) + 50 completion');
     expect(lines[3]).toBe('repair: bill ¥0.00');
@@ -771,8 +771,65 @@ describe('the empty turn', () => {
     expect(lines.some((line) => line.startsWith('empty turn: 1 calls, 1 replaced'))).toBe(true);
     // And not a line about the failure population, which this run never touched.
     expect(lines[1]).toBe(
-      'repair: 0 made runnable by the grouping normalisation, 0 by a repair call, '
-      + '0 kept because the repair did not run either',
+      'repair: 0 made runnable by the grouping normalisation, 0 names rewritten by the schema\'s '
+      + 'spelling (0 answered), 0 by a repair call, 0 kept because the repair did not run either',
     );
+  });
+
+  it('applies the vocabulary repair to the text the grouping normalisation produced', async () => {
+    // The two free rules in sequence, which is the one path where the second reads the first's output:
+    // the statement is refused for a missing GROUP BY, the grouping patch makes it runnable, it then
+    // returns nothing, and the vocabulary repair is applied to *that* text because that is the
+    // statement the engine last read. A pass that repaired the original instead would be editing
+    // text the engine never saw.
+    const VOCAB_BROKEN =
+      `select ?c (count(?s) as ?n) where { ?s a :concert . ?s <${ONTOLOGY_BASE}name> ?c }`;
+    const grouped = regroupByAggregate(VOCAB_BROKEN)?.query;
+    expect(grouped).toBeDefined();
+    const repaired = repairVocabulary(grouped!, vocabularyOfSchema(SCHEMAS.get('concert_singer')!));
+    expect(repaired).toBeDefined();
+    const graph = fakeGraph({ [VOCAB_BROKEN]: 'fails', [grouped!]: 'empty', [repaired!.query]: 'rows' });
+    const report = await repairPass({
+      rows: [row(1, 'concert_singer', VOCAB_BROKEN)],
+      pairs: PAIRS,
+      schemas: SCHEMAS,
+      open: async () => graph,
+      provider: fakeProvider(() => replyWith(GOOD)),
+      maxTokens: 400,
+      concurrency: 1,
+    });
+    // The engine was asked three times, in that order, and the model was asked nothing.
+    expect(graph.asked).toEqual([VOCAB_BROKEN, grouped, repaired!.query]);
+    expect(report.patched).toBe(1);
+    expect(report.vocabularyProposed).toBe(1);
+    expect(report.vocabularyPatched).toBe(1);
+    expect(report.calls).toBe(0);
+    expect(report.rows[0]!.predicted_sparql).toBe(repaired!.query);
+  });
+
+  it('keeps the first answer when the repaired statement comes back empty or refuses', async () => {
+    // The zero-regression half of the rule, in every shape a repair can fail in: it runs and returns
+    // nothing, the engine refuses it, or the engine answers with no row list at all — the third is a
+    // real envelope from a store that accepted the statement and reported no solution list, and the
+    // row count has to read as zero rather than throw. The first answer stands in all three, which is
+    // what lets the mechanism's effect be attributed to the cases where it helped.
+    const WRITTEN = `select ?n where { ?s a <${ONTOLOGY_BASE}concert#concert> . ?s <${ONTOLOGY_BASE}concert#name> ?n }`;
+    const repaired = repairVocabulary(WRITTEN, vocabularyOfSchema(SCHEMAS.get('concert_singer')!))!.query;
+    for (const behaviour of ['empty', 'fails', 'absent'] as const) {
+      const graph = fakeGraph({ [WRITTEN]: 'empty', [repaired]: behaviour });
+      const report = await repairPass({
+        rows: [row(1, 'concert_singer', WRITTEN)],
+        pairs: PAIRS,
+        schemas: SCHEMAS,
+        open: async () => graph,
+        provider: fakeProvider(() => replyWith(GOOD)),
+        maxTokens: 400,
+        concurrency: 1,
+      });
+      expect(graph.asked).toEqual([WRITTEN, repaired]);
+      expect(report.vocabularyProposed).toBe(1);
+      expect(report.vocabularyPatched).toBe(0);
+      expect(report.rows[0]!.predicted_sparql).toBe(WRITTEN);
+    }
   });
 });

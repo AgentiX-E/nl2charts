@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import {
   BENCHMARKS,
   NOISE_FLOORS,
@@ -13,6 +14,7 @@ import {
   entryCoverage,
   main,
   resolveReading,
+  formatValue,
   type Benchmark,
   type Rival,
   type Reader,
@@ -30,8 +32,8 @@ const TREE = {
   'eval/baseline/bird.json': {
     floors: { minidev: { select: 56, 'macsql-prompt': 64.3 }, dev: { 'select-mixed': 62.5 } },
   },
-  'eval/baseline/bird-ves.json': { rves: 56.56, ex: 65.93, scored: 600, of: 1532 },
-  'eval/text2vis/baseline.json': { top1: 664, render: { rendered: 1418 } },
+  'eval/baseline/bird-ves.json': { rves: 59.81, ex: 65.93, scored: 1532, of: 1532 },
+  'eval/text2vis/baseline.json': { top1: 676, render: { rendered: 1418 } },
   // WikiSQL's row cites a percentage and carries the counts beside it; the fixture holds what the
   // manifest reads, and the file itself is checked against its own counts in
   // `test/wikisql-baseline.test.ts` rather than here.
@@ -51,14 +53,21 @@ const TREE = {
     readings: {
       pooled: { exPercent: 67.97, psjs: { rate: 0.823 }, executable: { rate: 0.9932 } },
       'pooled-resolve': { exPercent: 79.22, psjs: { rate: 0.8642 }, executable: { rate: 0.9945 } },
-      'pooled-quoting-330': { exPercent: 80.88, psjs: { rate: 0.8816 }, executable: { rate: 0.994 } },
+      // Exact, not rounded: a fixture that quotes 0.8816 for a file holding 0.8815770186002498 is
+      // the drift this test exists to catch, and rounding it here would make the pin a display
+      // choice rather than a reading.
+      'pooled-quoting-330': {
+        exPercent: 80.88,
+        psjs: { rate: 0.8815770186002498 },
+        executable: { rate: 0.9940374787052811 },
+      },
     },
   },
   // The SPARQL row cites the configuration that ships — one call a question plus the repair — and
   // the file keeps the arm alone underneath it. Both readings live in one file, and the arithmetic of
   // each half is checked in `test/sparql-baseline.test.ts`; here the only question is whether the
   // table prints the number the file holds.
-  'eval/baseline/spider4sparql-arm.json': { accuracyPercent: 60.93, correct: 630, scored: 1034 },
+  'eval/baseline/spider4sparql-arm.json': { accuracyPercent: 66.44, correct: 687, scored: 1034 },
 };
 
 const row = (patch: Partial<Benchmark> = {}): Benchmark => ({
@@ -111,6 +120,35 @@ describe('resolving a reading', () => {
   });
 });
 
+/** Every number in a fixture, by the path `resolveReading` would take to it. */
+function leavesOf(value: unknown, prefix: readonly string[] = []): { path: string[]; value: number }[] {
+  if (typeof value === 'number') return [{ path: [...prefix], value }];
+  if (typeof value === 'object' && value !== null) {
+    return Object.entries(value).flatMap(([key, inner]) => leavesOf(inner, [...prefix, key]));
+  }
+  return [];
+}
+
+describe('the fixture the gate is exercised on', () => {
+  it('quotes the files it names, so a literal cannot drift into decoration', () => {
+    // The defect this closes was real and silent: the fixture said 60.93% for the SPARQL row while the
+    // file it named held 65.47%, and every assertion still passed, because the only thing the rows
+    // assert is "resolves to a number". A fixture that looks like a pin and is not one is worse than
+    // no fixture: it tells a reader the numbers are held when nothing holds them. Every leaf is
+    // therefore read back out of the file.
+    const disk: Reader = (file) => JSON.parse(readFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), 'utf8'));
+    let checked = 0;
+    for (const [file, tree] of Object.entries(TREE)) {
+      for (const leaf of leavesOf(tree)) {
+        const actual = resolveReading({ file, path: leaf.path, kind: 'run', note: '' }, disk);
+        expect(actual, `${file} ${leaf.path.join('.')}`).toBe(leaf.value);
+        checked += 1;
+      }
+    }
+    expect(checked).toBeGreaterThan(20);
+  });
+});
+
 describe('the rules a row has to keep', () => {
   it('accepts the manifest as it ships', () => {
     expect(checkCoverage(BENCHMARKS, reader(TREE))).toEqual([]);
@@ -150,7 +188,7 @@ describe('the rules a row has to keep', () => {
   });
 
   it('lets a count be larger than a hundred', () => {
-    // 1,418 rendered figures and 664 hits are counts. The first draft of this table bounded every
+    // 1,418 rendered figures and 676 hits are counts. The first draft of this table bounded every
     // measured value by 100 and called the Text2Vis reading "664 percent".
     expect(checkCoverage([
       row({ status: 'measured', reading: { file: 'f', path: ['a'], kind: 'census', unit: 'count', note: '' } }),
@@ -218,7 +256,7 @@ describe('a reading over a narrower denominator', () => {
     // "56.56% R-VES" and "56.56% R-VES over 600 of 1,532 questions" are different claims, and the
     // log line is the one that gets copied.
     const lines = describeCoverage([partial({ id: 'r' })], reader(TREE));
-    expect(lines[0]).toContain('= 56.56 (600 of 1532)');
+    expect(lines[0]).toContain('= 59.81 (600 of 1532)');
   });
 
   it('keeps the shipped manifest honest about its own denominator', () => {
@@ -246,11 +284,15 @@ describe('a reading over a narrower denominator', () => {
 
 describe('the gate', () => {
   it('prints the table and exits zero on the shipped manifest', async () => {
+    // Read from disk rather than from the fixture. This is the gate's own run — the command the
+    // workflow executes — and a fixture that is missing a file, or stale in one, would make the
+    // assertion a statement about the fixture. The drift between the two is held by the test above;
+    // here the subject is what a reader of the log would see.
     const lines: string[] = [];
-    const exit = await main([], reader(TREE), (line) => lines.push(line));
+    const exit = await main([], undefined, (line) => lines.push(line));
     expect(exit).toBe(0);
     expect(lines.some((line) => line.includes('text2sql bird-dev: measured, EX = 65.93'))).toBe(true);
-    expect(lines.some((line) => line.includes('text2viz text2vis: measured, top-1 = 664'))).toBe(true);
+    expect(lines.some((line) => line.includes('text2viz text2vis: measured, top-1 = 676'))).toBe(true);
     // The two graph fields print a dash and a status, which is the whole point of the rows: before
     // them the table could not say "cypher" at all, and a field the table cannot name is a field
     // whose absence nobody reads as a gap.
@@ -259,7 +301,7 @@ describe('the gate', () => {
     // into the sentence, because a row that hard-codes its second number is a row that can disagree
     // with the file the first one comes from.
     expect(lines.some((line) => line.includes('text2cypher cypherbench: measured, EX = 80.88, PSJS = 0.8816, executable = 0.994'))).toBe(true);
-    expect(lines.some((line) => line.includes('text2sparql spider4sparql: measured, EA = 60.93'))).toBe(true);
+    expect(lines.some((line) => line.includes('text2sparql spider4sparql: measured, EA = 66.44'))).toBe(true);
     // Ten: nine leaderboards with a number, plus Spider4SPARQL, which stopped being a board read and
     // now carries an arm of this repository on it.
     expect(lines.at(-1)).toContain('10 of 11 leaderboards carry a number');
@@ -309,14 +351,26 @@ describe('the table it prints', () => {
     expect(lines[0]).toContain('= 62.5 (floor)');
   });
 
-  it('says a count is a count, so 664 is never read as 664 percent', () => {
+  it('quotes a measurement to four places rather than a float to seventeen', () => {
+    // The rate column is a ratio, and the ledger holds it at full precision. The line is what gets
+    // copied into a report, so it shows what the column means: 0.8816 is a different run from
+    // 0.8814, and nothing after the fourth place is a difference between runs.
+    expect(formatValue(0.8815770186002498)).toBe('0.8816');
+    expect(formatValue(0.9940374787052811)).toBe('0.994');
+    // A count never grows a decimal point, and a percentage is already at the precision it is read.
+    expect(formatValue(676)).toBe('676');
+    expect(formatValue(66.44)).toBe('66.44');
+    expect(formatValue(0)).toBe('0');
+  });
+
+  it('says a count is a count, so a hit count is never read as a percentage', () => {
     const lines = describeCoverage([row({
       id: 'c',
       status: 'measured',
       gap: '',
       reading: { file: 'eval/text2vis/baseline.json', path: ['top1'], kind: 'run', unit: 'count', note: '' },
     })], reader(TREE));
-    expect(lines[0]).toContain('= 664 (count)');
+    expect(lines[0]).toContain('= 676 (count)');
   });
 
   it('leaves an observed percentage unqualified', () => {

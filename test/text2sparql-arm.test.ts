@@ -492,7 +492,10 @@ describe('main', () => {
     const before = predictionsOf(JSON.parse(readFileSync(join(dir, 'arm.before.json'), 'utf8')));
     expect(before[0]?.query).toBe(broken);
     expect(lines.join('\n')).toContain('repair: 1 answers executed, 1 did not run, 0 stopped by the budget');
-    expect(lines.join('\n')).toContain('repair: 0 made runnable by the grouping normalisation, 1 by a repair call');
+    expect(lines.join('\n')).toContain(
+      'repair: 0 made runnable by the grouping normalisation, 0 names rewritten by the schema\'s spelling '
+      + '(0 answered), 1 by a repair call',
+    );
     // And the file it wrote is scored by the same reader as any other: 1 of 1.
     const printed: string[] = [];
     await readBoard(
@@ -522,7 +525,10 @@ describe('main', () => {
     );
     expect(provider.calls).toHaveLength(1);
     expect(readFileSync(armOut, 'utf8')).toBe(readFileSync(join(dir, 'arm.before.json'), 'utf8'));
-    expect(lines.join('\n')).toContain('repair: 0 made runnable by the grouping normalisation, 0 by a repair call');
+    expect(lines.join('\n')).toContain(
+      'repair: 0 made runnable by the grouping normalisation, 0 names rewritten by the schema\'s spelling '
+      + '(0 answered), 0 by a repair call',
+    );
   });
 
   it('runs with nothing injected: the default logger, the process environment and a limit', async () => {

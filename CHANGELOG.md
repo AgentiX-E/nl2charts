@@ -6,6 +6,38 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 347) — an empty answer is retried with the schema's own spelling, for nothing
+
+`@agentix-e/nl2charts-ai/graph` exports `repairVocabulary` and `vocabularyOfSchema`, and both the product
+and the harness call them: before a turn is spent on an answer that ran and matched nothing, the names
+the statement wrote that the graph does not hold are rewritten to the spelling the schema declared. Three
+rules, each stated as what it needs to be *certain* rather than plausible — a class with a fragment it
+must not have, a property under the wrong owner, a column spelled at table level — and each refusing when
+two vocabulary entries answer to the same name.
+
+The reading: **32 statements had a name rewritten, 15 came back with rows, 11 returned the gold's rows,
+and 1 lost a point it had** — question 1,033 answers a question whose gold is blank, so an answer that was
+right by returning nothing now returns five rows. Net **+10**: the Spider4SPARQL row moves **65.47% →
+66.44% (687/1,034)**, the judgeable reading 67.43% → **68.69% (599/872)**, exact McNemar p = 0.0063 on the
+twelve that moved, and **zero calls** — `eval/text2sparql/normalise.ts` hands the pass a provider that
+throws if it is used, so "this reading spent no tokens" is a property of the code rather than a bill.
+
+A wire-level consequence: `createGraphAsk` adopts the repaired statement only when it returns a *usable*
+non-empty envelope, and the shape is checked before the kind, so a port that breaks the contract still
+reports `NL2C_E_CONTRACT_VIOLATION` rather than an engine failure. The rename travels on the answer as
+`evidence.vocabularyRepair`.
+
+### Fixed (round 347) — four numbers in the gate's own fixture that nothing held
+
+`test/benchmarks-coverage.test.ts` exercised the coverage gate against a hand-written fixture, and the
+fixture had drifted from every file it named: the SPARQL row said 60.93 where the ledger held 65.47, BIRD's
+R-VES said 56.56/600 where the ledger holds 59.81/1,532, Text2Viz said 664 hits where the baseline holds
+676, and one rate was rounded to four places where the file carries seventeen. All four assertions passed,
+because the only thing the rows asserted was "resolves to a number". The fixture is now read back out of
+the files it names, one leaf at a time, and the gate's own print test reads the real manifest — which is
+also what caught that the table printed a ratio as `0.8815770186002498`: `formatValue` now shows four
+places, and a count never grows a decimal point.
+
 ### Added (round 346) — a truncated graph loads up to its last ended statement
 
 `createSparqlEngine` accepts `onTruncated`, and `@agentix-e/nl2charts-node/graph` exports
