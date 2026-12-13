@@ -40,3 +40,5 @@ export type {
   Refusal,
   ShapeCounts,
 } from './recommend.js';
+export { SYSTEM_CONFIG_KEYS, recommendOptionsOf } from './config.js';
+export type { RecommendOptionsFromConfig } from './config.js';

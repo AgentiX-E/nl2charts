@@ -6,6 +6,43 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 353) — the configuration a caller can see, and the gate that checks both directions
+
+Every product has switches; this release adds the thing that makes them a contract. `spec/src/config.ts`
+declares the **seventeen levers** this library reads, in five groups — `budgets`, `knowledge`, `style`,
+`guard`, `judge` — and derives the zod schema, the defaults and the trace from that one table.
+
+**A lever nobody reads is the failure this exists to prevent.** `renderMacSqlCard` once accepted
+`schemaLines: 40` from the assembled prompt and never read it, so an arm sent 12,668 characters of card
+against its parent's 2,604 and the first clean reading of the template was confounded. So the claim is
+checked in both directions: `core`, `chart` and `ai` each export a `SYSTEM_CONFIG_KEYS` naming the paths
+they map, and `pnpm gate:config` requires the union of those claims to equal the table, the guide's table
+to equal it too, and no path to be claimed twice. A lever declared and unread fails; a path read and
+undeclared fails; a lever the guide does not document fails, and so does a documented path that does not
+exist. Nine tampered tables are refused by the gate's own self-test, the untouched tree accepted.
+
+**Each value carries the sentence that says why.** `configTrace` prints `{key, value, reason}` per lever:
+a default prints the reading that priced it, anything else prints `set by the caller`. That last string
+is the useful one — a support trace now answers "is this the combination this repository measured" in
+one line, which is what guide 66 promised in prose and no artefact could show.
+
+**Rejections name the line.** The schema is strict at every level, and an unknown key is refused by
+`NL2C_E_INVALID_INPUT` with `details.path`. Writing that test found a real defect: zod reports an
+unrecognised key as `unrecognized_keys` with the key in `keys` and only the *parent* in `path`, so the
+first implementation said `budgets` for a typo in `budgets.cardTokenBudget` — the one thing the caller
+already knew. The path is now composed from both, and both spellings are pinned.
+
+**What it deliberately refuses to carry.** No `graph.*` group (`GRAPH_RECIPE` is the measured arm and
+`promote.ts` its only writer), no closed sets (statement kinds, lint rules, banned words are declared
+once, in the package that enforces them), and no provider. The contract covers what a caller may state,
+not what a benchmark may promote.
+
+**Measured.** `spec` 10,700 -> 16,500 B gzip (measured 15,850; the module alone is 3,098 B per format,
+the rest is the index re-export) and `chart` 44,600 -> 45,200 (measured 44,781), with both reasons in
+`budgets.json`. Exported surface 926 -> 952 symbols across nine packages. The four new modules are at
+100% statements, branches, functions and lines, measured with `vitest --coverage` over the files
+themselves rather than inferred from the suite total.
+
 ### Added (round 352) — the card's budget becomes a policy with a floor
 
 `renderMacSqlCard` could only count a card in **lines**, and the policy behind that count was the

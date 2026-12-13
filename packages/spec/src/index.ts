@@ -16,6 +16,20 @@ export {
 export type { Aggregate, ChartIR, ChartType, Encoding, FieldRef, FieldType, MetricQuery, Provenance, Result, Theme } from './ir.js';
 export { ERROR_CODES, Nl2ChartsError, isNl2ChartsError, toNl2ChartsError } from './errors.js';
 export type { ErrorCode, ErrorDetail } from './errors.js';
+export {
+  CONFIG_GROUPS,
+  CONFIG_LEVERS,
+  ChartSystemConfigSchema,
+  DEFAULT_SYSTEM_CONFIG,
+  SYSTEM_CONFIG_PATHS,
+  assertConfigContract,
+  configContractIssues,
+  configTrace,
+  describeConfigTrace,
+  leverAt,
+  resolveSystemConfig,
+} from './config.js';
+export type { ChartSystemConfig, ConfigLever, ConfigTraceEntry, ResolvedSystemConfig } from './config.js';
 export { chartIrJsonSchema } from './jsonschema.js';
 export type { SpanEvent } from './span.js';
 export {

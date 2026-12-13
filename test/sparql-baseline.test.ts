@@ -263,6 +263,25 @@ interface Baseline {
     readonly widthOnly: number;
     readonly shedButStillDifferent: number;
     readonly notAnEffect: string;
+    /**
+     * The same rule over the dispatch's other pass, added in round 353.
+     *
+     * Optional because a file without it is still a valid ledger — what is not optional is that when
+     * it is present, the two passes agree about which questions the rule recovers, which is the
+     * claim a second observation is for.
+     */
+    readonly secondObservation?: {
+      readonly round: number;
+      readonly answers: string;
+      readonly population: number;
+      readonly boardOnTheFileThisReadingRead: number;
+      readonly readingEqual: number;
+      readonly recovered: number;
+      readonly lost: number;
+      readonly answerFailed: number;
+      readonly recoveredQuestions: readonly number[];
+      readonly why: string;
+    };
   };
   readonly calls: number;
   readonly cost: { readonly calls: number; readonly measuredYuan: number; readonly basis: string };
@@ -439,6 +458,29 @@ describe('the SPARQL arm baseline', () => {
     // than trusted, because this is the field a later round would quietly promote.
     expect(aux.notAnEffect).toContain('must not be added to the board');
     expect(aux.widthOnly).toBeGreaterThanOrEqual(aux.recovered);
+  });
+
+  it('observes the recovery a second time, on the dispatch’s other pass', () => {
+    // Round 350 computed 639 from one answer file and called the recovered set a property of the
+    // rule. Round 353 reads the *same dispatch's first pass* — a different file, the same 944
+    // questions — and requires the two readings to name the same fifteen. A rule that recovered a
+    // different set on a pass where 24 more answers failed to run would be a rule whose number
+    // depends on how much the arm happened to execute, and the difference between the two boards
+    // (7) would be attributed to the convention rather than to the repair pass.
+    const aux = read().auxiliaryMatching;
+    const second = aux.secondObservation;
+    expect(second).toBeDefined();
+    if (second === undefined) return;
+    expect(second.population).toBe(aux.population);
+    expect(second.recovered).toBe(aux.recovered);
+    expect(second.lost).toBe(0);
+    expect([...second.recoveredQuestions]).toEqual([...aux.recoveredQuestions]);
+    expect(second.readingEqual - second.boardOnTheFileThisReadingRead).toBe(second.recovered);
+    // And the two files are genuinely different passes: the repair ran 24 more answers and the
+    // board moved by 7. A second observation of an identical file would prove only determinism.
+    expect(second.answerFailed).toBeGreaterThan(0);
+    expect(aux.boardOnTheFileThisReadingRead - second.boardOnTheFileThisReadingRead).toBe(7);
+    expect(second.why).toContain('the same 15 questions');
   });
 
   it('states the free repair as a pairing inside one file, and adds it up', () => {

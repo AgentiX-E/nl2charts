@@ -104,3 +104,5 @@ export { GRAPH_RECIPE, shippedGraphOptions } from './graph-recipe.js';
 export type { GraphRecipe, ShippedGraphOptions } from './graph-recipe.js';
 export { generateCypherPlan, generateSparqlPlan, graphGeneratorRules } from './graph-generate.js';
 export type { GraphGenerationDialect } from './graph-generate.js';
+export { SYSTEM_CONFIG_KEYS, cardOptionsOf, knowledgeSwitchesOf, shipmentPolicyOf } from './config.js';
+export type { KnowledgeSwitchesFromConfig } from './config.js';

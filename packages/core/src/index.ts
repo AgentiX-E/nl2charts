@@ -7,3 +7,5 @@ export type { Capabilities, QueryNeeds, RouteDecision, Runtime } from './negotia
 export { createRunner } from './runner.js';
 export type { Runner, RunnerConfig, SqlOptions, SqlResult } from './runner.js';
 export type { Engine, EngineResult, RunOptions } from './engine.js';
+export { SYSTEM_CONFIG_KEYS, runnerOptionsOf } from './config.js';
+export type { RunnerOptionsFromConfig } from './config.js';

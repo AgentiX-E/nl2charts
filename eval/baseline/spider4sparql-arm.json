@@ -522,6 +522,51 @@
    830,
    837
   ],
+  "secondObservation": {
+    "round": 353,
+    "what": "the same rule over the same dispatch's FIRST pass instead of its repaired one: a different answer file over the same 944-question population, so the recovered set is observed twice rather than inferred once",
+    "answers": "out/sparql4-arm.before.json from run 48946348339, which the repair pass writes beside its own answers",
+    "population": 944,
+    "boardOnTheFileThisReadingRead": 617,
+    "readingEqual": 632,
+    "recovered": 15,
+    "lost": 0,
+    "answerFailed": 34,
+    "shedButStillDifferent": 45,
+    "widthOnly": 76,
+    "bySide": {
+      "model": 11,
+      "gold": 4
+    },
+    "byClause": {
+      "order": 42,
+      "group": 62,
+      "filter": 0,
+      "other": 0
+    },
+    "boundary": {
+      "boundInThePattern": 57,
+      "boundNowhere": 22
+    },
+    "recoveredQuestions": [
+      129,
+      134,
+      262,
+      398,
+      399,
+      413,
+      447,
+      484,
+      485,
+      713,
+      821,
+      822,
+      829,
+      830,
+      837
+    ],
+    "why": "The repaired pass runs 24 more answers (10 failures against 34) and scores 7 higher, and the rule recovers the same 15 questions in both and loses none. That is the property being observed: the recovery is a fact about those fifteen queries, not about how many answers happened to execute. The reported 639 stays 624 + 15 because the board and the reading must be counted on one file; comparing 639 with this file's 617 would attribute the repair pass's 7 answers to the rule."
+  },
   "widthOnly": 81,
   "widthOnlyByBoardBucket": {
    "columns-projection:model-more": 33,
