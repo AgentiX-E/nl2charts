@@ -23445,7 +23445,7 @@ because the intervals overlap:
 | field | the field's board | published SOTA | this repository |
 |---|---|---|---|
 | Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **80.88% EX (1,899/2,348)** — shipped arm, all seven graphs, the leaderboard's own denominator; the three-sample arm at `03d2ffdf` read 68.06 on the same rows |
-| Text2SPARQL | Spider4SPARQL, dev 1,034 (test split unpublished) | SCHEMAFORGE **64.18 EA** (test, paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | **66.44% EA (687/1,034), dev** — every question on the board is now scored: `wta_1`'s graph is truncated inside its last IRI in the archive itself, and the loader keeps every statement that ended instead of refusing the file, which recovered the 62 questions (6%) that had never been counted. **68.69% of the 872 whose gold returns rows**, because 162 questions have a gold that returns nothing and 88 of those score correct on two empty results — 32 of them on `wta_1`, whose materialisation holds no `rdf:type` triple at all. One call a question plus the three corrections the product applies: a grammar repair, a diagnosed turn for an answer that ran and matched nothing, and a free rewrite of a name the graph does not hold (32 rewritten, 15 adopted, 11 right, 1 made wrong, p = 0.0063, zero calls); the arm alone reads 46.23/46.71, the same prompt with one turn reads 61.51. The board itself is calibrated: GPT-3.5 zero-shot's published answers score **117/1,030 = 11.36%** here, of which **70 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
+| Text2SPARQL | Spider4SPARQL, dev 1,034 (test split unpublished) | SCHEMAFORGE **64.18 EA** (test, paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | **66.63% EA (689/1,034), dev** — every question on the board is now scored: `wta_1`'s graph is truncated inside its last IRI in the archive itself, and the loader keeps every statement that ended instead of refusing the file, which recovered the 62 questions (6%) that had never been counted. **68.92% of the 872 whose gold returns rows**, because 162 questions have a gold that returns nothing and 88 of those score correct on two empty results — 32 of them on `wta_1`, whose materialisation holds no `rdf:type` triple at all. One call a question plus the three corrections the product applies: a grammar repair, a diagnosed turn for an answer that ran and matched nothing, and a free rewrite of a name the graph does not hold (32 rewritten, 15 adopted, 11 right, 1 made wrong, p = 0.0063, zero calls), then the same turn spent on the 49 answers a census named rather than on all 1,034 (49 calls, 4 adopted, 2 right, ¥0.075); the arm alone reads 46.23/46.71, the same prompt with one turn reads 61.51. The board itself is calibrated: GPT-3.5 zero-shot's published answers score **117/1,030 = 11.36%** here, of which **70 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
 
 Both leaderboards execute queries against a knowledge graph, and since round 314 the CypherBench
 side of that is no longer a gap in the instrument. The seven released archives total 1.82 GB
@@ -23985,7 +23985,7 @@ both.
 | SCHEMAFORGE (arXiv:2508.01815) | 64.18 | test | agentic, schema realisation | unpublished |
 | AutoGen | 54.86 | test | agentic | unpublished |
 | ReAct | 50.27 | test | agentic | unpublished |
-| **this repository, the product's own prompt + three corrections (ships)** | **66.44** | **dev** | deepseek-chat | ¥1.72 / 1,034 |
+| **this repository, the product's own prompt + three corrections (ships)** | **66.63** | **dev** | deepseek-chat | ¥1.79 / 1,034 |
 | this repository, the same answers before the free vocabulary repair (round 346) | 65.47 | dev | deepseek-chat | ¥1.72 / 1,034 |
 | this repository, the same configuration before every graph could be read (round 340) | 60.93 | dev | deepseek-chat | ¥1.72 / 972 readable |
 | this repository, the same prompt, failure repair only (round 339) | 61.51 | dev | deepseek-chat | ¥1.50 / 1,034 |
@@ -24021,7 +24021,9 @@ only the failure repair — is not a better configuration: it is the same config
 caller that stops after one turn, which the product does not do. Round 340 measured the turn that row
 was missing and the row moved to 60.93; the section on that turn is below.
 
-**The row then moved 65.47 → 66.44 in round 347, and this time the answers did change — 32 of them,
+**The row then moved 66.44 → 66.63 in round 349, and only two answers changed** — the empty turn,
+spent on the 49 a census named instead of on a fresh 1,034-question pass (see below). **It had moved
+65.47 → 66.44 in round 347, and that time the answers did change — 32 of them,
 by a rename.** A model asked for a class in these graphs writes `<…/concert#concert>`, because the
 published ontology spells a class with a fragment, and the materialised triples spell it `<…/concert>`.
 The statement is grammatical, runs, and matches nothing; the store does not call that an error, it
@@ -26224,4 +26226,69 @@ size rather than left as a silence. To reproduce:
 ```
 tsx eval/text2sparql/empties.ts --kg-dir <archive> --answers eval/out/sparql4-arm-vocabulary.json \
   --out eval/out/sparql4-empties.json --probe-names
+```
+
+## The 49 were spent: two questions, ¥0.075, and a class split that agrees with the probe
+
+Round 348 priced the empty-result turn at ¥0.07 and could not spend it: the only way to fire it was a
+fresh 1,034-question pass, which would have spent 985 calls on answers that were not empty. This round
+spends it on the population instead. `empties.ts --emit-plan` writes the 49 indices, the statement each
+returned nothing with, and the census class that put it there; `emptyTurn.ts` asks the product's own
+`emptyTurnMessages` through `createGraphLlmGenerator` — the call `createGraphAsk` makes when
+`emptyRetry ?? 'diagnosed'` fires — and measures both sides of every question.
+
+| | Answers |
+|---|---:|
+| in the plan | 49 |
+| asked (a call each) | 49 |
+| replied with a query | 49 |
+| adopted (runs and returns a row — the product's rule) | **4** |
+| equal to the gold after the turn | **2** |
+| right before, wrong after | **0** |
+
+| Class | Asked | Recovered |
+|---|---:|---:|
+| `structure` (names and literals resolve, nothing returned) | 27 | **2** |
+| `nameAbsent` (a name the graph does not hold) | 22 | **0** |
+
+**The split is the finding.** Zero of the twenty-two name-absent answers moved, and that is the same
+zero the free probe measured on the same rows through different code: rewriting every unique-candidate
+name produced no rows, and asking the model once with a diagnosis produced no rows either. The name was
+never the only defect in those statements. The two that moved (questions 332 and 345) are `structure`
+answers whose second statement equals the gold; the two other adopted replies (334, 335) run and return
+rows that are still not the gold's, which is why adoption and correctness are counted apart.
+
+**The number is a level, not an effect.** Two discordant pairs, none in the other direction: exact
+McNemar **p = 0.5**. This is not a mechanism that was shown to work; it is a deterministic +2 at
+temperature 0 measured on the questions the board already counts wrong, and it is reported as that. The
+bill was **¥0.0748** for 49 calls (118,610 prompt tokens, 107,386 of them cached, 6,006 completion) —
+within 7% of the ¥0.07 the census predicted from the arm's measured per-call rate.
+
+**What the 27 structural answers are missing, counted.** Every one of the 75 predicates only the gold
+used is a **join**: the answer dropped a hop to another entity, never a class assertion, a
+literal-valued property or a property path. That is the difference between a repair that adds a
+condition and one that adds an entity, and it is why the prompt-side fixes have nothing left to say —
+the statement is not missing a filter it could be reminded of.
+
+**The 22 blank-gold projection differences are a convention, not a misreading.** Every one of them is a
+width difference in which the extra column on either side is bound for an `ORDER BY`, `GROUP BY` or
+`HAVING`: the gold projects the count or the age it sorts by (8), or the model projects the count it
+filters on (14). No question is answered differently on the two sides. The board's comparison is
+positional, so these stay wrong — and a parallel reading that ignored columns bound only for sorting
+would price that convention without touching the published row. That is the next measurement, not this
+round's claim.
+
+**Four absent names have no candidate at all.** Two are the class spelling the materialiser drops a
+fragment from (`…/concert#concert`, `…/documents#document`); two are `players#rank`, which does not occur
+anywhere in `wta_1.ttl` — its five properties are `matches#loser_id`, `matches#loser_name`, `matches#ref`,
+`matches#tourney_name` and `players#country_code`. Questions 440 and 441 have golds that name
+`matches#loser_rank`, which is absent too, so no statement can answer them in this archive: the model's
+property is a second absence, not the first. Those two are a defect in the benchmark's materialisation,
+not in the arm.
+
+To reproduce the turn (it needs a key; the census does not):
+
+```
+tsx eval/text2sparql/emptyTurn.ts --kg-dir <archive> --corpus <dev.json> \
+  --plan eval/baseline/spider4sparql-empty-turn.json --out eval/out/sparql4-empty-turn.json
 ```

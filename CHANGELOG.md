@@ -36,6 +36,28 @@ repeated question would read as a 50-row one.
 The workflow gains `armEmptyTurnPlan`, which runs this pass alone; `armEmptyTurn` still exists and still
 spends the turn on every empty answer of a fresh pass, which is the arm a full dispatch measures.
 
+**And the reading, from run 49091289064.** Fifty calls? No: **49 calls, ¥0.0748**, within 7% of the
+census's ¥0.07. Four replies were adopted, **two equalled the gold** (questions 332 and 345), none that
+was right became wrong — **689/1,034 = 66.63%**, judgeable **601/872 = 68.92%**. Exact McNemar on two
+discordant pairs is **p = 0.5**, so the +2 is a level rather than an effect, and it is reported as one.
+
+The class split is the finding: **`structure` 2 of 27, `nameAbsent` 0 of 22**. The zero is the same zero
+`--probe-names` measured on the same rows through different code — rewriting every unique-candidate name
+returned nothing, and asking the model once with a diagnosis returned nothing either, so in those
+statements the name was never the only defect.
+
+Two more facts the round counted. Every one of the **75 predicates only the gold used is a join**: the
+answer dropped a hop to another entity, never a class assertion, a literal-valued property or a path —
+which is why no prompt sentence about filters has anything left to say. And **all 22 blank-gold
+projection differences are a convention**: the extra column on either side is bound for an `ORDER BY`,
+`GROUP BY` or `HAVING` (gold's side 8, model's side 14), so no question is answered differently and the
+board's positional comparison is what scores them wrong.
+
+Four absent names had no candidate at all. Two are the materialiser's dropped fragment
+(`…/concert#concert`, `…/documents#document`); two are `players#rank`, which does not occur anywhere in
+`wta_1.ttl` — and questions 440 and 441 have golds naming `matches#loser_rank`, absent too, so those two
+are a defect in the archive rather than in the arm.
+
 ### Added (round 348) — the empty bucket is 22 names and 27 structures, and the free repair is spent
 
 `eval/text2sparql/empties.ts` classifies every answer that returned nothing, because round 347 emptied

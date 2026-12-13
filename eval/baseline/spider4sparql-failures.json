@@ -4541,6 +4541,100 @@
    "note": "The free repair is exhausted on this population. Rewriting every absent name that has exactly one same-leaf candidate — 27 rewrites across 15 of the 22 rows — produced zero rows: in these statements the name is not the only defect, so another name rule would buy nothing here. Round 347's thirty were the half where the name was the whole defect.",
    "measurement": "--probe-names: the same pass rewrites every absent name that has exactly one same-leaf candidate and re-executes the statement"
   },
-  "next": "A targeted pass over the 49: the product's own empty-turn message, executed and judged on the same answer file, 49 calls, no re-dispatch."
+  "next": "The 49 are now spent. What remains is the convention the projection audit names: 22 of the 162 blank golds differ only in whether an auxiliary column is projected, and the board's positional comparison cannot see that. A parallel reading that ignores columns bound only for ORDER BY / GROUP BY / HAVING would price that convention without touching the published row.",
+  "shapes": {
+   "join": 75,
+   "class": 0,
+   "literal": 0,
+   "path": 0,
+   "note": "Every predicate only the gold used, over all 49, is a join: the answer dropped a hop to another entity, never a class assertion, a literal-valued property or a path. The census prints the four counts rather than the sentence, because the four are the difference between a repair that adds a condition and one that adds an entity."
+  },
+  "projectionAudit": {
+   "count": 22,
+   "modelMore": 14,
+   "goldMore": 8,
+   "finding": "All 22 are width differences in which the extra column on either side is bound for an ORDER BY, GROUP BY or HAVING: the gold projects a count or an age it sorts by (8), or the model projects the count it filters on (14). No question is answered differently, so these are a convention about whether an auxiliary column is shown, not a misreading.",
+   "examples": {
+    "goldMore": [
+     457,
+     459,
+     464,
+     465,
+     484,
+     485,
+     821,
+     822
+    ],
+    "modelMore": [
+     398,
+     399,
+     447,
+     470,
+     472,
+     713,
+     829,
+     830,
+     837,
+     838,
+     839,
+     840,
+     851,
+     852
+    ]
+   }
+  },
+  "zeroCandidates": {
+   "count": 4,
+   "names": [
+    "http://valuenet/ontop/concert#concert",
+    "http://valuenet/ontop/documents#document",
+    "http://valuenet/ontop/players#rank",
+    "http://valuenet/ontop/players#rank"
+   ],
+   "questions": [
+    25,
+    314,
+    440,
+    441
+   ],
+   "split": {
+    "materialisationSpelling": [
+     25,
+     314
+    ],
+    "absentFromArchive": [
+     440,
+     441
+    ]
+   },
+   "note": "Two are the class-name spelling the materialiser drops a fragment from, and two are `players#rank`, which does not occur anywhere in `wta_1.ttl` — its five properties are matches#loser_id, matches#loser_name, matches#ref, matches#tourney_name and players#country_code. The golds of 440 and 441 name `matches#loser_rank`, which is absent too, so those two questions have no answer in this archive at all: the model's property is a second absence, not the first."
+  },
+  "spent": {
+   "round": 349,
+   "run": 49091289064,
+   "plan": "eval/baseline/spider4sparql-empty-turn.json",
+   "population": 49,
+   "asked": 49,
+   "replied": 49,
+   "adopted": 4,
+   "recovered": 2,
+   "lost": 0,
+   "byClass": {
+    "structure": {
+     "asked": 27,
+     "recovered": 2
+    },
+    "nameAbsent": {
+     "asked": 22,
+     "recovered": 0
+    }
+   },
+   "calls": 49,
+   "promptTokens": 118610,
+   "completionTokens": 6006,
+   "cachedPromptTokens": 107386,
+   "yuan": 0.0748,
+   "note": "The purchase the census priced at ¥0.07 came to ¥0.0748 and bought 2 questions. The class split is the finding, and it agrees with the free probe computed by different code: zero of the 22 name-absent answers moved, which is what 'rewriting the name still returns nothing' said on the same rows."
+  }
  }
 }

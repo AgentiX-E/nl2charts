@@ -670,7 +670,7 @@ export const BENCHMARKS: readonly Benchmark[] = [
       note: "one call a question through the product's own generator, no options set, then the three "
         + 'corrections the pipeline applies to what came back: the grammar repair, the turn for an answer '
         + 'that ran and matched nothing, and the vocabulary repair, which rewrites a name the graph does '
-        + 'not hold and costs nothing. 687 of 1,034 (66.44%), read 1,028 of the 1,034 and right on '
+        + 'not hold and costs nothing. 689 of 1,034 (66.63%), read 1,028 of the 1,034 and right on '
         + '66.83% of those, with no refusal. The chain, one step per line: 636 was round 339\'s dispatch, '
         + '630 the same answers on a board that could read 966 questions because `wta_1` ships truncated '
         + '(round 346), 677 once the whole board could be scored, and 687 after the vocabulary repair '
@@ -679,10 +679,10 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + '162 of the 1,034 golds return no rows, so the judgeable reading is 599 of 872 (68.69%) and '
         + 'the blank golds drag the headline down rather than inflating it — 88 answers are right by '
         + 'returning nothing, including the one the vocabulary repair cost; and 41 answers are the gold\'s '
-        + 'rows in another column order, which puts what this build could reach at 728 of 1,034 (70.41%). '
+        + 'rows in another column order, which puts what this build could reach at 730 of 1,034 (70.60%). '
         + 'A second 52 answers are the gold\'s table with one side\'s columns missing (33 wider, 19 '
         + 'narrower), and the habit behind the wider ones is right 285 times, which is why the 33 are not '
-        + 'a free 3.1 points. With both conventions set aside the same answers read 780 = 75.44%. '
+        + 'a free 3.1 points. With both conventions set aside the same answers read 782 = 75.63%. '
         + 'Every earlier reading is kept beside it: 550 (53.19%) measured as a repeat of 539 (52.13%), '
         + 'which is the arm\'s own noise floor at 7.77% of verdicts, and 53.77% before that, produced by '
         + 'a prompt that lived in the harness rather than in the product',
@@ -705,8 +705,8 @@ export const BENCHMARKS: readonly Benchmark[] = [
         + 'prompt-only system on this task.',
     },
     gap:
-      'This reading is dev and the published rows are test, so 66.44 is a level and not a placing: it '
-      + 'sits 2.26 points above SCHEMAFORGE\'s 64.18, and that comparison crosses a split as well as a '
+      'This reading is dev and the published rows are test, so 66.63 is a level and not a placing: it '
+      + 'sits 2.45 points above SCHEMAFORGE\'s 64.18, and that comparison crosses a split as well as a '
       + 'method, which is why this row claims a level and not a rank. The ranking that matters is the '
       + 'test split, and no submission of this repository has been scored on it. '
       + 'The measurement is one call a question plus the three corrections the pipeline applies to what '

@@ -376,7 +376,10 @@ describe('the SPARQL arm baseline', () => {
     expect(repair.round).toBe(347);
     expect(repair.noModelWasCalled).toBe(true);
     expect(repair.previous.correct).toBe(677);
-    expect(file.correct - repair.previous.correct).toBe(repair.net);
+    // Two rounds moved the row after 677: the free repair's net (+10) and round 349's targeted empty
+    // turn (+2). Adding only the first would make this round's two look like they came from the
+    // vocabulary repair, which is the attribution the whole file exists to prevent.
+    expect(file.correct - repair.previous.correct).toBe(repair.net + file.targetedEmptyTurn.recovered);
     // Every proposed rewrite was either adopted or left alone, and every adoption either fixed the
     // answer, broke it, or left it wrong for a different reason. Three numbers, no room for a count
     // that drifted.
@@ -395,7 +398,9 @@ describe('the SPARQL arm baseline', () => {
     };
     expect(moved.bothRight + moved.beforeOnly + moved.afterOnly + moved.bothWrong).toBe(moved.scored);
     expect(moved.bothRight + moved.beforeOnly).toBe(repair.previous.correct);
-    expect(moved.bothRight + moved.afterOnly).toBe(file.correct);
+    // The pairing was made inside the round-347 dispatch's 1,028 judged questions, so its right-hand
+    // side is that dispatch's row; round 349's two moved questions are outside it by construction.
+    expect(moved.bothRight + moved.afterOnly).toBe(file.correct - file.targetedEmptyTurn.recovered);
     expect(moved.beforeOnly).toBe(repair.lost);
     expect(moved.afterOnly).toBe(repair.gained);
     expect(moved.discordant).toBe(moved.beforeOnly + moved.afterOnly);

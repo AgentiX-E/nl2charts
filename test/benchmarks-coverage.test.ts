@@ -67,7 +67,7 @@ const TREE = {
   // the file keeps the arm alone underneath it. Both readings live in one file, and the arithmetic of
   // each half is checked in `test/sparql-baseline.test.ts`; here the only question is whether the
   // table prints the number the file holds.
-  'eval/baseline/spider4sparql-arm.json': { accuracyPercent: 66.44, correct: 687, scored: 1034 },
+  'eval/baseline/spider4sparql-arm.json': { accuracyPercent: 66.63, correct: 689, scored: 1034 },
 };
 
 const row = (patch: Partial<Benchmark> = {}): Benchmark => ({
@@ -301,7 +301,7 @@ describe('the gate', () => {
     // into the sentence, because a row that hard-codes its second number is a row that can disagree
     // with the file the first one comes from.
     expect(lines.some((line) => line.includes('text2cypher cypherbench: measured, EX = 80.88, PSJS = 0.8816, executable = 0.994'))).toBe(true);
-    expect(lines.some((line) => line.includes('text2sparql spider4sparql: measured, EA = 66.44'))).toBe(true);
+    expect(lines.some((line) => line.includes('text2sparql spider4sparql: measured, EA = 66.63'))).toBe(true);
     // Ten: nine leaderboards with a number, plus Spider4SPARQL, which stopped being a board read and
     // now carries an arm of this repository on it.
     expect(lines.at(-1)).toContain('10 of 11 leaderboards carry a number');
@@ -359,7 +359,7 @@ describe('the table it prints', () => {
     expect(formatValue(0.9940374787052811)).toBe('0.994');
     // A count never grows a decimal point, and a percentage is already at the precision it is read.
     expect(formatValue(676)).toBe('676');
-    expect(formatValue(66.44)).toBe('66.44');
+    expect(formatValue(66.63)).toBe('66.63');
     expect(formatValue(0)).toBe('0');
   });
 

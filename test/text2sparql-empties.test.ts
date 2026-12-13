@@ -406,6 +406,23 @@ describe('asking the free repair what it could still buy', () => {
   });
 });
 
+  it('counts what each missing predicate was for, so a dropped hop is not read as a dropped filter', async () => {
+    // The answer traverses the class and a name; the gold traverses the class and a join to another
+    // entity. The missing predicate is the join, and nothing in the answer's own text says so.
+    const joinGold = `SELECT ?n WHERE { ?c a <${BASE}concert> . ?c <${BASE}concert#ref-stadium_id> ?st }`;
+    const classOnly = `SELECT ?n WHERE { ?c a <${BASE}concert> . ?c <${BASE}concert#concert_name> ?n }`;
+    const census = await censusOf([row(classOnly, joinGold)], fakeGraph({ golds: [joinGold] }));
+    expect(census.shapes).toEqual({ class: 0, literal: 0, join: 1, path: 0 });
+    expect(describeEmpties(census).join('\n'))
+      .toContain('1 predicates only the gold used — class 0, literal 0, join 1, path 0');
+  });
+
+  it('prints no shape line when the answer uses every predicate the gold does', async () => {
+    const census = await censusOf([row(EMPTY_ANSWER)], fakeGraph({}));
+    expect(census.shapes).toEqual({ class: 0, literal: 0, join: 0, path: 0 });
+    expect(describeEmpties(census).join('\n')).not.toContain('empties shapes:');
+  });
+
   it('says why a graph did not load even when the loader threw something that is not an Error', async () => {
     const lines: string[] = [];
     const census = await emptyCensus({

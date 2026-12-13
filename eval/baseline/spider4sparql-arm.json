@@ -1,451 +1,488 @@
 {
-  "instrument": "eval/text2sparql/arm.ts --repair --empty-turn — the product's generator plus both correction turns, which is what `createGraphAsk` does by default (`options.emptyRetry ‘diagnosed’`) — then eval/text2sparql/normalise.ts, the vocabulary repair the same pipeline applies before it spends a turn. The second tool makes no calls: it rewrites text and re-executes it on the same graphs.",
+ "instrument": "eval/text2sparql/arm.ts --repair --empty-turn — the product's generator plus both correction turns, which is what `createGraphAsk` does by default (`options.emptyRetry ‘diagnosed’`) — then eval/text2sparql/normalise.ts, the vocabulary repair the same pipeline applies before it spends a turn. The second tool makes no calls: it rewrites text and re-executes it on the same graphs.",
+ "promptVersion": "sparql-arm@3",
+ "corpus": "Spider4SPARQL dev: the benchmark's own 1,034 question/SPARQL pairs over its twenty materialised Spider dev graphs, both fetched by the workflow and never written here",
+ "model": "deepseek-chat",
+ "split": "dev",
+ "asked": 1034,
+ "scored": 1034,
+ "correct": 689,
+ "accuracyPercent": 66.63,
+ "readPercent": 67.02,
+ "read": 1028,
+ "unread": 6,
+ "refused": 0,
+ "correctOverEmpty": 88,
+ "denominators": {
+  "scored": 1034,
+  "blankGolds": 162,
+  "judgeable": {
+   "correct": 601,
+   "scored": 872,
+   "accuracyPercent": 68.92
+  },
+  "blankGoldCorrect": 54.32,
+  "note": "Two denominators, because 162 of the 1,034 golds return no rows on this archive: 44 of those sit on `wta_1`, whose materialisation holds no `rdf:type` triple at all, so every class-scoped question on it can only be answered with nothing. On those questions the rule scores two empty results equal — the right rule, and not a measurement of the model — so `judgeable` is carried beside the headline. Round 346 read the board whole for the first time: before it, `wta_1`'s file ended inside its last IRI and the 62 questions on it were never scored at all. Round 347 moved one of these the other way: question 1,033 has a blank gold, answered nothing, and scored correct; the vocabulary repair gave it a statement that returns five rows, so `correctOverEmpty` falls 89 -> 88 and the board is one point harsher than it was for a better answer."
+ },
+ "ceiling": {
+  "scored": 1034,
+  "correct": 689,
+  "unreachable": {
+   "graphUnreadable": 0,
+   "goldWouldNotRun": 6,
+   "total": 6
+  },
+  "convention": {
+   "columnOrder": 41,
+   "note": "41 answers return the gold's rows through a different order of their columns. The gold is generated from SQL, so its projection order is the SQL SELECT's — aggregate first, grouping key last — and a model that writes the key first has answered the question and is scored wrong by a positional comparison. They are counted by `diagnose(...).kind === 'reordered'` and are NOT forgiven: the published rows this board is ranked against are positional, and a scorer that quietly reordered columns would be quoting a different benchmark. What the number says is how much of the gap is a convention of the comparison rather than a capability of the arm.",
+   "projection": {
+    "total": 52,
+    "modelMore": 33,
+    "goldMore": 19,
+    "shapes": {
+     "modelMore": {
+      "answers": 33,
+      "extraColumns": 45,
+      "derived": 16,
+      "key": 12,
+      "bare": 17
+     },
+     "goldMore": {
+      "answers": 19,
+      "extraColumns": 19,
+      "derived": 12,
+      "key": 4,
+      "bare": 3
+     }
+    },
+    "habit": {
+     "correctCarryingAlias": 285,
+     "wrongCarryingAlias": 33
+    },
+    "rule": {
+     "sentence": "Project exactly the variables the question names, in that order, and no identifier it did not name.",
+     "sinceCommit": "d4a2c41",
+     "inArm": true,
+     "evidence": "run 48946348339 was built from b43923e8, which has d4a2c41 as an ancestor, so the 29 answers were written with the sentence in front of them and are still in the bucket; packages/ai/test/graph-llm.test.ts pins the sentence's presence so a later round cannot read its absence as a finding",
+     "stillInBucket": 33
+    },
+    "questionSide": {
+     "correct": 33,
+     "reachable": false,
+     "why": "the sentence that would take them already ships and moved none of them, and the habit that produces them is the habit behind 285 of the 687 answers the board counts correct: the model computes a count or a sort key and shows it. Suppressing that would trade 33 wrong for up to 285 right."
+    },
+    "note": "52 answers are the gold's table with a column one side does not have: 33 where the answer is wider by 45 columns between them (16 computed, 12 the query sorts by, 17 plain), and 19 where the gold is wider by one column each (12 of them its own `aggregation_*` alias, 4 a sort key, 3 a plain column). All three shapes are columns the wider query needed or chose to show; only the 17 plain ones resemble the `extra identifier` the shipped sentence forbids. The 285 is the base rate: the same habit is right 285 times, so the 33 are not a free 3.1 points and no rule was dispatched for them. Nothing here is forgiven: `sameResult` still checks arity."
+   }
+  },
+  "answerWrong": 246,
+  "reachableCorrect": 730,
+  "reachablePercent": 70.6,
+  "reachableJudgeableCorrect": 642,
+  "reachableJudgeablePercent": 73.62,
+  "note": "What this build could reach without a better model, in three readings over the same 1,034 questions, recomputed in round 349 after the targeted empty turn. `reachable` is 689 + 41 column-order = 730 (70.60%), the row a prompt rule could take by following the gold generator's projection order — counted, not adopted. `semantic` is 689 + 41 + 52 projection = 782 (75.63%): every answer that answered the question and lost to a convention of the comparison. `questionSide` is 689 + 33 = 722 (69.83%): the projection answers whose fix is on the question's side rather than the annotation's — an upper bound, not a plan, because round 343 measured the habit behind them at 285 correct against 33 wrong and cancelled the dispatch that was going to chase it. `answerWrong` is 246, the content bucket; it fell by 2 because that is what the targeted turn moved. The leader of this field reads 64.18 on the paper's test split, which sits inside all three readings.",
+  "semanticCorrect": 782,
+  "semanticPercent": 75.63,
+  "semanticJudgeableCorrect": 694,
+  "semanticJudgeablePercent": 79.59,
+  "questionSideCorrect": 722,
+  "questionSidePercent": 69.83,
+  "questionSideJudgeableCorrect": 634,
+  "questionSideJudgeablePercent": 72.71
+ },
+ "blankGolds": 162,
+ "calls": 1369,
+ "cost": {
+  "calls": 1369,
+  "measuredYuan": 1.72,
+  "basis": "measured: the dispatch printed ¥1.39 for the 1,034 first-pass calls and ¥0.33 for the 335 correction calls (185 repair + 150 empty turn). Both bills are printed by the same code, and the run writes them beside the answers as `<out>-report.json`; this round's numbers were transcribed from the job log because the upload step listed only the answers and the before-file. The report is on that list now, so the next reading cites the file rather than the log."
+ },
+ "run": 48946348339,
+ "paired": {
+  "against": "this dispatch's own first pass: same corpus, same graphs, same model, same store, one difference — the two correction turns ran after it",
+  "leftRun": 48946348339,
+  "leftCorrect": 618,
+  "scored": 966,
+  "bothRight": 608,
+  "beforeOnly": 10,
+  "afterOnly": 22,
+  "bothWrong": 326,
+  "discordant": 32,
+  "discordantPercent": 3.31,
+  "mcnemarExactP": 0.050102459732443094,
+  "note": "22 won, 10 lost, net +12 (1.24pp), p = 0.050 — above the 0.05 line, so the turn is not proven. Every one of the 10 losses is a question whose gold returns no rows: `correctOverEmpty` falls 67 -> 57 across the two turns, which is those ten and nothing else. On this archive a blank gold is 118 of 1,034 questions and nine of the ten sit on `world_1`, where the store holds `\"Anguilla\"` padded to a CHAR column and `FILTER(?name = 'Anguilla')` therefore matches nothing — the gold is empty, our empty answer is 'correct', and a turn that replaces empty answers takes that point away.",
+  "firstPass": {
+   "correct": 618,
+   "accuracyPercent": 59.77,
+   "readPercent": 63.98,
+   "correctOverEmpty": 67,
+   "note": "the same dispatch before either correction: the number a caller that does not retry would read"
+  },
+  "rightCorrect": 630,
+  "rightNote": "The row the pair's right side read when the pair was formed, kept because a later round can move the current row for a reason that has nothing to do with the pair — round 346 moved it from 630 to 677 by making the whole board scorable, with every answer the same bytes.",
+  "rightCorrectOverEmpty": 57
+ },
+ "corrections": {
+  "emptyTurn": {
+   "asked": 150,
+   "recovered": 24,
+   "kept": 126,
+   "gained": 22,
+   "lost": 10,
+   "calls": 150,
+   "rule": "a reply replaces the answer only if it runs and returns at least one row; a reply that fails, returns nothing or carries no query keeps the first answer",
+   "message": "the product's own: generator.plan with { previous, statement, mode: 'diagnosed' } builds emptyTurnMessages, and a test asserts byte equality with emptyRetryMessages('diagnosed', statement, statement)"
+  },
+  "failureRepair": {
+   "executed": 972,
+   "didNotRun": 35,
+   "normalised": 0,
+   "repairedByCall": 27,
+   "keptBecauseTheRepairDidNotRun": 8,
+   "calls": 185
+  },
+  "note": "the two turns are disjoint populations: 35 answers did not run, 150 ran and matched nothing. The repair's 27 replacements moved no verdict (unread stayed 68 and wrong did not fall on their account), which is why every point in `paired` belongs to the empty turn."
+ },
+ "blankGoldNote": "118 of 1,034 questions have a gold that returns no rows, so 'an answer that returned nothing' is the correct answer for 67 of them before the turns and 57 after. A board that reads an empty answer as a failure and a blank gold as a success is measuring its own archive; this file counts both.",
+ "previous": {
   "promptVersion": "sparql-arm@3",
-  "corpus": "Spider4SPARQL dev: the benchmark's own 1,034 question/SPARQL pairs over its twenty materialised Spider dev graphs, both fetched by the workflow and never written here",
-  "model": "deepseek-chat",
-  "split": "dev",
   "asked": 1034,
   "scored": 1034,
-  "correct": 687,
-  "accuracyPercent": 66.44,
-  "readPercent": 66.83,
-  "read": 1028,
-  "unread": 6,
+  "correct": 636,
+  "accuracyPercent": 61.51,
+  "readPercent": 65.84,
+  "read": 966,
+  "unread": 68,
   "refused": 0,
-  "correctOverEmpty": 88,
+  "correctOverEmpty": 66,
   "denominators": {
-    "scored": 1034,
-    "blankGolds": 162,
-    "judgeable": {
-      "correct": 599,
-      "scored": 872,
-      "accuracyPercent": 68.69
-    },
-    "blankGoldCorrect": 54.32,
-    "note": "Two denominators, because 162 of the 1,034 golds return no rows on this archive: 44 of those sit on `wta_1`, whose materialisation holds no `rdf:type` triple at all, so every class-scoped question on it can only be answered with nothing. On those questions the rule scores two empty results equal — the right rule, and not a measurement of the model — so `judgeable` is carried beside the headline. Round 346 read the board whole for the first time: before it, `wta_1`'s file ended inside its last IRI and the 62 questions on it were never scored at all. Round 347 moved one of these the other way: question 1,033 has a blank gold, answered nothing, and scored correct; the vocabulary repair gave it a statement that returns five rows, so `correctOverEmpty` falls 89 -> 88 and the board is one point harsher than it was for a better answer."
+   "scored": 1034,
+   "blankGolds": 118,
+   "judgeable": {
+    "correct": 570,
+    "scored": 916,
+    "accuracyPercent": 62.23
+   },
+   "blankGoldCorrect": 55.93,
+   "note": "The same two denominators for the 636 row: 66 of the 118 blank-gold questions were answered by returning nothing, so the judgeable reading of that row is 570 of 916 = 62.23%. This row's 66 and the 630 row's 57 are not a paired difference — the 340 dispatch read 67 before its turns and 57 after, and 66 is what the 339 dispatch read on its own draw of the same arm."
   },
-  "ceiling": {
-    "scored": 1034,
-    "correct": 687,
-    "unreachable": {
-      "graphUnreadable": 0,
-      "goldWouldNotRun": 6,
-      "total": 6
-    },
-    "convention": {
-      "columnOrder": 41,
-      "note": "41 answers return the gold's rows through a different order of their columns. The gold is generated from SQL, so its projection order is the SQL SELECT's — aggregate first, grouping key last — and a model that writes the key first has answered the question and is scored wrong by a positional comparison. They are counted by `diagnose(...).kind === 'reordered'` and are NOT forgiven: the published rows this board is ranked against are positional, and a scorer that quietly reordered columns would be quoting a different benchmark. What the number says is how much of the gap is a convention of the comparison rather than a capability of the arm.",
-      "projection": {
-        "total": 52,
-        "modelMore": 33,
-        "goldMore": 19,
-        "shapes": {
-          "modelMore": {
-            "answers": 33,
-            "extraColumns": 45,
-            "derived": 16,
-            "key": 12,
-            "bare": 17
-          },
-          "goldMore": {
-            "answers": 19,
-            "extraColumns": 19,
-            "derived": 12,
-            "key": 4,
-            "bare": 3
-          }
-        },
-        "habit": {
-          "correctCarryingAlias": 285,
-          "wrongCarryingAlias": 33
-        },
-        "rule": {
-          "sentence": "Project exactly the variables the question names, in that order, and no identifier it did not name.",
-          "sinceCommit": "d4a2c41",
-          "inArm": true,
-          "evidence": "run 48946348339 was built from b43923e8, which has d4a2c41 as an ancestor, so the 29 answers were written with the sentence in front of them and are still in the bucket; packages/ai/test/graph-llm.test.ts pins the sentence's presence so a later round cannot read its absence as a finding",
-          "stillInBucket": 33
-        },
-        "questionSide": {
-          "correct": 33,
-          "reachable": false,
-          "why": "the sentence that would take them already ships and moved none of them, and the habit that produces them is the habit behind 285 of the 687 answers the board counts correct: the model computes a count or a sort key and shows it. Suppressing that would trade 33 wrong for up to 285 right."
-        },
-        "note": "52 answers are the gold's table with a column one side does not have: 33 where the answer is wider by 45 columns between them (16 computed, 12 the query sorts by, 17 plain), and 19 where the gold is wider by one column each (12 of them its own `aggregation_*` alias, 4 a sort key, 3 a plain column). All three shapes are columns the wider query needed or chose to show; only the 17 plain ones resemble the `extra identifier` the shipped sentence forbids. The 285 is the base rate: the same habit is right 285 times, so the 33 are not a free 3.1 points and no rule was dispatched for them. Nothing here is forgiven: `sameResult` still checks arity."
-      }
-    },
-    "answerWrong": 248,
-    "reachableCorrect": 728,
-    "reachablePercent": 70.41,
-    "reachableJudgeableCorrect": 640,
-    "reachableJudgeablePercent": 73.39,
-    "note": "What this build could reach without a better model, in three readings over the same 1,034 questions, recomputed in round 347 after the vocabulary repair. `reachable` is 687 + 41 column-order = 728 (70.41%), the row a prompt rule could take by following the gold generator's projection order — counted, not adopted. `semantic` is 687 + 41 + 52 projection = 780 (75.44%): every answer that answered the question and lost to a convention of the comparison. `questionSide` is 687 + 33 = 720 (69.63%): the projection answers whose fix is on the question's side rather than the annotation's — an upper bound, not a plan, because round 343 measured the habit behind them at 285 correct against 33 wrong and cancelled the dispatch that was going to chase it. `answerWrong` is 248, the content bucket. The leader of this field reads 64.18 on the paper's test split, which sits inside all three readings.",
-    "semanticCorrect": 780,
-    "semanticPercent": 75.44,
-    "semanticJudgeableCorrect": 692,
-    "semanticJudgeablePercent": 79.36,
-    "questionSideCorrect": 720,
-    "questionSidePercent": 69.63,
-    "questionSideJudgeableCorrect": 632,
-    "questionSideJudgeablePercent": 72.48
-  },
-  "blankGolds": 162,
-  "calls": 1369,
-  "cost": {
-    "calls": 1369,
-    "measuredYuan": 1.72,
-    "basis": "measured: the dispatch printed ¥1.39 for the 1,034 first-pass calls and ¥0.33 for the 335 correction calls (185 repair + 150 empty turn). Both bills are printed by the same code, and the run writes them beside the answers as `<out>-report.json`; this round's numbers were transcribed from the job log because the upload step listed only the answers and the before-file. The report is on that list now, so the next reading cites the file rather than the log."
-  },
-  "run": 48946348339,
-  "paired": {
-    "against": "this dispatch's own first pass: same corpus, same graphs, same model, same store, one difference — the two correction turns ran after it",
-    "leftRun": 48946348339,
-    "leftCorrect": 618,
+  "blankGolds": 118,
+  "calls": 1068,
+  "promptTokens": 1671838,
+  "cachedPromptTokens": 1429888,
+  "completionTokens": 119727,
+  "yuan": 1.5,
+  "run": 48931501820,
+  "repair": {
+   "executed": 972,
+   "didNotRun": 34,
+   "stopped": 0,
+   "normalised": 0,
+   "repairedByCall": 30,
+   "keptBecauseTheRepairDidNotRun": 4,
+   "graphsUnreadable": [
+    "wta_1"
+   ],
+   "calls": 34,
+   "promptTokens": 81010,
+   "cachedPromptTokens": 68096,
+   "completionTokens": 4404,
+   "yuan": 0.06,
+   "paired": {
     "scored": 966,
-    "bothRight": 608,
-    "beforeOnly": 10,
-    "afterOnly": 22,
-    "bothWrong": 326,
-    "discordant": 32,
-    "discordantPercent": 3.31,
-    "mcnemarExactP": 0.050102459732443094,
-    "note": "22 won, 10 lost, net +12 (1.24pp), p = 0.050 — above the 0.05 line, so the turn is not proven. Every one of the 10 losses is a question whose gold returns no rows: `correctOverEmpty` falls 67 -> 57 across the two turns, which is those ten and nothing else. On this archive a blank gold is 118 of 1,034 questions and nine of the ten sit on `world_1`, where the store holds `\"Anguilla\"` padded to a CHAR column and `FILTER(?name = 'Anguilla')` therefore matches nothing — the gold is empty, our empty answer is 'correct', and a turn that replaces empty answers takes that point away.",
-    "firstPass": {
-      "correct": 618,
-      "accuracyPercent": 59.77,
-      "readPercent": 63.98,
-      "correctOverEmpty": 67,
-      "note": "the same dispatch before either correction: the number a caller that does not retry would read"
-    },
-    "rightCorrect": 630,
-    "rightNote": "The row the pair's right side read when the pair was formed, kept because a later round can move the current row for a reason that has nothing to do with the pair — round 346 moved it from 630 to 677 by making the whole board scorable, with every answer the same bytes.",
-    "rightCorrectOverEmpty": 57
+    "bothRight": 622,
+    "beforeOnly": 0,
+    "afterOnly": 14,
+    "bothWrong": 330,
+    "discordant": 14,
+    "discordantPercent": 1.45,
+    "mcnemarExactP": 0.0001220703125,
+    "oneSidedByConstruction": true,
+    "note": "the repair may only replace an answer that did not run, so beforeOnly is 0 by construction and the test is one-sided: 14 answers that never ran became correct and none was taken away."
+   }
   },
-  "corrections": {
-    "emptyTurn": {
-      "asked": 150,
-      "recovered": 24,
-      "kept": 126,
-      "gained": 22,
-      "lost": 10,
-      "calls": 150,
-      "rule": "a reply replaces the answer only if it runs and returns at least one row; a reply that fails, returns nothing or carries no query keeps the first answer",
-      "message": "the product's own: generator.plan with { previous, statement, mode: 'diagnosed' } builds emptyTurnMessages, and a test asserts byte equality with emptyRetryMessages('diagnosed', statement, statement)"
-    },
-    "failureRepair": {
-      "executed": 972,
-      "didNotRun": 35,
-      "normalised": 0,
-      "repairedByCall": 27,
-      "keptBecauseTheRepairDidNotRun": 8,
-      "calls": 185
-    },
-    "note": "the two turns are disjoint populations: 35 answers did not run, 150 ran and matched nothing. The repair's 27 replacements moved no verdict (unread stayed 68 and wrong did not fall on their account), which is why every point in `paired` belongs to the empty turn."
+  "firstPass": {
+   "correct": 622,
+   "accuracyPercent": 60.15,
+   "readPercent": 64.39,
+   "correctOverEmpty": 66,
+   "note": "the same dispatch before the repair pass: the number a caller that does not retry would read"
   },
-  "blankGoldNote": "118 of 1,034 questions have a gold that returns no rows, so 'an answer that returned nothing' is the correct answer for 67 of them before the turns and 57 after. A board that reads an empty answer as a failure and a blank gold as a success is measuring its own archive; this file counts both.",
-  "previous": {
-    "promptVersion": "sparql-arm@3",
-    "asked": 1034,
-    "scored": 1034,
-    "correct": 636,
-    "accuracyPercent": 61.51,
-    "readPercent": 65.84,
-    "read": 966,
-    "unread": 68,
-    "refused": 0,
-    "correctOverEmpty": 66,
-    "denominators": {
-      "scored": 1034,
-      "blankGolds": 118,
-      "judgeable": {
-        "correct": 570,
-        "scored": 916,
-        "accuracyPercent": 62.23
-      },
-      "blankGoldCorrect": 55.93,
-      "note": "The same two denominators for the 636 row: 66 of the 118 blank-gold questions were answered by returning nothing, so the judgeable reading of that row is 570 of 916 = 62.23%. This row's 66 and the 630 row's 57 are not a paired difference — the 340 dispatch read 67 before its turns and 57 after, and 66 is what the 339 dispatch read on its own draw of the same arm."
-    },
-    "blankGolds": 118,
-    "calls": 1068,
-    "promptTokens": 1671838,
-    "cachedPromptTokens": 1429888,
-    "completionTokens": 119727,
-    "yuan": 1.5,
-    "run": 48931501820,
-    "repair": {
-      "executed": 972,
-      "didNotRun": 34,
-      "stopped": 0,
-      "normalised": 0,
-      "repairedByCall": 30,
-      "keptBecauseTheRepairDidNotRun": 4,
-      "graphsUnreadable": [
-        "wta_1"
-      ],
-      "calls": 34,
-      "promptTokens": 81010,
-      "cachedPromptTokens": 68096,
-      "completionTokens": 4404,
-      "yuan": 0.06,
-      "paired": {
-        "scored": 966,
-        "bothRight": 622,
-        "beforeOnly": 0,
-        "afterOnly": 14,
-        "bothWrong": 330,
-        "discordant": 14,
-        "discordantPercent": 1.45,
-        "mcnemarExactP": 0.0001220703125,
-        "oneSidedByConstruction": true,
-        "note": "the repair may only replace an answer that did not run, so beforeOnly is 0 by construction and the test is one-sided: 14 answers that never ran became correct and none was taken away."
-      }
-    },
-    "firstPass": {
-      "correct": 622,
-      "accuracyPercent": 60.15,
-      "readPercent": 64.39,
-      "correctOverEmpty": 66,
-      "note": "the same dispatch before the repair pass: the number a caller that does not retry would read"
-    },
-    "paired": {
-      "against": "the dispatch that produced the round-338 bucket table (run 48923190743, promptVersion sparql-arm@2)",
-      "leftRun": 48923190743,
-      "leftCorrect": 550,
-      "scored": 966,
-      "bothRight": 503,
-      "beforeOnly": 47,
-      "afterOnly": 133,
-      "bothWrong": 283,
-      "discordant": 180,
-      "discordantPercent": 18.63,
-      "mcnemarExactP": 1.041619727530082e-10,
-      "note": "133 fixed against 47 broken on the same 966: the five sentences' price, measured across two dispatches because the bucket table this round needed came from the earlier one."
-    },
-    "rules": {
-      "sentences": [
-        "classed",
-        "superlative",
-        "literal",
-        "projected",
-        "counted"
-      ],
-      "alsoChanged": "failedTurnMessages repeats the escape rule in the turn where the engine said the query did not run",
-      "ablation": [
-        {
-          "bucket": "equal",
-          "held": 550,
-          "fixed": 0,
-          "stillWrong": 503,
-          "broken": 47,
-          "unsettled": 0
-        },
-        {
-          "bucket": "answer-would-not-run:bare-hash",
-          "held": 52,
-          "fixed": 32,
-          "stillWrong": 20,
-          "broken": 0,
-          "unsettled": 0
-        },
-        {
-          "bucket": "answer-returned-nothing",
-          "held": 126,
-          "fixed": 55,
-          "stillWrong": 71,
-          "broken": 0,
-          "unsettled": 0
-        },
-        {
-          "bucket": "columns-differ",
-          "held": 78,
-          "fixed": 24,
-          "stillWrong": 54,
-          "broken": 0,
-          "unsettled": 0
-        },
-        {
-          "bucket": "values-differ",
-          "held": 88,
-          "fixed": 13,
-          "stillWrong": 75,
-          "broken": 0,
-          "unsettled": 0
-        },
-        {
-          "bucket": "row-count-differs",
-          "held": 69,
-          "fixed": 9,
-          "stillWrong": 60,
-          "broken": 0,
-          "unsettled": 0
-        },
-        {
-          "bucket": "duplicates-differ",
-          "held": 2,
-          "fixed": 0,
-          "stillWrong": 2,
-          "broken": 0,
-          "unsettled": 0
-        },
-        {
-          "bucket": "no-query",
-          "held": 1,
-          "fixed": 0,
-          "stillWrong": 1,
-          "broken": 0,
-          "unsettled": 0
-        },
-        {
-          "bucket": "graph-unreadable",
-          "held": 62,
-          "fixed": 0,
-          "stillWrong": 0,
-          "broken": 0,
-          "unsettled": 62
-        },
-        {
-          "bucket": "gold-would-not-run",
-          "held": 6,
-          "fixed": 0,
-          "stillWrong": 0,
-          "broken": 0,
-          "unsettled": 6
-        }
-      ],
-      "note": "The escape rule's bucket went to zero: 52 answers wrote a bare `#` before, none does now, and 32 of those 52 are now correct. The bucket with the most questions left is values-differ at 75, which the literal sentence reaches only when the value's form is the whole difference. The two archive buckets are in the table because the tool prints them: their questions were never scored, so they carry `unsettled` rather than a zero that would read as an improvement."
-    },
-    "note": "round 339: five sentences into the prompt, 550 -> 636 (61.51%). First pass 622, repair +14, nothing lost."
+  "paired": {
+   "against": "the dispatch that produced the round-338 bucket table (run 48923190743, promptVersion sparql-arm@2)",
+   "leftRun": 48923190743,
+   "leftCorrect": 550,
+   "scored": 966,
+   "bothRight": 503,
+   "beforeOnly": 47,
+   "afterOnly": 133,
+   "bothWrong": 283,
+   "discordant": 180,
+   "discordantPercent": 18.63,
+   "mcnemarExactP": 1.041619727530082e-10,
+   "note": "133 fixed against 47 broken on the same 966: the five sentences' price, measured across two dispatches because the bucket table this round needed came from the earlier one."
   },
-  "armOnly": {
-    "correct": 478,
-    "accuracyPercent": 46.23,
-    "readPercent": 49.53,
-    "correctOverEmpty": 46,
-    "cachedPromptTokens": 925056,
-    "completionTokens": 94877,
-    "yuan": 1.31,
-    "run": 48812601596,
-    "redispatch": {
-      "run": 48816007403,
-      "correct": 483,
-      "accuracyPercent": 46.71,
-      "readPercent": 50.05,
-      "correctOverEmpty": 51,
-      "cachedPromptTokens": 976124,
-      "completionTokens": 95048,
-      "yuan": 1.21,
-      "paired": {
-        "scored": 966,
-        "bothRight": 460,
-        "firstOnly": 18,
-        "secondOnly": 23,
-        "bothWrong": 465,
-        "discordant": 41,
-        "discordantPercent": 4.24,
-        "mcnemarExactP": 0.533,
-        "queriesDifferingVerbatim": 265
-      }
+  "rules": {
+   "sentences": [
+    "classed",
+    "superlative",
+    "literal",
+    "projected",
+    "counted"
+   ],
+   "alsoChanged": "failedTurnMessages repeats the escape rule in the turn where the engine said the query did not run",
+   "ablation": [
+    {
+     "bucket": "equal",
+     "held": 550,
+     "fixed": 0,
+     "stillWrong": 503,
+     "broken": 47,
+     "unsettled": 0
+    },
+    {
+     "bucket": "answer-would-not-run:bare-hash",
+     "held": 52,
+     "fixed": 32,
+     "stillWrong": 20,
+     "broken": 0,
+     "unsettled": 0
+    },
+    {
+     "bucket": "answer-returned-nothing",
+     "held": 126,
+     "fixed": 55,
+     "stillWrong": 71,
+     "broken": 0,
+     "unsettled": 0
+    },
+    {
+     "bucket": "columns-differ",
+     "held": 78,
+     "fixed": 24,
+     "stillWrong": 54,
+     "broken": 0,
+     "unsettled": 0
+    },
+    {
+     "bucket": "values-differ",
+     "held": 88,
+     "fixed": 13,
+     "stillWrong": 75,
+     "broken": 0,
+     "unsettled": 0
+    },
+    {
+     "bucket": "row-count-differs",
+     "held": 69,
+     "fixed": 9,
+     "stillWrong": 60,
+     "broken": 0,
+     "unsettled": 0
+    },
+    {
+     "bucket": "duplicates-differ",
+     "held": 2,
+     "fixed": 0,
+     "stillWrong": 2,
+     "broken": 0,
+     "unsettled": 0
+    },
+    {
+     "bucket": "no-query",
+     "held": 1,
+     "fixed": 0,
+     "stillWrong": 1,
+     "broken": 0,
+     "unsettled": 0
+    },
+    {
+     "bucket": "graph-unreadable",
+     "held": 62,
+     "fixed": 0,
+     "stillWrong": 0,
+     "broken": 0,
+     "unsettled": 62
+    },
+    {
+     "bucket": "gold-would-not-run",
+     "held": 6,
+     "fixed": 0,
+     "stillWrong": 0,
+     "broken": 0,
+     "unsettled": 6
     }
+   ],
+   "note": "The escape rule's bucket went to zero: 52 answers wrote a bare `#` before, none does now, and 32 of those 52 are now correct. The bucket with the most questions left is values-differ at 75, which the literal sentence reaches only when the value's form is the whole difference. The two archive buckets are in the table because the tool prints them: their questions were never scored, so they carry `unsettled` rather than a zero that would read as an improvement."
   },
-  "reproduction": {
-    "instrument": "the dispatch before it, repeated: same code, same prompt, same corpus, a fresh store",
-    "run": 48923190743,
-    "correct": 550,
-    "accuracyPercent": 53.19,
-    "readPercent": 56.94,
-    "read": 966,
-    "unread": 68,
-    "paired": {
-      "scored": 965,
-      "bothRight": 507,
-      "firstOnly": 32,
-      "secondOnly": 43,
-      "bothWrong": 383,
-      "discordant": 75,
-      "discordantPercent": 7.77,
-      "mcnemarExactP": 0.24804574189252795,
-      "note": "the two dispatches differ by 11 questions and 75 of 965 verdicts flipped: exact McNemar p = 0.248, so the difference is one draw of one arm rather than an improvement. Recorded and not promoted: the reading this file leads with stays the first dispatch, because that is the one the repair is paired against."
-    },
-    "note": "890 of the 965 scored questions were decided the same way by both dispatches (507 right in both, 383 wrong in both); the 75 that flipped are the board's own sampling noise, and they set the smallest delta a later round may call an effect. It is also the left side of the round-339 ablation: the 47 regressions below belong to *its* 550, not to the 539 this file led with before the rules existed."
-  },
-  "note": "687 / 66.44%: the chain, one step per line. 636 is round 339's dispatch, kept under `previous` with the rule ablation it was read against. 630 was the same answers on a board that could read only 966 of the 1,034 questions (round 346's `replay`): the 62 questions on `wta_1` were scored as 'this graph cannot be read' because the archive ships that file truncated. 677 is 630 + the 47 the whole board recovered, of which 15 were answered and 32 answered with nothing on a graph holding no `rdf:type`. 687 is 677 + 10 from the vocabulary repair, which is free and paired inside one file (11 won, 1 lost, p = 0.0063). The two turns' own effect is the 618 -> 630 pairing below: +12, p = 0.050, still short of the line.",
-  "replay": {
-    "round": 346,
-    "what": "the same answer file, re-scored on a board that can be read whole",
-    "answersDigest": "f24ebdc783316426626f60902bbda8a5acfd2af80791da401c4f5ddcba327112",
-    "before": {
-      "readable": 966,
-      "correct": 630,
-      "accuracyPercent": 60.93
-    },
-    "cause": "`wta_1`'s graph is 2,228,224 characters and ends inside its last IRI, in the archive itself. The parser refused the file whole and the harness counted the refusal as 'this graph cannot be read', which left 62 of 1,034 questions — six percent — outside every tally. `packages/node/src/rdf-text.ts` now keeps every statement that ended and drops only the one that did not.",
-    "split": {
-      "answered": 15,
-      "answeredWithNothing": 32,
-      "wrong": 15,
-      "note": "Of the 47 recovered questions that score correct, 15 were answered and 32 were answered with nothing on a graph that holds no `rdf:type` triple. The first is ability that was invisible for four rounds; the second is the board's equality rule meeting a graph the archive materialised incompletely. Both count, and only the first is about the model."
-    },
-    "noModelWasCalled": true
-  },
-  "vocabularyRepair": {
-    "round": 347,
-    "what": "a name the graph does not hold, rewritten to the spelling the schema declares, before the turn that would have been spent on it",
-    "answersDigest": "95c2fa6b87661429e9ec0b0bae1aec114938d3c2d465caffe47c1c73bfab5942",
-    "previous": {
-      "correct": 677,
-      "accuracyPercent": 65.47,
-      "read": 1028,
-      "unread": 6,
-      "correctOverEmpty": 89
-    },
-    "proposed": 32,
-    "adopted": 15,
-    "gained": 11,
-    "lost": 1,
-    "net": 10,
-    "paired": {
-      "scored": 1028,
-      "bothRight": 676,
-      "beforeOnly": 1,
-      "afterOnly": 11,
-      "bothWrong": 340,
-      "discordant": 12,
-      "discordantPercent": 1.17,
-      "mcnemarExactP": 0.00634765625
-    },
-    "noModelWasCalled": true,
-    "cause": "32 statements in the shipped answer file name an IRI the graph does not hold: a class spelled the published ontology's way (`…/concert#concert` for a graph whose class is `…/concert`), a property under the wrong owner, or a column spelled at table level. The schema the prompt was built from lists the real spelling, so the repair is a lookup rather than a turn.",
-    "split": {
-      "emptyBefore": 63,
-      "proposedInThatBucket": 30,
-      "stoppedBeingEmpty": 14,
-      "returnedTheGoldsRows": 11,
-      "stillEmpty": 49,
-      "note": "Of the 15 adoptions, 14 are in the 63 answers the bucket table calls `answer-returned-nothing` and one is question 1,033, whose gold is blank — the single loss. Three of the 14 return rows that are not the gold's (24, 576, 615): they are still wrong, and they left the empty bucket for projection and value buckets.",
-      "bucketMove": {
-        "equal": [
-          677,
-          687
-        ],
-        "answer-returned-nothing": [
-          63,
-          49
-        ],
-        "columns-projection:model-more": [
-          32,
-          33
-        ],
-        "row-count-differs": [
-          84,
-          85
-        ],
-        "values-differ": [
-          64,
-          66
-        ]
-      }
-    },
-    "whyItIsSignificant": "11 won and 1 lost on the same 1,028 judged questions is exact McNemar p = 0.0063, and the cost is zero calls: it is the first mechanism on this board that is both free and significant. The arm's own redispatch noise is 4.24% of verdicts, so the +10 could not have been read from two dispatches; it is read from one answer file corrected twice.",
-    "instrument": "tsx eval/text2sparql/normalise.ts --kg-dir … --answers eval/out/sparql4-arm.json --out … (a provider that throws if called, so a call would be a crash rather than a bill)"
+  "note": "round 339: five sentences into the prompt, 550 -> 636 (61.51%). First pass 622, repair +14, nothing lost."
+ },
+ "armOnly": {
+  "correct": 478,
+  "accuracyPercent": 46.23,
+  "readPercent": 49.53,
+  "correctOverEmpty": 46,
+  "cachedPromptTokens": 925056,
+  "completionTokens": 94877,
+  "yuan": 1.31,
+  "run": 48812601596,
+  "redispatch": {
+   "run": 48816007403,
+   "correct": 483,
+   "accuracyPercent": 46.71,
+   "readPercent": 50.05,
+   "correctOverEmpty": 51,
+   "cachedPromptTokens": 976124,
+   "completionTokens": 95048,
+   "yuan": 1.21,
+   "paired": {
+    "scored": 966,
+    "bothRight": 460,
+    "firstOnly": 18,
+    "secondOnly": 23,
+    "bothWrong": 465,
+    "discordant": 41,
+    "discordantPercent": 4.24,
+    "mcnemarExactP": 0.533,
+    "queriesDifferingVerbatim": 265
+   }
   }
+ },
+ "reproduction": {
+  "instrument": "the dispatch before it, repeated: same code, same prompt, same corpus, a fresh store",
+  "run": 48923190743,
+  "correct": 550,
+  "accuracyPercent": 53.19,
+  "readPercent": 56.94,
+  "read": 966,
+  "unread": 68,
+  "paired": {
+   "scored": 965,
+   "bothRight": 507,
+   "firstOnly": 32,
+   "secondOnly": 43,
+   "bothWrong": 383,
+   "discordant": 75,
+   "discordantPercent": 7.77,
+   "mcnemarExactP": 0.24804574189252795,
+   "note": "the two dispatches differ by 11 questions and 75 of 965 verdicts flipped: exact McNemar p = 0.248, so the difference is one draw of one arm rather than an improvement. Recorded and not promoted: the reading this file leads with stays the first dispatch, because that is the one the repair is paired against."
+  },
+  "note": "890 of the 965 scored questions were decided the same way by both dispatches (507 right in both, 383 wrong in both); the 75 that flipped are the board's own sampling noise, and they set the smallest delta a later round may call an effect. It is also the left side of the round-339 ablation: the 47 regressions below belong to *its* 550, not to the 539 this file led with before the rules existed."
+ },
+ "note": "689 / 66.63%: the chain, one step per line. 636 is round 339's dispatch, kept under `previous` with the rule ablation it was read against. 630 was the same answers on a board that could read only 966 of the 1,034 questions (round 346's `replay`): the 62 questions on `wta_1` were scored as 'this graph cannot be read' because the archive ships that file truncated. 677 is 630 + the 47 the whole board recovered, of which 15 were answered and 32 answered with nothing on a graph holding no `rdf:type`. 687 is 677 + 10 from the vocabulary repair, which is free and paired inside one file (11 won, 1 lost, p = 0.0063). The two turns' own effect is the 618 -> 630 pairing below: +12, p = 0.050, still short of the line. 687 -> 689 is round 349's targeted turn: the 49 answers the census named were asked once each (run 49091289064, ¥0.0748), 4 replies were adopted, 2 equalled the gold (332, 345), and `targetedEmptyTurn` records the pairing. The dispatch's own bill is there rather than in `cost`, which stays the round-347 dispatch's measurement: two dispatches, two bills, one score.",
+ "replay": {
+  "round": 346,
+  "what": "the same answer file, re-scored on a board that can be read whole",
+  "answersDigest": "f24ebdc783316426626f60902bbda8a5acfd2af80791da401c4f5ddcba327112",
+  "before": {
+   "readable": 966,
+   "correct": 630,
+   "accuracyPercent": 60.93
+  },
+  "cause": "`wta_1`'s graph is 2,228,224 characters and ends inside its last IRI, in the archive itself. The parser refused the file whole and the harness counted the refusal as 'this graph cannot be read', which left 62 of 1,034 questions — six percent — outside every tally. `packages/node/src/rdf-text.ts` now keeps every statement that ended and drops only the one that did not.",
+  "split": {
+   "answered": 15,
+   "answeredWithNothing": 32,
+   "wrong": 15,
+   "note": "Of the 47 recovered questions that score correct, 15 were answered and 32 were answered with nothing on a graph that holds no `rdf:type` triple. The first is ability that was invisible for four rounds; the second is the board's equality rule meeting a graph the archive materialised incompletely. Both count, and only the first is about the model."
+  },
+  "noModelWasCalled": true
+ },
+ "vocabularyRepair": {
+  "round": 347,
+  "what": "a name the graph does not hold, rewritten to the spelling the schema declares, before the turn that would have been spent on it",
+  "answersDigest": "95c2fa6b87661429e9ec0b0bae1aec114938d3c2d465caffe47c1c73bfab5942",
+  "previous": {
+   "correct": 677,
+   "accuracyPercent": 65.47,
+   "read": 1028,
+   "unread": 6,
+   "correctOverEmpty": 89
+  },
+  "proposed": 32,
+  "adopted": 15,
+  "gained": 11,
+  "lost": 1,
+  "net": 10,
+  "paired": {
+   "scored": 1028,
+   "bothRight": 676,
+   "beforeOnly": 1,
+   "afterOnly": 11,
+   "bothWrong": 340,
+   "discordant": 12,
+   "discordantPercent": 1.17,
+   "mcnemarExactP": 0.00634765625
+  },
+  "noModelWasCalled": true,
+  "cause": "32 statements in the shipped answer file name an IRI the graph does not hold: a class spelled the published ontology's way (`…/concert#concert` for a graph whose class is `…/concert`), a property under the wrong owner, or a column spelled at table level. The schema the prompt was built from lists the real spelling, so the repair is a lookup rather than a turn.",
+  "split": {
+   "emptyBefore": 63,
+   "proposedInThatBucket": 30,
+   "stoppedBeingEmpty": 14,
+   "returnedTheGoldsRows": 11,
+   "stillEmpty": 49,
+   "note": "Of the 15 adoptions, 14 are in the 63 answers the bucket table calls `answer-returned-nothing` and one is question 1,033, whose gold is blank — the single loss. Three of the 14 return rows that are not the gold's (24, 576, 615): they are still wrong, and they left the empty bucket for projection and value buckets.",
+   "bucketMove": {
+    "equal": [
+     677,
+     687
+    ],
+    "answer-returned-nothing": [
+     63,
+     49
+    ],
+    "columns-projection:model-more": [
+     32,
+     33
+    ],
+    "row-count-differs": [
+     84,
+     85
+    ],
+    "values-differ": [
+     64,
+     66
+    ]
+   }
+  },
+  "whyItIsSignificant": "11 won and 1 lost on the same 1,028 judged questions is exact McNemar p = 0.0063, and the cost is zero calls: it is the first mechanism on this board that is both free and significant. The arm's own redispatch noise is 4.24% of verdicts, so the +10 could not have been read from two dispatches; it is read from one answer file corrected twice.",
+  "instrument": "tsx eval/text2sparql/normalise.ts --kg-dir … --answers eval/out/sparql4-arm.json --out … (a provider that throws if called, so a call would be a crash rather than a bill)"
+ },
+ "blankGoldCorrect": 54.32,
+ "targetedEmptyTurn": {
+  "round": 349,
+  "run": 49091289064,
+  "what": "the empty turn spent only on the 49 answers that returned nothing where the gold returns rows, on the statements the free vocabulary repair left behind",
+  "plan": "eval/baseline/spider4sparql-empty-turn.json",
+  "population": 49,
+  "asked": 49,
+  "replied": 49,
+  "adopted": 4,
+  "recovered": 2,
+  "lost": 0,
+  "byClass": {
+   "structure": {
+    "asked": 27,
+    "recovered": 2
+   },
+   "nameAbsent": {
+    "asked": 22,
+    "recovered": 0
+   }
+  },
+  "calls": 49,
+  "promptTokens": 118610,
+  "completionTokens": 6006,
+  "cachedPromptTokens": 107386,
+  "yuan": 0.0748,
+  "recovered_questions": [
+   332,
+   345
+  ],
+  "adopted_but_wrong": [
+   334,
+   335
+  ],
+  "note": "Two of the four adopted replies equal the gold (332, 345) and none that was right became wrong: exact McNemar p = 0.5 on two discordant pairs. The +2 is a deterministic level (temperature 0, one store) rather than an effect, and it is reported as such. The class split is the finding: structure 2 of 27, nameAbsent 0 of 22 — the same zero the free probe measured on the same 22 rows through different code."
+ }
 }
