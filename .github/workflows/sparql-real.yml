@@ -347,6 +347,25 @@ jobs:
             --after eval/out/sparql4-arm-verdicts.json \
             --out eval/out/sparql4-ablation.json
 
+      # The board compares arity before it compares a value, so an answer that shows one column more
+      # than the gold is wrong before any row is read. That is the right rule for a leaderboard and it
+      # is not the only true statement about these answers: round 349 read the 41 of them by hand and
+      # found every extra column bound for an ORDER BY, GROUP BY or HAVING. This step measures that at
+      # full size, with the board's own comparison, on what is left after the auxiliary column is
+      # dropped — and it is written beside the board's number, never in place of it.
+      - name: Read the same answers with the auxiliary column left out
+        if: inputs.arm
+        env:
+          BUDGET: ${{ inputs.statementBudget }}
+        run: |
+          set -euo pipefail
+          npx tsx eval/text2sparql/auxiliary.ts \
+            --kg-dir eval/.cache/spider4sparql/kg \
+            --corpus eval/.cache/spider4sparql/dev.json \
+            --answers eval/out/sparql4-arm.json \
+            --out eval/out/sparql4-auxiliary.json \
+            --statement-budget "$BUDGET"
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -354,4 +373,5 @@ jobs:
           path: |
             eval/out/sparql4-failures.json
             eval/out/sparql4-ablation.json
+            eval/out/sparql4-auxiliary.json
           if-no-files-found: warn

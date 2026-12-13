@@ -26292,3 +26292,83 @@ To reproduce the turn (it needs a key; the census does not):
 tsx eval/text2sparql/emptyTurn.ts --kg-dir <archive> --corpus <dev.json> \
   --plan eval/baseline/spider4sparql-empty-turn.json --out eval/out/sparql4-empty-turn.json
 ```
+
+## The same 944 answers under a second convention: 624 → 639, and 15 of the board's own 52
+
+The row above is computed by comparing arity first. An answer that shows one column more than the gold
+is wrong before a single value is read, and that is the rule the published number was computed under.
+It is not the only true statement about these answers, and round 349 found the shape of the
+disagreement by reading the 41 projection answers one at a time: every extra column was there for the
+query, not for the reader.
+
+This section is the same comparison with one change: **a column is shed from a pair when exactly one
+side projects it and the query that does binds it in an `ORDER BY`, `GROUP BY` or `HAVING`** — the
+observable form of "the value had to exist to sort, group or filter". Then the two tables are compared
+with the board's own `sameResult`, on what is left. Nothing about the row above changes; this is a
+second number computed from the same answer file.
+
+| Read over the same answers | Count |
+|---|---:|
+| board's comparison | 624 |
+| this reading | 639 |
+| recovered (wrong before, equal after) | **15** |
+| lost (equal before, unequal after) | **0** |
+| answers whose only difference is width | 81 |
+| shed a column and still different | 45 |
+
+| Where the shed column was bound | Columns |
+|---|---:|
+| `ORDER BY` | 42 |
+| `GROUP BY` | 62 |
+| `HAVING` | 0 |
+
+`HAVING` is zero, and that is a fact about this archive rather than a gap in the rule: the count an
+answer filters on is filtered **inside the group pattern** (`FILTER` sits within the braces), which is
+the same place a join lives. The rule cannot shed it without shedding joins, so those columns are
+counted on the other side of the line:
+
+| Extra columns this rule did not shed | Columns |
+|---|---:|
+| bound inside the group pattern — a join, or a filter over it | 67 |
+| appearing nowhere but the projection — computed and shown for nothing | 22 |
+
+**All 15 recovered pairs lie inside the board's own 52 projection answers** (33 model-more + 19
+gold-more), so this is not a new population: it is a subset of one the board already names, counted
+under a different convention. The 81 answers whose only difference is width break down as 33
+`columns-projection:model-more`, 17 `columns-projection:gold-more`, 27 `columns-differ` and 4
+`answer-returned-nothing` — and the 27 `columns-differ` ones recovered nothing, because a width
+difference the board cannot express as a subset match is a content difference too.
+
+**This is a convention, not an effect.** The same answer file, one deterministic rule, no model call
+and no sampling: the +15 is a level. It must not be added to the board's 689 — the arity-first
+comparison is what makes 66.63 comparable with SCHEMAFORGE's 64.18, and a leaderboard row that
+silently adopted this convention would no longer be the same measurement as the rows beside it. The
+reading is reported here, beside the row, and the committed baseline keeps both numbers with the
+warning attached.
+
+**What it was read over.** 944 of the 1,034 pairs. `wta_1.ttl` in this machine's unpacked archive is
+truncated at 2,228,224 bytes — a multiple of 4096, the signature of an interrupted write — and does not
+parse, so its 84 questions are outside; six golds also stop at the 30 s budget, as six do in a
+dispatch. 53 of the 90 are questions the board counts correct, and 687 − 53 = 634, which is the board's
+count on this population. The local answer file is also the pre-repair pass (677), not the post-repair
+file the bucket table was built from: 11 of 944 verdicts differ between the two dispatches, and none of
+the 11 is one of the 81 width-difference answers, one of the 52 projection answers or one of the 15
+recovered. The 27 `columns-differ` and the 45 still-different answers are what a wider rule would have
+to explain, and the 67 pattern-bound columns say where it would have to look.
+
+**A defect found while writing the test, and what it did not change.** The test for a trailing
+`VALUES` block failed, and the failure was in the reader: the end of the group pattern was found with
+`lastIndexOf('}')`, so a query that ends in a second brace group of its own read every modifier as
+absent. The direction mattered — a column consumed after the pattern would have been counted as *bare*,
+which is the census of columns shown for nothing — so the fix is a depth count (`closeOfPattern`) and
+three tests: a trailing `VALUES`, a `UNION` nested inside the pattern, and unbalanced braces. The
+reading was re-run afterwards and reports the same 639 / 15 / 0 with the same list of 15: no answer in
+this population ends that way. That is a weaker claim than "the reader was right", and it is the one
+this section makes.
+
+To reproduce it (no key, no model call, the engine only):
+
+```
+tsx eval/text2sparql/auxiliary.ts --kg-dir <archive> --corpus <dev.json> \
+  --answers <arm answers> --out eval/out/sparql4-auxiliary.json
+```

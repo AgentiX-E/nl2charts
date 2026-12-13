@@ -10,7 +10,14 @@
  * a name — a literal, an IRI, a comment, and a `#` that is part of a prefixed name.
  */
 import { describe, expect, it } from 'vitest';
-import { aliasesInSelect, modifierVariables, roleOfColumn } from '../eval/text2sparql/projection.js';
+import {
+  aliasesInSelect,
+  closeOfPattern,
+  modifierClauses,
+  modifierVariables,
+  roleOfColumn,
+  variablesOutsideSelect,
+} from '../eval/text2sparql/projection.js';
 
 describe('aliasesInSelect', () => {
   it('finds the variable an aggregate is bound to', () => {
@@ -117,5 +124,68 @@ describe('roleOfColumn', () => {
 
   it('is case-insensitive, because a variable and a column name are spelled by two systems', () => {
     expect(roleOfColumn('COUNT', 'SELECT ?n (COUNT(*) AS ?count) { ?s ?p ?n }')).toBe('derived');
+  });
+});
+
+describe('variablesOutsideSelect', () => {
+  it('finds a variable the pattern binds, including one the projection also shows', () => {
+    // The pattern binds both: what this function excludes is the SELECT clause, not repetition. That
+    // is the point of it — a projected column that the pattern also binds is a join column, and a
+    // projected column that appears nowhere else is a computed alias.
+    const found = variablesOutsideSelect('SELECT ?name WHERE { ?s :name ?name ; :age ?age }');
+    expect([...found].sort()).toEqual(['age', 'name', 's']);
+  });
+
+  it('does not find an alias that exists only in the projection', () => {
+    const found = variablesOutsideSelect('SELECT ?name (COUNT(?age) AS ?n) WHERE { ?s :name ?name }');
+    expect(found.has('n')).toBe(false);
+  });
+
+  it('finds a variable used inside the pattern, which is where a join or a filter lives', () => {
+    const found = variablesOutsideSelect('SELECT ?name (COUNT(?age) AS ?n) WHERE { ?s :name ?name ; :age ?age }');
+    expect(found.has('age')).toBe(true);
+    expect(found.has('n')).toBe(false);
+  });
+
+  it('reads the whole query when there is no SELECT clause to exclude', () => {
+    expect([...variablesOutsideSelect('DESCRIBE ?film')]).toEqual(['film']);
+  });
+});
+
+describe('modifierClauses', () => {
+  it('names every clause a variable was consumed by, and the order they appear in', () => {
+    const clauses = modifierClauses(
+      'SELECT ?name WHERE { ?s :name ?name ; :age ?age } '
+      + 'GROUP BY ?name HAVING (COUNT(?age) > 1) ORDER BY ?name LIMIT 5',
+    );
+    expect([...(clauses.get('name') ?? [])].sort()).toEqual(['group', 'order']);
+    expect([...(clauses.get('age') ?? [])].sort()).toEqual(['filter']);
+  });
+
+  it('attributes a variable before the first keyword to `other`, which is where LIMIT and OFFSET live', () => {
+    // `LIMIT 10` carries no variables, so the `other` bucket is empty for a legal query — it exists
+    // so a variable that is spelled before any clause keyword is still counted rather than dropped.
+    const clauses = modifierClauses('SELECT ?name WHERE { ?s :name ?name } VALUES ?name { "Alice" }');
+    expect([...(clauses.get('name') ?? [])]).toEqual(['other']);
+  });
+});
+
+describe('closeOfPattern', () => {
+  it('finds the brace that closes the pattern, not the last brace in the query', () => {
+    // The defect this replaces: `lastIndexOf('}')` reads the VALUES block's own braces, so the tail is
+    // empty and every modifier is reported absent — silently, and in the direction that makes an
+    // answer look like it shows a helper column for nothing.
+    const query = 'SELECT ?name WHERE { ?s :name ?name } VALUES ?name { "Alice" }';
+    expect(query[closeOfPattern(query)]).toBe('}');
+    expect(closeOfPattern(query)).toBe(query.indexOf('}'));
+  });
+
+  it('counts depth, so a nested group inside the pattern does not close it', () => {
+    const query = 'SELECT ?x WHERE { { ?s :p ?x } UNION { ?s :q ?x } } ORDER BY ?x';
+    expect(query.slice(closeOfPattern(query))).toBe('} ORDER BY ?x');
+  });
+
+  it('says there is no pattern when the braces never balance', () => {
+    expect(closeOfPattern('SELECT ?x WHERE { ?s :p ?x')).toBe(-1);
   });
 });

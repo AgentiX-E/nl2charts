@@ -484,5 +484,75 @@
    335
   ],
   "note": "Two of the four adopted replies equal the gold (332, 345) and none that was right became wrong: exact McNemar p = 0.5 on two discordant pairs. The +2 is a deterministic level (temperature 0, one store) rather than an effect, and it is reported as such. The class split is the finding: structure 2 of 27, nameAbsent 0 of 22 — the same zero the free probe measured on the same 22 rows through different code."
+ },
+ "auxiliaryMatching": {
+  "round": 350,
+  "what": "the same answers compared with the auxiliary column left out: a column is shed when exactly one side projects it and the query that does binds it in an ORDER BY, GROUP BY or HAVING",
+  "command": "npm run bench:sparql:auxiliary -- --kg-dir eval/.cache/spider4sparql/kg --answers eval/out/sparql4-arm.json --out eval/out/sparql4-auxiliary.json",
+  "population": 944,
+  "notInThisPopulation": {
+   "graphWouldNotLoad": 84,
+   "goldStoppedAtBudget": 6,
+   "why": "wta_1.ttl in this machine's unpacked archive is truncated at 2,228,224 bytes (a multiple of 4096, the signature of an interrupted write) and does not parse; the workflow downloads the archive fresh and loads it, so a dispatch reads 1,028 pairs where this reading reads 944. Six golds also stop at the 30 s budget here, as six do there. The 90 questions are outside both numbers below, and 53 of them are ones the board counts correct: 687 - 53 = 634, which is the board's count on this population."
+  },
+  "board": 624,
+  "readingEqual": 639,
+  "recovered": 15,
+  "lost": 0,
+  "recoveredQuestions": [
+   129,
+   134,
+   262,
+   398,
+   399,
+   413,
+   447,
+   484,
+   485,
+   713,
+   821,
+   822,
+   829,
+   830,
+   837
+  ],
+  "widthOnly": 81,
+  "widthOnlyByBoardBucket": {
+   "columns-projection:model-more": 33,
+   "columns-projection:gold-more": 17,
+   "columns-differ": 27,
+   "answer-returned-nothing": 4
+  },
+  "shedButStillDifferent": 45,
+  "bySide": {
+   "model": 11,
+   "gold": 4
+  },
+  "byClause": {
+   "order": 42,
+   "group": 62,
+   "filter": 0,
+   "other": 0
+  },
+  "boundary": {
+   "boundInThePattern": 67,
+   "boundNowhere": 22,
+   "why": "Of the extra columns this rule did not shed, 67 are bound inside the group pattern and 22 appear nowhere but the projection. The first is a join column the answer also showed — a FILTER inside the braces is where round 349's 'the count it filters on' lives, and no rule that requires a modifier can reach it. The second is an alias the answer computed and showed for nothing."
+  },
+  "ofBoardProjection": {
+   "answers": 52,
+   "recovered": 15,
+   "why": "All 15 lie inside the board's own 52 projection answers (33 model-more + 19 gold-more), so this is not a new population: it is a subset of the one the board already names, counted with a different convention. The other 37 are the 67 pattern-bound and 22 bare columns above."
+  },
+  "vintage": {
+   "note": "The local answer file is the pre-repair pass (677 correct), not the post-repair file the committed bucket table was built from; 11 of 944 verdicts differ between the two dispatches, and none of the 11 is one of the 81 width-difference answers, one of the 52 projection answers, or one of the 15 recovered. The cross-tab above is therefore exact for these questions and indicative for nothing else."
+  },
+  "notAnEffect": "This is a convention measured on a fixed file: the same 944 answers, one rule, no sampling and no model call. It is not +15 questions of capability, and it must not be added to the board's 689 — the board's arity-first comparison is what makes 66.63 comparable with SCHEMAFORGE's 64.18, and this reading exists beside it rather than in place of it.",
+  "parserDefect": {
+   "what": "The test for a trailing VALUES block failed, and the failure was a defect in the reader rather than in the test.",
+   "evidence": "`modifierClauses` and `modifierVariables` found the end of the group pattern with `lastIndexOf('}')`. A legal query may end in a second brace group of its own — `... WHERE { ?s :p ?o } VALUES ?name { \"Alice\" }` — and the last brace then belongs to that block, so the tail is empty and every modifier reads as absent. The direction is the dangerous one: a column consumed after the pattern is counted as bare, so an answer that sorts by a helper is read as one that shows a helper for nothing.",
+   "fix": "`closeOfPattern` counts depth and returns the first brace that closes the pattern; three tests in `test/text2sparql-projection.test.ts` pin it (trailing VALUES, a UNION nested inside the pattern, unbalanced braces).",
+   "effectOnThisReading": "None. The reading was re-run after the fix and reports the same 639 equal / 15 recovered / 0 lost with the same recovered list: no answer in this population ends in a brace group. The defect is recorded because a reading that could have been wrong and happened not to be is a different claim from one that could not have been wrong."
+  }
  }
 }

@@ -7,7 +7,7 @@
     "lines": 99.66,
     "statements": 99.66,
     "functions": 100,
-    "branches": 98.58
+    "branches": 98.59
   },
   "files": {
     "eval/ablate.ts": {
@@ -1085,6 +1085,12 @@
       "branches": 98.96
     },
     "eval/text2sparql/arm.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/text2sparql/auxiliary.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,

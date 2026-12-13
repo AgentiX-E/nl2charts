@@ -4636,5 +4636,19 @@
    "yuan": 0.0748,
    "note": "The purchase the census priced at ¥0.07 came to ¥0.0748 and bought 2 questions. The class split is the finding, and it agrees with the free probe computed by different code: zero of the 22 name-absent answers moved, which is what 'rewriting the name still returns nothing' said on the same rows."
   }
+ },
+ "corpusDefects": {
+  "what": "Two questions whose gold this archive cannot answer, registered as a defect of the question set rather than counted against the model.",
+  "questions": [
+   440,
+   441
+  ],
+  "evidence": "Their gold projects `matches#loser_rank`. Round 349's name census looked for it in wta_1.ttl and found the file holds five properties — matches#loser_id, matches#loser_name, matches#ref, matches#tourney_name, players#country_code — and no loser_rank. No statement over this archive can answer either question, so both are wrong for every system, and a reading that read them as capability would be reading the wrong thing.",
+  "howItIsCounted": "In the denominator, and wrong. Removing them would raise the percentage by 0.13 points and make it incomparable with the rows on the same page, which are computed over 1,034. The defect is printed so the next round does not spend a dispatch on it, not subtracted so this round's number looks better.",
+  "secondDefect": {
+   "what": "wta_1.ttl as unpacked on a development machine is 2,228,224 bytes and does not parse.",
+   "evidence": "2228224 = 544 * 4096, the size of an interrupted write. The workflow downloads the archive on every dispatch and loads the graph, so this is a property of one unpacked copy rather than of the benchmark; it is named because `auxiliaryMatching` in the arm baseline was read on 944 of 1,034 pairs and that difference has to be attributable.",
+   "howItIsCounted": "Outside the population, and named. Nothing in the board's row comes from this machine."
+  }
  }
 }

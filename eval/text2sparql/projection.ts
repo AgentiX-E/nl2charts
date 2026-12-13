@@ -125,6 +125,77 @@ export function aliasesInSelect(query: string): ReadonlySet<string> {
 }
 
 /**
+ * The offset of the `}` that closes the group pattern, or `-1` when the query has none.
+ *
+ * Not `lastIndexOf('}')`: a query may end in a second brace group of its own —
+ * `... WHERE { ?s :p ?o } VALUES ?name { "Alice" }` is legal — and the last closing brace then belongs
+ * to that block, which makes the tail empty and reads every modifier as absent. The failure is silent
+ * and it points the wrong way: a column consumed after the pattern is then counted as a bare column,
+ * so an answer that sorts by a helper is read as one that shows a helper for nothing. Counting depth
+ * finds the first brace that closes the pattern, which is where the modifiers begin.
+ */
+export function closeOfPattern(syntax: string): number {
+  let depth = 0;
+  let opened = false;
+  for (let index = 0; index < syntax.length; index += 1) {
+    const char = syntax[index];
+    if (char === '{') {
+      depth += 1;
+      opened = true;
+    } else if (char === '}') {
+      depth -= 1;
+      if (opened && depth === 0) return index;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Which clause bound a variable that the projection then showed. `other` is the tail read before any
+ * clause keyword: `LIMIT 10` carries no variables, so this is rare but not impossible.
+ */
+export type Modifier = 'order' | 'group' | 'filter' | 'other';
+
+/**
+ * The variables a query consumes *after* its group pattern, with the clause each one appeared in.
+ *
+ * One function answers both questions the two readings ask — "is this column a modifier at all"
+ * (`modifierVariables`) and "what was it a modifier *for*" — because two readers that each parse the
+ * tail could disagree, and the disagreement would be invisible: a column counted as auxiliary by one
+ * and not by the other changes a score without changing a query.
+ *
+ * The keyword pass is what makes `GROUP BY ?x HAVING (COUNT(*) > 2)` attribute `?x` to the grouping
+ * and the count to the filter. Splitting on the keywords first would be simpler and would lose the
+ * order in which the clauses appear.
+ */
+export function modifierClauses(query: string): Map<string, Set<Modifier>> {
+  const found = new Map<string, Set<Modifier>>();
+  const syntax = syntaxOf(query);
+  const close = closeOfPattern(syntax);
+  if (close === -1) return found;
+  const tail = syntax.slice(close + 1);
+  const keyword = /\b(order\s+by|group\s+by|having|limit|offset|values)\b/giu;
+  let current: Modifier = 'other';
+  let cursor = 0;
+  const attribute = (text: string, clause: Modifier): void => {
+    for (const match of text.matchAll(/[?$](\w+)/gu)) {
+      const name = (match[1] as string).toLowerCase();
+      const set = found.get(name) ?? new Set<Modifier>();
+      set.add(clause);
+      found.set(name, set);
+    }
+  };
+  for (const match of tail.matchAll(keyword)) {
+    attribute(tail.slice(cursor, match.index), current);
+    const word = (match[1] as string).toLowerCase().replace(/\s+/gu, ' ');
+    current = word === 'order by' ? 'order' : word === 'group by' ? 'group' : word === 'having' ? 'filter' : 'other';
+    cursor = match.index + match[0].length;
+  }
+  attribute(tail.slice(cursor), current);
+  return found;
+}
+
+/**
  * The variables a query consumes *after* its group pattern: `GROUP BY`, `HAVING`, `ORDER BY`.
  *
  * Deliberately not "every variable outside the projection": every projected variable is bound inside
@@ -132,13 +203,25 @@ export function aliasesInSelect(query: string): ReadonlySet<string> {
  * needed its *value* to order or filter — which in SPARQL is written after the closing brace.
  */
 export function modifierVariables(query: string): ReadonlySet<string> {
+  return new Set(modifierClauses(query).keys());
+}
+
+/**
+ * The variables a query mentions anywhere *except* its projection.
+ *
+ * `modifierVariables` answers "did the query need this value after the pattern", which is where an
+ * auxiliary column is written. This answers the wider question — "is this variable in the statement
+ * at all" — and the gap between the two is where a join lives: a column the answer computed from a
+ * `FILTER` inside the pattern, or brought in from a second triple path, is mentioned outside the
+ * SELECT and is not a modifier. Reading the two together is what lets a reading say *why* it stopped
+ * at a column instead of calling it unexplained.
+ */
+export function variablesOutsideSelect(query: string): ReadonlySet<string> {
   const syntax = syntaxOf(query);
-  const close = syntax.lastIndexOf('}');
-  if (close === -1) return new Set();
+  const span = selectSpan(query);
+  const outside = span === undefined ? syntax : syntax.slice(0, span.from) + syntax.slice(span.to);
   const found = new Set<string>();
-  for (const match of syntax.slice(close + 1).matchAll(/[?$](\w+)/gu)) {
-    found.add((match[1] as string).toLowerCase());
-  }
+  for (const match of outside.matchAll(/[?$](\w+)/gu)) found.add((match[1] as string).toLowerCase());
   return found;
 }
 

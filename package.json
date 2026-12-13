@@ -175,7 +175,8 @@
     "bench:graph:replay": "tsx eval/graph/replay.ts",
     "bench:sparql:real": "tsx eval/text2sparql/run.ts",
     "bench:sparql:census": "tsx eval/text2sparql/empties.ts",
-    "bench:sparql:empty-turn": "tsx eval/text2sparql/emptyTurn.ts"
+    "bench:sparql:empty-turn": "tsx eval/text2sparql/emptyTurn.ts",
+    "bench:sparql:auxiliary": "tsx eval/text2sparql/auxiliary.ts"
   },
   "devDependencies": {
     "@agentix-e/nl2charts-ai": "workspace:*",

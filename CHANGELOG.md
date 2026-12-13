@@ -6,6 +6,48 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 350) — a second convention for the same answers, and the 15 questions it buys
+
+The board compares arity first: one column more than the gold is wrong before a value is read. That is
+what makes 66.63 comparable with the reference rows on the same page, and it is not the only true
+statement about the answers. Round 349 read the 41 projection answers by hand and found every extra
+column bound for an `ORDER BY`, `GROUP BY` or `HAVING`. `eval/text2sparql/auxiliary.ts` measures that at
+full size.
+
+**The rule.** A column is shed from a pair when exactly one side projects it *and* the query that does
+binds it in a modifier. Two guards keep the reading from touching what the board already decided: a pair
+whose two sides are the same width is returned unchanged (a name mismatch such as `?t1_name` against
+`?name` is a mismatch the board ignores, and shedding by name there would remove a column from one side
+only), and only the wider side sheds. Together they make `lost` structurally zero — the reading is not a
+trade.
+
+**The reading** on the 944 pairs this machine can compare: board 624, this reading 639, **15 recovered,
+0 lost**. The shed columns are bound by `ORDER BY` (42) and `GROUP BY` (62); `HAVING` is zero because the
+counts answers filter on are filtered inside the group pattern, where a join lives. Of the extra columns
+the rule did not shed, 67 are bound in the pattern and 22 appear nowhere but the projection. All 15
+recovered pairs lie inside the board's own 52 projection answers, so this is a subset of a population the
+board already names rather than a new one.
+
+**What it is not.** A level, not an effect: one file, one deterministic rule, no sampling and no model
+call. It is not added to the board's 689 and the committed baseline says so in the block itself. The
+`HAVING`-inside-the-pattern fact also corrects a phrase from round 349 — "the count it filters on" is
+right, but the filter is not reachable by any rule that requires a modifier, which is what the boundary
+census (67 pattern-bound, 22 bare) now quantifies.
+
+**A defect the test found.** Writing the test for a trailing `VALUES` block failed, and the reader was
+wrong: `modifierClauses` ended the group pattern with `lastIndexOf('}')`, so a query whose last brace
+belongs to a `VALUES` block reported every modifier as absent — and the direction of that error is the
+one this reading is built to avoid, because an ordering column would have been counted as bare. The fix
+counts depth (`closeOfPattern`, three tests: trailing `VALUES`, nested `UNION`, unbalanced braces), and
+the reading was re-run afterwards: 639 / 15 / 0 again, same fifteen questions, because no answer here
+ends that way.
+
+**Two defects registered rather than subtracted.** Questions 440 and 441 have golds naming
+`matches#loser_rank`, which `wta_1.ttl` does not hold, so no statement answers them; they stay in the
+denominator and are printed as a defect of the question set. And `wta_1.ttl` as unpacked on a
+development machine is truncated at 2,228,224 bytes (a multiple of 4096) and does not parse — which is
+why the reading covers 944 of 1,034 and why that difference is attributable rather than silent.
+
 ### Added (round 349) — the empty turn is spent on 49 answers, and the plan is a committed file
 
 Round 348 priced the empty-result turn at ¥0.07 and could not spend it: the only way to fire it was a
