@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChartIR } from '@agentix-e/nl2charts-spec';
-import { compileToECharts, compileToMatplotlib, enumerateCandidates, inferType, isRenderable, lint, profileRows, toChartIR } from '../src/index.js';
+import { compileToECharts, compileToMatplotlib, enumerateCandidates, inferType, isRenderable, lint, profileRows, ruleKnowledge, toChartIR } from '../src/index.js';
 
 const rows = [
   { month: '2026-01-01', region: 'north', revenue: 120, orders: 12 },
@@ -420,8 +420,8 @@ describe('lint', () => {
   });
 
   it('treats errors as non-renderable and warnings as renderable', () => {
-    expect(isRenderable([{ rule: 'missing-title', severity: 'warn', message: '' }])).toBe(true);
-    expect(isRenderable([{ rule: 'empty-data', severity: 'error', message: '' }])).toBe(false);
+    expect(isRenderable([{ rule: 'missing-title', severity: 'warn', message: '', hint: ruleKnowledge('missing-title').fix }])).toBe(true);
+    expect(isRenderable([{ rule: 'empty-data', severity: 'error', message: '', hint: ruleKnowledge('empty-data').fix }])).toBe(false);
   });
 });
 

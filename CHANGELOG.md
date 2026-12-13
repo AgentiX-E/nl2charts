@@ -6,6 +6,35 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 354) — the knowledge layer, and a real Neo4j to check the fixture against
+
+**A diagnostic now carries its repair.** `lint()` used to say what broke and not what to do:
+`bar-category-overflow` reported "more than 30 categories; a table is easier to read" and stopped
+there. Every issue now has a `hint` — the sentence that names the change — and it is not written at
+the throw site. `RULE_KNOWLEDGE` is a table total over `LINT_RULES`, so a rule added without a repair
+sentence does not compile, and `openui`'s diagnostics carry the sentence to a host without knowing
+the table exists.
+
+**Three closed sets, one page each, generated.** `MARK_CHOICE` says, for each of the 22 series types,
+when to choose it and the mistake it invites — the half `MARKS` cannot express, since what a mark
+*needs* is a fact and what it is *for* is a judgement. `docs/knowledge/` holds four pages: the marks,
+the 15 lint rules, the 15 error codes (projected from `openui`'s `ERROR_MAP`, not restated) and an
+overview. `pnpm gate:knowledge` regenerates them from the tables and refuses a diff, refuses a page
+no table generates, and refuses a count that disagrees with the set; its self-test tampers with the
+render ten ways and requires each to be refused while the untouched render is accepted.
+
+**The corpus was checked against a real engine.** `eval/graph/endpoint.ts` loads the LDBC fixture
+into a Neo4j 5.26 server and asks the same arm the same twenty questions through the same pipeline,
+then compares verdicts case for case with the vendored store every other reading is taken on. On this
+machine: 57 nodes, 76 edges, 0 skipped, and **20 of 20 verdicts identical**. That is not a score —
+the corpus is twenty questions over a paragraph-sized fixture — it is the licence to believe the
+in-memory readings, which is what an interpreter vendored into `eval/` owed and had never paid.
+
+**Measured.** `chart` 45,200 -> 51,000 B gzip (measured 50,393; `knowledge.ts` is 3,282 B gzip, of
+which 2,210 is the marks table), reason in `budgets.json`. Exported surface 926 -> 957 symbols across
+nine packages. `knowledge.ts` and `eval/graph/endpoint.ts` are at 100% of lines, statements and
+functions with the suite in `test/knowledge.test.ts` and `test/graph-endpoint.test.ts`.
+
 ### Added (round 353) — the configuration a caller can see, and the gate that checks both directions
 
 Every product has switches; this release adds the thing that makes them a contract. `spec/src/config.ts`

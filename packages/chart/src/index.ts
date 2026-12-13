@@ -4,6 +4,8 @@ export { enumerateCandidates } from './candidates.js';
 export type { Candidate } from './candidates.js';
 export { LINT_RULES, isRenderable, lint } from './lint.js';
 export type { LintIssue, LintRule, Severity } from './lint.js';
+export { MARK_CHOICE, RULE_KNOWLEDGE, ruleKnowledge } from './knowledge.js';
+export type { MarkChoice, RuleKnowledge } from './knowledge.js';
 export { compileToECharts } from './compile.js';
 export type { EChartsOption } from './compile.js';
 export { compileToMatplotlib, TICK_CROWD, TICK_LENGTH, TICK_ROTATION, TICK_UPRIGHT, TITLE_WIDTH, tickTilt, wrappedTitle } from './matplotlib.js';

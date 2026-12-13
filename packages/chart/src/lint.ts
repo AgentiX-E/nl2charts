@@ -1,4 +1,5 @@
 import type { ChartIR } from '@agentix-e/nl2charts-spec';
+import { RULE_KNOWLEDGE } from './knowledge.js';
 import { describeMark } from './marks.js';
 import { DEFAULT_MAX_SLICES, DEFAULT_MAX_SERIES } from './recommend.js';
 import { distinctValues } from './profile.js';
@@ -7,9 +8,18 @@ import { supportOf } from './support.js';
 export type Severity = 'error' | 'warn';
 
 export interface LintIssue {
-  readonly rule: string;
+  readonly rule: LintRule;
   readonly severity: Severity;
   readonly message: string;
+  /**
+   * What to do about it.
+   *
+   * Not a summary of the message: the message names the row ("7 of 9 cells are text"), and this
+   * sentence names the change ("point the encoding at the numeric columns"). It comes from
+   * `RULE_KNOWLEDGE`, which is total over `LINT_RULES`, so a rule added without a repair sentence is
+   * a compile error rather than an issue whose advice is silence.
+   */
+  readonly hint: string;
 }
 
 export const LINT_RULES = [
@@ -38,8 +48,11 @@ function fieldNames(ir: ChartIR): string[] {
   return Object.values(ir.encoding).flatMap((value) => asArray(value).map((ref) => ref.field));
 }
 
+/** An issue before its repair sentence is attached: the bit every branch above can write. */
+type DraftIssue = Omit<LintIssue, 'hint'>;
+
 export function lint(ir: ChartIR): LintIssue[] {
-  const issues: LintIssue[] = [];
+  const issues: DraftIssue[] = [];
   const x = asArray(ir.encoding.x)[0];
   const y = asArray(ir.encoding.y)[0];
   const theta = ir.encoding.theta ?? x;
@@ -160,7 +173,10 @@ export function lint(ir: ChartIR): LintIssue[] {
     issues.push({ rule: 'encoding-unsupported', severity: 'error', message: support.missing.join('; ') });
   }
 
-  return issues;
+  // The hint is attached here rather than at each of the fifteen call sites: a table read in one
+  // place is one place to change, and the alternative — fifteen literals — is fifteen chances for the
+  // advice to drift from the rule that fired.
+  return issues.map((issue) => ({ ...issue, hint: RULE_KNOWLEDGE[issue.rule].fix }));
 }
 
 export function isRenderable(issues: readonly LintIssue[]): boolean {

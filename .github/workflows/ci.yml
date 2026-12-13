@@ -179,6 +179,14 @@ jobs:
         run: node tools/check-workflows.mjs --self-test && node tools/check-workflows.mjs
       - name: Public API snapshot
         run: pnpm gate:exports
+      # Two gates that were added to `gate:all` and nowhere else. The parity check is one-directional
+      # on purpose — it fails when CI runs something the aggregate does not — so a gate that lands in
+      # the aggregate alone never runs here, and round 353's configuration contract was in exactly
+      # that state for one round. Found by round 354 asking which gates CI runs by name.
+      - name: Configuration contract (declared, consumed, documented)
+        run: pnpm gate:config
+      - name: Knowledge pages agree with the closed sets
+        run: pnpm gate:knowledge
       - name: Bundle budgets
         run: pnpm gate:budgets
       - name: Statement guard red team (attacks, false rejects, mutation)

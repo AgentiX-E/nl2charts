@@ -730,6 +730,12 @@
       "functions": 100,
       "branches": 95.55
     },
+    "eval/graph/endpoint.ts": {
+      "lines": 99.32,
+      "statements": 99.32,
+      "functions": 92.3,
+      "branches": 89.28
+    },
     "eval/graph/entry.ts": {
       "lines": 100,
       "statements": 100,

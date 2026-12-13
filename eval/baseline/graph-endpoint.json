@@ -1,0 +1,302 @@
+{
+ "note": "instrument self-test, not a board reading: the same rule-table arm over the LDBC fixture on two stores, compared case by case. A difference is a finding about the vendored store; a match is the licence to trust the readings taken on it.",
+ "corpus": "ldbc / 20 questions",
+ "arm": "rules",
+ "load": {
+  "constraints": 8,
+  "nodes": 8,
+  "edges": 19,
+  "skipped": 0,
+  "stored": 57
+ },
+ "memory": [
+  {
+   "id": "exact-names-glasgow-napoleon",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 9,
+   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+  },
+  {
+   "id": "exact-post-ids-lei-zhang-zulu",
+   "outcome": "rejected",
+   "goldRows": 1,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "exact-long-comments-alfredo",
+   "outcome": "rejected",
+   "goldRows": 1,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "exact-employees-nova-air-bravo",
+   "outcome": "rejected",
+   "goldRows": 2,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "exact-commenters-on-cate-posts",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 9,
+   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+  },
+  {
+   "id": "agg-top-employer-not-university",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 1,
+   "query": "MATCH (n:`Person`) RETURN count(n) AS `count`"
+  },
+  {
+   "id": "agg-athlete-tagclass-forums",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 9,
+   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+  },
+  {
+   "id": "agg-oxford-shakespeare-interest",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 9,
+   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+  },
+  {
+   "id": "agg-mumbai-copernicus-posts",
+   "outcome": "rejected",
+   "goldRows": 1,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "agg-likes-on-rafael-comments",
+   "outcome": "rejected",
+   "goldRows": 1,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "bool-bill-moore-liked-post",
+   "outcome": "rejected",
+   "goldRows": 1,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "bool-paris-cate-interest",
+   "outcome": "rejected",
+   "goldRows": 0,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "bool-amit-knows-mit-student",
+   "outcome": "rejected",
+   "goldRows": 0,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "bool-gurung-moderates-norah-forum",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 9,
+   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+  },
+  {
+   "id": "bool-justine-safari-post",
+   "outcome": "rejected",
+   "goldRows": 1,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "hop-johansson-knows-tallinn-graduate",
+   "outcome": "rejected",
+   "goldRows": 1,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "hop-most-comments-by-place",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 1,
+   "query": "MATCH (n:`Place`) RETURN count(n) AS `count`"
+  },
+  {
+   "id": "hop-top-interest-at-iisc",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 9,
+   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+  },
+  {
+   "id": "hop-member-forum-tags",
+   "outcome": "wrong",
+   "goldRows": 2,
+   "answerRows": 9,
+   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+  },
+  {
+   "id": "hop-toronto-churchill-comment",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 9,
+   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+  }
+ ],
+ "real": [
+  {
+   "id": "exact-names-glasgow-napoleon",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 9,
+   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+  },
+  {
+   "id": "exact-post-ids-lei-zhang-zulu",
+   "outcome": "rejected",
+   "goldRows": 1,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "exact-long-comments-alfredo",
+   "outcome": "rejected",
+   "goldRows": 1,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "exact-employees-nova-air-bravo",
+   "outcome": "rejected",
+   "goldRows": 2,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "exact-commenters-on-cate-posts",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 9,
+   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+  },
+  {
+   "id": "agg-top-employer-not-university",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 1,
+   "query": "MATCH (n:`Person`) RETURN count(n) AS `count`"
+  },
+  {
+   "id": "agg-athlete-tagclass-forums",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 9,
+   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+  },
+  {
+   "id": "agg-oxford-shakespeare-interest",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 9,
+   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+  },
+  {
+   "id": "agg-mumbai-copernicus-posts",
+   "outcome": "rejected",
+   "goldRows": 1,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "agg-likes-on-rafael-comments",
+   "outcome": "rejected",
+   "goldRows": 1,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "bool-bill-moore-liked-post",
+   "outcome": "rejected",
+   "goldRows": 1,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "bool-paris-cate-interest",
+   "outcome": "rejected",
+   "goldRows": 0,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "bool-amit-knows-mit-student",
+   "outcome": "rejected",
+   "goldRows": 0,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "bool-gurung-moderates-norah-forum",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 9,
+   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+  },
+  {
+   "id": "bool-justine-safari-post",
+   "outcome": "rejected",
+   "goldRows": 1,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "hop-johansson-knows-tallinn-graduate",
+   "outcome": "rejected",
+   "goldRows": 1,
+   "answerRows": 0,
+   "errorCode": "NL2C_E_UNSUPPORTED_QUESTION"
+  },
+  {
+   "id": "hop-most-comments-by-place",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 1,
+   "query": "MATCH (n:`Place`) RETURN count(n) AS `count`"
+  },
+  {
+   "id": "hop-top-interest-at-iisc",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 9,
+   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+  },
+  {
+   "id": "hop-member-forum-tags",
+   "outcome": "wrong",
+   "goldRows": 2,
+   "answerRows": 9,
+   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+  },
+  {
+   "id": "hop-toronto-churchill-comment",
+   "outcome": "wrong",
+   "goldRows": 1,
+   "answerRows": 9,
+   "query": "MATCH (n:`Tag`) RETURN labels(n) AS `label`, n.`name` AS `name`, n.`pid` AS `pid`"
+  }
+ ],
+ "agreement": {
+  "identical": 20,
+  "total": 20,
+  "differences": []
+ },
+ "store": "http://127.0.0.1:7474"
+}
