@@ -26346,14 +26346,20 @@ silently adopted this convention would no longer be the same measurement as the 
 reading is reported here, beside the row, and the committed baseline keeps both numbers with the
 warning attached.
 
-**What it was read over.** 944 of the 1,034 pairs. `wta_1.ttl` in this machine's unpacked archive is
-truncated at 2,228,224 bytes — a multiple of 4096, the signature of an interrupted write — and does not
-parse, so its 84 questions are outside; six golds also stop at the 30 s budget, as six do in a
-dispatch. 53 of the 90 are questions the board counts correct, and 687 − 53 = 634, which is the board's
-count on this population. The local answer file is also the pre-repair pass (677), not the post-repair
-file the bucket table was built from: 11 of 944 verdicts differ between the two dispatches, and none of
-the 11 is one of the 81 width-difference answers, one of the 52 projection answers or one of the 15
-recovered. The 27 `columns-differ` and the 45 still-different answers are what a wider rule would have
+**What it was read over, and which of the two board numbers is the one to compare with.** 944 of the
+1,034 pairs. `wta_1.ttl` in this machine's unpacked archive is truncated at 2,228,224 bytes — a
+multiple of 4096, the signature of an interrupted write — and does not parse, so its 84 questions are
+outside; six golds also stop at the 30 s budget, as six do in a dispatch. 53 of those 90 are questions
+the board counts correct, so the committed bucket table's 687 over all 1,034 is **634** on this
+population.
+
+That is not the 624 in the table above, and the difference is the point. The local answer file is the
+pre-repair pass (677 correct), while the bucket table was built from the dispatch's post-repair pass
+(687): on the same 944 questions the two passes disagree by 10, and 11 verdicts differ over the whole
+file. So **639 is compared with 624** — same file, same pass, one rule — and comparing it with 634
+would credit this convention with a difference the two passes already had. None of the 11 differing
+verdicts is one of the 81 width-difference answers, one of the 52 projection answers, or one of the 15
+recovered, which is what lets the cross-tab in the paragraphs above be exact. The 27 `columns-differ` and the 45 still-different answers are what a wider rule would have
 to explain, and the 67 pattern-bound columns say where it would have to look.
 
 **A defect found while writing the test, and what it did not change.** The test for a trailing

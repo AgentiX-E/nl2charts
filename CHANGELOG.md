@@ -22,7 +22,9 @@ only), and only the wider side sheds. Together they make `lost` structurally zer
 trade.
 
 **The reading** on the 944 pairs this machine can compare: board 624, this reading 639, **15 recovered,
-0 lost**. The shed columns are bound by `ORDER BY` (42) and `GROUP BY` (62); `HAVING` is zero because the
+0 lost**. (The committed bucket table, built from a different pass of the arm, counts 634 on the same
+944 questions; 639 is compared with 624 because those two numbers come from the same file. The block in
+the baseline carries both and a test asserts the arithmetic, including `687 − 53 = 634`.) The shed columns are bound by `ORDER BY` (42) and `GROUP BY` (62); `HAVING` is zero because the
 counts answers filter on are filtered inside the group pattern, where a join lives. Of the extra columns
 the rule did not shed, 67 are bound in the pattern and 22 appear nowhere but the projection. All 15
 recovered pairs lie inside the board's own 52 projection answers, so this is a subset of a population the

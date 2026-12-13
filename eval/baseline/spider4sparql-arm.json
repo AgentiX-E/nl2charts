@@ -495,7 +495,13 @@
    "goldStoppedAtBudget": 6,
    "why": "wta_1.ttl in this machine's unpacked archive is truncated at 2,228,224 bytes (a multiple of 4096, the signature of an interrupted write) and does not parse; the workflow downloads the archive fresh and loads it, so a dispatch reads 1,028 pairs where this reading reads 944. Six golds also stop at the 30 s budget here, as six do there. The 90 questions are outside both numbers below, and 53 of them are ones the board counts correct: 687 - 53 = 634, which is the board's count on this population."
   },
-  "board": 624,
+  "boardOnTheFileThisReadingRead": 624,
+  "boardFromTheCommittedBuckets": {
+   "equal": 634,
+   "equalInTheBucketTable": 687,
+   "outsideThePopulationThatAreCorrect": 53,
+   "why": "The bucket table that was committed with round 349 was built from the dispatch's post-repair answers (687 correct over 1,034); this machine's answer file is the earlier pass (677). On the same 944 questions the committed table counts 634 correct and this file's own strict comparison counts 624, and the 10 are part of the 11 verdicts the vintage note names. The 639 below is measured on the file this reading read, so 624 is the number it must be compared with — comparing 639 with 634 would credit the convention with a difference the two passes already had."
+  },
   "readingEqual": 639,
   "recovered": 15,
   "lost": 0,

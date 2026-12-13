@@ -237,6 +237,33 @@ interface Baseline {
     readonly adopted_but_wrong: readonly number[];
     readonly note: string;
   };
+  /**
+   * Round 350's second convention, kept as a level rather than added to the row.
+   *
+   * The block is arithmetic that a reader can check without the graph: a recovered answer either
+   * appears in `recoveredQuestions` or it does not, and a reading that could move an already-correct
+   * answer to wrong is a trade this one refuses to make. Typed here rather than imported so that a
+   * field dropped from the artifact is a type error instead of a silently unread number.
+   */
+  readonly auxiliaryMatching: {
+    readonly round: number;
+    readonly population: number;
+    readonly boardOnTheFileThisReadingRead: number;
+    readonly boardFromTheCommittedBuckets: {
+      readonly equal: number;
+      /** The bucket table's own count over all 1,034, which is what `equal` is derived from. */
+      readonly equalInTheBucketTable: number;
+      readonly outsideThePopulationThatAreCorrect: number;
+      readonly why: string;
+    };
+    readonly readingEqual: number;
+    readonly recovered: number;
+    readonly lost: number;
+    readonly recoveredQuestions: readonly number[];
+    readonly widthOnly: number;
+    readonly shedButStillDifferent: number;
+    readonly notAnEffect: string;
+  };
   readonly calls: number;
   readonly cost: { readonly calls: number; readonly measuredYuan: number; readonly basis: string };
   readonly run: number;
@@ -390,6 +417,28 @@ describe('the SPARQL arm baseline', () => {
     expect(bare?.held).toBe(52);
     expect(bare?.fixed).toBe(32);
     expect(bare?.stillWrong).toBe(20);
+  });
+
+  it('keeps the second convention a level: 15 up, none down, and both board numbers named', () => {
+    // Two numbers, and the smaller one is the one this reading must be compared with. 624 is the
+    // board's own comparison on the file the reading read; 634 is the committed bucket table's count
+    // on the same 944 questions, computed from a different pass of the arm. Comparing 639 against 634
+    // would credit this convention with a difference the two passes already had, and comparing it
+    // against 687 would be comparing two populations.
+    const file = read();
+    const aux = file.auxiliaryMatching;
+    expect(aux.round).toBe(350);
+    expect(aux.readingEqual - aux.boardOnTheFileThisReadingRead).toBe(aux.recovered);
+    expect(aux.lost).toBe(0);
+    expect(aux.recoveredQuestions).toHaveLength(aux.recovered);
+    expect(aux.boardFromTheCommittedBuckets.equal).toBe(
+      aux.boardFromTheCommittedBuckets.equalInTheBucketTable
+        - aux.boardFromTheCommittedBuckets.outsideThePopulationThatAreCorrect,
+    );
+    // A level is not a contribution: the block has to say so, and the sentence is asserted rather
+    // than trusted, because this is the field a later round would quietly promote.
+    expect(aux.notAnEffect).toContain('must not be added to the board');
+    expect(aux.widthOnly).toBeGreaterThanOrEqual(aux.recovered);
   });
 
   it('states the free repair as a pairing inside one file, and adds it up', () => {
