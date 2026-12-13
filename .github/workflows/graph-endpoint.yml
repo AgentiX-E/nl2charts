@@ -14,22 +14,25 @@ name: graph-endpoint
 # first because a store that answers nothing *agrees* with itself: gold zero rows, answer zero rows,
 # rows equal. Only the gold column sees a dead store.
 #
-# Two arms, and the second one is why this file exists rather than a sentence in the docs:
-# `--arm=rules` names no endpoint and costs nothing, `--arm=llm-link` is the arm the product ships
-# and costs one call per question. The fixture's rule-table reading was taken in round 354; whether
-# the *model* arm's 20/20 survives a real engine is a separate claim, and the model is named in the
-# artifact because "20/20 with a model" without a model name is not reproducible.
+# Three arms, and the ladder is why this file exists rather than a sentence in the docs:
+# `--arm=rules` names no endpoint and costs nothing; `--arm=llm-link` is the arm the endpoint was
+# first read with, one call per question; `--arm=shipped` is the construction `default-arm.json`
+# promotes — `llm-link-exemplar-mask-resolve-retry`, the fitted literal plus a second turn after an
+# empty answer. A licence for one rung is not a licence for the next, so each model arm earns its
+# own reading. The fixture's rule-table reading was taken in round 354; whether a *model* arm's
+# 20/20 survives a real engine is a separate claim per arm, and the model is named in the artifact
+# because "20/20 with a model" without a model name is not reproducible.
 
 on:
   workflow_dispatch:
     inputs:
       arms:
-        description: 'Which arms to compare. `both` is the default because the pair is the reading'
+        description: 'Which arms to run. `all` is the default because the ladder is the reading'
         required: true
-        default: both
+        default: all
         type: choice
         options:
-          - both
+          - all
           - rules
           - llm-link
           - shipped
@@ -76,7 +79,7 @@ jobs:
         if: inputs.arms != 'rules'
         run: |
           if [ -z "$DEEPSEEK_API_KEY" ]; then
-            echo "::error::DEEPSEEK_API_KEY is empty; the llm-link arm needs it"
+            echo "::error::DEEPSEEK_API_KEY is empty; every model arm needs it"
             exit 1
           fi
 
@@ -138,7 +141,7 @@ jobs:
       # was first read with; `-resolve` adds the literal fit and `-resolve-retry` the second turn after
       # an empty answer, and a licence for one is not a licence for the next.
       - name: Measure the shipped arm
-        if: inputs.arms == 'shipped' || inputs.arms == 'both'
+        if: inputs.arms == 'shipped' || inputs.arms == 'all'
         run: |
           mkdir -p eval/out
           pnpm tsx eval/graph/endpoint.ts \
