@@ -5,7 +5,7 @@ import { buildAskMessages, resolvePrompt, SHIPPED_SQL } from '@agentix-e/nl2char
 import type { LlmProvider, LlmRequest, LlmResponse } from '@agentix-e/nl2charts-ai';
 import { Nl2ChartsError } from '@agentix-e/nl2charts-spec';
 import { createDuckDbEngine } from '@agentix-e/nl2charts-node';
-import { asSchema, askQuestion, createMcpServer, toolsFor } from '../src/index.js';
+import { ASK_TOOL, asSchema, askQuestion, createMcpServer, toolsFor } from '../src/index.js';
 
 /**
  * `ask_question` is the only tool that needs a model, so every test here supplies one.
@@ -487,5 +487,80 @@ describe('the rule the data proves, on the caller\'s own database', () => {
     )) as Record<string, unknown>;
     expect(payload.grounding).toEqual({ substitutions: 1, refused: 0 });
     expect(payload.rows).toEqual([{ id: 1 }]);
+  });
+});
+
+/**
+ * The schema the server read for itself.
+ *
+ * A host with a database has the catalog before a client says anything, so the tool that asks a
+ * question should not also require the client to know the tables. The interesting part is not that
+ * it works — it is which schema answered when both exist, because an override that merged would
+ * answer about tables the caller was trying to leave out and nothing in the payload would say so.
+ */
+describe('a catalog the host read', () => {
+  const catalog = [{ table: 'greetings', columns: [{ name: 'id', type: 'INTEGER' }, { name: 'word', type: 'VARCHAR' }] }];
+
+  it('makes the schema argument optional, and the tool says where it came from', () => {
+    const withCatalog = toolsFor({ runner, ask: { provider: scripted(['SELECT 1']), schema: catalog } });
+    const definition = withCatalog.find((tool) => tool.name === 'ask_question');
+    expect(definition?.inputSchema['required']).toEqual(['question']);
+    expect(definition?.description).toContain('read from the database');
+    // The deployment without a catalog keeps the requirement, from the same builder: one description
+    // of one tool, parameterised by the one fact that differs.
+    expect(ASK_TOOL.inputSchema['required']).toEqual(['question', 'schema']);
+    expect(ASK_TOOL.description).not.toContain('read from the database');
+  });
+
+  it('answers without a schema argument, and names the server as the source', async () => {
+    await seed();
+    const provider = scripted(['SELECT word FROM greetings ORDER BY id']);
+    const payload = (await askQuestion(
+      { runner, ask: { provider, schema: catalog } },
+      { question: 'list the greetings' },
+    )) as Record<string, unknown>;
+    expect(payload.rows).toEqual([{ word: 'hello' }, { word: 'goodbye' }]);
+    expect(payload.schemaSource).toBe('server');
+    expect(payload.schemaTables).toBe(1);
+    // The table reached the model, which is the only thing "the server read a catalog" can mean.
+    expect(provider.requests[0]?.messages[1]?.content ?? provider.requests[0]?.messages[0]?.content ?? '')
+      .toContain('greetings');
+  });
+
+  it('uses the caller’s schema instead when one is supplied, and says so', async () => {
+    await seed();
+    const provider = scripted(['SELECT word FROM greetings ORDER BY id']);
+    const payload = (await askQuestion(
+      { runner, ask: { provider, schema: catalog } },
+      { question: 'list the greetings', schema: [{ table: 'only_mine', columns: [{ name: 'x', type: 'INTEGER' }] }] },
+    )) as Record<string, unknown>;
+    expect(payload.schemaSource).toBe('caller');
+    expect(payload.schemaTables).toBe(1);
+    const card = provider.requests[0]?.messages.map((message) => message.content).join('\n') ?? '';
+    expect(card).toContain('only_mine(x INTEGER)');
+    // Not merged: the catalog's table is absent from the schema the model was shown. Compared by its
+    // declaration and not by the bare word, because the question itself says "greetings".
+    expect(card).not.toContain('greetings(');
+  });
+
+  it('refuses an empty array from the caller rather than falling back to the catalog', async () => {
+    const payload = await askQuestion(
+      { runner, ask: { provider: scripted(['SELECT 1']), schema: catalog } },
+      { question: 'list the greetings', schema: [] },
+    );
+    // Silently using the server's hundred tables because the caller sent none is an answer to a
+    // different question, and the payload would report a source the caller never chose.
+    expect(payload).toMatchObject({ code: -32602 });
+    expect((payload as { message: string }).message).toContain('at least one table');
+  });
+
+  it('says the catalog held nothing when that is why it cannot answer', async () => {
+    const payload = await askQuestion(
+      { runner, ask: { provider: scripted(['SELECT 1']), schema: [] } },
+      { question: 'list the greetings' },
+    );
+    // A host whose catalog read found no tables is a real deployment, and its refusal names the
+    // reason instead of telling the caller to pass a schema it may not have.
+    expect((payload as { message: string }).message).toContain('read no tables');
   });
 });

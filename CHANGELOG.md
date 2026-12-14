@@ -6,6 +6,57 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 357) — the seventh tool, and a licence for the rung that ships
+
+**The capability the project is named for is now in the product.** `ask_question` was implemented,
+tested, and unreachable: it takes the tables the statement may read, and no module in the tree could
+read them out of a database. Every arm under `eval/` escaped that by carrying its own schema from the
+corpus, which is exactly the escape a user does not have. Two halves were missing, and both arrive in
+this round.
+
+**The catalog reader** (`packages/node/src/catalog.ts`, `readCatalog`). Four dialects, one statement
+each, read through the `Runner` so every read is a `select` the guard already admits and the row cap
+bounds a table with ten thousand columns:
+
+| Dialect | Read from | Comments | Foreign keys |
+| --- | --- | --- | --- |
+| SQLite | `sqlite_master`, `pragma_table_info`, `pragma_foreign_key_list` | — | yes |
+| DuckDB | `information_schema`, `duckdb_constraints()` | — | parsed from the rendered constraint |
+| PostgreSQL | `information_schema.columns`, `pg_constraint` | yes | yes, paired by `conkey`/`confkey` |
+| MySQL | `information_schema.columns`, `key_column_usage` | yes | yes |
+
+Three facts it refuses to improve on: a column with no declared type is `untyped` rather than `TEXT`;
+a constraint whose text cannot be parsed exactly yields **no** hint, because a join hint that is wrong
+is worse than none; and the cap is a hundred tables in name order with `truncated` set, because a
+prefix is not a ranking.
+
+**The tool becomes a function of one fact.** `askToolFor(hasCatalog)` builds the definition, so
+`tools/list` says `required: ["question"]` for a server with a catalog and `["question","schema"]` for
+one without — one description of one tool, parameterised, instead of two constants to drift. The
+payload gained `schemaSource` (`server` or `caller`) and `schemaTables`, because the same statement
+generated from three tables and from ninety is otherwise identical in the answer.
+
+**The host turns it on** (`--llm <base-url> --model <name>`, key from `NL2CHARTS_API_KEY`,
+`DEEPSEEK_API_KEY` or `ZHIPU_API_KEY`). The flag is the consent to spend — a server that called a paid
+endpoint because the environment held a key would be a surprise invoice — the model has no default,
+and the key is never a flag, because a command line is visible in `ps`. A catalog read that fails
+leaves the six tools working and one line on stderr.
+
+**The instrument's own header named the wrong arm.** `graph-endpoint.yml` still described two arms and
+called `llm-link` "the arm the product ships", which stopped being true when `-resolve-retry` was
+promoted; and the dispatch choice was called `both` while running three. Both are fixed, because the
+instrument is the last place a licence sentence may stay wrong.
+
+**The fourth arm's reading: 20 of 20** (`49138231850`, `deepseek-chat`, 57 nodes, 0 skipped edges,
+20 of 20 verdicts identical on both stores). The ladder, with every rung now measured:
+
+| rung | dispatch | passed | note |
+| --- | --- | ---: | --- |
+| `rules` | `49138231850` | 0/20 | ten wrong, ten refused |
+| `llm-link` | `49126953255` / `49136742492` / `49138231850` | 20 / 19 / 20 | same arm, same model, same fixture; agreement 20/20 in all three |
+| `llm-link-exemplar-mask-resolve` | `49136742492` | 20/20 | the literal fit, without the second turn |
+| `llm-link-exemplar-mask-resolve-retry` | `49138231850` | **20/20** | the construction `default-arm.json` promotes |
+
 ### Added (round 356) — a process, and the three defects the first run of it found
 
 **The repository had a server and no way to start it.** `createMcpServer` was called only by tests, and
@@ -26,9 +77,9 @@ read-only.
 
 **Six tools.** `run_sql`, `engine_info`, `query_metric`, `explain_metric`, and the knowledge layer's
 `explain_mark` and `explain_lint_rule` — the last two injected by the host, because `mcp` may not import
-`chart`. `ask_question` is not listed: it needs a schema reader (four dialects, four catalog queries)
-that no module in this repository has, and the server omits it rather than advertising a tool that
-would fail on every call.
+`chart`. `ask_question` is not listed at this commit: it needs a schema reader (four dialects, four
+catalog queries) that no module in this repository has, and the server omits it rather than advertising
+a tool that would fail on every call. Round 357 adds the reader and the tool.
 
 **Three defects, found by running it.**
 1. **DuckDB refuses a read-only in-memory database** — `Cannot launch in-memory database in read-only

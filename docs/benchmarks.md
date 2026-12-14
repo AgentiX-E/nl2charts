@@ -23476,10 +23476,11 @@ Every number in this section is scored on an interpreter vendored into `eval/gra
 a released graph is 6.5 MB to 700 MB per shard and a CI job cannot carry seven. That trade is only
 defensible if the interpreter answers what Cypher answers, so `graph-endpoint.yml` loads a
 paragraph-sized fixture into a real Neo4j 5.26 and asks the same twenty questions through the same
-pipeline, one arm at a time. Two dispatches, both on `deepseek-chat`, both with 57 nodes and 0 skipped
-edges, the twenty human statements reproducing **20/20 on both stores** every time, and **20 of 20
-verdicts identical** for every arm. It is an instrument self-test and not a score; what it buys is the
-licence to believe the rows above.
+pipeline, one arm at a time. Three dispatches (`49126953255`, `49136742492`, `49138231850`), all on
+`deepseek-chat`, each with 57 nodes and 0 skipped edges, the twenty human statements reproducing
+**20/20 on both stores** every time, and **20 of 20 verdicts identical** for every arm in every one of
+them. It is an instrument self-test and not a score; what it buys is the licence to believe the rows
+above — and, since the third dispatch, the licence for the construction the product actually runs.
 
 The arms are a ladder, and each rung is a construction rather than a flag: `rules` names no endpoint,
 `llm-link` is the arm the endpoint was first read with, `llm-link-exemplar-mask-resolve` adds the
@@ -23487,13 +23488,16 @@ literal fit, and `llm-link-exemplar-mask-resolve-retry` — the arm `default-arm
 second turn after an empty answer. A licence for one rung is not a licence for the next, which is why
 the instrument takes them by name.
 
-The scores are the part worth reading twice: `rules` passes **0 of 20**, the fitted arm **20 of 20**,
-and `llm-link` **20 of 20** in the first dispatch and **19 of 20** in the second — one question came
-back `NL2C_E_EMPTY_RESULT` on *both* stores, which is a miss and not a difference between stores.
-Nothing changed in the arm, the model or the fixture between those two runs, and the instrument agreed
-with itself 20/20 both times. A one-question move on a corpus of twenty is what a second sample of a
-generative arm looks like, which is exactly why this fixture licenses the numbers above and does not
-become one.
+The scores are the part worth reading twice. `rules` passes **0 of 20** — ten wrong and ten refused.
+`llm-link` reads **20** in the first dispatch, **19** in the second and **20** in the third, and the miss
+was `NL2C_E_EMPTY_RESULT` on *both* stores, so it is a miss and not a difference between stores. Nothing
+changed in the arm, the model or the fixture between those runs, and the instrument agreed with itself
+20/20 in all three: a one-question move on a corpus of twenty is what a second sample of a generative
+arm looks like, which is exactly why this fixture licenses the numbers above and does not become one.
+
+The two rungs above it were each measured once and each read **20 of 20** — `-resolve` in the second
+dispatch, `-resolve-retry` in the third — so the ladder is licensed rung by rung rather than by its
+weakest step, and the rung below the top one is the one whose single sample is noisiest.
 
 The comparison also carries a **gold column** ahead of the verdict column, because a store that answers
 nothing agrees with itself — zero rows for the human statement and zero for the answer compare equal —

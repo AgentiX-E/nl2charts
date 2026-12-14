@@ -25,14 +25,17 @@
  * `explain_metric` — plus `explain_mark` and `explain_lint_rule` from the knowledge layer, injected
  * here because `mcp` may not import `chart`.
  *
- * ## What it does not offer yet, and why
+ * ## The seventh tool, and the two things it needs
  *
- * `ask_question` — the capability the project is named for — needs a schema: tables, columns, types
- * and stored values, read out of the database that was opened. No module in the tree reads one today;
- * every arm under `eval/` supplies its own from the corpus. Writing one is a change to `node` (four
- * dialects, four catalog queries) and it is the next item, not a parameter of this one. Until then the
- * server lists the six tools it can answer and not the seventh, which is the same rule `toolsFor`
- * applies to `ask` and `graph`.
+ * `ask_question` is the capability the project is named for, and it was the last to arrive because
+ * it needs two things no library could supply: a schema, read out of the database that was opened
+ * (four dialects, four statements — `packages/node/src/catalog.ts`), and a model, which is an
+ * endpoint the deployment names with `--llm` and a key it exports. A deployment that gives neither
+ * gets six tools, which is the same rule `toolsFor` applies to `ask`, `graph` and `knowledge`: a
+ * tool the server cannot answer is not listed.
+ *
+ * A catalog read that fails does not stop the server. The six tools still answer, and the failure is
+ * one line on stderr — a host that refused to start would trade six working tools for a seventh.
  *
  * ## Exit codes
  *
@@ -45,7 +48,11 @@ import { createRunner } from '@agentix-e/nl2charts-core';
 import type { Runner } from '@agentix-e/nl2charts-core';
 import { knowledgeTables } from '@agentix-e/nl2charts-chart';
 import { attachStreams, createMcpServer } from '@agentix-e/nl2charts-mcp';
+import type { AskOptions } from '@agentix-e/nl2charts-mcp';
 import { createDuckDbEngine, createMysqlEngine, createPostgresEngine, createSqliteEngine } from '@agentix-e/nl2charts-node';
+import { askOptionsFor, endpointOf, providerFor } from './ask.js';
+import type { ProviderFactory } from './ask.js';
+import type { Endpoint } from './ask.js';
 import { TARGET_SHAPES, parseTarget } from './target.js';
 import type { Target } from './target.js';
 
@@ -54,17 +61,26 @@ export const USAGE = `nl2charts — natural language to charts and SQL, over MCP
 
 Usage
   nl2charts mcp --db <target> [--name <server>] [--max-rows <n>]
+                [--llm <base-url> --model <name>]
   nl2charts --help
   nl2charts --version
 
 The mcp subcommand speaks Model Context Protocol over stdio and answers with the tools
 this deployment can honour: run_sql, engine_info, query_metric, explain_metric, and the
-knowledge layer's explain_mark and explain_lint_rule. ask_question is not listed yet,
-because it needs a schema reader this repository does not have.
+knowledge layer's explain_mark and explain_lint_rule. With --llm it also lists
+ask_question, against the catalog it reads from the database at startup.
 
   --db <target>      ${TARGET_SHAPES}
   --name <server>    The name clients see. Defaults to nl2charts.
   --max-rows <n>     Row cap for every statement. Defaults to the runner's 10000.
+  --llm <base-url>   An OpenAI-compatible endpoint, e.g. https://api.deepseek.com/v1.
+                     Off unless given: a server that called a paid endpoint because the
+                     environment held a key would be a surprise invoice.
+  --model <name>     The model to ask. Required with --llm, and there is no default,
+                     because a default model is a default vendor.
+
+The key is read from NL2CHARTS_API_KEY, DEEPSEEK_API_KEY or ZHIPU_API_KEY, the first one
+set. It is never a flag: a command line is visible in ps and in shell history.
 
 Reads newline-delimited JSON-RPC on stdin, writes responses on stdout. Nothing is logged
 there, because a log line on that stream is a parse error at the client.
@@ -79,6 +95,12 @@ export interface CliDeps {
   readonly env?: NodeJS.ProcessEnv;
   /** Opens the engine. Injected for tests; the default builds one from the target. */
   readonly openRunner?: (target: Target, maxRows: number | undefined) => Promise<Runner>;
+  /**
+   * Builds the model client from an endpoint. Injected so a test can answer instead of the network —
+   * the only thing in this host that leaves the process, and therefore the only seam that has to
+   * exist for a test to exercise `ask_question` end to end.
+   */
+  readonly provider?: ProviderFactory;
 }
 
 /**
@@ -143,16 +165,47 @@ async function* linesOf(stream: AsyncIterable<string | Buffer>): AsyncGenerator<
  * The close is in a `finally` and it is not a formality: DuckDB and SQLite hold a file lock, and a
  * host that exited without closing would make the next run fail on a database nobody is using.
  */
-async function serve(input: AsyncIterable<string | Buffer>, write: (chunk: string) => void, target: Target, maxRows: number | undefined, name: string, openRunner: NonNullable<CliDeps['openRunner']>): Promise<void> {
+async function serve(input: AsyncIterable<string | Buffer>, write: (chunk: string) => void, target: Target, name: string, endpoint: Endpoint | undefined, openRunner: NonNullable<CliDeps['openRunner']>, maxRows: number | undefined, makeProvider: ProviderFactory, warn: (chunk: string) => void): Promise<void> {
   const runner = await openRunner(target, maxRows);
   try {
+    const ask = await askFor(runner, endpoint, makeProvider, warn);
     // The knowledge layer is injected rather than imported by the server: `mcp` may not depend on
     // `chart`, and this package is the one place that sees both.
-    const server = createMcpServer({ runner, name, knowledge: knowledgeTables() });
+    const server = createMcpServer({ runner, name, knowledge: knowledgeTables(), ...(ask === undefined ? {} : { ask }) });
     await attachStreams(server, linesOf(input), write);
   } finally {
     await runner.close();
   }
+}
+
+/**
+ * The question tool, when the deployment asked for one.
+ *
+ * Not every failure here is a failure of the deployment: a catalog read can meet a database whose
+ * dialect this reader does not know, or a user without the privilege to see the catalog, and in both
+ * cases the six tools that do not need a schema still work. So the error is reported and the server
+ * starts without the seventh, rather than the process exiting with 1 over a capability it never
+ * promised.
+ */
+async function askFor(
+  runner: Runner,
+  endpoint: Endpoint | undefined,
+  makeProvider: ProviderFactory,
+  warn: (chunk: string) => void,
+): Promise<AskOptions | undefined> {
+  if (endpoint === undefined) return undefined;
+  const resolved = await askOptionsFor(runner, endpoint, makeProvider);
+  if ('error' in resolved) {
+    warn(`catalog: ${resolved.error}; ask_question is not listed\n`);
+    return undefined;
+  }
+  // An empty catalog is not an error the reader can report — every dialect's query succeeds on an
+  // empty database — but it is a deployment that cannot answer a question, so it is said out loud.
+  if (resolved.ask.schema !== undefined && resolved.ask.schema.length === 0) {
+    warn('catalog: this database has no tables; ask_question is not listed\n');
+    return undefined;
+  }
+  return resolved.ask;
 }
 
 /**
@@ -195,13 +248,24 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
     return 2;
   }
   const name = flagOf(argv, 'name') ?? 'nl2charts';
+  // Resolved before the runner is opened, for the reason the exit codes name: a host that opened a
+  // database and then rejected its own argument leaves a lock behind for a run that did nothing.
+  const choice = endpointOf(
+    { llm: flagOf(argv, 'llm'), model: flagOf(argv, 'model') },
+    env as Record<string, string | undefined>,
+  );
+  if (choice.kind === 'refused') {
+    stderr(`${choice.reason}\n`);
+    return 2;
+  }
+  const endpoint = choice.kind === 'ready' ? choice.endpoint : undefined;
   // stdin directly, not readline: readline hands over lines *without* their separator, and
   // `attachStreams` frames messages by the newline. A reader that stripped it would deliver one
   // unparseable buffer for every message a client sent.
   const input = deps.input ?? process.stdin;
   const openRunner = deps.openRunner ?? runnerFor;
   try {
-    await serve(input, stdout, target, maxRows, name, openRunner);
+    await serve(input, stdout, target, name, endpoint, openRunner, maxRows, deps.provider ?? providerFor, stderr);
     return 0;
   } catch (error) {
     stderr(`${reasonOf(error)}\n`);

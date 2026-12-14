@@ -61,34 +61,80 @@ const TABLE_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-export const ASK_TOOL: ToolDefinition = {
-  name: 'ask_question',
-  description:
-    'Turn a natural-language question into one read-only SQL statement against the tables supplied, execute it, and return the rows with the statement. Prefer this over run_sql when the caller does not already know the SQL: the statement is generated, guarded, repaired once if the engine refuses it, and returned alongside its result so the caller can audit it.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      question: { type: 'string', description: 'The question, in the user\'s own words.' },
-      schema: { type: 'array', items: TABLE_SCHEMA, minItems: 1, description: 'Tables the statement may read.' },
-      dialect: { type: 'string', description: 'SQL dialect, e.g. SQLite or DuckDB. Defaults to the runner\'s.' },
-      evidence: {
-        type: 'string',
-        description: 'Optional notes that explain business terms, as a data dictionary would.',
+/**
+ * The tool, as one deployment lists it.
+ *
+ * Two deployments answer this tool and they differ in one fact: whether the schema is the caller's
+ * or the server's. That fact cannot live in a call argument — a client reads `tools/list` to learn
+ * what it may call, and a tool whose `schema` was required would be unanswerable for the client the
+ * catalog reader exists to serve. Nor can it live in two constants: two descriptions of one tool is
+ * the drift this repository keeps paying for.
+ *
+ * So the definition is a function of the fact, and `toolsFor` calls it with the same `options` the
+ * dispatcher reads. When the server holds a catalog, `schema` becomes optional and the description
+ * says where the schema came from; when it does not, the caller must supply one and the description
+ * says so.
+ */
+export function askToolFor(fromCatalog: boolean): ToolDefinition {
+  const schemaProperty = {
+    type: 'array',
+    items: TABLE_SCHEMA,
+    minItems: 1,
+    description: fromCatalog
+      ? 'Tables to use instead of the ones this server read from the database. Omit to use the catalog.'
+      : 'Tables the statement may read.',
+  } as const;
+  return {
+    name: 'ask_question',
+    description: fromCatalog
+      ? 'Turn a natural-language question into one read-only SQL statement against the schema this server read from the database, execute it, and return the rows with the statement. The statement is generated, guarded, repaired once if the engine refuses it, and returned alongside its result so the caller can audit it. Pass `schema` only to narrow or override the catalog.'
+      : 'Turn a natural-language question into one read-only SQL statement against the tables supplied, execute it, and return the rows with the statement. Prefer this over run_sql when the caller does not already know the SQL: the statement is generated, guarded, repaired once if the engine refuses it, and returned alongside its result so the caller can audit it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        question: { type: 'string', description: 'The question, in the user\'s own words.' },
+        schema: schemaProperty,
+        dialect: { type: 'string', description: 'SQL dialect, e.g. SQLite or DuckDB. Defaults to the runner\'s.' },
+        evidence: {
+          type: 'string',
+          description: 'Optional notes that explain business terms, as a data dictionary would.',
+        },
+        preview: {
+          type: 'integer',
+          minimum: 1,
+          description: 'Rows to return. Clamped to the server\'s cap; the statement is not rewritten.',
+        },
       },
-      preview: {
-        type: 'integer',
-        minimum: 1,
-        description: 'Rows to return. Clamped to the server\'s cap; the statement is not rewritten.',
-      },
+      required: fromCatalog ? ['question'] : ['question', 'schema'],
+      additionalProperties: false,
     },
-    required: ['question', 'schema'],
-    additionalProperties: false,
-  },
-};
+  };
+}
+
+/**
+ * The tool as a deployment with no catalog lists it: the caller supplies the schema.
+ *
+ * A value rather than a call so a reader of the exports sees the shape, and `askToolFor(true)` for
+ * the shape a host with a database uses.
+ */
+export const ASK_TOOL: ToolDefinition = askToolFor(false);
 
 /** What the server needs to answer a question. `provider` is the only required part. */
 export interface AskOptions {
   readonly provider: LlmProvider;
+  /**
+   * The tables this deployment already knows, read out of the database it is serving.
+   *
+   * Present means a call may omit `schema` and the tool answers about the catalog the host read;
+   * absent means every call must supply one. Reading it is the host's job for the reason PLT4
+   * exists: a catalog read needs a driver's vocabulary — four of them, one per dialect — and this
+   * package may not depend on `node`. So the tables arrive as a value, exactly as `knowledge` does.
+   *
+   * A caller that supplies `schema` gets exactly the tables it named. Overriding rather than merging
+   * is deliberate: a merge would make a narrowed call quietly include the hundred tables the caller
+   * was trying to leave out, and the payload's `schemaSource` is what makes the difference visible.
+   */
+  readonly schema?: readonly SchemaTable[];
   /** Columns the linker may hint at. The schema card itself is never truncated by it. */
   readonly topK?: number;
   /** Repair turns after the first refusal. Zero disables execution. */
@@ -252,8 +298,25 @@ export async function askQuestion(
   if (typeof question !== 'string' || question.trim().length === 0) {
     return invalid('ask_question needs a question');
   }
-  const schema = asSchema(args.schema);
-  if (isFailure(schema)) return schema;
+  /**
+   * The schema: the caller's if it named one, the server's otherwise, and never a merge.
+   *
+   * An empty array from the caller is an error rather than "use yours", because a client that
+   * meant to pass tables and passed none was going to get an answer about the whole database —
+   * which is not wrong so much as unasked for, and the payload's `schemaSource` would report the
+   * one thing the caller did not choose.
+   */
+  const callerSchema = args.schema === undefined ? undefined : asSchema(args.schema);
+  if (callerSchema !== undefined && isFailure(callerSchema)) return callerSchema;
+  const schema = callerSchema ?? context.ask.schema;
+  if (schema === undefined) {
+    return invalid('ask_question needs at least one table: pass the schema the statement may read');
+  }
+  if (schema.length === 0) {
+    return invalid(
+      'this server read no tables from its database, so there is no schema to ask against; pass one explicitly',
+    );
+  }
   const preview = typeof args.preview === 'number' ? Math.trunc(args.preview) : undefined;
   if (preview !== undefined && preview < 1) return invalid('preview must be at least 1');
   const cap = context.runner.capabilities.maxRows;
@@ -323,6 +386,12 @@ export async function askQuestion(
       // explanation of one delta — so it is named rather than left to be inferred from the dialect.
       promptRecipe: shipped.recipe,
       ...(shipped.fellBackFrom === undefined ? {} : { promptFallback: shipped.fellBackFrom }),
+      // Which schema answered, and how many tables it held. Two deployments of this tool can answer
+      // the same question against different schemas, and the statement alone cannot say which one it
+      // was generated from — so the answer names the source rather than leaving it to be inferred
+      // from the tables the statement happens to mention.
+      schemaSource: callerSchema === undefined ? 'server' : 'caller',
+      schemaTables: schema.length,
       ...(asked.capStripped === undefined ? {} : { capStripped: asked.capStripped }),
       // The second free rewrite, named for the same reason the first one is: `sql` alone cannot
       // tell a statement the model wrote from one the pipeline repaired, and a caller comparing two

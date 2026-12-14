@@ -496,7 +496,11 @@ describe('the gold column is a comparison of its own', () => {
  * nothing reads is a document that drifts — the failure this repository already paid for with a
  * metrics ledger nobody parsed. The assertions are the claims the file makes: the fixture loaded
  * whole, the golds agree, each arm's verdicts agree, and the sentence that keeps it from being quoted
- * as a score; plus the three arms' *scores*, which is where the interesting part is.
+ * as a score; plus the arms' *scores*, which is where the interesting part is.
+ *
+ * Round 357 changed what the file has to say. It used to hold three arms from one dispatch and one
+ * earlier sample of the arm below them; now it holds the top of the ladder as the product ships it,
+ * measured on the same fixture, and the samples that keep that number honest.
  */
 describe('the committed reading says what it is', () => {
   const committed = JSON.parse(
@@ -513,22 +517,24 @@ describe('the committed reading says what it is', () => {
       memory: { outcome: string }[];
       real: { outcome: string }[];
     }[];
-    history: { arm: string; model: string; passed: number; rejected: number; run: string }[];
+    history: { arm: string; model: string; passed: number; rejected: number; run: string; agreement: { identical: number; total: number } }[];
   };
 
   const passed = (arm: { memory: { outcome: string }[] }): number =>
     arm.memory.filter((entry) => entry.outcome === 'passed').length;
 
-  it('holds three arms of the dispatch, each naming what answered', () => {
+  it('holds the three arms of this dispatch, each naming what answered', () => {
     expect(committed.readings.map((entry) => entry.arm)).toEqual([
       'rules',
       'llm-link',
-      'llm-link-exemplar-mask-resolve',
+      'llm-link-exemplar-mask-resolve-retry',
     ]);
     expect(committed.readings[0]?.model).toBeUndefined();
     expect(committed.readings[1]?.model).toBe('deepseek-chat');
+    // The arm that ships is named by the construction it is, not by a rung below it: an artifact that
+    // said `llm-link` here would licence a prompt no user runs.
     expect(committed.readings[2]?.model).toBe('deepseek-chat');
-    expect(committed.dispatch.run).toBe('49136742492');
+    expect(committed.dispatch.run).toBe('49138231850');
     expect(committed.dispatch.calls).toBe(40);
     expect(committed.dispatch.neo4j).toBe('neo4j:5.26-community');
   });
@@ -559,26 +565,45 @@ describe('the committed reading says what it is', () => {
     // allow it if every arm carried the same outcome counts.
     const [rules, llm, shipped] = committed.readings;
     expect(passed(rules!)).toBe(0);
+    expect(rules!.memory.filter((entry) => entry.outcome === 'rejected')).toHaveLength(10);
+    // The shipped construction survives a real engine on every question, in both columns: the twelve
+    // rows a `MATCH` returns here are Neo4j's, and the vendored interpreter returned the same twelve.
     expect(passed(shipped!)).toBe(20);
     expect(shipped!.real.filter((entry) => entry.outcome === 'passed')).toHaveLength(20);
-    // And the arm that reads 19: one question came back `NL2C_E_EMPTY_RESULT`, on both stores, which
-    // is a miss rather than a store difference — the verdict columns agree, and the score does not.
-    expect(passed(llm!)).toBe(19);
-    expect(llm!.memory.filter((entry) => entry.outcome === 'rejected')).toHaveLength(1);
-    expect(llm!.real.map((entry) => entry.outcome)).toEqual(llm!.memory.map((entry) => entry.outcome));
+    expect(shipped!.real.map((entry) => entry.outcome)).toEqual(shipped!.memory.map((entry) => entry.outcome));
+    // The rung below it reads 20 in this sample too — which is precisely why the ladder is not what
+    // licences the top rung. What licences it is this file having measured the top rung.
+    expect(passed(llm!)).toBe(20);
   });
 
-  it('keeps the earlier reading of the same arm, because a 20-question fixture cannot resolve one', () => {
-    // The reason this block exists: rounds 355 and 356 read 20 and 19 with the same arm, the same
-    // model and the same fixture, and the instrument agreed with itself 20/20 both times. A delta of
-    // one question on a corpus of twenty is what a second sample looks like, and a file that held
-    // only the newer number would let a reader believe the arm had regressed.
-    expect(committed.history).toHaveLength(1);
-    const [earlier] = committed.history;
-    expect(earlier?.arm).toBe('llm-link');
-    expect(earlier?.run).toBe('49126953255');
-    expect(earlier?.passed).toBe(20);
-    expect(earlier?.rejected).toBe(0);
-    expect(passed(committed.readings[1]!)).toBeLessThan(earlier!.passed);
+  it('holds the two rungs below as samples rather than as a lower bound', () => {
+    // Rounds 355, 356 and 357 read 20, 19 and 20 with the same `llm-link` arm, the same model and the
+    // same fixture, and the instrument agreed with itself 20/20 every time. A delta of one question on
+    // a corpus of twenty is what a second sample looks like; a file that held only the best number
+    // would be quoting a maximum as a rate.
+    expect(committed.history.map((entry) => entry.arm)).toEqual([
+      'llm-link-exemplar-mask-resolve',
+      'llm-link',
+      'llm-link',
+    ]);
+    const samples = [passed(committed.readings[1]!), ...committed.history.filter((entry) => entry.arm === 'llm-link').map((entry) => entry.passed)];
+    expect(samples).toEqual([20, 19, 20]);
+    for (const entry of committed.history) {
+      expect(entry.agreement.identical).toBe(entry.agreement.total);
+    }
+    expect(committed.history[0]?.run).toBe('49136742492');
+    expect(committed.history[2]?.run).toBe('49126953255');
+  });
+
+  it('names the ladder as a chain, so a rung cannot be claimed without the one below it', () => {
+    // Every arm above `rules` is the name below it plus one construction, and the shipped arm is the
+    // longest name in the file. This is the structural claim the prose makes: `-resolve-retry` is
+    // `-resolve` is `llm-link`, and the reading of the top rung is a reading of all three.
+    const rungs = ['llm-link', 'llm-link-exemplar-mask-resolve', 'llm-link-exemplar-mask-resolve-retry'];
+    for (const [index, rung] of rungs.entries()) {
+      if (index === 0) continue;
+      expect(rung.startsWith(rungs[index - 1] as string)).toBe(true);
+    }
+    expect(committed.readings[2]?.arm).toBe(rungs[rungs.length - 1]);
   });
 });

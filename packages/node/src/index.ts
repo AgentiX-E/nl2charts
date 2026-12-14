@@ -6,6 +6,8 @@ export { createPostgresEngine, fromPostgresValue } from './postgres.js';
 export type { PostgresOptions } from './postgres.js';
 export { createSqliteEngine } from './sqlite.js';
 export type { SqliteOptions } from './sqlite.js';
+export { CATALOG_TABLE_CAP, foreignKeyHints, readCatalog } from './catalog.js';
+export type { Catalog, CatalogColumn, CatalogOptions, CatalogTable } from './catalog.js';
 export { createFileCache } from './cache.js';
 export type { FileCache, FileCacheOptions } from './cache.js';
 export { CONNECTORS, connectorFor, describeConnector, redactConnection, requiresWrite } from './connectors.js';

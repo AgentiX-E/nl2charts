@@ -2,7 +2,7 @@ import type { Runner } from '@agentix-e/nl2charts-core';
 import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { JsonRpcRequest, JsonRpcResponse } from './jsonrpc.js';
 import { encodeMessage } from './jsonrpc.js';
-import { ASK_TOOL, askQuestion } from './ask.js';
+import { askToolFor, askQuestion } from './ask.js';
 import type { AskOptions } from './ask.js';
 import { SEMANTIC_TOOLS, explainMetric, runQueryMetric } from './semantic.js';
 import { askGraph, graphToolsFor } from './graph-tools.js';
@@ -82,7 +82,7 @@ const BASE_TOOLS: readonly ToolDefinition[] = [
  */
 export function toolsFor(options: McpServerOptions): readonly ToolDefinition[] {
   const tools: ToolDefinition[] = [BASE_TOOLS[0] as ToolDefinition];
-  if (options.ask !== undefined) tools.push(ASK_TOOL);
+  if (options.ask !== undefined) tools.push(askToolFor(options.ask.schema !== undefined));
   tools.push(...BASE_TOOLS.slice(1));
   if (options.graph !== undefined) tools.push(...graphToolsFor(options.graph.ports));
   if (options.knowledge !== undefined) tools.push(...knowledgeToolsFor(options.knowledge));

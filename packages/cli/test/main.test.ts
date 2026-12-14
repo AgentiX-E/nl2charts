@@ -13,7 +13,12 @@
  * cannot, and assert the things a user would notice: which tools are listed, that the answer is the
  * answer, that a refusal is a refusal, and that the store is closed on the way out.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import type { LlmProvider } from '@agentix-e/nl2charts-ai';
 import { knowledgeTables } from '@agentix-e/nl2charts-chart';
 import type { Runner } from '@agentix-e/nl2charts-core';
 import { USAGE, main, reasonOf, runCli, runnerFor } from '../src/main.js';
@@ -65,15 +70,52 @@ function payloadOf(message: Run['messages'][number] | undefined): Record<string,
   return JSON.parse(content?.[0]?.text ?? '{}') as Record<string, unknown>;
 }
 
+/**
+ * A database with three rows in it, and an answer that counts them.
+ *
+ * The file is real: the catalog reader walks `sqlite_master` and the `pragma` tables, and a stubbed
+ * catalog would be the belief this round is trying to test rather than the fact.
+ */
+const directory = mkdtempSync(join(tmpdir(), 'nl2charts-cli-main-'));
+const ordersFile = join(directory, 'orders.sqlite');
+const seed = new DatabaseSync(ordersFile);
+seed.exec(`
+  create table customers (id integer primary key, name text not null);
+  create table orders (id integer primary key, customer_id integer references customers(id), total real);
+  insert into customers values (1, 'ada'), (2, 'grace');
+  insert into orders values (1, 1, 10.0), (2, 2, 20.0), (3, 1, 30.0);
+`);
+seed.close();
+
+afterAll(() => {
+  rmSync(directory, { recursive: true, force: true });
+});
+
+/** A model that answers with a fixed statement: the only external party in a host test. */
+function scripted(statements: readonly string[]): LlmProvider {
+  let next = 0;
+  return {
+    id: 'scripted',
+    model: 'scripted-1',
+    async complete() {
+      const text = statements[Math.min(next, statements.length - 1)] ?? '';
+      next += 1;
+      return { text, model: 'scripted-1' };
+    },
+  };
+}
+
 describe('the command line', () => {
   it('prints its usage when asked, and offers exactly one command', async () => {
     const result = await run(['--help']);
     expect(result.code).toBe(0);
     expect(result.out).toBe(USAGE);
     expect(result.out).toContain('nl2charts mcp --db <target>');
-    // The absence is a claim too: `ask_question` is not listed, because the schema reader it needs
-    // does not exist yet. A usage line that promised it would be the claim this round refused to make.
-    expect(result.out).toContain('ask_question is not listed yet');
+    // The seventh tool is described by what turns it on, not by its absence: the catalog is read by
+    // the host and the model is named on the command line, and a usage text that said neither would
+    // leave a user with six tools and no sentence explaining why.
+    expect(result.out).toContain('With --llm it also lists');
+    expect(result.out).toContain('NL2CHARTS_API_KEY');
     expect((await run([])).out).toBe(USAGE);
     expect((await run(['help'])).out).toBe(USAGE);
   });
@@ -207,6 +249,73 @@ describe('the server a client gets', () => {
     // A wrong guess at the nearest name costs a caller a second call with the wrong word; the set is
     // one field and it is the answer to "what could I have meant".
     expect((error?.data as { known: string[] }).known).toContain('boxplot');
+  });
+
+  it('lists ask_question when a model is named, and answers it from the catalog it read', async () => {
+    // The capability the project is named for, from the binary: no schema argument, because the host
+    // read one out of the database before it started serving.
+    const result = await run(
+      ['mcp', '--db', ordersFile, '--llm', 'http://127.0.0.1:9/v1', '--model', 'scripted'],
+      {
+        env: { NL2CHARTS_API_KEY: 'k' },
+        provider: () => scripted(['select count(*) as n from orders']),
+        input: frames(
+          { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+          call(2, 'ask_question', { question: 'How many orders are there?' }),
+        ),
+      },
+    );
+    expect(result.code).toBe(0);
+    const listed = (result.messages[0]?.result as { tools: { name: string }[] }).tools.map((tool) => tool.name);
+    expect(listed).toEqual([
+      'run_sql',
+      'ask_question',
+      'engine_info',
+      'query_metric',
+      'explain_metric',
+      'explain_mark',
+      'explain_lint_rule',
+    ]);
+    const payload = payloadOf(result.messages[1]);
+    expect(payload.sql).toBe('select count(*) as n from orders');
+    expect(payload.rows).toEqual([{ n: 3 }]);
+    // Which schema answered is in the payload: the same statement against a caller's three tables and
+    // against the catalog's two would look identical otherwise.
+    expect(payload.schemaSource).toBe('server');
+    expect(payload.schemaTables).toBe(2);
+  });
+
+  it('leaves the tool out when the catalog is empty, and says so on stderr', async () => {
+    const result = await run(
+      ['mcp', '--db', ':memory:', '--llm', 'http://127.0.0.1:9/v1', '--model', 'scripted'],
+      {
+        env: { NL2CHARTS_API_KEY: 'k' },
+        provider: () => scripted(['select 1']),
+        input: frames({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      },
+    );
+    // A tool that was listed and would then refuse every question is a capability the server claimed
+    // and does not have; the sentence on stderr is what tells a user which of the two inputs is missing.
+    expect(result.err).toBe('catalog: this database has no tables; ask_question is not listed\n');
+    const listed = (result.messages[0]?.result as { tools: { name: string }[] }).tools.map((tool) => tool.name);
+    expect(listed).not.toContain('ask_question');
+  });
+
+  it('refuses a model flag that cannot reach a model, before it opens the database', async () => {
+    let opened = 0;
+    const noModel = await run(['mcp', '--db', ordersFile, '--llm', 'http://127.0.0.1:9/v1'], {
+      env: { NL2CHARTS_API_KEY: 'k' },
+      openRunner: async () => { opened += 1; throw new Error('never'); },
+    });
+    expect(noModel.code).toBe(2);
+    expect(noModel.err).toContain('--llm needs --model');
+    const noKey = await run(['mcp', '--db', ordersFile, '--llm', 'http://127.0.0.1:9/v1', '--model', 'm'], {
+      env: {},
+      openRunner: async () => { opened += 1; throw new Error('never'); },
+    });
+    expect(noKey.code).toBe(2);
+    expect(noKey.err).toContain('DEEPSEEK_API_KEY');
+    expect(opened).toBe(0);
   });
 
   it('reports a refused statement as a tool error and keeps the session open', async () => {

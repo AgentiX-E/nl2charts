@@ -28,6 +28,7 @@
     "build": "tsup src/main.ts --format esm,cjs --dts --clean"
   },
   "dependencies": {
+    "@agentix-e/nl2charts-ai": "workspace:*",
     "@agentix-e/nl2charts-chart": "workspace:*",
     "@agentix-e/nl2charts-core": "workspace:*",
     "@agentix-e/nl2charts-mcp": "workspace:*",

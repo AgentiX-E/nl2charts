@@ -43,8 +43,8 @@ postgres://, or mysql://
 
 ## What it answers
 
-Six tools. `tools/list` is the authority, and each of them can be answered for any database the host
-was given:
+Six tools, always. `tools/list` is the authority, and each of them can be answered for any database
+the host was given:
 
 | Tool | What it does |
 | --- | --- |
@@ -75,12 +75,67 @@ lists neither tool rather than listing one whose every answer is "unknown". That
 Those strings are the table's, unchanged. A tool that paraphrased would be a second answer to a
 question the library already answers, and the paraphrase is the copy that goes stale.
 
-## What is not there yet
+## The seventh tool: a question in, a statement out
 
-`ask_question` — a question in, a statement out — is not listed. It needs a schema: tables, columns,
-types and stored values, read out of the database that was opened. No module reads one today; every arm
-under `eval/` supplies its own from the corpus. That is a change to `node` (four dialects, four catalog
-queries), not a flag on this one, and until it lands the server lists six tools and not seven.
+`ask_question` is the capability the project is named for, and it is the one that needs something the
+database cannot answer on its own: a model. Two flags turn it on, and both are deliberate.
+
+```bash
+export NL2CHARTS_API_KEY=…                      # or DEEPSEEK_API_KEY, or ZHIPU_API_KEY
+npx @agentix-e/nl2charts-cli mcp --db sales.duckdb \
+  --llm https://api.deepseek.com/v1 --model deepseek-chat
+```
+
+- **`--llm` is the consent to spend.** A server that started calling a paid endpoint because the
+  environment happened to hold a key would be a surprise invoice, and the difference is invisible from
+  `tools/list` until the bill arrives. Off unless given.
+- **`--model` has no default**, because a default model is a default vendor by another spelling.
+- **The key is never a flag.** A command line is visible in `ps` and lands in shell history; the key
+  comes from the environment under the first of three names that is set.
+- The URL is any OpenAI-compatible endpoint, so the provider stays swappable — this is the same
+  interface the evaluation arms call, not a second one.
+
+What the server does with the database, before it answers anything:
+
+| Dialect | Catalog read from | Comments | Foreign keys |
+| --- | --- | --- | --- |
+| SQLite | `sqlite_master`, `pragma_table_info`, `pragma_foreign_key_list` | — | yes |
+| DuckDB | `information_schema`, `duckdb_constraints()` | — | parsed from the rendered constraint |
+| PostgreSQL | `information_schema.columns`, `pg_constraint` | yes (`col_description`) | yes, paired by `conkey`/`confkey` |
+| MySQL | `information_schema.columns`, `key_column_usage` | yes (`column_comment`) | yes |
+
+Three details that are decisions rather than plumbing:
+
+1. **A column with no declared type is reported as `untyped`.** SQLite allows one; calling it `TEXT`
+   would tell the model to compare it as text when the column holds whatever was written to it.
+2. **The catalog stops at a hundred tables, in name order, and says `truncated`.** Name order is a
+   prefix, not a ranking; a reader that returned a hundred tables as if they were the schema would be
+   answering a question about the size of the card rather than about the database.
+3. **A statement's schema is named in the answer.** `schemaSource` is `server` or `caller`, and
+   `schemaTables` is how many tables it held — because the same statement generated from a caller's
+   three tables and from the catalog's ninety would otherwise look identical.
+
+A client may still pass `schema` to ask about a subset; that overrides the catalog rather than merging
+with it, so a narrowed question cannot quietly grow ninety tables back. An empty array is refused
+rather than read as "use yours": a client that meant to pass tables and passed none was about to get an
+answer it did not ask for.
+
+A catalog read that fails does not stop the server. A dialect this reader does not know, or a user
+without the privilege to see the catalog, leaves the six tools working and one line on stderr — a host
+that refused to start would trade six working tools for a seventh. An empty database is the same case
+with a different sentence: no tables, so nothing to ask about.
+
+```
+$ nl2charts mcp --db :memory: --llm http://127.0.0.1:9/v1 --model m
+catalog: this database has no tables; ask_question is not listed
+```
+
+## What it does not do
+
+Nothing writes: every engine is opened read-only and the guard refuses DDL and DML independently of
+that. There is no tool that draws a chart — the renderer is in `chart`, which the server may not import
+— and no graph tool, because `ask_sparql` and `ask_cypher` are listed only for a deployment that
+registered a backend, which this binary does not.
 
 ## Exit codes
 

@@ -21,6 +21,31 @@ install.
 | `nl2charts-node/graph` | embedded SPARQL and Cypher engines | `oxigraph`, `lbug` (LadybugDB) |
 | `nl2charts-node/graph-remote` | the same two ports over HTTP — any SPARQL or Cypher server | none at all |
 
+## Reading the catalog
+
+`readCatalog` asks the open database what it holds: tables, views, columns with the engine's own type
+spelling, column comments where the catalog stores them, and foreign keys as `parent.child` join hints.
+It reads through the `Runner`, so every statement is a `select` and the row cap bounds a table with ten
+thousand columns as well as a hostile one.
+
+```ts
+import { readCatalog } from '@agentix-e/nl2charts-node';
+
+const { tables, truncated } = await readCatalog(runner);   // one schema, at most 100 tables
+```
+
+| Dialect | Read from | Comments | Foreign keys |
+| --- | --- | --- | --- |
+| SQLite | `sqlite_master`, `pragma_table_info`, `pragma_foreign_key_list` | — | yes |
+| DuckDB | `information_schema`, `duckdb_constraints()` | — | parsed from the rendered constraint |
+| PostgreSQL | `information_schema.columns`, `pg_constraint` | yes | yes, paired by `conkey`/`confkey` |
+| MySQL | `information_schema.columns`, `key_column_usage` | yes | yes |
+
+Two facts the reader refuses to improve on: a column with no declared type is reported as `untyped`
+rather than guessed at, and a constraint whose text cannot be parsed exactly produces no hint at all —
+a join hint that is wrong is worse than none, because the model will use it. The cap is a prefix in name
+order and the result says `truncated`, rather than presenting a hundred tables as the schema.
+
 ## The embedded Cypher engine is LadybugDB
 
 Kùzu was archived in October 2025 after its company was acquired, so this package no longer depends

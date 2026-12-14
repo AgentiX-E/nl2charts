@@ -14,8 +14,19 @@ named code, not by the connection.
 
 The tools it lists are the ones it can answer for that database: `run_sql`, `engine_info`,
 `query_metric`, `explain_metric`, and the knowledge layer's `explain_mark` and `explain_lint_rule`.
-`ask_question` is not among them yet — it needs a schema reader this toolkit does not have — so the
-server omits it instead of advertising a tool that would fail on every call.
+Give it a model and it lists a seventh — the capability the project is named for:
+
+```bash
+export NL2CHARTS_API_KEY=…       # or DEEPSEEK_API_KEY, or ZHIPU_API_KEY
+npx @agentix-e/nl2charts-cli mcp --db sales.duckdb \
+  --llm https://api.deepseek.com/v1 --model deepseek-chat
+```
+
+`ask_question` takes a question and returns one read-only statement with its rows. The schema it works
+against is read out of the database at startup — SQLite, DuckDB, PostgreSQL and MySQL each answer a
+catalog query — so a client can ask without first sending a schema it would have to know. `--llm` is
+off by default, and the key is never a flag: a server that spent money because an environment happened
+to hold a key would be a surprise invoice.
 
 ```bash
 npx @agentix-e/nl2charts-cli --help
