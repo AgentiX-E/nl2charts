@@ -147,6 +147,14 @@ export interface RecipePayload {
    * card that was measured, and before this field existed they did not.
    */
   readonly schemaLines?: number;
+  /**
+   * A token budget for the card, when the caller configured one.
+   *
+   * The card's budget is a lever the recipe carries beside its line width: this payload field is
+   * how a configured `budgets.cardTokens` reaches the prompt instead of stopping at the mapping
+   * that produced it. Absent leaves the recipe's line path untouched.
+   */
+  readonly tokenBudget?: number;
 }
 
 /** A recipe resolved against one payload: what the pipeline is handed, and what it was chosen by. */
@@ -201,6 +209,7 @@ export function resolvePrompt(recipe: SqlRecipe, payload: RecipePayload = {}): P
     // because an instrument that measures a different card has to be able to say so, and the shipped
     // path is the one that must not have to remember a number that lives in the recipe.
     schemaLines: payload.schemaLines ?? recipe.schemaLines,
+    ...(payload.tokenBudget === undefined ? {} : { tokenBudget: payload.tokenBudget }),
     ...(evidence === undefined ? {} : { evidence }),
     ...(recipe.template === undefined ? {} : { template: recipe.template }),
   };

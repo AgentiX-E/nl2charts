@@ -396,6 +396,14 @@ export interface MacSqlPromptInput {
   readonly samples?: boolean;
   /** Column lines the card may spend; the assembled prompt's `schemaLines` means the same thing. */
   readonly schemaLines?: number;
+  /**
+   * A token budget for the card, which replaces the line budget when present.
+   *
+   * Carried into `renderMacSqlCard` rather than accepted and dropped: the template's card is the
+   * one every shipped BIRD reading sends, so a budget the prompt builder accepted and did not
+   * forward would turn a paired dispatch into a measurement of the same prompt twice.
+   */
+  readonly tokenBudget?: number;
   /** Which of `PROMPT_TEMPLATES` to render; absent is `macsql-bird`, the shipped one. */
   readonly template?: PromptTemplate;
   /**
@@ -474,6 +482,7 @@ export function renderMacSqlBirdPrompt(input: MacSqlPromptInput): string {
       ...(input.descriptions === undefined ? {} : { descriptions: input.descriptions }),
       ...(input.samples === undefined ? {} : { samples: input.samples }),
       ...(input.schemaLines === undefined ? {} : { limit: input.schemaLines }),
+      ...(input.tokenBudget === undefined ? {} : { tokenBudget: input.tokenBudget }),
     }),
     '【Foreign keys】',
     renderMacSqlForeignKeys(input.schema),

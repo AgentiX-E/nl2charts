@@ -1,0 +1,97 @@
+name: bird-catalog
+
+# The product path's first reading: the schema SQLite reports against the schema the corpus ships.
+#
+# `ask_question` in the CLI host now answers from the catalog it reads out of the database
+# (`packages/node`'s `readCatalog`), with names, types and foreign keys and nothing else. Every
+# BIRD arm under `eval/bird` still carries the corpus schema: `dev_tables.json` plus
+# `database_description/*.csv`, with descriptions and humanised labels on the card. This workflow
+# runs both arms per question on one commit, one model and one `maxRows`, and proves which schema
+# answered from the payload's `schemaSource` (`server` for the catalog, `caller` for the corpus
+# schema). The pre-registered criterion and the verdict live in `eval/bird/catalog-arm.ts`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: Questions to score (blank = all 498 Mini-Dev questions)
+        required: false
+        default: ''
+      model:
+        description: Model to ask (blank = deepseek-chat, the alias every published reading used)
+        required: false
+        default: ''
+      concurrency:
+        description: Questions in flight (blank = 8)
+        required: false
+        default: ''
+      accept_cost:
+        description: 'Yuan this dispatch may spend (blank = the gate prices it against the ¥10 budget)'
+        required: false
+        default: ''
+
+jobs:
+  catalog:
+    name: BIRD Mini-Dev catalog vs corpus schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    # Shares the provider's slot with every other heavy DeepSeek run: same quota, same endpoint.
+    concurrency:
+      group: bird-eval-DEEPSEEK_API_KEY
+      cancel-in-progress: false
+    env:
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      LLM_BASE_URL: https://api.deepseek.com/v1
+      LLM_MODEL: ${{ inputs.model != '' && inputs.model || 'deepseek-chat' }}
+      BIRD_LIMIT: ${{ inputs.limit }}
+      CONCURRENCY: ${{ inputs.concurrency != '' && inputs.concurrency || '8' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Cache Mini-Dev
+        uses: actions/cache@v4
+        with:
+          path: eval/.cache/bird/minidev
+          key: bird-minidev-v3-${{ runner.os }}
+      - name: Fetch Mini-Dev (no-op when the cache is warm)
+        run: node eval/bird/fetch.mjs
+      # Two arms per question: the count is calls, not questions, for the reason bird-dev states.
+      - name: What this dispatch is allowed to spend
+        env:
+          QUESTIONS: ${{ inputs.limit != '' && inputs.limit || '498' }}
+          ACCEPT_COST: ${{ inputs.accept_cost }}
+        run: |
+          CALLS=$((QUESTIONS * 2))
+          echo "spend: 2 arms x $QUESTIONS question(s) = $CALLS call(s)"
+          if [ -n "$ACCEPT_COST" ]; then
+            pnpm bench:spend --model "$LLM_MODEL" --limit "$CALLS" --accept-cost "$ACCEPT_COST"
+          else
+            pnpm bench:spend --model "$LLM_MODEL" --limit "$CALLS"
+          fi
+      - name: Catalog arm against corpus arm
+        run: pnpm bench:bird:catalog --limit "$BIRD_LIMIT" --concurrency "$CONCURRENCY"
+      - name: Publish summary
+        if: always()
+        run: |
+          if [ -f eval/out/bird-catalog.json ]; then
+            node -e "const r=require('./eval/out/bird-catalog.json'); const p=r.paired; const arms=r.arms.map(a=>a.arm+' '+a.passed+'/'+a.total+' ('+(a.accuracy*100).toFixed(2)+'%)').join(' | '); console.log('catalog: '+r.evaluated+' evaluated, '+r.excluded.length+' excluded'); console.log(arms); console.log('paired: catalog-only '+p.onlyCatalog+', corpus-only '+p.onlyCorpus+', delta '+(p.deltaPp>=0?'+':'')+p.deltaPp.toFixed(2)+'pp, McNemar p='+p.p.toFixed(4)); console.log('verdict: '+r.verdict);" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'no artifact was written, so there is nothing to summarise' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload catalog reading
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: bird-catalog-eval
+          path: eval/out/bird-catalog.json
+          if-no-files-found: warn
+          retention-days: 30

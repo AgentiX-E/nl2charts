@@ -2,10 +2,10 @@
   "note": "Per-file eval coverage. Enforced by tools/check-eval-coverage.mjs: a number may rise freely and may only fall with an explicit, reviewed edit. `target` is the standard every file must reach before eval/ joins the main gate.",
   "target": 95,
   "tolerancePp": 0.2,
-  "measuredAt": "2026-12-13",
+  "measuredAt": "2026-12-14",
   "totals": {
-    "lines": 99.66,
-    "statements": 99.66,
+    "lines": 99.67,
+    "statements": 99.67,
     "functions": 100,
     "branches": 98.59
   },
@@ -117,6 +117,12 @@
       "statements": 99.7,
       "functions": 100,
       "branches": 99.36
+    },
+    "eval/bird/catalog-arm.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
     },
     "eval/bird/census.ts": {
       "lines": 99.28,
@@ -731,10 +737,10 @@
       "branches": 95.55
     },
     "eval/graph/endpoint.ts": {
-      "lines": 99.32,
-      "statements": 99.32,
-      "functions": 92.3,
-      "branches": 89.28
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 96.42
     },
     "eval/graph/entry.ts": {
       "lines": 100,
@@ -851,10 +857,10 @@
       "branches": 100
     },
     "eval/graph/run.ts": {
-      "lines": 99.51,
-      "statements": 99.51,
+      "lines": 99.52,
+      "statements": 99.52,
       "functions": 100,
-      "branches": 99.6
+      "branches": 99.61
     },
     "eval/graph/schema.ts": {
       "lines": 100,

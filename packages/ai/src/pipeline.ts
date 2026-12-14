@@ -474,6 +474,7 @@ export function buildSqlPrompt(
       ...(resolved.descriptions === undefined ? {} : { descriptions: resolved.descriptions }),
       ...(resolved.samples === undefined ? {} : { samples: resolved.samples }),
       ...(resolved.schemaLines === undefined ? {} : { schemaLines: resolved.schemaLines }),
+      ...(resolved.tokenBudget === undefined ? {} : { tokenBudget: resolved.tokenBudget }),
       ...(resolved.examples === undefined ? {} : { examples: resolved.examples }),
     });
   }

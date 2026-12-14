@@ -436,6 +436,16 @@ export interface Arm {
    */
   readonly template?: PromptTemplate;
   /**
+   * A token budget for the card, replacing the template's line budget when present.
+   *
+   * One lever from `macsql-prompt`: the same template, evidence and card prose, with the card
+   * priced in tokens instead of column lines. It exists because the offline reading
+   * (`bench:bird:card-budget`) priced what a tier keeps and never answered what a tier scores —
+   * and the fourteenth acceptance clause requires a paired run before a budget can become the
+   * shipped default. Absent leaves the line path byte-identical.
+   */
+  readonly cardTokens?: number;
+  /**
    * Render each neighbour with the steps its statement encodes.
    *
    * The parent is `inline+icl`, which sends (question, evidence, SQL). This sends the same
@@ -1261,6 +1271,14 @@ export const ARMS: readonly Arm[] = [
   // `promptFor` forces them for a template arm — so the only field that differs from that parent is
   // this one.
   { name: 'macsql-prompt', notes: false, evidence: 'dataset', repairs: 0, linking: false, template: 'macsql-bird' },
+  // The shipped prompt with its card priced in tokens rather than lines. Three tiers from the
+  // offline pre-price (`bench:bird:card-budget`): 300, 400 and 800 tokens against the shipped
+  // 400-line card, one arm per tier, each one lever from `macsql-prompt`. The budget keeps
+  // `required` columns and skips fields that do not fit (weighted policy), and the output stays in
+  // card order so the prompt prefix the provider caches does not change per question.
+  { name: 'macsql-tokens-300', notes: false, evidence: 'dataset', repairs: 0, linking: false, template: 'macsql-bird', cardTokens: 300 },
+  { name: 'macsql-tokens-400', notes: false, evidence: 'dataset', repairs: 0, linking: false, template: 'macsql-bird', cardTokens: 400 },
+  { name: 'macsql-tokens-800', notes: false, evidence: 'dataset', repairs: 0, linking: false, template: 'macsql-bird', cardTokens: 800 },
   // The shipped prompt with the one turn a refiner is allowed to spend: on a statement the engine
   // refused, send the question, the statement and the engine's own sentence back and take the
   // rewrite.
@@ -2276,6 +2294,9 @@ export const ON_DEMAND_ARMS: Readonly<Record<string, string>> = {
   // the one whose floors the product is judged against. See `DEV_ARMS` for why the adoption split
   // may not leave the shipped arm out.
   'macsql-bird-qp': 'the query-plan procedure inside the template that ships: one sentence pair differs from `macsql-prompt`, so it prices a procedure at 1.00 calls a case — registered before the dispatch as >= 68.0% (single source 65.93 + 2.1pp) with the plan costing at most +40% prompt tokens, and readable on dev 1,532 because the MDE there is 2.30pp; it is dispatched rather than chained because a template that carries two worked examples is a prompt a push should not pay for on every commit',
+  'macsql-tokens-300': 'the shipped prompt with its card trimmed to 300 tokens: one lever from `macsql-prompt`, the low tier of the paired budget dispatch, kept on demand because a routine run would pay for three budgets to re-derive one default',
+  'macsql-tokens-400': 'the shipped prompt with its card trimmed to 400 tokens: one lever from `macsql-prompt`, the tier the offline reading priced at 58.8% gold-column retention, on demand until a paired run gives it a score',
+  'macsql-tokens-800': 'the shipped prompt with its card trimmed to 800 tokens: one lever from `macsql-prompt`, the loose tier of the paired budget dispatch, on demand until a paired run gives it a score',
   'macsql-bird-os': 'examples written for the database by the model, once per database and cached: the mechanism this repository registered for itself when retrieved examples failed (+0.91pp against a +4.0pp bar, p = 0.2684) and then never dispatched, and CHASE-SQL\'s strongest single path at +10.27pp; registered before the dispatch as >= 68.0% against the same single source, with the block counted in prompt tokens, and dispatched because it needs 11 synthesis calls plus the split',
   'inline+evidence+samples-wide+rows': 'the value block and the row block on the prompt both were measured on: `bench:bird:compound` prices the union at +5.16pp of ceiling over `inline+evidence` for a bill 1.594x, whose tariff is +2.97pp — and then refuses it against the frontier, because `macsql-bird-os` already answers 1,020 of the same 1,532 and the compound\'s ceiling is 1,020. Closed by the frontier rather than by the price; kept because the number to beat moves when the frontier\'s corpus does',
   'inline+evidence+link-evidence': 'the hint built from the question and the dataset hint together, which is the middle source of RSL-SQL\'s bidirectional linking (its `extract_from_hint` scans the evidence for column names and unions the result): offline the same twelve slots move from 39.3% to 55.2% column recall at 29.8% → 31.4% precision, so this arm prices what that recall is worth at the answer rather than at the hint',
@@ -2726,6 +2747,12 @@ export const PAIRS: readonly (readonly [string, string])[] = [
   ['metadata', 'synthetic'],
   ['synthetic', 'synthetic+focus'],
   ['synthetic', 'metadata+evidence'],
+  // One lever each: the same template and evidence with the card priced in tokens at three tiers,
+  // against the shipped line-budget card. The pair answers what a budget costs in score before
+  // `budgets.cardTokens` can become a shipped default.
+  ['macsql-prompt', 'macsql-tokens-300'],
+  ['macsql-prompt', 'macsql-tokens-400'],
+  ['macsql-prompt', 'macsql-tokens-800'],
 ];
 
 /**
@@ -6606,6 +6633,7 @@ export function promptFor(arm: Arm, question: BirdQuestion, blocks: PromptBlocks
     foreignKeys: profile?.foreignKeys ?? arm.notes,
     samples: arm.samples !== undefined,
     schemaLines: BIRD_SCHEMA_LINES,
+    ...(arm.cardTokens === undefined ? {} : { tokenBudget: arm.cardTokens }),
     ...(profile === undefined && arm.intent !== 'query' && arm.projection !== 'asked' ? {} : { notes }),
     ...(arm.definitions !== undefined && definitions !== undefined && definitions.length > 0 ? { definitions } : {}),
     ...(evidence === undefined || evidence.length === 0 ? {} : { evidence }),

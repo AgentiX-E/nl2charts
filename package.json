@@ -178,6 +178,7 @@
     "bench:sparql:empty-turn": "tsx eval/text2sparql/emptyTurn.ts",
     "bench:sparql:auxiliary": "tsx eval/text2sparql/auxiliary.ts",
     "bench:bird:card-budget": "tsx eval/bird/card-budget.ts",
+    "bench:bird:catalog": "tsx eval/bird/catalog-arm.ts",
     "gate:context-budget": "node tools/check-context-budget.mjs && node tools/check-context-budget.mjs --self-test",
     "gate:config": "node tools/check-config-contract.mjs && node tools/check-config-contract.mjs --self-test",
     "docs:knowledge": "node tools/knowledge-docs.mjs --write",

@@ -1,5 +1,6 @@
 import { words } from './text.js';
 
+import { trimToBudget } from './context-budget.js';
 export interface SchemaColumn {
   readonly name: string;
   readonly type: string;
@@ -224,6 +225,15 @@ export interface SchemaCardOptions {
   readonly descriptions?: boolean;
   /** Include the table's join hints. */
   readonly foreignKeys?: boolean;
+  /**
+   * A token budget for the card, which replaces the line budget when present.
+   *
+   * The assembled card honours the same budget as the MAC-SQL template: a configured
+   * `budgets.cardTokens` reaches a PostgreSQL or DuckDB deployment through the fallback recipe,
+   * and an option that only one of the two renderers read would silently be dropped on the
+   * other. Absent keeps the line path byte-identical.
+   */
+  readonly tokenBudget?: number;
 }
 
 /**
@@ -235,22 +245,55 @@ export function renderName(name: string): string {
   return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `"${name.replace(/"/g, '""')}"`;
 }
 
+function renderAssembledColumn(column: SchemaColumn, options: SchemaCardOptions): string {
+  const base = `${renderName(column.name)} ${column.type}`;
+  const withSamples =
+    options.samples === true && column.samples !== undefined && column.samples.length > 0
+      ? `${base} [${column.samples.join('|')}]`
+      : base;
+  return options.descriptions !== false && column.comment !== undefined ? `${withSamples} -- ${column.comment}` : withSamples;
+}
+
 export function renderSchemaCard(
   schema: readonly SchemaTable[],
   limit = 40,
   options: SchemaCardOptions = { descriptions: true },
 ): string {
-  const withDescriptions = options.descriptions !== false;
+  if (options.tokenBudget !== undefined) {
+    const fields: { readonly table: string; readonly column: string; readonly index: number; readonly text: string; readonly weight: number }[] = [];
+    let index = 0;
+    for (const table of schema) {
+      for (const column of table.columns) {
+        fields.push({
+          table: table.table,
+          column: column.name,
+          index,
+          text: `${renderAssembledColumn(column, options)}, `,
+          weight: 1,
+        });
+        index += 1;
+      }
+    }
+    const trimmed = trimToBudget(fields, { budget: options.tokenBudget, headerOf: (table) => `${table}(` });
+    const kept = new Set(trimmed.kept.map((field) => field.index));
+    const lines: string[] = [];
+    let cursor = 0;
+    for (const table of schema) {
+      const columns = table.columns
+        .map((column) => ({ column, at: cursor++ }))
+        .filter((entry) => kept.has(entry.at))
+        .map((entry) => renderAssembledColumn(entry.column, options));
+      if (columns.length === 0) continue;
+      lines.push(`${table.table}(${columns.join(', ')})`);
+      if (options.foreignKeys === true && table.foreignKeys !== undefined) {
+        for (const hint of table.foreignKeys) lines.push(`  join: ${hint}`);
+      }
+    }
+    return lines.join('\n');
+  }
   const lines: string[] = [];
   for (const table of schema) {
-    const columns = table.columns.map((column) => {
-      const base = `${renderName(column.name)} ${column.type}`;
-      const withSamples =
-        options.samples === true && column.samples !== undefined && column.samples.length > 0
-          ? `${base} [${column.samples.join('|')}]`
-          : base;
-      return withDescriptions && column.comment !== undefined ? `${withSamples} -- ${column.comment}` : withSamples;
-    });
+    const columns = table.columns.map((column) => renderAssembledColumn(column, options));
     lines.push(`${table.table}(${columns.join(', ')})`);
     if (options.foreignKeys === true && table.foreignKeys !== undefined) {
       for (const hint of table.foreignKeys) lines.push(`  join: ${hint}`);
