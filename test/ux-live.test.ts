@@ -17,7 +17,7 @@ import {
   parseArgs,
   runLiveReading,
 } from '../eval/ux/live.js';
-import type { LiveConfig, LiveReading } from '../eval/ux/live.js';
+import type { LiveConfig, LiveQuestionRecord, LiveReading } from '../eval/ux/live.js';
 import { TICKET_QUESTIONS } from '../eval/ux/readings.js';
 import type { HostModel } from '../eval/ux/readings.js';
 
@@ -319,6 +319,27 @@ describe('the second fixture: follow-ups and an unanswerable average', () => {
       /follow-up t06-ada-high-priority names missing-question, which did not run before it/,
     );
     expect(historyFor(TICKET_QUESTIONS[0]!, [])).toEqual([]);
+    const unanswered: LiveQuestionRecord = {
+      id: 't05-ada-tickets',
+      question: 'How many tickets are assigned to ada?',
+      outcome: 'failed',
+      failurePath: 'step-limit',
+      steps: 2,
+      toolCalls: 2,
+      retries: 1,
+      agentTurns: 6,
+      providerCalls: 6,
+      promptTokens: 0,
+      completionTokens: 0,
+      cachedPromptTokens: 0,
+      toolsUsed: ['ask_question'],
+      answer: null,
+      verdict: 'unanswered',
+    };
+    expect(historyFor(spec, [unanswered])).toEqual([
+      { role: 'user', content: 'How many tickets are assigned to ada?' },
+      { role: 'assistant', content: '{"answer":""}' },
+    ]);
   });
 });
 

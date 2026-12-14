@@ -26932,3 +26932,105 @@ literal rule set (pinned by 7 cases in `test/ux-gold.test.ts`, including the mea
 answer) and not a semantic grader; nothing here is a Text2SQL benchmark number, and no claim about
 Grafana is made from it. The reading's raw JSON and summary are stored in `docs-src` under
 `readings/360/`.
+
+## Text2Viz: a schema-enumeration mechanism pre-registered before any call
+
+The width and tier arms are closed, and the diagnostic named where the remaining gap sits: of the
+911 unmatched predictions on the shipped reasoning dev arm, `first.field` holds 465, and inside it
+`elsewhere` (167, 35.9%) and `unused` (138, 29.7%) are columns the table already holds and a gold
+names. Three prompt rules aimed at that face (`spread`, `dtype`, `mirrors`) were measured and none
+separated from zero. A prompt can ask the model to enumerate; it cannot make the set complete.
+
+That is the mechanism pre-registered here, **zero calls this round**:
+
+1. **What is proposed.** A deterministic post-generation step, `schema-enumerate`, applied to a
+   shipped arm's reply with no change to the instruction or the model call. From the schema the
+   prompt already carries, take the free channel the reply's `STEPS:` line names (or the channel
+   whose columns the prediction set varies on) and add one chart for every remaining column of that
+   table that the channel's dtype rule accepts and that no returned chart names yet, reusing the
+   prediction's mark, measure and filter. Cap the set at five charts (the shipped ask). The step
+   adds tokens to no prompt because it runs after the reply.
+2. **Why it targets this face.** `elsewhere` and `unused` are both missing-column errors on the
+   free axis; the corpus's gold set is constructed as every remaining column on that axis
+   (`corpus2` states this), so the completion is mechanical rather than another guess. The
+   `dtype` rules measured from 9,076 gold encodings
+   (`color` categorical 2,583/2,583, `size` quantitative 156/156, `theta` quantitative 521/521,
+   `x` aggregated 0/3,530) decide which columns are eligible without a model call.
+3. **First read is a replay, not a dispatch.** Replay the step over the frozen predictions of the
+   shipped arm on dev 750 (reasoning tier, run `45369172462`, 1,518 predictions) and over the chat
+   tier's frozen shipped arm; both are existing artifacts and score with the same ported judge
+   (`eval/nvbench2/diff.py`). The replay costs ¥0 and settles whether a paid arm is worth buying.
+4. **Pre-registered bar, written before the replay.** Accept the mechanism only if, on dev 750:
+   (a) F1@3 rises by **≥ +2.0pp** over the same arm with a paired bootstrap 95% interval that
+   excludes zero (10,000 resamples over questions, the instrument used for the tier pairs);
+   (b) no question's original charts are dropped and the added charts keep the answer set capped at
+   five; (c) mean charts/question, precision and recall are reported beside F1 so a precision
+   trade is visible rather than hidden; (d) on the test split 751, the same replay must read
+   **≥ +1.0pp** with the interval's lower bound above zero. Failing (a) retires the mechanism with a
+   paired number and no dispatch; passing (a) and (d) promotes it as a zero-call post-processor
+   only after the test replay, never by reading dev alone.
+5. **What this does not claim.** The replay is not a leaderboard row and does not touch the 58.96
+   prompting baseline or the 84.96 ceiling; the 81.50 trained system is still a different claim.
+   No new arm is paid for in round 361.
+
+## Text2Cypher: the accuracy-cost figure audited against the frozen ledger
+
+Round 361 re-read `charts/r352_cypher_cost.png` against `eval/graph/real-metrics.json` and the
+competitor table in this file. Every point on the paid chain matches the ledger:
+
+| chain point (arm) | run | correct / total | EX % | CNY per question | ledger yuan |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `pooled` (`llm-link`) | `48491822784` | 1,596 / 2,348 | 67.97 | 0.005034 | 11.819 |
+| `+ list rendering` (`pooled-list`) | `48571357844` | 1,677 / 2,348 | 71.42 | 0.005038 | 11.8304 |
+| `+ masked examples` (`pooled-mask-326`) | `48587727307` | 1,814 / 2,348 | 77.26 | 0.006708 | 15.749124 |
+| `+ value resolution` (`pooled-resolve`) | `48587307239` | 1,860 / 2,348 | 79.22 | 0.006705 | 15.744498 |
+| `+ dialect quoting` (`pooled-quoting-330`, ships) | `48704588163` | 1,899 / 2,348 | 80.88 | 0.007467 | 17.5311 |
+
+The chain buys **+12.91pp for ¥0.002433/question** (0.0074665 − 0.0050336), the figure the chart's
+title quotes as ¥0.00243. The audit found two published rows in the table above the 2,348
+denominator that the frozen two-panel figure did not draw (`gpt-4o` 60.18 and `claude-3.5-sonnet`
+61.58) and two trained rows (`CypherSmith` 74.80, `Cypher-RI` 69.59). They publish an accuracy and
+no bill, so they remain in the no-x band, and the corrected figure
+`docs-src/charts/r361_cypher_cost.png` draws all of them beside Neo4j Text2Cypher 62.51 / 56.33
+and CypherGuard 88.50. The repository's 80.88 is 7.62pp behind CypherGuard and above every
+published zero-shot row; no row is re-run.
+
+## The fourth usability reading: a second fixture with two follow-ups and one coercion
+
+Round 361 added a second fixture (`ux-tickets`: 8 tickets over 3 teams, a categorical `priority`
+column, three assignees) with nine questions: five first-turn questions, two follow-up pairs where
+the second question refers back to the first answer, and one question that asks for the average of
+the categorical `priority` column. The live instrument now carries follow-up context as messages
+(`historyFor` hands the agent the prior question and its answer) and the gold judge accepts a
+refusal of a non-numeric column (`categorical`, `cannot be computed/averaged`); the five protocol
+probes run unchanged against the new fixture after the write-refusal read probe was made
+table-free (`SELECT 1 AS n`).
+
+Dispatched on `ux-live.yml` as run
+[`49415777187`](https://github.com/AgentiX-E/nl2charts/actions/runs/49415777187) at head `a881aa36`
+with `deepseek-chat`, `dataset=ux-tickets`, artifact `ux-live-reading`:
+
+| field | value |
+| --- | --- |
+| answers produced (`ok / recovered / failed`) | **9 / 0 / 0** |
+| judged `correct / incorrect / unanswered` | **8 / 1 / 0** (`88.89%` of 9) |
+| both follow-ups | correct, one `ask_question` step each: t06 "2 of ada's tickets are high priority", t08 "1 of bob's tickets is low priority" |
+| steps / tool calls / retries | 9 / 9 / 0 (median 1, max 1) |
+| agent turns / provider calls | 18 / 27 |
+| prompt / cached / completion tokens | 42,021 / 35,712 / 1,260 |
+| cached share | 85.0% |
+| cost at list price | **¥0.0241** |
+| failure probes | unchanged (missing-question recovered, refused-write recovered, unknown-tool failed, no-model/empty-catalog unavailable) |
+
+**The one wrong answer is a coercion, not a refusal.** Asked "What is the average priority?" the
+agent executed `AVG(priority)` on a text column and answered "The average priority is 0."
+SQLite coerces every priority label to 0 and returns 0.0 (verified directly against the fixture),
+so the engine produced a number the schema cannot define; the gold declares the question
+unanswerable and the verdict is `incorrect`. The judge did not misfire on a boundary phrase — the
+answer asserted a value. This is recorded as a finding for the product side (a non-numeric
+aggregate should be refused or flagged by the SQL guard rather than passed to the model as a
+result) and not patched in this round; the fixture and the verdict stay as measured.
+
+Limits: nine questions, one fixture, one model, one run; the follow-up fixture tests conversation
+context and refusal judgement, not multi-turn tool chaining (each question still takes one step);
+nothing here is a benchmark score or a claim about Grafana.
