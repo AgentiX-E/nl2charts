@@ -3,14 +3,14 @@
  "readings": {
   "bird-dev": {
    "kind": "bench-readback",
-   "commit": "f88249beccfd04a13dcc56e4693c2cf96d8bd69e",
+   "commit": "e19f8b096abc05ef7f5c9b35ebe14ea1ac5cc9a6",
    "workflow": "bird-dev",
-   "runId": "46218178096",
+   "runId": "49337262241",
    "split": "dev",
    "dataset": "bird-dev",
    "model": "deepseek-chat",
    "secondModel": null,
-   "generatedAt": "2026-11-29T03:04:38.441Z",
+   "generatedAt": "2026-12-14T17:22:58.528Z",
    "corpus": {
     "digest": "db9e8a1aba23ddd9",
     "rows": 1534,
@@ -22,31 +22,56 @@
    },
    "arms": [
     {
-     "arm": "inline+evidence",
-     "passed": 946,
+     "arm": "macsql-prompt",
+     "passed": 985,
      "total": 1532,
-     "accuracy": 0.6174934725848564,
+     "accuracy": 0.6429503916449086,
      "calls": 1,
-     "promptTokens": 676,
-     "completionTokens": 49,
-     "strictPassed": 875
+     "promptTokens": 3694,
+     "completionTokens": 231,
+     "strictPassed": 896
     },
     {
-     "arm": "inline+evidence+recall",
-     "passed": 944,
+     "arm": "macsql-prompt+repair",
+     "passed": 1000,
      "total": 1532,
-     "accuracy": 0.6161879895561357,
+     "accuracy": 0.6527415143603134,
+     "calls": 1.014,
+     "promptTokens": 3754,
+     "completionTokens": 231,
+     "strictPassed": 915
+    },
+    {
+     "arm": "macsql-tokens-300",
+     "passed": 755,
+     "total": 1532,
+     "accuracy": 0.49281984334203655,
      "calls": 1,
-     "promptTokens": 684,
-     "completionTokens": 49,
-     "strictPassed": 878
+     "promptTokens": 2185,
+     "completionTokens": 297,
+     "strictPassed": 697
+    },
+    {
+     "arm": "macsql-tokens-400",
+     "passed": 783,
+     "total": 1532,
+     "accuracy": 0.5110966057441253,
+     "calls": 1,
+     "promptTokens": 2276,
+     "completionTokens": 295,
+     "strictPassed": 720
+    },
+    {
+     "arm": "macsql-tokens-800",
+     "passed": 744,
+     "total": 1532,
+     "accuracy": 0.4856396866840731,
+     "calls": 1,
+     "promptTokens": 2614,
+     "completionTokens": 311,
+     "strictPassed": 689
     }
-   ],
-   "rves": {
-    "rves": 0.5626631853785901,
-    "repeats": 5,
-    "floor": 0.5827349869451697
-   }
+   ]
   }
  }
 }
