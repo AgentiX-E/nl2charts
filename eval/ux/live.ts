@@ -16,8 +16,13 @@
  *
  * `agentTurns` counts the model calls the agent spent, and `providerCalls` counts every provider
  * call the question cost, including the host's own generation and repair calls inside `ask_question`.
- * Token columns are the sum of both providers' reported usage. The five failure-path probes are the
+ * Token columns are the sum of both providers' reported usage. The five failure-path probes are
  * deterministic protocol probes from the first reading and cost no provider call.
+ *
+ * Each question also carries a fixed gold value and a deterministic verdict (`correct`, `incorrect`
+ * or `unanswered`) judged from the answer text by `eval/ux/gold.ts`. The outcome columns say whether
+ * an answer arrived; the verdict columns say whether it was right, and the summary keeps the two
+ * apart so `ok 12` can never be read as `12/12`.
  *
  *   pnpm bench:ux:live
  */
@@ -27,6 +32,8 @@ import { fileURLToPath } from 'node:url';
 import type { LlmMessage, LlmProvider, LlmResponse } from '@agentix-e/nl2charts-ai';
 import { createHttpProvider } from '@agentix-e/nl2charts-ai';
 import { runIfEntry } from '../graph/entry.js';
+import { judgeAnswer } from './gold.js';
+import type { AnswerVerdict } from './gold.js';
 import { HostSession, QUESTIONS, makeFixture, median, runFailureProbes } from './readings.js';
 import type { HostModel, Outcome, ProbeRecord, QuestionSpec, ToolSchema } from './readings.js';
 
@@ -70,6 +77,7 @@ export interface LiveQuestionRecord {
   readonly cachedPromptTokens: number;
   readonly toolsUsed: readonly string[];
   readonly answer: string | null;
+  readonly verdict: AnswerVerdict;
   readonly error?: string;
 }
 
@@ -88,6 +96,10 @@ export interface LiveReading {
     readonly ok: number;
     readonly recovered: number;
     readonly failed: number;
+    readonly correct: number;
+    readonly incorrect: number;
+    readonly unanswered: number;
+    readonly accuracyPercent: number;
     readonly totalSteps: number;
     readonly medianSteps: number;
     readonly maxSteps: number;
@@ -262,6 +274,7 @@ async function askWithAgent(
     }
   }
   const outcome: Outcome = answer !== null ? (toolErrorSeen || invalidSeen ? 'recovered' : 'ok') : 'failed';
+  const verdict: AnswerVerdict = judgeAnswer(answer, spec.gold);
   const failurePath: LiveFailurePath =
     outcome === 'ok'
       ? 'none'
@@ -287,6 +300,7 @@ async function askWithAgent(
     cachedPromptTokens: meter.cachedPromptTokens - before.cachedPromptTokens,
     toolsUsed,
     answer,
+    verdict,
     ...(outcome === 'failed' ? { error: error ?? `no answer in ${String(maxTurns)} turns` } : {}),
   };
 }
@@ -322,6 +336,9 @@ export async function runLiveReading(config: LiveConfig, deps: LiveDeps = {}): P
   rmSync(directory, { recursive: true, force: true });
 
   const stepCounts = questions.map((record) => record.steps);
+  const correct = questions.filter((record) => record.verdict === 'correct').length;
+  const incorrect = questions.filter((record) => record.verdict === 'incorrect').length;
+  const unanswered = questions.filter((record) => record.verdict === 'unanswered').length;
   const failurePathsSeen = [
     ...new Set(questions.filter((record) => record.failurePath !== 'none').map((record) => record.failurePath)),
     ...probes.filter((probe) => probe.outcome !== 'ok').map((probe) => probe.id),
@@ -341,6 +358,10 @@ export async function runLiveReading(config: LiveConfig, deps: LiveDeps = {}): P
       ok: questions.filter((record) => record.outcome === 'ok').length,
       recovered: questions.filter((record) => record.outcome === 'recovered').length,
       failed: questions.filter((record) => record.outcome === 'failed').length,
+      correct,
+      incorrect,
+      unanswered,
+      accuracyPercent: Math.round((correct / questions.length) * 10000) / 100,
       totalSteps: stepCounts.reduce((sum, value) => sum + value, 0),
       medianSteps: median(stepCounts),
       maxSteps: Math.max(...stepCounts),
@@ -363,6 +384,8 @@ export function describeLiveReading(reading: LiveReading): readonly string[] {
     `${reading.dataset}: ${String(summary.questions)} questions, live agent model (${reading.model})`,
     `handshake ${String(reading.handshakeSteps)} steps, tools ${String(reading.toolCount)}`,
     `questions: ok ${String(summary.ok)}, recovered ${String(summary.recovered)}, failed ${String(summary.failed)}`,
+    `answers: correct ${String(summary.correct)}, incorrect ${String(summary.incorrect)}, unanswered ${String(summary.unanswered)} ` +
+      `(${String(summary.accuracyPercent)}% of ${String(summary.questions)})`,
     `steps total ${String(summary.totalSteps)}, median ${String(summary.medianSteps)}, max ${String(summary.maxSteps)}; ` +
       `tool calls ${String(summary.totalToolCalls)}, retries ${String(summary.totalRetries)}; ` +
       `agent turns ${String(summary.totalAgentTurns)}, provider calls ${String(summary.totalProviderCalls)}, ` +

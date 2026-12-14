@@ -1360,6 +1360,12 @@
       "functions": 100,
       "branches": 97.45
     },
+    "eval/ux/gold.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 96.77
+    },
     "eval/ux/live.ts": {
       "lines": 100,
       "statements": 100,

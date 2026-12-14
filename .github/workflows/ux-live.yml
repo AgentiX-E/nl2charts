@@ -71,7 +71,7 @@ jobs:
         if: always()
         run: |
           if [ -f eval/out/ux-live.json ]; then
-            node -e "const r=require('./eval/out/ux-live.json'); const s=r.summary; console.log('ux-live: model '+r.model+', '+s.questions+' questions, '+r.toolCount+' tools'); console.log('outcomes: ok '+s.ok+', recovered '+s.recovered+', failed '+s.failed); console.log('steps total '+s.totalSteps+', median '+s.medianSteps+', max '+s.maxSteps+'; tool calls '+s.totalToolCalls+', retries '+s.totalRetries+'; agent turns '+s.totalAgentTurns+', provider calls '+s.totalProviderCalls); console.log('tokens: '+s.totalPromptTokens+' prompt / '+s.totalCompletionTokens+' completion'); console.log('failure paths: '+s.failurePathsSeen.join(', '));" >> "$GITHUB_STEP_SUMMARY"
+            node -e "const r=require('./eval/out/ux-live.json'); const s=r.summary; console.log('ux-live: model '+r.model+', '+s.questions+' questions, '+r.toolCount+' tools'); console.log('outcomes: ok '+s.ok+', recovered '+s.recovered+', failed '+s.failed); console.log('answers: correct '+s.correct+', incorrect '+s.incorrect+', unanswered '+s.unanswered+' ('+s.accuracyPercent+'%)'); console.log('steps total '+s.totalSteps+', median '+s.medianSteps+', max '+s.maxSteps+'; tool calls '+s.totalToolCalls+', retries '+s.totalRetries+'; agent turns '+s.totalAgentTurns+', provider calls '+s.totalProviderCalls); console.log('tokens: '+s.totalPromptTokens+' prompt / '+s.totalCompletionTokens+' completion'); console.log('failure paths: '+s.failurePathsSeen.join(', '));" >> "$GITHUB_STEP_SUMMARY"
           else
             echo 'no artifact was written, so there is nothing to summarise' >> "$GITHUB_STEP_SUMMARY"
           fi

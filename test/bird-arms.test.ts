@@ -62,6 +62,8 @@ import {
   repairAccounting,
   resolveArm,
   needsModelWrittenExamples,
+  needsRetrievedDemonstrations,
+  carriesRetrievedDemonstrations,
   winnerSources,
 } from '../eval/bird/run.js';
 import type { Arm } from '../eval/bird/run.js';
@@ -2231,6 +2233,32 @@ describe('the two procedure arms and the block one of them carries', () => {
     // No mixed arm carries it today, which is why this is built rather than looked up: the day one
     // does, the preview must not be the thing that discovers it by throwing.
     expect(needsModelWrittenExamples({ ...arm('select-mixed'), mixed: ['macsql-bird-os'] })).toBe(true);
+  });
+});
+
+describe('the askdata system arm', () => {
+  const arm = (name: string) => ARMS.find((entry) => entry.name === name) as Arm;
+
+  it('is one template lever from the shipped prompt and reads the training split', () => {
+    const askdata = arm('macsql-askdata');
+    expect(askdata.template).toBe('macsql-askdata');
+    expect(askdata.demonstrations).toBeUndefined();
+    expect(carriesRetrievedDemonstrations(askdata)).toBe(true);
+    expect(carriesRetrievedDemonstrations(arm('macsql-prompt'))).toBe(false);
+    expect(armsNeedRetrieval(['macsql-askdata'])).toBe(true);
+    expect(armsNeedRetrieval(['macsql-prompt'])).toBe(false);
+    expect(needsModelWrittenExamples(askdata)).toBe(false);
+    expect(needsRetrievedDemonstrations(askdata)).toBe(true);
+    expect(needsRetrievedDemonstrations(arm('macsql-prompt'))).toBe(false);
+  });
+
+  it('forwards retrieved demonstrations only to that template', () => {
+    const options = promptFor(arm('macsql-askdata'), question, { demonstrations: 'Question: q\nSQL: SELECT 1' });
+    expect(options.demonstrations).toBe('Question: q\nSQL: SELECT 1');
+    expect(promptFor(arm('macsql-prompt'), question, { demonstrations: 'Question: q' }).demonstrations).toBeUndefined();
+    const prompt = buildSqlPrompt(question.question, [], options);
+    expect(prompt).toContain('【Retrieved examples】');
+    expect(prompt).toContain('SELECT 1');
   });
 });
 

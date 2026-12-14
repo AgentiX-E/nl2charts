@@ -48,7 +48,7 @@ import { cardFieldsOf, columnLine, defaultHeaderOf, trimToBudget } from './conte
 import type { SchemaTable } from './linking.js';
 
 /** The templates a caller can ask for instead of the assembled prompt. */
-export type PromptTemplate = 'macsql-bird' | 'macsql-bird-qp' | 'macsql-bird-os';
+export type PromptTemplate = 'macsql-bird' | 'macsql-bird-qp' | 'macsql-bird-os' | 'macsql-askdata';
 
 /** A question and the statement that answers it, written for one database. */
 export interface SyntheticExample {
@@ -71,8 +71,11 @@ interface TemplateShape {
   readonly opening: readonly string[];
   /** The line the reply is written in answer to. */
   readonly closing: string;
-  /** `corpus` carries this repository's two worked examples; `database` also needs the caller's. */
-  readonly examples: 'corpus' | 'database';
+  /**
+   * `corpus` carries this repository's two worked examples; `database` also needs the caller's;
+   * `retrieved` replaces the two carried examples with the caller's retrieved demonstrations.
+   */
+  readonly examples: 'corpus' | 'database' | 'retrieved';
 }
 
 const OPENING = 'Given a 【Database schema】 description, a 【Evidence】 note and a 【Question】, write SQLite SQL that answers the question, and understand the database and the evidence before you write it.';
@@ -116,9 +119,17 @@ export const TEMPLATE_SHAPES: Readonly<Record<PromptTemplate, TemplateShape>> = 
     closing: 'The examples above were written for this database. Decompose the question into sub questions, considering 【Constraints】, and generate the SQL after thinking step by step:',
     examples: 'database',
   },
+  'macsql-askdata': {
+    opening: [
+      OPENING,
+      'Work by decomposition: split the question into the sub-questions it is built from and write the statement that answers each, then write the statement that answers the question itself. The last statement is the answer.',
+    ],
+    closing: 'Decompose the question into sub questions, considering 【Constraints】, and generate the SQL after thinking step by step:',
+    examples: 'retrieved',
+  },
 };
 
-export const PROMPT_TEMPLATES: readonly PromptTemplate[] = ['macsql-bird', 'macsql-bird-qp', 'macsql-bird-os'];
+export const PROMPT_TEMPLATES: readonly PromptTemplate[] = ['macsql-bird', 'macsql-bird-qp', 'macsql-bird-os', 'macsql-askdata'];
 
 /**
  * The constraints MAC-SQL's BIRD template states, in this project's voice.
@@ -414,6 +425,13 @@ export interface MacSqlPromptInput {
    * write, and a caller that supplies them to the other two is asking for a block with no slot.
    */
   readonly examples?: readonly SyntheticExample[];
+  /**
+   * Retrieved demonstrations from another corpus, for the template that asks for them.
+   *
+   * The block is already rendered by the caller: the renderer's job is the prompt's order, not
+   * retrieval. An empty block is refused rather than rendered as an empty section.
+   */
+  readonly demonstrations?: string;
 }
 
 /** One generated pair, in the shape the two carried examples are written in. */
@@ -461,10 +479,22 @@ export function renderMacSqlBirdPrompt(input: MacSqlPromptInput): string {
         'write them before the prompt is built or use the assembled prompt',
     );
   }
-  if (shape.examples === 'corpus' && given.length > 0) {
+  if (shape.examples !== 'database' && given.length > 0) {
     throw new Error(`prompt template '${template}' has no slot for examples written for the database; drop them or use 'macsql-bird-os'`);
   }
-  const worked = shape.examples === 'database' ? [EXAMPLE_ONE, EXAMPLE_TWO, renderDatabaseExamples(given)] : [EXAMPLE_ONE, EXAMPLE_TWO];
+  // Retrieved demonstrations have a normal empty state: a question whose tokens match no
+  // training row retrieves nothing, and the prompt is then the same skeleton without an examples
+  // section. The arm's funnel records how many cases carried one, so an arm that never does is
+  // still refused by `assertDemonstrationsFired`.
+  const demonstrations = (input.demonstrations ?? '').trim();
+  const worked =
+    shape.examples === 'database'
+      ? [EXAMPLE_ONE, EXAMPLE_TWO, renderDatabaseExamples(given)]
+      : shape.examples === 'retrieved'
+        ? demonstrations.length === 0
+          ? []
+          : [`【Retrieved examples】\n${demonstrations}`]
+        : [EXAMPLE_ONE, EXAMPLE_TWO];
   return [
     ...shape.opening,
     '',
@@ -509,6 +539,9 @@ export function renderMacSqlBirdPrompt(input: MacSqlPromptInput): string {
  */
 export const TEMPLATE_CONFLICTS: readonly string[] = ['definitions', 'demonstrations', 'values', 'rowSamples', 'plan', 'interpretation', 'decompose', 'reasoning', 'notes'];
 
+/** The one template whose skeleton has a slot for retrieved demonstrations. */
+export const RETRIEVED_DEMONSTRATION_TEMPLATE: PromptTemplate = 'macsql-askdata';
+
 /**
  * Refuse a prompt that asks for the template and a lever the template has no slot for.
  *
@@ -534,6 +567,8 @@ export function assertTemplateCarries(options: {
   for (const key of TEMPLATE_CONFLICTS) {
     const value = (options as unknown as Record<string, unknown>)[key];
     if (value === undefined) continue;
+    // The retrieved-demonstrations template owns that block; every other template refuses it.
+    if (key === 'demonstrations' && options.template === RETRIEVED_DEMONSTRATION_TEMPLATE) continue;
     // An empty block is not a block: the enumerator above omits a block whose text is empty, so a
     // caller that passes `''` is asking for nothing rather than for something the template drops.
     if (value === '') continue;

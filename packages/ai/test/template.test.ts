@@ -150,6 +150,35 @@ describe('buildSqlPrompt dispatches on the template', () => {
     }
   });
 });
+describe('the retrieved-demonstrations template', () => {
+  const demos = 'Question: How many rows?\nSQL: SELECT COUNT(*) FROM t';
+
+  it('places the retrieved demonstrations in place of the carried pair, before the schema', () => {
+    const prompt = renderMacSqlBirdPrompt({ question: 'q', schema, template: 'macsql-askdata', demonstrations: demos });
+    expect(prompt).toContain('【Retrieved examples】');
+    expect(prompt).toContain('SELECT COUNT(*) FROM t');
+    expect(prompt).not.toContain('Question Solved.');
+    expect(prompt.indexOf('【Retrieved examples】')).toBeLessThan(prompt.lastIndexOf('【Database schema】'));
+  });
+
+  it('omits the section when nothing was retrieved, refuses database examples, and keeps demonstrations off other templates', () => {
+    const empty = renderMacSqlBirdPrompt({ question: 'q', schema, template: 'macsql-askdata' });
+    expect(empty).not.toContain('【Retrieved examples】');
+    expect(renderMacSqlBirdPrompt({ question: 'q', schema, template: 'macsql-askdata', demonstrations: '   ' })).not.toContain('【Retrieved examples】');
+    expect(() => renderMacSqlBirdPrompt({ question: 'q', schema, template: 'macsql-askdata', examples: [{ question: 'q', sql: 'SELECT 1' }] })).toThrow(/no slot for examples/);
+    expect(() => assertTemplateCarries({ template: 'macsql-bird', demonstrations: demos })).toThrow(/no slot for demonstrations/);
+    expect(() => assertTemplateCarries({ template: 'macsql-bird-os', demonstrations: demos })).toThrow(/no slot for demonstrations/);
+    expect(() => assertTemplateCarries({ template: 'macsql-askdata', demonstrations: demos })).not.toThrow();
+  });
+
+  it('forwards the demonstrations through the prompt builder', () => {
+    const prompt = buildSqlPrompt('q', schema, { template: 'macsql-askdata', demonstrations: demos });
+    expect(prompt).toContain('SELECT COUNT(*) FROM t');
+    const empty = buildSqlPrompt('q', schema, { template: 'macsql-askdata' });
+    expect(empty).not.toContain('【Retrieved examples】');
+  });
+});
+
 
 describe('the path the harness actually takes', () => {
   // The test above this one went through `buildSqlPrompt` and passed while every case of the first

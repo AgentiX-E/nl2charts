@@ -111,6 +111,11 @@ describe('the live usability reading', () => {
     expect(first.cachedPromptTokens).toBe(2);
     expect(first.toolsUsed).toEqual(['ask_question']);
     expect(first.answer).toBe('6');
+    expect(first.verdict).toBe('correct');
+    expect(reading.summary.correct).toBe(1);
+    expect(reading.summary.incorrect).toBe(11);
+    expect(reading.summary.unanswered).toBe(0);
+    expect(reading.summary.accuracyPercent).toBe(8.33);
     expect(first.error).toBeUndefined();
     expect(reading.probes.map((probe) => probe.id)).toEqual([
       'probe-missing-question',
@@ -232,10 +237,11 @@ describe('the live usability reading', () => {
     expect(lines[0]).toBe('ux-orders: 12 questions, live agent model (test-model)');
     expect(lines[1]).toBe('handshake 2 steps, tools 7');
     expect(lines[2]).toBe('questions: ok 12, recovered 0, failed 0');
-    expect(lines[3]).toContain('steps total 12, median 1, max 1');
-    expect(lines[3]).toContain('agent turns 24, provider calls 24, tokens 72/48 (cached 24)');
-    expect(lines[4]).toContain('probe-missing-question: recovered');
-    expect(lines).toHaveLength(9);
+    expect(lines[3]).toBe('answers: correct 0, incorrect 12, unanswered 0 (0% of 12)');
+    expect(lines[4]).toContain('steps total 12, median 1, max 1');
+    expect(lines[4]).toContain('agent turns 24, provider calls 24, tokens 72/48 (cached 24)');
+    expect(lines[5]).toContain('probe-missing-question: recovered');
+    expect(lines).toHaveLength(10);
   });
 });
 

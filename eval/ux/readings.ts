@@ -32,6 +32,7 @@ import { fileURLToPath } from 'node:url';
 import type { LlmProvider } from '@agentix-e/nl2charts-ai';
 import { main as cliMain } from '../../packages/cli/src/main.js';
 import { runIfEntry } from '../graph/entry.js';
+import type { GoldSpec } from './gold.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -74,6 +75,8 @@ export interface QuestionSpec {
   readonly id: string;
   readonly question: string;
   readonly script: readonly ScriptedReply[];
+  /** Fixed gold value the live reading judges the agent's answer against. */
+  readonly gold: GoldSpec;
 }
 
 const sql = (statement: string): ScriptedReply => ({ sql: statement });
@@ -87,10 +90,20 @@ export const QUESTIONS: readonly QuestionSpec[] = [
     id: 'q01-count-orders',
     question: 'How many orders are there?',
     script: [sql('SELECT COUNT(*) AS orders FROM orders')],
+    gold: { kind: 'numbers', values: [6] },
   },
   {
     id: 'q02-revenue-by-region',
     question: 'What is the total amount by region?',
+    gold: {
+      kind: 'pairs',
+      pairs: [
+        { label: 'east', value: 50.25 },
+        { label: 'north', value: 200.5 },
+        { label: 'south', value: 290 },
+        { label: 'west', value: 310 },
+      ],
+    },
     script: [
       sql(
         "SELECT r.name AS region, SUM(o.amount) AS total FROM orders o JOIN regions r ON r.id = o.region_id GROUP BY r.name ORDER BY total DESC",
@@ -100,11 +113,20 @@ export const QUESTIONS: readonly QuestionSpec[] = [
   {
     id: 'q03-average-by-channel',
     question: 'Show the average order amount per channel.',
+    gold: {
+      kind: 'pairs',
+      tolerance: 0.05,
+      pairs: [
+        { label: 'store', value: 73.42 },
+        { label: 'web', value: 210.17 },
+      ],
+    },
     script: [sql('SELECT channel, AVG(amount) AS average_amount FROM orders GROUP BY channel ORDER BY channel')],
   },
   {
     id: 'q04-top-region',
     question: 'Which region has the highest total amount?',
+    gold: { kind: 'labels', labels: ['west'] },
     script: [
       sql(
         "SELECT r.name AS region, SUM(o.amount) AS total FROM orders o JOIN regions r ON r.id = o.region_id GROUP BY r.name ORDER BY total DESC LIMIT 1",
@@ -114,6 +136,7 @@ export const QUESTIONS: readonly QuestionSpec[] = [
   {
     id: 'q05-web-orders',
     question: 'How many orders came through the web channel?',
+    gold: { kind: 'numbers', values: [3] },
     script: [
       sql("SELECT COUNT(*) AS orders FROM order WHERE channel = 'web'"),
       sql("SELECT COUNT(*) AS orders FROM orders WHERE channel = 'web'"),
@@ -122,11 +145,13 @@ export const QUESTIONS: readonly QuestionSpec[] = [
   {
     id: 'q06-distinct-channels',
     question: 'List the distinct channels.',
+    gold: { kind: 'labels', labels: ['web', 'store'] },
     script: [sql('SELECT DISTINCT channel FROM orders ORDER BY channel')],
   },
   {
     id: 'q07-north-quantity',
     question: 'What is the total quantity sold in the north region?',
+    gold: { kind: 'numbers', values: [3] },
     script: [
       sql(
         "SELECT SUM(o.qty) AS quantity FROM orders o JOIN regions r ON r.id = o.region_id WHERE r.name = 'north'",
@@ -140,15 +165,18 @@ export const QUESTIONS: readonly QuestionSpec[] = [
     id: 'q08-largest-amount',
     question: 'What is the largest order amount?',
     script: [sql('SELECT MAX(amount) AS largest FROM orders')],
+    gold: { kind: 'numbers', values: [310] },
   },
   {
     id: 'q09-count-regions',
     question: 'How many regions are there?',
     script: [sql('SELECT COUNT( FROM regions'), sql('SELECT COUNT(*) AS regions FROM regions')],
+    gold: { kind: 'numbers', values: [4] },
   },
   {
     id: 'q10-monthly-revenue',
     question: 'Show the monthly revenue.',
+    gold: { kind: 'numbers', values: [200.5, 250.25, 400] },
     script: [
       sql(
         'SELECT substr(sold_on, 1, 7) AS month, SUM(amount) AS revenue FROM orders GROUP BY substr(sold_on, 1, 7) ORDER BY month',
@@ -159,11 +187,13 @@ export const QUESTIONS: readonly QuestionSpec[] = [
     id: 'q11-store-total',
     question: 'What is the total amount for the store channel?',
     script: [{ fail: 'scripted endpoint unavailable' }, sql("SELECT SUM(amount) AS total FROM orders WHERE channel = 'store'")],
+    gold: { kind: 'numbers', values: [220.25] },
   },
   {
     id: 'q12-unanswerable',
     question: 'What is the total tax on each order?',
     script: [sql('SELECT id, tax FROM orders')],
+    gold: { kind: 'refusal', column: 'tax' },
   },
 ];
 

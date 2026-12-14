@@ -455,6 +455,29 @@ describe('a dry run', () => {
     // "instrument that ran and said nothing" the artifact writer exists to prevent.
     expect(result.printed.some((line) => line.includes('not previewed (needs a model): macsql-bird-os'))).toBe(true);
   });
+
+  it('names an arm whose prompt needs training retrieval instead of aborting the dry run', async () => {
+    mkdirSync(join(root, 'eval', '.cache', 'bird', 'train'), { recursive: true });
+    writeFileSync(
+      join(root, 'eval', '.cache', 'bird', 'train', 'train.json'),
+      JSON.stringify([{ db_id: 'other', question: 'How many items are there in total?', evidence: 'count', SQL: 'select count(*) from items' }]),
+    );
+    const result = await run({
+      plan: { first: correct },
+      argv: ['--dry-run'],
+      env: { BIRD_ARMS: 'inline+evidence,macsql-askdata' },
+    });
+    expect(result.code).toBe(0);
+    const prompts = result.report.prompts as {
+      arms: { arm: string; chars: number | null; prompt: string | null; unavailable?: string }[];
+    }[];
+    const arms = prompts[0]?.arms ?? [];
+    expect(arms.map((entry) => entry.arm)).toEqual(['inline+evidence', 'macsql-askdata']);
+    expect(arms[1]?.unavailable).toBe('needs-retrieval');
+    expect(arms[1]?.chars).toBeNull();
+    expect(arms[1]?.prompt).toBeNull();
+    rmSync(join(root, 'eval', '.cache', 'bird', 'train', 'train.json'), { force: true });
+  });
 });
 
 /**
@@ -1835,6 +1858,32 @@ describe('retrieval and the second model, when they are configured', () => {
     // cheapest thing to do with an example is copy it.
     expect(prompt).toContain('renamed to table_1');
     expect(prompt).toContain('join:');
+  });
+
+  it('sends the askdata template eight retrieved demonstrations and counts the block', async () => {
+    mkdirSync(join(root, 'eval', '.cache', 'bird', 'train'), { recursive: true });
+    const rows = Array.from({ length: 10 }, (_, index) => ({
+      db_id: `other_${String(index)}`,
+      question: `How many items are there in total in set ${String(index)}?`,
+      evidence: 'count of items',
+      SQL: 'select count(*) from items',
+    }));
+    writeFileSync(trainFile, JSON.stringify(rows));
+    const result = await run({ plan: { first: correct }, env: { BIRD_ARMS: 'macsql-prompt,macsql-askdata' } });
+    expect(result.code).toBe(0);
+    const arms = result.report.arms as { arm: string; demonstrations?: { cases: number; blocks: number; examples: number } }[];
+    const askdata = arms.find((entry) => entry.arm === 'macsql-askdata');
+    expect(askdata?.demonstrations?.blocks).toBeGreaterThan(0);
+    expect(askdata?.demonstrations?.examples).toBeGreaterThanOrEqual(askdata?.demonstrations?.blocks ?? 0);
+    const prompt = result.requests.find((request) => request.prompt.includes('【Retrieved examples】'))?.prompt ?? '';
+    expect(prompt).toContain('【Retrieved examples】');
+    expect(prompt).toContain('select count(*) from items');
+    expect(prompt).toContain('Work by decomposition');
+    const exampleCount = prompt.split('\nSQL:').length - 1;
+    expect(exampleCount).toBeGreaterThan(0);
+    // Eight demonstrations fit the template's wider block budget (k = 8, 6,000 chars), more than
+    // the three-example assembled arms receive.
+    expect(exampleCount).toBeLessThanOrEqual(8);
   });
 
   it('draws a candidate from the second endpoint and labels each candidate with its source', async () => {

@@ -1118,6 +1118,14 @@ export const BALANCED_SOURCES: readonly string[] = ['inline+evidence@second', 'm
  * Anything else is a typo that has to fail loudly: a source name that resolves to nothing
  * would silently drop a candidate and turn a three-opinion arm into a two-opinion one.
  */
+const ASKDATA_DEMONSTRATION_COUNT = 8;
+const ASKDATA_DEMONSTRATION_CHARS = 6000;
+
+/** Whether an arm's prompt is the retrieved-eight-demonstration template. */
+export function carriesRetrievedDemonstrations(arm: Pick<Arm, 'demonstrations' | 'template'>): boolean {
+  return arm.demonstrations === true || arm.template === 'macsql-askdata';
+}
+
 export function parseMixedSource(source: string): { arm: string; provider: 'primary' | 'second' } {
   const suffix = '@second';
   return source.endsWith(suffix)
@@ -1134,7 +1142,7 @@ export function parseMixedSource(source: string): { arm: string; provider: 'prim
  * about which arms exist — the failure mode `DEV_ARMS` already has a test for.
  */
 export function armsNeedRetrieval(names: readonly string[]): boolean {
-  return armsInEffect(names).some((arm) => arm.evidence === 'retrieved' || arm.demonstrations === true);
+  return armsInEffect(names).some((arm) => arm.evidence === 'retrieved' || carriesRetrievedDemonstrations(arm));
 }
 
 /**
@@ -1320,6 +1328,12 @@ export const ARMS: readonly Arm[] = [
   // questions — the whole block costs 11 calls for the split, and the prompt pays for it on every
   // question (+k examples, measured against the parent's 3.7k prompt tokens).
   { name: 'macsql-bird-os', notes: false, evidence: 'dataset', repairs: 0, linking: false, template: 'macsql-bird-os' },
+  // AskData's unpublished system asset rebuilt as a whole-prompt source: eight retrieved
+  // demonstrations from BIRD's training split replace the two carried corpus examples, and the
+  // metadata blocks are fused in this template's declared order (demonstrations, card, foreign
+  // keys, question, evidence). One `template` lever from the shipped `macsql-prompt`. On demand:
+  // criteria are registered in `docs/benchmarks.md` before any dispatch, zero calls this round.
+  { name: 'macsql-askdata', notes: false, evidence: 'dataset', repairs: 0, linking: false, template: 'macsql-askdata' },
   // The two corpus blocks on the prompt their own readings were taken on. This is the compound the
   // corpus layer ends on, and the arithmetic closed it before it was dispatched.
   //
@@ -2297,6 +2311,7 @@ export const ON_DEMAND_ARMS: Readonly<Record<string, string>> = {
   'macsql-tokens-300': 'the shipped prompt with its card trimmed to 300 tokens: one lever from `macsql-prompt`, the low tier of the paired budget dispatch, kept on demand because a routine run would pay for three budgets to re-derive one default',
   'macsql-tokens-400': 'the shipped prompt with its card trimmed to 400 tokens: one lever from `macsql-prompt`, the tier the offline reading priced at 58.8% gold-column retention, on demand until a paired run gives it a score',
   'macsql-tokens-800': 'the shipped prompt with its card trimmed to 800 tokens: one lever from `macsql-prompt`, the loose tier of the paired budget dispatch, on demand until a paired run gives it a score',
+  'macsql-askdata': 'the paper-only leader\'s unpublished system asset rebuilt as one whole-prompt source: eight retrieved demonstrations from the training split replace the two carried corpus examples, with the metadata blocks fused in the template\'s declared order. One `template` lever from the shipped `macsql-prompt`, on demand because it needs the 8.5 GB training split and a full split; pre-registered in `docs/benchmarks.md` (round 360) as >= +2.0pp against `macsql-prompt` on dev 1,532 with exact McNemar p < 0.05, calls unchanged at 1.00 and prompt tokens <= +120%; zero calls this round',
   'macsql-bird-os': 'examples written for the database by the model, once per database and cached: the mechanism this repository registered for itself when retrieved examples failed (+0.91pp against a +4.0pp bar, p = 0.2684) and then never dispatched, and CHASE-SQL\'s strongest single path at +10.27pp; registered before the dispatch as >= 68.0% against the same single source, with the block counted in prompt tokens, and dispatched because it needs 11 synthesis calls plus the split',
   'inline+evidence+samples-wide+rows': 'the value block and the row block on the prompt both were measured on: `bench:bird:compound` prices the union at +5.16pp of ceiling over `inline+evidence` for a bill 1.594x, whose tariff is +2.97pp — and then refuses it against the frontier, because `macsql-bird-os` already answers 1,020 of the same 1,532 and the compound\'s ceiling is 1,020. Closed by the frontier rather than by the price; kept because the number to beat moves when the frontier\'s corpus does',
   'inline+evidence+link-evidence': 'the hint built from the question and the dataset hint together, which is the middle source of RSL-SQL\'s bidirectional linking (its `extract_from_hint` scans the evidence for column names and unions the result): offline the same twelve slots move from 39.3% to 55.2% column recall at 29.8% → 31.4% precision, so this arm prices what that recall is worth at the answer rather than at the hint',
@@ -6637,7 +6652,7 @@ export function promptFor(arm: Arm, question: BirdQuestion, blocks: PromptBlocks
     ...(profile === undefined && arm.intent !== 'query' && arm.projection !== 'asked' ? {} : { notes }),
     ...(arm.definitions !== undefined && definitions !== undefined && definitions.length > 0 ? { definitions } : {}),
     ...(evidence === undefined || evidence.length === 0 ? {} : { evidence }),
-    ...(arm.demonstrations === true && demonstrations !== undefined && demonstrations.length > 0
+    ...(carriesRetrievedDemonstrations(arm) && demonstrations !== undefined && demonstrations.length > 0
       ? { demonstrations }
       : {}),
     ...(arm.values === true && values !== undefined && values.length > 0 ? { values } : {}),
@@ -6990,6 +7005,8 @@ export async function prepareRun(settings: BirdSettings, io: PrepareIo): Promise
       /** The same neighbours with the steps each statement encodes, and how many survived. */
       readonly steps: string;
       readonly stepExamples: number;
+      readonly askdata: string;
+      readonly askdataExamples: number;
     }
   >();
   // Every arm whose prompt this run sends, which is not `settings.arms`: a mixed arm sends one
@@ -7001,6 +7018,7 @@ export async function prepareRun(settings: BirdSettings, io: PrepareIo): Promise
   // Same rule for the step block: an arm that asks for it and finds nothing would send its
   // parent's prompt under the new name.
   const needsSteps = inEffect.some((arm) => arm.cotDemonstrations === true);
+  const needsAskdata = inEffect.some((arm) => arm.template === 'macsql-askdata');
   for (const question of selected) {
     if (retrievalIndex === undefined) break;
     const textHits = retrieve(retrievalIndex, question.question, { k: 3 });
@@ -7021,6 +7039,11 @@ export async function prepareRun(settings: BirdSettings, io: PrepareIo): Promise
     // is: it costs a parse per example, and the parse refuses a statement whose steps it cannot
     // recover — so the count is a reading rather than a copy of `worked.length`.
     const stepBlocks = needsSteps ? renderDemonstrationBlocks(hits, { reasoning: renderSqlLike }) : [];
+    const askdataBlocks = needsAskdata
+      ? renderDemonstrationBlocks(retrieve(retrievalIndex, question.question, { k: ASKDATA_DEMONSTRATION_COUNT, requires: 'sql' }), {
+          maxChars: ASKDATA_DEMONSTRATION_CHARS,
+        })
+      : [];
     // Counted against the raw block rather than assumed: the masker is a text transform that can
     // stop matching, and "it rewrote nothing" is exactly the state that makes a masked arm its
     // parent under another name.
@@ -7033,15 +7056,21 @@ export async function prepareRun(settings: BirdSettings, io: PrepareIo): Promise
       rewritten,
       steps: stepBlocks.join('\n\n'),
       stepExamples: stepBlocks.length,
+      askdata: askdataBlocks.join('\n\n'),
+      askdataExamples: askdataBlocks.length,
     });
   }
   const retrievedFor = (question: BirdQuestion): string | undefined => retrievedByQuestion.get(question.question_id);
   const demonstrationsFor = (
     question: BirdQuestion,
-    options: { readonly masked?: boolean; readonly cot?: boolean } = {},
+    options: { readonly masked?: boolean; readonly cot?: boolean; readonly askdata?: boolean } = {},
   ): { readonly text: string; readonly examples: number; readonly rewritten: number } | undefined => {
     const found = demonstrationsByQuestion.get(question.question_id);
     if (found === undefined) return undefined;
+    if (options.askdata === true) {
+      if (found.askdata.length === 0) return undefined;
+      return { text: found.askdata, examples: found.askdataExamples, rewritten: 0 };
+    }
     // An arm that asks for the step block and finds it missing has nothing to send, for the same
     // reason the masked arm has nothing to send: a fallback would publish the parent's prompt
     // under the child's name.
@@ -7685,11 +7714,18 @@ export async function prepareRun(settings: BirdSettings, io: PrepareIo): Promise
     // The arm decides which block it sends, the mask decides what is in it: the pair is one lever
     // only if the same retrieval produced both, which is why the choice is a parameter here rather
     // than a second preparation.
-    ...(demonstrationsFor(question, { masked: arm.masked === true, cot: arm.cotDemonstrations === true }) === undefined
+    ...(demonstrationsFor(question, {
+      masked: arm.masked === true,
+      cot: arm.cotDemonstrations === true,
+      ...(arm.template === 'macsql-askdata' ? { askdata: true } : {}),
+    }) === undefined
       ? {}
       : {
-          demonstrations: demonstrationsFor(question, { masked: arm.masked === true, cot: arm.cotDemonstrations === true })
-            ?.text,
+          demonstrations: demonstrationsFor(question, {
+            masked: arm.masked === true,
+            cot: arm.cotDemonstrations === true,
+            ...(arm.template === 'macsql-askdata' ? { askdata: true } : {}),
+          })?.text,
         }),
     ...(valuesFor(question) === undefined ? {} : { values: valuesFor(question) }),
     ...(rowsFor(arm, question) === undefined ? {} : { rows: rowsFor(arm, question) }),
@@ -8056,6 +8092,12 @@ export function needsModelWrittenExamples(arm: Arm): boolean {
   return arms.some((one) => one.template !== undefined && TEMPLATE_SHAPES[one.template].examples === 'database');
 }
 
+/** Whether an arm's prompt needs demonstrations retrieved from the external training split. */
+export function needsRetrievedDemonstrations(arm: Arm): boolean {
+  const arms = arm.mixed === undefined ? [arm] : arm.mixed.map((source) => resolveSource(arm, source).arm);
+  return arms.some((one) => one.template === 'macsql-askdata');
+}
+
 /**
  * The dry-run body: what each arm would send, without sending it.
  *
@@ -8080,6 +8122,9 @@ export function previewPrompts(prepared: PreparedRun, report: Record<string, unk
       if (needsModelWrittenExamples(arm)) {
         // `null` rather than `0`: a zero-length prompt is a prompt, and this arm has none.
         return { arm: arm.name, chars: null, prompt: null, unavailable: 'needs-a-model' };
+      }
+      if (needsRetrievedDemonstrations(arm)) {
+        return { arm: arm.name, chars: null, prompt: null, unavailable: 'needs-retrieval' };
       }
       // The same renderer the report's size column uses, for the reason that column exists: a
       // preview that renders the arm's own card on a mixed arm shows a prompt nobody sends.
@@ -8459,7 +8504,7 @@ export const MECHANISMS: readonly Mechanism[] = [
   },
   {
     lever: 'demonstrations',
-    declares: (arm) => arm.demonstrations === true,
+    declares: (arm) => carriesRetrievedDemonstrations(arm),
     // An arm that asks for worked examples and receives none is its parent renamed. The count is
     // per case, not `controls.demonstrationBlocks`: with a plain arm in the same run the control is
     // positive whether or not this arm attached a block.
@@ -8576,8 +8621,11 @@ export async function runArm(prepared: PreparedRun, name: string, io: ArmIo): Pr
    * arrived intact has published its parent's prompt, and that state is invisible in an accuracy.
    */
   const demonstrationsOf = (question: BirdQuestion): Pick<CaseRun, 'examples' | 'masked'> => {
-    if (arm.demonstrations !== true) return {};
-    const block = prepared.demonstrationsFor(question, { masked: arm.masked === true });
+    if (!carriesRetrievedDemonstrations(arm)) return {};
+    const block = prepared.demonstrationsFor(question, {
+      masked: arm.masked === true,
+      ...(arm.template === 'macsql-askdata' ? { askdata: true } : {}),
+    });
     if (block === undefined) return {};
     return { examples: block.examples, ...(arm.masked === true ? { masked: block.rewritten } : {}) };
   };
@@ -10015,7 +10063,7 @@ export function armReportRow(prepared: PreparedRun, arm: Arm, runs: readonly Cas
     // What the examples cost and what they reached: the arm's whole claim is that the block carries
     // knowledge the hint does not, and a delta with no statement of how many cases carried one is a
     // reading about whichever subset of the split happened to retrieve a neighbour.
-    ...(arm.demonstrations === true ? { demonstrations: demonstrationsFunnel(runs) } : {}),
+    ...(carriesRetrievedDemonstrations(arm) ? { demonstrations: demonstrationsFunnel(runs) } : {}),
     // The conditional call's whole price and its whole effect, on the arm that pays for it. On
     // this arm the accuracy is the same number as its parent's only when the selector never
     // adopts the bought candidate, so the funnel is what says whether the call carried anything.

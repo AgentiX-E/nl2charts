@@ -476,6 +476,7 @@ export function buildSqlPrompt(
       ...(resolved.schemaLines === undefined ? {} : { schemaLines: resolved.schemaLines }),
       ...(resolved.tokenBudget === undefined ? {} : { tokenBudget: resolved.tokenBudget }),
       ...(resolved.examples === undefined ? {} : { examples: resolved.examples }),
+      ...(resolved.demonstrations === undefined ? {} : { demonstrations: resolved.demonstrations }),
     });
   }
   const rules = [

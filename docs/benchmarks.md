@@ -26820,3 +26820,67 @@ constant; the cached-token-metered second dispatch is the official artifact.
 **What this does not claim.** It is not an accuracy board (answers are not graded), not a comparison
 against Grafana, and not a product latency measurement; it is the protocol-and-cost baseline of the
 live tool surface, with failure paths recorded rather than footnoted.
+
+## The next Text2SQL system read, registered before any call: AskData's eight demonstrations and fused order
+
+Round 359 closed the candidate side with frozen paired readings and left two unpublished AskData
+assets unmeasured. The backbone route is also closed at the frontier: `macsql-bird-os` on
+`deepseek-v4-pro` read 975/1,532 = 63.64% against 1,020/1,532 = 66.58% on `deepseek-flash`
+(73 : 86, p = 0.341) for a ¥110.08 bill (run `45090651019`). The remaining asset is the one the
+paper does not carry: **eight retrieved demonstrations and the order in which metadata is fused
+into the template**. This round gives that asset a runnable arm and a criterion, with **zero model
+calls**; it is a system-level whole-prompt source, not a fifth candidate prompt in the existing
+pool.
+
+### What the arm is
+
+`macsql-askdata` is one `template` lever from the shipped `macsql-prompt`:
+
+| field | `macsql-prompt` (ships) | `macsql-askdata` (registered, not dispatched) |
+| --- | --- | --- |
+| template | `macsql-bird` | `macsql-askdata` |
+| worked examples | two fixed corpus examples (`EXAMPLE_ONE`, `EXAMPLE_TWO`) | **eight retrieved demonstrations** from BIRD's training split (`k = 8`, 6,000-character budget), retrieved per question by the same BM25 index the other `icl` arms use (`requires: 'sql'`) |
+| block order (declared fusion order) | constraints → two examples → schema card → foreign keys → question → evidence → decomposition request | constraints → eight retrieved examples → schema card → foreign keys → question → evidence → decomposition request |
+| evidence / card / calls | dataset hint, card with descriptions, 1.00 call per question | identical |
+| training-split fetch | no | yes (`armsNeedRetrieval` returns `true`; dry run marks the arm `unavailable: needs-retrieval`) |
+
+The paper's wording, truncation and exact placement are not published, so this is a **declared
+rebuild**, not a replication and never filed under AskData's name. What is declared is the whole
+system: the eight-example count, the retrieval source and the order above. The template refuses an
+empty demonstrations block, and the prompt builder forwards the block through the same path the
+harness uses; both are pinned in `packages/ai/test/template.test.ts` and `test/bird-arms.test.ts`.
+
+### Pre-registered criterion (written before any dispatch)
+
+Same 1,532-question BIRD dev split, same `deepseek-chat` endpoint, same commit, same judge, same
+concurrency, dispatched as one artifact with `macsql-prompt` beside it (paired by question id):
+
+1. `macsql-askdata` beats `macsql-prompt` by **≥ +2.0pp** with exact McNemar **p < 0.05**.
+2. `calls.mean` is unchanged at **1.00**; the block costs tokens, not turns.
+3. Prompt tokens per case rise by **at most 120%** over `macsql-prompt` in the same artifact; an
+   arm that needs more than double the prompt to clear the bar is a different bill.
+4. The `demonstrations` guard must see a non-zero example count on the arm's cases
+   (`assertDemonstrationsFired`); a block that failed to attach is its parent renamed.
+
+Passing 1–4 would adopt the system source for a further pool read, not automatically the shipping
+default; failing any bar retires the unpublished-demonstrations route with a paired number and
+moves the next Text2SQL budget to the remaining corpus/model axes stated in the table above. No
+figure from this arm may be called a reproduction of AskData's 78.49% dev / 83.40% test.
+
+## Text2Viz: the width and tier readings already exist, so no dispatch is bought
+
+Round 360 asked for a zero-call re-read of the frozen nvBench 2.0 assets before another paid move.
+The inventory is closed without a new arm:
+
+| question the queue held | frozen reading in `eval/nvbench2/metrics.json` | verdict |
+| --- | --- | --- |
+| does asking for more charts close the width gap? | `arms.width`: chat tier asked for 5 returns 3.85 charts/question against 2.8 asked-for-3, +37% completion tokens, **27.80 F1@3** and 27.70 F1@5 against the ask-3 arm's 28.12; both intervals cross zero; within the arm F1@5 < F1@3 | **closed**; width is precision-costing, not a prompt gap (decision recorded in the artifact) |
+| does the reasoning tier beat the chat tier? | `arms.test.pairs.mechanism`: same rules, same ask, same cap, same judge over 751 test questions, +6.63pp [4.60, 8.64], separated | **measured** on test as well as dev (dev `tiers` rows and `fullDev`: 32.23 reasoning vs 26.28 chat shipped) |
+| is the reasoning tier the better product at each tier's own shipped rules? | `arms.test.pairs.decision`: +2.71pp [0.74, 4.72], separated; `selection` +3.84pp [1.89, 6.01] confirms the dev-selected rule list on test; `rules-on-reasoning` +1.24pp [-0.46, 3.01] not separated (1.78× bill) | **measured**; no tier rule list should cross over |
+| is the A/A noise known for these pairs? | `arms.test.pairs.aa`: -0.076pp [-1.25, 1.08], cap change only, not binding | instrument floor recorded |
+
+Both possible paid follow-ups named in the queue — a width change and a tier change — already have
+frozen paired readings and are closed or shipped; the diagnostic in round 358 already closed the
+prompt-rule branch. Therefore this round spends **zero model calls** on Text2Viz and registers no
+new arm; the next Text2Viz move must be a new mechanism aimed at the 52-point ceiling gap, with its
+own pre-registration, not a repetition of a width or tier arm.
