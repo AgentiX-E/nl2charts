@@ -4,8 +4,10 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LlmProvider } from '@agentix-e/nl2charts-ai';
+import { createRunner } from '@agentix-e/nl2charts-core';
 import type { Runner } from '@agentix-e/nl2charts-core';
 import type { AskContext, ToolFailure } from '@agentix-e/nl2charts-mcp';
+import { createSqliteEngine } from '@agentix-e/nl2charts-node';
 import {
   ARMS,
   CATALOG_CORPUS,
@@ -15,7 +17,8 @@ import {
   catalogAskFor,
   describeReading,
   main,
-  openSqliteRunner,
+  openOracleRunner,
+  oracleEngine,
   parseArgs,
   readCatalogArm,
   summariseArm,
@@ -115,6 +118,12 @@ function makeCorpus(questions: readonly BirdQuestion[], options: { readonly tabl
     databases,
     out: join(root, 'out.json'),
   };
+}
+
+/** A real SQLite runner, kept local to the tests that assert on the fixed gold fixture. */
+async function openLocalRunner(corpus: Corpus, db: string, maxRows: number): Promise<Runner> {
+  const engine = await createSqliteEngine({ path: join(corpus.databases, db, `${db}.sqlite`), readOnly: true });
+  return createRunner({ engine, maxRows });
 }
 
 function optionsOf(corpus: Corpus, overrides: Partial<Options> = {}): Options {
@@ -296,7 +305,7 @@ describe('summariseArm and the self-proof', () => {
 describe('catalogAskFor', () => {
   it('reads the catalog through the CLI helper', async () => {
     const corpus = makeCorpus([question()]);
-    const runner = await openSqliteRunner(join(corpus.databases, 'shop', 'shop.sqlite'), 100);
+    const runner = await openLocalRunner(corpus, 'shop', 100);
     try {
       const provider = fixedProvider(GOLD_SQL).provider;
       const ask = await catalogAskFor(runner, provider);
@@ -327,7 +336,11 @@ describe('readCatalogArm on a real SQLite database', () => {
     );
     const corpus = makeCorpus(questions);
     const model = schemaAwareProvider();
-    const reading = await readCatalogArm(optionsOf(corpus), { provider: model.provider, oracle: FIXED_ORACLE });
+    const reading = await readCatalogArm(optionsOf(corpus), {
+      provider: model.provider,
+      oracle: FIXED_ORACLE,
+      openRunner: (db, maxRows) => openLocalRunner(corpus, db, maxRows),
+    });
 
     expect(reading.corpus).toBe(CATALOG_CORPUS);
     expect(reading.preregistration).toBe(PREREGISTRATION);
@@ -364,6 +377,7 @@ describe('readCatalogArm on a real SQLite database', () => {
     const reading = await readCatalogArm(optionsOf(corpus, { limit: 2 }), {
       provider: model.provider,
       oracle: FIXED_ORACLE,
+      openRunner: (db, maxRows) => openLocalRunner(corpus, db, maxRows),
     });
     expect(reading.questions).toBe(2);
     expect(reading.arms.every((arm) => arm.passed === 2)).toBe(true);
@@ -377,7 +391,6 @@ describe('readCatalogArm on a real SQLite database', () => {
       question({ question_id: 2 }),
       question({ question_id: 3 }),
     ]);
-    const runner = await openSqliteRunner(join(corpus.databases, 'shop', 'shop.sqlite'), 100);
     const ask = async (_context: AskContext, args: Record<string, unknown>): Promise<Record<string, unknown> | ToolFailure> => {
       // The question text is the same for every case; the call order identifies the arm.
       callIndex += 1;
@@ -399,11 +412,7 @@ describe('readCatalogArm on a real SQLite database', () => {
       provider: fixedProvider(GOLD_SQL).provider,
       oracle: FIXED_ORACLE,
       ask,
-      openRunner: async (path, maxRows) => {
-        void path;
-        void maxRows;
-        return runner;
-      },
+      openRunner: (db, maxRows) => openLocalRunner(corpus, db, maxRows),
     });
     expect(reading.cases).toHaveLength(6);
     const errors = reading.cases.filter((entry) => entry.reason === 'error');
@@ -436,6 +445,7 @@ describe('readCatalogArm on a real SQLite database', () => {
           return { ok: true, columns: ['name'], rows: GOLD_ROWS, ms: 0 };
         },
       },
+      openRunner: (db, maxRows) => openLocalRunner(corpus, db, maxRows),
     });
     expect(reading.evaluated).toBe(1);
     expect(reading.excluded).toEqual([
@@ -450,6 +460,7 @@ describe('readCatalogArm on a real SQLite database', () => {
       readCatalogArm(optionsOf(corpus), {
         provider: fixedProvider(GOLD_SQL).provider,
         oracle: { run: async () => ({ ok: false, columns: [], rows: [], ms: 0, error: 'broken' }) },
+        openRunner: (db, maxRows) => openLocalRunner(corpus, db, maxRows),
       }),
     ).rejects.toThrow(/no question was evaluated/);
   });
@@ -460,8 +471,54 @@ describe('readCatalogArm on a real SQLite database', () => {
       readCatalogArm(optionsOf(corpus), {
         provider: fixedProvider(GOLD_SQL).provider,
         oracle: FIXED_ORACLE,
+        openRunner: (db, maxRows) => openLocalRunner(corpus, db, maxRows),
       }),
     ).rejects.toThrow(/no table definition for database 'shop'/);
+  });
+});
+
+describe('oracleEngine and openOracleRunner', () => {
+  const okOracle = {
+    run: async () => ({ ok: true, columns: ['name', 'age'], rows: [['Alice', 30], ['Bob', 25]], ms: 1 }),
+  };
+
+  it('runs statements through the oracle and shapes rows as records', async () => {
+    const engine = oracleEngine(okOracle, 'shop');
+    expect(engine.id).toBe('oracle');
+    expect(engine.dialect).toBe('sqlite');
+    expect(engine.streaming).toBe(false);
+    const result = await engine.run('SELECT name, age FROM singer');
+    expect(result).toEqual({
+      columns: ['name', 'age'],
+      rows: [
+        { name: 'Alice', age: 30 },
+        { name: 'Bob', age: 25 },
+      ],
+    });
+    await expect(engine.close()).resolves.toBeUndefined();
+  });
+
+  it('throws the oracle error message, and a fallback when it named none', async () => {
+    const named = oracleEngine(
+      { run: async () => ({ ok: false, columns: [], rows: [], ms: 0, error: 'OperationalError: interrupted' }) },
+      'shop',
+    );
+    await expect(named.run('SELECT huge FROM big')).rejects.toThrow('OperationalError: interrupted');
+    const silent = oracleEngine({ run: async () => ({ ok: false, columns: [], rows: [], ms: 0 }) }, 'shop');
+    await expect(silent.run('SELECT huge FROM big')).rejects.toThrow('statement failed');
+  });
+
+  it('exposes the runner at the arm’s row cap through the oracle', async () => {
+    const runner = openOracleRunner(okOracle, 'shop', 250);
+    try {
+      expect(runner.capabilities).toMatchObject({ engine: 'oracle', dialect: 'sqlite', maxRows: 250 });
+      const result = await runner.sql('SELECT name, age FROM singer', { limit: 1 });
+      expect(result.columns).toEqual(['name', 'age']);
+      expect(result.rows).toEqual([{ name: 'Alice', age: 30 }]);
+      expect(result.truncated).toBe(true);
+    } finally {
+      await runner.close();
+    }
   });
 });
 
@@ -540,7 +597,7 @@ describe('main', () => {
         provider: model.provider,
         oracle: FIXED_ORACLE,
         log: (line) => lines.push(line),
-        openRunner: async (path, maxRows) => openSqliteRunner(path, maxRows),
+        openRunner: (db, maxRows) => openLocalRunner(corpus, db, maxRows),
         ask: async (_context, args) => ({
           sql: GOLD_SQL,
           columns: ['name'],

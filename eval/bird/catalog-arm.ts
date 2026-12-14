@@ -34,10 +34,9 @@ import { fileURLToPath } from 'node:url';
 import { createHttpProvider, withCallCounter } from '@agentix-e/nl2charts-ai';
 import type { LlmProvider, SchemaTable } from '@agentix-e/nl2charts-ai';
 import { createRunner } from '@agentix-e/nl2charts-core';
-import type { Runner } from '@agentix-e/nl2charts-core';
+import type { Engine, EngineResult, Runner } from '@agentix-e/nl2charts-core';
 import { askQuestion } from '@agentix-e/nl2charts-mcp';
 import type { AskContext, AskOptions, ToolFailure } from '@agentix-e/nl2charts-mcp';
-import { createSqliteEngine } from '@agentix-e/nl2charts-node';
 import {
   compareArms,
   judgeOfficial,
@@ -211,10 +210,39 @@ export async function catalogAskFor(runner: Runner, provider: LlmProvider): Prom
   return resolved.ask;
 }
 
-/** Open one BIRD SQLite file as a runner at the arm's shared row cap. */
-export async function openSqliteRunner(path: string, maxRows: number): Promise<Runner> {
-  const engine = await createSqliteEngine({ path, readOnly: true });
-  return createRunner({ engine, maxRows });
+/**
+ * An engine over the BIRD oracle rather than `node:sqlite`.
+ *
+ * The arm executes whatever statement the model wrote, and the runner's timeout is a race against
+ * an abort signal: a synchronous `node:sqlite` call blocks the event loop inside `statement.all()`,
+ * so that race never fires and one runaway join freezes the whole process until the job's wall
+ * clock kills it (the first dispatch, run 49326182101, did exactly that). The oracle runs SQLite in
+ * a separate process with a progress-handler deadline (`oracle.py`), so a pathological statement
+ * returns as an engine error the repair loop can diagnose. It is also the driver the official judge
+ * uses, so predicted and gold statements execute through the same engine.
+ */
+export function oracleEngine(oracle: Pick<Oracle, 'run'>, db: string): Engine {
+  return {
+    id: 'oracle',
+    dialect: 'sqlite',
+    streaming: false,
+    async run(sql: string): Promise<EngineResult> {
+      const result = await oracle.run(db, sql);
+      if (!result.ok) throw new Error(result.error ?? 'statement failed');
+      return {
+        columns: result.columns,
+        rows: result.rows.map((row) =>
+          Object.fromEntries(result.columns.map((column, index) => [column, row[index]])),
+        ),
+      };
+    },
+    async close() {},
+  };
+}
+
+/** A runner backed by the oracle, so every statement carries the judge's deadline. */
+export function openOracleRunner(oracle: Pick<Oracle, 'run'>, db: string, maxRows: number): Runner {
+  return createRunner({ engine: oracleEngine(oracle, db), maxRows });
 }
 
 function isFailure(value: Record<string, unknown> | ToolFailure): value is ToolFailure {
@@ -335,13 +363,14 @@ export function verdictOf(catalogOnly: number, corpusOnly: number, delta: number
 export interface ReadingDeps {
   readonly provider: LlmProvider;
   readonly oracle: Pick<Oracle, 'run'>;
-  readonly openRunner?: (path: string, maxRows: number) => Promise<Runner>;
+  readonly openRunner?: (db: string, maxRows: number) => Promise<Runner>;
   readonly ask?: (context: AskContext, args: Record<string, unknown>) => Promise<Record<string, unknown> | ToolFailure>;
 }
 
 export async function readCatalogArm(options: Options, deps: ReadingDeps): Promise<CatalogReading> {
   const ask = deps.ask ?? askQuestion;
-  const openRunner = deps.openRunner ?? openSqliteRunner;
+  const openRunner =
+    deps.openRunner ?? ((db: string, maxRows: number) => Promise.resolve(openOracleRunner(deps.oracle, db, maxRows)));
   const set = loadQuestionSet(options.questions);
   const questions = options.limit === undefined ? set.questions : stratifiedSample(set.questions, options.limit);
   const tables = loadTables(options.tables);
@@ -363,7 +392,7 @@ export async function readCatalogArm(options: Options, deps: ReadingDeps): Promi
   const servers = new Map<string, { readonly runner: Runner; readonly ask: AskOptions }>();
   try {
     for (const db of dbs) {
-      const runner = await openRunner(join(options.databases, db, `${db}.sqlite`), options.maxRows);
+      const runner = await openRunner(db, options.maxRows);
       servers.set(db, { runner, ask: await catalogAskFor(runner, deps.provider) });
     }
     const gold = new Map<number, readonly (readonly unknown[])[]>();
