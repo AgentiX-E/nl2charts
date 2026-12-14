@@ -2234,6 +2234,18 @@ describe('the two procedure arms and the block one of them carries', () => {
   });
 });
 
+describe('the token-budget arms', () => {
+  it('forwards a token budget to the prompt only when the arm names one', () => {
+    // The three budget arms differ from `macsql-prompt` by `cardTokens` alone; a prompt that
+    // dropped the field would be the parent with a longer name, and a prompt that set it on the
+    // parent would change the arm the budget is paired against.
+    const budgeted = resolveArm('macsql-tokens-400') as Arm;
+    const parent = resolveArm('macsql-prompt') as Arm;
+    expect(promptFor(budgeted, question).tokenBudget).toBe(400);
+    expect(promptFor(parent, question).tokenBudget).toBeUndefined();
+  });
+});
+
 describe('the compound corpus arm', () => {
   const compound = (): Arm => ARMS.find((entry) => entry.name === 'inline+evidence+samples-wide+rows') as Arm;
 

@@ -145,6 +145,7 @@
     "bench:text2vis:viscodebench-pilot": "tsx eval/text2vis/viscodebench-pilot.ts",
     "bench:bill": "tsx eval/bill.ts",
     "bench:spend": "tsx eval/bird/spend.ts",
+    "bench:ux:readings": "tsx eval/ux/readings.ts",
     "bench:coverage": "tsx eval/benchmarks.ts",
     "bench:bird:ves": "tsx eval/bird/ves.ts",
     "bench:wikisql": "tsx eval/wikisql/run.ts",

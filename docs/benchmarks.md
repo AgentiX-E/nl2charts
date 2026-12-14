@@ -26487,3 +26487,119 @@ To reproduce it (no key, no model call):
 tsx eval/bird/card-budget.ts --tables <dev_tables.json> --questions <mini_dev_sqlite.json> \
   --descriptions <dev_databases> --out eval/baseline/bird-card-budget.json
 ```
+
+## The first usability reading: one step per question, two client retries across twelve, and five failure probes
+
+Usability has had a process since the CLI host landed and no reading. This is the first one, scoped
+to the question a client actually asks a host: when I send a question over MCP, how many steps does
+it take, how many tool calls are spent, and how often do I have to retry? Twelve natural-language
+questions run over one SQLite file through the real host (`nl2charts mcp --db … --llm … --model …`),
+over newline-delimited JSON-RPC on stdio. The endpoint is a deterministic scripted model, so the
+reading costs ¥0, touches no network, and is byte-stable; it measures the protocol, not model
+accuracy, and is not a leaderboard row.
+
+**Counters, defined before the run.** `steps` is the number of client-visible exchanges after the
+session handshake until a terminal answer; `toolCalls` is the number of `tools/call` requests;
+`retries` is the number of tool calls for the same question after the first. `serverAttempts` and
+`providerCalls` sit beside them because a server-side repair is invisible to client steps: one
+step can spend two model calls. The handshake — `initialize`, then `tools/list` — is two steps once
+per session and is reported separately. The host's policy is one retry on a tool error; no retry on
+an error that is not repeatable in this script.
+
+**The twelve questions.**
+
+| # | question | outcome | failure path | steps | tool calls | retries | server attempts | provider calls | rows |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | How many orders are there? | ok | none | 1 | 1 | 0 | 1 | 1 | 1 |
+| 2 | What is the total amount by region? | ok | none | 1 | 1 | 0 | 1 | 1 | 4 |
+| 3 | Show the average order amount per channel. | ok | none | 1 | 1 | 0 | 1 | 1 | 2 |
+| 4 | Which region has the highest total amount? | ok | none | 1 | 1 | 0 | 1 | 1 | 1 |
+| 5 | How many orders came through the web channel? | ok | sql-repair | 1 | 1 | 0 | 2 | 2 | 1 |
+| 6 | List the distinct channels. | ok | none | 1 | 1 | 0 | 1 | 1 | 2 |
+| 7 | What is the total quantity sold in the north region? | ok | sql-repair | 1 | 1 | 0 | 2 | 2 | 1 |
+| 8 | What is the largest order amount? | ok | none | 1 | 1 | 0 | 1 | 1 | 1 |
+| 9 | How many regions are there? | ok | sql-repair | 1 | 1 | 0 | 2 | 2 | 1 |
+| 10 | Show the monthly revenue. | ok | none | 1 | 1 | 0 | 1 | 1 | 3 |
+| 11 | What is the total amount for the store channel? | recovered | provider-error-retried | 2 | 2 | 1 | 1 | 2 | 1 |
+| 12 | What is the total tax on each order? | failed | repair-exhausted | 2 | 2 | 1 | 4 | 8 | — |
+
+`ok` 10, `recovered` 1, `failed` 1; total steps 14, median 1, max 2; tool calls 14, client retries
+2; server-side repairs 6 (three questions each repaired once, and question 12's two calls each
+exhausted four attempts — eight provider calls on that one question); provider calls 23 overall.
+Every answered payload named `schemaSource: server`, so the catalog the database reported — names,
+types and foreign keys, no descriptions — answered all eleven without a caller-supplied schema.
+
+**What the reading says.** On the success path the product costs **one step and one tool call**: no
+schema hand-off, no second turn to execute SQL, no follow-up. Three of the ten first-try answers
+each hid one failed statement and one repair call inside that single step, which is the reason
+`serverAttempts` and `providerCalls` are recorded separately from `steps`: a client cannot see the
+extra model call, and a usability reading that counted only client messages would miss it. The two
+client retries are one provider fault recovered on the next call and one unanswerable question that
+failed eight provider calls across two calls; the failure is bounded by the host policy (one retry)
+and by the server repair budget (three repairs).
+
+**Failure paths, not footnotes.** Five probes ran beside the twelve questions:
+
+| probe | what happened | outcome | steps | tool calls | retries |
+| --- | --- | --- | ---: | ---: | ---: |
+| `probe-missing-question` | `ask_question` with no argument is refused (`-32602`), then the corrected call answers | recovered | 2 | 2 | 1 |
+| `probe-refused-write` | `run_sql` with `DELETE` is refused by the guard (`NL2C_E_GUARD_REJECTED`), then a read succeeds in the same session | recovered | 2 | 2 | 1 |
+| `probe-unknown-tool` | `create_chart` is refused as an unknown tool and not retried | failed | 1 | 1 | 0 |
+| `probe-no-model` | a host started without `--llm` lists six tools and does not advertise `ask_question` | unavailable | 2 | 0 | 0 |
+| `probe-empty-catalog` | a host on an empty SQLite file warns `catalog: this database has no tables; ask_question is not listed` and lists six tools | unavailable | 2 | 0 | 0 |
+
+The two unavailable probes are the ones a capability list alone cannot show: the server does not
+offer a tool it cannot answer, and it says why on stderr instead of failing at call time. The
+refused write shows the read-only guard and the read path sharing a session without state to reset.
+
+**What this is not.** It is not a comparison with Grafana and does not claim to be one; Grafana
+would need its own instrument on the same questions and data. It is the first reproducible baseline
+this repository has for its own product path: `pnpm bench:ux:readings` reproduces every number with
+no key and no model, and `test/ux-readings.test.ts` asserts the summary and the five failure probes
+on every push.
+
+## The Text2Viz diagnostic rule: read the seven groups before writing a sixth sentence
+
+Round 358 pre-registered one rule for Text2Viz before reading anything: take the shipped reasoning
+dev arm (32.23 F1@3, `deepseek-reasoner`, rules `count,corpus,corpus2,steps`, 750 questions,
+1,518 scored predictions), read `diagnostic`'s seven groups, and act on whichever group has the
+largest `first` count. If that group is `field`, decompose it with `fieldRepair` and act on the
+largest repairable bucket; do not add a prompt variant before the read.
+
+The read, over that arm's own artifact (`predictions` 1,518, `matched` 607, unmatched 911):
+
+| group | agreed with nearest gold | parted here first |
+| --- | ---: | ---: |
+| `mark` | 795 | 116 |
+| `channels` | 588 | 238 |
+| `field` | 106 | **465** |
+| `aggregate` | 500 | 14 |
+| `properties` | 848 | 18 |
+| `transform` | 704 | 60 |
+| `rest` | 911 | 0 |
+
+The seven `first` counts sum to the 911 unmatched predictions. The rule selects **`field`**, and
+its decomposition (all 465):
+
+| repair | count | share of `first.field` |
+| --- | ---: | ---: |
+| `elsewhere` — column on the same channel in another gold | **167** | 35.9% |
+| `misplaced` — column on a different channel in a gold | 151 | 32.5% |
+| `unused` — column the table has and no gold uses | 138 | 29.7% |
+| `absent` — channel left blank while the gold names a column | 9 | 1.9% |
+| `offSchema` — column not in the table | **0** | 0% |
+
+`countFieldless` is 0 on this arm, and `spread` records 48 entries of 1,518 repeating a column an
+earlier entry already named (3.2%). The rule's first action would be placement and coverage
+(`elsewhere` + `misplaced`, 68.4% of the face), not column choice (`unused`), and not the schema
+linker (`offSchema` is zero). That is the same decomposition the earlier sections of this file
+reported from the test split's face, re-read here under the pre-registered rule rather than as a
+narrative.
+
+**The closure this pre-registration buys.** Three prompt changes aimed at that 68.4% have already
+been measured in this file and none separated from zero: `spread` (chat, −0.86 [−2.23, +0.54]),
+`dtype` (chat, −0.68 [−2.05, +0.76]), and `--mirrors interleave` (reasoning +0.34 [−0.31, +0.99],
+chat +0.08 [−0.54, +0.67]). With the rule in place there is no sixth prompt sentence to register:
+the next Text2Viz move is enumeration or width (e.g. the wider `ask` already priced as a cost) or
+model tier, and the diagnostic artifact is now the reference for that write-up. Cost of this read:
+¥0, no dispatch and no model call.
