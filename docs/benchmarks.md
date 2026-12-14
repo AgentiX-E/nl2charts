@@ -26801,8 +26801,8 @@ does not grade answers; `12/0/0` is "an answer was produced within the turn budg
 score.
 
 `cachedPromptTokens` is 88.0% of prompt tokens: the host's schema card and prompt are a stable prefix,
-so the endpoint's own prefix cache does most of the work (cost is 22.6% of the no-cache list price for
-these tokens).
+so the endpoint's own prefix cache does most of the work (cost is 23.8% of the ¥0.1268 no-cache
+list price for these tokens).
 
 **The five failure probes** are the deterministic protocol probes shared with the first reading and
 cost no provider call: `probe-missing-question` recovered (2 steps), `probe-refused-write` recovered
