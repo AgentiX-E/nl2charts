@@ -26603,3 +26603,101 @@ chat +0.08 [−0.54, +0.67]). With the rule in place there is no sixth prompt se
 the next Text2Viz move is enumeration or width (e.g. the wider `ask` already priced as a cost) or
 model tier, and the diagnostic artifact is now the reference for that write-up. Cost of this read:
 ¥0, no dispatch and no model call.
+
+## The product path's first reading: the database's own schema costs 1.0pp and p = 0.52
+
+Every BIRD arm above reads a `SchemaTable[]` built from the corpus: `dev_tables.json` with
+descriptions and humanised labels from `database_description/*.csv`, join hints included. The
+product path (`ask_question` in the CLI host) reads the catalog the database itself reports
+(`readCatalog` in `packages/node`): names, types and foreign keys, and nothing else. How much is
+the evidence file worth?
+
+**Pre-registered criterion** (in `eval/bird/catalog-arm.ts`, before any dispatch):
+
+> Paired per question on BIRD Mini-Dev, same commit, model and maxRows. If corpus EX - catalog
+> EX > 0 and exact McNemar p < 0.05, the verdict is catalog-insufficient; otherwise
+> catalog-sufficient-or-indistinguishable. Schema sources are proven by the payload: catalog arm
+> schemaSource=server, corpus arm schemaSource=caller.
+
+The instrument runs both arms per question in one workflow dispatch: the `catalog` arm omits
+`schema` so the server answers from its own catalog; the `corpus` arm passes the corpus card as
+the caller's `schema`. `assertSelfProof` refuses a run whose payloads name any source other than
+the expected one, or whose arm has no payload naming it at all.
+
+**Reading** — run [`49345864939`](https://github.com/AgentiX-E/nl2charts/actions/runs/49345864939),
+commit `cdd1b259`, `deepseek-chat`, Mini-Dev (`mini_dev_sqlite.json`), `maxRows = 10000`, 498
+selected, **496 evaluated**, 2 excluded (gold statements 701 and 518 timed out in the oracle's
+30 s progress-handler deadline, `OperationalError: interrupted`):
+
+| arm | passed / evaluated | EX | Wilson 95% | payload `schemaSource` | calls | prompt tokens / case | cached / case |
+| --- | ---: | ---: | --- | --- | ---: | ---: | ---: |
+| `catalog` (database schema) | 315 / 496 | **63.51%** | [59.18, 67.63] | `{server: 496}` | 503 | 2,636 | 2,367 |
+| `corpus` (shipped schema) | 320 / 496 | **64.52%** | [60.21, 68.60] | `{caller: 494}` | 512 | 3,781 | 3,556 |
+
+The two missing `caller` proofs are the two `corpus` arm failures (`id` 1267, 962:
+`NL2C_E_ENGINE_FAILED: model could not produce an executable statement` after repairs were
+exhausted); the `catalog` arm had zero failures. All 496 catalog payloads named `server`, all 494
+non-failing corpus payloads named `caller`, and no payload named the other arm's source.
+
+| paired cell | questions |
+| --- | ---: |
+| both right | 298 |
+| only `catalog` | 17 |
+| only `corpus` | 22 |
+| neither | 159 |
+| discordant | 39 |
+
+`corpus − catalog = +1.01pp`, exact McNemar `p = 0.5224` → **verdict:
+`catalog-sufficient-or-indistinguishable`**. The missing comments and humanised labels cost
+nothing measurable on this split; the catalog arm also sends 30.3% fewer prompt tokens per case
+and 33.4% fewer cached tokens per case, with one fewer repair cycle on average (503 vs 512 calls;
+attempts > 1 on 6 catalog cases vs 8 corpus cases).
+
+**Why the reading is from the second dispatch.** The first dispatch (`49326182101`) was cancelled
+after hanging for 90 minutes in the scoring step. The cause was structural: the runner's 30 s
+timeout is a promise race against an abort signal, but the arm executed the model's statement
+through synchronous `node:sqlite`, whose `statement.all()` blocks the event loop so the timer
+cannot fire; one runaway statement froze the whole process. The fix routes this instrument's
+statements through the same oracle process the gold judge uses (`oracleEngine` /
+`openOracleRunner`), where a SQLite progress handler enforces a 30 s statement deadline and
+returns `OperationalError: interrupted` as data the repair loop can see. The second dispatch
+completed 992 cases in about five minutes. Tests were updated to keep the fixed-fixture runner
+local and to assert the oracle engine's mapping, error propagation and capabilities
+(`test/bird-catalog-arm.test.ts`, 25 tests, 100/100/100/100).
+
+**What this means for the product.** The default `ask_question` path should keep answering from
+the database catalog; there is no measured case for adding static sample values or shipping the
+corpus's prose comments as a required input. The caller `schema` argument stays as an opt-in
+override, and the evidence file is worth at most the +1.01pp this sample cannot separate from
+zero.
+
+## The token-budget reading: a 30% cheaper schema card costs 13–16 points — rejected as default
+
+Round 358 wired `tokenBudget` end to end (`RecipePayload.tokenBudget` → `renderSchemaCard`'s
+`trimToBudget`) and dispatched three on-demand arms beside `macsql-prompt` on the dev split
+(run [`49337262241`](https://github.com/AgentiX-E/nl2charts/actions/runs/49337262241), commit
+`e19f8b09`, 1,532 judged questions, same endpoint and concurrency, paired question by question):
+
+| arm | passed / 1,532 | EX | paired Δ vs `macsql-prompt` | exact McNemar p | prompt tokens / case | cached / case | execution errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `macsql-prompt` | 985 | 64.30% | — | — | 3,694 | 3,410 | 19 |
+| `macsql-prompt+repair` | 1,000 | 65.27% | +0.98pp (36 vs 21) | 0.0627 | 3,751 | 3,456 | 3 |
+| `macsql-tokens-300` | 755 | 49.28% | −15.01pp (56 vs 286) | 2.7e-38 | 2,185 | 1,910 | 212 |
+| `macsql-tokens-400` | 783 | 51.11% | −13.19pp (50 vs 252) | 1.4e-33 | 2,276 | 2,046 | 213 |
+| `macsql-tokens-800` | 744 | 48.56% | −15.73pp (47 vs 288) | 2.1e-43 | 2,614 | 2,377 | 81 |
+
+The paired columns are computed from the same artifact's per-case records (`onlyArm` vs
+`onlyBase` discordant counts shown in parentheses). All three budget arms collapse by 13–16
+points for a 29–41% prompt-token saving; the dominant failure flips from answer-value mismatches
+to `execution: no such column` (e.g. `TN.CreationDate`, `TN.name`, `T1.School Name`), because the
+trimmed card drops columns from wide tables. The dev workflow's own gate refused the result
+before publishing a summary:
+
+> `GATE FAILED: macsql-tokens-800 trails macsql-prompt by more than 5pp, which is a regression not a result`
+
+The job's conclusion is therefore `failure` by design, while the artifact (`bird-dev-eval`,
+artifact 16790888844) records all five arms. Decision: `budgets.cardTokens` stays `null`
+(unbudgeted default); the `tokenBudget` forwarding chain remains as an opt-in capability only.
+This run's `macsql-prompt` baseline reads 64.30% (served model reported as `deepseek-flash`)
+rather than the published 65.93%; the paired differences are within-run and unaffected by that
+level shift.
