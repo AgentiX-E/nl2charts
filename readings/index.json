@@ -3,14 +3,14 @@
  "readings": {
   "bird-dev": {
    "kind": "bench-readback",
-   "commit": "e19f8b096abc05ef7f5c9b35ebe14ea1ac5cc9a6",
+   "commit": "6c0f8d10ba36a884f9771a9c00d6a8d8b40723b4",
    "workflow": "bird-dev",
-   "runId": "49337262241",
+   "runId": "49415389833",
    "split": "dev",
    "dataset": "bird-dev",
    "model": "deepseek-chat",
    "secondModel": null,
-   "generatedAt": "2026-12-14T17:22:58.528Z",
+   "generatedAt": "2026-12-14T23:13:29.144Z",
    "corpus": {
     "digest": "db9e8a1aba23ddd9",
     "rows": 1534,
@@ -23,55 +23,30 @@
    "arms": [
     {
      "arm": "macsql-prompt",
-     "passed": 985,
+     "passed": 991,
      "total": 1532,
-     "accuracy": 0.6429503916449086,
+     "accuracy": 0.6468668407310705,
      "calls": 1,
      "promptTokens": 3694,
-     "completionTokens": 231,
-     "strictPassed": 896
+     "completionTokens": 228,
+     "strictPassed": 897
     },
     {
-     "arm": "macsql-prompt+repair",
-     "passed": 1000,
+     "arm": "macsql-askdata",
+     "passed": 984,
      "total": 1532,
-     "accuracy": 0.6527415143603134,
-     "calls": 1.014,
-     "promptTokens": 3754,
-     "completionTokens": 231,
-     "strictPassed": 915
-    },
-    {
-     "arm": "macsql-tokens-300",
-     "passed": 755,
-     "total": 1532,
-     "accuracy": 0.49281984334203655,
+     "accuracy": 0.6422976501305483,
      "calls": 1,
-     "promptTokens": 2185,
-     "completionTokens": 297,
-     "strictPassed": 697
-    },
-    {
-     "arm": "macsql-tokens-400",
-     "passed": 783,
-     "total": 1532,
-     "accuracy": 0.5110966057441253,
-     "calls": 1,
-     "promptTokens": 2276,
-     "completionTokens": 295,
-     "strictPassed": 720
-    },
-    {
-     "arm": "macsql-tokens-800",
-     "passed": 744,
-     "total": 1532,
-     "accuracy": 0.4856396866840731,
-     "calls": 1,
-     "promptTokens": 2614,
-     "completionTokens": 311,
-     "strictPassed": 689
+     "promptTokens": 3302,
+     "completionTokens": 165,
+     "strictPassed": 897
     }
-   ]
+   ],
+   "rves": {
+    "rves": 0.5884464751958225,
+    "repeats": 5,
+    "floor": 0.6114556135770235
+   }
   }
  }
 }
