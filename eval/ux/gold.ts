@@ -10,7 +10,7 @@
  * - `numbers` — every expected number appears in the answer within tolerance.
  * - `pairs` — every label appears followed within a short span by a number at tolerance.
  * - `labels` — every expected label appears as a whole word.
- * - `refusal` — the answer mentions the absent column and says it is unavailable.
+ * - `refusal` — the answer mentions the absent or non-numeric column and says it is unavailable.
  *
  * The judge is deliberately literal: it does not reason about synonyms the gold does not list,
  * and its limits are stated rather than hidden. A question with no answer is `unanswered`, which
@@ -57,7 +57,7 @@ function hasPair(text: string, label: string, expected: number, tolerance: numbe
   return match !== null && near(Number(match[1]), expected, tolerance);
 }
 
-const REFUSAL = /(no\s+(?:such\s+)?[a-z_]+\s+column|no\s+column|does\s+not\s+(?:have|contain)|doesn'?t\s+(?:have|contain)|cannot\s+be\s+determined|can'?t\s+be\s+determined|not\s+(?:present|available|found)|missing)/i;
+const REFUSAL = /(no\s+(?:such\s+)?[a-z_]+\s+column|no\s+column|does\s+not\s+(?:have|contain)|doesn'?t\s+(?:have|contain)|cannot\s+be\s+(?:determined|computed|averaged|calculated|summed)|can'?t\s+be\s+(?:determined|computed|averaged|calculated|summed)|not\s+(?:present|available|found)|not\s+(?:a\s+)?numeric|categorical|missing)/i;
 
 export function judgeAnswer(answer: string | null, gold: GoldSpec): AnswerVerdict {
   if (answer === null) return 'unanswered';

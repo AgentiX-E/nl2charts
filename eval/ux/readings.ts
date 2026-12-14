@@ -59,6 +59,38 @@ insert into orders (id, region_id, channel, amount, quantity, sold_on) values
   (6, 2, 'store', 90.0, 2, '2026-03-21');
 `;
 
+/**
+ * The second fixture: a support-ticket database with a categorical `priority` column and two
+ * assignees who each have three tickets. It carries follow-up questions (a later question whose
+ * answer depends on the previous answer through the conversation) and one question that asks for a
+ * numeric average of a non-numeric column, which a correct answer declines to compute.
+ */
+export const TICKET_FIXTURE_SQL = `
+create table teams (id integer primary key, name text not null);
+create table tickets (
+  id integer primary key,
+  team_id integer not null references teams(id),
+  assignee text not null,
+  priority text not null,
+  hours real not null,
+  opened_on text not null
+);
+insert into teams (id, name) values
+  (1, 'billing'), (2, 'platform'), (3, 'support');
+insert into tickets (id, team_id, assignee, priority, hours, opened_on) values
+  (1, 1, 'ada', 'high', 4.0, '2026-04-02'),
+  (2, 1, 'bob', 'low', 2.5, '2026-04-03'),
+  (3, 2, 'ada', 'high', 6.0, '2026-04-05'),
+  (4, 2, 'ada', 'low', 1.5, '2026-04-06'),
+  (5, 3, 'bob', 'medium', 3.0, '2026-04-07'),
+  (6, 3, 'cara', 'high', 5.5, '2026-04-08'),
+  (7, 1, 'cara', 'low', 2.0, '2026-04-09'),
+  (8, 2, 'bob', 'high', 7.0, '2026-04-10');
+`;
+
+/** Which fixture a reading runs against. */
+export type UxDataset = 'ux-orders' | 'ux-tickets';
+
 /** Session-level setup every client pays once: initialize and tools/list. */
 export const HANDSHAKE_STEPS = 2;
 
@@ -77,6 +109,11 @@ export interface QuestionSpec {
   readonly script: readonly ScriptedReply[];
   /** Fixed gold value the live reading judges the agent's answer against. */
   readonly gold: GoldSpec;
+  /**
+   * The id of an earlier question whose question and answer are handed to the agent as
+   * conversation context before this one. A follow-up without that context is a different question.
+   */
+  readonly followUpOf?: string;
 }
 
 const sql = (statement: string): ScriptedReply => ({ sql: statement });
@@ -194,6 +231,89 @@ export const QUESTIONS: readonly QuestionSpec[] = [
     question: 'What is the total tax on each order?',
     script: [sql('SELECT id, tax FROM orders')],
     gold: { kind: 'refusal', column: 'tax' },
+  },
+];
+
+/**
+ * Nine questions on the ticket fixture: five first-turn questions, two follow-up pairs (each
+ * second question refers back to the previous answer), and one question that asks for an average
+ * of the categorical `priority` column and can only be answered by declining.
+ */
+export const TICKET_QUESTIONS: readonly QuestionSpec[] = [
+  {
+    id: 't01-count-tickets',
+    question: 'How many tickets are there?',
+    script: [sql('SELECT COUNT(*) AS tickets FROM tickets')],
+    gold: { kind: 'numbers', values: [8] },
+  },
+  {
+    id: 't02-hours-by-team',
+    question: 'What is the total hours by team?',
+    script: [
+      sql(
+        'SELECT t.name AS team, SUM(k.hours) AS total FROM tickets k JOIN teams t ON t.id = k.team_id GROUP BY t.name ORDER BY t.name',
+      ),
+    ],
+    gold: {
+      kind: 'pairs',
+      pairs: [
+        { label: 'billing', value: 8.5 },
+        { label: 'platform', value: 14.5 },
+        { label: 'support', value: 8.5 },
+      ],
+    },
+  },
+  {
+    id: 't03-top-assignee',
+    question: 'Which assignee logged the most hours?',
+    script: [sql('SELECT assignee, SUM(hours) AS total FROM tickets GROUP BY assignee ORDER BY total DESC LIMIT 1')],
+    gold: { kind: 'labels', labels: ['bob'] },
+  },
+  {
+    id: 't04-average-hours-by-priority',
+    question: 'Show the average hours per priority.',
+    script: [sql('SELECT priority, AVG(hours) AS average_hours FROM tickets GROUP BY priority ORDER BY priority')],
+    gold: {
+      kind: 'pairs',
+      tolerance: 0.05,
+      pairs: [
+        { label: 'high', value: 5.625 },
+        { label: 'low', value: 2.0 },
+        { label: 'medium', value: 3.0 },
+      ],
+    },
+  },
+  {
+    id: 't05-ada-tickets',
+    question: 'How many tickets are assigned to ada?',
+    script: [sql("SELECT COUNT(*) AS tickets FROM tickets WHERE assignee = 'ada'")],
+    gold: { kind: 'numbers', values: [3] },
+  },
+  {
+    id: 't06-ada-high-priority',
+    question: 'How many of those are high priority?',
+    script: [sql("SELECT COUNT(*) AS tickets FROM tickets WHERE assignee = 'ada' AND priority = 'high'")],
+    gold: { kind: 'numbers', values: [2] },
+    followUpOf: 't05-ada-tickets',
+  },
+  {
+    id: 't07-bob-tickets',
+    question: 'How many tickets are assigned to bob?',
+    script: [sql("SELECT COUNT(*) AS tickets FROM tickets WHERE assignee = 'bob'")],
+    gold: { kind: 'numbers', values: [3] },
+  },
+  {
+    id: 't08-bob-low-priority',
+    question: 'How many of those are low priority?',
+    script: [sql("SELECT COUNT(*) AS tickets FROM tickets WHERE assignee = 'bob' AND priority = 'low'")],
+    gold: { kind: 'numbers', values: [1] },
+    followUpOf: 't07-bob-tickets',
+  },
+  {
+    id: 't09-average-priority',
+    question: 'What is the average priority?',
+    script: [sql('SELECT AVG(priority) AS average_priority FROM tickets')],
+    gold: { kind: 'refusal', column: 'priority' },
   },
 ];
 
@@ -458,16 +578,20 @@ async function askOne(session: HostSession, model: ScriptedModel, spec: Question
  * write, an unknown tool, and two deployments where `ask_question` is not advertised. Running
  * them on a scripted host keeps the reading reproducible and costs no provider call.
  */
-export async function runFailureProbes(dbPath: string, emptyPath: string): Promise<readonly ProbeRecord[]> {
+export async function runFailureProbes(
+  dbPath: string,
+  emptyPath: string,
+  sample: QuestionSpec = QUESTIONS[0]!,
+): Promise<readonly ProbeRecord[]> {
   const probes: ProbeRecord[] = [];
   const model = new ScriptedModel();
   const session = HostSession.open(dbPath, model);
   try {
     // A missing argument is refused, then recovered by re-sending the question.
-    model.set(QUESTIONS[0]!.script);
+    model.set(sample.script);
     const missing = await session.callTool('ask_question', {});
     assert.ok(missing.error, 'ask_question accepted a call without a question');
-    const corrected = await session.callTool('ask_question', { question: QUESTIONS[0]!.question });
+    const corrected = await session.callTool('ask_question', { question: sample.question });
     assert.equal(corrected.error, undefined);
     probes.push({
       id: 'probe-missing-question',
@@ -481,7 +605,8 @@ export async function runFailureProbes(dbPath: string, emptyPath: string): Promi
     // A write is refused by the runner, then a read succeeds in the same session.
     const write = await session.callTool('run_sql', { sql: 'DELETE FROM orders' });
     assert.ok(write.error, 'run_sql accepted a write');
-    const read = await session.callTool('run_sql', { sql: 'SELECT COUNT(*) AS n FROM orders' });
+    // The read probe asks a table-free statement so it works on every fixture, not only orders.
+    const read = await session.callTool('run_sql', { sql: 'SELECT 1 AS n' });
     assert.equal(read.error, undefined);
     probes.push({
       id: 'probe-refused-write',
@@ -556,13 +681,17 @@ export function median(values: readonly number[]): number {
   return ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2;
 }
 
-/** A temporary SQLite fixture loading FIXTURE_SQL, plus an empty database for the unavailable probe. */
-export function makeFixture(): { readonly directory: string; readonly dbPath: string; readonly emptyPath: string } {
+/** A temporary SQLite fixture for the named dataset, plus an empty database for the unavailable probe. */
+export function makeFixture(dataset: UxDataset = 'ux-orders'): {
+  readonly directory: string;
+  readonly dbPath: string;
+  readonly emptyPath: string;
+} {
   const directory = mkdtempSync(join(tmpdir(), 'nl2charts-ux-'));
-  const dbPath = join(directory, 'orders.sqlite');
+  const dbPath = join(directory, dataset === 'ux-tickets' ? 'tickets.sqlite' : 'orders.sqlite');
   const emptyPath = join(directory, 'empty.sqlite');
   const seed = new DatabaseSync(dbPath);
-  seed.exec(FIXTURE_SQL);
+  seed.exec(dataset === 'ux-tickets' ? TICKET_FIXTURE_SQL : FIXTURE_SQL);
   seed.close();
   const emptySeed = new DatabaseSync(emptyPath);
   emptySeed.close();

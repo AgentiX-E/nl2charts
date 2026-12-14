@@ -24,6 +24,10 @@ on:
         description: Agent turns allowed per question (blank = 6)
         required: false
         default: ''
+      dataset:
+        description: Fixture to ask against — ux-orders (12 questions) or ux-tickets (9 questions, follow-ups and one refusal)
+        required: false
+        default: ''
       accept_cost:
         description: 'Yuan this dispatch may spend (blank = the gate prices it against the ¥10 budget)'
         required: false
@@ -44,6 +48,7 @@ jobs:
       LLM_BASE_URL: ${{ inputs.base_url != '' && inputs.base_url || 'https://api.deepseek.com/v1' }}
       LLM_MODEL: ${{ inputs.model != '' && inputs.model || 'deepseek-chat' }}
       MAX_TURNS: ${{ inputs.max_turns != '' && inputs.max_turns || '6' }}
+      DATASET: ${{ inputs.dataset != '' && inputs.dataset || 'ux-orders' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -58,15 +63,20 @@ jobs:
         env:
           ACCEPT_COST: ${{ inputs.accept_cost }}
         run: |
-          CALLS=$((12 * (MAX_TURNS + 4)))
-          echo "spend: 12 questions x (up to $MAX_TURNS agent turns + 4 host calls) = $CALLS call(s)"
+          if [ "$DATASET" = "ux-tickets" ]; then
+            QUESTIONS=9
+          else
+            QUESTIONS=12
+          fi
+          CALLS=$((QUESTIONS * (MAX_TURNS + 4)))
+          echo "spend: $QUESTIONS questions ($DATASET) x (up to $MAX_TURNS agent turns + 4 host calls) = $CALLS call(s)"
           if [ -n "$ACCEPT_COST" ]; then
             pnpm bench:spend --model "$LLM_MODEL" --limit "$CALLS" --accept-cost "$ACCEPT_COST"
           else
             pnpm bench:spend --model "$LLM_MODEL" --limit "$CALLS"
           fi
       - name: Live agent over the MCP host
-        run: pnpm bench:ux:live --out eval/out/ux-live.json --base-url "$LLM_BASE_URL" --model "$LLM_MODEL" --max-turns "$MAX_TURNS"
+        run: pnpm bench:ux:live --out eval/out/ux-live.json --base-url "$LLM_BASE_URL" --model "$LLM_MODEL" --max-turns "$MAX_TURNS" --dataset "$DATASET"
       - name: Publish summary
         if: always()
         run: |

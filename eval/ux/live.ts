@@ -34,8 +34,8 @@ import { createHttpProvider } from '@agentix-e/nl2charts-ai';
 import { runIfEntry } from '../graph/entry.js';
 import { judgeAnswer } from './gold.js';
 import type { AnswerVerdict } from './gold.js';
-import { HostSession, QUESTIONS, makeFixture, median, runFailureProbes } from './readings.js';
-import type { HostModel, Outcome, ProbeRecord, QuestionSpec, ToolSchema } from './readings.js';
+import { HostSession, QUESTIONS, TICKET_QUESTIONS, makeFixture, median, runFailureProbes } from './readings.js';
+import type { HostModel, Outcome, ProbeRecord, QuestionSpec, ToolSchema, UxDataset } from './readings.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -78,11 +78,12 @@ export interface LiveQuestionRecord {
   readonly toolsUsed: readonly string[];
   readonly answer: string | null;
   readonly verdict: AnswerVerdict;
+  readonly followUpOf?: string;
   readonly error?: string;
 }
 
 export interface LiveReading {
-  readonly dataset: 'ux-orders';
+  readonly dataset: UxDataset;
   readonly instrument: 'ux-live';
   readonly model: string;
   readonly baseUrl: string;
@@ -119,6 +120,8 @@ export interface LiveConfig {
   readonly model: string;
   readonly apiKey: string;
   readonly maxTurns?: number;
+  /** Which fixture to ask against; absent keeps the original twelve-question orders fixture. */
+  readonly dataset?: UxDataset;
   /** A fetch implementation, injected so a test can be the endpoint. */
   readonly fetchImpl?: typeof fetch;
 }
@@ -211,6 +214,21 @@ function textOf(response: { result?: unknown }): string {
   return result.content[0]!.text;
 }
 
+/**
+ * The conversation messages a follow-up question inherits: the earlier question and the answer the
+ * agent gave it. A follow-up that names a question which did not run is a broken fixture, not a
+ * question the agent should answer without context.
+ */
+export function historyFor(spec: QuestionSpec, previous: readonly LiveQuestionRecord[]): LlmMessage[] {
+  if (spec.followUpOf === undefined) return [];
+  const prior = previous.find((record) => record.id === spec.followUpOf);
+  if (prior === undefined) throw new Error(`follow-up ${spec.id} names ${spec.followUpOf}, which did not run before it`);
+  return [
+    { role: 'user', content: prior.question },
+    { role: 'assistant', content: JSON.stringify({ answer: prior.answer ?? '' }) },
+  ];
+}
+
 async function askWithAgent(
   session: HostSession,
   agent: LlmProvider,
@@ -218,6 +236,7 @@ async function askWithAgent(
   spec: QuestionSpec,
   maxTurns: number,
   meter: Meter,
+  history: readonly LlmMessage[] = [],
 ): Promise<LiveQuestionRecord> {
   const before = {
     calls: meter.calls,
@@ -227,6 +246,7 @@ async function askWithAgent(
   };
   const messages: LlmMessage[] = [
     { role: 'system', content: agentPrompt(tools) },
+    ...history,
     { role: 'user', content: spec.question },
   ];
   const toolsUsed: string[] = [];
@@ -301,6 +321,7 @@ async function askWithAgent(
     toolsUsed,
     answer,
     verdict,
+    ...(spec.followUpOf === undefined ? {} : { followUpOf: spec.followUpOf }),
     ...(outcome === 'failed' ? { error: error ?? `no answer in ${String(maxTurns)} turns` } : {}),
   };
 }
@@ -321,18 +342,23 @@ export async function runLiveReading(config: LiveConfig, deps: LiveDeps = {}): P
     provider: metered(hostSource.provider, meter),
   };
   const maxTurns = config.maxTurns ?? DEFAULT_MAX_TURNS;
-  const { directory, dbPath, emptyPath } = makeFixture();
+  const dataset: UxDataset = config.dataset ?? 'ux-orders';
+  const specs = dataset === 'ux-tickets' ? TICKET_QUESTIONS : QUESTIONS;
+  const { directory, dbPath, emptyPath } = makeFixture(dataset);
   const session = HostSession.open(dbPath, host);
   let tools: readonly ToolSchema[] = [];
   const questions: LiveQuestionRecord[] = [];
   try {
     await session.initialize();
     tools = await session.listToolSchemas();
-    for (const spec of QUESTIONS) questions.push(await askWithAgent(session, agent, tools, spec, maxTurns, meter));
+    for (const spec of specs) {
+      const history = historyFor(spec, questions);
+      questions.push(await askWithAgent(session, agent, tools, spec, maxTurns, meter, history));
+    }
   } finally {
     await session.close();
   }
-  const probes = await runFailureProbes(dbPath, emptyPath);
+  const probes = await runFailureProbes(dbPath, emptyPath, specs[0]);
   rmSync(directory, { recursive: true, force: true });
 
   const stepCounts = questions.map((record) => record.steps);
@@ -344,7 +370,7 @@ export async function runLiveReading(config: LiveConfig, deps: LiveDeps = {}): P
     ...probes.filter((probe) => probe.outcome !== 'ok').map((probe) => probe.id),
   ];
   return {
-    dataset: 'ux-orders',
+    dataset,
     instrument: 'ux-live',
     model: config.model,
     baseUrl: config.baseUrl,
@@ -405,7 +431,10 @@ export interface LiveOptions {
   readonly baseUrl: string;
   readonly model: string;
   readonly maxTurns: number;
+  readonly dataset: UxDataset;
 }
+
+const DATASETS: readonly UxDataset[] = ['ux-orders', 'ux-tickets'];
 
 function flagOf(argv: readonly string[], name: string): string | undefined {
   const index = argv.indexOf(`--${name}`);
@@ -417,11 +446,16 @@ export function parseArgs(argv: readonly string[]): LiveOptions {
   const maxTurns = rawTurns === undefined ? DEFAULT_MAX_TURNS : Number(rawTurns);
   if (!Number.isInteger(maxTurns) || maxTurns < 1) throw new Error(`--max-turns needs a positive integer; got "${String(rawTurns)}"`);
   const out = flagOf(argv, 'out') ?? join(ROOT, 'eval/out/ux-live.json');
+  const rawDataset = flagOf(argv, 'dataset') ?? 'ux-orders';
+  if (!DATASETS.includes(rawDataset as UxDataset)) {
+    throw new Error(`--dataset must be one of ${DATASETS.join(', ')}; got "${rawDataset}"`);
+  }
   return {
     out,
     baseUrl: flagOf(argv, 'base-url') ?? DEFAULT_BASE_URL,
     model: flagOf(argv, 'model') ?? DEFAULT_MODEL,
     maxTurns,
+    dataset: rawDataset as UxDataset,
   };
 }
 
@@ -451,6 +485,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2), deps
     model: options.model,
     apiKey,
     maxTurns: options.maxTurns,
+    dataset: options.dataset,
     ...(deps.fetchImpl === undefined ? {} : { fetchImpl: deps.fetchImpl }),
   };
   const reading = await (deps.reading ?? runLiveReading)(config);

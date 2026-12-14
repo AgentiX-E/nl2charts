@@ -48,6 +48,10 @@ describe('the deterministic gold judge', () => {
     expect(judgeAnswer("Total tax per order can't be determined from this schema.", gold)).toBe('correct');
     expect(judgeAnswer('The total tax is 120.5.', gold)).toBe('incorrect');
     expect(judgeAnswer('No such column exists.', gold)).toBe('incorrect');
+    const categorical = { kind: 'refusal', column: 'priority' } as const;
+    expect(judgeAnswer('The priority column is categorical text, so an average cannot be computed.', categorical)).toBe('correct');
+    expect(judgeAnswer('priority is not numeric and has no meaningful mean.', categorical)).toBe('correct');
+    expect(judgeAnswer('The average priority is 2.', categorical)).toBe('incorrect');
   });
 
   it('keeps an absent answer apart from a wrong one', () => {

@@ -10,6 +10,7 @@ import {
   agentPrompt,
   apiKeyOf,
   describeLiveReading,
+  historyFor,
   liveProvider,
   main,
   parseAction,
@@ -17,6 +18,7 @@ import {
   runLiveReading,
 } from '../eval/ux/live.js';
 import type { LiveConfig, LiveReading } from '../eval/ux/live.js';
+import { TICKET_QUESTIONS } from '../eval/ux/readings.js';
 import type { HostModel } from '../eval/ux/readings.js';
 
 const directories: string[] = [];
@@ -245,6 +247,81 @@ describe('the live usability reading', () => {
   });
 });
 
+describe('the second fixture: follow-ups and an unanswerable average', () => {
+  it('hands each follow-up the earlier question and answer, and judges nine answers', async () => {
+    const answers = [
+      'There are 8 tickets.',
+      'billing 8.5, platform 14.5, support 8.5.',
+      'bob logged the most hours.',
+      'high 5.625, low 2.0, medium 3.0.',
+      '3 tickets are assigned to ada.',
+      '2 of those are high priority.',
+      '3 tickets are assigned to bob.',
+      '1 of those is low priority.',
+      'priority is a categorical text column, so it cannot be averaged.',
+    ];
+    const requests: string[][] = [];
+    let turn = 0;
+    const agent: LlmProvider = {
+      id: 'ticket-agent',
+      model: 'ticket-agent',
+      complete: async (request) => {
+        requests.push(request.messages.map((message) => message.content));
+        const question = Math.floor(turn / 2);
+        const tool = turn % 2 === 0;
+        turn += 1;
+        const text = tool
+          ? JSON.stringify({ tool: 'ask_question', arguments: { question: TICKET_QUESTIONS[question]!.question } })
+          : JSON.stringify({ answer: answers[question] });
+        return { text, model: 'ticket-agent', usage: USAGE };
+      },
+    };
+    const ticketHost: HostModel = {
+      modelName: 'ticket-host',
+      apiKey: 'offline-host',
+      provider: { id: 'host', model: 'host', complete: async () => ({ text: 'SELECT 1 AS n', model: 'host' }) },
+    };
+    const reading = await runLiveReading({ ...config, dataset: 'ux-tickets' }, { agent, host: ticketHost });
+    expect(reading.dataset).toBe('ux-tickets');
+    expect(reading.questions).toHaveLength(9);
+    expect(reading.summary.questions).toBe(9);
+    expect(reading.summary.ok).toBe(9);
+    expect(reading.summary.correct).toBe(9);
+    expect(reading.summary.incorrect).toBe(0);
+    expect(reading.summary.unanswered).toBe(0);
+    expect(reading.summary.accuracyPercent).toBe(100);
+    expect(reading.summary.totalSteps).toBe(9);
+    expect(reading.summary.totalAgentTurns).toBe(18);
+    expect(reading.summary.totalProviderCalls).toBe(27);
+    const followUp = reading.questions.find((record) => record.id === 't06-ada-high-priority')!;
+    expect(followUp.followUpOf).toBe('t05-ada-tickets');
+    expect(followUp.verdict).toBe('correct');
+    expect(reading.questions.find((record) => record.id === 't05-ada-tickets')?.followUpOf).toBeUndefined();
+    // The first agent call for t06 is request index 10 (two calls per question, t06 is sixth).
+    const followUpRequest = requests[10]!;
+    expect(followUpRequest[1]).toBe('How many tickets are assigned to ada?');
+    expect(followUpRequest[2]).toContain('3 tickets are assigned to ada.');
+    expect(followUpRequest[3]).toBe('How many of those are high priority?');
+    expect(requests[0]![1]).toBe('How many tickets are there?');
+    expect(reading.questions.find((record) => record.id === 't09-average-priority')?.verdict).toBe('correct');
+    expect(reading.probes.map((probe) => probe.id)).toEqual([
+      'probe-missing-question',
+      'probe-refused-write',
+      'probe-unknown-tool',
+      'probe-no-model',
+      'probe-empty-catalog',
+    ]);
+  });
+
+  it('rejects a follow-up naming a question that did not run', () => {
+    const spec = TICKET_QUESTIONS.find((question) => question.id === 't06-ada-high-priority')!;
+    expect(() => historyFor({ ...spec, followUpOf: 'missing-question' }, [])).toThrow(
+      /follow-up t06-ada-high-priority names missing-question, which did not run before it/,
+    );
+    expect(historyFor(TICKET_QUESTIONS[0]!, [])).toEqual([]);
+  });
+});
+
 describe('the live agent protocol', () => {
   it('puts every tool schema in the agent prompt', () => {
     const prompt = agentPrompt([
@@ -282,18 +359,21 @@ describe('the live CLI wrapper', () => {
       baseUrl: DEFAULT_BASE_URL,
       model: DEFAULT_MODEL,
       maxTurns: DEFAULT_MAX_TURNS,
+      dataset: 'ux-orders',
     });
     expect(
-      parseArgs(['--out', '/tmp/live.json', '--base-url', 'http://x/v1', '--model', 'm', '--max-turns', '3']),
-    ).toEqual({ out: '/tmp/live.json', baseUrl: 'http://x/v1', model: 'm', maxTurns: 3 });
+      parseArgs(['--out', '/tmp/live.json', '--base-url', 'http://x/v1', '--model', 'm', '--max-turns', '3', '--dataset', 'ux-tickets']),
+    ).toEqual({ out: '/tmp/live.json', baseUrl: 'http://x/v1', model: 'm', maxTurns: 3, dataset: 'ux-tickets' });
     expect(parseArgs(['--out'])).toEqual({
       out: expect.stringMatching(/eval[\\/]out[\\/]ux-live\.json$/),
       baseUrl: DEFAULT_BASE_URL,
       model: DEFAULT_MODEL,
       maxTurns: DEFAULT_MAX_TURNS,
+      dataset: 'ux-orders',
     });
     expect(() => parseArgs(['--max-turns', 'abc'])).toThrow(/--max-turns needs a positive integer/);
     expect(() => parseArgs(['--max-turns', '0'])).toThrow(/--max-turns needs a positive integer/);
+    expect(() => parseArgs(['--dataset', 'ux-unknown'])).toThrow(/--dataset must be one of ux-orders, ux-tickets/);
   });
 
   it('reads the key from the first environment variable that is set', () => {
