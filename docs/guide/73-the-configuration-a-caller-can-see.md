@@ -54,8 +54,9 @@ reason the repository measured it; anything else prints `set by the caller`.
 
 ```text
 budgets.cardTokens      null   null is unbudgeted: every reading of this card was taken under the
-                               line budget, and a token budget that appeared silently would make
-                               them describe a prompt nobody sends
+                               line budget, and the paired dev dispatch of 300/400/800-token cards
+                               lost 13.2-15.7pp (p < 1e-32) for 29-41% fewer prompt tokens, so the
+                               budget stays opt-in
 budgets.maxRows         10000  the runner's ceiling before a chart is drawn from a sample rather
                                than the result
 judge.alpha             0.01   set by the caller

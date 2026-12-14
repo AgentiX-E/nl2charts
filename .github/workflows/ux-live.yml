@@ -1,0 +1,85 @@
+name: ux-live
+
+# The second usability reading: a live model driving the MCP host over the same twelve questions.
+#
+# The first reading (`eval/ux/readings.ts`) scripts the SQL model, so its counters price the
+# protocol rather than a model. This dispatch puts the server's own `tools/list` schemas in front of
+# a live endpoint, lets the agent choose which tools to call, and records steps, tool calls,
+# retries, agent turns, provider calls and tokens. The five failure-path probes stay deterministic
+# and cost no provider call. The artifact says `instrument: ux-live`; it is a usability reading, not
+# a benchmark score.
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model to ask (blank = deepseek-chat)
+        required: false
+        default: ''
+      base_url:
+        description: OpenAI-compatible base URL (blank = https://api.deepseek.com/v1)
+        required: false
+        default: ''
+      max_turns:
+        description: Agent turns allowed per question (blank = 6)
+        required: false
+        default: ''
+      accept_cost:
+        description: 'Yuan this dispatch may spend (blank = the gate prices it against the ¥10 budget)'
+        required: false
+        default: ''
+
+jobs:
+  live:
+    name: UI/UX live twelve-question reading
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    concurrency:
+      group: ux-live-DEEPSEEK_API_KEY
+      cancel-in-progress: false
+    env:
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      LLM_BASE_URL: ${{ inputs.base_url != '' && inputs.base_url || 'https://api.deepseek.com/v1' }}
+      LLM_MODEL: ${{ inputs.model != '' && inputs.model || 'deepseek-chat' }}
+      MAX_TURNS: ${{ inputs.max_turns != '' && inputs.max_turns || '6' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: What this dispatch is allowed to spend
+        env:
+          ACCEPT_COST: ${{ inputs.accept_cost }}
+        run: |
+          CALLS=$((12 * (MAX_TURNS + 4)))
+          echo "spend: 12 questions x (up to $MAX_TURNS agent turns + 4 host calls) = $CALLS call(s)"
+          if [ -n "$ACCEPT_COST" ]; then
+            pnpm bench:spend --model "$LLM_MODEL" --limit "$CALLS" --accept-cost "$ACCEPT_COST"
+          else
+            pnpm bench:spend --model "$LLM_MODEL" --limit "$CALLS"
+          fi
+      - name: Live agent over the MCP host
+        run: pnpm bench:ux:live --out eval/out/ux-live.json --base-url "$LLM_BASE_URL" --model "$LLM_MODEL" --max-turns "$MAX_TURNS"
+      - name: Publish summary
+        if: always()
+        run: |
+          if [ -f eval/out/ux-live.json ]; then
+            node -e "const r=require('./eval/out/ux-live.json'); const s=r.summary; console.log('ux-live: model '+r.model+', '+s.questions+' questions, '+r.toolCount+' tools'); console.log('outcomes: ok '+s.ok+', recovered '+s.recovered+', failed '+s.failed); console.log('steps total '+s.totalSteps+', median '+s.medianSteps+', max '+s.maxSteps+'; tool calls '+s.totalToolCalls+', retries '+s.totalRetries+'; agent turns '+s.totalAgentTurns+', provider calls '+s.totalProviderCalls); console.log('tokens: '+s.totalPromptTokens+' prompt / '+s.totalCompletionTokens+' completion'); console.log('failure paths: '+s.failurePathsSeen.join(', '));" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'no artifact was written, so there is nothing to summarise' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload live reading
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: ux-live-reading
+          path: eval/out/ux-live.json
+          if-no-files-found: warn
+          retention-days: 30

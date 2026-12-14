@@ -58,8 +58,9 @@ export const CONFIG_LEVERS: readonly ConfigLever[] = [
     min: 32,
     default: null,
     why:
-      'null is unbudgeted: every reading of this card was taken under the line budget, and a token '
-      + 'budget that appeared silently would make them describe a prompt nobody sends',
+      'null is unbudgeted: every reading of this card was taken under the line budget, and the paired '
+      + 'dev dispatch of 300/400/800-token cards lost 13.2-15.7pp (p < 1e-32) for 29-41% fewer prompt '
+      + 'tokens, so the budget stays opt-in',
   },
   {
     path: 'budgets.cardLines',

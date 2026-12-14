@@ -7,7 +7,7 @@
     "lines": 99.67,
     "statements": 99.67,
     "functions": 100,
-    "branches": 98.59
+    "branches": 98.6
   },
   "files": {
     "eval/ablate.ts": {
@@ -194,7 +194,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 98.63
+      "branches": 98.64
     },
     "eval/bird/decision.ts": {
       "lines": 100,
@@ -1359,6 +1359,12 @@
       "statements": 100,
       "functions": 100,
       "branches": 97.45
+    },
+    "eval/ux/live.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
     },
     "eval/ux/readings.ts": {
       "lines": 100,

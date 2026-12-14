@@ -220,6 +220,13 @@ export interface UxReading {
   };
 }
 
+/** One tool as `tools/list` advertises it. */
+export interface ToolSchema {
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: unknown;
+}
+
 /** A parsed JSON-RPC response, as the host's stdout carries it. */
 export interface RpcResponse {
   readonly jsonrpc?: string;
@@ -228,8 +235,17 @@ export interface RpcResponse {
   readonly error?: { readonly code: number; readonly message: string; readonly data?: unknown };
 }
 
+/** A model the host can be opened with: the name it was told, the key the host accepts, and the provider. */
+export interface HostModel {
+  readonly modelName: string;
+  readonly apiKey: string;
+  readonly provider: LlmProvider;
+}
+
 /** A deterministic model: one script at a time, consuming replies in order and repeating the last. */
-export class ScriptedModel {
+export class ScriptedModel implements HostModel {
+  readonly modelName = 'ux-scripted';
+  readonly apiKey = 'offline-scripted';
   private script: readonly ScriptedReply[] = [];
   private next = 0;
   private calls = 0;
@@ -268,13 +284,13 @@ export class HostSession {
 
   private constructor() {}
 
-  static open(dbPath: string, model: ScriptedModel | undefined): HostSession {
+  static open(dbPath: string, model: HostModel | undefined): HostSession {
     const session = new HostSession();
     const argv = [
       'mcp',
       '--db',
       dbPath,
-      ...(model === undefined ? [] : ['--llm', 'http://ux.instrument/v1', '--model', 'ux-scripted']),
+      ...(model === undefined ? [] : ['--llm', 'http://ux.instrument/v1', '--model', model.modelName]),
     ];
     session.done = cliMain(argv, {
       input: session.stdin,
@@ -284,7 +300,7 @@ export class HostSession {
       stderr: (chunk) => {
         session.stderr.push(chunk);
       },
-      env: model === undefined ? {} : { NL2CHARTS_API_KEY: 'offline-scripted' },
+      env: model === undefined ? {} : { NL2CHARTS_API_KEY: model.apiKey },
       ...(model === undefined ? {} : { provider: () => model.provider }),
     });
     return session;
@@ -323,10 +339,14 @@ export class HostSession {
     return this.request('initialize', {});
   }
 
-  async listTools(): Promise<readonly string[]> {
+  async listToolSchemas(): Promise<readonly ToolSchema[]> {
     const response = await this.request('tools/list');
-    const result = response.result as { tools: readonly { name: string }[] };
-    return result.tools.map((tool) => tool.name);
+    const result = response.result as { tools: readonly ToolSchema[] };
+    return result.tools;
+  }
+
+  async listTools(): Promise<readonly string[]> {
+    return (await this.listToolSchemas()).map((tool) => tool.name);
   }
 
   async close(): Promise<number> {
@@ -401,35 +421,18 @@ async function askOne(session: HostSession, model: ScriptedModel, spec: Question
   };
 }
 
-export function median(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  if (sorted.length % 2 === 1) return sorted[middle] as number;
-  return ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2;
-}
-
-/** Run the twelve questions, the four failure probes, and the two unavailable-deployment probes. */
-export async function runReading(): Promise<UxReading> {
-  const directory = mkdtempSync(join(tmpdir(), 'nl2charts-ux-'));
-  const dbPath = join(directory, 'orders.sqlite');
-  const emptyPath = join(directory, 'empty.sqlite');
-  const seed = new DatabaseSync(dbPath);
-  seed.exec(FIXTURE_SQL);
-  seed.close();
-  const emptySeed = new DatabaseSync(emptyPath);
-  emptySeed.close();
-
+/**
+ * Run the five deterministic failure-path probes on scripted hosts.
+ *
+ * They are the protocol's failure paths rather than the model's: a missing argument, a refused
+ * write, an unknown tool, and two deployments where `ask_question` is not advertised. Running
+ * them on a scripted host keeps the reading reproducible and costs no provider call.
+ */
+export async function runFailureProbes(dbPath: string, emptyPath: string): Promise<readonly ProbeRecord[]> {
+  const probes: ProbeRecord[] = [];
   const model = new ScriptedModel();
   const session = HostSession.open(dbPath, model);
-  let tools: readonly string[] = [];
-  const questions: QuestionRecord[] = [];
-  const probes: ProbeRecord[] = [];
   try {
-    await session.initialize();
-    tools = await session.listTools();
-
-    for (const spec of QUESTIONS) questions.push(await askOne(session, model, spec));
-
     // A missing argument is refused, then recovered by re-sending the question.
     model.set(QUESTIONS[0]!.script);
     const missing = await session.callTool('ask_question', {});
@@ -512,6 +515,48 @@ export async function runReading(): Promise<UxReading> {
   } finally {
     await empty.close();
   }
+
+  return probes;
+}
+
+export function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[middle] as number;
+  return ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2;
+}
+
+/** A temporary SQLite fixture loading FIXTURE_SQL, plus an empty database for the unavailable probe. */
+export function makeFixture(): { readonly directory: string; readonly dbPath: string; readonly emptyPath: string } {
+  const directory = mkdtempSync(join(tmpdir(), 'nl2charts-ux-'));
+  const dbPath = join(directory, 'orders.sqlite');
+  const emptyPath = join(directory, 'empty.sqlite');
+  const seed = new DatabaseSync(dbPath);
+  seed.exec(FIXTURE_SQL);
+  seed.close();
+  const emptySeed = new DatabaseSync(emptyPath);
+  emptySeed.close();
+  return { directory, dbPath, emptyPath };
+}
+
+/** Run the twelve questions, the four failure probes, and the two unavailable-deployment probes. */
+export async function runReading(): Promise<UxReading> {
+  const { directory, dbPath, emptyPath } = makeFixture();
+
+  const model = new ScriptedModel();
+  const session = HostSession.open(dbPath, model);
+  let tools: readonly string[] = [];
+  const questions: QuestionRecord[] = [];
+  try {
+    await session.initialize();
+    tools = await session.listTools();
+
+    for (const spec of QUESTIONS) questions.push(await askOne(session, model, spec));
+  } finally {
+    await session.close();
+  }
+
+  const probes = await runFailureProbes(dbPath, emptyPath);
 
   rmSync(directory, { recursive: true, force: true });
 

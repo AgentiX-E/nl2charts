@@ -26701,3 +26701,68 @@ artifact 16790888844) records all five arms. Decision: `budgets.cardTokens` stay
 This run's `macsql-prompt` baseline reads 64.30% (served model reported as `deepseek-flash`)
 rather than the published 65.93%; the paired differences are within-run and unaffected by that
 level shift.
+
+## The candidate side is already priced: a zero-call re-read before a fifth arm
+
+Round 358 left the remaining 12.56pp to AskData as a generation-side question and asked for a zero-call
+re-read of the candidate-enumeration/width assets and of AskData's mechanism landing points before
+any dispatch. This section is that re-read. It spent **zero model calls** and read only frozen
+artifacts, registrations and code already in this repository.
+
+### Candidate width: already measured twice, negative twice
+
+The pool ceilings by candidate count on the same 496 Mini-Dev questions are 57.21%, 64.92%, 68.55%,
+69.96% and 71.33% at n = 1, 3, 6, 9 and 12. Widening the pool therefore does raise the ceiling; the
+question is whether the shipped aggregator converts it, and run `43535849969` (Mini-Dev 496,
+`deepseek-chat`, temperature 0.7) answered that with an A/A control:
+
+| arm | calls / question | accuracy | ceiling | conversion | tokens / correct answer |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `select-mixed-rule` (parent) | 3.00 | 58.06% | 64.72% | 89.72% | 5,678 |
+| `…-rule-spread2` (6 candidates) | 6.00 | 59.68% | 67.94% | 87.83% | 11,049 |
+| `…-rule-spread3` (9 candidates) | 9.00 | 61.90% | 69.15% | 89.50% | 15,986 |
+| `select-mixed-rule` #2 (A/A) | 3.00 | 62.30% | 67.34% | 92.51% | 5,291 |
+
+The parent run twice gained +4.23pp over itself (11 : 32, p = 0.0019), so the apparent +3.83pp of
+nine candidates over the first parent (12 : 31, p = 0.0054) is inside the instrument's own spread:
+**nine candidates are +0.40pp from a second run of three (15 : 17, p = 0.860) at 2.82× the tokens per
+correct answer**, and both wide arms missed the pre-registered 90% conversion bar (87.83%, 89.50%).
+Candidate depth is closed for this aggregator.
+
+The locked 346-question parity coordinate repeats the result against a competitor reading:
+
+| arm | EX on 346 | ceiling (pool-contained) | conversion | paired vs competitor | p | MDE |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| competitor OpenSearch-SQL (loaded) | 67.05% (232/346) | — | — | — | — | — |
+| ours `metadata+evidence` (baseline) | 58.38% | — | — | −8.67pp | 0.0004 | 6.77pp |
+| ours `select-mixed-rule-spread3` (9 candidates, 9 calls) | 61.56% (213/346) | 69.9% (242/346) | 88.0% | −5.49pp | 0.0226 | 6.43pp |
+| ours `askdata-shape` (linker + vote, 8.29 calls) | 58.96% (204/346) | 63.0% (218/346) | 93.6% | −8.09pp | 0.0009 | 6.68pp |
+
+The frozen artifacts `eval/baseline/opensearch-arm-parity.json` and
+`eval/baseline/opensearch-askdata-parity.json` were re-read directly and agree: both are
+`comparable: true` with `violations: []`; the AskData-shape readout carries
+`paired = {competitorOnly: 48, oursOnly: 20, both: 184, neither: 94, delta: −0.0809, p: 0.000914,
+resolves: true}`. The mechanism decomposition is the part a fifth candidate arm would miss: the
+alignment linker's aggregator converted **93.6%** of its own pool against `spread3`'s 88.0%, but the
+linker narrowed the pool ceiling from 69.9% to 63.0% (242 → 218 questions), a 24-question loss that
+outweighed the conversion gain. Strengthening selection while shrinking the pool netted −2.60pp
+against the cheaper nine-candidate arm.
+
+### AskData's five mechanisms: four taken and priced, one unpublished
+
+| AskData mechanism | where it landed here | what the frozen readings say |
+| --- | --- | --- |
+| profile → per-column summary | attached definitions | +3.6pp across two runs (41.4 → 45.0); on top of the hint 57.4 → 59.2, not separable |
+| task-aligned schema linking (5 variants) | `eval/bird/askdata.ts` + `askdata-shape` arm | 8.29 calls/case, 58.96% on 346, resolved negative (−8.09pp, p = 0.0009) |
+| three candidates | `select-mixed` / `select-balanced` pools | taken; width at 6 and 9 priced negative with A/A, conversion below bar |
+| corrections on bad constructions | syntax-triggered repair loop | 2.4% of first statements fail on `deepseek-chat` ⇒ ≤ 0.4pp bound |
+| result-set majority vote | `select-rule modal` | 60.97% vs `shortest`'s 63.71% on the strong pool, and 64.17 vs 63.67 on `select-cross` (21 : 18, p = 0.749) — taken and lost |
+
+**Decision: no candidate-enumeration or width arm is dispatched this round.** The two arms that could
+be named — six/nine candidates and the five-variant linker — already have frozen, paired, paid
+readings, and another dispatch would be a re-measurement inside the noise. The only unmeasured part of
+AskData's gap is the two assets the paper does not publish: eight retrieved demonstrations with the
+fused-metadata template ordering, and the backbone tier (GPT-4o against the `deepseek-chat` used
+here). Neither exists as a registered arm with a pre-registered criterion yet, and this round does not
+buy a number without one. The next Text2SQL paid dispatch, if any, starts by pricing one of those two
+as a system with its own before-and-after bar, not by adding a fifth candidate arm.

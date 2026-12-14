@@ -98,11 +98,18 @@ first number would have concluded the opposite of the truth.
 ## 5. What this is not
 
 A retention is not an accuracy. This reading makes no model calls, so the table above prices what a
-budget does to a card, not what it does to an answer — and promoting the budget to a shipped default
-needs a paired run, which is the fourteenth acceptance clause. `pnpm gate:context-budget` refuses a
-ledger whose arithmetic does not follow from its own counts, whose weighted arm lost to the
-positional one at any tier, or whose oracle row does not keep every gold column it pinned.
+budget does to a card, not what it does to an answer. The paired dev dispatch has now been run
+(`49337262241`, 1,532 questions, same endpoint, question by question against `macsql-prompt` at
+3,694 prompt tokens per case): the 300-, 400- and 800-token cards scored 49.28%, 51.11% and 48.56%
+against 64.30%, a drop of 13.2 to 15.7 points (exact McNemar p ≤ 1.4e-33) for 29-41% fewer prompt
+tokens, mostly because trimmed wide tables drop columns the statement then asks for
+(`no such column`). The workflow's own gate refused the result as a regression rather than a result,
+and **`budgets.cardTokens` therefore stays `null`**: the token budget remains an opt-in capability,
+stated by a deployment, never a default. `pnpm gate:context-budget` refuses a ledger whose arithmetic
+does not follow from its own counts, whose weighted arm lost to the positional one at any tier, or
+whose oracle row does not keep every gold column it pinned.
 
 The two reference numbers to take from this guide: **400 tokens keeps 58.8% of the columns the gold
 statement needs under the weighted policy, against 49.5% under the order-based one** — 9.3 points
-recovered at no cost, because the policy needs nothing the product does not already have.
+recovered at no cost, because the policy needs nothing the product does not already have — and the
+paired reading says that recovery is still not enough to pay for itself in accuracy.

@@ -120,6 +120,14 @@ with it, so a narrowed question cannot quietly grow ninety tables back. An empty
 rather than read as "use yours": a client that meant to pass tables and passed none was about to get an
 answer it did not ask for.
 
+**What the catalog is worth, measured.** On BIRD Mini-Dev (run `49345864939`, `deepseek-chat`,
+`maxRows = 10000`, 496 evaluated) the catalog arm scored **315/496 = 63.51%** against the shipped
+corpus schema's **320/496 = 64.52%**: paired delta +1.01pp, exact McNemar p = 0.5224, verdict
+`catalog-sufficient-or-indistinguishable` under the criterion registered before the run. The catalog
+arm also sent 30.3% fewer prompt tokens and 33.4% fewer cached tokens per case. The default therefore
+stays the server catalog; the corpus's prose comments and humanised labels are not worth a required
+input, and caller `schema` remains an opt-in override.
+
 A catalog read that fails does not stop the server. A dialect this reader does not know, or a user
 without the privilege to see the catalog, leaves the six tools working and one line on stderr — a host
 that refused to start would trade six working tools for a seventh. An empty database is the same case
