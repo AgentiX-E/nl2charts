@@ -95,6 +95,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@agentix-e/nl2charts-ai':
+        specifier: workspace:*
+        version: link:../ai
       '@agentix-e/nl2charts-chart':
         specifier: workspace:*
         version: link:../chart
