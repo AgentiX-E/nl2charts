@@ -67,6 +67,7 @@ export interface LiveQuestionRecord {
   readonly providerCalls: number;
   readonly promptTokens: number;
   readonly completionTokens: number;
+  readonly cachedPromptTokens: number;
   readonly toolsUsed: readonly string[];
   readonly answer: string | null;
   readonly error?: string;
@@ -96,6 +97,7 @@ export interface LiveReading {
     readonly totalProviderCalls: number;
     readonly totalPromptTokens: number;
     readonly totalCompletionTokens: number;
+    readonly totalCachedPromptTokens: number;
     readonly failurePathsSeen: readonly string[];
   };
 }
@@ -118,6 +120,7 @@ interface Meter {
   calls: number;
   promptTokens: number;
   completionTokens: number;
+  cachedPromptTokens: number;
 }
 
 /** Wrap a provider so every call and its reported usage land in one counter. */
@@ -132,6 +135,7 @@ function metered(provider: LlmProvider, meter: Meter): LlmProvider {
       if (usage !== undefined) {
         meter.promptTokens += usage.promptTokens;
         meter.completionTokens += usage.completionTokens;
+        meter.cachedPromptTokens += usage.cachedPromptTokens ?? 0;
       }
       return response;
     },
@@ -203,7 +207,12 @@ async function askWithAgent(
   maxTurns: number,
   meter: Meter,
 ): Promise<LiveQuestionRecord> {
-  const before = { calls: meter.calls, promptTokens: meter.promptTokens, completionTokens: meter.completionTokens };
+  const before = {
+    calls: meter.calls,
+    promptTokens: meter.promptTokens,
+    completionTokens: meter.completionTokens,
+    cachedPromptTokens: meter.cachedPromptTokens,
+  };
   const messages: LlmMessage[] = [
     { role: 'system', content: agentPrompt(tools) },
     { role: 'user', content: spec.question },
@@ -275,6 +284,7 @@ async function askWithAgent(
     providerCalls: meter.calls - before.calls,
     promptTokens: meter.promptTokens - before.promptTokens,
     completionTokens: meter.completionTokens - before.completionTokens,
+    cachedPromptTokens: meter.cachedPromptTokens - before.cachedPromptTokens,
     toolsUsed,
     answer,
     ...(outcome === 'failed' ? { error: error ?? `no answer in ${String(maxTurns)} turns` } : {}),
@@ -283,7 +293,7 @@ async function askWithAgent(
 
 /** Run the twelve questions through a live agent and the five deterministic probes. */
 export async function runLiveReading(config: LiveConfig, deps: LiveDeps = {}): Promise<LiveReading> {
-  const meter: Meter = { calls: 0, promptTokens: 0, completionTokens: 0 };
+  const meter: Meter = { calls: 0, promptTokens: 0, completionTokens: 0, cachedPromptTokens: 0 };
   const agentSource = deps.agent ?? liveProvider(config);
   const hostSource: HostModel = deps.host ?? {
     modelName: config.model,
@@ -340,6 +350,7 @@ export async function runLiveReading(config: LiveConfig, deps: LiveDeps = {}): P
       totalProviderCalls: meter.calls,
       totalPromptTokens: meter.promptTokens,
       totalCompletionTokens: meter.completionTokens,
+      totalCachedPromptTokens: meter.cachedPromptTokens,
       failurePathsSeen,
     },
   };
@@ -355,7 +366,8 @@ export function describeLiveReading(reading: LiveReading): readonly string[] {
     `steps total ${String(summary.totalSteps)}, median ${String(summary.medianSteps)}, max ${String(summary.maxSteps)}; ` +
       `tool calls ${String(summary.totalToolCalls)}, retries ${String(summary.totalRetries)}; ` +
       `agent turns ${String(summary.totalAgentTurns)}, provider calls ${String(summary.totalProviderCalls)}, ` +
-      `tokens ${String(summary.totalPromptTokens)}/${String(summary.totalCompletionTokens)}`,
+      `tokens ${String(summary.totalPromptTokens)}/${String(summary.totalCompletionTokens)} ` +
+      `(cached ${String(summary.totalCachedPromptTokens)})`,
   ];
   for (const probe of reading.probes) {
     lines.push(

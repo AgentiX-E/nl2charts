@@ -33,7 +33,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const USAGE = { promptTokens: 3, completionTokens: 2 };
+const USAGE = { promptTokens: 3, completionTokens: 2, cachedPromptTokens: 1 };
 
 type Step = string | { readonly throws: string | Error };
 
@@ -91,6 +91,7 @@ describe('the live usability reading', () => {
     expect(reading.summary.totalProviderCalls).toBe(36);
     expect(reading.summary.totalPromptTokens).toBe(72);
     expect(reading.summary.totalCompletionTokens).toBe(48);
+    expect(reading.summary.totalCachedPromptTokens).toBe(24);
     expect(reading.summary.failurePathsSeen).toEqual([
       'probe-missing-question',
       'probe-refused-write',
@@ -107,6 +108,7 @@ describe('the live usability reading', () => {
     expect(first.providerCalls).toBe(3);
     expect(first.promptTokens).toBe(6);
     expect(first.completionTokens).toBe(4);
+    expect(first.cachedPromptTokens).toBe(2);
     expect(first.toolsUsed).toEqual(['ask_question']);
     expect(first.answer).toBe('6');
     expect(first.error).toBeUndefined();
@@ -231,7 +233,7 @@ describe('the live usability reading', () => {
     expect(lines[1]).toBe('handshake 2 steps, tools 7');
     expect(lines[2]).toBe('questions: ok 12, recovered 0, failed 0');
     expect(lines[3]).toContain('steps total 12, median 1, max 1');
-    expect(lines[3]).toContain('agent turns 24, provider calls 24, tokens 72/48');
+    expect(lines[3]).toContain('agent turns 24, provider calls 24, tokens 72/48 (cached 24)');
     expect(lines[4]).toContain('probe-missing-question: recovered');
     expect(lines).toHaveLength(9);
   });
@@ -330,6 +332,7 @@ describe('the live CLI wrapper', () => {
     expect(written.summary.totalProviderCalls).toBe(24);
     expect(written.summary.totalPromptTokens).toBe(120);
     expect(written.summary.totalCompletionTokens).toBe(48);
+    expect(written.summary.totalCachedPromptTokens).toBe(0);
   });
 
   it('refuses a missing key, uses the injected reader and logger, and logs a custom reading', async () => {
