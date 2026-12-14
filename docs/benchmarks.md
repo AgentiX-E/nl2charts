@@ -27034,3 +27034,39 @@ result) and not patched in this round; the fixture and the verdict stay as measu
 Limits: nine questions, one fixture, one model, one run; the follow-up fixture tests conversation
 context and refusal judgement, not multi-turn tool chaining (each question still takes one step);
 nothing here is a benchmark score or a claim about Grafana.
+
+## The askdata eight-demonstration arm: pre-registered read, negative at 1,532, retired
+
+The paired dev dispatch registered in round 360 ran as
+[`49415389833`](https://github.com/AgentiX-E/nl2charts/actions/runs/49415389833) at head `6c0f8d10`
+with `macsql-prompt` and `macsql-askdata` in one artifact on BIRD dev (1,532 judged of 1,534;
+`deepseek-chat` routing to `deepseek-flash` for all 3,064 cases of both arms):
+
+| arm | passed / total | EX | Wilson 95% | calls.mean | prompt / cached / completion tokens per case | demonstrations funnel |
+| --- | ---: | ---: | --- | ---: | --- | --- |
+| `macsql-prompt` (ships) | 991 / 1,532 | 64.69% | [62.26, 67.04] | 1.00 | 3,694 / 3,511 / 228 | — |
+| `macsql-askdata` | 984 / 1,532 | 64.23% | [61.80, 66.59] | 1.00 | 3,302 / 195 / 165 | cases 1,532, blocks 1,520, examples 12,159 (8 per attached case), rewritten 0 |
+
+Paired by question id: **77 win / 84 loss / 907 both / 464 neither**, delta **−0.46pp**, exact
+McNemar **p = 0.636**.
+
+Pre-registered criteria, read as written:
+
+1. **≥ +2.0pp with p < 0.05 — FAIL.** The point estimate is −0.46pp and p = 0.636.
+2. `calls.mean` unchanged at 1.00 — PASS.
+3. Prompt tokens per case ≤ +120% over `macsql-prompt` — PASS by the letter: 3,302 against 3,694
+   (−10.6%), because eight retrieved examples are shorter than the two worked corpus examples the
+   shipped template carries.
+4. `demonstrations` funnel non-zero — PASS: attached on 1,520 of 1,532 cases with 8 examples each;
+   the 12 empty cases are the pre-registered legitimate empty-retrieval state.
+
+**Verdict: the unpublished-demonstrations route is retired with this paired number.** It is not
+re-run and no figure from it is called a reproduction of AskData's 78.49 dev / 83.40 test.
+
+**One finding the token guard missed.** The pre-registered token guard watched prompt-token count;
+the bill moved the other way. `macsql-prompt`'s 3,694 tokens are 3,511 cached (95.1%) because its
+worked examples and card are a stable prefix; `macsql-askdata`'s retrieved examples vary per
+question, so only 195 tokens are cached (5.9%). At list price (input 2 / cached 0.04 / output 8
+¥ per million) the run costs ≈ ¥3.57 for `macsql-prompt` and ≈ ¥11.52 for `macsql-askdata` —
+**3.2× the bill for 0.46pp less accuracy**. A future pre-registration for a prompt-shaped lever
+must bound cached share or billed cost per case, not only total prompt tokens.
