@@ -30,6 +30,11 @@ a constraint whose text cannot be parsed exactly yields **no** hint, because a j
 is worse than none; and the cap is a hundred tables in name order with `truncated` set, because a
 prefix is not a ranking.
 
+And one defect the first CI run of the reader found: MySQL 8's `information_schema` labels an
+unaliased column in upper case (`TABLE_NAME`), while MariaDB returns lower case, so the reader read
+an empty catalog on the former and the full one on the latter. Every selected column is now explicitly
+aliased — the label is the query's, not the engine's habit.
+
 **The tool becomes a function of one fact.** `askToolFor(hasCatalog)` builds the definition, so
 `tools/list` says `required: ["question"]` for a server with a catalog and `["question","schema"]` for
 one without — one description of one tool, parameterised, instead of two constants to drift. The

@@ -126,26 +126,28 @@ const QUERIES: Readonly<Record<string, CatalogQueries>> = {
       order by m.name, f.id, f.seq`,
   },
   duckdb: {
-    tables: `select table_name from information_schema.tables
+    tables: `select table_name as table_name from information_schema.tables
       where table_schema = current_schema()
       order by table_name`,
-    columns: `select table_name, column_name, data_type from information_schema.columns
+    columns: `select table_name as table_name, column_name as column_name, data_type as data_type
+      from information_schema.columns
       where table_schema = current_schema()
       order by table_name, ordinal_position`,
     // The only structured source DuckDB offers is a rendering; `foreignKeyHints` parses it and
     // drops what it cannot parse exactly.
-    foreignKeys: `select table_name, constraint_text from duckdb_constraints()
+    foreignKeys: `select table_name as table_name, constraint_text as constraint_text
+      from duckdb_constraints()
       where constraint_type = 'FOREIGN KEY'
       order by table_name, constraint_index`,
   },
   postgres: {
-    tables: `select table_name from information_schema.tables
+    tables: `select table_name as table_name from information_schema.tables
       where table_schema = current_schema()
       order by table_name`,
     // `data_type` is `USER-DEFINED` for every enum and domain, which is a type name that says
     // nothing; `udt_name` says what it is. Comments live in the catalog proper, and `col_description`
     // is the one function that reads them for a column of a known relation.
-    columns: `select c.table_name, c.column_name,
+    columns: `select c.table_name as table_name, c.column_name as column_name,
         case when c.data_type = 'USER-DEFINED' then c.udt_name else c.data_type end as data_type,
         col_description(
           (quote_ident(c.table_schema) || '.' || quote_ident(c.table_name))::regclass,
@@ -171,18 +173,22 @@ const QUERIES: Readonly<Record<string, CatalogQueries>> = {
       order by rel.relname, a.attnum`,
   },
   mysql: {
-    tables: `select table_name from information_schema.tables
+    // Every selected column is aliased, and MySQL is why: its `information_schema` labels an
+    // unaliased column in upper case (`TABLE_NAME`), so a reader that read `row.table_name` would
+    // find nothing on MySQL 8 and everything on MariaDB — which is how this passed locally and
+    // failed in CI. An explicit alias is the label on every engine, rather than a dialect's habit.
+    tables: `select table_name as table_name from information_schema.tables
       where table_schema = database()
       order by table_name`,
     // `column_type` rather than `data_type`: MySQL's own word carries the width (`varchar(64)`,
     // `tinyint(1)`), and a card that said `varchar` would be hiding the one number a model needs to
     // predict a truncation.
-    columns: `select table_name, column_name, column_type as data_type,
-        column_comment as comment
+    columns: `select table_name as table_name, column_name as column_name,
+        column_type as data_type, column_comment as comment
       from information_schema.columns
       where table_schema = database()
       order by table_name, ordinal_position`,
-    foreignKeys: `select table_name, column_name,
+    foreignKeys: `select table_name as table_name, column_name as column_name,
         referenced_table_name as ref_table, referenced_column_name as ref_column
       from information_schema.key_column_usage
       where table_schema = database() and referenced_table_name is not null
