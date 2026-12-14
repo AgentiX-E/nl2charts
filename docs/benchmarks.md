@@ -26766,3 +26766,57 @@ fused-metadata template ordering, and the backbone tier (GPT-4o against the `dee
 here). Neither exists as a registered arm with a pre-registered criterion yet, and this round does not
 buy a number without one. The next Text2SQL paid dispatch, if any, starts by pricing one of those two
 as a system with its own before-and-after bar, not by adding a fifth candidate arm.
+
+## The second usability reading: a live model chose `ask_question` twelve times out of twelve
+
+The first usability reading (`eval/ux/readings.ts`, round 358) scripted the SQL model and fixed the
+client script, so its counters priced the protocol and not a model. `eval/ux/live.ts` keeps the same
+twelve questions and the same SQLite fixture and puts the server's own `tools/list` schemas in front
+of a live endpoint: the agent replies one JSON object per turn (`{"tool":…,"arguments":…}` or
+`{"answer":…}`), the host executes the call over the same JSON-RPC stdio transport, and every
+provider call — the agent's and the host's internal `ask_question` calls — is metered together.
+
+**Reading** — run [`49405874114`](https://github.com/AgentiX-E/nl2charts/actions/runs/49405874114),
+commit `01a7118c`, `deepseek-chat` (`https://api.deepseek.com/v1`), `maxTurns = 6`, artifact
+`ux-live-reading` (7,301 bytes), 12 questions:
+
+| counter | offline scripted reading (round 358) | live agent reading |
+| --- | ---: | ---: |
+| outcomes (ok / recovered / failed) | 10 / 1 / 1 | **12 / 0 / 0** |
+| steps total, median, max | 14, 1, 2 | **12, 1, 1** |
+| tool calls | 14 | **12** |
+| client retries | 2 | **0** |
+| server repairs (visible in payload) | 6 | not read by this instrument |
+| agent turns | — | **24** (2 per question) |
+| provider calls (all calls, both sides) | 23 | **36** (24 agent + 12 host) |
+| prompt tokens / cached / completion tokens | — | **55,982 / 49,280 / 1,857** |
+| list-price cost at `deepseek-chat` (2 / 0.04 / 8 ¥ per M) | ¥0 | **¥0.0302** |
+
+Every question went through exactly one `ask_question` call; the agent's second turn was the short
+natural-language answer. The agent chose `ask_question` on all twelve, including
+`q12-unanswerable` (asked for a tax total the schema cannot answer): `ask_question` returned a
+statement that matched no tax column and the agent read the result and answered that the table has no
+tax column, where the scripted reading's model exhausted its repair budget and failed. The instrument
+does not grade answers; `12/0/0` is "an answer was produced within the turn budget", not an accuracy
+score.
+
+`cachedPromptTokens` is 88.0% of prompt tokens: the host's schema card and prompt are a stable prefix,
+so the endpoint's own prefix cache does most of the work (cost is 22.6% of the no-cache list price for
+these tokens).
+
+**The five failure probes** are the deterministic protocol probes shared with the first reading and
+cost no provider call: `probe-missing-question` recovered (2 steps), `probe-refused-write` recovered
+(2 steps, `NL2C_E_GUARD_REJECTED`), `probe-unknown-tool` failed (1 step), `probe-no-model` and
+`probe-empty-catalog` unavailable (6 tools, `ask_question` not listed). They are byte-identical to
+round 358 because they run on scripted hosts (`runFailureProbes`).
+
+**Variance is part of this reading.** A first dispatch with the same model and temperature
+(`49405368702`, commit `1e032e87`, before cached tokens were metered) took 13 steps: on
+`q12-unanswerable` the agent called `ask_question` and then `run_sql` before answering, 38 provider
+calls, 59,901 prompt / 1,710 completion tokens. At temperature 0 the endpoint still varied the
+strategy on one question, so a single dispatch is a point reading with that variation and not a
+constant; the cached-token-metered second dispatch is the official artifact.
+
+**What this does not claim.** It is not an accuracy board (answers are not graded), not a comparison
+against Grafana, and not a product latency measurement; it is the protocol-and-cost baseline of the
+live tool surface, with failure paths recorded rather than footnoted.
