@@ -26884,3 +26884,51 @@ frozen paired readings and are closed or shipped; the diagnostic in round 358 al
 prompt-rule branch. Therefore this round spends **zero model calls** on Text2Viz and registers no
 new arm; the next Text2Viz move must be a new mechanism aimed at the 52-point ceiling gap, with its
 own pre-registration, not a repetition of a width or tier arm.
+
+## The third usability reading: fixed gold separates "answered" from "correct", and twelve of twelve pass
+
+Round 360 gave the twelve-question live tool reading a deterministic judge instead of a second
+opinion. Each question now carries a `GoldSpec` (`numbers`, `pairs`, `labels` or `refusal`) in
+`eval/ux/readings.ts`, and `judgeAnswer(answer, gold)` in `eval/ux/gold.ts` returns
+`correct`, `incorrect` or `unanswered` from literal rules with **zero model calls**: numbers within
+0.01 (`pairs` label-to-value proximity; q03's rounded averages use 0.05), whole-word label matches,
+and a refusal phrase for the one column the schema does not have. A `null` answer is `unanswered`,
+never silently `incorrect`, so the old outcome column and the new verdict column stay separate: `ok 12`
+is not `12/12`.
+
+The third reading was dispatched on `ux-live.yml` as run
+[`49412290847`](https://github.com/AgentiX-E/nl2charts/actions/runs/49412290847) at head `54446f4f`
+with `deepseek-chat`, `accept_cost=2`, artifact `ux-live-reading`:
+
+| field | value |
+| --- | --- |
+| answers produced (`ok / recovered / failed`) | **12 / 0 / 0** |
+| judged `correct / incorrect / unanswered` | **12 / 0 / 0** (`100%` of 12) |
+| steps / median / max | 13 / 1 / 2 |
+| tool calls / retries / agent turns / provider calls | 13 / 1 / 25 / 38 |
+| prompt / cached / completion tokens | 59,851 / 52,992 / 1,631 |
+| cached share | 88.5% |
+| cost at the list price (input 2, cached 0.04, output 8 ¥/M) | **¥0.0289** |
+| failure probes | `probe-missing-question` recovered, `probe-refused-write` recovered, `probe-unknown-tool` failed, `probe-no-model` unavailable, `probe-empty-catalog` unavailable |
+
+Two things this read changes relative to the second one:
+
+1. **The unanswerable question is now a graded success, not just an answer.** q12 ("total tax on
+   each order") took two steps (`ask_question`, then `run_sql` to inspect the columns) and one
+   retry, and its refusal naming the missing `tax` column and the five present columns is judged
+   `correct` by the refusal rule. The extra step and the retry are visible in the counts; they are
+   not hidden by the verdict.
+2. **The same endpoint gave a different q10 answer between readings.** Re-grading the round-359
+   artifact (`readings/359/ux-live.json`) with the same judge scores **11/12**: q10 ("monthly
+   revenue") answered 2026-01: 321, 2026-02: 650.25, 2026-03: 1420 — `amount × quantity`, not the
+   `amount` sum of the gold (200.5 / 250.25 / 400) — and is judged `incorrect`. This round's live
+   answer is 200.50 / 250.25 / 400.00 and is judged `correct`. The prompt path was not changed
+   between the two runs (only the judge and the template registry were added), so this is run-to-run
+   answer variance at a fixed endpoint: a single twelve-question reading cannot claim stability, and
+   the gold field is what makes the difference visible at all.
+
+Limits: twelve questions, one fixture database, one model and one run per reading; the judge is a
+literal rule set (pinned by 7 cases in `test/ux-gold.test.ts`, including the measured wrong q10
+answer) and not a semantic grader; nothing here is a Text2SQL benchmark number, and no claim about
+Grafana is made from it. The reading's raw JSON and summary are stored in `docs-src` under
+`readings/360/`.
