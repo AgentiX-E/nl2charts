@@ -182,7 +182,10 @@ export function keeps(count: number, keep: number): number[][] {
       out.push([...chosen]);
       return;
     }
-    for (let index = from; index < count; index += 1) walk(index + 1, [...chosen, index]);
+    // Stop where the remaining items can no longer fill the selection: without the bound the
+    // walk visits every prefix subset and `keeps(65, 64)` takes 2^65 steps instead of 65.
+    const needed = keep - chosen.length;
+    for (let index = from; index <= count - needed; index += 1) walk(index + 1, [...chosen, index]);
   };
   walk(0, []);
   return out;

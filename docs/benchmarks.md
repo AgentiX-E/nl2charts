@@ -27781,3 +27781,134 @@ while flipping none. No arm is dispatched. `test/text2sparql-retention.test.ts` 
 ceiling; `gate:commands` 247 commands in 96 documents; `gate:closed-levers` 15/15 after `values-rewrite` and `join-retention` were recorded. `gh api` reports Dependabot alerts disabled
 on the repository (403) and no code-scanning analysis configured (404), and neither repository has
 an open pull request; the secrets gate stays green. No npm package was published.
+
+## Round 367: the projection axis and the remaining BIRD shapes close without a purchase
+
+Round 366 closed the `values` axis for BIRD and the join-retention axis for Text2SPARQL. The two
+axes those inventories pointed at were the projection buckets of the same 1,034 frozen
+Text2SPARQL answers and the row-count, column-count and empty shapes of the same 535 BIRD
+failures. Both are priced here with zero model calls from the frozen artifacts; both close at the
+bar, and both found a real defect on the way.
+
+### Text2SPARQL: the projection axis closes at the bar
+
+`eval/text2sparql/columns.ts` (`pnpm bench:sparql:columns`) replays
+`eval/out/sparql4-arm-vocabulary.json` (digest `95c2fa6b...`, 1,034 questions, 1,034 replayed; a
+digest mismatch is refused) against the dev gold and prices the four projection buckets:
+
+| bucket | questions |
+| --- | ---: |
+| `columns-reordered` | 41 |
+| `columns-projection:model-more` | 33 |
+| `columns-projection:gold-more` | 19 |
+| `columns-differ` | 29 |
+
+Another 285 of the 687 equal answers carry an alias (`(expr AS ?name)`); the SPARQL judge compares
+positional tuples and ignores column names, so alias renaming can never change a verdict. What
+can change is projection order or selection:
+
+| rule | kind | changed | won | lost | wins by bucket |
+| --- | --- | ---: | ---: | ---: | --- |
+| `aggregates-first` | deterministic | 184 | 27 | 74 | columns-reordered 27 |
+| `drop-unused-alias` | deterministic | 334 | 9 | 242 | model-more 9 |
+| `project-order-aggregate` | deterministic | 16 | 2 | 3 | gold-more 2 |
+| `oracle-reorder` | ceiling | 41 | 41 | 0 | columns-reordered 41 |
+| `oracle-trim` | ceiling | 51 | 31 | 0 | model-more 31 of 33 |
+| `oracle-add-aggregate` | ceiling | 11 | 6 | 0 | gold-more 6 of 19 |
+
+**A ceiling that beat its own bucket was a counting bug.** The first implementation incremented
+`changed` inside the candidate-subset / insertion-position loop, so `oracle-trim` reported
+`changed 132, won 47` against a bucket of 33 questions. A ceiling is a property of a question
+("an edit of this shape reaches it"), not a count of the subsets an oracle tried; the tool now
+collects candidates per question per rule, increments `changed` once per question and stops at
+the first candidate that reaches the equal bucket. The rerun reads `changed 51, won 31` and the
+unit fixture (`two trims win`) pins one question with two winning trims as one win. `test/text2sparql-columns.test.ts` carries 14 tests; the tool measures 99.77% lines, 99.77%
+statements, 100% functions, 99.53% branches.
+
+**Axis decision: close without spend.** The pre-registered bar was 11 questions (+1.0pp of
+1,034). The best deterministic edit (`aggregates-first`) wins 27 but loses 74, and the other two
+lose more than they win; even the gold-reading ceilings reach at most 41 of 41 reordered and 31 of
+33 model-more questions, which is below what a deterministic rule would need anyway. No paired
+arm is dispatched; `projection-rewrite` is recorded in `eval/baseline/closed-levers.json`.
+
+### BIRD: the remaining shapes close at the bar
+
+`eval/bird/shape-gap.ts` (`pnpm bench:bird:shapes`) re-executes the frozen `macsql-prompt`
+predictions of run `49462063252` (1,532 questions, 1,532 scored, 0 dropped) and files the 535
+failures by the execution taxonomy:
+
+| shape | cases | note |
+| --- | ---: | --- |
+| `row-count` | 129 | 79 more, 50 fewer |
+| `column-count` | 54 | 26 wide, 28 narrow |
+| `empty` | 61 | 38 comparison sites, 0 unread |
+| `values` | 268 | closed in round 366 |
+| `error` | 23 | engine refused the statement |
+
+Each target is re-bucketed by the statement ladder `values-gap` uses: `row-count` is predicate 55,
+tables 34, literal-missing 17, projection 13, aggregate 7, grain 2, window 1; `column-count` is
+projection 16, predicate 16, tables 15, aggregate 5, literal-missing 2; `empty` is predicate 22,
+literal-missing 20, tables 9, literal-case 8, grain 1, unclassified 1. Deleting projected items
+recovers 12 of the 26 wide column-count cases (2 cases offered more than `TRIM_TRIALS` = 64 subsets
+and are reported unexplored, not as zero). The 61 empty cases hold 38 comparison sites against
+stored column values: case 13, padding 1, parenthetical 0, absent 24, so 14 sites are repairable
+by an edit to the literal — matching `literal-gap.ts`'s reading on the values bucket.
+
+**The 75 official `column-count` reasons and the 54 re-executed column-count shapes are two
+different denominators, and both are honest.** `width.ts` reads the judge reason
+(`shapeDiffers` compares widths before row counts: 75 cases, 35 wide / 40 narrow, 16 of 35
+recovered, 1.04pp ceiling, 2 unexplored). `shape-gap.ts` re-executes the statement and applies
+`classifyFailureShape`, which files a differing row count first (54 column-count, 26 wide / 28
+narrow, 12 of 26 recovered, 2 unexplored, ceiling 0.78pp of 1,532). A case that is both one row
+off and one column off is `row-count` under the taxonomy and `column-count` under the judge's
+first check; neither reading is a subset to be reconciled by hand.
+
+| rule | kind | changed | won | lost | note |
+| --- | --- | ---: | ---: | ---: | --- |
+| `add-distinct` | deterministic | 1,441 | 1 | 8 | DISTINCT interacts with LIMIT; values-shaped win |
+| `drop-distinct` | deterministic | 96 | 1 | 3 | same |
+| `drop-limit` | deterministic | 174 | 0 | 99 | 99 passing answers carry a trailing LIMIT |
+| `oracle-gold-distinct` | ceiling | 39 | 0 | 0 | structurally zero under the `set()` judge |
+| `oracle-gold-limit` | ceiling | 24 | 14 | 0 | row-count 14 |
+| `oracle-trim-columns` | ceiling | 26 | 12 | 0 | column-count 12 |
+
+**The official judge compares sets, and that makes DISTINCT edits null.** `judgeOfficial` is
+`set(predicted_res) == set(ground_truth_res)` over tuples, which is why arm bookkeeping carries
+`duplicateCredit 96`. Adding or removing `DISTINCT` changes multiplicities, not the set, so
+`oracle-gold-distinct` cannot win; the tool records how often the gold's DISTINCT presence
+differs (39) and reports zero wins instead of keeping an unreachable win branch. The 1 and 8 wins
+and losses for `add-distinct` come from statements where DISTINCT is combined with LIMIT/OFFSET,
+which changes which rows the limit selects.
+
+**`keeps()` enumerated prefixes instead of combinations.** Building the unexplored-trim fixture
+with 65 projected items hung the test: `keeps(count, keep)` recursed over every prefix subset with
+no pruning, so `keeps(65, 64)` walked 2^65 paths for 65 answers. The loop bound is now
+`index <= count - needed`, the test pins `keeps(65, 64).length === 65`, and `test/bird-width.test.ts`
+runs 38 tests. This is a real latent hang for any wide case over 64 columns, not a fixture
+artifact.
+
+**Axis decision: close without spend.** The bar was 16 questions (+1.0pp of 1,532) with no loss.
+The best deterministic edit (`add-distinct`) wins 1 and loses 8; `drop-limit` alone breaks 99
+passing answers; the two meaningful ceilings reach 14 (gold LIMIT) and 12 (trim columns) — below
+16, and both read the gold. No arm is dispatched; `shape-rewrite` is recorded in
+`eval/baseline/closed-levers.json`. `test/bird-shape-gap.test.ts` carries 11 tests and the tool
+measures 100% lines, 100% statements, 100% functions, 99.34% branches.
+
+### Security posture and gates
+
+`gh api` with the repository PAT reads Dependabot alerts disabled on both repositories (403 on
+`GET /dependabot/alerts`), no code-scanning analysis configured (404 on `GET /code-scanning/alerts`,
+default setup `not-configured`), and 403 `Resource not accessible by personal access token` on
+`PUT /vulnerability-alerts` and `PATCH /code-scanning/default-setup`. Neither repository has an
+open pull request; `nl2charts#1` and `nl2charts#2` (bench readback) remain the only open issues.
+Enabling Dependabot alerts or CodeQL default setup requires a token with repository administration
+permission; no workflow file was added because a CodeQL job cannot upload results while code
+scanning is disabled and would turn CI red for a repository setting rather than a code change.
+
+`pnpm test:coverage` ran 432 files: **11,821 passed | 35 skipped**, statements 99.24%
+(16,099/16,222), branches 97.46% (8,567/8,790), functions 99.60% (1,009/1,013), lines 99.24%.
+`gate:eval-coverage` measures 240 files at 99.67% lines / 99.67% statements / 100% functions /
+98.63% branches, every file at target; `gate:exports` 986 symbols; `gate:budgets` openui
+26,618/27,500 B; `gate:commands` 250 commands in 96 documents; `gate:closed-levers` 17/17 after
+`projection-rewrite` and `shape-rewrite`; `check-workflows` 25 workflows. No npm package was
+published and no paid call was made.

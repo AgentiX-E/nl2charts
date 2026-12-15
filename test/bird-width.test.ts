@@ -114,6 +114,9 @@ describe('the subsets the search tries', () => {
     expect(keeps(3, 1)).toEqual([[0], [1], [2]]);
     expect(keeps(3, 2)).toEqual([[0, 1], [0, 2], [1, 2]]);
     expect(keeps(2, 0)).toEqual([[]]);
+    // A wide case must enumerate C(n, k) subsets, not every prefix of them: `keeps(65, 64)`
+    // used to walk 2^65 paths, which is the difference between a ceiling and a hang.
+    expect(keeps(65, 64)).toHaveLength(65);
   });
 
   it('reports the smallest deletion that fixes the answer', async () => {

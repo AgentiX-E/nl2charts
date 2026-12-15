@@ -7,7 +7,7 @@
     "lines": 99.67,
     "statements": 99.67,
     "functions": 100,
-    "branches": 98.62
+    "branches": 98.63
   },
   "files": {
     "eval/ablate.ts": {
@@ -544,6 +544,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/bird/shape-gap.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 99.34
+    },
     "eval/bird/shape.ts": {
       "lines": 100,
       "statements": 100,
@@ -626,7 +632,7 @@
       "lines": 99.25,
       "statements": 99.25,
       "functions": 100,
-      "branches": 99.15
+      "branches": 99.17
     },
     "eval/bird/values.ts": {
       "lines": 100,
@@ -641,8 +647,8 @@
       "branches": 98.11
     },
     "eval/bird/width.ts": {
-      "lines": 99.33,
-      "statements": 99.33,
+      "lines": 99.34,
+      "statements": 99.34,
       "functions": 100,
       "branches": 98.69
     },
@@ -1131,6 +1137,12 @@
       "statements": 100,
       "functions": 100,
       "branches": 100
+    },
+    "eval/text2sparql/columns.ts": {
+      "lines": 99.77,
+      "statements": 99.77,
+      "functions": 100,
+      "branches": 99.53
     },
     "eval/text2sparql/conformance.ts": {
       "lines": 100,

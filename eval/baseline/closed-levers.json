@@ -200,6 +200,36 @@
       "verdict": "closed",
       "evidence": "48946348339",
       "reason": "Zero-call replay of the 1,034 frozen vocabulary-arm answers on Spider4SPARQL dev (run 48946348339, digest 95c2fa6b..., 687 equal): add-distinct changed 925, won 5, lost 14; drop-distinct changed 109, won 3, lost 31; the gold-reading oracle-join-insert ceiling changed 90, won 25, lost 0. The pre-registered bar was 11 questions (+1.0pp); no deterministic rule meets it and both lose answers, so the join-retention axis closes with zero spend."
+    },
+    {
+      "id": "projection-rewrite",
+      "aliases": [
+        "sparql-projection",
+        "columns-reordered",
+        "projection-model-more",
+        "projection-gold-more",
+        "oracle-reorder"
+      ],
+      "domain": "text2sparql",
+      "verdict": "closed",
+      "evidence": "48946348339; eval/text2sparql/columns.ts replay of eval/out/sparql4-arm-vocabulary.json",
+      "reason": "Zero-call replay of the 1,034 frozen vocabulary-arm answers on Spider4SPARQL dev (run 48946348339, digest 95c2fa6b..., 687 equal): the projection targets are columns-reordered 41, columns-projection:model-more 33, columns-projection:gold-more 19 and columns-differ 29, and 285 equal answers carry an alias that positional comparison ignores. Deterministic edits all lose: aggregates-first changed 184 / won 27 / lost 74, drop-unused-alias 334 / 9 / 242, project-order-aggregate 16 / 2 / 3. Gold-reading ceilings, counted once per question, are oracle-reorder changed 41 / won 41, oracle-trim changed 51 / won 31 of 33, oracle-add-aggregate changed 11 / won 6 of 19. The pre-registered bar was 11 questions (+1.0pp) with no losing deterministic edit; none qualifies, so the projection axis closes with zero spend."
+    },
+    {
+      "id": "shape-rewrite",
+      "aliases": [
+        "bird-shape",
+        "shape-gap",
+        "bird-row-count",
+        "bird-column-count",
+        "bird-empty",
+        "oracle-gold-limit",
+        "oracle-trim-columns"
+      ],
+      "domain": "text2sql",
+      "verdict": "closed",
+      "evidence": "49462063252; eval/bird/shape-gap.ts replay of the frozen dev artifact",
+      "reason": "Zero-call replay of the 1,532 frozen macsql-prompt dev predictions (run 49462063252, 997/1532): re-execution files 535 failures as row-count 129 (more 79 / fewer 50), column-count 54 (wide 26 / narrow 28), empty 61, values 268 and error 23; 12 of 26 wide column-count cases are recovered by deleting projected items (2 unexplored) and the 61 empty cases hold 38 comparison sites (case 13, padding 1, absent 24; 14 repairable). No deterministic edit qualifies: add-distinct changed 1441 / won 1 / lost 8, drop-distinct 96 / 1 / 3, drop-limit 174 / 0 / 99. Gold-reading ceilings: oracle-gold-limit changed 24 / won 14, oracle-trim-columns 26 / won 12, oracle-gold-distinct changed 39 / won 0 because the official set() judge ignores multiplicity. The pre-registered bar was 16 questions (+1.0pp) with no loss; the axis closes with zero spend."
     }
   ]
 }
