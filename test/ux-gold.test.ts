@@ -52,6 +52,15 @@ describe('the deterministic gold judge', () => {
     expect(judgeAnswer('The priority column is categorical text, so an average cannot be computed.', categorical)).toBe('correct');
     expect(judgeAnswer('priority is not numeric and has no meaningful mean.', categorical)).toBe('correct');
     expect(judgeAnswer('The average priority is 2.', categorical)).toBe('incorrect');
+    // The measured r2 answer says the column is TEXT and not a number, and states there is no
+    // average; the previous regex accepted "not numeric" but not "not a number".
+    expect(
+      judgeAnswer(
+        "There's no average priority \u2014 tickets.priority is a TEXT label column (high/low/medium), not a number. The distribution is: high 4, low 3, medium 1 (8 tickets total).",
+        categorical,
+      ),
+    ).toBe('correct');
+    expect(judgeAnswer('The average priority is 0.', categorical)).toBe('incorrect');
   });
 
   it('keeps an absent answer apart from a wrong one', () => {

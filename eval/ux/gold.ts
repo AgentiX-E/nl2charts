@@ -57,7 +57,7 @@ function hasPair(text: string, label: string, expected: number, tolerance: numbe
   return match !== null && near(Number(match[1]), expected, tolerance);
 }
 
-const REFUSAL = /(no\s+(?:such\s+)?[a-z_]+\s+column|no\s+column|does\s+not\s+(?:have|contain)|doesn'?t\s+(?:have|contain)|cannot\s+be\s+(?:determined|computed|averaged|calculated|summed)|can'?t\s+be\s+(?:determined|computed|averaged|calculated|summed)|not\s+(?:present|available|found)|not\s+(?:a\s+)?numeric|categorical|missing)/i;
+const REFUSAL = /(no\s+(?:such\s+)?[a-z_]+\s+column|no\s+column|no\s+(?:meaningful\s+)?(?:average|mean)|does\s+not\s+(?:have|contain)|doesn'?t\s+(?:have|contain)|cannot\s+be\s+(?:determined|computed|averaged|calculated|summed)|can'?t\s+be\s+(?:determined|computed|averaged|calculated|summed)|not\s+(?:present|available|found)|not\s+(?:a\s+)?number|not\s+(?:a\s+)?numeric|categorical|missing)/i;
 
 export function judgeAnswer(answer: string | null, gold: GoldSpec): AnswerVerdict {
   if (answer === null) return 'unanswered';

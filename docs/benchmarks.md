@@ -27345,3 +27345,22 @@ The replay also forced three infrastructure fixes that were real bugs, not fixtu
    a temporary on-disk database with a 512 MB buffer manager removed on close.
 3. **`arrow-probe` now reads every frozen graph's shard** and reports graphs without a local store
    as uncovered, rather than silently shrinking the denominator to the graphs it could run.
+
+**The post-fix re-read (`49471864777`, head `0498b084`).** With the coercion guard and the recorded
+`sql` field shipped, `ux-tickets` ran again: 9 questions, **8 `ok` + 1 `recovered`**, 9/9 answers
+correct under the fixed gold judge, 10 steps (median 1, max 2), 10 tool calls, 1 retry, 19 agent
+turns, 29 provider calls, 45,426 prompt / 39,808 cached (**87.63%** cached share) / 1,505
+completion tokens, list-price **¥0.0249**; 6 failure paths seen (`tool-error-retried` plus the five
+probes). On `t09` the guard rejected the model's first call (`AVG` over the TEXT `priority` column
+now raises `NL2C_E_GUARD_REJECTED`), the model retried with `SELECT priority, COUNT(*) FROM tickets
+GROUP BY priority` and answered:
+
+> There's no average priority — tickets.priority is a TEXT label column (high/low/medium), not a
+> number. The distribution is: high 4, low 3, medium 1 (8 tickets total).
+
+The workflow artifact recorded `t09` as `incorrect` because the deterministic refusal regex
+accepted `not numeric` / `categorical` but not `not a number` / `no average` — a judge bug, not a
+product bug. `REFUSAL` in `eval/ux/gold.ts` now accepts both phrasings, `test/ux-gold.test.ts`
+pins the measured answer (and keeps "The average priority is 0." incorrect), and a zero-call
+rejudge of the same recorded answers reads **9/9**. Every question record in the r2 artifact
+carries the executed `sql`.
