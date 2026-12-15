@@ -11,29 +11,42 @@ Three facts decided what the product did, and they lived in three places:
 | fact | where it lived | what kept it true |
 |---|---|---|
 | which arm runs when nobody says | `eval/graph/default-arm.json` | `promote.ts` refuses an arm that has not earned it |
-| what that arm *is* — ten switches | `armOptionsOf` in `eval/graph/run.ts` | the benchmark's own tests |
+| what that arm *is* — eleven switches | `armOptionsOf` in `eval/graph/run.ts` | the benchmark's own tests |
 | what a caller gets | the library's defaults | nothing |
 
-The third row is the gap. `GraphLlmOptions` has ten switches and most of them default to off; the
-promoted arm turns on `repair`, `trimIdentifiers`, the store's spelling, the fit, and shows three
-masked examples. A caller who read the benchmark's headline — 79.22% execution accuracy on 2,348
+The third row is the gap. `GraphLlmOptions` defaults most mechanisms to off; the promoted arm
+turns on `repair`, `trimIdentifiers`, the store's spelling, the fit and the empty-answer arrow
+probe, and shows three masked examples. A caller who read the benchmark's headline — 79.22% execution accuracy on 2,348
 questions, round 326 — and then called `createGraphLlmGenerator({ provider })` was running a different
 product than the one that scored 79.22%, and nothing in either repository said so.
 
 ## The fix: a recipe, and a test that reads both sides
 
-`GRAPH_RECIPE` (`packages/ai/src/graph-recipe.ts`) is the arm as data: the ten switches plus the three
-coordinates that identify the *prompt* rather than the options.
+`GRAPH_RECIPE` (`packages/ai/src/graph-recipe.ts`) is the arm as data: the eleven switches plus the
+three coordinates that identify the *prompt* rather than the options.
 
 ```ts
 import { GRAPH_RECIPE, shippedGraphOptions } from '@agentix-e/nl2charts-ai';
 
-GRAPH_RECIPE.arm;            // 'llm-link-exemplar-mask-resolve-retry'
+GRAPH_RECIPE.arm;            // 'llm-link-exemplar-mask-resolve-retry-arrow'
 GRAPH_RECIPE.shots;          // 3 — worked examples per question
 GRAPH_RECIPE.maskedExamples; // true — the examples are renamed, so they may cross a schema
+GRAPH_RECIPE.arrowProbe;     // true — EMPTY is first retried with every arrow reversed
 
-createGraphLlmGenerator({ ...shippedGraphOptions(), provider, exemplars: myExamples });
+const shipped = shippedGraphOptions();
+createGraphLlmGenerator({ ...shipped, provider, exemplars: myExamples });
+createGraphAsk({
+  ports,
+  delegate,
+  emptyRetry: shipped.emptyRetry, // the asker reads these two, not the generator
+  arrowProbe: shipped.arrowProbe,
+});
 ```
+
+The split matters: `shippedGraphOptions()` returns one object because a caller assembling the two
+halves needs one recipe, but `emptyRetry` and `arrowProbe` are options of `createGraphAsk` and the
+generator ignores them. A snippet that spread the whole object into the generator only would run
+the generator correctly and leave both asker switches at their defaults — the arrow probe off.
 
 `test/graph-recipe-parity.test.ts` reads `eval/graph/default-arm.json` and requires the two to agree
 **field by field**, in the direction that matters: every switch the arm resolves to must appear in the
@@ -76,6 +89,22 @@ a gate:
   must clear, and 0.30pp on 2,348 questions is 1.24σ.
 
 A gate may not act on a difference its denominator cannot resolve. That is the sentence to keep.
+
+## Round 364: the arrow probe
+
+`llm-link-exemplar-mask-resolve-retry-arrow` adds one deterministic step to the shipped arm: when a
+statement ran and returned no rows, reverse every directed relationship pattern and run the statement
+again before `emptyRetry` spends a second model turn. A replay over the frozen 2,348-question
+artifacts priced the probe at 12 fixed of 33 covered empties, and the round 364 pool dispatch measured
+the whole arm: **1,978/2,348 = 84.24% EX** against 80.88% (151 questions won, 72 lost, exact McNemar
+p = 1.31e-7), PSJS 0.9001, executable 99.57%, every graph up, ¥16.79 against ¥17.53. The probe was
+adopted on 75 questions (69 ended correct) and added no model call: it intercepts EMPTY before the
+turn and saves that call on every adopted reversal. All 29 boolean-gold questions stayed correct.
+
+The promotion ran through the same gate and the same one command: `promote.ts --adopt` moved
+`eval/graph/default-arm.json`, `GRAPH_RECIPE` (now with `arrowProbe: true`) and the workflow default
+together. The gap that remains on the product side is that MCP's graph tools still assemble
+`createGraphAsk` without reading the recipe; that is the next round's first item.
 
 ## Checking the endpoint before paying for a graph
 

@@ -87,6 +87,7 @@ export const GRAPH_LADDER: readonly Rung[] = [
   { arm: 'llm-link-exemplar-mask', name: 'examples masked, so they cross a schema' },
   { arm: 'llm-link-exemplar-mask-resolve', name: 'literals fitted to the column convention' },
   { arm: 'llm-link-exemplar-mask-resolve-retry', name: 'a second turn after an empty answer' },
+  { arm: 'llm-link-exemplar-mask-resolve-retry-arrow', name: 'a directional probe before that turn' },
 ];
 
 /** A pooled reading as the artifact records it. Only the fields the table prints are required. */

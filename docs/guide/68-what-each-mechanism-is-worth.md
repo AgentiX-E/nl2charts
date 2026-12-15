@@ -24,6 +24,7 @@ The ladder is six arms in the order the code grew:
 | `llm-link-exemplar-mask` | those examples renamed so they can cross a schema |
 | `llm-link-exemplar-mask-resolve` | literals fitted to the column's convention |
 | `llm-link-exemplar-mask-resolve-retry` | a second turn after an empty answer |
+| `llm-link-exemplar-mask-resolve-retry-arrow` | a directional probe before that turn |
 
 The order is by construction, not by score. A rung that read *lower* than the one below it stays
 where it is and the table prints the decline with its sign: a mechanism that costs accuracy is a
@@ -31,7 +32,7 @@ finding, and a table sorted by EX would hide the only row worth arguing about.
 
 ## The step is computed from the switches, not from the name
 
-Each arm resolves to ten switches (`armOptionsOf`), and the tool diffs the switch tables of two
+Each arm resolves to eleven switches (`armOptionsOf`), and the tool diffs the switch tables of two
 consecutive rungs. So a step that changes three things prints three things:
 
 ```

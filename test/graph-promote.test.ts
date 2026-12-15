@@ -883,6 +883,7 @@ describe('recipeOf — an arm as the switches a caller sets', () => {
       listTypes: false,
       emptyRetry: 'off',
       resolveValues: false,
+      arrowProbe: false,
     });
     expect('shots' in recipe).toBe(false);
   });

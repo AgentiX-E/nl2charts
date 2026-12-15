@@ -106,21 +106,24 @@ pooled reading decided — not the library's defaults:
 import { createGraphAsk } from '@agentix-e/nl2charts-ai/graph';
 import { createGraphLlmGenerator, shippedGraphOptions } from '@agentix-e/nl2charts-ai';
 
+const shipped = shippedGraphOptions();   // the eleven switches the promoted arm resolves to
 const ask = createGraphAsk({
   ports,
   delegate: createGraphLlmGenerator({
-    ...shippedGraphOptions(),      // the ten switches the promoted arm resolves to
+    ...shipped,                    // generator switches; `emptyRetry` and `arrowProbe` are ignored here
     provider,                      // your key, your model
     valueOwners: () => owners,     // the store index; `GRAPH_RECIPE.linkValues` says it is needed
   }),
+  emptyRetry: shipped.emptyRetry,  // the empty-result turn: the asker's, not the generator's
+  arrowProbe: shipped.arrowProbe,  // the deterministic arrow reversal before that turn
 });
 ```
 
 `GRAPH_RECIPE` names the arm and the two coordinates of its prompt (`shots`, `maskedExamples`), and
-`test/graph-recipe-parity.test.ts` keeps it identical to the ledger a promotion writes. It also carries
-`emptyRetry: 'diagnosed'` — the empty-result turn — because round 329 measured that combination at
-80.88% against 79.22% and the gate promoted it. See
-[guide 66](docs/guide/66-shipping-the-measured-combination.md).
+`test/graph-recipe-parity.test.ts` keeps it identical to the ledger a promotion writes. It carries
+`emptyRetry: 'diagnosed'` and `arrowProbe: true` because round 364 measured that combination at
+**84.24% against 80.88%** (1,978 of 2,348; 151 won, 72 lost, exact McNemar p = 1.31e-7) and the gate
+promoted it. See [guide 66](docs/guide/66-shipping-the-measured-combination.md).
 
 ## Quick start: rows to SVG
 

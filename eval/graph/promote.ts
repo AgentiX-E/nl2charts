@@ -385,7 +385,7 @@ export function decidePromotion(candidate: PooledReading, incumbent: PooledReadi
 /**
  * The shipped combination for an arm, in the shape `packages/ai/src/graph-recipe.ts` holds.
  *
- * The gate below decides which *arm* runs. A caller does not run an arm — it runs ten switches — so
+ * The gate below decides which *arm* runs. A caller does not run an arm — it runs eleven switches — so
  * a promotion that stopped at this file would leave the product on the library's defaults, which are
  * not the arm that was measured. This turns the arm into the switches and the four coordinates that
  * identify the prompt, and `adoptArm` writes both files, so "the best combination the experiment

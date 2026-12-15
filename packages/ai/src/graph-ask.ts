@@ -209,10 +209,12 @@ export interface GraphAskOptions {
    * returns a usable envelope that is not EMPTY. It runs only from the EMPTY branch, so a boolean
    * answer — `ASK` or a one-cell `false` — is never touched, and it never spends a model call.
    *
-   * **Off by default**, because the replay over the frozen 2,348-question artifacts (round 363)
-   * measured 12 fixed of 33 covered empties (+0.51pp, exact McNemar p = 0.000488) and the live
-   * arm `llm-link-exemplar-mask-resolve-retry-arrow` is what decides whether that reaches the
-   * shipped recipe. A caller who wants the probe today names it.
+   * **Off by default in the library**, because the defaults are not the measured arm. The replay
+   * over the frozen 2,348-question artifacts (round 363) measured 12 fixed of 33 covered empties
+   * (+0.51pp, exact McNemar p = 0.000488), and the live arm `llm-link-exemplar-mask-resolve-retry-arrow`
+   * earned the default in round 364 (1,978/2,348 = 84.24% against 80.88%, 151 won and 72 lost,
+   * exact McNemar p = 1.31e-7). `GRAPH_RECIPE.arrowProbe` is therefore `true`; a caller running the
+   * shipped combination passes `shippedGraphOptions().arrowProbe` here.
    */
   readonly arrowProbe?: boolean;
 }

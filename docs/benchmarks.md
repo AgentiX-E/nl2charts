@@ -27364,3 +27364,125 @@ product bug. `REFUSAL` in `eval/ux/gold.ts` now accepts both phrasings, `test/ux
 pins the measured answer (and keeps "The average priority is 0." incorrect), and a zero-call
 rejudge of the same recorded answers reads **9/9**. Every question record in the r2 artifact
 carries the executed `sql`.
+
+### Text2Cypher: `error-rewrite` retired by a zero-call error inventory — 12 engine errors cap the axis at 0.51pp
+
+Round 362 pre-registered `error-rewrite` at **≥ +1.0pp with exact McNemar p < 0.05** and a call
+budget of ≤ 1.05 calls/case, and round 364 put the available market under that bar before paying a
+call. `eval/graph/error-taxonomy.ts` defines the graph-native taxonomy the mechanism would have used
+— **8 classes / 32 codes** (`syntax`, `reference`, `scope`, `typing`, `pattern`, `aggregation`,
+`resource`, `availability`, each with four codes and one diagnosis line) — and
+`inventoryErrorRewrite` reads the frozen 2,348-question shards to count only engine failures
+(`NL2C_E_ENGINE_FAILED`), keeping the benchmark's denominator.
+
+| quantity | count | share of 2,348 |
+| --- | ---: | ---: |
+| engine failures (`NL2C_E_ENGINE_FAILED`) | **12** | **0.511pp** ceiling |
+| rewritable by class (`syntax` 3, `reference` 2, `scope` 6) | 11 | 0.468pp |
+| not rewritable (`resource.timeout`) | 1 | 0.043pp |
+| model replies that were invalid JSON (`NL2C_E_INVALID_INPUT`) | 3 | 0.128pp (not engine errors) |
+
+Even counting the invalid-input replies, the whole axis tops out at 0.639pp — below the +1.0pp bar,
+so no bounded prompt rewrite can reach it. Three of the 12 cases had one passing sample of three,
+which majority judgement still scores wrong. The criterion is therefore **unreachable without
+paying a call**: `error-rewrite` is retired in `eval/baseline/closed-levers.json` (13 closed levers),
+`tools/check-closed-levers.mjs` extends its domain set to `text2cypher`, and no arm is dispatched.
+The 32-code classifier, the inventory arithmetic and its CLI are pinned by 11 tests.
+
+### Text2SQL: the shipped recipe and the product pipeline — what agrees, and two divergences
+
+A zero-call audit compared `eval/bird/ship.ts`'s decision (`shipment.json`, run `44991167518`,
+1,010/1,532 = 65.93% against the assembled prompt's 980 = 63.97%, paired 119:89, +1.96pp,
+p = 0.0441) with the product's only `createPipeline` call site (`packages/mcp/src/ask.ts`).
+
+**What agrees.** `packages/mcp` reads `resolveShipment({ dialect, evidence })` rather than assembling
+a prompt by hand, forwards `prompt: shipped.options` and `linking: shipped.linking`, and exposes
+`promptRecipe: 'shipped-sql'` (with `promptFallback` only when a non-SQLite dialect forces the
+assembled skeleton) in its payload. A test pins the rendered messages to
+`resolvePrompt(SHIPPED_SQL, …)` byte for byte, and `pnpm gate:shipment` accepts the decision
+(`macsql-prompt`, +1.96pp, p = 0.0441, cost 0.23×, needs 1.00pp, ship). The default rule that reads
+column domains is likewise a ledger entry (`shippedEdit('ground-shipped')`, priced 14 wins / 0
+losses ungated, 7 gated), not a literal in the tool.
+
+**Divergence 1 — repair budget.** `askQuestion` always attaches an `execute` probe and omits
+`maxRepairs`, so the pipeline's default of **3** applies: up to three repair turns after a first
+refusal. The tool description says "repaired once", the shipped arm `macsql-prompt` was measured at
+`repairs: 0`, and the one paired reading of a repair turn (`macsql-prompt+repair`, run `45866761911`)
+was taken at `repairs: 1` (1,019 vs 999, +1.31pp, 46:26, p = 0.0245). No ledger or gate pins the
+three-turn default, and no reading describes the combination MCP actually runs when the engine
+refuses a statement.
+
+**Divergence 2 — the graph recipe is library-only.** `GRAPH_RECIPE` and `shippedGraphOptions()`
+state the promoted graph combination (`llm-link-exemplar-mask-resolve-retry`), but
+`packages/mcp/src/graph-tools.ts` passes only `ports`, `maxRows` and `render` into
+`createGraphAsk`; `GraphToolOptions` carries no generator or provider, never passes `delegate`,
+`strategy`, `emptyRetry` or `arrowProbe`, and never imports `shippedGraphOptions`. The MCP
+`ask_cypher` / `ask_sparql` tools therefore run the rule-only generator — the configuration the
+graph docstring measured at 0.00/20 on the LDBC questions — and cannot reach the 80.88% arm at all.
+The recipe is reachable by a caller that assembles `createGraphLlmGenerator` itself (guide 66), not
+automatically through the MCP product surface.
+
+Both findings are recorded rather than patched in an audit-only round; the next round's plan carries
+the fix as a TDD item with a recipe-parity test and an explicit repair-budget ledger.
+
+### Text2Cypher: the arrow probe earns the default — 84.24% EX on the full pool (+3.36pp, p = 1.31e-7)
+
+Round 364 dispatched the full seven-shard pool (`graph-real` run `49479122908`, head `c32218cc`,
+3 samples, deepseek-chat, 3 masked cross-schema examples) for
+`llm-link-exemplar-mask-resolve-retry-arrow` — the shipped arm plus the deterministic empty-result
+arrow probe. The pool reading lives in `eval/graph/real-metrics.json` under `pooled-arrow-364`.
+
+| column | `pooled-quoting-330` (80.88%) | `pooled-arrow-364` (84.24%) | delta |
+| --- | ---: | ---: | ---: |
+| correct / total (2,348) | 1,899 | **1,978** | **+79 (+3.36pp)** |
+| EX | 80.88% | **84.24%** | +3.36pp |
+| per-sample EX [1, 2, 3] | — | 83.77 / 83.86 / 83.94 | — |
+| mean of seven graph rates | 82.29% | **85.45%** | +3.16pp |
+| PSJS | 0.8816 | **0.9001** | +0.0185 |
+| executable | 99.40% | **99.57%** | +0.17pp |
+| prompt / completion / cached tokens | 6,460,448 / 576,271 / 4,959,396 | 6,240,957 / 537,913 / 4,336,792 | 0.966× / 0.933× / 0.875× |
+| list spend (¥) | 17.53 | **16.79** | 0.9575× |
+
+Per-graph accuracy rose on all seven shards:
+
+| graph | baseline correct / total | new correct / total | EX | delta |
+| --- | ---: | ---: | ---: | ---: |
+| movie | 345 / 401 | 347 / 401 | 86.53% | +2 |
+| politics | 308 / 390 | 326 / 390 | 83.59% | +18 |
+| fictional_character | 243 / 385 | 269 / 385 | 69.87% | +26 |
+| geography | 297 / 366 | 304 / 366 | 83.06% | +7 |
+| company | 274 / 347 | 295 / 347 | 85.01% | +21 |
+| nba | 257 / 270 | 259 / 270 | 95.93% | +2 |
+| flight_accident | 175 / 189 | 178 / 189 | 94.18% | +3 |
+
+**Where the +79 came from.** Paring question by question against `pooled-quoting-330`: **151 won,
+72 lost**, exact McNemar **p = 1.31e-7**. The probe was adopted on **75 questions** (69 ended
+correct: 42 won, 27 kept a pass the baseline retry also found); **3 lost** a baseline-correct answer,
+all in politics (`508698f3-…`, `c439d1cf-…`, `f4b9b803-…`), where the gold query counted a directed
+`hasHeadOfState`/`hasDiplomaticRelationWith` relationship as undirected and the probe's reversal
+changed `count(DISTINCT m0)`. Those three are the measured cost of the probe's one rule and are
+non-boolean questions. The remaining **+40 net** (109 non-probe wins, 69 non-probe losses) is
+run-to-run endpoint variance on the 2,273 unaffected questions. All **29 boolean-gold questions
+stayed correct**; none flipped.
+
+**Pre-registered criteria — all PASS:**
+
+1. **EX ≥ +0.5pp with exact McNemar p < 0.05** — **PASS**: +3.36pp, 151:72, p = 1.31e-7. The
+   probe-attributed flips alone (42:3) are +1.79pp, so the mechanism clears the bar on its own.
+2. **No new LLM calls** — **PASS**: the probe intercepts `EMPTY` before the `emptyRetry` turn and
+   saves that call on every adopted reversal; prompt tokens fell to 0.966× and list spend to
+   0.9575× (¥16.79 against ¥17.53).
+3. **Do not flip a boolean "no" to an answer** — **PASS**: 29/29 boolean-gold questions kept.
+
+The promotion gate (`eval/graph/promote.ts`) requires ≥ +1.00pp of EX and PSJS / executable guards
+within 1.96σ; both sub-columns improved, so **`promote.ts --adopt llm-link-exemplar-mask-resolve-retry-arrow`**
+moved `eval/graph/default-arm.json`, `GRAPH_RECIPE` (now with `arrowProbe: true` and 11 switches),
+the `graph-real.yml` default arm, the seventh ladder rung and the fifth endpoint arm together.
+
+**Distance to the top of the table.** Against CypherGuard's 88.50% EX the row is now **4.26pp**
+behind (7.62pp at the previous reading), and against its 0.933 PSJS **0.033** behind. The
+remaining gap is execution feedback and a schema-conditioned rule library, not the reconstruction
+column. The product-side gap recorded in the Text2SQL audit above — MCP's graph tools do not yet
+read `shippedGraphOptions()` — is the first item of round 365; until then the promoted recipe is
+reachable by a caller that assembles `createGraphAsk` itself (guide 66), not automatically through
+the MCP surface.

@@ -553,7 +553,7 @@ export const BENCHMARKS: readonly Benchmark[] = [
         metric: 'PSJS',
         reading: {
           file: 'eval/graph/real-metrics.json',
-          path: ['readings', 'pooled-quoting-330', 'psjs', 'rate'],
+          path: ['readings', 'pooled-arrow-364', 'psjs', 'rate'],
           kind: 'run',
           note: 'Provenance-subgraph Jaccard, same dispatch and same 2,348 questions. Printed as a '
             + 'fraction because the published row prints it that way (0.4591, 0.933).',
@@ -563,7 +563,7 @@ export const BENCHMARKS: readonly Benchmark[] = [
         metric: 'executable',
         reading: {
           file: 'eval/graph/real-metrics.json',
-          path: ['readings', 'pooled-quoting-330', 'executable', 'rate'],
+          path: ['readings', 'pooled-arrow-364', 'executable', 'rate'],
           kind: 'run',
           note: 'The share of statements the store accepted, same dispatch and same 2,348 questions. '
             + 'The reference row prints this one as a fraction too (0.8739, 0.9983).',
@@ -573,24 +573,25 @@ export const BENCHMARKS: readonly Benchmark[] = [
     status: 'measured',
     reading: {
       file: 'eval/graph/real-metrics.json',
-      path: ['readings', 'pooled-quoting-330', 'exPercent'],
+      path: ['readings', 'pooled-arrow-364', 'exPercent'],
       kind: 'run',
       note: 'All 2,348 released questions over all seven released graphs, in one dispatch on one '
-        + 'commit (`6863161e`, run `48704588163`), arm llm-link-exemplar-mask-resolve-retry at three '
-        + 'masked cross-schema examples per question, deepseek-chat, three passes: **1,899/2,348 = '
-        + '80.88% EX, PSJS 0.8816, executable 99.40%**, ¥17.53 list (¥7.81 billed, 76.8% of the prompt '
-        + 'column served from the provider cache). This is the arm re-read at the commit that carries '
-        + 'the dialect quoting repair; the reading it replaced is `pooled-retry` in `superseded`. '
-        + 'Paired per question against it: 38 won, 38 lost, exact McNemar p = 1.00 — the repair moves '
-        + 'the third column (99.15% → 99.40%) and nothing else, and three of the healed statements '
-        + 'carry `rewrites: [quoting]` on the case itself. The remaining 73 flips carry no rewrite and '
-        + 'are the pool\'s run-to-run churn, measured here for the first time at 1.6% each way. All '
-        + 'three columns come from that one dispatch and divide by the same 2,348 — `requireAligned` '
-        + 'refuses to write a column that does not. The seven shard rates are in '
-        + '`readings.pooled-quoting-330.graphs` and their mean (82.29) is not the pool: '
-        + 'flight_accident is 189 questions and movie is 401. This is the arm '
-        + '`eval/graph/default-arm.json` names, so the row and the product default are the same '
-        + 'reading.',
+        + 'commit (`c32218cc`, run `49479122908`), arm llm-link-exemplar-mask-resolve-retry-arrow at '
+        + 'three masked cross-schema examples per question, deepseek-chat, three passes: **1,978/2,348 = '
+        + '84.24% EX, PSJS 0.9001, executable 99.57%**, ¥16.79 list (6,240,957 prompt / 537,913 '
+        + 'completion / 4,336,792 cached tokens, 69.5% of the prompt column served from the provider '
+        + 'cache). This is the arm the round 364 arrow probe promoted: paired per question against '
+        + '`pooled-quoting-330` (the previous default, 1,899/2,348 = 80.88%), **151 won, 72 lost, exact '
+        + 'McNemar p = 1.31e-7, +3.36pp**, and all seven graphs rose. The probe was adopted on 75 '
+        + 'questions, 69 of which ended correct (42 won, 27 kept a pass the baseline retry also found); '
+        + '3 lost a baseline-correct answer, all in politics, where the gold counted a directed '
+        + 'relationship as undirected. The remaining net gain is endpoint variance on the 2,273 '
+        + 'unaffected questions. It adds no model call: the probe intercepts EMPTY before the retry '
+        + 'turn and saves that call on every adopted reversal (¥16.79 against ¥17.53). All 29 '
+        + 'boolean-gold questions stayed correct. The seven shard rates are in '
+        + '`readings.pooled-arrow-364.graphs` and their mean (85.45) is not the pool: flight_accident '
+        + 'is 189 questions and movie is 401. This is the arm `eval/graph/default-arm.json` names, so '
+        + 'the row and the product default are the same reading.',
     },
     rival: {
       system: 'CypherGuard',
@@ -620,12 +621,13 @@ export const BENCHMARKS: readonly Benchmark[] = [
     gap:
       'The row is complete: three columns, seven shards, 2,348 of 2,348 questions, one commit. '
       + 'What is left is the distance to the top of the table, and it is not a corpus problem. '
-      + 'Read the two per-question columns against the rival\'s: **PSJS 0.8230 against 0.933 is 0.11 '
-      + 'behind, while EX 67.97 against 88.50 is 20.5 behind**. When this pipeline answers, it '
-      + 'fetches nearly the subgraph the question is about; it answers fewer questions. That '
-      + 'separates the remaining work from a prompt-tuning exercise and points at the three stages '
-      + 'the rival prices: retrieval of exemplars, execution feedback, and a schema-conditioned rule '
-      + 'library. '
+      + 'Read the two per-question columns against the rival\'s: **PSJS 0.9001 against 0.933 is 0.033 '
+      + 'behind, while EX 84.24 against 88.50 is 4.26 behind**. The pipeline now fetches almost the '
+      + 'subgraph the question is about — the provenance column is close to the rival\'s — and the '
+      + 'remaining gap is in the questions it still fails to answer. That separates the remaining work '
+      + 'from a prompt-tuning exercise and points at the stages the rival prices: its drop-one '
+      + 'ablation splits the +25.08 into execution loop +10.78, few-shot exemplars +6.60, rule '
+      + 'library +4.39, literal grounding +2.34 and shape exemplars +1.24. '
       + 'The path to it is one dispatch per change, and it was paid for twice: the first reading of '
       + '`nba` alone was 6/270 (2.22%), then 178, then 195, then 201. '
       + 'The first paid reading of the same shard was **6/270 (2.22%)**, and the difference was not '
@@ -635,8 +637,8 @@ export const BENCHMARKS: readonly Benchmark[] = [
       + '(a UUID) as the identifier property. Every generated constant was therefore matched '
       + 'against a UUID: 151 of the 270 questions returned no rows and were refused as empty. With '
       + '`name` declared and `id` removed from the prompt, the same 270 questions answer 178. '
-      + 'The pipeline is the shipped one: `llm` with the arrow repair, the projection trim and the '
-      + 'value-owner link, on `deepseek-chat`. '
+      + 'The pipeline is the shipped one: `llm-link-exemplar-mask-resolve-retry-arrow` at three '
+      + 'masked cross-schema examples, on `deepseek-chat`. '
       + '`graph-real.yml` runs one graph per job (the archives total 1.82 GB; the seven stores want '
       + '64 GB together, which is why they do not run together) and merges the seven with four '
       + 'guards — every graph exactly once, each question once, the union equal to the corpus, and '

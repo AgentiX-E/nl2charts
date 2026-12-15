@@ -376,6 +376,11 @@ export function armOptionsOf(arm: GraphBenchArm): {
    * a paired reading of the fit alone — the construction every other arm in this table uses.
    */
   resolveValues: boolean;
+  /**
+   * Whether an EMPTY Cypher answer is retried with every directed arrow reversed before any model
+   * turn. The asker's switch, not a rewrite and not a prompt: the generator never sees it.
+   */
+  arrowProbe: boolean;
 } {
   // The three arms that carry every rewrite, named once: `llm-retry` and its control are `llm-link`
   // plus one turn, and a reading of them against `llm` instead would be attributing four changes to
@@ -438,6 +443,9 @@ export function armOptionsOf(arm: GraphBenchArm): {
     // relink or a respelling.
     resolveValues: arm === MASKED_EXEMPLAR_ARM_RESOLVE || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY
       || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW,
+    // The empty-result arrow probe is the only switch that is neither a prompt nor a generator
+    // rewrite: it is the asker's, and it is on only on the arm that names it.
+    arrowProbe: armUsesArrowProbe(arm),
   };
 }
 
@@ -586,6 +594,7 @@ export async function askForArm(options: {
       ? {}
       : { strategy: arm === 'rules-llm' ? ('rules-first' as const) : ('llm-first' as const) }),
     emptyRetry: armChoice.emptyRetry,
+    arrowProbe: armChoice.arrowProbe,
   });
 }
 

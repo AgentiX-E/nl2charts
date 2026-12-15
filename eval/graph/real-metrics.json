@@ -889,6 +889,101 @@
         }
       ],
       "note": "All 2,348 released questions over all seven released graphs in one dispatch (arm llm-link-exemplar-mask-resolve-retry, three masked cross-schema examples, deepseek-chat, three passes, valueLimit 5,000) at the commit that carries the dialect quoting repair: 1,899/2,348 = 80.88% EX for ¥17.53 list (¥7.81 billed, 76.8% of the prompt column served from the provider cache), PSJS 0.8816 (2,334 scored, 12 refused, 2 unanswered) and executable 99.40% (2,334 ran, 12 rejected, 2 never written). Two paired counts, because one entry answered two questions. Against `pooled-resolve`, the rung below it: 60 won, 21 lost, exact McNemar p = 1.7e-05 — that is the emptyRetry step, 1.66pp on the unpaired column and 4.3σ on the paired one. Against `pooled-retry`, the same arm before the repair (run 48663745433, now superseded): 38 won, 38 lost, p = 1.00 — the repair moves the third column and nothing else. Three of the doubled-quote statements heal with `rewrites: ['quoting']` visible on the case itself (fictional_character, `'King''s Landing'`), which is the fix observed rather than argued; the remaining 73 flips carry no rewrite at all and are the pool's run-to-run churn, which this pair measures for the first time at 1.6% in each direction. The four statements round 329 recorded as the remaining gap are still there: no scanner can end `'King's Landing'`. The step reads 60/21 here and 68/29 for the same arm at 33b5af3, and that is not a contradiction: a paired count belongs to the artifact it was taken over, not to the arm. Both runs scored 1,899 and both are +39 net; the flip sets differ by eight in each direction, which is the repair. Against `pooled-mask-326` this artifact reads 106 won, 21 lost (p = 7.5e-15) — the sum of the two steps above it (46 over mask, then 39 over resolve) to the question, so the counts decompose along the ladder instead of being three anecdotes. Per graph: movie 86.03, politics 78.97, fictional_character 63.12, geography 81.15, company 78.96, nba 95.19, flight_accident 92.59. This is the arm eval/graph/default-arm.json names, so the row and the product default are the same reading — and it is a re-reading of the arm, not a promotion, which is why `promote.ts` refreshes the evidence instead of refusing on \"the same arm measured twice\"."
+    },
+    "pooled-arrow-364": {
+      "graph": "all",
+      "arm": "llm-link-exemplar-mask-resolve-retry-arrow",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "shots": 3,
+      "correct": 1978,
+      "total": 2348,
+      "ex": 0.8424190800681431,
+      "exPercent": 84.24,
+      "exPerSample": [
+        83.77,
+        83.86,
+        83.94
+      ],
+      "meanOfGraphRates": 85.45,
+      "graphs": [
+        {
+          "graph": "movie",
+          "correct": 347,
+          "total": 401,
+          "ex": 0.8653366583541147
+        },
+        {
+          "graph": "politics",
+          "correct": 326,
+          "total": 390,
+          "ex": 0.8358974358974359
+        },
+        {
+          "graph": "fictional_character",
+          "correct": 269,
+          "total": 385,
+          "ex": 0.6987012987012987
+        },
+        {
+          "graph": "geography",
+          "correct": 304,
+          "total": 366,
+          "ex": 0.8306010928961749
+        },
+        {
+          "graph": "company",
+          "correct": 295,
+          "total": 347,
+          "ex": 0.8501440922190202
+        },
+        {
+          "graph": "nba",
+          "correct": 259,
+          "total": 270,
+          "ex": 0.9592592592592593
+        },
+        {
+          "graph": "flight_accident",
+          "correct": 178,
+          "total": 189,
+          "ex": 0.9417989417989417
+        }
+      ],
+      "psjs": {
+        "rate": 0.900072190651598,
+        "total": 2348,
+        "census": {
+          "identical": 0,
+          "scored": 2336,
+          "exception": 10,
+          "absent": 2
+        }
+      },
+      "executable": {
+        "rate": 0.995741056218058,
+        "total": 2348,
+        "census": {
+          "ran": 2338,
+          "failed": 8,
+          "absent": 2
+        }
+      },
+      "spend": {
+        "promptTokens": 6240957,
+        "completionTokens": 537913,
+        "cachedPromptTokens": 4336792,
+        "yuan": 16.7852
+      },
+      "commit": "c32218cc14d46658b59845866f74637e1f233423",
+      "run": 49479122908,
+      "at": "2026-12-15",
+      "note": "All 2,348 released questions over all seven released graphs in one dispatch: the promoted arm plus the deterministic empty-result arrow probe (llm-link-exemplar-mask-resolve-retry-arrow, three masked cross-schema examples, deepseek-chat, three passes, valueLimit 5,000) at c32218cc: 1,978/2,348 = 84.24% EX. Paired against pooled-quoting-330: 151 questions won, 72 lost, exact McNemar p = 1.31e-7. The probe was adopted on 75 questions, of which 69 ended correct (42 won, 27 kept a pass the baseline retry also found) and 3 lost a baseline-correct answer; the remaining 40-question net gain is run-to-run endpoint variance on the 2,273 unaffected questions. PSJS 0.9001 (2,336 scored, 10 exceptions, 2 absent) and executable 99.57% (2,338 ran, 8 failed, 2 absent), both above the incumbent (0.8816 and 99.40%). Spend 6,240,957 prompt / 537,913 completion / 4,336,792 cached tokens, ¥16.79 list against ¥17.53; no new model calls, because the probe intercepts EMPTY before the retry turn and saves that call on every adopted reversal. All 29 boolean-gold questions stayed correct. The pre-registered mechanism criterion (+0.5pp, p<0.05) and the +1.00pp promotion bar are both met.",
+      "paired": {
+        "against": "pooled-quoting-330",
+        "won": 151,
+        "lost": 72
+      }
     }
   },
   "superseded": [
@@ -1414,15 +1509,7 @@
       "why": "Superseded by `pooled-quoting-330`: the same arm re-read at the commit that carries the dialect quoting repair. EX is unchanged (1,899 of 2,348 both times), PSJS moved 0.8807 → 0.8816 and executable 99.15% → 99.40%, so the reading is history rather than a contradiction — and keeping it is what lets the pair be checked: 38 won, 38 lost, p = 1.00."
     }
   ],
-  "declared": [
-    {
-      "arm": "llm-link-exemplar-mask-resolve-retry-arrow",
-      "graph": "all",
-      "price": "¥15.76",
-      "samples": 3,
-      "why": "The promoted arm plus one deterministic edit: a statement that ran and returned no rows has its directed arrows reversed and the rewrite is kept only when it returns rows. The edit adds no model call and sends the same prompt bytes as the promoted reading (¥15.76); what it can buy is measured paired against that reading on all 2,348 questions."
-    }
-  ],
+  "declared": [],
   "blocked": [
     {
       "arm": "llm-link-exemplar",

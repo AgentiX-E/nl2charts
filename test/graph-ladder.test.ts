@@ -11,7 +11,7 @@
  * Two properties make this a measurement rather than a table:
  *
  * 1. **A rung's step is computed from the switches, not described in prose.** `recipeOf` already
- *    answers "which ten switches does this arm resolve to", and the ladder diffs it. So a step that
+ *    answers "which eleven switches does this arm resolve to", and the ladder diffs it. So a step that
  *    changes three switches at once *prints three switches* — the reader cannot attribute it to the
  *    one named in the rung's title. `llm` → `llm-link` is exactly that case: arrows, the identifier
  *    trim and the store's vocabulary, in one step, because no pool reading prices them separately.
@@ -88,7 +88,7 @@ function ledger(entries: Record<string, Reading>, superseded: unknown[] = []): R
 }
 
 describe('the ladder is a sequence of one-step readings', () => {
-  it('names six rungs, each the previous one plus mechanisms', () => {
+  it('names seven rungs, each the previous one plus mechanisms', () => {
     expect(GRAPH_LADDER.map((rung) => rung.arm)).toEqual([
       'llm',
       'llm-link',
@@ -96,6 +96,7 @@ describe('the ladder is a sequence of one-step readings', () => {
       'llm-link-exemplar-mask',
       'llm-link-exemplar-mask-resolve',
       'llm-link-exemplar-mask-resolve-retry',
+      'llm-link-exemplar-mask-resolve-retry-arrow',
     ]);
   });
 
@@ -111,6 +112,7 @@ describe('the ladder is a sequence of one-step readings', () => {
     expect(changesBetween('llm-link-exemplar', 'llm-link-exemplar-mask')).toEqual(['maskedExamples']);
     expect(changesBetween('llm-link-exemplar-mask', 'llm-link-exemplar-mask-resolve')).toEqual(['resolveValues']);
     expect(changesBetween('llm-link-exemplar-mask-resolve', 'llm-link-exemplar-mask-resolve-retry')).toEqual(['emptyRetry']);
+    expect(changesBetween('llm-link-exemplar-mask-resolve-retry', 'llm-link-exemplar-mask-resolve-retry-arrow')).toEqual(['arrowProbe']);
   });
 
   it('reports a switch that is dropped, not only ones that are added', () => {
@@ -498,7 +500,8 @@ describe('the printed table', () => {
     const metrics = join(dir, 'real-metrics.json');
     const complete: Record<string, Reading> = {};
     for (const arm of ['llm', 'llm-link', 'llm-link-exemplar', 'llm-link-exemplar-mask',
-      'llm-link-exemplar-mask-resolve', 'llm-link-exemplar-mask-resolve-retry'] as GraphBenchArm[]) {
+      'llm-link-exemplar-mask-resolve', 'llm-link-exemplar-mask-resolve-retry',
+      'llm-link-exemplar-mask-resolve-retry-arrow'] as GraphBenchArm[]) {
       complete[arm] = reading(arm, 0.6, { shots: arm === 'llm' || arm === 'llm-link' ? undefined : 3 });
     }
     writeFileSync(metrics, JSON.stringify(ledger(complete)));
@@ -531,6 +534,7 @@ describe('the printed table', () => {
         'pooled-mask': reading('llm-link-exemplar-mask', 0.7726),
         'pooled-resolve': reading('llm-link-exemplar-mask-resolve', 0.7922),
         'pooled-retry': reading('llm-link-exemplar-mask-resolve-retry', 0.8088),
+        'pooled-arrow': reading('llm-link-exemplar-mask-resolve-retry-arrow', 0.8424),
       }),
       blocked: [{
         arm: 'llm-link-exemplar',
@@ -583,6 +587,7 @@ describe('the printed table', () => {
         'pooled-mask': reading('llm-link-exemplar-mask', 0.7726),
         'pooled-resolve': reading('llm-link-exemplar-mask-resolve', 0.7922),
         'pooled-retry': reading('llm-link-exemplar-mask-resolve-retry', 0.8088),
+        'pooled-arrow': reading('llm-link-exemplar-mask-resolve-retry-arrow', 0.8424),
       }),
       blocked: [{ arm: 'llm-link-exemplar', because: 'the unmasked block needs the question\'s own schema' }],
     }));

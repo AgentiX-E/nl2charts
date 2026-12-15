@@ -3,9 +3,9 @@
  *
  * The benchmark promotes an arm by writing `eval/graph/default-arm.json`, and `promote.ts` refuses
  * a reading that does not earn it. That gate decides what the *benchmark* runs. It does not decide
- * what a *caller* gets: `GraphLlmOptions` has ten switches, a caller who leaves them alone gets the
- * library's defaults, and the library's defaults are not the arm the benchmark measured — the arm
- * turns most of them on. So "the best combination the experiment found" and "the combination the
+ * what a *caller* gets: `GraphLlmOptions` defaults most mechanisms to off, a caller who leaves them
+ * alone gets the library's defaults, and the library's defaults are not the arm the benchmark
+ * measured — the arm turns most of them on. So "the best combination the experiment found" and "the combination the
  * product runs" were two facts joined by a paragraph in a report, which is the split this file
  * closes.
  *
@@ -54,7 +54,7 @@ describe('the shipped recipe is the arm the ledger promoted', () => {
   });
 
   it('says whether the examples are masked, which the arm name states and the options do not', () => {
-    // Masking is a property of the prompt block, not of `GraphLlmOptions`: the same ten switches run
+    // Masking is a property of the prompt block, not of `GraphLlmOptions`: the same eleven switches run
     // with unmasked examples and with masked ones, and the two score differently. Kept in the recipe
     // so a caller rebuilding the prompt from it does not silently pick the other one — and derived
     // from one place, so the runner that masks the block and a caller that reads the recipe cannot
@@ -81,6 +81,7 @@ describe('shippedGraphOptions', () => {
       listColumns: GRAPH_RECIPE.listColumns,
       listTypes: GRAPH_RECIPE.listTypes,
       resolveValues: GRAPH_RECIPE.resolveValues,
+      arrowProbe: GRAPH_RECIPE.arrowProbe,
     });
   });
 

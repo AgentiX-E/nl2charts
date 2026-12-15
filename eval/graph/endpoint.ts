@@ -412,19 +412,21 @@ export interface EndpointDeps {
 /**
  * The arms this instrument accepts. `rules` is the cheap one; every other name needs a key.
  *
- * Four names, and the last one is the arm `default-arm.json` promotes: `llm-link` is the arm the
+ * Five names, and the last one is the arm `default-arm.json` promotes: `llm-link` is the arm the
  * endpoint was first measured with, `-resolve` adds the literal fit, `-resolve-retry` adds the second
- * turn after an empty answer. The gaps between them are what distinguish "the endpoint agrees with the
- * interpreter" from "the arm a user runs agrees with the interpreter" — and the last gap is the one
- * this round had a reason to suspect, because the empty answer is exactly what moved a question in the
- * previous reading. A licence for one arm is not a licence for the next, which is why each is a name
- * rather than a flag.
+ * turn after an empty answer, and `-resolve-retry-arrow` adds the asker's deterministic arrow probe
+ * before that turn. The gaps between them are what distinguish "the endpoint agrees with the
+ * interpreter" from "the arm a user runs agrees with the interpreter" — and each gap is the one this
+ * repository had a reason to suspect: the empty answer is what moved a question in the previous
+ * reading, and the probe is what moved it in the next. A licence for one arm is not a licence for the
+ * next, which is why each is a name rather than a flag.
  */
 export const ENDPOINT_ARMS = [
   'rules',
   'llm-link',
   'llm-link-exemplar-mask-resolve',
   'llm-link-exemplar-mask-resolve-retry',
+  'llm-link-exemplar-mask-resolve-retry-arrow',
 ] as const;
 export type EndpointArm = (typeof ENDPOINT_ARMS)[number];
 
