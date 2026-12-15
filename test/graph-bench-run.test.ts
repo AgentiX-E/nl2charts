@@ -25,6 +25,7 @@ import {
   parseArmArgs,
   armMasksExamples,
   armOptionsOf,
+  armUsesArrowProbe,
   armUsesExemplars,
   providerOf,
   runArm,
@@ -353,6 +354,16 @@ describe('the prompt-option arms', () => {
     // difference measured against a weaker arm would be attributed to the turn.
     const shipped = armOptionsOf('llm-link-exemplar-mask-resolve');
     expect(armOptionsOf('llm-link-exemplar-mask-resolve-retry')).toEqual({ ...shipped, emptyRetry: 'diagnosed' });
+    // The arrow-probe arm is the shipped arm plus the deterministic empty-result reversal, one
+    // switch away: same prompt, same rewrites, same turn, and only the asker's probe differs.
+    expect(armOptionsOf('llm-link-exemplar-mask-resolve-retry-arrow')).toEqual({
+      ...shipped,
+      emptyRetry: 'diagnosed',
+    });
+    expect(armUsesArrowProbe('llm-link-exemplar-mask-resolve-retry-arrow')).toBe(true);
+    expect(armUsesArrowProbe('llm-link-exemplar-mask-resolve-retry')).toBe(false);
+    expect(armUsesExemplars('llm-link-exemplar-mask-resolve-retry-arrow')).toBe(true);
+    expect(armMasksExamples('llm-link-exemplar-mask-resolve-retry-arrow')).toBe(true);
     // And the prompt coordinates are the shipped arm's: the same three masked examples, from the
     // same cross-schema block. An arm that got the turn but not the mask would be a different
     // prompt under a name that says it is the same one plus a turn.
@@ -389,6 +400,7 @@ describe('the prompt-option arms', () => {
       'llm-link-list': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: false, listColumns: true, listTypes: false, emptyRetry: 'off', resolveValues: false },
       'llm-link-exemplar-mask-resolve': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'off', resolveValues: true },
       'llm-link-exemplar-mask-resolve-retry': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'diagnosed', resolveValues: true },
+      'llm-link-exemplar-mask-resolve-retry-arrow': { relationshipDirection: 'unstated', projection: 'unstated', repair: 'arrows', trimIdentifiers: true, linkValues: true, groupByNode: false, listColumns: false, listTypes: false, emptyRetry: 'diagnosed', resolveValues: true },
     };
     for (const [arm, expected] of Object.entries(table)) {
       expect(armOptionsOf(arm as Parameters<typeof armOptionsOf>[0]), arm).toEqual(expected);

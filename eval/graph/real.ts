@@ -44,7 +44,7 @@ import { rowsAgree } from './ex.js';
 import { parseCypherBench, casesForGraph } from './cypherbench.js';
 import type { CypherBenchCase, CypherBenchCorpus, CypherBenchGraph } from './cypherbench.js';
 import { graphSchemaOfBench, parseCypherBenchSchema } from './schema.js';
-import { armMasksExamples, armOptionsOf, armUsesExemplars, providerOf } from './run.js';
+import { armMasksExamples, armOptionsOf, armUsesArrowProbe, armUsesExemplars, providerOf } from './run.js';
 import { DEFAULT_EXEMPLARS, describeIndex, loadTrain, retrieve } from './exemplars.js';
 import { MASKED_CYPHER_PREAMBLE, maskExamples } from './mask.js';
 import { parseLedger } from './promote.js';
@@ -80,6 +80,7 @@ export const REAL_ARMS: readonly GraphBenchArm[] = [
   'llm-link-exemplar-mask',
   'llm-link-exemplar-mask-resolve',
   'llm-link-exemplar-mask-resolve-retry',
+  'llm-link-exemplar-mask-resolve-retry-arrow',
 ];
 
 /** What the runner needs from a store: statements in, rows out. */
@@ -454,6 +455,7 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     ...(delegate === undefined ? {} : { delegate }),
     ...(delegate === undefined ? {} : { strategy: arm === 'rules-llm' ? ('rules-first' as const) : ('llm-first' as const) }),
     emptyRetry: armChoice.emptyRetry,
+    arrowProbe: armUsesArrowProbe(arm),
   });
 
   let promptTokens = 0;

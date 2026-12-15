@@ -39,6 +39,7 @@ import type {
 } from '@agentix-e/nl2charts-spec';
 import { generateCypherPlan, generateSparqlPlan } from './graph-generate.js';
 import { repairVocabulary, vocabularyOfSchema, type VocabularyRenaming } from './sparql-vocabulary.js';
+import { reverseDirectedArrows } from './graph-repair.js';
 import type { GraphLlmGenerator } from './graph-llm.js';
 
 /** The ceiling on rows an answer may return when the host names none. */
@@ -200,6 +201,20 @@ export interface GraphAskOptions {
    * turn on every question is a deployment running `llm-first`.
    */
   readonly emptyRetry?: 'off' | 'diagnosed' | 'blind';
+  /**
+   * Whether a Cypher statement that ran and returned no rows is first retried with every directed
+   * relationship pattern reversed, before any second model turn.
+   *
+   * The adoption rule is the replay's: the reversed statement replaces the first only when it
+   * returns a usable envelope that is not EMPTY. It runs only from the EMPTY branch, so a boolean
+   * answer — `ASK` or a one-cell `false` — is never touched, and it never spends a model call.
+   *
+   * **Off by default**, because the replay over the frozen 2,348-question artifacts (round 363)
+   * measured 12 fixed of 33 covered empties (+0.51pp, exact McNemar p = 0.000488) and the live
+   * arm `llm-link-exemplar-mask-resolve-retry-arrow` is what decides whether that reaches the
+   * shipped recipe. A caller who wants the probe today names it.
+   */
+  readonly arrowProbe?: boolean;
 }
 
 export interface GraphAskRequest {
@@ -426,6 +441,7 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
         // the text is the one place that reports having changed it.
         let statement = plan.query;
         let vocabularyRepair: readonly VocabularyRenaming[] | undefined;
+        let arrowProbe = false;
         const execute = (query: string): Promise<ResultEnvelope> =>
           typeof (chosen as GraphDbPort).cypher === 'function'
             ? (chosen as GraphDbPort).cypher(query)
@@ -433,6 +449,30 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
         let envelope: ResultEnvelope;
         try {
           envelope = await execute(statement);
+          // An empty result on a Cypher store, answered before any model turn: reverse every
+          // directed arrow and adopt the reversed statement only when it answers. Deterministic,
+          // free, and restricted to EMPTY so a boolean answer is never turned into rows.
+          if (
+            options.arrowProbe === true
+            && typeof (chosen as GraphDbPort).cypher === 'function'
+            && envelopeProblems(envelope).length === 0
+            && classifyEnvelope(envelope).kind === 'EMPTY'
+          ) {
+            const reversed = reverseDirectedArrows(statement);
+            if (reversed !== undefined) {
+              try {
+                const probed = await execute(reversed);
+                if (envelopeProblems(probed).length === 0 && classifyEnvelope(probed).kind !== 'EMPTY') {
+                  statement = reversed;
+                  arrowProbe = true;
+                  envelope = probed;
+                }
+              } catch {
+                // A reversed statement the engine refuses says nothing about the question; the
+                // first statement and the turn after it stand exactly as they were.
+              }
+            }
+          }
           // An empty result, read before the turn that would be spent on it. A statement that names
           // a class the graph does not hold — the published ontology's `…/concert#concert` for a
           // graph whose class is `…/concert` — matches nothing, and the store does not call that an
@@ -515,7 +555,9 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
           // evidence, and a rewrite that fired on a statement that passed is exactly the record a
           // paired reading needs — so the one field is repeated here rather than the whole object,
           // whose `retry` half the `retried` ternary below already decides.
-          ...(chosenPlan.rewrites === undefined ? {} : { rewrites: chosenPlan.rewrites }),
+          ...(arrowProbe
+            ? { rewrites: [...(chosenPlan.rewrites ?? []), 'arrow-probe'] }
+            : chosenPlan.rewrites === undefined ? {} : { rewrites: chosenPlan.rewrites }),
           ...(vocabularyRepair === undefined ? {} : { vocabularyRepair }),
           ...(envelope.sidecar === undefined ? {} : { sidecar: envelope.sidecar }),
         };

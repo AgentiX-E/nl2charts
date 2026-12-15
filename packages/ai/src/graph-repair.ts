@@ -415,3 +415,65 @@ export function repairCypherArrows(
   }
   return { query: repaired, flipped };
 }
+
+/** The relationship-pattern shape the empty-answer arrow probe reads, directed or undirected. */
+const PROBE_SEGMENT = /\(([^()]*)\)\s*(<--|<-|-)\s*\[([^\]]*)\]\s*(-->|->|-)\s*\(([^()]*)\)/g;
+
+/**
+ * Every directed relationship pattern reversed, or `undefined` when the statement has none.
+ *
+ * This is the empty-answer probe, distinct from `repairCypherArrows` above: that one flips only a
+ * pattern whose direction the schema proves impossible, while this one reverses every directed
+ * pattern of a statement that already ran and returned no rows, and its caller adopts the result
+ * only if the reversed statement answers. Nothing here consults a schema, because the empty result
+ * is the evidence, not the declared ends.
+ *
+ * Only the connectors are edited, so a chain `(a)-[:R]->(b)-[:S]->(c)` gets both arrows flipped and
+ * the shared node `(b)` is matched again on the next scan. A pattern inside a string literal is
+ * masked before the scan and applied to the original text, so a literal stays data. Undirected
+ * patterns already match either side and are left alone; a pattern with both arrows is not Cypher
+ * and is skipped.
+ */
+export function reverseDirectedArrows(statement: string): string | undefined {
+  const masked = maskLiterals(statement);
+  const regex = new RegExp(PROBE_SEGMENT.source, 'g');
+  const edits: { start: number; end: number; text: string }[] = [];
+  let position = 0;
+  while (position < masked.length) {
+    regex.lastIndex = position;
+    const match = regex.exec(masked);
+    if (match === null) break;
+    const whole = match[0];
+    const node1 = match[1] as string;
+    const leftConn = match[2] as string;
+    const rightConn = match[4] as string;
+    // The next scan starts at the end of node1 so a shared node in a chain can open the next match.
+    position = match.index + node1.length;
+    const leftArrow = leftConn.includes('<');
+    const rightArrow = rightConn.includes('>');
+    if (leftArrow === rightArrow) continue;
+    const leftStart = whole.indexOf(leftConn, node1.length);
+    const bracketStart = whole.indexOf('[', leftStart + leftConn.length);
+    const bracketEnd = whole.indexOf(']', bracketStart);
+    const afterBracket = whole.slice(bracketEnd + 1);
+    const lead = afterBracket.length - afterBracket.replace(/^\s+/, '').length;
+    const rightStart = bracketEnd + 1 + lead;
+    const base = match.index;
+    edits.push({
+      start: base + leftStart,
+      end: base + leftStart + leftConn.length,
+      text: rightArrow ? '<-' : '-',
+    });
+    edits.push({
+      start: base + rightStart,
+      end: base + rightStart + rightConn.length,
+      text: rightArrow ? '-' : '->',
+    });
+  }
+  if (edits.length === 0) return undefined;
+  let reversed = statement;
+  for (const edit of [...edits].sort((a, b) => b.start - a.start)) {
+    reversed = `${reversed.slice(0, edit.start)}${edit.text}${reversed.slice(edit.end)}`;
+  }
+  return reversed;
+}

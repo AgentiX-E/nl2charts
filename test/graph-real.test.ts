@@ -912,6 +912,38 @@ describe('runReal — the exemplar arm', () => {
     expect(reading.exemplars).toEqual({ questions: 2, withExamples: 1, perQuestion: 1 });
   });
 
+  it('turns the empty-result arrow probe on only for the arm that names it', async () => {
+    const query = "MATCH (p:Player)-[:playsFor]->(t:Team) WHERE p.name = 'A' RETURN t.name";
+    const reversed = "MATCH (p:Player)<-[:playsFor]-(t:Team) WHERE p.name = 'A' RETURN t.name";
+    const model = provider([
+      JSON.stringify({ query, kind: 'SERIES' }),
+      JSON.stringify({ query: 'MATCH (p:Player) RETURN count(p)', kind: 'SCALAR' }),
+    ]);
+    const graph: RealTransport = {
+      async run(statement: string) {
+        if (statement === query) return [];
+        if (statement === reversed) return [{ columns: ['x'], cells: ['T1'] }];
+        if (statement.includes('count(p)')) return [{ columns: ['x'], cells: [3] }];
+        return [];
+      },
+    };
+    const reading = await runReal({
+      graph: 'nba',
+      arm: 'llm-link-exemplar-mask-resolve-retry-arrow',
+      samples: 1,
+      corpus: corpus(),
+      schema: schema(),
+      transport: graph,
+      provider: model,
+      exemplars: buildIndex(parseTrain(train)),
+      shots: 1,
+    });
+    expect(reading.cases.find((item) => item.qid === 'nba-1')?.correct).toBe(true);
+    const passed = reading.details.find((detail) => detail.qid === 'nba-1');
+    expect(passed?.statement).toBe(reversed);
+    expect(passed?.rewrites).toContain('arrow-probe');
+  });
+
   it('refuses to dispatch when the index has no example for this graph, and names the graphs it has', async () => {
     // The released training split covers `art`, `biology`, `soccer` and `terrorist_attack`; the test
     // split is seven other graphs. A same-graph filter therefore reaches nothing, and the first
