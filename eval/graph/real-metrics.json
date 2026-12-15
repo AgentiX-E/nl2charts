@@ -1414,7 +1414,15 @@
       "why": "Superseded by `pooled-quoting-330`: the same arm re-read at the commit that carries the dialect quoting repair. EX is unchanged (1,899 of 2,348 both times), PSJS moved 0.8807 → 0.8816 and executable 99.15% → 99.40%, so the reading is history rather than a contradiction — and keeping it is what lets the pair be checked: 38 won, 38 lost, p = 1.00."
     }
   ],
-  "declared": [],
+  "declared": [
+    {
+      "arm": "llm-link-exemplar-mask-resolve-retry-arrow",
+      "graph": "all",
+      "price": "¥15.76",
+      "samples": 3,
+      "why": "The promoted arm plus one deterministic edit: a statement that ran and returned no rows has its directed arrows reversed and the rewrite is kept only when it returns rows. The edit adds no model call and sends the same prompt bytes as the promoted reading (¥15.76); what it can buy is measured paired against that reading on all 2,348 questions."
+    }
+  ],
   "blocked": [
     {
       "arm": "llm-link-exemplar",
