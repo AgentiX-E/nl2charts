@@ -249,7 +249,4 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   console.log(JSON.stringify(result.summary, null, 2));
 }
 
-runIfEntry(process.argv[1], import.meta.url, async () => {
-  await main();
-  return 0;
-});
+runIfEntry(process.argv[1], import.meta.url, () => main().then(() => 0));

@@ -148,6 +148,17 @@ describe('runArrowProbe', () => {
     expect(summary.gainPp).toBeCloseTo(1, 5);
     expect(summary.p).toBe(1);
   });
+
+  it('reports zero gain when the denominator is empty', () => {
+    const summary = summarizeArrowProbe([], {
+      total: 0,
+      empties: 0,
+      coveredGraphs: [],
+      uncoveredGraphs: [],
+      uncoveredEmpties: 0,
+    });
+    expect(summary.gainPp).toBe(0);
+  });
 });
 
 describe('the arrow-probe command line', () => {
