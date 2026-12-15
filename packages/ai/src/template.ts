@@ -45,6 +45,7 @@
  */
 
 import { cardFieldsOf, columnLine, defaultHeaderOf, trimToBudget } from './context-budget.js';
+import { SQL_LIKE_RULES } from './sql-like.js';
 import type { SchemaColumn, SchemaTable } from './linking.js';
 
 /** The templates a caller can ask for instead of the assembled prompt. */
@@ -611,6 +612,14 @@ export interface MacSqlPromptInput {
    * retrieval. An empty block is refused rather than rendered as an empty section.
    */
   readonly demonstrations?: string;
+  /**
+   * Ask for the labelled SQL-Like working notes before the statement.
+   *
+   * A slot of the shipped template only: the block is a second procedure inside the same reply
+   * and costs no call, so the pair against `macsql-bird` without it prices the format rather
+   * than a second change. Other templates refuse it, like every other block they cannot render.
+   */
+  readonly reasoning?: 'sql-like';
 }
 
 /** One generated pair, in the shape the two carried examples are written in. */
@@ -661,6 +670,9 @@ export function renderMacSqlBirdPrompt(input: MacSqlPromptInput): string {
   if (shape.examples !== 'database' && given.length > 0) {
     throw new Error(`prompt template '${template}' has no slot for examples written for the database; drop them or use 'macsql-bird-os'`);
   }
+  if (input.reasoning !== undefined && template !== 'macsql-bird') {
+    throw new Error(`prompt template '${template}' has no slot for reasoning; drop the option or use 'macsql-bird'`);
+  }
   // Retrieved demonstrations have a normal empty state: a question whose tokens match no
   // training row retrieves nothing, and the prompt is then the same skeleton without an examples
   // section. The arm's funnel records how many cases carried one, so an arm that never does is
@@ -699,6 +711,7 @@ export function renderMacSqlBirdPrompt(input: MacSqlPromptInput): string {
     input.question,
     '【Evidence】',
     input.evidence !== undefined && input.evidence.trim().length > 0 ? input.evidence.trim() : 'None',
+    ...(input.reasoning === 'sql-like' ? ['', ...SQL_LIKE_RULES] : []),
     '',
     shape.closing,
   ].join('\n');
@@ -748,6 +761,9 @@ export function assertTemplateCarries(options: {
     if (value === undefined) continue;
     // The retrieved-demonstrations template owns that block; every other template refuses it.
     if (key === 'demonstrations' && options.template === RETRIEVED_DEMONSTRATION_TEMPLATE) continue;
+    // The working-note block is a slot of the shipped template: its renderer writes the labelled
+    // lines before the closing instruction, so this option is carried rather than dropped.
+    if (key === 'reasoning' && options.template === 'macsql-bird') continue;
     // An empty block is not a block: the enumerator above omits a block whose text is empty, so a
     // caller that passes `''` is asking for nothing rather than for something the template drops.
     if (value === '') continue;

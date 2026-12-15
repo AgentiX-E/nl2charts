@@ -28275,3 +28275,73 @@ Security posture is unchanged: no open pull request on either repository, no ope
 docs, `nl2charts#1` and `nl2charts#2` open, Dependabot alerts disabled (403), code scanning
 unconfigured (404, default setup `not-configured`), 25 workflows with no CodeQL workflow added.
 No npm package was published and no paid call was made.
+
+## Round 371: the pre-registered BIRD arm is built with zero calls, and the coverage tail is closed where it is reachable
+
+### BIRD: `macsql-prompt-reasoning` is in the catalogue, unmeasured
+
+Round 370 pre-registered a single arm, `macsql-prompt-reasoning`: the shipped `macsql-prompt`
+(`template: macsql-bird`, 400 schema lines, linking off, repairs 0, SQLite) plus the eight-label
+SQL-Like working-note block before the ```sql reply. This round builds it without a call.
+
+- `packages/ai/src/template.ts`: `MacSqlPromptInput` gains `reasoning?: 'sql-like'`;
+  `assertTemplateCarries` lets that option through on `macsql-bird` only, and the renderer refuses
+  it on every other template (the other four still throw `no slot for reasoning`). The block is
+  inserted **before** the closing instruction, so the prompt still ends on the sentence that asks
+  for the answer, and the closing text itself is unchanged.
+- `packages/ai/src/pipeline.ts`: `buildSqlPrompt` forwards `reasoning` into the template renderer.
+- `eval/bird/run.ts`: `macsql-prompt-reasoning` is in `ARMS` and in `ON_DEMAND_ARMS`. It differs
+  from `macsql-prompt` by exactly one lever (`reasoning`), which a new `test/bird-arms.test.ts`
+  case asserts, beside a `promptFor` check that the arm carries `template: macsql-bird` and
+  `reasoning: 'sql-like'`.
+- `packages/ai/test/template.test.ts` asserts the nine working-note lines are present, ordered
+  before the closing line, refused on `macsql-bird-qp` / `macsql-mschema`, and forwarded by the
+  builder.
+
+No dispatch happens: the pre-registered bars and the ¥11.49 budget in
+`docs-src/readings/370/bird-next-mechanism-preregistration-370.json` are unchanged, and the arm has
+no accuracy reading in this document.
+
+### Coverage tail: 99.24% → 99.40% lines, 97.46% → 97.64% branches
+
+The round targeted the reachable uncovered branches outside the live-server drivers with real
+tests rather than exclusions:
+
+| file | branch covered | test |
+| --- | --- | --- |
+| `packages/ai/src/graph-repair.ts` | unterminated literal (`literalEnd` −1), quoting repair keeping an unterminated tail, unclosed `CALL {` scope in `labelLookup` | `graph-repair.test.ts` |
+| `packages/ai/src/aggregate-type.ts` | parentheses that do not wrap the whole argument; quoted identifier arithmetic; string literal declines | `aggregate-type.test.ts` |
+| `packages/ai/src/graph-list.ts` | unterminated literal leaves the membership rewrite untouched | `graph-list.test.ts` |
+| `packages/ai/src/graph-link.ts` | undirected pattern relinked when declared from the candidate label, skipped when the type is undeclared, refused when the candidate takes no part in it | `graph-link.test.ts` |
+| `packages/ai/src/sparql-terms.ts` | backslash outside a literal skips one character | `sparql-terms.test.ts` |
+| `packages/cli/src/main.ts` | catalog read failure warns on stderr and lists six tools | `main.test.ts` |
+| `packages/mcp/src/semantic.ts` | non-`Error` rejection reaches the failure message | `semantic-tools.test.ts` |
+
+`pnpm test:coverage`: **437 files, 11,900 passed | 35 skipped**; statements/lines **99.40%**
+(16,133/16,229), branches **97.64%** (8,614/8,822), functions 99.60% (1,009/1,013). The residual 96
+uncovered lines are 86 live-server lines in `postgres.ts` (45) and `mysql.ts` (41) — integration
+tests gated by `PG_TEST_URL` / `MYSQL_TEST_URL`, run by the CI quality workflow's service
+containers — plus 10 defensive branches (`plan.ts` predicate-table mismatch filtered by
+`predicatesFor`, an `intent.ts` duplicate column check after the same `refAt` result was already
+validated, `guard.ts` non-`LexError` rethrow, one `graph-engines.ts` bulk-loader object-property
+branch). Nothing was excluded and no threshold was lowered.
+
+`gate:eval-coverage` stays at **245 files**, 99.68% lines/statements, 100% functions, 98.65%
+branches (56,148/56,323 statements); the arm additions in `eval/bird/run.ts` are covered at module
+load.
+
+### Gates, consistency and budget
+
+`pnpm typecheck` and `pnpm build` pass; `gate:coverage` 10 packages all dimensions ≥95%;
+`gate:exports` 986 symbols across 9 packages with no drift; `gate:budgets` all 10 packages within
+budget; `gate:commands` 258 commands in 96 documents with 5 self-checks; `gate:closed-levers`
+21/21; `gate:config` 17 levers over 5 groups with 9 mutations refused; `gate:knowledge` 4 pages,
+22 marks, 15 rules, 15 codes (+3 presentation) with 10 tampered renders refused; `gate:secrets`
+clean across 1,145 tracked files; `gate:layering`, `gate:platform` (7/7), `gate:dispatch`,
+`gate:readings`, `gate:graph-default`, `gate:shipment`, `gate:text2vis`, `gate:npm-publish`,
+`gate:worker-coverage`, `check-workflows` (25 workflows) and `bench:guard` pass. The shipped SQL
+recipe (`macsql-prompt`, 1,010/1,532 = 65.93%, run `44991167518`) still matches `shipment.json`,
+guide 66, README (84.24% Text2Cypher headline) and the recipe parity tests; all 76 unique README
+guide links exist. Security posture is unchanged: no open pull request, `nl2charts#1` and `#2`
+open, Dependabot alerts disabled (403), code scanning unconfigured (404). No paid call was made and
+no npm package was published.

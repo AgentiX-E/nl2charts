@@ -478,6 +478,7 @@ export function buildSqlPrompt(
       ...(resolved.tokenBudget === undefined ? {} : { tokenBudget: resolved.tokenBudget }),
       ...(resolved.examples === undefined ? {} : { examples: resolved.examples }),
       ...(resolved.demonstrations === undefined ? {} : { demonstrations: resolved.demonstrations }),
+      ...(resolved.reasoning === undefined ? {} : { reasoning: resolved.reasoning }),
     });
   }
   const rules = [

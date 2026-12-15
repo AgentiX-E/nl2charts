@@ -12,6 +12,7 @@ import {
   TEMPLATE_CONFLICTS,
 } from '../src/template.js';
 import { buildAskMessages, buildSqlPrompt, extractSql, readStatement } from '../src/pipeline.js';
+import { SQL_LIKE_RULES } from '../src/sql-like.js';
 import type { SchemaTable } from '../src/linking.js';
 
 const schema: SchemaTable[] = [
@@ -138,6 +139,8 @@ describe('buildSqlPrompt dispatches on the template', () => {
 
   it('accepts the options the template does carry', () => {
     expect(() => buildSqlPrompt('q', schema, { template: 'macsql-bird', dialect: 'SQLite' })).not.toThrow();
+    const noted = buildSqlPrompt('q', schema, { template: 'macsql-bird', reasoning: 'sql-like' });
+    for (const rule of SQL_LIKE_RULES) expect(noted).toContain(rule);
     // An empty notes list is the profile's shape, not a rule the template would drop.
     expect(() => buildSqlPrompt('q', schema, { template: 'macsql-bird', notes: [] })).not.toThrow();
     expect(() => buildSqlPrompt('q', schema, { template: 'macsql-bird', definitions: '' })).not.toThrow();
@@ -145,12 +148,29 @@ describe('buildSqlPrompt dispatches on the template', () => {
 
   it('keeps every conflict named in one list, so the harness and the builder agree', () => {
     // The harness asserts at arm declaration with the same function; a conflict added here without
-    // reaching the runtime assert is the failure this test exists to prevent.
+    // reaching the runtime assert is the failure this test exists to prevent. The exception is the
+    // working-note block, which the shipped template now carries and the others still refuse.
     for (const key of TEMPLATE_CONFLICTS) {
+      if (key === 'reasoning') continue;
       const options: Record<string, unknown> = { template: 'macsql-bird' };
-      options[key] = key === 'notes' ? ['rule'] : key === 'decompose' || key === 'reasoning' ? (key === 'reasoning' ? 'sql-like' : true) : 'block';
+      options[key] = key === 'notes' ? ['rule'] : key === 'decompose' ? true : 'block';
       expect(() => assertTemplateCarries(options as unknown as Parameters<typeof assertTemplateCarries>[0])).toThrow(new RegExp(key));
     }
+    expect(() => assertTemplateCarries({ template: 'macsql-bird-qp', reasoning: 'sql-like' })).toThrow(/no slot for reasoning/);
+  });
+
+  it('carries the SQL-Like working-note block on the shipped template only', () => {
+    const base = renderMacSqlBirdPrompt({ question: 'q', schema });
+    const noted = renderMacSqlBirdPrompt({ question: 'q', schema, template: 'macsql-bird', reasoning: 'sql-like' });
+    for (const rule of SQL_LIKE_RULES) expect(noted).toContain(rule);
+    expect(base).not.toContain('Intent: rows|count|sum|avg|max|min');
+    // The block is inserted before the closing line, so the prompt still ends on the instruction
+    // that asks for the answer, and the closing line itself is untouched.
+    expect(noted.indexOf(SQL_LIKE_RULES[0] as string)).toBeLessThan(noted.lastIndexOf('Decompose the question into sub questions'));
+    expect(noted.trimEnd().endsWith('thinking step by step:')).toBe(true);
+    expect(() => assertTemplateCarries({ template: 'macsql-bird', reasoning: 'sql-like' })).not.toThrow();
+    expect(() => renderMacSqlBirdPrompt({ question: 'q', schema, template: 'macsql-bird-qp', reasoning: 'sql-like' })).toThrow(/no slot for reasoning/);
+    expect(() => renderMacSqlBirdPrompt({ question: 'q', schema, template: 'macsql-mschema', reasoning: 'sql-like' })).toThrow(/no slot for reasoning/);
   });
 });
 describe('the retrieved-demonstrations template', () => {

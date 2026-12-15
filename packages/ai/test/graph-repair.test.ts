@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GraphSchema } from '@agentix-e/nl2charts-spec';
-import { repairCypherArrows } from '../src/graph-repair.js';
+import { labelLookup, literalEnd, repairCypherArrows, repairCypherQuoting } from '../src/graph-repair.js';
 
 /**
  * One store, declared as it is: a comment is written by a person, a post carries a tag, and a
@@ -217,5 +217,29 @@ describe('repairCypherArrows — an arrow the store cannot have is a typo, not a
     expect(repaired?.query).toBe(
       'MATCH (c : `Comment` )-[:`commentHasCreator`]->(p:`Person`) RETURN count(*) AS n',
     );
+  });
+});
+
+describe('literals, quoting repair and unclosed subquery bodies', () => {
+  it('reports -1 for a literal that never closes', () => {
+    expect(literalEnd("'unterminated", 1, "'")).toBe(-1);
+    expect(literalEnd("'closed'", 1, "'")).toBe(7);
+  });
+
+  it('leaves an unterminated literal at the end of a statement as it found it', () => {
+    // A literal that opens and never closes is not a value the rewrite can canonicalise; the rewrite
+    // rewrites the literals it can parse and appends the rest unchanged rather than dropping it.
+    const repaired = repairCypherQuoting("MATCH (n) WHERE n.x = 'a''b' AND n.y = 'open");
+    expect(repaired).toBeDefined();
+    expect(repaired?.requoted).toHaveLength(1);
+    expect(repaired?.query.endsWith("'open")).toBe(true);
+    expect(repairCypherQuoting("MATCH (n) WHERE n.x = 'open")).toBeUndefined();
+  });
+
+  it('skips an unclosed CALL subquery body instead of treating the rest as nested', () => {
+    // An unclosed brace has no end to use as a scope boundary; the statement is read flat so a
+    // declaration before the brace still resolves.
+    const lookup = labelLookup('MATCH (n:Person) CALL { MATCH (m:Person) RETURN m');
+    expect(lookup('n', 3)).toBe('Person');
   });
 });

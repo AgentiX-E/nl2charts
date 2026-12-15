@@ -188,6 +188,21 @@ describe('semantic tools', () => {
   });
 });
 
+describe('a result the runner rejects without an Error', () => {
+  it('reports the thrown value as the failure message', async () => {
+    // `throw 'denied'` is legal and reaches the tool as a value rather than an Error; the payload must
+    // still carry a message a client can print rather than stringifying an object.
+    const refusing: Runner = {
+      ...runner,
+      sql: () => Promise.reject('denied by the host'),
+    } as unknown as Runner;
+    const server = createMcpServer({ runner: refusing });
+    const response = await call(server, 'query_metric', { model: MODEL, query: { metrics: ['revenue'] } });
+    expect(response?.error?.code).toBe(-32000);
+    expect(response?.error?.message).toBe('denied by the host');
+  });
+});
+
 describe('tool input validation', () => {
   it('accepts a model that omits relationships and dimensions', async () => {
     // A single-table model is the common case; requiring empty arrays for the

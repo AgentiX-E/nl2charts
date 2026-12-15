@@ -771,3 +771,36 @@ describe('resolve — asking about one column costs that column, not the store',
     expect(elapsed).toBeLessThan(5_000);
   });
 });
+
+describe('relink against undirected relationship patterns', () => {
+  it('accepts an undirected pattern whose type is declared from the candidate label', () => {
+    const relinked = relinkCypherLiterals(
+      "MATCH (a:Actor)-[:bornIn]-(c:Country) WHERE a.stageName = 'Mira Kestrel' RETURN c.name",
+      SCHEMA,
+      CINEMA,
+    );
+    expect(relinked?.query).toBe(
+      "MATCH (a:Director)-[:bornIn]-(c:Country) WHERE a.fullName = 'Mira Kestrel' RETURN c.name",
+    );
+    expect(relinked?.relinked).toEqual(['Mira Kestrel Actor.stageName to Director.fullName']);
+  });
+
+  it('skips an undirected pattern whose type the schema does not declare at all', () => {
+    const relinked = relinkCypherLiterals(
+      "MATCH (a:Actor)-[:knows]-(c:Country) WHERE a.stageName = 'Mira Kestrel' RETURN c.name",
+      SCHEMA,
+      CINEMA,
+    );
+    expect(relinked?.query).toContain('a:Director');
+  });
+
+  it('refuses an undirected pattern the candidate label does not take part in', () => {
+    expect(
+      relinkCypherLiterals(
+        "MATCH (a:Actor)-[:actedIn]-(f:Film) WHERE a.stageName = 'Mira Kestrel' RETURN f.title",
+        SCHEMA,
+        CINEMA,
+      ),
+    ).toBeUndefined();
+  });
+});

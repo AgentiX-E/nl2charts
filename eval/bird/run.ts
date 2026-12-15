@@ -1279,6 +1279,10 @@ export const ARMS: readonly Arm[] = [
   // `promptFor` forces them for a template arm — so the only field that differs from that parent is
   // this one.
   { name: 'macsql-prompt', notes: false, evidence: 'dataset', repairs: 0, linking: false, template: 'macsql-bird' },
+  // Pre-registered in docs/benchmarks.md (round 370) and built here with zero calls: the shipped
+  // prompt plus the eight-label SQL-Like working-note block before the ```sql reply. One lever
+  // from `macsql-prompt` — `reasoning` — so a paired run prices the format, not a second change.
+  { name: 'macsql-prompt-reasoning', notes: false, evidence: 'dataset', repairs: 0, linking: false, template: 'macsql-bird', reasoning: 'sql-like' },
   // The shipped prompt with its card priced in tokens rather than lines. Three tiers from the
   // offline pre-price (`bench:bird:card-budget`): 300, 400 and 800 tokens against the shipped
   // 400-line card, one arm per tier, each one lever from `macsql-prompt`. The budget keeps
@@ -2288,6 +2292,7 @@ export const ON_DEMAND_ARMS: Readonly<Record<string, string>> = {
   // A failure at 10 of 25 (+0.65pp, p = 0.20) is not a reason to write a better refiner; it is the
   // ceiling read correctly, and the next budget belongs elsewhere. That sentence is why the arm is
   // registered here before it runs rather than interpreted afterwards.
+  'macsql-prompt-reasoning': 'the shipped prompt with the eight-label SQL-Like working-note block before the statement: pre-registered in docs/benchmarks.md (round 370) as >= +1.0pp against macsql-prompt on dev 1,532 with exact McNemar p < 0.05, one call a case and the prompt guard passing; zero calls when built, no dispatch without budget approval',
   'macsql-prompt+repair': 'the shipped prompt with one repair turn on the engine sentence: the only arm that can test the 1.63pp market the refusal census measured, registered at >= +1.0pp with exact McNemar p < 0.05 (>= 16 of 25) and dispatched alone beside `macsql-prompt` in one artifact so the delta is paired',
   // Moved out of the chain in the round that priced it. Each has a verdict, and each verdict
   // was taken on the split that can express it; what none of them can do is produce a *new*

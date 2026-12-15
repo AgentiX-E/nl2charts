@@ -204,3 +204,11 @@ describe('listColumnsOf — the names the schema declares as lists', () => {
       .toBe(0);
   });
 });
+
+describe('an unterminated literal disables the membership rewrite', () => {
+  it('leaves the statement untouched when the literal never closes', () => {
+    expect(
+      rewriteListMembership("MATCH (p:Player) WHERE p.owners CONTAINS 'Open", new Set(['owners'])),
+    ).toBeUndefined();
+  });
+});

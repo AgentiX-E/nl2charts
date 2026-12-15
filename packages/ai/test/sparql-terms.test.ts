@@ -101,3 +101,9 @@ describe('masked', () => {
     expect(masked('{ ?a :p "}" } {').replace(/\s/gu, '')).toBe('{?a}{');
   });
 });
+
+describe('a backslash outside a literal', () => {
+  it('skips the escaped character and keeps scanning the statement', () => {
+    expect(kinds('?s :name \\x _:b')).toEqual(['prefixed::name']);
+  });
+});

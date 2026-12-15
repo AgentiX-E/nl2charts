@@ -360,6 +360,31 @@ describe('the server a client gets', () => {
     expect(payloadOf(result.messages[1]).rows).toEqual([{ n: 1 }]);
   });
 
+  it('starts without ask_question when the catalog read fails and says why on stderr', async () => {
+    let closed = 0;
+    const runner: Runner = {
+      sql: () => Promise.reject(new Error('catalog: permission denied')),
+      // eslint-disable-next-line require-yield
+      async *stream() { throw new Error('the host under test streams nothing'); },
+      close: async () => { closed += 1; },
+      capabilities: { engine: 'fake', dialect: 'sqlite', streaming: false, maxRows: 10 },
+    };
+    const result = await run(
+      ['mcp', '--db', ':memory:', '--llm', 'http://127.0.0.1:9/v1', '--model', 'scripted'],
+      {
+        env: { NL2CHARTS_API_KEY: 'k' },
+        provider: () => scripted(['select 1']),
+        input: frames({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+        openRunner: async () => runner,
+      },
+    );
+    expect(result.code).toBe(0);
+    expect(closed).toBe(1);
+    expect(result.err).toBe('catalog: catalog: permission denied; ask_question is not listed\n');
+    const listed = (result.messages[0]?.result as { tools: { name: string }[] }).tools.map((tool) => tool.name);
+    expect(listed).not.toContain('ask_question');
+  });
+
   it('closes the store when the stream ends', async () => {
     let closed = 0;
     // A runner that answers nothing: this test is about the *close*, and a real engine would make the

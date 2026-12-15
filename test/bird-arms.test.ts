@@ -101,6 +101,18 @@ const question = {
 } as unknown as BirdQuestion;
 
 describe('ablation arms', () => {
+  it('pre-registers the working-note arm as one lever on the shipped prompt', () => {
+    const shipped = ARMS.find((arm) => arm.name === 'macsql-prompt') as Arm;
+    const noted = ARMS.find((arm) => arm.name === 'macsql-prompt-reasoning') as Arm;
+    expect(noted).toBeDefined();
+    expect(changedLevers(shipped, noted)).toEqual(['reasoning']);
+    expect(ON_DEMAND_ARMS['macsql-prompt-reasoning']).toMatch(/pre-registered/);
+    const prompt = promptFor(noted, question);
+    expect(prompt.template).toBe('macsql-bird');
+    expect(prompt.reasoning).toBe('sql-like');
+    expect(promptFor(shipped, question).reasoning).toBeUndefined();
+  });
+
   it('names every arm in a pair', () => {
     for (const [left, right] of PAIRS) {
       expect(ARMS.find((arm) => arm.name === left), left).toBeDefined();

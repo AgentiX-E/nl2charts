@@ -162,3 +162,20 @@ describe('a numeric aggregate on a non-numeric column', () => {
     expect(findNonNumericAggregate("SELECT 'unterminated FROM tickets", schema)).toBeUndefined();
   });
 });
+
+describe('parenthesised arithmetic and non-numeric tokens', () => {
+  it('does not unwrap parentheses that do not wrap the whole argument', () => {
+    expect(findNonNumericAggregate('SELECT SUM((priority) + (hours)) FROM tickets', schema)).toMatchObject({
+      fn: 'sum',
+      column: 'priority',
+    });
+  });
+
+  it('reads a quoted identifier and declines an expression carrying a string literal', () => {
+    expect(findNonNumericAggregate('SELECT SUM("priority" + 0) FROM tickets', schema)).toMatchObject({
+      fn: 'sum',
+      column: 'priority',
+    });
+    expect(findNonNumericAggregate("SELECT SUM(priority + 'x') FROM tickets", schema)).toBeUndefined();
+  });
+});
