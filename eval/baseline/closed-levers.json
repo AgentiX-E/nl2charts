@@ -158,6 +158,18 @@
       "verdict": "closed",
       "evidence": "49462063252; eval/baseline/closed-levers.json readings/363",
       "reason": "The M-Schema card arm was paired against macsql-prompt on BIRD dev 1,532 (run 49462063252, head c5adcb6f): 1,011 vs 997 (+0.91pp), exact McNemar p=0.125 (43 mschema-only vs 29 prompt-only wins). The pre-registered bar was >= +2.0pp with p<0.05; the route is retired as a shipped default. calls.mean stayed 1.00 both arms and costCheck passed (prompt tokens 3,552 vs 3,694 = 0.96x; cached share 91.3% vs 95.0%, -3.8pp; list-price bill 1.09x). The renderer and its lossless guard stay in the codebase as an ablation reference."
+    },
+    {
+      "id": "error-rewrite",
+      "aliases": [
+        "graph-error-rewrite",
+        "diagnostic-error-turn",
+        "cypher-error-taxonomy"
+      ],
+      "domain": "text2cypher",
+      "verdict": "closed",
+      "evidence": "48704588163; readings/330 frozen bench:graph test shards; eval/graph/error-taxonomy.ts; readings/364/error-rewrite-inventory.json",
+      "reason": "Zero-call inventory over the frozen 2,348-question test artifacts: only 12 questions fail with NL2C_E_ENGINE_FAILED (0.511pp ceiling even if every engine error became a pass), 11 classified as rewritable by the 8-class/32-code taxonomy (0.468pp ceiling), 1 timeout not rewritable; 3 further NL2C_E_INVALID_INPUT replies are malformed model JSON, not engine errors (0.639pp even if all 15 recovered). The pre-registered bar was >= +1.0pp with exact McNemar p < 0.05, so even a perfect rewrite cannot satisfy it; no model call was bought and no arm is dispatched."
     }
   ]
 }

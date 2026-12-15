@@ -21,7 +21,7 @@ import { resolve } from 'node:path';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
 const REGISTRY = resolve(ROOT, 'eval/baseline/closed-levers.json');
-const DOMAINS = ['text2sql', 'text2viz'];
+const DOMAINS = ['text2sql', 'text2viz', 'text2cypher'];
 const VERDICTS = ['closed', 'open'];
 
 /**
