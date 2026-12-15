@@ -185,6 +185,7 @@
     "bench:sparql:columns": "tsx eval/text2sparql/columns.ts",
     "bench:sparql:empty": "tsx eval/text2sparql/empty-gap.ts",
     "bench:sparql:residual": "tsx eval/text2sparql/residual-gap.ts",
+    "bench:sparql:small": "tsx eval/text2sparql/small-gap.ts",
     "bench:bird:card-budget": "tsx eval/bird/card-budget.ts",
     "bench:bird:catalog": "tsx eval/bird/catalog-arm.ts",
     "gate:context-budget": "node tools/check-context-budget.mjs && node tools/check-context-budget.mjs --self-test",

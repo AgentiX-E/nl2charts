@@ -126,7 +126,14 @@ deployment overrides `AskOptions.maxRepairs`. That removes the pipeline default 
 reading had priced while the tool description claimed "repaired once". The reading behind zero: the
 one paired repair dispatch (`macsql-prompt+repair`, run 45866761911) read +1.31pp pooled but only
 +0.39pp on the 23 changed prompts (p = 0.0703), and a second dispatch read +0.98pp (p = 0.0627); the
-turn was not adopted. The tool descriptions now say a refused statement is reported with the engine's
+turn was not adopted.
+
+The shipped SQL recipe itself (`SHIPPED_SQL`: arm `macsql-prompt`, 400 schema lines, linking off,
+repairs 0, SQLite) carries its canonical BIRD dev reading: run `44991167518` read **1,010/1,532 =
+65.93%** against the assembled prompt's 980 = 63.97% (paired 119:89, +1.96pp, p = 0.0441, 134
+tokens/case). The same run and decision are what `eval/bird/shipment.json`, `docs/benchmarks.md` and
+`packages/ai/test/recipe.test.ts` carry; a recipe field without this line would be a name without a
+reading. The tool descriptions now say a refused statement is reported with the engine's
 diagnosis. Because the CLI host is a deployment surface, it exposes the same override as
 `--max-repairs <n>` (absent keeps the recipe's 0); the usability instrument opts into `--max-repairs 3`
 so its repair-path readings (`sql-repair`, `repair-exhausted`) continue to measure the protocol they

@@ -276,6 +276,21 @@
       "verdict": "closed",
       "evidence": "48946348339; eval/text2sparql/residual-gap.ts replay of eval/out/sparql4-arm-vocabulary.json",
       "reason": "Zero-call replay of the 1,034 frozen vocabulary-arm answers on Spider4SPARQL dev (run 48946348339, digest 95c2fa6b..., 687 equal): the two residual buckets are row-count-differs 85 and values-differ 66; single-label classes limit 13, distinct 13, aggregate-missing 5, aggregate-extra 0, count-distinct 15, grouping 9, ordering 1, literal-case 1, literal-missing 6, predicate-subset 6, predicate-superset 3, predicate-mixed 53, other-structure 26. Deterministic edits: drop-limit changed 200 / won 0 / lost 84, lowercase-literals 294 / 31 / 146 (22 of the wins in row-count-differs, 9 in values-differ), add-distinct 925 / 5 / 14 (all wins in duplicates-differ), drop-distinct 109 / 3 / 31 (duplicates-differ), drop-count-distinct 83 / 8 / 17 (values-differ 6, row-count-differs 2). Gold-reading ceilings, counted once per question: oracle-gold-limit changed 13 / won 6, oracle-gold-distinct 13 / 0, oracle-gold-literals 5 / 3, oracle-gold-pattern 151 / 46 (35 row-count-differs, 11 values-differ; replacing the whole WHERE group still leaves 105 of 151 unequal). The pre-registered bar was 11 questions (+1.0pp) with no loss; the best deterministic rule wins 31 but loses 146, so the residual axis closes with zero spend."
+    },
+    {
+      "id": "duplicates-rewrite",
+      "aliases": [
+        "sparql-duplicates",
+        "duplicates-differ",
+        "distinct-toggle",
+        "sparql-small-buckets",
+        "sparql-gold-would-not-run",
+        "gold-would-not-run"
+      ],
+      "domain": "text2sparql",
+      "verdict": "closed",
+      "evidence": "48946348339; eval/text2sparql/small-gap.ts replay of eval/out/sparql4-arm-vocabulary.json",
+      "reason": "Zero-call replay of the 1,034 frozen vocabulary-arm answers on Spider4SPARQL dev (run 48946348339, digest 95c2fa6b..., 687 equal): the last two non-equal buckets are duplicates-differ 8 (distinct-missing 4, distinct-extra 3, neither-distinct 1, both-distinct 0) and gold-would-not-run 6 (stopped 6 at the 30s statement budget, refused 0; golds 765 and 766 also stopped at a 120s probe). Deterministic edits over all scored: add-distinct changed 925 / won 5 / lost 14 (wins in duplicates-differ 5), drop-distinct changed 109 / won 3 / lost 31 (wins in duplicates-differ 3). Gold-reading ceilings on the duplicate questions: oracle-gold-distinct changed 7 / won 7, oracle-distinct-choice changed 8 / won 8 — below the 11-question bar even with a perfect DISTINCT choice, and gold-would-not-run is decided before the answer is read so no answer edit can move it. The pre-registered bar was 11 questions (+1.0pp) with no loss; the best deterministic rule wins 5 but loses 14, so the small-population axis closes with zero spend."
     }
   ]
 }

@@ -1270,6 +1270,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/text2sparql/small-gap.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/text2sparql/validator.ts": {
       "lines": 100,
       "statements": 100,

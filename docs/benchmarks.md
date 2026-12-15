@@ -28176,3 +28176,102 @@ renders refused; `gate:secrets` clean across 1,139 tracked files; `check-workflo
 pass. Security posture is unchanged: no open pull request on either repository, Dependabot alerts
 disabled (403), code scanning unconfigured (404, default setup `not-configured`), `nl2charts#1` and
 `nl2charts#2` open. No npm package was published and no paid call was made.
+
+## Round 370: the last two Text2SPARQL buckets close without spend and the next BIRD arm is pre-registered, not dispatched
+
+### Text2SPARQL: `duplicates-differ` and `gold-would-not-run` close without spend
+
+`eval/text2sparql/small-gap.ts` (`pnpm bench:sparql:small`) replays the frozen vocabulary-arm answers
+(`eval/out/sparql4-arm-vocabulary.json`, digest `95c2fa6b…`, 512,287 bytes) over all 1,034 questions
+of Spider4SPARQL dev and targets the two buckets rounds 369 left open. The third small bucket,
+`answer-would-not-run:other` 11, was already covered by `empty-gap.ts` in round 368 (`would-not-run`
+11 inside `empty-rewrite`), so every non-equal bucket now has a reading and a verdict.
+
+| bucket | cases | split | reading |
+| --- | ---: | --- | --- |
+| `duplicates-differ` | 8 | distinct-missing 4, distinct-extra 3, neither-distinct 1, both-distinct 0 | recoverable by a row-multiplicity edit on 7 of 8 in principle |
+| `gold-would-not-run` | 6 | stopped 6, refused 0 | gold statement hit the 30 s statement budget; the answer ran |
+
+The two deterministic edits run over every scored answer (the 687 equal included) and the two
+ceilings read the gold and run only on the target questions, counted once per rule per question:
+
+| rule | kind | changed | won | lost | wins by bucket |
+| --- | --- | ---: | ---: | ---: | --- |
+| `add-distinct` | deterministic | 925 | 5 | 14 | duplicates-differ 5 |
+| `drop-distinct` | deterministic | 109 | 3 | 31 | duplicates-differ 3 |
+| `oracle-gold-distinct` | ceiling | 7 | 7 | 0 | duplicates-differ 7 |
+| `oracle-distinct-choice` | ceiling | 8 | 8 | 0 | duplicates-differ 8 |
+
+The failure classes are the reading. `distinct-missing` 4 are answers that return duplicate rows
+where the gold asks for `DISTINCT`; `distinct-extra` 3 are the reverse; one (`neither-distinct`, q775)
+has a gold statement whose nested scalar subquery the answer rewrote into a cross-row join, and its
+8 rows still judge unequal after any multiplicity edit. The six `gold-would-not-run` cases are all
+`world_1` gold statements stopped at `30000ms` while their answers executed. A budget probe at
+**120,000ms (4× the budget)** re-ran q765 and q766: both gold statements were still stopped
+(`tGold` 120,101 / 120,000 ms), their answers executed with 1 row and judged unequal. The timeout is
+a property of the gold query, not of the budget, and no model-side edit can change it.
+
+**Axis decision: close without spend.** The bar was 11 questions (+1.0pp of 1,034) with no loss.
+The best deterministic edit wins 5 and loses 14; the whole bucket is 8 questions under the 8/8
+`oracle-distinct-choice` ceiling, short of the bar even if an oracle wrote the edit. No arm is
+dispatched; `duplicates-rewrite` is recorded in `eval/baseline/closed-levers.json` (21/21), and
+Text2SPARQL now has a closed verdict for every non-equal bucket: join retention, projection, empty
+result, residual and duplicates. `test/text2sparql-small-gap.test.ts` carries 11 tests and the tool
+measures 100% in all four dimensions.
+
+### BIRD: the next generation-side mechanism is pre-registered with zero calls
+
+Round 369's residual audit closed the last zero-call axis on BIRD dev: 535/535 failures classify
+into closed shapes (`error` 23, `empty` 61, `row-count` 129, `column-count` 54, `scale` 0, `values`
+268) and every populated shape maps to a lever already closed or retired (`values-rewrite`,
+`shape-rewrite`, `bird-error-rewrite`). The 21 levers in `closed-levers.json` cover every
+generation-side axis measured on dev: backbone width, cross-vendor, decoding mode, synthetic
+examples, corpus compound, candidate-pool width, selector redesign, OpenSearch parity, AskData
+demonstrations, M-Schema, schema filtering and token width, hint/linking, repair turns, the
+empty-result turn, SQL-Like few-shot (null in both positions), self-consistency and majority vote.
+
+The pre-registration written this round names the one mechanism left with a measured contract and no
+reading — the SQL-Like eight-label working-note block **in the shipped prompt**:
+
+1. **What is proposed.** A new arm `macsql-prompt-reasoning`: the shipped `macsql-prompt`
+   (`template: macsql-bird`, 400 schema lines, linking off, repairs 0, SQLite) plus the eight-label
+   working-note instruction (`Intent` / `Tables` / `Joins` / `Filters` / `Group` / `Order` / `Limit`)
+   before the ```sql block. One call per case; the notes are not executed.
+2. **Why it is not a closed lever.** The format measured twice in the few-shot position
+   (`inline+icl-cot` −0.78pp p=0.256; `inline+evidence+icl-cot` +0.26pp p=0.744) and the free-form
+   step variant (`decompose`) −1.1pp. The registered arm `inline+reasoning` carries it on a weaker
+   parent (`inline+evidence`, 61.10%) and has never been dispatched. The in-reply working-note
+   position on the shipped recipe is the one cell of that 2×2 that has neither a reading nor a
+   closed verdict.
+3. **Pre-registered bars, written before any call.** (a) ≥ +1.0pp (≥ 16 of 1,532) over
+   `macsql-prompt` with exact McNemar p < 0.05 on discordant pairs, both arms in one artifact;
+   (b) one call per case and the `bench:spend` prompt guard passes (`maxPromptRatio` 1.2,
+   `maxCostRatio` 1.5, `maxCachedDrop` 0.1); (c) none of the four non-error shapes (`values`,
+   `row-count`, `column-count`, `empty`) regresses by more than 1.0pp; (d) failing (a) retires the
+   mechanism as `sql-like-prompt` in `closed-levers` with no second arm; passing (a) requires a
+   second confirmatory dispatch before shipment.
+4. **Budget, not spent.** Two arms × 1,532 questions at the measured ¥0.0025/case is ¥7.66 raw,
+   **¥11.49** with the 1.5 safety factor. No dispatch happens this round or without explicit budget
+   approval; the artifact is `docs-src/readings/370/bird-next-mechanism-preregistration-370.json`.
+
+### Guide 66 carries the canonical SQL recipe reading
+
+The shipped SQL recipe (`SHIPPED_SQL`: arm `macsql-prompt`, 400 schema lines, linking off, repairs
+0, SQLite) already states its reading in `eval/bird/shipment.json`, `docs/benchmarks.md` and the
+recipe tests, but guide 66 described only the graph recipe's numbers and `SqlRecipe.repairs`.
+`docs/guide/66-shipping-the-measured-combination.md` now carries the canonical BIRD dev reading:
+run `44991167518` read **1,010/1,532 = 65.93%** against the assembled prompt's 980 = 63.97%
+(paired 119:89, +1.96pp, p = 0.0441, 134 tokens/case). The README repeats the 84.24% Text2Cypher
+headline (1,978/2,348 against 80.88%) and all 76 unique `docs/guide/` links (79 occurrences) exist
+on disk. This is a documentation gap closed, not a new number.
+
+### Gates and budget
+
+`package.json` adds `bench:sparql:small` (`tsx eval/text2sparql/small-gap.ts`).
+`pnpm test:coverage` ran 437 files: **11,886 passed | 35 skipped** (statements 99.24% (16,099/16,222), branches 97.46% (8,568/8,791), functions 99.60% (1,009/1,013), lines 99.24%).
+`gate:eval-coverage` measures 245 files at 99.68% lines / 99.68% statements / 100% functions / 98.65% branches, every file at target; `small-gap.ts` measures 100/100/100/100. `gate:exports` 986 symbols across 9 packages; `gate:budgets` all 10 packages within budget; `gate:commands` 257 commands in 96 documents with 5 self-checks; `gate:closed-levers` 21/21; `gate:config` 17 levers over 5 groups with 9 mutations refused; `gate:knowledge` 4 pages agreeing with 22 marks, 15 rules and 15 codes with 10 tampered renders refused; `gate:secrets` clean across 1,143 tracked files; `check-workflows` 25 workflows; `gate:layering`, `gate:platform`, `gate:dispatch`, `gate:readings`, `gate:graph-default`, `gate:shipment`, `gate:text2vis`, `gate:npm-publish`, `gate:worker-coverage` and `bench:guard` all pass.
+
+Security posture is unchanged: no open pull request on either repository, no open issue on
+docs, `nl2charts#1` and `nl2charts#2` open, Dependabot alerts disabled (403), code scanning
+unconfigured (404, default setup `not-configured`), 25 workflows with no CodeQL workflow added.
+No npm package was published and no paid call was made.
