@@ -27912,3 +27912,147 @@ scanning is disabled and would turn CI red for a repository setting rather than 
 26,618/27,500 B; `gate:commands` 250 commands in 96 documents; `gate:closed-levers` 17/17 after
 `projection-rewrite` and `shape-rewrite`; `check-workflows` 25 workflows. No npm package was
 published and no paid call was made.
+
+## Round 368: the empty-result and error-shape axes close without a purchase
+
+Round 367 closed the projection axis for Text2SPARQL and the row-count, column-count and empty
+shapes for BIRD. The two remaining zero-call axes were the empty-result buckets of the same 1,034
+frozen Text2SPARQL answers (`answer-returned-nothing` 49 and `answer-would-not-run:other` 11) and
+the 23 engine-refused failures of the same 1,532 frozen BIRD dev predictions. Both are priced here
+without a model call; both close at the bar. The audit also found two latent enumeration blowups
+of the same family as round 367's `keeps()` defect and fixed them under test.
+
+### Text2SPARQL: the empty-result axis closes at the bar
+
+`eval/text2sparql/empty-gap.ts` (`pnpm bench:sparql:empty`) replays
+`eval/out/sparql4-arm-vocabulary.json` (digest `95c2fa6b...`, 1,034 questions, 1,034 replayed; a
+digest mismatch is refused) against the dev gold. The two target buckets hold 60 questions. Each
+target question is filed under one class by the first matching shape:
+
+| class | questions |
+| --- | ---: |
+| `limit` | 13 |
+| `optional` | 0 |
+| `literal-case` | 0 |
+| `literal-type` | 0 |
+| `literal-missing` | 10 |
+| `missing-predicate` | 1 |
+| `other-structure` | 25 |
+| `would-not-run` | 11 |
+
+Three deterministic edits are applied to every scored answer, equal ones included:
+`drop-limit` removes a trailing `LIMIT`/`OFFSET`, `drop-filters` removes every `FILTER` block, and
+`lowercase-literals` lowercases quoted literals outside IRIs and comments. Four gold-reading
+ceilings run on the target questions only, counted once per question: `oracle-gold-limit` takes
+the gold's limit clause, `oracle-gold-literals` matches the answer's literals to the gold's,
+`oracle-drop-filter` removes one filter at a time until one works, and `oracle-gold-pattern`
+replaces the answer's `WHERE` group with the gold's.
+
+| rule | kind | changed | won | lost | wins by bucket |
+| --- | --- | ---: | ---: | ---: | --- |
+| `drop-limit` | deterministic | 200 | 0 | 84 | — |
+| `drop-filters` | deterministic | 209 | 3 | 110 | values-differ 1, answer-returned-nothing 1, row-count-differs 1 |
+| `lowercase-literals` | deterministic | 294 | 31 | 146 | row-count-differs 22, values-differ 9 |
+| `oracle-gold-limit` | ceiling | 3 | 0 | 0 | — |
+| `oracle-gold-literals` | ceiling | 6 | 3 | 0 | answer-returned-nothing 3 |
+| `oracle-drop-filter` | ceiling | 14 | 2 | 0 | answer-returned-nothing 2 |
+| `oracle-gold-pattern` | ceiling | 58 | 0 | 0 | — |
+
+**`oracle-gold-pattern` changes 58 answers and wins 0.** Replacing the answer's whole `WHERE`
+group with the gold's changes the pattern on 58 of the 60 target questions, yet none becomes
+equal: the answers that still fail after the group matches also differ in projection, modifiers or
+literals outside the group, and the bucket is judged on the whole result. A ceiling that cannot
+win even with the gold's pattern is an upper bound of zero for that edit shape, not a missed
+opportunity. The `lowercase-literals` wins are real but land almost entirely in non-target buckets
+(22 row-count-differs, 9 values-differ) while losing 146 answers, so the rule is inadmissible
+twice over.
+
+**Axis decision: close without spend.** The pre-registered bar was 11 questions (+1.0pp of 1,034)
+with no loss. The best deterministic rule wins 31 but breaks 146; every ceiling is far below the
+bar (3, 2, 3, 0). No paired arm is dispatched; `empty-rewrite` is recorded in
+`eval/baseline/closed-levers.json`. `test/text2sparql-empty-gap.test.ts` carries 14 tests and the
+tool measures 100% in all four dimensions.
+
+### BIRD: the error-shape axis closes at the bar
+
+`eval/bird/error-gap.ts` (`pnpm bench:bird:error`) reads the frozen `macsql-prompt` predictions of
+run `49462063252` (1,532 scored, 23 engine-refused, 0 dropped) and files each refusal twice: by the
+engine's message (`classifyError`) and by the refusal taxonomy (`classifyMessage` over the loaded
+schema).
+
+| error shape | cases | refusal class | cases |
+| --- | ---: | --- | ---: |
+| `unknown-identifier` | 10 | `name-not-joined` | 10 |
+| `syntax` | 3 | `date-function` | 3 |
+| `grouping` | 0 | `other-function` | 1 |
+| `ambiguous` | 0 | `step-budget` | 3 |
+| `type` | 4 | `statement-count` | 3 |
+| `other` | 6 | `other` | 3 |
+
+Five deterministic edits are applied to every scored answer: `requalify` rewrites a qualifier that
+is not a known alias or table to a unique owner in the schema, `date-strftime` rewrites `YEAR()` /
+`MONTH()` to `CAST(STRFTIME(...) AS INTEGER)`, `first-statement` and `last-statement` keep one
+statement of a multi-statement reply, and `close-cast` closes a `CAST(... AS type` whose closing
+parenthesis was placed after an arithmetic operand. Two ceilings read the gold: `oracle-from-gold`
+transplants the gold's `FROM` clause, `oracle-gold-body` transplants the gold's `FROM` and `WHERE`
+clauses.
+
+| rule | kind | changed | won | lost | wins by shape |
+| --- | --- | ---: | ---: | ---: | --- |
+| `requalify` | deterministic | 2 | 0 | 0 | — |
+| `date-strftime` | deterministic | 4 | 2 | 0 | type 2 |
+| `first-statement` | deterministic | 3 | 0 | 0 | — |
+| `last-statement` | deterministic | 3 | 0 | 0 | — |
+| `close-cast` | deterministic | 2 | 0 | 0 | — |
+| `oracle-from-gold` | ceiling | 17 | 3 | 0 | unknown-identifier 2, other 1 |
+| `oracle-gold-body` | ceiling | 19 | 10 | 0 | unknown-identifier 7, type 2, other 1 |
+
+**All ten `unknown-identifier` failures are `name-not-joined`, and that is why `requalify` wins
+zero.** The missing columns belong to tables the statement never joined (Laboratory, Patient, …),
+so no qualifier rewrite can reach them; `requalify` only changes the two genuinely misqualified
+references and neither becomes the gold. Splitting a two-statement reply changes 3 cases and wins
+zero because neither statement alone equals the gold; the two CAST repairs fix the syntax but the
+statement still differs elsewhere. `date-strftime` fixes 2 of the 4 date-function cases. The
+gold's full `FROM`/`WHERE` body reaches 10 of 19 below the bar, and the `FROM` clause alone only 3
+of 17.
+
+**Axis decision: close without spend.** The bar was 16 questions (+1.0pp of 1,532) with no loss.
+The best deterministic rule wins 2 and loses 0; the best ceiling reaches 10. No arm is dispatched;
+`bird-error-rewrite` is recorded in `eval/baseline/closed-levers.json`.
+`test/bird-error-gap.test.ts` carries 15 tests and the tool measures 100% lines, 100% statements,
+100% functions, 98.36% branches.
+
+### Enumerator bounds: two latent factorial/exponential hangs fixed under test
+
+Round 367 fixed `keeps()` in `eval/bird/width.ts`. Auditing the other subset and permutation
+enumerators found two of the same shape in `eval/text2sparql/columns.ts`:
+
+- **`trimCandidates` walked every prefix subset.** `trimCandidates(query, drop)` recursed over
+  include/skip branches with no bound on how many items remained, so a 65-item projection dropping
+  64 items visited 2^65 nodes instead of emitting 65 combinations. A 4-second probe timed out on
+  the old code (exit 124); with the loop bound `index <= items.length - needed` the same call
+  returns 65 candidates in 3 ms. `test/text2sparql-columns.test.ts` pins `trimCandidates(huge, 1)`
+  and `trimCandidates(huge, 64)` at 65 unique candidates with exact first and last queries.
+- **`permutationToGold` enumerated `width!` orderings unguarded.** The longest projection the arm
+  emits is 12 columns (gold projections reach 6), and 12! is 479M leaves for a missing permutation.
+  The search now refuses widths above `PERMUTATION_LIMIT = 8` (8! = 40,320 leaves); a 10-column
+  probe that timed out returns `undefined` in 1 ms, and an 8-column match is still found. The
+  reorder ceiling only runs on `columns-reordered`, where answer width equals gold width (at most
+  6), so the round 367 reading `oracle-reorder 41/41` is unchanged.
+
+The remaining enumerators are already bounded: `ea.ts` `permutationsOf` runs only up to
+`PROJECTION_LIMIT = 6`; `eval/graph/ex.ts` `permutationsFor` defaults to `maxPermutations ?? 5_040`;
+`width.ts` `keeps` is fixed and `trimCeiling` caps trials at `TRIM_TRIALS` = 64.
+
+### Gates and budget
+
+`package.json` adds `bench:sparql:empty` (`tsx eval/text2sparql/empty-gap.ts`) and
+`bench:bird:error` (`tsx eval/bird/error-gap.ts`). `pnpm test:coverage` ran 434 files:
+**11,850 passed | 35 skipped**, statements 99.24% (16,099/16,222), branches 97.46%
+(8,569/8,792), functions 99.60% (1,009/1,013), lines 99.24%. `gate:eval-coverage` measures 242 files
+at 99.68% lines / 99.68% statements / 100% functions / 98.64% branches, every file at target;
+`gate:exports` 986 symbols; `gate:budgets` openui 26,618/27,500 B; `gate:commands` 253 commands in
+96 documents; `gate:closed-levers` 19/19 after `empty-rewrite` and `bird-error-rewrite`;
+`check-workflows` 25 workflows; `gate:secrets` clean. Security posture is unchanged: no open pull
+request on either repository, Dependabot alerts disabled (403), code scanning unconfigured (404),
+`nl2charts#1` and `nl2charts#2` open. No npm package was published and no paid call was made.

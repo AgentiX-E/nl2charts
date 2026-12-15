@@ -160,6 +160,18 @@ describe('the projection text edits', () => {
     expect(trimCandidates('select ?a where { ?a :p ?b }', 0)).toEqual([]);
     expect(trimCandidates('select ?a where { ?a :p ?b }', 1)).toEqual([]);
     expect(trimCandidates('construct { ?s ?p ?o } where { ?s ?p ?o }', 1)).toEqual([]);
+    // A 65-item projection dropping 1 or 64 items has exactly 65 subsets; an unpruned prefix walk
+    // visits 2^65 nodes (the same shape as the width.ts `keeps` blowup) and never returns here.
+    const huge = `select ${Array.from({ length: 65 }, (_, index) => `?v${String(index)}`).join(' ')} where { ?s ?p ?o }`;
+    const dropOne = trimCandidates(huge, 1);
+    expect(dropOne).toHaveLength(65);
+    expect(new Set(dropOne).size).toBe(65);
+    expect(dropOne[0]).toBe(`select ${Array.from({ length: 64 }, (_, index) => `?v${String(index + 1)}`).join(' ')} where { ?s ?p ?o }`);
+    const dropMany = trimCandidates(huge, 64);
+    expect(dropMany).toHaveLength(65);
+    expect(new Set(dropMany).size).toBe(65);
+    expect(dropMany[0]).toBe('select ?v64 where { ?s ?p ?o }');
+    expect(dropMany[64]).toBe('select ?v0 where { ?s ?p ?o }');
   });
 
   it('finds a column permutation to the gold and refuses unequal shapes', () => {
@@ -176,6 +188,12 @@ describe('the projection text edits', () => {
     expect(reorderToGold('select ?a where { ?a :p ?b }', ['a'], ['a', 'b'], [0])).toBeUndefined();
     expect(permutationToGold([], [], [], [])).toEqual([]);
     expect(permutationToGold([{}], ['a'], [{}], ['a'])).toEqual([0]);
+    // The search is width! without a bound: past the limit the ceiling refuses the permutation
+    // instead of enumerating millions of column orders to prove none matches.
+    const wide = Array.from({ length: 10 }, (_, index) => `c${String(index)}`);
+    expect(permutationToGold([wide.map((_, index) => index)], wide, [[999, 1, 2, 3, 4, 5, 6, 7, 8, 9]], wide)).toBeUndefined();
+    const eight = Array.from({ length: 8 }, (_, index) => `c${String(index)}`);
+    expect(permutationToGold([eight.map((_, index) => index)], eight, [[0, 1, 2, 3, 4, 5, 6, 7]], eight)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
   });
 });
 

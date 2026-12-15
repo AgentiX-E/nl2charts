@@ -4,10 +4,10 @@
   "tolerancePp": 0.2,
   "measuredAt": "2026-12-15",
   "totals": {
-    "lines": 99.67,
-    "statements": 99.67,
+    "lines": 99.68,
+    "statements": 99.68,
     "functions": 100,
-    "branches": 98.63
+    "branches": 98.64
   },
   "files": {
     "eval/ablate.ts": {
@@ -237,6 +237,12 @@
       "statements": 98.85,
       "functions": 100,
       "branches": 99
+    },
+    "eval/bird/error-gap.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 98.36
     },
     "eval/bird/examples.ts": {
       "lines": 100,
@@ -470,7 +476,7 @@
       "lines": 99.54,
       "statements": 99.54,
       "functions": 100,
-      "branches": 98.7
+      "branches": 98.72
     },
     "eval/bird/repair.ts": {
       "lines": 99.12,
@@ -1142,7 +1148,7 @@
       "lines": 99.77,
       "statements": 99.77,
       "functions": 100,
-      "branches": 99.53
+      "branches": 99.54
     },
     "eval/text2sparql/conformance.ts": {
       "lines": 100,
@@ -1163,6 +1169,12 @@
       "branches": 100
     },
     "eval/text2sparql/empties.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/text2sparql/empty-gap.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,

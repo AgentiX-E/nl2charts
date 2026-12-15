@@ -330,6 +330,17 @@ function tableKey(rows: readonly Row[], columns: readonly string[], order: reado
 }
 
 /**
+ * Largest projection width the permutation search enumerates.
+ *
+ * The search is a depth-first walk of column orders, so its cost is `width!`: unbounded, a
+ * twelve-column answer (the widest projection the Spider4SPARQL arm emits) would take 479M
+ * leaves to report a missing permutation. Eight columns is 40,320 leaves, which is already far
+ * above the six-column gold width the reorder ceiling is actually called on; past it the
+ * ceiling answers "no permutation found" rather than stalling the replay.
+ */
+const PERMUTATION_LIMIT = 8;
+
+/**
  * A permutation of the answer's columns that reproduces the gold's column order, when one exists.
  *
  * The rows are compared as a **multiset**: the engine is free to emit the same rows in another order
@@ -345,6 +356,7 @@ export function permutationToGold(
 ): number[] | undefined {
   const width = answerColumns.length;
   if (width !== goldColumns.length || answerRows.length !== goldRows.length) return undefined;
+  if (width > PERMUTATION_LIMIT) return undefined;
   if (width === 0) return [];
   const wanted = tableKey(goldRows, goldColumns, goldColumns.map((_, at) => at));
   const chosen: number[] = [];
@@ -384,17 +396,20 @@ export function trimCandidates(query: string, drop: number): string[] {
   const projection = parseProjection(query);
   if (projection === undefined || drop <= 0 || drop >= projection.items.length) return [];
   const candidates: string[] = [];
-  const take = (at: number, removed: readonly number[]): void => {
+  const walk = (from: number, removed: readonly number[]): void => {
     if (removed.length === drop) {
       const kept = projection.items.filter((_, index) => !removed.includes(index));
       candidates.push(renderProjection(projection, kept));
       return;
     }
-    if (at >= projection.items.length) return;
-    take(at + 1, [...removed, at]);
-    take(at + 1, removed);
+    // Stop where the items left cannot fill the drop count: without the bound the walk visits
+    // every prefix subset and a 65-item projection dropping 64 takes 2^65 steps instead of 65.
+    const needed = drop - removed.length;
+    for (let index = from; index <= projection.items.length - needed; index += 1) {
+      walk(index + 1, [...removed, index]);
+    }
   };
-  take(0, []);
+  walk(0, []);
   return candidates;
 }
 
