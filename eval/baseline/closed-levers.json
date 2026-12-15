@@ -121,6 +121,31 @@
       "verdict": "closed",
       "evidence": "46685441214; eval/baseline/text2vis-advisor-pair.json",
       "reason": "The product's opt-in advisor reached LIDA parity at correctness level on the same ruler (4.04 vs 4.53, t=-0.76, p=0.62, not significant); rule-based loses by 2.81pp (t=-5.41, reproducing r238b). The r238b gap is explained by the selection mechanism and closed. Default stays zero-model; leaderboards frozen."
+    },
+    {
+      "id": "askdata-demonstrations",
+      "aliases": [
+        "macsql-askdata",
+        "eight-demonstrations",
+        "retrieved-demonstrations",
+        "unpublished-demonstrations"
+      ],
+      "domain": "text2sql",
+      "verdict": "closed",
+      "evidence": "49415389833",
+      "reason": "Eight retrieved BIRD-training demonstrations and the fused block order scored -0.46pp against macsql-prompt on dev 1,532 (984 vs 991; 77 wins / 84 losses; exact McNemar p=0.636) at 3.2x the list-price bill (cached share 5.9% vs 95.1%). The pre-registered bar was +2.0pp with p<0.05; the route is retired and is not a reproduction of AskData 78.49 dev / 83.40 test."
+    },
+    {
+      "id": "schema-enumerate",
+      "aliases": [
+        "nvbench2-schema-enumerate",
+        "free-axis-enumeration",
+        "enumerate-free-axis"
+      ],
+      "domain": "text2viz",
+      "verdict": "closed",
+      "evidence": "45369172462; 15033365825; eval/nvbench2/enumerate.ts replay readings/362",
+      "reason": "Zero-call replay on the frozen dev 750 and test 751 predictions: reasoning dev 31.25% vs 32.23% (-0.98pp, CI [-1.34, -0.64]), chat dev -0.44pp [-0.65, -0.25], chat test -0.38pp [-0.61, -0.17]; all three drop F1@3 while mean charts rise (2.02 -> 2.88 on reasoning dev). The pre-registered bar was >= +2.0pp dev with an interval above zero; the mechanism is retired and no paid arm is dispatched."
     }
   ]
 }

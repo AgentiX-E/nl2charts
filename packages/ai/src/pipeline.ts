@@ -15,6 +15,7 @@ import { groundLiterals } from './ground.js';
 import { SQL_LIKE_RULES } from './sql-like.js';
 import { stripUnfoundedCap } from './unfounded-cap.js';
 import { guardNullOrder } from './null-order.js';
+import { findNonNumericAggregate } from './aggregate-type.js';
 import type { ColumnValues } from './ground.js';
 import { auditMessages, countNamedConditions } from './audit.js';
 import { replyShape } from './format.js';
@@ -858,6 +859,22 @@ export function createPipeline(options: PipelineOptions): {
           const guarded = guardNullOrder(stated, options.prompt?.dialect);
           const final = guarded === undefined ? stated : guarded.sql;
           const nullOrder = guarded === undefined ? {} : { nullOrderGuarded: guarded.key };
+          const invalidAggregate = findNonNumericAggregate(final, request.schema);
+          if (invalidAggregate !== undefined) {
+            throw toNl2ChartsError(
+              'NL2C_E_GUARD_REJECTED',
+              `SQL guard refused ${invalidAggregate.fn.toUpperCase()}(${invalidAggregate.column}): ` +
+                `${invalidAggregate.table}.${invalidAggregate.column} is declared ${invalidAggregate.type}, not numeric`,
+              undefined,
+              {
+                reason: 'non-numeric-aggregate',
+                function: invalidAggregate.fn,
+                table: invalidAggregate.table,
+                column: invalidAggregate.column,
+                type: invalidAggregate.type,
+              },
+            );
+          }
           if (!options.execute) return { sql: final, attempts: spent, linked, failures, diagnoses, ...audit, ...grounding, ...cap, ...nullOrder, ...steps, ...shape, ...cut };
           try {
             const outcome = await options.execute(final);

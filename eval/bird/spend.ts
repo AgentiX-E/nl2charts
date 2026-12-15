@@ -567,6 +567,92 @@ export function adjudicateSpend(
   };
 }
 
+/** What a prompt-shaped lever is allowed to do to the bill, when it is registered before dispatch. */
+export const PROMPT_COST_CRITERION = {
+  /** The total prompt tokens may grow by at most this ratio (a 20% increase). */
+  maxPromptRatio: 1.2,
+  /** The list-price bill per call may grow by at most this ratio. */
+  maxCostRatio: 1.5,
+  /** The cached share may fall by at most this fraction of the prompt (ten points). */
+  maxCachedDrop: 0.1,
+} as const;
+
+export interface TokenBill {
+  readonly prompt: number;
+  readonly completion: number;
+  readonly cached: number;
+}
+
+export interface CostCheck {
+  readonly ok: boolean;
+  readonly reasons: readonly string[];
+  readonly promptRatio: number;
+  readonly cachedShare: number;
+  readonly baselineCachedShare: number;
+  readonly costRatio: number;
+  readonly candidateYuan: number;
+  readonly baselineYuan: number;
+}
+
+/**
+ * The cost half of a prompt-shaped pre-registration: total tokens AND cached share AND the bill.
+ *
+ * Round 361's `macsql-askdata` reading exposed why a prompt-token ceiling is not enough: its prompt
+ * was 10.6% smaller (`3,302` against `3,694`), while its per-question examples broke the shared
+ * prefix so cached tokens fell from 3,511 to 195 (95.1% → 5.9%) and the list-price bill rose 3.2×.
+ * The comparison is therefore three ratios on the same model: prompt tokens, cached share, and the
+ * list-price bill itself, the last one derived by the one `billOf` every other price uses.
+ */
+export function costCheck(
+  model: string,
+  candidate: TokenBill,
+  baseline: TokenBill,
+  criterion: { readonly maxPromptRatio?: number; readonly maxCostRatio?: number; readonly maxCachedDrop?: number } = {},
+): CostCheck {
+  const limits = { ...PROMPT_COST_CRITERION, ...criterion };
+  const candidateYuan = billOf(model, {
+    promptTokens: candidate.prompt,
+    completionTokens: candidate.completion,
+    cachedPromptTokens: candidate.cached,
+  });
+  const baselineYuan = billOf(model, {
+    promptTokens: baseline.prompt,
+    completionTokens: baseline.completion,
+    cachedPromptTokens: baseline.cached,
+  });
+  const reasons: string[] = [];
+  const promptRatio = baseline.prompt === 0 ? 0 : candidate.prompt / baseline.prompt;
+  const cachedShare = candidate.prompt === 0 ? 0 : candidate.cached / candidate.prompt;
+  const baselineCachedShare = baseline.prompt === 0 ? 0 : baseline.cached / baseline.prompt;
+  if (promptRatio > limits.maxPromptRatio) {
+    reasons.push(`prompt tokens rose ${(promptRatio * 100).toFixed(1)}% (limit ${(limits.maxPromptRatio * 100).toFixed(0)}%)`);
+  }
+  if (baselineCachedShare - cachedShare > limits.maxCachedDrop) {
+    reasons.push(
+      `cached share fell ${((baselineCachedShare - cachedShare) * 100).toFixed(1)}pp ` +
+        `(from ${(baselineCachedShare * 100).toFixed(1)}% to ${(cachedShare * 100).toFixed(1)}%, limit ${(limits.maxCachedDrop * 100).toFixed(0)}pp)`,
+    );
+  }
+  const costRatio = candidateYuan === undefined || baselineYuan === undefined || baselineYuan === 0
+    ? 0
+    : candidateYuan / baselineYuan;
+  if (candidateYuan === undefined || baselineYuan === undefined) {
+    reasons.push(`${model} has no price row, so the bill cannot be compared`);
+  } else if (costRatio > limits.maxCostRatio) {
+    reasons.push(`list-price bill rose ${costRatio.toFixed(2)}x (limit ${limits.maxCostRatio.toFixed(2)}x)`);
+  }
+  return {
+    ok: reasons.length === 0,
+    reasons,
+    promptRatio,
+    cachedShare,
+    baselineCachedShare,
+    costRatio,
+    candidateYuan: candidateYuan ?? 0,
+    baselineYuan: baselineYuan ?? 0,
+  };
+}
+
 /** The verdict as lines a log can carry. */
 export function spendLines(verdict: SpendVerdict): readonly string[] {
   const lines = [`spend: ${verdict.code}`, `  ${verdict.message}`];
@@ -753,6 +839,24 @@ export function selfTest(): {
     ],
     ['the recorded row is attributed', 'row' in recordRow(fat, 'deepseek-chat'), true],
     ['the tariff is five points a unit of extra cost', [requiredPp(2), requiredPp(9)], [TOKEN_TARIFF, TOKEN_TARIFF * 8]],
+    [
+      'the askdata bill is refused on cached share and on bill',
+      costCheck(
+        'deepseek-chat',
+        { prompt: 3302, completion: 165, cached: 195 },
+        { prompt: 3694, completion: 228, cached: 3511 },
+      ).reasons.length,
+      2,
+    ],
+    [
+      'an unchanged prompt passes the cost criterion',
+      costCheck(
+        'deepseek-chat',
+        { prompt: 3694, completion: 228, cached: 3511 },
+        { prompt: 3694, completion: 228, cached: 3511 },
+      ).ok,
+      true,
+    ],
   ];
 
   const failures = checks

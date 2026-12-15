@@ -36,6 +36,7 @@ import { DEFAULT_SHIPMENT_POLICY, adjudicateDecision } from '@agentix-e/nl2chart
 import { PRICES, billOf } from '../eval/price.js';
 import {
   adjudicateSpend,
+  costCheck,
   BUDGET_YUAN,
   CODES,
   LEDGER_PATH,
@@ -714,7 +715,7 @@ describe('the ledger file', () => {
   it('holds every refusal the self-test claims to make', () => {
     const { problems, assertions } = selfTest();
     expect(problems).toEqual([]);
-    expect(assertions).toBe(12);
+    expect(assertions).toBe(14);
   });
 
   it('reads a ledger written before rows existed as empty rather than crashing', () => {
@@ -771,5 +772,46 @@ describe('the flags that carry a declaration', () => {
     // two flags have to survive argument parsing or the run is refused as undeclared.
     expect(code).toBe(0);
     expect(sink.seen.join('\n')).toContain('spend: ok');
+  });
+});
+
+describe('the cost criterion a prompt-shaped registration has to pass', () => {
+  const baseline = { prompt: 3694, completion: 228, cached: 3511 };
+
+  it('refuses the askdata token profile on cached share and on the list-price bill', () => {
+    const check = costCheck('deepseek-chat', { prompt: 3302, completion: 165, cached: 195 }, baseline);
+    expect(check.ok).toBe(false);
+    expect(check.promptRatio).toBeCloseTo(3302 / 3694);
+    expect(check.cachedShare).toBeCloseTo(195 / 3302);
+    expect(check.baselineCachedShare).toBeCloseTo(3511 / 3694);
+    expect(check.costRatio).toBeGreaterThan(3);
+    expect(check.reasons.join(' ')).toContain('cached share fell');
+    expect(check.reasons.join(' ')).toContain('list-price bill rose');
+  });
+
+  it('passes an unchanged prompt and refuses prompt inflation alone', () => {
+    expect(costCheck('deepseek-chat', baseline, baseline).ok).toBe(true);
+    const inflated = costCheck('deepseek-chat', { ...baseline, prompt: 4500, cached: 4300 }, baseline);
+    expect(inflated.ok).toBe(false);
+    expect(inflated.reasons.join(' ')).toContain('prompt tokens rose');
+  });
+
+  it('names an unpriced model instead of dividing by a missing bill', () => {
+    const check = costCheck('nope', baseline, baseline);
+    expect(check.ok).toBe(false);
+    expect(check.costRatio).toBe(0);
+    expect(check.reasons.join(' ')).toContain('no price row');
+  });
+
+  it('honours custom limits and an empty baseline without dividing by zero', () => {
+    const relaxed = costCheck('deepseek-chat', { prompt: 3302, completion: 165, cached: 195 }, baseline, {
+      maxPromptRatio: 10,
+      maxCostRatio: 10,
+      maxCachedDrop: 1,
+    });
+    expect(relaxed.ok).toBe(true);
+    const empty = costCheck('deepseek-chat', { prompt: 0, completion: 0, cached: 0 }, { prompt: 0, completion: 0, cached: 0 });
+    expect(empty.promptRatio).toBe(0);
+    expect(empty.costRatio).toBe(0);
   });
 });

@@ -287,6 +287,41 @@ describe('the schema is validated rather than trusted', () => {
   });
 });
 
+describe('a numeric aggregate the schema cannot support', () => {
+  it('refuses AVG over a text column before executing it, and does not call the model again', async () => {
+    await seed();
+    const provider = scripted(['SELECT AVG(word) AS average FROM greetings']);
+    const payload = await askQuestion(
+      { runner, ask: { provider } },
+      { question: 'what is the average greeting?', schema },
+    );
+    expect(payload).toMatchObject({ code: -32000 });
+    const failure = payload as { message: string; data?: Record<string, unknown> };
+    expect(failure.message).toContain('NL2C_E_GUARD_REJECTED');
+    expect(failure.message).toContain('AVG(word)');
+    expect(failure.message).toContain('VARCHAR');
+    expect(failure.data).toMatchObject({
+      reason: 'non-numeric-aggregate',
+      function: 'avg',
+      table: 'greetings',
+      column: 'word',
+      type: 'VARCHAR',
+    });
+    expect(provider.requests).toHaveLength(1);
+  });
+
+  it('still executes a numeric aggregate on a numeric column', async () => {
+    await seed();
+    const provider = scripted(['SELECT AVG(id) AS average FROM greetings']);
+    const payload = await askQuestion(
+      { runner, ask: { provider } },
+      { question: 'what is the average id?', schema },
+    );
+    expect('code' in payload).toBe(false);
+    expect((payload as { rows: { average: number }[] }).rows[0]?.average).toBe(1.5);
+  });
+});
+
 describe('a contract error keeps its code', () => {
   it('reports an NL2C_E_ code as a tool error that names it', async () => {
     const provider: LlmProvider = {

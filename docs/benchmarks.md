@@ -27070,3 +27070,163 @@ question, so only 195 tokens are cached (5.9%). At list price (input 2 / cached 
 ¥ per million) the run costs ≈ ¥3.57 for `macsql-prompt` and ≈ ¥11.52 for `macsql-askdata` —
 **3.2× the bill for 0.46pp less accuracy**. A future pre-registration for a prompt-shaped lever
 must bound cached share or billed cost per case, not only total prompt tokens.
+
+## Round 362: the SQL type guard, the Text2Viz replay, the Text2SQL inventory and the CypherGuard registration
+
+This round spent **zero paid model calls**. It (1) fixed the product defect the `ux-tickets` reading
+found, (2) executed the `schema-enumerate` pre-registration as a zero-call replay and retired the
+mechanism, (3) re-inventoried the remaining Text2SQL axes and wrote one new pre-registration with
+the cost criterion that round 361's askdata reading exposed, and (4) wrote the zero-call
+CypherGuard design against the 7.62pp Text2Cypher gap.
+
+### A non-numeric aggregate is refused by the product guard, not coerced by SQLite
+
+The `ux-tickets` t09 answer ("The average priority is 0.") was SQLite coercing a text label to `0`
+inside `AVG(text)`. The guard lives where the schema is already in hand — the pipeline, after
+`guardNullOrder` and before execution — not in the syntax-only `inspectSql`, because a syntax
+inspector has no column types to read.
+
+`findNonNumericAggregate(sql, schema)` in `packages/ai/src/aggregate-type.ts` reads the token stream
+with the core tokenizer and the statement's table refs. Only `sum`, `avg` and `total` are numeric
+aggregates (`count` accepts anything; `min`/`max` are defined on text). Only a bare column argument
+is checked: a cast or arithmetic expression is the caller saying what type they intend. A column is
+refused only when its declared type is *known* non-numeric (text/char/clob/string/date/time/stamp/
+blob/json/bool/enum, against numeric spellings int/real/floa/doub/num/dec/money); an unknown or
+custom type is allowed. A qualified name is resolved through the statement's aliases; an unqualified
+name is refused only when every referenced table is known to the schema and every candidate column
+is non-numeric — one numeric candidate or one unknown table is enough to let SQLite answer. A
+violation throws `NL2C_E_GUARD_REJECTED` with `data: { reason: 'non-numeric-aggregate', function,
+table, column, type }`; the MCP `ask_question` tool surfaces it as a `-32000` tool error carrying
+the code and the data, after one provider call, and leaves `AVG(id)` on a numeric column working.
+
+Tests were written first (TDD): 10 cases in `packages/ai/test/aggregate-type.test.ts` cover quoted
+and aliased qualifiers, aliases, subqueries, numeric/unknown/`count`/`min`/`max` allowed forms,
+casts and expressions, ambiguous multi-table names, all-text tables and malformed statements; two
+cases in `packages/mcp/test/ask-tool.test.ts` pin the MCP error shape (`code: -32000`, the
+diagnostic message, the structured `data`, one provider request) and the numeric success path. The
+module reads 100/100/100/100 across statements/branches/functions/lines. No BIRD arm changes: the
+guard only rejects a statement the schema cannot evaluate numerically, and the dev artifact has no
+such rejection.
+
+### Text2Viz `schema-enumerate` replay: the mechanism widens the answer and lowers F1@3
+
+`schema-enumerate` was implemented as pre-registered (`eval/nvbench2/enumerate.ts`) and replayed
+over the frozen predictions of three existing arms, with no model call, no prompt change and the
+same ported judge, 10,000 paired bootstrap resamples over questions:
+
+| frozen arm | split | n | base F1@3 | arm F1@3 | delta | paired 95% CI | mean charts | base P / R | arm P / R |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- | --- | --- |
+| `deepseek-reasoner` dev (`45369172462`) | dev | 750 | 32.23% | 31.25% | **−0.98pp** | [−1.34, −0.64] | 2.02 → 2.88 | 42.40% / 28.99% | 40.42% / 29.18% |
+| `deepseek-chat` dev (`15033365825`) | dev | 750 | 28.20% | 27.76% | **−0.44pp** | [−0.65, −0.25] | 3.48 → 4.47 | 29.96% / 28.31% | 29.09% / 28.31% |
+| `deepseek-chat` test (`testarm`) | test | 751 | 30.50% | 30.13% | **−0.38pp** | [−0.61, −0.17] | 2.83 → 3.98 | 31.98% / 30.82% | 31.23% / 30.90% |
+
+Counts on the reasoning dev replay: 312 questions changed, 639 charts added, 0 originals dropped,
+1,023 eligible columns considered; skips `no-eligible-column` 170, `no-variation` 268. Every arm's
+paired interval excludes zero in the **negative** direction.
+
+Pre-registered criteria, read as written:
+
+1. **dev F1@3 ≥ +2.0pp with the interval above zero — FAIL** (−0.98pp, CI entirely negative).
+2. No original chart dropped and the answer set stays capped at five — **PASS** (`droppedOriginals`
+   0; mean charts 2.88 ≤ 5 on the reasoner dev arm).
+3. Precision and recall reported beside F1 — **REPORTED**; recall barely moves (+0.19pp / +0.00pp /
+   +0.08pp) while precision falls (−1.98pp / −0.87pp / −0.75pp), which is the full story of the F1
+   drop.
+4. test ≥ +1.0pp with the lower bound above zero — **FAIL** (−0.38pp).
+
+**Verdict: retired with a paired number; no paid arm is dispatched.** The counterintuitive part is
+that the mechanism adds exactly the columns the diagnostic named and still lowers F1@3: the judge
+rewards precision over a fixed ask-3 slot, and a wider answer set that names more free-axis columns
+but also adds wrong-axis charts pays for the extra recall with precision. The known real defect
+found while implementing it — `namedFields` read only `{field: …}` encoding objects and ignored
+string-channel encodings, so a chart already naming `x: 'money'` looked unnamed — was fixed and the
+replay numbers were unchanged, so the negative result is not a renderer bug. The mechanism is
+registered as closed in `eval/baseline/closed-levers.json`; the frozen replays live in `docs-src`
+under `readings/362/`.
+
+### Text2SQL zero-call inventory: every measured axis has a reading, one prompt-shape axis does not
+
+The shipped dev artifact `44991167518` (`macsql-prompt`, 1,010/1,532 = 65.93%) has 522 failures:
+**418 `values`**, **76 `column-count`**, **28 refused** with no reason. The refusal population is
+already taxed by `eval/bird/refusals.ts`: all 76 `column-count` cases also return different rows
+(the arity is the first failed check, not a separate defect), and the 28 engine refusals split into
+21 `no such column` (misqualified / not joined / nowhere), 3 `YEAR`, 1 `DATEDIFF`, 2 step-budget and
+1 multiple-statement; the two deterministic repair rules fix 2 of 28, +0.13pp.
+
+Every remaining axis in the queue already has a frozen reading:
+
+| axis | frozen reading | verdict |
+| --- | --- | --- |
+| backbone width | `macsql-bird-os` on `deepseek-v4-pro` 975/1,532 = 63.64% vs 1,020 = 66.58% on `deepseek-flash`, 73:86 p = 0.341, ¥110.08 (`45090651019`) | closed |
+| decoding mode | +1.37pp p = 0.112 (`macsql-prompt`), +0.85pp p = 0.341 (`macsql-bird-os`) | closed |
+| cross-vendor | glm-4-flash as `@second` −1.11pp, p = 0.0498 (`40817333043`) | closed |
+| synthetic examples | `macsql-bird-os` 66.58%, shipped mechanism | measured frontier |
+| corpus compound | ceiling 1,020 = frontier, zero headroom | withdrawn |
+| candidate width / selector | 9 candidates +0.40pp p = 0.860 at 2.82× tokens; selectors 92–95% of ceiling; `askdata-shape` −8.09pp p = 0.0009 | closed |
+| schema filtering | `select-prune` −1.50pp p = 0.035 on 1,532; `macsql-tokens-300/400/800` −15.01/−13.19/−15.73pp | closed |
+| prompt-shape demonstrations | `macsql-askdata` −0.46pp p = 0.636, 3.2× bill (`49415389833`) | retired |
+| repair turn | +1.31pp p = 0.0245 on the first run, but the turn's own share is +0.39pp p = 0.0703 on the 23 changed prompts; second run +0.98pp p = 0.0627 (36:21) (`45866761911`, `49337262241`) | not adopted |
+
+The one prompt-shape variable with no reading is the **schema representation**. XiYan-SQL attributes
+its 75.63 to M-Schema plus ICL plus a fine-tuned selector; this repository's card format has been
+fixed since the first MAC-SQL reading, and a representation change preserves the per-database static
+prefix that askdata's per-question examples destroyed. Round 362 therefore registers, **with zero
+calls**:
+
+**Arm `macsql-mschema`** — one schema-card lever from `macsql-prompt`: same opening, decomposition,
+examples, block order, evidence and call count; only the schema card is rendered as an M-Schema
+style compact declaration (`table(col TYPE [PK|FK->table.col], …)` with the same comments and the
+same 40-line budget). No columns are added or dropped; the renderer guard asserts every table,
+column, comment and foreign key of the baseline card appears in the rendered card.
+
+Pre-registered criteria (same 1,532 BIRD dev split, same `deepseek-chat` endpoint, same commit,
+same judge, one artifact with `macsql-prompt` beside it, paired by question id):
+
+1. `macsql-mschema` beats `macsql-prompt` by **≥ +2.0pp** with exact McNemar **p < 0.05**.
+2. `calls.mean` is unchanged at **1.00**.
+3. The in-artifact per-case token means pass `costCheck` (`PROMPT_COST_CRITERION` in
+   `eval/bird/spend.ts`): prompt tokens ≤ **1.20×** baseline, cached share falls by ≤ **10pp**, and
+   the list-price bill is ≤ **1.50×** baseline. Any one of the three fails the arm.
+4. The renderer guard sees a non-zero M-Schema block on every case and a lossless table/column/
+   comment/FK mapping.
+
+Failing any criterion retires the arm with its paired number; passing none promotes it past a
+further pool read. The `costCheck` criterion is code now, not prose: it refused the askdata profile
+on both cached-share and bill reasons in the self-test (14 assertions) and is pinned by four cases
+in `test/spend.test.ts`.
+
+### Text2Cypher: the CypherGuard mechanism registered against the 7.62pp gap (zero calls)
+
+The shipped Text2Cypher chain is 1,899/2,348 = 80.88% (`48704588163`), 7.62pp behind CypherGuard's
+88.50% (arXiv 2610.41755, gpt-5.4-mini, training-free; that paper's own zero-shot backbone reads
+63.42%, with +25.08pp from the mechanism). The backbones differ, so the object to copy is the
+mechanism, not the score. CypherGuard has three parts, and the inventory against this repository is:
+
+| CypherGuard part | what it does | in this repository today |
+| --- | --- | --- |
+| Draft with mined prevention rules + retrieved examples | a rule library mined from training-graph failures and filtered for generality, plus retrieved exemplars | `masked` examples (`-mask`) and BM25 exemplars exist; **no mined rule library** |
+| Schema fixes | replace undeclared relationship types; reverse arrows; convert reciprocal relationships to directed using per-graph reciprocal statistics measured once | static arrow repair against schema-declared ends (`graph-repair.ts`), value resolution (`resolveValues`), dialect quoting; **no reciprocal statistics, no per-graph structural pass** |
+| Execution loop | on empty results **first reverse arrows deterministically**, keep the version with rows; on an error rewrite with an LLM diagnosis over an 8-class/32-code taxonomy, at most 3 repair calls; at most 2 probes per binding and 3 bindings | `emptyRetry` (`diagnosed`/`blind`, one LLM call, no deterministic reversal probe); **no error-taxonomy rewrite, no probe/binding budget** |
+
+The zero-call design registered for the next Text2Cypher round is therefore two mechanisms, each
+able to be priced separately on the 2,348-question test denominator with the existing `bench:graph`
+arms:
+
+1. **`arrow-probe` (zero additional LLM calls).** When a Cypher statement returns `EMPTY`, first
+   reverse every relationship pattern in the statement, re-execute, and adopt the reversed statement
+   only if it returns rows; only then fall through to the existing `emptyRetry`. The real defect this
+   targets is the empty-result branch that today spends an LLM call before trying the cheapest
+   structural edit. Criterion: on the 2,348 test rows, adopted reversals that turn an EMPTY into a
+   correct answer must be ≥ **+0.5pp** with exact McNemar p < 0.05, and must not turn an already
+   correct boolean "no" into rows (the recorded yes/no risk; the probe runs only on `EMPTY`, never on
+   `boolean-form`/`boolean-cell`).
+2. **`error-rewrite` (bounded calls).** For engine errors (not empty results), classify the error
+   into a graph-native taxonomy and spend at most one diagnostic rewrite per failing case, capped at
+   the pre-registered call budget (≤ 1.05 calls/case mean) and priced by `costCheck` against the
+   shipped chain's prompt/cached/bill profile. Criterion: ≥ **+1.0pp** with exact McNemar p < 0.05 and
+   the cost criterion passes.
+
+Both registrations are **zero calls this round**; no arm is dispatched, and no competitor is re-run.
+What is not claimed: that the 88.50 is reachable on `deepseek-chat`, or that a gpt-5.4-mini number
+is comparable to this repository's 80.88; the mechanism inventory, not the score gap, is what the
+next dispatch will test.
