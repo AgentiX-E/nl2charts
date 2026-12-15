@@ -47,6 +47,7 @@ on:
           - llm-link-exemplar-mask
           - llm-link-exemplar-mask-resolve
           - llm-link-exemplar-mask-resolve-retry
+          - llm-link-exemplar-mask-resolve-retry-arrow
           - llm
           - llm-repair
           - llm-trim
