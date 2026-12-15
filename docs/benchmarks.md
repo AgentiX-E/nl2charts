@@ -23476,11 +23476,14 @@ Every number in this section is scored on an interpreter vendored into `eval/gra
 a released graph is 6.5 MB to 700 MB per shard and a CI job cannot carry seven. That trade is only
 defensible if the interpreter answers what Cypher answers, so `graph-endpoint.yml` loads a
 paragraph-sized fixture into a real Neo4j 5.26 and asks the same twenty questions through the same
-pipeline, one arm at a time. Three dispatches (`49126953255`, `49136742492`, `49138231850`), all on
-`deepseek-chat`, each with 57 nodes and 0 skipped edges, the twenty human statements reproducing
-**20/20 on both stores** every time, and **20 of 20 verdicts identical** for every arm in every one of
-them. It is an instrument self-test and not a score; what it buys is the licence to believe the rows
-above — and, since the third dispatch, the licence for the construction the product actually runs.
+pipeline, one arm at a time. Four dispatches (`49126953255`, `49136742492`, `49138231850`,
+`49498498170`), all on `deepseek-chat`, each with 57 nodes and 0 skipped edges, the twenty human
+statements reproducing **20/20 on both stores** every time, and **20 of 20 verdicts identical** for
+every arm in every one of them. It is an instrument self-test and not a score; what it buys is the
+licence to believe the rows above — and, since the third dispatch, the licence for the construction
+the product actually runs; the fourth dispatch extends that licence to the promoted arrow arm
+(`llm-link-exemplar-mask-resolve-retry-arrow`, 19 passed + 1 `NL2C_E_EMPTY_RESULT` on both stores,
+same verdicts on both).
 
 The arms are a ladder, and each rung is a construction rather than a flag: `rules` names no endpoint,
 `llm-link` is the arm the endpoint was first read with, `llm-link-exemplar-mask-resolve` adds the
@@ -23497,8 +23500,13 @@ changed in the arm, the model or the fixture between those runs, and the instrum
 arm looks like, which is exactly why this fixture licenses the numbers above and does not become one.
 
 The two rungs above it were each measured once and each read **20 of 20** — `-resolve` in the second
-dispatch, `-resolve-retry` in the third — so the ladder is licensed rung by rung rather than by its
-weakest step, and the rung below the top one is the one whose single sample is noisiest.
+dispatch, `-resolve-retry` in the third. The promoted top rung was measured in the fourth dispatch
+(`49498498170`, head `8e976a26`, one shipped arm, 20 calls): gold **20/20** on both stores and
+agreement **20/20**, with 19 passed and one `NL2C_E_EMPTY_RESULT`
+(`hop-most-comments-by-place`, where the model added a `Tagclass` join the fixture tag lacks; the
+vendored store and Neo4j returned the same verdict). The ladder is licensed rung by rung through the
+gold and agreement columns rather than by its weakest score; a one-question move on twenty is the
+same sampling noise `llm-link` showed (20, 19, 20).
 
 The comparison also carries a **gold column** ahead of the verdict column, because a store that answers
 nothing agrees with itself — zero rows for the human statement and zero for the answer compare equal —
@@ -27610,4 +27618,23 @@ literals mistyped, the next step is a zero-call replay inventory of the 151 ques
 missing triple/predicate is recoverable from the question and the schema card the arm already reads.
 Dispatch a paid arm only if the inventory finds a deterministic rewrite (no extra model call) that
 can reach at least **11 questions (+1.0pp of 1,034)** without flipping any of the 687 equal answers
-on a replay; otherwise close the axis without spend. No arm was dispatched in round 365.
+on a replay; otherwise close the axis without spend. No Text2SPARQL arm was dispatched in round 365.
+
+### The endpoint licence for the promoted arm
+
+The first dispatch attempt (`49498019412`) was cancelled while still on the rule-table step after the
+selector bug above was found; it produced no model arm. The corrected dispatch (`49498498170`, head
+`8e976a26`, `arms=shipped`, 20 calls, estimated list spend ≈¥0.13) loaded the LDBC fixture into Neo4j
+5.26 with 57 nodes and 0 skipped edges:
+
+| column | reading |
+| --- | --- |
+| arm / model | `llm-link-exemplar-mask-resolve-retry-arrow` / `deepseek-chat` |
+| gold statements | 20/20 identical on both stores |
+| verdict agreement | 20/20 identical, score differences empty |
+| arm verdicts | 19 passed, 1 rejected (`hop-most-comments-by-place`, `NL2C_E_EMPTY_RESULT`) |
+| store difference | none (same rejected query and error on both stores) |
+
+The licence is the two agreement columns; the arm's 19/20 on this fixture is not a board reading and
+matches the 19/20 `llm-link` sample recorded in the second dispatch. The promoted construction has
+now been asked once on a real Neo4j, and the workflow runs only the selected arm.
