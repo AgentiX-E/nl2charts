@@ -261,6 +261,21 @@
       "verdict": "closed",
       "evidence": "49462063252; eval/bird/error-gap.ts replay of the frozen dev artifact",
       "reason": "Zero-call replay of the 1,532 frozen macsql-prompt dev predictions (run 49462063252, 997/1532, 23 engine-refused cases): shapes unknown-identifier 10, syntax 3, grouping 0, ambiguous 0, type 4, other 6; refusal classes name-misqualified 0, name-not-joined 10, name-nowhere 0, date-function 3, other-function 1, step-budget 3, statement-count 3, other 3. Deterministic edits: requalify changed 2 / won 0, date-strftime 4 / 2, first-statement 3 / 0, last-statement 3 / 0, close-cast 2 / 0. Gold-reading ceilings: oracle-from-gold changed 17 / won 3, oracle-gold-body 19 / won 10. The pre-registered bar was 16 questions (+1.0pp) with no loss; best deterministic wins 2 and no ceiling reaches the bar, so the error axis closes with zero spend."
+    },
+    {
+      "id": "residual-rewrite",
+      "aliases": [
+        "sparql-residual",
+        "residual-gap",
+        "residual-axis",
+        "sparql-drop-count-distinct",
+        "sparql-row-count-differs",
+        "sparql-values-differ"
+      ],
+      "domain": "text2sparql",
+      "verdict": "closed",
+      "evidence": "48946348339; eval/text2sparql/residual-gap.ts replay of eval/out/sparql4-arm-vocabulary.json",
+      "reason": "Zero-call replay of the 1,034 frozen vocabulary-arm answers on Spider4SPARQL dev (run 48946348339, digest 95c2fa6b..., 687 equal): the two residual buckets are row-count-differs 85 and values-differ 66; single-label classes limit 13, distinct 13, aggregate-missing 5, aggregate-extra 0, count-distinct 15, grouping 9, ordering 1, literal-case 1, literal-missing 6, predicate-subset 6, predicate-superset 3, predicate-mixed 53, other-structure 26. Deterministic edits: drop-limit changed 200 / won 0 / lost 84, lowercase-literals 294 / 31 / 146 (22 of the wins in row-count-differs, 9 in values-differ), add-distinct 925 / 5 / 14 (all wins in duplicates-differ), drop-distinct 109 / 3 / 31 (duplicates-differ), drop-count-distinct 83 / 8 / 17 (values-differ 6, row-count-differs 2). Gold-reading ceilings, counted once per question: oracle-gold-limit changed 13 / won 6, oracle-gold-distinct 13 / 0, oracle-gold-literals 5 / 3, oracle-gold-pattern 151 / 46 (35 row-count-differs, 11 values-differ; replacing the whole WHERE group still leaves 105 of 151 unequal). The pre-registered bar was 11 questions (+1.0pp) with no loss; the best deterministic rule wins 31 but loses 146, so the residual axis closes with zero spend."
     }
   ]
 }

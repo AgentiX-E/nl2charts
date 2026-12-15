@@ -28056,3 +28056,123 @@ at 99.68% lines / 99.68% statements / 100% functions / 98.64% branches, every fi
 `check-workflows` 25 workflows; `gate:secrets` clean. Security posture is unchanged: no open pull
 request on either repository, Dependabot alerts disabled (403), code scanning unconfigured (404),
 `nl2charts#1` and `nl2charts#2` open. No npm package was published and no paid call was made.
+
+## Round 369: the Text2SPARQL residual axis closes, BIRD has no unclassified failure, and the shipped combination is reconciled
+
+### Text2SPARQL: the two residual buckets close without spend
+
+`eval/text2sparql/residual-gap.ts` (`pnpm bench:sparql:residual`) replays the frozen vocabulary-arm
+answers (`eval/out/sparql4-arm-vocabulary.json`, digest `95c2fa6b…`, 512,287 bytes) over all 1,034
+questions of Spider4SPARQL dev. The baseline is unchanged: 687 equal, row-count-differs 85,
+values-differ 66, plus the smaller buckets (answer-returned-nothing 49, duplicates-differ 8,
+columns-reordered 41, projection:model-more 33, columns-differ 29, projection:gold-more 19,
+answer-would-not-run:other 11, gold-would-not-run 6). Each of the 151 target answers is filed into
+one of thirteen residual classes by first matching predicate:
+
+| class | cases | class | cases |
+| --- | ---: | --- | ---: |
+| `limit` | 13 | `literal-missing` | 6 |
+| `distinct` | 13 | `predicate-subset` | 6 |
+| `aggregate-missing` | 5 | `predicate-superset` | 3 |
+| `aggregate-extra` | 0 | `predicate-mixed` | 53 |
+| `count-distinct` | 15 | `other-structure` | 26 |
+| `grouping` | 9 | | |
+| `ordering` | 1 | | |
+| `literal-case` | 1 | | |
+
+The split across buckets is itself informative: `row-count-differs` holds limit 11, distinct 11,
+aggregate-missing 5, count-distinct 4, grouping 9, ordering 1, literal-case 1, predicate-subset 4,
+predicate-mixed 20 and other-structure 19; `values-differ` holds limit 2, distinct 2,
+count-distinct 11, literal-missing 6, predicate-subset 2, predicate-superset 3, predicate-mixed 33
+and other-structure 7. `predicate-mixed` — an answer whose predicates neither contain nor are
+contained in the gold's — is the largest class in both buckets, and `count-distinct` is eleven of
+the sixty-six values failures.
+
+Five deterministic text edits run over every scored answer (including the 687 equal), and four
+ceilings read the gold and run only on the target questions, counted once per rule per question:
+
+| rule | kind | changed | won | lost | wins by bucket |
+| --- | --- | ---: | ---: | ---: | --- |
+| `drop-limit` | deterministic | 200 | 0 | 84 | — |
+| `lowercase-literals` | deterministic | 294 | 31 | 146 | row-count-differs 22, values-differ 9 |
+| `add-distinct` | deterministic | 925 | 5 | 14 | duplicates-differ 5 |
+| `drop-distinct` | deterministic | 109 | 3 | 31 | duplicates-differ 3 |
+| `drop-count-distinct` | deterministic | 83 | 8 | 17 | values-differ 6, row-count-differs 2 |
+| `oracle-gold-limit` | ceiling | 13 | 6 | 0 | row-count-differs 6 |
+| `oracle-gold-distinct` | ceiling | 13 | 0 | 0 | — |
+| `oracle-gold-literals` | ceiling | 5 | 3 | 0 | values-differ 2, row-count-differs 1 |
+| `oracle-gold-pattern` | ceiling | 151 | 46 | 0 | row-count-differs 35, values-differ 11 |
+
+`add-distinct` and `drop-distinct` win only outside the target buckets — their five and three wins
+are all `duplicates-differ`, a bucket that is not part of this axis — and both still lose 14 and 31
+answers; `drop-count-distinct` repairs eight target answers but breaks seventeen others;
+`lowercase-literals` is the best deterministic rule at 31 wins and 146 losses. `oracle-gold-distinct`
+changes 13 answers and wins zero because the judge compares result sets, so multiplicity-only edits
+cannot move a set-difference bucket. `oracle-gold-pattern` replaces the answer's whole `WHERE` group
+with the gold's: 151 changed, 46 won — the remaining 105 still differ in projection, modifiers or
+literals outside the group, and every bucket is judged on the whole result.
+
+**Axis decision: close without spend.** The bar was 11 questions (+1.0pp of 1,034) with no loss. The
+best deterministic rule wins 31 and loses 146; the gold-pattern ceiling repairs 46 of 151 but reads
+the gold itself and still leaves 105 answers failing, so no deployable edit clears the bar without
+losses. No arm is dispatched; `residual-rewrite` is recorded in
+`eval/baseline/closed-levers.json` (20/20).
+`test/text2sparql-residual-gap.test.ts` carries 14 tests and the tool measures 100% in all four
+dimensions.
+
+### BIRD: all 535 failing dev cases are classified and every populated shape has a closed lever
+
+`eval/bird/residual-audit.ts` (`pnpm bench:bird:residual-audit`) reads the frozen `macsql-prompt`
+predictions of run `49462063252` (1,532 scored, 997 passed, 535 failing, 0 drops) and re-executes
+every failing prediction against its gold in the oracle, then files each failure into one of the
+five closed shapes:
+
+| shape | cases | cross-tab (re-derived) | closed lever |
+| --- | ---: | --- | --- |
+| `error` | 23 | error 23 | `bird-error-rewrite` |
+| `empty` | 61 | values 61 | `shape-rewrite` |
+| `row-count` | 129 | values 108, column-count 21 | `shape-rewrite` |
+| `column-count` | 54 | column-count 54 | `shape-rewrite` |
+| `scale` | 0 | — | — (zero reading) |
+| `values` | 268 | values 268 | `values-rewrite` |
+
+The artifact's own `reason` field (judge precedence) tallies `match` 997, `values` 437,
+`column-count` 75, `error` 23; the re-derived table above is what the SQL actually produces when
+executed, so the two forms differ in how a row-count difference with a value difference is labelled.
+Both are recorded rather than reconciled. `unclassified` is `failing − Σshapes = 0`, `uncovered`
+is empty, and every non-zero shape maps to a lever already closed in
+`eval/baseline/closed-levers.json`. `scale` is zero on dev — a reading, not an unread axis. The
+conclusion is that dev holds no remaining zero-call axis: the next paid arm must introduce a new
+mechanism rather than re-classify a residual bucket. `test/bird-residual-audit.test.ts` carries
+11 tests and the tool measures 100% lines/statements/functions and 98.95% branches.
+
+### The shipped combination reconciles across recipe, guide, README and tests
+
+`SHIPPED_SQL` in `packages/ai/src/recipe.ts` pins arm `macsql-prompt`, `schemaLines` 400,
+`linking` false, `repairs` 0 and dialect SQLite, and its reading is the canonical BIRD dev run
+`44991167518`: 1,010/1,532 = 65.93% against the assembled 980 = 63.97% (paired 119:89, p = 0.0441,
+134 tokens/case). `docs/benchmarks.md`, `docs/guide/66-shipping-the-measured-combination.md` and
+`eval/bird/shipment.json` cite the same run, and `packages/ai/test/recipe.test.ts` plus
+`test/graph-recipe-parity.test.ts` pin the recipe against the arm table. The shape-pricing artifact
+used in rounds 366–368 is the second dispatch of the same parameters, run `49462063252`
+(997/1,532 = 65.08%); the two dispatches differ by 66 flips (4.31%), recorded as sampling variance
+rather than a defect. The README Text2Cypher headline 84.24% (1,978/2,348 against 80.88%) agrees
+with guide 66, and all 76 guide links in the README exist on disk (76/76, no broken link).
+
+### Gates and budget
+
+`package.json` adds `bench:sparql:residual` (`tsx eval/text2sparql/residual-gap.ts`) and
+`bench:bird:residual-audit` (`tsx eval/bird/residual-audit.ts`). `pnpm test:coverage` ran 436 files:
+**11,875 passed | 35 skipped**, statements 99.24% (16,099/16,222), branches 97.46% (8,568/8,791),
+functions 99.60% (1,009/1,013), lines 99.24%. `gate:eval-coverage` measures 244 files at 99.68%
+lines / 99.68% statements / 100% functions / 98.65% branches, every file at target; the two new
+files measure 100/100/100/100 and 100/100/100/98.95. `gate:exports` 986 symbols across 9 packages;
+`gate:budgets` all 10 packages within budget; `gate:commands` 253 commands in 96 documents with 5
+self-checks; `gate:closed-levers` 20/20; `gate:config` 17 levers over 5 groups with 9 mutations
+refused; `gate:knowledge` 4 pages agreeing with 22 marks, 15 rules and 15 codes with 10 tampered
+renders refused; `gate:secrets` clean across 1,139 tracked files; `check-workflows` 25 workflows;
+`gate:layering`, `gate:platform`, `gate:dispatch`, `gate:readings`, `gate:graph-default`,
+`gate:shipment`, `gate:text2vis`, `gate:npm-publish`, `gate:worker-coverage` and `bench:guard` all
+pass. Security posture is unchanged: no open pull request on either repository, Dependabot alerts
+disabled (403), code scanning unconfigured (404, default setup `not-configured`), `nl2charts#1` and
+`nl2charts#2` open. No npm package was published and no paid call was made.
