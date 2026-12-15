@@ -27519,7 +27519,11 @@ field-by-field against `GRAPH_RECIPE`, checks the asker switches, exercises the 
 (one model call, `evidence.rewrites` carries `arrow-probe`) and covers the model-free branch.
 `test/graph-endpoint.test.ts` reads the workflow and requires its shipped arm to equal
 `eval/graph/default-arm.json`'s promoted arm; the workflow's shipped step was moved to
-`llm-link-exemplar-mask-resolve-retry-arrow` in the same change.
+`llm-link-exemplar-mask-resolve-retry-arrow` in the same change. Dispatching the endpoint reading
+also exposed a selector bug: the step conditions were `!= 'rules'` / `!= 'llm-link'`, so
+`arms=shipped` ran the rule table, `llm-link` and `shipped` together and bought two model arms
+instead of one. Each measure step now runs only on its own arm or `all`, the preflight still
+guards every model arm (`arms != 'rules'`), and the test pins all five conditions.
 
 ### Text2SQL: the recipe states its repair budget
 

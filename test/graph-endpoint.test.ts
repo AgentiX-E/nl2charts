@@ -626,4 +626,18 @@ describe('the endpoint workflow measures the arm the ledger promotes', () => {
     const arm = /--arm=([A-Za-z0-9-]+)/.exec(shipped)?.[1];
     expect(arm).toBe(ledger.arm);
   });
+
+  it('measures only the arm the dispatch asks for, while the preflight still covers model arms', () => {
+    // `rules` is the free baseline, `llm-link` and `shipped` are separate rungs. Selecting one arm
+    // must not silently buy the arm below it: the earlier `!=` conditions made `arms=shipped` run
+    // the rule table, `llm-link` and `shipped` together, spending calls nobody asked for.
+    const workflow = readFileSync(new URL('../.github/workflows/graph-endpoint.yml', import.meta.url), 'utf8');
+    const condition = (name: string): string | undefined =>
+      /if: (.+)/.exec(workflow.slice(workflow.indexOf(`name: ${name}`)))?.[1]?.trim();
+    expect(condition('Measure the rule-table arm')).toBe("inputs.arms == 'rules' || inputs.arms == 'all'");
+    expect(condition('Measure the llm-link arm')).toBe("inputs.arms == 'llm-link' || inputs.arms == 'all'");
+    expect(condition('Measure the shipped arm')).toBe("inputs.arms == 'shipped' || inputs.arms == 'all'");
+    expect(condition('Refuse a model arm without a key')).toBe("inputs.arms != 'rules'");
+    expect(condition('Probe the endpoint before paying for anything')).toBe("inputs.arms != 'rules'");
+  });
 });

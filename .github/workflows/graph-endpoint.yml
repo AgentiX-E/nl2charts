@@ -122,7 +122,7 @@ jobs:
       # The rule table first: it costs nothing, and if the fixture does not load there is no point
       # spending a token on the arm that does.
       - name: Measure the rule-table arm
-        if: inputs.arms != 'llm-link'
+        if: inputs.arms == 'rules' || inputs.arms == 'all'
         run: |
           mkdir -p eval/out
           pnpm tsx eval/graph/endpoint.ts \
@@ -130,7 +130,7 @@ jobs:
             --out=eval/out/endpoint-rules.json
 
       - name: Measure the llm-link arm
-        if: inputs.arms != 'rules'
+        if: inputs.arms == 'llm-link' || inputs.arms == 'all'
         run: |
           mkdir -p eval/out
           pnpm tsx eval/graph/endpoint.ts \
