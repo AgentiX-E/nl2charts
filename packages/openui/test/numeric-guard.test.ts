@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
-import { DATA_COMPONENTS, assertNoDataLiterals, dataLiteralsIn } from '../src/numeric-guard.js';
+import { COMPONENT_SPECS } from '../src/specs.js';
+import { DATA_COMPONENTS, assertNoDataLiterals, dataLiteralsIn, isDataComponent } from '../src/numeric-guard.js';
 
 // Real acorn, real programs. The gate exists because a regex cannot tell `pop(2154)` from
 // `pop("2154 people")`, so its tests are the two sides of that difference.
@@ -133,5 +134,23 @@ describe('assertNoDataLiterals — the gate as a throw', () => {
     for (const component of DATA_COMPONENTS) {
       expect(dataLiteralsIn(`root = ${component}(1)`)).toHaveLength(1);
     }
+  });
+});
+
+describe('the guard and the specs cannot drift apart', () => {
+  it('guards every spec marked data-bearing and leaves layout components alone', () => {
+    for (const spec of COMPONENT_SPECS) {
+      expect(isDataComponent(spec.name), spec.name).toBe(spec.data);
+    }
+  });
+
+  it('keeps only the five legacy chart names outside COMPONENT_SPECS', () => {
+    const specNames = new Set(COMPONENT_SPECS.map((spec) => spec.name));
+    const legacy = DATA_COMPONENTS.filter((name) => !specNames.has(name)).sort();
+    expect(legacy).toEqual(['AreaChart', 'BarChart', 'LineChart', 'PieChart', 'Series']);
+  });
+
+  it('treats an unknown component name as layout', () => {
+    expect(isDataComponent('Unknown')).toBe(false);
   });
 });

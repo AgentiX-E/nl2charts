@@ -59,6 +59,73 @@ Component props carry a `queryRef` and an `alt` sentence, and the rows are hande
 through `registerData`. That is what keeps `numericProps` at zero: the props object that reaches a
 React element contains no number, and the numbers travel through a channel the model never writes.
 
+## Pinning the host contract
+
+Three fingerprints are exposed, with different scopes:
+
+| fingerprint | covers | when to pin it |
+| --- | --- | --- |
+| `presentContractHash()` | `PRESENT_CONTRACT` keys, `MARK_GROUPS` keys and each group's sorted marks | a host that enforces the marks alone (stable value `8184e0b1`) |
+| `componentSignaturesHash()` | every `COMPONENT_SPECS` entry: name, data flag, rendered signature and prop declarations | a host that implements the components |
+| `presentationCodesHash()` | `PRESENTATION_CODES` and every `ERROR_MAP` message, repair and `retryable` flag | a host that maps failures into its own problem document |
+| `hostContractDigest()` | all three above in one value | the default pin for a host that renders, validates and maps failures |
+
+`presentContractHash()` deliberately does not move when a prop is added to `Nl2Chart` or a new
+presentation code appears; pin `hostContractDigest()` if that drift must fail closed.
+
+## The data registry belongs to a render session
+
+`registerData` / `readData` / `clearData` are thin wrappers over one module-level default
+registry kept for current callers. A server serving two tenants, or a page that evaluates two
+copies of the bundle, should create its own registry and hand it to its renderer:
+
+```ts
+const registry = createHostDataRegistry();
+registry.registerData('q:1', rows);
+```
+
+Registries do not see each other's rows, and an empty `queryRef` is refused the same way.
+
+## `queryRef` derivation
+
+`compileChart` derives `query:${hashRows(rows)}` when the caller supplies no reference. Rows are
+canonicalised per row (sorted keys, normalised values); **row order is part of the identity** by
+default, so the same rows in another order are another reference. Pass `queryRefOrder: 'sorted'`
+to identify the row multiset regardless of order. A host caching rows by reference must preserve
+the order the compiler saw or ask for the sorted form.
+
+## The guard and the specs
+
+`isDataComponent(name)` answers whether a component may not carry a numeric literal. A package
+test asserts that every `COMPONENT_SPECS` entry marked `data: true` is guarded, and that the only
+names outside the specs are the five legacy chart names (`BarChart`, `LineChart`, `PieChart`,
+`AreaChart`, `Series`) kept for backward compatibility — a new data component cannot be added
+without failing the build.
+
+## Embedding from source
+
+A sibling repository that cannot install the workspace packages may bundle the package sources
+directly. The supported entry list is exactly:
+
+- `packages/openui/src/index.ts` (entry `.`)
+- `packages/openui/src/host.ts` (entry `./host`)
+- `packages/openui/src/react.ts` (deprecated alias, entry `./react`)
+
+The peer requirements are the ones in `package.json`: `react`, `react-dom` and `zod` are optional
+peers (nothing in the sources imports them), while `acorn` and the workspace packages
+`@agentix-e/nl2charts-{spec,core,chart}` plus `@agentix-e/nl2charts-spec/present` are required at
+bundle time. The exports a host may rely on as contract are:
+
+`compileChart`, `assertNoDataLiterals`, `dataLiteralsIn`, `isDataComponent`, `DATA_COMPONENTS`,
+`QueryArgs`, `assertQueryArgs`, `handleToolRequest`, `toToolSpecs`, `ERROR_MAP`,
+`PRESENTATION_CODES`, `errorsToRepairPrompt`, `COMPONENT_SPECS`, `signatureOf`, `numericPropNames`,
+`presentContractHash`, `componentSignaturesHash`, `presentationCodesHash`, `hostContractDigest`,
+`markGroupsCoverChart`, `hostAdapter`, `createHostLibraryContract`, `createHostDataRegistry`,
+`registerData`, `readData`, `clearData`, `HOST_FRAMEWORKS`.
+
+`packages/openui/test/host.test.ts` reads this list and asserts every name is exported, so a
+rename fails this package's CI rather than the consumer's bundler.
+
 ## Licence
 
 Apache-2.0.

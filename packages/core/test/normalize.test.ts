@@ -90,3 +90,23 @@ describe('row identity', () => {
     expect(resultSetsEqual([{ a: 1 }], [{ a: 2 }])).toBe(false);
   });
 });
+
+describe('row identity with a chosen order', () => {
+  it('derives the same hash for the same rows in any order when asked to sort', () => {
+    const left = [{ a: 1 }, { a: 2 }, { a: 3 }];
+    const right = [{ a: 3 }, { a: 1 }, { a: 2 }];
+    expect(hashRows(left, { order: 'sorted' })).toBe(hashRows(right, { order: 'sorted' }));
+    expect(hashRows(left)).not.toBe(hashRows(right));
+  });
+
+  it('still separates different row multisets in sorted order', () => {
+    expect(hashRows([{ a: 1 }, { a: 2 }], { order: 'sorted' })).not.toBe(hashRows([{ a: 1 }, { a: 1 }], { order: 'sorted' }));
+    expect(hashRows([{ a: 1 }, { a: 2 }], { order: 'sorted' })).not.toBe(hashRows([{ a: 1 }, { a: 3 }], { order: 'sorted' }));
+  });
+
+  it('equals the default hash when the rows are already in canonical order', () => {
+    const rows = [{ a: 1 }, { a: 2 }];
+    expect(hashRows(rows, { order: 'as-given' })).toBe(hashRows(rows));
+    expect(hashRows(rows, { order: 'sorted' })).toBe(hashRows(rows));
+  });
+});

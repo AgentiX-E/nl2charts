@@ -37,6 +37,18 @@ export const DATA_COMPONENTS = [
 
 export type DataComponent = (typeof DATA_COMPONENTS)[number];
 
+/**
+ * Whether a component name is data-bearing, and therefore may not carry a numeric literal.
+ *
+ * The table above is the guard's set. `COMPONENT_SPECS` is the host contract, and a package test
+ * asserts that every spec marked `data: true` is in this list and that the only names outside the
+ * specs are the five legacy chart names kept for backward compatibility — so a new data component
+ * cannot be unguarded without failing the build.
+ */
+export function isDataComponent(name: string): boolean {
+  return (DATA_COMPONENTS as readonly string[]).includes(name);
+}
+
 export interface DataLiteralFinding {
   /** What was found: a number inside a data component, or a bare array of numbers. */
   readonly kind: 'numeric-literal' | 'numeric-array';
@@ -139,7 +151,7 @@ export function dataLiteralsIn(program: string): readonly DataLiteralFinding[] {
 
   walk(ast, (node) => {
     const name = calleeName(node);
-    if (name === undefined || !(DATA_COMPONENTS as readonly string[]).includes(name)) return;
+    if (name === undefined || !isDataComponent(name)) return;
     walk(node['arguments'] as readonly unknown[], (inner) => {
       if (!isNumericValue(inner)) return;
       record({

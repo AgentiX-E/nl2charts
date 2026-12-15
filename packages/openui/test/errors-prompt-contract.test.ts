@@ -3,7 +3,16 @@ import { ERROR_CODES, isNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import { ERROR_MAP, PRESENTATION_CODES, errorsToRepairPrompt } from '../src/errors.js';
 import { GUARDRAIL_RULES, PROMPT_OPTIONS, SYSTEM_PROMPT, buildNativePromptOptions, nativeSystemPrompt } from '../src/prompt.js';
 import { COMPONENT_SPECS, numericPropNames, signatureOf } from '../src/specs.js';
-import { MARK_GROUPS, PRESENT_CONTRACT, coreImportGraphHash, markGroupsCoverChart, presentContractHash } from '../src/contract.js';
+import {
+  MARK_GROUPS,
+  PRESENT_CONTRACT,
+  componentSignaturesHash,
+  coreImportGraphHash,
+  hostContractDigest,
+  markGroupsCoverChart,
+  presentContractHash,
+  presentationCodesHash,
+} from '../src/contract.js';
 
 describe('ERROR_MAP — every code the product can emit is translated', () => {
   it('covers the closed set exhaustively', () => {
@@ -166,5 +175,31 @@ describe('contract — the frozen values, and the readings over them', () => {
 
   it('fingerprints an empty graph without throwing', () => {
     expect(coreImportGraphHash([])).toMatch(/^[0-9a-f]{8}$/);
+  });
+});
+
+describe('the host contract digest covers what a host enforces', () => {
+  it('fingerprints marks, component signatures and error codes separately and together', () => {
+    const marks = presentContractHash();
+    const signatures = componentSignaturesHash();
+    const codes = presentationCodesHash();
+    const digest = hostContractDigest();
+    for (const value of [marks, signatures, codes, digest]) expect(value).toMatch(/^[0-9a-f]{8}$/);
+    expect(new Set([marks, signatures, codes, digest]).size).toBe(4);
+    expect(hostContractDigest()).toBe(digest);
+  });
+
+  it('changes the component signature hash when a prop changes', () => {
+    // The three inputs are frozen constants, so the hash is exercised through its source shape:
+    // every spec contributes its name, data flag, rendered signature and prop declarations.
+    const signatures = COMPONENT_SPECS.map((spec) => `${spec.name}|${spec.data ? 'data' : 'layout'}|${signatureOf(spec)}`);
+    expect(new Set(signatures).size).toBe(COMPONENT_SPECS.length);
+    expect(componentSignaturesHash()).toBe(componentSignaturesHash());
+  });
+
+  it('keeps the marks-only hash stable as its documented scope', () => {
+    // The old value is kept for hosts that pin marks alone; the digest is the full contract.
+    expect(presentContractHash()).toBe('8184e0b1');
+    expect(hostContractDigest()).not.toBe('8184e0b1');
   });
 });

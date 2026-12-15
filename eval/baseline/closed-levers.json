@@ -170,6 +170,36 @@
       "verdict": "closed",
       "evidence": "48704588163; readings/330 frozen bench:graph test shards; eval/graph/error-taxonomy.ts; readings/364/error-rewrite-inventory.json",
       "reason": "Zero-call inventory over the frozen 2,348-question test artifacts: only 12 questions fail with NL2C_E_ENGINE_FAILED (0.511pp ceiling even if every engine error became a pass), 11 classified as rewritable by the 8-class/32-code taxonomy (0.468pp ceiling), 1 timeout not rewritable; 3 further NL2C_E_INVALID_INPUT replies are malformed model JSON, not engine errors (0.639pp even if all 15 recovered). The pre-registered bar was >= +1.0pp with exact McNemar p < 0.05, so even a perfect rewrite cannot satisfy it; no model call was bought and no arm is dispatched."
+    },
+    {
+      "id": "values-rewrite",
+      "aliases": [
+        "text2sql-values",
+        "values-gap",
+        "literal-gap",
+        "drop-count-distinct",
+        "ground-case-empty",
+        "oracle-predicate",
+        "oracle-transplant"
+      ],
+      "domain": "text2sql",
+      "verdict": "closed",
+      "evidence": "49462063252",
+      "reason": "Zero-call inventory of the 437 values failures of macsql-prompt on BIRD dev (run 49462063252, 997/1532 = 65.08%): values-gap classifies 435 (99.5%), literal-gap finds 38 comparison sites in the 61 filter-narrow cases, and rewrite prices every deterministic edit and gold-reading ceiling on the frozen predictions. The 16 wins of ground-shipped (+1.04pp) are already the shipped edit, every other zero-call candidate is below the 16-question bar or inadmissible (drop-count-distinct 35 won / 17 lost, refused because a free edit may not lose and cannot be conditioned), and the 41-case ceiling (27 beyond the product) reads the gold statement. No paid arm is admissible, so the axis closes with zero spend."
+    },
+    {
+      "id": "join-retention",
+      "aliases": [
+        "text2sparql-join-retention",
+        "sparql-join-retention",
+        "add-distinct",
+        "drop-distinct",
+        "oracle-join-insert"
+      ],
+      "domain": "text2sparql",
+      "verdict": "closed",
+      "evidence": "48946348339",
+      "reason": "Zero-call replay of the 1,034 frozen vocabulary-arm answers on Spider4SPARQL dev (run 48946348339, digest 95c2fa6b..., 687 equal): add-distinct changed 925, won 5, lost 14; drop-distinct changed 109, won 3, lost 31; the gold-reading oracle-join-insert ceiling changed 90, won 25, lost 0. The pre-registered bar was 11 questions (+1.0pp); no deterministic rule meets it and both lose answers, so the join-retention axis closes with zero spend."
     }
   ]
 }

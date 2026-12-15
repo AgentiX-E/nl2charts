@@ -3,7 +3,7 @@
 export interface LeverEntry {
   id: string;
   aliases?: string[];
-  domain: 'text2sql' | 'text2viz';
+  domain: 'text2sql' | 'text2viz' | 'text2cypher' | 'text2sparql';
   verdict: 'closed' | 'open';
   evidence?: string;
   reason: string;

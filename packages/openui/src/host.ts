@@ -31,22 +31,55 @@ export { normalizeOption } from './ssr.js';
 /** A row set a renderer may draw, keyed by the reference a component prop names. */
 export type DataRows = readonly Readonly<Record<string, unknown>>[];
 
-const DATA = new Map<string, DataRows>();
+/** One render session's data registry: the rows a component may read, scoped to the caller. */
+export interface HostDataRegistry {
+  /** Hand a result set to the renderer. Stored by reference and not copied: a chart of 50k rows is not a value to clone. */
+  registerData(queryRef: string, rows: DataRows): void;
+  /** The rows a component asked for, or `undefined` when this registry never saw the reference. */
+  readData(queryRef: string): DataRows | undefined;
+  /** Drop every registration in this registry. */
+  clearData(): void;
+}
+
+/**
+ * A fresh data registry.
+ *
+ * The module-level functions below are a default instance kept for current callers. A server that
+ * compiles descriptors for one tenant while another tenant's request is in flight, or a page that
+ * evaluates two copies of this bundle, must create its own registry and pass it to the renderer:
+ * a module-scoped map is invisible across bundle copies and shared across tenants.
+ */
+export function createHostDataRegistry(): HostDataRegistry {
+  const data = new Map<string, DataRows>();
+  return {
+    registerData(queryRef, rows) {
+      if (queryRef.length === 0) throw new Error('registerData needs a queryRef');
+      data.set(queryRef, rows);
+    },
+    readData(queryRef) {
+      return data.get(queryRef);
+    },
+    clearData() {
+      data.clear();
+    },
+  };
+}
+
+const DEFAULT_DATA = createHostDataRegistry();
 
 /** Hand a result set to the renderer. Stored by reference and not copied: a chart of 50k rows is not a value to clone. */
 export function registerData(queryRef: string, rows: DataRows): void {
-  if (queryRef.length === 0) throw new Error('registerData needs a queryRef');
-  DATA.set(queryRef, rows);
+  DEFAULT_DATA.registerData(queryRef, rows);
 }
 
 /** The rows a component asked for, or `undefined` when the host never registered them. */
 export function readData(queryRef: string): DataRows | undefined {
-  return DATA.get(queryRef);
+  return DEFAULT_DATA.readData(queryRef);
 }
 
 /** Drop every registration. Called by a host between renders so one request cannot read another's data. */
 export function clearData(): void {
-  DATA.clear();
+  DEFAULT_DATA.clearData();
 }
 
 /** The props a spec declares with a numeric type — `Card` has two, `Nl2Chart` none. */

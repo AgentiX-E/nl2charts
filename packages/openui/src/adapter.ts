@@ -44,6 +44,11 @@ export interface CompileChartRequest {
   readonly alt?: string;
   /** A reference to the result set. Derived from the rows when absent, so it is stable. */
   readonly queryRef?: string;
+  /**
+   * How a derived `queryRef` treats row order. Default `as-given`: the same rows in another order
+   * are another reference. `sorted` derives the same reference for the same row multiset.
+   */
+  readonly queryRefOrder?: 'as-given' | 'sorted';
 }
 
 export interface ChartComponentProps {
@@ -121,7 +126,9 @@ export function compileChart(request: CompileChartRequest): CompiledChart {
   const issues = lint(ir);
   const support = supportOf(ir);
   const props: ChartComponentProps = {
-    queryRef: request.queryRef ?? `query:${hashRows(request.rows)}`,
+    queryRef:
+      request.queryRef ??
+      `query:${hashRows(request.rows, request.queryRefOrder === 'sorted' ? { order: 'sorted' } : undefined)}`,
     alt: request.alt ?? request.question,
   };
 

@@ -217,6 +217,17 @@ What a host still has to write is the component layer: five specs (`Nl2Chart`, `
 card, email — which is framework-free and already in this package. The protocol is portable; the
 components are the host's, because they are the host's pixels.
 
+Pin `hostContractDigest()` when one host enforces marks, component signatures and error codes
+together: it covers all three, while `presentContractHash()` covers the marks alone and stays at
+`8184e0b1` when a prop is added. Two session-scoped concerns are separate too: create a fresh
+`createHostDataRegistry()` per render session instead of sharing the module-level default across
+tenants or bundle copies, and pass `queryRefOrder: 'sorted'` when a host caches `compileChart`'s
+derived `queryRef` by row multiset rather than by the exact row order. The `tsconfig.json` path map
+now carries `@agentix-e/nl2charts-openui/host` beside the deprecated `/react` alias, so source
+resolution in a sibling workspace reaches the canonical entry. `packages/openui/README.md` states
+the embed-from-source recipe, required peers and the contract export list, and a package test
+asserts every listed export exists.
+
 ## 7. Verifying this in your checkout
 
 ```bash

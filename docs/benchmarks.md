@@ -27638,3 +27638,146 @@ selector bug above was found; it produced no model arm. The corrected dispatch (
 The licence is the two agreement columns; the arm's 19/20 on this fixture is not a board reading and
 matches the 19/20 `llm-link` sample recorded in the second dispatch. The promoted construction has
 now been asked once on a real Neo4j, and the workflow runs only the selected arm.
+
+## Round 366: the host contract can be pinned, and both remaining zero-call axes close without a purchase
+
+### The host integration contract (issue #3, six points)
+
+`AgentiX-E/nl2charts#3` asked for six changes, and all six are in this round. First, the contract
+digest now covers everything a host enforces, not only the present table. `presentContractHash()`
+keeps its value (`8184e0b1`) and its documented scope (the keys of `PRESENT_CONTRACT`,
+`MARK_GROUPS` and the sorted marks). Two new hashes cover what it never read:
+`componentSignaturesHash()` over `COMPONENT_SPECS` (name, data/layout kind, `signatureOf`, props)
+and `presentationCodesHash()` over `PRESENTATION_CODES` and `ERROR_MAP` (code, message, repair,
+retryable/final). `hostContractDigest()` is one `fnv1a` over the three, so a host can pin a single
+value and fail loudly when any of the three moves. `errors-prompt-contract.test.ts` pins stability,
+eight-hex shape and pairwise distinctness of the four.
+
+Second, the data registry is a session object. `createHostDataRegistry()` returns a
+`HostDataRegistry` (`registerData`, `readData`, `clearData`) over a private `Map`; the module-level
+functions remain as thin wrappers over a default instance so existing hosts keep working, and an
+empty `queryRef` throws instead of storing under a key no render can find. Third, `queryRef`
+derivation is explicit: `hashRows(rows, { order: 'sorted' })` and
+`CompileChartRequest.queryRefOrder` make the row-order sensitivity a choice rather than a surprise,
+with the default unchanged (`as-given`). Fourth, the guard and the specs are held together:
+`isDataComponent(name)` replaces the inline name check, and a test requires every `COMPONENT_SPECS`
+entry to agree with it and pins the five legacy names (`AreaChart`, `BarChart`, `LineChart`,
+`PieChart`, `Series`). Fifth, `tsconfig.json` maps `@agentix-e/nl2charts-openui/host` to
+`packages/openui/src/host.ts` beside `/react`, and a test reads both mappings. Sixth, the
+embed-from-source recipe is written down: `packages/openui/README.md` gains "Embedding from
+source" with the three entry points, the peers and the 27 contract exports, and a test reads the
+README and resolves every one of the 27 names from source. The ten-section host contract chapter
+lives at `docs/guide/76-host-integration-contract.md` (linked from the README and from guide 70),
+closing the companion documentation issue. `gate:exports` moves 978 -> 986 symbols (the new public
+names), and the openui bundle budget moves 26,500 -> 27,500 B with a review note; measured
+26,618 B gzip (118 B, 0.4% over the old ceiling).
+
+### Text2SQL: the values axis, priced at zero calls
+
+The round-365 gate was a zero-call ceiling of at least 16 questions (+1.0pp of 1,532) with a
+mechanism that needs no model call. Three instruments price that ceiling on the frozen `macsql-prompt`
+dev artifact from run `49462063252` (997/1,532 = 65.08%, baseline agreed 1,532/1,532).
+
+`eval/bird/values-gap.ts --scope values` re-derives the failure shape of the 437 `values` questions
+(98 of the 535 failures re-read outside the values scope are dropped) and classifies 435 (99.5%):
+
+| bucket | cases | share |
+| --- | ---: | ---: |
+| filter-wide | 108 | 24.7% |
+| predicate | 81 | 18.5% |
+| tables | 67 | 15.3% |
+| filter-narrow | 61 | 14.0% |
+| aggregate | 37 | 8.5% |
+| literal-missing | 36 | 8.2% |
+| projection | 24 | 5.5% |
+| literal-case | 11 | 2.5% |
+| grain | 5 | 1.1% |
+| window | 5 | 1.1% |
+| unclassified | 2 | 0.5% |
+
+`no-statement`, `scale` and `equivalent` are all 0. `eval/bird/literal-gap.ts` reads the 61
+`filter-narrow` cases (those that returned no rows) and finds 38 literal comparison sites (unread
+0): case 13 (34.2%), padding 1 (2.6%), parenthetical 0, absent 24 (63.2%); 14 of 38 sites (36.8%)
+are repairable by a grounding edit, but that is a site count, not a question count.
+
+`eval/bird/rewrite.ts --oracle` then prices every deterministic edit and every gold-reading ceiling
+on the same artifact:
+
+| rule | verdict | fired | won | lost | net | note |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| `null-order` | ships | 0 | 0 | 0 | 0 | the artifact already carries guarded statements |
+| `drop-unordered-limit` | ships | 0 | 0 | 0 | 0 | the artifact already carries stripped caps |
+| `ground-shipped` | ships | 26 | 16 | 0 | +1.04pp | p < 0.0001 |
+| `ground-case-empty` | refused | 10 | 5 | 0 | +0.33pp | wins sit inside `ground-shipped` |
+| `ground-case-any` | instrument | 21 | 12 | 0 | +0.78pp | the harness's copy of the shipped edit |
+| `ground-padding` | refused | 1 | 1 | 0 | — | one site |
+| `ground-parenthetical` | refused | 0 | 0 | 0 | — | no site on this artifact |
+| `integer-division` | refused | 9 | 1 | 0 | — | p = 1.0 |
+| `drop-limit-on-count` | refused | 23 | 0 | 12 | -0.78pp | p = 0.0005 |
+| `drop-count-distinct` | refused | 131 | 35 | 17 | +1.17pp | p = 0.0175 |
+| `oracle-transplant` | ceiling | 90 | 29 | 0 | — | reads the gold |
+| `oracle-predicate` | ceiling | 74 | 20 | 0 | — | reads the gold |
+| `oracle-drop-limit` | ceiling | 18 | 0 | 9 | — | reads the gold |
+
+The union of adopted edits is 16 cases (+1.04pp) with no overlap. Every ceiling together reaches
+41 cases (+2.68pp), 27 of them beyond the product; both large ceilings (`oracle-transplant`,
+`oracle-predicate`) read the gold statement and are not executable mechanisms.
+
+**The contradiction the table caught was real, and its resolution is recorded.** Re-pricing
+`drop-count-distinct` on this artifact produced 35 wins against 17 losses with p = 0.0175 and no
+shipped rule turning those wins, so `rewriteProblems` failed the report: a rule refused on `dev`
+was winning on `dev`. Reviewing it against the rule's standing refusal exposed a defect in the
+check, not in the reading. The refusal is grounded in the answers the edit breaks — a free edit is
+adopted only when it does not lose — and that ground is not contradicted by a positive net; it
+would only be contradicted by a reading with no losses. `rewriteProblems` now requires
+`lost === 0` for that contradiction, the refusal's reason no longer quotes stale counts, and
+`test/bird-rewrite.test.ts` adds a fixture with the exact 35/17 row (`allow a refusal grounded in
+the answers a rule breaks even when the net pays`) plus the original contradiction fixture with
+`lost: 0`. The re-run of the pricer returns `problems: []`.
+
+**A flaky `broken` count exposed a wall-clock guard in the execution oracle.** The second run of
+the same pricer on the same artifact reported `ground-shipped` fired 26 / won 16 / lost 0 / **broken
+1** / kept 0/9, against 0 broken and kept 0/10 on the first run, which made `rewriteProblems` fail.
+A per-case replay of the 26 rewarded statements on an idle machine executed all 26 without error
+(and all in under 500 ms), so the difference tracked machine load rather than the rule. Reading
+`eval/bird/oracle.py` found the defect: its header documents a deterministic `STEP_BUDGET` of
+400,000,000 VM instructions ("does not depend on how loaded the runner is"), but `_guard()` compared
+`time.monotonic()` against a 30-second deadline and `STEP_BUDGET` was never read. The guard now
+counts progress-handler ticks (`PROGRESS_INTERVAL` = 100,000 instructions) against the budget and
+resets the counter per statement; `test/bird-oracle.test.ts` pins the abort and the recovery that
+follows it with a lowered budget (`NL2C_ORACLE_STEP_BUDGET`, 15 tests). The full pricer re-run under
+load returns `ground-shipped` 26 / 16 / 0 with broken 0 and `problems: []`.
+
+**Axis decision: close without a paid arm.** The pre-registered bar was 16 questions (+1.0pp) with
+a deterministic mechanism beyond what ships. The 16 wins of `ground-shipped` are already the
+shipped edit (+1.04pp), the remaining zero-call candidates are all below the bar or inadmissible
+(5, 1, 0, 1 wins; `drop-count-distinct` wins 35 but breaks 17 answers and is not conditionable),
+and the 27 beyond-product cases in the ceiling require the gold statement. No new arm is
+dispatched.
+
+### Text2SPARQL: the join-retention axis closes at the bar
+
+`eval/text2sparql/retention.ts` replays the frozen vocabulary-arm answers (digest
+`95c2fa6b...`, 1,034 questions, 1,034 replayed; the script refuses a digest that does not match)
+against the dev gold and prices three edits aimed at the two largest reconstructible buckets
+(`row-count-differs` 85, `values-differ` 66):
+
+| rule | kind | changed | won | lost | wins by bucket |
+| --- | --- | ---: | ---: | ---: | --- |
+| `add-distinct` | deterministic | 925 | 5 | 14 | duplicates-differ 5 |
+| `drop-distinct` | deterministic | 109 | 3 | 31 | duplicates-differ 3 |
+| `oracle-join-insert` | ceiling | 90 | 25 | 0 | row-count-differs 18, values-differ 7 |
+
+**Axis decision: close without spend.** The bar was 11 questions (+1.0pp of 1,034); the best
+deterministic rule wins 5 and loses 14, and even the gold-reading join ceiling reaches only 25
+while flipping none. No arm is dispatched. `test/text2sparql-retention.test.ts` adds 13 tests at
+100% in all four dimensions for the new tool.
+
+### Gates and budget
+
+`pnpm test:coverage` ran 430 files: **11,796 passed | 35 skipped**, statements 99.24%
+(16,099/16,222), branches 97.46% (8,565/8,788), functions 99.60% (1,009/1,013), lines 99.24%.
+`gate:exports` 986 symbols; `gate:budgets` openui 26,618/27,500 B and all ten packages within
+ceiling; `gate:commands` 247 commands in 96 documents; `gate:closed-levers` 15/15 after `values-rewrite` and `join-retention` were recorded. `gh api` reports Dependabot alerts disabled
+on the repository (403) and no code-scanning analysis configured (404), and neither repository has
+an open pull request; the secrets gate stays green. No npm package was published.

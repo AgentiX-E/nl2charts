@@ -467,7 +467,7 @@ function parseKeyword(cursor: Cursor, out: Triple[]): void {
 }
 
 /** The prefixes a query declares, with the default one bound to the benchmark's own base. */
-function prefixMapOf(query: string): Map<string, string> {
+export function prefixMapOf(query: string): Map<string, string> {
   const map = new Map<string, string>([['', BASE_IRI]]);
   for (const match of query.matchAll(/\bprefix\s+([A-Za-z0-9_.-]*)\s*:\s*<([^>]*)>/giu)) {
     map.set(match[1] as string, match[2] as string);

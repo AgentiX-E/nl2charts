@@ -173,3 +173,24 @@ describe('numericValuesIn — the reading behind numericProps', () => {
     expect(numericValuesIn({ a: '1', b: true, c: null })).toBe(0);
   });
 });
+
+describe('compileChart — query reference order', () => {
+  const REVERSED = [...SERIES_ROWS].reverse();
+
+  it('keeps row order in the default reference', () => {
+    const forward = compileChart({ question: QUESTION, rows: SERIES_ROWS });
+    const backward = compileChart({ question: QUESTION, rows: REVERSED });
+    expect(forward.props.queryRef).not.toBe(backward.props.queryRef);
+  });
+
+  it('derives one reference for the same row multiset when asked to sort', () => {
+    const forward = compileChart({ question: QUESTION, rows: SERIES_ROWS, queryRefOrder: 'sorted' });
+    const backward = compileChart({ question: QUESTION, rows: REVERSED, queryRefOrder: 'sorted' });
+    expect(forward.props.queryRef).toBe(backward.props.queryRef);
+  });
+
+  it('keeps an explicit reference regardless of the order option', () => {
+    const compiled = compileChart({ question: QUESTION, rows: REVERSED, queryRef: 'q-fixed', queryRefOrder: 'sorted' });
+    expect(compiled.props.queryRef).toBe('q-fixed');
+  });
+});

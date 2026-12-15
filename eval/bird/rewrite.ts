@@ -241,10 +241,10 @@ function integerDivision(input: RewriteInput): string | undefined {
  *
  * Removing `distinct` can only over-count when the statement's rows repeat: a join that multiplies
  * a parent row, or a column that is not unique. Those cases exist and this rule will get them
- * wrong. The instrument therefore prices wins *and* losses and prints the net, which is what makes
- * this publishable as an unconditional rule rather than as a candidate: `drop-limit-on-count` was
- * refused at 1 win against 19 losses on the same instrument, and this one is the same measurement
- * in the other direction.
+ * wrong. The instrument therefore prices wins *and* losses and prints the net — and the net is not
+ * the verdict: a free edit is adopted only when it does not lose, so a rule that wins more than it
+ * loses and still breaks answers is refused on the answers it breaks. That is this rule's standing
+ * refusal, and it is re-priced on every run so the refusal is re-examined rather than remembered.
  */
 function dropCountDistinct(input: RewriteInput): string | undefined {
   // Split at the literals so a value like `'count(distinct b)'` is never read as a count. The edit
@@ -345,9 +345,10 @@ export const REWRITE_RULES: readonly RewriteRule[] = [
     adoption: 'refused',
     refusedOn: 'dev',
     reason:
-      'profitable and not admissible: it wins more than it loses, the loss is not resolvable on this split, and a ' +
-      'rewrite that pays less than it breaks is a cost no gate here can call noise. Not conditionable either — see ' +
-      'the proof on `dropCountDistinct`; every condition the data can express selects the cases where the edit is a no-op',
+      'profitable and not admissible: a free edit is adopted only when it does not lose, and this one turns right ' +
+      'answers wrong wherever the rows repeat — the net does not pay back an answer the statement had right. Not ' +
+      'conditionable either — see the proof on `dropCountDistinct`; every condition the data can express selects ' +
+      'the cases where the edit is a no-op',
     apply: dropCountDistinct,
   },
   {
@@ -973,10 +974,15 @@ export function rewriteProblems(
     }
     // The one contradiction the table can catch on its own: a rule refused for not paying, priced
     // on the split it was refused on, now paying — and nothing that ships collects those cases.
+    // `lost === 0` is part of the condition because a refusal grounded in the answers a rule breaks
+    // is not contradicted by a positive net: `drop-count-distinct` wins more than it loses on dev
+    // (35 won against 17 lost, p = 0.0175) and stays refused for the 17 answers it breaks. What
+    // would contradict that ground is a reading with no losses at all.
     if (
       reading.adoption === 'refused' &&
       reading.refusedOn === report.split &&
       reading.net > 0 &&
+      reading.lost === 0 &&
       reading.mcnemar < 0.05 &&
       reading.wonCases.some((id) => !covered.has(id))
     ) {

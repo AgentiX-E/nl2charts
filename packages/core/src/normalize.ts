@@ -73,16 +73,34 @@ export function canonicalRow(row: Readonly<Record<string, unknown>>): Record<str
   return output;
 }
 
+/** How `hashRows` folds the rows: in the order given by default, or canonically sorted. */
+export interface RowHashOptions {
+  /**
+   * `as-given` (default) folds rows in the order the engine returned them, so two result sets with
+   * the same rows in a different order are different references. `sorted` folds the canonical row
+   * lines in lexicographic order, so the identity is the row multiset rather than the sequence.
+   */
+  readonly order?: 'as-given' | 'sorted';
+}
+
 /**
  * FNV-1a over the canonical serialization. 64-bit is enough to detect row-set
  * drift; this is an identity check, not a security primitive.
+ *
+ * Determinism boundary: each row is canonicalised (column keys sorted, values normalised), and
+ * row *order* is part of the identity unless `order: 'sorted'` is passed. A host that caches by
+ * reference must therefore either preserve the order the compiler saw or ask for the sorted form.
  */
-export function hashRows(rows: readonly Readonly<Record<string, unknown>>[]): string {
+export function hashRows(
+  rows: readonly Readonly<Record<string, unknown>>[],
+  options: RowHashOptions = {},
+): string {
   let hash = 0xcbf29ce484222325n;
   const prime = 0x100000001b3n;
   const mask = 0xffffffffffffffffn;
-  for (const row of rows) {
-    const line = JSON.stringify(canonicalRow(row));
+  const lines = rows.map((row) => JSON.stringify(canonicalRow(row)));
+  if (options.order === 'sorted') lines.sort();
+  for (const line of lines) {
     for (let index = 0; index < line.length; index += 1) {
       hash ^= BigInt(line.charCodeAt(index));
       hash = (hash * prime) & mask;

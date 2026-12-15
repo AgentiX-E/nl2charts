@@ -102,6 +102,7 @@
     "QueryNeeds",
     "RejectReason",
     "RouteDecision",
+    "RowHashOptions",
     "Runtime",
     "SYSTEM_CONFIG_KEYS",
     "StatementKind",
@@ -149,7 +150,8 @@
     "isDecimalLike",
     "resultSetsEqual",
     "type CanonicalValue",
-    "type DecimalLike"
+    "type DecimalLike",
+    "type RowHashOptions"
   ],
   "core/negotiate": [
     "createCapabilities",
@@ -930,6 +932,7 @@
     "billHash",
     "buildNativePromptOptions",
     "compileChart",
+    "componentSignaturesHash",
     "coreImportGraphHash",
     "costOf",
     "dataFromOption",
@@ -938,6 +941,8 @@
     "exactSetMatch",
     "f1AtK",
     "handleToolRequest",
+    "hostContractDigest",
+    "isDataComponent",
     "isSafeSvg",
     "markGroupsCoverChart",
     "mcnemarExact",
@@ -952,6 +957,7 @@
     "parseStatements",
     "patchShare",
     "presentContractHash",
+    "presentationCodesHash",
     "pruneUnreachable",
     "recomputeBill",
     "sanitizeSvg",
@@ -995,6 +1001,7 @@
     "COMPONENT_SPECS",
     "HOST_FRAMEWORKS",
     "clearData",
+    "createHostDataRegistry",
     "createHostLibraryContract",
     "hostAdapter",
     "normalizeOption",
@@ -1003,6 +1010,7 @@
     "registerData",
     "type DataRows",
     "type HostAdapter",
+    "type HostDataRegistry",
     "type HostFramework",
     "type HostLibraryContract",
     "type HostLibraryInjection"

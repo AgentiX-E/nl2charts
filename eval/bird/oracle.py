@@ -35,10 +35,15 @@ import sqlite3
 import sys
 import time
 
-# A statement that takes this many VM steps is aborted. BIRD's reference harness
-# uses a 30 second wall clock; a step budget is deterministic and does not depend
-# on how loaded the runner is.
+# A statement that executes this many SQLite VM instructions is aborted. BIRD's
+# reference harness uses a 30 second wall clock; a step budget is deterministic and
+# does not depend on how loaded the runner is — a wall-clock guard turned an
+# identical re-run of the rewrite pricer into 0 broken against 1 broken on the same
+# statements when the machine was busy (round 366), which is a reading about the
+# load rather than about the statement.
 STEP_BUDGET = 400_000_000
+# SQLite calls a progress handler every this many VM instructions.
+PROGRESS_INTERVAL = 100_000
 
 
 class Timeout(Exception):
@@ -52,13 +57,15 @@ def wrap(value: object) -> object:
 
 
 class Oracle:
-    def __init__(self, root: str) -> None:
+    def __init__(self, root: str, budget: int = STEP_BUDGET) -> None:
         self.root = root
+        self.budget = budget
         self.connections: dict[str, sqlite3.Connection] = {}
-        # One shared deadline: every connection's progress handler reads it, and
-        # each statement resets it, so a second database cannot disable the guard
-        # installed for the first.
-        self.deadline = [0.0]
+        # One shared counter: every connection's progress handler reads it, and each
+        # statement resets it, so a second database cannot disable the guard installed
+        # for the first. The counter is advanced by PROGRESS_INTERVAL on every handler
+        # call, so the abort point is a number of VM instructions rather than a clock.
+        self.steps = [0]
 
     def connect(self, db_id: str, path: str | None = None) -> sqlite3.Connection:
         # BIRD and Spider keep one file per database, `root/<id>/<id>.sqlite`. WikiSQL ships a single
@@ -70,13 +77,14 @@ class Oracle:
             if not os.path.exists(path):
                 raise FileNotFoundError(f"database not found: {path}")
             connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-            connection.set_progress_handler(self._guard(), 100_000)
+            connection.set_progress_handler(self._guard(), PROGRESS_INTERVAL)
             self.connections[key] = connection
         return self.connections[key]
 
     def _guard(self):
         def handler() -> int:
-            return 1 if time.monotonic() > self.deadline[0] else 0
+            self.steps[0] += PROGRESS_INTERVAL
+            return 1 if self.steps[0] >= self.budget else 0
 
         return handler
 
@@ -84,12 +92,12 @@ class Oracle:
         started = time.monotonic()
         try:
             connection = self.connect(db_id, path)
-            # The clock starts when the statement starts, not when the request was
+            # The counter resets when the statement starts, not when the request was
             # read: requests queue behind each other in one process, and counting
-            # queue time against a 30 s budget made later statements look like
-            # timeouts. Measured on the first BIRD run, which failed 156 of 200
-            # cases with "interrupted" and reported 5.5% accuracy.
-            self.deadline[0] = time.monotonic() + 30.0
+            # queue time against a budget made later statements look like timeouts.
+            # Measured on the first BIRD run, which failed 156 of 200 cases with
+            # "interrupted" and reported 5.5% accuracy.
+            self.steps[0] = 0
             cursor = connection.execute(sql)
             raw = cursor.fetchall()
             columns = [description[0] for description in cursor.description or []]
@@ -117,7 +125,8 @@ class Oracle:
 
 def main() -> int:
     root = sys.argv[1] if len(sys.argv) > 1 else "eval/.cache/bird/databases"
-    oracle = Oracle(root)
+    budget = int(os.environ.get("NL2C_ORACLE_STEP_BUDGET", str(STEP_BUDGET)))
+    oracle = Oracle(root, budget)
     for line in sys.stdin:
         line = line.strip()
         if not line:

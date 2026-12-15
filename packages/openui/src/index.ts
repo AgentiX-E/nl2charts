@@ -22,7 +22,7 @@
  * | did it actually help? | `scoring` and `bill` |
  * | what did we render, and from what data? | `ssr` |
  */
-export { DATA_COMPONENTS, assertNoDataLiterals, dataLiteralsIn } from './numeric-guard.js';
+export { DATA_COMPONENTS, assertNoDataLiterals, dataLiteralsIn, isDataComponent } from './numeric-guard.js';
 export type { DataComponent, DataLiteralFinding } from './numeric-guard.js';
 export { mergeStatements, parseStatements, patchShare, pruneUnreachable, serialize } from './merge.js';
 export type { NamedStatement } from './merge.js';
@@ -36,7 +36,16 @@ export { GUARDRAIL_RULES, PROMPT_OPTIONS, SYSTEM_PROMPT, buildNativePromptOption
 export type { PromptLibrary, PromptOptions } from './prompt.js';
 export { COMPONENT_SPECS, numericPropNames, signatureOf } from './specs.js';
 export type { ComponentPropSpec, ComponentSpec, PropType } from './specs.js';
-export { MARK_GROUPS, PRESENT_CONTRACT, coreImportGraphHash, markGroupsCoverChart, presentContractHash } from './contract.js';
+export {
+  MARK_GROUPS,
+  PRESENT_CONTRACT,
+  componentSignaturesHash,
+  coreImportGraphHash,
+  hostContractDigest,
+  markGroupsCoverChart,
+  presentContractHash,
+  presentationCodesHash,
+} from './contract.js';
 export { compileChart, numericValuesIn } from './adapter.js';
 export type { ChartComponentProps, CompileChartRequest, CompiledChart } from './adapter.js';
 export { aaVerdict, exactSetMatch, f1AtK, mcnemarExact, pairedBootstrap } from './scoring.js';

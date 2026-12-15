@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -80,6 +81,39 @@ describe('SQLite execution oracle', () => {
   it('keeps a database usable after a failed statement', async () => {
     expect((await oracle.run('shop', 'select from')).ok).toBe(false);
     expect((await oracle.run('shop', 'select count(*) from items')).rows).toEqual([[3]]);
+  });
+
+  it('aborts a runaway statement on the step budget, deterministically, and keeps running after', () => {
+    // The guard is a number of VM instructions, not a wall clock: an identical re-run of
+    // the rewrite pricer on a busy machine reported one broken rewrite against zero on the
+    // same statements, which is a reading about the load rather than about the statement.
+    // The budget is lowered through the environment so the test does not execute 400M steps.
+    const requests = [
+      JSON.stringify({ id: 'ok', db: 'shop', sql: 'select count(*) from items' }),
+      JSON.stringify({
+        id: 'heavy',
+        db: 'shop',
+        sql: 'with recursive c(x) as (select 1 union all select x + 1 from c where x < 100000000) select count(*) from c',
+      }),
+      JSON.stringify({ id: 'after', db: 'shop', sql: 'select 1' }),
+    ].join('\n');
+    const child = spawnSync('python3', [resolve('eval/bird/oracle.py'), root], {
+      input: `${requests}\n`,
+      env: { ...process.env, NL2C_ORACLE_STEP_BUDGET: '1000000' },
+      encoding: 'utf8',
+    });
+    expect(child.status).toBe(0);
+    const responses = child.stdout
+      .trim()
+      .split('\n')
+      .filter((line) => line.trim() !== '')
+      .map((line) => JSON.parse(line) as { id: string; ok: boolean; rows?: unknown[][]; error?: string });
+    expect(responses.map((response) => response.id)).toEqual(['ok', 'heavy', 'after']);
+    expect(responses[0]?.ok).toBe(true);
+    expect(responses[0]?.rows).toEqual([[3]]);
+    expect(responses[1]?.ok).toBe(false);
+    expect(responses[1]?.error).toContain('interrupted');
+    expect(responses[2]?.ok).toBe(true);
   });
 
   it('runs concurrent requests and matches each response to its request', async () => {

@@ -249,7 +249,7 @@ Every push runs the same gates locally and in CI:
 | Coverage | ≥95% statements, branches, functions and lines **per package** |
 | Layering | 10 packages, no forbidden dependency edge, `devkit` never a production dependency, nothing imports `openui` |
 | Platform | `core`'s browser graph contains no `node:`, driver or `ai` import; declarations leak no driver types (PLT1–PLT7, with 7 mutation tests) |
-| API surface | An export that disappears fails the build (978 symbols snapshotted) |
+| API surface | An export that disappears fails the build (986 symbols snapshotted) |
 | Gate parity | `gate:all` runs every check command the quality job runs, expanded through the scripts |
 | Configuration | Seventeen levers in five groups, each read by a named consumer and documented once; a lever no package reads fails, and a path a package reads that the table does not declare fails (`pnpm gate:config`, 9 tampered tables refused) |
 | Knowledge layer | The three closed sets — 22 series types, 15 lint rules, 15 error codes — rendered into `docs/knowledge/` from the tables that own them; a hand edit, a stale row, a count that disagrees or a page no table generates fails (`pnpm gate:knowledge`, 10 tampered renders refused) |
@@ -347,6 +347,7 @@ Every push runs the same gates locally and in CI:
 - [Running it: the server this repository now has](docs/guide/75-running-the-server.md) — one subcommand over stdio, the four engines and their read-only rule, the six tools every deployment can answer and the seventh that needs `--llm`, and the catalog read that makes the seventh possible
 - [The knowledge layer](docs/knowledge/README.md) — one page per closed set: what each of the 22 series types is for, what each of the 15 lint rules catches, and what each of the 15 error codes means
 - [Bringing your own backend, and your own host](docs/guide/70-bring-your-own-backend.md) — the three seams (engine, driver, port) with their optional-dependency manifest, LadybugDB as the embedded Cypher engine after Kùzu was archived, the two HTTP graph ports that need no driver, and why the injection path is `./host` while `./react` stays as a deprecated alias of the same function
+- [The host integration contract](docs/guide/76-host-integration-contract.md) — the surface a foreign repository pins: entry points and exports, `CompiledChart`, the five component signatures, the 18-entry error map, the four contract digests (`hostContractDigest()` covering marks, signatures and codes), registry lifetime with `createHostDataRegistry()`, `queryRef` order semantics, guard/spec synchronisation, and the embed-from-source recipe
 
 ## License
 

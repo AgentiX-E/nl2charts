@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { COMPONENT_SPECS, HOST_FRAMEWORKS, createHostLibraryContract, hostAdapter } from '../src/host.js';
+import { COMPONENT_SPECS, HOST_FRAMEWORKS, clearData, createHostDataRegistry, createHostLibraryContract, hostAdapter, readData, registerData } from '../src/host.js';
 import { createReactLibraryContract } from '../src/react.js';
 import type { HostFramework } from '../src/host.js';
 
@@ -96,5 +96,90 @@ describe('hostAdapter — five frameworks, one answer', () => {
     const adapter = hostAdapter('vue', { ...injection, createLibrary: () => library });
     expect(adapter.library).toBe(library);
     expect(adapter.prompt).toBe('from the host');
+  });
+});
+
+describe('the data registry — one session, one map', () => {
+  it('keeps two registries isolated from each other and from the default instance', () => {
+    const first = createHostDataRegistry();
+    const second = createHostDataRegistry();
+    const rows = [{ total: 7 }];
+    first.registerData('q:1', rows);
+    expect(first.readData('q:1')).toBe(rows);
+    expect(second.readData('q:1')).toBeUndefined();
+    expect(readData('q:1')).toBeUndefined();
+    second.registerData('q:2', rows);
+    first.clearData();
+    expect(first.readData('q:1')).toBeUndefined();
+    expect(second.readData('q:2')).toBe(rows);
+  });
+
+  it('keeps the module-level functions as the default registry', () => {
+    const rows = [{ total: 3 }];
+    registerData('q:3', rows);
+    expect(readData('q:3')).toBe(rows);
+    clearData();
+    expect(readData('q:3')).toBeUndefined();
+  });
+
+  it('refuses an empty query reference in a scoped registry', () => {
+    expect(() => createHostDataRegistry().registerData('', [])).toThrow('registerData needs a queryRef');
+  });
+});
+
+describe('source and package resolution tell the same story', () => {
+  it('maps the canonical host subpath in tsconfig paths', () => {
+    const tsconfig = JSON.parse(readFileSync(new URL('../../../tsconfig.json', import.meta.url), 'utf8')) as {
+      compilerOptions: { paths: Record<string, string[]> };
+    };
+    expect(tsconfig.compilerOptions.paths['@agentix-e/nl2charts-openui/host']).toEqual(['packages/openui/src/host.ts']);
+    expect(tsconfig.compilerOptions.paths['@agentix-e/nl2charts-openui/react']).toEqual(['packages/openui/src/react.ts']);
+  });
+});
+
+describe('the documented embed-from-source contract', () => {
+  const CONTRACT_EXPORTS = [
+    'compileChart',
+    'assertNoDataLiterals',
+    'dataLiteralsIn',
+    'isDataComponent',
+    'DATA_COMPONENTS',
+    'QueryArgs',
+    'assertQueryArgs',
+    'handleToolRequest',
+    'toToolSpecs',
+    'ERROR_MAP',
+    'PRESENTATION_CODES',
+    'errorsToRepairPrompt',
+    'COMPONENT_SPECS',
+    'signatureOf',
+    'numericPropNames',
+    'presentContractHash',
+    'componentSignaturesHash',
+    'presentationCodesHash',
+    'hostContractDigest',
+    'markGroupsCoverChart',
+    'hostAdapter',
+    'createHostLibraryContract',
+    'createHostDataRegistry',
+    'registerData',
+    'readData',
+    'clearData',
+    'HOST_FRAMEWORKS',
+  ];
+
+  it('names the recipe, its entries and its peers in the package README', () => {
+    const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+    expect(readme).toContain('## Embedding from source');
+    expect(readme).toContain('packages/openui/src/host.ts');
+    expect(readme).toContain('`react`, `react-dom` and `zod` are optional');
+    for (const name of CONTRACT_EXPORTS) expect(readme, name).toContain(`\`${name}\``);
+  });
+
+  it('resolves every listed contract export from the source entries', async () => {
+    const root = await import('../src/index.js');
+    const host = await import('../src/host.js');
+    const available = new Set([...Object.keys(root), ...Object.keys(host)]);
+    for (const name of CONTRACT_EXPORTS) expect(available.has(name), name).toBe(true);
   });
 });

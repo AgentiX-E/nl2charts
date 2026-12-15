@@ -827,14 +827,36 @@ describe('rewriteProblems', () => {
       reason: 'it lost in an earlier round',
       refusedOn: 'dev',
       won: 9,
-      lost: 1,
-      net: 8,
-      mcnemar: 0.011,
+      lost: 0,
+      net: 9,
+      mcnemar: 0.0039,
       wonCases: ['q1', 'q2'],
     });
     const problems = rewriteProblems({ split: 'dev', recomputed: 1, declared: 1, scored: 1, readings: [doubt] });
     expect(problems.join(' ')).toContain('and wins there');
     expect(problems.join(' ')).toContain('no shipped rule turns those cases');
+  });
+
+  it('allows a refusal grounded in the answers a rule breaks even when the net pays', () => {
+    // `drop-count-distinct` on the round-363 dev artifact: 35 won against 17 lost, p = 0.0175, and
+    // no shipped rule collects those wins. The refusal is for the 17 answers it turns wrong — a
+    // free edit is adopted only when it does not lose — so a positive net does not contradict it.
+    // Only a reading with no losses at all would.
+    const lossy: RewriteReading = reading({
+      rule: 'drop-count-distinct',
+      adoption: 'refused',
+      reason: 'a free edit is adopted only when it does not lose',
+      refusedOn: 'dev',
+      fired: 131,
+      won: 35,
+      lost: 17,
+      kept: 36,
+      unchangedWrong: 43,
+      net: 18,
+      mcnemar: 0.01753,
+      wonCases: ['q1', 'q2'],
+    });
+    expect(rewriteProblems({ split: 'dev', recomputed: 1, declared: 1, scored: 1, readings: [lossy] })).toEqual([]);
   });
 
   it('allows a winning rule to be refused when a shipped rule already turns those cases', () => {
