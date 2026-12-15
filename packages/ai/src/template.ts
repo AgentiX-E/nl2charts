@@ -45,10 +45,10 @@
  */
 
 import { cardFieldsOf, columnLine, defaultHeaderOf, trimToBudget } from './context-budget.js';
-import type { SchemaTable } from './linking.js';
+import type { SchemaColumn, SchemaTable } from './linking.js';
 
 /** The templates a caller can ask for instead of the assembled prompt. */
-export type PromptTemplate = 'macsql-bird' | 'macsql-bird-qp' | 'macsql-bird-os' | 'macsql-askdata';
+export type PromptTemplate = 'macsql-bird' | 'macsql-bird-qp' | 'macsql-bird-os' | 'macsql-mschema' | 'macsql-askdata';
 
 /** A question and the statement that answers it, written for one database. */
 export interface SyntheticExample {
@@ -119,6 +119,14 @@ export const TEMPLATE_SHAPES: Readonly<Record<PromptTemplate, TemplateShape>> = 
     closing: 'The examples above were written for this database. Decompose the question into sub questions, considering 【Constraints】, and generate the SQL after thinking step by step:',
     examples: 'database',
   },
+  'macsql-mschema': {
+    opening: [
+      OPENING,
+      'Work by decomposition: split the question into the sub-questions it is built from and write the statement that answers each, then write the statement that answers the question itself. The last statement is the answer.',
+    ],
+    closing: 'Decompose the question into sub questions, considering 【Constraints】, and generate the SQL after thinking step by step:',
+    examples: 'corpus',
+  },
   'macsql-askdata': {
     opening: [
       OPENING,
@@ -129,7 +137,7 @@ export const TEMPLATE_SHAPES: Readonly<Record<PromptTemplate, TemplateShape>> = 
   },
 };
 
-export const PROMPT_TEMPLATES: readonly PromptTemplate[] = ['macsql-bird', 'macsql-bird-qp', 'macsql-bird-os', 'macsql-askdata'];
+export const PROMPT_TEMPLATES: readonly PromptTemplate[] = ['macsql-bird', 'macsql-bird-qp', 'macsql-bird-os', 'macsql-mschema', 'macsql-askdata'];
 
 /**
  * The constraints MAC-SQL's BIRD template states, in this project's voice.
@@ -384,6 +392,177 @@ function blockOf(table: string, lines: readonly string[]): string {
   return [`# Table: ${table}`, '[', lines.join(',\n'), ']'].join('\n');
 }
 
+/** One selected table of the M-Schema card, columns in schema order. */
+interface MSchemaTable {
+  readonly table: string;
+  readonly columns: readonly SchemaColumn[];
+}
+
+/**
+ * The columns the M-Schema card keeps, using the same budget as `renderMacSqlCard`.
+ *
+ * Identical selection is the point: the two arms differ in how the kept columns are *written*, not
+ * in which ones are sent. A second trimming rule here would make the pair price a budget as well as
+ * a representation.
+ */
+function mschemaSelection(schema: readonly SchemaTable[], options: MacSqlCardOptions): MSchemaTable[] {
+  const byKey = new Map<string, SchemaColumn>();
+  for (const table of schema) for (const column of table.columns) byKey.set(`${table.table}\u0000${column.name}`, column);
+  if (options.tokenBudget !== undefined) {
+    const trimmed = trimToBudget(cardFieldsOf(schema, [], options), { budget: options.tokenBudget, headerOf: defaultHeaderOf });
+    const selected: MSchemaTable[] = [];
+    for (const field of trimmed.kept) {
+      let block = selected.find((entry) => entry.table === field.table);
+      if (block === undefined) {
+        block = { table: field.table, columns: [] };
+        selected.push(block);
+      }
+      const column = byKey.get(`${field.table}\u0000${field.column}`) as SchemaColumn;
+      (block.columns as SchemaColumn[]).push(column);
+    }
+    return selected;
+  }
+  const limit = options.limit ?? 40;
+  let written = 0;
+  const selected: MSchemaTable[] = [];
+  for (const table of schema) {
+    if (written >= limit) break;
+    const columns = table.columns.slice(0, Math.max(0, limit - written));
+    if (columns.length === 0) break;
+    written += columns.length;
+    selected.push({ table: table.table, columns });
+  }
+  return selected;
+}
+
+/** The foreign-key targets a column carries, read from the table's join hints. */
+function foreignKeyTargets(table: SchemaTable, column: SchemaColumn): string[] {
+  const source = `${table.table}.${column.name}`;
+  const targets: string[] = [];
+  for (const hint of table.foreignKeys ?? []) {
+    const sides = hint.split('=');
+    if (sides.length !== 2) continue;
+    if ((sides[0] as string).trim().toLowerCase() !== source.toLowerCase()) continue;
+    const target = (sides[1] as string).trim();
+    if (target.length > 0) targets.push(target);
+  }
+  return targets;
+}
+
+function sentence(text: string): string {
+  return /[.!?]$/u.test(text) ? text : `${text}.`;
+}
+
+/** What one M-Schema column line says, before the indent is added. */
+function mschemaColumnText(
+  column: SchemaColumn,
+  options: MacSqlCardOptions,
+  targets: readonly string[],
+  comma: string,
+): string {
+  const head = [`${column.name} ${column.type}`, ...targets.map((target) => `FK->${target}`)].join(' ');
+  const annotations: string[] = [];
+  const comment = column.comment?.trim();
+  if (options.descriptions !== false && comment !== undefined && comment.length > 0) {
+    annotations.push(`-- ${sentence(comment)}`);
+  }
+  if (options.samples === true && column.samples !== undefined && column.samples.length > 0) {
+    annotations.push(sentence(`Value examples: [${column.samples.join(', ')}]`));
+  }
+  return annotations.length === 0 ? `${head}${comma}` : `${head}${comma} ${annotations.join(' ')}`;
+}
+
+/** A piece of the baseline card that the M-Schema rendering failed to carry. */
+export interface MSchemaLoss {
+  readonly kind: 'table' | 'column' | 'comment' | 'samples' | 'foreign-key';
+  readonly detail: string;
+}
+
+/**
+ * Every table, column, comment, sample list and foreign key the baseline card carries, missing from
+ * the M-Schema card.
+ *
+ * Exported so the lossless claim is a testable function rather than a comment: the renderer throws
+ * on any loss, and a test can hand it a damaged rendering to prove the guard actually fires.
+ */
+export function mschemaLosses(
+  schema: readonly SchemaTable[],
+  options: MacSqlCardOptions,
+  rendered: string,
+): MSchemaLoss[] {
+  const losses: MSchemaLoss[] = [];
+  const selection = mschemaSelection(schema, options);
+  if (selection.length === 0) return losses;
+  const tables = new Map(schema.map((table) => [table.table, table]));
+  for (const block of selection) {
+    if (!rendered.includes(`${block.table}(`)) losses.push({ kind: 'table', detail: block.table });
+    const table = tables.get(block.table) as SchemaTable;
+    for (const column of block.columns) {
+      if (!rendered.includes(column.name)) losses.push({ kind: 'column', detail: `${block.table}.${column.name}` });
+      const comment = column.comment?.trim();
+      if (options.descriptions !== false && comment !== undefined && comment.length > 0 && !rendered.includes(sentence(comment))) {
+        losses.push({ kind: 'comment', detail: `${block.table}.${column.name}` });
+      }
+      if (options.samples === true && column.samples !== undefined && column.samples.length > 0) {
+        const about = `Value examples: [${column.samples.join(', ')}]`;
+        if (!rendered.includes(about)) losses.push({ kind: 'samples', detail: `${block.table}.${column.name}` });
+      }
+      for (const target of foreignKeyTargets(table, column)) {
+        if (!rendered.includes(`FK->${target}`)) losses.push({ kind: 'foreign-key', detail: `${block.table}.${column.name}` });
+      }
+    }
+  }
+  return losses;
+}
+
+/**
+ * The schema card in M-Schema's compact declaration style.
+ *
+ * One block per table — `table(` — with one column per line in schema order: `name TYPE`, an inline
+ * `FK->target` per join hint, and the description as a SQL comment. The same column budget and the
+ * same options as `renderMacSqlCard` decide what is kept, so the pair `macsql-bird` / `macsql-mschema`
+ * prices the representation alone. The loop throws if the guard finds a loss, because a card that
+ * silently dropped a comment would turn a representation reading into an information-deficit reading.
+ */
+export function renderMSchemaCard(
+  schema: readonly SchemaTable[],
+  options: MacSqlCardOptions = {},
+): string {
+  const selection = mschemaSelection(schema, options);
+  if (selection.length === 0) return '';
+  const tableByName = new Map(schema.map((table) => [table.table, table]));
+  const blocks = selection.map((block) => {
+    const table = tableByName.get(block.table) as SchemaTable;
+    const lines = block.columns.map((column, index) => {
+      const comma = index === block.columns.length - 1 ? '' : ',';
+      return `  ${mschemaColumnText(column, options, foreignKeyTargets(table, column), comma)}`;
+    });
+    return `${block.table}(\n${lines.join('\n')}\n)`;
+  });
+  return assertMSchemaLossless(schema, options, blocks.join('\n'));
+}
+
+/**
+ * Refuse an M-Schema rendering that dropped something the baseline card carried.
+ *
+ * The renderer calls this on every prompt, and a test hands it a damaged card to prove the guard
+ * fires: a guard that only ever saw its own correct output would be a comment with a stack trace.
+ */
+export function assertMSchemaLossless(
+  schema: readonly SchemaTable[],
+  options: MacSqlCardOptions,
+  rendered: string,
+): string {
+  const losses = mschemaLosses(schema, options, rendered);
+  if (losses.length > 0) {
+    throw new Error(
+      `the M-Schema card lost ${losses.map((loss) => `${loss.kind} ${loss.detail}`).join(', ')}; ` +
+        'the representation lever may not drop information the baseline card carried',
+    );
+  }
+  return rendered;
+}
+
 /**
  * Every join hint in the card, in the spelling their examples use.
  *
@@ -508,7 +687,7 @@ export function renderMacSqlBirdPrompt(input: MacSqlPromptInput): string {
     '==========',
     '',
     '【Database schema】',
-    renderMacSqlCard(input.schema, {
+    (template === 'macsql-mschema' ? renderMSchemaCard : renderMacSqlCard)(input.schema, {
       ...(input.descriptions === undefined ? {} : { descriptions: input.descriptions }),
       ...(input.samples === undefined ? {} : { samples: input.samples }),
       ...(input.schemaLines === undefined ? {} : { limit: input.schemaLines }),

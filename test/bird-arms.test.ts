@@ -2319,3 +2319,20 @@ describe('the compound corpus arm', () => {
     expect(buildSqlPrompt(question.question, schema, options)).toContain('Rows in this database:');
   });
 });
+
+describe('the M-Schema representation arm', () => {
+  const arm = (name: string) => ARMS.find((entry) => entry.name === name) as Arm;
+
+  it('is one template lever from the shipped prompt and keeps the card contents', () => {
+    const mschema = arm('macsql-mschema');
+    const shipped = arm('macsql-prompt');
+    expect(mschema.template).toBe('macsql-mschema');
+    expect(ON_DEMAND_ARMS['macsql-mschema']).toMatch(/\+2\.0pp/);
+    expect(ON_DEMAND_ARMS['macsql-mschema']).toMatch(/costCheck/);
+    const planned = promptFor(mschema, question, {});
+    const base = promptFor(shipped, question, {});
+    expect({ ...planned, template: base.template }).toEqual(base);
+    expect(needsModelWrittenExamples(mschema)).toBe(false);
+    expect(carriesRetrievedDemonstrations(mschema)).toBe(false);
+  });
+});

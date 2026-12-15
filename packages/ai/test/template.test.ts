@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assertMSchemaLossless,
   assertTemplateCarries,
   MACSQL_CONSTRAINTS,
   renderMacSqlBirdPrompt,
   renderMacSqlCard,
+  mschemaLosses,
   renderMacSqlForeignKeys,
+  renderMSchemaCard,
   PROMPT_TEMPLATES,
   TEMPLATE_CONFLICTS,
 } from '../src/template.js';
@@ -303,5 +306,118 @@ describe('the procedures the template can carry', () => {
     expect(withBlock).toContain('SELECT COUNT(*) FROM orders');
     expect(() => buildSqlPrompt('q', schema, { template: 'macsql-bird-os' })).toThrow(/received none/);
     expect(() => buildSqlPrompt('q', schema, { template: 'macsql-bird', examples: [example] })).toThrow(/no slot for examples/);
+  });
+});
+
+describe('the M-Schema card arm', () => {
+  const keyed: SchemaTable[] = [
+    {
+      table: 'orders',
+      columns: [
+        { name: 'order_id', type: 'BIGINT', comment: 'the id of the order.' },
+        { name: 'customer_id', type: 'BIGINT', comment: 'the buyer.' },
+        { name: 'region', type: 'VARCHAR', comment: 'where the order was placed.', samples: ['north', 'south'] },
+        { name: 'revenue', type: 'DECIMAL' },
+      ],
+      foreignKeys: [
+        'orders.customer_id = customers.customer_id',
+        'orders.region = lookup.region',
+      ],
+    },
+    { table: 'customers', columns: [{ name: 'customer_id', type: 'BIGINT' }] },
+  ];
+
+  it('swaps only the schema card and keeps every other byte of the shipped prompt', () => {
+    const shipped = renderMacSqlBirdPrompt({ question: 'q', schema: keyed });
+    const mschema = renderMacSqlBirdPrompt({ question: 'q', schema: keyed, template: 'macsql-mschema' });
+    const marker = '【Database schema】\n';
+    const tail = '【Foreign keys】';
+    const shippedCard = shipped.lastIndexOf(marker);
+    const mschemaCard = mschema.lastIndexOf(marker);
+    expect(shipped.slice(0, shippedCard)).toBe(mschema.slice(0, mschemaCard));
+    expect(shipped.slice(shipped.indexOf(tail, shippedCard))).toBe(mschema.slice(mschema.indexOf(tail, mschemaCard)));
+    expect(PROMPT_TEMPLATES).toContain('macsql-mschema');
+    expect(mschema).toContain('orders(\n');
+    expect(mschema).toContain('  order_id BIGINT, -- the id of the order.\n');
+    expect(mschema).toContain('  customer_id BIGINT FK->customers.customer_id, -- the buyer.\n');
+    expect(mschema).toContain('  region VARCHAR FK->lookup.region, -- where the order was placed.\n');
+    expect(mschema).toContain('  revenue DECIMAL\n');
+    expect(mschema).toContain('customers(\n  customer_id BIGINT\n)');
+    // The list format of the baseline card is gone from the M-Schema block.
+    expect(mschema).not.toContain('# Table: orders');
+    expect(mschema).not.toContain('(order_id, BIGINT.');
+  });
+
+  it('carries samples and honours descriptions off', () => {
+    const withSamples = renderMacSqlBirdPrompt({ question: 'q', schema: keyed, template: 'macsql-mschema', samples: true });
+    expect(withSamples).toContain('region VARCHAR FK->lookup.region, -- where the order was placed. Value examples: [north, south]');
+    const bare = renderMacSqlBirdPrompt({ question: 'q', schema: keyed, template: 'macsql-mschema', descriptions: false });
+    expect(bare).not.toContain('the id of the order.');
+    expect(bare).toContain('  order_id BIGINT,\n');
+  });
+
+  it('spends the same column budget as the baseline card, which keeps the two arms paired', () => {
+    const mschema = renderMacSqlBirdPrompt({ question: 'q', schema: keyed, template: 'macsql-mschema', schemaLines: 2 });
+    expect(mschema).toContain('order_id BIGINT');
+    expect(mschema).toContain('customer_id BIGINT');
+    expect(mschema).not.toContain('region VARCHAR');
+    expect(mschema).not.toContain('customers(');
+    const empty = renderMacSqlBirdPrompt({ question: 'q', schema: [], template: 'macsql-mschema' });
+    expect(empty).toContain('【Database schema】\n\n【Foreign keys】');
+  });
+
+  it('refuses a lossless claim when a column, comment or foreign key would drop', () => {
+    const card = renderMacSqlCard(keyed);
+    expect(card).toContain('(order_id, BIGINT. the id of the order.)');
+    const prompt = renderMacSqlBirdPrompt({ question: 'q', schema: keyed, template: 'macsql-mschema' });
+    // Every table, column, comment, sample option and foreign-key hint of the baseline survives.
+    for (const table of keyed) {
+      expect(prompt).toContain(`${table.table}(`);
+      for (const column of table.columns) {
+        expect(prompt).toContain(column.name);
+        if (column.comment !== undefined) expect(prompt).toContain(column.comment);
+      }
+      for (const hint of table.foreignKeys ?? []) expect(prompt).toContain(hint);
+    }
+    expect(prompt).toContain('FK->customers.customer_id');
+  });
+
+  it('refuses examples like the template it is a card lever from', () => {
+    expect(() =>
+      assertTemplateCarries({
+        template: 'macsql-mschema',
+        examples: [{ question: 'How many orders?', sql: 'SELECT COUNT(*) FROM orders' }],
+      }),
+    ).toThrow(/has no slot for examples/);
+  });
+
+  it('fires the lossless guard on a damaged card, naming each loss kind', () => {
+    const damaged = mschemaLosses(keyed, { samples: true }, 'orders(\n  order_id BIGINT\n)');
+    expect(damaged.map((loss) => loss.kind).sort()).toEqual(['column', 'column', 'column', 'column', 'comment', 'comment', 'comment', 'foreign-key', 'foreign-key', 'samples', 'table']);
+    expect(damaged.map((loss) => loss.detail)).toContain('orders.customer_id');
+    expect(() => assertMSchemaLossless(keyed, {}, '')).toThrow(/the M-Schema card lost table orders/);
+    expect(mschemaLosses([], {}, '')).toEqual([]);
+    expect(assertMSchemaLossless(keyed, {}, renderMSchemaCard(keyed))).toBe(renderMSchemaCard(keyed));
+  });
+
+  it('treats malformed and empty foreign-key hints as no target', () => {
+    const odd: SchemaTable[] = [
+      {
+        table: 't',
+        columns: [{ name: 'a', type: 'TEXT' }, { name: 'b', type: 'TEXT' }],
+        foreignKeys: ['not-a-hint', 't.a =   ', 't.a = u.id'],
+      },
+    ];
+    const card = renderMSchemaCard(odd);
+    expect(card).toContain('a TEXT FK->u.id');
+    expect(card).not.toContain('FK-> ');
+    expect(card).toContain('b TEXT');
+  });
+
+  it('keeps the token-budget policy in step with the baseline card', () => {
+    const budgeted = renderMSchemaCard(keyed, { tokenBudget: 1000 });
+    expect(budgeted).toContain('orders(');
+    expect(renderMSchemaCard(keyed, { tokenBudget: 0 })).toBe('');
+    expect(renderMSchemaCard(keyed, { tokenBudget: 40 })).toContain('order_id BIGINT');
   });
 });
