@@ -612,3 +612,18 @@ describe('the committed reading says what it is', () => {
     expect(committed.readings[2]?.arm).toBe(rungs[rungs.length - 1]);
   });
 });
+
+describe('the endpoint workflow measures the arm the ledger promotes', () => {
+  it('runs the shipped step on the arm default-arm.json names', () => {
+    // The workflow is a fourth place the default arm is written down (ledger, recipe, runner, YAML).
+    // A promotion moves the first three through `promote.ts --adopt`; this case makes the step that
+    // buys the endpoint licence follow, so a dispatch cannot silently measure the superseded rung.
+    const workflow = readFileSync(new URL('../.github/workflows/graph-endpoint.yml', import.meta.url), 'utf8');
+    const ledger = JSON.parse(
+      readFileSync(new URL('../eval/graph/default-arm.json', import.meta.url), 'utf8'),
+    ) as { arm: string };
+    const shipped = workflow.slice(workflow.indexOf('name: Measure the shipped arm'));
+    const arm = /--arm=([A-Za-z0-9-]+)/.exec(shipped)?.[1];
+    expect(arm).toBe(ledger.arm);
+  });
+});

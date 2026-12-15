@@ -103,8 +103,34 @@ turn and saves that call on every adopted reversal. All 29 boolean-gold question
 
 The promotion ran through the same gate and the same one command: `promote.ts --adopt` moved
 `eval/graph/default-arm.json`, `GRAPH_RECIPE` (now with `arrowProbe: true`) and the workflow default
-together. The gap that remains on the product side is that MCP's graph tools still assemble
-`createGraphAsk` without reading the recipe; that is the next round's first item.
+together. Round 365 closed the product-side gap: `packages/mcp/src/graph-tools.ts` now builds the
+generator from `shippedGraphOptions()` when the deployment supplies a `provider`, passes the recipe's
+`emptyRetry` and `arrowProbe` to `createGraphAsk`, and leaves a model-free deployment on the rule
+table. `packages/mcp/test/graph-tools.test.ts` pins the parity field by field.
+
+## Round 365: the recipe reaches MCP, and the recipe states its repair budget
+
+Two gaps from the round 364 audit closed in code. First, `GraphToolOptions` gained an optional
+`provider` (plus the caller-held `exemplars`, `exemplarNote`, `valueOwners`, `maxTokens`,
+`temperature`). With a provider, `ask_cypher` and `ask_sparql` run the shipped recipe: the generator
+gets every `shippedGraphOptions()` switch, `createGraphAsk` gets `emptyRetry: 'diagnosed'` and
+`arrowProbe: true`, and `strategy` is the measured `llm-first`. Without a provider the tools stay on
+the rule table unchanged. The mutation matters because MCP previously passed no generator at all and
+could only reach the rule table (0.00/20 on the LDBC fixture); the test suite proves the probe turns
+an empty first answer into the reversed-arrow answer with one model call, and that the generator
+option keys are exactly the shipped switches plus the caller's values.
+
+Second, `SqlRecipe` now carries `repairs`. `SHIPPED_SQL` and `ASSEMBLED_SQL` declare `repairs: 0`,
+and `resolveShipment()` returns it, so `askQuestion` passes `maxRepairs: shipped.repairs` unless the
+deployment overrides `AskOptions.maxRepairs`. That removes the pipeline default of 3, which no
+reading had priced while the tool description claimed "repaired once". The reading behind zero: the
+one paired repair dispatch (`macsql-prompt+repair`, run 45866761911) read +1.31pp pooled but only
++0.39pp on the 23 changed prompts (p = 0.0703), and a second dispatch read +0.98pp (p = 0.0627); the
+turn was not adopted. The tool descriptions now say a refused statement is reported with the engine's
+diagnosis. Because the CLI host is a deployment surface, it exposes the same override as
+`--max-repairs <n>` (absent keeps the recipe's 0); the usability instrument opts into `--max-repairs 3`
+so its repair-path readings (`sql-repair`, `repair-exhausted`) continue to measure the protocol they
+were defined on, while `test/ux-readings.test.ts` pins those counters.
 
 ## Checking the endpoint before paying for a graph
 

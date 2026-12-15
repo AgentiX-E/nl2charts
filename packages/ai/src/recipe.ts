@@ -67,6 +67,21 @@ export interface SqlRecipe {
   readonly schemaLines: number;
   /** Whether a column hint goes in front of the card, in the user message. */
   readonly linking: boolean;
+  /**
+   * Repair turns the recipe spends after a statement the engine refuses. `0` means the refusal is
+   * returned to the caller, not re-asked.
+   *
+   * A declared field rather than a value each caller supplies, because the repair loop is the one
+   * switch the MCP tool used to leave to a library default: `askQuestion` omitted `maxRepairs`, the
+   * pipeline defaulted to 3, the tool description said "repaired once", and the arm the recipe
+   * names was measured with `repairs: 0`. A recipe that carries its prompt and not its turn budget
+   * describes half a configuration. The reading that sets it: `macsql-prompt+repair` (run
+   * 45866761911, `repairs: 1`) read +1.31pp pooled (46:26, p = 0.0245), but 70% of that came from
+   * questions whose prompt was byte-identical and re-sampled below temperature 0; the turn's own
+   * share is +0.39pp on 23 changed questions, p = 0.0703, and the second dispatch read +0.98pp,
+   * p = 0.0627 (36:21), below the +1.0pp bar both times. Not adopted.
+   */
+  readonly repairs: number;
   /** The dialects the prompt can state, spelled as the prompt spells them. Empty means any. */
   readonly dialects: readonly string[];
   /** The reading that put this combination here. Printed by `bench:bird:recipe`. */
@@ -92,6 +107,7 @@ export const SHIPPED_SQL: SqlRecipe = {
   samples: false,
   schemaLines: 400,
   linking: false,
+  repairs: 0,
   dialects: ['SQLite'],
   reading:
     'BIRD dev 1,532 questions, run 44991167518: 1,010 = 65.93% against the assembled prompt 980 = 63.97%, ' +
@@ -112,6 +128,7 @@ export const ASSEMBLED_SQL: SqlRecipe = {
   samples: false,
   schemaLines: 400,
   linking: true,
+  repairs: 0,
   dialects: [],
   reading: 'the assembled skeleton at the caller\'s dialect, with the dataset hint and the column hint on',
 };
@@ -163,6 +180,8 @@ export interface ResolvedPrompt {
   readonly recipe: SqlRecipeName;
   /** Whether a column hint goes in front of the card. */
   readonly linking: boolean;
+  /** Repair turns the recipe budgets after a refused statement. See `SqlRecipe.repairs`. */
+  readonly repairs: number;
   /** The recipe asked for, when it could not state the caller's dialect. */
   readonly fellBackFrom?: SqlRecipeName;
 }
@@ -229,13 +248,14 @@ export function resolvePrompt(recipe: SqlRecipe, payload: RecipePayload = {}): P
 export function resolveShipment(payload: RecipePayload = {}, preferred: SqlRecipeName = 'shipped-sql'): ResolvedPrompt {
   const wanted = findSqlRecipe(preferred);
   if (wanted.dialects.length === 0 || states(wanted, payload.dialect)) {
-    return { options: resolvePrompt(wanted, payload), recipe: wanted.name, linking: wanted.linking };
+    return { options: resolvePrompt(wanted, payload), recipe: wanted.name, linking: wanted.linking, repairs: wanted.repairs };
   }
   const fallback = findSqlRecipe('assembled');
   return {
     options: resolvePrompt(fallback, payload),
     recipe: fallback.name,
     linking: fallback.linking,
+    repairs: fallback.repairs,
     fellBackFrom: wanted.name,
   };
 }

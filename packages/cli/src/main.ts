@@ -61,7 +61,7 @@ export const USAGE = `nl2charts — natural language to charts and SQL, over MCP
 
 Usage
   nl2charts mcp --db <target> [--name <server>] [--max-rows <n>]
-                [--llm <base-url> --model <name>]
+                [--max-repairs <n>] [--llm <base-url> --model <name>]
   nl2charts --help
   nl2charts --version
 
@@ -73,6 +73,8 @@ ask_question, against the catalog it reads from the database at startup.
   --db <target>      ${TARGET_SHAPES}
   --name <server>    The name clients see. Defaults to nl2charts.
   --max-rows <n>     Row cap for every statement. Defaults to the runner's 10000.
+  --max-repairs <n>  Repair turns after a statement the engine refused. Defaults to the
+                     shipped recipe's 0; give 3 to let ask_question re-ask the model.
   --llm <base-url>   An OpenAI-compatible endpoint, e.g. https://api.deepseek.com/v1.
                      Off unless given: a server that called a paid endpoint because the
                      environment held a key would be a surprise invoice.
@@ -132,6 +134,17 @@ function maxRowsOf(argv: readonly string[]): number | undefined {
   return value;
 }
 
+/** The repair budget, or `undefined` when the flag is absent. Zero is a value: no repair turns. */
+function maxRepairsOf(argv: readonly string[]): number | undefined {
+  const raw = flagOf(argv, 'max-repairs');
+  if (raw === undefined) return undefined;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`--max-repairs needs a non-negative integer; got "${raw}"`);
+  }
+  return value;
+}
+
 /**
  * The engine and the runner for a target.
  *
@@ -165,10 +178,10 @@ async function* linesOf(stream: AsyncIterable<string | Buffer>): AsyncGenerator<
  * The close is in a `finally` and it is not a formality: DuckDB and SQLite hold a file lock, and a
  * host that exited without closing would make the next run fail on a database nobody is using.
  */
-async function serve(input: AsyncIterable<string | Buffer>, write: (chunk: string) => void, target: Target, name: string, endpoint: Endpoint | undefined, openRunner: NonNullable<CliDeps['openRunner']>, maxRows: number | undefined, makeProvider: ProviderFactory, warn: (chunk: string) => void): Promise<void> {
+async function serve(input: AsyncIterable<string | Buffer>, write: (chunk: string) => void, target: Target, name: string, endpoint: Endpoint | undefined, openRunner: NonNullable<CliDeps['openRunner']>, maxRows: number | undefined, maxRepairs: number | undefined, makeProvider: ProviderFactory, warn: (chunk: string) => void): Promise<void> {
   const runner = await openRunner(target, maxRows);
   try {
-    const ask = await askFor(runner, endpoint, makeProvider, warn);
+    const ask = await askFor(runner, endpoint, makeProvider, maxRepairs, warn);
     // The knowledge layer is injected rather than imported by the server: `mcp` may not depend on
     // `chart`, and this package is the one place that sees both.
     const server = createMcpServer({ runner, name, knowledge: knowledgeTables(), ...(ask === undefined ? {} : { ask }) });
@@ -191,10 +204,11 @@ async function askFor(
   runner: Runner,
   endpoint: Endpoint | undefined,
   makeProvider: ProviderFactory,
+  maxRepairs: number | undefined,
   warn: (chunk: string) => void,
 ): Promise<AskOptions | undefined> {
   if (endpoint === undefined) return undefined;
-  const resolved = await askOptionsFor(runner, endpoint, makeProvider);
+  const resolved = await askOptionsFor(runner, endpoint, makeProvider, maxRepairs);
   if ('error' in resolved) {
     warn(`catalog: ${resolved.error}; ask_question is not listed\n`);
     return undefined;
@@ -240,9 +254,11 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
   }
   let target: Target;
   let maxRows: number | undefined;
+  let maxRepairs: number | undefined;
   try {
     target = parseTarget(db);
     maxRows = maxRowsOf(argv);
+    maxRepairs = maxRepairsOf(argv);
   } catch (error) {
     stderr(`${reasonOf(error)}\n`);
     return 2;
@@ -265,7 +281,7 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
   const input = deps.input ?? process.stdin;
   const openRunner = deps.openRunner ?? runnerFor;
   try {
-    await serve(input, stdout, target, name, endpoint, openRunner, maxRows, deps.provider ?? providerFor, stderr);
+    await serve(input, stdout, target, name, endpoint, openRunner, maxRows, maxRepairs, deps.provider ?? providerFor, stderr);
     return 0;
   } catch (error) {
     stderr(`${reasonOf(error)}\n`);

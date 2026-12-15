@@ -383,12 +383,14 @@ describe('signal and lifecycle branches', () => {
     const endpoint = await embeddingEndpoint(() => ({ raw: embeddingBody([[1]]), status: 200 }));
     const provider = createHttpEmbeddingProvider({
       baseUrl: endpoint.url, model: 'emb-1', retries: 3,
-      fetchImpl: async (url, init) => {
+      fetchImpl: async (_url, init): Promise<Response> => {
         calls += 1;
-        // Abort the caller's signal after the provider has wired its listener, so the provider
-        // forwards it to the internal controller and the in-flight fetch is cancelled.
-        setTimeout(() => controller.abort(), 0);
-        return fetch(url, init);
+        // Abort synchronously inside the fetch call: the provider has already wired its listener
+        // before calling fetchImpl, so this ordering is deterministic. A timer-driven abort raced
+        // the local endpoint's response and occasionally let the call resolve before the abort.
+        controller.abort();
+        if (init?.signal?.aborted !== true) throw new Error('caller signal was not forwarded');
+        throw new Error('aborted');
       },
     });
     const controller = new AbortController();

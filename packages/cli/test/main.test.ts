@@ -153,6 +153,12 @@ describe('the command line', () => {
     const fraction = await run(['mcp', '--db', ':memory:', '--max-rows', '2.5']);
     expect(fraction.code).toBe(2);
     expect(fraction.err).toContain('positive integer');
+    const negative = await run(['mcp', '--db', ':memory:', '--max-repairs', '-1']);
+    expect(negative.code).toBe(2);
+    expect(negative.err).toBe('--max-repairs needs a non-negative integer; got "-1"\n');
+    const partial = await run(['mcp', '--db', ':memory:', '--max-repairs', '1.5']);
+    expect(partial.code).toBe(2);
+    expect(partial.err).toBe('--max-repairs needs a non-negative integer; got "1.5"\n');
   });
 
   it('takes a flag in either spelling', async () => {
@@ -283,6 +289,29 @@ describe('the server a client gets', () => {
     // against the catalog's two would look identical otherwise.
     expect(payload.schemaSource).toBe('server');
     expect(payload.schemaTables).toBe(2);
+  });
+
+  it('answers a repaired question only when the deployment opts into repair turns', async () => {
+    // The shipped recipe budgets zero repair turns, so a first refusal is reported as the engine's
+    // diagnosis. `--max-repairs 1` is the explicit override a deployment uses to let the server
+    // re-ask once.
+    const argv = ['mcp', '--db', ordersFile, '--llm', 'http://127.0.0.1:9/v1', '--model', 'scripted'];
+    const ask = { question: 'How many orders are there?' };
+    const refused = await run(argv, {
+      env: { NL2CHARTS_API_KEY: 'k' },
+      input: frames(call(1, 'ask_question', ask)),
+      provider: () => scripted(['select nope from nope', 'select count(*) as n from orders']),
+    });
+    expect(refused.messages[0]?.error?.message).toContain('NL2C_E_ENGINE_FAILED');
+    const repaired = await run([...argv, '--max-repairs', '1'], {
+      env: { NL2CHARTS_API_KEY: 'k' },
+      input: frames(call(1, 'ask_question', ask)),
+      provider: () => scripted(['select nope from nope', 'select count(*) as n from orders']),
+    });
+    expect(repaired.messages[0]?.error).toBeUndefined();
+    const payload = payloadOf(repaired.messages[0]);
+    expect(payload.rows).toEqual([{ n: 3 }]);
+    expect(payload.attempts).toBe(2);
   });
 
   it('leaves the tool out when the catalog is empty, and says so on stderr', async () => {

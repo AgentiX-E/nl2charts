@@ -3,8 +3,12 @@ import { createRunner } from '@agentix-e/nl2charts-core';
 import type { Engine } from '@agentix-e/nl2charts-core';
 import { createSqliteEngine } from '@agentix-e/nl2charts-node';
 import { createCypherEngine, createSparqlEngine, cypherSchemaOf, envelopeOf, ontologySchemaOf } from '@agentix-e/nl2charts-node/graph';
-import type { GraphDbPort, OntologyDbPort } from '@agentix-e/nl2charts-spec';
+import type { GraphDbPort, OntologyDbPort, ValueOwners } from '@agentix-e/nl2charts-spec';
+import { GRAPH_RECIPE, shippedGraphOptions } from '@agentix-e/nl2charts-ai';
+import type { LlmProvider, LlmRequest, LlmResponse } from '@agentix-e/nl2charts-ai';
 import { ASK_CYPHER_TOOL, ASK_SPARQL_TOOL, askGraph, createMcpServer, graphToolsFor } from '../src/index.js';
+import { graphAskOptionsFor, graphGeneratorOptions } from '../src/graph-tools.js';
+import type { GraphToolOptions } from '../src/graph-tools.js';
 
 // Real Kuzu and real Oxigraph behind the tools, and a real SQLite runner for the tools the
 // graph side does not use: a fixture that answers from a script would prove the plumbing and
@@ -50,10 +54,16 @@ afterAll(async () => {
   await sqlEngine.close();
 });
 
-function server(options: { ports?: readonly (GraphDbPort | OntologyDbPort)[] } = {}) {
+function server(
+  options: { ports?: readonly (GraphDbPort | OntologyDbPort)[]; graph?: Partial<GraphToolOptions> } = {},
+) {
+  const graph =
+    options.ports === undefined && options.graph === undefined
+      ? undefined
+      : { ports: options.ports ?? [], ...(options.graph ?? {}) };
   return createMcpServer({
     runner: createRunner({ engine: sqlEngine }),
-    ...(options.ports === undefined ? {} : { graph: { ports: options.ports } }),
+    ...(graph === undefined ? {} : { graph }),
   });
 }
 
@@ -293,5 +303,130 @@ describe('identifiers — the generator and the fixture name things the same way
     } finally {
       await engine.close();
     }
+  });
+});
+
+
+describe('the shipped graph recipe reaches the MCP tools', () => {
+  const provider: LlmProvider = {
+    id: 'scripted',
+    model: 'scripted-1',
+    async complete(): Promise<LlmResponse> {
+      return { text: '{"query":"MATCH (c:City) RETURN count(c)","kind":"SCALAR"}', model: 'scripted-1' };
+    },
+  };
+
+  it('builds the generator from the shipped recipe switches plus the caller-held values', () => {
+    const options = graphGeneratorOptions({ ports: [cypher], provider });
+    if (options === undefined) throw new Error('a provider must produce generator options');
+    const shipped = shippedGraphOptions();
+    const switches = Object.keys(shipped)
+      .filter((key) => key !== 'emptyRetry' && key !== 'arrowProbe')
+      .sort();
+    expect(Object.keys(options).sort()).toEqual([...switches, 'provider'].sort());
+    for (const key of switches) {
+      expect(options[key as keyof typeof options], `the shipped switch ${key}`).toBe(
+        GRAPH_RECIPE[key as keyof typeof GRAPH_RECIPE],
+      );
+    }
+    expect(options.provider).toBe(provider);
+    // The asker's two switches are not generator options and are not smuggled into the generator.
+    expect(options).not.toHaveProperty('emptyRetry');
+    expect(options).not.toHaveProperty('arrowProbe');
+  });
+
+  it('passes the recipe asker switches to createGraphAsk when a model is configured', () => {
+    const options = graphAskOptionsFor({ ports: [cypher], provider }, [cypher]);
+    expect(options.delegate).toBeDefined();
+    expect(options.strategy).toBe('llm-first');
+    expect(options.emptyRetry).toBe(GRAPH_RECIPE.emptyRetry);
+    expect(options.arrowProbe).toBe(GRAPH_RECIPE.arrowProbe);
+  });
+
+  it('leaves a model-free deployment on the rule table, with no recipe turn or probe', () => {
+    expect(graphGeneratorOptions({ ports: [cypher] })).toBeUndefined();
+    const options = graphAskOptionsFor({ ports: [cypher], maxRows: 5 }, [cypher]);
+    expect(options.delegate).toBeUndefined();
+    expect(options.strategy).toBeUndefined();
+    expect(options.emptyRetry).toBeUndefined();
+    expect(options.arrowProbe).toBeUndefined();
+    expect(options.maxRows).toBe(5);
+  });
+
+  it('forwards the caller-held example source, note, store index and sampling knobs', () => {
+    const exemplars = () => [{ question: 'how many cities?', query: 'MATCH (c:City) RETURN count(c)' }];
+    const owners: ValueOwners = { at: new Map(), spelled: new Map(), capped: new Set() };
+    const valueOwners = async () => owners;
+    const options = graphGeneratorOptions({
+      ports: [cypher],
+      provider,
+      exemplars,
+      exemplarNote: 'Examples are renamed to cross schemas.',
+      valueOwners,
+      maxTokens: 512,
+      temperature: 0,
+    });
+    expect(options?.exemplars).toBe(exemplars);
+    expect(options?.exemplarNote).toBe('Examples are renamed to cross schemas.');
+    expect(options?.valueOwners).toBe(valueOwners);
+    expect(options?.maxTokens).toBe(512);
+    expect(options?.temperature).toBe(0);
+  });
+
+  it('answers from the configured model and lets the recipe arrow probe reverse an empty result', async () => {
+    const requests: LlmRequest[] = [];
+    const scripted: LlmProvider = {
+      id: 'scripted',
+      model: 'scripted-1',
+      async complete(request: LlmRequest): Promise<LlmResponse> {
+        requests.push(request);
+        return {
+          text: JSON.stringify({
+            query: "MATCH (a:City)-[:NEAR]->(b:City) WHERE a.name = 'Shanghai' RETURN b.name AS name",
+            kind: 'SCALAR',
+          }),
+          model: 'scripted-1',
+        };
+      },
+    };
+    const { result, payload } = await call(server({ ports: [cypher], graph: { provider: scripted } }), 'ask_cypher', {
+      question: 'which city does Shanghai point to?',
+    });
+    expect(result?.isError).toBe(false);
+    expect(payload.status).toBe('OK');
+    expect(payload.text).toBe('The answer is Beijing.');
+    expect(payload.query).toContain('<-');
+    expect(payload.evidence.rewrites).toContain('arrow-probe');
+    // The probe recovered the answer before the empty-result turn could spend a second call.
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.messages[0]?.content).toContain('CREATE NODE TABLE');
+  });
+
+  it('shows the caller examples and their cross-schema note in the prompt', async () => {
+    const requests: LlmRequest[] = [];
+    const scripted: LlmProvider = {
+      id: 'scripted',
+      model: 'scripted-1',
+      async complete(request: LlmRequest): Promise<LlmResponse> {
+        requests.push(request);
+        return { text: JSON.stringify({ query: 'MATCH (c:City) RETURN count(c) AS n', kind: 'SCALAR' }), model: 'scripted-1' };
+      },
+    };
+    const server_ = server({
+      ports: [cypher],
+      graph: {
+        provider: scripted,
+        exemplars: () => [
+          { question: 'which city is the oldest by name?', query: 'MATCH (x:Place) RETURN x.title ORDER BY x.founded LIMIT 1' },
+        ],
+        exemplarNote: 'Examples below are masked and come from other schemas.',
+      },
+    });
+    const { payload } = await call(server_, 'ask_cypher', { question: 'how many cities are there?' });
+    expect(payload.status).toBe('OK');
+    const system = requests[0]?.messages[0]?.content ?? '';
+    expect(system).toContain('which city is the oldest by name?');
+    expect(system).toContain('x.title');
+    expect(system).toContain('Examples below are masked and come from other schemas.');
   });
 });

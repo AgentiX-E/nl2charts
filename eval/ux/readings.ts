@@ -15,7 +15,9 @@
  * - `retries` — tool calls after the first for the same question. Zero on a first-try answer.
  *
  * `serverAttempts` and `providerCalls` sit beside them because a server-side SQL repair is invisible
- * to the client step count: one step can spend two provider calls. Failure probes record the paths
+ * to the client step count: one step can spend two provider calls. The shipped recipe budgets zero
+ * repair turns (`SqlRecipe.repairs`), so this instrument opts in explicitly with `--max-repairs 3`
+ * to exercise the repair path it measures. Failure probes record the paths
  * that do not end in an answer — a missing argument recovered by a retry, a refused write recovered by
  * a read, an unknown tool refused, and two deployments where `ask_question` is not advertised
  * (no model configured, and an empty catalog).
@@ -93,6 +95,16 @@ export type UxDataset = 'ux-orders' | 'ux-tickets';
 
 /** Session-level setup every client pays once: initialize and tools/list. */
 export const HANDSHAKE_STEPS = 2;
+
+/**
+ * The repair budget the usability instruments opt into.
+ *
+ * The shipped recipe sets `SqlRecipe.repairs` to 0, so a default host reports a refused statement
+ * instead of re-asking the model. These readings exist to measure the protocol including the
+ * server-side repair path (`sql-repair`, `repair-exhausted`), and the CLI exposes the override as
+ * `--max-repairs 3` — the same flag a deployment would pass to allow repair turns.
+ */
+export const UX_REPAIR_BUDGET = 3;
 
 export type Outcome = 'ok' | 'recovered' | 'failed' | 'unavailable';
 
@@ -434,13 +446,15 @@ export class HostSession {
 
   private constructor() {}
 
-  static open(dbPath: string, model: HostModel | undefined): HostSession {
+  static open(dbPath: string, model: HostModel | undefined, maxRepairs: number = UX_REPAIR_BUDGET): HostSession {
     const session = new HostSession();
     const argv = [
       'mcp',
       '--db',
       dbPath,
-      ...(model === undefined ? [] : ['--llm', 'http://ux.instrument/v1', '--model', model.modelName]),
+      ...(model === undefined
+        ? []
+        : ['--llm', 'http://ux.instrument/v1', '--model', model.modelName, '--max-repairs', String(maxRepairs)]),
     ];
     session.done = cliMain(argv, {
       input: session.stdin,

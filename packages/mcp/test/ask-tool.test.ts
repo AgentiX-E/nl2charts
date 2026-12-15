@@ -6,6 +6,7 @@ import type { LlmProvider, LlmRequest, LlmResponse } from '@agentix-e/nl2charts-
 import { Nl2ChartsError } from '@agentix-e/nl2charts-spec';
 import { createDuckDbEngine } from '@agentix-e/nl2charts-node';
 import { ASK_TOOL, asSchema, askQuestion, createMcpServer, toolsFor } from '../src/index.js';
+import { askToolFor } from '../src/ask.js';
 
 /**
  * `ask_question` is the only tool that needs a model, so every test here supplies one.
@@ -147,6 +148,32 @@ describe('asking a question', () => {
     expect(payload.sql).toBe('SELECT word FROM greetings ORDER BY id');
     expect(payload.attempts).toBe(2);
     expect((payload.failures as string[]).length).toBe(1);
+  });
+
+  it('ships the recipe repair budget of zero, so a refusal is reported instead of re-asked', async () => {
+    await seed();
+    const provider = scripted(['SELECT nope FROM greetings', 'SELECT word FROM greetings ORDER BY id']);
+    const payload = (await askQuestion(
+      { runner, ask: { provider } },
+      { question: 'list the greetings', schema },
+    )) as { code?: number; message?: string };
+    // `macsql-prompt` was measured at repairs: 0 and the repair turn was not adopted; omitting
+    // `maxRepairs` used to leave the pipeline's untested default of 3 in force.
+    expect(payload.code).toBe(-32000);
+    expect(payload.message ?? '').toContain('NL2C_E_');
+    expect(provider.requests).toHaveLength(1);
+  });
+
+  it('describes the refusal rather than an unmeasured repair turn', () => {
+    for (const description of [
+      ASK_TOOL.description,
+      askToolFor(true).description,
+      toolsFor({ runner, ask: { provider: scripted(['SELECT 1']) } })
+        .find((tool) => tool.name === 'ask_question')?.description ?? '',
+    ]) {
+      expect(description).not.toContain('repaired once');
+      expect(description).toContain('refuses is reported with the engine');
+    }
   });
 
   it('passes the caller dialect and evidence into the prompt the model sees', async () => {

@@ -202,3 +202,18 @@ describe('the recipe against the declaration it was measured as', () => {
     expect(fromRecipe.linked).toEqual([]);
   });
 });
+
+
+describe('the shipped repair budget', () => {
+  it('ships zero repair turns because the repair turn was measured and not adopted', () => {
+    // `macsql-prompt` was read at repairs: 0; the one paired reading of a turn read +1.31pp
+    // pooled but +0.39pp on the 23 prompts that changed (p = 0.0703), below the +1.0pp bar.
+    expect(SHIPPED_SQL.repairs).toBe(0);
+    expect(ASSEMBLED_SQL.repairs).toBe(0);
+  });
+
+  it('travels with the resolved shipment on both the preferred and the fallback path', () => {
+    expect(resolveShipment({ dialect: 'sqlite' }).repairs).toBe(SHIPPED_SQL.repairs);
+    expect(resolveShipment({ dialect: 'mysql' }).repairs).toBe(ASSEMBLED_SQL.repairs);
+  });
+});

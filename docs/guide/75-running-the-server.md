@@ -90,6 +90,10 @@ npx @agentix-e/nl2charts-cli mcp --db sales.duckdb \
   environment happened to hold a key would be a surprise invoice, and the difference is invisible from
   `tools/list` until the bill arrives. Off unless given.
 - **`--model` has no default**, because a default model is a default vendor by another spelling.
+- **`--max-repairs <n>` is the explicit repair opt-in.** The shipped recipe budgets 0 repair turns
+  (`SqlRecipe.repairs`; the pooled repair reading did not clear the bar), so a refused statement is
+  reported with the engine's diagnosis instead of silently re-asked. Give `--max-repairs 3` to allow
+  three repair turns; `0` is the same as omitting the flag.
 - **The key is never a flag.** A command line is visible in `ps` and lands in shell history; the key
   comes from the environment under the first of three names that is set.
 - The URL is any OpenAI-compatible endpoint, so the provider stays swappable — this is the same

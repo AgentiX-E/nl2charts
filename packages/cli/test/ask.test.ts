@@ -81,6 +81,15 @@ describe('the schema a host reads for the tool', () => {
       expect(ask?.schema?.find((table) => table.table === 'orders')?.foreignKeys).toEqual([
         'orders.customer_id = customers.id',
       ]);
+      // Absent means the server applies the shipped recipe's budget; an explicit value is carried.
+      expect(ask?.maxRepairs).toBeUndefined();
+      const overridden = await askOptionsFor(
+        runner,
+        { baseUrl: 'http://x/v1', model: 'm', apiKey: 'k' },
+        () => provider,
+        2,
+      );
+      expect('ask' in overridden && overridden.ask.maxRepairs).toBe(2);
     } finally {
       await runner.close();
     }

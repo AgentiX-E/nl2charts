@@ -23461,7 +23461,7 @@ because the intervals overlap:
 
 | field | the field's board | published SOTA | this repository |
 |---|---|---|---|
-| Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **80.88% EX (1,899/2,348)** — shipped arm, all seven graphs, the leaderboard's own denominator; the three-sample arm at `03d2ffdf` read 68.06 on the same rows |
+| Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **84.24% EX (1,978/2,348)** — shipped arm with the empty-result arrow probe (run `49479122908`, all seven graphs, the leaderboard's own denominator; +3.36pp over the previous 80.88% arm); the three-sample arm at `03d2ffdf` read 68.06 on the same rows |
 | Text2SPARQL | Spider4SPARQL, dev 1,034 (test split unpublished) | SCHEMAFORGE **64.18 EA** (test, paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | **66.63% EA (689/1,034), dev** — every question on the board is now scored: `wta_1`'s graph is truncated inside its last IRI in the archive itself, and the loader keeps every statement that ended instead of refusing the file, which recovered the 62 questions (6%) that had never been counted. **68.92% of the 872 whose gold returns rows**, because 162 questions have a gold that returns nothing and 88 of those score correct on two empty results — 32 of them on `wta_1`, whose materialisation holds no `rdf:type` triple at all. One call a question plus the three corrections the product applies: a grammar repair, a diagnosed turn for an answer that ran and matched nothing, and a free rewrite of a name the graph does not hold (32 rewritten, 15 adopted, 11 right, 1 made wrong, p = 0.0063, zero calls), then the same turn spent on the 49 answers a census named rather than on all 1,034 (49 calls, 4 adopted, 2 right, ¥0.075); the arm alone reads 46.23/46.71, the same prompt with one turn reads 61.51. The board itself is calibrated: GPT-3.5 zero-shot's published answers score **117/1,030 = 11.36%** here, of which **70 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
 
 Both leaderboards execute queries against a knowledge graph, and since round 314 the CypherBench
@@ -23484,9 +23484,10 @@ above — and, since the third dispatch, the licence for the construction the pr
 
 The arms are a ladder, and each rung is a construction rather than a flag: `rules` names no endpoint,
 `llm-link` is the arm the endpoint was first read with, `llm-link-exemplar-mask-resolve` adds the
-literal fit, and `llm-link-exemplar-mask-resolve-retry` — the arm `default-arm.json` promotes — adds a
-second turn after an empty answer. A licence for one rung is not a licence for the next, which is why
-the instrument takes them by name.
+literal fit, `llm-link-exemplar-mask-resolve-retry` adds a second turn after an empty answer, and
+`llm-link-exemplar-mask-resolve-retry-arrow` — the arm `default-arm.json` promotes since round 364 —
+adds the deterministic empty-result arrow probe before that turn. A licence for one rung is not a
+licence for the next, which is why the instrument takes them by name.
 
 The scores are the part worth reading twice. `rules` passes **0 of 20** — ten wrong and ten refused.
 `llm-link` reads **20** in the first dispatch, **19** in the second and **20** in the third, and the miss
@@ -26504,7 +26505,9 @@ session handshake until a terminal answer; `toolCalls` is the number of `tools/c
 `providerCalls` sit beside them because a server-side repair is invisible to client steps: one
 step can spend two model calls. The handshake — `initialize`, then `tools/list` — is two steps once
 per session and is reported separately. The host's policy is one retry on a tool error; no retry on
-an error that is not repeatable in this script.
+an error that is not repeatable in this script. The instrument opts into `--max-repairs 3`
+explicitly: the shipped recipe budgets 0 repair turns since round 365, and these counters measure
+the repair path as well as the single-step path.
 
 **The twelve questions.**
 
@@ -26984,7 +26987,8 @@ competitor table in this file. Every point on the paid chain matches the ledger:
 | `+ list rendering` (`pooled-list`) | `48571357844` | 1,677 / 2,348 | 71.42 | 0.005038 | 11.8304 |
 | `+ masked examples` (`pooled-mask-326`) | `48587727307` | 1,814 / 2,348 | 77.26 | 0.006708 | 15.749124 |
 | `+ value resolution` (`pooled-resolve`) | `48587307239` | 1,860 / 2,348 | 79.22 | 0.006705 | 15.744498 |
-| `+ dialect quoting` (`pooled-quoting-330`, ships) | `48704588163` | 1,899 / 2,348 | 80.88 | 0.007467 | 17.5311 |
+| `+ dialect quoting` (`pooled-quoting-330`) | `48704588163` | 1,899 / 2,348 | 80.88 | 0.007467 | 17.5311 |
+| `+ empty-answer arrow probe` (`pooled-arrow-364`, ships) | `49479122908` | 1,978 / 2,348 | **84.24** | 0.007149 | 16.7852 |
 
 The chain buys **+12.91pp for ¥0.002433/question** (0.0074665 − 0.0050336), the figure the chart's
 title quotes as ¥0.00243. The audit found two published rows in the table above the 2,348
@@ -26992,8 +26996,11 @@ denominator that the frozen two-panel figure did not draw (`gpt-4o` 60.18 and `c
 61.58) and two trained rows (`CypherSmith` 74.80, `Cypher-RI` 69.59). They publish an accuracy and
 no bill, so they remain in the no-x band, and the corrected figure
 `docs-src/charts/r361_cypher_cost.png` draws all of them beside Neo4j Text2Cypher 62.51 / 56.33
-and CypherGuard 88.50. The repository's 80.88 is 7.62pp behind CypherGuard and above every
-published zero-shot row; no row is re-run.
+and CypherGuard 88.50. The repository's 84.24 is **4.26pp** behind CypherGuard (7.62pp at the
+round 361 audit) and above every published zero-shot row; no row is re-run. The arrow-probe point
+is round 364's (run `49479122908`, 1,978/2,348 = 84.24%, ¥0.0071496/question, ¥16.7852, from ¥17.5311
+at the quoting rung); the frozen `docs-src/charts/r361_cypher_cost.png` draws the five points that
+existed at round 361, and the arrow point is in the table above and the round 364 section below.
 
 ## The fourth usability reading: a second fixture with two follow-ups and one coercion
 
@@ -27226,10 +27233,12 @@ arms:
    shipped chain's prompt/cached/bill profile. Criterion: ≥ **+1.0pp** with exact McNemar p < 0.05 and
    the cost criterion passes.
 
-Both registrations are **zero calls this round**; no arm is dispatched, and no competitor is re-run.
-What is not claimed: that the 88.50 is reachable on `deepseek-chat`, or that a gpt-5.4-mini number
-is comparable to this repository's 80.88; the mechanism inventory, not the score gap, is what the
-next dispatch will test.
+Both registrations were **zero calls when written**; round 364 then dispatched the arrow probe and
+it earned the default (1,978/2,348 = 84.24%, run `49479122908`, +3.36pp p = 1.31e-7), while the
+error-rewrite mechanism was retired by a zero-call inventory (12 engine failures cap it at 0.511pp,
+below its 1.0pp bar). No competitor is re-run. What is not claimed: that the 88.50 is reachable on
+`deepseek-chat`, or that a gpt-5.4-mini number is comparable to this repository's 84.24; the
+mechanism inventory, not the score gap, is what each dispatch tests.
 
 ### Text2SQL: the M-Schema paired dev reading — +0.91pp, p = 0.125, retired
 
@@ -27404,26 +27413,26 @@ assembled skeleton) in its payload. A test pins the rendered messages to
 column domains is likewise a ledger entry (`shippedEdit('ground-shipped')`, priced 14 wins / 0
 losses ungated, 7 gated), not a literal in the tool.
 
-**Divergence 1 — repair budget.** `askQuestion` always attaches an `execute` probe and omits
-`maxRepairs`, so the pipeline's default of **3** applies: up to three repair turns after a first
-refusal. The tool description says "repaired once", the shipped arm `macsql-prompt` was measured at
+**Divergence 1 — repair budget.** `askQuestion` always attached an `execute` probe and omitted
+`maxRepairs`, so the pipeline's default of **3** applied: up to three repair turns after a first
+refusal. The tool description said "repaired once", the shipped arm `macsql-prompt` was measured at
 `repairs: 0`, and the one paired reading of a repair turn (`macsql-prompt+repair`, run `45866761911`)
-was taken at `repairs: 1` (1,019 vs 999, +1.31pp, 46:26, p = 0.0245). No ledger or gate pins the
-three-turn default, and no reading describes the combination MCP actually runs when the engine
-refuses a statement.
+was taken at `repairs: 1` (1,019 vs 999, +1.31pp, 46:26, p = 0.0245). Round 365 closed this:
+`SqlRecipe.repairs = 0`, `askQuestion` forwards it unless `AskOptions.maxRepairs` is set, and the CLI
+host exposes `--max-repairs <n>` as the explicit override (see the round 365 section).
 
 **Divergence 2 — the graph recipe is library-only.** `GRAPH_RECIPE` and `shippedGraphOptions()`
-state the promoted graph combination (`llm-link-exemplar-mask-resolve-retry`), but
-`packages/mcp/src/graph-tools.ts` passes only `ports`, `maxRows` and `render` into
-`createGraphAsk`; `GraphToolOptions` carries no generator or provider, never passes `delegate`,
-`strategy`, `emptyRetry` or `arrowProbe`, and never imports `shippedGraphOptions`. The MCP
-`ask_cypher` / `ask_sparql` tools therefore run the rule-only generator — the configuration the
-graph docstring measured at 0.00/20 on the LDBC questions — and cannot reach the 80.88% arm at all.
-The recipe is reachable by a caller that assembles `createGraphLlmGenerator` itself (guide 66), not
-automatically through the MCP product surface.
+state the promoted graph combination (`llm-link-exemplar-mask-resolve-retry`), but through round 364
+`packages/mcp/src/graph-tools.ts` passed only `ports`, `maxRows` and `render` into
+`createGraphAsk`; `GraphToolOptions` carried no generator or provider, never passed `delegate`,
+`strategy`, `emptyRetry` or `arrowProbe`, and never imported `shippedGraphOptions`. The MCP
+`ask_cypher` / `ask_sparql` tools therefore ran the rule-only generator — the configuration the
+graph docstring measured at 0.00/20 on the LDBC questions — and could not reach the 80.88% arm at all.
+Round 365 wired `graphGeneratorOptions()` / `graphAskOptionsFor()` so a deployment with a provider
+runs the shipped recipe (84.24% arm) and a model-free deployment stays on the rule table.
 
-Both findings are recorded rather than patched in an audit-only round; the next round's plan carries
-the fix as a TDD item with a recipe-parity test and an explicit repair-budget ledger.
+Both findings were recorded in the round 363 audit and closed in round 365; the next round carries an
+endpoint reading of the wired arm.
 
 ### Text2Cypher: the arrow probe earns the default — 84.24% EX on the full pool (+3.36pp, p = 1.31e-7)
 
@@ -27486,3 +27495,115 @@ column. The product-side gap recorded in the Text2SQL audit above — MCP's grap
 read `shippedGraphOptions()` — is the first item of round 365; until then the promoted recipe is
 reachable by a caller that assembles `createGraphAsk` itself (guide 66), not automatically through
 the MCP surface.
+
+## Round 365: the promoted recipes reach MCP, the repair budget is stated, and two failure inventories pre-register the next axes
+
+Round 365 spent **zero paid model calls**. It closed the two divergences named in the round 363 audit
+and read the failure shape of both non-Cypher natural-language tasks on frozen artifacts.
+
+### The graph recipe reaches the MCP tools
+
+`packages/mcp/src/graph-tools.ts` now imports `shippedGraphOptions` and builds the two halves of the
+promoted graph arm from one recipe. When a deployment supplies `GraphToolOptions.provider`,
+`graphGeneratorOptions()` returns the shipped switches (every `GRAPH_RECIPE` field except the two
+asker switches) plus the provider and any caller-held exemplars, note, value owners, token cap and
+temperature; `graphAskOptionsFor()` passes `strategy: 'llm-first'`, `emptyRetry: 'diagnosed'` and
+`arrowProbe: true` to `createGraphAsk`. Without a provider both stay on the rule table, and the two
+tools still answer deterministically with no model. `ASK_CYPHER_TOOL` and `ASK_SPARQL_TOOL` now say
+which path a deployment runs.
+
+The mutation is the point: before this round MCP passed no generator at all and could only reach the
+rule-only strategy measured at 0.00/20 on the LDBC fixture, so the 84.24% arm was unreachable from
+the product surface. `packages/mcp/test/graph-tools.test.ts` pins the generator keys and values
+field-by-field against `GRAPH_RECIPE`, checks the asker switches, exercises the arrow probe end to end
+(one model call, `evidence.rewrites` carries `arrow-probe`) and covers the model-free branch.
+`test/graph-endpoint.test.ts` reads the workflow and requires its shipped arm to equal
+`eval/graph/default-arm.json`'s promoted arm; the workflow's shipped step was moved to
+`llm-link-exemplar-mask-resolve-retry-arrow` in the same change.
+
+### Text2SQL: the recipe states its repair budget
+
+`SqlRecipe` carries `repairs`, and `SHIPPED_SQL` / `ASSEMBLED_SQL` declare `repairs: 0`.
+`resolveShipment()` returns it, and `askQuestion` passes `maxRepairs: shipped.repairs` unless the
+deployment sets `AskOptions.maxRepairs`. The pipeline default of 3 was never priced as a combination;
+the only paired repair reading (`macsql-prompt+repair`, run `45866761911`) won +1.31pp pooled (46:26,
+p = 0.0245) but +0.39pp on the 23 prompts it actually changed (p = 0.0703), and a second dispatch
+read +0.98pp (p = 0.0627, 36:21) — both below the +1.0pp adoption bar. The tool descriptions no longer
+claim a silent repair; a refused statement returns the engine's diagnosis.
+
+The CLI host, which is the product edge, exposes the same opt-in as `--max-repairs <n>` (absent keeps
+the recipe's 0). The usability instrument (`eval/ux/readings.ts`, `eval/ux/live.ts`) passes
+`--max-repairs 3` explicitly, because its twelve-question reading exists to measure the repair path
+(`sql-repair`, `repair-exhausted`) as well as the one-step path; its counters and the reading table
+above are unchanged and pinned by `test/ux-readings.test.ts`. `budgets.json` records the CLI bundle
+at 6,754 B gzip (ceiling 7,000 B) and the MCP bundle at 16,615 B (ceiling 17,500 B).
+
+### Text2SQL: BIRD dev failure shapes over the frozen 1,532 questions
+
+The round 363 dev dispatch (run `49462063252`) left two arms' predictions on disk; a zero-call
+classification (`eval/bird/diagnose-corpus.ts`, output `readings/365/bird-dev-failure-shapes.json`)
+examined every failing question of both arms — no sampling, no truncation:
+
+| shape | `macsql-prompt` failing (share) | `macsql-mschema` failing (share) |
+| --- | ---: | ---: |
+| values | 268 (50.1%) | 255 (48.9%) |
+| row-count | 129 (24.1%) | 137 (26.3%) |
+| empty | 61 (11.4%) | 62 (11.9%) |
+| column-count | 54 (10.1%) | 51 (9.8%) |
+| error | 23 (4.3%) | 16 (3.1%) |
+| scale | 0 | 0 |
+| total failing / scored | 535 / 1,532 | 521 / 1,532 |
+
+Engine errors split `unknown-identifier` 10, `other` 6, `type` 4, `syntax` 3 for `macsql-prompt`
+(9 / 2 / 2 / 3 for `macsql-mschema`). A gold literal absent from the predicted statement appears in
+184 failing cases (34.4%; top literals `1` 75, `0` 34, `'%Y'` 13, `2` 7, `60` 7) and 173 (33.2%)
+for `macsql-mschema`. Half the residual is value-level, a quarter is row-count (grouping, join
+duplication or missing filter), and only 4.3% is an engine refusal — the shape that would justify
+buying a repair turn, which is why the repair budget above stays 0. The closed-lever ledger already
+rules out backbone width, cross-vendor, decoding mode, synthetic examples (the 66.58% frontier),
+corpus compound blocks, pool width, selector redesign, the OpenSearch mechanisms, AskData
+demonstrations and the M-Schema card; none of those is re-proposed.
+
+**Next axis registered before work (zero-call).** Classify the 268 `values` failures of
+`macsql-prompt` from the frozen predictions into literal/column mapping, filter value, and aggregation
+errors, and measure the deterministic ceiling of a value-grounded rewrite against the existing
+domain read (`readDomains`). Dispatch a paid arm only if the zero-call ceiling is at least **16
+questions (+1.0pp of 1,532)** and a mechanism can be written without a model call; below that, close
+the axis with the inventory as evidence.
+
+### Text2SPARQL: eleven failure buckets over the frozen 1,034 dev questions
+
+The vocabulary arm's latest answers (run `48946348339`, digest
+`95c2fa6b87661429e9ec0b0bae1aec114938d3c2d465caffe47c1c73bfab5942`) were replayed against the
+Spider4SPARQL dev gold with no model call (`eval/text2sparql/failures.ts`, output
+`readings/365/sparql4-failure-buckets-365.json`). 1,034 asked, 162 blank gold (88 scored correct),
+687 exactly equal:
+
+| bucket | count |
+| --- | ---: |
+| equal | 687 |
+| row-count-differs | 85 |
+| values-differ | 66 |
+| answer-returned-nothing | 49 |
+| columns-reordered | 41 |
+| columns-projection:model-more | 33 |
+| columns-differ | 29 |
+| columns-projection:gold-more | 19 |
+| answer-would-not-run:other | 11 |
+| duplicates-differ | 8 |
+| gold-would-not-run | 6 |
+
+Projection gaps are small and mostly derived columns: 33 model-more answers carry 45 extra columns
+(16 computed, 12 sorted-by, 17 plain), 19 gold-more carry 19 extra (12 computed, 4 sorted-by, 3
+plain), and 285 equal answers carry an alias. The value gap is concentrated in missing joins: of the
+66 `values-differ` failures, **61 drop a join predicate** (0 class, 0 literal, 0 path) and 75 carry a
+substituted literal; the 687 correct answers split equal 475, subset 60, superset 17, mixed 135.
+Engine-unrunnable answers (11) and gold-unrunnable questions (6) are not prompt-level failures.
+
+**Next axis registered before work (zero-call).** Because the largest reconstructible buckets
+(`row-count-differs` 85 and `values-differ` 66) both turn on predicates that were dropped rather than
+literals mistyped, the next step is a zero-call replay inventory of the 151 questions: identify which
+missing triple/predicate is recoverable from the question and the schema card the arm already reads.
+Dispatch a paid arm only if the inventory finds a deterministic rewrite (no extra model call) that
+can reach at least **11 questions (+1.0pp of 1,034)** without flipping any of the 687 equal answers
+on a replay; otherwise close the axis without spend. No arm was dispatched in round 365.

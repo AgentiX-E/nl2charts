@@ -93,6 +93,7 @@ export async function askOptionsFor(
   runner: Runner,
   endpoint: Endpoint,
   makeProvider: ProviderFactory = providerFor,
+  maxRepairs?: number,
 ): Promise<{ readonly ask: AskOptions } | { readonly error: string }> {
   try {
     const catalog = await readCatalog(runner);
@@ -101,7 +102,15 @@ export async function askOptionsFor(
     // optional join hints — and assigning one to the other is the check that they stay that way: a
     // field this file forgot to carry would be a compile error here rather than a schema card that
     // quietly lost its comments.
-    return { ask: { provider: makeProvider(endpoint), schema: catalog.tables } };
+    // The repair budget is absent unless the deployment asked for one: the shipped recipe's
+    // `SqlRecipe.repairs` is what the server applies when no override is passed.
+    return {
+      ask: {
+        provider: makeProvider(endpoint),
+        schema: catalog.tables,
+        ...(maxRepairs === undefined ? {} : { maxRepairs }),
+      },
+    };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }

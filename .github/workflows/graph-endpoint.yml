@@ -17,9 +17,9 @@ name: graph-endpoint
 # Three arms, and the ladder is why this file exists rather than a sentence in the docs:
 # `--arm=rules` names no endpoint and costs nothing; `--arm=llm-link` is the arm the endpoint was
 # first read with, one call per question; `--arm=shipped` is the construction `default-arm.json`
-# promotes — `llm-link-exemplar-mask-resolve-retry`, the fitted literal plus a second turn after an
-# empty answer. A licence for one rung is not a licence for the next, so each model arm earns its
-# own reading. The fixture's rule-table reading was taken in round 354; whether a *model* arm's
+# promotes — since round 364 `llm-link-exemplar-mask-resolve-retry-arrow`, the fitted literal, the
+# second turn after an empty answer and the deterministic empty-result arrow probe before it. A
+# licence for one rung is not a licence for the next, so each model arm earns its own reading. The fixture's rule-table reading was taken in round 354; whether a *model* arm's
 # 20/20 survives a real engine is a separate claim per arm, and the model is named in the artifact
 # because "20/20 with a model" without a model name is not reproducible.
 
@@ -138,14 +138,16 @@ jobs:
             --out=eval/out/endpoint-llm-link.json
 
       # The arm `default-arm.json` promotes, measured the same way. `llm-link` is the arm the endpoint
-      # was first read with; `-resolve` adds the literal fit and `-resolve-retry` the second turn after
-      # an empty answer, and a licence for one is not a licence for the next.
+      # was first read with; `-resolve` adds the literal fit, `-resolve-retry` the second turn after
+      # an empty answer and `-resolve-retry-arrow` the empty-result arrow probe before it. A licence
+      # for one is not a licence for the next, and the literal below is checked against the ledger
+      # by `test/graph-endpoint.test.ts` so a promotion cannot leave this step on the old rung.
       - name: Measure the shipped arm
         if: inputs.arms == 'shipped' || inputs.arms == 'all'
         run: |
           mkdir -p eval/out
           pnpm tsx eval/graph/endpoint.ts \
-            --arm=llm-link-exemplar-mask-resolve-retry \
+            --arm=llm-link-exemplar-mask-resolve-retry-arrow \
             --out=eval/out/endpoint-shipped.json
 
       # `error`, not `warn`: a job that measured nothing and uploaded nothing must not pass.

@@ -87,8 +87,8 @@ export function askToolFor(fromCatalog: boolean): ToolDefinition {
   return {
     name: 'ask_question',
     description: fromCatalog
-      ? 'Turn a natural-language question into one read-only SQL statement against the schema this server read from the database, execute it, and return the rows with the statement. The statement is generated, guarded, repaired once if the engine refuses it, and returned alongside its result so the caller can audit it. Pass `schema` only to narrow or override the catalog.'
-      : 'Turn a natural-language question into one read-only SQL statement against the tables supplied, execute it, and return the rows with the statement. Prefer this over run_sql when the caller does not already know the SQL: the statement is generated, guarded, repaired once if the engine refuses it, and returned alongside its result so the caller can audit it.',
+      ? 'Turn a natural-language question into one read-only SQL statement against the schema this server read from the database, execute it, and return the rows with the statement. The statement is generated, guarded against the schema, and returned alongside its result so the caller can audit it; a statement the engine refuses is reported with the engine\'s diagnosis rather than silently re-asked. Pass `schema` only to narrow or override the catalog.'
+      : 'Turn a natural-language question into one read-only SQL statement against the tables supplied, execute it, and return the rows with the statement. Prefer this over run_sql when the caller does not already know the SQL: the statement is generated, guarded against the schema, and returned alongside its result so the caller can audit it; a statement the engine refuses is reported with the engine\'s diagnosis rather than silently re-asked.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -340,7 +340,11 @@ export async function askQuestion(
     const pipeline = createPipeline({
       provider: context.ask.provider,
       ...(context.ask.topK === undefined ? {} : { topK: context.ask.topK }),
-      ...(context.ask.maxRepairs === undefined ? {} : { maxRepairs: context.ask.maxRepairs }),
+      // The recipe's repair budget, not the pipeline's default: the arm `macsql-prompt` was
+      // measured at `repairs: 0`, the repair turn was not adopted (+0.39pp on the 23 changed
+      // prompts, p = 0.0703; a second dispatch +0.98pp, p = 0.0627), and a deployment that wants
+      // the turn overrides `maxRepairs` explicitly (see `SqlRecipe.repairs`).
+      ...(context.ask.maxRepairs === undefined ? { maxRepairs: shipped.repairs } : { maxRepairs: context.ask.maxRepairs }),
       ...(context.ask.linkEvidence === undefined ? {} : { linkEvidence: context.ask.linkEvidence }),
       // The rule the data proves, on the caller's own database — see `domainReaderFor` for why the
       // reader is built per question rather than per deployment.

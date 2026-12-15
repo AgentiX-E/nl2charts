@@ -602,9 +602,12 @@ tool is never advertised that every call would fail.
 Three things the tool does that a wrapper around `buildSqlPrompt` would not:
 
 - **It executes before it answers.** The statement is run, and a statement the engine
-  refuses becomes a repair turn rather than a returned string. `attempts`, `failures`
-  and `diagnoses` come back with the rows so a caller can tell a first-try statement
-  from an exhausted loop.
+  refuses comes back with the engine's diagnosis rather than a returned string.
+  `attempts`, `failures` and `diagnoses` travel with the rows so a caller can tell a
+  first-try statement from a refusal. The shipped recipe budgets **0 repair turns**
+  (`SqlRecipe.repairs`; the repair turn read +0.39pp on the 23 prompts it changed,
+  p = 0.0703, and was not adopted); set `AskOptions.maxRepairs` on the server, or pass
+  `--max-repairs 3` to the CLI host, to allow turns explicitly.
 - **The schema is the caller's.** Reading a live catalog needs a driver, and the server
   does not depend on one; a call with no tables is refused instead of guessed, and a
   table with no columns is refused because an empty card invites invented columns.
@@ -613,8 +616,9 @@ Three things the tool does that a wrapper around `buildSqlPrompt` would not:
   the statement itself is not rewritten to say so.
 
 The cost of a call is the same as the pipeline's: one generation, plus one repair per
-refusal (default at most three), plus one execution to verify. Set `maxRepairs: 0` to
-serve a single-shot statement and keep the execution.
+refusal (none by default — the recipe ships `repairs: 0`), plus one execution to verify.
+Set `maxRepairs` on the server options or `--max-repairs <n>` on the CLI host to override
+the recipe's budget and allow repair turns.
 
 ## A literal the column spells differently is corrected before the statement runs
 
