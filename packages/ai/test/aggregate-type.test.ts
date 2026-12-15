@@ -68,13 +68,52 @@ describe('a numeric aggregate on a non-numeric column', () => {
     expect(findNonNumericAggregate('SELECT COUNT(*) FROM tickets', schema)).toBeUndefined();
   });
 
-  it('allows an expression or a cast, because the aggregate is not over the raw text column', () => {
+  it('refuses a cast of a non-numeric column, because a cast coerces instead of typing it', () => {
+    // SQLite turns `'high'` into `0.0` under `CAST(priority AS REAL)`, so an aggregate over the
+    // cast is the same fabricated number a bare aggregate would have produced. A live reading
+    // surfaced this: the model wrapped the text column in a cast to get past its own schema card
+    // and answered "the average priority is 0".
+    expect(findNonNumericAggregate('SELECT AVG(CAST(priority AS REAL)) FROM tickets', schema)).toEqual({
+      fn: 'avg',
+      table: 'tickets',
+      column: 'priority',
+      type: 'TEXT',
+    });
     expect(
-      findNonNumericAggregate('SELECT AVG(CAST(priority AS REAL)) FROM tickets', schema),
-    ).toBeUndefined();
+      findNonNumericAggregate('SELECT SUM(CAST(t.priority AS INTEGER)) FROM tickets t', schema),
+    ).toMatchObject({ fn: 'sum', column: 'priority' });
     expect(
-      findNonNumericAggregate('SELECT SUM(hours * 2) FROM tickets', schema),
+      findNonNumericAggregate('SELECT TOTAL(CAST(opened_on AS NUMERIC)) FROM tickets', schema),
+    ).toMatchObject({ fn: 'total', column: 'opened_on' });
+    expect(
+      findNonNumericAggregate('SELECT AVG(CAST(CAST(priority AS TEXT) AS REAL)) FROM tickets', schema),
+    ).toMatchObject({ fn: 'avg', column: 'priority' });
+  });
+
+  it('refuses invariant arithmetic that coerces a non-numeric column', () => {
+    expect(findNonNumericAggregate('SELECT AVG(priority + 0) FROM tickets', schema)).toMatchObject({
+      fn: 'avg',
+      column: 'priority',
+    });
+    expect(findNonNumericAggregate('SELECT SUM(t.priority * 1) FROM tickets t', schema)).toMatchObject({
+      fn: 'sum',
+      column: 'priority',
+    });
+    expect(findNonNumericAggregate('SELECT AVG((priority)) FROM tickets', schema)).toMatchObject({
+      fn: 'avg',
+      column: 'priority',
+    });
+  });
+
+  it('allows arithmetic and transforms on numeric columns, and functional mappings of text', () => {
+    expect(findNonNumericAggregate('SELECT SUM(hours * 2) FROM tickets', schema)).toBeUndefined();
+    expect(findNonNumericAggregate('SELECT AVG(CAST(hours AS REAL)) FROM tickets', schema)).toBeUndefined();
+    expect(
+      findNonNumericAggregate("SELECT SUM(CASE WHEN priority = 'high' THEN hours ELSE 0 END) FROM tickets", schema),
     ).toBeUndefined();
+    expect(findNonNumericAggregate('SELECT AVG(length(assignee)) FROM tickets', schema)).toBeUndefined();
+    expect(findNonNumericAggregate('SELECT AVG(CAST(mystery AS REAL)) FROM tickets', schema)).toBeUndefined();
+    expect(findNonNumericAggregate('SELECT SUM(ROUND(hours * 2)) FROM tickets', schema)).toBeUndefined();
   });
 
   it('allows a numeric aggregate when an unqualified name could be numeric in another table', () => {

@@ -146,6 +146,18 @@
       "verdict": "closed",
       "evidence": "45369172462; 15033365825; eval/nvbench2/enumerate.ts replay readings/362",
       "reason": "Zero-call replay on the frozen dev 750 and test 751 predictions: reasoning dev 31.25% vs 32.23% (-0.98pp, CI [-1.34, -0.64]), chat dev -0.44pp [-0.65, -0.25], chat test -0.38pp [-0.61, -0.17]; all three drop F1@3 while mean charts rise (2.02 -> 2.88 on reasoning dev). The pre-registered bar was >= +2.0pp dev with an interval above zero; the mechanism is retired and no paid arm is dispatched."
+    },
+    {
+      "id": "macsql-mschema",
+      "aliases": [
+        "m-schema-card",
+        "schema-representation",
+        "compact-schema-declaration"
+      ],
+      "domain": "text2sql",
+      "verdict": "closed",
+      "evidence": "49462063252; eval/baseline/closed-levers.json readings/363",
+      "reason": "The M-Schema card arm was paired against macsql-prompt on BIRD dev 1,532 (run 49462063252, head c5adcb6f): 1,011 vs 997 (+0.91pp), exact McNemar p=0.125 (43 mschema-only vs 29 prompt-only wins). The pre-registered bar was >= +2.0pp with p<0.05; the route is retired as a shipped default. calls.mean stayed 1.00 both arms and costCheck passed (prompt tokens 3,552 vs 3,694 = 0.96x; cached share 91.3% vs 95.0%, -3.8pp; list-price bill 1.09x). The renderer and its lossless guard stay in the codebase as an ablation reference."
     }
   ]
 }

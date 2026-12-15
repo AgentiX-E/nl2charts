@@ -126,18 +126,17 @@ function objectEnd(buffer: Buffer, start: number): number {
   throw new ArchiveError(`the object starting at byte ${start} never closes, so the file is truncated`);
 }
 
-/** Every object in the array that follows `key`, with the index just past the array's `]`. */
-function elementsOf(buffer: Buffer, key: string): { elements: Element[]; after: number } {
+/** Every object in the array that follows `key`, visited in order, with the array validated. */
+function eachObject(buffer: Buffer, key: string, visit: (element: Element) => void): void {
   const afterKey = keyEnd(buffer, key);
   if (afterKey === -1) throw new ArchiveError(`the archive has no "${key}" key`);
   const start = arrayStart(buffer, afterKey);
-  const elements: Element[] = [];
   let index = start + 1;
   for (;;) {
     while (index < buffer.length) {
       const byte = buffer[index] as number;
       if (byte === 0x7b) break;
-      if (byte === 0x5d) return { elements, after: index + 1 };
+      if (byte === 0x5d) return;
       if (byte !== 0x2c && byte !== 0x20 && byte !== 0x0a && byte !== 0x0d && byte !== 0x09) {
         throw new ArchiveError(`expected an object in "${key}" at byte ${index}, found ${String.fromCharCode(byte)}`);
       }
@@ -147,9 +146,16 @@ function elementsOf(buffer: Buffer, key: string): { elements: Element[]; after: 
       throw new ArchiveError(`"${key}" has no closing bracket, so the file is truncated`);
     }
     const end = objectEnd(buffer, index);
-    elements.push({ start: index, end });
+    visit({ start: index, end });
     index = end;
   }
+}
+
+/** Every object in the array that follows `key`, collected as offsets for a caller that wants them. */
+function elementsOf(buffer: Buffer, key: string): { elements: Element[] } {
+  const elements: Element[] = [];
+  eachObject(buffer, key, (element) => elements.push(element));
+  return { elements };
 }
 
 /**
@@ -182,6 +188,26 @@ export function archiveOf(buffer: Buffer): SimpleKg {
     entities: entities.elements.map((element) => parseElement<SimpleKg['entities'][number]>(buffer, element)),
     relations: relations.elements.map((element) => parseElement<SimpleKg['relations'][number]>(buffer, element)),
   };
+}
+
+/** One parsed element at a time, so a large graph never exists twice in memory. */
+export interface ArchiveSink {
+  readonly entity?: (entity: SimpleKg['entities'][number]) => void;
+  readonly relation?: (relation: SimpleKg['relations'][number]) => void;
+}
+
+/**
+ * Parse every element of the archive and hand it to `sink`, keeping no array of parsed objects.
+ *
+ * `readArchive` builds the whole `SimpleKg` before the caller turns it into an engine fixture, so
+ * the largest graph (`politics`, 885k entities, 1.5M relations) briefly holds the parsed archive
+ * and the fixture at the same time. A caller that builds the fixture as it goes skips the first
+ * copy; the unit is still one parsed element, so the no-string guarantee is unchanged.
+ */
+export function scanArchive(path: string, sink: ArchiveSink): void {
+  const buffer = readFileSync(path);
+  eachObject(buffer, 'entities', (element) => sink.entity?.(parseElement<SimpleKg['entities'][number]>(buffer, element)));
+  eachObject(buffer, 'relations', (element) => sink.relation?.(parseElement<SimpleKg['relations'][number]>(buffer, element)));
 }
 
 /** How many objects each array holds, without parsing them — the cheap half a dispatch can print. */

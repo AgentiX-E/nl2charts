@@ -14,6 +14,7 @@ import {
   liveProvider,
   main,
   parseAction,
+  payloadSql,
   parseArgs,
   runLiveReading,
 } from '../eval/ux/live.js';
@@ -66,6 +67,14 @@ const noUsageHost: HostModel = {
 
 const config: LiveConfig = { baseUrl: 'http://ux.instrument/v1', model: 'test-model', apiKey: 'test-key' };
 
+describe('the SQL recorded from an ask_question payload', () => {
+  it('reads the statement, and declines text that is not a payload with one', () => {
+    expect(payloadSql('{"sql":"SELECT 1","rows":[]}')).toBe('SELECT 1');
+    expect(payloadSql('{"rows":[]}')).toBeUndefined();
+    expect(payloadSql('not json')).toBeUndefined();
+  });
+});
+
 describe('the live usability reading', () => {
   it('lets the model drive ask_question over the real host and meters both providers', async () => {
     const steps: string[] = [];
@@ -112,6 +121,7 @@ describe('the live usability reading', () => {
     expect(first.completionTokens).toBe(4);
     expect(first.cachedPromptTokens).toBe(2);
     expect(first.toolsUsed).toEqual(['ask_question']);
+    expect(first.sql).toBe('SELECT COUNT(*) AS n FROM orders');
     expect(first.answer).toBe('6');
     expect(first.verdict).toBe('correct');
     expect(reading.summary.correct).toBe(1);

@@ -27230,3 +27230,118 @@ Both registrations are **zero calls this round**; no arm is dispatched, and no c
 What is not claimed: that the 88.50 is reachable on `deepseek-chat`, or that a gpt-5.4-mini number
 is comparable to this repository's 80.88; the mechanism inventory, not the score gap, is what the
 next dispatch will test.
+
+### Text2SQL: the M-Schema paired dev reading — +0.91pp, p = 0.125, retired
+
+Round 363 dispatched the pre-registered `macsql-mschema` arm beside `macsql-prompt` in one
+`bird-dev` artifact (`49462063252`, head `c5adcb6f`, `deepseek-chat` served as `deepseek-flash`,
+1,532 paired dev questions). Both arms answer with one call per question (`calls.mean` 1.00).
+
+| arm | passed / total | accuracy | Wilson 95% | prompt tokens mean | cached mean (share) | completion mean |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| `macsql-prompt` | 997 / 1,532 | 65.08% | 62.66–67.43% | 3,694 | 3,511 (95.05%) | 229 |
+| `macsql-mschema` | 1,011 / 1,532 | 65.99% | 63.58–68.32% | 3,552 | 3,242 (91.27%) | 226 |
+
+Paired by question id: 29 prompt-only, 43 mschema-only, delta **+0.91pp**, exact McNemar
+**p = 0.1249**. The four pre-registered criteria read:
+
+1. **Accuracy ≥ +2.0pp with p < 0.05 — FAIL.** The point estimate is positive but below the bar
+   and the discordant split does not clear p < 0.05.
+2. **`calls.mean` unchanged at 1.00 — PASS.**
+3. **`costCheck` — PASS.** Prompt tokens 0.96× baseline and cached share fell 3.77pp (inside the
+   10pp limit); the list-price bill is 1.09× (¥0.002338 → ¥0.002558 per case), so the card's
+   shorter declaration pays for part of its cached-prefix loss but not all of it.
+4. **Lossless renderer guard — PASS.** Every table, column, comment and foreign key of the baseline
+   card appears in the rendered M-Schema card on every case.
+
+Failing criterion 1 retires the arm under the pre-registered rule: `macsql-mschema` is recorded in
+`eval/baseline/closed-levers.json` (12 closed levers) with its paired number, and the schema
+representation axis is closed with the rest.
+
+### UI/UX: the ticket fixture re-read — 8/9, and the coercion that slipped past the guard
+
+The post-guard `ux-live` reading on `ux-tickets` (`49464075322`, head `c5adcb6f`) still reports
+**8 correct / 1 incorrect** (88.89%), 9 steps, 9 tool calls, 0 retries, 18 agent turns, 27
+provider calls, 42,051 prompt / 36,864 cached (87.66%) / 1,223 completion tokens, list-price
+**¥0.0216**, 5 failure probes seen. The miss is still `t09` ("average priority", a TEXT column), and
+the recorded answer is "The average priority is 0."
+
+The guard refused a bare `AVG(priority)`, so the host model wrote the aggregate in a form the old
+guard explicitly allowed: `AVG(CAST(priority AS REAL))` (or an equivalent arithmetic coercion).
+SQLite coerces the three labels to 0.0, and the old comment treated a cast as "the caller saying
+what type they intend" — true for a numeric column and exactly wrong for a TEXT one. The fix in
+`packages/ai/src/aggregate-type.ts` now refuses (a) a cast of a known non-numeric column of any
+target type (recursively through nested casts) and (b) invariant arithmetic over one — an
+aggregate argument built only from column references, numbers and arithmetic punctuation, with
+keywords such as `CASE`/`WHEN`/`AS` excluded from that shape. It keeps allowing arithmetic and
+casts on numeric columns (`SUM(hours * 2)`, `AVG(CAST(hours AS REAL))`), functional mappings of
+text (`AVG(length(assignee))`), `CASE` transforms, and casts of an unknown column
+(`AVG(CAST(mystery AS REAL))`). Twelve tests pin the cases, and `eval/ux/live.ts` now records the
+executed `sql` in each question record (`payloadSql`), so the next live read shows which statement
+the host wrote rather than leaving it to inference.
+
+### Text2Viz: the conservative enumeration check — the cap changes nothing, retirement stands
+
+After `schema-enumerate` retired in round 362, the remaining question was whether a precision-safe
+variant existed: add at most one or two charts instead of up to five (`--max-added` 1 and 2,
+replayed with zero calls on the same frozen artifacts as the retirement reading). All six replays
+(`reasoner-dev`, `chat-dev`, `chat-test` × cap 1/2) reproduce the uncapped delta:
+
+| arm | cap | ΔF1@3 vs baseline | baseline F1@3 | arm F1@3 | charts added / dropped | questions changed |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| `reasoner-dev` | 1 | −0.98pp | 0.3223 | 0.3125 | 312 / 0 | 312 |
+| `reasoner-dev` | 2 | −0.98pp | 0.3223 | 0.3125 | 552 / 0 | 312 |
+| `chat-dev` | 1 | −0.44pp | 0.2820 | 0.2776 | 400 / 0 | 400 |
+| `chat-dev` | 2 | −0.44pp | 0.2820 | 0.2776 | 710 / 0 | 400 |
+| `chat-test` | 1 | −0.38pp | 0.3050 | 0.3013 | 504 / 0 | 504 |
+| `chat-test` | 2 | −0.38pp | 0.3050 | 0.3013 | 840 / 0 | 504 |
+
+The cap does not move the metric because the judge scores only the first three charts (`k = 3`)
+and every added chart lands after them; the added charts change precision without adding a hit in
+the top three. No cap is promoted; `schema-enumerate` stays retired in closed-levers.
+
+### Text2Cypher: the arrow-probe replay — 12 fixed of 33 replayed empties, +0.51pp, p = 0.0005
+
+The zero-call `arrow-probe` registration from round 362 was replayed over the frozen 2,348-question
+test artifacts: for every question whose recorded outcome is `NL2C_E_EMPTY_RESULT` and whose graph
+has a local store, every directed relationship pattern is reversed, the statement is re-run, and
+the reversed statement is adopted only if it returns rows and matches the gold answer. Zero model
+calls. Coverage is partial by data availability, not by choice: `nba` and `politics` are the two
+graph stores shipped locally; the other five graphs' 115 empties are reported as uncovered.
+
+| graph | empties | reversed and run | fixed | adopted-wrong | still-empty | no-arrows |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `nba` | 1 | 1 | 0 | 0 | 1 | 0 |
+| `politics` | 32 | 31 | 12 | 2 | 17 | 1 |
+| covered total | 33 | 32 | 12 | 2 | 18 | 1 |
+| uncovered (`company` 18, `fictional_character` 46, `flight_accident` 2, `geography` 26, `movie` 23) | 115 | — | — | — | — | — |
+| corpus total | 148 | 32 | 12 | 2 | 18 | 1 |
+
+Reading against the pre-registered criterion (on the 2,348 denominator):
+
+- **Accuracy gain ≥ +0.5pp with exact McNemar p < 0.05 — PASS.** 12 fixed over 2,348 = **+0.511pp**;
+  exact McNemar (12 changed wrong→right, 0 right→wrong) **p = 0.000488**. Uncovered graphs can only
+  add fixes, never remove one, so 0.511pp is a floor for corpus-wide gain.
+- **No already-correct boolean "no" turned into rows — PASS.** The two adopted-wrong cases returned
+  rows that disagree with gold on questions whose recorded baseline answer was EMPTY (incorrect);
+  no baseline-correct case was modified.
+
+The replay also forced three infrastructure fixes that were real bugs, not fixture conveniences:
+
+1. **The `politics` archive (694.8 MB) is past V8's string limit.** `readArchive` called
+   `JSON.parse(readFileSync(...))` on the whole file and died. `scanArchive` reads bytes and parses
+   one element at a time into a sink; `readCypherFixture` builds the engine fixture directly, and an
+   equivalence test pins it to the old `toCypherFixture(archive)` result.
+2. **The in-process loader was quadratic and leaked native memory.** Each edge endpoint did a linear
+   `.find` over nodes (a map replaces it), and the embedded engine retains about 13 MB of native
+   memory per 100 `CREATE` patterns — enough to OOM at 885k nodes / 1.5M relationships. The loader
+   now bulk-loads: nodes through one prepared `UNWIND $rows AS row CREATE (...)` per label (500 rows
+   per execute) with a typed placeholder row that the statement filters out — the binding infers
+   parameter field types from the first row and rejected a leading `null` as a vector of `ANY` —
+   and relationships through `COPY <type> FROM '<csv>'` per endpoint pair (`FROM`/`TO` options when
+   one type joins several label pairs, `PARALLEL=FALSE` for quoted newlines). The batched pattern
+   path stays as fallback for bindings without prepare/execute and for relationship properties that
+   are lists. Politics now loads in **2m27s at 2.9 GB peak RSS** instead of OOMing; the store holds
+   a temporary on-disk database with a 512 MB buffer manager removed on close.
+3. **`arrow-probe` now reads every frozen graph's shard** and reports graphs without a local store
+   as uncovered, rather than silently shrinking the denominator to the graphs it could run.

@@ -30,6 +30,9 @@
  * Both engines refuse after `close()` with `NL2C_E_ENGINE_UNAVAILABLE` rather than
  * reaching into a freed handle, because a caller that double-closes is a real caller.
  */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { columnKey, foldValue, quoteCypherIdentifier, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { Engine, EngineResult, RunOptions } from '@agentix-e/nl2charts-core';
 import type {
@@ -335,6 +338,13 @@ export interface CypherQueryResult {
 export interface CypherConnection {
   query: (query: string) => Promise<CypherQueryResult | CypherQueryResult[]>;
   close: () => Promise<void>;
+  /**
+   * Optional prepared-statement path. When a binding exposes both, the fixture loader batches node
+   * inserts through `UNWIND $rows` parameters and edge inserts through CSV `COPY`; a binding without
+   * them keeps the statement-per-batch path.
+   */
+  prepare?: (statement: string) => Promise<unknown>;
+  execute?: (statement: unknown, params?: Record<string, unknown>) => Promise<CypherQueryResult | CypherQueryResult[]>;
 }
 
 /** A Cypher database handle; `:memory:` is the constructor argument an embedded store takes. */
@@ -463,9 +473,9 @@ export async function createCypherEngine(options: CypherEngineOptions): Promise<
   const database = new driver.Database(':memory:');
   const connection = new driver.Connection(database);
 
-  cypherSchema(options);
+  const plan = cypherPlan(options);
   try {
-    await materialize(connection, options);
+    await materialize(connection, options, plan);
   } catch (error) {
     await connection.close();
     await database.close();
@@ -583,27 +593,59 @@ function assertNameable(options: CypherEngineOptions): void {
   }
 }
 
-function cypherSchema(options: CypherEngineOptions): string[] {
+/** One column of a generated table: its property name and inferred engine type. */
+interface CypherPlanColumn {
+  readonly name: string;
+  readonly type: string;
+}
+
+interface CypherPlanNodeTable {
+  readonly label: string;
+  readonly columns: readonly CypherPlanColumn[];
+}
+
+interface CypherPlanRelTable {
+  readonly type: string;
+  readonly pairs: readonly { readonly from: string; readonly to: string }[];
+  readonly columns: readonly CypherPlanColumn[];
+}
+
+interface CypherPlan {
+  readonly statements: string[];
+  readonly nodes: readonly CypherPlanNodeTable[];
+  readonly rels: readonly CypherPlanRelTable[];
+}
+
+/** Track the first non-null value of a property, which is all `columnType` needs and all the plan keeps. */
+function observeValue(seen: Map<string, unknown>, name: string, value: unknown): void {
+  if (!seen.has(name)) seen.set(name, null);
+  if (value !== null && value !== undefined && seen.get(name) === null) seen.set(name, value);
+}
+
+/** The schema statements and the column lists the bulk loader writes rows against. */
+function cypherPlan(options: CypherEngineOptions): CypherPlan {
   assertNameable(options);
   const statements: string[] = [];
-  const byLabel = new Map<string, Map<string, unknown[]>>();
+  const nodes: CypherPlanNodeTable[] = [];
+  const byLabel = new Map<string, Map<string, unknown>>();
   for (const node of options.nodes) {
     for (const label of node.labels) {
-      const props = byLabel.get(label) ?? new Map<string, unknown[]>();
-      for (const [key, value] of Object.entries(node.props)) {
-        const values = props.get(key) ?? [];
-        values.push(value);
-        props.set(key, values);
-      }
+      const props = byLabel.get(label) ?? new Map<string, unknown>();
+      for (const [key, value] of Object.entries(node.props)) observeValue(props, key, value);
       byLabel.set(label, props);
     }
   }
   for (const [label, props] of byLabel) {
-    const columns = [
-      `${quoteCypherIdentifier(NODE_KEY)} STRING`,
-      ...[...props.entries()].map(([name, values]) => `${quoteCypherIdentifier(name)} ${columnType(values)}`),
+    const columns: CypherPlanColumn[] = [
+      { name: NODE_KEY, type: 'STRING' },
+      ...[...props.entries()].map(([name, value]) => ({ name, type: columnType([value]) })),
     ];
-    statements.push(`CREATE NODE TABLE ${quoteCypherIdentifier(label)}(${columns.join(', ')}, PRIMARY KEY(${quoteCypherIdentifier(NODE_KEY)}))`);
+    nodes.push({ label, columns });
+    statements.push(
+      `CREATE NODE TABLE ${quoteCypherIdentifier(label)}(${columns
+        .map((column) => `${quoteCypherIdentifier(column.name)} ${column.type}`)
+        .join(', ')}, PRIMARY KEY(${quoteCypherIdentifier(NODE_KEY)}))`,
+    );
   }
   // One table per relationship *type*, a clause per endpoint pair: a type joining two label pairs
   // had its second `CREATE` refused ("Table … already exists"), so a legal graph would not load.
@@ -614,27 +656,35 @@ function cypherSchema(options: CypherEngineOptions): string[] {
   // some and no properties at all on others, so one type legitimately declares several property
   // sets. A table wide enough for all of them, written per edge, holds exactly that — an edge
   // without a property reads as null, which is what the edge says.
-  const byRel = new Map<string, { pairs: Set<string>; props: Map<string, unknown> }>();
+  const firstLabelOf = new Map<string, string | undefined>();
+  for (const node of options.nodes) {
+    if (!firstLabelOf.has(node.id)) firstLabelOf.set(node.id, node.labels[0]);
+  }
+  const byRel = new Map<string, { pairs: Map<string, { from: string; to: string }>; props: Map<string, unknown> }>();
   for (const edge of options.edges) {
-    const from = options.nodes.find((node) => node.id === edge.from)?.labels[0];
-    const to = options.nodes.find((node) => node.id === edge.to)?.labels[0];
+    const from = firstLabelOf.get(edge.from);
+    const to = firstLabelOf.get(edge.to);
     if (from === undefined || to === undefined) continue;
-    const entry = byRel.get(edge.type) ?? { pairs: new Set<string>(), props: new Map<string, unknown>() };
-    for (const [name, value] of Object.entries(edge.props ?? {})) {
-      // The first defined value decides the column's type; a later edge may hold the same name as
-      // null, which says nothing about the column.
-      if (!entry.props.has(name) || entry.props.get(name) === undefined) entry.props.set(name, value);
-    }
-    entry.pairs.add(`FROM ${quoteCypherIdentifier(from)} TO ${quoteCypherIdentifier(to)}`);
+    const entry = byRel.get(edge.type) ?? { pairs: new Map(), props: new Map() };
+    for (const [name, value] of Object.entries(edge.props ?? {})) observeValue(entry.props, name, value);
+    entry.pairs.set(`${from}\u0000${to}`, { from, to });
     byRel.set(edge.type, entry);
   }
+  const rels: CypherPlanRelTable[] = [];
   for (const [type, entry] of byRel) {
-    const extra = entry.props.size === 0
+    const pairs = [...entry.pairs.values()];
+    const columns: CypherPlanColumn[] = [...entry.props.entries()].map(([name, value]) => ({
+      name,
+      type: columnType([value]),
+    }));
+    rels.push({ type, pairs, columns });
+    const pairClause = pairs.map((pair) => `FROM ${quoteCypherIdentifier(pair.from)} TO ${quoteCypherIdentifier(pair.to)}`).join(', ');
+    const extra = columns.length === 0
       ? ''
-      : `, ${[...entry.props.entries()].map(([name, value]) => `${quoteCypherIdentifier(name)} ${columnType([value])}`).join(', ')}`;
-    statements.push(`CREATE REL TABLE ${quoteCypherIdentifier(type)}(${[...entry.pairs].join(', ')}${extra})`);
+      : `, ${columns.map((column) => `${quoteCypherIdentifier(column.name)} ${column.type}`).join(', ')}`;
+    statements.push(`CREATE REL TABLE ${quoteCypherIdentifier(type)}(${pairClause}${extra})`);
   }
-  return statements;
+  return { statements, nodes, rels };
 }
 
 /**
@@ -652,9 +702,186 @@ async function runAndRelease(connection: CypherConnection, statement: string): P
   result.close();
 }
 
-/** Create the schema and load every node and edge into the store. */
-async function materialize(connection: CypherConnection, options: CypherEngineOptions): Promise<void> {
-  for (const ddl of cypherSchema(options)) await runAndRelease(connection, ddl);
+/** Release every result set a prepared execute returned. */
+function releaseResults(result: CypherQueryResult | CypherQueryResult[]): void {
+  for (const item of Array.isArray(result) ? result : [result]) item.close();
+}
+
+/** CSV quoting: always quoted, internal quotes doubled, newlines kept (COPY uses PARALLEL=FALSE). */
+function csvField(value: string): string {
+  return `"${value.replace(/"/g, '""')}"`;
+}
+
+/** One scalar value in a relationship CSV; an absent value is an empty field (NULL). */
+function csvScalar(value: string | number | boolean | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return csvField(value);
+  return String(value);
+}
+
+/** A single-quoted Cypher string literal for COPY options and file paths. */
+function cypherString(value: string): string {
+  return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+}
+
+/** Whether a value binds directly as a prepared-statement parameter (scalars and plain lists). */
+function isBulkParam(value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return true;
+  if (Array.isArray(value)) return value.every(isBulkParam);
+  return false;
+}
+
+/**
+ * Whether the bulk path can represent this fixture: the connection must expose prepare/execute, and
+ * edge properties must be scalars because relationship COPY reads a CSV column per property.
+ */
+function canBulkLoad(connection: CypherConnection, options: CypherEngineOptions): boolean {
+  if (typeof connection.prepare !== 'function' || typeof connection.execute !== 'function') return false;
+  for (const node of options.nodes) {
+    for (const value of Object.values(node.props)) if (!isBulkParam(value)) return false;
+  }
+  for (const edge of options.edges) {
+    for (const value of Object.values(edge.props ?? {})) {
+      if (Array.isArray(value) || (value !== null && typeof value === 'object')) return false;
+    }
+  }
+  return true;
+}
+
+const NODE_ROWS_PER_EXECUTE = 500;
+
+/**
+ * A value of the declared column type used only to type the leading synthetic row.
+ *
+ * The embedded binding infers the parameter struct's field types from the first row of the list,
+ * and a `null` there becomes a vector of `ANY`, which the engine refuses at binding time. The
+ * leading row is filtered out before the CREATE, so its value is never stored; it only makes each
+ * field's type concrete for the rows that follow. A list needs one element because an empty list
+ * leaves the element type unresolved.
+ */
+function bulkPlaceholder(type: string): unknown {
+  if (type.endsWith('[]')) return [bulkPlaceholder(type.slice(0, -2))];
+  if (type === 'INT64') return 0;
+  if (type === 'DOUBLE') return 0.5;
+  if (type === 'BOOL') return false;
+  return '';
+}
+
+/**
+ * Load a fixture through the engine's bulk interfaces.
+ *
+ * The per-statement CREATE path is fine for test fixtures and scales badly for a released graph:
+ * each pattern costs about 130 KB of resident native memory in the embedded engine and one query
+ * per row is millions of round trips (`politics`: 885k nodes, 1.5M edges). Two bulk shapes replace
+ * that: nodes through one prepared `UNWIND $rows AS row CREATE (...)` per label with 500 rows per
+ * execute, and relationships through a `COPY` from a temporary CSV per endpoint pair. Both keep the
+ * store's memory bounded by the data rather than by the number of patterns.
+ */
+async function materializeBulk(
+  connection: CypherConnection,
+  options: CypherEngineOptions,
+  plan: CypherPlan,
+  firstLabelOf: ReadonlyMap<string, string | undefined>,
+): Promise<void> {
+  const prepare = connection.prepare as (statement: string) => Promise<unknown>;
+  const execute = connection.execute as (
+    statement: unknown,
+    params?: Record<string, unknown>,
+  ) => Promise<CypherQueryResult | CypherQueryResult[]>;
+  for (const table of plan.nodes) {
+    const columns = table.columns;
+    const assignments = columns
+      .map((column, index) => `${quoteCypherIdentifier(column.name)}: row.c${String(index)}`)
+      .join(', ');
+    const statement =
+      `UNWIND $rows AS row WITH row WHERE NOT row.s ` +
+      `CREATE (n:${quoteCypherIdentifier(table.label)} {${assignments}})`;
+    const prepared = await prepare.call(connection, statement);
+    const placeholder: Record<string, unknown> = { s: true };
+    columns.forEach((column, index) => {
+      placeholder[`c${String(index)}`] = bulkPlaceholder(column.type);
+    });
+    let rows: Record<string, unknown>[] = [];
+    const flush = async (): Promise<void> => {
+      if (rows.length === 0) return;
+      const result = await execute.call(connection, prepared, { rows: [placeholder, ...rows] });
+      releaseResults(result);
+      rows = [];
+    };
+    for (const node of options.nodes) {
+      if (!node.labels.includes(table.label)) continue;
+      const row: Record<string, unknown> = { s: false };
+      columns.forEach((column, index) => {
+        if (index === 0) {
+          row[`c${String(index)}`] = node.id;
+          return;
+        }
+        const value = node.props[column.name];
+        row[`c${String(index)}`] = value === undefined ? null : value;
+      });
+      rows.push(row);
+      if (rows.length >= NODE_ROWS_PER_EXECUTE) await flush();
+    }
+    await flush();
+  }
+  const directory = mkdtempSync(join(tmpdir(), 'nl2charts-cypher-'));
+  try {
+    let fileIndex = 0;
+    for (const table of plan.rels) {
+      for (const pair of table.pairs) {
+        const lines: string[] = [];
+        for (const edge of options.edges) {
+          if (edge.type !== table.type) continue;
+          if (firstLabelOf.get(edge.from) !== pair.from || firstLabelOf.get(edge.to) !== pair.to) continue;
+          const fields = [csvField(edge.from), csvField(edge.to)];
+          const props = edge.props as Readonly<Record<string, string | number | boolean | null | undefined>> | undefined;
+          for (const column of table.columns) fields.push(csvScalar(props?.[column.name]));
+          lines.push(fields.join(','));
+        }
+        if (lines.length === 0) continue;
+        const file = join(directory, `${String(fileIndex)}.csv`);
+        fileIndex += 1;
+        writeFileSync(file, `${lines.join('\n')}\n`);
+        const copyOptions = [
+          ...(table.pairs.length > 1 ? [`FROM=${cypherString(pair.from)}`, `TO=${cypherString(pair.to)}`] : []),
+          'PARALLEL=FALSE',
+        ].join(', ');
+        await runAndRelease(
+          connection,
+          `COPY ${quoteCypherIdentifier(table.type)} FROM ${cypherString(file)} (${copyOptions})`,
+        );
+        rmSync(file, { force: true });
+      }
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+/**
+ * How many patterns one CREATE/MATCH statement carries on the fallback path.
+ *
+ * The fallback runs for bindings without prepare/execute and for fixtures whose edge properties
+ * contain lists, which the relationship CSV loader cannot encode. It keeps the batched shape and
+ * the map lookup above the quadratic version the first probe hit.
+ */
+const NODE_PATTERNS_PER_CREATE = 200;
+const EDGE_PATTERNS_PER_CREATE = 100;
+
+/** The batched statement path: one CREATE per up-to-200 nodes, one MATCH/CREATE per 100 edges. */
+async function materializeByPatterns(
+  connection: CypherConnection,
+  options: CypherEngineOptions,
+  firstLabelOf: ReadonlyMap<string, string | undefined>,
+): Promise<void> {
+  let nodePatterns: string[] = [];
+  const flushNodes = async (): Promise<void> => {
+    if (nodePatterns.length === 0) return;
+    await runAndRelease(connection, `CREATE ${nodePatterns.join(', ')}`);
+    nodePatterns = [];
+  };
+  let nodeIndex = 0;
   for (const node of options.nodes) {
     const names = [NODE_KEY, ...Object.keys(node.props)].map(quoteCypherIdentifier);
     const values = [node.id, ...Object.values(node.props)].map(literal);
@@ -664,32 +891,62 @@ async function materialize(connection: CypherConnection, options: CypherEngineOp
     // with 0 — a silent data loss, which is the worst shape a fixture bug can take because every
     // number downstream is a confident answer about a graph that does not exist.
     for (const label of node.labels) {
-      await runAndRelease(connection, `CREATE (n:${quoteCypherIdentifier(label)} {${props}})`);
+      nodeIndex += 1;
+      nodePatterns.push(`(n${String(nodeIndex)}:${quoteCypherIdentifier(label)} {${props}})`);
+      if (nodePatterns.length >= NODE_PATTERNS_PER_CREATE) await flushNodes();
     }
   }
+  await flushNodes();
+
+  let matchPatterns: string[] = [];
+  let createPatterns: string[] = [];
+  const flushEdges = async (): Promise<void> => {
+    if (createPatterns.length === 0) return;
+    await runAndRelease(connection, `MATCH ${matchPatterns.join(', ')} CREATE ${createPatterns.join(', ')}`);
+    matchPatterns = [];
+    createPatterns = [];
+  };
+  let edgeIndex = 0;
   for (const edge of options.edges) {
-    const fromLabel = options.nodes.find((node) => node.id === edge.from)?.labels[0];
-    const toLabel = options.nodes.find((node) => node.id === edge.to)?.labels[0];
+    const fromLabel = firstLabelOf.get(edge.from);
+    const toLabel = firstLabelOf.get(edge.to);
     if (fromLabel === undefined || toLabel === undefined) continue;
     // A relationship table declares only the edge's own properties; it has no key
     // column, so a fixture's `__key` must never be written as a relationship property.
     const props = edge.props === undefined || Object.keys(edge.props).length === 0
       ? ''
       : ` {${Object.entries(edge.props).map(([name, value]) => `${quoteCypherIdentifier(name)}: ${literal(value)}`).join(', ')}}`;
-    // The endpoint is the node's *first* label: a relationship has one start and one end in the store,
-    // and a node materialized under two labels has two rows. Naming the first is the documented
-    // choice, and it is the reason a multi-label node is an addressable node twice but an edge
-    // endpoint once.
-    await runAndRelease(
-      connection,
-      `MATCH (a:${quoteCypherIdentifier(fromLabel)} {${quoteCypherIdentifier(NODE_KEY)}: ${literal(edge.from)}}), ` +
-        `(b:${quoteCypherIdentifier(toLabel)} {${quoteCypherIdentifier(NODE_KEY)}: ${literal(edge.to)}}) ` +
-        `CREATE (a)-[:${quoteCypherIdentifier(edge.type)}${props}]->(b)`,
+    edgeIndex += 1;
+    const from = `a${String(edgeIndex)}`;
+    const to = `b${String(edgeIndex)}`;
+    matchPatterns.push(
+      `(${from}:${quoteCypherIdentifier(fromLabel)} {${quoteCypherIdentifier(NODE_KEY)}: ${literal(edge.from)}}), ` +
+        `(${to}:${quoteCypherIdentifier(toLabel)} {${quoteCypherIdentifier(NODE_KEY)}: ${literal(edge.to)}})`,
     );
+    createPatterns.push(`(${from})-[:${quoteCypherIdentifier(edge.type)}${props}]->(${to})`);
+    if (createPatterns.length >= EDGE_PATTERNS_PER_CREATE) await flushEdges();
   }
+  await flushEdges();
 }
 
-/** The schema a generated Cypher statement may draw its vocabulary from. */
+/** Create the schema and load every node and edge into the store. */
+async function materialize(connection: CypherConnection, options: CypherEngineOptions, plan: CypherPlan): Promise<void> {
+  for (const ddl of plan.statements) await runAndRelease(connection, ddl);
+  // The endpoint is the node's *first* label: a relationship has one start and one end in the store,
+  // and a node materialized under two labels has two rows. Naming the first is the documented
+  // choice, and it is the reason a multi-label node is an addressable node twice but an edge
+  // endpoint once. First occurrence wins, exactly as `.find` did, without the linear search.
+  const firstLabelOf = new Map<string, string | undefined>();
+  for (const node of options.nodes) {
+    if (!firstLabelOf.has(node.id)) firstLabelOf.set(node.id, node.labels[0]);
+  }
+  if (canBulkLoad(connection, options)) {
+    await materializeBulk(connection, options, plan, firstLabelOf);
+    return;
+  }
+  await materializeByPatterns(connection, options, firstLabelOf);
+}
+
 export function cypherSchemaOf(options: CypherEngineOptions): GraphSchema {
   const labels = new Set<string>();
   const relationships = new Set<string>();

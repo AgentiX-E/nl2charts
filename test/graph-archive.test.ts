@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ArchiveError, archiveOf, countArchive, readArchive } from '../eval/graph/archive.js';
+import { ArchiveError, archiveOf, countArchive, readArchive, scanArchive } from '../eval/graph/archive.js';
 
 const ARCHIVE = {
   schema: { name: 'nba' },
@@ -126,6 +126,34 @@ describe('archiveOf — the same objects JSON.parse produced, read as bytes', ()
       expect(error).toBeInstanceOf(ArchiveError);
       expect((error as Error).message).toMatch(/byte \d+/);
     }
+  });
+});
+
+describe('scanArchive — one element at a time, no held archive', () => {
+  it('delivers entities and relations in archive order', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'archive-'));
+    const path = join(dir, 'kg.json');
+    writeFileSync(path, bytes(ARCHIVE));
+    const entities: unknown[] = [];
+    const relations: unknown[] = [];
+    scanArchive(path, {
+      entity: (entity) => entities.push(entity),
+      relation: (relation) => relations.push(relation),
+    });
+    expect(entities).toEqual(ARCHIVE.entities);
+    expect(relations).toEqual(ARCHIVE.relations);
+  });
+
+  it('accepts a sink that wants only one of the two arrays', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'archive-'));
+    const path = join(dir, 'kg.json');
+    writeFileSync(path, bytes(ARCHIVE));
+    const entities: unknown[] = [];
+    scanArchive(path, { entity: (entity) => entities.push(entity) });
+    expect(entities).toHaveLength(2);
+    const relations: unknown[] = [];
+    scanArchive(path, { relation: (relation) => relations.push(relation) });
+    expect(relations).toEqual(ARCHIVE.relations);
   });
 });
 

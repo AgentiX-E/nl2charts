@@ -20,6 +20,7 @@
  * separate, testable step (`toCypherFixture`), so that the corpus can be read without 5 GB of graph.
  */
 import type { CypherEngineOptions } from '@agentix-e/nl2charts-node/graph';
+import { scanArchive } from './archive.js';
 
 /** The seven graphs the released test set covers, as the corpus spells them. */
 export const CYPHERBENCH_GRAPHS = [
@@ -163,8 +164,8 @@ export interface SimpleKg {
  * The archive's `eid` becomes the adapter key and is *also* kept as the `id` column: the released
  * gold queries never project it, but a reading that cannot name a node cannot explain a difference.
  */
-export function toCypherFixture(kg: SimpleKg): CypherEngineOptions {
-  const nodes = kg.entities.map((entity) => ({
+function nodeOf(entity: SimpleKg['entities'][number]): CypherEngineOptions['nodes'][number] {
+  return {
     id: entity.eid,
     labels: [entity.label],
     props: {
@@ -174,12 +175,39 @@ export function toCypherFixture(kg: SimpleKg): CypherEngineOptions {
       aliases: [...(entity.aliases ?? [])],
       ...(entity.properties ?? {}),
     },
-  }));
-  const edges = kg.relations.map((relation) => ({
+  };
+}
+
+function edgeOf(relation: SimpleKg['relations'][number]): CypherEngineOptions['edges'][number] {
+  return {
     from: relation.subj_id,
     to: relation.obj_id,
     type: relation.label,
     props: { rid: relation.rid, ...(relation.properties ?? {}) },
-  }));
+  };
+}
+
+export function toCypherFixture(kg: SimpleKg): CypherEngineOptions {
+  return { nodes: kg.entities.map(nodeOf), edges: kg.relations.map(edgeOf) };
+}
+
+/**
+ * Build the fixture directly from a released archive, one element at a time.
+ *
+ * The archive is parsed element by element and each one becomes a fixture node or edge
+ * immediately, so the intermediate `SimpleKg` object graph is never built. On `politics` the
+ * saved copy is what keeps the in-process measurement inside the container's memory budget.
+ */
+export function readCypherFixture(path: string): CypherEngineOptions {
+  const nodes: CypherEngineOptions['nodes'][number][] = [];
+  const edges: CypherEngineOptions['edges'][number][] = [];
+  scanArchive(path, {
+    entity: (entity) => {
+      nodes.push(nodeOf(entity));
+    },
+    relation: (relation) => {
+      edges.push(edgeOf(relation));
+    },
+  });
   return { nodes, edges };
 }

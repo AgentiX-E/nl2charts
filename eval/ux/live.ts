@@ -76,6 +76,8 @@ export interface LiveQuestionRecord {
   readonly completionTokens: number;
   readonly cachedPromptTokens: number;
   readonly toolsUsed: readonly string[];
+  /** The last statement `ask_question` returned, so a wrong answer can be audited against its SQL. */
+  readonly sql?: string;
   readonly answer: string | null;
   readonly verdict: AnswerVerdict;
   readonly followUpOf?: string;
@@ -229,6 +231,22 @@ export function historyFor(spec: QuestionSpec, previous: readonly LiveQuestionRe
   ];
 }
 
+/**
+ * The statement inside one `ask_question` payload, or `undefined` when the text is not a payload.
+ *
+ * Kept as a pure function so the reading can record the SQL behind an answer without a try/catch
+ * buried in the turn loop: a live reading that answers "the average priority is 0" has to be
+ * auditable against the statement that produced the 0.
+ */
+export function payloadSql(text: string): string | undefined {
+  try {
+    const payload = JSON.parse(text) as { sql?: unknown };
+    return typeof payload.sql === 'string' ? payload.sql : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function askWithAgent(
   session: HostSession,
   agent: LlmProvider,
@@ -250,6 +268,7 @@ async function askWithAgent(
     { role: 'user', content: spec.question },
   ];
   const toolsUsed: string[] = [];
+  let lastSql: string | undefined;
   let toolCalls = 0;
   let agentTurns = 0;
   let invalidSeen = false;
@@ -287,9 +306,13 @@ async function askWithAgent(
       messages.push({ role: 'user', content: `Tool error: ${response.error.message}. Correct the call.` });
     } else {
       error = undefined;
+      const output = textOf(response);
+      // A successful ask_question payload always carries `sql`; the pure parser returns undefined
+      // only for text that is not one, which the tool does not return on the success branch.
+      if (action.tool === 'ask_question') lastSql = payloadSql(output);
       messages.push({
         role: 'user',
-        content: `Tool ${action.tool} returned: ${textOf(response).slice(0, MAX_TOOL_OUTPUT)}`,
+        content: `Tool ${action.tool} returned: ${output.slice(0, MAX_TOOL_OUTPUT)}`,
       });
     }
   }
@@ -319,6 +342,7 @@ async function askWithAgent(
     completionTokens: meter.completionTokens - before.completionTokens,
     cachedPromptTokens: meter.cachedPromptTokens - before.cachedPromptTokens,
     toolsUsed,
+    ...(lastSql === undefined ? {} : { sql: lastSql }),
     answer,
     verdict,
     ...(spec.followUpOf === undefined ? {} : { followUpOf: spec.followUpOf }),

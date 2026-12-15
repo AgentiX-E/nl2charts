@@ -133,7 +133,7 @@ function retarget(base: Record<string, unknown>, channel: string, field: string)
 export function enumerateCharts(
   predictions: readonly unknown[],
   types: FieldTypes,
-  options: { readonly cap?: number } = {},
+  options: { readonly cap?: number; readonly maxAdded?: number } = {},
 ): EnumerateResult {
   const cap = options.cap ?? SHIPPED_CAP;
   const freeChannel = freeChannelOf(predictions);
@@ -164,6 +164,7 @@ export function enumerateCharts(
   const names: string[] = [];
   for (const column of eligible) {
     if (predictions.length + added.length >= cap) break;
+    if (options.maxAdded !== undefined && added.length >= options.maxAdded) break;
     added.push(retarget(base, freeChannel, column));
     names.push(column);
   }
@@ -207,7 +208,7 @@ function f1At(reading: Reading, k: number): number {
 export function replayEnumerate(
   artifact: unknown,
   typesByCsv: Readonly<Record<string, FieldTypes>>,
-  options: { readonly resamples?: number; readonly seed?: number; readonly cap?: number } = {},
+  options: { readonly resamples?: number; readonly seed?: number; readonly cap?: number; readonly maxAdded?: number } = {},
 ): ReplayOutcome {
   if (!isRecord(artifact)) throw new Error('the artifact is not an object');
   const split = typeof artifact['split'] === 'string' ? artifact['split'] : 'unknown';
@@ -235,7 +236,10 @@ export function replayEnumerate(
     const golds = raw['golds'];
     if (!Array.isArray(golds)) throw new Error(`sample ${String(index)} has no golds`);
     const types = typesByCsv[csv] ?? {};
-    const result = enumerateCharts(predictions, types, options.cap === undefined ? {} : { cap: options.cap });
+    const result = enumerateCharts(predictions, types, {
+      ...(options.cap === undefined ? {} : { cap: options.cap }),
+      ...(options.maxAdded === undefined ? {} : { maxAdded: options.maxAdded }),
+    });
     if (result.skipped !== undefined) skipped[result.skipped] = (skipped[result.skipped] ?? 0) + 1;
     baseCases.push({ predictions, golds, types });
     armCases.push({ predictions: result.predictions, golds, types });
@@ -315,7 +319,13 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
   const artifact = JSON.parse(readFileSync(artifactPath, 'utf8')) as unknown;
   const metadata = JSON.parse(readFileSync(metadataPath, 'utf8')) as unknown;
   const types = resolveTypes(metadata);
-  const outcome = replayEnumerate(artifact, types);
+  const maxAddedRaw = valueOf(argv, '--max-added');
+  let maxAdded: number | undefined;
+  if (maxAddedRaw !== undefined) {
+    if (!/^[0-9]+$/.test(maxAddedRaw)) throw new Error(`--max-added expects a non-negative integer, got ${maxAddedRaw}`);
+    maxAdded = Number(maxAddedRaw);
+  }
+  const outcome = replayEnumerate(artifact, types, maxAdded === undefined ? {} : { maxAdded });
   const bars = barsOf(outcome);
   const payload = { ...outcome, bars };
   const out = valueOf(argv, '--out');

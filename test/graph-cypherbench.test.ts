@@ -7,11 +7,15 @@
  * refuses them loudly turns three invisible biases into one visible red test.
  */
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   CYPHERBENCH_GRAPHS,
   CypherBenchParseError,
   casesForGraph,
   parseCypherBench,
+  readCypherFixture,
   toCypherFixture,
 } from '../eval/graph/cypherbench.js';
 
@@ -164,5 +168,22 @@ describe('parseCypherBench — the fields a corpus can be missing', () => {
   it('refuses a case that is not an object', () => {
     expect(() => parseCypherBench(corpusJson([['qid', 'nba'] as unknown as Record<string, unknown>])))
       .toThrow(/must be an object/);
+  });
+});
+
+describe('readCypherFixture — the archive turned into a fixture as it is parsed', () => {
+  it('produces the same fixture as toCypherFixture(readArchive) without an intermediate archive', () => {
+    const archive = {
+      schema: { name: 'nba' },
+      entities: [
+        { eid: 'Team#1', label: 'Team', name: 'Lakers', aliases: ['L.A.'], properties: { inception_year: 1947 } },
+        { eid: 'Player#1', label: 'Player', name: 'Kareem' },
+      ],
+      relations: [{ rid: 'r1', label: 'playsFor', subj_id: 'Player#1', obj_id: 'Team#1', properties: { start_year: 1975 } }],
+    };
+    const dir = mkdtempSync(join(tmpdir(), 'cypher-fixture-'));
+    const path = join(dir, 'kg.json');
+    writeFileSync(path, JSON.stringify(archive));
+    expect(readCypherFixture(path)).toEqual(toCypherFixture(archive));
   });
 });

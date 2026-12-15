@@ -11,9 +11,14 @@
  * of the engine: Neo4j spells a node's identity `elementId(n)`, Kuzu spells it `id(n)` and returns a
  * `{table, offset}` struct. A metric that hard-coded either would be a metric that only runs on one.
  */
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { EngineRows, Runner } from './fidelity.js';
 import { asRunResult } from './real.js';
+
+/** How much of the embedded graph store's pages stay resident; the rest spill to the temp path. */
+export const STORE_BUFFER_BYTES = 512 * 1024 * 1024;
 
 export interface OpenedStore {
   readonly run: Runner;
@@ -55,13 +60,42 @@ export async function openStore(
     // second copy of it would be a second opinion about which column is which.
     return { run: async (statement: string) => asRunResult(await transport.run(statement)), close: async () => undefined };
   }
-  const { toCypherFixture } = await import('./cypherbench.js');
-  const { createCypherEngine } = await import('@agentix-e/nl2charts-node/graph');
-  const archive = JSON.parse(readFileSync(kgPath, 'utf8')) as Parameters<typeof toCypherFixture>[0];
-  const engine = await createCypherEngine(toCypherFixture(archive));
+  const { readCypherFixture } = await import('./cypherbench.js');
+  const { createCypherEngine, loadCypherDriver } = await import('@agentix-e/nl2charts-node/graph');
+  // The largest released archive (`politics`, 694.8 MB) is past V8's string limit, so the store
+  // reads it through the byte scanner rather than JSON.parse(readFileSync(...)), and builds the
+  // fixture element by element so the parsed archive and the fixture never coexist. The fixture is
+  // then out of scope before the engine's own store is materialized.
+  //
+  // The embedded store is opened on a temporary directory with a bounded buffer manager instead
+  // of `:memory:`: the released `politics` graph holds 885k nodes and 1.5M relationships, and an
+  // uncapped in-memory buffer plus the fixture exceeds this machine's container budget. The
+  // temporary database is removed when the store closes.
+  const directory = mkdtempSync(join(tmpdir(), 'nl2charts-kg-'));
+  const databasePath = join(directory, 'store.lbug');
+  const base = await loadCypherDriver('ladybug');
+  const NativeDatabase = base.Database as unknown as new (path: string, bufferManagerSize?: number) => unknown;
+  function CappedDatabase(this: unknown, _path: string): unknown {
+    return new NativeDatabase(databasePath, STORE_BUFFER_BYTES);
+  }
+  const driver = { ...base, Database: CappedDatabase as unknown as typeof base.Database };
+  let engine: Awaited<ReturnType<typeof createCypherEngine>>;
+  try {
+    const fixture = readCypherFixture(kgPath);
+    engine = await createCypherEngine({ ...fixture, driver });
+  } catch (error) {
+    rmSync(directory, { recursive: true, force: true });
+    throw error;
+  }
   return {
     run: (statement: string) => engine.run(statement) as Promise<EngineRows>,
     idOf: (variable: string) => `id(${variable})`,
-    close: () => engine.close(),
+    close: async () => {
+      try {
+        await engine.close();
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
   };
 }

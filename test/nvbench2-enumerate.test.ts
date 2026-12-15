@@ -118,6 +118,13 @@ describe('enumerating the free axis', () => {
     expect(enumerateCharts([chart({ x: { field: 'a' } }), chart({ x: { field: 'b' } })], { a: 'category', b: 'category' }, { cap: 5 }).skipped).toBe('no-eligible-column');
   });
 
+  it('caps the number of added charts when the precision guard is on', () => {
+    const withNulls = [null, chart({ x: { field: 'a' } }), chart({ x: { field: 'b' } })];
+    expect(enumerateCharts(withNulls, types, { maxAdded: 1 }).added).toEqual(['c']);
+    expect(enumerateCharts(withNulls, types, { maxAdded: 0 }).added).toEqual([]);
+    expect(enumerateCharts(withNulls, types, { maxAdded: 2 }).added).toEqual(['c', 'money']);
+  });
+
   it('excludes fields named only in a transform filter from the eligible set', () => {
     const predictions = [
       chart({ x: { field: 'a' }, y: { field: 'c' } }, 'bar', [{ filter: { field: 'money', gt: 1 } }]),
@@ -158,6 +165,8 @@ describe('replaying the step over frozen samples', () => {
   it('scores both sides with the judge and keeps the invariants countable', () => {
     const outcome = replayEnumerate(sampleArtifact, { 't.csv': types }, { resamples: 200, seed: 1 });
     expect(outcome.questions).toBe(2);
+    const capped = replayEnumerate(sampleArtifact, { 't.csv': types }, { resamples: 200, seed: 1, maxAdded: 1 });
+    expect(capped.addedCharts).toBe(1);
     expect(outcome.changedQuestions).toBe(1);
     expect(outcome.addedCharts).toBe(1);
     expect(outcome.droppedOriginals).toBe(0);
@@ -241,6 +250,11 @@ describe('the replay command line', () => {
     const write = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
     expect(main(['--artifact', paths.artifactPath, '--metadata', paths.metadataPath])).toBe(0);
     expect(write).toHaveBeenCalled();
+
+    expect(main(['--artifact', paths.artifactPath, '--metadata', paths.metadataPath, '--out', paths.out, '--max-added', '1'])).toBe(0);
+    const capped = JSON.parse(readFileSync(paths.out, 'utf8')) as { addedCharts: number };
+    expect(capped.addedCharts).toBe(1);
+    expect(() => main(['--artifact', paths.artifactPath, '--metadata', paths.metadataPath, '--max-added', 'x'])).toThrow(/max-added/);
   });
 
   it('refuses a command line missing either path', () => {

@@ -110,6 +110,152 @@ describe('identifier quoting — the fixture is data, the grammar is not', () =>
     }
   });
 
+  it('materializes a fixture whose nodes and edges cross the statement batch boundary', async () => {
+    // The loader sends patterns in batches (200 nodes, 100 edges). A fixture larger than one batch
+    // proves the comma-separated CREATE and MATCH/CREATE statements parse and that every pattern
+    // after the first flush still lands in the store.
+    const nodes = Array.from({ length: 250 }, (_, index) => ({
+      id: `n${String(index)}`,
+      labels: ['Item'],
+      props: { name: `item-${String(index)}`, rank: index },
+    }));
+    const edges = Array.from({ length: 120 }, (_, index) => ({
+      from: `n${String(index)}`,
+      to: `n${String(index + 1 > 249 ? 0 : index + 1)}`,
+      type: 'NEXT',
+      props: { step: index },
+    }));
+    const engine = await createCypherEngine({ nodes, edges });
+    try {
+      expect((await engine.run('MATCH (n:`Item`) RETURN count(n) AS count')).rows).toEqual([{ count: 250 }]);
+      expect(
+        (await engine.run('MATCH (a:`Item`)-[r:`NEXT`]->(b:`Item`) RETURN count(r) AS count')).rows,
+      ).toEqual([{ count: 120 }]);
+      const last = (await engine.run("MATCH (n:`Item`) WHERE n.`name` = 'item-249' RETURN n.`rank` AS `rank`")).rows;
+      expect(last).toEqual([{ rank: 249 }]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('loads a column whose first row is null, and keeps the nulls that follow', async () => {
+    // The embedded binding infers each parameter field's type from the first row of the list; a
+    // null there became a vector of ANY and the load failed. The loader now leads every batch with
+    // a typed placeholder row that the statement filters out, and the real rows keep their nulls
+    // and values. The count check proves the placeholder was filtered, not stored.
+    const engine = await createCypherEngine({
+      nodes: [
+        { id: 'a', labels: ['Thing'], props: { name: null, aliases: null, score: null } },
+        { id: 'b', labels: ['Thing'], props: { name: 'B', aliases: ['x', 'y'], score: 1.5 } },
+        { id: 'c', labels: ['Thing'], props: { name: null, aliases: [], score: null } },
+      ],
+      edges: [],
+    });
+    try {
+      expect((await engine.run('MATCH (n:`Thing`) RETURN count(n) AS count')).rows).toEqual([{ count: 3 }]);
+      const rows = (
+        await engine.run('MATCH (n:`Thing`) RETURN n.`__key` AS k, n.`name` AS name, n.`aliases` AS aliases, n.`score` AS score ORDER BY k')
+      ).rows;
+      expect(rows).toEqual([
+        { k: 'a', name: null, aliases: null, score: null },
+        { k: 'b', name: 'B', aliases: ['x', 'y'], score: 1.5 },
+        { k: 'c', name: null, aliases: null, score: null },
+      ]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('falls back to the pattern loader when an edge property is a list', async () => {
+    // The relationship CSV loader encodes scalar columns only; a list property sends the fixture
+    // through the batched pattern path instead, and the list survives that path.
+    const engine = await createCypherEngine({
+      nodes: [
+        { id: 'a', labels: ['City'], props: { name: 'A' } },
+        { id: 'b', labels: ['City'], props: { name: 'B' } },
+      ],
+      edges: [{ from: 'a', to: 'b', type: 'LINK', props: { tags: ['north', 'east'] } }],
+    });
+    try {
+      const rows = (await engine.run('MATCH (:City)-[r:`LINK`]->(:City) RETURN r.`tags` AS tags')).rows;
+      expect(rows).toEqual([{ tags: ['north', 'east'] }]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('copies relationships for each endpoint pair of one type, preserving quotes and newlines', async () => {
+    // One relationship type joining two label pairs needs a FROM/TO option per COPY pass; an edge
+    // string carrying a comma, a quote and a newline exercises CSV quoting with PARALLEL=FALSE.
+    const engine = await createCypherEngine({
+      nodes: [
+        { id: 'a', labels: ['Person'], props: { name: 'A' } },
+        { id: 'b', labels: ['Person'], props: { name: 'B' } },
+        { id: 'c', labels: ['Place'], props: { name: 'C' } },
+      ],
+      edges: [
+        { from: 'a', to: 'b', type: 'KNOWS', props: { note: 'one, "two"\nthree' } },
+        { from: 'a', to: 'c', type: 'KNOWS', props: { note: 'place' } },
+      ],
+    });
+    try {
+      const rows = (
+        await engine.run('MATCH (a)-[r:`KNOWS`]->(b) RETURN a.`name` AS from, b.`name` AS to, r.`note` AS note ORDER BY to')
+      ).rows;
+      expect(rows).toEqual([
+        { from: 'A', to: 'B', note: 'one, "two"\nthree' },
+        { from: 'A', to: 'C', note: 'place' },
+      ]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('runs the batched fallback path across its batch boundaries and value forms', async () => {
+    // An edge list property sends the fixture through the batched pattern fallback. More nodes and
+    // edges than one batch exercise both flushes; a null, boolean and list property exercise the
+    // literal encoder; an edge without properties and a ghost endpoint exercise both edge branches.
+    const nodes = Array.from({ length: 210 }, (_, index) => ({
+      id: `n${String(index)}`,
+      labels: ['Row'],
+      props: {
+        name: index === 0 ? null : `row-${String(index)}`,
+        flag: index % 2 === 0,
+        rank: index,
+        tags: index === 0 ? ['a', 'b'] : [],
+      },
+    }));
+    const edges = Array.from({ length: 110 }, (_, index) => ({
+      from: `n${String(index)}`,
+      to: `n${String(index + 1 > 209 ? 0 : index + 1)}`,
+      type: 'NEXT',
+      ...(index === 0 ? {} : { props: { list: ['x'] } }),
+    }));
+    edges.push({ from: 'n0', to: 'ghost', type: 'NEXT', props: { list: ['y'] } });
+    const engine = await createCypherEngine({ nodes, edges, driver: undefined });
+    try {
+      expect((await engine.run('MATCH (n:`Row`) RETURN count(n) AS count')).rows).toEqual([{ count: 210 }]);
+      expect(
+        (await engine.run('MATCH (a:`Row`)-[r:`NEXT`]->(b:`Row`) RETURN count(r) AS count')).rows,
+      ).toEqual([{ count: 110 }]);
+      const first = (await engine.run('MATCH (n:`Row`) WHERE n.`rank` = 0 RETURN n.`flag` AS flag, n.`tags` AS tags')).rows;
+      expect(first).toEqual([{ flag: true, tags: ['a', 'b'] }]);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('drops a schema endpoint that is not a node', () => {
+    const schema = cypherSchemaOf({
+      nodes: [{ id: 'a', labels: ['City'], props: { name: 'A' } }],
+      edges: [
+        { from: 'a', to: 'ghost', type: 'NEAR' },
+        { from: 'a', to: 'a', type: 'NEAR' },
+      ],
+    });
+    expect(schema.relationshipEnds).toEqual([{ type: 'NEAR', from: 'City', to: 'City' }]);
+  });
+
   it('quotes a relationship type and the properties an edge carries', async () => {
     const engine = await createCypherEngine({
       nodes: [
