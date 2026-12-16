@@ -56,14 +56,10 @@ class Builder {
 
   read(model: SemanticModel, table: string, predicates: readonly ResolvedPredicate[]): PlanNode {
     const definition = tableOf(model, table);
-    for (const predicate of predicates) {
-      if (predicate.table !== table) {
-        throw toNl2ChartsError('NL2C_E_CONTRACT_VIOLATION', `predicate for ${predicate.table} cannot be applied to ${table}`, undefined, {
-          code: 'PREDICATE_TABLE_MISMATCH',
-        });
-      }
-      columnOf(model, table, predicate.column);
-    }
+    // `predicatesFor` filters the query context by table before every read, so a predicate whose
+    // `table` differs from this one cannot arrive here. A check for that case would be a branch no
+    // input can reach; the column check below is the reachable one that still matters.
+    for (const predicate of predicates) columnOf(model, table, predicate.column);
     const outputs = definition.columns.filter((column) => column.masked !== true).map((column) => column.name);
     return { kind: 'read', id: this.nextId(), table, predicates, outputs };
   }

@@ -28583,3 +28583,46 @@ un-dispatched pending budget approval. The shipped SQL recipe (`macsql-prompt`, 
 tests; all 85 README docs links resolve. Security posture is unchanged: no open pull request,
 `nl2charts#1` and `#2` open, Dependabot alerts disabled (403), code scanning unconfigured (404).
 No paid call was made and no npm package was published.
+
+## Round 377: the last unreachable planner guard is removed; the predicate-routing invariant is tested
+
+Round 376 left 4 defensive lines in CI coverage: `Builder.read` in `plan.ts` threw when a predicate's
+`table` differed from the read's table. Reading every call site showed the branch cannot be reached:
+each of the four reads is called with `predicatesFor(ctx, table)`, which builds RLS predicates with
+`table` and filters `ctx.predicates` to `predicate.table === table`. The check was a guard no input
+could reach — the same kind `sql-like.ts` already removed under the repository rule that a guard
+which cannot fire is a claim a reader has to disprove.
+
+Two real contract tests now pin the invariant on the public entry point instead of leaving it on a
+private throw: `buildPlan` routes a `customers.segment` filter only to the joined customers read and
+never to the orders read; and a context whose `predicates` name a table the plan never reads drops
+that predicate before `read`, returning the single orders read rather than a contract violation. The
+dead throw is removed, `columnOf` validation on every predicate stays, and no reachable behaviour
+changes.
+
+`pnpm test:coverage`: **438 files, 11,922 passed | 35 skipped**; local statements/lines **99.48%**
+(16,199/16,283), branches **97.72%** (8,660/8,862), functions 99.60% (1,013/1,017). The local
+residual is now only the 84 live-server lines in `postgres.ts` (45) and `mysql.ts` (39) gated by
+`PG_TEST_URL` / `MYSQL_TEST_URL`, so the 10 package gate reads 100% statements for nine packages and
+95.34% for `node` (whose only missing lines are those two drivers). With the previous round's guard
+lines covered, this push should leave **no residual line in CI**. `gate:eval-coverage` stays at
+**245 files** ≥95% on all four dimensions (99.68/99.68/100/98.65). Nothing was excluded and no
+threshold was lowered.
+
+### Gates, consistency and budget
+
+`pnpm typecheck` and `pnpm build` pass; `gate:coverage` 10 packages all dimensions ≥95%;
+`gate:exports` 988 symbols across 9 packages with no drift; `gate:budgets` all 10 packages within
+budget; `gate:commands` 276 commands in 96 documents with 5 self-checks; `gate:closed-levers`
+21/21; `gate:config` 9 mutations refused; `gate:knowledge` 4 pages, 22 marks, 15 rules, 15 codes
+(+3 presentation) with 10 tampered renders refused; `gate:secrets` clean across 1,146 tracked
+files; `gate:layering`, `gate:platform` (7/7), `gate:dispatch`, `gate:readings`,
+`gate:graph-default`, `gate:shipment`, `gate:text2vis`, `gate:npm-publish`, `gate:worker-coverage`,
+`check-workflows` (25 workflows), `gate:context-budget` (8 mutations refused) and `bench:guard`
+pass. The `spend` guard still adjudicates the pre-registered two-arm dispatch at **¥7.46** (3068
+calls × ¥0.0016 × 1.5 safety, within the ¥10 budget and the ¥11.49 ceiling) and remains
+un-dispatched pending budget approval. The shipped SQL recipe (`macsql-prompt`, 1,010/1,532 =
+65.93%, run `44991167518`) still matches `shipment.json`, guide 66, README and the recipe parity
+tests; all 85 README docs links resolve. Security posture is unchanged: no open pull request,
+`nl2charts#1` and `#2` open, Dependabot alerts disabled (403), code scanning unconfigured (404).
+No paid call was made and no npm package was published.

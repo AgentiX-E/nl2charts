@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import {
   buildContext,
+  buildPlan,
   compileQuery,
   dimensionOf,
   explainQuery,
@@ -27,6 +28,18 @@ const codeOf = (fn: () => unknown): string | undefined => {
   } catch (error) {
     return isNl2ChartsError(error) ? String(error.details.code) : 'NOT_CONTRACT';
   }
+};
+
+const readNodes = (node: PlanNode, seen: Extract<PlanNode, { kind: 'read' }>[] = []): Extract<PlanNode, { kind: 'read' }>[] => {
+  if (node.kind === 'read') {
+    seen.push(node);
+  } else if (node.kind === 'join') {
+    readNodes(node.left, seen);
+    readNodes(node.right, seen);
+  } else {
+    readNodes(node.input, seen);
+  }
+  return seen;
 };
 
 const kinds = (node: PlanNode, seen: string[] = []): string[] => {
@@ -208,6 +221,41 @@ describe('compilation stages', () => {
     expect(codeOf(() => compileQuery({ metrics: ['ghost'] }, salesModel))).toBe('UNKNOWN_METRIC');
     expect(codeOf(() => compileQuery({ metrics: ['revenue'], dimensions: ['ghost'] }, salesModel))).toBe('UNKNOWN_DIMENSION');
     expect(codeOf(() => compileQuery({ metrics: ['revenue'], filters: [{ column: 'ghost', op: '=', value: 1 }] }, salesModel))).toBe('UNKNOWN_COLUMN');
+  });
+
+  it('routes each predicate only to the read of its own table', () => {
+    // `predicatesFor` filters the context by table, so the planner contracts that no read ever
+    // receives a predicate for another table. A filter on `customers.segment` is attached to the
+    // joined customers read and never to the orders read the metric sits on.
+    const ctx = buildContext(
+      {
+        metrics: ['revenue'],
+        dimensions: ['segment'],
+        filters: [{ column: 'customers.segment', op: '=', value: 'smb' }],
+      },
+      salesModel,
+    );
+    const reads = readNodes(buildPlan({ metrics: [] }, ctx).root);
+    const orders = reads.find((node) => node.table === 'orders') as Extract<PlanNode, { kind: 'read' }>;
+    const customers = reads.find((node) => node.table === 'customers') as Extract<PlanNode, { kind: 'read' }>;
+    expect(orders.predicates).toEqual([]);
+    expect(customers.predicates).toEqual([{ table: 'customers', column: 'segment', op: '=', value: 'smb' }]);
+  });
+
+  it('ignores a context predicate for a table the plan never reads instead of failing in the read', () => {
+    // The public entry point can be handed a context whose predicates name an unread table. The
+    // filter in `predicatesFor` drops it before `read` sees it, which is the invariant that makes
+    // the read-side table check unreachable; a regression here would turn an unused predicate into
+    // a contract violation.
+    const base = buildContext({ metrics: ['revenue'] }, salesModel);
+    const plan = buildPlan({ metrics: [] }, {
+      ...base,
+      predicates: [{ table: 'customers', column: 'segment', op: '=', value: 'smb' }],
+    });
+    const reads = readNodes(plan.root);
+    expect(reads).toHaveLength(1);
+    expect(reads[0]?.table).toBe('orders');
+    expect(reads[0]?.predicates).toEqual([]);
   });
 
   it('rejects a filter on a table the query never reads', () => {
