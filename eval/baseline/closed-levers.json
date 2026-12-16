@@ -291,6 +291,19 @@
       "verdict": "closed",
       "evidence": "48946348339; eval/text2sparql/small-gap.ts replay of eval/out/sparql4-arm-vocabulary.json",
       "reason": "Zero-call replay of the 1,034 frozen vocabulary-arm answers on Spider4SPARQL dev (run 48946348339, digest 95c2fa6b..., 687 equal): the last two non-equal buckets are duplicates-differ 8 (distinct-missing 4, distinct-extra 3, neither-distinct 1, both-distinct 0) and gold-would-not-run 6 (stopped 6 at the 30s statement budget, refused 0; golds 765 and 766 also stopped at a 120s probe). Deterministic edits over all scored: add-distinct changed 925 / won 5 / lost 14 (wins in duplicates-differ 5), drop-distinct changed 109 / won 3 / lost 31 (wins in duplicates-differ 3). Gold-reading ceilings on the duplicate questions: oracle-gold-distinct changed 7 / won 7, oracle-distinct-choice changed 8 / won 8 — below the 11-question bar even with a perfect DISTINCT choice, and gold-would-not-run is decided before the answer is read so no answer edit can move it. The pre-registered bar was 11 questions (+1.0pp) with no loss; the best deterministic rule wins 5 but loses 14, so the small-population axis closes with zero spend."
+    },
+    {
+      "id": "sql-like-prompt",
+      "aliases": [
+        "sql-like-working-note",
+        "macsql-prompt-reasoning",
+        "working-note-prompt",
+        "sql-like-reasoning"
+      ],
+      "domain": "text2sql",
+      "verdict": "closed",
+      "evidence": "49772626932; eval/baseline/bird-reasoning-dev.json; test/bird-prereg.test.ts",
+      "reason": "Pre-registered in round 370 (>= +1.0pp, >= 16 net of 1,532, exact McNemar p < 0.05, one call a case, prompt cost guard, no non-error failure shape regressing more than 1.0pp) and dispatched on the dev split 1,532 questions (run 49772626932, deepseek-chat served as deepseek-flash): macsql-prompt-reasoning scored 1,006 against macsql-prompt 993, +0.85pp, 90 won and 77 lost, net +13, exact McNemar p = 0.3531. The accuracy bar failed. The budget bar passed (1.00 calls a case, prompt 1.04x, cached share 95.0% to 92.4%, bill 0.71x) and the shape bar passed (values -1.17pp, row-count 0.00pp, column-count -0.65pp, empty 0.00pp). The registration retires the lever on a failed accuracy bar with no second arm. The shipped prompt stays macsql-prompt. The same-run baseline read 64.82% against the 65.93% canonical reading of run 44991167518, inside the displacement already recorded for this arm (65.08% in run 49462063252), so the verdict rests on the paired delta inside one artifact."
     }
   ]
 }

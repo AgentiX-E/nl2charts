@@ -253,3 +253,40 @@ narrower card differs on every case because it is rendered at its own width; a r
 different arm than the candidate is refused; and `main` exits 1 for a lever-only difference. On
 minidev and dev the preflight is unchanged at 500/500 and 1,534/1,534 identical; no model call was
 made and no shipped prompt changed.
+
+## Round 382: the pre-registered working-note arm is measured and retired by its own bars
+
+Round 370 registered `macsql-prompt-reasoning` — the shipped `macsql-prompt` with the eight-label
+SQL-Like working note — against `macsql-prompt` on the BIRD dev split before the arm had a
+reading, with four bars: (a) accuracy at least +1.0pp (>= 16 net cases of 1,532) with exact
+McNemar p < 0.05; (b) one call a case and the prompt cost guard (prompt <= 1.20x, cached share
+down at most 10pp, list-price bill <= 1.50x); (c) the four non-error failure shapes (`values`,
+`row-count`, `column-count`, `empty`) each regressing by no more than 1.0pp; and (d) a failure
+retires `sql-like-prompt` into closed-levers with no second arm, while a pass still needs a
+second confirming dispatch before adoption.
+
+This round turned those bars into arithmetic and ran the dispatch:
+
+- `eval/bird/prereg.ts` (`pnpm bench:bird:prereg --artifact eval/out/bird-eval.json`) reads a
+  paid artifact and decides the four bars without a model call: paired counts and the exact test
+  come from `pairOutcome`, the three budget ratios from `costCheck`, and the shape shares from the
+  artifact's own failure reasons. It returns `confirm` (second confirming dispatch required),
+  `close` (retire the lever, no second arm), or `unreadable` (fix the artifact; nothing closes).
+- The budget was approved and the single dual-arm run `49772626932` scored 1,532 dev questions on
+  `deepseek-chat` (served as `deepseek-flash`), one call a case, no A/A control.
+- **The verdict is `close`.** `macsql-prompt-reasoning` scored 1,006 against `macsql-prompt`'s
+  993: +0.85pp with 90 wins and 77 losses (net +13), exact McNemar p = 0.3531. The accuracy bar
+  failed. The budget bar passed (1.00 calls a case, prompt 1.04x, cached share 95.0% to 92.4%,
+  bill 0.71x) and the shape bar passed (`values` -1.17pp, `row-count` 0.00pp, `column-count`
+  -0.65pp, `empty` 0.00pp). `sql-like-prompt` is recorded as closed in
+  `eval/baseline/closed-levers.json`; the shipped prompt stays `macsql-prompt`.
+
+Two readings came with the run and neither alters the verdict. The same-run baseline read
+993/1,532 = 64.82% against the canonical 65.93% of run `44991167518` and the 65.08% of run
+`49462063252`, which is the same-arm displacement already seen on this split; the paired delta
+inside one artifact is the only comparison the verdict rests on. Completion tokens a case were 228
+on the baseline (117 on the working-note arm) at the same served model, above the 134 recorded in
+`shipment.json` when the canonical reading was taken; the budget guard prices what a dispatch
+actually spends rather than what the ledger last recorded. The frozen reading is
+`eval/baseline/bird-reasoning-dev.json`, and `test/bird-prereg.test.ts` rebuilds a paired artifact
+from its counts and re-derives the recorded verdict with `judgePrereg`.

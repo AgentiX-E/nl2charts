@@ -102,6 +102,7 @@
     "bench:bird:agents": "tsx eval/bird/agents.ts",
     "bench:bird:card": "tsx eval/bird/card.ts",
     "bench:bird:recipe": "tsx eval/bird/recipe.ts",
+    "bench:bird:prereg": "tsx eval/bird/prereg.ts",
     "bench:bird:ship": "tsx eval/bird/ship.ts",
     "bench:bird:marginal": "tsx eval/bird/marginal.ts",
     "bench:bird:compound": "tsx eval/bird/compound.ts",

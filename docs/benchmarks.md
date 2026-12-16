@@ -28733,5 +28733,30 @@ candidate recipe and the arm it was measured as:
 recipe whose declared arm disagrees with the candidate; `promotionLines` prints problems and omits
 the clean sentence when there are any; and `main` exits non-zero on either prompt differences or
 lever problems. Seven new tests in `test/bird-recipe.test.ts` cover each branch, including a
-lever-only `main` refusal and the repair arm against the shipped recipe and a repair arm against the shipped recipe. Zero model calls; the shipped prompt is unchanged; the preflight remains
+lever-only `main` refusal and the repair arm against the shipped recipe. Zero model calls; the shipped prompt is unchanged; the preflight remains
 500/500 on minidev and 1,534/1,534 on dev.
+
+## Round 382: the working-note arm is dispatched and closed by its pre-registered bars
+
+`macsql-prompt-reasoning` was pre-registered in round 370 against `macsql-prompt` on 1,532 dev
+questions: >= +1.0pp (>= 16 net) with exact McNemar p < 0.05, one call a case with the prompt
+cost guard, and no non-error shape regressing by more than 1.0pp. Budget was approved for one
+dual-arm dispatch; the run is `49772626932` (`bird-dev`, dev 1,532, `deepseek-chat` served as
+`deepseek-flash`, 1 call/case, no A/A, ¥6.12 measured against the ¥7.46 projection).
+
+| arm | correct | accuracy | calls/case | prompt tokens | cached share | completion tokens | ¥/case |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `macsql-prompt` (shipped) | 993/1,532 | 64.82% | 1.00 | 3,694 | 95.05% | 228 | 0.00233 |
+| `macsql-prompt-reasoning` | 1,006/1,532 | 65.67% | 1.00 | 3,838 | 92.39% | 117 | 0.00166 |
+
+Paired inside the artifact: 90 won, 77 lost, net +13 = +0.85pp, exact McNemar p = 0.3531. The
+accuracy bar failed (needed +1.0pp and p < 0.05); the budget bar passed (prompt 1.04x, cached
+share down 2.66pp, bill 0.71x) and the shape bar passed (`values` -1.17pp, `row-count` 0.00pp,
+`column-count` -0.65pp, `empty` 0.00pp). Per the registration the lever retires as
+`sql-like-prompt` in `eval/baseline/closed-levers.json` with no second arm; the shipped prompt is
+unchanged. The same-run baseline's 64.82% against the 65.93% canonical reading (`44991167518`)
+is the known same-arm dispatch displacement (65.08% in `49462063252`); the verdict uses the
+paired delta only. `eval/bird/prereg.ts` (`pnpm bench:bird:prereg`) evaluates the four bars from
+an artifact with zero model calls, and the frozen reading is
+`eval/baseline/bird-reasoning-dev.json`. Round 381's duplicate sentence in the section above was
+also removed.

@@ -2292,7 +2292,7 @@ export const ON_DEMAND_ARMS: Readonly<Record<string, string>> = {
   // A failure at 10 of 25 (+0.65pp, p = 0.20) is not a reason to write a better refiner; it is the
   // ceiling read correctly, and the next budget belongs elsewhere. That sentence is why the arm is
   // registered here before it runs rather than interpreted afterwards.
-  'macsql-prompt-reasoning': 'the shipped prompt with the eight-label SQL-Like working-note block before the statement: pre-registered in docs/benchmarks.md (round 370) as >= +1.0pp against macsql-prompt on dev 1,532 with exact McNemar p < 0.05, one call a case and the prompt guard passing; zero calls when built, no dispatch without budget approval',
+  'macsql-prompt-reasoning': 'the shipped prompt with the eight-label SQL-Like working-note block before the statement: pre-registered in docs/benchmarks.md (round 370) as >= +1.0pp against macsql-prompt on dev 1,532 with exact McNemar p < 0.05, one call a case and the prompt guard passing; dispatched in round 382 (run 49772626932): 1,006 against 993, +0.85pp (90 won, 77 lost, net +13), exact McNemar p = 0.3531, accuracy bar failed, budget and shape bars passed; retired to closed-levers as `sql-like-prompt` with no second arm',
   'macsql-prompt+repair': 'the shipped prompt with one repair turn on the engine sentence: the only arm that can test the 1.63pp market the refusal census measured, registered at >= +1.0pp with exact McNemar p < 0.05 (>= 16 of 25) and dispatched alone beside `macsql-prompt` in one artifact so the delta is paired',
   // Moved out of the chain in the round that priced it. Each has a verdict, and each verdict
   // was taken on the split that can express it; what none of them can do is produce a *new*

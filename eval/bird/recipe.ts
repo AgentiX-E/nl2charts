@@ -320,7 +320,9 @@ export const PROMOTION_CANDIDATES: readonly PromotionCandidate[] = [
       supersedes: ['macsql-prompt'],
       reading:
         'pre-registered working-note arm (round 370 bars: >= +1.0pp over macsql-prompt on dev 1,532, ' +
-        'exact McNemar p < 0.05, one call a case, prompt guard passing); promotion candidate, not shipped',
+        'exact McNemar p < 0.05, one call a case, prompt guard passing); measured in round 382 (run ' +
+        '49772626932) at +0.85pp, p = 0.3531, accuracy bar failed and the lever is closed as ' +
+        '`sql-like-prompt`; kept as the worked example the promotion preflight compares, not shipped',
     },
   },
 ];

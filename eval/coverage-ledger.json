@@ -2,7 +2,7 @@
   "note": "Per-file eval coverage. Enforced by tools/check-eval-coverage.mjs: a number may rise freely and may only fall with an explicit, reviewed edit. `target` is the standard every file must reach before eval/ joins the main gate.",
   "target": 95,
   "tolerancePp": 0.2,
-  "measuredAt": "2026-12-15",
+  "measuredAt": "2026-12-16",
   "totals": {
     "lines": 99.68,
     "statements": 99.68,
@@ -383,10 +383,10 @@
       "branches": 100
     },
     "eval/bird/partial-coverage.ts": {
-      "lines": 98.75,
-      "statements": 98.75,
+      "lines": 98.76,
+      "statements": 98.76,
       "functions": 100,
-      "branches": 97.56
+      "branches": 97.61
     },
     "eval/bird/pool.ts": {
       "lines": 100,
@@ -399,6 +399,12 @@
       "statements": 98.82,
       "functions": 100,
       "branches": 98.57
+    },
+    "eval/bird/prereg.ts": {
+      "lines": 96.41,
+      "statements": 96.41,
+      "functions": 100,
+      "branches": 98.03
     },
     "eval/bird/presence.ts": {
       "lines": 100,
@@ -467,10 +473,10 @@
       "branches": 99.34
     },
     "eval/bird/recipe.ts": {
-      "lines": 98.7,
-      "statements": 98.7,
+      "lines": 99.2,
+      "statements": 99.2,
       "functions": 100,
-      "branches": 98.03
+      "branches": 98.66
     },
     "eval/bird/refusals.ts": {
       "lines": 99.54,
@@ -569,10 +575,10 @@
       "branches": 100
     },
     "eval/bird/ship.ts": {
-      "lines": 99.12,
-      "statements": 99.12,
+      "lines": 99.13,
+      "statements": 99.13,
       "functions": 100,
-      "branches": 98.63
+      "branches": 98.64
     },
     "eval/bird/spend.ts": {
       "lines": 99.62,
@@ -629,10 +635,10 @@
       "branches": 100
     },
     "eval/bird/value-pricing.ts": {
-      "lines": 98.97,
-      "statements": 98.97,
+      "lines": 98.98,
+      "statements": 98.98,
       "functions": 100,
-      "branches": 98.61
+      "branches": 98.63
     },
     "eval/bird/value-probe.ts": {
       "lines": 100,

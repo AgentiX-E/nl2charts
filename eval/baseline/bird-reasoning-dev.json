@@ -1,0 +1,124 @@
+{
+  "round": 382,
+  "run": "49772626932",
+  "workflow": "bird-dev",
+  "commit": "e7733c825d832cf9e2536b703d3944556b107c1d",
+  "split": "dev",
+  "model": "deepseek-chat",
+  "served": [
+    "deepseek-flash"
+  ],
+  "questions": 1532,
+  "arms": [
+    {
+      "arm": "macsql-prompt",
+      "passed": 993,
+      "total": 1532,
+      "tokens": {
+        "prompt": 3694,
+        "completion": 228,
+        "cached": 3511
+      },
+      "calls": {
+        "mean": 1
+      }
+    },
+    {
+      "arm": "macsql-prompt-reasoning",
+      "passed": 1006,
+      "total": 1532,
+      "tokens": {
+        "prompt": 3838,
+        "completion": 117,
+        "cached": 3546
+      },
+      "calls": {
+        "mean": 1
+      }
+    }
+  ],
+  "shapes": {
+    "macsql-prompt": {
+      "column-count": 77,
+      "match": 993,
+      "unclassified": 23,
+      "values": 439
+    },
+    "macsql-prompt-reasoning": {
+      "column-count": 67,
+      "match": 1006,
+      "unclassified": 38,
+      "values": 421
+    }
+  },
+  "verdict": {
+    "verdict": "close",
+    "action": "close-lever",
+    "left": "macsql-prompt",
+    "right": "macsql-prompt-reasoning",
+    "lever": "sql-like-prompt",
+    "examined": 1532,
+    "wins": 90,
+    "losses": 77,
+    "p": 0.3531377540124574,
+    "deltaPp": 0.8485639686684074,
+    "bars": [
+      {
+        "bar": "accuracy",
+        "passed": false,
+        "detail": "+1.0pp (>= 16 net of 1532) and exact McNemar p < 0.05; read +0.85pp net +13 p = 0.3531"
+      },
+      {
+        "bar": "budget",
+        "passed": true,
+        "detail": "calls 1.00 -> 1.00 (limit 1); prompt 1.04x (limit 1.20x); cached share 95.0% -> 92.4% (drop limit 10pp); bill 0.71x (limit 1.50x)"
+      },
+      {
+        "bar": "shapes",
+        "passed": true,
+        "detail": "limit +1pp each; values -1.17pp, row-count +0.00pp, column-count -0.65pp, empty +0.00pp"
+      }
+    ],
+    "shapes": [
+      {
+        "shape": "values",
+        "leftCases": 439,
+        "rightCases": 421,
+        "deltaPp": -1.1749347258485638,
+        "regressed": false
+      },
+      {
+        "shape": "row-count",
+        "leftCases": 0,
+        "rightCases": 0,
+        "deltaPp": 0,
+        "regressed": false
+      },
+      {
+        "shape": "column-count",
+        "leftCases": 77,
+        "rightCases": 67,
+        "deltaPp": -0.6527415143603132,
+        "regressed": false
+      },
+      {
+        "shape": "empty",
+        "leftCases": 0,
+        "rightCases": 0,
+        "deltaPp": 0,
+        "regressed": false
+      }
+    ],
+    "cost": {
+      "ok": true,
+      "reasons": [],
+      "promptRatio": 1.038982133188955,
+      "cachedShare": 0.9239187076602398,
+      "baselineCachedShare": 0.9504602057390362,
+      "costRatio": 0.7131013885789809,
+      "candidateYuan": 0.0016618400000000001,
+      "baselineYuan": 0.00233044
+    },
+    "problems": []
+  }
+}
