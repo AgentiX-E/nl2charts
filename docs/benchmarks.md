@@ -28949,3 +28949,57 @@ justified against the +1.0pp (24 net wins) bar.
 two-hop path derivation with dedup and the 6-path cap, coverage matching, the already-rendered
 audits, the bucket/hop cross-tables, missing-schema refusal and both CLIs; no mocks. Both files
 cover 100/100/100/100. The eval ledger now records 250 files.
+
+## Round 386: the CypherBench path-block headroom is measured on all seven schemas
+
+The round-385 reading priced two schemas (660 questions). This round fetched the other five schemas
+(`company`, `geography`, `movie`, `fictional_character`, `flight_accident`) through the mirror the
+fetch script already names, reran `bench:graph:path` over all 2,348 questions and joined the result
+with the shipped reading's frozen shards (run `49479122908`, 1,978/2,348 = 84.24%) through a new
+zero-call tool `eval/graph/path-headroom.ts` (`bench:graph:headroom`).
+
+**Full-corpus schema reading.** Seven schemas cover all 2,348 questions; 61 declared relationship
+endpoints are all already rendered by `schemaDdl` (no new endpoint bytes). The schemas hold 99
+directed two-hop paths over six graphs (`movie` has none: every relationship leaves `Movie` to a
+leaf label). Uncapped the block reaches 3,384 characters (2.729× the DDL, mean 1,221.35 characters
+a question); at the registered cap of six paths it is 30 paths, at most 575 characters (0.539× the
+DDL, mean 395.35). Per graph at cap six:
+
+| graph | questions | paths (all) | covered (cap 6) | covered failures |
+| --- | ---: | ---: | ---: | ---: |
+| movie | 401 | 0 | 0 | 0 |
+| politics | 390 | 25 | 42 | 4 |
+| fictional_character | 385 | 47 | 32 | 7 |
+| geography | 366 | 15 | 69 | 11 |
+| company | 347 | 6 | 76 | 17 |
+| nba | 270 | 5 | 29 | 0 |
+| flight_accident | 189 | 1 | 6 | 0 |
+
+**Headroom, not just coverage.** At cap six the block covers 254 questions, of which 215 are
+already correct and 39 are failures. The ceiling is 39 net wins against a +1.0pp bar of 24 net
+wins: the block would have to fix 61.5% of its 39 covered failures with no regression to clear
+the bar. The cap trade is monotone in both directions — cap 1: 52 covered / 6 failed; cap 2:
+90/10; cap 4: 170/23; cap 6: 254/39; cap 8: 297/41; cap 10: 397/53; cap 12: 446/71; cap 25:
+635/126. Cap 6 is the registered block: cap 8 buys two more failures for 157 more characters and
+cap 25 would add about 243 tokens to a prompt whose shipped mean is 979 tokens, over the
+pre-registered prompt ratio bar.
+
+**Pre-registration.** `readings/386/text2cypher-next-mechanism-preregistration-386.json` records
+the full-corpus reading, the 39 net-win ceiling above the 24 bar, the cap-six block, the four bars
+(accuracy ≥ +1.0pp / 24 net wins with exact McNemar p < 0.05; one call a case and prompt ≤ 1.20×,
+cached share drop ≤ 10pp, bill ≤ 1.50×; each shape regresses ≤ 1.0pp; failure retires with no
+second arm) and the budget: one new arm paired against the frozen shipped run, projected ¥16.79
+and hard cap ¥25.18 at 1.5× safety. It is **not dispatched**: the arm is not yet built.
+
+**Text2Sparql survey (zero calls).** Re-reading the 2025–2026 training-free systems against the
+23 closed levers and the shipped prompt: QRAKEN's empirical multi-hop patterns (ceiling 10 < 11,
+already recorded in round 385), SAGA's type/range grounding (already rendered by `schemaDdl`),
+ICL/retrieval demonstrations (needs a training split not present in the archive), and pipeline
+schema-pruning/error-correction approaches (pruning is on by default since round 292 and the
+grammar/value/empty-turn corrections are already shipped or closed). No remaining contract-backed
+prompt mechanism is proposed this round; the survey is in
+`readings/386/text2sparql-next-mechanism-survey-386.json`.
+
+**Tests and coverage.** `test/graph-path-headroom.test.ts` adds 12 tests pinning shard parsing,
+cross-shard agreement, the cap table arithmetic, missing schema/outcome refusal and the CLI; the
+file covers 100/100/100/100 and the eval ledger now records 251 files.

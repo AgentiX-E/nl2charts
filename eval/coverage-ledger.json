@@ -868,6 +868,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/path-headroom.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/probe.ts": {
       "lines": 100,
       "statements": 100,

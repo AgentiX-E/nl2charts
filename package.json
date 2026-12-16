@@ -181,6 +181,7 @@
     "bench:present:overflow": "tsx eval/present/overflow.ts",
     "bench:graph:replay": "tsx eval/graph/replay.ts",
     "bench:graph:path": "tsx eval/graph/path-gap.ts",
+    "bench:graph:headroom": "tsx eval/graph/path-headroom.ts",
     "bench:sparql:real": "tsx eval/text2sparql/run.ts",
     "bench:sparql:census": "tsx eval/text2sparql/empties.ts",
     "bench:sparql:empty-turn": "tsx eval/text2sparql/emptyTurn.ts",
