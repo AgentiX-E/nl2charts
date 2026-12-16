@@ -33,7 +33,7 @@ on:
           - politics
           - all
       arm:
-        description: 'Which arm. The default below is the arm eval/graph/default-arm.json names — eval/graph/promote.ts only writes that file for a reading that earned it, and test/graph-entry.test.ts refuses a run where the two disagree. One of: llm-node, llm-list, llm-listddl, llm-link-list, llm-link-exemplar, llm-link-exemplar-mask, llm-link-exemplar-mask-resolve, llm-link-exemplar-mask-resolve-retry, llm-link-exemplar-mask-resolve-retry-arrow, llm-link, llm, llm-repair, llm-trim, rules'
+        description: 'Which arm. The default below is the arm eval/graph/default-arm.json names — eval/graph/promote.ts only writes that file for a reading that earned it, and test/graph-entry.test.ts refuses a run where the two disagree. One of: llm-node, llm-list, llm-listddl, llm-link-list, llm-link-exemplar, llm-link-exemplar-mask, llm-link-exemplar-mask-resolve, llm-link-exemplar-mask-resolve-retry, llm-link-exemplar-mask-resolve-retry-arrow, llm-link-exemplar-mask-resolve-retry-arrow-paths, llm-link, llm, llm-repair, llm-trim, rules'
         required: true
         default: llm-link-exemplar-mask-resolve-retry-arrow
         type: choice
@@ -48,6 +48,7 @@ on:
           - llm-link-exemplar-mask-resolve
           - llm-link-exemplar-mask-resolve-retry
           - llm-link-exemplar-mask-resolve-retry-arrow
+          - llm-link-exemplar-mask-resolve-retry-arrow-paths
           - llm
           - llm-repair
           - llm-trim

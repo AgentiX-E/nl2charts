@@ -112,6 +112,7 @@ export type GraphBenchArm =
   | 'llm-link-exemplar-mask-resolve'
   | 'llm-link-exemplar-mask-resolve-retry'
   | 'llm-link-exemplar-mask-resolve-retry-arrow'
+  | 'llm-link-exemplar-mask-resolve-retry-arrow-paths'
   | 'llm-retry'
   | 'llm-retry-blind';
 
@@ -381,6 +382,11 @@ export function armOptionsOf(arm: GraphBenchArm): {
    * turn. The asker's switch, not a rewrite and not a prompt: the generator never sees it.
    */
   arrowProbe: boolean;
+  /**
+   * Whether the prompt appends the schema's capped directed two-hop relationship paths after the
+   * DDL. One arm, one prompt change; off everywhere else.
+   */
+  pathBlock: boolean;
 } {
   // The three arms that carry every rewrite, named once: `llm-retry` and its control are `llm-link`
   // plus one turn, and a reading of them against `llm` instead would be attributing four changes to
@@ -396,6 +402,7 @@ export function armOptionsOf(arm: GraphBenchArm): {
     arm === 'llm-link-exemplar-mask-resolve' ||
     arm === 'llm-link-exemplar-mask-resolve-retry' ||
     arm === 'llm-link-exemplar-mask-resolve-retry-arrow' ||
+    arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS ||
     arm === 'llm-retry' ||
     arm === 'llm-retry-blind';
   // The two list arms are `llm-node` plus one thing each: a rewrite of the statement (`llm-list`) or
@@ -435,6 +442,7 @@ export function armOptionsOf(arm: GraphBenchArm): {
     emptyRetry:
       arm === 'llm-retry' || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY
         || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW
+        || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS
         ? ('diagnosed' as const)
         : arm === 'llm-retry-blind' ? ('blind' as const) : ('off' as const),
     // `llm-link-exemplar-mask-resolve` is the promoted arm plus the fit, and nothing else. The fit
@@ -442,17 +450,20 @@ export function armOptionsOf(arm: GraphBenchArm): {
     // rather than folded into `linkValues` where its effect would be indistinguishable from a
     // relink or a respelling.
     resolveValues: arm === MASKED_EXEMPLAR_ARM_RESOLVE || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY
-      || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW,
+      || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW
+      || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS,
     // The empty-result arrow probe is the only switch that is neither a prompt nor a generator
     // rewrite: it is the asker's, and it is on only on the arm that names it.
     arrowProbe: armUsesArrowProbe(arm),
+    pathBlock: armUsesPathBlock(arm),
   };
 }
 
 /** Whether the arm shows retrieved examples. One arm, so the lever is one change on `llm-link`. */
 export function armUsesExemplars(arm: GraphBenchArm): boolean {
   return arm === 'llm-link-exemplar' || arm === 'llm-link-exemplar-mask' || arm === MASKED_EXEMPLAR_ARM_RESOLVE
-    || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW;
+    || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW
+    || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS;
 }
 
 /**
@@ -489,7 +500,23 @@ export const MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW = 'llm-link-exemplar-mask-r
 
 /** Whether an arm turns on the deterministic empty-result arrow probe. */
 export function armUsesArrowProbe(arm: GraphBenchArm): boolean {
-  return arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW;
+  return arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW
+    || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS;
+}
+
+/**
+ * The shipped arm plus the capped two-hop relationship path block — the one prompt change priced
+ * by the round-386 zero-call reading (ceiling +39 net wins against a 24-win bar).
+ *
+ * Named as a constant because the arm list, the option table, the masking guard and the exemplar
+ * guard all ask about it: an arm that read paths in one and not another would be two prompts under
+ * one name.
+ */
+export const MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS = 'llm-link-exemplar-mask-resolve-retry-arrow-paths';
+
+/** Whether an arm appends the schema's capped directed two-hop relationship path block. */
+export function armUsesPathBlock(arm: GraphBenchArm): boolean {
+  return arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS;
 }
 
 /**
@@ -502,7 +529,7 @@ export function armUsesArrowProbe(arm: GraphBenchArm): boolean {
  */
 export function armMasksExamples(arm: GraphBenchArm): boolean {
   return arm === 'llm-link-exemplar-mask' || arm === MASKED_EXEMPLAR_ARM_RESOLVE || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY
-    || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW;
+    || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS;
 }
 
 /** The endpoint every model arm calls unless the environment names another. */

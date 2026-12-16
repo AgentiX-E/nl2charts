@@ -22,6 +22,7 @@ import type { GraphPlan, GraphSchema, OntologySchema, RelationshipEnd, ResultKin
 import { emptyTurnMessages } from './empty.js';
 import type { LlmMessage } from './provider.js';
 import { pruneSchema } from './graph-prune.js';
+import { renderPathBlock } from './graph-paths.js';
 import { regroupByNode } from './graph-group.js';
 import { regroupByAggregate } from './sparql-group.js';
 import { repairCypherArrows } from './graph-repair.js';
@@ -253,6 +254,18 @@ export interface GraphLlmOptions {
    * See `graph-link.ts` for the two justifications a differing word must have.
    */
   readonly resolveValues?: boolean;
+  /**
+   * Whether the prompt lists the schema's directed two-hop relationship paths after the DDL.
+   * **Off by default**, because the arm that measures it is the only place it is turned on.
+   *
+   * Round 386 priced the block over the released 2,348-question CypherBench corpus: at the cap of
+   * six paths it is at most 575 characters, covers 254 questions and 39 of their current failures,
+   * against a +1.0pp bar of 24 net wins. The block is a set of schema facts — each chain composes
+   * two declared endpoints — and carries no question or gold text. A store with no two-hop chain
+   * (every relationship leaving a leaf label) contributes no block and no bytes. Refused on SPARQL:
+   * an ontology has no FROM/TO relationship endpoints to compose.
+   */
+  readonly pathBlock?: boolean;
 }
 
 /** A plan and what it cost, kept together so a caller cannot report one without the other. */
@@ -713,6 +726,8 @@ interface InstructionOptions {
   readonly listTypes: boolean;
   /** Already-rendered examples, or absent when there is nothing to show. */
   readonly examples?: string;
+  /** The rendered two-hop path block, or absent when the arm is off or the schema has none. */
+  readonly paths?: string;
 }
 
 function instruction(
@@ -725,6 +740,10 @@ function instruction(
       ? 'Translate the question into exactly one read-only Kuzu Cypher query.'
       : 'Translate the question into exactly one read-only SPARQL query.';
   const shape = options.withSchema ? `\nSchema:\n${schemaDdl(schema, dialect, options.relationshipForm, options.listTypes)}` : '';
+  // The path block is appended after the DDL it derives from, so the model reads the endpoints and
+  // then their composition. Absent on every arm that does not ask for it, which keeps the bytes of
+  // every earlier reading identical.
+  const paths = options.paths === undefined ? '' : `\n${options.paths}`;
   // Two sentences, each true of every schema, each absent unless asked for. Neither names a table:
   // a prompt that carried `postHasCreator` as an example would be a lie in the next deployment, and
   // the DDL is the only place a name belongs.
@@ -825,7 +844,7 @@ function instruction(
     dialect === 'cypher'
       ? 'Use only names from the schema and quote every identifier with backticks. No writes. No comments.'
       : 'Use only predicates from the ontology, in angle brackets, and write a class with `a`. When the question names a thing, use the entity whose label matches it, as the IRI given. No updates.';
-  return `${header}${shape}${stored}${columns}${examples}\n${rules}${escaped}${classed}${filtered}${literal}${superlative}${projected}${counted}\n${json}`;
+  return `${header}${shape}${paths}${stored}${columns}${examples}\n${rules}${escaped}${classed}${filtered}${literal}${superlative}${projected}${counted}\n${json}`;
 }
 
 /**
@@ -912,6 +931,8 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
   // Read once, like every other arm option: a flag read inside the loop would be a second place for
   // "which pipeline produced this statement" to be stated.
   const resolveValues = options.resolveValues === true;
+  // Read once, like every other arm option: the block is a prompt fact, not a per-question decision.
+  const pathBlock = options.pathBlock === true;
   const valueOwners = options.valueOwners;
   // One scan per generator, not one per question: `??=` keeps the first promise, so a caller that
   // passed a reader pays for it once and every later plan reads the same index. A rejection is
@@ -934,6 +955,12 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
           `a stored-direction prompt describes a relationship table; a ${dialect} store has no FROM/TO side`,
         );
       }
+      if (pathBlock && dialect !== 'cypher') {
+        throw toNl2ChartsError(
+          'NL2C_E_INVALID_INPUT',
+          `a two-hop path block composes relationship endpoints; a ${dialect} store has none`,
+        );
+      }
       if (question.trim() === '') {
         throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a delegated question is empty');
       }
@@ -942,6 +969,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
       // the binder is still the gate that decides whether the query names something real.
       const shown = prune ? pruneSchema(schema, question) : schema;
       const examples = options.exemplars === undefined ? undefined : examplesBlock(options.exemplars(question), options.exemplarNote);
+      const paths = pathBlock ? renderPathBlock(shown as GraphSchema) : '';
       const prompt = graphPrompt(dialect, question, shown, {
         withSchema,
         relationshipForm,
@@ -949,6 +977,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         projection,
         listTypes,
         ...(examples === undefined ? {} : { examples }),
+        ...(paths === '' ? {} : { paths }),
       });
       let response;
       try {

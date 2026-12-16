@@ -9,6 +9,8 @@
 export { generateCypherPlan, generateSparqlPlan, graphGeneratorRules } from './graph-generate.js';
 export type { GraphGenerationDialect } from './graph-generate.js';
 export { createGraphLlmGenerator, failedTurnMessages, isReadOnlyCypher, isReadOnlySparql, planFromReply, schemaDdl } from './graph-llm.js';
+export { PATH_BLOCK_HEADING, PATH_CAP, pathText, renderPathBlock, twoHopPaths } from './graph-paths.js';
+export type { TwoHopPath } from './graph-paths.js';
 export { nameParts, pruneSchema, questionTokens } from './graph-prune.js';
 export { repairCypherArrows } from './graph-repair.js';
 export { regroupByAggregate } from './sparql-group.js';

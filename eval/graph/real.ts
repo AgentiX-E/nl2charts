@@ -81,6 +81,7 @@ export const REAL_ARMS: readonly GraphBenchArm[] = [
   'llm-link-exemplar-mask-resolve',
   'llm-link-exemplar-mask-resolve-retry',
   'llm-link-exemplar-mask-resolve-retry-arrow',
+  'llm-link-exemplar-mask-resolve-retry-arrow-paths',
 ];
 
 /** What the runner needs from a store: statements in, rows out. */
@@ -437,6 +438,7 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     listColumns: armChoice.listColumns,
     listTypes: armChoice.listTypes,
     resolveValues: armChoice.resolveValues,
+    pathBlock: armChoice.pathBlock,
     ...(valueOwners === undefined ? {} : { valueOwners }),
     // Only the masked arm carries the sentence, because only it shows examples that are not from
     // this schema: the default heading claims "same schema", and a claim is not allowed to be false.

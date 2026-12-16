@@ -1509,7 +1509,13 @@
       "why": "Superseded by `pooled-quoting-330`: the same arm re-read at the commit that carries the dialect quoting repair. EX is unchanged (1,899 of 2,348 both times), PSJS moved 0.8807 → 0.8816 and executable 99.15% → 99.40%, so the reading is history rather than a contradiction — and keeping it is what lets the pair be checked: 38 won, 38 lost, p = 1.00."
     }
   ],
-  "declared": [],
+  "declared": [
+    {
+      "arm": "llm-link-exemplar-mask-resolve-retry-arrow-paths",
+      "price": "¥16.79 projected / ¥25.18 hard cap (one new arm paired against run 49479122908; 2348 questions x 3 samples x1.5 safety)",
+      "why": "The shipped arm plus the capped six-path directed two-hop relationship path block; round 386 priced the block over all seven schemas (254 covered questions, 39 failures against a 24-win bar). Built and ready to dispatch under the round-386 pre-registration."
+    }
+  ],
   "blocked": [
     {
       "arm": "llm-link-exemplar",

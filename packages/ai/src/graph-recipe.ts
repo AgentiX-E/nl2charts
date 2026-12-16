@@ -64,6 +64,13 @@ export interface GraphRecipe {
    * the previous arm and on by the arm that names it in `eval/graph/run.ts`.
    */
   readonly arrowProbe: boolean;
+  /**
+   * Whether the prompt appends the schema's capped directed two-hop relationship paths.
+   *
+   * Off on the promoted arm; the arm that turns it on is the round-386 pre-registered candidate and
+   * is priced by a paired reading before it can earn a promotion.
+   */
+  readonly pathBlock: boolean;
 }
 
 /**
@@ -99,7 +106,8 @@ export const GRAPH_RECIPE: GraphRecipe = {
   "listTypes": false,
   "emptyRetry": "diagnosed",
   "resolveValues": true,
-  "arrowProbe": true
+  "arrowProbe": true,
+  "pathBlock": false
 };
 
 /** The generator switches plus the two switches the asker reads. */
@@ -138,5 +146,6 @@ export function shippedGraphOptions(): ShippedGraphOptions {
     resolveValues: GRAPH_RECIPE.resolveValues,
     emptyRetry: GRAPH_RECIPE.emptyRetry,
     arrowProbe: GRAPH_RECIPE.arrowProbe,
+    pathBlock: GRAPH_RECIPE.pathBlock,
   };
 }

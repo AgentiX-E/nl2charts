@@ -23,6 +23,14 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { schemaDdl } from '@agentix-e/nl2charts-ai/graph';
+import {
+  PATH_BLOCK_HEADING,
+  PATH_CAP,
+  pathText,
+  renderPathBlock,
+  twoHopPaths,
+} from '@agentix-e/nl2charts-ai/graph';
+import type { TwoHopPath } from '@agentix-e/nl2charts-ai/graph';
 import type { GraphSchema } from '@agentix-e/nl2charts-spec';
 import { runIfEntry } from './entry.js';
 import { parseCypherBench } from './cypherbench.js';
@@ -32,11 +40,14 @@ import type { BenchSchema } from './schema.js';
 
 const ROOT = resolve(new URL('../..', import.meta.url).pathname);
 
-/** The heading the two-hop relationship block would add after the graph schema. */
-export const PATH_BLOCK_HEADING = 'Two-hop relationship paths over the graph schema (each step follows a relationship to its target label):';
-
-/** The most paths a prompt block may list, so a wide schema cannot double the prompt. */
-export const PATH_CAP = 6;
+export {
+  PATH_BLOCK_HEADING,
+  PATH_CAP,
+  pathText,
+  renderPathBlock,
+  twoHopPaths,
+};
+export type { TwoHopPath };
 
 /** The default corpus and schema cache the workflow downloads. */
 export const DEFAULT_CORPUS = resolve(ROOT, 'eval/.cache/cypherbench/test.json');
@@ -50,53 +61,6 @@ export function relationshipRefs(query: string): readonly string[] {
     if (match[1] !== undefined) refs.push(match[1]);
   }
   return refs;
-}
-
-/** One directed two-hop path through a graph schema's relationship endpoints. */
-export interface TwoHopPath {
-  readonly from: string;
-  readonly first: string;
-  readonly mid: string;
-  readonly second: string;
-  readonly to: string;
-  readonly key: string;
-}
-
-/** The schema's directed two-hop paths, in `relationshipEnds` order. */
-export function twoHopPaths(schema: GraphSchema, maxPaths: number = Infinity): readonly TwoHopPath[] {
-  const ends = schema.relationshipEnds ?? [];
-  const seen = new Set<string>();
-  const paths: TwoHopPath[] = [];
-  for (const first of ends) {
-    for (const second of ends) {
-      if (first.to !== second.from) continue;
-      const key = `${first.from}|${first.type}|${first.to}|${second.type}|${second.to}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      paths.push({
-        from: first.from,
-        first: first.type,
-        mid: first.to,
-        second: second.type,
-        to: second.to,
-        key,
-      });
-      if (paths.length >= maxPaths) return paths;
-    }
-  }
-  return paths;
-}
-
-/** One path as the prompt would print it. */
-export function pathText(path: TwoHopPath): string {
-  return `(:${path.from})-[:${path.first}]->(:${path.mid})-[:${path.second}]->(:${path.to})`;
-}
-
-/** The block appended after the schema, or the empty string when there is no two-hop path. */
-export function renderPathBlock(schema: GraphSchema, maxPaths: number = PATH_CAP): string {
-  const paths = twoHopPaths(schema, maxPaths);
-  if (paths.length === 0) return '';
-  return [PATH_BLOCK_HEADING, ...paths.map((path) => `  ${pathText(path)}`)].join('\n');
 }
 
 /**
