@@ -92,6 +92,42 @@ export function firstDifference(arm: string, shipped: string): Omit<MessageDiff,
   };
 }
 
+/** A lever a recipe states that the rendered prompt bytes cannot show. */
+export interface LeverMismatch {
+  readonly lever: 'repairs' | 'schemaLines';
+  readonly arm: string;
+  readonly recipe: string;
+}
+
+/**
+ * The levers a recipe carries outside the messages its builder renders.
+ *
+ * `compareCase` proves the prompt is the measured one byte for byte; that is necessary and not
+ * sufficient for "the product runs the arm that was measured". Two fields of `SqlRecipe` never
+ * reach the message text as a per-case comparison can see it: the repair budget is spent after a
+ * refused statement, and the card width is a bound whose effect is invisible on a corpus small
+ * enough to fit in both widths. Checking them here keeps a candidate that changes either from
+ * passing the preflight as identical and reaching the product with a lever no reading priced.
+ */
+export function compareLevers(arm: Arm, recipe: SqlRecipe): readonly LeverMismatch[] {
+  const mismatches: LeverMismatch[] = [];
+  if (arm.repairs !== recipe.repairs) {
+    mismatches.push({ lever: 'repairs', arm: String(arm.repairs), recipe: String(recipe.repairs) });
+  }
+  if (recipe.schemaLines !== BIRD_SCHEMA_LINES) {
+    mismatches.push({ lever: 'schemaLines', arm: String(BIRD_SCHEMA_LINES), recipe: String(recipe.schemaLines) });
+  }
+  return mismatches;
+}
+
+/** One lever disagreement as a line a reader can act on. */
+function leverProblem(armName: string, recipeName: string, mismatch: LeverMismatch): string {
+  return (
+    `recipe '${recipeName}' and arm '${armName}' disagree on ${mismatch.lever}: ` +
+    `arm ${mismatch.arm}, recipe ${mismatch.recipe}`
+  );
+}
+
 /**
  * One case, both prompts, compared.
  *
@@ -110,10 +146,13 @@ export function compareCase(
   // skeleton instead of the prompt it sends. A dialect the recipe cannot state is refused by
   // `resolvePrompt` itself, which keeps that refusal without a guard this instrument would have to
   // reach through an impossible branch.
+  // The recipe is resolved at its own card width: the payload override exists for instruments
+  // that price a different width on purpose, and this instrument's whole question is whether the
+  // recipe a caller receives is the arm that was measured. Passing the harness constant here would
+  // compare a narrower recipe at 400 lines and report identical.
   const shipped = resolvePrompt(recipe, {
     dialect,
     ...(question.evidence === undefined ? {} : { evidence: question.evidence }),
-    schemaLines: BIRD_SCHEMA_LINES,
   });
   const armMessages = buildAskMessages({
     question: question.question,
@@ -186,7 +225,12 @@ function compareOver(
   arm: Arm,
   recipe: SqlRecipe,
   dialect: string = RUNNER_DIALECT,
-): { readonly cases: number; readonly equal: number; readonly differs: readonly PromptDifference[] } {
+): {
+  readonly cases: number;
+  readonly equal: number;
+  readonly differs: readonly PromptDifference[];
+  readonly levers: readonly LeverMismatch[];
+} {
   const questions = loadQuestions(layout.questionsFile);
   const tables = loadTables(layout.tablesFile);
   const noteCache = new Map<string, Map<string, Map<string, ColumnNote>>>();
@@ -214,7 +258,7 @@ function compareOver(
     if (verdict.equal) equal += 1;
     else differs.push(verdict);
   }
-  return { cases: questions.length, equal, differs };
+  return { cases: questions.length, equal, differs, levers: compareLevers(arm, recipe) };
 }
 
 export function runRecipe(settings: RecipeSettings): RecipeOutcome {
@@ -234,6 +278,9 @@ export function runRecipe(settings: RecipeSettings): RecipeOutcome {
     );
   }
   const compared = compareOver(layout, arm, SHIPPED_SQL);
+  for (const mismatch of compared.levers) {
+    problems.push(leverProblem(arm.name, SHIPPED_SQL.name, mismatch));
+  }
   return {
     split: layout.split,
     arm: arm.name,
@@ -288,6 +335,8 @@ export interface PromotionOutcome {
   readonly equal: number;
   readonly differs: readonly PromptDifference[];
   readonly shown: number;
+  /** Everything that would make the promotion wrong besides the prompt bytes. */
+  readonly problems: readonly string[];
 }
 
 /**
@@ -309,6 +358,16 @@ export function runPromotion(
       throw new Error(`promotion: no arm named '${candidate.arm}', so there is no prompt to compare its recipe with`);
     }
     const compared = compareOver(settings.layout, arm, candidate.recipe);
+    const problems: string[] = [];
+    if (candidate.recipe.arm !== candidate.arm) {
+      problems.push(
+        `promotion: recipe '${candidate.recipe.name}' declares arm '${String(candidate.recipe.arm)}' ` +
+          `but the candidate is '${candidate.arm}'`,
+      );
+    }
+    for (const mismatch of compared.levers) {
+      problems.push(leverProblem(arm.name, candidate.recipe.name, mismatch));
+    }
     outcomes.push({
       split: settings.layout.split,
       arm: arm.name,
@@ -317,6 +376,7 @@ export function runPromotion(
       equal: compared.equal,
       differs: compared.differs,
       shown: Math.min(compared.differs.length, SHOWN),
+      problems,
     });
   }
   return outcomes;
@@ -329,8 +389,12 @@ export function promotionLines(outcomes: readonly PromotionOutcome[]): readonly 
       `promotion preflight: ${outcome.arm} as '${outcome.recipe}' on ${outcome.split} — ${String(outcome.cases)} cases`,
     );
     lines.push(`  identical: ${String(outcome.equal)} / ${String(outcome.cases)}`);
+    if (outcome.problems.length > 0) {
+      lines.push(`  problems: ${String(outcome.problems.length)}`);
+      for (const problem of outcome.problems) lines.push(`  ${problem}`);
+    }
     if (outcome.differs.length === 0) {
-      lines.push('  promotion would not change the prompt the model sees');
+      if (outcome.problems.length === 0) lines.push('  promotion would not change the prompt the model sees');
       continue;
     }
     lines.push(`  differs: ${String(outcome.differs.length)}`);
@@ -378,6 +442,7 @@ export async function main(
   argv: readonly string[] = process.argv.slice(2),
   root = process.cwd(),
   env: Record<string, string | undefined> = process.env,
+  candidates: readonly PromotionCandidate[] = PROMOTION_CANDIDATES,
 ): Promise<number> {
   const settings = resolveRecipeSettings(env, argv, root);
   const outcome = runRecipe(settings);
@@ -385,9 +450,9 @@ export async function main(
   for (const problem of outcome.problems) console.error(problem);
   // The promotion preflight runs in the same invocation: a pre-registered arm's recipe is checked
   // per case with zero calls, so the seam is proven before any budget is spent.
-  const promotions = runPromotion(settings);
+  const promotions = runPromotion(settings, candidates);
   for (const line of promotionLines(promotions)) console.log(line);
-  const drifted = promotions.some((promotion) => promotion.differs.length > 0);
+  const drifted = promotions.some((promotion) => promotion.differs.length > 0 || promotion.problems.length > 0);
   return outcome.differs.length === 0 && outcome.problems.length === 0 && !drifted ? 0 : 1;
 }
 

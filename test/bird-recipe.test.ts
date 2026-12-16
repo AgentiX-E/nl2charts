@@ -21,7 +21,7 @@ import { resolveShipment, SHIPPED_SQL } from '@agentix-e/nl2charts-ai';
 import type { SchemaTable } from '@agentix-e/nl2charts-ai';
 import { buildSchema, loadDescriptions, loadQuestions, loadTables } from '../eval/bird/data.js';
 import type { BirdQuestion } from '../eval/bird/data.js';
-import { armForRecipe, compareCase, firstDifference, isEntry, main, PROMOTION_CANDIDATES, promotionLines, recipeLines, resolveRecipeSettings, runPromotion, runRecipe, RUNNER_DIALECT } from '../eval/bird/recipe.js';
+import { armForRecipe, compareCase, compareLevers, firstDifference, isEntry, main, PROMOTION_CANDIDATES, promotionLines, recipeLines, resolveRecipeSettings, runPromotion, runRecipe, RUNNER_DIALECT } from '../eval/bird/recipe.js';
 import type { PromotionCandidate, PromotionOutcome } from '../eval/bird/recipe.js';
 import type { MessageDiff, RecipeCase } from '../eval/bird/recipe.js';
 import { resolveArm } from '../eval/bird/run.js';
@@ -201,6 +201,14 @@ describe('a reading over a split', () => {
     expect(lines).toContain('fallback: postgres -> assembled (left shipped-sql)');
   });
 
+  it('reports an arm whose repair budget the shipped recipe does not carry', () => {
+    // The repair arm's messages are identical to the shipped prompt, so only the lever check can
+    // see that the product spends zero repair turns while the arm spends one.
+    const read = outcome('macsql-prompt+repair');
+    expect(read.equal).toBe(7);
+    expect(read.problems.join('\n')).toContain('repairs');
+  });
+
   it('refuses an arm that is not in the table', () => {
     expect(() => outcome('no-such-arm')).toThrow(/no arm named 'no-such-arm'/);
   });
@@ -311,5 +319,87 @@ describe('a promotion candidate', () => {
     expect(() => runPromotion({ layout: layoutFor(data) as never, arm: 'macsql-prompt' }, [{ arm: 'no-such-arm', recipe: candidate.recipe }])).toThrow(
       /promotion: no arm named 'no-such-arm'/,
     );
+  });
+});
+
+describe('the candidate combination beyond the rendered prompt', () => {
+  const data = dataset();
+  const candidate = PROMOTION_CANDIDATES[0] as PromotionCandidate;
+
+  it('agrees with its arm on the levers the prompt does not show', () => {
+    const arm = resolveArm('macsql-prompt-reasoning');
+    expect(arm).toBeDefined();
+    expect(compareLevers(arm as never, candidate.recipe)).toEqual([]);
+  });
+
+  it('reports a candidate whose repair budget disagrees with the arm', () => {
+    // The prompt is identical and the product would still spend a turn the measured arm never ran.
+    // A preflight that only compares message bytes calls that identical and lets it ship.
+    const arm = resolveArm('macsql-prompt-reasoning');
+    const withRepairs = { ...candidate.recipe, repairs: 1 };
+    expect(compareLevers(arm as never, withRepairs)).toEqual([
+      { lever: 'repairs', arm: '0', recipe: '1' },
+    ]);
+    const outcomes = runPromotion({ layout: layoutFor(data) as never, arm: 'macsql-prompt' }, [
+      { arm: candidate.arm, recipe: withRepairs },
+    ]);
+    const outcome = outcomes[0] as PromotionOutcome;
+    expect(outcome.equal).toBe(7);
+    expect(outcome.differs).toEqual([]);
+    expect(outcome.problems.join('\n')).toContain('repairs');
+    const lines = promotionLines(outcomes).join('\n');
+    expect(lines).toContain('problems: 1');
+    expect(lines).not.toContain('promotion would not change the prompt the model sees');
+  });
+
+  it('reports a candidate whose card width disagrees with the arm even when the fixture fits', () => {
+    // A wider card produces the same text on a corpus small enough to fit in both, so the lever is
+    // checked directly rather than only inferred from the bytes the split happened to render.
+    const arm = resolveArm('macsql-prompt-reasoning');
+    const wider = { ...candidate.recipe, schemaLines: 1000 };
+    expect(compareLevers(arm as never, wider)).toEqual([
+      { lever: 'schemaLines', arm: '400', recipe: '1000' },
+    ]);
+    const outcomes = runPromotion({ layout: layoutFor(data) as never, arm: 'macsql-prompt' }, [
+      { arm: candidate.arm, recipe: wider },
+    ]);
+    const outcome = outcomes[0] as PromotionOutcome;
+    expect(outcome.equal).toBe(7);
+    expect(outcome.problems.join('\n')).toContain('schemaLines');
+  });
+
+  it('renders the recipe at its own card width rather than an override', () => {
+    // The old preflight passed the harness constant as a payload override, so a recipe that
+    // declared a narrower card was compared at 400 and reported identical.
+    const narrower = { ...candidate.recipe, schemaLines: 1 };
+    const outcomes = runPromotion({ layout: layoutFor(data) as never, arm: 'macsql-prompt' }, [
+      { arm: candidate.arm, recipe: narrower },
+    ]);
+    const outcome = outcomes[0] as PromotionOutcome;
+    expect(outcome.differs.length).toBe(7);
+    expect(outcome.problems.join('\n')).toContain('schemaLines');
+  });
+
+  it('reports a candidate whose recipe names a different arm than it declares', () => {
+    const outcomes = runPromotion({ layout: layoutFor(data) as never, arm: 'macsql-prompt' }, [
+      { arm: candidate.arm, recipe: { ...candidate.recipe, arm: 'macsql-prompt' } },
+    ]);
+    const outcome = outcomes[0] as PromotionOutcome;
+    expect(outcome.problems.join('\n')).toContain("declares arm 'macsql-prompt'");
+  });
+
+  it('exits non-zero when a candidate differs only on a lever the prompt does not show', async () => {
+    const withRepairs = { ...candidate.recipe, repairs: 1 };
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const code = await main([], ROOT, { BIRD_SPLIT: 'minidev', BIRD_DATA: data }, [
+        { arm: candidate.arm, recipe: withRepairs },
+      ]);
+      expect(code).toBe(1);
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
   });
 });

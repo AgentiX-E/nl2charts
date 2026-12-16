@@ -28713,3 +28713,25 @@ take an optional recipe list for testing post-promotion trees. `checkShipment` r
 break, a ledger that stops on the superseded arm, the unknown-arm problem, and a fully promoted
 tree (recipe, ledger, baseline, R-VES) that passes with no problems. The shipped prompt is
 unchanged; zero model calls.
+
+## Round 381: the promotion preflight includes the levers the prompt bytes cannot show
+
+Auditing the round 379/380 preflight turned up two silent identity gaps between a promotion
+candidate recipe and the arm it was measured as:
+
+1. `repairs`, the repair-turn budget spent after a refused statement, is a `SqlRecipe` field and an
+   `Arm` field but never appears in the rendered messages, so a candidate that changed it compared
+   identical on every case.
+2. `compareCase` passed `schemaLines: BIRD_SCHEMA_LINES` as a payload override, masking a recipe
+   that declared a different card width: it was compared at 400 lines rather than at its own width.
+   `runPromotion` also did not check `recipe.arm === candidate.arm` and did not feed lever problems
+   into `main`'s exit code.
+
+`eval/bird/recipe.ts` now has `compareLevers(arm, recipe)` checking `repairs` against the arm and
+`schemaLines` against the harness width; `compareCase` resolves the recipe at its own width; both
+`runRecipe` and `runPromotion` report lever mismatches as problems; `runPromotion` also reports a
+recipe whose declared arm disagrees with the candidate; `promotionLines` prints problems and omits
+the clean sentence when there are any; and `main` exits non-zero on either prompt differences or
+lever problems. Seven new tests in `test/bird-recipe.test.ts` cover each branch, including a
+lever-only `main` refusal and the repair arm against the shipped recipe and a repair arm against the shipped recipe. Zero model calls; the shipped prompt is unchanged; the preflight remains
+500/500 on minidev and 1,534/1,534 on dev.

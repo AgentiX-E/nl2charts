@@ -220,3 +220,36 @@ The promotion candidate in `eval/bird/recipe.ts` declares `supersedes: ['macsql-
 refuse a ledger that stops on the superseded arm while the product ships the new one. `test/bird-ship.test.ts`
 pins the unknown-arm problem; `test/bird-shipped.test.ts` accepts a fully promoted tree (ledger,
 baseline, R-VES and recipe) with no problems. No production prompt changed and no paid call was made.
+
+## Round 381: the preflight proves the whole combination, not only the bytes it renders
+
+Round 379's preflight compared the two messages `buildAskMessages` returns. Two levers a recipe
+states never show up in those bytes the way that comparison reads them, so a candidate could pass
+as identical while running a different combination:
+
+- `repairs` — the turn budget spent after a refused statement — is not part of the prompt at all.
+  A candidate with `repairs: 1` against an arm measured at `0` compared identical on every case.
+- `compareCase` passed `schemaLines: BIRD_SCHEMA_LINES` as a payload override, so a recipe that
+  declared a narrower card was resolved at 400 lines and reported identical. The recipe's own width
+  is the width the product sends; resolving anything else asks about a prompt the recipe does not
+  describe.
+
+Three changes close both:
+
+- `compareLevers(arm, recipe)` checks the levers outside the rendered messages: `repairs` against
+  the arm's own budget and `schemaLines` against the harness card width (`BIRD_SCHEMA_LINES`).
+- `compareCase` resolves the recipe with no width override, so the recipe's declared card is what
+  is rendered and compared.
+- `runRecipe` and `runPromotion` carry the lever problems in `problems`; `runPromotion` also
+  refuses a candidate whose recipe declares an arm other than the one the candidate names.
+  `promotionLines` prints the problems and drops the reassuring sentence when any exist, and
+  `main` exits non-zero when a candidate differs on prompt bytes *or* levers. `main` takes the
+  candidate list as an optional parameter so a lever-only refusal is reachable from a test.
+
+Seven tests in `test/bird-recipe.test.ts` pin the behaviour: the pre-registered candidate agrees with
+its arm on the hidden levers; a candidate with `repairs: 1` is reported even though its prompt is
+identical on all seven cases; a wider card is reported even when the fixture fits in both widths; a
+narrower card differs on every case because it is rendered at its own width; a recipe naming a
+different arm than the candidate is refused; and `main` exits 1 for a lever-only difference. On
+minidev and dev the preflight is unchanged at 500/500 and 1,534/1,534 identical; no model call was
+made and no shipped prompt changed.
