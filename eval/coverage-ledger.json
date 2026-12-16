@@ -7,7 +7,7 @@
     "lines": 99.68,
     "statements": 99.68,
     "functions": 100,
-    "branches": 98.65
+    "branches": 98.66
   },
   "files": {
     "eval/ablate.ts": {
@@ -862,6 +862,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/path-gap.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/probe.ts": {
       "lines": 100,
       "statements": 100,
@@ -1211,6 +1217,12 @@
       "branches": 100
     },
     "eval/text2sparql/failures.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/text2sparql/hint-gap.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,

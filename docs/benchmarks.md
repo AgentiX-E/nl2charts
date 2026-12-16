@@ -28902,3 +28902,50 @@ other three domains clear without spending a call:
 
 None of the three is dispatched: the paid budget of this round goes to the single BIRD arm
 that cleared the round-383 registration.
+
+## Round 385: the next Sparql and Cypher mechanisms are priced without a call
+
+The round-384 survey left one candidate per domain: a type-constrained property hint and an
+empirical multi-hop pattern block for Text2Sparql, and a schema-constrained property hint for
+Text2Cypher. Both are prompt-shaped and both can be measured against the frozen corpora and the
+committed schemas before any model call, so this round built the two instruments
+(`eval/text2sparql/hint-gap.ts`, `bench:sparql:hint`, and `eval/graph/path-gap.ts`,
+`bench:graph:path`) and ran them. Neither candidate was dispatched.
+
+**The type hint already ships in both domains.** `schemaDdl` renders each object predicate with
+its direction and target class (`from :owner to :target`) for every graph, and each relationship
+with its endpoints for every graph schema:
+
+- **Text2Sparql (Spider4SPARQL dev, 1,034 questions, 20 graphs).** All 59 object properties carry
+  a target class and all 59 direction lines are present in the rendered schema; a type hint would
+  add zero bytes the model does not read today.
+- **Text2Cypher (CypherBench test, 2,348 questions).** All 18 declared relationship endpoints in
+  the two cached schemas (`nba`, `politics`) are already in the DDL; a schema property hint would
+  repeat the schema.
+
+**The two-hop path block, Text2Sparql.** The gold queries contain 667 zero-object-edge questions,
+302 one-edge, 59 two-edge and 6 three-or-more; 65 questions walk two distinct object edges and 28
+of them are failures. The schema has 21 directed two-hop paths across 7 of the 20 graphs; the
+block is at most 1,260 characters, a mean 199.11 characters a question, and at most 0.148 of the
+rendered schema. It covers 22 of the 1,034 questions, of which 10 are failures. The registered
+accuracy bar needs +1.0pp (11 net wins of 1,034); even if every covered failure were fixed with
+no regression, the block's ceiling is 10 — below the bar. The pre-registration in
+`readings/385/text2sparql-next-mechanism-preregistration-385.json` records the zero-call ceiling
+and does not dispatch.
+
+**The two-hop path block, Text2Cypher.** 1,594 of the 2,348 questions (67.89%) walk two
+relationships, 487 walk one and 267 walk none; the corpus uses 46 distinct relationship types.
+The two cached schemas (`nba` 270 questions, `politics` 390) hold 30 directed two-hop paths,
+which would be 2,185 characters uncapped (1,253× the DDL, mean 1,466.23 characters a question).
+Capping the block at 6 paths keeps it at most 575 characters (0.330× the DDL, mean 514.86) and
+covers 71 of the 660 schema questions, all of them multi-hop. The pre-registration in
+`readings/385/text2cypher-next-mechanism-preregistration-385.json` records the cap, the cost and
+the open gap: five of the seven schemas are not in the local cache, so only 660 of the 2,348
+questions (28.1%) are priced; the remaining schemas must be read before a dispatch can be
+justified against the +1.0pp (24 net wins) bar.
+
+**Tests and coverage.** `test/text2sparql-hint-gap.test.ts` (17 tests) and
+`test/graph-path-gap.test.ts` (12 tests) cover the predicate/relationship parsers, the directed
+two-hop path derivation with dedup and the 6-path cap, coverage matching, the already-rendered
+audits, the bucket/hop cross-tables, missing-schema refusal and both CLIs; no mocks. Both files
+cover 100/100/100/100. The eval ledger now records 250 files.
