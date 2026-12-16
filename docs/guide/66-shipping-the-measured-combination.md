@@ -174,3 +174,21 @@ same `assertTemplateCarries` check the builder makes. `packages/ai/test/recipe.t
 path from a recipe object to the two `buildAskMessages` messages and requires them to equal the
 arm's own prompt, so once the arm clears its bars the promotion is a data declaration, not new
 plumbing.
+
+## Round 379: the candidate recipe is checked against its arm before anything is promoted
+
+`eval/bird/recipe.ts` already compared the shipped prompt with the arm it was measured as, per case.
+It now also compares every pre-registered promotion candidate (`PROMOTION_CANDIDATES`, currently
+`macsql-prompt-reasoning` as `{ ...SHIPPED_SQL, arm, reasoning: 'sql-like' }`) against its arm on
+the same path. Two changes make that possible without touching the product:
+
+- `compareCase` takes the recipe as a parameter and resolves it through `resolvePrompt`, so a
+  candidate that is not in `SQL_RECIPES` can be compared without first being shipped; a dialect the
+  recipe cannot state is refused by `resolvePrompt` itself rather than by a guard.
+- `runPromotion` and `promotionLines` print one preflight per candidate. `pnpm bench:bird:recipe`
+  runs both readings with zero model calls and exits non-zero if either differs.
+
+On the dev file's 1,534 questions (500 on minidev) the candidate is identical to the arm on every
+case: `identical: 1,534 / 1,534`. Promotion after the pre-registered bars pass is therefore a data
+declaration on a seam that has already been proven to send the measured prompt, not a code edit made
+at the moment the product moves.

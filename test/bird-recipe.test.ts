@@ -21,7 +21,8 @@ import { resolveShipment, SHIPPED_SQL } from '@agentix-e/nl2charts-ai';
 import type { SchemaTable } from '@agentix-e/nl2charts-ai';
 import { buildSchema, loadDescriptions, loadQuestions, loadTables } from '../eval/bird/data.js';
 import type { BirdQuestion } from '../eval/bird/data.js';
-import { armForRecipe, compareCase, firstDifference, isEntry, main, recipeLines, resolveRecipeSettings, runRecipe, RUNNER_DIALECT } from '../eval/bird/recipe.js';
+import { armForRecipe, compareCase, firstDifference, isEntry, main, PROMOTION_CANDIDATES, promotionLines, recipeLines, resolveRecipeSettings, runPromotion, runRecipe, RUNNER_DIALECT } from '../eval/bird/recipe.js';
+import type { PromotionCandidate, PromotionOutcome } from '../eval/bird/recipe.js';
 import type { MessageDiff, RecipeCase } from '../eval/bird/recipe.js';
 import { resolveArm } from '../eval/bird/run.js';
 import { MINI_DB, writeMiniBirdDataset } from './helpers/bird-dataset.js';
@@ -143,10 +144,13 @@ describe('the arm and the shipped recipe, per case', () => {
     expect(verdict.equal).toBe(true);
   });
 
-  it('refuses to compare a template arm against the assembled fallback', () => {
-    // The arm is the template; the fallback is the assembled skeleton. Comparing them would
-    // report every case as drift, and a report nobody can act on is worse than a refusal.
-    expect(() => compareCase(arm as never, questionOf(data, 1), schemaOf(data), 'postgres')).toThrow(/resolved to 'assembled'/);
+  it('refuses a dialect the recipe cannot state', () => {
+    // The arm is the template; the fallback is the assembled skeleton. Comparing a template arm
+    // asked for postgres would compare it against a prompt the arm never sends, and a report
+    // nobody can act on is worse than a refusal.
+    expect(() => compareCase(arm as never, questionOf(data, 1), schemaOf(data), 'postgres')).toThrow(
+      /states SQLite in the prompt itself and was asked for 'postgres'/,
+    );
   });
 });
 
@@ -245,5 +249,66 @@ describe('the entry point', () => {
     expect(isEntry(new URL(import.meta.url).pathname, import.meta.url)).toBe(true);
     expect(isEntry(undefined, import.meta.url)).toBe(false);
     expect(isEntry('/somewhere/else.ts', import.meta.url)).toBe(false);
+  });
+});
+
+
+describe('a promotion candidate', () => {
+  const data = dataset();
+  const candidate = PROMOTION_CANDIDATES[0] as PromotionCandidate;
+
+  it('declares the pre-registered arm and the lever it adds', () => {
+    expect(PROMOTION_CANDIDATES.map((entry) => entry.arm)).toContain('macsql-prompt-reasoning');
+    expect(resolveArm(candidate.arm)).toBeDefined();
+    expect(candidate.recipe.arm).toBe(candidate.arm);
+    expect(candidate.recipe.reasoning).toBe('sql-like');
+  });
+
+  it('would send the prompt the arm sends on every case of a split', () => {
+    const arm = resolveArm('macsql-prompt-reasoning');
+    expect(arm).toBeDefined();
+    for (const question of loadQuestions(join(data, 'mini_dev_sqlite.json'))) {
+      const verdict = compareCase(arm as never, question, schemaOf(data), RUNNER_DIALECT, candidate.recipe);
+      expect(verdict.equal, `q${verdict.id}: ${differenceIn(verdict)}`).toBe(true);
+    }
+  });
+
+  it('reports a candidate that dropped the lever as different from the arm', () => {
+    const { reasoning: _dropped, ...without } = candidate.recipe;
+    const arm = resolveArm('macsql-prompt-reasoning');
+    const diff = differenceOf(compareCase(arm as never, questionOf(data, 1), schemaOf(data), RUNNER_DIALECT, without));
+    expect(diff.side).toBe('system');
+  });
+
+  it('prints a clean preflight over a split', () => {
+    const outcomes = runPromotion({ layout: layoutFor(data) as never, arm: 'macsql-prompt' });
+    expect(outcomes).toHaveLength(PROMOTION_CANDIDATES.length);
+    const outcome = outcomes[0] as PromotionOutcome;
+    expect(outcome.arm).toBe('macsql-prompt-reasoning');
+    expect(outcome.cases).toBe(7);
+    expect(outcome.equal).toBe(7);
+    expect(outcome.differs).toEqual([]);
+    const lines = promotionLines(outcomes).join('\n');
+    expect(lines).toContain('macsql-prompt-reasoning');
+    expect(lines).toContain('identical: 7 / 7');
+    expect(lines).toContain('promotion would not change the prompt the model sees');
+  });
+
+  it('reports where a tampered candidate diverges', () => {
+    const { reasoning: _dropped, ...without } = candidate.recipe;
+    const outcomes = runPromotion({ layout: layoutFor(data) as never, arm: 'macsql-prompt' }, [{ arm: candidate.arm, recipe: without }]);
+    const outcome = outcomes[0] as PromotionOutcome;
+    expect(outcome.equal).toBe(0);
+    expect(outcome.differs).toHaveLength(7);
+    expect(outcome.shown).toBe(5);
+    const lines = promotionLines(outcomes).join('\n');
+    expect(lines).toContain('differs: 7');
+    expect(lines).toContain('q1 (shop) system at');
+  });
+
+  it('refuses a candidate whose arm the harness does not know', () => {
+    expect(() => runPromotion({ layout: layoutFor(data) as never, arm: 'macsql-prompt' }, [{ arm: 'no-such-arm', recipe: candidate.recipe }])).toThrow(
+      /promotion: no arm named 'no-such-arm'/,
+    );
   });
 });

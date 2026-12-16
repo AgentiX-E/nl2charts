@@ -28668,3 +28668,26 @@ un-dispatched pending budget approval. The shipped SQL recipe (`macsql-prompt`, 
 tests; all 85 README docs links resolve. Security posture is unchanged: no open pull request,
 `nl2charts#1` and `#2` open, Dependabot alerts disabled (403), code scanning unconfigured (404).
 No paid call was made and no npm package was published.
+
+## Round 379: the promotion preflight runs inside the recipe instrument, with zero calls
+
+Round 378 made the seam able to *state* the `reasoning: 'sql-like'` lever the pre-registered
+`macsql-prompt-reasoning` arm carries. That is necessary but not sufficient: nothing compared the
+candidate recipe's prompt with the arm's prompt, so a promotion could still discover at the moment
+it shipped that the two disagree.
+
+`eval/bird/recipe.ts` now resolves recipes through `resolvePrompt` with the recipe as a parameter
+(a candidate does not need to be in `SQL_RECIPES` to be compared) and runs `PROMOTION_CANDIDATES`
+through the same per-case `buildAskMessages` comparison as the shipped reading. The candidate is
+`{ ...SHIPPED_SQL, arm: 'macsql-prompt-reasoning', reasoning: 'sql-like' }`; `pnpm bench:bird:recipe`
+prints both readings, makes no model call and exits non-zero if either differs.
+
+On the dev file's 1,534 questions the candidate is identical to the arm on every case
+(`identical: 1,534 / 1,534`; 500 / 500 on minidev). Promotion after the pre-registered bars pass is
+therefore a data declaration on a seam whose prompt identity has already been proven.
+
+Six tests in `test/bird-recipe.test.ts` pin the preflight: the candidate declares the
+pre-registered arm and its one lever; the candidate and the arm send the same prompt on every
+fixture case; a candidate that drops the lever is reported as different; `runPromotion` prints a
+clean preflight; a tampered candidate prints its first five differences; and a candidate naming an
+arm the harness does not know is refused. Nothing was dispatched and no reading changed.

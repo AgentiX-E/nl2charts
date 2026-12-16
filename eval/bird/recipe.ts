@@ -29,7 +29,7 @@
  */
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { buildAskMessages, resolveShipment, SHIPPED_SQL } from '@agentix-e/nl2charts-ai';
+import { buildAskMessages, resolvePrompt, resolveShipment, SHIPPED_SQL } from '@agentix-e/nl2charts-ai';
 import type { SchemaTable, SqlRecipe } from '@agentix-e/nl2charts-ai';
 import { buildSchema, loadDescriptions, loadQuestions, loadTables } from './data.js';
 import type { BirdQuestion, BirdTable, ColumnNote } from './data.js';
@@ -103,22 +103,18 @@ export function compareCase(
   question: BirdQuestion,
   schema: readonly SchemaTable[],
   dialect: string = RUNNER_DIALECT,
+  recipe: SqlRecipe = SHIPPED_SQL,
 ): RecipeCase {
-  const shipped = resolveShipment({
+  // The recipe is resolved rather than routed through `resolveShipment`: a promotion candidate is
+  // not in the shipped table yet, and a fallback here would compare the arm against the assembled
+  // skeleton instead of the prompt it sends. A dialect the recipe cannot state is refused by
+  // `resolvePrompt` itself, which keeps that refusal without a guard this instrument would have to
+  // reach through an impossible branch.
+  const shipped = resolvePrompt(recipe, {
     dialect,
     ...(question.evidence === undefined ? {} : { evidence: question.evidence }),
     schemaLines: BIRD_SCHEMA_LINES,
   });
-  // A fallback here would compare the arm against the wrong prompt and report a difference that
-  // is not drift — the arm is the template, and the fallback is the assembled skeleton. The
-  // dialect is a parameter rather than a constant so this refusal is reachable from a test:
-  // a guard that cannot be exercised is a comment.
-  if (shipped.recipe !== SHIPPED_SQL.name) {
-    throw new Error(
-      `recipe: the shipped payload resolved to '${shipped.recipe}' rather than '${SHIPPED_SQL.name}' for dialect ` +
-        `'${dialect}', so this instrument would compare the arm against a prompt the arm is not`,
-    );
-  }
   const armMessages = buildAskMessages({
     question: question.question,
     schema,
@@ -129,8 +125,8 @@ export function compareCase(
   const shippedMessages = buildAskMessages({
     question: question.question,
     schema,
-    prompt: shipped.options,
-    linking: shipped.linking,
+    prompt: shipped,
+    linking: recipe.linking,
   });
   const id = String(question.question_id);
   // The two messages by their own positions, not by an index variable: the builder returns a
@@ -184,6 +180,43 @@ export interface RecipeOutcome {
 /** How many divergent cases a report prints before it becomes a corpus dump. */
 const SHOWN = 5;
 
+/** The per-case comparison over one layout, shared by the shipped and candidate readings. */
+function compareOver(
+  layout: BirdLayout,
+  arm: Arm,
+  recipe: SqlRecipe,
+  dialect: string = RUNNER_DIALECT,
+): { readonly cases: number; readonly equal: number; readonly differs: readonly PromptDifference[] } {
+  const questions = loadQuestions(layout.questionsFile);
+  const tables = loadTables(layout.tablesFile);
+  const noteCache = new Map<string, Map<string, Map<string, ColumnNote>>>();
+  const schemaCache = new Map<string, readonly SchemaTable[]>();
+  const schemaFor = (db: string): readonly SchemaTable[] => {
+    const cached = schemaCache.get(db);
+    if (cached !== undefined) return cached;
+    const table = tables.get(db) as BirdTable | undefined;
+    if (table === undefined) throw new Error(`dev_tables.json has no entry for ${db}`);
+    let notes = noteCache.get(db);
+    if (notes === undefined) {
+      notes = loadDescriptions(join(layout.descriptionsRoot, db, 'database_description'), table.tableNames);
+      noteCache.set(db, notes);
+    }
+    // The run's own card: notes attached once per database, `descriptions` deciding whether they
+    // are printed. Stripping them here would compare a card neither side sends.
+    const schema = buildSchema(table, notes, { withNotes: true });
+    schemaCache.set(db, schema);
+    return schema;
+  };
+  const differs: PromptDifference[] = [];
+  let equal = 0;
+  for (const question of questions) {
+    const verdict = compareCase(arm, question, schemaFor(question.db_id), dialect, recipe);
+    if (verdict.equal) equal += 1;
+    else differs.push(verdict);
+  }
+  return { cases: questions.length, equal, differs };
+}
+
 export function runRecipe(settings: RecipeSettings): RecipeOutcome {
   const layout = settings.layout;
   const arm = resolveArm(settings.arm);
@@ -200,42 +233,113 @@ export function runRecipe(settings: RecipeSettings): RecipeOutcome {
         'so a green reading here is about a different arm than the one the recipe was measured as',
     );
   }
-  const questions = loadQuestions(layout.questionsFile);
-  const tables = loadTables(settings.layout.tablesFile);
-  const noteCache = new Map<string, Map<string, Map<string, ColumnNote>>>();
-  const schemaCache = new Map<string, readonly SchemaTable[]>();
-  const schemaFor = (db: string): readonly SchemaTable[] => {
-    const cached = schemaCache.get(db);
-    if (cached !== undefined) return cached;
-    const table = tables.get(db) as BirdTable | undefined;
-    if (table === undefined) throw new Error(`dev_tables.json has no entry for ${db}`);
-    let notes = noteCache.get(db);
-    if (notes === undefined) {
-      notes = loadDescriptions(join(settings.layout.descriptionsRoot, db, 'database_description'), table.tableNames);
-      noteCache.set(db, notes);
-    }
-    // The run's own card: notes attached once per database, `descriptions` deciding whether they
-    // are printed. Stripping them here would compare a card neither side sends.
-    const schema = buildSchema(table, notes, { withNotes: true });
-    schemaCache.set(db, schema);
-    return schema;
-  };
-  const differs: PromptDifference[] = [];
-  let equal = 0;
-  for (const question of questions) {
-    const verdict = compareCase(arm, question, schemaFor(question.db_id));
-    if (verdict.equal) equal += 1;
-    else differs.push(verdict);
-  }
+  const compared = compareOver(layout, arm, SHIPPED_SQL);
   return {
     split: layout.split,
     arm: arm.name,
-    cases: questions.length,
-    equal,
-    differs,
-    shown: Math.min(differs.length, SHOWN),
+    cases: compared.cases,
+    equal: compared.equal,
+    differs: compared.differs,
+    shown: Math.min(compared.differs.length, SHOWN),
     problems,
   };
+}
+
+/** A pre-registered arm as the recipe it would become if its bars pass. */
+export interface PromotionCandidate {
+  /** The arm the dispatch scored. */
+  readonly arm: string;
+  /** The recipe the product would send — the shipped combination plus the arm's one lever. */
+  readonly recipe: SqlRecipe;
+}
+
+/**
+ * The recipes waiting behind a pre-registered arm, declared once.
+ *
+ * A candidate is not in `SQL_RECIPES` and does not ship until its reading is in the ledger. The
+ * point of declaring it here is that its prompt is checked against the arm's *per case* before the
+ * dispatch is paid for: if promotion later needs an edit the seam does not already express, this
+ * check is red now rather than on the commit that moves the product.
+ */
+export const PROMOTION_CANDIDATES: readonly PromotionCandidate[] = [
+  {
+    arm: 'macsql-prompt-reasoning',
+    recipe: {
+      ...SHIPPED_SQL,
+      arm: 'macsql-prompt-reasoning',
+      reasoning: 'sql-like',
+      reading:
+        'pre-registered working-note arm (round 370 bars: >= +1.0pp over macsql-prompt on dev 1,532, ' +
+        'exact McNemar p < 0.05, one call a case, prompt guard passing); promotion candidate, not shipped',
+    },
+  },
+];
+
+/** One candidate's preflight: whether the recipe it would become sends the prompt its arm sent. */
+export interface PromotionOutcome {
+  readonly split: string;
+  readonly arm: string;
+  /** The recipe name the candidate would carry. */
+  readonly recipe: string;
+  readonly cases: number;
+  readonly equal: number;
+  readonly differs: readonly PromptDifference[];
+  readonly shown: number;
+}
+
+/**
+ * Compare every promotion candidate against its arm over one split.
+ *
+ * The shipped reading's `problems` list includes "this is not the shipped arm"; a candidate is
+ * *supposed* not to be the shipped arm, so the only failure here is a difference or a candidate
+ * naming an arm the harness cannot resolve. The missing arm throws the same way `runRecipe` does,
+ * which is the one case where the instrument would otherwise compare nothing and pass.
+ */
+export function runPromotion(
+  settings: RecipeSettings,
+  candidates: readonly PromotionCandidate[] = PROMOTION_CANDIDATES,
+): readonly PromotionOutcome[] {
+  const outcomes: PromotionOutcome[] = [];
+  for (const candidate of candidates) {
+    const arm = resolveArm(candidate.arm);
+    if (arm === undefined) {
+      throw new Error(`promotion: no arm named '${candidate.arm}', so there is no prompt to compare its recipe with`);
+    }
+    const compared = compareOver(settings.layout, arm, candidate.recipe);
+    outcomes.push({
+      split: settings.layout.split,
+      arm: arm.name,
+      recipe: candidate.recipe.name,
+      cases: compared.cases,
+      equal: compared.equal,
+      differs: compared.differs,
+      shown: Math.min(compared.differs.length, SHOWN),
+    });
+  }
+  return outcomes;
+}
+
+export function promotionLines(outcomes: readonly PromotionOutcome[]): readonly string[] {
+  const lines: string[] = [];
+  for (const outcome of outcomes) {
+    lines.push(
+      `promotion preflight: ${outcome.arm} as '${outcome.recipe}' on ${outcome.split} — ${String(outcome.cases)} cases`,
+    );
+    lines.push(`  identical: ${String(outcome.equal)} / ${String(outcome.cases)}`);
+    if (outcome.differs.length === 0) {
+      lines.push('  promotion would not change the prompt the model sees');
+      continue;
+    }
+    lines.push(`  differs: ${String(outcome.differs.length)}`);
+    for (const verdict of outcome.differs.slice(0, outcome.shown)) {
+      const diff = verdict.diff;
+      lines.push(
+        `  q${verdict.id} (${verdict.db}) ${diff.side} at ${String(diff.at)}: ` +
+          `arm ${JSON.stringify(diff.arm)} recipe ${JSON.stringify(diff.shipped)}`,
+      );
+    }
+  }
+  return lines;
 }
 
 export function recipeLines(outcome: RecipeOutcome): readonly string[] {
@@ -276,7 +380,12 @@ export async function main(
   const outcome = runRecipe(settings);
   for (const line of recipeLines(outcome)) console.log(line);
   for (const problem of outcome.problems) console.error(problem);
-  return outcome.differs.length === 0 && outcome.problems.length === 0 ? 0 : 1;
+  // The promotion preflight runs in the same invocation: a pre-registered arm's recipe is checked
+  // per case with zero calls, so the seam is proven before any budget is spent.
+  const promotions = runPromotion(settings);
+  for (const line of promotionLines(promotions)) console.log(line);
+  const drifted = promotions.some((promotion) => promotion.differs.length > 0);
+  return outcome.differs.length === 0 && outcome.problems.length === 0 && !drifted ? 0 : 1;
 }
 
 if (isEntry(process.argv[1], import.meta.url)) {
