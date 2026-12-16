@@ -273,6 +273,43 @@ describe('runPartialCoverage (CLI seam, injected reader/logger/provider)', () =>
     expect(JSON.parse(logs[0] as string)).toHaveProperty('fusedWins');
   });
 
+  it('embeds each profile vocabulary text once across questions and keeps the report identical', async () => {
+    const twoQuestions = [
+      {
+        question_id: 1,
+        question: 'banned status',
+        db_id: 'card_games',
+        SQL: "SELECT status FROM legalities WHERE status = 'Banned'",
+      },
+      {
+        question_id: 2,
+        question: 'legal card name',
+        db_id: 'card_games',
+        SQL: "SELECT name FROM cards WHERE name = 'Abundance'",
+      },
+    ];
+    const read = (path: string) => (path.endsWith('dev.json') ? JSON.stringify(twoQuestions) : JSON.stringify(profile));
+    const reference = await runPartialCoverage(read, () => {}, createHashEmbeddingProvider(), 10);
+
+    const inner = createHashEmbeddingProvider();
+    const embedded: string[] = [];
+    const counting = {
+      id: inner.id,
+      model: inner.model,
+      dimensions: inner.dimensions,
+      async embed(request: Parameters<typeof inner.embed>[0]) {
+        embedded.push(...request.texts);
+        return inner.embed(request);
+      },
+    };
+    const logs: string[] = [];
+    const cached = await runPartialCoverage(read, (text) => logs.push(text), counting, 10);
+    expect(cached).toEqual(reference);
+    expect(JSON.parse(logs[0] as string)).toEqual(reference);
+    expect(embedded.filter((text) => text === 'cards.name column')).toHaveLength(1);
+    expect(embedded.filter((text) => text === 'cards.name = Ancestor Chosen')).toHaveLength(1);
+  });
+
   it('honours the limit and reads profiles from an injected cache directory', async () => {
     const seen: string[] = [];
     const report = await runPartialCoverage(

@@ -340,10 +340,12 @@ export function withEmbeddingCache(provider: EmbeddingProvider, options: Embeddi
       if (request.texts.length === 0) return provider.embed(request, callOptions);
       const missing: string[] = [];
       const queued = new Set<string>();
+      const resolved = new Map<string, readonly number[]>();
       for (const text of request.texts) {
         const hit = store.get(text);
         if (hit !== undefined) {
           touch(text, hit);
+          resolved.set(text, hit);
           continue;
         }
         if (queued.has(text)) continue;
@@ -358,9 +360,14 @@ export function withEmbeddingCache(provider: EmbeddingProvider, options: Embeddi
             `embedding cache: provider returned ${String(response.vectors.length)} vectors for ${String(missing.length)} texts`,
           );
         }
-        for (const [index, text] of missing.entries()) remember(text, response.vectors[index] as readonly number[]);
+        for (const [index, text] of missing.entries()) {
+          resolved.set(text, remember(text, response.vectors[index] as readonly number[]));
+        }
       }
-      const vectors = request.texts.map((text) => store.get(text) as readonly number[]);
+      // Resolve from this call's own map rather than the LRU: a batch with more distinct texts than
+      // `maxEntries` evicts early entries while later ones are stored, and reading the result back
+      // out of the bounded store would turn those positions into `undefined`.
+      const vectors = request.texts.map((text) => resolved.get(text) as readonly number[]);
       return {
         vectors,
         model: response?.model ?? provider.model,

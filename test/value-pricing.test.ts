@@ -230,6 +230,47 @@ describe('runPricing (CLI seam, injected reader/logger)', () => {
     );
     expect((JSON.parse(logs[0] as string) as { questions: number }).questions).toBe(0);
   });
+
+  it('embeds each profile vocabulary text once across questions over the same database', async () => {
+    // `buildPricedCase` builds a semantic index from the profile per question, so without a cache
+    // every question over the same database re-embeds the entire vocabulary. The vectors are a pure
+    // function of the text, so the report must be byte-identical while the shared texts are sent
+    // once per run.
+    const twoQuestions = [
+      {
+        question_id: 1,
+        question: 'banned status',
+        db_id: 'card_games',
+        SQL: "SELECT status FROM legalities WHERE status = 'Banned'",
+      },
+      {
+        question_id: 2,
+        question: 'legal card name',
+        db_id: 'card_games',
+        SQL: "SELECT name FROM cards WHERE name = 'Abundance'",
+      },
+    ];
+    const read = (path: string) => (path.endsWith('dev.json') ? JSON.stringify(twoQuestions) : JSON.stringify(profile));
+    const referenceLogs: string[] = [];
+    await runPricing(read, (text) => referenceLogs.push(text), createHashEmbeddingProvider(), 10);
+
+    const inner = createHashEmbeddingProvider();
+    const embedded: string[] = [];
+    const counting = {
+      id: inner.id,
+      model: inner.model,
+      dimensions: inner.dimensions,
+      async embed(request: Parameters<typeof inner.embed>[0]) {
+        embedded.push(...request.texts);
+        return inner.embed(request);
+      },
+    };
+    const logs: string[] = [];
+    await runPricing(read, (text) => logs.push(text), counting, 10);
+    expect(logs[0]).toBe(referenceLogs[0]);
+    expect(embedded.filter((text) => text === 'legalities.status column')).toHaveLength(1);
+    expect(embedded.filter((text) => text === 'legalities.status = Banned')).toHaveLength(1);
+  });
 });
 
 describe('renderPricing', () => {

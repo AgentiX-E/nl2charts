@@ -550,6 +550,26 @@ describe('withEmbeddingCache', () => {
     expect(calls).toBe(1);
   });
 
+  it('BUG GUARD: returns every vector when one batch holds more texts than the cache bound', async () => {
+    // A schema larger than the bound (or a caller passing a small maxEntries) evicts an entry while
+    // the same call is still filling. Reading the result back out of the LRU then maps the evicted
+    // position to `undefined` and the caller's cosine throws downstream. The result of a call must
+    // not depend on how many entries fit: the vectors are resolved for that call, then the bound is
+    // enforced for later calls.
+    const { provider, batches } = recorded();
+    const cached = withEmbeddingCache(provider, { maxEntries: 2 });
+    const reply = await cached.embed({ texts: ['alpha', 'beta', 'gamma'] });
+    expect(batches).toEqual([{ texts: ['alpha', 'beta', 'gamma'], purpose: undefined }]);
+    expect(reply.vectors).toHaveLength(3);
+    for (const vector of reply.vectors) expect(vector).toHaveLength(16);
+    const again = await cached.embed({ texts: ['gamma', 'alpha'] });
+    // `gamma` (last inserted) survived; `alpha` (oldest) was evicted and is asked again.
+    expect(batches).toHaveLength(2);
+    expect(batches[1]!.texts).toEqual(['alpha']);
+    expect(again.vectors).toHaveLength(2);
+    for (const vector of again.vectors) expect(vector).toHaveLength(16);
+  });
+
   it('passes an empty batch to the provider rather than inventing a response', async () => {
     const { provider, batches } = recorded();
     const cached = withEmbeddingCache(provider);

@@ -94,6 +94,8 @@ per pipeline:
   spent; an all-hit ask makes no endpoint call and omits `usage`;
 - the cache is bounded (4,096 texts by default, least recently used evicted first) so a long-lived
   process answering over many schemas cannot grow without limit;
+- a single batch larger than that bound still returns one vector per input in request order; the
+  bound governs what later calls can reuse, not what the current call gets back;
 - a provider failure is not cached, so a retry after an outage asks the endpoint again.
 
 The wrapper is also exported for callers that embed outside the pipeline, for example an

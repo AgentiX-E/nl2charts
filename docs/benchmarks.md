@@ -28493,3 +28493,52 @@ run `44991167518`) still matches `shipment.json`, guide 66, README and the recip
 `nl2charts#1` and `#2` open, Dependabot alerts disabled (403), code scanning unconfigured (404).
 No paid call was made, the pre-registered `macsql-prompt-reasoning` arm stays un-dispatched pending
 budget approval, and no npm package was published.
+
+## Round 375: the cache bound has a bug when one batch exceeds it, and eval instruments reuse it
+
+Round 374 added `withEmbeddingCache` with a bounded LRU. A boundary audit of the new code found a
+real defect: the result mapping read every vector back out of the bounded store after the batch
+was stored, so a single call with more distinct texts than `maxEntries` evicted the early entries
+while the same call was still filling and returned `undefined` at those positions. A schema larger
+than the bound (or a caller passing a small `maxEntries`) would have handed `undefined` to cosine
+similarity downstream. The fix resolves the call's vectors from a per-call map before returning,
+then enforces the bound for later calls; order, duplicates and dimensions are unchanged.
+
+The same audit of the eval harness found two instruments re-embedding a profile vocabulary once per
+question: `buildPricedCase` and `buildCoverageCase` each rebuild the semantic index for their
+question's database, so every question over the same database paid for the whole vocabulary again.
+`runPricing` and `runPartialCoverage` now wrap the injected provider once per run with
+`withEmbeddingCache`. The report is byte-identical to the uncached run (asserted by test) while each
+vocabulary text is sent once per run instead of once per question.
+
+New tests: `packages/ai/test/embedding.test.ts` adds 1 BUG GUARD test (one batch larger than
+`maxEntries` returns every vector; the oldest entry is evicted and re-embedded on the next call);
+`test/value-pricing.test.ts` adds 1 test (two questions over one database embed each vocabulary
+text once and produce the same report); `test/partial-coverage.test.ts` adds 1 test (same reuse and
+identical report). Nothing changed in any prompt, vector, ranking or published score.
+
+`pnpm test:coverage`: **438 files, 11,919 passed | 35 skipped**; statements/lines **99.44%**
+(16,200/16,290), branches **97.69%** (8,659/8,863), functions 99.60% (1,013/1,017). The local
+residual is unchanged at 90 lines: 84 live-server lines in `postgres.ts` (45) and `mysql.ts` (39)
+gated by `PG_TEST_URL` / `MYSQL_TEST_URL`, plus 6 defensive lines in `plan.ts` (4) and `guard.ts`
+(2). The CI coverage artifact from run `49711369247` was the previous round's **99.96%**
+(16,220/16,226). `gate:eval-coverage` stays at **245 files** ≥95% on all four dimensions
+(99.68/99.68/100/98.65). Nothing was excluded and no threshold was lowered.
+
+### Gates, consistency and budget
+
+`pnpm typecheck` and `pnpm build` pass; `gate:coverage` 10 packages all dimensions ≥95%;
+`gate:exports` 988 symbols across 9 packages with no drift; `gate:budgets` all 10 packages within
+budget; `gate:commands` 270 commands in 96 documents with 5 self-checks; `gate:closed-levers`
+21/21; `gate:config` 9 mutations refused; `gate:knowledge` 4 pages, 22 marks, 15 rules, 15 codes
+(+3 presentation) with 10 tampered renders refused; `gate:secrets` clean across 1,146 tracked
+files; `gate:layering`, `gate:platform` (7/7), `gate:dispatch`, `gate:readings`,
+`gate:graph-default`, `gate:shipment`, `gate:text2vis`, `gate:npm-publish`, `gate:worker-coverage`,
+`check-workflows` (25 workflows), `gate:context-budget` (8 mutations refused) and `bench:guard`
+pass. The `spend` guard still adjudicates the pre-registered two-arm dispatch at **¥7.46** (3068
+calls × ¥0.0016 × 1.5 safety, within the ¥10 budget and the ¥11.49 ceiling) and remains
+un-dispatched pending budget approval. The shipped SQL recipe (`macsql-prompt`, 1,010/1,532 =
+65.93%, run `44991167518`) still matches `shipment.json`, guide 66, README and the recipe parity
+tests; all 85 README docs links resolve. Security posture is unchanged: no open pull request,
+`nl2charts#1` and `#2` open, Dependabot alerts disabled (403), code scanning unconfigured (404).
+No paid call was made and no npm package was published.

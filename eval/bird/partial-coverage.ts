@@ -36,7 +36,7 @@
 import { mcnemarExact, pairedResolution, type PairedResolution } from '@agentix-e/nl2charts-devkit';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { DatabaseProfile, EmbeddingProvider } from '@agentix-e/nl2charts-ai';
+import { withEmbeddingCache, type DatabaseProfile, type EmbeddingProvider } from '@agentix-e/nl2charts-ai';
 import { buildSemanticIndex, searchSemanticValues } from './semantic-values.js';
 import { goldKeys } from './gold-fields.js';
 import { buildValueIndex, findValues, type ValueMatch } from './values.js';
@@ -258,6 +258,10 @@ export async function runPartialCoverage(
   ) as DatabaseProfile;
   const profiles = new Map<string, DatabaseProfile>();
   const cases: CoverageCase[] = [];
+  // Every question rebuilds the profile's semantic index, so the same vocabulary texts would be
+  // embedded again per question over the same database. One cache for the run pays each text once
+  // and leaves the vectors and the report unchanged.
+  const cached = withEmbeddingCache(provider);
   for (const item of dev.slice(0, limit)) {
     let profile = profiles.get(item.db_id);
     if (profile === undefined) {
@@ -267,7 +271,7 @@ export async function runPartialCoverage(
     // The baseline is the product's own `values` arm — never a hand-written stand-in weaker than
     // the shipped prompt, which would inflate the semantic arm's apparent gain.
     const lexical = findValues(buildValueIndex(profile), item.question);
-    cases.push(await buildCoverageCase(item, profile, lexical, provider));
+    cases.push(await buildCoverageCase(item, profile, lexical, cached));
   }
   const report = pricePartialCoverage(cases);
   log(JSON.stringify(report, null, 2));

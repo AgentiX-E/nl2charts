@@ -34,6 +34,7 @@ import { mcnemarExact } from '@agentix-e/nl2charts-devkit';
 import {
   createHashEmbeddingProvider,
   createHttpEmbeddingProvider,
+  withEmbeddingCache,
   type DatabaseProfile,
   type EmbeddingProvider,
 } from '@agentix-e/nl2charts-ai';
@@ -256,6 +257,11 @@ export async function runPricing(
   ) as DatabaseProfile;
   const profiles = new Map<string, DatabaseProfile>();
   const cases: PricedCase[] = [];
+  // Questions over the same database share one profile vocabulary, and `buildPricedCase` builds
+  // the semantic index (and embeds that vocabulary) per question. Caching wraps the injected
+  // provider for the run, so each vocabulary text is paid once instead of once per question while
+  // the returned vectors and the report stay byte-identical.
+  const cached = withEmbeddingCache(provider);
   for (const item of dev.slice(0, limit)) {
     let profile = profiles.get(item.db_id);
     if (profile === undefined) {
@@ -266,7 +272,7 @@ export async function runPricing(
     // the shipped prompt. Never reimplement it here: a lexical stand-in that is weaker than the
     // product would inflate the fused arm's apparent gain (see `shippedLexicalArm`).
     const lexical = shippedLexicalArm(profile, item.question);
-    cases.push(await buildPricedCase(item, profile, lexical, provider));
+    cases.push(await buildPricedCase(item, profile, lexical, cached));
   }
   const report = priceArms(cases);
   log(JSON.stringify(report, null, 2));
