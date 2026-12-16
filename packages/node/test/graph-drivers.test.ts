@@ -51,6 +51,8 @@ interface RecordingOptions {
   readonly readFails?: boolean;
   /** Throw while executing, before any result set exists. */
   readonly execFails?: (statement: string) => boolean;
+  /** Expose the prepared-statement pair the bulk loader probes for. */
+  readonly bulk?: boolean;
 }
 
 function recordingDriver(options: RecordingOptions = {}): Recording {
@@ -82,6 +84,24 @@ function recordingDriver(options: RecordingOptions = {}): Recording {
       close = async (): Promise<void> => {
         closed.push('connection');
       };
+      prepare = options.bulk === true
+        ? async (statement: string): Promise<unknown> => {
+            statements.push(statement);
+            return { statement };
+          }
+        : undefined;
+      execute = options.bulk === true
+        ? async (prepared: unknown, params?: Record<string, unknown>): Promise<unknown> => {
+            const rows = (params?.rows ?? []) as unknown[];
+            statements.push(`execute ${String((prepared as { statement: string }).statement)} rows=${String(rows.length)}`);
+            return {
+              getAll: async (): Promise<Record<string, unknown>[]> => [],
+              close: (): void => {
+                closed.push('result');
+              },
+            };
+          }
+        : undefined;
     },
   };
   return { driver: driver as unknown as CypherDriver, statements, closed };
@@ -156,6 +176,29 @@ describe('createCypherEngine — the adapter names no product, so any binding fi
     await engine.close();
     await expect(engine.run('MATCH (n) RETURN n')).rejects.toMatchObject({ code: 'NL2C_E_ENGINE_UNAVAILABLE' });
     // Closing twice is what a caller with a `finally` does.
+    await engine.close();
+  });
+});
+
+describe('the bulk loader falls back when a fixture cannot bind as parameters', () => {
+  it('loads scalar fixtures through prepared UNWIND batches when the connection exposes them', async () => {
+    const { driver, statements } = recordingDriver({ bulk: true });
+    const engine = await createCypherEngine({ driver, nodes: ONE_CITY, edges: [] });
+    expect(statements.some((statement) => statement.startsWith('UNWIND $rows AS row'))).toBe(true);
+    expect(statements.some((statement) => statement.startsWith('execute UNWIND $rows AS row'))).toBe(true);
+    expect(statements.some((statement) => statement.startsWith('CREATE (n1:`City`'))).toBe(false);
+    await engine.close();
+  });
+
+  it('falls back to per-pattern CREATE when a node property is an object a parameter cannot carry', async () => {
+    const { driver, statements } = recordingDriver({ bulk: true });
+    const engine = await createCypherEngine({
+      driver,
+      nodes: [{ id: 'n1', labels: ['City'], props: { name: 'Beijing', meta: { source: 'census' } } }],
+      edges: [],
+    });
+    expect(statements.some((statement) => statement.startsWith('CREATE (n1:`City`'))).toBe(true);
+    expect(statements.some((statement) => statement.startsWith('UNWIND $rows AS row'))).toBe(false);
     await engine.close();
   });
 });

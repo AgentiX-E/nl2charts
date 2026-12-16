@@ -325,9 +325,6 @@ function filterAt(value: unknown): IntentFilter {
   if (typeof column !== 'string' || column.length === 0) {
     refuse('bad-identifier', `filter ${expression ? 'expr' : 'column'} ${JSON.stringify(expression ? object.expr : object.column)} is not a name`);
   }
-  if (!expression && refAt(object.column) === undefined) {
-    refuse('bad-identifier', `filter column ${JSON.stringify(object.column)} is not a name`);
-  }
   // Operators are matched without case. `IS NULL` and `is null` are the same predicate to every
   // engine BIRD runs on, and a model that writes one has not made a mistake worth a refusal — the
   // histogram is for vocabulary gaps, not for shouting.

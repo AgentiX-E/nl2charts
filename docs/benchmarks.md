@@ -28345,3 +28345,48 @@ guide 66, README (84.24% Text2Cypher headline) and the recipe parity tests; all 
 guide links exist. Security posture is unchanged: no open pull request, `nl2charts#1` and `#2`
 open, Dependabot alerts disabled (403), code scanning unconfigured (404). No paid call was made and
 no npm package was published.
+
+## Round 372: the coverage tail is closed at its two real gaps, and the CI service-container coverage is pinned
+
+The CI quality workflow's `coverage` artifact from run `49612984620` was downloaded and read directly:
+it measures **16,217/16,229 statements (99.93%)** with only **12** uncovered lines across the whole
+tree — `guard.ts` 2, `semantic/intent.ts` 2, `semantic/plan.ts` 4, `graph-engines.ts` 2 and
+`mysql.ts` 2 (lines 79-80). `postgres.ts` is fully covered under the `postgres:16` service container
+and `mysql.ts` is covered everywhere except the driver-missing throw, which confirms the 86 local
+live-server lines are an environment gap rather than an untested contract, and leaves two genuinely
+reachable gaps to close with real behaviour tests:
+
+| file | branch covered | test |
+| --- | --- | --- |
+| `packages/node/test/mysql.test.ts` | `createMysqlEngine` reports `NL2C_E_ENGINE_UNAVAILABLE` when `mysql2/promise` cannot be resolved (same environment-fact pattern as the existing `pg` test) | missing-driver test with `vi.doMock` and a fresh module import |
+| `packages/node/test/graph-drivers.test.ts` | prepared-statement bulk loading (`UNWIND $rows AS row`) when the connection exposes `prepare`/`execute`; per-pattern `CREATE` fallback when a node property is an object a parameter cannot bind | recording driver extended with optional `prepare`/`execute`; both paths asserted from the recorded statements |
+| `packages/core/src/semantic/intent.ts` | removed a redundant second `refAt` check after the first check already rejected every non-string result (dead code, behaviour unchanged) | existing semantic-intent suite |
+
+`pnpm test:coverage`: **437 files, 11,903 passed | 35 skipped**; statements/lines **99.44%**
+(16,136/16,226), branches **97.68%** (8,617/8,821), functions 99.60% (1,009/1,013). The local
+residual is 90 lines: 84 live-server lines in `postgres.ts` (45) and `mysql.ts` (39) gated by
+`PG_TEST_URL` / `MYSQL_TEST_URL`, plus 6 defensive branches in `plan.ts` (4, predicate-table
+mismatch already filtered by `predicatesFor`) and `guard.ts` (2, non-`LexError` rethrow). Under
+the CI service containers the same suite leaves the 6 defensive branches uncovered (99.96%
+statements). Nothing was excluded and no threshold was lowered.
+
+`gate:eval-coverage` stays at **245 files** ≥95% on all four dimensions (99.68/99.68/100/98.65;
+56,148/56,323 statements); the uncovered lines are CLI entrypoint plumbing and no file fell below
+its ledger.
+
+### Gates, consistency and budget
+
+`pnpm typecheck` and `pnpm build` pass; `gate:coverage` 10 packages all dimensions ≥95%;
+`gate:exports` 986 symbols across 9 packages with no drift; `gate:budgets` all 10 packages within
+budget; `gate:commands` 261 commands in 96 documents with 5 self-checks; `gate:closed-levers`
+21/21; `gate:config` 17 levers over 5 groups with 9 mutations refused; `gate:knowledge` 4 pages,
+22 marks, 15 rules, 15 codes (+3 presentation) with 10 tampered renders refused; `gate:secrets`
+clean across 1,145 tracked files; `gate:layering`, `gate:platform` (7/7), `gate:dispatch`,
+`gate:readings`, `gate:graph-default`, `gate:shipment`, `gate:text2vis`, `gate:npm-publish`,
+`gate:worker-coverage`, `check-workflows` (25 workflows), `gate:context-budget` (8 mutations
+refused) and `bench:guard` pass. The shipped SQL recipe (`macsql-prompt`, 1,010/1,532 = 65.93%,
+run `44991167518`) still matches `shipment.json`, guide 66, README (84.24% Text2Cypher headline)
+and the recipe parity tests; all 85 README guide links resolve. Security posture is unchanged: no
+open pull request, `nl2charts#1` and `#2` open, Dependabot alerts disabled (403), code scanning
+unconfigured (404). No paid call was made, the pre-registered `macsql-prompt-reasoning` arm stays
+un-dispatched pending budget approval, and no npm package was published.

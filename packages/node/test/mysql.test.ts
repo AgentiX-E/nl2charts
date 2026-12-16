@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createConnection } from 'mysql2/promise';
 import { createMysqlEngine, driverUnavailable, firstSupported, fromMysqlValue, messageOf } from '../src/mysql.js';
 
@@ -137,6 +137,20 @@ describe('driver availability', () => {
   it('reads a message from a thrown string as well as from an Error', () => {
     expect(messageOf(new Error('boom'))).toBe('boom');
     expect(messageOf('plain string')).toBe('plain string');
+  });
+
+  it('reports a typed engine error instead of crashing the import when the driver is absent', async () => {
+    vi.doMock('mysql2/promise', () => {
+      throw new Error("Cannot find package 'mysql2'");
+    });
+    try {
+      const fresh = await import('../src/mysql.js');
+      await expect(
+        fresh.createMysqlEngine({ connectionString: 'mysql://analyst:s3cret@127.0.0.1:1/none' }),
+      ).rejects.toMatchObject({ code: 'NL2C_E_ENGINE_UNAVAILABLE' });
+    } finally {
+      vi.doUnmock('mysql2/promise');
+    }
   });
 
   it('turns a missing driver into a typed error instead of a module crash', () => {
