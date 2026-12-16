@@ -1,0 +1,37 @@
+{
+  "note": "Three dispatches of the shipped arm on the BIRD dev split, read from the artifacts themselves (run 44991167518 on 2026-11-22, run 49462063252 on 2026-12-15, run 49772626932 on 2026-12-16), all asking for deepseek-chat and all served as deepseek-flash. The prompt tokens are identical across the three (3,694 prompt / 3,511 cached), while completion tokens a case moved 134 -> 229 -> 228 and the same-arm accuracy moved 1,010 -> 997 -> 993. The predecessor entry records the other arm of the canonical artifact (select-mixed-rule), whose bill-bearing tokens the shipment ledger carries as the incumbent side. Tokens are the arm summaries the artifact writes, so bill-bearing tokens per case are prompt - cached + completion.",
+  "split": "dev",
+  "arm": "macsql-prompt",
+  "model": "deepseek-chat",
+  "served": ["deepseek-flash"],
+  "canonicalRun": "44991167518",
+  "predecessor": {
+    "arm": "select-mixed-rule",
+    "correct": 980,
+    "total": 1532,
+    "tokens": { "prompt": 3137, "cached": 2548, "completion": 147 }
+  },
+  "readings": [
+    {
+      "run": "44991167518",
+      "date": "2026-11-22",
+      "correct": 1010,
+      "total": 1532,
+      "tokens": { "prompt": 3694, "cached": 3511, "completion": 134 }
+    },
+    {
+      "run": "49462063252",
+      "date": "2026-12-15",
+      "correct": 997,
+      "total": 1532,
+      "tokens": { "prompt": 3694, "cached": 3511, "completion": 229 }
+    },
+    {
+      "run": "49772626932",
+      "date": "2026-12-16",
+      "correct": 993,
+      "total": 1532,
+      "tokens": { "prompt": 3694, "cached": 3511, "completion": 228 }
+    }
+  ]
+}

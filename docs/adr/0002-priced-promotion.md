@@ -12,7 +12,7 @@ This repository measured two things about one prompt and could not compare them.
 
 `44991167518` (1,532 BIRD dev questions, one call a case) put the MAC-SQL skeleton on this project's
 card into the product: 1,010 answers against the assembled skeleton's 980, paired 119:89, +1.96pp,
-exact McNemar p = 0.0441, at **0.23×** the cache-miss tokens per case. `45040430602` allowed the same
+exact McNemar p = 0.0441, at **0.43×** the bill-bearing tokens per case (0.64× the list-price bill). `45040430602` allowed the same
 prompt to deliberate: 1,018 against 997, paired 69:90, +1.37pp, p = 0.112, at **9.7×** the money.
 
 The first is an obvious yes and the second an obvious no, and *obvious* was the mechanism. The
@@ -53,7 +53,7 @@ it is significant (`p ≤ alpha` **and** the interval's lower bound above zero),
 resolve.
 
 *Rejected: a hard maximum cost ratio.* A ratio with no exchange rate cannot say yes. The shipped
-prompt is 0.23×; a 1.6× prompt that is six points better would be refused by a 1.5× ceiling and is
+prompt is 0.43×; a 1.6× prompt that is six points better would be refused by a 1.5× ceiling and is
 accepted by the tariff (5 × 0.6 = 3 points ≤ 6). A ceiling also has to be re-litigated for every
 candidate, which is the prose argument this gate replaces.
 
@@ -95,7 +95,7 @@ identity-in-CI form answers the same question with a comparison.
 ## Consequences
 
 - **Promotion is cheap in both directions.** A prompt that is better *and* smaller ships without an
-  argument (0.23×). A prompt that buys a point by doubling the bill needs five. A prompt that is
+  argument (0.43×). A prompt that buys a point by doubling the bill needs five. A prompt that is
   better by less than a point is refused as *unmeasured* at this sample size, not as small — a
   different sentence, and the one the gate prints.
 - **A refusal is recorded, not forgotten.** The ledger keeps the candidates that were priced and

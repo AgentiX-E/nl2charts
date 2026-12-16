@@ -28,8 +28,8 @@ import type { SqlRecipe } from '../src/recipe.js';
 const SHIPPED_READING: ShipmentDecision = {
   run: '44991167518',
   dataset: 'bird-dev',
-  incumbent: { arm: 'assembled', correct: 980, total: 1532, tokensPerCase: 587 },
-  challenger: { arm: 'macsql-prompt', correct: 1010, total: 1532, tokensPerCase: 134 },
+  incumbent: { arm: 'assembled', correct: 980, total: 1532, tokensPerCase: 736 },
+  challenger: { arm: 'macsql-prompt', correct: 1010, total: 1532, tokensPerCase: 317 },
   paired: { onlyChallenger: 119, onlyIncumbent: 89 },
   p: 0.04408796929533684,
   // The bootstrap interval the reading published, in percentage points.
@@ -58,11 +58,11 @@ describe('the policy', () => {
 });
 
 describe('the reading that put the MAC-SQL prompt in the product', () => {
-  it('ships: significant, worth a point, and 4.4 times cheaper', () => {
+  it('ships: significant, worth a point, and 2.3 times cheaper', () => {
     const verdict = adjudicateDecision(SHIPPED_READING);
     expect(verdict).toMatchObject({ ship: true, reasons: [], problems: [] });
     expect(verdict.deltaPp).toBeCloseTo(1.9582, 3);
-    expect(verdict.costRatio).toBeCloseTo(134 / 587, 6);
+    expect(verdict.costRatio).toBeCloseTo(317 / 736, 6);
     // A price ratio below one is not a discount the policy can spend: the requirement stays at the
     // effect floor rather than dropping below it.
     expect(verdict.requiredPp).toBe(1);
@@ -289,7 +289,7 @@ describe('refusals that are about the declaration', () => {
     expect(lines[0]).toContain('44991167518');
     expect(lines[0]).toContain('+1.96pp');
     expect(lines[0]).toContain('p=0.0441');
-    expect(lines[0]).toContain('cost=0.23x');
+    expect(lines[0]).toContain('cost=0.43x');
     expect(lines[0]).toContain('needs=1.00pp');
     expect(lines[0]).toContain('ship');
     expect(lines.at(-1)).toBe('recipe: shipped-sql (moved)');

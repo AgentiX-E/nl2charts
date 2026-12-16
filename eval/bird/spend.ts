@@ -24,7 +24,7 @@
  * 4. **The scale was never priced before it was bought.** Above {@link BUDGET_YUAN} the basis has to
  *    have been measured on *this* dispatch — a probe — and the caller has to state the ceiling it
  *    accepts. A ledger row measured on another arm is refused, because that is exactly the
- *    substitution that turned 134 tokens a case into 2,536.
+ *    substitution that turned 317 bill-bearing tokens a case into 2,773.
  *
  * ## The basis is tokens, never money
  *

@@ -130,8 +130,8 @@ turn was not adopted.
 
 The shipped SQL recipe itself (`SHIPPED_SQL`: arm `macsql-prompt`, 400 schema lines, linking off,
 repairs 0, SQLite) carries its canonical BIRD dev reading: run `44991167518` read **1,010/1,532 =
-65.93%** against the assembled prompt's 980 = 63.97% (paired 119:89, +1.96pp, p = 0.0441, 134
-tokens/case). The same run and decision are what `eval/bird/shipment.json`, `docs/benchmarks.md` and
+65.93%** against the assembled prompt's 980 = 63.97% (paired 119:89, +1.96pp, p = 0.0441, 317
+bill-bearing tokens/case: 183 miss + 134 reply). The same run and decision are what `eval/bird/shipment.json`, `docs/benchmarks.md` and
 `packages/ai/test/recipe.test.ts` carry; a recipe field without this line would be a name without a
 reading. The tool descriptions now say a refused statement is reported with the engine's
 diagnosis. Because the CLI host is a deployment surface, it exposes the same override as
@@ -285,8 +285,30 @@ Two readings came with the run and neither alters the verdict. The same-run base
 993/1,532 = 64.82% against the canonical 65.93% of run `44991167518` and the 65.08% of run
 `49462063252`, which is the same-arm displacement already seen on this split; the paired delta
 inside one artifact is the only comparison the verdict rests on. Completion tokens a case were 228
-on the baseline (117 on the working-note arm) at the same served model, above the 134 recorded in
-`shipment.json` when the canonical reading was taken; the budget guard prices what a dispatch
+on the baseline (117 on the working-note arm) at the same served model, against 134 when the
+canonical reading was taken (`shipment.json` records the bill-bearing total of 317 a case); the
+budget guard prices what a dispatch
 actually spends rather than what the ledger last recorded. The frozen reading is
 `eval/baseline/bird-reasoning-dev.json`, and `test/bird-prereg.test.ts` rebuilds a paired artifact
 from its counts and re-derives the recorded verdict with `judgePrereg`.
+
+## Round 383: the price ledger was one case, and the spend basis was refreshed
+
+Round 383 made no model call. `eval/bird/freshness.ts` (`pnpm bench:bird:freshness`) reads the three
+same-arm BIRD dev runs of `macsql-prompt` (1,010/1,532 = 65.93% on `44991167518`, 997/1,532 = 65.08%
+on `49462063252`, 993/1,532 = 64.82% on `49772626932`) and found that `eval/bird/shipment.json` had
+recorded case id 0's token counts (134 and 587) rather than the arm means (317 and 736 bill-bearing
+tokens, miss plus reply). The ledger now carries the arm means, the gate reads a 0.43× cost ratio
+instead of 0.23×, and the canonical list-price bill is CNY 0.001578 against CNY 0.002456 (64% of the
+money, not 40%); the shipped recipe does not change. All three runs send identical prompt tokens
+(3,694 / 3,511) while completion tokens moved 134 → 229 → 228, and all three stay above the 64.32%
+gate threshold (floor 65.9% minus 1.58pp tolerance) with 1.61 / 0.76 / 0.50pp of headroom.
+
+The spend ledger was refreshed the same way, from the stale run `45866761911` (138 completion tokens
+a case) to run `49772626932` (228): a 3,068-call two-arm dispatch now projects at ¥10.72 instead of
+¥7.46, above the ¥10 default budget, so the next dispatch of that size requires an explicit ceiling.
+
+The next training-free arm is registered and not dispatched: `join-path-hint` renders an ordered
+foreign-key join path from the existing graph contract after the evidence line, keeping the full
+card and one call a case, with the four pre-registered bars and a ¥11.49 ceiling in
+`nl2charts-docs/readings/383/bird-next-mechanism-preregistration-383.json`.

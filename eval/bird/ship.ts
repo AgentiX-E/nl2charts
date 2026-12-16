@@ -298,8 +298,8 @@ export function readLedger(path: string): readonly ShipmentRecord[] {
 const SHIPPED_RECORD: ShipmentRecord = {
   run: '44991167518',
   dataset: 'bird-dev',
-  incumbent: { arm: 'assembled', correct: 980, total: 1532, tokensPerCase: 587 },
-  challenger: { arm: 'macsql-prompt', correct: 1010, total: 1532, tokensPerCase: 134 },
+  incumbent: { arm: 'assembled', correct: 980, total: 1532, tokensPerCase: 736 },
+  challenger: { arm: 'macsql-prompt', correct: 1010, total: 1532, tokensPerCase: 317 },
   paired: { onlyChallenger: 119, onlyIncumbent: 89 },
   note: 'the reading that put the MAC-SQL prompt in the product',
 };

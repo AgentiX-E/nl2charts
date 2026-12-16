@@ -20403,7 +20403,7 @@ its ceiling (437) really is higher, but nobody can cash it before a chooser that
 and the two extra calls are on the bill every time. **Ceiling is a hypothesis; the product is the
 selected statement.**
 
-### The dev dispatch settles it: the single source, at 40% of the money (`44991167518`)
+### The dev dispatch settles it: the single source, at 64% of the money (`44991167518`)
 
 The pool was postponed on a 600-question reading that could not separate it from the template alone
 (+0.83pp, p = 0.58). One dispatch answers it on the split the leaderboard reports, with both arms
@@ -20411,8 +20411,13 @@ in the same run so the pair is a delta rather than two rates:
 
 | arm | reading | strict match | calls a case | prompt tokens (hit / miss) | completion | CNY a case |
 |---|---|---:|---:|---|---:|---:|
-| `macsql-prompt` | **1,010/1,532 = 65.93%** | 60.18% | 1.00 | 4,609 (4,475 / 134) | 82 | 0.0011 |
-| `select-mixed-rule` | 980/1,532 = 63.97% | 59.33% | 3.00 | 4,683 (4,096 / 587) | 179 | 0.0028 |
+| `macsql-prompt` | **1,010/1,532 = 65.93%** | 60.18% | 1.00 | 3,694 (3,511 / 183) | 134 | 0.00158 |
+| `select-mixed-rule` | 980/1,532 = 63.97% | 59.33% | 3.00 | 3,137 (2,548 / 589) | 147 | 0.00246 |
+
+The first publication of this table carried case id 0's token block (4,609 / 4,475 / 134, reply 82;
+and 4,683 / 4,096 / 587, reply 179) rather than the arm means, and typed both into
+`eval/bird/shipment.json` as `tokensPerCase`; round 383's freshness audit corrected the ledger to the
+arm means (317 and 736 bill-bearing tokens, miss plus reply) and the table to the means above.
 
 Paired: **119 won / 89 lost = +1.96pp, exact McNemar p = 0.0441, 95% CI [+0.12, +3.80]**, interval
 excluding zero.
@@ -20424,13 +20429,15 @@ splits the same way it did in the pool's earlier reading rather than the single 
 67:45 (p = 0.0467), moderate 37:37 (p = 1.0), challenging 15:7 (p = 0.1338) — which is also the
 reason the two mechanisms can stack: they move different bands.
 
-**The price is what decides it.** The prompt totals are almost identical (4,609 against 4,683)
-because the template is a fixed prefix and 97% of it is served from the provider's cache; the money
-follows the uncached column, 134 tokens against 587. So the single source costs **40%** of the pool
-and a third of its calls, for a case more accuracy.
+**The price is what decides it.** The single-call template's 3,694 prompt tokens are 3,511 served
+from the provider's cache (95.05%), and its bill-bearing count is 317 tokens a case (183 miss + 134
+reply) against the pool's 736 (589 miss + 147 reply): the gate reads 0.43× there, while the
+list-price bill is CNY 0.001578 against CNY 0.002456 (64% of the money) because the reply is priced
+four times the miss. Either way the single source costs well below the pool and a third of its
+calls, for a case more accuracy.
 
 **Verdict: the shipped configuration is the template alone.** Not because 1.76× is a strong effect —
-because a configuration that is at least as good, at 40% of the bill and a third of the calls, is a
+because a configuration that is at least as good, at 64% of the bill and a third of the calls, is a
 decision rather than a bet.
 
 Two readings that belong beside this one. The previous dispatch read the same arm at 1,004; this one
@@ -21259,8 +21266,8 @@ is the recipe the product ships.
 
 ```json
 { "run": "44991167518", "dataset": "bird-dev",
-  "incumbent":  { "arm": "assembled",     "correct": 980,  "total": 1532, "tokensPerCase": 587 },
-  "challenger": { "arm": "macsql-prompt", "correct": 1010, "total": 1532, "tokensPerCase": 134 },
+  "incumbent":  { "arm": "assembled",     "correct": 980,  "total": 1532, "tokensPerCase": 736 },
+  "challenger": { "arm": "macsql-prompt", "correct": 1010, "total": 1532, "tokensPerCase": 317 },
   "paired": { "onlyChallenger": 119, "onlyIncumbent": 89 } }
 ```
 
@@ -21296,7 +21303,7 @@ in two directions. It is now a multiplication.
 
 ```
 $ pnpm bench:bird:ship
-44991167518  macsql-prompt         +1.96pp  p=0.0441  cost=0.23x  needs=1.00pp  ship
+44991167518  macsql-prompt         +1.96pp  p=0.0441  cost=0.43x  needs=1.00pp  ship
 recipe: shipped-sql (moved)
 ```
 
@@ -21307,7 +21314,7 @@ and it refuses twice:
 
 | decision | effect | p | cost | demanded | verdict |
 | --- | --- | --- | --- | --- | --- |
-| `assembled` → `macsql-prompt` | +1.96pp | 0.0441 | 0.23× | 1.00pp | **ship** |
+| `assembled` → `macsql-prompt` | +1.96pp | 0.0441 | 0.43× | 1.00pp | **ship** |
 | `assembled` → `macsql-prompt`, thinking | +1.37pp | 0.1124 | 9.7× | 43.5pp | refuse (`not-significant`, `too-expensive`) |
 
 The second row is the one that matters, because it is the row a single-column rule gets wrong. With
@@ -22082,24 +22089,24 @@ sentence about what the table is missing rather than about what the model can do
 Both numbers in the plan were written before the ledger had a measured basis, and neither survives the
 arithmetic. This section is the audit, with the basis named so a reader can redo it.
 
-#### The refinement turn on BIRD is ¥6–10, not ¥45–60
+#### The refinement turn on BIRD is ¥6–8, not ¥45–60
 
 The price of a dispatch is tokens per case times cases times the model's tariff, and this repository
 has a *measured* basis for exactly this shape of call — `eval/bird/shipment.json`'s ledger row from
-`44991167518`, 3,137 prompt / 2,548 cached / 147 completion tokens a case. `pnpm bench:spend` applies
-it rather than a guess:
+`44991167518`, 3,694 prompt / 3,511 cached / 134 completion tokens a case (the earlier print of
+3,137 / 2,548 / 147 was the 3-call pool arm's row). `pnpm bench:spend` applies it rather than a guess:
 
 ```
 $ npx tsx eval/bird/spend.ts --model deepseek-chat --limit 1532 --arms macsql-prompt
 spend: ok
-  ¥0.0025 a case × 1532 ×1.5 safety = ¥5.64, against a budget of ¥10.00.
+  ¥0.0016 a case × 1532 ×1.5 safety = ¥3.63, against a budget of ¥10.00.
 ```
 
 | what | cases | calls a case | raw CNY | with the 1.5 safety | where the number comes from |
 | --- | ---: | ---: | ---: | ---: | --- |
-| one full dev pass of a single-call arm | 1,532 | 1 | 3.76 | 5.64 | `bench:spend`, measured basis |
+| one full dev pass of a single-call arm | 1,532 | 1 | 2.42 | 3.63 | `bench:spend`, measured basis |
 | a second pass for the refine turn | 1,532 | 1 | 1.8–3.1 | 2.7–4.7 | the refine prompt is question + statement + error: 250 tokens without the card, 3,639 with it |
-| **the whole pre-registered test, one run** | 1,532 | 1 + 1 | **5.6–6.9** | **8.4–10.3** | refiner arm and the shipped arm paired *inside one artifact*, which is the only way a delta exists |
+| **the whole pre-registered test, one run** | 1,532 | 1 + 1 | **4.2–5.5** | **6.3–8.2** | refiner arm and the shipped arm paired *inside one artifact*, which is the only way a delta exists |
 
 So **¥45–60 is six times the decision**. It is what three mechanisms at once cost — Refiner, unit tester
 and error-specific revision, each with its own control — and the registered criterion (≥ 16 of 25 cases,
@@ -27417,7 +27424,7 @@ a prompt by hand, forwards `prompt: shipped.options` and `linking: shipped.linki
 `promptRecipe: 'shipped-sql'` (with `promptFallback` only when a non-SQLite dialect forces the
 assembled skeleton) in its payload. A test pins the rendered messages to
 `resolvePrompt(SHIPPED_SQL, …)` byte for byte, and `pnpm gate:shipment` accepts the decision
-(`macsql-prompt`, +1.96pp, p = 0.0441, cost 0.23×, needs 1.00pp, ship). The default rule that reads
+(`macsql-prompt`, +1.96pp, p = 0.0441, cost 0.43×, needs 1.00pp, ship). The default rule that reads
 column domains is likewise a ledger entry (`shippedEdit('ground-shipped')`, priced 14 wins / 0
 losses ungated, 7 gated), not a literal in the tool.
 
@@ -28151,7 +28158,7 @@ mechanism rather than re-classify a residual bucket. `test/bird-residual-audit.t
 `SHIPPED_SQL` in `packages/ai/src/recipe.ts` pins arm `macsql-prompt`, `schemaLines` 400,
 `linking` false, `repairs` 0 and dialect SQLite, and its reading is the canonical BIRD dev run
 `44991167518`: 1,010/1,532 = 65.93% against the assembled 980 = 63.97% (paired 119:89, p = 0.0441,
-134 tokens/case). `docs/benchmarks.md`, `docs/guide/66-shipping-the-measured-combination.md` and
+317 tokens/case). `docs/benchmarks.md`, `docs/guide/66-shipping-the-measured-combination.md` and
 `eval/bird/shipment.json` cite the same run, and `packages/ai/test/recipe.test.ts` plus
 `test/graph-recipe-parity.test.ts` pin the recipe against the arm table. The shape-pricing artifact
 used in rounds 366–368 is the second dispatch of the same parameters, run `49462063252`
@@ -28261,7 +28268,7 @@ The shipped SQL recipe (`SHIPPED_SQL`: arm `macsql-prompt`, 400 schema lines, li
 recipe tests, but guide 66 described only the graph recipe's numbers and `SqlRecipe.repairs`.
 `docs/guide/66-shipping-the-measured-combination.md` now carries the canonical BIRD dev reading:
 run `44991167518` read **1,010/1,532 = 65.93%** against the assembled prompt's 980 = 63.97%
-(paired 119:89, +1.96pp, p = 0.0441, 134 tokens/case). The README repeats the 84.24% Text2Cypher
+(paired 119:89, +1.96pp, p = 0.0441, 317 tokens/case). The README repeats the 84.24% Text2Cypher
 headline (1,978/2,348 against 80.88%) and all 76 unique `docs/guide/` links (79 occurrences) exist
 on disk. This is a documentation gap closed, not a new number.
 
@@ -28456,7 +28463,7 @@ the repeat bought no ranking change and billed the endpoint (and its quota) agai
 | partial cache hit would have re-sent cached texts and mis-reported tokens | **fixed**: only missing texts go to the provider and only that call's `usage` is returned; an all-hit ask omits `usage` |
 | unbounded in-memory cache would grow across schemas | bounded LRU, 4,096 texts by default (`maxEntries` option, validated) |
 | provider failure cached | failures are not stored, so a retry after an outage asks the endpoint again |
-| shipped BIRD arm (1 call a case, 134 tokens, prompt prefix cache intact), repair/audit/interpret/plan turns (all opt-in), chart advisor (96-token cap on chat), judge cache (model + decode + cap + temperature in key; workflow key includes model and mode), `spend` guard (1.5x safety, calls = questions x arms in the workflow), `bill`/`price` (cache-hit price clamped, reasoning not double charged) | audited, no change warranted |
+| shipped BIRD arm (1 call a case, 317 tokens, prompt prefix cache intact), repair/audit/interpret/plan turns (all opt-in), chart advisor (96-token cap on chat), judge cache (model + decode + cap + temperature in key; workflow key includes model and mode), `spend` guard (1.5x safety, calls = questions x arms in the workflow), `bill`/`price` (cache-hit price clamped, reasoning not double charged) | audited, no change warranted |
 
 New tests: `packages/ai/test/embedding.test.ts` gains 8 tests (dedupe and reuse, partial-hit token
 reporting, LRU eviction with refresh, bound validation, failure-not-cached, short vector list
@@ -28760,3 +28767,68 @@ paired delta only. `eval/bird/prereg.ts` (`pnpm bench:bird:prereg`) evaluates th
 an artifact with zero model calls, and the frozen reading is
 `eval/baseline/bird-reasoning-dev.json`. Round 381's duplicate sentence in the section above was
 also removed.
+
+## Round 383: the canonical token ledger was one case, the spend basis was stale, and the next mechanism is pre-registered
+
+Round 383 spent **zero paid model calls**. `eval/bird/freshness.ts` (`pnpm bench:bird:freshness`)
+compares the shipped arm with itself across the three dev dispatches that carry it, and the audit
+found three records that disagreed with the artifacts they cite.
+
+### What the artifacts actually say
+
+| run | date | reading | accuracy | prompt / cached | completion | bill-bearing tokens a case | CNY a case |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `44991167518` | 2026-11-22 | 1,010/1,532 | 65.93% | 3,694 / 3,511 | 134 | 317 | 0.00158 |
+| `49462063252` | 2026-12-15 | 997/1,532 | 65.08% | 3,694 / 3,511 | 229 | 412 | 0.00234 |
+| `49772626932` | 2026-12-16 | 993/1,532 | 64.82% | 3,694 / 3,511 | 228 | 411 | 0.00233 |
+
+The prompt tokens are byte-identical across all three runs; completion tokens a case moved 134 → 229
+→ 228 and the same-arm accuracy moved 65.93% → 65.08% → 64.82%. Every reading sits inside the
+baseline gate: floor 65.9% minus the tolerance re-expressed at n=1,532 (4 × √(239/1,532) = 1.58pp)
+is a 64.32% failure threshold, leaving 1.61 / 0.76 / 0.50pp of headroom.
+
+**The bug.** `eval/bird/shipment.json` recorded `tokensPerCase` 134 for `macsql-prompt` and 587 for
+the incumbent, and the historical table printed `4,609 (4,475 / 134)` and `4,683 (4,096 / 587)`.
+Those are **case id 0's** numbers of run `44991167518` (4,609 − 4,475 = 134; 4,683 − 4,096 = 587),
+not the arm means. The artifact's arm summaries are 3,694 / 3,511 / 134 (miss 183 + reply 134 = 317)
+and 3,137 / 2,548 / 147 (miss 589 + reply 147 = 736); the ledger is corrected to 317 and 736, the
+gate's cost ratio is 0.43× rather than 0.23×, and the list-price bill is CNY 0.001578 against
+CNY 0.002456 (64% of the money, not 40%). The shipped verdict does not change — the candidate is
+cheaper on either denominator and the effect is significant — but the record and the table were
+wrong. `freshness.ts` now checks the ledger's two token counts against the canonical artifact arm
+means, and 27 tests cover the tolerance arithmetic, the three drift records, a tampered ledger, a
+changed prompt, a stale or unreadable spend row, and the command line.
+
+**The stale spend basis.** `eval/spend/per-case.json` still priced `deepseek-chat` from run
+`45866761911` (3,751 / 3,564 / 138 completion). Recording the latest same-arm artifact
+(`pnpm bench:spend --record … --model deepseek-chat`) refreshed the row to run `49772626932`
+(3,694 / 3,511 / 228 completion). The guard's projection for a 3,068-call two-arm dev dispatch rises
+from **¥7.46 to ¥10.72** (`¥0.00233 a case × 3,068 × 1.5`), which is above the ¥10 default budget:
+the next dispatch of this size now requires a stated ceiling (`--accept-cost`; the last approved
+ceiling was ¥11.49 and run `49772626932` actually spent ¥6.12).
+
+### The next training-free mechanism, registered before any call
+
+The 22 closed levers retire every prompt-shaped and schema-shaped route measured so far. A source
+re-read of 2025–2026 training-free systems leaves one mechanism with a contract and no reading:
+
+| system | mechanism | why it is not the next arm |
+| --- | --- | --- |
+| N-rep (arXiv 2505.14174) | schema-representation diversity + confidence-aware selector | candidate pools, selector redesign and card variants are closed; conversion sits at 92–95% of ceiling |
+| ReFoRCE (arXiv 2502.00675) | iterative column exploration via exploratory SQL | APEX's bounded exploration loop already measured net −1 on this endpoint |
+| Dynamic-SQL (Sci. Rep. 2026) | multi-path fusion + execution self-correction | repair/error-rewrite/selector axes are closed; error ceiling 25 cases |
+| MG-SQL (2026) | preliminary-SQL schema linking + retrieval | schema linking closed at both ends (full card covers 100% identifiers; pruning loses) |
+| **SchemaGraphSQL (EACL 2026 Findings)** | FK-graph pathfinding from the tables the question names, injected as an explicit join path | **untested here**: the graph contract exists (`eval/bird/join-graph.ts`) but no arm has ever put an ordered join path in front of the model |
+
+Registered arm **`join-path-hint`**, one lever from `macsql-prompt`: derive the ordered shortest
+foreign-key path between the tables named by the question and hint over the existing FK graph
+(manifest edges plus shared-column edges), render it as one compact block after `Evidence:` (before
+the decomposition request, so the cached card prefix is unchanged), keep the full card, the
+evidence hint and one call a case. The registration in
+`nl2charts-docs/readings/383/bird-next-mechanism-preregistration-383.json` states the four bars
+before any dispatch: accuracy ≥ +1.0pp (≥ 16 net of 1,532) with exact McNemar p < 0.05; one call a
+case with `costCheck` passing (prompt ≤ 1.20×, cached share down ≤ 10pp, bill ≤ 1.50×); the four
+non-error failure shapes regressing by no more than 1.0pp each; failure retires `join-path-hint`
+into closed-levers with no second arm, a pass requires a second confirming dispatch before shipment.
+Budget on the fresh basis: ¥10.72 with the 1.5 safety, ceiling ¥11.49 — **not dispatched**; it
+requires explicit budget approval.

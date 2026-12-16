@@ -328,7 +328,7 @@ export async function askQuestion(
    *
    * This line used to be `prompt: { dialect, evidence }`, which is a *combination* nobody had
    * measured: on BIRD dev the shipped combination answers 1,010 of 1,532 (65.93%) and this one
-   * 980 (63.97%), at 40% of the cache-miss tokens. A product that builds its prompt field by
+   * 980 (63.97%), at 64% of the list-price bill (0.43x bill-bearing tokens). A product that builds its prompt field by
    * field cannot be the same prompt as an arm in an experiment, and the difference is invisible
    * from both sides — which is why the recipe now lives in `packages/ai` and the tool reads it.
    * A dialect the recipe cannot state (anything but SQLite) falls back to the assembled

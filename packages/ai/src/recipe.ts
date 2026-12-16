@@ -112,9 +112,10 @@ export interface SqlRecipe {
  * The prompt BIRD dev was won with: MAC-SQL's skeleton, this project's card, the dataset's hint.
  *
  * Run `44991167518`, 1,532 dev questions, one endpoint: 1,010 answers (65.93%) against the assembled
- * prompt's 980 (63.97%), paired 119:89, +1.96pp, exact McNemar p = 0.0441, at 40% of the cache-miss
- * tokens (134 a case against 587) for one call. `linking: false` is part of the reading: the arm was
- * measured with the hint off, against `inline+evidence-nolink`.
+ * prompt's 980 (63.97%), paired 119:89, +1.96pp, exact McNemar p = 0.0441, at 43% of the bill-bearing
+ * tokens (317 a case against 736: 183 miss + 134 reply, CNY 0.00158 against CNY 0.00246 = 64% of the
+ * list-price bill) for one call. `linking: false` is part of the reading: the arm was measured with
+ * the hint off, against `inline+evidence-nolink`.
  */
 export const SHIPPED_SQL: SqlRecipe = {
   name: 'shipped-sql',
@@ -131,8 +132,8 @@ export const SHIPPED_SQL: SqlRecipe = {
   dialects: ['SQLite'],
   reading:
     'BIRD dev 1,532 questions, run 44991167518: 1,010 = 65.93% against the assembled prompt 980 = 63.97%, ' +
-    'paired 119:89, +1.96pp, exact McNemar p = 0.0441, 95% CI [+0.12, +3.80]; 134 cache-miss tokens a case ' +
-    'against 587, one call a case',
+    'paired 119:89, +1.96pp, exact McNemar p = 0.0441, 95% CI [+0.12, +3.80]; 317 bill-bearing tokens a case ' +
+    '(183 miss + 134 reply) against 736, CNY 0.00158 against CNY 0.00246, one call a case',
 };
 
 /**

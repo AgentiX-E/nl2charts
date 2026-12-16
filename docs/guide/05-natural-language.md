@@ -375,7 +375,7 @@ a dialect change.
 
 Why that combination: on 1,532 BIRD dev questions it answered 1,010 (65.93%)
 against the assembled prompt's 980 (63.97%) — paired 119:89, +1.96pp, exact
-McNemar p = 0.0441 — at 40% of the cache-miss tokens and the same single call. The
+McNemar p = 0.0441 — at 64% of the list-price bill (317 bill-bearing tokens a case against 736) and the same single call. The
 template is a fixed prefix a provider caches, so what is billed is the card, and
 the card is smaller than the assembled prompt's. See
 [benchmarks](../benchmarks.md).
@@ -411,7 +411,7 @@ gate, and the gate is code:
 
 ```
 $ pnpm bench:bird:ship
-44991167518  macsql-prompt         +1.96pp  p=0.0441  cost=0.23x  needs=1.00pp  ship
+44991167518  macsql-prompt         +1.96pp  p=0.0441  cost=0.43x  needs=1.00pp  ship
 recipe: shipped-sql (moved)
 ```
 
@@ -423,8 +423,8 @@ the paired counts must add up to the difference between the arms, and the interv
 effect the counts state.
 
 If you are extending the prompt, the useful consequence is the cheapest one: **a prompt that is both
-better and smaller ships without an argument**, which is what `macsql-prompt` is (0.23× the
-cache-miss tokens of the assembled skeleton). A prompt that buys a point by doubling the bill needs
+better and smaller ships without an argument**, which is what `macsql-prompt` is (0.43× the
+bill-bearing tokens and 0.64× the list-price bill of the assembled skeleton). A prompt that buys a point by doubling the bill needs
 five. And a prompt that is better by less than a point is not rejected for being small — it is
 rejected because at this sample size it has not been measured, which is a different sentence and the
 one the gate prints.

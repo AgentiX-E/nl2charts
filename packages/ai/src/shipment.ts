@@ -40,11 +40,13 @@ export interface ArmEvidence {
   /** Questions asked. Both arms of a decision are asked the same ones; the gate refuses otherwise. */
   readonly total: number;
   /**
-   * Cache-miss tokens per case: the quantity the bill is made of.
+   * Bill-bearing tokens per case: the cache-miss prompt tokens plus the reply's completion tokens.
    *
-   * Per case rather than per run because the decision is per question, and miss-only rather than
-   * total because a cached prompt token costs a tenth of an uncached one — a prompt that reuses a
-   * long card is not expensive, it is long.
+   * Per case rather than per run because the decision is per question. Cached prompt tokens are
+   * excluded because a cached prompt token costs a fiftieth of an uncached one — a prompt that
+   * reuses a long card is not expensive, it is long. The reply is included because it is billed at
+   * four times the miss price on this endpoint, and a formula that dropped it priced the canonical
+   * 65.93% arm at 134 a case where the artifact's arm mean is 183 miss + 134 reply = 317.
    */
   readonly tokensPerCase: number;
 }

@@ -237,7 +237,7 @@ out is one call.
 7. **A cheaper prompt needs no argument; a dearer one needs five points.** The promotion rule is a
    gate rather than a table reading (`docs/adr/0002-priced-promotion.md`): a candidate ships when it
    is significant, gains at least a point, and buys `5 × extra cost` points. The prompt that ships
-   today is 0.23× the assembled skeleton's cache-miss tokens and was accepted without an argument;
+   today is 0.43× the assembled skeleton's bill-bearing tokens (0.64× the list-price bill) and was accepted without an argument;
    the thinking-mode cell is 9.7× and would need 43.5 points against the 1.37 it offers. Cost stopped
    being a column a reader was expected to weigh and became the denominator of the rule.
 
@@ -259,20 +259,20 @@ out is one call.
 | `thinking-undocumented` | the endpoint reasons and the caller declared no gain | 94.0% of that run's completion tokens were reasoning, at ¥27 a million |
 | `thinking-too-cheap` | the declared gain is under `5 × (extra cost)`, the same curve `ship.ts` uses | 6.76× a case demands 28.8pp, which no arm here offers |
 | `no-cost-basis` | more than 150 questions and no measured basis | the ¥110 estimate that was never a measurement |
-| `over-budget-no-probe` | the projection is over ¥10 and the basis was measured on another arm | 134 tokens a case against 2,536, same model name |
+| `over-budget-no-probe` | the projection is over ¥10 and the basis was measured on another arm | 317 tokens a case against 2,773, same model name |
 | `accept-cost-missing` / `accept-cost-too-low` | nobody stated a ceiling, or stated one below the projection | — |
 
 `eval/spend/per-case.json` holds the bases: **tokens a case**, per model, each row naming the run
 that measured it and the arm it was measured on. Tokens and not money, for the reason the price
 table exists — a stored yuan figure goes stale the moment a provider changes a rate, while a token
 count re-prices itself. Three rows are recorded from artifacts that were already paid for:
-`deepseek-chat` from `44991167518`, `deepseek-flash` from `45040430602`, `deepseek-v4-pro` from
-`45090651019`. The projection charges 1.5× the measured figure, because the basis was measured on
+`deepseek-chat` from `49772626932` (refreshed in round 383 from the stale `45866761911` row),
+`deepseek-flash` from `45040430602`, `deepseek-v4-pro` from `45090651019`. The projection charges 1.5× the measured figure, because the basis was measured on
 whatever prompt that run sent and a wider card or a corpus arm moves completion tokens by tens of
 percent.
 
-The default dispatch passes in one line — `deepseek-chat`, 1,534 questions, ¥0.0025 a case × 1,534 ×
-1.5 = **¥5.65** against a ¥10 budget — and the run that burned the money is refused in one line
+The default dispatch passes in one line — `deepseek-chat`, 1,534 questions, ¥0.00233 a case × 1,534 ×
+1.5 = **¥5.36** against a ¥10 budget — and the run that burned the money is refused in one line
 too. A gate whose only observable behaviour is refusal is a gate somebody puts `|| true` on, so
 both are asserted.
 
