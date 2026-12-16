@@ -917,10 +917,10 @@
       "branches": 100
     },
     "eval/graph/run.ts": {
-      "lines": 99.53,
-      "statements": 99.53,
+      "lines": 99.54,
+      "statements": 99.54,
       "functions": 100,
-      "branches": 99.62
+      "branches": 99.63
     },
     "eval/graph/schema.ts": {
       "lines": 100,
