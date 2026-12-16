@@ -984,6 +984,101 @@
         "won": 151,
         "lost": 72
       }
+    },
+    "pooled-paths-387": {
+      "graph": "all",
+      "arm": "llm-link-exemplar-mask-resolve-retry-arrow-paths",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "shots": 3,
+      "correct": 1947,
+      "total": 2348,
+      "ex": 0.8292163543441227,
+      "exPercent": 82.92,
+      "exPerSample": [
+        82.54,
+        83.01,
+        82.62
+      ],
+      "meanOfGraphRates": 84.22,
+      "graphs": [
+        {
+          "graph": "movie",
+          "correct": 347,
+          "total": 401,
+          "ex": 0.8653366583541147
+        },
+        {
+          "graph": "politics",
+          "correct": 333,
+          "total": 390,
+          "ex": 0.8538461538461538
+        },
+        {
+          "graph": "fictional_character",
+          "correct": 261,
+          "total": 385,
+          "ex": 0.6779220779220779
+        },
+        {
+          "graph": "geography",
+          "correct": 295,
+          "total": 366,
+          "ex": 0.8060109289617486
+        },
+        {
+          "graph": "company",
+          "correct": 276,
+          "total": 347,
+          "ex": 0.7953890489913544
+        },
+        {
+          "graph": "nba",
+          "correct": 255,
+          "total": 270,
+          "ex": 0.9444444444444444
+        },
+        {
+          "graph": "flight_accident",
+          "correct": 180,
+          "total": 189,
+          "ex": 0.9523809523809523
+        }
+      ],
+      "psjs": {
+        "rate": 0.8883645863942723,
+        "total": 2348,
+        "census": {
+          "identical": 0,
+          "scored": 2339,
+          "exception": 9,
+          "absent": 0
+        }
+      },
+      "executable": {
+        "rate": 0.9974446337308348,
+        "total": 2348,
+        "census": {
+          "ran": 2342,
+          "failed": 6,
+          "absent": 0
+        }
+      },
+      "spend": {
+        "promptTokens": 7109924,
+        "completionTokens": 539093,
+        "cachedPromptTokens": 5270653,
+        "yuan": 18.5326
+      },
+      "commit": "cd8f101587cd4d4dd50252a71cdfd3eb162aeb64",
+      "run": 49828321357,
+      "at": "2026-12-16",
+      "note": "Round 387 dispatch of the round-386 pre-registered capped six-path two-hop relationship path block (llm-link-exemplar-mask-resolve-retry-arrow-paths, three masked cross-schema examples, deepseek-chat, three passes, valueLimit 5,000) at cd8f1015: 1,947/2,348 = 82.92% EX against the shipped arm at 1,978/2,348 = 84.24%. Paired against pooled-arrow-364: 47 won, 78 lost, net -31, exact McNemar p = 0.00705. The accuracy bar (>= +1.0pp, p < 0.05) failed; the budget bar passed (prompt tokens 1.14x, cached share 69.5% -> 74.1%, bill 1.10x) and the guard columns read PSJS 88.84% (-1.17pp) and executable 99.74% (+0.17pp). Spend 7,109,924 prompt / 539,093 completion / 5,270,653 cached tokens, ¥18.53 list against ¥16.79. The mechanism is retired into closed-levers as two-hop-path-block with no second arm.",
+      "paired": {
+        "against": "pooled-arrow-364",
+        "won": 47,
+        "lost": 78
+      }
     }
   },
   "superseded": [
@@ -1509,13 +1604,7 @@
       "why": "Superseded by `pooled-quoting-330`: the same arm re-read at the commit that carries the dialect quoting repair. EX is unchanged (1,899 of 2,348 both times), PSJS moved 0.8807 → 0.8816 and executable 99.15% → 99.40%, so the reading is history rather than a contradiction — and keeping it is what lets the pair be checked: 38 won, 38 lost, p = 1.00."
     }
   ],
-  "declared": [
-    {
-      "arm": "llm-link-exemplar-mask-resolve-retry-arrow-paths",
-      "price": "¥16.79 projected / ¥25.18 hard cap (one new arm paired against run 49479122908; 2348 questions x 3 samples x1.5 safety)",
-      "why": "The shipped arm plus the capped six-path directed two-hop relationship path block; round 386 priced the block over all seven schemas (254 covered questions, 39 failures against a 24-win bar). Built and ready to dispatch under the round-386 pre-registration."
-    }
-  ],
+  "declared": [],
   "blocked": [
     {
       "arm": "llm-link-exemplar",

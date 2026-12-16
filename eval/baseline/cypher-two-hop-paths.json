@@ -1,0 +1,119 @@
+{
+  "round": 387,
+  "run": "49828321357",
+  "workflow": "graph-real",
+  "commit": "cd8f101587cd4d4dd50252a71cdfd3eb162aeb64",
+  "split": "test",
+  "model": "deepseek-chat",
+  "questions": 2348,
+  "arms": [
+    {
+      "arm": "llm-link-exemplar-mask-resolve-retry-arrow",
+      "run": 49479122908,
+      "passed": 1978,
+      "total": 2348,
+      "tokens": {
+        "prompt": 6240957,
+        "completion": 537913,
+        "cached": 4336792
+      },
+      "billYuan": 16.7852,
+      "psjs": 0.900072190651598,
+      "executable": 0.995741056218058
+    },
+    {
+      "arm": "llm-link-exemplar-mask-resolve-retry-arrow-paths",
+      "run": 49828321357,
+      "passed": 1947,
+      "total": 2348,
+      "tokens": {
+        "prompt": 7109924,
+        "completion": 539093,
+        "cached": 5270653
+      },
+      "billYuan": 18.5326,
+      "psjs": 0.8883645863942723,
+      "executable": 0.9974446337308348
+    }
+  ],
+  "graphs": [
+    {
+      "graph": "movie",
+      "baseline": 347,
+      "candidate": 347,
+      "total": 401
+    },
+    {
+      "graph": "politics",
+      "baseline": 326,
+      "candidate": 333,
+      "total": 390
+    },
+    {
+      "graph": "fictional_character",
+      "baseline": 269,
+      "candidate": 261,
+      "total": 385
+    },
+    {
+      "graph": "geography",
+      "baseline": 304,
+      "candidate": 295,
+      "total": 366
+    },
+    {
+      "graph": "company",
+      "baseline": 295,
+      "candidate": 276,
+      "total": 347
+    },
+    {
+      "graph": "nba",
+      "baseline": 259,
+      "candidate": 255,
+      "total": 270
+    },
+    {
+      "graph": "flight_accident",
+      "baseline": 178,
+      "candidate": 180,
+      "total": 189
+    }
+  ],
+  "verdict": {
+    "verdict": "close",
+    "action": "close-lever",
+    "left": "llm-link-exemplar-mask-resolve-retry-arrow",
+    "right": "llm-link-exemplar-mask-resolve-retry-arrow-paths",
+    "lever": "two-hop-path-block",
+    "examined": 2348,
+    "wins": 47,
+    "losses": 78,
+    "p": 0.007047316542566854,
+    "deltaPp": -1.3202725724020443,
+    "bars": [
+      {
+        "bar": "accuracy",
+        "passed": false,
+        "detail": "+1.0pp (>= 24 net wins of 2348) and exact McNemar p < 0.05; read -1.32pp net -31, 47 won / 78 lost, p = 0.00705"
+      },
+      {
+        "bar": "budget",
+        "passed": true,
+        "detail": "prompt tokens 1.14x (limit 1.20x); cached share 69.5% -> 74.1% (no drop, limit 10pp); bill 1.10x (limit 1.50x)"
+      }
+    ],
+    "subcolumns": {
+      "psjs": {
+        "baseline": 0.900072190651598,
+        "candidate": 0.8883645863942723,
+        "deltaPp": -1.170760425724743
+      },
+      "executable": {
+        "baseline": 0.995741056218058,
+        "candidate": 0.9974446337308348,
+        "deltaPp": 0.1703577512776768
+      }
+    }
+  }
+}

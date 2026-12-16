@@ -29003,3 +29003,56 @@ prompt mechanism is proposed this round; the survey is in
 **Tests and coverage.** `test/graph-path-headroom.test.ts` adds 12 tests pinning shard parsing,
 cross-shard agreement, the cap table arithmetic, missing schema/outcome refusal and the CLI; the
 file covers 100/100/100/100 and the eval ledger now records 251 files.
+
+## Round 387: the two-hop path block is dispatched on all seven graphs and retired
+
+The round-386 pre-registration registered one prompt-shaped candidate for Text2Cypher — a capped
+six-path block of directed two-hop relationship paths appended after the DDL — with a ceiling of 39
+covered failures against a 24-net-win bar. This round built the arm
+(`llm-link-exemplar-mask-resolve-retry-arrow-paths`, the shipped arm plus that one prompt block),
+added it to the `graph-real` workflow, and dispatched all seven graphs at three samples (run
+`49828321357`, commit `cd8f1015`) paired against the frozen shipped reading (run `49479122908`,
+`1,978/2,348 = 84.24%`).
+
+**The outcome is a regression.** The candidate scored **1,947/2,348 = 82.92% EX**, a delta of
+**-1.32pp**; paired against the shipped arm it won 47 questions and lost 78 (net -31, exact McNemar
+**p = 0.00705**). The accuracy bar failed and the mechanism is retired into closed-levers as
+`two-hop-path-block` with no second arm (24 registered levers: 15 text2sql, 5 text2sparql, 2
+text2cypher, 2 text2viz).
+
+| graph | questions | shipped | paths arm | delta |
+| --- | ---: | ---: | ---: | ---: |
+| movie | 401 | 347 | 347 | 0 |
+| politics | 390 | 326 | 333 | +7 |
+| fictional_character | 385 | 269 | 261 | -8 |
+| geography | 366 | 304 | 295 | -9 |
+| company | 347 | 295 | 276 | -19 |
+| nba | 270 | 259 | 255 | -4 |
+| flight_accident | 189 | 178 | 180 | +2 |
+| **all** | **2,348** | **1,978 (84.24%)** | **1,947 (82.92%)** | **-31 (-1.32pp)** |
+
+**Budget.** The budget bar passed: prompt tokens 6,240,957 -> 7,109,924 (1.14x, limit 1.20x),
+completion 537,913 -> 539,093, cached 4,336,792 -> 5,270,653 (cached share 69.5% -> 74.1%, no
+drop), list bill **¥16.79 -> ¥18.53** (1.10x, limit 1.50x), inside the ¥25.18 hard cap. The
+guard columns read PSJS 90.01% -> 88.84% (-1.17pp) and executable 99.57% -> 99.74% (+0.17pp). The
+frozen run's prompt mean is 886 tokens per pass-question (6,240,957 / 7,044), not the 979 quoted in
+round 386; the cap-25 ratio remains above 1.20x, so that reading's conclusion is unchanged.
+
+**Why it lost, and the wiring check.** The block rendered exactly as priced: for every graph with a
+two-hop path the prompt delta was the block's character count plus one newline (575 chars for
+`politics`, 543 for `fictional_character`, 459 for `geography`, 502 for `company`, 428 for `nba`,
+197 for `flight_accident`; `movie` has no two-hop chain and its prompt was byte-identical). The
+loss is not a placement or rendering bug. Joining the pair with the zero-call coverage split shows
+the block failed both sides: among the 254 covered questions it won 7 and lost 14, and among the
+2,094 uncovered questions it won 40 and lost 64; `movie`, whose prompt did not change, won 5 and
+lost 5 (run-to-run endpoint variance). The hint therefore raised prompt length on six graphs
+without converting its 39 covered failures.
+
+**Tests and evidence.** `eval/baseline/cypher-two-hop-paths.json` freezes the two arms, the seven
+graph rows and the verdict; `eval/graph/real-metrics.json` records the reading as
+`pooled-paths-387`; `test/graph-two-hop-paths-prereg.test.ts` recomputes the delta and exact
+McNemar p from the arm counts and checks the ledger and registry agree. The new prompt module
+`packages/ai/src/graph-paths.ts` is derived from `relationshipEnds` alone and is off by default;
+`test/graph-paths.test.ts` covers derivation, dedup, the six-path cap, the no-path empty case, the
+prompt wiring and the SPARQL refusal. The `ai` bundle budget moved 179,000 -> 180,000 bytes gzip for
+measured 179,786 (+0.4%), reviewed in `budgets.json`.
