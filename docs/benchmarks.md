@@ -28366,9 +28366,10 @@ reachable gaps to close with real behaviour tests:
 (16,136/16,226), branches **97.68%** (8,617/8,821), functions 99.60% (1,009/1,013). The local
 residual is 90 lines: 84 live-server lines in `postgres.ts` (45) and `mysql.ts` (39) gated by
 `PG_TEST_URL` / `MYSQL_TEST_URL`, plus 6 defensive branches in `plan.ts` (4, predicate-table
-mismatch already filtered by `predicatesFor`) and `guard.ts` (2, non-`LexError` rethrow). Under
-the CI service containers the same suite leaves the 6 defensive branches uncovered (99.96%
-statements). Nothing was excluded and no threshold was lowered.
+mismatch already filtered by `predicatesFor`) and `guard.ts` (2, non-`LexError` rethrow). The
+CI quality run `49688284082` confirms it from its settled `coverage` artifact: **16,220/16,226
+statements (99.96%)**, with only those 6 defensive lines uncovered. Nothing was excluded and no
+threshold was lowered.
 
 `gate:eval-coverage` stays at **245 files** ≥95% on all four dimensions (99.68/99.68/100/98.65;
 56,148/56,323 statements); the uncovered lines are CLI entrypoint plumbing and no file fell below
