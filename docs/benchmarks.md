@@ -28626,3 +28626,45 @@ un-dispatched pending budget approval. The shipped SQL recipe (`macsql-prompt`, 
 tests; all 85 README docs links resolve. Security posture is unchanged: no open pull request,
 `nl2charts#1` and `#2` open, Dependabot alerts disabled (403), code scanning unconfigured (404).
 No paid call was made and no npm package was published.
+
+## Round 378: the SQL recipe can state the working-note lever before its arm is promoted
+
+The pre-registered `macsql-prompt-reasoning` arm differs from the shipped `SHIPPED_SQL` by exactly
+one lever: `reasoning: 'sql-like'`. Auditing the experiment-to-product seam found that `SqlRecipe`
+and `resolvePrompt` could not express that lever: promoting the arm after its pre-registered bars
+passed would have required editing the seam at the moment of promotion, which is the one place the
+product prompt can silently diverge from the measured one. `SqlRecipe` now carries optional
+`reasoning`, and `resolvePrompt` forwards it into `PromptOptions` (the existing
+`assertTemplateCarries` call refuses it on any skeleton without a slot). Both shipped recipes leave
+it unset, so their prompts are byte-identical to round 377; `gate:shipment` still folds to one
+decision, `shipped-sql`.
+
+Three contract tests in `packages/ai/test/recipe.test.ts` pin the seam: a recipe with
+`reasoning: 'sql-like'` renders the working-note lines and produces `buildAskMessages` equal to the
+arm's own hand-written prompt; both shipped recipes carry no `reasoning`; and a template with no
+slot for the block throws `no slot for reasoning`. Nothing was dispatched and no reading changed.
+
+`pnpm test:coverage`: **438 files, 11,925 passed | 35 skipped**; local statements/lines **99.48%**
+(16,200/16,284), branches **97.72%** (8,660/8,862), functions 99.60% (1,013/1,017). The local
+residual is only the 84 live-server lines in `postgres.ts` (45) and `mysql.ts` (39) gated by
+`PG_TEST_URL` / `MYSQL_TEST_URL`; CI statements/lines measured **100%** in round 377 and this push
+should hold it. `gate:eval-coverage` stays at **245 files** ≥95% on all four dimensions
+(99.68/99.68/100/98.65). Nothing was excluded and no threshold was lowered.
+
+### Gates, consistency and budget
+
+`pnpm typecheck` and `pnpm build` pass; `gate:coverage` 10 packages all dimensions ≥95%;
+`gate:exports` 988 symbols across 9 packages with no drift; `gate:budgets` all 10 packages within
+budget; `gate:commands` 279 commands in 96 documents with 5 self-checks; `gate:closed-levers`
+21/21; `gate:config` 9 mutations refused; `gate:knowledge` 4 pages, 22 marks, 15 rules, 15 codes
+(+3 presentation) with 10 tampered renders refused; `gate:secrets` clean across 1,146 tracked
+files; `gate:layering`, `gate:platform` (7/7), `gate:dispatch`, `gate:readings`,
+`gate:graph-default`, `gate:shipment`, `gate:text2vis`, `gate:npm-publish`, `gate:worker-coverage`,
+`check-workflows` (25 workflows), `gate:context-budget` (8 mutations refused) and `bench:guard`
+pass. The `spend` guard still adjudicates the pre-registered two-arm dispatch at **¥7.46** (3068
+calls × ¥0.0016 × 1.5 safety, within the ¥10 budget and the ¥11.49 ceiling) and remains
+un-dispatched pending budget approval. The shipped SQL recipe (`macsql-prompt`, 1,010/1,532 =
+65.93%, run `44991167518`) still matches `shipment.json`, guide 66, README and the recipe parity
+tests; all 85 README docs links resolve. Security posture is unchanged: no open pull request,
+`nl2charts#1` and `#2` open, Dependabot alerts disabled (403), code scanning unconfigured (404).
+No paid call was made and no npm package was published.

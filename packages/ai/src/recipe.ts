@@ -50,6 +50,16 @@ export interface SqlRecipe {
   readonly arm?: string;
   /** The whole prompt, when the recipe is one. Absent means the assembled skeleton. */
   readonly template?: PromptTemplate;
+  /**
+   * Ask for the labelled SQL-like working notes before the statement.
+   *
+   * Carried so the pre-registered `macsql-prompt-reasoning` arm — this recipe plus that one
+   * lever — can be promoted as a recipe without editing the seam at promotion time, which is
+   * the only moment the product prompt can silently drift from the measured one. It is unset on
+   * both shipped recipes, so the prompt they send is unchanged; a skeleton with no slot for the
+   * block is refused by the same `assertTemplateCarries` check the builder makes below.
+   */
+  readonly reasoning?: 'sql-like';
   readonly descriptions: boolean;
   readonly foreignKeys: boolean;
   readonly samples: boolean;
@@ -231,6 +241,7 @@ export function resolvePrompt(recipe: SqlRecipe, payload: RecipePayload = {}): P
     ...(payload.tokenBudget === undefined ? {} : { tokenBudget: payload.tokenBudget }),
     ...(evidence === undefined ? {} : { evidence }),
     ...(recipe.template === undefined ? {} : { template: recipe.template }),
+    ...(recipe.reasoning === undefined ? {} : { reasoning: recipe.reasoning }),
   };
   // The refusal `buildSqlPrompt` makes, at the moment the object is built: the two layers must not
   // be able to disagree about which levers a skeleton can carry.

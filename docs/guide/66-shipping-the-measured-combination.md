@@ -157,3 +157,20 @@ Why it exists: round 327 dispatched three wide-evidence jobs at once, they colla
 sample guard and the provider guard. Both were refused at the end. The probe asks the same question at
 minute one, and what it cannot promise — that the endpoint holds for the next hour — is what those two
 guards still do.
+
+## Round 378: the SQL recipe can state the working-note lever
+
+The pre-registered BIRD arm `macsql-prompt-reasoning` differs from the shipped SQL recipe
+(`SHIPPED_SQL`: `macsql-prompt`) by exactly one lever: `reasoning: 'sql-like'`, the eight-label
+working-note block before the statement. `SqlRecipe` and `resolvePrompt` had no field for it, so
+promoting that arm after its pre-registered bars passed would have required editing the seam at
+the moment of promotion — the one moment where the product prompt can silently diverge from the
+measured one.
+
+`SqlRecipe` now carries optional `reasoning`, and `resolvePrompt` forwards it into `PromptOptions`.
+It is unset on both `SHIPPED_SQL` and `ASSEMBLED_SQL`, so the shipped prompt is unchanged byte for
+byte; a skeleton with no slot for the block (anything other than `macsql-bird`) is refused by the
+same `assertTemplateCarries` check the builder makes. `packages/ai/test/recipe.test.ts` pins the
+path from a recipe object to the two `buildAskMessages` messages and requires them to equal the
+arm's own prompt, so once the arm clears its bars the promotion is a data declaration, not new
+plumbing.

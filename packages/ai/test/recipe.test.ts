@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import type { SchemaTable } from '../src/linking.js';
 import { buildAskMessages, buildSqlPrompt } from '../src/pipeline.js';
 import { ASSEMBLED_SQL, findSqlRecipe, resolvePrompt, resolveShipment, SHIPPED_SQL, SQL_RECIPES } from '../src/recipe.js';
+import type { SqlRecipe } from '../src/recipe.js';
 
 const schema: readonly SchemaTable[] = [
   {
@@ -129,6 +130,49 @@ describe('resolving a recipe against one question', () => {
     expect(options.template).toBeUndefined();
     expect(options.dialect).toBe('postgres');
     expect(buildSqlPrompt(question, schema, options)).toContain('Write postgres SQL.');
+  });
+});
+
+describe('a recipe carrying the SQL-like working-note lever', () => {
+  it('resolves the pre-registered reasoning arm without a code change at promotion time', () => {
+    // `macsql-prompt-reasoning` differs from SHIPPED_SQL by exactly one lever: `reasoning`.
+    // If a recipe could not state that lever, promoting the arm after its pre-registered bars
+    // pass would require editing this seam, and the product prompt could silently diverge from
+    // the measured one. This test pins the whole path from a recipe object to the two messages.
+    const pending: SqlRecipe = { ...SHIPPED_SQL, reasoning: 'sql-like' };
+    const options = resolvePrompt(pending, { dialect: 'sqlite', evidence });
+    expect(options.reasoning).toBe('sql-like');
+    expect(buildSqlPrompt(question, schema, options)).toContain('Intent: rows|count|sum|avg|max|min');
+    const fromArm = buildAskMessages({
+      question,
+      schema,
+      prompt: {
+        dialect: 'SQLite',
+        descriptions: true,
+        foreignKeys: false,
+        samples: false,
+        schemaLines: 400,
+        evidence,
+        template: 'macsql-bird',
+        reasoning: 'sql-like',
+      },
+      linking: false,
+    });
+    const fromRecipe = buildAskMessages({ question, schema, prompt: options, linking: pending.linking });
+    expect(fromRecipe.messages).toEqual(fromArm.messages);
+  });
+
+  it('keeps both shipped recipes without the lever so their prompts are unchanged', () => {
+    expect(SHIPPED_SQL.reasoning).toBeUndefined();
+    expect(ASSEMBLED_SQL.reasoning).toBeUndefined();
+    expect(resolvePrompt(SHIPPED_SQL, { dialect: 'sqlite', evidence }).reasoning).toBeUndefined();
+  });
+
+  it('refuses the lever on a skeleton with no slot for it', () => {
+    // The recipe delegates to the same template check the builder makes, so the two layers
+    // cannot disagree about which skeleton carries the working-note block.
+    const wrong: SqlRecipe = { ...SHIPPED_SQL, template: 'macsql-bird-qp', reasoning: 'sql-like' };
+    expect(() => resolvePrompt(wrong, { dialect: 'sqlite' })).toThrow(/no slot for reasoning/);
   });
 });
 
