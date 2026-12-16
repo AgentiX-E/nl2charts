@@ -28391,3 +28391,49 @@ and the recipe parity tests; all 85 README guide links resolve. Security posture
 open pull request, `nl2charts#1` and `#2` open, Dependabot alerts disabled (403), code scanning
 unconfigured (404). No paid call was made, the pre-registered `macsql-prompt-reasoning` arm stays
 un-dispatched pending budget approval, and no npm package was published.
+
+## Round 373: a weak and a strong endpoint run the same pipeline, and the contract joins the three layers
+
+The capability layer already declared what a model family does with a request (`capabilitiesOf`),
+rewrote requests accordingly (`adaptRequest`) and metered dropped parameters and reasoning tokens
+(`withCallCounter`). An audit found the three layers were only tested apart — the pipeline tests
+used scripted providers without capabilities, and the provider tests called the provider directly —
+so a parameter adapted correctly in isolation but lost while travelling through the pipeline could
+pass as a working contract. `packages/ai/test/model-families.test.ts` now joins them over a real
+HTTP provider and a recording fetch, with four contract tests and no shipped-code change:
+
+| contract | assertion |
+| --- | --- |
+| same prompt, protocol-only difference | `deepseek-chat` and `deepseek-reasoner` receive identical `messages` and produce the same SQL; chat sends `temperature: 0` and `max_tokens: 4096`; reasoner sends no temperature and `max_tokens: 8192`; neither sends `thinking` unless declared |
+| dropped parameters are counted | `thinking: true` and `temperature: 0.2` on the reasoning family reach neither the wire nor the meter as honoured; `omitted()` reads `{ temperature: 1, thinking: 1 }`; `reasoningTokens: 30` is metered beside completion tokens (`reasoningReported: 1`) |
+| a declared mode switch is honoured | with `capabilities: { thinkingSwitch: true }`, `thinking: false` reaches the wire as `{ type: 'disabled' }` and `omitted()` is empty |
+| null temperature is not a drop | `temperature: null` omits the field and records nothing in `omitted()` |
+
+The six residual uncovered lines from round 372 were re-checked against the public contracts and
+remain unreachable defensive guards: `guard.ts`'s non-`LexError` rethrow (`tokenize` throws only
+`LexError`) and `plan.ts`'s predicate-table mismatch (`predicatesFor` filters by table before
+`Builder.read`). They stay documented rather than excluded or made reachable by widening the API.
+
+`pnpm test:coverage`: **438 files, 11,907 passed | 35 skipped**; statements/lines **99.44%**
+(16,136/16,226), branches **97.68%** (8,620/8,824), functions 99.60% (1,009/1,013); the local
+residual is unchanged (84 live-server lines plus the 6 defensive lines) and the CI service
+containers cover the live-server lines (99.96% statements in run `49688284082`).
+`gate:eval-coverage` stays at **245 files** ≥95% on all four dimensions
+(99.68/99.68/100/98.65).
+
+### Gates, consistency and budget
+
+`pnpm typecheck` and `pnpm build` pass; `gate:coverage` 10 packages all dimensions ≥95%;
+`gate:exports` 986 symbols across 9 packages with no drift; `gate:budgets` all 10 packages within
+budget; `gate:commands` 261 commands in 96 documents with 5 self-checks; `gate:closed-levers`
+21/21; `gate:config` 17 levers over 5 groups with 9 mutations refused; `gate:knowledge` 4 pages,
+22 marks, 15 rules, 15 codes (+3 presentation) with 10 tampered renders refused; `gate:secrets`
+clean across 1,145 tracked files; `gate:layering`, `gate:platform` (7/7), `gate:dispatch`,
+`gate:readings`, `gate:graph-default`, `gate:shipment`, `gate:text2vis`, `gate:npm-publish`,
+`gate:worker-coverage`, `check-workflows` (25 workflows), `gate:context-budget` (8 mutations
+refused) and `bench:guard` pass. The shipped SQL recipe (`macsql-prompt`, 1,010/1,532 = 65.93%,
+run `44991167518`) still matches `shipment.json`, guide 66, README (84.24% Text2Cypher headline)
+and the recipe parity tests. Security posture is unchanged: no open pull request, `nl2charts#1`
+and `#2` open, Dependabot alerts disabled (403), code scanning unconfigured (404). No paid call
+was made, the pre-registered `macsql-prompt-reasoning` arm stays un-dispatched pending budget
+approval, and no npm package was published.
