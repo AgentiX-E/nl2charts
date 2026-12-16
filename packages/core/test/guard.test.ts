@@ -85,6 +85,13 @@ describe('statement guard corpus', () => {
     expect(inspectSql('SELECT 1', strict).ok).toBe(true);
   });
 
+  it('rethrows an unexpected tokenizer failure instead of reporting a lexical rejection', () => {
+    // The catch around `tokenize` converts only its own LexError into a refusal. A JavaScript
+    // caller passing a non-string is a programming error (TypeError), not a SQL lexical failure;
+    // swallowing it would return a plausible-looking rejection and hide the caller's bug.
+    expect(() => inspectSql(null as unknown as string)).toThrow(TypeError);
+  });
+
   it('keeps the default policy lists free of duplicates', () => {
     expect(new Set(DEFAULT_POLICY.bannedWords).size).toBe(DEFAULT_POLICY.bannedWords.length);
     expect(new Set(DEFAULT_POLICY.bannedFunctions).size).toBe(DEFAULT_POLICY.bannedFunctions.length);
