@@ -28691,3 +28691,25 @@ pre-registered arm and its one lever; the candidate and the arm send the same pr
 fixture case; a candidate that drops the lever is reported as different; `runPromotion` prints a
 clean preflight; a tampered candidate prints its first five differences; and a candidate naming an
 arm the harness does not know is refused. Nothing was dispatched and no reading changed.
+
+## Round 380: the ledger fold survives a promotion, and a winning-but-unapplied arm turns the gate red
+
+Prompted by a question about whether promotion is a single declaration, a zero-call audit of the
+ledger with a hypothetical passing `macsql-prompt-reasoning` reading found two defects:
+
+1. `adjudicateShipment` read the current recipe table's arm at each step. Once a promotion changed
+   `SHIPPED_SQL.arm` to the new arm, the earlier row's challenger (`macsql-prompt`) no longer
+   resolved, broke the chain and folded the ledger back to `assembled`.
+2. A row naming an arm no recipe could resolve was refused with `unknown-arm` but produced no
+   `problems` entry; an earlier shipped row kept the gate green while the passing decision was
+   never applied.
+
+`SqlRecipe.supersedes` records the arms a combination replaced; `recipeForArm` resolves by `arm` or
+any superseded arm. `adjudicateShipment` now tracks the arm left in place by each step, so a
+historical row stays chained after the product moves; it and `adjudicateDecision`/`checkShipment`
+take an optional recipe list for testing post-promotion trees. `checkShipment` reports any
+`unknown-arm` ledger row as a problem. `PROMOTION_CANDIDATES` declares
+`supersedes: ['macsql-prompt']`. Five new tests cover the two-step fold, the missing-`supersedes`
+break, a ledger that stops on the superseded arm, the unknown-arm problem, and a fully promoted
+tree (recipe, ledger, baseline, R-VES) that passes with no problems. The shipped prompt is
+unchanged; zero model calls.

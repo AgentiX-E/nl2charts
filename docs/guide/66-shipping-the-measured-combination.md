@@ -192,3 +192,31 @@ On the dev file's 1,534 questions (500 on minidev) the candidate is identical to
 case: `identical: 1,534 / 1,534`. Promotion after the pre-registered bars pass is therefore a data
 declaration on a seam that has already been proven to send the measured prompt, not a code edit made
 at the moment the product moves.
+
+## Round 380: a promoted recipe declares the arm it superseded, and the ledger folds through it
+
+Auditing the promotion path against a hypothetical passing reading of `macsql-prompt-reasoning`
+found that the seam was not yet promotable by one declaration: the ledger's first row names the
+challenger `macsql-prompt`, and once `SHIPPED_SQL.arm` moves to the promoted arm,
+`recipeForArm` no longer resolves the historical row, so the very chain that put the current prompt
+in the product breaks and the fold falls back to `assembled`. A second fault hid behind it: a row
+for an arm no recipe can resolve was refused as `unknown-arm` without a `problems` entry, so an
+earlier row kept `checkShipment` green while a passing decision sat unapplied in the ledger.
+
+Three data-and-gate changes close it:
+
+- `SqlRecipe` gains optional `supersedes`: the arms this combination replaced. `recipeForArm`
+  resolves a recipe by its `arm` or any arm it supersedes; the prompt is unchanged.
+- `adjudicateShipment` folds the arm each step leaves in place instead of reading the current
+  recipe table's arm, so a historical row stays chained after the product moves on. It (and
+  `adjudicateDecision`, `checkShipment`) accepts an optional recipe list so the post-promotion tree
+  is testable without editing the shipped constants.
+- `checkShipment` reports a ledger row whose challenger no recipe resolves as a problem, so a
+  winning-but-unapplied decision cannot leave a green build.
+
+The promotion candidate in `eval/bird/recipe.ts` declares `supersedes: ['macsql-prompt']`. Tests in
+`packages/ai/test/shipment.test.ts` fold a two-step chain over a promoted recipe (ships, ends on
+`shipped-sql`), break it when `supersedes` is omitted (`unknown-arm`, ends on `assembled`), and
+refuse a ledger that stops on the superseded arm while the product ships the new one. `test/bird-ship.test.ts`
+pins the unknown-arm problem; `test/bird-shipped.test.ts` accepts a fully promoted tree (ledger,
+baseline, R-VES and recipe) with no problems. No production prompt changed and no paid call was made.

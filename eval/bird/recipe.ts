@@ -268,6 +268,9 @@ export const PROMOTION_CANDIDATES: readonly PromotionCandidate[] = [
       ...SHIPPED_SQL,
       arm: 'macsql-prompt-reasoning',
       reasoning: 'sql-like',
+      // The ledger's first row remains about `macsql-prompt`; the promotion has to say it replaced
+      // that arm or the historical fold refuses the row and the chain ends before the product.
+      supersedes: ['macsql-prompt'],
       reading:
         'pre-registered working-note arm (round 370 bars: >= +1.0pp over macsql-prompt on dev 1,532, ' +
         'exact McNemar p < 0.05, one call a case, prompt guard passing); promotion candidate, not shipped',

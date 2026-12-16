@@ -17,8 +17,9 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { SHIPPED_SQL } from '@agentix-e/nl2charts-ai';
-import { main, shippedProblems } from '../eval/bird/ship.js';
+import { ASSEMBLED_SQL, DEFAULT_SHIPMENT_POLICY, SHIPPED_SQL } from '@agentix-e/nl2charts-ai';
+import type { ShipmentRecord, SqlRecipe } from '@agentix-e/nl2charts-ai';
+import { checkShipment, main, shippedProblems } from '../eval/bird/ship.js';
 import { BENCHMARKS, resolveReading } from '../eval/benchmarks.js';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -241,5 +242,43 @@ describe('the coverage table cites one arm', () => {
     const ex = BENCHMARKS.find((row) => row.id === 'bird-dev');
     expect(ex?.reading?.note).toContain(ARM);
     expect(ex?.reading?.note).toContain('12.56pp');
+  });
+});
+
+
+describe('a promotion applied as data keeps all four records and the fold in agreement', () => {
+  it('accepts the promoted tree when the recipe declares the arm it superseded', () => {
+    const tree = readTree();
+    const promoted: SqlRecipe = {
+      ...SHIPPED_SQL,
+      arm: 'macsql-prompt-reasoning',
+      reasoning: 'sql-like',
+      supersedes: ['macsql-prompt'],
+    };
+    const decisions = tree.ledger.decisions as Record<string, unknown>[];
+    const next = {
+      run: '90000000001',
+      dataset: 'bird-dev',
+      incumbent: { arm: 'macsql-prompt', correct: 1010, total: 1532, tokensPerCase: 134 },
+      challenger: { arm: 'macsql-prompt-reasoning', correct: 1050, total: 1532, tokensPerCase: 150 },
+      paired: { onlyChallenger: 55, onlyIncumbent: 15 },
+      note: 'hypothetical passing reading of the pre-registered arm',
+    };
+    tree.ledger.decisions = [...decisions, next];
+    tree.bird.shippedBySplit = { dev: 'macsql-prompt-reasoning' };
+    (dev(tree).dev as string[]).push('macsql-prompt-reasoning');
+    devFloors(tree)['macsql-prompt-reasoning'] = 65;
+    tree.ves.arm = 'macsql-prompt-reasoning';
+    tree.ves.ex = 68.54;
+    tree.ves.scored = 1532;
+    (tree.ves.artifact as Record<string, unknown>).workflowRun = 90000000001;
+
+    const dir = materialise(tree);
+    const files = { bird: join(dir, 'bird.json'), ves: join(dir, 'ves.json'), ledger: join(dir, 'ledger.json') };
+    const records = tree.ledger.decisions as ShipmentRecord[];
+    expect(shippedProblems(ROOT, files, promoted, records)).toEqual([]);
+    const checked = checkShipment(records, 'shipped-sql', DEFAULT_SHIPMENT_POLICY, [promoted, ASSEMBLED_SQL]);
+    expect(checked.result.recipe).toBe('shipped-sql');
+    expect(checked.problems).toEqual([]);
   });
 });

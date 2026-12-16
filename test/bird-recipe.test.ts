@@ -262,6 +262,7 @@ describe('a promotion candidate', () => {
     expect(resolveArm(candidate.arm)).toBeDefined();
     expect(candidate.recipe.arm).toBe(candidate.arm);
     expect(candidate.recipe.reasoning).toBe('sql-like');
+    expect(candidate.recipe.supersedes).toContain('macsql-prompt');
   });
 
   it('would send the prompt the arm sends on every case of a split', () => {

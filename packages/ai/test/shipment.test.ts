@@ -22,6 +22,7 @@ import {
   shipmentLines,
 } from '../src/shipment.js';
 import type { ShipmentDecision, ShipmentPolicy } from '../src/shipment.js';
+import type { SqlRecipe } from '../src/recipe.js';
 
 /** The shipped reading: the assembled skeleton against the MAC-SQL prompt, both on 1,532 questions. */
 const SHIPPED_READING: ShipmentDecision = {
@@ -324,6 +325,54 @@ describe('a chain of two decisions', () => {
     };
     const result = adjudicateShipment([skipped]);
     expect(result.steps[0]?.reasons).toContain('inconsistent');
+    expect(result.recipe).toBe('assembled');
+  });
+});
+
+
+/**
+ * A pre-registered arm winning after the recipe it becomes has been promoted.
+ *
+ * The ledger is a history: the first row shipped `macsql-prompt`, and the second would ship
+ * `macsql-prompt-reasoning`. Promoting the product changes `SHIPPED_SQL.arm` to the new arm, so the
+ * earlier row's challenger no longer matches any recipe unless the promotion records what it
+ * replaced. These cases are the reason `supersedes` exists.
+ */
+describe('promoting a pre-registered arm keeps the ledger fold intact', () => {
+  const NEXT: ShipmentDecision = {
+    run: 'pending-dispatch',
+    dataset: 'bird-dev',
+    incumbent: { arm: 'macsql-prompt', correct: 1010, total: 1532, tokensPerCase: 134 },
+    challenger: { arm: 'macsql-prompt-reasoning', correct: 1050, total: 1532, tokensPerCase: 150 },
+    paired: { onlyChallenger: 55, onlyIncumbent: 15 },
+    p: 0.0000019,
+    ci: { low: 1.6, high: 3.7 },
+    note: 'hypothetical passing reading of the pre-registered arm',
+  };
+  const PROMOTED: SqlRecipe = {
+    ...SHIPPED_SQL,
+    arm: 'macsql-prompt-reasoning',
+    reasoning: 'sql-like',
+    supersedes: ['macsql-prompt'],
+  };
+  const RECIPES: readonly SqlRecipe[] = [PROMOTED, ASSEMBLED_SQL];
+
+  it('folds through the historical step once the superseded arm is declared', () => {
+    const result = adjudicateShipment([SHIPPED_READING, NEXT], DEFAULT_SHIPMENT_POLICY, RECIPES);
+    expect(result.steps.map((step) => step.ship)).toEqual([true, true]);
+    expect(result.recipe).toBe('shipped-sql');
+    expect(result.moved).toBe(true);
+  });
+
+  it('breaks the chain when a promotion changes the arm without recording what it replaced', () => {
+    const { supersedes: _dropped, ...without } = PROMOTED;
+    const result = adjudicateShipment([SHIPPED_READING, NEXT], DEFAULT_SHIPMENT_POLICY, [without, ASSEMBLED_SQL]);
+    expect(result.steps[0]?.reasons).toContain('unknown-arm');
+    expect(result.recipe).toBe('assembled');
+  });
+
+  it('refuses a ledger that stops on the superseded arm while the product moves on', () => {
+    const result = adjudicateShipment([SHIPPED_READING], DEFAULT_SHIPMENT_POLICY, RECIPES);
     expect(result.recipe).toBe('assembled');
   });
 });

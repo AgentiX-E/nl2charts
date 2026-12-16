@@ -68,6 +68,22 @@ describe('the check', () => {
     expect(checked.problems[0]).toContain("the ledger ends on 'shipped-sql' and the product ships 'assembled'");
   });
 
+  it('reports a ledger decision whose challenger arm no recipe can ship', () => {
+    // A passing reading recorded for an arm the product cannot resolve is a decision that was never
+    // applied; before this check the fold refused the row, the earlier row kept the product green,
+    // and the gate printed a refusal nobody had to act on.
+    const next: ShipmentRecord = {
+      ...RECORD,
+      run: 'pending-dispatch',
+      incumbent: { arm: 'macsql-prompt', correct: 1010, total: 1532, tokensPerCase: 134 },
+      challenger: { arm: 'macsql-prompt-reasoning', correct: 1050, total: 1532, tokensPerCase: 150 },
+      paired: { onlyChallenger: 55, onlyIncumbent: 15 },
+    };
+    const checked = checkShipment([RECORD, next]);
+    expect(checked.result.recipe).toBe('shipped-sql');
+    expect(checked.problems.join('\n')).toContain("the ledger names challenger 'macsql-prompt-reasoning'");
+  });
+
   it('carries the arithmetic problems up, prefixed with the run that produced them', () => {
     const tampered: ShipmentRecord = { ...RECORD, challenger: { ...RECORD.challenger, correct: 1009 } };
     const checked = checkShipment([tampered]);

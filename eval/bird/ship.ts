@@ -30,7 +30,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { SHIPPED_SQL } from '@agentix-e/nl2charts-ai';
+import { SHIPPED_SQL, SQL_RECIPES } from '@agentix-e/nl2charts-ai';
 import {
   adjudicateShipment,
   DEFAULT_SHIPMENT_POLICY,
@@ -89,11 +89,18 @@ export function checkShipment(
   records: readonly ShipmentRecord[],
   shipped: SqlRecipeName = SHIPPED_SQL.name,
   policy: ShipmentPolicy = DEFAULT_SHIPMENT_POLICY,
+  recipes: readonly SqlRecipe[] = SQL_RECIPES,
 ): ShipmentCheck {
-  const result = adjudicateShipment(records.map(deriveDecision), policy);
+  const result = adjudicateShipment(records.map(deriveDecision), policy, recipes);
   const problems: string[] = [];
   for (const step of result.steps) {
     for (const problem of step.problems) problems.push(`${step.run}: ${problem}`);
+    // A row for an arm no recipe resolves is a decision the fold could not apply. Refusing it
+    // silently would let an earlier row keep the recipe at `shipped-sql` while a passing reading
+    // sat in the ledger that the product never took.
+    if (step.reasons.includes('unknown-arm')) {
+      problems.push(`${step.run}: the ledger names challenger '${step.arm}', which no recipe can ship`);
+    }
   }
   if (result.recipe !== shipped) {
     problems.push(

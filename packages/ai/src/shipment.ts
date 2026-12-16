@@ -172,8 +172,10 @@ export interface ShipmentResult {
 }
 
 /** The recipe an arm name refers to; a recipe without an arm is named by its own name. */
-function recipeForArm(arm: string): SqlRecipe | undefined {
-  return SQL_RECIPES.find((recipe) => (recipe.arm ?? recipe.name) === arm);
+function recipeForArm(arm: string, recipes: readonly SqlRecipe[]): SqlRecipe | undefined {
+  return recipes.find(
+    (recipe) => (recipe.arm ?? recipe.name) === arm || (recipe.supersedes?.includes(arm) ?? false),
+  );
 }
 
 /**
@@ -233,6 +235,7 @@ function inconsistencies(decision: ShipmentDecision): readonly string[] {
 export function adjudicateDecision(
   decision: ShipmentDecision,
   policy: ShipmentPolicy = DEFAULT_SHIPMENT_POLICY,
+  recipes: readonly SqlRecipe[] = SQL_RECIPES,
 ): DecisionVerdict {
   const problems = inconsistencies(decision);
   const { incumbent, challenger } = decision;
@@ -247,7 +250,7 @@ export function adjudicateDecision(
 
   const reasons: RefusalCode[] = [];
   if (problems.length > 0) reasons.push('inconsistent');
-  if (recipeForArm(challenger.arm) === undefined) reasons.push('unknown-arm');
+  if (recipeForArm(challenger.arm, recipes) === undefined) reasons.push('unknown-arm');
   // Significance needs both statements to agree. An exact test and a Wald interval can differ at the
   // margin; a gate that accepted either would accept the weaker of two statements about the same
   // data. Both must say the effect is positive and unlikely to be zero.
@@ -282,27 +285,29 @@ export function adjudicateDecision(
 export function adjudicateShipment(
   decisions: readonly ShipmentDecision[],
   policy: ShipmentPolicy = DEFAULT_SHIPMENT_POLICY,
+  recipes: readonly SqlRecipe[] = SQL_RECIPES,
 ): ShipmentResult {
-  let current: SqlRecipeName = 'assembled';
+  // The fold tracks the arm each step leaves in place rather than the recipe table's current arm.
+  // Those two are the same before a promotion and differ after it: once `SHIPPED_SQL.arm` moves to
+  // the promoted arm, reading the table would make the *historical* row's challenger look like it
+  // was never shipped and break every chain with more than one step.
+  let currentArm = 'assembled';
   let moved = false;
   const steps: DecisionVerdict[] = [];
   for (const decision of decisions) {
-    const verdict = adjudicateDecision(decision, policy);
-    const currentArm = SQL_RECIPES.find((recipe) => recipe.name === current)?.arm ?? current;
+    const verdict = adjudicateDecision(decision, policy, recipes);
     const chained = decision.incumbent.arm === currentArm;
     const reasons: readonly RefusalCode[] = chained ? verdict.reasons : [...verdict.reasons, 'inconsistent'];
     const ship = chained && verdict.ship;
     steps.push({ ...verdict, ship, reasons });
     if (ship) {
-      const target = recipeForArm(decision.challenger.arm);
-      // `unknown-arm` already refused this case, so the lookup is total wherever `ship` is true.
-      if (target !== undefined) {
-        current = target.name;
-        moved = true;
-      }
+      currentArm = decision.challenger.arm;
+      moved = true;
     }
   }
-  return { steps, recipe: current, moved };
+  const shipped = recipes.find((recipe) => recipe.name === 'shipped-sql');
+  const recipe: SqlRecipeName = shipped !== undefined && currentArm === (shipped.arm ?? shipped.name) ? 'shipped-sql' : 'assembled';
+  return { steps, recipe, moved };
 }
 
 /** The verdicts as report lines: one per decision, with the numbers the refusal rested on. */

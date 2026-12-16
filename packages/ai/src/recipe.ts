@@ -48,6 +48,16 @@ export interface SqlRecipe {
   readonly name: SqlRecipeName;
   /** The benchmark arm this recipe is, in `eval/bird/run.ts`. Absent on a fallback. */
   readonly arm?: string;
+  /**
+   * The arms this combination replaced when it was promoted, newest first.
+   *
+   * The shipment ledger is a history and its rows name the arms that shipped at the time; once this
+   * recipe's `arm` moves to a promoted arm, the earlier rows no longer match `arm` and the fold
+   * would refuse them as unknown, breaking the chain the gate reads. Listing the arms the recipe
+   * supersedes keeps every historical row resolvable to this one shipped recipe without keeping a
+   * second recipe object that no caller could resolve. It changes nothing the model reads.
+   */
+  readonly supersedes?: readonly string[];
   /** The whole prompt, when the recipe is one. Absent means the assembled skeleton. */
   readonly template?: PromptTemplate;
   /**
