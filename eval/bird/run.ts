@@ -32,7 +32,9 @@ import type { FormatProfile, ModelCapabilities, PurposeUsage, ReplyShape, Select
 import { inspectSql } from '@agentix-e/nl2charts-core';
 import { casesForEffect, compareArms, judgeOfficial, judgeStrict, majorityResult, mcnemarExact, pairedResolution, resultKey, summarise, wilsonInterval } from '@agentix-e/nl2charts-devkit';
 import type { PairedComparison } from '@agentix-e/nl2charts-devkit';
-import { graphForDatabase } from './join-graph.js';
+import { graphForDatabase, joinGraphOf } from './join-graph.js';
+import type { JoinGraph } from './join-graph.js';
+import { joinPathHint } from './join-paths.js';
 import { buildValueShards, keepFields, linkByAlignment } from './askdata.js';
 import { INTENT_RULE, intentFunnel, readIntentReply } from './intent.js';
 import type { IntentRecord } from './intent.js';
@@ -464,6 +466,16 @@ export interface Arm {
    * one format in two positions rather than two formats.
    */
   readonly reasoning?: 'sql-like';
+  /**
+   * Inject the shortest foreign-key join paths between the tables the question names.
+   *
+   * One lever from `macsql-prompt` and the mechanism SchemaGraphSQL (EACL 2026 Findings) reports:
+   * the existing FK graph (`eval/bird/join-graph.ts`, manifest plus shared-column edges) walked
+   * from the tables the question names, rendered as a compact block after `Evidence:` and before
+   * the decomposition request. The card stays full, the evidence hint stays, and the call count
+   * stays one — the lever is what the model is told about joins, not what it is charged.
+   */
+  readonly joinPathHint?: boolean;
   /**
    * What a repair turn says: a diagnosis (default) or the engine's raw error.
    * Both cost the same calls, so the pair prices the diagnosis and not the retry.
@@ -1283,6 +1295,10 @@ export const ARMS: readonly Arm[] = [
   // prompt plus the eight-label SQL-Like working-note block before the ```sql reply. One lever
   // from `macsql-prompt` — `reasoning` — so a paired run prices the format, not a second change.
   { name: 'macsql-prompt-reasoning', notes: false, evidence: 'dataset', repairs: 0, linking: false, template: 'macsql-bird', reasoning: 'sql-like' },
+  // Pre-registered in docs/benchmarks.md and readings/383/bird-next-mechanism-preregistration-383.json
+  // (round 383): the shipped prompt plus the shortest FK join path block after Evidence. One lever
+  // from `macsql-prompt` — `joinPathHint` — so a paired run prices the hint and not a second change.
+  { name: 'join-path-hint', notes: false, evidence: 'dataset', repairs: 0, linking: false, template: 'macsql-bird', joinPathHint: true },
   // The shipped prompt with its card priced in tokens rather than lines. Three tiers from the
   // offline pre-price (`bench:bird:card-budget`): 300, 400 and 800 tokens against the shipped
   // 400-line card, one arm per tier, each one lever from `macsql-prompt`. The budget keeps
@@ -2292,6 +2308,7 @@ export const ON_DEMAND_ARMS: Readonly<Record<string, string>> = {
   // A failure at 10 of 25 (+0.65pp, p = 0.20) is not a reason to write a better refiner; it is the
   // ceiling read correctly, and the next budget belongs elsewhere. That sentence is why the arm is
   // registered here before it runs rather than interpreted afterwards.
+  'join-path-hint': 'the shipped prompt with the shortest foreign-key join paths between the tables the question names, rendered after Evidence from the shared-source FK graph: pre-registered in docs/benchmarks.md and readings/383/bird-next-mechanism-preregistration-383.json as >= +1.0pp against macsql-prompt on dev 1,532 with exact McNemar p < 0.05, one call a case, prompt <= 1.20x, cached share down <= 10pp, bill <= 1.50x and no non-error shape regressing more than 1.0pp; failure retires it into closed-levers with no second arm, a pass requires a second confirming dispatch; budget 10.72 yuan with the 1.5 safety, ceiling 11.49 yuan',
   'macsql-prompt-reasoning': 'the shipped prompt with the eight-label SQL-Like working-note block before the statement: pre-registered in docs/benchmarks.md (round 370) as >= +1.0pp against macsql-prompt on dev 1,532 with exact McNemar p < 0.05, one call a case and the prompt guard passing; dispatched in round 382 (run 49772626932): 1,006 against 993, +0.85pp (90 won, 77 lost, net +13), exact McNemar p = 0.3531, accuracy bar failed, budget and shape bars passed; retired to closed-levers as `sql-like-prompt` with no second arm',
   'macsql-prompt+repair': 'the shipped prompt with one repair turn on the engine sentence: the only arm that can test the 1.63pp market the refusal census measured, registered at >= +1.0pp with exact McNemar p < 0.05 (>= 16 of 25) and dispatched alone beside `macsql-prompt` in one artifact so the delta is paired',
   // Moved out of the chain in the round that priced it. Each has a verdict, and each verdict
@@ -2777,6 +2794,8 @@ export const PAIRS: readonly (readonly [string, string])[] = [
   // One lever each: the same template and evidence with the card priced in tokens at three tiers,
   // against the shipped line-budget card. The pair answers what a budget costs in score before
   // `budgets.cardTokens` can become a shipped default.
+  // One lever: the join-path block on the shipped prompt, derived per question from the FK graph.
+  ['macsql-prompt', 'join-path-hint'],
   ['macsql-prompt', 'macsql-tokens-300'],
   ['macsql-prompt', 'macsql-tokens-400'],
   ['macsql-prompt', 'macsql-tokens-800'],
@@ -6510,6 +6529,8 @@ export interface PromptBlocks {
   readonly rows?: string;
   /** Question-SQL pairs written for this database, for the one template that renders them. */
   readonly examples?: readonly SyntheticExample[];
+  /** Shortest foreign-key join paths between the tables the question names. */
+  readonly joinPaths?: string;
 }
 
 /**
@@ -6625,7 +6646,7 @@ export function narrowFields(
 }
 
 export function promptFor(arm: Arm, question: BirdQuestion, blocks: PromptBlocks = {}): PromptOptions {
-  const { synthesized, definitions, retrieved, demonstrations, values, rows, examples } = blocks;
+  const { synthesized, definitions, retrieved, demonstrations, values, rows, examples, joinPaths } = blocks;
   const profile = arm.profile === 'adaptive' ? choosePromptProfile(question.question) : undefined;
   const evidence =
     arm.evidence === 'dataset'
@@ -6674,6 +6695,7 @@ export function promptFor(arm: Arm, question: BirdQuestion, blocks: PromptBlocks
     // count a mixed arm is checked against, both read this object.
     ...(arm.decompose === true ? { decompose: true } : {}),
     ...(arm.reasoning === 'sql-like' ? { reasoning: 'sql-like' as const } : {}),
+    ...(arm.joinPathHint !== true || joinPaths === undefined || joinPaths.length === 0 ? {} : { joinPaths }),
     ...(arm.template === undefined ? {} : { template: arm.template }),
     ...(arm.template !== 'macsql-bird-os' || examples === undefined || examples.length === 0 ? {} : { examples }),
   };
@@ -6770,6 +6792,8 @@ export interface Controls {
    * `cotDemonstrations` arm ran its lever rather than sending its parent's prompt.
    */
   stepDemonstrationBlocks: number;
+  /** Question-arm pairs whose prompt carried a join-path block derived from the FK graph. */
+  joinPathBlocks: number;
   valueMatches: number;
   negativeChecked: number;
   negativeFalseMatches: number;
@@ -7716,33 +7740,65 @@ export async function prepareRun(settings: BirdSettings, io: PrepareIo): Promise
   const examplesFor = (db: string): readonly SyntheticExample[] | undefined => examplesByDb.get(db);
 
   /**
+   * One join-path block for one arm and question, from the graph the hint graph names.
+   *
+   * The graph uses the shared edge source (manifest keys plus shared-column edges) because that is
+   * the graph the registration names, and the relation is cached per database: every question of
+   * a split walks the same manifest and rebuilding it per case would charge the run for a walk it
+   * never reads.
+   */
+  const joinPathGraphs = new Map<string, JoinGraph>();
+  const joinPathGraphFor = (db: string): JoinGraph => {
+    const cached = joinPathGraphs.get(db);
+    if (cached !== undefined) return cached;
+    const manifest = tables.get(db);
+    if (manifest === undefined) throw new Error(`join-path-hint: the run has no manifest for ${db}`);
+    const graph = joinGraphOf(manifest, 'shared');
+    joinPathGraphs.set(db, graph);
+    return graph;
+  };
+  const joinPathsFor = (arm: Arm, question: BirdQuestion): string | undefined => {
+    if (arm.joinPathHint !== true) return undefined;
+    const hint = joinPathHint({
+      schema: schemaFor(arm, question),
+      question: question.question,
+      graph: joinPathGraphFor(question.db_id),
+    });
+    return hint.text.length === 0 ? undefined : hint.text;
+  };
+
+  /**
    * What this arm's prompt may use. One builder for every call site, so the prompt
    * that is measured and the prompt that is sent cannot disagree.
    */
-  const blocksFor = (arm: Arm, question: BirdQuestion): PromptBlocks => ({
-    ...(evidenceFor(arm, question) === undefined ? {} : { synthesized: evidenceFor(arm, question) }),
-    ...(definitionsFor(arm, question.db_id) === undefined ? {} : { definitions: definitionsFor(arm, question.db_id) }),
-    ...(retrievedFor(question) === undefined ? {} : { retrieved: retrievedFor(question) }),
-    // The arm decides which block it sends, the mask decides what is in it: the pair is one lever
-    // only if the same retrieval produced both, which is why the choice is a parameter here rather
-    // than a second preparation.
-    ...(demonstrationsFor(question, {
-      masked: arm.masked === true,
-      cot: arm.cotDemonstrations === true,
-      ...(arm.template === 'macsql-askdata' ? { askdata: true } : {}),
-    }) === undefined
-      ? {}
-      : {
-          demonstrations: demonstrationsFor(question, {
-            masked: arm.masked === true,
-            cot: arm.cotDemonstrations === true,
-            ...(arm.template === 'macsql-askdata' ? { askdata: true } : {}),
-          })?.text,
-        }),
-    ...(valuesFor(question) === undefined ? {} : { values: valuesFor(question) }),
-    ...(rowsFor(arm, question) === undefined ? {} : { rows: rowsFor(arm, question) }),
-    ...(examplesFor(question.db_id) === undefined ? {} : { examples: examplesFor(question.db_id) }),
-  });
+  const blocksFor = (arm: Arm, question: BirdQuestion): PromptBlocks => {
+    const joinPaths = joinPathsFor(arm, question);
+    return {
+      ...(evidenceFor(arm, question) === undefined ? {} : { synthesized: evidenceFor(arm, question) }),
+      ...(definitionsFor(arm, question.db_id) === undefined ? {} : { definitions: definitionsFor(arm, question.db_id) }),
+      ...(retrievedFor(question) === undefined ? {} : { retrieved: retrievedFor(question) }),
+      // The arm decides which block it sends, the mask decides what is in it: the pair is one lever
+      // only if the same retrieval produced both, which is why the choice is a parameter here rather
+      // than a second preparation.
+      ...(demonstrationsFor(question, {
+        masked: arm.masked === true,
+        cot: arm.cotDemonstrations === true,
+        ...(arm.template === 'macsql-askdata' ? { askdata: true } : {}),
+      }) === undefined
+        ? {}
+        : {
+            demonstrations: demonstrationsFor(question, {
+              masked: arm.masked === true,
+              cot: arm.cotDemonstrations === true,
+              ...(arm.template === 'macsql-askdata' ? { askdata: true } : {}),
+            })?.text,
+          }),
+      ...(valuesFor(question) === undefined ? {} : { values: valuesFor(question) }),
+      ...(rowsFor(arm, question) === undefined ? {} : { rows: rowsFor(arm, question) }),
+      ...(examplesFor(question.db_id) === undefined ? {} : { examples: examplesFor(question.db_id) }),
+      ...(joinPaths === undefined ? {} : { joinPaths }),
+    };
+  };
 
   const controls: Controls = {
     selfConsistency: selfConsistent / cases.length,
@@ -7759,6 +7815,11 @@ export async function prepareRun(settings: BirdSettings, io: PrepareIo): Promise
     // The step block is a different text over the same neighbours, so its count is what tells a
     // reader that the arm ran the lever rather than the parent under a new name.
     stepDemonstrationBlocks: [...demonstrationsByQuestion.values()].filter((block) => block.steps.length > 0).length,
+    joinPathBlocks: cases.reduce(
+      (total, question) =>
+        total + inEffect.filter((arm) => arm.joinPathHint === true && joinPathsFor(arm, question) !== undefined).length,
+      0,
+    ),
     valueMatches: valuesByQuestion.size,
     negativeChecked,
     negativeFalseMatches,

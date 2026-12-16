@@ -266,17 +266,25 @@ describe('the lines and the command line', () => {
     expect(lines.join('\n')).toContain(`retire '${PREREG_LEVER}'`);
   });
 
+  it('retires the lever the caller names when the pair is not the working-note registration', () => {
+    const verdict = judgePrereg(netWins(15, 1_532), { lever: 'join-path-hint' });
+    expect(verdict.lever).toBe('join-path-hint');
+    expect(preregLines(verdict).join('\n')).toContain("retire 'join-path-hint'");
+  });
+
   it('defaults the two arms and requires an artifact path', () => {
     expect(resolvePreregSettings(['--artifact', 'a.json'])).toEqual({
       artifact: 'a.json',
       left: PREREG_INCUMBENT,
       right: PREREG_CHALLENGER,
+      lever: PREREG_LEVER,
       json: false,
     });
-    expect(resolvePreregSettings(['--artifact', 'a.json', '--left', 'one', '--right', 'two', '--json'])).toEqual({
+    expect(resolvePreregSettings(['--artifact', 'a.json', '--left', 'one', '--right', 'two', '--lever', 'x', '--json'])).toEqual({
       artifact: 'a.json',
       left: 'one',
       right: 'two',
+      lever: 'x',
       json: true,
     });
     expect(() => resolvePreregSettings([])).toThrow(/--artifact <path> is required/);

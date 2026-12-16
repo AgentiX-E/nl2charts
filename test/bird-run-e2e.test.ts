@@ -697,6 +697,45 @@ describe('a full run', () => {
     expect(row?.promptChars.mean).toBeGreaterThan(0);
   });
 
+  it('sends the join-path hint after Evidence on its arm only, and counts the cases it touched', async () => {
+    // The one arm whose prompt carries a per-question block derived from the FK graph. It runs on
+    // the chain fixture, where the question names two tables one join apart, so the block is
+    // visible in the request itself and the parent's request shows the absence of it.
+    const dir = mkdtempSync(join(tmpdir(), 'bird-join-path-'));
+    try {
+      writeChainBirdDataset(dir);
+      const asked = 'How many orders are there in each warehouse?';
+      const rows = JSON.parse(readFileSync(join(dir, 'mini_dev_sqlite.json'), 'utf8')) as Record<string, unknown>[];
+      const rewritten = rows.map((row, index) =>
+        index === 1 ? { ...row, question: asked, SQL: 'select count(*) from orders' } : row,
+      );
+      writeFileSync(join(dir, 'mini_dev_sqlite.json'), JSON.stringify(rewritten));
+      const chainGold = Object.fromEntries(
+        rewritten.map((row) => [row.question as string, row.SQL as string]),
+      );
+      const result = await run({
+        plan: { gold: chainGold },
+        env: { BIRD_DATA: dir, BIRD_ARMS: 'macsql-prompt,join-path-hint' },
+      });
+      expect(result.code).toBe(0);
+      const prompts = result.requests.map((request) => request.prompt).filter((prompt) => prompt.includes(asked));
+      expect(prompts).toHaveLength(2);
+      const hinted = prompts.find((prompt) => prompt.includes('【Join paths】'));
+      const plain = prompts.find((prompt) => !prompt.includes('【Join paths】'));
+      expect(hinted).toBeDefined();
+      expect(plain).toBeDefined();
+      expect(hinted).toContain('orders -> warehouses');
+      // After the evidence block and before the decomposition request, so the cached prefix is
+      // unchanged and the new block lives in the suffix.
+      expect(hinted!.indexOf('【Join paths】')).toBeGreaterThan(hinted!.indexOf('【Evidence】'));
+      expect(hinted!.indexOf('【Join paths】')).toBeLessThan(hinted!.indexOf('Decompose the question into sub questions'));
+      const controls = result.report.controls as { joinPathBlocks: number };
+      expect(controls.joinPathBlocks).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('records an A/A duplicate as the harness\'s own noise and keeps both rows', async () => {
     const result = await run({ plan: { first: correct }, env: { BIRD_ARMS: 'names', BIRD_AA: 'names' } });
     expect(result.code).toBe(0);

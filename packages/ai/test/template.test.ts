@@ -151,12 +151,46 @@ describe('buildSqlPrompt dispatches on the template', () => {
     // reaching the runtime assert is the failure this test exists to prevent. The exception is the
     // working-note block, which the shipped template now carries and the others still refuse.
     for (const key of TEMPLATE_CONFLICTS) {
-      if (key === 'reasoning') continue;
+      if (key === 'reasoning' || key === 'joinPaths') continue;
       const options: Record<string, unknown> = { template: 'macsql-bird' };
       options[key] = key === 'notes' ? ['rule'] : key === 'decompose' ? true : 'block';
       expect(() => assertTemplateCarries(options as unknown as Parameters<typeof assertTemplateCarries>[0])).toThrow(new RegExp(key));
     }
     expect(() => assertTemplateCarries({ template: 'macsql-bird-qp', reasoning: 'sql-like' })).toThrow(/no slot for reasoning/);
+    expect(() => assertTemplateCarries({ template: 'macsql-bird-qp', joinPaths: 'a -> b' })).toThrow(/no slot for joinPaths/);
+  });
+
+  it('carries the join-path block on the shipped template only, after Evidence and before the closing line', () => {
+    const base = renderMacSqlBirdPrompt({ question: 'q', schema, evidence: 'an order has items' });
+    const hinted = renderMacSqlBirdPrompt({
+      question: 'q',
+      schema,
+      evidence: 'an order has items',
+      template: 'macsql-bird',
+      joinPaths: '  orders -> customers  ',
+    });
+    expect(base).not.toContain('【Join paths】');
+    expect(hinted).toContain('【Evidence】\nan order has items\n\n【Join paths】\norders -> customers\n\n');
+    // After the evidence, before the decomposition request: the card prefix every cached prompt
+    // shares stays where it was and the new block lands in the suffix.
+    expect(hinted.indexOf('【Join paths】')).toBeGreaterThan(hinted.indexOf('【Evidence】'));
+    expect(hinted.indexOf('【Join paths】')).toBeLessThan(hinted.indexOf('Decompose the question into sub questions'));
+    expect(hinted.trimEnd().endsWith('thinking step by step:')).toBe(true);
+    // A blank block is not a block, and the option being absent has to stay byte-identical.
+    expect(renderMacSqlBirdPrompt({ question: 'q', schema, evidence: 'an order has items', template: 'macsql-bird', joinPaths: '   ' })).toBe(base);
+    expect(() => assertTemplateCarries({ template: 'macsql-bird', joinPaths: 'a -> b' })).not.toThrow();
+    expect(() => assertTemplateCarries({ template: 'macsql-bird-qp', joinPaths: 'a -> b' })).toThrow(/no slot for joinPaths/);
+    expect(() => renderMacSqlBirdPrompt({ question: 'q', schema, template: 'macsql-bird-qp', joinPaths: 'a -> b' })).toThrow(/no slot for joinPaths/);
+    expect(() => renderMacSqlBirdPrompt({ question: 'q', schema, template: 'macsql-mschema', joinPaths: 'a -> b' })).toThrow(/no slot for joinPaths/);
+    expect(() => buildSqlPrompt('q', schema, { template: 'macsql-bird', joinPaths: 'orders -> customers' })).not.toThrow();
+    expect(() => buildSqlPrompt('q', schema, { template: 'macsql-bird-qp', joinPaths: 'orders -> customers' })).toThrow(/no slot for joinPaths/);
+  });
+
+  it('renders the join-path block on the assembled prompt after the evidence line', () => {
+    const prompt = buildSqlPrompt('q', schema, { evidence: 'an order has items', joinPaths: 'orders -> customers' });
+    expect(prompt).toContain('Evidence: an order has items\nJoin paths:\norders -> customers');
+    expect(buildSqlPrompt('q', schema, { evidence: 'an order has items' })).not.toContain('Join paths:');
+    expect(buildSqlPrompt('q', schema, { joinPaths: '   ' })).not.toContain('Join paths:');
   });
 
   it('carries the SQL-Like working-note block on the shipped template only', () => {

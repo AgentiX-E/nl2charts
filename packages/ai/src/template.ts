@@ -613,6 +613,16 @@ export interface MacSqlPromptInput {
    */
   readonly demonstrations?: string;
   /**
+   * Ordered foreign-key join paths between the tables a question names.
+   *
+   * Rendered by the caller from the database's own FK graph (SchemaGraphSQL, EACL 2026 Findings,
+   * injects an explicit join path before generation); the template places it after the evidence
+   * and before the closing decomposition request, so the cached card prefix is unchanged. Only the
+   * shipped template carries the slot: the block is a lever on that skeleton, and the other
+   * templates refuse it like every option they cannot render.
+   */
+  readonly joinPaths?: string;
+  /**
    * Ask for the labelled SQL-Like working notes before the statement.
    *
    * A slot of the shipped template only: the block is a second procedure inside the same reply
@@ -673,6 +683,10 @@ export function renderMacSqlBirdPrompt(input: MacSqlPromptInput): string {
   if (input.reasoning !== undefined && template !== 'macsql-bird') {
     throw new Error(`prompt template '${template}' has no slot for reasoning; drop the option or use 'macsql-bird'`);
   }
+  if (input.joinPaths !== undefined && template !== 'macsql-bird') {
+    throw new Error(`prompt template '${template}' has no slot for joinPaths; drop the option or use 'macsql-bird'`);
+  }
+  const joinPaths = (input.joinPaths ?? '').trim();
   // Retrieved demonstrations have a normal empty state: a question whose tokens match no
   // training row retrieves nothing, and the prompt is then the same skeleton without an examples
   // section. The arm's funnel records how many cases carried one, so an arm that never does is
@@ -711,6 +725,7 @@ export function renderMacSqlBirdPrompt(input: MacSqlPromptInput): string {
     input.question,
     '【Evidence】',
     input.evidence !== undefined && input.evidence.trim().length > 0 ? input.evidence.trim() : 'None',
+    ...(joinPaths.length > 0 ? ['', '【Join paths】', joinPaths] : []),
     ...(input.reasoning === 'sql-like' ? ['', ...SQL_LIKE_RULES] : []),
     '',
     shape.closing,
@@ -729,7 +744,7 @@ export function renderMacSqlBirdPrompt(input: MacSqlPromptInput): string {
  * `evidence`, `descriptions`, `samples` and `foreignKeys` are absent from this list on purpose:
  * the template has a slot for the first and honours the other three in its card.
  */
-export const TEMPLATE_CONFLICTS: readonly string[] = ['definitions', 'demonstrations', 'values', 'rowSamples', 'plan', 'interpretation', 'decompose', 'reasoning', 'notes'];
+export const TEMPLATE_CONFLICTS: readonly string[] = ['definitions', 'demonstrations', 'values', 'rowSamples', 'plan', 'interpretation', 'decompose', 'reasoning', 'joinPaths', 'notes'];
 
 /** The one template whose skeleton has a slot for retrieved demonstrations. */
 export const RETRIEVED_DEMONSTRATION_TEMPLATE: PromptTemplate = 'macsql-askdata';
@@ -751,6 +766,7 @@ export function assertTemplateCarries(options: {
   readonly interpretation?: string;
   readonly decompose?: boolean;
   readonly reasoning?: 'sql-like';
+  readonly joinPaths?: string;
   readonly notes?: readonly string[];
   readonly dialect?: string;
   readonly examples?: readonly SyntheticExample[];
@@ -764,6 +780,9 @@ export function assertTemplateCarries(options: {
     // The working-note block is a slot of the shipped template: its renderer writes the labelled
     // lines before the closing instruction, so this option is carried rather than dropped.
     if (key === 'reasoning' && options.template === 'macsql-bird') continue;
+    // The join-path block is the other slot of the shipped template: it renders after the evidence
+    // and before the closing instruction, and every other template refuses it.
+    if (key === 'joinPaths' && options.template === 'macsql-bird') continue;
     // An empty block is not a block: the enumerator above omits a block whose text is empty, so a
     // caller that passes `''` is asking for nothing rather than for something the template drops.
     if (value === '') continue;

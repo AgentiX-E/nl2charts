@@ -88,6 +88,14 @@ export interface PromptOptions extends SchemaCardOptions {
    * credits for reaching 69.3% on BIRD without training a single weight.
    */
   readonly reasoning?: 'sql-like';
+  /**
+   * Ordered foreign-key join paths between the tables a question names.
+   *
+   * The hint SchemaGraphSQL (EACL 2026 Findings) injects before generation: a compact block
+   * derived by the caller from the database's own FK graph, placed after the evidence so the
+   * cached card prefix is unchanged. A template that cannot render the slot refuses it.
+   */
+  readonly joinPaths?: string;
   /** Maximum schema-card lines. Large schemas need more than the default 40. */
   readonly schemaLines?: number;
   /** Extra rule lines for a question shape, appended after the base rules. */
@@ -481,6 +489,7 @@ export function buildSqlPrompt(
       ...(resolved.examples === undefined ? {} : { examples: resolved.examples }),
       ...(resolved.demonstrations === undefined ? {} : { demonstrations: resolved.demonstrations }),
       ...(resolved.reasoning === undefined ? {} : { reasoning: resolved.reasoning }),
+      ...(resolved.joinPaths === undefined ? {} : { joinPaths: resolved.joinPaths }),
     });
   }
   const rules = [
@@ -521,6 +530,9 @@ export function buildSqlPrompt(
   }
   if (resolved.evidence !== undefined && resolved.evidence.trim().length > 0) {
     context.push(`Evidence: ${resolved.evidence.trim()}`);
+  }
+  if (resolved.joinPaths !== undefined && resolved.joinPaths.trim().length > 0) {
+    context.push(['Join paths:', resolved.joinPaths.trim()].join('\n'));
   }
   if (resolved.interpretation !== undefined && resolved.interpretation.trim().length > 0) {
     context.push(`Interpretation: ${resolved.interpretation.trim()}`);

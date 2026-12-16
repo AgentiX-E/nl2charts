@@ -75,7 +75,7 @@ import type { BirdQuestion } from '../eval/bird/data.js';
  * delta cannot be attributed to anything else. A future edit that adds a second
  * change to a pair turns this red before it turns the benchmark unreadable.
  */
-const LEVERS = ['notes', 'evidence', 'repairs', 'linking', 'askdata', 'linkEvidence', 'profile', 'definitions', 'focus', 'interpret', 'vote', 'demonstrations', 'select', 'values', 'plan', 'planBy', 'repairFeedback', 'shapeGuard', 'mixed', 'pool', 'pairwise', 'sourcesVisible', 'judge', 'judgeFormat', 'emptyRetry', 'audit', 'decompose', 'samples', 'canonical', 'shuffle', 'prune', 'columnSelect', 'agreement', 'sourceLinking', 'sourceRepairs', 'sourceSamples', 'reconcile', 'reconcileAdopt', 'sampleColumns', 'cardColumns', 'dissent', 'dissentVerify', 'masked', 'intent', 'selectRule', 'projection', 'ground', 'cotDemonstrations', 'reasoning', 'rowSamples', 'temperature', 'gate', 'gateRule', 'selectorEvidence', 'template', 'recall', 'cardTokens'] as const;
+const LEVERS = ['notes', 'evidence', 'repairs', 'linking', 'askdata', 'linkEvidence', 'profile', 'definitions', 'focus', 'interpret', 'vote', 'demonstrations', 'select', 'values', 'plan', 'planBy', 'repairFeedback', 'shapeGuard', 'mixed', 'pool', 'pairwise', 'sourcesVisible', 'judge', 'judgeFormat', 'emptyRetry', 'audit', 'decompose', 'samples', 'canonical', 'shuffle', 'prune', 'columnSelect', 'agreement', 'sourceLinking', 'sourceRepairs', 'sourceSamples', 'reconcile', 'reconcileAdopt', 'sampleColumns', 'cardColumns', 'dissent', 'dissentVerify', 'masked', 'intent', 'selectRule', 'projection', 'ground', 'cotDemonstrations', 'reasoning', 'rowSamples', 'temperature', 'gate', 'gateRule', 'selectorEvidence', 'template', 'recall', 'cardTokens', 'joinPathHint'] as const;
 
 function changedLevers(left: Arm, right: Arm): string[] {
   const levers = LEVERS.filter((lever) => left[lever] !== right[lever]);
@@ -111,6 +111,23 @@ describe('ablation arms', () => {
     expect(prompt.template).toBe('macsql-bird');
     expect(prompt.reasoning).toBe('sql-like');
     expect(promptFor(shipped, question).reasoning).toBeUndefined();
+  });
+
+  it('pre-registers the join-path arm as one lever on the shipped prompt', () => {
+    const shipped = ARMS.find((arm) => arm.name === 'macsql-prompt') as Arm;
+    const hinted = ARMS.find((arm) => arm.name === 'join-path-hint') as Arm;
+    expect(hinted).toBeDefined();
+    expect(changedLevers(shipped, hinted)).toEqual(['joinPathHint']);
+    expect(ON_DEMAND_ARMS['join-path-hint']).toMatch(/pre-registered/);
+    expect(PAIRS).toContainEqual(['macsql-prompt', 'join-path-hint']);
+    // The arm carries the block, and the shipped prompt does not receive it even when the block
+    // is offered: the caller supplies what is available and the arm decides.
+    const withBlock = promptFor(hinted, question, { joinPaths: 'orders -> customers' });
+    expect(withBlock.template).toBe('macsql-bird');
+    expect(withBlock.joinPaths).toBe('orders -> customers');
+    expect(promptFor(hinted, question).joinPaths).toBeUndefined();
+    expect(promptFor(hinted, question, { joinPaths: '' }).joinPaths).toBeUndefined();
+    expect(promptFor(shipped, question, { joinPaths: 'orders -> customers' }).joinPaths).toBeUndefined();
   });
 
   it('names every arm in a pair', () => {

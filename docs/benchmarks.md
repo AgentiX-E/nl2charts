@@ -28832,3 +28832,38 @@ non-error failure shapes regressing by no more than 1.0pp each; failure retires 
 into closed-levers with no second arm, a pass requires a second confirming dispatch before shipment.
 Budget on the fresh basis: ¥10.72 with the 1.5 safety, ceiling ¥11.49 — **not dispatched**; it
 requires explicit budget approval.
+
+## Round 384: the join-path-hint arm is built and dispatched under the round-383 registration
+
+The pre-registered mechanism is now an arm, one lever from `macsql-prompt`: `joinPathHint` walks
+the shared-source foreign-key graph (`eval/bird/join-graph.ts`, manifest keys plus shared-column
+edges) from the tables the question names and renders the shortest connecting paths as a compact
+`【Join paths】` block after `【Evidence】`, before the decomposition request. The full card, the
+dataset hint and one call a case are unchanged; the block adds no call and its prefix sits in the
+per-question suffix, so the cached card prefix is untouched.
+
+**Where the rule lives.** `eval/bird/join-paths.ts` turns the question into seeds through the
+candidate recaller set (`name`, `alias`, `value`, `table`) so a question that names an entity
+("orders", "warehouses") seeds the table it names; seeds are visited in card order and every
+already-connected table acts as a BFS source at distance zero, so three seeds form a tree of
+shortest paths (`orders -> customers`, `customers -> regions`) rather than repeating a prefix.
+A path through a table the card does not show is dropped and counted as `omitted`, and a tie
+between equal-length paths is broken by card order, so the block is byte-deterministic across
+runs. On the dev split 1,178 of 1,534 questions name two or more tables (all 1,178 connected on
+the shared graph; 1,094 on manifest edges alone), at about 47 characters a case on average — well
+inside the pre-registered prompt ratio bar. The renderer slot is in `packages/ai/src/template.ts`
+(shipped template only; other templates refuse it through `assertTemplateCarries`) and in
+`promptFor` through a new `joinPaths` block.
+
+**Tests.** `test/bird-join-paths.test.ts` 15 tests pin the shortest-path tree, card-order tie
+breaks, hidden-table refusal, disconnected/dangling seeds, seed derivation through the linker and
+the empty block cases; `packages/ai/test/template.test.ts` adds three tests for placement,
+byte-identity when absent and the refusal on other templates; `test/bird-arms.test.ts` pins
+`join-path-hint` as one lever from `macsql-prompt` and its listing in `PAIRS`/`ON_DEMAND_ARMS`;
+`test/bird-run-e2e.test.ts` runs the arm end to end on the chain fixture and asserts the block
+reaches the request only on that arm and that `controls.joinPathBlocks` counts the touched cases.
+`eval/bird/join-paths.ts` covers 100/100/100/97.72.
+
+**Dispatch.** `bird-dev` run (dev 1,532 questions, `macsql-prompt` against `join-path-hint`, one
+call a case) is dispatched under the approved ¥11.49 ceiling; the reading and the pre-registered
+verdict are recorded below once the artifact lands.

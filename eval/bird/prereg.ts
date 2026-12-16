@@ -173,7 +173,7 @@ function signed(value: number): string {
 /** Read the three measured bars and combine them into the registered verdict. */
 export function judgePrereg(
   artifact: PreregArtifact,
-  options: { readonly left?: string; readonly right?: string } = {},
+  options: { readonly left?: string; readonly right?: string; readonly lever?: string } = {},
 ): PreregVerdict {
   const left = options.left ?? PREREG_INCUMBENT;
   const right = options.right ?? PREREG_CHALLENGER;
@@ -181,7 +181,7 @@ export function judgePrereg(
   const baseline = {
     left,
     right,
-    lever: PREREG_LEVER,
+    lever: options.lever ?? PREREG_LEVER,
     examined: outcome.examined,
     wins: outcome.wins,
     losses: outcome.losses,
@@ -301,6 +301,8 @@ export interface PreregSettings {
   readonly artifact: string;
   readonly left: string;
   readonly right: string;
+  /** The lever name a failed verdict retires; defaults to the working-note registration's. */
+  readonly lever: string;
   readonly json: boolean;
 }
 
@@ -318,6 +320,7 @@ export function resolvePreregSettings(argv: readonly string[]): PreregSettings {
     artifact,
     left: value('--left') ?? PREREG_INCUMBENT,
     right: value('--right') ?? PREREG_CHALLENGER,
+    lever: value('--lever') ?? PREREG_LEVER,
     json: argv.includes('--json'),
   };
 }
@@ -335,7 +338,7 @@ export function main(
     return 1;
   }
   const artifact = JSON.parse(readFileSync(settings.artifact, 'utf8')) as PreregArtifact;
-  const verdict = judgePrereg(artifact, { left: settings.left, right: settings.right });
+  const verdict = judgePrereg(artifact, { left: settings.left, right: settings.right, lever: settings.lever });
   if (settings.json) log(JSON.stringify(verdict, null, 2));
   else for (const line of preregLines(verdict)) log(line);
   return verdict.verdict === 'unreadable' ? 1 : 0;

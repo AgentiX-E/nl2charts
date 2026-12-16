@@ -322,6 +322,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/bird/join-paths.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 97.72
+    },
     "eval/bird/join.ts": {
       "lines": 99.36,
       "statements": 99.36,
@@ -410,7 +416,7 @@
       "lines": 96.41,
       "statements": 96.41,
       "functions": 100,
-      "branches": 98.03
+      "branches": 98.07
     },
     "eval/bird/presence.ts": {
       "lines": 100,
