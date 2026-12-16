@@ -3,14 +3,14 @@
  "readings": {
   "bird-dev": {
    "kind": "bench-readback",
-   "commit": "e7733c825d832cf9e2536b703d3944556b107c1d",
+   "commit": "dce19aa308744e4041ae0605e6d2e6d53e1a1064",
    "workflow": "bird-dev",
-   "runId": "49772626932",
+   "runId": "49798399498",
    "split": "dev",
    "dataset": "bird-dev",
    "model": "deepseek-chat",
    "secondModel": null,
-   "generatedAt": "2026-12-16T10:19:17.587Z",
+   "generatedAt": "2026-12-16T12:42:48.585Z",
    "corpus": {
     "digest": "db9e8a1aba23ddd9",
     "rows": 1534,
@@ -23,29 +23,29 @@
    "arms": [
     {
      "arm": "macsql-prompt",
-     "passed": 993,
+     "passed": 995,
      "total": 1532,
-     "accuracy": 0.6481723237597912,
+     "accuracy": 0.6494778067885117,
      "calls": 1,
-     "promptTokens": 3694,
+     "promptTokens": 3692,
      "completionTokens": 228,
-     "strictPassed": 902
+     "strictPassed": 903
     },
     {
-     "arm": "macsql-prompt-reasoning",
-     "passed": 1006,
+     "arm": "join-path-hint",
+     "passed": 982,
      "total": 1532,
-     "accuracy": 0.6566579634464752,
+     "accuracy": 0.6409921671018277,
      "calls": 1,
-     "promptTokens": 3838,
-     "completionTokens": 117,
-     "strictPassed": 916
+     "promptTokens": 3718,
+     "completionTokens": 223,
+     "strictPassed": 896
     }
    ],
    "rves": {
-    "rves": 0.5899151436031331,
+    "rves": 0.5915469973890339,
     "repeats": 5,
-    "floor": 0.6109660574412533
+    "floor": 0.6119451697127938
    }
   }
  }
