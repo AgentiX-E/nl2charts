@@ -450,3 +450,38 @@ describe('the frozen reading of the dispatched working-note arm', () => {
     expect(lever?.evidence).toContain(frozen.run);
   });
 });
+
+describe('the frozen reading of the dispatched join-path-hint arm', () => {
+  const frozen = JSON.parse(
+    readFileSync(new URL('../eval/baseline/bird-join-path-dev.json', import.meta.url), 'utf8'),
+  ) as FrozenReading;
+
+  it('reproduces the recorded verdict from the frozen counts', () => {
+    const verdict = judgePrereg(artifactFromFrozen(frozen), {
+      left: 'macsql-prompt',
+      right: 'join-path-hint',
+      lever: 'join-path-hint',
+    });
+    expect(verdict).toEqual(frozen.verdict);
+    expect(verdict.verdict).toBe('close');
+    expect(verdict.action).toBe('close-lever');
+    expect(verdict.lever).toBe('join-path-hint');
+    expect(verdict.wins).toBe(43);
+    expect(verdict.losses).toBe(56);
+    expect(verdict.wins - verdict.losses).toBe(-13);
+    expect(verdict.bars.find((entry) => entry.bar === 'accuracy')?.passed).toBe(false);
+    expect(verdict.bars.find((entry) => entry.bar === 'budget')?.passed).toBe(true);
+    expect(verdict.bars.find((entry) => entry.bar === 'shapes')?.passed).toBe(true);
+  });
+
+  it('closes the retired lever in the registry with this run as its evidence', () => {
+    const registry = JSON.parse(
+      readFileSync(new URL('../eval/baseline/closed-levers.json', import.meta.url), 'utf8'),
+    ) as { levers: readonly { id: string; verdict: string; evidence: string; domain: string }[] };
+    const lever = registry.levers.find((entry) => entry.id === 'join-path-hint');
+    expect(lever).toBeDefined();
+    expect(lever?.verdict).toBe('closed');
+    expect(lever?.domain).toBe('text2sql');
+    expect(lever?.evidence).toContain(frozen.run);
+  });
+});

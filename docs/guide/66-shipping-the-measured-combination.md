@@ -308,7 +308,11 @@ The spend ledger was refreshed the same way, from the stale run `45866761911` (1
 a case) to run `49772626932` (228): a 3,068-call two-arm dispatch now projects at ¥10.72 instead of
 ¥7.46, above the ¥10 default budget, so the next dispatch of that size requires an explicit ceiling.
 
-The next training-free arm is registered and not dispatched: `join-path-hint` renders an ordered
-foreign-key join path from the existing graph contract after the evidence line, keeping the full
-card and one call a case, with the four pre-registered bars and a ¥11.49 ceiling in
-`nl2charts-docs/readings/383/bird-next-mechanism-preregistration-383.json`.
+The next training-free arm was registered in round 383 and dispatched in round 384:
+`join-path-hint` renders an ordered foreign-key join path from the existing graph contract after
+the evidence line, keeping the full card and one call a case, with the four pre-registered bars
+and a ¥11.49 ceiling in
+`nl2charts-docs/readings/383/bird-next-mechanism-preregistration-383.json`. Run `49798399498`
+scored 982 against 995 (-0.85pp, p = 0.2276): the accuracy bar failed while the budget and shape
+bars passed, so the lever retired into `eval/baseline/closed-levers.json` with no second arm and
+the shipped prompt stays `macsql-prompt`.

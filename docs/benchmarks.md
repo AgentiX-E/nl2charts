@@ -28864,6 +28864,41 @@ byte-identity when absent and the refusal on other templates; `test/bird-arms.te
 reaches the request only on that arm and that `controls.joinPathBlocks` counts the touched cases.
 `eval/bird/join-paths.ts` covers 100/100/100/97.72.
 
-**Dispatch.** `bird-dev` run (dev 1,532 questions, `macsql-prompt` against `join-path-hint`, one
-call a case) is dispatched under the approved ¥11.49 ceiling; the reading and the pre-registered
-verdict are recorded below once the artifact lands.
+**Dispatch.** `bird-dev` run `49798399498` (dev 1,532 questions, `macsql-prompt` against
+`join-path-hint`, one call a case, commit `6c29132`) finished green under the approved ¥11.49
+ceiling. The hint touched 1,176 of 1,532 dev cases (the zero-call survey predicted 1,178) and
+added about 47 prompt characters a case (mean prompt 3,692 -> 3,718 tokens).
+
+**Verdict.** `join-path-hint` scored 982 against `macsql-prompt` 995, **-0.85pp** (43 won, 56
+lost, net -13), exact McNemar p = 0.2276. The accuracy bar failed (-0.85pp against +1.0pp with
+p < 0.05); the budget bar passed (1.00 calls a case, prompt 1.01x, cached share 95.1% -> 94.3%,
+bill 1.01x) and the shape bar passed (values +0.20pp, row-count 0.00pp, column-count +0.26pp,
+empty 0.00pp). Under the round-383 registration the lever retires into
+`eval/baseline/closed-levers.json` as `join-path-hint` (23 entries: 15 text2sql, 5 text2sparql,
+2 text2viz, 1 text2cypher) with no second arm; the shipped prompt stays `macsql-prompt`. The
+frozen reading lives in `eval/baseline/bird-join-path-dev.json` and `test/bird-prereg.test.ts`
+re-derives the same verdict from its counts.
+
+**Parallel zero-call survey (Text2Cypher / Text2Sparql / Text2Viz).** Re-reading 2025–2026
+training-free systems against the closed-levers ledger (22 entries at the start of this survey:
+14 text2sql, 5 text2sparql, 2 text2viz, 1 text2cypher) leaves the next candidate in each of the
+other three domains clear without spending a call:
+
+- **Text2Cypher.** Text2Cypher++ (schema filtering + multi-candidate generation) and UniQGen
+  (constraint-guided IR with Chase & Backchase, arXiv 2605.00845) are the two training-free
+  mechanisms with published gains, but the repository's only Cypher lever closed is
+  `error-rewrite` (12 residual failures over 2,348 test questions), so the candidate to price
+  next is a schema-constrained property hint rather than another post-hoc rewrite.
+- **Text2Sparql.** QRAKEN (empirical multi-hop TTQL patterns distilled from the graph plus
+  deterministic diagnostics, CK25 strict F1 0.643–0.652), SAGA (type-aware property
+  domain/range grounding across nine Wikidata/Freebase settings) and GRASP (execution-based
+  graph exploration) all beat shape-only prompts; the repository's five closed Sparql levers
+  are flat rewrites (join-retention, projection, empty, residual, duplicates), and
+  `eval/text2sparql/ontology.ts` already renders class/property direction/value facts from
+  the data. The next candidate is an empirical multi-hop pattern block or a type-constrained
+  property hint, to be pre-registered with zero-call replay before any paid dispatch.
+- **Text2Viz.** Both closed levers (`optional-advisor-parity`, `schema-enumerate`) are now
+  exhausted axes; no new arm is proposed this round.
+
+None of the three is dispatched: the paid budget of this round goes to the single BIRD arm
+that cleared the round-383 registration.
