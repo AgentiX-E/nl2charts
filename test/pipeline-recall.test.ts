@@ -146,6 +146,37 @@ describe('createPipeline with recallProvider', () => {
     expect(firstMessages()[1]?.content).toContain('Likely columns');
   });
 
+  it('reuses document embeddings across asks over the same pipeline and schema', async () => {
+    const { provider } = capturingProvider();
+    const inner = hash;
+    const sent: { purpose: string | undefined; texts: readonly string[] }[] = [];
+    const counting: EmbeddingProvider = {
+      id: inner.id,
+      model: inner.model,
+      dimensions: inner.dimensions,
+      async embed(request, options) {
+        sent.push({ purpose: request.purpose, texts: [...request.texts] });
+        return inner.embed(request, options);
+      },
+    };
+    const pipeline = createPipeline({ provider, recallProvider: counting });
+    await pipeline.ask({ question: QUESTION, schema: SCHEMA });
+    const documentsAfterFirst = sent.filter((batch) => batch.purpose === 'retrieval-document').flatMap((batch) => batch.texts);
+    const secondQuestion = 'list customer names';
+    const second = await pipeline.ask({ question: secondQuestion, schema: SCHEMA });
+
+    const documentsAfterSecond = sent.filter((batch) => batch.purpose === 'retrieval-document').flatMap((batch) => batch.texts);
+    expect(documentsAfterFirst.length).toBe(5);
+    expect(documentsAfterSecond).toEqual(documentsAfterFirst);
+    // The uncached path gives the same linked columns on the second question.
+    const fresh = await createPipeline({ provider, recallProvider: hash }).ask({ question: secondQuestion, schema: SCHEMA });
+    expect(second.linked).toEqual(fresh.linked);
+    // The query side still embeds what it has not seen; the invariant document side is reused.
+    const queries = sent.filter((batch) => batch.purpose === 'retrieval-query');
+    expect(queries).toHaveLength(2);
+    expect(queries[1]!.texts).not.toContain('orders');
+  });
+
   it('accepts a custom EmbeddingProvider id and reflects it in no prompt bytes when absent', async () => {
     const custom: EmbeddingProvider = {
       id: 'custom',

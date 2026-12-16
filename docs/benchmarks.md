@@ -28437,3 +28437,59 @@ and the recipe parity tests. Security posture is unchanged: no open pull request
 and `#2` open, Dependabot alerts disabled (403), code scanning unconfigured (404). No paid call
 was made, the pre-registered `macsql-prompt-reasoning` arm stays un-dispatched pending budget
 approval, and no npm package was published.
+
+## Round 374: the cost audit finds a repeated embedding bill and closes it with a cache
+
+The round's zero-call audit walked every LLM and embedding call site in the product (`pipeline`,
+`choice`, `graph-llm`, `select`, `explore`, `columnRecall`, `infoAlignment`) and the eval fixtures
+(`judge` cache and probe, BIRD prompt cache and `spend` guard, `bill`/`price`). One site was paying
+for an answer it already had: `createPipeline` handed the `recallProvider` straight to
+`resolveExtraLinked` on every ask, and `vectorLinkedColumns` re-embeds every schema column with
+purpose `retrieval-document` each time. The question side changes per ask; the document side is
+identical bytes over an unchanged schema, and the vector is a pure function of text and model, so
+the repeat bought no ranking change and billed the endpoint (and its quota) again.
+
+| what the audit found | disposition |
+| --- | --- |
+| `createPipeline` re-embedded all schema columns on every ask with a recall provider | **fixed**: `withEmbeddingCache` wraps the provider per pipeline; the first ask embeds the columns, later asks reuse the vectors |
+| identical texts inside one batch were embedded twice | **fixed**: the wrapper dedupes within a batch and returns vectors at each original position |
+| partial cache hit would have re-sent cached texts and mis-reported tokens | **fixed**: only missing texts go to the provider and only that call's `usage` is returned; an all-hit ask omits `usage` |
+| unbounded in-memory cache would grow across schemas | bounded LRU, 4,096 texts by default (`maxEntries` option, validated) |
+| provider failure cached | failures are not stored, so a retry after an outage asks the endpoint again |
+| shipped BIRD arm (1 call a case, 134 tokens, prompt prefix cache intact), repair/audit/interpret/plan turns (all opt-in), chart advisor (96-token cap on chat), judge cache (model + decode + cap + temperature in key; workflow key includes model and mode), `spend` guard (1.5x safety, calls = questions x arms in the workflow), `bill`/`price` (cache-hit price clamped, reasoning not double charged) | audited, no change warranted |
+
+New tests: `packages/ai/test/embedding.test.ts` gains 8 tests (dedupe and reuse, partial-hit token
+reporting, LRU eviction with refresh, bound validation, failure-not-cached, short vector list
+refused, provider without declared dimensions on miss and hit, empty batch forwarded) and
+`test/pipeline-recall.test.ts` gains 1 integration test proving two asks over one pipeline embed
+the schema once and still produce the same linked columns as the uncached path.
+
+`withEmbeddingCache` is exported for callers embedding outside the pipeline; `gate:exports` moves
+986 -> **988 symbols** (`withEmbeddingCache` and `EmbeddingCacheOptions`), and guide 23 documents
+the cost behaviour. Nothing changed in any prompt, vector, ranking or published score.
+
+`pnpm test:coverage`: **438 files, 11,916 passed | 35 skipped**; statements/lines **99.44%**
+(16,196/16,286), branches **97.69%** (8,658/8,862), functions 99.60% (1,013/1,017). The local
+residual is unchanged at 90 lines: 84 live-server lines in `postgres.ts` (45) and `mysql.ts` (39)
+gated by `PG_TEST_URL` / `MYSQL_TEST_URL`, plus 6 defensive lines in `plan.ts` (4) and `guard.ts`
+(2). The CI coverage artifact from run `49704542400` was re-read directly and still measures
+**16,220/16,226 statements (99.96%)**, leaving only those 6 defensive lines. `gate:eval-coverage`
+stays at **245 files** ≥95% on all four dimensions (99.68/99.68/100/98.65). Nothing was excluded
+and no threshold was lowered.
+
+### Gates, consistency and budget
+
+`pnpm typecheck` and `pnpm build` pass; `gate:coverage` 10 packages all dimensions ≥95%;
+`gate:exports` 988 symbols across 9 packages with no drift; `gate:budgets` all 10 packages within
+budget; `gate:commands` 267 commands in 96 documents with 5 self-checks; `gate:closed-levers`
+21/21; `gate:config` 17 levers over 5 groups with 9 mutations refused; `gate:knowledge` 4 pages,
+22 marks, 15 rules, 15 codes (+3 presentation) with 10 tampered renders refused; `gate:secrets`
+clean across 1,146 tracked files; `gate:layering`, `gate:platform` (7/7), `gate:dispatch`,
+`gate:readings`, `gate:graph-default`, `gate:shipment`, `gate:text2vis`, `gate:npm-publish`,
+`gate:worker-coverage`, `check-workflows` (25 workflows), `gate:context-budget` (8 mutations
+refused) and `bench:guard` pass. The shipped SQL recipe (`macsql-prompt`, 1,010/1,532 = 65.93%,
+run `44991167518`) still matches `shipment.json`, guide 66, README and the recipe parity tests; all
+85 README guide links resolve. Security posture is unchanged: no open pull request,
+`nl2charts#1` and `#2` open, Dependabot alerts disabled (403), code scanning unconfigured (404).
+No paid call was made, the pre-registered `macsql-prompt-reasoning` arm stays un-dispatched pending
+budget approval, and no npm package was published.

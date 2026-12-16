@@ -77,3 +77,34 @@ moves. The +4.8pp hint-coverage gain in guide 22 is still a ceiling, not an exec
 a dispatch that prices this in EX/R-VES under the Org-secret workflow remains the next step. The
 eight red-first tests in `test/pipeline-recall.test.ts` pin the default path, the injected path,
 the `linking:false` guard, the empty-schema guard, and the reasoning-provider case.
+
+## Paying for the schema once, not on every question
+
+Vector recall embeds two sides on each ask: the question's grams (`retrieval-query`) and every
+column of the schema (`retrieval-document`). The question changes; the schema does not. A hosted
+embedding endpoint recomputes the identical document vectors on every ask, which is both repeated
+cost and repeated quota, and the ranking cannot change because the vector is a pure function of
+the text and the model.
+
+`createPipeline` therefore wraps the supplied recall provider with `withEmbeddingCache`, one cache
+per pipeline:
+
+- identical texts inside one batch are sent once and the vector is repeated at each position;
+- a later ask sends only the texts the cache has not seen and reports only the tokens that call
+  spent; an all-hit ask makes no endpoint call and omits `usage`;
+- the cache is bounded (4,096 texts by default, least recently used evicted first) so a long-lived
+  process answering over many schemas cannot grow without limit;
+- a provider failure is not cached, so a retry after an outage asks the endpoint again.
+
+The wrapper is also exported for callers that embed outside the pipeline, for example an
+experiment harness calling `vectorLinkedColumns` or `buildValueHints` directly:
+
+```ts
+import { createHashEmbeddingProvider, withEmbeddingCache } from '@agentix-e/nl2charts-ai';
+
+const cached = withEmbeddingCache(hostedProvider, { maxEntries: 8192 });
+```
+
+Vectors, order and dimensions are unchanged, so the ranking and the rendered prompt are
+byte-identical; the only difference is the invoice. On a 100-column schema a second ask over the
+same schema sends the query grams alone instead of all 100 document texts.

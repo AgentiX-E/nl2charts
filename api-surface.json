@@ -451,6 +451,7 @@
     "type DroppedField",
     "type DualCandidate",
     "type DualRanking",
+    "type EmbeddingCacheOptions",
     "type EmbeddingProvider",
     "type EmbeddingPurpose",
     "type EmbeddingRequest",
@@ -538,7 +539,8 @@
     "vectorRecallColumns",
     "wilson",
     "wireMessages",
-    "withCallCounter"
+    "withCallCounter",
+    "withEmbeddingCache"
   ],
   "ai/linking": [
     "columnRecallText",

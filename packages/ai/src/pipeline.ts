@@ -2,7 +2,7 @@ import { attemptsStatement, inspectSql } from '@agentix-e/nl2charts-core';
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { LlmMessage, LlmProvider } from './provider.js';
 import { turnTemperature } from './provider.js';
-import type { EmbeddingProvider } from './embedding.js';
+import { withEmbeddingCache, type EmbeddingProvider } from './embedding.js';
 import { resolveExtraLinked } from './columnRecall.js';
 import type { RecallOptions } from './columnRecall.js';
 import { buildInterpretationPrompt, parseInterpretation } from './interpret.js';
@@ -182,7 +182,9 @@ export interface PipelineOptions {
    * `vectorLinkedColumns` path the measured union arm (guide 20-22) uses, which is what closes
    * the experiment/product split: one recaller, one index text, one injection point. Any
    * `EmbeddingProvider` is accepted — the deterministic hash provider (zero cost) or a
-   * user-supplied hosted one — and no LLM call is added.
+   * user-supplied hosted one — and no LLM call is added. The provider is wrapped with
+   * `withEmbeddingCache` for the lifetime of the pipeline: the schema side of the recall is
+   * identical on every question, so its vectors are paid once instead of on every ask.
    */
   readonly recallProvider?: EmbeddingProvider;
   /** Options for the injected recall (`topK`, `threshold`); absent means its own defaults. */
@@ -675,6 +677,11 @@ export function createPipeline(options: PipelineOptions): {
   // turn "do not name a value" into "hold the model at zero" and the endpoint that refuses
   // the field would still refuse it.
   const temperature = turnTemperature(options.temperature);
+  // One cache per pipeline, not per ask: the schema side of the vector recall is identical across
+  // questions, so the first ask embeds the columns and every later ask reuses those vectors instead
+  // of paying the endpoint for a recomputation that cannot change the ranking.
+  const recallProvider =
+    options.recallProvider === undefined ? undefined : withEmbeddingCache(options.recallProvider);
 
   return {
     async ask(request) {
@@ -721,7 +728,7 @@ export function createPipeline(options: PipelineOptions): {
           : await resolveExtraLinked(
               request.question,
               request.schema,
-              options.recallProvider,
+              recallProvider,
               options.recallOptions,
             );
       const built = buildAskMessages({

@@ -286,6 +286,91 @@ export function createHashEmbeddingProvider(options: HashEmbeddingOptions = {}):
   };
 }
 
+/** Options for {@link withEmbeddingCache}. */
+export interface EmbeddingCacheOptions {
+  /**
+   * The most distinct texts kept in memory; least recently used evicted first.
+   *
+   * A bound rather than an unbounded map because a long-lived process answers questions over many
+   * schemas, and a recaller documents every column it has ever seen. 4,096 covers a wide analytics
+   * schema several times over without holding every text a server has served.
+   */
+  readonly maxEntries?: number;
+}
+
+/**
+ * A provider wrapper that embeds each distinct text once and serves repeats from memory.
+ *
+ * Vector recall embeds every column of the schema on every question (`retrieval-document`) beside
+ * the question's grams (`retrieval-query`). The question side changes per ask; the document side is
+ * the same bytes on every question over an unchanged schema, and paying an endpoint to recompute a
+ * vector that is a pure function of its text is a cost with no effect on the ranking. The wrapper
+ * removes that repeat without touching the vectors: identical texts inside one batch are sent once,
+ * a hit makes no call, and a partial hit sends only the missing texts and reports only the tokens
+ * the endpoint spent on them.
+ *
+ * Order, duplicate positions and vector dimensions are preserved, because the caller zips returned
+ * vectors against its own text list by index. A provider failure is not cached, so a retry after an
+ * outage asks the endpoint again rather than serving an error forever.
+ */
+export function withEmbeddingCache(provider: EmbeddingProvider, options: EmbeddingCacheOptions = {}): EmbeddingProvider {
+  const maxEntries = options.maxEntries ?? 4096;
+  if (!Number.isInteger(maxEntries) || maxEntries < 1) {
+    throw new Error(`embedding cache: maxEntries must be a positive integer, got ${String(maxEntries)}`);
+  }
+  const store = new Map<string, readonly number[]>();
+  const remember = (text: string, vector: readonly number[]): readonly number[] => {
+    const kept = Object.freeze([...vector]);
+    store.set(text, kept);
+    while (store.size > maxEntries) {
+      const oldest = store.keys().next().value as string;
+      store.delete(oldest);
+    }
+    return kept;
+  };
+  const touch = (text: string, vector: readonly number[]): void => {
+    store.delete(text);
+    store.set(text, vector);
+  };
+  return {
+    id: provider.id,
+    model: provider.model,
+    ...(provider.dimensions === undefined ? {} : { dimensions: provider.dimensions }),
+    async embed(request, callOptions) {
+      if (request.texts.length === 0) return provider.embed(request, callOptions);
+      const missing: string[] = [];
+      const queued = new Set<string>();
+      for (const text of request.texts) {
+        const hit = store.get(text);
+        if (hit !== undefined) {
+          touch(text, hit);
+          continue;
+        }
+        if (queued.has(text)) continue;
+        queued.add(text);
+        missing.push(text);
+      }
+      let response: EmbeddingResponse | undefined;
+      if (missing.length > 0) {
+        response = await provider.embed({ texts: missing, purpose: request.purpose }, callOptions);
+        if (response.vectors.length !== missing.length) {
+          throw new Error(
+            `embedding cache: provider returned ${String(response.vectors.length)} vectors for ${String(missing.length)} texts`,
+          );
+        }
+        for (const [index, text] of missing.entries()) remember(text, response.vectors[index] as readonly number[]);
+      }
+      const vectors = request.texts.map((text) => store.get(text) as readonly number[]);
+      return {
+        vectors,
+        model: response?.model ?? provider.model,
+        dimensions: response?.dimensions ?? (vectors[0] as readonly number[]).length,
+        ...(response?.usage === undefined ? {} : { usage: response.usage }),
+      };
+    },
+  };
+}
+
 /** Cosine similarity. Zero vectors score 0 by definition; mismatched dimensions throw. */
 export function cosine(left: readonly number[], right: readonly number[]): number {
   if (left.length !== right.length) throw new Error('cosine: dimension mismatch');

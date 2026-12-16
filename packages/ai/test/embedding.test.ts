@@ -15,6 +15,7 @@ import {
   createHttpEmbeddingProvider,
   parseEmbeddingBody,
   rankByEmbedding,
+  withEmbeddingCache,
   type EmbeddingProvider,
 } from '../src/index.js';
 
@@ -414,5 +415,146 @@ describe('signal and lifecycle branches', () => {
     const response = await provider.embed({ texts: [] });
     expect(response.vectors).toEqual([]);
     expect(response.dimensions).toBe(0);
+  });
+});
+
+describe('withEmbeddingCache', () => {
+  interface SentBatch {
+    readonly texts: readonly string[];
+    readonly purpose: string | undefined;
+  }
+
+  /** A real hash provider behind a recorder, so the vectors are the provider's own. */
+  function recorded(): { provider: EmbeddingProvider; batches: SentBatch[] } {
+    const inner = createHashEmbeddingProvider({ dimensions: 16 });
+    const batches: SentBatch[] = [];
+    return {
+      batches,
+      provider: {
+        id: inner.id,
+        model: inner.model,
+        dimensions: inner.dimensions,
+        async embed(request, options) {
+          batches.push({ texts: [...request.texts], purpose: request.purpose });
+          return inner.embed(request, options);
+        },
+      },
+    };
+  }
+
+  it('embeds each distinct text once across calls and returns vectors in request order', async () => {
+    const { provider, batches } = recorded();
+    const cached = withEmbeddingCache(provider);
+    const first = await cached.embed({ texts: ['alpha', 'beta', 'alpha'], purpose: 'retrieval-document' });
+    expect(first.vectors).toHaveLength(3);
+    expect(first.vectors[0]).toEqual(first.vectors[2]);
+    expect(batches).toEqual([{ texts: ['alpha', 'beta'], purpose: 'retrieval-document' }]);
+    expect(first.usage).toBeUndefined();
+
+    const second = await cached.embed({ texts: ['beta', 'alpha'] });
+    expect(second.vectors).toEqual([first.vectors[1], first.vectors[0]]);
+    expect(second.model).toBe('fnv1a-bag-of-words');
+    expect(second.dimensions).toBe(16);
+    expect(batches).toHaveLength(1);
+    expect(second.usage).toBeUndefined();
+  });
+
+  it('sends only the uncached texts and reports only the tokens the endpoint spent', async () => {
+    const inner = createHashEmbeddingProvider({ dimensions: 16 });
+    const batches: string[][] = [];
+    const provider: EmbeddingProvider = {
+      id: inner.id,
+      model: inner.model,
+      dimensions: inner.dimensions,
+      async embed(request) {
+        batches.push([...request.texts]);
+        const response = await inner.embed(request);
+        return { ...response, usage: { promptTokens: request.texts.length * 3, totalTokens: request.texts.length * 3 } };
+      },
+    };
+    const cached = withEmbeddingCache(provider);
+    await cached.embed({ texts: ['one', 'two'] });
+    const mixed = await cached.embed({ texts: ['two', 'three', 'one'] });
+    expect(batches).toEqual([['one', 'two'], ['three']]);
+    expect(mixed.usage).toEqual({ promptTokens: 3, totalTokens: 3 });
+    expect(mixed.vectors).toHaveLength(3);
+  });
+
+  it('evicts the least recently used entry when the bound is reached and refreshes on a hit', async () => {
+    const { provider, batches } = recorded();
+    const cached = withEmbeddingCache(provider, { maxEntries: 2 });
+    await cached.embed({ texts: ['a', 'b'] });
+    await cached.embed({ texts: ['a'] });
+    await cached.embed({ texts: ['c'] });
+    expect(batches.map((batch) => batch.texts)).toEqual([['a', 'b'], ['c']]);
+    // `b` was least recently used and is embedded again; `a` was refreshed by the hit.
+    await cached.embed({ texts: ['a', 'b'] });
+    expect(batches.map((batch) => batch.texts)).toEqual([['a', 'b'], ['c'], ['b']]);
+  });
+
+  it('refuses an unusable bound instead of silently caching everything', () => {
+    const { provider } = recorded();
+    expect(() => withEmbeddingCache(provider, { maxEntries: 0 })).toThrow(/maxEntries/);
+    expect(() => withEmbeddingCache(provider, { maxEntries: 1.5 })).toThrow(/maxEntries/);
+  });
+
+  it('does not cache a failed call and serves the retry normally', async () => {
+    const inner = createHashEmbeddingProvider({ dimensions: 8 });
+    let calls = 0;
+    const flaky: EmbeddingProvider = {
+      id: inner.id,
+      model: inner.model,
+      dimensions: inner.dimensions,
+      async embed(request) {
+        calls += 1;
+        if (calls === 1) throw new Error('endpoint unavailable');
+        return inner.embed(request);
+      },
+    };
+    const cached = withEmbeddingCache(flaky);
+    await expect(cached.embed({ texts: ['retry me'] })).rejects.toThrow('endpoint unavailable');
+    const retried = await cached.embed({ texts: ['retry me'] });
+    expect(retried.vectors).toHaveLength(1);
+    expect(calls).toBe(2);
+  });
+
+  it('refuses a short vector list from a provider instead of zipping missing vectors', async () => {
+    const short: EmbeddingProvider = {
+      id: 'short',
+      model: 'short-model',
+      async embed(request) {
+        return { vectors: request.texts.slice(0, 1).map(() => [1, 0]), model: 'short-model', dimensions: 2 };
+      },
+    };
+    const cached = withEmbeddingCache(short);
+    await expect(cached.embed({ texts: ['one', 'two'] })).rejects.toThrow(/returned 1 vectors for 2 texts/);
+  });
+
+  it('keeps a custom provider without declared dimensions usable on both miss and hit', async () => {
+    let calls = 0;
+    const minimal: EmbeddingProvider = {
+      id: 'minimal',
+      model: 'minimal-model',
+      async embed() {
+        calls += 1;
+        return { vectors: [[0.5, 0.5]], model: 'minimal-model', dimensions: 2 };
+      },
+    };
+    const cached = withEmbeddingCache(minimal);
+    expect('dimensions' in cached).toBe(false);
+    const miss = await cached.embed({ texts: ['same'] });
+    const hit = await cached.embed({ texts: ['same'] });
+    expect(miss.dimensions).toBe(2);
+    expect(hit.dimensions).toBe(2);
+    expect(hit.vectors).toEqual(miss.vectors);
+    expect(calls).toBe(1);
+  });
+
+  it('passes an empty batch to the provider rather than inventing a response', async () => {
+    const { provider, batches } = recorded();
+    const cached = withEmbeddingCache(provider);
+    const empty = await cached.embed({ texts: [] });
+    expect(empty.vectors).toEqual([]);
+    expect(batches).toEqual([{ texts: [], purpose: undefined }]);
   });
 });
