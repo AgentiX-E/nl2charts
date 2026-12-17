@@ -9,7 +9,9 @@
  *
  * **The third artifact is past jsDelivr's per-file limit and the first two are not.** `train.json`
  * is 27.5 MB and the mirror answers **403** for it, while `dev.json` (3.3 MB) and
- * `database_csv.zip` (18.4 MB) arrive intact. The train split has no role here — this repository
+ * `database_csv.zip` (18.4 MB) fit under the cap. The mirror still refused the 18.4 MB archive from
+ * a GitHub runner (403), which is why every artifact is also served from the repository's raw host
+ * and `download` tries both before giving up. The train split has no role here — this repository
  * does not fine-tune — so it is named in `OUT_OF_SCOPE` rather than silently absent from the list.
  *
  *   node eval/nvbench2/fetch.mjs                 # dev, test, and the 803 tables
@@ -24,6 +26,8 @@ import { execFileSync } from 'node:child_process';
 const ROOT = resolve(new URL('../..', import.meta.url).pathname);
 const DEFAULT_CACHE = join(ROOT, 'eval/.cache/nvbench2');
 const MIRROR = process.env.NVBENCH2_MIRROR ?? 'https://cdn.jsdelivr.net/gh/HKUSTDial/nvBench-2.0@main';
+/** The repository's own raw host, the fallback when the CDN mirror refuses an artifact. */
+const RAW = 'https://raw.githubusercontent.com/HKUSTDial/nvBench-2.0/main';
 
 /**
  * The three artifacts, pinned by byte count and digest.
@@ -73,6 +77,11 @@ export function sourceUrl(source) {
   return `${MIRROR}/${source}`;
 }
 
+/** Every host an artifact may be fetched from, primary first. */
+export function downloadUrls(source) {
+  return [sourceUrl(source), `${RAW}/${source}`];
+}
+
 export async function sha256Of(path) {
   return new Promise((keep, fail) => {
     const hash = createHash('sha256');
@@ -95,24 +104,37 @@ export async function warmOf(artifact, cache) {
   return (await sha256Of(target)) === artifact.sha256;
 }
 
-/** Download one artifact, refusing a partial write. */
-export async function download(artifact, cache) {
+/** Download one artifact, refusing a partial write and trying every host before failing. */
+export async function download(artifact, cache, fetchImpl = fetch) {
   const target = join(cache, artifact.name);
-  const response = await fetch(sourceUrl(artifact.source));
-  if (!response.ok) {
-    throw new Error(`${artifact.name}: ${String(response.status)} from ${sourceUrl(artifact.source)}`);
+  const failures = [];
+  for (const url of downloadUrls(artifact.source)) {
+    let response;
+    try {
+      response = await fetchImpl(url);
+    } catch (error) {
+      failures.push(`${url}: ${String(error.message)}`);
+      continue;
+    }
+    if (!response.ok) {
+      failures.push(`${url}: ${String(response.status)}`);
+      continue;
+    }
+    const body = Buffer.from(await response.arrayBuffer());
+    if (body.byteLength !== artifact.bytes) {
+      failures.push(`${url}: ${String(body.byteLength)} bytes, expected ${String(artifact.bytes)}`);
+      continue;
+    }
+    const digest = createHash('sha256').update(body).digest('hex');
+    if (digest !== artifact.sha256) {
+      failures.push(`${url}: sha256 ${digest}, expected ${artifact.sha256}`);
+      continue;
+    }
+    writeFileSync(`${target}.part`, body);
+    renameSync(`${target}.part`, target);
+    return target;
   }
-  const body = Buffer.from(await response.arrayBuffer());
-  if (body.byteLength !== artifact.bytes) {
-    throw new Error(`${artifact.name}: ${String(body.byteLength)} bytes, expected ${String(artifact.bytes)}`);
-  }
-  const digest = createHash('sha256').update(body).digest('hex');
-  if (digest !== artifact.sha256) {
-    throw new Error(`${artifact.name}: sha256 ${digest}, expected ${artifact.sha256}`);
-  }
-  writeFileSync(`${target}.part`, body);
-  renameSync(`${target}.part`, target);
-  return target;
+  throw new Error(`${artifact.name}: ${failures.join('; ')}`);
 }
 
 /**

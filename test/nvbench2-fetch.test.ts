@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { ARTIFACTS, OUT_OF_SCOPE, SPLITS, TABLES, extract, inspect, main, sourceUrl, warmOf } from '../eval/nvbench2/fetch.mjs';
+import { ARTIFACTS, OUT_OF_SCOPE, SPLITS, TABLES, download, downloadUrls, extract, inspect, main, sourceUrl, warmOf } from '../eval/nvbench2/fetch.mjs';
 
 const dirs: string[] = [];
 const scratch = (): string => {
@@ -81,6 +81,82 @@ describe('warmOf', () => {
     expect(await warmOf({ name: 'absent', bytes: 1, sha256: 'x' }, dir)).toBe(false);
     writeFileSync(join(dir, 'part'), 'three');
     expect(await warmOf({ name: 'part', bytes: 6, sha256: 'x' }, dir)).toBe(false);
+  });
+});
+
+describe('download', () => {
+  const artifact = {
+    name: 'part',
+    source: 'data/nvbench2.0/dev.json',
+    bytes: 5,
+    sha256: createHash('sha256').update('three').digest('hex'),
+  };
+  const response = (body: string, status = 200) => ({ ok: status >= 200 && status < 300, status, async arrayBuffer() { return Buffer.from(body); } });
+
+  it('resolves the mirror first and writes the verified artifact in place', async () => {
+    const dir = scratch();
+    const seen: string[] = [];
+    const target = await download(artifact, dir, async (url: string) => {
+      seen.push(url);
+      return response('three');
+    });
+    expect(downloadUrls(artifact.source)).toHaveLength(2);
+    expect(seen).toEqual([downloadUrls(artifact.source)[0]]);
+    expect(seen[0]).toMatch(/^https:\/\/cdn\.jsdelivr\.net\//u);
+    expect(downloadUrls(artifact.source)[1]).toMatch(/^https:\/\/raw\.githubusercontent\.com\/HKUSTDial\/nvBench-2\.0\/main\//u);
+    expect(target).toBe(join(dir, 'part'));
+    expect(readFileSync(target, 'utf8')).toBe('three');
+  });
+
+  it('falls back to the raw host when the CDN answers 403', async () => {
+    const dir = scratch();
+    const seen: string[] = [];
+    await download(artifact, dir, async (url: string) => {
+      seen.push(url);
+      return seen.length === 1 ? response('denied', 403) : response('three');
+    });
+    expect(seen).toHaveLength(2);
+    expect(readFileSync(join(dir, 'part'), 'utf8')).toBe('three');
+  });
+
+  it('also falls back when the primary host throws before answering', async () => {
+    const dir = scratch();
+    const seen: string[] = [];
+    await download(artifact, dir, async (url: string) => {
+      seen.push(url);
+      if (seen.length === 1) throw new Error('connect ETIMEDOUT');
+      return response('three');
+    });
+    expect(seen).toHaveLength(2);
+    expect(readFileSync(join(dir, 'part'), 'utf8')).toBe('three');
+  });
+
+  it('refuses a mirror serving the wrong digest and tries the next one', async () => {
+    const dir = scratch();
+    const seen: string[] = [];
+    await download(artifact, dir, async (url: string) => {
+      seen.push(url);
+      return seen.length === 1 ? response('other') : response('three');
+    });
+    expect(seen).toHaveLength(2);
+    expect(readFileSync(join(dir, 'part'), 'utf8')).toBe('three');
+  });
+
+  it('refuses every truncated body and reports each host', async () => {
+    const dir = scratch();
+    await expect(download(artifact, dir, async () => response('thr'))).rejects.toThrow(
+      /part: .*cdn\.jsdelivr\.net.*3 bytes, expected 5.*raw\.githubusercontent\.com.*3 bytes, expected 5/u,
+    );
+    expect(existsSync(join(dir, 'part'))).toBe(false);
+  });
+
+  it('names every refused host when nothing serves the bytes', async () => {
+    const dir = scratch();
+    await expect(download(artifact, dir, async (url: string) => {
+      if (url.includes('jsdelivr')) return response('denied', 403);
+      throw new Error('offline');
+    })).rejects.toThrow(/part: .*jsdelivr.*403.*raw\.githubusercontent\.com.*offline/u);
+    expect(existsSync(join(dir, 'part'))).toBe(false);
   });
 });
 
