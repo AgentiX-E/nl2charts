@@ -29831,3 +29831,83 @@ after the shipped constraint against 31.96% for the chat tier, while on test the
 Four new provider tests, one new arm failure-code test (plus one extended assertion), and 11
 reliability tests, all real with no mocks. The eval ledger gains `eval/nvbench2/reliability.ts` at
 100/100/100/100. Zero model calls, ¥0; closed levers stay 24/24.
+
+
+## Round 397 — A scoped re-ask repairs the reasoner-test floor; `--kg` clause replay and a raw-host corpus fallback
+
+### The hole was 97 empty rows, not 67 failed calls
+
+Round 396 left `reasoner-test` as a floor: 751 questions asked, 67 failed calls, 30 truncated
+replies and 684 scored questions. The answer store that a full re-dispatch would replay is an
+Actions cache, and Actions evicts caches after a week without a hit; all `nvbench2-answers-*`
+entries were gone, so replaying the other rows was impossible and buying the split again would
+have paid for answers already on disk as numbers. The 97 rows whose predictions are empty — the 67
+failed calls and the 30 truncated replies — are the whole missing surface, and they are sparse.
+
+`eval/nvbench2/arm.ts` now accepts `--only <indices>` (and the workflow takes an `only` input): a
+comma-separated, 0-based list that is sorted and de-duplicated, refused on any non-integer token,
+refused when an index is not in the split, and recorded in the artifact beside the new `maxTokens`
+field. `pendingOf` prices only the scoped rows, so the budget gate quotes the repair rather than the
+split. `eval/nvbench2/repair.ts` (`pnpm bench:nvbench2:repair`) then merges a scoped patch into the
+frozen base artifact: it requires the same instrument (model, split, k, ask, prompt version, rule
+list), refuses a patch asked with constraints already applied, checks the base digest and row
+alignment against the split, requires the patch scope to equal the base's empty rows exactly, applies
+the shipped constraints once to every merged row, and rescores all 751 rows with the same judge.
+The artifact it writes has the full `samples`, `perQuestion`, `reading`, `diagnostic` and `facts`
+the zero-call tools already read.
+
+The dispatch (`nvbench2-arm.yml`, run `50184922017`) asked exactly the 97 rows at 2,600 tokens:
+97 calls, 101,906 prompt and 268,307 completion tokens, **¥2.350268** against a ¥2.5505 quote and
+a ¥12 budget, **0 failed and 1 truncated** (the previous run had 67 failures and 30 truncations on
+the same scope). The first dispatch of the same repair (`50184560969`) made no model call: the
+corpus fetch died with a 403 from the jsDelivr mirror for `database_csv.zip`.
+
+| reasoner-test | asked | scored | failed | truncated | F1@3 | hit@3 | status |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| frozen base (constrained, over asked) | 751 | 684 | 67 | 30 | 32.72% | — | floor |
+| patch alone (unconstrained, 97 rows) | 97 | 97 | 0 | 1 | 28.76% | 42.27% | — |
+| **repaired (constrained, over asked)** | **751** | **751** | **0** | **1** | **36.54%** | **56.99%** | **measurement** |
+
+`bench:nvbench2:reliability` now reads the repaired artifact as `measurement` with 0 missing rows
+(751 scored of 751 asked). The repaired figure is **+3.82pp** over the constrained floor and
+**+3.52pp** over the constrained `chat-test` reading (33.02%), so the reasoning tier now leads the
+chat tier on both splits (dev 34.92% vs 31.96%, test 36.54% vs 33.02%) instead of only on dev. No
+shipped prompt, rule or constraint changed; closed levers stay 24/24.
+
+### `clause-replay --kg`: offline replay works for three of seven graphs
+
+`eval/graph/clause-replay.ts` rejected `--kg` in `parseArgs` even though `openStore` reads `--kg`
+from the same argv, so the in-process ladybug engine could not be reached from the CLI. The flag
+is now accepted (and refused when its value is missing), with regression tests. On the offline
+engine with the downloaded KG archives, three graphs reproduce the round 390 per-graph readings
+exactly: `flight_accident` 189 questions / 4 changed / 178 → 178 (net 0, p = 1), `nba` 270 / 13 /
+259 → 260 (net 1), `fictional_character` 385 / 44 / 269 → 276 (net 7, p = 0.0654). The four large
+archives stay on the CI Neo4j path: `movie` (530 MB) ran 16m40s at 1.98 GB RSS without finishing
+its store load, and `politics` (695 MB) is larger. The post-clause residual sub-census therefore
+keeps the CI engine for the full seven-graph replay; the offline tool is now usable for the
+three small/medium graphs.
+
+### Corpus fetch: a mirror refusal falls back to the raw host
+
+The failed dispatch exposed a second defect: `database_csv.zip` returned 403 from jsDelivr on a
+GitHub runner, and `fetch.mjs` had one host. It now tries the CDN mirror and
+`raw.githubusercontent.com` in order, verifying byte count and sha256 per host and reporting every
+refusal when none serves the bytes. Six offline tests cover primary success, 403 fallback, thrown
+transport fallback, wrong-digest fallback, truncated bodies and all-hosts-failed; `fetch.d.mts`
+declares the fallback surface so typecheck covers the tests.
+
+### Contract and passthrough
+
+The recall seam's `recallOptions` field had no test that it reached the recaller: a dropped
+argument would have kept the default threshold and topK while every other recall test still passed.
+A new case in `test/pipeline-recall.test.ts` pins both through `createPipeline` against the direct
+`vectorLinkedColumns` call (threshold 0.99 drops the vector hint, topK 1 caps it on a flat
+provider). The 32 custom-provider capture tests and the chat/reasoning capability tests stay green;
+the strong-weak evidence is the repaired nvBench pair above.
+
+### Tests and coverage
+
+`test/nvbench2-repair.test.ts` adds 11 tests at 100/100/100/100 (the tool lands in the eval ledger,
+268 files); the arm scope tests add 4 (arm file 97 tests); the fetch fallback adds 6 (24 tests);
+the recall passthrough adds 1 (pipeline-recall 10 tests). All real, no mocks. Round 397 adds 22
+tests; `gate:all` exits 0; closed levers stay 24/24; npm is still not published.
