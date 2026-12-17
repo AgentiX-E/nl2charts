@@ -29508,3 +29508,107 @@ statements/lines 99.49% (16,617/16,701), branches 97.78% (8,957/9,160), function
 (1,043/1,047)); the eval ledger now covers **260 files** at 99.69/99.69/100/98.71 with both new
 files at 100/100/100/100. Zero model calls, ¥0. No closed lever was added (24/24). `readings/392/`
 holds the residual census, the clause-headroom report, the Text2SQL recheck and the gate readings.
+
+## Round 393: Text2Viz field/channel decidability is below the bar; CypherBench constant residual is `no-preregistration`
+
+Round 393 spent **zero paid model calls**. Two read-only tools open the two largest residual buckets
+from round 392: `eval/nvbench2/field-channel.ts` (`pnpm bench:nvbench2:field-channel`) dissects the
+Text2Viz `field` and `channel` failures over the four frozen nvBench 2.0 artifacts and prices three
+closed-form candidates; `eval/graph/constant-headroom.ts`
+(`pnpm bench:graph:constant-headroom`) classifies the 81 post-normaliser CypherBench `constant`
+failures and prices eight literal families, crediting the loss risk on passing questions. Both end
+at no dispatch, and the monthly Text2SQL scan adds no admissible arm.
+
+### Text2Viz `field` and `channel` residual: what a gold-free rule could see
+
+The two buckets account for 198–238 of the 314–365 failures per arm. For each `field` failure the
+census asks whether the gold column and the predicted column exist in the schema and whether the
+question names them:
+
+| frozen arm | split | failed / n | F1@3 | field | channel | gold in schema | pred in schema | gold named only | pred named only | both named | neither named | unused named | lexical ceiling |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `deepseek-chat` | dev | 314 / 750 | 31.96% | 129 | 69 | 124 | 107 | 10 | 11 | 2 | 106 | 10 | 8 |
+| `deepseek-reasoner` | dev | 322 / 750 | 34.92% | 126 | 70 | 122 | 113 | 10 | 14 | 3 | 99 | 8 | 6 |
+| `deepseek-chat` | test | 349 / 751 | 33.02% | 158 | 80 | 150 | 112 | 17 | 19 | 1 | 121 | 13 | 10 |
+| `deepseek-reasoner` | test | 365 / 751 | 32.72% | 101 | 72 | 100 | 76 | 9 | 13 | 2 | 77 | 5 | 1 |
+
+`lexical ceiling` is the strictest gold-free bound: a question-named column is unused in the
+prediction while the gold selects it. It is 1–10 per arm, so even a perfect lexical rule cannot move
+the metric by more than 0.13–1.33pp. The `channel` failures split as follows (a failure can carry
+more than one missing channel):
+
+| frozen arm | channel | missing colour | missing size | extra colour | extra x | rect no colour | arc dup theta | bar count no colour | point no size |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `deepseek-chat` dev | 69 | 44 | 21 | 8 | 0 | 6 | 0 | 10 | 30 |
+| `deepseek-reasoner` dev | 70 | 43 | 23 | 8 | 0 | 6 | 0 | 9 | 30 |
+| `deepseek-chat` test | 80 | 52 | 31 | 4 | 3 | 0 | 0 | 11 | 40 |
+| `deepseek-reasoner` test | 72 | 51 | 23 | 3 | 0 | 8 | 0 | 7 | 32 |
+
+Three gold-free closed-form candidates were priced with the paired bootstrap (10,000 resamples) and
+shape check on the same frozen artifacts:
+
+| candidate | mechanism | chat-dev Δpp (q+/q−) | reasoner-dev Δpp (q+/q−) | chat-test Δpp (q+/q−) | reasoner-test Δpp (q+/q−) | verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| `rect-count-color-any` | add a count colour to a rect chart that has x or y but no colour | +0.04 (1/0) | +0.32 (3/0) | 0.00 (0/0) | +0.11 (1/0) | below bar |
+| `arc-drop-duplicate-theta` | drop a duplicate theta field from an arc colour channel | +0.11 (1/0) | 0.00 (0/0) | +0.18 (3/0) | 0.00 (0/0) | below bar |
+| `named-column-preference` | prefer the unused question-named column over a predicted column | −0.65 (5/15) | +0.10 (4/2) | −0.52 (2/9) | −0.53 (1/8) | below bar, regression |
+
+No candidate reaches the dev +2.0pp separated bar; `named-column-preference` is negative and
+separated negative on the two chat arms. All three keep chart shape unchanged (no malformed, no
+new duplicate fields). The verdict is `no-new-arm`; no arm is pre-registered or dispatched. Zero
+model calls, ¥0.
+
+### CypherBench `constant` residual: eight literal families versus their loss risk
+
+After the shipped clause normaliser, 81 of the 331 post-clause failures are `constant`: movie 20,
+politics 11, fictional_character 17, geography 24, company 6, nba 0, flight_accident 3. By the
+first differing literal: string 76, year 3, number 1, date 1, boolean 0. By location: WHERE 49,
+node/relationship pattern 20, projection 0, CASE 0, other 12. Classified into families (first
+matching family wins): river-strip 18, lake-strip 1, ocean-suffix 2, genre-film-suffix 15,
+universe-suffix 5, industry-suffix 2, country-suffix 1, date-year-extract 3, other 34.
+
+Each family was priced as gains minus loss risk, where loss risk counts the **passing** questions
+whose statement the same rewrite would move away from the human query:
+
+| candidate | mechanism | gains | loss risk | net | bar 24 | clears |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| `river-strip` | strip the trailing " River" from a river literal | 18 | 43 | −25 | 24 | no |
+| `lake-strip` | strip the leading "Lake " from a lake literal | 3 | 16 | −13 | 24 | no |
+| `ocean-suffix` | append " Ocean" to an ocean literal when the question names an ocean | 2 | 0 | +2 | 24 | no |
+| `genre-film-suffix` | append " film" to a genre literal when the question says the genre films | 15 | 2 | +13 | 24 | no |
+| `universe-suffix` | append " universe" when the question says the universe | 5 | 8 | −3 | 24 | no |
+| `industry-suffix` | append " industry" when the question says the industry | 2 | 13 | −11 | 24 | no |
+| `country-suffix` | expand "United States" to "United States of America" | 1 | 0 | +1 | 24 | no |
+| `date-year-extract` | rewrite a date comparison against a quoted year to the `.year` integer form | 3 | 0 | +3 | 24 | no |
+| `schema-name-normaliser` | apply all eight families, each loss counted once | 47 | 79 | −32 | 24 | no |
+
+The loss risk is the finding: entity spelling conventions differ within the corpus, so normalising
+one direction fixes some questions and breaks passing ones using the other spelling. The verdict
+is `no-preregistration`; no candidate is pre-registered or dispatched. Zero model calls, ¥0.
+
+### Text2SQL monthly scan (December 2026)
+
+The December scan of the BIRD Overall leaderboard and arXiv/industry releases adds no admissible
+mechanism at the 16-net-win bar. New entries: **Terno Agent** (76.36% test EX, closed-source API,
+declares Oracle Knowledge "Yes") and **RePO-SQL Preview** (72.33% test EX, Qwen3.5-9B SFT+RL,
+two exploration directions per question, supplied evidence) both require training or gold-side
+knowledge and are `inadmissible`. **SAGE-SQL** (arXiv/MDPI, training-free multi-stage workflow with
+path-closure schema linking and execution-state routing that decides when to repair, probe or
+retain) reports up to 70.62% EX across open-weight backbones, but needs multiple model calls and
+database execution probes per question, beyond the single-call single-statement contract, and its
+execution-state routing depends on live feedback; `inadmissible`. **GEX** is an evaluation metric,
+not a system. **LuthorSQL** (68.03% hidden test) was already surveyed in round 389 and stays
+inadmissible. The frozen shipped SQL arm is unchanged at 65.93% (1,010/1,532, `macsql-prompt`) and
+the verdict stays `no-new-arm`.
+
+### Tests and coverage
+
+`test/nvbench2-field-channel.test.ts` adds 19 tests over the field/channel diagnostics, the three
+candidates, verdict gates and CLI at 100/100/100/100; `test/graph-constant-headroom.test.ts` adds
+19 tests over the seven-graph fixture, the eight literal families, the loss-risk subtraction,
+verdict gates and CLI at 100/100/100/100. All tests are real, with no mocks. The main suite reads
+**459 test files, 12,283 passed | 38 skipped** (local statements/lines 99.49% (16,617/16,701),
+branches 97.78% (8,961/9,164), functions 99.61% (1,043/1,047)); the eval ledger now covers
+**262 files** at 99.69/99.69/100/98.72 with both new files at 100/100/100/100. Zero model calls,
+¥0. No closed lever was added (24/24). `readings/393/` holds the field-channel census, the
+constant-headroom report, the Text2SQL monthly scan and the gate readings.

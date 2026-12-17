@@ -204,7 +204,9 @@
     "docs:knowledge": "node tools/knowledge-docs.mjs --write",
     "gate:knowledge": "node tools/knowledge-docs.mjs && node tools/knowledge-docs.mjs --self-test",
     "bench:nvbench2:residual": "tsx eval/nvbench2/residual.ts",
-    "bench:graph:clause-headroom": "tsx eval/graph/clause-headroom.ts"
+    "bench:graph:clause-headroom": "tsx eval/graph/clause-headroom.ts",
+    "bench:nvbench2:field-channel": "tsx eval/nvbench2/field-channel.ts",
+    "bench:graph:constant-headroom": "tsx eval/graph/constant-headroom.ts"
   },
   "devDependencies": {
     "@agentix-e/nl2charts-ai": "workspace:*",

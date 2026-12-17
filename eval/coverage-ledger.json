@@ -7,7 +7,7 @@
     "lines": 99.69,
     "statements": 99.69,
     "functions": 100,
-    "branches": 98.71
+    "branches": 98.72
   },
   "files": {
     "eval/ablate.ts": {
@@ -796,6 +796,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/constant-headroom.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/corpus-cinema.ts": {
       "lines": 100,
       "statements": 100,
@@ -1096,6 +1102,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/nvbench2/field-channel.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/nvbench2/goldshape.ts": {
       "lines": 100,
       "statements": 100,
@@ -1196,7 +1208,7 @@
       "lines": 98.93,
       "statements": 98.93,
       "functions": 100,
-      "branches": 98.9
+      "branches": 98.91
     },
     "eval/spider/normalize.ts": {
       "lines": 98.55,
