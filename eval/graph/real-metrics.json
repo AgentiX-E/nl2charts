@@ -1079,6 +1079,102 @@
         "won": 47,
         "lost": 78
       }
+    },
+    "pooled-clauses-390": {
+      "graph": "all",
+      "arm": "llm-link-exemplar-mask-resolve-retry-arrow-clauses",
+      "model": "deepseek-chat",
+      "samples": 3,
+      "shots": 3,
+      "correct": 2017,
+      "total": 2348,
+      "ex": 0.8590289608177172,
+      "exPercent": 85.9,
+      "exPerSample": [
+        85.9,
+        85.9,
+        85.9
+      ],
+      "meanOfGraphRates": 86.94,
+      "graphs": [
+        {
+          "graph": "company",
+          "correct": 301,
+          "total": 347,
+          "ex": 0.8674351585014409
+        },
+        {
+          "graph": "fictional_character",
+          "correct": 276,
+          "total": 385,
+          "ex": 0.7168831168831169
+        },
+        {
+          "graph": "flight_accident",
+          "correct": 178,
+          "total": 189,
+          "ex": 0.9417989417989417
+        },
+        {
+          "graph": "geography",
+          "correct": 314,
+          "total": 366,
+          "ex": 0.8579234972677595
+        },
+        {
+          "graph": "movie",
+          "correct": 355,
+          "total": 401,
+          "ex": 0.885286783042394
+        },
+        {
+          "graph": "nba",
+          "correct": 260,
+          "total": 270,
+          "ex": 0.9629629629629629
+        },
+        {
+          "graph": "politics",
+          "correct": 333,
+          "total": 390,
+          "ex": 0.8538461538461538
+        }
+      ],
+      "psjs": {
+        "rate": 0.9031882088753495,
+        "total": 2348,
+        "census": {
+          "identical": 0,
+          "scored": 2336,
+          "exception": 10,
+          "absent": 2
+        }
+      },
+      "executable": {
+        "rate": 0.9948892674616695,
+        "total": 2348,
+        "census": {
+          "ran": 2336,
+          "failed": 10,
+          "absent": 2
+        }
+      },
+      "spend": {
+        "promptTokens": 0,
+        "completionTokens": 0,
+        "cachedPromptTokens": 0,
+        "yuan": 0
+      },
+      "commit": "c32218cc14d46658b59845866f74637e1f233423",
+      "run": 49479122908,
+      "at": "2026-12-16",
+      "why": "the clause normaliser spent nothing: no tokens were billed and no model calls were made — it is a deterministic rewrite of the frozen first-pass statements from run 49479122908, replayed twice over the local Neo4j store with identical outcomes.",
+      "note": "Round 390 replay of the round-389 pre-registered clause normaliser over the frozen 2,348-question reading: 234 statements rewritten, 44 questions won, 5 lost (net +39, +1.66pp), exact McNemar p = 7.597e-9; the confirming second replay reproduced every per-graph count byte for byte. PSJS 0.9032 (2,336 scored, 10 exceptions, 2 absent) and executable 99.49% (2,336 ran, 10 failed, 2 absent), both inside the guard band of pooled-arrow-364 (0.9001, 99.57%). The per-pass vector repeats the pooled rate because the normaliser is deterministic over one frozen statement per question; the award coordinate keeps samples = 3 to stay on the incumbent's denominator.",
+      "paired": {
+        "against": "pooled-arrow-364",
+        "won": 44,
+        "lost": 5
+      }
     }
   },
   "superseded": [

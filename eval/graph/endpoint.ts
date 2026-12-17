@@ -427,6 +427,7 @@ export const ENDPOINT_ARMS = [
   'llm-link-exemplar-mask-resolve',
   'llm-link-exemplar-mask-resolve-retry',
   'llm-link-exemplar-mask-resolve-retry-arrow',
+  'llm-link-exemplar-mask-resolve-retry-arrow-clauses',
 ] as const;
 export type EndpointArm = (typeof ENDPOINT_ARMS)[number];
 

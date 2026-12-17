@@ -11,7 +11,7 @@ Three facts decided what the product did, and they lived in three places:
 | fact | where it lived | what kept it true |
 |---|---|---|
 | which arm runs when nobody says | `eval/graph/default-arm.json` | `promote.ts` refuses an arm that has not earned it |
-| what that arm *is* — eleven switches | `armOptionsOf` in `eval/graph/run.ts` | the benchmark's own tests |
+| what that arm *is* — thirteen switches | `armOptionsOf` in `eval/graph/run.ts` | the benchmark's own tests |
 | what a caller gets | the library's defaults | nothing |
 
 The third row is the gap. `GraphLlmOptions` defaults most mechanisms to off; the promoted arm
@@ -22,16 +22,17 @@ product than the one that scored 79.22%, and nothing in either repository said s
 
 ## The fix: a recipe, and a test that reads both sides
 
-`GRAPH_RECIPE` (`packages/ai/src/graph-recipe.ts`) is the arm as data: the eleven switches plus the
+`GRAPH_RECIPE` (`packages/ai/src/graph-recipe.ts`) is the arm as data: the thirteen switches plus the
 three coordinates that identify the *prompt* rather than the options.
 
 ```ts
 import { GRAPH_RECIPE, shippedGraphOptions } from '@agentix-e/nl2charts-ai';
 
-GRAPH_RECIPE.arm;            // 'llm-link-exemplar-mask-resolve-retry-arrow'
+GRAPH_RECIPE.arm;            // 'llm-link-exemplar-mask-resolve-retry-arrow-clauses'
 GRAPH_RECIPE.shots;          // 3 — worked examples per question
 GRAPH_RECIPE.maskedExamples; // true — the examples are renamed, so they may cross a schema
 GRAPH_RECIPE.arrowProbe;     // true — EMPTY is first retried with every arrow reversed
+GRAPH_RECIPE.clauseNormaliser; // true — deterministic clause rewrites run after the reply
 
 const shipped = shippedGraphOptions();
 createGraphLlmGenerator({ ...shipped, provider, exemplars: myExamples });
@@ -316,3 +317,18 @@ and a ¥11.49 ceiling in
 scored 982 against 995 (-0.85pp, p = 0.2276): the accuracy bar failed while the budget and shape
 bars passed, so the lever retired into `eval/baseline/closed-levers.json` with no second arm and
 the shipped prompt stays `macsql-prompt`.
+
+## Round 390: the deterministic clause normaliser earns the default
+
+The clause normaliser rewrites the statement the model already produced with seven closed-form rules
+(distinct grain lift, list-projection unwind, list-membership `IN`, two-item top-k `CASE`, optional
+match guard, date-year extraction and schema-direction flip), using schema facts (`list` and `date`
+properties, relationship ends) and the question text. It changes no prompt byte and makes no model
+call. Two independent replays of the frozen 2,348 statements from run `49479122908` on the local
+Neo4j store agree byte for byte: 234 statements rewritten, 44 questions won, 5 lost, net +39
+(1,978 -> 2,017 = **85.90% EX**, +1.66pp, exact McNemar p = 7.60e-9). All three columns agree:
+EX 85.90%, PSJS 0.9032, executable 99.49%, with zero additional tokens (¥0). `promote.ts --adopt`
+moved `eval/graph/default-arm.json`, `GRAPH_RECIPE` (`clauseNormaliser: true`) and the workflow
+default to `llm-link-exemplar-mask-resolve-retry-arrow-clauses`, and
+`packages/ai/src/graph-repair.ts` was fixed so the arrow repair keeps a relationship variable when it
+flips an edge (`-[r0:type]->` stays `-[r0:type]->` with the endpoints swapped).

@@ -243,3 +243,33 @@ describe('literals, quoting repair and unclosed subquery bodies', () => {
     expect(lookup('n', 3)).toBe('Person');
   });
 });
+
+describe('repairCypherArrows — a relationship variable does not hide the pattern', () => {
+  it('flips a contradictory arrow written with a relationship variable and keeps the variable', () => {
+    // Round 390: every CypherBench generation spells its relationships `-[r0:type]->`, and the
+    // segment pattern used to require `[:type]` with no variable, so the shipped repair was a no-op
+    // on 1,320 relation slots of the frozen reading. A variable names the same relationship.
+    const repaired = repairCypherArrows(
+      'MATCH (p:Person)-[r0:commentHasCreator]->(c:Comment) RETURN r0.pid, c.pid',
+      SCHEMA,
+    );
+    expect(repaired?.query).toBe('MATCH (c:Comment)-[r0:commentHasCreator]->(p:Person) RETURN r0.pid, c.pid');
+    expect(repaired?.flipped).toEqual(['commentHasCreator Person→Comment to Comment→Person']);
+  });
+
+  it('reads a backticked relationship variable the way the generator writes it', () => {
+    const repaired = repairCypherArrows(
+      'MATCH (p:`Person`)-[r0:`commentHasCreator`]->(c:`Comment`) RETURN c.`pid`',
+      SCHEMA,
+    );
+    expect(repaired?.query).toBe(
+      'MATCH (c:`Comment`)-[r0:`commentHasCreator`]->(p:`Person`) RETURN c.`pid`',
+    );
+  });
+
+  it('leaves a variable-bound pattern in the declared direction alone', () => {
+    expect(
+      repairCypherArrows('MATCH (c:Comment)-[r0:commentHasCreator]->(p:Person) RETURN p.pid', SCHEMA),
+    ).toBeUndefined();
+  });
+});

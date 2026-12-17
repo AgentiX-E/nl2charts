@@ -147,7 +147,7 @@ jobs:
         run: |
           mkdir -p eval/out
           pnpm tsx eval/graph/endpoint.ts \
-            --arm=llm-link-exemplar-mask-resolve-retry-arrow \
+            --arm=llm-link-exemplar-mask-resolve-retry-arrow-clauses \
             --out=eval/out/endpoint-shipped.json
 
       # `error`, not `warn`: a job that measured nothing and uploaded nothing must not pass.

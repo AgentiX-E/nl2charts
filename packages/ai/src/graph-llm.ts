@@ -31,6 +31,7 @@ import { relinkCypherLiterals } from './graph-link.js';
 import { repairCypherQuoting } from './graph-repair.js';
 import type { ValueOwners } from './graph-link.js';
 import { listColumnsOf, rewriteListMembership, unwrapListProjection } from './graph-list.js';
+import { applyClauseRewrites, clauseVocabularyOf } from './graph-clause.js';
 import type { LlmProvider, LlmUsage } from './provider.js';
 
 /** The two dialects a delegated plan can be written in. */
@@ -244,6 +245,18 @@ export interface GraphLlmOptions {
    */
   readonly listColumns?: boolean;
   /**
+   * Whether the deterministic clause normaliser rewrites the generated statement. **Off by
+   * default**, because the arm that measures it is the only place it is turned on.
+   *
+   * Round 389 pre-registered the pipeline and round 390 replayed it twice over the frozen
+   * 2,348-question reading: 44 questions won, 5 lost, net +39 (exact McNemar p = 7.60e-9), with
+   * zero model calls and identical outcomes on both replays. Each rewrite is closed-form from the
+   * statement, the question and the schema — see `graph-clause.ts` for the seven rules and what
+   * each refuses to touch. It edits the text after the model's reply, so the prompt bytes and the
+   * token count are unchanged.
+   */
+  readonly clauseNormaliser?: boolean;
+  /**
    * Whether a literal the store holds nowhere is fitted to the value the column holds one word
    * away. **Off by default**, for the reason every rewrite here is.
    *
@@ -314,6 +327,8 @@ export interface DelegatedPlan {
   readonly members?: readonly string[];
   /** The list columns whose projection was flattened, when one was. Absent means none. */
   readonly unwound?: readonly string[];
+  /** The clause rewrites that fired, in order. Absent means the normaliser changed nothing. */
+  readonly normalised?: readonly string[];
   /**
    * Every rewrite that changed the statement, in the order they ran, named by mechanism.
    *
@@ -928,6 +943,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
   const trimIdentifiers = options.trimIdentifiers ?? true;
   const listTypes = options.listTypes === true;
   const listColumns = options.listColumns === true;
+  const clauseNormaliser = options.clauseNormaliser === true;
   // Read once, like every other arm option: a flag read inside the loop would be a second place for
   // "which pipeline produced this statement" to be stated.
   const resolveValues = options.resolveValues === true;
@@ -1074,6 +1090,15 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
       if (membership !== undefined) current = membership.query;
       const unwrapped = columns === undefined ? undefined : unwrapListProjection(current, columns);
       if (unwrapped !== undefined) current = unwrapped.query;
+      // The clause normaliser runs last because it reads the statement as the caller will execute
+      // it: every earlier rewrite has already moved the text it triggers on.
+      const clauseRewritten =
+        clauseNormaliser && dialect === 'cypher' && 'labels' in schema
+          ? applyClauseRewrites(current, question, clauseVocabularyOf(schema))
+          : undefined;
+      const normalised =
+        clauseRewritten !== undefined && clauseRewritten.rules.length > 0 ? clauseRewritten : undefined;
+      if (normalised !== undefined) current = normalised.query;
       const query = current;
       const plan: GraphPlan =
         dialect === 'cypher'
@@ -1093,6 +1118,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         ...(regrouped === undefined ? [] : ['node']),
         ...(membership === undefined ? [] : ['list-member']),
         ...(unwrapped === undefined ? [] : ['list-unwind']),
+        ...(normalised === undefined ? [] : ['clause-normaliser']),
       ];
       return {
         plan,
@@ -1112,6 +1138,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         ...(regrouped === undefined ? {} : { regrouped: regrouped.keys }),
         ...(membership === undefined ? {} : { members: membership.members }),
         ...(unwrapped === undefined ? {} : { unwound: [unwrapped.column] }),
+        ...(normalised === undefined ? {} : { normalised: normalised.rules }),
         ...(rewrites.length === 0 ? {} : { rewrites }),
       };
     },

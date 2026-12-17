@@ -113,6 +113,7 @@ export type GraphBenchArm =
   | 'llm-link-exemplar-mask-resolve-retry'
   | 'llm-link-exemplar-mask-resolve-retry-arrow'
   | 'llm-link-exemplar-mask-resolve-retry-arrow-paths'
+  | 'llm-link-exemplar-mask-resolve-retry-arrow-clauses'
   | 'llm-retry'
   | 'llm-retry-blind';
 
@@ -387,6 +388,11 @@ export function armOptionsOf(arm: GraphBenchArm): {
    * DDL. One arm, one prompt change; off everywhere else.
    */
   pathBlock: boolean;
+  /**
+   * Whether the deterministic clause normaliser rewrites the generated statement. One arm, one
+   * post-processing pass; off everywhere else.
+   */
+  clauseNormaliser: boolean;
 } {
   // The three arms that carry every rewrite, named once: `llm-retry` and its control are `llm-link`
   // plus one turn, and a reading of them against `llm` instead would be attributing four changes to
@@ -403,6 +409,7 @@ export function armOptionsOf(arm: GraphBenchArm): {
     arm === 'llm-link-exemplar-mask-resolve-retry' ||
     arm === 'llm-link-exemplar-mask-resolve-retry-arrow' ||
     arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS ||
+    arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_CLAUSES ||
     arm === 'llm-retry' ||
     arm === 'llm-retry-blind';
   // The two list arms are `llm-node` plus one thing each: a rewrite of the statement (`llm-list`) or
@@ -443,6 +450,7 @@ export function armOptionsOf(arm: GraphBenchArm): {
       arm === 'llm-retry' || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY
         || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW
         || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS
+        || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_CLAUSES
         ? ('diagnosed' as const)
         : arm === 'llm-retry-blind' ? ('blind' as const) : ('off' as const),
     // `llm-link-exemplar-mask-resolve` is the promoted arm plus the fit, and nothing else. The fit
@@ -451,11 +459,13 @@ export function armOptionsOf(arm: GraphBenchArm): {
     // relink or a respelling.
     resolveValues: arm === MASKED_EXEMPLAR_ARM_RESOLVE || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY
       || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW
-      || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS,
+      || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS
+      || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_CLAUSES,
     // The empty-result arrow probe is the only switch that is neither a prompt nor a generator
     // rewrite: it is the asker's, and it is on only on the arm that names it.
     arrowProbe: armUsesArrowProbe(arm),
     pathBlock: armUsesPathBlock(arm),
+    clauseNormaliser: arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_CLAUSES,
   };
 }
 
@@ -463,7 +473,8 @@ export function armOptionsOf(arm: GraphBenchArm): {
 export function armUsesExemplars(arm: GraphBenchArm): boolean {
   return arm === 'llm-link-exemplar' || arm === 'llm-link-exemplar-mask' || arm === MASKED_EXEMPLAR_ARM_RESOLVE
     || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW
-    || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS;
+    || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS
+    || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_CLAUSES;
 }
 
 /**
@@ -501,7 +512,8 @@ export const MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW = 'llm-link-exemplar-mask-r
 /** Whether an arm turns on the deterministic empty-result arrow probe. */
 export function armUsesArrowProbe(arm: GraphBenchArm): boolean {
   return arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW
-    || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS;
+    || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS
+    || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_CLAUSES;
 }
 
 /**
@@ -513,6 +525,16 @@ export function armUsesArrowProbe(arm: GraphBenchArm): boolean {
  * one name.
  */
 export const MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS = 'llm-link-exemplar-mask-resolve-retry-arrow-paths';
+
+/**
+ * The shipped arm plus the deterministic clause normaliser — the one switch round 390 promoted.
+ *
+ * The pipeline was pre-registered in round 389 and replayed twice over the frozen 2,348-question
+ * reading in round 390: 44 won, 5 lost, net +39 (exact McNemar p = 7.60e-9), identical both times,
+ * with zero model calls. It edits the generated statement rather than the prompt, so the prompt
+ * bytes are the shipped arm's.
+ */
+export const MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_CLAUSES = 'llm-link-exemplar-mask-resolve-retry-arrow-clauses';
 
 /** Whether an arm appends the schema's capped directed two-hop relationship path block. */
 export function armUsesPathBlock(arm: GraphBenchArm): boolean {
@@ -529,7 +551,8 @@ export function armUsesPathBlock(arm: GraphBenchArm): boolean {
  */
 export function armMasksExamples(arm: GraphBenchArm): boolean {
   return arm === 'llm-link-exemplar-mask' || arm === MASKED_EXEMPLAR_ARM_RESOLVE || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY
-    || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS;
+    || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_PATHS
+    || arm === MASKED_EXEMPLAR_ARM_RESOLVE_RETRY_ARROW_CLAUSES;
 }
 
 /** The endpoint every model arm calls unless the environment names another. */
@@ -609,6 +632,7 @@ export async function askForArm(options: {
     groupByNode: armChoice.groupByNode,
     listColumns: armChoice.listColumns,
     listTypes: armChoice.listTypes,
+    clauseNormaliser: armChoice.clauseNormaliser,
     ...(valueOwners === undefined ? {} : { valueOwners }),
   });
   // The arm names the strategy explicitly. The product default is `llm-first` since round 290, so a

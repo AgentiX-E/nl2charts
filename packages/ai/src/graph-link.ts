@@ -329,7 +329,7 @@ function relationshipsHold(
   // it could would be inventing the fact it is checking.
   if (declared === undefined) return false;
   for (const match of masked.matchAll(SEGMENT)) {
-    const [, leftNode = '', leftConnector = '', typeText = '', rightConnector = '', rightNode = ''] = match;
+    const [, leftNode = '', leftConnector = '', , typeText = '', rightConnector = '', rightNode = ''] = match;
     const left = nodeOf(leftNode);
     const right = nodeOf(rightNode);
     if (left.variable !== variable && right.variable !== variable) continue;

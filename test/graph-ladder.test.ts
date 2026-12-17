@@ -97,6 +97,7 @@ describe('the ladder is a sequence of one-step readings', () => {
       'llm-link-exemplar-mask-resolve',
       'llm-link-exemplar-mask-resolve-retry',
       'llm-link-exemplar-mask-resolve-retry-arrow',
+      'llm-link-exemplar-mask-resolve-retry-arrow-clauses',
     ]);
   });
 
@@ -113,6 +114,7 @@ describe('the ladder is a sequence of one-step readings', () => {
     expect(changesBetween('llm-link-exemplar-mask', 'llm-link-exemplar-mask-resolve')).toEqual(['resolveValues']);
     expect(changesBetween('llm-link-exemplar-mask-resolve', 'llm-link-exemplar-mask-resolve-retry')).toEqual(['emptyRetry']);
     expect(changesBetween('llm-link-exemplar-mask-resolve-retry', 'llm-link-exemplar-mask-resolve-retry-arrow')).toEqual(['arrowProbe']);
+    expect(changesBetween('llm-link-exemplar-mask-resolve-retry-arrow', 'llm-link-exemplar-mask-resolve-retry-arrow-clauses')).toEqual(['clauseNormaliser']);
   });
 
   it('reports a switch that is dropped, not only ones that are added', () => {
@@ -501,7 +503,7 @@ describe('the printed table', () => {
     const complete: Record<string, Reading> = {};
     for (const arm of ['llm', 'llm-link', 'llm-link-exemplar', 'llm-link-exemplar-mask',
       'llm-link-exemplar-mask-resolve', 'llm-link-exemplar-mask-resolve-retry',
-      'llm-link-exemplar-mask-resolve-retry-arrow'] as GraphBenchArm[]) {
+      'llm-link-exemplar-mask-resolve-retry-arrow', 'llm-link-exemplar-mask-resolve-retry-arrow-clauses'] as GraphBenchArm[]) {
       complete[arm] = reading(arm, 0.6, { shots: arm === 'llm' || arm === 'llm-link' ? undefined : 3 });
     }
     writeFileSync(metrics, JSON.stringify(ledger(complete)));
@@ -535,6 +537,7 @@ describe('the printed table', () => {
         'pooled-resolve': reading('llm-link-exemplar-mask-resolve', 0.7922),
         'pooled-retry': reading('llm-link-exemplar-mask-resolve-retry', 0.8088),
         'pooled-arrow': reading('llm-link-exemplar-mask-resolve-retry-arrow', 0.8424),
+        'pooled-clauses': reading('llm-link-exemplar-mask-resolve-retry-arrow-clauses', 0.8590),
       }),
       blocked: [{
         arm: 'llm-link-exemplar',
@@ -588,6 +591,7 @@ describe('the printed table', () => {
         'pooled-resolve': reading('llm-link-exemplar-mask-resolve', 0.7922),
         'pooled-retry': reading('llm-link-exemplar-mask-resolve-retry', 0.8088),
         'pooled-arrow': reading('llm-link-exemplar-mask-resolve-retry-arrow', 0.8424),
+        'pooled-clauses': reading('llm-link-exemplar-mask-resolve-retry-arrow-clauses', 0.8590),
       }),
       blocked: [{ arm: 'llm-link-exemplar', because: 'the unmasked block needs the question\'s own schema' }],
     }));

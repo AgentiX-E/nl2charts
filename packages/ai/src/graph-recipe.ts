@@ -31,7 +31,7 @@
 import type { GraphLlmOptions } from './graph-llm.js';
 
 /**
- * One arm, as the eleven switches it resolves to plus the four coordinates that make it re-runnable.
+ * One arm, as the thirteen switches it resolves to plus the coordinates that make it re-runnable.
  *
  * The eleven are `armOptionsOf`'s answer, which is what the pool reading was taken at. The four are
  * the identifiers a reader needs to know *which* prompt the switches describe: the arm's name, how
@@ -71,6 +71,14 @@ export interface GraphRecipe {
    * is priced by a paired reading before it can earn a promotion.
    */
   readonly pathBlock: boolean;
+  /**
+   * Whether the deterministic clause normaliser rewrites the generated statement after the reply.
+   *
+   * On only on the arm that names it (round 390): the pipeline edits the statement, not the prompt,
+   * so the prompt bytes and token count are the previous arm's. Off on the previous arm and on
+   * every arm that did not measure it.
+   */
+  readonly clauseNormaliser: boolean;
 }
 
 /**
@@ -93,7 +101,7 @@ export interface GraphRecipe {
  * that refuses what it cannot resolve would have refused this arm.
  */
 export const GRAPH_RECIPE: GraphRecipe = {
-  "arm": "llm-link-exemplar-mask-resolve-retry-arrow",
+  "arm": "llm-link-exemplar-mask-resolve-retry-arrow-clauses",
   "shots": 3,
   "maskedExamples": true,
   "relationshipDirection": "unstated",
@@ -107,7 +115,8 @@ export const GRAPH_RECIPE: GraphRecipe = {
   "emptyRetry": "diagnosed",
   "resolveValues": true,
   "arrowProbe": true,
-  "pathBlock": false
+  "pathBlock": false,
+  "clauseNormaliser": true
 };
 
 /** The generator switches plus the two switches the asker reads. */
@@ -147,5 +156,6 @@ export function shippedGraphOptions(): ShippedGraphOptions {
     emptyRetry: GRAPH_RECIPE.emptyRetry,
     arrowProbe: GRAPH_RECIPE.arrowProbe,
     pathBlock: GRAPH_RECIPE.pathBlock,
+    clauseNormaliser: GRAPH_RECIPE.clauseNormaliser,
   };
 }

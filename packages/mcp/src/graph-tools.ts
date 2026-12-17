@@ -17,7 +17,7 @@
  *    registered, `ask_cypher` when a Cypher port is, and `toolsFor` builds the list from the
  *    same options the dispatcher reads, so a listed tool cannot fail for absence of a backend.
  * 4. **With a model, the server runs the shipped recipe.** The benchmark promoted a combination
- *    (`GRAPH_RECIPE`, 84.24% on the 2,348-question pool) by turning on switches the library leaves
+ *    (`GRAPH_RECIPE`, 85.90% on the 2,348-question pool with the deterministic clause normaliser) by turning on switches the library leaves
  *    off. Before round 365 this module passed no generator at all, so `ask_cypher` and
  *    `ask_sparql` could only run the rule table (0.00/20 on the LDBC fixture) — the best
  *    combination the experiment found was unreachable from the product surface. When `provider`
@@ -80,7 +80,7 @@ export interface GraphToolOptions {
    *
    * Absent means the rule table only, which is the configuration the graph docstring measured at
    * 0.00/20 on the LDBC fixture and is kept unchanged. Present means the shipped recipe
-   * (`GRAPH_RECIPE`): its generator switches, its empty-result turn and its arrow probe, with the
+   * (`GRAPH_RECIPE`): its generator switches (including the clause normaliser), its empty-result turn and its arrow probe, with the
    * caller's key and model. `emptyRetry` and `arrowProbe` are handed to `createGraphAsk` here;
    * the generator ignores them, so this module is where the two halves meet.
    */

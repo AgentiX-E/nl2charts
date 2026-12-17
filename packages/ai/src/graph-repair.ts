@@ -56,7 +56,7 @@ export const IDENT = '(?:`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)';
  * exactly the statements a real generator writes — round 294's `hop-toronto-churchill-comment`.
  */
 export const SEGMENT = new RegExp(
-  `(\\(\\s*${IDENT}(?:\\s*:\\s*${IDENT})?\\s*\\))\\s*(<-|-)\\s*\\[\\s*:\\s*(${IDENT})\\s*\\]\\s*(->|-)\\s*(\\(\\s*${IDENT}(?:\\s*:\\s*${IDENT})?\\s*\\))`,
+  `(\\(\\s*${IDENT}(?:\\s*:\\s*${IDENT})?\\s*\\))\\s*(<-|-)\\s*\\[\\s*((?:${IDENT}\\s*)?):\\s*(${IDENT})\\s*\\]\\s*(->|-)\\s*(\\(\\s*${IDENT}(?:\\s*:\\s*${IDENT})?\\s*\\))`,
   'g',
 );
 
@@ -375,7 +375,7 @@ export function repairCypherArrows(
     // every match this pattern can produce, so a guard would be five branches no test could ever
     // take. An empty node text names no variable, matches no label in the schema, and is refused by
     // the label comparison below, which is a branch that does run.
-    const [whole = '', leftNode = '', leftConnector = '', typeText = '', rightConnector = '', rightNode = ''] = match;
+    const [whole = '', leftNode = '', leftConnector = '', variableText = '', typeText = '', rightConnector = '', rightNode = ''] = match;
     const pointsRight = rightConnector === '->';
     const pointsLeft = leftConnector === '<-';
     // Undirected already matches either side; both arrows at once is not a Cypher pattern.
@@ -400,10 +400,12 @@ export function repairCypherArrows(
     // never be true.
     if (!ends.some((end) => end.from === to && end.to === from)) continue;
     const start = match.index;
+    const variable = variableText.trim();
+    const slot = variable === '' ? `:${typeText}` : `${variable}:${typeText}`;
     edits.push({
       start,
       end: start + whole.length,
-      text: `${rightNode}-[:${typeText}]->${leftNode}`,
+      text: `${rightNode}-[${slot}]->${leftNode}`,
     });
     flipped.push(`${type} ${from}→${to} to ${to}→${from}`);
   }

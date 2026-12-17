@@ -82,6 +82,16 @@ export interface SchemaProperty {
    */
   readonly list?: SchemaListElement;
   /**
+   * Whether every declaration of this column is a date.
+   *
+   * The released spellings carry `date` beside `int`/`float`/`str`/`bool`, and a query written
+   * against a date column usually wants `.year` rather than the whole timestamp. The store keeps
+   * the column as a string, so the boolean cannot be inferred from the value the way `numeric`
+   * can; it has to come from the schema. Presence is the fact, like `list`: absent means "not
+   * known to be a date", which is what keeps a hand-written vocabulary from being rewritten.
+   */
+  readonly date?: boolean;
+  /**
    * The labels this property actually appears on, when the schema knows.
    *
    * Absent means "every label", which is what a hand-written schema usually means. A schema read

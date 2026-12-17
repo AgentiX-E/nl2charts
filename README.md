@@ -106,7 +106,7 @@ pooled reading decided — not the library's defaults:
 import { createGraphAsk } from '@agentix-e/nl2charts-ai/graph';
 import { createGraphLlmGenerator, shippedGraphOptions } from '@agentix-e/nl2charts-ai';
 
-const shipped = shippedGraphOptions();   // the eleven switches the promoted arm resolves to
+const shipped = shippedGraphOptions();   // the thirteen switches the promoted arm resolves to
 const ask = createGraphAsk({
   ports,
   delegate: createGraphLlmGenerator({
@@ -122,8 +122,11 @@ const ask = createGraphAsk({
 `GRAPH_RECIPE` names the arm and the two coordinates of its prompt (`shots`, `maskedExamples`), and
 `test/graph-recipe-parity.test.ts` keeps it identical to the ledger a promotion writes. It carries
 `emptyRetry: 'diagnosed'` and `arrowProbe: true` because round 364 measured that combination at
-**84.24% against 80.88%** (1,978 of 2,348; 151 won, 72 lost, exact McNemar p = 1.31e-7) and the gate
-promoted it. See [guide 66](docs/guide/66-shipping-the-measured-combination.md).
+84.24% against 80.88% (1,978 of 2,348; 151 won, 72 lost, exact McNemar p = 1.31e-7), and
+`clauseNormaliser: true` because round 390 replayed the deterministic clause rewrites over the
+frozen statements with zero model calls and measured **85.90% against 84.24%** (2,017 of 2,348;
+44 won, 5 lost, net +39, exact McNemar p = 7.60e-9) on all three columns before the gate promoted
+the new arm. See [guide 66](docs/guide/66-shipping-the-measured-combination.md).
 
 ## Quick start: rows to SVG
 

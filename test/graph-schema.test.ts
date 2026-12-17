@@ -69,6 +69,23 @@ describe('graphSchemaOfBench — the vocabulary', () => {
     expect(numeric.owners).toBe(false);
   });
 
+  it('keeps the date column a date, because the store holds it as a string and the type is the only signal', () => {
+    const byName = Object.fromEntries(schema.properties.map((property) => [property.name, property.date]));
+    expect(byName.date_of_birth).toBe(true);
+    // Presence is the fact, like `list`: an ordinary column carries nothing rather than `false`.
+    expect(byName.height_cm).toBeUndefined();
+    expect(byName.name).toBeUndefined();
+    const mixed = parseCypherBenchSchema(JSON.stringify({
+      name: 'mixed',
+      entities: [
+        { label: 'A', properties: { when: 'date' } },
+        { label: 'B', properties: { when: 'str' } },
+      ],
+      relations: [],
+    }));
+    expect(graphSchemaOfBench(mixed).properties.find((property) => property.name === 'when')?.date).toBeUndefined();
+  });
+
   it('keeps each column scoped to the labels that declare it', () => {
     const byName = Object.fromEntries(schema.properties.map((property) => [property.name, property.labels]));
     expect(byName.height_cm).toEqual(['Player']);

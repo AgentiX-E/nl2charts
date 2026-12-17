@@ -144,7 +144,7 @@ describe('the real-corpus ledger', () => {
     expect(ledger.readings['pooled']?.total).toBe(2348);
     // The row points at the ledger, not at a sentence: a reading whose file moved is a red build.
     expect(row?.reading?.file).toBe('eval/graph/real-metrics.json');
-    expect(row?.reading?.path).toEqual(['readings', 'pooled-arrow-364', 'exPercent']);
+    expect(row?.reading?.path).toEqual(['readings', 'pooled-clauses-390', 'exPercent']);
   });
 
   it('cites the pool of the arm the product runs, on all three of the board\'s columns', () => {

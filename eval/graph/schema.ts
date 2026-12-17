@@ -174,9 +174,11 @@ export function graphSchemaOfBench(schema: BenchSchema): GraphSchema {
    * column that is genuinely mixed; claiming it costs a wrong answer on a column that is not.
    */
   const listed = new Map<string, SchemaListElement | undefined>();
+  const dated = new Map<string, boolean>();
   const scoped = new Map<string, Set<string>>();
   const note = (name: string, type: string, label: string): void => {
     numeric.set(name, (numeric.get(name) ?? true) && isNumeric(type));
+    dated.set(name, (dated.get(name) ?? true) && type === 'date');
     const element = elementOf(type);
     // `undefined` is sticky: the first declaration that is not a list of this kind settles it.
     listed.set(name, listed.has(name) && listed.get(name) !== element ? undefined : element);
@@ -193,6 +195,7 @@ export function graphSchemaOfBench(schema: BenchSchema): GraphSchema {
     name,
     numeric: numeric.get(name) ?? false,
     labels: [...set].sort(),
+    ...(dated.get(name) === true ? { date: true } : {}),
     ...(listed.get(name) === undefined ? {} : { list: listed.get(name) as SchemaListElement }),
   }));
   properties.sort((left, right) => left.name.localeCompare(right.name));

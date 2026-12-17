@@ -553,7 +553,7 @@ export const BENCHMARKS: readonly Benchmark[] = [
         metric: 'PSJS',
         reading: {
           file: 'eval/graph/real-metrics.json',
-          path: ['readings', 'pooled-arrow-364', 'psjs', 'rate'],
+          path: ['readings', 'pooled-clauses-390', 'psjs', 'rate'],
           kind: 'run',
           note: 'Provenance-subgraph Jaccard, same dispatch and same 2,348 questions. Printed as a '
             + 'fraction because the published row prints it that way (0.4591, 0.933).',
@@ -563,7 +563,7 @@ export const BENCHMARKS: readonly Benchmark[] = [
         metric: 'executable',
         reading: {
           file: 'eval/graph/real-metrics.json',
-          path: ['readings', 'pooled-arrow-364', 'executable', 'rate'],
+          path: ['readings', 'pooled-clauses-390', 'executable', 'rate'],
           kind: 'run',
           note: 'The share of statements the store accepted, same dispatch and same 2,348 questions. '
             + 'The reference row prints this one as a fraction too (0.8739, 0.9983).',
@@ -573,25 +573,19 @@ export const BENCHMARKS: readonly Benchmark[] = [
     status: 'measured',
     reading: {
       file: 'eval/graph/real-metrics.json',
-      path: ['readings', 'pooled-arrow-364', 'exPercent'],
+      path: ['readings', 'pooled-clauses-390', 'exPercent'],
       kind: 'run',
-      note: 'All 2,348 released questions over all seven released graphs, in one dispatch on one '
-        + 'commit (`c32218cc`, run `49479122908`), arm llm-link-exemplar-mask-resolve-retry-arrow at '
-        + 'three masked cross-schema examples per question, deepseek-chat, three passes: **1,978/2,348 = '
-        + '84.24% EX, PSJS 0.9001, executable 99.57%**, ¥16.79 list (6,240,957 prompt / 537,913 '
-        + 'completion / 4,336,792 cached tokens, 69.5% of the prompt column served from the provider '
-        + 'cache). This is the arm the round 364 arrow probe promoted: paired per question against '
-        + '`pooled-quoting-330` (the previous default, 1,899/2,348 = 80.88%), **151 won, 72 lost, exact '
-        + 'McNemar p = 1.31e-7, +3.36pp**, and all seven graphs rose. The probe was adopted on 75 '
-        + 'questions, 69 of which ended correct (42 won, 27 kept a pass the baseline retry also found); '
-        + '3 lost a baseline-correct answer, all in politics, where the gold counted a directed '
-        + 'relationship as undirected. The remaining net gain is endpoint variance on the 2,273 '
-        + 'unaffected questions. It adds no model call: the probe intercepts EMPTY before the retry '
-        + 'turn and saves that call on every adopted reversal (¥16.79 against ¥17.53). All 29 '
-        + 'boolean-gold questions stayed correct. The seven shard rates are in '
-        + '`readings.pooled-arrow-364.graphs` and their mean (85.45) is not the pool: flight_accident '
-        + 'is 189 questions and movie is 401. This is the arm `eval/graph/default-arm.json` names, so '
-        + 'the row and the product default are the same reading.',
+      note: 'All 2,348 released questions over all seven released graphs, on one commit '
+        + '(`c32218cc`, run `49479122908`), arm llm-link-exemplar-mask-resolve-retry-arrow-clauses at '
+        + 'three masked cross-schema examples per question, deepseek-chat: **2,017/2,348 = 85.90% EX, '
+        + 'PSJS 0.9032, executable 99.49%**. Round 390 promoted the deterministic clause normaliser over '
+        + 'the frozen statements of run `49479122908`: 234 statements rewritten, 44 questions won, '
+        + '5 lost, net +39 (+1.66pp), exact McNemar p = 7.597e-9, reproduced byte for byte by a '
+        + 'confirming second replay. It adds no model call and no tokens — the prompt bytes are the '
+        + 'previous arm\'s — and every rule is closed-form from the statement, question and schema. '
+        + 'The seven shard rates are in `readings.pooled-clauses-390.graphs` and their mean (86.94) is '
+        + 'not the pool: flight_accident is 189 questions and movie is 401. This is the arm '
+        + '`eval/graph/default-arm.json` names, so the row and the product default are the same reading.',
     },
     rival: {
       system: 'CypherGuard',
@@ -621,8 +615,8 @@ export const BENCHMARKS: readonly Benchmark[] = [
     gap:
       'The row is complete: three columns, seven shards, 2,348 of 2,348 questions, one commit. '
       + 'What is left is the distance to the top of the table, and it is not a corpus problem. '
-      + 'Read the two per-question columns against the rival\'s: **PSJS 0.9001 against 0.933 is 0.033 '
-      + 'behind, while EX 84.24 against 88.50 is 4.26 behind**. The pipeline now fetches almost the '
+      + 'Read the two per-question columns against the rival\'s: **PSJS 0.9032 against 0.933 is 0.030 '
+      + 'behind, while EX 85.90 against 88.50 is 2.60 behind**. The pipeline now fetches almost the '
       + 'subgraph the question is about — the provenance column is close to the rival\'s — and the '
       + 'remaining gap is in the questions it still fails to answer. That separates the remaining work '
       + 'from a prompt-tuning exercise and points at the stages the rival prices: its drop-one '
@@ -637,7 +631,7 @@ export const BENCHMARKS: readonly Benchmark[] = [
       + '(a UUID) as the identifier property. Every generated constant was therefore matched '
       + 'against a UUID: 151 of the 270 questions returned no rows and were refused as empty. With '
       + '`name` declared and `id` removed from the prompt, the same 270 questions answer 178. '
-      + 'The pipeline is the shipped one: `llm-link-exemplar-mask-resolve-retry-arrow` at three '
+      + 'The pipeline is the shipped one: `llm-link-exemplar-mask-resolve-retry-arrow-clauses` at three '
       + 'masked cross-schema examples, on `deepseek-chat`. '
       + '`graph-real.yml` runs one graph per job (the archives total 1.82 GB; the seven stores want '
       + '64 GB together, which is why they do not run together) and merges the seven with four '

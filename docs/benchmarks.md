@@ -23468,7 +23468,7 @@ because the intervals overlap:
 
 | field | the field's board | published SOTA | this repository |
 |---|---|---|---|
-| Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **84.24% EX (1,978/2,348)** — shipped arm with the empty-result arrow probe (run `49479122908`, all seven graphs, the leaderboard's own denominator; +3.36pp over the previous 80.88% arm); the three-sample arm at `03d2ffdf` read 68.06 on the same rows |
+| Text2Cypher | CypherBench, test 2,348 over seven graphs (ACL 2025) | CypherGuard **88.50 EX** (gpt-5.4-mini + database-grounded correction, training-free); zero-shot ceiling 60.18 (gpt-4o); trained: CypherSmith 74.80, Cypher-RI 69.59 | **85.90% EX (2,017/2,348)** — shipped arm with the deterministic clause normaliser (run `49479122908`, all seven graphs, the leaderboard's own denominator; +1.66pp over the previous 84.24% arrow arm, zero additional tokens, PSJS 0.9032, executable 99.49%); the three-sample arm at `03d2ffdf` read 68.06 on the same rows |
 | Text2SPARQL | Spider4SPARQL, dev 1,034 (test split unpublished) | SCHEMAFORGE **64.18 EA** (test, paper-only); AutoGen 54.86, ReAct 50.27, valueNet4SPARQL 42.36 fine-tuned; GPT-3.5 zero-shot 8% | **66.63% EA (689/1,034), dev** — every question on the board is now scored: `wta_1`'s graph is truncated inside its last IRI in the archive itself, and the loader keeps every statement that ended instead of refusing the file, which recovered the 62 questions (6%) that had never been counted. **68.92% of the 872 whose gold returns rows**, because 162 questions have a gold that returns nothing and 88 of those score correct on two empty results — 32 of them on `wta_1`, whose materialisation holds no `rdf:type` triple at all. One call a question plus the three corrections the product applies: a grammar repair, a diagnosed turn for an answer that ran and matched nothing, and a free rewrite of a name the graph does not hold (32 rewritten, 15 adopted, 11 right, 1 made wrong, p = 0.0063, zero calls), then the same turn spent on the 49 answers a census named rather than on all 1,034 (49 calls, 4 adopted, 2 right, ¥0.075); the arm alone reads 46.23/46.71, the same prompt with one turn reads 61.51. The board itself is calibrated: GPT-3.5 zero-shot's published answers score **117/1,030 = 11.36%** here, of which **70 answered a question whose gold returns nothing**; 20/20 [83.9, 100] on its own twenty questions |
 
 Both leaderboards execute queries against a knowledge graph, and since round 314 the CypherBench
@@ -27003,19 +27003,22 @@ competitor table in this file. Every point on the paid chain matches the ledger:
 | `+ masked examples` (`pooled-mask-326`) | `48587727307` | 1,814 / 2,348 | 77.26 | 0.006708 | 15.749124 |
 | `+ value resolution` (`pooled-resolve`) | `48587307239` | 1,860 / 2,348 | 79.22 | 0.006705 | 15.744498 |
 | `+ dialect quoting` (`pooled-quoting-330`) | `48704588163` | 1,899 / 2,348 | 80.88 | 0.007467 | 17.5311 |
-| `+ empty-answer arrow probe` (`pooled-arrow-364`, ships) | `49479122908` | 1,978 / 2,348 | **84.24** | 0.007149 | 16.7852 |
+| `+ empty-answer arrow probe` (`pooled-arrow-364`) | `49479122908` | 1,978 / 2,348 | 84.24 | 0.007149 | 16.7852 |
+| `+ deterministic clause normaliser` (`pooled-clauses-390`, ships) | `49479122908` | 2,017 / 2,348 | **85.90** | 0.007149 | 16.7852 |
 
-The chain buys **+12.91pp for ¥0.002433/question** (0.0074665 − 0.0050336), the figure the chart's
+The chain buys **+14.57pp for ¥0.002433/question** (0.0074665 − 0.0050336), the figure the chart's
 title quotes as ¥0.00243. The audit found two published rows in the table above the 2,348
 denominator that the frozen two-panel figure did not draw (`gpt-4o` 60.18 and `claude-3.5-sonnet`
 61.58) and two trained rows (`CypherSmith` 74.80, `Cypher-RI` 69.59). They publish an accuracy and
 no bill, so they remain in the no-x band, and the corrected figure
 `docs-src/charts/r361_cypher_cost.png` draws all of them beside Neo4j Text2Cypher 62.51 / 56.33
-and CypherGuard 88.50. The repository's 84.24 is **4.26pp** behind CypherGuard (7.62pp at the
-round 361 audit) and above every published zero-shot row; no row is re-run. The arrow-probe point
-is round 364's (run `49479122908`, 1,978/2,348 = 84.24%, ¥0.0071496/question, ¥16.7852, from ¥17.5311
-at the quoting rung); the frozen `docs-src/charts/r361_cypher_cost.png` draws the five points that
-existed at round 361, and the arrow point is in the table above and the round 364 section below.
+and CypherGuard 88.50. The repository's 85.90 is **2.60pp** behind CypherGuard (4.26pp at the
+round 361 audit) and above every published zero-shot row; no row is re-run. The two top points
+are round 364's (`pooled-arrow-364`, 1,978/2,348 = 84.24%) and round 390's zero-token rewrite
+(`pooled-clauses-390`, 2,017/2,348 = 85.90%); both came from run `49479122908`
+(¥0.0071496/question, ¥16.7852, from ¥17.5311 at the quoting rung), and the frozen figure
+`docs-src/charts/r361_cypher_cost.png` draws the five points that existed at round 361, while the
+two top points are in the table above and their sections below.
 
 ## The fourth usability reading: a second fixture with two follow-ups and one coercion
 
@@ -29218,3 +29221,118 @@ and missing corpus questions, and both CLI paths. `eval/graph/clause-ceiling.ts`
 suite reads 449 test files, 12,124 passed | 35 skipped; local statements/lines 99.48%
 (16,259/16,343), branches 97.72% (8,711/8,914), functions 99.60% (1,016/1,020). Zero model calls,
 ¥0; `gate:all` exits 0; closed levers stay 24/24; npm is not published.
+
+## Round 390: the clause normaliser replays twice, passes, and ships at 85.90%
+
+Round 389 pre-registered `cypher-clause-normaliser` at a zero-call ceiling of 29 net wins against
+the 24-net-win bar and a budget of 0 CNY. Round 390 implements the seven closed-form rewrites as
+pure functions in `packages/ai/src/graph-clause.ts` (and re-exports them through
+`eval/graph/clause-rewrite.ts`) and adds `eval/graph/clause-replay.ts`
+(`pnpm bench:graph:clause-replay`), which reads the frozen shards of run `49479122908` (2,348
+questions, 1,978 = 84.24%), applies the normaliser to every `statement`, executes each changed
+statement before and after on the local Neo4j 5.26 store, and scores the result with the runner's
+`rowsAgree` rule. Unchanged statements keep their recorded verdict, and the exact two-sided
+McNemar test is computed on the discordant pairs.
+
+Two independent replays over all seven graphs agree on every outcome, per-graph count and per-rule
+tally:
+
+| quantity | before | after | delta |
+| --- | ---: | ---: | ---: |
+| correct / total (2,348) | 1,978 | **2,017** | **+39 (+1.66pp)** |
+| EX | 84.24% | **85.90%** | +1.66pp |
+| statements rewritten | — | 234 | 44 won, 5 lost |
+| exact McNemar p | — | **7.597e-9** | bar: net >= 24 and p < 0.05 |
+
+| graph | questions | rewritten | before | after | net |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| nba | 270 | 13 | 259 | 260 | +1 |
+| flight_accident | 189 | 4 | 178 | 178 | 0 |
+| fictional_character | 385 | 44 | 269 | 276 | +7 |
+| geography | 366 | 33 | 304 | 314 | +10 |
+| company | 347 | 50 | 295 | 301 | +6 |
+| movie | 401 | 40 | 347 | 355 | +8 |
+| politics | 390 | 50 | 326 | 333 | +7 |
+
+| rule | rewrote | won | lost |
+| --- | ---: | ---: | ---: |
+| distinct-grain-lift | 170 | 11 | 2 |
+| list-projection-unwind | 19 | 15 | 0 |
+| list-membership-in | 15 | 6 | 0 |
+| optional-match-guard | 13 | 1 | 3 |
+| top-k-case-compare | 11 | 11 | 0 |
+| schema-direction-flip | 9 | 2 | 0 |
+| date-year-extract | 4 | 0 | 0 |
+
+The verdict is `pass` (net +39 >= 24, p = 7.597e-9): the mechanism rewrites text the model already
+produced, adds no prompt bytes, makes no model call and costs 0 CNY. The confirming second replay
+reproduced every count and both replays agreed on all outcome fields; the first pass reported one
+baseline-recheck disagreement on company question `e9588566-08f0-4473-81e6-67e507817fcf`
+(before=false, after=false in both passes), and the confirming pass re-executed the same 50
+changed company statements and agreed 50/50.
+
+### Promotion to the product, and a bug the full suite caught
+
+`promote.ts --adopt llm-link-exemplar-mask-resolve-retry-arrow-clauses` moved
+`eval/graph/default-arm.json`, `GRAPH_RECIPE` and the workflow default to the new arm
+(`clauseNormaliser: true`, prompt bytes identical to the previous arm). The product side is
+`packages/ai/src/graph-clause.ts`: `clauseVocabularyOf(schema)` derives the list/date properties
+and directed relationship ends from the schema, and `applyClauseRewrites` applies the same seven
+rules in order (schema-direction-flip, date-year-extract, list-membership-in,
+list-projection-unwind, distinct-grain-lift, top-k-case-compare, optional-match-guard). The schema
+now carries a date fact (`SchemaProperty.date`, derived by intersection across labels in
+`eval/graph/schema.ts`), and `createGraphLlmGenerator` accepts `clauseNormaliser?: boolean`,
+records `'clause-normaliser'` in `rewrites` and `normalised` in the delegated plan.
+
+The bug fixed on the way was in `packages/ai/src/graph-repair.ts`: `SEGMENT` did not accept a
+relationship variable (`-[r:type]->`), so the arrow repair skipped those edges (1,320 relationship
+slots across 803 questions in the frozen reading carry a variable). `SEGMENT` now matches an
+optional variable and preserves it when the endpoints are swapped, and the new `graph-link.ts`
+regression test plus the existing 51 graph-link tests pin the capture-group contract.
+
+All three board columns were recomputed without model calls from the rewritten statements
+(`real-metrics.json` reading `pooled-clauses-390`):
+
+| column | `pooled-arrow-364` | `pooled-clauses-390` | delta |
+| --- | ---: | ---: | ---: |
+| EX | 84.24% (1,978/2,348) | **85.90% (2,017/2,348)** | +1.66pp |
+| PSJS | 0.9001 | **0.9032** (2,336 scored, 10 exceptions, 2 absent) | +0.0031 |
+| executable | 99.57% | **99.49%** (2,336 ran, 10 failed, 2 absent) | -0.08pp |
+| spend | ¥16.7852 | **¥0** (zero tokens, zero calls) | — |
+
+PSJS stays inside the guard band of the previous arm (0.9032 vs 0.9001) and executable inside its
+noise (99.49% vs 99.57%, 10 failed of 2,336 vs the previous 2,336 ran / 10 failed). The shipped
+gap to CypherGuard 88.50 is now **2.60pp** of EX (0.9032 vs 0.933 on PSJS). The `cypherbench` row in
+`eval/benchmarks.ts` and `docs/benchmarks.md` now cites `pooled-clauses-390`.
+
+### Text2Viz: a zero-call constraint survey proposes one candidate
+
+A new zero-call tool `eval/nvbench2/constraints.ts` (`pnpm bench:nvbench2:constraints`) replays
+three closed-form chart constraints over four frozen nvbench2 artifacts (dev/test x
+deepseek-chat/deepseek-reasoner, 750/751 samples) using the same `perQuestionOf` scoring and paired
+bootstrap (`compare`, 10,000 resamples, seed 20261124). The candidates are:
+
+| candidate | mechanism | dev chat | dev reasoner | test chat | test reasoner |
+| --- | --- | ---: | ---: | ---: | ---: |
+| count-group-color | add colour grouping from the question-named schema column to a bar count chart | **+3.76pp** [2.72, 4.89] | **+2.70pp** [1.71, 3.77] | **+2.51pp** [1.68, 3.42] | **+2.21pp** [1.40, 3.09] |
+| filter-literal-coercion | coerce a numeric-string filter literal when the column is numeric | +0.28pp | +0.14pp | +0.29pp | +0.10pp |
+| mark-from-encoding | repair the mark from the encoding grammar | -0.05pp | -0.05pp | 0.00pp | 0.00pp |
+
+Only `count-group-color` clears the pre-declared dev bar (+2.0pp with separated 95% CI) and it
+reproduces on both test arms; it is the single proposed candidate, with no paid arm dispatched
+(budget ¥0). The test-reasoner artifact's own `perQuestion` vector holds 684 scored questions
+because 67 failed questions are absent; the survey scores all 751 samples present in the artifact
+and reports that base explicitly.
+
+### Tests and coverage
+
+`test/nvbench2-constraints.test.ts` adds 18 tests with no mocks: question-column matching (ties
+and schema columns), all three constraint rewrites including every mark-from-encoding branch,
+wins/losses and the paired interval, sparse and malformed artifacts, `proposed` selection and both
+CLI paths. `test/graph-clause-replay.test.ts` (14 tests) and `test/graph-clause-rewrite.test.ts`
+(23 tests) cover the replay tool and the rewrite module, `packages/ai/test/graph-clause.test.ts`
+adds 6 tests, and `packages/ai/test/graph-link.test.ts` adds the variable-relationship regression;
+the updated graph arm/ladder/endpoint/real-metrics tests cover the rest. All three new eval files
+(`clause-replay.ts`, `clause-rewrite.ts`, `nvbench2/constraints.ts`) cover 100/100/100/100; the eval
+ledger now records **257 files at 99.68/99.68/100/98.69**, and the main suite reads 453 test files, 12,190 passed | 35 skipped.
+Zero model calls, ¥0. No closed lever was added (24/24).

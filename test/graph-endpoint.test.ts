@@ -438,19 +438,23 @@ describe('the arm name decides whether a key is needed', () => {
     // construction this arm has that the previous one did not, and a licence for the turn is not a
     // licence for the probe.
     expect(asEndpointArm('llm-link-exemplar-mask-resolve-retry-arrow')).toBe('llm-link-exemplar-mask-resolve-retry-arrow');
+    // The round-390 arm: the same prompt and probe plus the deterministic clause normaliser, and a
+    // licence for the probe is not a licence for the clause pass.
+    expect(asEndpointArm('llm-link-exemplar-mask-resolve-retry-arrow-clauses')).toBe('llm-link-exemplar-mask-resolve-retry-arrow-clauses');
     expect([...ENDPOINT_ARMS]).toEqual([
       'rules',
       'llm-link',
       'llm-link-exemplar-mask-resolve',
       'llm-link-exemplar-mask-resolve-retry',
       'llm-link-exemplar-mask-resolve-retry-arrow',
+      'llm-link-exemplar-mask-resolve-retry-arrow-clauses',
     ]);
   });
 
   it('refuses an arm it cannot build, naming the ones it can', () => {
     // A typo must not silently measure the default arm: `--arm llm-lnik` reading 20/20 as the rule
     // table is the exact confusion this function exists to prevent.
-    expect(() => asEndpointArm('llm-lnik')).toThrow('--arm must be one of rules, llm-link, llm-link-exemplar-mask-resolve, llm-link-exemplar-mask-resolve-retry, llm-link-exemplar-mask-resolve-retry-arrow; got "llm-lnik"');
+    expect(() => asEndpointArm('llm-lnik')).toThrow('--arm must be one of rules, llm-link, llm-link-exemplar-mask-resolve, llm-link-exemplar-mask-resolve-retry, llm-link-exemplar-mask-resolve-retry-arrow, llm-link-exemplar-mask-resolve-retry-arrow-clauses; got "llm-lnik"');
     // A name the *runner* knows but this instrument does not is refused too: `llm-pruned` is a real arm
     // of `run.ts` and measuring it here would be a new reading rather than a parameter.
     expect(() => asEndpointArm('llm-pruned')).toThrow('rules, llm-link');

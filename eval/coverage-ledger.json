@@ -7,7 +7,7 @@
     "lines": 99.68,
     "statements": 99.68,
     "functions": 100,
-    "branches": 98.68
+    "branches": 98.69
   },
   "files": {
     "eval/ablate.ts": {
@@ -772,6 +772,18 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/clause-replay.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/graph/clause-rewrite.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/corpus-cinema.ts": {
       "lines": 100,
       "statements": 100,
@@ -812,7 +824,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 97.75
+      "branches": 97.8
     },
     "eval/graph/executable.ts": {
       "lines": 100,
@@ -935,16 +947,16 @@
       "branches": 100
     },
     "eval/graph/run.ts": {
-      "lines": 99.54,
-      "statements": 99.54,
+      "lines": 99.55,
+      "statements": 99.55,
       "functions": 100,
-      "branches": 99.63
+      "branches": 99.64
     },
     "eval/graph/schema.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 97.4
+      "branches": 97.53
     },
     "eval/graph/shard.ts": {
       "lines": 100,
@@ -1030,6 +1042,12 @@
       "functions": 100,
       "branches": 97
     },
+    "eval/nvbench2/constraints.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/nvbench2/corpus-prompt.ts": {
       "lines": 100,
       "statements": 100,
@@ -1076,7 +1094,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 98.42
+      "branches": 98.45
     },
     "eval/preflight.ts": {
       "lines": 98.69,

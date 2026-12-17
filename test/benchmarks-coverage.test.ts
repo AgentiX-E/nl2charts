@@ -61,11 +61,18 @@ const TREE = {
         psjs: { rate: 0.8815770186002498 },
         executable: { rate: 0.9940374787052811 },
       },
-      // The round 364 promoted reading: the row now cites this entry, and its rate travels exact.
+      // The round 364 reading stays in the ledger as the incumbent the round-390 normaliser was
+      // paired against.
       'pooled-arrow-364': {
         exPercent: 84.24,
         psjs: { rate: 0.900072190651598 },
         executable: { rate: 0.995741056218058 },
+      },
+      // The round 390 promoted reading: the row now cites this entry, and its rate travels exact.
+      'pooled-clauses-390': {
+        exPercent: 85.9,
+        psjs: { rate: 0.9031882088753495 },
+        executable: { rate: 0.9948892674616695 },
       },
     },
   },
@@ -306,7 +313,7 @@ describe('the gate', () => {
     // showed one; it now prints all three columns, each resolved from the ledger rather than written
     // into the sentence, because a row that hard-codes its second number is a row that can disagree
     // with the file the first one comes from.
-    expect(lines.some((line) => line.includes('text2cypher cypherbench: measured, EX = 84.24, PSJS = 0.9001, executable = 0.9957'))).toBe(true);
+    expect(lines.some((line) => line.includes('text2cypher cypherbench: measured, EX = 85.9, PSJS = 0.9032, executable = 0.9949'))).toBe(true);
     expect(lines.some((line) => line.includes('text2sparql spider4sparql: measured, EA = 66.63'))).toBe(true);
     // Ten: nine leaderboards with a number, plus Spider4SPARQL, which stopped being a board read and
     // now carries an arm of this repository on it.

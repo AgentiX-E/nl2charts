@@ -32,7 +32,7 @@ finding, and a table sorted by EX would hide the only row worth arguing about.
 
 ## The step is computed from the switches, not from the name
 
-Each arm resolves to eleven switches (`armOptionsOf`), and the tool diffs the switch tables of two
+Each arm resolves to thirteen switches (`armOptionsOf`), and the tool diffs the switch tables of two
 consecutive rungs. So a step that changes three things prints three things:
 
 ```

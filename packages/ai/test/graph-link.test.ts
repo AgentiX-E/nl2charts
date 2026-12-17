@@ -136,6 +136,16 @@ describe('relinkCypherLiterals — a constant the store does not hold under the 
     ).toBeUndefined();
   });
 
+  it('reads a relationship that wears a variable when checking the swap still binds', () => {
+    const relinked = relinkCypherLiterals(
+      "MATCH (a:Actor)-[r:bornIn]->(c:Country) WHERE a.stageName = 'Mira Kestrel' RETURN c.name",
+      SCHEMA,
+      CINEMA,
+    );
+    expect(relinked?.query).toContain('(a:Director)');
+    expect(relinked?.query).toContain('-[r:bornIn]->');
+  });
+
   it('refuses a swap that would leave the variable in a relationship the new label is not declared in', () => {
     // The other half of "it still has to bind": `producedBy` runs from a film to a studio, so no
     // `Director` can take part in it, and the statement would stop being executable at all.
