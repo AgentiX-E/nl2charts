@@ -29056,3 +29056,95 @@ McNemar p from the arm counts and checks the ledger and registry agree. The new 
 `test/graph-paths.test.ts` covers derivation, dedup, the six-path cap, the no-path empty case, the
 prompt wiring and the SPARQL refusal. The `ai` bundle budget moved 179,000 -> 180,000 bytes gzip for
 measured 179,786 (+0.4%), reviewed in `budgets.json`.
+
+## Round 388: the residual census and candidate ceilings before another paid arm
+
+Round 387 retired the capped two-hop path block with -1.32pp (p = 0.00705), leaving 370 failing
+CypherBench questions and 535 failing BIRD dev questions. This round spent zero model calls and
+asked the cheapest question first: what ceiling does any remaining candidate mechanism have on the
+frozen failures, and is it at least the registered bar (24 net wins of 2,348 for Text2Cypher; 16
+net wins of 1,532 for Text2SQL)? Neither domain produced a candidate that clears its bar, so no
+arm was implemented, pre-registered or dispatched.
+
+### Text2Cypher: the 370-failure census and its five candidate ceilings
+
+A new zero-call tool `eval/graph/residual-ceiling.ts` (`pnpm bench:graph:ceiling`) joins the seven
+frozen reading shards (run `49479122908`, 1,978/2,348 = 84.24%) with the released corpus and the
+seven schemas. Every failing question is classified through the same `residualOf` the runner's own
+diagnosis uses.
+
+| shape | failures | of which same edges | same edges and width |
+| --- | ---: | ---: | ---: |
+| structure | 250 | 61 | 60 |
+| constant | 80 | — | — |
+| distinct | 32 | 9 | 8 |
+| no-statement | 5 | — | — |
+| case | 2 | — | — |
+| edge-property | 1 | — | — |
+| **all** | **370** | | |
+
+Per graph: movie 54, politics 64, fictional_character 116, geography 62, company 52, nba 11,
+flight_accident 11. The `structure` bucket is 250 of 370 and 60 of those already traverse the same
+edges with the same projection width as the human query; the remaining `structure` cases traverse
+different edges, which is a generation-side gap rather than a deterministic rewrite.
+
+Five candidate mechanisms are priced from the census alone:
+
+| candidate | ceiling | bar | detail |
+| --- | ---: | ---: | --- |
+| case-recasing | 2 | 24 | the `case` bucket |
+| distinct-add | 8 | 24 | `distinct` failures whose edges and width already match |
+| edge-property-constraint | 1 | 24 | the `edge-property` bucket |
+| statement-recovery | 5 | 24 | the `no-statement` bucket |
+| question-conditioned-path-block | 4 | 24 | see below |
+
+**Question-conditioned path filtering does not hold either.** The filter triggers when a question
+names all three labels of a capped (six-path) two-hop path on its graph: 188 of 2,348 questions
+trigger, 45 of them fail. But only **4** of those 45 failing questions have a gold query that
+actually walks one of the rendered paths (both relationship types connecting through the middle
+label). The other 41 would receive a path block for a chain their answer never traverses — the
+same prompt-length-no-filter failure the unfiltered arm already paid ¥18.53 for (7 won / 14 lost
+on its 254 covered questions). On the stricter and only non-vacuous measure the ceiling is 4, far
+below 24. The verdict is `no-preregistration`: no candidate clears the bar.
+
+### Text2SQL: the 2025-2026 training-free survey and the 535-failure bucket table
+
+A new zero-call tool `eval/bird/mechanism-ceiling.ts` (`pnpm bench:bird:mechanism`) reads the frozen
+dev artifact (`macsql-prompt`, run `49462063252`, 997/1,532) and buckets all 535 failures by the
+first SQL-shape stage where the predicted statement differs from the gold one:
+
+| bucket | failures |
+| --- | ---: |
+| predicate | 288 |
+| table-set | 162 |
+| projection | 39 |
+| aggregate | 30 |
+| grain | 5 |
+| window | 5 |
+| same-statement | 3 |
+| other | 3 |
+| empty | 0 |
+| **all** | **535** |
+
+The 2025-2026 systems surveyed against the 15 closed text2sql levers and the frozen buckets were:
+Memo-SQL (arXiv:2601.10011; structured decomposition + error-fix memory), APEX-SQL
+(arXiv:2602.16720; agentic hypothesis-verify schema exploration), DPC (arXiv:2604.15163;
+dual-paradigm consistency selection), AttnLink (arXiv:2608.00693; decoder-attention schema
+linking), PASCAL (EMNLP 2026; interactive clarification on BIRD-Interact), plus two trained
+systems recorded for completeness: SQL-Zero (arXiv:2609.04697) and LuthorSQL
+(arXiv:2611.17780). Each row reaches a bucket sum above the 16-net-win bar (e.g. APEX 450 on
+`table-set` + `predicate`, DPC 367), but every row is inadmissible: selection/candidate-pool axes
+are closed (`selector-redesign`, `candidate-pool-width`), retrieved demonstrations are closed
+(`askdata-demonstrations`, -0.46pp), and the rest need multi-call loops, decoder attention, a
+history corpus, user interaction or training. The verdict is `no-new-arm`.
+
+### Tests and coverage
+
+`test/graph-residual-ceiling.test.ts` (16 tests) and `test/bird-mechanism-ceiling.test.ts` (15
+tests) cover shard parsing and refusals, identifier/question matching, edge parsing in both
+orientations, the census and sub-shape counts, the trigger census, the closed-lever invariant,
+the unique-candidate decision rule and both CLIs; no mocks. Both new eval files cover
+100/100/100/100, and the eval ledger now records 253 files at 99.68/99.68/100/98.67. The main
+suite reads 448 test files, 12,101 passed | 35 skipped; local statements/lines 99.48%
+(16,259/16,343), branches 97.72% (8,709/8,912), functions 99.60% (1,016/1,020). Zero model
+calls, ¥0. No closed lever was added (24/24).

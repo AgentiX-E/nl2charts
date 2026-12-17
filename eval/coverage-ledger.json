@@ -2,12 +2,12 @@
   "note": "Per-file eval coverage. Enforced by tools/check-eval-coverage.mjs: a number may rise freely and may only fall with an explicit, reviewed edit. `target` is the standard every file must reach before eval/ joins the main gate.",
   "target": 95,
   "tolerancePp": 0.2,
-  "measuredAt": "2026-12-16",
+  "measuredAt": "2026-12-17",
   "totals": {
     "lines": 99.68,
     "statements": 99.68,
     "functions": 100,
-    "branches": 98.66
+    "branches": 98.67
   },
   "files": {
     "eval/ablate.ts": {
@@ -365,6 +365,12 @@
       "branches": 97.22
     },
     "eval/bird/mask.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/bird/mechanism-ceiling.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,
@@ -909,6 +915,12 @@
       "statements": 100,
       "functions": 100,
       "branches": 98.27
+    },
+    "eval/graph/residual-ceiling.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
     },
     "eval/graph/residual.ts": {
       "lines": 100,
