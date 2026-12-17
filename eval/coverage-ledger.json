@@ -4,10 +4,10 @@
   "tolerancePp": 0.2,
   "measuredAt": "2026-12-17",
   "totals": {
-    "lines": 99.69,
-    "statements": 99.69,
+    "lines": 99.7,
+    "statements": 99.7,
     "functions": 100,
-    "branches": 98.74
+    "branches": 98.75
   },
   "files": {
     "eval/ablate.ts": {
@@ -1121,6 +1121,12 @@
       "branches": 98.46
     },
     "eval/nvbench2/mark-filter.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/nvbench2/reliability.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,

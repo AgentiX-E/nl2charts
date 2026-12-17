@@ -571,14 +571,15 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
     model: options.model,
     capabilities,
     async complete(request, callOptions) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs);
       const external = callOptions?.signal;
-      const onAbort = (): void => controller.abort(external?.reason);
-      if (external) {
-        if (external.aborted) controller.abort(external.reason);
-        else external.addEventListener('abort', onAbort, { once: true });
-      }
+      // One deadline per attempt, not one per call. A timer armed once for the whole call cannot be
+      // reset for the next attempt: after it fired, the shared controller stayed aborted and every
+      // retry failed at once — which is how a 60-second deadline turned one slow question into an
+      // endpoint outage across a reasoning arm. A caller's own abort still stops the call at once,
+      // because it is a decision about the call rather than a fault in one transport attempt.
+      let inflight: AbortController | undefined;
+      const onAbort = (): void => inflight?.abort(external?.reason);
+      if (external && !external.aborted) external.addEventListener('abort', onAbort, { once: true });
       const headers: Record<string, string> = { 'content-type': 'application/json' };
       if (options.apiKey !== undefined) headers.authorization = `Bearer ${options.apiKey}`;
       // The request as this endpoint will read it. A parameter the endpoint ignores is removed
@@ -653,6 +654,17 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
           payload = undefined;
           for (let attempt = 1; attempt <= retries; attempt += 1) {
           attempts = attempt;
+          const controller = new AbortController();
+          inflight = controller;
+          let timedOut = false;
+          const timer =
+            timeoutMs > 0
+              ? setTimeout(() => {
+                  timedOut = true;
+                  controller.abort(new Error('timeout'));
+                }, timeoutMs)
+              : undefined;
+          if (external?.aborted === true) controller.abort(external.reason);
           try {
             response = await doFetch(endpoint, {
               method: 'POST',
@@ -696,15 +708,20 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
             // produced an answer, and the next one may. An aborted call is not retried —
             // the caller said stop, and a timeout is the caller's own deadline.
             transport = error;
-            if (controller.signal.aborted || attempt === retries) {
+            const callerStopped = external?.aborted === true;
+            // A per-attempt timeout is a transport fault and retries like a 429; the caller's own
+            // abort is final and is never retried.
+            if (callerStopped || attempt === retries) {
               throw toNl2ChartsError(
                 'NL2C_E_LLM_UNAVAILABLE',
-                controller.signal.aborted ? 'llm call timed out' : 'llm endpoint unreachable',
+                timedOut || controller.signal.aborted ? 'llm call timed out' : 'llm endpoint unreachable',
                 error,
                 { endpoint, attempts },
               );
             }
             await sleep(backoff(attempt));
+          } finally {
+            if (timer !== undefined) clearTimeout(timer);
           }
           }
           // Whether the endpoint used the whole budget and had nothing left to say. Content is the
@@ -725,7 +742,6 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
           budgets.push(budget);
         }
       } finally {
-        clearTimeout(timer);
         external?.removeEventListener('abort', onAbort);
       }
 

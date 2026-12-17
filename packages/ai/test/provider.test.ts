@@ -1258,3 +1258,89 @@ describe('an answer the budget did not leave room for', () => {
     );
   });
 });
+
+describe('a deadline that belongs to one attempt', () => {
+  const okBody = (): Response =>
+    new Response(
+      JSON.stringify({ model: 'm', choices: [{ message: { content: 'ok' } }], usage: { prompt_tokens: 2, completion_tokens: 3 } }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+
+  const hang = (signal: AbortSignal | undefined): Promise<Response> =>
+    new Promise<Response>((_, reject) => {
+      signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+    });
+
+  it('retries a timed-out attempt on a fresh deadline and keeps the answer', async () => {
+    // The shared controller this used to use stayed aborted after the first deadline, so a retry
+    // failed at once and one slow question became a missing row in the reading.
+    let calls = 0;
+    const fetchImpl = (async (_url: unknown, init?: { signal?: AbortSignal }) => {
+      calls += 1;
+      if (calls === 1) return hang(init?.signal);
+      return okBody();
+    }) as unknown as typeof fetch;
+    const provider = createHttpProvider({
+      baseUrl: 'https://example.test/v1',
+      model: 'm',
+      timeoutMs: 10,
+      retries: 2,
+      retryDelayMs: 0,
+      fetchImpl,
+    });
+    const response = await provider.complete({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(calls).toBe(2);
+    expect(response.text).toBe('ok');
+    expect(response.usage).toEqual({ promptTokens: 2, completionTokens: 3 });
+  });
+
+  it('names a timeout only after every attempt has had its own deadline', async () => {
+    let calls = 0;
+    const fetchImpl = (async (_url: unknown, init?: { signal?: AbortSignal }) => {
+      calls += 1;
+      return hang(init?.signal);
+    }) as unknown as typeof fetch;
+    const provider = createHttpProvider({
+      baseUrl: 'https://example.test/v1',
+      model: 'm',
+      timeoutMs: 5,
+      retries: 3,
+      retryDelayMs: 0,
+      fetchImpl,
+    });
+    const error = await provider.complete({ messages: [{ role: 'user', content: 'hi' }] }).catch((reason: unknown) => reason);
+    expect(calls).toBe(3);
+    expect(isNl2ChartsError(error) && error.code).toBe('NL2C_E_LLM_UNAVAILABLE');
+    expect((error as Error).message).toContain('timed out');
+  });
+
+  it('treats a zero timeout as no deadline', async () => {
+    const fetchImpl = (async () => okBody()) as unknown as typeof fetch;
+    const provider = createHttpProvider({ baseUrl: 'https://example.test/v1', model: 'm', timeoutMs: 0, fetchImpl });
+    const response = await provider.complete({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(response.text).toBe('ok');
+  });
+
+  it('never retries a call the caller aborted', async () => {
+    // The caller said stop. A retry would spend a request the caller already refused to wait for.
+    let calls = 0;
+    const fetchImpl = (async (_url: unknown, init?: { signal?: AbortSignal }) => {
+      calls += 1;
+      return hang(init?.signal);
+    }) as unknown as typeof fetch;
+    const provider = createHttpProvider({
+      baseUrl: 'https://example.test/v1',
+      model: 'm',
+      timeoutMs: 5_000,
+      retries: 3,
+      retryDelayMs: 0,
+      fetchImpl,
+    });
+    const controller = new AbortController();
+    const pending = provider.complete({ messages: [{ role: 'user', content: 'hi' }] }, { signal: controller.signal });
+    setTimeout(() => controller.abort(), 10);
+    const error = await pending.catch((reason: unknown) => reason);
+    expect(calls).toBe(1);
+    expect(isNl2ChartsError(error) && error.code).toBe('NL2C_E_LLM_UNAVAILABLE');
+  });
+});

@@ -29764,3 +29764,70 @@ tests; `test/text2sparql-structure.test.ts` gains a default-prefix class-asserti
 Both new eval files are covered at 100/100/100/100 by real tests with no mocks; the eval ledger
 covers 266 files. Zero model calls, ¥0. No closed lever was added (24/24). `readings/395/` holds
 the tail-residual census, the semantic audit, the LLM contract audit and the gate readings.
+
+## Round 396 — Per-attempt HTTP deadlines, failure codes on frozen arms, and an nvBench reliability audit
+
+### Why a deadline was a whole-call outage
+
+The frozen `reasoner-test` arm asked 751 questions and recorded 67 failed calls. The provider it
+ran through armed one `AbortController` and one timer for the whole `complete()` call: after the
+first 60-second deadline fired, the controller stayed aborted, so every retry failed at once and the
+call gave up as `NL2C_E_LLM_UNAVAILABLE`. A single slow question therefore left a
+missing row, and 67 of them left the reading below its own tolerance (`MAX_FAILED_SHARE = 1%`).
+
+`createHttpProvider` now arms one controller and one timer per attempt: the endpoint's deadline is
+a property of one request and its response body, a retry gets a fresh one, and the caller's own
+`signal` still stops the call without a retry. `timeoutMs: 0` disables the deadline. A retry that
+succeeds keeps the original answer and the usage of the reply that produced it; a retry that
+throws is reported with the attempt count. Four new tests in `packages/ai/test/provider.test.ts`
+cover the retried timeout, the exhausted budget of attempts, the non-retried caller abort and the
+zero deadline (89 tests in the file).
+
+The arm now records `failureCodes` beside `failed`: the error's code
+(`NL2C_E_LLM_UNAVAILABLE`, `NL2C_E_LLM_TRUNCATED`, ...) or `unknown` for a plain transport throw.
+A count says how many zeros are transport; the code says whether the repair is a longer deadline, a
+larger answer budget or something else.
+
+### nvBench reliability audit
+
+`eval/nvbench2/reliability.ts` (`pnpm bench:nvbench2:reliability`, 11 tests at 100/100/100/100)
+audits each frozen arm's denominator before any reading is compared:
+
+| arm | asked | failed | truncated | scored | missing | reported F1@3 | over asked [floor, ceiling] | status |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| chat-dev | 750 | 0 | 0 | 750 | 0 | 28.20% | [28.20%, 28.20%] | measurement |
+| reasoner-dev | 750 | 0 | 12 | 750 | 0 | 32.23% | [32.23%, 32.23%] | measurement |
+| chat-test | 751 | 0 | 0 | 751 | 0 | 30.50% | [30.50%, 30.50%] | measurement |
+| reasoner-test | 751 | 67 | 30 | 684 | **67** | **33.50%** | **[30.51%, 39.43%]** | **floor** |
+
+Because the judge averages one bounded score per question, restoring the dropped rows as zeros
+multiplies the reported mean by `scored / asked` exactly: `reasoner-test` reads 33.50% over its 684
+scored questions but 30.51% over the 751 it asked — the same figure recorded before the constraint
+was applied. Its hit@3 moves from 53.22% reported to [48.47%, 57.39%] over asked. The verdict is
+`re-dispatch`: only the 67 missing questions need a re-dispatch once the per-attempt deadline is in
+place (the answer store replays the rest). The pre-constraint four-arm comparison is therefore read
+at the floor for `reasoner-test`; the post-constraint figures are unchanged and this round adds no
+arm (zero model calls, ¥0).
+
+### Text2Cypher residual census deferred
+
+The planned post-clause residual sub-census needs the seven replay readings produced by
+`bench:graph:clause-replay`, which executes rewritten statements on a Neo4j 5.26 store. That
+engine is not available in this offline environment, so the census is deferred rather than
+approximated from recorded pre-normaliser outcomes. The round 391 census (331 failures, every open
+ceiling ≤7 against the 24-net-win bar) therefore stands as the latest reading.
+
+### Provider contract and strong-weak evidence
+
+The provider contract is exercised by 32 tests that capture the `complete(request)` a custom
+`LlmProvider` receives, the `ModelCapabilities` adapter tests (chat vs reasoning families, declared
+budget and ceiling), and the four-arm nvBench design that runs `deepseek-chat` and
+`deepseek-reasoner` on the same split with the same judge: on dev the reasoning tier reads 34.92%
+after the shipped constraint against 31.96% for the chat tier, while on test the two are 32.72% and
+33.02% with `reasoner-test` a floor as above. No new provider code was needed this round.
+
+### Tests and coverage
+
+Four new provider tests, one new arm failure-code test (plus one extended assertion), and 11
+reliability tests, all real with no mocks. The eval ledger gains `eval/nvbench2/reliability.ts` at
+100/100/100/100. Zero model calls, ¥0; closed levers stay 24/24.

@@ -44,6 +44,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createHttpProvider, withCallCounter, type LlmProvider } from '@agentix-e/nl2charts-ai';
+import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import {
   CHART_CONSTRAINT_IDS,
   SHIPPED_CHART_CONSTRAINTS,
@@ -659,6 +660,14 @@ export interface AnsweredRow {
    * every paired test refuse (`compare.ts`) and left the reading flattering the slower system.
    */
   readonly failed: boolean;
+  /**
+   * Why the call produced no reply: the error's code, or `unknown` for a plain transport throw.
+   *
+   * Beside `failed` rather than instead of it: a count says how many zeros are transport, this says
+   * whether a floor is an outage (`NL2C_E_LLM_UNAVAILABLE`), an exhausted answer budget
+   * (`NL2C_E_LLM_TRUNCATED`) or something else — three different repairs that a single number hides.
+   */
+  readonly failureCode?: string;
   readonly replayed: boolean;
   /** True when this row cost an endpoint call. A row whose table had no type map cost none. */
   readonly called: boolean;
@@ -701,6 +710,12 @@ export interface ArmReport {
    * are transport.
    */
   readonly failed: number;
+  /**
+   * Failed rows by error code. Absent from an older artifact and from a run with no failures.
+   *
+   * Read beside `failed` so a reading can say what kind of hole is under it without re-running.
+   */
+  readonly failureCodes?: Readonly<Record<string, number>>;
   readonly reading: Reading;
   /**
    * The same reading, one question at a time.
@@ -780,13 +795,14 @@ async function answerOne(
       maxTokens: options.maxTokens,
       temperature: 0,
     });
-  } catch {
+  } catch (error) {
     return {
       index: row.index,
       charts: [],
       truncated: false,
       unparsed: false,
       failed: true,
+      failureCode: isNl2ChartsError(error) ? error.code : 'unknown',
       replayed: false,
       called: true,
       promptTokens: 0,
@@ -935,6 +951,11 @@ export async function runArm(options: ArmOptions): Promise<ArmReport> {
   const promptTokens = answers.reduce((sum, answer) => sum + answer.promptTokens, 0);
   const completionTokens = answers.reduce((sum, answer) => sum + answer.completionTokens, 0);
   const bill = billOf(options.provider.model, { promptTokens, completionTokens });
+  const failureCodes: Record<string, number> = {};
+  for (const answer of answers) {
+    if (answer.failureCode === undefined) continue;
+    failureCodes[answer.failureCode] = (failureCodes[answer.failureCode] ?? 0) + 1;
+  }
   return {
     split: options.split,
     model: options.provider.model,
@@ -948,6 +969,7 @@ export async function runArm(options: ArmOptions): Promise<ArmReport> {
     unparsed: answers.filter((answer) => answer.unparsed).length,
     truncated: answers.filter((answer) => answer.truncated).length,
     failed: answers.filter((answer) => answer.failed).length,
+    ...(Object.keys(failureCodes).length === 0 ? {} : { failureCodes }),
     reading,
     perQuestion: perQuestionOf(cases, SCORED_KS),
     rules,

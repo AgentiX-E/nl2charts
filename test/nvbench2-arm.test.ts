@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { LlmProvider, LlmResponse } from '@agentix-e/nl2charts-ai';
+import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import {
   answerOf, buildSpecPrompt, chartOf, constraintsOfFlag, DEFAULT_RULES, main, mapLimit, parseArgs, parseSpecs, pendingOf,
   DEFAULT_REPLICA, mirrorsOf, mirrorsOfFlag, productPrompt, providerFromEnv, retriesOf, replicaOf, runArm, rulesOf, splitDigest, withConstraints, withMirrors,
@@ -1032,9 +1033,40 @@ describe('the command', () => {
     const artifact = join(dir, 'once.json');
     const code = await main(['--cache', dir, '--budget', 'none', '--artifact', artifact], {}, { provider: once });
     expect(code).toBe(0);
-    const written = JSON.parse(readFileSync(artifact, 'utf8')) as { failed: number; asked: number; reading: { questions: number } };
+    const written = JSON.parse(readFileSync(artifact, 'utf8')) as {
+      failed: number;
+      asked: number;
+      failureCodes?: Record<string, number>;
+      reading: { questions: number };
+    };
     expect(written.failed).toBe(1);
+    expect(written.failureCodes).toEqual({ unknown: 1 });
     expect(written.reading.questions).toBe(100);
+  });
+
+  it('names the error code of every failed row so a floor can be read without re-running', async () => {
+    // A plain count says how many zeros are transport; the code says whether the repair is a longer
+    // deadline, a larger answer budget or something else. Two different faults must not collapse.
+    const dir = scratch();
+    many(dir, 60);
+    const provider = fake(JSON.stringify([GOLD]));
+    const real = provider.complete;
+    let calls = 0;
+    const mixed: LlmProvider = {
+      ...provider,
+      complete: async (request) => {
+        calls += 1;
+        if (calls === 2) throw toNl2ChartsError('NL2C_E_LLM_UNAVAILABLE', 'llm call timed out');
+        if (calls === 3) throw toNl2ChartsError('NL2C_E_LLM_TRUNCATED', 'llm response was cut');
+        return real(request);
+      },
+    };
+    const artifact = join(dir, 'mixed.json');
+    const code = await main(['--cache', dir, '--budget', 'none', '--artifact', artifact], {}, { provider: mixed });
+    expect(code).toBe(3);
+    const written = JSON.parse(readFileSync(artifact, 'utf8')) as { failed: number; failureCodes?: Record<string, number> };
+    expect(written.failed).toBe(2);
+    expect(written.failureCodes).toEqual({ NL2C_E_LLM_UNAVAILABLE: 1, NL2C_E_LLM_TRUNCATED: 1 });
   });
 
   it('keeps the threshold inside what the instrument can resolve', () => {
