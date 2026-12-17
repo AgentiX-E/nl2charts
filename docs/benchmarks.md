@@ -29336,3 +29336,93 @@ the updated graph arm/ladder/endpoint/real-metrics tests cover the rest. All thr
 (`clause-replay.ts`, `clause-rewrite.ts`, `nvbench2/constraints.ts`) cover 100/100/100/100; the eval
 ledger now records **257 files at 99.68/99.68/100/98.69**, and the main suite reads 453 test files, 12,190 passed | 35 skipped.
 Zero model calls, ¥0. No closed lever was added (24/24).
+
+## Round 391: Text2Viz `count-group-color` confirmed on four frozen arms and shipped in the chart package; CypherBench post-clause residual is 331 with no open candidate
+
+Round 391 spent **zero paid model calls**. It (1) pre-registered the Text2Viz
+`count-group-color` candidate, confirmed it over all four frozen nvBench 2.0 artifacts with the
+product implementation, and wired it into the product chart package and the arm's post-reply
+default; (2) recounted the CypherBench residual after the promoted clause normaliser with the
+seven frozen shards and the seven replay readings; and (3) refreshed the CypherBench cost figure
+with the shipped 85.90% point.
+
+### Text2Viz `count-group-color`: four-arm confirmation and product delivery
+
+Round 390's zero-call survey proposed one structural constraint: a `bar` chart with `x` field and
+`y = count` and no `color` channel over a table with an unused schema column named by the question
+is missing its grouping channel. Round 391 pre-registered the candidate with four bars (`dev`
+F1@3 ≥ +2.0pp with a paired bootstrap interval excluding zero, both test arms confirming above
+zero, zero model calls/tokens, and no structural shape or renderability regression), implemented
+it in `packages/chart/src/constraints.ts`, and replayed it with the same ported judge over the four
+frozen artifacts (10,000 paired bootstrap resamples, seed 20261124):
+
+| frozen arm | split | n | base F1@3 | arm F1@3 | delta | paired 95% CI | q+ / q− | changed | shape |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- | ---: | --- |
+| `deepseek-chat` | dev | 750 | 28.20% | 31.96% | **+3.76pp** | [2.72, 4.89] | 63 / 7 | 420 | 2,613 charts, 0 malformed, 47 duplicate fields (unchanged) |
+| `deepseek-reasoner` | dev | 750 | 32.23% | 34.92% | **+2.70pp** | [1.71, 3.77] | 42 / 7 | 222 | 1,518 charts, 0 malformed, 0 duplicate fields (unchanged) |
+| `deepseek-chat` | test | 751 | 30.51% | 33.02% | **+2.51pp** | [1.68, 3.42] | 39 / 2 | 325 | 2,124 charts, 0 malformed, 76 duplicate fields (unchanged) |
+| `deepseek-reasoner` | test | 751 | 30.51% | 32.72% | **+2.21pp** | [1.40, 3.09] | 32 / 2 | 199 | 1,456 charts, 0 malformed, 2 duplicate fields (unchanged) |
+
+All four arms clear the dev bar and both intervals sit above zero; chart counts are unchanged,
+no draft becomes malformed and no duplicate field count rises (the constraint adds only an unused
+column). The other two priced candidates remain below bar (`filter-literal-coercion` peaks at
++0.29pp, `mark-from-encoding` at 0.00pp). As in round 390, the test-reasoner artifact's own
+`perQuestion` vector holds 684 scored questions because 67 failed questions are absent; the survey
+scores all 751 samples present in the artifact and reports that base explicitly.
+
+The product module is `packages/chart/src/constraints.ts`: `questionColumn`, the three closed-form
+rewrites (`countGroupColor`, `filterLiteralCoercion`, `markFromEncoding`), the registry
+`CHART_CONSTRAINTS`, and `applyChartConstraints` with `SHIPPED_CHART_CONSTRAINTS = ['count-group-color']`.
+`eval/nvbench2/constraints.ts` imports the same registry rather than keeping a second copy, and
+`eval/nvbench2/arm.ts` applies the shipped list to parsed charts after `withMirrors` on both the
+fresh and cached paths, recording `constraints` in the artifact. The prompt is unchanged, so the
+request key and the answer store are unchanged. The workflow input `constraints` defaults to
+`count-group-color` and the concurrency group names it. Budget `chart` moved 52,000 → 55,000 B gzip
+(measured 54,295 B, +2,295, 4.4%) with the review note in `budgets.json`; the API surface grew
+994 → **1,007 symbols** across 9 packages.
+
+### CypherBench after the clause normaliser: 331 failures, every open ceiling at most 7
+
+A new zero-call tool `eval/graph/clause-residual.ts` (`pnpm bench:graph:clause-residual`) rebuilds
+the post-normaliser statement of every question from the seven frozen shards plus the seven replay
+readings, applies the promoted rewrites to recover the exact text, and runs the same `residualOf`
+census and candidate ceilings as `residual-ceiling.ts`, labelling closed levers so they cannot be
+re-dispatched:
+
+| quantity | before promotion (round 388) | after promotion (round 391) |
+| --- | ---: | ---: |
+| questions | 2,348 | 2,348 |
+| passed | 1,978 | **2,017** |
+| failures | 370 | **331** |
+| `structure` | 250 | 217 |
+| `constant` | 80 | 81 |
+| `distinct` | 32 | 28 |
+| `no-statement` | 5 | 2 |
+| `case` | 2 | 2 |
+| `edge-property` | 1 | 1 |
+
+Sub-shapes of the 217 structure failures: same edges 48, same edges and same projection 47, wider
+projection 5. Candidate ceilings: `case-recasing` 2, `distinct-add` 7, `edge-property-constraint` 1,
+`statement-recovery` 2 (closed lever `error-rewrite`), `question-conditioned-path-block` 4 (closed
+lever `two-hop-path-block`). No open candidate reaches the 24-net-win bar, so the verdict is
+`no-preregistration` and no arm is pre-registered or dispatched. Zero model calls, ¥0.
+
+### Consistency and the refreshed cost figure
+
+`docs-src/charts/r391_cypher_cost.png` (script `r391_cypher_cost.py`) redraws the accuracy-cost
+figure with both new points on the chain — `pooled-arrow-364` at 84.24% and `pooled-clauses-390`
+at 85.90% sharing the arrow probe's ¥0.0071496/question bill (the normaliser adds zero tokens), the
+right panel reading 85.90% against CypherGuard 88.50% — and its title states +14.57pp for
+¥0.002433/question. `readings/391/` holds the pre-registration, the four-arm confirmation, the
+post-clause census, the zero-cost audit, the closed-lever ledger and the coverage reading.
+
+### Tests and coverage
+
+`packages/chart/test/constraints.test.ts` adds 12 tests over the product module at
+100/100/100/100; `test/nvbench2-constraints.test.ts` grows to 20 tests (shape and renderability
+bar) at 100/100/100/100; `eval/nvbench2/arm.ts` gains tests for the `--constraints` flag, the
+default applied to parsed charts and the cached replay path; `test/graph-clause-residual.test.ts`
+adds 8 tests at 100/100/100/100 over seven-graph fixtures, closed-lever verdicts and both CLI
+paths. All tests are real, with no mocks and no skipped assertions. The main suite reads
+455 test files, 12,215 passed | 35 skipped (local statements/lines 99.49% (16,617/16,701), branches 97.78% (8,959/9,162), functions 99.61% (1,043/1,047)); the eval ledger is updated by the gate. Zero model calls,
+¥0. No closed lever was added (24/24).

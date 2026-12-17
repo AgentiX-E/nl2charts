@@ -44,6 +44,12 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createHttpProvider, withCallCounter, type LlmProvider } from '@agentix-e/nl2charts-ai';
+import {
+  CHART_CONSTRAINT_IDS,
+  SHIPPED_CHART_CONSTRAINTS,
+  applyChartConstraints,
+  type ChartConstraintId,
+} from '@agentix-e/nl2charts-chart';
 import { billOf, formatYuan, type TokenCounts } from '../price.js';
 import { cacheKey, openStore, type CacheIdentity, type ContentStore } from '../text2vis/content-store.js';
 import { runIfEntry } from '../entry.js';
@@ -452,6 +458,23 @@ export function withMirrors(charts: readonly Chart[], mode: Mirrors): Chart[] {
   return out;
 }
 
+/**
+ * Apply the closed-form chart constraints to a parsed reply.
+ *
+ * The constraints read the chart, the question and the table's field types and never a gold, so
+ * they run on the parsed list with no prompt byte changed and no model call. The default path
+ * applies the promoted `count-group-color`; a caller can pass an empty list to compare without it.
+ */
+export function withConstraints(
+  charts: readonly Chart[],
+  question: string,
+  types: FieldTypes,
+  constraints: readonly ChartConstraintId[] = SHIPPED_CHART_CONSTRAINTS,
+): Chart[] {
+  if (constraints.length === 0) return [...charts];
+  return charts.map((chart) => applyChartConstraints(chart, question, types, constraints).chart);
+}
+
 /** The same array without its repeats, in the order the model wrote them. */
 function dedupe(charts: readonly Chart[]): Chart[] {
   const seen = new Set<string>();
@@ -661,6 +684,8 @@ export interface ArmReport {
    * artifacts that disagree on this field are not two arms of one ablation.
    */
   readonly replica?: Replica;
+  /** Closed-form constraints applied to the parsed reply, in order. */
+  readonly constraints?: readonly ChartConstraintId[];
   readonly questions: number;
   readonly asked: number;
   /** Charts produced in total. The reading is over their first `k`; this is what the ask returned. */
@@ -718,6 +743,7 @@ async function answerOne(
     readonly rules: readonly Rule[];
     readonly replica?: Replica;
     readonly mirrors: Mirrors;
+    readonly constraints: readonly ChartConstraintId[];
     readonly cache?: ContentStore<StoredAnswer>;
   },
 ): Promise<AnsweredRow> {
@@ -726,7 +752,9 @@ async function answerOne(
   const key = cacheKey(identityOf(system, user, provider.model, options.maxTokens), PROMPT_VERSION);
   const cached = options.cache?.get(key, { model: provider.model });
   if (cached !== undefined) {
-    const replayed = cached.truncated ? [] : withMirrors(parseSpecs(cached.reply, options.ask, mode), options.mirrors);
+    const replayed = cached.truncated
+      ? []
+      : withConstraints(withMirrors(parseSpecs(cached.reply, options.ask, mode), options.mirrors), row.question, types, options.constraints);
     return {
       index: row.index,
       charts: replayed,
@@ -767,7 +795,9 @@ async function answerOne(
   }
   const reply = response.text;
   const truncated = response.finishReason === 'length';
-  const charts = truncated ? [] : withMirrors(parseSpecs(reply, options.ask, mode), options.mirrors);
+  const charts = truncated
+    ? []
+    : withConstraints(withMirrors(parseSpecs(reply, options.ask, mode), options.mirrors), row.question, types, options.constraints);
   const usage: TokenCounts = {
     promptTokens: response.usage?.promptTokens ?? 0,
     completionTokens: response.usage?.completionTokens ?? 0,
@@ -842,6 +872,8 @@ export interface ArmOptions {
   readonly cache?: ContentStore<StoredAnswer>;
   /** How the reply's interchangeable axes are offered; absent means as written. */
   readonly mirrors?: Mirrors;
+  /** Closed-form constraints applied to the parsed reply; absent means the shipped list. */
+  readonly constraints?: readonly ChartConstraintId[];
   readonly limit?: number;
   /** How many answered rows to keep verbatim, so a reading that surprises can be looked at. */
   readonly samples?: number;
@@ -858,6 +890,7 @@ export async function runArm(options: ArmOptions): Promise<ArmReport> {
   const asked = options.limit === undefined ? options.rows : options.rows.slice(0, options.limit);
   const rules = options.rules ?? DEFAULT_RULES;
   const ask = options.ask ?? options.k;
+  const constraints = options.constraints ?? SHIPPED_CHART_CONSTRAINTS;
   // One entry per question, produced together with the answer it scores. Written this way so that no
   // lookup by index is needed: `mapLimit` preserves the order it was given, and a `answers[at] ?? []`
   // would be a branch no input can reach — one answer per question, by construction.
@@ -880,6 +913,7 @@ export async function runArm(options: ArmOptions): Promise<ArmReport> {
           maxTokens: options.maxTokens,
           rules,
           mirrors: options.mirrors ?? 'none',
+          constraints,
           ...(options.replica === undefined ? {} : { replica: options.replica }),
           ...(options.cache === undefined ? {} : { cache: options.cache }),
         });
@@ -918,6 +952,7 @@ export async function runArm(options: ArmOptions): Promise<ArmReport> {
     perQuestion: perQuestionOf(cases, SCORED_KS),
     rules,
     ...(options.mirrors === undefined || options.mirrors === 'none' ? {} : { mirrors: options.mirrors }),
+    constraints,
     ...(options.replica === undefined ? {} : { replica: options.replica }),
     diagnostic: diagnose(cases, options.k),
     facts: factsOf(asked),
@@ -1045,6 +1080,19 @@ export function mirrorsOfFlag(raw: string | undefined): Mirrors {
   return raw;
 }
 
+/**
+ * The `--constraints` value: absent (or empty) means the shipped list, `none` means no constraint,
+ * and anything else is a comma-separated list of known ids in the registry's order.
+ */
+export function constraintsOfFlag(raw: string | undefined): readonly ChartConstraintId[] {
+  if (raw === undefined || raw === '') return SHIPPED_CHART_CONSTRAINTS;
+  if (raw === 'none') return [];
+  const named = raw.split(',').map((entry) => entry.trim()).filter((entry) => entry !== '');
+  const unknown = named.filter((entry) => !(CHART_CONSTRAINT_IDS as readonly string[]).includes(entry));
+  if (unknown.length > 0) throw new Error(`--constraints ${raw} names ${unknown.join(', ')}, which is not a constraint`);
+  return CHART_CONSTRAINT_IDS.filter((id) => named.includes(id));
+}
+
 export function parseArgs(argv: readonly string[]): {
   split: string;
   cache: string;
@@ -1061,6 +1109,7 @@ export function parseArgs(argv: readonly string[]): {
   budget: Budget;
   replay: boolean;
   mirrors: Mirrors;
+  constraints: readonly ChartConstraintId[];
 } {
   const value = (flag: string): string | undefined => {
     const at = argv.indexOf(flag);
@@ -1106,6 +1155,7 @@ export function parseArgs(argv: readonly string[]): {
     // answers under the word "replay", which is exactly what happened once.
     replay: argv.includes('--replay'),
     mirrors: mirrorsOfFlag(value('--mirrors')),
+    constraints: constraintsOfFlag(value('--constraints')),
   };
 }
 
@@ -1246,6 +1296,7 @@ export async function main(
     rules: args.rules,
     ...(args.replica === undefined ? {} : { replica: args.replica }),
     ...(args.mirrors === 'none' ? {} : { mirrors: args.mirrors }),
+    constraints: args.constraints,
     cache: store,
     ...(args.limit === undefined ? {} : { limit: args.limit }),
     ...(args.samples === undefined ? {} : { samples: args.samples }),

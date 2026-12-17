@@ -24,6 +24,13 @@
  * and not proposed; the survey is what makes `no-new-arm` a measurement rather than an opinion.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
+import {
+  CHART_CONSTRAINTS,
+  CHART_CONSTRAINT_IDS,
+  questionColumn,
+  type ChartConstraint,
+  type ChartConstraintId,
+} from '@agentix-e/nl2charts-chart';
 import { runIfEntry } from '../entry.js';
 import { resolveTypes } from './check.js';
 import { compare } from './compare.js';
@@ -37,138 +44,72 @@ export const SCORED_K = 3;
 /** The dev bar a structural candidate has to clear before it is proposed. */
 export const DEV_BAR_PP = 2.0;
 
-export const CANDIDATE_IDS = ['count-group-color', 'filter-literal-coercion', 'mark-from-encoding'] as const;
-export type CandidateId = (typeof CANDIDATE_IDS)[number];
+export const CANDIDATE_IDS = CHART_CONSTRAINT_IDS;
+export type CandidateId = ChartConstraintId;
 
-export interface Candidate {
+export interface Candidate extends ChartConstraint {
   readonly id: CandidateId;
-  readonly mechanism: string;
   /** The edited chart, or `undefined` when the trigger does not fire. */
-  rewrite(chart: Chart, question: string, types: FieldTypes): Chart | undefined;
+  readonly rewrite: (chart: Chart, question: string, types: FieldTypes) => Chart | undefined;
 }
 
-/**
- * The column a question names, from the schema's own fields.
- *
- * A field name is written `order_id` where the question says "orders": the tokens are matched on
- * their words, with a trailing-s removed as a stem. The best positive score wins and ties go to
- * the alphabetically first column, so two runs of the same file pick the same field.
- */
-export function questionColumn(columns: readonly string[], question: string): string | undefined {
-  const text = question.toLowerCase();
-  let best: { readonly column: string; readonly score: number } | undefined;
-  for (const column of [...columns].sort()) {
-    const tokens = column.replace(/_/g, ' ').toLowerCase().split(/\s+/).filter((token) => token.length >= 3);
-    let score = 0;
-    for (const token of tokens) {
-      if (text.includes(token)) score += 1;
-      else if (token.length >= 4 && text.includes(token.slice(0, -1))) score += 0.5;
-    }
-    if (best === undefined || score > best.score) best = { column, score };
+export { questionColumn };
+
+export const CANDIDATES: readonly Candidate[] = CHART_CONSTRAINTS.map((constraint) => ({
+  id: constraint.id,
+  mechanism: constraint.mechanism,
+  apply: constraint.apply,
+  rewrite: constraint.apply,
+}));
+
+/** The draft grammar the shape check reads: supported marks and channels. */
+export const DRAFT_MARKS = ['bar', 'line', 'point', 'rect', 'arc', 'boxplot'] as const;
+export const DRAFT_CHANNELS = ['x', 'y', 'theta', 'color', 'size'] as const;
+
+/** Structural facts about one answer set before or after a constraint. */
+export interface DraftShape {
+  readonly charts: number;
+  readonly malformed: number;
+  readonly duplicateFields: number;
+}
+
+/** Whether a chart is a well-formed draft in the arm's grammar, and whether two channels repeat a field. */
+function shapeOfChart(chart: unknown): { readonly malformed: boolean; readonly duplicateFields: boolean } {
+  if (!isRecord(chart)) return { malformed: true, duplicateFields: false };
+  if (typeof chart['mark'] !== 'string' || !(DRAFT_MARKS as readonly string[]).includes(chart['mark'])) {
+    return { malformed: true, duplicateFields: false };
   }
-  return best !== undefined && best.score >= 1 ? best.column : undefined;
-}
-
-function encodingOf(chart: Chart): Record<string, unknown> | undefined {
-  return isRecord(chart['encoding']) ? chart['encoding'] : undefined;
-}
-
-/** The columns a chart already names, folded for comparison. */
-function usedFieldsOf(encoding: Record<string, unknown>): Set<string> {
-  const used = new Set<string>();
-  for (const slot of Object.values(encoding)) {
-    if (isRecord(slot) && typeof slot['field'] === 'string') used.add(slot['field'].toLowerCase());
-  }
-  return used;
-}
-
-function countGroupColor(chart: Chart, question: string, types: FieldTypes): Chart | undefined {
-  if (chart['mark'] !== 'bar') return undefined;
-  const encoding = encodingOf(chart);
-  if (encoding === undefined) return undefined;
-  const x = encoding['x'];
-  const y = encoding['y'];
-  if (!isRecord(x) || typeof x['field'] !== 'string' || !isRecord(y) || y['aggregate'] !== 'count') return undefined;
-  if (encoding['color'] !== undefined) return undefined;
-  const used = usedFieldsOf(encoding);
-  const candidates = Object.keys(types).filter((column) => !used.has(column.toLowerCase()));
-  const field = questionColumn(candidates, question);
-  if (field === undefined) return undefined;
-  return { ...chart, encoding: { ...encoding, color: { field } } };
-}
-
-function parseLiteral(value: unknown): unknown {
-  if (typeof value !== 'string') return value;
-  const trimmed = value.trim();
-  return /^-?\d+(\.\d+)?$/.test(trimmed) ? Number(trimmed) : value;
-}
-
-function filterLiteralCoercion(chart: Chart): Chart | undefined {
-  const transform = chart['transform'];
-  if (!Array.isArray(transform)) return undefined;
-  let changed = false;
-  const next = transform.map((entry) => {
-    if (!isRecord(entry) || !isRecord(entry['filter'])) return entry;
-    const filter: Record<string, unknown> = { ...entry['filter'] };
-    for (const key of ['oneOf', 'range', 'equal', 'lt', 'lte', 'gt', 'gte']) {
-      if (!(key in filter)) continue;
-      const value = filter[key];
-      if (Array.isArray(value)) {
-        const parsed = value.map(parseLiteral);
-        if (parsed.some((item, index) => item !== value[index])) {
-          filter[key] = parsed;
-          changed = true;
-        }
-      } else {
-        const parsed = parseLiteral(value);
-        if (parsed !== value) {
-          filter[key] = parsed;
-          changed = true;
-        }
-      }
+  const encoding = chart['encoding'];
+  if (!isRecord(encoding)) return { malformed: true, duplicateFields: false };
+  const fields = new Set<string>();
+  let duplicateFields = false;
+  for (const [channel, slot] of Object.entries(encoding)) {
+    if (!(DRAFT_CHANNELS as readonly string[]).includes(channel) || !isRecord(slot)) {
+      return { malformed: true, duplicateFields: false };
     }
-    return changed ? { ...entry, filter } : entry;
-  });
-  return changed ? { ...chart, transform: next } : undefined;
+    if (typeof slot['field'] !== 'string') continue;
+    const field = slot['field'].toLowerCase();
+    if (fields.has(field)) duplicateFields = true;
+    fields.add(field);
+  }
+  return { malformed: false, duplicateFields };
 }
 
-function markFromEncoding(chart: Chart, types: FieldTypes): Chart | undefined {
-  const encoding = encodingOf(chart);
-  if (encoding === undefined) return undefined;
-  const x = encoding['x'];
-  const y = encoding['y'];
-  const color = encoding['color'];
-  let mark: unknown = chart['mark'];
-  const xField = isRecord(x) && typeof x['field'] === 'string' ? x['field'].toLowerCase() : undefined;
-  const xKind = xField === undefined ? undefined : types[xField];
-  if (encoding['theta'] !== undefined) mark = 'arc';
-  else if (isRecord(color) && color['aggregate'] === 'count' && isRecord(x) && isRecord(y)
-    && typeof x['field'] === 'string' && typeof y['field'] === 'string'
-    && x['aggregate'] === undefined && y['aggregate'] === undefined) mark = 'rect';
-  else if (xKind === 'temporal' && isRecord(y) && (y['aggregate'] !== undefined || chart['mark'] === 'bar')) mark = 'line';
-  else if (xKind === 'quantitative' && isRecord(x) && x['aggregate'] === undefined
-    && isRecord(y) && typeof y['field'] === 'string' && types[y['field'].toLowerCase()] === 'quantitative'
-    && y['aggregate'] === undefined) mark = 'point';
-  return mark === chart['mark'] ? undefined : { ...chart, mark };
+/** The structural shape of every prediction across an answer set. */
+export function draftShapeOf(answers: readonly (readonly unknown[])[]): DraftShape {
+  let charts = 0;
+  let malformed = 0;
+  let duplicateFields = 0;
+  for (const predictions of answers) {
+    for (const chart of predictions) {
+      charts += 1;
+      const { malformed: bad, duplicateFields: duplicate } = shapeOfChart(chart);
+      if (bad) malformed += 1;
+      if (duplicate) duplicateFields += 1;
+    }
+  }
+  return { charts, malformed, duplicateFields };
 }
-
-export const CANDIDATES: readonly Candidate[] = [
-  {
-    id: 'count-group-color',
-    mechanism: 'Add the color grouping channel to a bar count chart from the question-named schema column.',
-    rewrite: countGroupColor,
-  },
-  {
-    id: 'filter-literal-coercion',
-    mechanism: 'Parse numeric-string filter literals so they compare equal to the corpus numeric literal.',
-    rewrite: (chart) => filterLiteralCoercion(chart),
-  },
-  {
-    id: 'mark-from-encoding',
-    mechanism: 'Set the mark the channel contract implies (theta/arc, count+color/rect, temporal/line, quantitative pair/point).',
-    rewrite: (chart, _question, types) => markFromEncoding(chart, types),
-  },
-];
 
 export interface CandidateSurvey {
   readonly candidate: CandidateId;
@@ -181,6 +122,7 @@ export interface CandidateSurvey {
   readonly arm: Reading;
   readonly deltaPp: number;
   readonly comparison: Comparison;
+  readonly shape: { readonly base: DraftShape; readonly arm: DraftShape; readonly noRegression: boolean };
   readonly clearsBar: boolean;
 }
 
@@ -200,6 +142,8 @@ export function surveyCandidate(
   let changed = 0;
   const baseCases: Case[] = [];
   const armCases: Case[] = [];
+  const baseAnswers: unknown[][] = [];
+  const armAnswers: unknown[][] = [];
   for (const sample of samples) {
     const csv = String(sample.csv);
     const map = types[csv] ?? {};
@@ -213,6 +157,8 @@ export function surveyCandidate(
       changed += 1;
       return next;
     });
+    baseAnswers.push([...predictions]);
+    armAnswers.push([...rewritten]);
     baseCases.push({ predictions, golds, types: map });
     armCases.push({ predictions: rewritten, golds, types: map });
   }
@@ -232,6 +178,11 @@ export function surveyCandidate(
   const base3 = base.f1[SCORED_K] as number;
   const arm3 = arm.f1[SCORED_K] as number;
   const deltaPp = (arm3 - base3) * 100;
+  const baseShape = draftShapeOf(baseAnswers);
+  const armShape = draftShapeOf(armAnswers);
+  const noRegression = armShape.charts === baseShape.charts
+    && armShape.malformed <= baseShape.malformed
+    && armShape.duplicateFields <= baseShape.duplicateFields;
   return {
     candidate: candidate.id,
     mechanism: candidate.mechanism,
@@ -243,6 +194,7 @@ export function surveyCandidate(
     arm,
     deltaPp,
     comparison,
+    shape: { base: baseShape, arm: armShape, noRegression },
     clearsBar: deltaPp >= DEV_BAR_PP && comparison.separated && comparison.delta > 0,
   };
 }
@@ -270,7 +222,9 @@ export function surveyArtifact(
   const chosen = only === undefined ? CANDIDATES : CANDIDATES.filter((candidate) => candidate.id === only);
   if (chosen.length === 0) throw new Error(`unknown candidate ${String(only)}; known: ${CANDIDATE_IDS.join(', ')}`);
   const results = chosen.map((candidate) => surveyCandidate(candidate, raw, types));
-  const passing = results.filter((result) => result.clearsBar).sort((left, right) => right.deltaPp - left.deltaPp);
+  const passing = results
+    .filter((result) => result.clearsBar && result.shape.noRegression)
+    .sort((left, right) => right.deltaPp - left.deltaPp);
   return {
     artifact: artifactPath,
     split: String(raw.split ?? ''),

@@ -778,6 +778,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/clause-residual.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/clause-rewrite.ts": {
       "lines": 100,
       "statements": 100,

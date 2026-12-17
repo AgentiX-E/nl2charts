@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CANDIDATES,
   CANDIDATE_IDS,
+  draftShapeOf,
   main,
   questionColumn,
   surveyArtifact,
@@ -144,6 +145,43 @@ describe('mark-from-encoding — the grammar fixes the mark', () => {
     expect(rewrite({ mark: 'bar' }, 'q', TYPES)).toBeUndefined();
     expect(rewrite({ mark: 'rect', encoding: { x: { field: 'cat' }, y: { field: 'grp' }, color: { aggregate: 'count' } } }, 'q', TYPES))
       .toBeUndefined();
+  });
+});
+
+describe('draftShapeOf — the shape and renderability bar', () => {
+  it('counts malformed drafts and duplicate channel fields without touching valid ones', () => {
+    const shape = draftShapeOf([
+      [
+        null,
+        { mark: 3, encoding: {} },
+        { mark: 'area', encoding: {} },
+        { mark: 'bar', encoding: {} },
+        { mark: 'bar', encoding: 'x' },
+        { mark: 'bar', encoding: { x: { field: 'a' }, z: { field: 'b' } } },
+        { mark: 'bar', encoding: { x: 'a' } },
+        { mark: 'bar', encoding: { x: { field: 'a' }, y: { field: 'b' } } },
+        { mark: 'bar', encoding: { x: { field: 'a' }, y: { field: 'A' }, color: { aggregate: 'count' } } },
+      ],
+      [],
+    ]);
+    expect(shape).toEqual({ charts: 9, malformed: 6, duplicateFields: 1 });
+  });
+
+  it('reports a per-candidate shape comparison that passes when nothing regressed', () => {
+    const artifact = {
+      samples: [{
+        csv: 't.csv',
+        question: 'count per grp',
+        predictions: [{ mark: 'bar', encoding: { x: { field: 'cat' }, y: { aggregate: 'count' } } }],
+        golds: [{ mark: 'bar', encoding: { x: { field: 'cat' }, y: { aggregate: 'count' }, color: { field: 'grp' } } }],
+      }],
+    };
+    const survey = surveyCandidate(candidate('count-group-color'), artifact, { 't.csv': TYPES });
+    expect(survey.shape).toEqual({
+      base: { charts: 1, malformed: 0, duplicateFields: 0 },
+      arm: { charts: 1, malformed: 0, duplicateFields: 0 },
+      noRegression: true,
+    });
   });
 });
 

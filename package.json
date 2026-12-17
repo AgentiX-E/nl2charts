@@ -187,6 +187,7 @@
     "bench:graph:ceiling": "tsx eval/graph/residual-ceiling.ts",
     "bench:graph:clause": "tsx eval/graph/clause-ceiling.ts",
     "bench:graph:clause-replay": "tsx eval/graph/clause-replay.ts",
+    "bench:graph:clause-residual": "tsx eval/graph/clause-residual.ts",
     "bench:sparql:real": "tsx eval/text2sparql/run.ts",
     "bench:sparql:census": "tsx eval/text2sparql/empties.ts",
     "bench:sparql:empty-turn": "tsx eval/text2sparql/emptyTurn.ts",

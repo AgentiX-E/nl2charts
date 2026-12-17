@@ -351,7 +351,7 @@ function candidate(
  * under `distinct`, but only the ones whose traversal and width already match the human query are
  * questions an added `DISTINCT` could turn into a pass.
  */
-function ceilingsOf(census: Census, triggers: PathTrigger): readonly CandidateCeiling[] {
+export function ceilingsOf(census: Census, triggers: PathTrigger): readonly CandidateCeiling[] {
   const { kinds, subShapes } = census;
   return [
     candidate(

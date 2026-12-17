@@ -79,6 +79,11 @@ on:
           - 'none'
           - 'interleave'
           - 'append'
+      constraints:
+        description: 'Post-reply closed-form constraints applied to the parsed charts: count-group-color (ships) or none'
+        required: false
+        default: 'count-group-color'
+        type: string
       replay:
         description: 'Replay only: refuse to call the endpoint if any of these questions is missing from the answer store'
         required: false
@@ -126,7 +131,7 @@ permissions:
 # arm twice still queues, because two
 # dispatches of one arm share the answer cache and the second would race the first for its keys.
 concurrency:
-  group: nvbench2-arm-${{ github.ref }}-${{ inputs.model }}-${{ inputs.split }}-k${{ inputs.k }}-a${{ inputs.ask }}-${{ inputs.rules }}-r${{ inputs.replica }}-m${{ inputs.mirrors }}
+  group: nvbench2-arm-${{ github.ref }}-${{ inputs.model }}-${{ inputs.split }}-k${{ inputs.k }}-a${{ inputs.ask }}-${{ inputs.rules }}-r${{ inputs.replica }}-m${{ inputs.mirrors }}-c${{ inputs.constraints }}
   cancel-in-progress: false
 
 jobs:
@@ -257,6 +262,7 @@ jobs:
           if [ "${{ inputs.replica }}" != "none" ]; then EXTRA="$EXTRA --replica ${{ inputs.replica }}"; fi
           if [ "${{ inputs.replay }}" = "true" ]; then EXTRA="$EXTRA --replay"; fi
           if [ "${{ inputs.mirrors }}" != "none" ]; then EXTRA="$EXTRA --mirrors ${{ inputs.mirrors }}"; fi
+          if [ "${{ inputs.constraints }}" != "" ]; then EXTRA="$EXTRA --constraints ${{ inputs.constraints }}"; fi
           pnpm bench:nvbench2:arm --split "$SPLIT" --k "$K" --concurrency "$CONCURRENCY" $EXTRA \
             --max-tokens "$MAX_TOKENS" --budget "${{ inputs.budget }}" \
             --rules "${{ steps.instrument.outputs.list }}" --artifact eval/out/nvbench2-arm.json

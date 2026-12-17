@@ -44,3 +44,15 @@ export type {
 } from './recommend.js';
 export { SYSTEM_CONFIG_KEYS, recommendOptionsOf } from './config.js';
 export type { RecommendOptionsFromConfig } from './config.js';
+export {
+  CHART_CONSTRAINTS,
+  CHART_CONSTRAINT_IDS,
+  SHIPPED_CHART_CONSTRAINTS,
+  applyChartConstraints,
+  chartConstraint,
+  countGroupColor,
+  filterLiteralCoercion,
+  markFromEncoding,
+  questionColumn,
+} from './constraints.js';
+export type { ChartConstraint, ChartConstraintId, DraftChart, DraftFieldTypes } from './constraints.js';

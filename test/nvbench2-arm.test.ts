@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { LlmProvider, LlmResponse } from '@agentix-e/nl2charts-ai';
 import {
-  answerOf, buildSpecPrompt, chartOf, DEFAULT_RULES, main, mapLimit, parseArgs, parseSpecs, pendingOf,
-  DEFAULT_REPLICA, mirrorsOf, mirrorsOfFlag, productPrompt, providerFromEnv, retriesOf, replicaOf, runArm, rulesOf, splitDigest, withMirrors,
+  answerOf, buildSpecPrompt, chartOf, constraintsOfFlag, DEFAULT_RULES, main, mapLimit, parseArgs, parseSpecs, pendingOf,
+  DEFAULT_REPLICA, mirrorsOf, mirrorsOfFlag, productPrompt, providerFromEnv, retriesOf, replicaOf, runArm, rulesOf, splitDigest, withConstraints, withMirrors,
   summaryLine, timeoutMsOf, PROMPT_VERSION, MAX_FAILED_SHARE, REASONING_RULES, RULES, SPEC_MARKS, type StoredAnswer,
 } from '../eval/nvbench2/arm.js';
 import { cacheKey, openStore } from '../eval/text2vis/content-store.js';
@@ -835,10 +835,10 @@ describe('the command line', () => {
     expect(parseArgs([])).toEqual({
       split: 'dev', cache: 'eval/.cache/nvbench2', metrics: 'eval/nvbench2/metrics.json', artifact: undefined, limit: undefined, k: 3, ask: 3,
       concurrency: 6, maxTokens: 900, samples: undefined, rules: ['count', 'ranks', 'corpus', 'corpus2', 'steps'], replica: undefined,
-      budget: 12, replay: false, mirrors: 'none',
+      budget: 12, replay: false, mirrors: 'none', constraints: ['count-group-color'],
     });
     expect(parseArgs(['--split', 'test', '--limit', '5', '--k', '5', '--artifact', 'out.json', '--concurrency', '2', '--max-tokens', '1200', '--cache', 'c']))
-      .toEqual({ split: 'test', cache: 'c', metrics: 'eval/nvbench2/metrics.json', artifact: 'out.json', limit: 5, k: 5, ask: 5, concurrency: 2, maxTokens: 1200, samples: undefined, rules: ['count', 'ranks', 'corpus', 'corpus2', 'steps'], replica: undefined, budget: 12, replay: false, mirrors: 'none' });
+      .toEqual({ split: 'test', cache: 'c', metrics: 'eval/nvbench2/metrics.json', artifact: 'out.json', limit: 5, k: 5, ask: 5, concurrency: 2, maxTokens: 1200, samples: undefined, rules: ['count', 'ranks', 'corpus', 'corpus2', 'steps'], replica: undefined, budget: 12, replay: false, mirrors: 'none', constraints: ['count-group-color'] });
   });
 
   it('reads a ceiling in yuan, and refuses an amount that is not money', () => {
@@ -849,6 +849,44 @@ describe('the command line', () => {
     expect(parseArgs(['--budget', 'none']).budget).toBe('none');
     expect(() => parseArgs(['--budget', 'cheap'])).toThrow(/not an amount of money or none/);
     expect(() => parseArgs(['--budget', '-1'])).toThrow(/not an amount of money or none/);
+  });
+
+  it('reads --constraints, defaulting to the shipped list and accepting none or a list', () => {
+    expect(constraintsOfFlag(undefined)).toEqual(['count-group-color']);
+    expect(constraintsOfFlag('')).toEqual(['count-group-color']);
+    expect(constraintsOfFlag('none')).toEqual([]);
+    expect(constraintsOfFlag('mark-from-encoding,count-group-color')).toEqual(['count-group-color', 'mark-from-encoding']);
+    expect(parseArgs(['--constraints', 'none']).constraints).toEqual([]);
+    expect(() => constraintsOfFlag('nope')).toThrow(/--constraints nope names nope, which is not a constraint/);
+  });
+
+  it('applies the closed-form constraints to parsed charts, and leaves an empty list untouched', () => {
+    const draft = { mark: 'bar', encoding: { x: { field: 'name' }, y: { aggregate: 'count' } } };
+    const shipped = withConstraints([draft], 'count per amount', TYPES);
+    expect(shipped).toEqual([{
+      mark: 'bar',
+      encoding: { x: { field: 'name' }, y: { aggregate: 'count' }, color: { field: 'amount' } },
+    }]);
+    expect(withConstraints([draft], 'count per amount', TYPES, [])).toEqual([draft]);
+  });
+
+  it('applies constraints on both the fresh reply and the cached replay path', async () => {
+    const draft = { mark: 'bar', encoding: { x: { field: 'name' }, y: { aggregate: 'count' } } };
+    const provider = fake(JSON.stringify([draft]));
+    const dir = scratch();
+    const store = openStore<StoredAnswer>(dir, PROMPT_VERSION, (parsed, expect) => answerOf(parsed, expect?.model));
+    const first = await runArm({
+      split: 'dev', rows: [row(0)], types: { 'a.csv': TYPES }, provider,
+      k: 3, maxTokens: 900, concurrency: 1, cache: store,
+    });
+    const second = await runArm({
+      split: 'dev', rows: [row(0)], types: { 'a.csv': TYPES }, provider,
+      k: 3, maxTokens: 900, concurrency: 1, cache: store,
+    });
+    expect(first.replayed).toBe(0);
+    expect(second.replayed).toBe(1);
+    expect(first.reading.f1[3]).toBe(second.reading.f1[3]);
+    expect(JSON.stringify(second)).toContain('"constraints":["count-group-color"]');
   });
 
   it('reads --replica, and reads none for the empty string a cleared workflow box sends', () => {

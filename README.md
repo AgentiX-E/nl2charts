@@ -37,6 +37,7 @@ these numbers do and do not mean.
 | Drawability check per mark, with reasons | `@agentix-e/nl2charts-chart` | `supportOf(ir)` |
 | Question-aware chart choice, zero model | `@agentix-e/nl2charts-chart` | `recommendChart(question, profiles)` |
 | Optional LLM chart advisor (opt-in, any provider) | `@agentix-e/nl2charts-chart` / `-ai` | `assistedChartIR(q, rows, { advisor: createChartAdvisor(provider) })` |
+| Question-conditioned chart constraint, zero model | `@agentix-e/nl2charts-chart` | `applyChartConstraints(draft, question, types)` |
 | Prompting, schema linking, repair loop | `@agentix-e/nl2charts-ai` | `createPipeline({ provider }).ask(...)` |
 | Metric compiler (Plan→Optimize→Lower→Render) | `@agentix-e/nl2charts-core/semantic` | `compileQuery({ metrics: ['revenue'] }, model)` |
 | Query a SQLite file | `@agentix-e/nl2charts-node` | `createSqliteEngine({ path })` |
@@ -159,6 +160,8 @@ chart.setOption(compileToECharts(ir));
 const svg = chart.renderToSVGString();
 ```
 
+A draft chart produced by a model can be repaired in place without another call: `applyChartConstraints(draft, question, types)` applies the shipped closed-form constraints (currently `count-group-color`, which adds the question-named grouping column a bar count chart left out) and returns `{ chart, applied }`.
+
 ## Quick start: guarded SQL
 
 ```ts
@@ -252,7 +255,7 @@ Every push runs the same gates locally and in CI:
 | Coverage | ≥95% statements, branches, functions and lines **per package** |
 | Layering | 10 packages, no forbidden dependency edge, `devkit` never a production dependency, nothing imports `openui` |
 | Platform | `core`'s browser graph contains no `node:`, driver or `ai` import; declarations leak no driver types (PLT1–PLT7, with 7 mutation tests) |
-| API surface | An export that disappears fails the build (994 symbols snapshotted) |
+| API surface | An export that disappears fails the build (1007 symbols snapshotted) |
 | Gate parity | `gate:all` runs every check command the quality job runs, expanded through the scripts |
 | Configuration | Seventeen levers in five groups, each read by a named consumer and documented once; a lever no package reads fails, and a path a package reads that the table does not declare fails (`pnpm gate:config`, 9 tampered tables refused) |
 | Knowledge layer | The three closed sets — 22 series types, 15 lint rules, 15 error codes — rendered into `docs/knowledge/` from the tables that own them; a hand edit, a stale row, a count that disagrees or a page no table generates fails (`pnpm gate:knowledge`, 10 tampered renders refused) |
