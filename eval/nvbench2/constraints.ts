@@ -28,7 +28,6 @@ import {
   CHART_CONSTRAINTS,
   CHART_CONSTRAINT_IDS,
   questionColumn,
-  type ChartConstraint,
   type ChartConstraintId,
 } from '@agentix-e/nl2charts-chart';
 import { runIfEntry } from '../entry.js';
@@ -47,8 +46,11 @@ export const DEV_BAR_PP = 2.0;
 export const CANDIDATE_IDS = CHART_CONSTRAINT_IDS;
 export type CandidateId = ChartConstraintId;
 
-export interface Candidate extends ChartConstraint {
-  readonly id: CandidateId;
+export interface Candidate {
+  readonly id: string;
+  readonly mechanism: string;
+  /** The edited chart, or `undefined` when the trigger does not fire. */
+  readonly apply: (chart: Chart, question: string, types: FieldTypes) => Chart | undefined;
   /** The edited chart, or `undefined` when the trigger does not fire. */
   readonly rewrite: (chart: Chart, question: string, types: FieldTypes) => Chart | undefined;
 }
@@ -112,7 +114,7 @@ export function draftShapeOf(answers: readonly (readonly unknown[])[]): DraftSha
 }
 
 export interface CandidateSurvey {
-  readonly candidate: CandidateId;
+  readonly candidate: string;
   readonly mechanism: string;
   readonly questions: number;
   readonly changed: number;
@@ -204,7 +206,7 @@ export interface ConstraintSurvey {
   readonly split: string;
   readonly model: string;
   readonly candidates: readonly CandidateSurvey[];
-  readonly proposed: CandidateId | undefined;
+  readonly proposed: string | undefined;
 }
 
 /** Survey every candidate (or one) over one frozen artifact. */

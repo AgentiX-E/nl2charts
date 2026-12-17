@@ -202,7 +202,9 @@
     "gate:context-budget": "node tools/check-context-budget.mjs && node tools/check-context-budget.mjs --self-test",
     "gate:config": "node tools/check-config-contract.mjs && node tools/check-config-contract.mjs --self-test",
     "docs:knowledge": "node tools/knowledge-docs.mjs --write",
-    "gate:knowledge": "node tools/knowledge-docs.mjs && node tools/knowledge-docs.mjs --self-test"
+    "gate:knowledge": "node tools/knowledge-docs.mjs && node tools/knowledge-docs.mjs --self-test",
+    "bench:nvbench2:residual": "tsx eval/nvbench2/residual.ts",
+    "bench:graph:clause-headroom": "tsx eval/graph/clause-headroom.ts"
   },
   "devDependencies": {
     "@agentix-e/nl2charts-ai": "workspace:*",

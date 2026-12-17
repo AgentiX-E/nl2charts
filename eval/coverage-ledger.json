@@ -4,10 +4,10 @@
   "tolerancePp": 0.2,
   "measuredAt": "2026-12-17",
   "totals": {
-    "lines": 99.68,
-    "statements": 99.68,
+    "lines": 99.69,
+    "statements": 99.69,
     "functions": 100,
-    "branches": 98.69
+    "branches": 98.71
   },
   "files": {
     "eval/ablate.ts": {
@@ -772,6 +772,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/clause-headroom.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/clause-replay.ts": {
       "lines": 100,
       "statements": 100,
@@ -1100,7 +1106,13 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 98.45
+      "branches": 98.46
+    },
+    "eval/nvbench2/residual.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
     },
     "eval/preflight.ts": {
       "lines": 98.69,

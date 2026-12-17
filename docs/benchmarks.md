@@ -29426,3 +29426,85 @@ adds 8 tests at 100/100/100/100 over seven-graph fixtures, closed-lever verdicts
 paths. All tests are real, with no mocks and no skipped assertions. The main suite reads
 455 test files, 12,215 passed | 35 skipped (local statements/lines 99.49% (16,617/16,701), branches 97.78% (8,959/9,162), functions 99.61% (1,043/1,047)); the eval ledger is updated by the gate. Zero model calls,
 ¥0. No closed lever was added (24/24).
+
+## Round 392: zero-call residual censuses for Text2Viz and Text2Cypher; Text2SQL recheck keeps `no-new-arm`
+
+Round 392 spent **zero paid model calls**. Two new read-only tools price what is left after the
+shipped arms without a single model request: `eval/nvbench2/residual.ts`
+(`pnpm bench:nvbench2:residual`) buckets the Text2Viz failures that survive the shipped
+`count-group-color` constraint and prices four new gold-free closed-form candidates over the four
+frozen nvBench 2.0 artifacts; `eval/graph/clause-headroom.ts`
+(`pnpm bench:graph:clause-headroom`) scans the CypherBench structure failures for rewrite classes
+that were never priced. Both reach a clean "no new arm" verdict, and the frozen Text2SQL dev
+artifact is re-read unchanged.
+
+### Text2Viz after the shipped constraint: residual buckets and four new candidates
+
+Applying the shipped constraints leaves the four frozen arms at 31.96% / 33.02% / 34.92% / 32.72%
+F1@3. The residual census assigns every failed question to the smallest number of chart faces that
+differ from the nearest gold (after normalisation):
+
+| frozen arm | split | failed / n | F1@3 | mark | channel | field | aggregate | encoding-option | filter | unparseable |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `deepseek-chat` | dev | 314 / 750 | 31.96% | 65 | 69 | 129 | 6 | 12 | 31 | 2 |
+| `deepseek-reasoner` | dev | 322 / 750 | 34.92% | 65 | 70 | 126 | 7 | 13 | 29 | 12 |
+| `deepseek-chat` | test | 349 / 751 | 33.02% | 63 | 80 | 158 | 11 | 7 | 29 | 1 |
+| `deepseek-reasoner` | test | 365 / 751 | 32.72% | 52 | 72 | 101 | 10 | 12 | 21 | 97 |
+
+Field and channel mismatches dominate (the answerer picks the wrong column or the wrong grouping),
+with mark and filter next. The test-reasoner artifact keeps its known 67 absent per-question
+entries, which explains its higher `unparseable` count. Four gold-free closed-form candidates were
+then priced with the same paired bootstrap (10,000 resamples) and shape checks:
+
+| candidate | mechanism | chat-dev Δpp (q+/q−) | reasoner-dev Δpp (q+/q−) | chat-test Δpp (q+/q−) | reasoner-test Δpp (q+/q−) | verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| `arc-sort` | add `sort` to an arc colour channel when the question names asc/desc | +0.11 (2/0) | +0.09 (1/0) | 0.00 (0/0) | +0.32 (4/0) | below bar |
+| `rect-count-color` | add `color:{aggregate:'count'}` to a rect heat map with x and y fields | +0.04 (1/0) | +0.32 (3/0) | 0.00 (0/0) | +0.11 (1/0) | below bar |
+| `bin-ranges` | add `bin:{maxbins:10}` to an unaggregated quantitative x when the question asks for ranges/bins | +0.15 (3/0) | +0.16 (2/0) | −0.05 (0/1) | −0.09 (0/1) | below bar, test regression |
+| `residual-combined` | apply the three in order | +0.30 (6/0) | +0.57 (6/0) | −0.05 (0/1) | +0.34 (5/1) | below bar, test regression |
+
+No candidate reaches the dev +2.0pp separated bar and none survives without a test-arm regression;
+the verdict is `no-new-arm` and no paid arm is pre-registered or dispatched. (`residual-combined`
+is the only arm whose dev intervals separate from zero, but +0.57pp is far below the bar and the
+test chat arm loses one question.)
+
+### CypherBench structure residual: new rewrite-class ceilings
+
+`eval/graph/clause-headroom.ts` replays the shipped clause normaliser over the seven frozen
+reading shards and keeps every pre-clause failure whose post-normaliser statement is still
+classified as `structure`: **252** statements (a conservative superset of the 217 post-clause
+structure failures reported in round 391, because the 44 gained questions are not stored per
+question in the replay reading). Each structural class is counted as an upper bound:
+
+| class | closed form | ceiling | bar | eligible |
+| --- | --- | ---: | ---: | --- |
+| `order-limit-trim` | yes | 5 | 24 | no |
+| `aggregate-rewrite` | yes | 2 | 24 | no |
+| `variable-length-guard` | yes | 3 | 24 | no |
+| `union-call-rewrite` | no | 5 | 24 | no (gold needed) |
+| `with-grouping` | no | 39 | 24 | no (gold grouping needed) |
+| `direction-normalise` | no | 41 | 24 | no (already shipped as `schema-direction-flip`) |
+
+Only the non-closed-form classes reach the 24-net-win bar, and the largest closed-form class is 5;
+the verdict is `no-preregistration` and no arm is pre-registered or dispatched. Zero model calls,
+¥0.
+
+### Text2SQL residual recheck
+
+Re-running `eval/bird/mechanism-ceiling.ts` over the frozen dev artifact (`macsql-prompt`,
+997/1,532 passed, 535 failing) reproduces the nine buckets exactly — predicate 288, table-set 162,
+projection 39, aggregate 30, grain 5, window 5, same-statement 3, other 3, empty 0 — and all nine
+surveyed mechanisms remain inadmissible (the closest reach is 162, and every mechanism needs
+multi-call probing, attention access, user clarification, retrieved dev gold or training). The
+verdict stays `no-new-arm`; no arm is pre-registered or dispatched. Zero model calls, ¥0.
+
+### Tests and coverage
+
+`test/nvbench2-residual.test.ts` adds 24 tests over the residual census, the four candidates,
+verdict gates and CLI at 100/100/100/100; `test/graph-clause-headroom.test.ts` adds 9 tests over
+the seven-graph fixture, class ceilings, verdict gates and CLI at 100/100/100/100. All tests are
+real, with no mocks. The main suite reads **457 test files, 12,248 passed | 35 skipped** (local
+statements/lines 99.49% (16,617/16,701), branches 97.78% (8,957/9,160), functions 99.61%
+(1,043/1,047)); the eval ledger now covers **260 files** at 99.69/99.69/100/98.71 with both new
+files at 100/100/100/100. Zero model calls, ¥0. No closed lever was added (24/24). `readings/392/`
+holds the residual census, the clause-headroom report, the Text2SQL recheck and the gate readings.
