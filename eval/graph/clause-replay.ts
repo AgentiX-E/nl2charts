@@ -342,7 +342,9 @@ export function parseArgs(argv: readonly string[]): ReplayArgs {
   for (let index = 0; index < argv.length; index += 2) {
     const flag = argv[index];
     const value = argv[index + 1];
-    if (flag === undefined || value === undefined || !['--graph', '--cache', '--out', '--merge'].includes(flag)) {
+    // `--kg` is read by `openStore` from the same argv; it is accepted here so a dispatch can pick
+    // the in-process engine, and rejected when its value is missing like every other flag.
+    if (flag === undefined || value === undefined || !['--graph', '--cache', '--out', '--merge', '--kg'].includes(flag)) {
       throw new Error(
         `clause-replay: bad argument '${String(flag)}' `
         + '(usage: --graph <name> [--cache <dir>] --out <path> | --merge <a,b,...> --out <path>)',

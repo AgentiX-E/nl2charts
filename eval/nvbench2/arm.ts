@@ -697,6 +697,21 @@ export interface ArmReport {
   readonly constraints?: readonly ChartConstraintId[];
   readonly questions: number;
   readonly asked: number;
+  /**
+   * The answer budget the dispatch sent, when it recorded one.
+   *
+   * Absent from artifacts written before the field existed. The answer store is keyed by this cap,
+   * so an artifact that omits it cannot say which request paid for its rows; every run from here on
+   * writes it beside `rules` and `ask`.
+   */
+  readonly maxTokens?: number;
+  /**
+   * Question indices a scoped repair asked, when it asked only a subset.
+   *
+   * Sorted and de-duplicated, so the artifact names the exact rows a patch answered and a merge tool
+   * can refuse a patch whose scope does not match the rows it is meant to replace.
+   */
+  readonly only?: readonly number[];
   /** Charts produced in total. The reading is over their first `k`; this is what the ask returned. */
   readonly produced: number;
   readonly replayed: number;
@@ -891,6 +906,14 @@ export interface ArmOptions {
   /** Closed-form constraints applied to the parsed reply; absent means the shipped list. */
   readonly constraints?: readonly ChartConstraintId[];
   readonly limit?: number;
+  /**
+   * Explicit question indices to ask, for a scoped repair of an existing artifact.
+   *
+   * A prefix `limit` cannot name the sparse rows an arm left unanswered, and re-buying the whole
+   * split to fill a handful of holes pays for answers already bought. The indices refer to
+   * `rows[].index`; an index the pool does not hold is refused before any call is made.
+   */
+  readonly only?: readonly number[];
   /** How many answered rows to keep verbatim, so a reading that surprises can be looked at. */
   readonly samples?: number;
 }
@@ -903,7 +926,19 @@ export interface ArmOptions {
  * in `unparsed` beside the rest, and a run where that count is large is a run about the corpus.
  */
 export async function runArm(options: ArmOptions): Promise<ArmReport> {
-  const asked = options.limit === undefined ? options.rows : options.rows.slice(0, options.limit);
+  const pool = options.limit === undefined ? options.rows : options.rows.slice(0, options.limit);
+  const scoped = options.only === undefined ? undefined : [...new Set(options.only)].sort((left, right) => left - right);
+  let asked = pool;
+  if (scoped !== undefined) {
+    const wanted = new Set(scoped);
+    const present = new Set(pool.map((one) => one.index));
+    for (const index of scoped) {
+      if (!present.has(index)) {
+        throw new Error(`--only names question ${String(index)}, which is not in the split (asked rows: ${String(pool.length)})`);
+      }
+    }
+    asked = pool.filter((one) => wanted.has(one.index));
+  }
   const rules = options.rules ?? DEFAULT_RULES;
   const ask = options.ask ?? options.k;
   const constraints = options.constraints ?? SHIPPED_CHART_CONSTRAINTS;
@@ -964,6 +999,8 @@ export async function runArm(options: ArmOptions): Promise<ArmReport> {
     promptVersion: PROMPT_VERSION,
     questions: asked.length,
     asked: asked.length,
+    maxTokens: options.maxTokens,
+    ...(scoped === undefined ? {} : { only: scoped }),
     produced: answers.reduce((sum, answer) => sum + answer.charts.length, 0),
     replayed: answers.filter((answer) => answer.replayed).length,
     unparsed: answers.filter((answer) => answer.unparsed).length,
@@ -1115,6 +1152,22 @@ export function constraintsOfFlag(raw: string | undefined): readonly ChartConstr
   return CHART_CONSTRAINT_IDS.filter((id) => named.includes(id));
 }
 
+/**
+ * The `--only` value: a comma-separated list of 0-based question indices, sorted and de-duplicated.
+ *
+ * Refused rather than repaired on bad input — an empty string, a negative number, a decimal or a
+ * word — because a scope that silently parsed to fewer rows would report a partial reading as a
+ * repair. Absent means the whole split.
+ */
+export function onlyOf(raw: string | undefined): readonly number[] | undefined {
+  if (raw === undefined) return undefined;
+  const parts = raw.split(',').map((entry) => entry.trim());
+  if (parts.some((entry) => !/^\d+$/.test(entry))) {
+    throw new Error(`--only ${raw} is not a comma-separated list of question indices`);
+  }
+  return [...new Set(parts.map(Number))].sort((left, right) => left - right);
+}
+
 export function parseArgs(argv: readonly string[]): {
   split: string;
   cache: string;
@@ -1132,6 +1185,7 @@ export function parseArgs(argv: readonly string[]): {
   replay: boolean;
   mirrors: Mirrors;
   constraints: readonly ChartConstraintId[];
+  only: readonly number[] | undefined;
 } {
   const value = (flag: string): string | undefined => {
     const at = argv.indexOf(flag);
@@ -1178,6 +1232,7 @@ export function parseArgs(argv: readonly string[]): {
     replay: argv.includes('--replay'),
     mirrors: mirrorsOfFlag(value('--mirrors')),
     constraints: constraintsOfFlag(value('--constraints')),
+    only: onlyOf(value('--only')),
   };
 }
 
@@ -1229,8 +1284,11 @@ export function pendingOf(input: {
   readonly maxTokens: number;
   readonly store: ContentStore<StoredAnswer>;
   readonly limit?: number;
+  readonly only?: readonly number[];
 }): { readonly questions: number; readonly paid: number } {
-  const asked = input.limit === undefined ? input.rows : input.rows.slice(0, input.limit);
+  const pool = input.limit === undefined ? input.rows : input.rows.slice(0, input.limit);
+  const wanted = input.only === undefined ? undefined : new Set(input.only);
+  const asked = wanted === undefined ? pool : pool.filter((row) => wanted.has(row.index));
   let paid = 0;
   for (const row of asked) {
     // A table with no type map is asked anyway (the run counts it as unparsed), so it is priced too:
@@ -1292,6 +1350,7 @@ export async function main(
     maxTokens: args.maxTokens,
     store: peek,
     ...(args.limit === undefined ? {} : { limit: args.limit }),
+    ...(args.only === undefined ? {} : { only: args.only }),
   });
   const quote: Quote = quoteOf({
     model: meter.provider.model,
@@ -1321,6 +1380,7 @@ export async function main(
     constraints: args.constraints,
     cache: store,
     ...(args.limit === undefined ? {} : { limit: args.limit }),
+    ...(args.only === undefined ? {} : { only: args.only }),
     ...(args.samples === undefined ? {} : { samples: args.samples }),
   });
   const payload = {

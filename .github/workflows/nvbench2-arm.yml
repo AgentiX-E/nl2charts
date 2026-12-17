@@ -55,6 +55,11 @@ on:
         required: true
         default: '0'
         type: string
+      only:
+        description: 'Question indices to ask instead of the split, comma-separated and 0-based (empty asks the split; for a scoped repair)'
+        required: false
+        default: ''
+        type: string
       budget:
         description: 'Ceiling in yuan for this dispatch; the run refuses to start if the quote is over it (none = an unpriced model, typed deliberately)'
         required: true
@@ -253,9 +258,11 @@ jobs:
           CONCURRENCY: ${{ inputs.concurrency }}
           SPLIT: ${{ inputs.split }}
           MAX_TOKENS: ${{ inputs.max_tokens }}
+          ONLY: ${{ inputs.only }}
         run: |
           EXTRA=""
           if [ "$LIMIT" != "0" ]; then EXTRA="--limit $LIMIT"; fi
+          if [ -n "$ONLY" ]; then EXTRA="$EXTRA --only $ONLY"; fi
           ASK="${{ inputs.ask }}"
           if [ "$ASK" != "0" ]; then EXTRA="$EXTRA --ask $ASK"; fi
           if [ "${{ inputs.samples }}" != "0" ]; then EXTRA="$EXTRA --samples ${{ inputs.samples }}"; fi

@@ -7,7 +7,7 @@
     "lines": 99.7,
     "statements": 99.7,
     "functions": 100,
-    "branches": 98.75
+    "branches": 98.76
   },
   "files": {
     "eval/ablate.ts": {
@@ -1127,6 +1127,12 @@
       "branches": 100
     },
     "eval/nvbench2/reliability.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/nvbench2/repair.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,

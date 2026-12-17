@@ -192,4 +192,54 @@ describe('createPipeline with recallProvider', () => {
     expect(custom.id).toBe('custom');
     expect(firstMessages()[1]?.content).not.toContain('custom-model');
   });
+
+  it('passes recallOptions through to the same recaller the experiment arm uses', async () => {
+    // `createPipeline` accepted `recallOptions` beside `recallProvider`, but no test read the
+    // field, so a silently dropped argument would have kept the default threshold and topK while
+    // every other recall test still passed. Pin both: the threshold decides which columns survive
+    // and topK caps how many, and the surviving set has to match the direct experiment call.
+    const kept = await vectorLinkedColumns(QUESTION, SCHEMA, hash, { threshold: 0.7 });
+    expect(kept.length).toBeGreaterThan(0);
+
+    const { provider: strictProvider } = capturingProvider();
+    const strict = await createPipeline({
+      provider: strictProvider,
+      recallProvider: hash,
+      recallOptions: { threshold: 0.99 },
+    }).ask({ question: QUESTION, schema: SCHEMA });
+    expect(strict.linked.filter((column) => column.recalledBy.includes('vector'))).toEqual([]);
+
+    const { provider: openProvider } = capturingProvider();
+    const open = await createPipeline({
+      provider: openProvider,
+      recallProvider: hash,
+      recallOptions: { threshold: 0.7 },
+    }).ask({ question: QUESTION, schema: SCHEMA });
+    expect(
+      open.linked
+        .filter((column) => column.recalledBy.includes('vector'))
+        .map((column) => `${column.table}.${column.column}`),
+    ).toEqual(kept.map((column) => `${column.table}.${column.column}`));
+
+    // A flat provider scores every column identically, so only `topK` can separate the arms.
+    const flat: EmbeddingProvider = {
+      id: 'flat',
+      model: 'flat',
+      dimensions: 2,
+      async embed(request) {
+        return { vectors: request.texts.map(() => [1, 0]), model: 'flat', dimensions: 2 };
+      },
+    };
+    const many = await createPipeline({ provider: capturingProvider().provider, recallProvider: flat }).ask({
+      question: QUESTION,
+      schema: SCHEMA,
+    });
+    const one = await createPipeline({
+      provider: capturingProvider().provider,
+      recallProvider: flat,
+      recallOptions: { topK: 1 },
+    }).ask({ question: QUESTION, schema: SCHEMA });
+    expect(many.linked.filter((column) => column.recalledBy.includes('vector'))).toHaveLength(4);
+    expect(one.linked.filter((column) => column.recalledBy.includes('vector'))).toHaveLength(1);
+  });
 });

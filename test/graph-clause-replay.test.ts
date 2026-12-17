@@ -378,6 +378,15 @@ describe('parseArgs and main — the CLI contract', () => {
       kind: 'merge',
       mergeInputs: ['a.json', 'b.json'],
     });
+    // The in-process store is selected by `--kg`, so the parser has to let the flag through instead
+    // of refusing it as unknown: an offline replay would otherwise be impossible to start.
+    expect(parseArgs(['--graph', 'nba', '--out', 'o.json', '--kg', '/tmp/nba.json'])).toEqual({
+      kind: 'graph',
+      graph: 'nba',
+      cacheDir: expect.stringContaining('eval/.cache/cypherbench'),
+      out: 'o.json',
+    });
+    expect(() => parseArgs(['--graph', 'nba', '--out', 'o.json', '--kg'])).toThrow("bad argument '--kg'");
   });
 
   it('merges reading files through main and logs the verdict', async () => {

@@ -472,6 +472,29 @@ describe('the arm', () => {
     expect(samples[0]?.question).toContain('how much per name');
   });
 
+  it('asks only the named question indices when a repair is scoped, and records its instrument', async () => {
+    const provider = fake(JSON.stringify([GOLD]));
+    const report = await runArm({
+      split: 'test', rows: [row(0), row(1), row(2)], types: { 'a.csv': TYPES }, provider,
+      k: 3, maxTokens: 2600, concurrency: 2, only: [2, 0, 2], samples: 5,
+    });
+    expect(report.asked).toBe(2);
+    expect(report.reading.questions).toBe(2);
+    expect(report.perQuestion.f1['3']).toHaveLength(2);
+    expect(report.only).toEqual([0, 2]);
+    expect(report.maxTokens).toBe(2600);
+    expect(provider.seen).toHaveLength(2);
+    const samples = (report as unknown as { samples: { question: string }[] }).samples;
+    expect(samples.map((one) => one.question)).toEqual(['how much per name (0)', 'how much per name (2)']);
+  });
+
+  it('refuses a repair index that is not a question of the split', async () => {
+    await expect(runArm({
+      split: 'dev', rows: [row(0)], types: { 'a.csv': TYPES }, provider: fake(JSON.stringify([GOLD])),
+      k: 3, maxTokens: 900, concurrency: 1, only: [3],
+    })).rejects.toThrow(/only names question 3/);
+  });
+
   it('asks only the first N rows when a limit is given', async () => {
     const report = await runArm({
       split: 'dev',
@@ -836,10 +859,20 @@ describe('the command line', () => {
     expect(parseArgs([])).toEqual({
       split: 'dev', cache: 'eval/.cache/nvbench2', metrics: 'eval/nvbench2/metrics.json', artifact: undefined, limit: undefined, k: 3, ask: 3,
       concurrency: 6, maxTokens: 900, samples: undefined, rules: ['count', 'ranks', 'corpus', 'corpus2', 'steps'], replica: undefined,
-      budget: 12, replay: false, mirrors: 'none', constraints: ['count-group-color'],
+      budget: 12, replay: false, mirrors: 'none', constraints: ['count-group-color'], only: undefined,
     });
     expect(parseArgs(['--split', 'test', '--limit', '5', '--k', '5', '--artifact', 'out.json', '--concurrency', '2', '--max-tokens', '1200', '--cache', 'c']))
-      .toEqual({ split: 'test', cache: 'c', metrics: 'eval/nvbench2/metrics.json', artifact: 'out.json', limit: 5, k: 5, ask: 5, concurrency: 2, maxTokens: 1200, samples: undefined, rules: ['count', 'ranks', 'corpus', 'corpus2', 'steps'], replica: undefined, budget: 12, replay: false, mirrors: 'none', constraints: ['count-group-color'] });
+      .toEqual({ split: 'test', cache: 'c', metrics: 'eval/nvbench2/metrics.json', artifact: 'out.json', limit: 5, k: 5, ask: 5, concurrency: 2, maxTokens: 1200, samples: undefined, rules: ['count', 'ranks', 'corpus', 'corpus2', 'steps'], replica: undefined, budget: 12, replay: false, mirrors: 'none', constraints: ['count-group-color'], only: undefined });
+  });
+
+  it('reads --only as a sorted, de-duplicated list of question indices, and refuses anything else', () => {
+    expect(parseArgs(['--only', '5,1,5']).only).toEqual([1, 5]);
+    expect(parseArgs(['--only', '0']).only).toEqual([0]);
+    expect(parseArgs([]).only).toBeUndefined();
+    expect(() => parseArgs(['--only', ''])).toThrow(/--only/);
+    expect(() => parseArgs(['--only', '-1'])).toThrow(/--only/);
+    expect(() => parseArgs(['--only', '1.5'])).toThrow(/--only/);
+    expect(() => parseArgs(['--only', 'a,b'])).toThrow(/--only/);
   });
 
   it('reads a ceiling in yuan, and refuses an amount that is not money', () => {
@@ -1128,6 +1161,18 @@ describe('the command', () => {
     expect(payload.produced).toBe(2);
   });
 
+  it('passes a repair scope through the command line to the artifact', async () => {
+    const dir = scratch();
+    corpus(dir);
+    const artifact = join(dir, 'out', 'scoped.json');
+    const code = await main(['--cache', dir, '--artifact', artifact, '--budget', 'none', '--only', '0', '--max-tokens', '2600'], {}, { provider: fake(JSON.stringify([GOLD])) });
+    expect(code).toBe(0);
+    const payload = JSON.parse(readFileSync(artifact, 'utf8')) as Record<string, unknown>;
+    expect(payload['only']).toEqual([0]);
+    expect(payload['maxTokens']).toBe(2600);
+    expect(payload['asked']).toBe(1);
+  });
+
   it('writes the reading it took, with the corpus digest and the store’s own counters', async () => {
     const dir = scratch();
     corpus(dir);
@@ -1177,6 +1222,11 @@ describe('the command', () => {
     // count is taken from the request rather than from the row.
     const wider = pendingOf({ rows, types, k: 3, rules: DEFAULT_RULES, model: 'fake-model', maxTokens: 1200, store });
     expect(wider.paid).toBe(0);
+    // A scoped repair prices only the rows it names; an index outside the scope is not counted.
+    expect(pendingOf({ rows, types, k: 3, rules: DEFAULT_RULES, model: 'fake-model', maxTokens: 900, store, only: [0] }))
+      .toEqual({ questions: 1, paid: 1 });
+    expect(pendingOf({ rows, types, k: 3, rules: DEFAULT_RULES, model: 'fake-model', maxTokens: 900, store, only: [9] }))
+      .toEqual({ questions: 0, paid: 0 });
   });
 
   it('prices a table it has no types for, and refuses a model it has no price for', async () => {

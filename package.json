@@ -211,7 +211,8 @@
     "bench:graph:constant-headroom": "tsx eval/graph/constant-headroom.ts",
     "bench:nvbench2:tail-residual": "tsx eval/nvbench2/tail-residual.ts",
     "bench:sparql:semantics": "tsx eval/text2sparql/semantics.ts",
-    "bench:nvbench2:reliability": "tsx eval/nvbench2/reliability.ts"
+    "bench:nvbench2:reliability": "tsx eval/nvbench2/reliability.ts",
+    "bench:nvbench2:repair": "tsx eval/nvbench2/repair.ts"
   },
   "devDependencies": {
     "@agentix-e/nl2charts-ai": "workspace:*",
