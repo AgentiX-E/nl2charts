@@ -25,9 +25,19 @@ export const TABLES: number;
 export function cachePath(): string;
 export function extract(cache: string): void;
 export function sourceUrl(source: string): string;
+export function downloadUrls(source: string): string[];
 export function sha256Of(path: string): Promise<string>;
 export function warmOf(artifact: Pick<Artifact, 'name' | 'bytes' | 'sha256'>, cache: string): Promise<boolean>;
-export function download(artifact: Artifact, cache: string): Promise<string>;
+export interface FetchReply {
+  readonly ok: boolean;
+  readonly status: number;
+  arrayBuffer(): Promise<ArrayBuffer | Uint8Array>;
+}
+export function download(
+  artifact: Artifact,
+  cache: string,
+  fetchImpl?: (url: string) => Promise<FetchReply>,
+): Promise<string>;
 export function inspect(
   cache: string,
   tables?: number,
