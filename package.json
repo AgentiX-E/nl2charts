@@ -208,7 +208,9 @@
     "bench:graph:clause-headroom": "tsx eval/graph/clause-headroom.ts",
     "bench:nvbench2:field-channel": "tsx eval/nvbench2/field-channel.ts",
     "bench:nvbench2:mark-filter": "tsx eval/nvbench2/mark-filter.ts",
-    "bench:graph:constant-headroom": "tsx eval/graph/constant-headroom.ts"
+    "bench:graph:constant-headroom": "tsx eval/graph/constant-headroom.ts",
+    "bench:nvbench2:tail-residual": "tsx eval/nvbench2/tail-residual.ts",
+    "bench:sparql:semantics": "tsx eval/text2sparql/semantics.ts"
   },
   "devDependencies": {
     "@agentix-e/nl2charts-ai": "workspace:*",

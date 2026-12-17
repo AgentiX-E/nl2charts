@@ -7,7 +7,7 @@
     "lines": 99.69,
     "statements": 99.69,
     "functions": 100,
-    "branches": 98.73
+    "branches": 98.74
   },
   "files": {
     "eval/ablate.ts": {
@@ -1132,6 +1132,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/nvbench2/tail-residual.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/preflight.ts": {
       "lines": 98.69,
       "statements": 98.69,
@@ -1373,6 +1379,12 @@
       "branches": 100
     },
     "eval/text2sparql/run.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/text2sparql/semantics.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,

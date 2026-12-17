@@ -88,7 +88,7 @@ export const CLOSED_BUCKET_LEVERS: Readonly<Record<string, string>> = {
 };
 
 const FEATURE_DETECTORS: Readonly<Record<StructureFeature, RegExp>> = {
-  'class-assertion': /\brdf:type\b|(?:^|\s)a\s+(?:<[^>]*>|[A-Za-z_][\w-]*:[A-Za-z_][\w-]*)/,
+  'class-assertion': /\brdf:type\b|(?:^|\s)a\s+(?:<[^>]*>|:?[A-Za-z_][\w-]*:[A-Za-z_][\w-]*|:[A-Za-z_][\w-]*)/,
   aggregate: /(?<![?\w])(?:COUNT|SUM|AVG|MIN|MAX)\s*\(/i,
   'group-by': /\bGROUP\s+BY\b/i,
   'order-by': /\bORDER\s+BY\b/i,

@@ -26,6 +26,7 @@ describe('structureFeatures — structural features of a SPARQL statement', () =
   it('detects every feature individually', () => {
     expect(structureFeatures('SELECT ?x WHERE { ?x a <http://e/x> . }')).toMatchObject({ 'class-assertion': true, aggregate: false });
     expect(structureFeatures('SELECT ?x WHERE { ?x a ont:Thing . }')).toMatchObject({ 'class-assertion': true });
+    expect(structureFeatures('SELECT ?x WHERE { ?x a :Thing . }')).toMatchObject({ 'class-assertion': true });
     expect(structureFeatures('SELECT ?x WHERE { ?x rdf:type <http://e/x> . }')).toMatchObject({ 'class-assertion': true });
     expect(structureFeatures('SELECT ?x WHERE { ?x <http://e/p> ?y . }')).toMatchObject({ 'class-assertion': false });
     expect(structureFeatures('SELECT (COUNT(?x) AS ?c) WHERE { ?x a <x> . }')).toMatchObject({ aggregate: true });

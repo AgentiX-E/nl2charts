@@ -29696,3 +29696,71 @@ loss-risk pricing, verdict gates and CLI. Both new eval files are covered at
 covers 264 files (up from 262). Zero model calls, ¥0. No closed lever was added (24/24).
 `readings/394/` holds the mark-filter census, the SPARQL structure census, the Text2SQL monthly
 scan and the gate readings.
+
+## Round 395 — Text2Viz tail residual census (`aggregate`/`encoding-option`/`unparseable`) and Spider4SPARQL semantic residual audit
+
+### Text2Viz tail residual census
+
+`eval/nvbench2/tail-residual.ts` (`pnpm bench:nvbench2:tail-residual`) reads the four frozen
+nvBench 2.0 artifacts and buckets the last three post-constraint residual faces:
+
+| arm | failed | aggregate | encoding-option | unparseable | ceilings (pp) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| chat-dev | 314 | 6 | 12 | 2 | 0.80 / 1.60 / 0.27 |
+| reasoner-dev | 322 | 7 | 13 | 12 | 0.93 / 1.73 / 1.60 |
+| chat-test | 349 | 11 | 7 | 1 | 1.46 / 0.93 / 0.13 |
+| reasoner-test | 365 | 10 | 12 | 97 | 1.33 / 1.60 / 12.92 |
+
+Each bucket's ceiling is its share of the split: repairing every question in a bucket can move
+F1@3 by at most that share, so every dev tail bucket (≤1.73pp) is below the +2.0pp dev bar before
+any candidate is priced. `encoding-option` failures split into `sort` (4/4/3/7), `bin`
+(4/6/4/5) and `timeUnit` (4/4/0/0); `aggregate` failures are dominated by `sum -> none` and
+`sum -> count` transitions; `unparseable` is always empty predictions. On `reasoner-test` 97
+questions carry no predictions at all because the frozen artifact records 67 failed calls and 30
+truncations (and `reasoner-dev` 12 truncations), which is an artifact-quality confound in those
+arms' readings, not a chart mechanism.
+
+Four new gold-free candidates were priced on top of the shipped constraints (dev Δpp; q+/q−):
+`axis-sort-from-question` +0.11/+0.00, `bin-any-channel` +0.06/+0.02 (chat-test −0.19,
+reasoner-test −0.22), `date-name-time-unit-year` −0.20/−0.45 (regresses both test arms by 0.85
+and 0.89pp), `drop-unaasked-sum` +0.11/+0.07. All keep the chart shape unchanged and none reaches
+the dev +2.0pp separated bar, so the verdict is `no-new-arm`. Zero model calls, ¥0.
+
+### Spider4SPARQL semantic residual source audit
+
+`eval/text2sparql/semantics.ts` (`pnpm bench:sparql:semantics`) compares the structural feature
+vector of every one of the 347 frozen failing statements with its gold query. 171 of 347 failing
+statements (49.3%) carry the **same** structural feature vector as gold — those failures are
+entity, join or literal-content choices that no syntax rewrite can reach. Bucket agreement:
+values-differ 28/66, row-count-differs 35/85, answer-returned-nothing 26/49, columns-reordered
+29/41, columns-projection:model-more 20/33, columns-differ 20/29, columns-projection:gold-more
+7/19, answer-would-not-run:other 6/11. The largest single-axis mismatch is `filter` on 36
+questions (17 in values-differ alone), a content-bearing axis (the rewrite would have to invent
+the filter value) that is not gold-free; the rest are syntax axes already owned by closed levers.
+The verdict is `no-mechanism`; no arm is pre-registered.
+
+**Detector fix from the cross-check.** Comparing predictions with gold exposed a bug in
+`structureFeatures` from round 394: the `class-assertion` regex accepted `a <iri>` and `a ns:Class`
+but not the default-prefix form `a :Class` that gold uses. The regex was fixed with a regression
+test; the corrected round 394 feature counts are class-assertion 345/686 (was 340/666) and the
+`missing-class-assertion` axis 2/1 (was 7/21). Candidate prices and both verdicts are unchanged.
+
+### LLM contract and cost audit
+
+The product exposes `LlmProvider` and `EmbeddingProvider` interfaces (`packages/ai/src/provider.ts`,
+`packages/ai/src/embedding.ts`) with an OpenAI-compatible HTTP provider and an injected
+approximate/fake provider; the CLI never calls an endpoint unless `--llm` is passed and reads keys
+from environment variables only (`NL2CHARTS_API_KEY`, then `DEEPSEEK_API_KEY`, then `ZHIPU_API_KEY`),
+never a flag. Frozen nvBench generation costs recorded in the artifacts: chat-dev ¥2.826358 for
+750 questions (831,251 prompt + 145,482 completion tokens), reasoner-dev ¥19.718296 (851,284 +
+2,251,966), chat-test ¥2.853508 (839,686 + 146,767), reasoner-test ¥11.834536 (936,680 +
+1,245,147; 67 failed calls and 30 truncations are unbilled or unbounded in this count). This round
+made zero model calls; shipped cost readings are unchanged.
+
+### Tests and coverage
+
+`test/nvbench2-tail-residual.test.ts` adds 19 tests; `test/text2sparql-semantics.test.ts` adds 10
+tests; `test/text2sparql-structure.test.ts` gains a default-prefix class-assertion regression.
+Both new eval files are covered at 100/100/100/100 by real tests with no mocks; the eval ledger
+covers 266 files. Zero model calls, ¥0. No closed lever was added (24/24). `readings/395/` holds
+the tail-residual census, the semantic audit, the LLM contract audit and the gate readings.
