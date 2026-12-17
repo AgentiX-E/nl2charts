@@ -29148,3 +29148,73 @@ the unique-candidate decision rule and both CLIs; no mocks. Both new eval files 
 suite reads 448 test files, 12,101 passed | 35 skipped; local statements/lines 99.48%
 (16,259/16,343), branches 97.72% (8,709/8,912), functions 99.60% (1,016/1,020). Zero model
 calls, ¥0. No closed lever was added (24/24).
+
+## Round 389: the zero-call clause ceiling of the structure residual
+
+A new zero-call tool `eval/graph/clause-ceiling.ts` (`pnpm bench:graph:clause`) reads the same seven
+frozen reading shards (run `49479122908`, 1,978/2,348 = 84.24%), the released corpus and the seven
+schemas, selects the 250 `structure` failures through `residualOf`, and prices nine closed-form
+clause rewrites plus the combined pipeline. Every trigger is visible in the predicted statement,
+the schema or the question; no model call and no database execution is made.
+
+| candidate | trigger | traversal | ceiling | bar |
+| --- | ---: | ---: | ---: | ---: |
+| distinct-grain-lift | 37 | 11 | 4 | 24 |
+| list-projection-unwind | 20 | 12 | 9 | 24 |
+| list-membership-in | 8 | 3 | 1 | 24 |
+| top-k-case-compare | 11 | 11 | 11 | 24 |
+| optional-match-guard | 5 | 2 | 2 | 24 |
+| date-year-extract | 3 | 1 | 1 | 24 |
+| count-star-var | 0 | 0 | 0 | 24 |
+| count-distinct-flag | 3 | 0 | 0 | 24 |
+| schema-direction-flip | 14 | 8 | 1 | 24 |
+| **clause-normaliser** | 94 | 46 | **29** | 24 |
+
+`trigger` is every structure failure whose closed-form condition fires; `traversal` additionally
+requires the predicted edges to match the human query; `ceiling` requires every other clause to
+agree too, because a rewrite of one clause cannot flip a sentence whose other clauses disagree.
+The nine single rewrites are all below the 24-net-win bar (max 11), and their flip sets are
+disjoint (overlap 0), so the combined deterministic normaliser `clause-normaliser` has a ceiling of
+29, clears the bar by 5 net wins and is pre-registered (`readings/389/` in the docs repository).
+The mechanism is applied to text the model has already produced, so its projected and hard-cap
+budget are both 0 CNY; the next round replays all 2,348 rewritten statements on the benchmark
+engine with zero provider calls and retires the mechanism into `closed-levers` if it misses the
+paired net-win bar.
+
+### Text2SQL: the 2026-H2 monthly scan and the nine documented blockers
+
+The 2026-H2 training-free scan (arXiv cs.CL/cs.AI, 2026-11-01..2026-12-17) found one new
+training-free system, SLA (arXiv:2611.30873, 2026-11-23), which adjusts decoder logits by schema
+semantic similarity to raise top-k interpretation coverage under schema ambiguity. It reaches the
+`table-set`/`predicate` buckets (450 failures) but is inadmissible for the frozen single-statement
+BIRD artifacts: it needs token-level logits unavailable through provider-agnostic chat APIs and
+optimises diverse interpretations for a downstream disambiguation loop we do not ship. The 535
+failures stay in the nine buckets (predicate 288, table-set 162, projection 39, aggregate 30,
+grain 5, window 5, same-statement 3, other 3, empty 0), and the nine previously surveyed mechanisms
+keep their documented blockers:
+
+| mechanism | source | reach | blocker |
+| --- | --- | ---: | --- |
+| Memo-SQL decomposition + error-fix memory | arXiv:2601.10011 | 535 | selector/candidate-pool axes closed; multi-call breaks one-call bar |
+| APEX-SQL hypothesis-verify exploration | arXiv:2602.16720 | 450 | multi-call agent loop breaks one-call bar; schema exploration axis closed |
+| DPC dual-paradigm consistency | arXiv:2604.15163 | 367 | candidate selector over multi-candidate pool; selector axis closed |
+| AttnLink attention schema linking | arXiv:2608.00693 | 162 | needs decoder attention access unavailable via hosted chat APIs |
+| PASCAL interactive clarification | EMNLP 2026 | 535 | requires user interaction; BIRD dev is offline single-turn |
+| SQL-Zero self-play | arXiv:2609.04697 | 535 | needs training/fine-tuning |
+| LuthorSQL System-1 | arXiv:2611.17780 | 535 | needs training/fine-tuning |
+| Alpha-SQL MCTS | ICML 2025 | 535 | replicated and negative: 46.00% vs 46.60%, p = 0.791 |
+| SLA decoding logit adjustment | arXiv:2611.30873 | 450 | needs token logits; targets top-k interpretation coverage, not single-query EX |
+
+Verdict for Text2SQL remains `no-new-arm` at the 16-net-win bar; no arm is pre-registered.
+
+### Tests and coverage
+
+`test/graph-clause-ceiling.test.ts` adds 23 tests with no mocks: schema vocabulary extraction,
+clause feature normalisation (aggregates, distinct placement, unwind, list columns, IN lists,
+CASE WHEN, count shapes, date parts), every trigger/traversal/flip branch of all nine rewrites,
+the combined normaliser overlap arithmetic, the three-state verdict, refusal of unknown outcomes
+and missing corpus questions, and both CLI paths. `eval/graph/clause-ceiling.ts` covers
+100/100/100/100 and the eval ledger now records 254 files at 99.68/99.68/100/98.68. The main
+suite reads 449 test files, 12,124 passed | 35 skipped; local statements/lines 99.48%
+(16,259/16,343), branches 97.72% (8,711/8,914), functions 99.60% (1,016/1,020). Zero model calls,
+¥0; `gate:all` exits 0; closed levers stay 24/24; npm is not published.

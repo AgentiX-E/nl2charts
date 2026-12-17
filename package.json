@@ -184,6 +184,7 @@
     "bench:graph:path": "tsx eval/graph/path-gap.ts",
     "bench:graph:headroom": "tsx eval/graph/path-headroom.ts",
     "bench:graph:ceiling": "tsx eval/graph/residual-ceiling.ts",
+    "bench:graph:clause": "tsx eval/graph/clause-ceiling.ts",
     "bench:sparql:real": "tsx eval/text2sparql/run.ts",
     "bench:sparql:census": "tsx eval/text2sparql/empties.ts",
     "bench:sparql:empty-turn": "tsx eval/text2sparql/emptyTurn.ts",
