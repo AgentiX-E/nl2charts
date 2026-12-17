@@ -197,6 +197,7 @@
     "bench:sparql:residual": "tsx eval/text2sparql/residual-gap.ts",
     "bench:sparql:small": "tsx eval/text2sparql/small-gap.ts",
     "bench:sparql:hint": "tsx eval/text2sparql/hint-gap.ts",
+    "bench:sparql:structure": "tsx eval/text2sparql/structure.ts",
     "bench:bird:card-budget": "tsx eval/bird/card-budget.ts",
     "bench:bird:catalog": "tsx eval/bird/catalog-arm.ts",
     "gate:context-budget": "node tools/check-context-budget.mjs && node tools/check-context-budget.mjs --self-test",
@@ -206,6 +207,7 @@
     "bench:nvbench2:residual": "tsx eval/nvbench2/residual.ts",
     "bench:graph:clause-headroom": "tsx eval/graph/clause-headroom.ts",
     "bench:nvbench2:field-channel": "tsx eval/nvbench2/field-channel.ts",
+    "bench:nvbench2:mark-filter": "tsx eval/nvbench2/mark-filter.ts",
     "bench:graph:constant-headroom": "tsx eval/graph/constant-headroom.ts"
   },
   "devDependencies": {

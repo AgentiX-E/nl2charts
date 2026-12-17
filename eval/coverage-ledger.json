@@ -7,7 +7,7 @@
     "lines": 99.69,
     "statements": 99.69,
     "functions": 100,
-    "branches": 98.72
+    "branches": 98.73
   },
   "files": {
     "eval/ablate.ts": {
@@ -1120,6 +1120,12 @@
       "functions": 100,
       "branches": 98.46
     },
+    "eval/nvbench2/mark-filter.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/nvbench2/residual.ts": {
       "lines": 100,
       "statements": 100,
@@ -1373,6 +1379,12 @@
       "branches": 100
     },
     "eval/text2sparql/small-gap.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/text2sparql/structure.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,

@@ -29612,3 +29612,87 @@ branches 97.78% (8,961/9,164), functions 99.61% (1,043/1,047)); the eval ledger 
 **262 files** at 99.69/99.69/100/98.72 with both new files at 100/100/100/100. Zero model calls,
 ¥0. No closed lever was added (24/24). `readings/393/` holds the field-channel census, the
 constant-headroom report, the Text2SQL monthly scan and the gate readings.
+
+
+## Round 394 — Text2Viz mark/filter decidability census and Spider4SPARQL structure census
+
+### Text2Viz residual `mark` and `filter`
+
+`eval/nvbench2/mark-filter.ts` (`pnpm bench:nvbench2:mark-filter`) reads the four frozen nvBench
+2.0 artifacts after the shipped `count-group-color` constraint and diagnoses the two next
+readable buckets without a model call. `mark`: chat-dev 65, reasoner-dev 65, chat-test 63,
+reasoner-test 52. The prediction is a `bar` in 62/48/61/45 of those cases, while the gold is
+spread across `point`, `line`, `rect`, `boxplot` and `arc`. The mark is the only differing face
+in 7/7/2/2 questions, and the question explicitly names the gold mark (`line chart`, `pie chart`,
+`heat map`, `box plot`, `scatter`) in 0/0/2/1. `filter`: 31/29/29/21. The largest class is a
+missing filter in the prediction (11/12/9/9), then literal-type differences (9/3/5/1 — numeric
+strings where the corpus writes numbers) and genuine value differences (4/4/8/4).
+
+Five gold-free closed-form candidates were priced on top of the shipped constraint with the
+10,000-resample paired bootstrap and the chart-shape check:
+
+| candidate | chat-dev Δ | reasoner-dev Δ | chat-test Δ | reasoner-test Δ | q+/q− (chat-dev) | clears |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `mark-from-question` | 0.00 | 0.00 | 0.00 | 0.00 | 0/0 | no |
+| `bar-to-boxplot-distribution` | +0.04 | 0.00 | +0.18 | 0.00 | 1/0 | no |
+| `numeric-filter-values` | +0.39 | +0.14 | +0.36 | +0.10 | 12/1 | no |
+| `equal-to-oneof` | 0.00 | 0.00 | 0.00 | +0.13 | 0/0 | no |
+| `filter-literal-normaliser` | +0.39 | +0.14 | +0.36 | +0.23 | 12/1 | no |
+
+`numeric-filter-values` restates the mechanism of the registered-but-unshipped
+`filter-literal-coercion` constraint on the post-constraint residual, and `equal-to-oneof`
+normalises the `equal` operator that no gold in the corpus uses to `oneOf`. None reaches the dev
++2.0pp separated bar, every arm keeps its chart shape, and the verdict is `no-new-arm`. Zero
+model calls, ¥0.
+
+### Text2Sparql structural census and syntax loss risk
+
+`eval/text2sparql/structure.ts` (`pnpm bench:sparql:structure`) reads the frozen vocabulary
+answers (digest `95c2fa6b…`, 1,034 questions) and the frozen failure dissection (687 equal, 347
+failing). Every one of the 347 failures belongs to a bucket already owned by one of the five
+closed replay levers (`empty-rewrite`, `projection-rewrite`, `residual-rewrite`,
+`duplicates-rewrite`, `join-retention`); 0 are unmapped.
+
+Statement features on failing vs equal statements: class assertion 340/666, aggregate 184/334,
+GROUP BY 140/133, ORDER BY 117/150, LIMIT 99/109, DISTINCT 65/124, COUNT(DISTINCT) 25/58, FILTER
+95/185, subquery 28/17, UNION 7/9, OPTIONAL 3/0, PREFIX 330/619, language tag 0/0, label 0/0,
+date function 0/0. The plan's `label`, `language tag` and `date filter` axes are therefore empty
+in the frozen answers: the first count of 2 failing date filters came from a regex that read a
+variable named `?year (` as a `YEAR(` call; it was fixed with a variable lookbehind and a
+regression test, and the corrected count is 0/0.
+
+Three gold-free, engine-free closed-form query rewrites were priced by syntax loss risk — failing
+statements touched minus equal statements touched:
+
+| candidate | failing touched | equal touched (loss risk) | net | bar 11 | clears |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `limit-from-superlative` | 1 | 3 | −2 | 11 | no |
+| `drop-count-distinct` | 25 | 58 | −33 | 11 | no |
+| `year-boundary-filter` | 0 | 0 | 0 | 11 | no |
+
+The verdict is `no-preregistration`; no candidate is pre-registered or dispatched. The literature
+pass found two training-free multi-turn systems — QRAKEN (CK25, TTQL graph distillation plus a
+deterministic self-healing refinement loop, strict F1 0.652 with GPT-5.4) and INTERACSPARQL (ACL
+2026, explanation/tool-driven iterative self-refinement, about 4.5× the tokens of a single raw
+turn) — both outside the single-call contract and recorded for a future pre-registration.
+
+### Text2SQL monthly scan (December 2026, second pass)
+
+The second December pass adds no admissible arm at the 16-net-win bar. **RubikSQL-HB** reports
+75.2% execution accuracy on the 500-question BIRD Mini-Dev (not the 1,532-question dev split)
+with an agentic knowledge loop, candidate regeneration and evidence-aware adjudication; it is
+multi-call and a different split, so `inadmissible`. **QwenPaw-Data 2.0** (Qwen3.8-Max/Qwen4-Max)
+and **AtScale Canary** report on BIRD-Interact, a different interactive benchmark, so
+`not-applicable`. The frozen shipped SQL arm stays at 65.93% (1,010/1,532, `macsql-prompt`) and
+the verdict stays `no-new-arm`.
+
+### Tests and coverage
+
+`test/nvbench2-mark-filter.test.ts` adds 20 tests over the mark and filter diagnostics, five
+candidates, verdict gates and CLI; `test/text2sparql-structure.test.ts` adds 14 tests over the
+feature detectors (including variable-name false-positive regressions), the three rewrites, the
+loss-risk pricing, verdict gates and CLI. Both new eval files are covered at
+100/100/100/100 by real tests with no mocks; the main suite passes all tests and the eval ledger
+covers 264 files (up from 262). Zero model calls, ¥0. No closed lever was added (24/24).
+`readings/394/` holds the mark-filter census, the SPARQL structure census, the Text2SQL monthly
+scan and the gate readings.
