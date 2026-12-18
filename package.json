@@ -212,7 +212,9 @@
     "bench:nvbench2:tail-residual": "tsx eval/nvbench2/tail-residual.ts",
     "bench:sparql:semantics": "tsx eval/text2sparql/semantics.ts",
     "bench:nvbench2:reliability": "tsx eval/nvbench2/reliability.ts",
-    "bench:nvbench2:repair": "tsx eval/nvbench2/repair.ts"
+    "bench:nvbench2:repair": "tsx eval/nvbench2/repair.ts",
+    "bench:ux:parity": "tsx eval/ux/parity.ts",
+    "bench:bird:card-sweep": "tsx eval/bird/card-sweep.ts"
   },
   "devDependencies": {
     "@agentix-e/nl2charts-ai": "workspace:*",

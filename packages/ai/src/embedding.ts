@@ -170,6 +170,17 @@ export function createHttpEmbeddingProvider(options: HttpEmbeddingOptions): Embe
   if (!Number.isInteger(batchSize) || batchSize <= 0) {
     throw new Error(`embedding: batchSize must be a positive integer, got ${String(batchSize)}`);
   }
+  // `retries` counts total attempts; zero would skip the transport loop entirely and surface as
+  // "endpoint returned 0" instead of the configuration mistake it is. A declared dimension that is
+  // not a positive integer can never equal a returned vector, so it is refused here rather than by
+  // the endpoint. Both checks sit beside the batch-size guard for the same reason: fail at
+  // construction, not halfway through a batch job.
+  if (!Number.isInteger(retries) || retries <= 0) {
+    throw new Error(`embedding: retries must be a positive integer, got ${String(options.retries)}`);
+  }
+  if (options.dimensions !== undefined && (!Number.isInteger(options.dimensions) || options.dimensions <= 0)) {
+    throw new Error(`embedding: dimensions must be a positive integer, got ${String(options.dimensions)}`);
+  }
   const path = `${options.baseUrl.replace(/\/+$/, '')}/embeddings`;
   /** One HTTP request with retries; the caller concatenates the batches. */
   const embedBatch = async (texts: readonly string[], callOptions?: { signal?: AbortSignal }) => {

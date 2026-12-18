@@ -109,6 +109,19 @@ describe('createHttpEmbeddingProvider', () => {
     expect(() => createHttpEmbeddingProvider({ baseUrl: 'http://127.0.0.1:1/v1', model: 'm', batchSize: -2 })).toThrow(/batchSize/);
   });
 
+  it('refuses a non-positive or fractional retry count and a bad declared dimension', () => {
+    // `retries` is total attempts: zero would skip the HTTP call and report "endpoint returned 0",
+    // which reads as a server fault instead of a misconfigured provider. A declared dimension that
+    // is not a positive integer could never match a returned vector and was sent to the endpoint
+    // only to fail there. Both are configuration errors and are refused at construction.
+    for (const retries of [0, -1, 1.5]) {
+      expect(() => createHttpEmbeddingProvider({ baseUrl: 'http://127.0.0.1:1/v1', model: 'm', retries })).toThrow(/retries/);
+    }
+    for (const dimensions of [0, -8, 1.5]) {
+      expect(() => createHttpEmbeddingProvider({ baseUrl: 'http://127.0.0.1:1/v1', model: 'm', dimensions })).toThrow(/dimensions/);
+    }
+  });
+
   it('defaults the batch size to the endpoint limit when not configured', async () => {
     const endpoint = await embeddingEndpoint((request) => {
       const input = request.body.input as string[];

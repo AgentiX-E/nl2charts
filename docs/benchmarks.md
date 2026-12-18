@@ -30080,3 +30080,113 @@ No eval source changed; the `eval/coverage-ledger.json` stays at 268 files. `gat
 with 12,393 passed | 38 skipped, `embedding.ts` 100% on all four dimensions, closed levers 24/24
 and npm unpublished. Every survey is a zero-call replay of frozen artifacts; no arm is
 pre-registered and no paid dispatch is requested.
+
+## Round 400: a usability parity protocol, a card width sweep, and the SchemaForge alignment
+
+Round 400 spent **zero paid model calls**. Three product-side questions that were previously
+answered in prose now have zero-call instruments or recorded alignments, and two embedding
+configuration defects were fixed.
+
+### UI/UX: a parity protocol against any assistant, not a superiority claim
+
+`eval/ux/parity.ts` (`pnpm bench:ux:parity`) turns the two usability readings into a comparable
+ledger for this product and any external assistant such as Grafana's. It fixes six metrics with
+one definition each — answer correctness (the deterministic gold judge), steps, tool calls,
+retries, failure paths (question paths plus the five protocol probes) and per-question latency
+(median and nearest-rank p95) — and pins two arms to a SHA-256 fingerprint of the fixture SQL and
+the question set (identifiers, wording, gold values, follow-up links) plus the dataset, model and
+turn budget.
+
+Each arm is canonical JSON: descriptor (arm id, kind, hosting, product, latency basis, runs,
+model), fingerprint, per-question records, probes and a summary. `validateArmReading` checks every
+field and recomputes the summary from the records, so a receipt whose summary drifts from its
+questions is refused. `compareArms` returns `not-comparable` when the reference is absent or any
+of dataset, model, turn budget, latency basis or probe set differs; when the arms match it reports
+signed deltas and an eligibility verdict. The minimum is three runs per arm, every dimension
+non-inferior and at least one strictly better; the `claim` field stays `none` — promoting an
+eligible comparison to a public claim is a separate reviewed step. The offline arm is collected
+through the real MCP host with a deterministic scripted endpoint: `ux-orders` answers 12/12
+correct (12 steps, 12 tool calls, 0 retries, 5 non-ok probes, median 0 ms, p95 4 ms) and
+`ux-tickets` 9/9 (9 steps, 0 retries), both with `latencyBasis: harness-only` and comparison
+`not-comparable (reference-arm-absent)`. The live reading now also records `latencyMs` per question
+and `totalLatencyMs`, `medianLatencyMs`, `maxLatencyMs` in its summary. No Grafana receipt has
+been collected yet, so the protocol does not claim that nl2charts exceeds Grafana; it defines what
+would have to be measured on both sides before any such sentence could be written.
+
+### Text2SQL: the smallest card width that hides nothing is 160 lines, worth 0.86% of the prompt
+
+`eval/bird/card-sweep.ts` (`pnpm bench:bird:card-sweep`) sweeps the card line budget over BIRD dev
+(1,532 questions) on the canonical `macsql-prompt` artifact (`44991167518`) with no model calls.
+Its ledger is the artifact's own mean prompt 3,694 / cached 3,511 / completion 134, reduced to the
+freshness definition: miss 183 and bill-bearing 317 tokens a case.
+
+| lines | tables | columns | hidden gold tables / questions | hidden gold columns / questions | card tokens (share of prompt) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 40 | 53 | 383 | 695 / 587 | 372 / 210 | 960.40 (26.00%) |
+| 60 | 65 | 526 | 283 / 243 | 219 / 152 | 1,314.19 (35.58%) |
+| 80 | 70 | 621 | 169 / 134 | 92 / 80 | 1,617.88 (43.80%) |
+| 100 | 73 | 684 | 58 / 58 | 35 / 34 | 1,761.36 (47.68%) |
+| 120 | 75 | 719 | 0 / 0 | 6 / 6 | 1,825.52 (49.42%) |
+| 160 | 75 | 759 | 0 / 0 | 0 / 0 | 1,852.55 (50.15%) |
+| 200–400 | 75 | 798 | 0 / 0 | 0 / 0 | 1,884.21 (51.01%) |
+
+120 lines prints every **table** but still cuts six gold **columns** over six questions; 160 lines
+is the smallest swept width that hides neither. Against 400 lines the 160-line card saves 31.66
+tokens a question — 0.86% of the prompt and 9.99% of the bill-bearing count. This is a pre-price,
+not a promotion: a width that hides nothing is a precondition for compression, not evidence that
+the smaller card scores the same, so the shipped default is unchanged and a paired accuracy run
+would be required first. The sweep guard also records a semantic subtlety its first draft got wrong:
+hidden tables are monotonic in width, but hidden columns are not, because a column is counted only
+once its table is printed — a wider card can bring a table in part-way and report more hidden gold
+columns than a narrower card that never printed the table.
+
+### Text2Sparql: SchemaForge's 64.18 is a different task, not a deficit to close
+
+SchemaForge (Dai, Xiu, Niyato; arXiv:2508.01815v3) reports 64.18% execution accuracy on
+Spider4SPARQL with a training-free agentic pipeline on `gpt-oss-120b`. The paper's setting is
+**heterogeneous graph collections**: its Spider4SPARQL number is computed on a 994-question
+"routable dev subset" of 20 candidate graphs and includes graph allocation (73.0% Top-1 / 97.0%
+Top-3), five agents (Decomposer, Allocator, Synthesizer, Verifier, Integrator), schema-slice
+alignment and a counterfactual answer-set check that perturbs the query three ways and compares
+answer sets before accepting it. At its default setting it spends 4.18 LLM calls a question and
+2.15× vanilla token usage; its own ablation attributes the largest drops to graph allocation
+(−29.46pp), decomposition (−24.72pp), agentic collaboration (−16.50pp) and verification
+(−9.27pp), with the counterfactual check worth −3.65pp. The paper states that with a single graph
+the formulation reduces to standard schema-grounded single-KG text-to-SPARQL, and no code is
+released.
+
+nl2charts' 66.63% (689/1,034) is measured on the full fixed-graph Spider4SPARQL dev split with a
+single-call pipeline. The two numbers differ in task (schema allocation over 20 graphs vs fixed
+single graph), subset (994 routable questions vs 1,034), backbone and call budget, so they are not
+rankable; the alignment verdict is `not-comparable`, not a gap of 2.45pp. No SchemaForge
+component fits the one-call budget: the counterfactual verifier alone needs at least three
+perturbed executions plus a generator call (4.18 calls at the default), and the graph allocator
+has no object in a fixed-graph deployment. Nothing is pre-registered from this alignment and no
+paid arm is requested.
+
+### LLM and embedding contract audit
+
+The provider surface was re-checked against its tests: `temperature` (including `null` to omit),
+`json` (refused on a model whose capability does not declare it, with `samplingOmitted`),
+`thinking` (only sent when `thinkingSwitch` is declared), both image dialects (`data-url` and
+`bare-base64`), retries with Retry-After/jitter, per-attempt deadlines and budget escalation all
+have offline assertions. `createPipeline` forwards `temperature` and `thinking` to the planner,
+generator and repair calls, and `recallOptions` (`threshold`, `topK`) reach the same recaller the
+experiment arm uses. One gap was found and fixed in `createHttpEmbeddingProvider`: `retries: 0`
+skipped the transport loop and surfaced as `endpoint returned 0`, and a non-positive/fractional
+`dimensions` was sent to the endpoint only to fail there. Both are now refused at construction
+with explicit messages; `embedding.test.ts` moves 58 → 59 tests. The evaluation quote contract was
+also re-checked: `eval/nvbench2/arm.ts` prices only unpurchased rows (`--only` and cache hits are
+excluded from the quote), refuses an unpriced model or a quote above the ceiling before any call,
+and the BIRD dry run performs zero model calls while the spend guard projects the dispatch before
+it is authorized.
+
+### Tests and coverage
+
+The two new eval files are covered at 100% lines/statements/functions and 98.08% / 99.07%
+branches (`eval/ux/parity.ts`, `eval/bird/card-sweep.ts`). `eval/coverage-ledger.json` grows to
+270 files, all ≥95% on all four dimensions (99.70% lines, 99.70% statements, 100% functions, 98.76%
+branches). The main package suite has 467 test files, 12,423 passed | 38 skipped, with statements
+and lines 99.49% (16,645/16,729), branches 97.80% (8,994/9,196) and functions 99.71% (1,044/1,047).
+`gate:all` exits 0 with closed levers 24/24, secret guard clean and npm unpublished; round cost is
+¥0.

@@ -124,6 +124,10 @@ describe('the live usability reading', () => {
     expect(first.sql).toBe('SELECT COUNT(*) AS n FROM orders');
     expect(first.answer).toBe('6');
     expect(first.verdict).toBe('correct');
+    expect(Number.isInteger(first.latencyMs)).toBe(true);
+    expect(first.latencyMs).toBeGreaterThanOrEqual(0);
+    expect(reading.summary.totalLatencyMs).toBeGreaterThanOrEqual(reading.summary.maxLatencyMs);
+    expect(reading.summary.medianLatencyMs).toBeGreaterThanOrEqual(0);
     expect(reading.summary.correct).toBe(1);
     expect(reading.summary.incorrect).toBe(11);
     expect(reading.summary.unanswered).toBe(0);
@@ -337,6 +341,7 @@ describe('the second fixture: follow-ups and an unanswerable average', () => {
       steps: 2,
       toolCalls: 2,
       retries: 1,
+      latencyMs: 0,
       agentTurns: 6,
       providerCalls: 6,
       promptTokens: 0,

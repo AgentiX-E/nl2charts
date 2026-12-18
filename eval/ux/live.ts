@@ -70,6 +70,8 @@ export interface LiveQuestionRecord {
   readonly steps: number;
   readonly toolCalls: number;
   readonly retries: number;
+  /** Wall-clock milliseconds from the first agent turn to the question's terminal record. */
+  readonly latencyMs: number;
   readonly agentTurns: number;
   readonly providerCalls: number;
   readonly promptTokens: number;
@@ -108,6 +110,9 @@ export interface LiveReading {
     readonly maxSteps: number;
     readonly totalToolCalls: number;
     readonly totalRetries: number;
+    readonly totalLatencyMs: number;
+    readonly medianLatencyMs: number;
+    readonly maxLatencyMs: number;
     readonly totalAgentTurns: number;
     readonly totalProviderCalls: number;
     readonly totalPromptTokens: number;
@@ -256,6 +261,7 @@ async function askWithAgent(
   meter: Meter,
   history: readonly LlmMessage[] = [],
 ): Promise<LiveQuestionRecord> {
+  const startedAt = performance.now();
   const before = {
     calls: meter.calls,
     promptTokens: meter.promptTokens,
@@ -336,6 +342,7 @@ async function askWithAgent(
     steps: toolCalls,
     toolCalls,
     retries: Math.max(0, toolCalls - 1),
+    latencyMs: Math.max(0, Math.round(performance.now() - startedAt)),
     agentTurns,
     providerCalls: meter.calls - before.calls,
     promptTokens: meter.promptTokens - before.promptTokens,
@@ -386,6 +393,7 @@ export async function runLiveReading(config: LiveConfig, deps: LiveDeps = {}): P
   rmSync(directory, { recursive: true, force: true });
 
   const stepCounts = questions.map((record) => record.steps);
+  const latencies = questions.map((record) => record.latencyMs);
   const correct = questions.filter((record) => record.verdict === 'correct').length;
   const incorrect = questions.filter((record) => record.verdict === 'incorrect').length;
   const unanswered = questions.filter((record) => record.verdict === 'unanswered').length;
@@ -417,6 +425,9 @@ export async function runLiveReading(config: LiveConfig, deps: LiveDeps = {}): P
       maxSteps: Math.max(...stepCounts),
       totalToolCalls: questions.reduce((sum, record) => sum + record.toolCalls, 0),
       totalRetries: questions.reduce((sum, record) => sum + record.retries, 0),
+      totalLatencyMs: latencies.reduce((sum, value) => sum + value, 0),
+      medianLatencyMs: median(latencies),
+      maxLatencyMs: Math.max(...latencies),
       totalAgentTurns: questions.reduce((sum, record) => sum + record.agentTurns, 0),
       totalProviderCalls: meter.calls,
       totalPromptTokens: meter.promptTokens,
@@ -440,7 +451,8 @@ export function describeLiveReading(reading: LiveReading): readonly string[] {
       `tool calls ${String(summary.totalToolCalls)}, retries ${String(summary.totalRetries)}; ` +
       `agent turns ${String(summary.totalAgentTurns)}, provider calls ${String(summary.totalProviderCalls)}, ` +
       `tokens ${String(summary.totalPromptTokens)}/${String(summary.totalCompletionTokens)} ` +
-      `(cached ${String(summary.totalCachedPromptTokens)})`,
+      `(cached ${String(summary.totalCachedPromptTokens)}), ` +
+      `latency total ${String(summary.totalLatencyMs)}ms median ${String(summary.medianLatencyMs)}ms max ${String(summary.maxLatencyMs)}ms`,
   ];
   for (const probe of reading.probes) {
     lines.push(
