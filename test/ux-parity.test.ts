@@ -3,15 +3,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  PARITY_METRICS,
   PARITY_MINIMUM_RUNS,
   PARITY_MODEL,
   PARITY_PROTOCOL_VERSION,
+  aggregateArms,
   armFromLive,
   armFromLiveReceipt,
   collectOfflineArm,
-  describeArm,
   compareArms,
+  compareMultiRun,
+  describeArm,
+  describeMultiRun,
   describeParity,
+  validateMultiRunReading,
   fingerprintOf,
   main,
   parseArgs,
@@ -564,6 +569,25 @@ describe('filing a live reading as a canonical arm receipt', () => {
     expect(matchedCode).toBe(0);
     expect(matched.at(-1)).toBe('comparison: comparable; claim: none');
 
+    const defaulted: string[] = [];
+    const defaultedCode = await main(
+      ['--from-live', source, '--out', join(directory, 'defaulted.json'), '--dataset', 'ux-orders'],
+      { log: (line) => defaulted.push(line) },
+    );
+    expect(defaultedCode).toBe(0);
+    expect(JSON.parse(readFileSync(join(directory, 'defaulted.json'), 'utf8'))).toMatchObject({
+      fingerprint: { maxTurns: 6 },
+    });
+
+    const offlineOut = join(directory, 'offline.json');
+    const offlineLogs: string[] = [];
+    const offlineCode = await main(
+      ['--dataset', 'ux-tickets', '--out', offlineOut],
+      { log: (line) => offlineLogs.push(line) },
+    );
+    expect(offlineCode).toBe(0);
+    expect(offlineLogs).toEqual(describeParity(JSON.parse(readFileSync(offlineOut, 'utf8')) as ParityReport));
+
     const brokenReference = join(directory, 'broken.json');
     writeFileSync(brokenReference, '{not json');
     const brokenLogs: string[] = [];
@@ -593,5 +617,290 @@ describe('filing a live reading as a canonical arm receipt', () => {
     });
     expect(() => parseArgs(['--max-turns', '0'])).toThrow(/--max-turns needs a positive integer/);
     expect(() => parseArgs(['--max-turns', '1.5'])).toThrow(/--max-turns needs a positive integer/);
+  });
+});
+
+describe('filing several runs of one arm as a multi-run reading', () => {
+  async function offlineArm(latencyBoostMs = 0, verdictFlip = false): Promise<ParityArmReading> {
+    const base = await collectOfflineArm('ux-orders');
+    // Wall-clock latency varies run to run; pin it so comparisons in these tests are deterministic.
+    const questions = base.questions.map((question, index) =>
+      index === 0 && verdictFlip
+        ? { ...question, verdict: 'incorrect' as const, latencyMs: 100 + index + latencyBoostMs }
+        : { ...question, latencyMs: 100 + index + latencyBoostMs },
+    );
+    return recomputed(base, questions);
+  }
+
+  it('aggregates the run means and dispersion and validates the folded receipt', async () => {
+    const first = await offlineArm(0);
+    const second = await offlineArm(10);
+    const third = await offlineArm(20);
+    const multi = aggregateArms([first, second, third]);
+    expect(multi.protocolVersion).toBe(PARITY_PROTOCOL_VERSION);
+    expect(multi.descriptor).toEqual({ ...first.descriptor, runs: 3 });
+    expect(multi.fingerprint).toEqual(first.fingerprint);
+    expect(multi.runs).toHaveLength(3);
+    expect(multi.summary.runs).toBe(3);
+    expect(multi.summary.questions).toBe(12);
+    expect(multi.summary.accuracyPercent).toEqual({ runs: 3, mean: 100, min: 100, max: 100, stdDev: 0 });
+    expect(multi.summary.medianLatencyMs.runs).toBe(3);
+    expect(multi.summary.medianLatencyMs.max - multi.summary.medianLatencyMs.min).toBe(20);
+    expect(multi.summary.medianLatencyMs.stdDev).toBeGreaterThan(0);
+    expect(validateMultiRunReading(multi)).toEqual([]);
+    const lines = describeMultiRun(multi);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain('3 runs x 12 questions');
+    expect(lines[0]).toContain('latency harness-only');
+    expect(lines[1]).toContain('accuracy mean 100% sd 0');
+    expect(lines[2]).toContain('latency median mean');
+    const same = aggregateArms([first, first, first]);
+    expect(same.summary.medianLatencyMs.stdDev).toBe(0);
+    expect(same.summary.totalSteps).toEqual({ runs: 3, mean: 12, min: 12, max: 12, stdDev: 0 });
+  });
+
+  it('refuses empty input, invalid receipts, folded receipts and mismatched metadata', async () => {
+    const base = await offlineArm();
+    expect(() => aggregateArms([])).toThrow(/at least one arm receipt/);
+    expect(() => aggregateArms([null as unknown as ParityArmReading])).toThrow(/arm 0 is not a canonical receipt/);
+    const folded = { ...base, descriptor: { ...base.descriptor, runs: 2 } };
+    expect(() => aggregateArms([folded])).toThrow(/claims 2 runs/);
+
+    const otherModel = {
+      ...base,
+      descriptor: { ...base.descriptor, model: 'other-model' },
+      fingerprint: fingerprintOf('ux-orders', 'other-model', 6),
+    };
+    expect(() => aggregateArms([base, otherModel])).toThrow(/arm 1 fingerprint differs from arm 0 in model/);
+
+    const otherProduct = { ...base, descriptor: { ...base.descriptor, product: 'other-product' } };
+    expect(() => aggregateArms([base, otherProduct])).toThrow(/arm 1 descriptor differs from arm 0 in product/);
+
+    const shorter = recomputed(
+      { ...base, probes: base.probes },
+      base.questions.slice(0, 11),
+    );
+    // A twelve-question dataset receipt is refused by the question validator before the count rule.
+    expect(() => aggregateArms([base, shorter])).toThrow(/arm 1 is not a canonical receipt: questions expected 12/);
+
+    const tickets = await collectOfflineArm('ux-tickets');
+    expect(() => aggregateArms([base, tickets])).toThrow(/arm 1 fingerprint differs from arm 0 in dataset/);
+  });
+
+  it('validates a multi-run receipt field by field and refuses tampering', async () => {
+    const multi = aggregateArms([await offlineArm(), await offlineArm(5), await offlineArm(10)]);
+    expect(validateMultiRunReading(null)).toEqual(['reading must be an object']);
+    expect(validateMultiRunReading({ ...multi, protocolVersion: 0 })).toContain(
+      `protocolVersion must be ${PARITY_PROTOCOL_VERSION}`,
+    );
+    expect(validateMultiRunReading({ ...multi, descriptor: null })).toContain('descriptor must be an object');
+    expect(validateMultiRunReading({ ...multi, fingerprint: null })).toContain('fingerprint must be an object');
+    expect(validateMultiRunReading({ ...multi, runs: [] })).toContain('reading.runs must be a non-empty array');
+    expect(validateMultiRunReading({ ...multi, runs: 'nope' })).toContain('reading.runs must be a non-empty array');
+    const brokenRun = validateMultiRunReading({ ...multi, runs: [null, ...multi.runs.slice(1)] });
+    expect(brokenRun.some((error) => error.startsWith('runs[0]: reading must be an object'))).toBe(true);
+
+    const tamperedSummary = { ...multi, summary: { ...multi.summary, runs: 4 } };
+    expect(validateMultiRunReading(tamperedSummary)).toContain('reading.summary does not match the run receipts');
+    const tamperedDescriptor = { ...multi, descriptor: { ...multi.descriptor, runs: 2 } };
+    expect(validateMultiRunReading(tamperedDescriptor)).toContain('descriptor does not match the run receipts');
+    const tamperedFingerprint = { ...multi, fingerprint: { ...multi.fingerprint, maxTurns: 5 } };
+    expect(validateMultiRunReading(tamperedFingerprint)).toContain('fingerprint does not match the run receipts');
+
+    const mixed = [
+      multi.runs[0] as ParityArmReading,
+      {
+        ...(multi.runs[1] as ParityArmReading),
+        descriptor: { ...(multi.runs[1] as ParityArmReading).descriptor, model: 'other-model' },
+        fingerprint: fingerprintOf('ux-orders', 'other-model', 6),
+      },
+    ];
+    expect(validateMultiRunReading({ ...multi, runs: mixed })).toContain(
+      'Error: arm 1 fingerprint differs from arm 0 in model',
+    );
+  });
+
+  it('compares multi-run readings by run means behind the same claim gate', async () => {
+    const run = await offlineArm();
+    const multi = aggregateArms([run, run, run]);
+    expect(compareMultiRun(null)).toEqual({ status: 'invalid', reasons: ['ours: reading must be an object'], claim: 'none' });
+    expect(compareMultiRun(multi)).toEqual({
+      status: 'not-comparable',
+      reasons: ['reference-arm-absent'],
+      claim: 'none',
+    });
+    expect(compareMultiRun(multi, [])).toMatchObject({
+      status: 'invalid',
+      reasons: ['reference: reading must be an object'],
+      claim: 'none',
+    });
+
+    const single = aggregateArms([run]);
+    const thin = compareMultiRun(single, single);
+    expect(thin.status).toBe('comparable');
+    expect(thin.deltas).toEqual({
+      accuracyPp: 0,
+      totalSteps: 0,
+      toolCalls: 0,
+      retries: 0,
+      questionsWithFailurePath: 0,
+      probeFailures: 0,
+      medianLatencyMs: 0,
+      p95LatencyMs: 0,
+    });
+    expect(thin.eligibility).toEqual({
+      eligible: false,
+      unmet: ['runs-below-minimum', 'no-metric-better-than-reference'],
+    });
+
+    const flipped = await offlineArm(0, true);
+    const weaker = aggregateArms([flipped, flipped, flipped]);
+    const winning = compareMultiRun(multi, weaker);
+    expect(winning.status).toBe('comparable');
+    expect(winning.deltas?.accuracyPp).toBe(8.33);
+    expect(winning.eligibility).toEqual({ eligible: true, unmet: [] });
+
+    const slower = aggregateArms([await offlineArm(50), await offlineArm(50), await offlineArm(50)]);
+    const slowerVerdict = compareMultiRun(slower, weaker);
+    expect(slowerVerdict.eligibility?.unmet).toContain('latency-p50-worse-than-reference');
+    expect(slowerVerdict.eligibility?.unmet).toContain('latency-p95-worse-than-reference');
+
+    const tickets = await collectOfflineArm('ux-tickets');
+    const ticketsMulti = aggregateArms([tickets]);
+    expect(compareMultiRun(ticketsMulti, multi).reasons).toContain('dataset-mismatch');
+
+    const otherModelRun = {
+      ...run,
+      descriptor: { ...run.descriptor, model: 'other-model' },
+      fingerprint: fingerprintOf('ux-orders', 'other-model', 6),
+    };
+    expect(compareMultiRun(aggregateArms([otherModelRun]), multi).reasons).toContain('model-mismatch');
+    const otherTurnsRun = {
+      ...run,
+      fingerprint: fingerprintOf('ux-orders', PARITY_MODEL, 5),
+    };
+    expect(compareMultiRun(aggregateArms([otherTurnsRun]), multi).reasons).toContain('max-turns-mismatch');
+    const otherBasis = {
+      ...run,
+      descriptor: { ...run.descriptor, latencyBasis: 'end-to-end' as const },
+    };
+    expect(compareMultiRun(aggregateArms([otherBasis]), multi).reasons).toContain('latency-basis-mismatch');
+    const fewerProbes = recomputed(
+      { ...run, probes: run.probes.slice(0, 4) },
+      run.questions,
+    );
+    expect(compareMultiRun(aggregateArms([fewerProbes]), multi).reasons).toContain('probe-set-mismatch');
+  });
+
+  it('writes and compares a multi-run receipt through the command', async () => {
+    const directory = scratch();
+    const run = await offlineArm();
+    const paths = [0, 1, 2].map((index) => {
+      const path = join(directory, `arm-${String(index)}.json`);
+      writeFileSync(path, JSON.stringify(recomputed(run, run.questions.map((q) => ({ ...q, latencyMs: q.latencyMs + index })))));
+      return path;
+    });
+    const out = join(directory, 'nested', 'ux-multi.json');
+    const logs: string[] = [];
+    const code = await main(
+      ['--from-arms', paths.join(','), '--dataset', 'ux-orders', '--out', out],
+      { log: (line) => logs.push(line) },
+    );
+    expect(code).toBe(0);
+    const written = JSON.parse(readFileSync(out, 'utf8')) as unknown;
+    expect(validateMultiRunReading(written)).toEqual([]);
+    expect(logs.slice(0, 3)).toEqual(describeMultiRun(written as Parameters<typeof describeMultiRun>[0]));
+    expect(logs.at(-1)).toBe('comparison: not-comparable (reference-arm-absent); claim: none');
+
+    const reference = join(directory, 'multi-ref.json');
+    writeFileSync(reference, JSON.stringify(written));
+    const matched: string[] = [];
+    const matchedCode = await main(
+      ['--from-arms', paths.join(','), '--dataset', 'ux-orders', '--out', join(directory, 'matched.json'), '--reference', reference],
+      { log: (line) => matched.push(line) },
+    );
+    expect(matchedCode).toBe(0);
+    expect(matched.at(-1)).toBe('comparison: comparable; claim: none');
+
+    const broken = join(directory, 'broken-ref.json');
+    writeFileSync(broken, '{"protocolVersion":0}');
+    const brokenLogs: string[] = [];
+    const brokenCode = await main(
+      ['--from-arms', paths.join(','), '--out', join(directory, 'x.json'), '--reference', broken],
+      { log: (line) => brokenLogs.push(line) },
+    );
+    expect(brokenCode).toBe(1);
+    expect(brokenLogs.at(-1)).toMatch(/^comparison: invalid \(reference: protocolVersion must be/);
+
+    const badJson = join(directory, 'bad-ref.json');
+    writeFileSync(badJson, '{not json');
+    const badLogs: string[] = [];
+    const badCode = await main(
+      ['--from-arms', paths.join(','), '--out', join(directory, 'y.json'), '--reference', badJson],
+      { log: (line) => badLogs.push(line) },
+    );
+    expect(badCode).toBe(1);
+    expect(badLogs.at(-1)).toMatch(/^comparison: invalid \(reference: /);
+
+    await expect(
+      main(['--from-arms', paths.join(','), '--dataset', 'ux-tickets', '--out', join(directory, 'z.json')], { log: () => {} }),
+    ).rejects.toThrow(/does not match the arm dataset ux-orders/);
+  });
+
+  it('parses the multi-run flags and refuses conflicting sources', () => {
+    expect(parseArgs(['--from-arms', ' a.json , b.json ', '--out', '/tmp/o.json'])).toEqual({
+      out: '/tmp/o.json',
+      dataset: 'ux-orders',
+      fromArms: ['a.json', 'b.json'],
+    });
+    expect(() => parseArgs(['--from-arms', ' , '])).toThrow(/at least one receipt path/);
+    expect(() => parseArgs(['--from-arms', 'a.json', '--from-live', 'live.json'])).toThrow(/are alternatives/);
+    expect(() => parseArgs(['--from-live', 'live.json', '--from-arms', 'a.json'])).toThrow(/are alternatives/);
+  });
+});
+
+describe('parity report lines for comparable deltas', () => {
+  it('prints signed positive and negative deltas and both eligibility spellings', async () => {
+    const ours = await collectOfflineArm('ux-orders');
+    const base: ParityReport = {
+      instrument: 'ux-parity',
+      protocolVersion: PARITY_PROTOCOL_VERSION,
+      protocol: {
+        datasets: ['ux-orders', 'ux-tickets'],
+        metrics: PARITY_METRICS,
+        minimumRuns: PARITY_MINIMUM_RUNS,
+        claim: 'none',
+        note: '',
+      },
+      ours,
+      reference: { present: true, path: 'ref' },
+      comparison: {
+        status: 'comparable',
+        reasons: [],
+        claim: 'none',
+        deltas: {
+          accuracyPp: 10,
+          totalSteps: -2,
+          toolCalls: 0,
+          retries: -1,
+          questionsWithFailurePath: 1,
+          probeFailures: -1,
+          medianLatencyMs: 5,
+          p95LatencyMs: -8,
+        },
+        eligibility: { eligible: true, unmet: [] },
+      },
+    };
+    const eligible = describeParity(base).at(-1) as string;
+    expect(eligible).toContain('accuracy +10pp, steps -2, tool calls +0');
+    expect(eligible).toContain('failure paths +1');
+    expect(eligible).toContain('latency median +5ms p95 -8ms');
+    expect(eligible).toContain('eligible yes; claim none');
+
+    const withoutEligibility = describeParity({
+      ...base,
+      comparison: { ...base.comparison, eligibility: undefined },
+    }).at(-1) as string;
+    expect(withoutEligibility).toContain('eligible no; claim none');
   });
 });

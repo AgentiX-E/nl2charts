@@ -208,6 +208,12 @@
       "functions": 100,
       "branches": 98.63
     },
+    "eval/bird/deepeye.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 97.93
+    },
     "eval/bird/dense.ts": {
       "lines": 100,
       "statements": 100,
@@ -1586,7 +1592,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 98.08
+      "branches": 99.46
     },
     "eval/ux/readings.ts": {
       "lines": 100,

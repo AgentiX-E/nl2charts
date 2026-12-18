@@ -30279,3 +30279,129 @@ functions 99.71% (1,044/1,047); eval 270 files meet 95% on all four dimensions (
 99.70% statements, 100% functions, 98.75% branches; `eval/ux/parity.ts` 100/100/100/98.06);
 closed levers 24/24, secret guard clean over 1,207 tracked files, exports 1,007 symbols across 9
 packages, chart 54,295/55,000 B gzip, npm unpublished. No default changed.
+
+## Round 402: three-run UX parity receipts, the DeepEye-SQL overlap on 1,532 dev questions, and zero-call prestudies
+
+Round 402 spent **¥0.11426748** on four live usability repeats (136 provider calls) and **zero** on
+benchmarks. No shipped default changed, no benchmark arm was dispatched, no competitor call was
+made, and no competitor test was re-run.
+
+### UI/UX: the three-run arm is complete; the claim gate still says none
+
+`eval/ux/parity.ts` now folds single-run receipts into a multi-run reading
+(`aggregateArms`, `validateMultiRunReading`, `compareMultiRun`, `describeMultiRun`, CLI
+`--from-arms a.json,b.json,c.json --dataset <name>`): the mean, min, max and population standard
+deviation of every ledger metric, a refusal to fold an already-aggregated receipt (no double
+counting) or to mix fingerprints/descriptors, and the same `claim: none` gate with
+`runs-below-minimum` evaluated against `PARITY_MINIMUM_RUNS = 3` on both arms. Four new
+`ux-live.yml` dispatches (round-401 run included below for the full three-run record):
+
+| dataset | run | answers | steps / tool calls / retries | median / p95 latency | cost |
+| --- | --- | --- | --- | --- | ---: |
+| `ux-orders` | `50213231865` (r401) | 11/12 (91.67%) | 12 / 12 / 0 | 2,260 / 3,746 ms | ¥0.03428600 |
+| `ux-orders` | `50215984960` | 12/12 (100%) | 14 / 14 / 2 | 1,986.5 / 3,553 ms | ¥0.03014516 |
+| `ux-orders` | `50216150362` | 11/12 (91.67%) | 13 / 13 / 1 | 2,265.5 / 4,338 ms | ¥0.03249480 |
+| `ux-tickets` | `50213234886` (r401) | 9/9 (100%) | 10 / 10 / 1 | 2,614 / 4,207 ms | ¥0.02533632 |
+| `ux-tickets` | `50216290473` | 9/9 (100%) | 10 / 10 / 1 | 2,526 / 4,187 ms | ¥0.02496432 |
+| `ux-tickets` | `50216416672` | 8/9 (88.89%) | 11 / 11 / 2 | 2,027 / 6,113 ms | ¥0.02666320 |
+
+The two multi-run receipts (`readings/402/ux-parity-multi-orders-402.json`,
+`ux-parity-multi-tickets-402.json`) validate with zero errors and read:
+
+- **`ux-orders`**: 3 runs × 12 questions, accuracy mean **94.45%** sd 3.93 (min 91.67, max 100);
+  steps mean 13 sd 0.82; retries mean 1 sd 0.82; failure paths 0; probe failures 5; latency
+  median mean 2,170.67 ms sd 130.24, p95 mean 3,879 ms sd 333.99.
+- **`ux-tickets`**: 3 runs × 9 questions, accuracy mean **96.30%** sd 5.24 (min 88.89, max 100);
+  steps mean 10.33 sd 0.47; retries mean 1.33 sd 0.47; failure paths mean 1; probe failures 5;
+  latency median mean 2,389 ms sd 258.48, p95 mean 4,835.67 ms sd 903.25.
+
+Both comparisons stay `not-comparable (reference-arm-absent)` with `claim: none`: the minimum run
+count is now met on our side, but no Grafana receipt exists and nothing is claimed about Grafana.
+The six runs spent 201 provider calls and **¥0.17388980** in total (ceiling ¥0.30; round 402 alone
+¥0.11426748, 214,679 prompt / 188,287 cached / 6,744 completion tokens).
+
+Two facts from the repeats:
+
+- **The refusal judge has a literal-phrasing false negative.** In run `50216416672`, question
+  `t09-average-priority` (gold: refusal on the `priority` column) was answered *"There's no numeric
+  priority to average — tickets.priority is a TEXT label. The distribution is high: 4, low: 3,
+  medium: 1 (8 tickets total)."* and the deterministic judge marked it `incorrect`: `REFUSAL`
+  matches fixed spellings (`no average`, `not a number`, `not available`, ...) and neither
+  "no numeric priority to average" nor "is a TEXT label" is one of them. Run `50216290473` answered
+  the same question *"There is no average priority: ... is a TEXT column of labels"*, which
+  matches `no average`, and was marked `correct`. This is recorded as a literal-judge limitation
+  and not rewritten this round; extending the pattern would change the judge contract and belongs
+  in a separately pre-registered protocol revision.
+- **The strong-model UX arm was not dispatched, by the guard's own rule.**
+  `bench:spend --model deepseek-reasoner` refuses without `--accept-thinking >= 28.8pp` (thinking
+  mode costs 6.76× a case at the token tariff), and this fixture cannot buy 28.8pp: the maximum
+  possible gain is 8.33pp on `ux-orders` and 0pp on `ux-tickets` (9/9 already). No declaration
+  would be truthful, so no call was made. The strong/weak contract remains measured on the
+  Text2Viz arms (chat-test 33.02 vs reasoner-test 36.54) and covered by the pipeline tests.
+
+### Text2SQL: DeepEye-SQL's released dev predictions measured on the same 1,532 questions
+
+DeepEye-SQL (SIGMOD 2026, HKUSTDial, MIT, arXiv:2510.17586v3) is training-free and publishes its
+BIRD dev predictions (`results/bird-dev/qwen3.6-27b.json`, README 2026-07-10: 74.5 dev / 78.4
+test with Qwen3.6-27B). A new zero-call tool `eval/bird/deepeye.ts` (`pnpm bench:bird:deepeye`)
+executes those released statements through the same SQLite oracle used by the harness and joins
+them question by question with the frozen one-call `macsql-prompt` artifact (run `49462063252`,
+997/1,532; the canonical freshness reading is 1,010/1,532, run `44991167518`):
+
+- **Measured DeepEye: 1,141/1,532 = 74.48%** EX, within 0.02pp of its claimed 74.5 — the released
+  predictions reproduce locally.
+- **Overlap** (ours × DeepEye): both correct **944**, DeepEye-only **197**, ours-only **53**,
+  both wrong **338**, predictions missing 0. DeepEye is +9.40pp over our frozen 65.08% (+8.55pp
+  over the canonical 65.93%).
+- **Where the 197 DeepEye-only wins fall**, bucketed by the SQL shape our failing statement differs
+  in: `predicate` **108**, `table-set` **52**, `aggregate` 20, `projection` 12, `same-statement` 3,
+  `window` 1, `other` 1. **160 of 197 (81.2%) are grounding failures** (predicate + table-set) —
+  the axis DeepEye's two largest non-ICL ablations point at (Semantic Value Retrieval −2.1pp,
+  Robust Schema Linking −1.7pp; Table 10) and the axis our value-block and schema-linking levers
+  already own and price.
+- **Cost:** DeepEye's Table 11 averages 23,210 input + 23,160 output tokens a query and 17.8 s
+  latency (multi-stage; released config shows per-subtask sampling budgets of 4–5 and an embedding
+  endpoint, call count and cache not reported) against the shipped one-call arm's 3,694 prompt /
+  317 bill-bearing tokens — **6.28× the prompt and 146.28× the bill-bearing tokens**.
+
+Component ledger (DeepEye ablation vs the local record): semantic value retrieval (−2.1) — value
+block `samples-wide` +2.02pp (p = 0.0035) and `corpus-compound` closed with no headroom beyond
+`macsql-bird-os` 1,020/1,532; robust schema linking (−1.7) — `join-path-hint` pre-registered and
+dispatched, table-set axis closed; skeleton / ICL / divide-and-conquer generation (−1.3 / −2.5 /
+−1.2) — `askdata-demonstrations` −0.46pp at 3.2× bill, `synthetic-examples` shipped in
+`macsql-bird-os`, `candidate-pool-width` and `selector-redesign` closed; confidence-aware selection
+(−0.8) — `selector-redesign` closed; **tool-chain testing & revision (−2.1)** — the one open
+component, already pre-registered as the one-repair-turn arm `macsql-prompt+repair` and not
+dispatched. Verdict: worth studying, and most of it is already owned; no new arm is pre-registered
+and no paid call is requested (the pipeline's multi-call budgets do not fit the one-call bar).
+
+### Text2Sparql and Text2Cypher: zero-call prestudy, no new arm
+
+`readings/402/domain-mechanism-prestudy-402.json` records both prestudies with zero calls:
+
+- **Text2Sparql** — SchemaForge's counterfactual verifier needs at least three perturbed answer-set
+  checks per candidate (round-400 alignment), so a two-call budget can only re-ask once with no new
+  database evidence; the round-394 census found the remaining semantic failures share gold's
+  structural vector and are invisible to gold-free statement checks, while every deterministic
+  rewrite ceiling sits below the 11-net-win bar (best 25 wins needs the gold query). No arm.
+- **Text2Cypher** — the round-391 census over the 331 post-normaliser failures bound every open
+  candidate ceiling at most 7 net wins (case-recasing 2, distinct-add 7, edge-property-constraint
+  1; two closed candidates 2 and 4) against the 24-net-win bar; CypherGuard has no public code
+  release, and a model-driven database-grounded correction loop is multi-call and needs its own
+  pre-registered ceiling first. No arm.
+
+### Tests, coverage and gates
+
+`eval/ux/parity.ts` gains 6 tests (28 in `test/ux-parity.test.ts`: aggregation means and dispersion,
+refusal of empty/folded/mismatched receipts, field-level validation, multi-run claim gate,
+`--from-arms` command round trip, flag parsing). New `test/bird-deepeye.test.ts` (8 tests) covers
+prediction parsing, artifact projection, the four overlap cells, missing-prediction denominator
+handling, SQL-shape bucketing, cost multiples, the module ledger and the CLI. Full gates pass:
+468 test files with 12,443 passed and 38 skipped; statements and lines 99.7% (63,519/63,705),
+branches 98.76% (29,930/30,303), functions 100% (3,766/3,766); the eval ledger covers 271 files all
+at or above 95% on every dimension (99.70/99.70/100/98.76), with `eval/ux/parity.ts` at
+100/100/100/99.46 and `eval/bird/deepeye.ts` at 100/100/100/97.93; chart budget 54,295/55,000 B,
+exports 1,007 symbols across 9 packages with no drift, 325 commands and 96 docs checks, 1,207 tracked
+files secret-clean, 24/24 closed levers, knowledge 4 pages / 22 marks / 15 rules / 15 codes, shipment
+`shipped-sql`, worker member coverage 77 modules with 0 skipped and 112 members, and no default
+change.

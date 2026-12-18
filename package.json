@@ -105,6 +105,7 @@
     "bench:bird:prereg": "tsx eval/bird/prereg.ts",
     "bench:bird:freshness": "tsx eval/bird/freshness.ts",
     "bench:bird:mechanism": "tsx eval/bird/mechanism-ceiling.ts",
+    "bench:bird:deepeye": "tsx eval/bird/deepeye.ts",
     "bench:bird:ship": "tsx eval/bird/ship.ts",
     "bench:bird:marginal": "tsx eval/bird/marginal.ts",
     "bench:bird:compound": "tsx eval/bird/compound.ts",

@@ -31,6 +31,7 @@
  *
  *   pnpm bench:ux:parity [--dataset ux-orders|ux-tickets] [--reference receipt.json] [--out path]
  *   pnpm bench:ux:parity --from-live eval/out/ux-live.json --dataset ux-orders --max-turns 6 --out eval/out/ux-parity-arm.json
+ *   pnpm bench:ux:parity --from-arms a.json,b.json,c.json --dataset ux-orders --out eval/out/ux-parity-multi.json
  */
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -170,6 +171,39 @@ export interface ParityArmReading {
   readonly questions: readonly ParityQuestion[];
   readonly probes: readonly ParityProbe[];
   readonly summary: ParitySummary;
+}
+
+/** Cross-run dispersion of one ledger metric, computed over the per-run summaries. */
+export interface ParitySpread {
+  readonly runs: number;
+  readonly mean: number;
+  readonly min: number;
+  readonly max: number;
+  readonly stdDev: number;
+}
+
+/** The per-metric ledger of several runs of the same arm, each run one receipt. */
+export interface ParityMultiRunSummary {
+  readonly runs: number;
+  readonly questions: number;
+  readonly accuracyPercent: ParitySpread;
+  readonly correct: ParitySpread;
+  readonly totalSteps: ParitySpread;
+  readonly totalToolCalls: ParitySpread;
+  readonly totalRetries: ParitySpread;
+  readonly questionsWithFailurePath: ParitySpread;
+  readonly probeFailures: ParitySpread;
+  readonly medianLatencyMs: ParitySpread;
+  readonly p95LatencyMs: ParitySpread;
+}
+
+/** Several single-run receipts of one arm, filed together so the run count and spread are inspectable. */
+export interface ParityMultiRunReading {
+  readonly protocolVersion: number;
+  readonly descriptor: ParityDescriptor;
+  readonly fingerprint: ParityFingerprint;
+  readonly runs: readonly ParityArmReading[];
+  readonly summary: ParityMultiRunSummary;
 }
 
 export interface ParityDeltas {
@@ -576,6 +610,200 @@ export function compareArms(ours: unknown, reference?: unknown): ParityCompariso
   };
 }
 
+function spreadOf(values: readonly number[]): ParitySpread {
+  const runs = values.length;
+  const mean = values.reduce((sum, value) => sum + value, 0) / runs;
+  const variance = values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / runs;
+  return {
+    runs,
+    mean: round2(mean),
+    min: round2(Math.min(...values)),
+    max: round2(Math.max(...values)),
+    stdDev: round2(Math.sqrt(variance)),
+  };
+}
+
+const SHARED_DESCRIPTOR_FIELDS = ['armId', 'kind', 'hosting', 'product', 'latencyBasis', 'model'] as const;
+const FINGERPRINT_FIELDS = ['protocolVersion', 'dataset', 'fixtureDigest', 'questionDigest', 'model', 'maxTurns'] as const;
+
+function sameValues(left: unknown, right: unknown, fields: readonly string[]): string | undefined {
+  for (const field of fields) {
+    if ((left as Record<string, unknown>)[field] !== (right as Record<string, unknown>)[field]) return field;
+  }
+  return undefined;
+}
+
+/**
+ * File several single-run receipts of one arm as a multi-run reading.
+ *
+ * A multi-run receipt is the unit the claim gate talks about when it says `runs`: three runs of
+ * one arm under one fingerprint. Folding already-aggregated receipts would double-count, and
+ * mixing two fingerprints or two descriptors would silently average two different questions, so
+ * both are refused at the boundary rather than summed into a number nobody can decompose.
+ */
+export function aggregateArms(arms: readonly ParityArmReading[]): ParityMultiRunReading {
+  if (!Array.isArray(arms) || arms.length === 0) throw new Error('aggregateArms needs at least one arm receipt');
+  for (const [index, arm] of arms.entries()) {
+    const errors = validateArmReading(arm);
+    if (errors.length > 0) throw new Error(`arm ${String(index)} is not a canonical receipt: ${errors.join('; ')}`);
+    if (arm.descriptor.runs !== 1) {
+      throw new Error(`arm ${String(index)} claims ${String(arm.descriptor.runs)} runs; a multi-run reading takes single-run receipts`);
+    }
+  }
+  const first = arms[0] as ParityArmReading;
+  for (const [index, arm] of arms.entries()) {
+    const field = sameValues(first.fingerprint, arm.fingerprint, FINGERPRINT_FIELDS);
+    if (field !== undefined) throw new Error(`arm ${String(index)} fingerprint differs from arm 0 in ${field}`);
+    const described = sameValues(first.descriptor, arm.descriptor, SHARED_DESCRIPTOR_FIELDS);
+    if (described !== undefined) throw new Error(`arm ${String(index)} descriptor differs from arm 0 in ${described}`);
+  }
+  const runs = arms.length;
+  const summary: ParityMultiRunSummary = {
+    runs,
+    questions: first.summary.questions,
+    accuracyPercent: spreadOf(arms.map((arm) => arm.summary.accuracyPercent)),
+    correct: spreadOf(arms.map((arm) => arm.summary.correct)),
+    totalSteps: spreadOf(arms.map((arm) => arm.summary.totalSteps)),
+    totalToolCalls: spreadOf(arms.map((arm) => arm.summary.totalToolCalls)),
+    totalRetries: spreadOf(arms.map((arm) => arm.summary.totalRetries)),
+    questionsWithFailurePath: spreadOf(arms.map((arm) => arm.summary.questionsWithFailurePath)),
+    probeFailures: spreadOf(arms.map((arm) => arm.summary.probeFailures)),
+    medianLatencyMs: spreadOf(arms.map((arm) => arm.summary.medianLatencyMs)),
+    p95LatencyMs: spreadOf(arms.map((arm) => arm.summary.p95LatencyMs)),
+  };
+  return {
+    protocolVersion: PARITY_PROTOCOL_VERSION,
+    descriptor: { ...first.descriptor, runs },
+    fingerprint: first.fingerprint,
+    runs: arms,
+    summary,
+  };
+}
+
+/** Validate a multi-run reading against the protocol and its own receipts. */
+export function validateMultiRunReading(raw: unknown): readonly string[] {
+  if (!isRecord(raw)) return ['reading must be an object'];
+  const errors: string[] = [];
+  if (raw.protocolVersion !== PARITY_PROTOCOL_VERSION) {
+    errors.push(`protocolVersion must be ${PARITY_PROTOCOL_VERSION}`);
+  }
+  validateDescriptor(raw.descriptor, errors);
+  validateFingerprint(raw.fingerprint, raw.descriptor, errors);
+  if (!Array.isArray(raw.runs) || raw.runs.length === 0) {
+    errors.push('reading.runs must be a non-empty array');
+    return errors;
+  }
+  for (const [index, run] of raw.runs.entries()) {
+    const runErrors = validateArmReading(run);
+    for (const error of runErrors) errors.push(`runs[${String(index)}]: ${error}`);
+  }
+  if (errors.length > 0) return errors;
+  let recomputed: ParityMultiRunReading;
+  try {
+    recomputed = aggregateArms(raw.runs as ParityArmReading[]);
+  } catch (caught) {
+    return [String(caught)];
+  }
+  const described = sameValues(recomputed.descriptor, raw.descriptor, [...SHARED_DESCRIPTOR_FIELDS, 'runs']);
+  if (described !== undefined) errors.push('descriptor does not match the run receipts');
+  const fingerprinted = sameValues(recomputed.fingerprint, raw.fingerprint, FINGERPRINT_FIELDS);
+  if (fingerprinted !== undefined) errors.push('fingerprint does not match the run receipts');
+  if (JSON.stringify(recomputed.summary) !== JSON.stringify(raw.summary)) {
+    errors.push('reading.summary does not match the run receipts');
+  }
+  return errors;
+}
+
+/** Compare two multi-run readings by their run means; the claim gate still stays at `none`. */
+export function compareMultiRun(ours: unknown, reference?: unknown): ParityComparison {
+  const ownErrors = validateMultiRunReading(ours);
+  if (ownErrors.length > 0) {
+    return { status: 'invalid', reasons: ownErrors.map((error) => `ours: ${error}`), claim: 'none' };
+  }
+  if (reference === undefined || reference === null) {
+    return { status: 'not-comparable', reasons: ['reference-arm-absent'], claim: 'none' };
+  }
+  const referenceErrors = validateMultiRunReading(reference);
+  if (referenceErrors.length > 0) {
+    return { status: 'invalid', reasons: referenceErrors.map((error) => `reference: ${error}`), claim: 'none' };
+  }
+  const mine = ours as ParityMultiRunReading;
+  const theirs = reference as ParityMultiRunReading;
+  const reasons: string[] = [];
+  if (mine.fingerprint.dataset !== theirs.fingerprint.dataset) reasons.push('dataset-mismatch');
+  if (mine.fingerprint.model !== theirs.fingerprint.model) reasons.push('model-mismatch');
+  if (mine.fingerprint.maxTurns !== theirs.fingerprint.maxTurns) reasons.push('max-turns-mismatch');
+  if (mine.descriptor.latencyBasis !== theirs.descriptor.latencyBasis) reasons.push('latency-basis-mismatch');
+  const mineProbes = (mine.runs[0] as ParityArmReading).probes.map((probe) => probe.id).join('\u0000');
+  const theirsProbes = (theirs.runs[0] as ParityArmReading).probes.map((probe) => probe.id).join('\u0000');
+  if (mineProbes !== theirsProbes) reasons.push('probe-set-mismatch');
+  if (reasons.length > 0) return { status: 'not-comparable', reasons, claim: 'none' };
+
+  const oursMean = mine.summary;
+  const theirsMean = theirs.summary;
+  const deltas: ParityDeltas = {
+    accuracyPp: round2(oursMean.accuracyPercent.mean - theirsMean.accuracyPercent.mean),
+    totalSteps: round2(oursMean.totalSteps.mean - theirsMean.totalSteps.mean),
+    toolCalls: round2(oursMean.totalToolCalls.mean - theirsMean.totalToolCalls.mean),
+    retries: round2(oursMean.totalRetries.mean - theirsMean.totalRetries.mean),
+    questionsWithFailurePath: round2(
+      oursMean.questionsWithFailurePath.mean - theirsMean.questionsWithFailurePath.mean,
+    ),
+    probeFailures: round2(oursMean.probeFailures.mean - theirsMean.probeFailures.mean),
+    medianLatencyMs: round2(oursMean.medianLatencyMs.mean - theirsMean.medianLatencyMs.mean),
+    p95LatencyMs: round2(oursMean.p95LatencyMs.mean - theirsMean.p95LatencyMs.mean),
+  };
+  const rules: readonly { readonly id: string; readonly worse: boolean }[] = [
+    { id: 'accuracy-below-reference', worse: oursMean.accuracyPercent.mean < theirsMean.accuracyPercent.mean },
+    { id: 'steps-worse-than-reference', worse: oursMean.totalSteps.mean > theirsMean.totalSteps.mean },
+    { id: 'tool-calls-worse-than-reference', worse: oursMean.totalToolCalls.mean > theirsMean.totalToolCalls.mean },
+    { id: 'retries-worse-than-reference', worse: oursMean.totalRetries.mean > theirsMean.totalRetries.mean },
+    {
+      id: 'failure-paths-worse-than-reference',
+      worse: oursMean.questionsWithFailurePath.mean > theirsMean.questionsWithFailurePath.mean,
+    },
+    {
+      id: 'latency-p50-worse-than-reference',
+      worse: oursMean.medianLatencyMs.mean > theirsMean.medianLatencyMs.mean,
+    },
+    { id: 'latency-p95-worse-than-reference', worse: oursMean.p95LatencyMs.mean > theirsMean.p95LatencyMs.mean },
+  ];
+  const better = [
+    oursMean.accuracyPercent.mean > theirsMean.accuracyPercent.mean,
+    oursMean.totalSteps.mean < theirsMean.totalSteps.mean,
+    oursMean.totalToolCalls.mean < theirsMean.totalToolCalls.mean,
+    oursMean.totalRetries.mean < theirsMean.totalRetries.mean,
+    oursMean.questionsWithFailurePath.mean < theirsMean.questionsWithFailurePath.mean,
+    oursMean.probeFailures.mean < theirsMean.probeFailures.mean,
+    oursMean.medianLatencyMs.mean < theirsMean.medianLatencyMs.mean,
+    oursMean.p95LatencyMs.mean < theirsMean.p95LatencyMs.mean,
+  ];
+  const unmet: string[] = [];
+  if (mine.summary.runs < PARITY_MINIMUM_RUNS || theirs.summary.runs < PARITY_MINIMUM_RUNS) {
+    unmet.push('runs-below-minimum');
+  }
+  for (const rule of rules) if (rule.worse) unmet.push(rule.id);
+  if (!better.some(Boolean)) unmet.push('no-metric-better-than-reference');
+  return { status: 'comparable', reasons: [], claim: 'none', deltas, eligibility: { eligible: unmet.length === 0, unmet } };
+}
+
+/** The human-readable ledger of a multi-run reading, without any comparison. */
+export function describeMultiRun(reading: ParityMultiRunReading): readonly string[] {
+  const summary = reading.summary;
+  const spread = (label: string, value: ParitySpread, unit = ''): string =>
+    `${label} mean ${String(value.mean)}${unit} sd ${String(value.stdDev)} (min ${String(value.min)}, max ${String(value.max)})`;
+  return [
+    `${reading.fingerprint.dataset}: ${String(summary.runs)} runs x ${String(summary.questions)} questions, arm ` +
+      `${reading.descriptor.kind} (${reading.descriptor.product}, ${reading.descriptor.hosting}, ` +
+      `latency ${reading.descriptor.latencyBasis}), model ${reading.descriptor.model}`,
+    `${spread('accuracy', summary.accuracyPercent, '%')}; ${spread('correct', summary.correct)}`,
+    `${spread('steps', summary.totalSteps)}; ${spread('tool calls', summary.totalToolCalls)}; ` +
+      `${spread('retries', summary.totalRetries)}; ${spread('failure paths', summary.questionsWithFailurePath)}; ` +
+      `${spread('probe failures', summary.probeFailures)}; ${spread('latency median', summary.medianLatencyMs, 'ms')}; ` +
+      `${spread('p95', summary.p95LatencyMs, 'ms')}`,
+  ];
+}
+
 function goldAnswer(gold: GoldSpec): string {
   switch (gold.kind) {
     case 'numbers':
@@ -724,21 +952,26 @@ export interface ParityOptions {
   readonly reference?: string;
   /** A live usability reading to file as a canonical arm receipt instead of running the offline arm. */
   readonly fromLive?: string;
+  /** Single-run arm receipts to file as one multi-run reading (comma-separated paths). */
+  readonly fromArms?: readonly string[];
   /** Agent turns the reading allowed; carried into the fingerprint (default 6, matching live.ts). */
   readonly maxTurns?: number;
 }
 
 export function parseArgs(argv: readonly string[]): ParityOptions {
-  const takesValue = new Set(['--out', '--dataset', '--reference', '--from-live', '--max-turns']);
+  const takesValue = new Set(['--out', '--dataset', '--reference', '--from-live', '--from-arms', '--max-turns']);
   let out = join(ROOT, 'eval/out/ux-parity.json');
   let dataset: UxDataset = 'ux-orders';
   let reference: string | undefined;
   let fromLive: string | undefined;
+  let fromArms: string[] | undefined;
   let maxTurns: number | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index] as string;
     if (!takesValue.has(token)) {
-      throw new Error(`unrecognized argument ${token}: this harness takes --out, --dataset, --reference, --from-live and --max-turns`);
+      throw new Error(
+        `unrecognized argument ${token}: this harness takes --out, --dataset, --reference, --from-live, --from-arms and --max-turns`,
+      );
     }
     const value = argv[index + 1];
     if (value === undefined || value.startsWith('--')) throw new Error(`${token} needs a value`);
@@ -749,18 +982,26 @@ export function parseArgs(argv: readonly string[]): ParityOptions {
       }
       dataset = value as UxDataset;
     } else if (token === '--from-live') fromLive = value;
-    else if (token === '--max-turns') {
+    else if (token === '--from-arms') {
+      const paths = value.split(',').map((entry) => entry.trim()).filter((entry) => entry !== '');
+      if (paths.length === 0) throw new Error('--from-arms needs at least one receipt path');
+      fromArms = paths;
+    } else if (token === '--max-turns') {
       const parsed = Number(value);
       if (!Number.isInteger(parsed) || parsed < 1) throw new Error(`--max-turns needs a positive integer; got "${value}"`);
       maxTurns = parsed;
     } else reference = value;
     index += 1;
   }
+  if (fromLive !== undefined && fromArms !== undefined) {
+    throw new Error('--from-live and --from-arms are alternatives; pass one of them');
+  }
   return {
     out,
     dataset,
     ...(reference === undefined ? {} : { reference }),
     ...(fromLive === undefined ? {} : { fromLive }),
+    ...(fromArms === undefined ? {} : { fromArms }),
     ...(maxTurns === undefined ? {} : { maxTurns }),
   };
 }
@@ -791,6 +1032,33 @@ export async function main(argv: readonly string[] = process.argv.slice(2), deps
             const read = readReference(options.reference);
             return read.error === undefined
               ? compareArms(arm, read.raw)
+              : ({ status: 'invalid', reasons: [`reference: ${read.error}`], claim: 'none' } as const);
+          })();
+    log(
+      comparison.status === 'comparable'
+        ? `comparison: comparable; claim: ${comparison.claim}`
+        : `comparison: ${comparison.status} (${comparison.reasons.join(', ')}); claim: ${comparison.claim}`,
+    );
+    return comparison.status === 'invalid' ? 1 : 0;
+  }
+  if (options.fromArms !== undefined) {
+    const raw = options.fromArms.map((path) => JSON.parse(readFileSync(path, 'utf8')) as unknown);
+    const multi = aggregateArms(raw as ParityArmReading[]);
+    if (multi.fingerprint.dataset !== options.dataset) {
+      throw new Error(
+        `--dataset ${options.dataset} does not match the arm dataset ${multi.fingerprint.dataset}; pass the matching --dataset`,
+      );
+    }
+    mkdirSync(dirname(options.out), { recursive: true });
+    writeFileSync(options.out, `${JSON.stringify(multi, null, 2)}\n`);
+    for (const line of describeMultiRun(multi)) log(line);
+    const comparison =
+      options.reference === undefined
+        ? compareMultiRun(multi)
+        : (() => {
+            const read = readReference(options.reference);
+            return read.error === undefined
+              ? compareMultiRun(multi, read.raw)
               : ({ status: 'invalid', reasons: [`reference: ${read.error}`], claim: 'none' } as const);
           })();
     log(
