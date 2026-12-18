@@ -124,10 +124,22 @@ describe('repairArtifact', () => {
       constraints: ['count-group-color'],
       reasked: 1,
       answeredBefore: 2,
-      base: { asked: 3, failed: 1, truncated: 1 },
-      patch: { asked: 1, failed: 0, truncated: 0 },
+      base: {
+        asked: 3,
+        failed: 1,
+        truncated: 1,
+        cost: { calls: 3, promptTokens: 300, completionTokens: 100, yuan: 1.5 },
+      },
+      patch: {
+        asked: 1,
+        failed: 0,
+        truncated: 0,
+        cost: { calls: 1, promptTokens: 100, completionTokens: 40, yuan: 0.5 },
+      },
     });
-    expect(report.cost).toEqual({ calls: 1, promptTokens: 100, completionTokens: 40, yuan: 0.5 });
+    // The merged artifact covers every row, so its cost must be the spend of both dispatches:
+    // the frozen base answered 751 rows and the scoped patch answered the rows the base left empty.
+    expect(report.cost).toEqual({ calls: 4, promptTokens: 400, completionTokens: 140, yuan: 2 });
     expect('only' in report).toBe(false);
     expect('failureCodes' in report).toBe(false);
   });
@@ -152,10 +164,39 @@ describe('repairArtifact', () => {
       failed: 1,
       truncated: 1,
       failureCodes: { NL2C_E_LLM_TRUNCATED: 1 },
+      cost: { calls: 0, promptTokens: 0, completionTokens: 0 },
     });
-    expect(report.cost).toEqual({ calls: 0, promptTokens: 0, completionTokens: 0 });
+    // A patch that reports no cost contributes zeros; the base's spend is still the spend the
+    // artifact carries, and no yuan appears for the unknown patch beyond the base's own total.
+    expect(report.cost).toEqual({ calls: 3, promptTokens: 300, completionTokens: 100, yuan: 1.5 });
     expect('maxTokens' in report).toBe(false);
     expect(report.failed).toBe(1);
+  });
+
+  it('keeps the patch price when only the patch reported one', () => {
+    const rows = rowsOf();
+    const report = repairArtifact({
+      base: base({ cost: undefined }),
+      patch: patch(),
+      rows,
+      types: TYPES,
+    });
+    expect(report.cost).toEqual({ calls: 1, promptTokens: 100, completionTokens: 40, yuan: 0.5 });
+    expect(report.repair.base.cost).toEqual({ calls: 0, promptTokens: 0, completionTokens: 0 });
+  });
+
+  it('leaves yuan out when neither the base nor the patch priced the run', () => {
+    const rows = rowsOf();
+    const report = repairArtifact({
+      base: base({ cost: undefined }),
+      patch: patch({ cost: undefined }),
+      rows,
+      types: TYPES,
+    });
+    expect(report.cost).toEqual({ calls: 0, promptTokens: 0, completionTokens: 0 });
+    expect('yuan' in report.cost).toBe(false);
+    expect(report.repair.base.cost).toEqual({ calls: 0, promptTokens: 0, completionTokens: 0 });
+    expect(report.repair.patch.cost).toEqual({ calls: 0, promptTokens: 0, completionTokens: 0 });
   });
 
   it('prices a malformed cost block as zeros and repairs a table with no type map', () => {
@@ -166,7 +207,7 @@ describe('repairArtifact', () => {
       rows,
       types: TYPES,
     });
-    expect(report.cost).toEqual({ calls: 0, promptTokens: 0, completionTokens: 0 });
+    expect(report.cost).toEqual({ calls: 3, promptTokens: 300, completionTokens: 100, yuan: 1.5 });
 
     const untabled: SplitRow[] = [
       { ...rows[2]!, csv: 'untabled.csv', question: 'how much per name', golds: [GOLD] },

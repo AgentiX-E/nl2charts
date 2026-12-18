@@ -100,12 +100,18 @@ export interface RepairReport {
     readonly constraints: readonly string[];
     readonly reasked: number;
     readonly answeredBefore: number;
-    readonly base: { readonly asked: number; readonly failed: number; readonly truncated: number };
+    readonly base: {
+      readonly asked: number;
+      readonly failed: number;
+      readonly truncated: number;
+      readonly cost: RepairCost;
+    };
     readonly patch: {
       readonly asked: number;
       readonly failed: number;
       readonly truncated: number;
       readonly failureCodes?: Readonly<Record<string, number>>;
+      readonly cost: RepairCost;
     };
   };
   readonly digest: string;
@@ -162,6 +168,24 @@ function costOf(value: unknown): RepairCost {
     promptTokens: countOf(value['promptTokens']),
     completionTokens: countOf(value['completionTokens']),
     ...(typeof yuan === 'number' ? { yuan } : {}),
+  };
+}
+
+/**
+ * The cost of the merged artifact: both dispatches bought rows the artifact carries.
+ *
+ * The base answered the whole split once and the patch answered the rows the base left empty, so
+ * recording only the patch would understate a 751-row artifact's spend by the base's calls. The
+ * yuan total is present only when at least one side priced its run; an unpriced side contributes
+ * zero rather than hiding the spend the other side recorded.
+ */
+function totalCost(base: RepairCost, patch: RepairCost): RepairCost {
+  const priced = base.yuan !== undefined || patch.yuan !== undefined;
+  return {
+    calls: base.calls + patch.calls,
+    promptTokens: base.promptTokens + patch.promptTokens,
+    completionTokens: base.completionTokens + patch.completionTokens,
+    ...(priced ? { yuan: (base.yuan ?? 0) + (patch.yuan ?? 0) } : {}),
   };
 }
 
@@ -336,17 +360,18 @@ export function repairArtifact(options: RepairOptions): RepairReport {
     diagnostic: diagnose(cases, base.k),
     facts: factsOf(options.rows),
     samples,
-    cost: patch.cost,
+    cost: totalCost(base.cost, patch.cost),
     repair: {
       constraints: SHIPPED_CHART_CONSTRAINTS,
       reasked: scope.length,
       answeredBefore: options.rows.length - scope.length,
-      base: { asked: base.asked, failed: base.failed, truncated: base.truncated },
+      base: { asked: base.asked, failed: base.failed, truncated: base.truncated, cost: base.cost },
       patch: {
         asked: patch.asked,
         failed: patch.failed,
         truncated: patch.truncated,
         ...(failureCodes === undefined ? {} : { failureCodes }),
+        cost: patch.cost,
       },
     },
     digest,

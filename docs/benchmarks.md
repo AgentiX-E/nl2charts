@@ -29911,3 +29911,83 @@ the strong-weak evidence is the repaired nvBench pair above.
 268 files); the arm scope tests add 4 (arm file 97 tests); the fetch fallback adds 6 (24 tests);
 the recall passthrough adds 1 (pipeline-recall 10 tests). All real, no mocks. Round 397 adds 22
 tests; `gate:all` exits 0; closed levers stay 24/24; npm is still not published.
+
+## Round 398 — Post-repair residual census stays no-new-arm, seven-graph clause replay completes on Neo4j 5.26, and merged artifact cost sums both dispatches
+
+Round 397 replaced the `reasoner-test` floor with a 751/751 measurement at F1@3 36.54%. Round 398
+redoes every zero-call Text2Viz reading on that repaired arm, completes the seven-graph Cypher
+clause replay on a real Neo4j 5.26 store, runs the post-clause residual sub-census, and fixes a
+cost-accounting bug in the repair merge. No model call was made; spend is ¥0.
+
+### Text2Viz: the repaired arm still leaves the residual below the pre-registration bar
+
+The four arms now read 31.96% (chat-dev), 34.92% (reasoner-dev), 33.02% (chat-test) and 36.54%
+(reasoner-test, 751/751 measurement). The residual census on the repaired arm is 323 failed of 751
+(36.54%) instead of 365 of 751 (32.72%): the 97 filled rows remove 96 `unparseable` failures
+(97 -> 1) and enter the structural buckets as parseable misses, so `field` rises 101 -> 120,
+`channel` 72 -> 86, `mark` 52 -> 62, `filter` 21 -> 27, `aggregate` 10 -> 14 and
+`encoding-option` 12 -> 13.
+
+| arm | questions | failed | F1@3 | mark | channel | field | aggregate | encoding-option | filter | unparseable |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| chat-dev | 750 | 314 | 31.96% | 65 | 69 | 129 | 6 | 12 | 31 | 2 |
+| reasoner-dev | 750 | 322 | 34.92% | 65 | 70 | 126 | 7 | 13 | 29 | 12 |
+| chat-test | 751 | 349 | 33.02% | 63 | 80 | 158 | 11 | 7 | 29 | 1 |
+| **reasoner-test (repaired)** | **751** | **323** | **36.54%** | **62** | **86** | **120** | **14** | **13** | **27** | **1** |
+
+Every zero-call survey was re-run over the repaired four-arm set and every verdict stays
+`no-new-arm`: `constraints` finds `count-group-color` changed 0 rows and the best alternative
+(`filter-literal-coercion`) +0.10pp; `residual` peaks at `residual-combined` +0.46pp
+[0.04, 0.95] on the repaired test arm; `field-channel` peaks at `rect-count-color-any` +0.14pp;
+`mark-filter` peaks at `filter-literal-normaliser` +0.23pp; `tail-residual` ceilings on the
+repaired arm are `aggregate` 1.86pp, `encoding-option` 1.73pp and `unparseable` 0.13pp, with
+the best priced candidate `drop-unaasked-sum` at +0.27pp. No candidate clears the dev +2.0pp
+separated bar without a test regression; no arm is pre-registered and no paid dispatch is
+requested.
+
+### Text2Cypher: all seven graphs replay on Neo4j 5.26 and match round 390 exactly
+
+The seven clause replays now run through `load.ts` and the HTTP store against the
+`neo4j:5.26-community` container (the same image and loader `graph-real.yml` uses). Every
+per-graph count reproduces round 390:
+
+| graph | questions | rewritten | before | after | net | exact p |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| nba | 270 | 13 | 259 | 260 | +1 | 1 |
+| flight_accident | 189 | 4 | 178 | 178 | 0 | 1 |
+| fictional_character | 385 | 44 | 269 | 276 | +7 | 0.0654 |
+| geography | 366 | 33 | 304 | 314 | +10 | 0.00635 |
+| company | 347 | 50 | 295 | 301 | +6 | 0.0313 |
+| movie | 401 | 40 | 347 | 355 | +8 | 0.0386 |
+| politics | 390 | 50 | 326 | 333 | +7 | 0.0156 |
+| **merged** | **2,348** | **234** | **1,978** | **2,017** | **+39** | **7.597e-9** |
+
+The merged replay is `pass` (net +39 >= 24, p < 0.05) and equals the shipped 85.90%. The
+baseline recheck re-executes only the 234 rewritten statements' original form; 228 agree with the
+recorded verdict and 6 disagree (fictional_character 2, geography 1, movie 1, politics 2). Those
+six are reported by the tool and never enter the before/after counts, which remain the recorded
+verdicts and match round 390 on every graph.
+
+The post-clause residual sub-census on the merged seven-graph replay counts 331 failures of 2,348:
+`structure` 217, `constant` 81, `distinct` 28, `no-statement` 2, `case` 2, `edge-property` 1.
+Open candidate ceilings (`case-recasing` 2, `distinct-add` 7, `edge-property-constraint` 1) sit
+below the 24-net-win bar; the two closed levers remain closed (`statement-recovery` 2,
+`question-conditioned-path-block` 4). Verdict `no-preregistration`; no dispatch is requested.
+
+### A cost-accounting bug in the repair merge
+
+`bench:nvbench2:repair` wrote `cost: patch.cost` into the merged artifact, so a 751-row artifact
+stated only the 97-row scoped re-ask (¥2.350268) and dropped the frozen base's spend. The merged
+artifact now sums both sides (`totalCost`), keeps `repair.base.cost` and `repair.patch.cost` for
+audit, and omits `yuan` only when neither side priced its run. On `reasoner-test` the true merged
+cost is 848 calls, 1,038,586 prompt and 1,513,454 completion tokens, **¥14.184804** = base
+¥11.834536 + patch ¥2.350268. The scoped re-ask bought the 97 missing rows for ¥2.350268
+(¥0.0242 per repaired row, 370,213 tokens) against ¥11.834536 for re-buying the whole split at
+the base rate — 80.1% less for the same 751/751 measurement. `test/nvbench2-repair.test.ts` grows
+to 13 tests and keeps 100/100/100/100.
+
+### Tests and coverage
+
+Two tests are added for the merged-cost contract (13 tests in `test/nvbench2-repair.test.ts`);
+all other readings are zero-call replays with no code change. `gate:all` exits 0 with the same
+12,384 passed | 38 skipped, eval ledger 268 files, closed levers 24/24 and npm unpublished.
