@@ -108,6 +108,7 @@
     "bench:bird:deepeye": "tsx eval/bird/deepeye.ts",
     "bench:bird:grounding-ceiling": "tsx eval/bird/grounding-ceiling.ts",
     "bench:bird:agentar": "tsx eval/bird/agentar.ts",
+    "bench:bird:card-verdict": "tsx eval/bird/card-verdict.ts",
     "bench:bird:ship": "tsx eval/bird/ship.ts",
     "bench:bird:marginal": "tsx eval/bird/marginal.ts",
     "bench:bird:compound": "tsx eval/bird/compound.ts",

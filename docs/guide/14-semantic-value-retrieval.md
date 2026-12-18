@@ -31,7 +31,7 @@ value. Numeric and date columns are skipped deliberately — a question names
 their ranges as arithmetic, which the evidence profiler already handles.
 
 ```ts
-import { createHttpEmbeddingProvider } from '@agentix-e/nl2charts';
+import { createHttpEmbeddingProvider } from '@agentix-e/nl2charts-ai';
 import { buildSemanticIndex } from '../../eval/bird/semantic-values';
 
 const provider = createHttpEmbeddingProvider({
@@ -48,7 +48,7 @@ No key available? Use the deterministic offline provider — it is a real
 bag-of-words hashing embedding, not a stub:
 
 ```ts
-import { createHashEmbeddingProvider } from '@agentix-e/nl2charts';
+import { createHashEmbeddingProvider } from '@agentix-e/nl2charts-ai';
 const index = await buildSemanticIndex(profile, createHashEmbeddingProvider());
 ```
 

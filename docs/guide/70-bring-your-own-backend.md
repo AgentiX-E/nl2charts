@@ -202,7 +202,8 @@ React-only. Round 344 moved the implementation to `host.ts` (`HostLibraryInjecti
 **deprecated re-export of the same function object**:
 
 ```ts
-import { createReactLibraryContract, createHostLibraryContract } from '@agentix-e/nl2charts-openui/react';
+import { createReactLibraryContract } from '@agentix-e/nl2charts-openui/react';
+import { createHostLibraryContract } from '@agentix-e/nl2charts-openui/host';
 
 createReactLibraryContract === createHostLibraryContract;   // true — an alias, not a wrapper
 ```

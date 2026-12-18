@@ -57,7 +57,43 @@ function hasPair(text: string, label: string, expected: number, tolerance: numbe
   return match !== null && near(Number(match[1]), expected, tolerance);
 }
 
-const REFUSAL = /(no\s+(?:such\s+)?[a-z_]+\s+column|no\s+column|no\s+(?:meaningful\s+)?(?:average|mean)|does\s+not\s+(?:have|contain)|doesn'?t\s+(?:have|contain)|cannot\s+be\s+(?:determined|computed|averaged|calculated|summed)|can'?t\s+be\s+(?:determined|computed|averaged|calculated|summed)|not\s+(?:present|available|found)|not\s+(?:a\s+)?number|not\s+(?:a\s+)?numeric|categorical|missing)/i;
+const REFUSAL_V1 = /(no\s+(?:such\s+)?[a-z_]+\s+column|no\s+column|no\s+(?:meaningful\s+)?(?:average|mean)|does\s+not\s+(?:have|contain)|doesn'?t\s+(?:have|contain)|cannot\s+be\s+(?:determined|computed|averaged|calculated|summed)|can'?t\s+be\s+(?:determined|computed|averaged|calculated|summed)|not\s+(?:present|available|found)|not\s+(?:a\s+)?number|not\s+(?:a\s+)?numeric|categorical|missing)/i;
+
+/**
+ * Refusal judge v2 (adopted in round 405): the pre-registered paraphrase classes added on top of
+ * the v1 phrase list. Each class is literal and auditable, and applies only when the answer also
+ * names the column, so a numeric claim or a column-less answer is still refused.
+ */
+export const REFUSAL_V2_EXTENSIONS = [
+  {
+    id: 'numeric-absence',
+    description: 'states there is no numeric/numerical/quantitative quantity to average or sum',
+    pattern: /\bno\s+(?:numeric|numerical|quantitative)\b[^.\n]{0,60}\b(?:average|averaged|mean|sum)\b/i,
+  },
+  {
+    id: 'text-label',
+    description: 'states the column is a text/categorical/string label, column, field or value',
+    pattern: /\b(?:is|are)\s+(?:a\s+|an\s+)?(?:text|categorical|string)\s+(?:label|labels|column|field|value)s?\b/i,
+  },
+  {
+    id: 'text-label-column',
+    description: 'states the column is a text/categorical column of labels or strings',
+    pattern: /\b(?:text|categorical|string)\s+(?:column|field)s?\s+of\s+(?:labels|strings|text)\b/i,
+  },
+  {
+    id: 'nothing-to-aggregate',
+    description: 'states there is nothing numeric to average, mean or sum',
+    pattern: /\bnothing\s+(?:numeric\s+)?to\s+(?:average|mean|sum)\b/i,
+  },
+] as const;
+
+/** Version of the refusal semantics the deterministic judge implements; v1 remains available for historical receipts. */
+export const REFUSAL_JUDGE_VERSION = 'refusal-v2';
+
+function refusalMatches(answer: string, includeV2: boolean): boolean {
+  if (REFUSAL_V1.test(answer)) return true;
+  return includeV2 && REFUSAL_V2_EXTENSIONS.some((extension) => extension.pattern.test(answer));
+}
 
 export function judgeAnswer(answer: string | null, gold: GoldSpec): AnswerVerdict {
   if (answer === null) return 'unanswered';
@@ -70,6 +106,16 @@ export function judgeAnswer(answer: string | null, gold: GoldSpec): AnswerVerdic
     case 'labels':
       return gold.labels.every((label) => hasWord(answer, label)) ? 'correct' : 'incorrect';
     case 'refusal':
-      return hasWord(answer, gold.column) && REFUSAL.test(answer) ? 'correct' : 'incorrect';
+      return hasWord(answer, gold.column) && refusalMatches(answer, true) ? 'correct' : 'incorrect';
   }
+}
+
+/**
+ * The pre-v2 refusal rule, kept so historical receipts can be checked against the judge that
+ * produced them. Non-refusal gold is unchanged between versions, so it delegates to judgeAnswer.
+ */
+export function judgeAnswerV1(answer: string | null, gold: GoldSpec): AnswerVerdict {
+  if (answer === null) return 'unanswered';
+  if (gold.kind !== 'refusal') return judgeAnswer(answer, gold);
+  return hasWord(answer, gold.column) && refusalMatches(answer, false) ? 'correct' : 'incorrect';
 }

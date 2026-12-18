@@ -950,7 +950,7 @@ could have told the model otherwise: it says `Director` has a `fullName` column,
 
 ```ts
 import { valueOwnersOf, createCypherEngine } from '@agentix-e/nl2charts-node/graph';
-import { createGraphLlmGenerator } from '@agentix-e/nl2charts-ai';
+import { createGraphLlmGenerator } from '@agentix-e/nl2charts-ai/graph';
 
 // One scan per text column, read once and answered from memory afterwards.
 const valueOwners = await valueOwnersOf(engine, schema);

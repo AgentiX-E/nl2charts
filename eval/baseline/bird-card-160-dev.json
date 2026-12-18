@@ -1,0 +1,134 @@
+{
+  "round": 405,
+  "run": "50228891544",
+  "workflow": "bird-dev",
+  "commit": "83ea26816249089d7b83414e07f8060be8281e50",
+  "split": "dev",
+  "model": "deepseek-chat",
+  "questions": 1532,
+  "arms": [
+    {
+      "arm": "macsql-prompt",
+      "passed": 997,
+      "total": 1532,
+      "tokens": {
+        "prompt": 3694,
+        "completion": 229,
+        "cached": 3511
+      },
+      "calls": {
+        "mean": 1
+      }
+    },
+    {
+      "arm": "card-lines-160",
+      "passed": 988,
+      "total": 1532,
+      "tokens": {
+        "prompt": 3657,
+        "completion": 230,
+        "cached": 3463
+      },
+      "calls": {
+        "mean": 1
+      }
+    }
+  ],
+  "shapes": {
+    "macsql-prompt": {
+      "values": 437,
+      "column-count": 75,
+      "unclassified": 23,
+      "match": 997
+    },
+    "card-lines-160": {
+      "values": 441,
+      "column-count": 80,
+      "unclassified": 23,
+      "match": 988
+    }
+  },
+  "artifacts": {
+    "card-lines-160": {
+      "run": "50228891544",
+      "sha256": "612b4a009412fe193dcf89b6391f25e30c40dc53b4422edda11a16c2a42bcf4c"
+    },
+    "macsql-prompt": {
+      "run": "49462063252",
+      "sha256": "c4c9b1df63feca70d0ffdb23693eb980cc42792bc07d354e0dbd8136c03cbed1"
+    }
+  },
+  "verdict": {
+    "verdict": "close",
+    "action": "close-lever",
+    "left": "macsql-prompt",
+    "right": "card-lines-160",
+    "lever": "card-lines-160",
+    "examined": 1532,
+    "wins": 27,
+    "losses": 36,
+    "both": 961,
+    "neither": 508,
+    "deltaPp": -0.59,
+    "lowerBoundPp": -1.6,
+    "upperBoundPp": 0.43,
+    "p": 0.31350305329644756,
+    "budget": {
+      "leftPrompt": 3694,
+      "rightPrompt": 3657,
+      "leftBillBearing": 412,
+      "rightBillBearing": 424,
+      "promptRatio": 0.99,
+      "billBearingRatio": 1.0291,
+      "cachedShareDropPp": 0.35
+    },
+    "bars": [
+      {
+        "bar": "accuracy",
+        "passed": false,
+        "detail": "lower bound -1.60pp (limit >= -1.0pp); delta -0.59pp (27 won, 36 lost), CI [-1.60, 0.43], exact McNemar p = 0.3135"
+      },
+      {
+        "bar": "cost",
+        "passed": false,
+        "detail": "calls 1.00 -> 1.00 (limit 1); prompt 0.99x (limit <= 1.00x); bill-bearing 412 -> 424 (1.03x, limit < 1.00x); cached share 95.0% -> 94.7% (drop 0.35pp, limit <= 0.5pp)"
+      },
+      {
+        "bar": "shapes",
+        "passed": true,
+        "detail": "limit +1.0pp each; values +0.26pp, row-count +0.00pp, column-count +0.33pp, empty +0.00pp"
+      }
+    ],
+    "shapes": [
+      {
+        "shape": "values",
+        "leftCases": 437,
+        "rightCases": 441,
+        "deltaPp": 0.26109660574412535,
+        "regressed": false
+      },
+      {
+        "shape": "row-count",
+        "leftCases": 0,
+        "rightCases": 0,
+        "deltaPp": 0,
+        "regressed": false
+      },
+      {
+        "shape": "column-count",
+        "leftCases": 75,
+        "rightCases": 80,
+        "deltaPp": 0.3263707571801566,
+        "regressed": false
+      },
+      {
+        "shape": "empty",
+        "leftCases": 0,
+        "rightCases": 0,
+        "deltaPp": 0,
+        "regressed": false
+      }
+    ],
+    "problems": []
+  }
+}

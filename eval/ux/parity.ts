@@ -43,13 +43,18 @@ import { DEFAULT_MAX_TURNS, runLiveReading } from './live.js';
 import type { LiveReading } from './live.js';
 import { FIXTURE_SQL, QUESTIONS, TICKET_FIXTURE_SQL, TICKET_QUESTIONS, median } from './readings.js';
 import type { HostModel, Outcome, QuestionSpec, UxDataset } from './readings.js';
+import { judgeAnswer, judgeAnswerV1 } from './gold.js';
 import type { AnswerVerdict, GoldSpec } from './gold.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
 
-/** Version of the protocol contract; any change to a digest, field or metric definition bumps it. */
-export const PARITY_PROTOCOL_VERSION = 1;
+/**
+ * Version of the protocol contract; any change to a digest, field or metric definition bumps it.
+ * Version 2 adopts refusal judge v2 (`eval/ux/gold.ts`, round 405): receipts from version 1 keep
+ * their archived verdicts and are not comparable with version-2 receipts without re-judging.
+ */
+export const PARITY_PROTOCOL_VERSION = 2;
 
 /** The model name the offline scripted arm is filed under, kept apart from any real endpoint name. */
 export const PARITY_MODEL = 'ux-parity-scripted';
@@ -73,7 +78,7 @@ export const PARITY_METRICS = [
   {
     id: 'answer-correctness',
     unit: 'percent',
-    definition: 'share of questions whose answer text the deterministic gold judge marks correct: correct / questions * 100',
+    definition: 'share of questions whose answer text the deterministic gold judge (refusal rules v2) marks correct: correct / questions * 100',
   },
   {
     id: 'steps',
@@ -375,6 +380,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Re-judge stored answers with the current judge; refuses a verdict that matches neither v2 nor v1. */
+function rejudgeLiveReading(reading: LiveReading): LiveReading {
+  const specs = specsOf(reading.dataset);
+  const questions = reading.questions.map((record, index) => {
+    const spec = specs[index] as QuestionSpec;
+    const current = judgeAnswer(record.answer, spec.gold);
+    if (record.verdict !== current && record.verdict !== judgeAnswerV1(record.answer, spec.gold)) {
+      throw new Error(`live reading question ${record.id} verdict ${record.verdict} matches neither the v2 judge nor the v1 judge`);
+    }
+    return { ...record, verdict: current };
+  });
+  return { ...reading, questions };
+}
+
 /**
  * Read a live usability reading (`eval/ux/live.ts`) and file it as a canonical parity arm.
  *
@@ -384,7 +403,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * missing question silently lowers the denominator. The latency basis stays `end-to-end` because
  * the live reading timed real provider turns; the model and the fingerprint come from the reading.
  */
-export function armFromLiveReceipt(raw: unknown, maxTurns: number = DEFAULT_MAX_TURNS): ParityArmReading {
+export function armFromLiveReceipt(
+  raw: unknown,
+  maxTurns: number = DEFAULT_MAX_TURNS,
+  options: { readonly rejudge?: boolean } = {},
+): ParityArmReading {
   if (!isRecord(raw)) throw new Error('live reading must be an object');
   if (raw.instrument !== 'ux-live') throw new Error(`live reading instrument must be ux-live; got ${String(raw.instrument)}`);
   if (!DATASETS.includes(raw.dataset as UxDataset)) {
@@ -397,7 +420,8 @@ export function armFromLiveReceipt(raw: unknown, maxTurns: number = DEFAULT_MAX_
   validateProbes(raw.probes, errors);
   if (errors.length > 0) throw new Error(`live reading is not a canonical source: ${errors.join('; ')}`);
   const reading = raw as unknown as LiveReading;
-  const arm = armFromLive(reading, { maxTurns });
+  const source = options.rejudge === true ? rejudgeLiveReading(reading) : reading;
+  const arm = armFromLive(source, { maxTurns });
   const armErrors = validateArmReading(arm);
   if (armErrors.length > 0) throw new Error(`converted arm is not a canonical receipt: ${armErrors.join('; ')}`);
   return arm;
@@ -956,6 +980,8 @@ export interface ParityOptions {
   readonly fromArms?: readonly string[];
   /** Agent turns the reading allowed; carried into the fingerprint (default 6, matching live.ts). */
   readonly maxTurns?: number;
+  /** With `fromLive`: re-judge stored answers with the current judge (migrates v1 readings to v2). */
+  readonly rejudge?: boolean;
 }
 
 export function parseArgs(argv: readonly string[]): ParityOptions {
@@ -966,11 +992,16 @@ export function parseArgs(argv: readonly string[]): ParityOptions {
   let fromLive: string | undefined;
   let fromArms: string[] | undefined;
   let maxTurns: number | undefined;
+  let rejudge = false;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index] as string;
+    if (token === '--rejudge') {
+      rejudge = true;
+      continue;
+    }
     if (!takesValue.has(token)) {
       throw new Error(
-        `unrecognized argument ${token}: this harness takes --out, --dataset, --reference, --from-live, --from-arms and --max-turns`,
+        `unrecognized argument ${token}: this harness takes --out, --dataset, --reference, --from-live, --from-arms, --max-turns and --rejudge`,
       );
     }
     const value = argv[index + 1];
@@ -996,6 +1027,9 @@ export function parseArgs(argv: readonly string[]): ParityOptions {
   if (fromLive !== undefined && fromArms !== undefined) {
     throw new Error('--from-live and --from-arms are alternatives; pass one of them');
   }
+  if (rejudge && fromLive === undefined) {
+    throw new Error('--rejudge is only valid with --from-live');
+  }
   return {
     out,
     dataset,
@@ -1003,6 +1037,7 @@ export function parseArgs(argv: readonly string[]): ParityOptions {
     ...(fromLive === undefined ? {} : { fromLive }),
     ...(fromArms === undefined ? {} : { fromArms }),
     ...(maxTurns === undefined ? {} : { maxTurns }),
+    ...(rejudge ? { rejudge: true } : {}),
   };
 }
 
@@ -1016,7 +1051,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2), deps
   const options = parseArgs(argv);
   if (options.fromLive !== undefined) {
     const raw = JSON.parse(readFileSync(options.fromLive, 'utf8')) as unknown;
-    const arm = armFromLiveReceipt(raw, options.maxTurns ?? DEFAULT_MAX_TURNS);
+    const arm = armFromLiveReceipt(raw, options.maxTurns ?? DEFAULT_MAX_TURNS, { rejudge: options.rejudge === true });
     if (arm.fingerprint.dataset !== options.dataset) {
       throw new Error(
         `--dataset ${options.dataset} does not match the live reading dataset ${arm.fingerprint.dataset}; pass the matching --dataset`,

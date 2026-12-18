@@ -334,6 +334,19 @@
       "verdict": "closed",
       "evidence": "49828321357; eval/baseline/cypher-two-hop-paths.json; readings/387/text2cypher-two-hop-paths-reading-387.json",
       "reason": "Dispatch of the round-386 pre-registered capped six-path two-hop relationship path block (llm-link-exemplar-mask-resolve-retry-arrow-paths, run 49828321357, commit cd8f1015) over all 2,348 released CypherBench questions at three samples: 1,947/2,348 = 82.92% EX against the shipped arm's frozen 1,978/2,348 = 84.24%, 47 won / 78 lost, net -31 (-1.32pp), exact McNemar p = 0.00705. The accuracy bar (>= +1.0pp / 24 net wins, p < 0.05) failed, the budget bar passed (prompt tokens 1.14x, cached share 69.5% -> 74.1%, bill 1.10x), and the guard columns read PSJS -1.17pp and executable +0.17pp. Splitting the pair by the zero-call coverage shows the block did not merely fail to fix its 39 covered failures (7 won / 14 lost) but also coincided with net losses on 2,094 uncovered questions (40 won / 64 lost), so the prompt block raises length without converting its headroom; the mechanism is retired with no second arm."
+    },
+    {
+      "id": "card-lines-160",
+      "aliases": [
+        "card-160",
+        "schema-card-160",
+        "card-width-160",
+        "bird-card-lines-160"
+      ],
+      "domain": "text2sql",
+      "verdict": "closed",
+      "evidence": "50228891544; eval/baseline/bird-card-160-dev.json; readings/405/bird-card-verdict-405.json",
+      "reason": "Pre-registered in round 401 (readings/401/bird-card-160-preregistration-401.json) as non-inferiority against macsql-prompt on dev 1,532 (two-sided 95% lower bound of the paired delta >= -1.0pp, exact McNemar) with a lower bill and no shape regressing more than 1.0pp, and dispatched alone under the owner-approved 5.36 CNY ceiling (run 50228891544, commit 83ea2681): card-lines-160 scored 988 against macsql-prompt 997, -0.59pp, 27 won and 36 lost, net -9, exact McNemar p = 0.3135, paired 95% CI [-1.60, +0.43], so the accuracy bar failed (lower bound -1.60pp < -1.0pp). The cost bar also failed by a counter-intuitive reading: prompt fell 3,694 -> 3,657 (0.99x) but cached fell 3,511 -> 3,463 and completion rose 229 -> 230, so bill-bearing ((prompt - cached) + completion) rose 412 -> 424 = 1.03x (limit < 1.00x); cached share 95.05% -> 94.60% (-0.35pp, inside the 0.5pp drop limit); calls stayed 1.00. The shape bar passed (values 437 -> 441 +0.26pp, column-count 75 -> 80 +0.33pp, row-count 0 -> 0, empty 0 -> 0). The zero-call sweep had estimated a 31.66-token bill-bearing saving (9.99%) by pricing the card token as partly uncached; the run shows the card sits inside the cached prefix, so the 37 prompt-token saving came with a 48-token cached loss and the bill rose instead. The registration retires the lever on a failed bar with no second arm; BIRD_SCHEMA_LINES stays 400 and the shipped prompt stays macsql-prompt."
     }
   ]
 }

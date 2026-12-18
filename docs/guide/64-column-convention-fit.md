@@ -123,7 +123,7 @@ npx tsx eval/graph/real.ts --graph politics --value-limit 600000 …   # the fla
 ## Turning it on
 
 ```ts
-import { createGraphLlmGenerator } from '@agentix-e/nl2charts-ai';
+import { createGraphLlmGenerator } from '@agentix-e/nl2charts-ai/graph';
 
 const generator = createGraphLlmGenerator({
   provider,

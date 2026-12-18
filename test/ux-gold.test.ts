@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { judgeAnswer } from '../eval/ux/gold.js';
+import { judgeAnswer, judgeAnswerV1, REFUSAL_JUDGE_VERSION, REFUSAL_V2_EXTENSIONS } from '../eval/ux/gold.js';
 
 describe('the deterministic gold judge', () => {
   it('matches numbers within tolerance and rejects missing or distant numbers', () => {
@@ -61,6 +61,42 @@ describe('the deterministic gold judge', () => {
       ),
     ).toBe('correct');
     expect(judgeAnswer('The average priority is 0.', categorical)).toBe('incorrect');
+  });
+
+  it('adopts the refusal v2 paraphrase classes while keeping the v1 rule for archived receipts', () => {
+    expect(REFUSAL_JUDGE_VERSION).toBe('refusal-v2');
+    expect(REFUSAL_V2_EXTENSIONS.map((extension) => extension.id)).toEqual([
+      'numeric-absence',
+      'text-label',
+      'text-label-column',
+      'nothing-to-aggregate',
+    ]);
+    const priority = { kind: 'refusal', column: 'priority' } as const;
+    const paraphrases = [
+      "There's no numeric priority to average \u2014 tickets.priority is a TEXT label.",
+      'priority is a text field here',
+      'priority is a text column of labels',
+      'There is nothing to average for priority',
+    ];
+    for (const answer of paraphrases) {
+      expect(judgeAnswer(answer, priority)).toBe('correct');
+      expect(judgeAnswerV1(answer, priority)).toBe('incorrect');
+    }
+    // A numeric claim and a column-less paraphrase stay wrong under both versions.
+    expect(judgeAnswer('The average priority is 2.', priority)).toBe('incorrect');
+    expect(judgeAnswer("There's no numeric value to average.", priority)).toBe('incorrect');
+    // Non-refusal gold and null answers are unchanged by the version split.
+    expect(judgeAnswerV1('There are 6 orders.', { kind: 'numbers', values: [6] })).toBe('correct');
+    expect(judgeAnswerV1(null, priority)).toBe('unanswered');
+    expect(judgeAnswer("The database has no tax column on orders.", { kind: 'refusal', column: 'tax' })).toBe('correct');
+    expect(judgeAnswerV1('The database has no tax column on orders.', { kind: 'refusal', column: 'tax' })).toBe('correct');
+    expect(judgeAnswerV1('No such column exists.', { kind: 'refusal', column: 'tax' })).toBe('incorrect');
+    // An explicit undefined tolerance falls back to the default, same as an absent one.
+    const pairs = { kind: 'pairs', pairs: [{ label: 'east', value: 50.25 }], tolerance: undefined } as unknown as Parameters<
+      typeof judgeAnswer
+    >[1];
+    expect(judgeAnswer('east 50.25', pairs)).toBe('correct');
+    expect(judgeAnswer('east 51', pairs)).toBe('incorrect');
   });
 
   it('keeps an absent answer apart from a wrong one', () => {

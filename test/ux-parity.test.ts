@@ -617,6 +617,55 @@ describe('filing a live reading as a canonical arm receipt', () => {
     });
     expect(() => parseArgs(['--max-turns', '0'])).toThrow(/--max-turns needs a positive integer/);
     expect(() => parseArgs(['--max-turns', '1.5'])).toThrow(/--max-turns needs a positive integer/);
+    expect(parseArgs(['--from-live', '/tmp/live.json', '--rejudge', '--out', '/tmp/a.json'])).toEqual({
+      out: '/tmp/a.json',
+      dataset: 'ux-orders',
+      fromLive: '/tmp/live.json',
+      rejudge: true,
+    });
+    expect(() => parseArgs(['--rejudge'])).toThrow(/--rejudge is only valid with --from-live/);
+  });
+
+  it('migrates a frozen v1 reading to refusal judge v2 only through an explicit --rejudge', async () => {
+    const directory = scratch();
+    const reading = await liveReading();
+    const refusalIndex = reading.questions.findIndex((question) => question.id === 'q12-unanswerable');
+    expect(refusalIndex).toBeGreaterThanOrEqual(0);
+    const v2Only = 'tax is a text field of labels.';
+    const legacyQuestions = reading.questions.map((question, index) =>
+      index === refusalIndex ? { ...question, answer: v2Only, verdict: 'incorrect' as const } : question,
+    );
+    const legacy = { ...reading, questions: legacyQuestions };
+    // Without --rejudge the stored verdict is carried verbatim; with it the answer is judged v2.
+    expect(armFromLiveReceipt(legacy, 3).questions[refusalIndex]?.verdict).toBe('incorrect');
+    const migrated = armFromLiveReceipt(legacy, 3, { rejudge: true });
+    expect(migrated.fingerprint.protocolVersion).toBe(PARITY_PROTOCOL_VERSION);
+    expect(migrated.questions[refusalIndex]?.verdict).toBe('correct');
+    expect(validateArmReading(migrated)).toEqual([]);
+
+    const inconsistent = {
+      ...reading,
+      questions: reading.questions.map((question, index) =>
+        index === refusalIndex ? { ...question, answer: v2Only, verdict: 'unanswered' as const } : question,
+      ),
+    };
+    expect(() => armFromLiveReceipt(inconsistent, 3, { rejudge: true })).toThrow(
+      /q12-unanswerable verdict unanswered matches neither the v2 judge nor the v1 judge/,
+    );
+
+    const source = join(directory, 'legacy-live.json');
+    writeFileSync(source, JSON.stringify(legacy));
+    const out = join(directory, 'migrated-arm.json');
+    const logs: string[] = [];
+    const code = await main(
+      ['--from-live', source, '--out', out, '--dataset', 'ux-orders', '--max-turns', '3', '--rejudge'],
+      { log: (line) => logs.push(line) },
+    );
+    expect(code).toBe(0);
+    const written = JSON.parse(readFileSync(out, 'utf8')) as ParityArmReading;
+    expect(written.questions[refusalIndex]?.verdict).toBe('correct');
+    expect(written.summary.correct).toBe(migrated.summary.correct);
+    expect(logs.slice(0, 3)).toEqual(describeArm(written));
   });
 });
 

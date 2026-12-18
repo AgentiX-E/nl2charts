@@ -19,7 +19,7 @@ sentences are close when they share words. It is real, reproducible, and needs
 nothing.
 
 ```ts
-import { createHashEmbeddingProvider, cosine, rankByEmbedding } from '@agentix-e/nl2charts';
+import { createHashEmbeddingProvider, cosine, rankByEmbedding } from '@agentix-e/nl2charts-ai';
 
 const embed = createHashEmbeddingProvider({ dimensions: 256 });
 
@@ -44,7 +44,7 @@ and `dimensions` are all yours to set, so the same code works against DeepSeek,
 Zhipu/GLM, OpenAI, or a self-hosted gateway.
 
 ```ts
-import { createHttpEmbeddingProvider } from '@agentix-e/nl2charts';
+import { createHttpEmbeddingProvider } from '@agentix-e/nl2charts-ai';
 
 const embed = createHttpEmbeddingProvider({
   baseUrl: 'https://api.deepseek.com/v1',   // never hardcode a key; read it from the environment
@@ -71,7 +71,7 @@ for a local model, a proprietary index, or a provider this library has never
 heard of.
 
 ```ts
-import type { EmbeddingProvider } from '@agentix-e/nl2charts';
+import type { EmbeddingProvider } from '@agentix-e/nl2charts-ai';
 
 const mine: EmbeddingProvider = {
   id: 'my-local-model',

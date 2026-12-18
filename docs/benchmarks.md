@@ -30571,3 +30571,108 @@ symbols across 9 packages with no drift, 331 commands across 96 documents regist
 tracked files secret-clean, 24/24 closed levers registered, knowledge 4 pages / 22 marks / 15
 rules / 15 codes, shipment `shipped-sql`, worker member coverage 77 modules / 112 members, and no
 default changed.
+
+## Round 405 — refusal-judge v2 adopted and migrated; card-lines-160 dispatched and retired; documentation import audit
+
+Round 405 executed both owner approvals. One paid arm (`card-lines-160`, 1,532 questions, one call
+a case) was dispatched under the approved ¥5.36 ceiling and spent **¥3.62550864** at list price;
+every other item made zero model calls and zero database calls. Both approvals consumed the last
+pending points: no ceiling request remains open and no shipped default changed.
+
+### Refusal judge v2 adopted: protocol version 1 -> 2
+
+The owner adopted `refusal-v2-candidate`. `eval/ux/gold.ts` now applies the four pre-registered
+literal paraphrase classes (`numeric-absence`, `text-label`, `text-label-column`,
+`nothing-to-aggregate`) on top of the v1 refusal phrase list, still requires the column to be
+named, and still marks a numeric claim or a missing column as incorrect; `REFUSAL_JUDGE_VERSION` is
+`refusal-v2`. `judgeAnswerV1` keeps the old rule so archived v1 receipts remain verifiable, and
+`PARITY_PROTOCOL_VERSION` moves from 1 to 2. `pnpm bench:ux:parity --from-live … --rejudge`
+re-judges stored answers and refuses any record whose stored verdict matches neither the v2 judge
+nor the v1 judge; without `--rejudge` stored verdicts are copied unchanged.
+
+The six frozen live readings were migrated only through `--rejudge` into
+`readings/405/ux-parity-arm-*-v2.json`, and the two three-run receipts were rebuilt as
+`readings/405/ux-parity-multi-{orders,tickets}-405.json` (`readings/405/ux-refusal-v2-adoption-405.json`
+records the change):
+
+| arm | v1 (3 runs) | v2 (3 runs) | runs |
+|---|---|---|---|
+| `ux-orders` | 94.45% ± 3.93 | **94.45% ± 3.93** (91.67–100) | unchanged |
+| `ux-tickets` | 96.30% ± 5.24 | **100% ± 0** | `t09-average-priority@50216416672` incorrect -> correct |
+| combined | 60/63 = 95.24% | **61/63 = 96.83%** | 1 changed, 62 unchanged, 0 regressions, 98.41% agreement |
+
+The v1 receipts in `readings/401` and `readings/402` are retained byte-for-byte and validate only
+under protocol version 1. The comparison remains `not-comparable (reference-arm-absent)` with
+`claim: none`: no reference arm was collected and no Grafana claim is made.
+
+### `card-lines-160` dispatched, judged and retired
+
+The owner approved the ¥5.36 ceiling; `pnpm bench:spend --model deepseek-chat --limit 1534 --arms
+card-lines-160` read `spend: ok ¥5.36`, and `bird-dev` run `50228891544` (head `83ea2681`,
+completed `success`) ran the arm alone over the 1,532-question dev split, one call a case. The
+paired incumbent is the frozen `macsql-prompt` artifact of run `49462063252` (same split, model,
+judge).
+
+`eval/bird/card-verdict.ts` (`pnpm bench:bird:card-verdict --artifact … --baseline … --out …`)
+states the three pre-registered bars as arithmetic over the paired artifacts and writes
+`readings/405/bird-card-verdict-405.json` (frozen summary in
+`eval/baseline/bird-card-160-dev.json`):
+
+- **accuracy bar FAIL**: `card-lines-160` 988/1,532 = 64.49% against `macsql-prompt`
+  997/1,532 = 65.08%; 27 won, 36 lost (net −9), paired difference −0.59pp, 95% CI
+  [−1.60, +0.43], exact McNemar p = 0.3135. The lower bound lands below the registered −1.0pp
+  limit.
+- **cost bar FAIL**: calls 1.00 -> 1.00 and prompt 0.99x (3,694 -> 3,657) pass, cached share
+  95.05% -> 94.60% (drop 0.35pp, limit ≤ 0.5pp) passes, but bill-bearing
+  `(prompt − cached) + completion` rose **412 -> 424 = 1.03x** against the strict < 1.00x limit.
+- **shapes bar PASS**: values 437 -> 441 (+0.26pp), column-count 75 -> 80 (+0.33pp), row-count
+  0 -> 0, empty 0 -> 0, none above the +1.0pp limit.
+
+The counter-intuitive cost reading is recorded rather than smoothed over: the round-400 sweep
+pre-priced the 160-line card as saving 31.66 tokens a question (9.99% of bill-bearing) by treating
+the card token as partly uncached, but the prompt reduction was only 37 tokens while cached tokens
+fell 48 (cache misses 183 -> 194 a case) and completion rose 229 -> 230, so bill-bearing grew by
+12 tokens. The card sits inside the provider's cached prefix, so compressing text inside the prefix
+trades cheap cached tokens for full-price misses; a future sweep must not price a card-token cut as
+a proportional bill-bearing saving without that cache-prefix check. At list prices the run cost
+¥3.62550864 against the baseline's ¥3.58249008 (1.012x) and inside the ¥5.36 ceiling.
+
+Under the registered procedure a failed bar retires the lever with no second dispatch: `card-lines-160`
+enters `eval/baseline/closed-levers.json` (24 -> 25 closed levers; text2sql 15 -> 16, text2sparql 5,
+text2cypher 2, text2viz 2). `BIRD_SCHEMA_LINES` stays 400 and the shipped prompt stays
+`macsql-prompt`; a pass would still have required a second confirming dispatch before the default
+could move.
+
+### External documentation import audit
+
+A zero-call review of the external documentation found five stale import specifiers, all repaired:
+
+- `docs/guide/13-embeddings.md` and `docs/guide/14-semantic-value-retrieval.md` imported from the
+  non-existent root package `@agentix-e/nl2charts` instead of `@agentix-e/nl2charts-ai`;
+- `docs/USAGE.md` and `docs/guide/64-column-convention-fit.md` imported `createGraphLlmGenerator`
+  from `@agentix-e/nl2charts-ai` instead of its `./graph` export;
+- `docs/guide/70-bring-your-own-backend.md` imported `createHostLibraryContract` from
+  `@agentix-e/nl2charts-openui/react` instead of `./host` (the React contract stays on `./react`).
+
+`test/docs-imports.test.ts` (3 tests) now guards the class of defect: it reads
+`packages/*/package.json` export maps, resolves every `import … from '@agentix-e/…'` in
+`docs/USAGE.md`, `docs/architecture.md`, `docs/glossary.md`, `docs/guide/*.md` and
+`docs/runbooks/*.md` against those exports, verifies every named import is exported by the mapped
+source file, and rejects a bare `@agentix-e/nl2charts` specifier.
+
+### Tests, coverage and gates
+
+`test/ux-gold.test.ts` grows 7 -> 8 tests, `test/ux-parity.test.ts` 28 -> 29, new
+`test/docs-imports.test.ts` adds 3 tests, and new `test/bird-card-verdict.test.ts` adds 8 tests
+(confirm/close/unreadable shapes, flags and sinks, frozen-reading reconstruction, registry
+closure). `gate:all` exits **0**: 474 test files with **12,482 passed | 38 skipped**; statements and
+lines 99.71% (64,484/64,670), branches 98.78% (30,309/30,681), functions 100% (3,810/3,810);
+the eval ledger covers **276 files** all at or above 95% on every dimension
+(99.71/99.71/100/98.78), with `eval/ux/gold.ts`, `eval/ux/refusal-replay.ts` and
+`eval/bird/card-verdict.ts` at 100/100/100/100 and `eval/ux/parity.ts` at 99.48% branches;
+exports 1,007 symbols across 9 packages with no drift, all 10 bundle budgets within limit
+(chart 54,295/55,000 B, ai 184,519/185,000 B, core 42,824/43,000 B), 336 commands across 96
+documents registered, 1,217 tracked files secret-clean, 25/25 closed levers registered,
+knowledge 4 pages / 22 marks / 15 rules / 15 codes, shipment `shipped-sql`, worker member
+coverage 77 modules / 112 members, and no shipped default changed.
+

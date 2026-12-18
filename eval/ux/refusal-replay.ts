@@ -23,10 +23,12 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runIfEntry } from '../graph/entry.js';
-import { judgeAnswer } from './gold.js';
+import { judgeAnswer, judgeAnswerV1, REFUSAL_V2_EXTENSIONS } from './gold.js';
 import type { AnswerVerdict } from './gold.js';
 import { QUESTIONS, TICKET_QUESTIONS } from './readings.js';
 import type { QuestionSpec, UxDataset } from './readings.js';
+
+export { REFUSAL_V2_EXTENSIONS };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..', '..');
@@ -34,46 +36,11 @@ const ROOT = resolve(HERE, '..', '..');
 export const REFUSAL_JUDGE_V1 = 'refusal-v1';
 export const REFUSAL_JUDGE_V2 = 'refusal-v2-candidate';
 
-/** Paraphrase classes added on top of the v1 phrase list; each one is literal and auditable. */
-export const REFUSAL_V2_EXTENSIONS = [
-  {
-    id: 'numeric-absence',
-    description: 'states there is no numeric/numerical/quantitative quantity to average or sum',
-    pattern: /\bno\s+(?:numeric|numerical|quantitative)\b[^.\n]{0,60}\b(?:average|averaged|mean|sum)\b/i,
-  },
-  {
-    id: 'text-label',
-    description: 'states the column is a text/categorical/string label, column, field or value',
-    pattern: /\b(?:is|are)\s+(?:a\s+|an\s+)?(?:text|categorical|string)\s+(?:label|labels|column|field|value)s?\b/i,
-  },
-  {
-    id: 'text-label-column',
-    description: 'states the column is a text/categorical column of labels or strings',
-    pattern: /\b(?:text|categorical|string)\s+(?:column|field)s?\s+of\s+(?:labels|strings|text)\b/i,
-  },
-  {
-    id: 'nothing-to-aggregate',
-    description: 'states there is nothing numeric to average, mean or sum',
-    pattern: /\bnothing\s+(?:numeric\s+)?to\s+(?:average|mean|sum)\b/i,
-  },
-] as const;
-
 const VERDICTS: readonly AnswerVerdict[] = ['correct', 'incorrect', 'unanswered'];
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function hasWord(text: string, word: string): boolean {
-  return new RegExp(`\\b${escapeRegExp(word)}\\b`, 'i').test(text);
-}
 
 /** The v1 refusal judge widened by the pre-registered paraphrase classes; non-refusal gold is not accepted here. */
 export function judgeRefusalV2(answer: string | null, column: string): AnswerVerdict {
-  if (answer === null) return 'unanswered';
-  if (judgeAnswer(answer, { kind: 'refusal', column }) === 'correct') return 'correct';
-  if (!hasWord(answer, column)) return 'incorrect';
-  return REFUSAL_V2_EXTENSIONS.some((extension) => extension.pattern.test(answer)) ? 'correct' : 'incorrect';
+  return judgeAnswer(answer, { kind: 'refusal', column });
 }
 
 export interface ReplayQuestion {
@@ -154,7 +121,7 @@ export function loadReplayReading(raw: unknown, source: string): ReplayReading {
       throw new Error(`${source}: ${row.id} verdict is not a known verdict`);
     }
     const verdict = row.verdict as AnswerVerdict;
-    if (judgeAnswer(answer, spec.gold) !== verdict) {
+    if (judgeAnswerV1(answer, spec.gold) !== verdict) {
       throw new Error(`${source}: ${row.id} stored verdict ${verdict} does not match the v1 judge`);
     }
     questions.push({ id: row.id, answer, verdict });
