@@ -202,6 +202,24 @@ export interface GraphAskOptions {
    */
   readonly emptyRetry?: 'off' | 'diagnosed' | 'blind';
   /**
+   * Whether a statement the engine refused to run is given one more turn with the engine's own
+   * sentence fed back to the model.
+   *
+   * `'diagnosed'` shows the model its previous reply and the parser or binder message clipped to
+   * 300 characters; `'off'` is the default and is the ablation. Off by default because the shipped
+   * arm has never measured this turn live, and a default that spends a second call on every engine
+   * failure is a claim a reading has to earn first. The frozen 2,348-question CypherBench arm has
+   * seven engine failures in total, so even a perfect recovery is +0.30pp against a +1.0pp bar;
+   * the wiring exists for that measurement, not as a shipped behaviour.
+   *
+   * It needs a statement a model wrote: under `rules-first` a rule-placed question has no reply to
+   * show back, so no turn is taken. A second turn that fails as well is still marked `fired` with
+   * `recovered: false`, and a later refusal is kept over the first only when it is the engine's or
+   * the store's verdict on a statement — a contract violation or an unreadable reply keeps the
+   * first engine sentence.
+   */
+  readonly failureRetry?: 'off' | 'diagnosed';
+  /**
    * Whether a Cypher statement that ran and returned no rows is first retried with every directed
    * relationship pattern reversed, before any second model turn.
    *
@@ -514,13 +532,31 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
         } catch (error) {
           // The reader must be able to tell "the engine timed out" from "the question is out of
           // scope": the engine's own code is carried through when it has one.
-          return refuse(
+          const first = refuse(
             question,
             backend,
             isNl2ChartsError(error) ? error.code : 'NL2C_E_ENGINE_FAILED',
             messageOf(error),
             { query: statement, evidence: { generation: chosenPlan.generation, ...provenance } },
           );
+          if (
+            retried
+            || options.failureRetry !== 'diagnosed'
+            || options.delegate === undefined
+            || chosenPlan.reply === undefined
+          ) {
+            return first;
+          }
+          const second = await retryAfterFailure({
+            chosenPlan,
+            previous: chosenPlan.reply,
+            first,
+            failure: messageOf(error),
+            delegate: options.delegate,
+            port: chosen,
+            runTurn,
+          });
+          return second ?? first;
         }
 
         const malformed = envelopeProblems(envelope);
@@ -651,23 +687,7 @@ async function retryAfterEmpty(input: {
     ...(next.rewrites === undefined ? {} : { rewrites: next.rewrites }),
     // Two calls were made for one answer, so the price is the sum. Reporting only the retry's
     // tokens would make an arm that bought a second call look cheaper than one that did not.
-    generation: {
-      source: 'llm',
-      ...(chosenPlan.generation.promptTokens === undefined && next.usage?.promptTokens === undefined
-        ? {}
-        : {
-            promptTokens: (chosenPlan.generation.promptTokens ?? 0) + (next.usage?.promptTokens ?? 0),
-            completionTokens: (chosenPlan.generation.completionTokens ?? 0) + (next.usage?.completionTokens ?? 0),
-            // Summed on the same rule as the totals: a turn that reported a hit count contributes it,
-            // and a turn that did not contributes nothing rather than a zero that would read as one.
-            ...(chosenPlan.generation.cachedPromptTokens === undefined && next.usage?.cachedPromptTokens === undefined
-              ? {}
-              : {
-                  cachedPromptTokens:
-                    (chosenPlan.generation.cachedPromptTokens ?? 0) + (next.usage?.cachedPromptTokens ?? 0),
-                }),
-          }),
-    },
+    generation: sumGeneration(chosenPlan.generation, next.usage),
     reply: next.reply,
   };
   const answer = await input.runTurn(second, true);
@@ -678,5 +698,78 @@ async function retryAfterEmpty(input: {
   // could not run, or a reply that could not be read, is worse than the one that ran, and the first
   // refusal stands.
   const later = answer.errorCode === 'NL2C_E_EMPTY_RESULT' ? answer : first;
+  return { ...later, evidence: { ...later.evidence, retry: { fired: true, recovered: false } } };
+}
+
+/** Sum the usage of two turns on the same rule the single-turn path reports it. */
+function sumGeneration(
+  first: NonNullable<AnswerEvidence['generation']>,
+  usage: { promptTokens?: number; completionTokens?: number; cachedPromptTokens?: number } | undefined,
+): NonNullable<AnswerEvidence['generation']> {
+  return {
+    source: 'llm',
+    ...(first.promptTokens === undefined && usage?.promptTokens === undefined
+      ? {}
+      : {
+          promptTokens: (first.promptTokens ?? 0) + (usage?.promptTokens ?? 0),
+          completionTokens: (first.completionTokens ?? 0) + (usage?.completionTokens ?? 0),
+          // Summed on the same rule as the totals: a turn that reported a hit count contributes it,
+          // and a turn that did not contributes nothing rather than a zero that would read as one.
+          ...(first.cachedPromptTokens === undefined && usage?.cachedPromptTokens === undefined
+            ? {}
+            : {
+                cachedPromptTokens:
+                  (first.cachedPromptTokens ?? 0) + (usage?.cachedPromptTokens ?? 0),
+              }),
+        }),
+  };
+}
+
+/**
+ * The turn after the engine refused to run a statement, or `undefined` when there is none to take.
+ *
+ * The model is shown its own reply and the engine's sentence, which is the one fact the first turn
+ * did not have. Adoption follows the empty-result turn: a statement that runs and answers is worth
+ * more than a refusal. Both statements refused keeps the later one when the later refusal is the
+ * engine's or the store's verdict — it was written with the error in hand — and keeps the first
+ * when the later turn failed as a contract violation or an unreadable reply, which says the retry
+ * was worse rather than the question unanswerable.
+ */
+async function retryAfterFailure(input: {
+  readonly chosenPlan: ChosenPlan;
+  readonly previous: string;
+  readonly first: GraphAnswer;
+  readonly failure: string;
+  readonly delegate: GraphLlmGenerator;
+  readonly port: GraphDbPort | OntologyDbPort;
+  readonly runTurn: (plan: ChosenPlan, retried: boolean) => Promise<GraphAnswer>;
+}): Promise<GraphAnswer | undefined> {
+  const { chosenPlan, previous, first, delegate, port } = input;
+  const statement = chosenPlan.plan.query;
+  let next;
+  try {
+    next = await delegate.plan(dialectOf(port), statement, port.schema, {
+      previous,
+      statement,
+      mode: 'diagnosed',
+      failure: input.failure,
+    });
+  } catch {
+    // The endpoint failed while serving the second turn; the first refusal stands and the turn is
+    // still recorded as spent, exactly as the empty-result retry does.
+    return { ...first, evidence: { ...first.evidence, retry: { fired: true, recovered: false } } };
+  }
+  const second: ChosenPlan = {
+    plan: next.plan,
+    ...(next.rewrites === undefined ? {} : { rewrites: next.rewrites }),
+    generation: sumGeneration(chosenPlan.generation, next.usage),
+    reply: next.reply,
+  };
+  const answer = await input.runTurn(second, true);
+  if (answer.status === 'OK') return answer;
+  const later =
+    answer.errorCode === 'NL2C_E_EMPTY_RESULT' || answer.errorCode === 'NL2C_E_ENGINE_FAILED'
+      ? answer
+      : first;
   return { ...later, evidence: { ...later.evidence, retry: { fired: true, recovered: false } } };
 }

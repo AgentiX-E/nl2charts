@@ -31653,3 +31653,90 @@ re-screens unchanged: mechanism screening `no-new-arm` (535 failures, 9 mechanis
 UX archive summary equal to rounds 408–418, freshness audit `freshness: ok` (latest
 `49772626932`), closed levers 27 with 0 collisions, four domain readings and every shipped default
 unchanged, npm unpublished.
+
+## Round 420 — cost ceilings are worst-case projections; the engine-failure turn is wired but stays below the Cypher bar; no Grafana receipt, no claim
+
+Round 420 spent **¥0** and made **0 model calls and 0 database calls**. It answered four owner
+questions from the committed ledgers, added the missing engine-failure follow-up turn to the graph
+ask pipeline behind an off-by-default option, and made no dispatch.
+
+### DeepEye-SQL and Agentar-Scale-SQL: the ceilings are upper bounds, not a bill
+
+The two `measured-closed` Text2SQL candidates entered the register at a CNY 532.45 and CNY 374.88
+ceiling. Both are `token` projections over their full BIRD dev denominator (1,532 questions) at
+`deepseek-chat` list prices multiplied by the shared 1.5 safety multiple, never an approved spend:
+
+- **DeepEye-SQL** bills 23,210 prompt (no cache credit) and 23,160 completion tokens per question:
+  ¥0.2317 a case, ¥354.9644 projected, **¥532.45** ceiling. Completion tokens are 80.0% of that
+  case price, so cache credit cannot remove it: even a full cache hit is ¥285.2713 projected and
+  **¥427.91** ceiling, and a 90% hit rate is ¥292.2406 / **¥438.37**. A 150-case probe would cost
+  ¥34.755 → **¥52.14** ceiling; at a +1.0pp bar that slice is worth 2 net wins and cannot re-open a
+  mechanism already measured twice as `macsql-prompt+repair` (run `45866761911` +1.31pp p=0.0245,
+  turn-only +0.39pp p=0.0703; run `49337262241` +0.98pp p=0.0627) and `reviewed-no-dispatch`.
+- **Agentar-Scale-SQL** re-prices the shipped one-call basis (3,694 prompt / 3,511 cached / 228
+  completion) across Table 5's 70 nominal calls: ¥0.163131 a case, ¥249.9164 projected, **¥374.88**
+  ceiling; a 150-case probe is ¥24.4696 → **¥36.71**. Pool width and selector redesign are already
+  closed at 92–95% of their ceilings over three selectors, and the remaining reasoning generator is
+  GRPO-RL training-dependent, so no training-free arm exists to buy.
+
+`readings/420/cost-minimisation-420.json` records both arithmetic chains, the cache sensitivity and
+the 2-net-win probe power; no candidate is re-dispatched.
+
+### Text2Cypher: the missing failure turn is now product code, but its ceiling is 7 net wins
+
+`packages/ai/src/graph-ask.ts` gains `failureRetry?: 'off' | 'diagnosed'` (default `'off'`, so no
+shipped default moves). When the engine refuses a model-written statement, `'diagnosed'` calls
+`delegate.plan(..., { previous, statement, mode: 'diagnosed', failure })` — the `failedTurnMessages`
+turn that `graph-llm.ts` already built and SPARQL repair already used. An OK second answer is
+adopted; two refusals keep the later one only when it is `NL2C_E_EMPTY_RESULT` or
+`NL2C_E_ENGINE_FAILED`, otherwise the first engine sentence stands; usage is summed across turns
+and the answer reports `retry: { fired, recovered }`. Eight tests in
+`packages/ai/test/graph-failure-retry.test.ts` cover recovery, the default-off ablation, missing
+delegate, rule-placed question, second failure, contract violation, unreachable endpoint and the
+second turn's rewrites.
+
+The frozen post-clause ledger has 2,348 questions, 2,017 passed (85.90%; replay gained 44, lost 5)
+and 331 failures: 226 wrong-but-executed, 88 `NL2C_E_EMPTY_RESULT`, 5 `NL2C_E_INVALID_INPUT`, 7
+`NL2C_E_ENGINE_FAILED` and 5 lost regressions. Only the 7 engine failures (company 1,
+fictional_character 3, geography 2, movie 1) can enter the new turn; the 88 empties already spent
+their one empty turn inside the shipped retry arm. Perfect recovery of all 7 with no regressions is
+a **zero-call ceiling of 7 net wins = +0.30pp**, below the 24-net-win (+1.0pp) bar, so the
+`cypherguard-db-grounded-repair` candidate stays `blocked`, its approval flags stay false, and no
+full run is bought. The owner's approval of the ¥28.73 ceiling is recorded in
+`readings/420/cypher-failure-turn-420.json`; the gate's reason is the ceiling, not the budget. An
+engine-failure-only slice would cost ¥0.05 projected / **¥0.08** ceiling but remains capped at 7
+net wins.
+
+### Text2Sparql: budget approval does not clear a comparability and ceiling blocker
+
+The shipped Spider4SPARQL arm is 689/1,034 = 66.63% (67.02% read). The `schemaforge-counterfactual-verifier`
+candidate's blocker is not the ¥8.15 budget: no zero-call ceiling over the frozen failures clears
+the 11-net-win bar (the deterministic `lowercase-literals` rule is 31 wins against 146 losses), the
+gold-reading oracle ceiling of 25 net wins is inadmissible because it reads the answer key at
+inference, and SchemaForge's 64.18 is a 994-question routable subset over 20 heterogeneous graphs
+with a five-agent pipeline at 4.18 calls per question (2.15× vanilla tokens), which the paper says
+reduces to standard single-graph text-to-SPARQL when the graph is fixed; no code is released.
+`readings/420/sparql-blocker-420.json` records the blocker and the owner's budget approval with the
+candidate still blocked and all approval flags false.
+
+### UI/UX: no Grafana receipt exists, so the claim stays `none`
+
+Protocol v2 still requires a reference-arm receipt with the same fixture SQL, question set, dataset
+fingerprint, model, `maxTurns` and latency basis across at least 3 runs per arm, non-inferior on all
+six metrics and strictly better on at least one. The repository holds **0 Grafana receipts**, so
+`compareArms` returns `not-comparable (reference-arm-absent)` and the claim stays `none`; local
+readings (orders 94.45%, tickets v2 100%, combined 61/63 = 96.83%, with the known `q10-monthly-revenue`
+aggregation error) cannot substitute for a reference receipt. `readings/420/ux-grafana-parity-420.json`
+records the acquisition path: obtain a Grafana receipt under the same protocol, then compare; until
+then only product-side improvements are measurable.
+
+### Tests and gates
+
+`packages/ai/test/graph-failure-retry.test.ts` adds 8 tests written red then green; `graph-ask.ts`
+stays at **100%** statements and functions (392/392, 20/20) and 95.44% branches (230/241). `gate:all`
+exits **0**: 480 test files, **12,648 passed | 38 skipped**; main packages 99.50/99.50/97.80/99.71
+(16,722/16,806, 9,039/9,242, 1,047/1,050); eval ledger 280/280 files at or above 95%
+(99.72/99.72/100/98.81; 66,289/66,475, 31,144/31,516, 3,871/3,871); 27/27 closed levers; 6 candidates
+/ 0 ready / 0 dispatchable / `no-dispatch`; shipment manifest 4/4; worker coverage 77/112; npm
+publish 10 packages ready / 8 rules; gate parity 30. No model call, no database call, ¥0 spent and
+npm unpublished.
