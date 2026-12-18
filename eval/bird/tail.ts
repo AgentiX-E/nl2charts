@@ -76,6 +76,74 @@ const QUESTION_MARK = '\n【Question】\n';
 const EVIDENCE_MARK = '\n【Evidence】\n';
 
 /**
+ * The two single-lever candidates this audit priced, one section each.
+ *
+ * Both are opt-in arms on the shipped template, defined in `run.ts` and implemented in the prompt
+ * builder (`userLeadOnly` in `pipeline.ts`, `closingFirst` in `template.ts`). A candidate has
+ * never been dispatched, so its report prices the saving from its parent's metered ledger: the
+ * section's allocated bill tokens are the **ceiling** of what moving or removing it can save, and
+ * the rendered prompt is verified against the declared transform on every question before the
+ * ceiling is printed. Nothing here spends a call.
+ */
+export const TAIL_CANDIDATES = ['tail-user-lead', 'tail-closing-first'] as const;
+export type TailCandidateId = (typeof TAIL_CANDIDATES)[number];
+
+export interface TailCandidateSpec {
+  readonly arm: TailCandidateId;
+  /** The shipped arm each candidate is one lever away from. */
+  readonly parent: string;
+  /** The prompt option the candidate turns on. */
+  readonly lever: 'userLeadOnly' | 'closingFirst';
+  /** The tail section the lever takes out of the billable tail. */
+  readonly section: TailSectionId;
+  /** `removed` deletes the section; `moved-to-prefix` moves it before the question into the cache. */
+  readonly action: 'removed' | 'moved-to-prefix';
+  readonly mechanism: string;
+}
+
+export const TAIL_CANDIDATE_SPECS: Readonly<Record<TailCandidateId, TailCandidateSpec>> = {
+  'tail-user-lead': {
+    arm: 'tail-user-lead',
+    parent: 'macsql-prompt',
+    lever: 'userLeadOnly',
+    section: 'user-question',
+    action: 'removed',
+    mechanism:
+      'send only the fixed lead in the user turn: the question already appears once in the system prompt, and the echoed copy follows the cached prefix',
+  },
+  'tail-closing-first': {
+    arm: 'tail-closing-first',
+    parent: 'macsql-prompt',
+    lever: 'closingFirst',
+    section: 'closing',
+    action: 'moved-to-prefix',
+    mechanism:
+      'render the fixed closing instruction before the 【Question】 block, so the shared prefix cache serves it instead of every case billing it at list price',
+  },
+};
+
+/** The candidate spec for an arm name, or undefined for a metered arm. */
+export function tailCandidateOf(name: string): TailCandidateSpec | undefined {
+  return (TAIL_CANDIDATES as readonly string[]).includes(name)
+    ? TAIL_CANDIDATE_SPECS[name as TailCandidateId]
+    : undefined;
+}
+
+/** One prompt as the transform check reads it: the question id and the two turns. */
+export interface TailPromptRow {
+  readonly id: string;
+  readonly system: string;
+  readonly user: string;
+}
+
+/** The outcome of checking a candidate's rendered prompt against its declared single-lever change. */
+export interface TailTransformCheck {
+  readonly verified: number;
+  readonly mismatches: number;
+  readonly problems: readonly string[];
+}
+
+/**
  * Cut one template prompt into its sections.
  *
  * The last occurrence of each heading is the live question block: the same headings also appear
@@ -102,6 +170,52 @@ export function splitTemplatePrompt(system: string, user: string, closing: strin
   };
 }
 
+/**
+ * Check that a candidate arm renders the parent prompt with exactly the one declared change.
+ *
+ * A candidate whose rendered prompt is not the transform its name claims is a measurement of
+ * another prompt, so every case is compared against the parent render — the same message builder
+ * both arms take. The expected order for `moved-to-prefix` is the parent with the closing line
+ * cut from the end and placed before the live 【Question】 block; the same one-separator
+ * rearrangement the renderer writes.
+ */
+export function verifyTailTransform(
+  candidate: TailCandidateId,
+  baseline: readonly TailPromptRow[],
+  challenger: ReadonlyMap<string, { readonly system: string; readonly user: string }>,
+  closing: string,
+): TailTransformCheck {
+  const spec = TAIL_CANDIDATE_SPECS[candidate];
+  let verified = 0;
+  let mismatches = 0;
+  const problems: string[] = [];
+  for (const row of baseline) {
+    const other = challenger.get(row.id);
+    if (other === undefined) {
+      mismatches += 1;
+      problems.push(`TAIL: ${candidate} render is missing question ${row.id}`);
+      continue;
+    }
+    const parts = splitTemplatePrompt(row.system, row.user, closing);
+    let mismatch: string | undefined;
+    if (spec.action === 'moved-to-prefix') {
+      const expected = `${parts.prefix}\n${closing}\n\n${parts.question.slice(1)}${parts.evidence}`;
+      if (other.user !== row.user) mismatch = 'user turn changed';
+      else if (other.system !== expected) mismatch = 'system turn is not the parent with the closing moved before 【Question】';
+    } else if (other.user !== parts.userLead) {
+      mismatch = 'user turn is not the parent lead alone';
+    } else if (other.system !== row.system) {
+      mismatch = 'system turn changed';
+    }
+    if (mismatch === undefined) verified += 1;
+    else {
+      mismatches += 1;
+      problems.push(`TAIL: ${candidate} differs from the declared single-lever transform on question ${row.id}: ${mismatch}`);
+    }
+  }
+  return { verified, mismatches, problems };
+}
+
 export interface TailSection {
   readonly id: TailSectionId;
   readonly cached: boolean;
@@ -113,6 +227,34 @@ export interface TailSection {
   /** Estimated tokens allocated to the artifact's metered miss; zero for the cached prefix. */
   readonly billTokensMean: number;
   readonly shareOfBillBearingPercent: number;
+}
+
+/** The bill and section information a candidate estimate is computed from. */
+export interface TailCandidateBasis {
+  readonly questions: number;
+  readonly ledger: TokenLedger;
+  readonly sections: readonly TailSection[];
+}
+
+/** What one single-lever candidate is worth on the shipped ledger, as a ceiling. */
+export interface TailCandidateEstimate {
+  readonly arm: TailCandidateId;
+  readonly parent: string;
+  readonly lever: TailCandidateSpec['lever'];
+  readonly section: TailSectionId;
+  readonly action: TailCandidateSpec['action'];
+  readonly mechanism: string;
+  /** Estimated tokens the section carries a case, on the report's character-proportional estimator. */
+  readonly sectionTokensMean: number;
+  /** Ceiling of the bill-bearing saving: the section's allocated share of the metered miss. */
+  readonly ceilingBillTokensMean: number;
+  readonly ceilingShareOfBillBearingPercent: number;
+  /** Parent bill-bearing ledger less the ceiling: what the candidate would be judged against. */
+  readonly estimatedBillBearingMean: number;
+  /** Questions whose rendered candidate prompt matched the declared transform. */
+  readonly verifiedQuestions: number;
+  readonly mismatches: number;
+  readonly problems: readonly string[];
 }
 
 export interface TailEstimates {
@@ -130,11 +272,15 @@ export interface TailEstimates {
 export interface TailReport {
   readonly split: string;
   readonly arm: string;
+  /** The arm whose metered ledger priced the sections; equals `arm` unless `arm` is a candidate. */
+  readonly ledgerArm: string;
   readonly source: { readonly path: string; readonly generatedAt?: string };
   readonly questions: number;
   readonly ledger: TokenLedger;
   readonly sections: readonly TailSection[];
   readonly estimates: TailEstimates;
+  /** Present when `arm` is one of `TAIL_CANDIDATES`. */
+  readonly candidate?: TailCandidateEstimate;
   readonly verdict: string;
   readonly problems: readonly string[];
 }
@@ -192,6 +338,55 @@ function tailProblems(questions: number, ledger: TokenLedger): string[] {
   return problems;
 }
 
+/**
+ * Price one candidate from the parent report's sections and metered ledger.
+ *
+ * The ceiling is the section's allocated bill tokens (`billTokensMean`) — the same allocation
+ * every section of the report carries — and the candidate's estimated bill-bearing ledger is the
+ * parent's less that ceiling. The numbers are estimates on the tail estimator's scale, not a
+ * measurement: only a pre-registered paired run can test what the candidate actually bills.
+ */
+export function estimateTailCandidate(
+  basis: TailCandidateBasis,
+  arm: TailCandidateId,
+  check: TailTransformCheck = { verified: 0, mismatches: 0, problems: [] },
+): TailCandidateEstimate {
+  const spec = TAIL_CANDIDATE_SPECS[arm];
+  const section = basis.sections.find((entry) => entry.id === spec.section);
+  if (section === undefined) throw new Error(`tail: the report has no ${spec.section} section to price ${arm}`);
+  return {
+    arm,
+    parent: spec.parent,
+    lever: spec.lever,
+    section: spec.section,
+    action: spec.action,
+    mechanism: spec.mechanism,
+    sectionTokensMean: section.tokensMean,
+    ceilingBillTokensMean: section.billTokensMean,
+    ceilingShareOfBillBearingPercent: section.shareOfBillBearingPercent,
+    estimatedBillBearingMean: round2(basis.ledger.billBearingMean - section.billTokensMean),
+    verifiedQuestions: check.verified,
+    mismatches: check.mismatches,
+    problems: check.problems,
+  };
+}
+
+/** The verdict line for one candidate estimate. */
+function candidateVerdict(estimate: TailCandidateEstimate): string {
+  const what =
+    estimate.action === 'removed'
+      ? `removes the ${estimate.section} section`
+      : `moves the ${estimate.section} section before the question into the shared prefix`;
+  return (
+    `candidate ${estimate.arm} (${estimate.lever}) ${what}: ${String(estimate.sectionTokensMean)} estimated tokens a case, ` +
+    `at most ${String(estimate.ceilingBillTokensMean)} bill-bearing tokens a case ` +
+    `(${String(estimate.ceilingShareOfBillBearingPercent)}% of the bill-bearing ledger), estimated bill-bearing ` +
+    `${String(estimate.estimatedBillBearingMean)}; the declared transform matched ` +
+    `${String(estimate.verifiedQuestions)} of ${String(estimate.verifiedQuestions + estimate.mismatches)} question(s) ` +
+    `against ${estimate.parent} — a ceiling that only a pre-registered paired accuracy run can test`
+  );
+}
+
 /** Price the sections of the shipped template prompt from one artifact, with zero model calls. */
 export function runTail(settings: TailSettings): TailReport {
   const body = JSON.parse(readFileSync(settings.artifact, 'utf8')) as CacheArtifact & {
@@ -199,17 +394,19 @@ export function runTail(settings: TailSettings): TailReport {
     generatedAt?: string;
     cases?: readonly { readonly arm?: string; readonly id?: string | number }[];
   };
-  const arm = resolveArm(settings.arm);
-  if (arm === undefined) throw new Error(`${settings.layout.split}: there is no arm called ${settings.arm}`);
+  const candidateId = tailCandidateOf(settings.arm) === undefined ? undefined : (settings.arm as TailCandidateId);
+  const ledgerArm = candidateId === undefined ? settings.arm : TAIL_CANDIDATE_SPECS[candidateId].parent;
+  const arm = resolveArm(ledgerArm);
+  if (arm === undefined) throw new Error(`${settings.layout.split}: there is no arm called ${ledgerArm}`);
   if (arm.template === undefined) {
-    throw new Error(`tail: arm ${settings.arm} sends the assembled skeleton, whose tail has no template blocks; this instrument reads template prompts`);
+    throw new Error(`tail: arm ${ledgerArm} sends the assembled skeleton, whose tail has no template blocks; this instrument reads template prompts`);
   }
   const closing = TEMPLATE_SHAPES[arm.template].closing;
-  const ledger = ledgerOf(readArmTokens(body, settings.arm));
-  const messages = cacheIdMessages(settings.arm, body, settings.layout);
+  const ledger = ledgerOf(readArmTokens(body, ledgerArm));
+  const messages = cacheIdMessages(ledgerArm, body, settings.layout);
   const caseIds = new Set(
     (body.cases ?? [])
-      .filter((entry) => entry.arm === settings.arm && entry.id !== undefined)
+      .filter((entry) => entry.arm === ledgerArm && entry.id !== undefined)
       .map((entry) => String(entry.id)),
   );
   const allCases = body.cases ?? [];
@@ -219,16 +416,22 @@ export function runTail(settings: TailSettings): TailReport {
     path: settings.artifact,
     ...(body.generatedAt === undefined ? {} : { generatedAt: body.generatedAt }),
   };
-  const problems = tailProblems(rows.length, ledger);
+  const problems: string[] = tailProblems(rows.length, ledger);
   if (rows.length === 0) {
+    const sections = emptySections();
+    const estimates = emptyEstimates();
+    const candidate =
+      candidateId === undefined ? undefined : estimateTailCandidate({ questions: 0, ledger, sections }, candidateId);
     return {
       split,
       arm: settings.arm,
+      ledgerArm,
       source,
       questions: 0,
       ledger,
-      sections: emptySections(),
-      estimates: emptyEstimates(),
+      sections,
+      estimates,
+      ...(candidate === undefined ? {} : { candidate }),
       verdict: 'no question was read',
       problems,
     };
@@ -295,24 +498,36 @@ export function runTail(settings: TailSettings): TailReport {
     reducibleCeilingBillTokensMean,
     reducibleCeilingShareOfBillBearingPercent: sharePercent(reducibleCeilingBillTokensMean, ledger.billBearingMean),
   };
+  let candidate: TailCandidateEstimate | undefined;
+  if (candidateId !== undefined) {
+    const candidateMessages = cacheIdMessages(candidateId, body, settings.layout);
+    const challenger = new Map(candidateMessages.map((message) => [message.id, { system: message.system, user: message.user }]));
+    const check = verifyTailTransform(candidateId, rows, challenger, closing);
+    problems.push(...check.problems);
+    candidate = estimateTailCandidate({ questions: rows.length, ledger, sections }, candidateId, check);
+  }
   const cachedSharePercent = sharePercent(ledger.cachedMean, ledger.promptMean);
   const prefixSharePercent = sharePercent(estimates.prefixTokensMean, totalTokensMean);
+  const headline = candidate === undefined ? undefined : candidateVerdict(candidate);
   const verdict =
+    headline ??
     `the prefix carries ${String(prefixSharePercent)}% of the estimated prompt tokens and the endpoint served ` +
-    `${String(cachedSharePercent)}% of the metered prompt from cache; ${String(reducibleTokensMean)} of the ` +
-    `${String(tailTokensMean)} estimated tail tokens (${String(estimates.reducibleShareOfTailPercent)}%) are fixed or ` +
-    `duplicated text after the question, so removing what the prefix cache cannot serve could save at most ` +
-    `${String(reducibleCeilingBillTokensMean)} bill-bearing tokens a case ` +
-    `(${String(estimates.reducibleCeilingShareOfBillBearingPercent)}% of the bill-bearing ledger) — a ceiling ` +
-    'that only a pre-registered paired accuracy run can test';
+      `${String(cachedSharePercent)}% of the metered prompt from cache; ${String(reducibleTokensMean)} of the ` +
+      `${String(tailTokensMean)} estimated tail tokens (${String(estimates.reducibleShareOfTailPercent)}%) are fixed or ` +
+      `duplicated text after the question, so removing what the prefix cache cannot serve could save at most ` +
+      `${String(reducibleCeilingBillTokensMean)} bill-bearing tokens a case ` +
+      `(${String(estimates.reducibleCeilingShareOfBillBearingPercent)}% of the bill-bearing ledger) — a ceiling ` +
+      'that only a pre-registered paired accuracy run can test';
   return {
     split,
     arm: settings.arm,
+    ledgerArm,
     source,
     questions: rows.length,
     ledger,
     sections,
     estimates,
+    ...(candidate === undefined ? {} : { candidate }),
     verdict,
     problems,
   };
@@ -321,9 +536,10 @@ export function runTail(settings: TailSettings): TailReport {
 /** Human-readable lines for one tail report. */
 export function describeTail(report: TailReport): readonly string[] {
   const cachedSharePercent = sharePercent(report.ledger.cachedMean, report.ledger.promptMean);
+  const ledgerNote = report.ledgerArm === report.arm ? '' : ` (ledger from ${report.ledgerArm})`;
   const lines = [
     `tail audit · ${report.arm} · ${report.split} · ${String(report.questions)} question(s) · ` +
-      `ledger: prompt ${String(report.ledger.promptMean)} (cached ${String(report.ledger.cachedMean)}, ${String(cachedSharePercent)}%), ` +
+      `ledger${ledgerNote}: prompt ${String(report.ledger.promptMean)} (cached ${String(report.ledger.cachedMean)}, ${String(cachedSharePercent)}%), ` +
       `completion ${String(report.ledger.completionMean)}, bill-bearing ${String(report.ledger.billBearingMean)}`,
   ];
   for (const section of report.sections) {
@@ -331,6 +547,15 @@ export function describeTail(report: TailReport): readonly string[] {
     lines.push(
       `  ${section.id.padEnd(14)} ${String(section.tokensMean).padStart(8)} est tokens (${String(section.shareOfPromptPercent)}% of prompt) · ` +
         `bill ${String(section.billTokensMean)} (${String(section.shareOfBillBearingPercent)}% of bill) · ${role}`,
+    );
+  }
+  if (report.candidate !== undefined) {
+    const candidate = report.candidate;
+    lines.push(
+      `  candidate ${candidate.arm} · lever ${candidate.lever} · section ${candidate.section} (${candidate.action}) · ` +
+        `est ${String(candidate.sectionTokensMean)} tokens · ceiling ${String(candidate.ceilingBillTokensMean)} bill ` +
+        `(${String(candidate.ceilingShareOfBillBearingPercent)}% of bill) · estimated bill-bearing ${String(candidate.estimatedBillBearingMean)} · ` +
+        `transform verified ${String(candidate.verifiedQuestions)}/${String(candidate.verifiedQuestions + candidate.mismatches)}`,
     );
   }
   lines.push(`  ${report.verdict}`);

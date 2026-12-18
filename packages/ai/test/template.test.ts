@@ -10,10 +10,12 @@ import {
   renderMSchemaCard,
   PROMPT_TEMPLATES,
   TEMPLATE_CONFLICTS,
+  TEMPLATE_SHAPES,
 } from '../src/template.js';
-import { buildAskMessages, buildSqlPrompt, extractSql, readStatement } from '../src/pipeline.js';
+import { buildAskMessages, buildSqlPrompt, createPipeline, extractSql, readStatement } from '../src/pipeline.js';
 import { SQL_LIKE_RULES } from '../src/sql-like.js';
 import type { SchemaTable } from '../src/linking.js';
+import type { LlmProvider } from '../src/provider.js';
 
 const schema: SchemaTable[] = [
   {
@@ -473,5 +475,128 @@ describe('the M-Schema card arm', () => {
     expect(budgeted).toContain('orders(');
     expect(renderMSchemaCard(keyed, { tokenBudget: 0 })).toBe('');
     expect(renderMSchemaCard(keyed, { tokenBudget: 40 })).toContain('order_id BIGINT');
+  });
+});
+
+describe('the billable-tail levers', () => {
+  const closing = TEMPLATE_SHAPES['macsql-bird'].closing;
+
+  it('moves the closing instruction before the question and keeps every other byte in order', () => {
+    const base = renderMacSqlBirdPrompt({
+      question: 'How many orders?',
+      schema,
+      evidence: 'an order has items',
+      template: 'macsql-bird',
+    });
+    const moved = renderMacSqlBirdPrompt({
+      question: 'How many orders?',
+      schema,
+      evidence: 'an order has items',
+      template: 'macsql-bird',
+      closingFirst: true,
+    });
+    const tail = `\n\n${closing}`;
+    expect(base.endsWith(tail)).toBe(true);
+    const cut = base.lastIndexOf('\n【Question】\n');
+    const expected = `${base.slice(0, cut)}\n${closing}\n\n${base.slice(cut + 1, base.length - tail.length)}`;
+    expect(moved).toBe(expected);
+    expect(moved.endsWith(closing)).toBe(false);
+    expect(moved.indexOf(closing)).toBeLessThan(moved.lastIndexOf('\n【Question】\n'));
+    // Same characters and same separators, reordered: only the closing line moved.
+    expect(moved.length).toBe(base.length);
+    expect(moved.split('\n').slice().sort()).toEqual(base.split('\n').slice().sort());
+    // The option being absent or false leaves the shipped order byte-identical.
+    expect(
+      renderMacSqlBirdPrompt({ question: 'How many orders?', schema, evidence: 'an order has items', template: 'macsql-bird', closingFirst: false }),
+    ).toBe(base);
+  });
+
+  it('keeps the join-path and working-note blocks after the evidence when the closing moves', () => {
+    const moved = renderMacSqlBirdPrompt({
+      question: 'q',
+      schema,
+      evidence: 'ev',
+      template: 'macsql-bird',
+      joinPaths: 'orders -> customers',
+      reasoning: 'sql-like',
+      closingFirst: true,
+    });
+    expect(moved.indexOf(closing)).toBeLessThan(moved.lastIndexOf('\n【Question】\n'));
+    expect(moved.indexOf('【Evidence】')).toBeLessThan(moved.indexOf('【Join paths】'));
+    expect(moved.indexOf('【Join paths】')).toBeLessThan(moved.indexOf(SQL_LIKE_RULES[0] as string));
+    expect(moved.endsWith(SQL_LIKE_RULES[SQL_LIKE_RULES.length - 1] as string)).toBe(true);
+    // The default order still ends on the closing line, which is the instruction being priced.
+    const base = renderMacSqlBirdPrompt({ question: 'q', schema, evidence: 'ev', template: 'macsql-bird', joinPaths: 'orders -> customers' });
+    expect(base.trimEnd().endsWith(closing)).toBe(true);
+  });
+
+  it('carries the closing-first order through the prompt builder and refuses it without a template', () => {
+    const viaBuilder = buildSqlPrompt('q', schema, { template: 'macsql-bird', closingFirst: true });
+    expect(viaBuilder.indexOf(closing)).toBeLessThan(viaBuilder.lastIndexOf('\n【Question】\n'));
+    expect(() => buildSqlPrompt('q', schema, { closingFirst: true })).toThrow(/template prompt/);
+    expect(() => buildSqlPrompt('q', schema, { userLeadOnly: true })).toThrow(/template prompt/);
+  });
+
+  it('sends only the fixed lead in the user turn when userLeadOnly is on', () => {
+    const base = buildAskMessages({ question: 'How many orders?', schema, prompt: { template: 'macsql-bird' }, linking: false });
+    const leadOnly = buildAskMessages({
+      question: 'How many orders?',
+      schema,
+      prompt: { template: 'macsql-bird', userLeadOnly: true },
+      linking: false,
+    });
+    expect(base.messages[1].content).toBe('Use the schema above.\nHow many orders?');
+    expect(leadOnly.messages[1].content).toBe('Use the schema above.\n');
+    expect(leadOnly.messages[0].content).toBe(base.messages[0].content);
+    const off = buildAskMessages({
+      question: 'How many orders?',
+      schema,
+      prompt: { template: 'macsql-bird', userLeadOnly: false },
+      linking: false,
+    });
+    expect(off.messages[1].content).toBe(base.messages[1].content);
+  });
+
+  it('refuses userLeadOnly on a linked or template-less prompt and composes both levers independently', () => {
+    expect(() =>
+      buildAskMessages({ question: 'q', schema, prompt: { template: 'macsql-bird', userLeadOnly: true }, linking: true }),
+    ).toThrow(/linking: false/);
+    expect(() =>
+      buildAskMessages({ question: 'q', schema, prompt: { template: 'macsql-bird', userLeadOnly: true } }),
+    ).toThrow(/linking: false/);
+    expect(() =>
+      buildAskMessages({ question: 'q', schema, prompt: { userLeadOnly: true }, linking: false }),
+    ).toThrow(/template prompt/);
+    const both = buildAskMessages({
+      question: 'How many orders?',
+      schema,
+      prompt: { template: 'macsql-bird', userLeadOnly: true, closingFirst: true },
+      linking: false,
+    });
+    expect(both.messages[0].content).toBe(
+      renderMacSqlBirdPrompt({ question: 'How many orders?', schema, template: 'macsql-bird', closingFirst: true }),
+    );
+    expect(both.messages[1].content).toBe('Use the schema above.\n');
+  });
+
+  it('reaches the provider request through the pipeline options', async () => {
+    const sent: string[][] = [];
+    const provider: LlmProvider = {
+      id: 'capture',
+      model: 'capture',
+      complete: async (request) => {
+        sent.push(request.messages.map((message) => message.content));
+        return { text: '```sql\nSELECT 1\n```', model: 'capture' };
+      },
+    };
+    const pipeline = createPipeline({
+      provider,
+      prompt: { template: 'macsql-bird', userLeadOnly: true, closingFirst: true },
+      linking: false,
+    });
+    const result = await pipeline.ask({ question: 'How many orders?', schema });
+    expect(result.sql).toBe('SELECT 1');
+    expect(sent[0]?.[1]).toBe('Use the schema above.\n');
+    expect(sent[0]?.[0]?.indexOf(closing)).toBeLessThan((sent[0]?.[0] ?? '').lastIndexOf('\n【Question】\n'));
   });
 });

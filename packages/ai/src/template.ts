@@ -630,6 +630,17 @@ export interface MacSqlPromptInput {
    * than a second change. Other templates refuse it, like every other block they cannot render.
    */
   readonly reasoning?: 'sql-like';
+  /**
+   * Render the closing instruction immediately before the 【Question】 block instead of at the end.
+   *
+   * The closing sentence is fixed text that repeats for every question. In the shipped order it
+   * follows the per-question question, so a prefix cache cannot serve it and every case bills it
+   * at list price; moving it in front of the question puts it inside the shared prefix and leaves
+   * the per-question block at the end. Opt-in and absent by default: the shipped order is
+   * byte-identical unless a caller asks for the reorder, because it changes what the model reads
+   * last and therefore needs a paired accuracy run before anything could prefer it.
+   */
+  readonly closingFirst?: boolean;
 }
 
 /** One generated pair, in the shape the two carried examples are written in. */
@@ -721,14 +732,14 @@ export function renderMacSqlBirdPrompt(input: MacSqlPromptInput): string {
     }),
     '【Foreign keys】',
     renderMacSqlForeignKeys(input.schema),
+    ...(input.closingFirst === true ? [shape.closing, ''] : []),
     '【Question】',
     input.question,
     '【Evidence】',
     input.evidence !== undefined && input.evidence.trim().length > 0 ? input.evidence.trim() : 'None',
     ...(joinPaths.length > 0 ? ['', '【Join paths】', joinPaths] : []),
     ...(input.reasoning === 'sql-like' ? ['', ...SQL_LIKE_RULES] : []),
-    '',
-    shape.closing,
+    ...(input.closingFirst === true ? [] : ['', shape.closing]),
   ].join('\n');
 }
 

@@ -75,7 +75,7 @@ import type { BirdQuestion } from '../eval/bird/data.js';
  * delta cannot be attributed to anything else. A future edit that adds a second
  * change to a pair turns this red before it turns the benchmark unreadable.
  */
-const LEVERS = ['notes', 'evidence', 'repairs', 'linking', 'askdata', 'linkEvidence', 'profile', 'definitions', 'focus', 'interpret', 'vote', 'demonstrations', 'select', 'values', 'plan', 'planBy', 'repairFeedback', 'shapeGuard', 'mixed', 'pool', 'pairwise', 'sourcesVisible', 'judge', 'judgeFormat', 'emptyRetry', 'audit', 'decompose', 'samples', 'canonical', 'shuffle', 'prune', 'columnSelect', 'agreement', 'sourceLinking', 'sourceRepairs', 'sourceSamples', 'reconcile', 'reconcileAdopt', 'sampleColumns', 'cardColumns', 'dissent', 'dissentVerify', 'masked', 'intent', 'selectRule', 'projection', 'ground', 'cotDemonstrations', 'reasoning', 'rowSamples', 'temperature', 'gate', 'gateRule', 'selectorEvidence', 'template', 'recall', 'cardTokens', 'cardLines', 'joinPathHint'] as const;
+const LEVERS = ['notes', 'evidence', 'repairs', 'linking', 'askdata', 'linkEvidence', 'profile', 'definitions', 'focus', 'interpret', 'vote', 'demonstrations', 'select', 'values', 'plan', 'planBy', 'repairFeedback', 'shapeGuard', 'mixed', 'pool', 'pairwise', 'sourcesVisible', 'judge', 'judgeFormat', 'emptyRetry', 'audit', 'decompose', 'samples', 'canonical', 'shuffle', 'prune', 'columnSelect', 'agreement', 'sourceLinking', 'sourceRepairs', 'sourceSamples', 'reconcile', 'reconcileAdopt', 'sampleColumns', 'cardColumns', 'dissent', 'dissentVerify', 'masked', 'intent', 'selectRule', 'projection', 'ground', 'cotDemonstrations', 'reasoning', 'rowSamples', 'temperature', 'gate', 'gateRule', 'selectorEvidence', 'template', 'recall', 'cardTokens', 'cardLines', 'joinPathHint', 'userLeadOnly', 'closingFirst'] as const;
 
 function changedLevers(left: Arm, right: Arm): string[] {
   const levers = LEVERS.filter((lever) => left[lever] !== right[lever]);
@@ -143,6 +143,30 @@ describe('ablation arms', () => {
     expect(() => promptFor(broken, question)).toThrow(/cardLines must be a positive integer/);
     const fractional = { ...shipped, name: 'fractional-card-lines', cardLines: 12.5 } as Arm;
     expect(() => promptFor(fractional, question)).toThrow(/cardLines must be a positive integer/);
+  });
+
+  it('pre-registers the tail-user-lead arm as one lever on the shipped prompt', () => {
+    const shipped = ARMS.find((arm) => arm.name === 'macsql-prompt') as Arm;
+    const leadOnly = ARMS.find((arm) => arm.name === 'tail-user-lead') as Arm;
+    expect(leadOnly).toBeDefined();
+    expect(changedLevers(shipped, leadOnly)).toEqual(['userLeadOnly']);
+    expect(ON_DEMAND_ARMS['tail-user-lead']).toMatch(/pre-registered/);
+    expect(PAIRS).toContainEqual(['macsql-prompt', 'tail-user-lead']);
+    expect(promptFor(leadOnly, question).userLeadOnly).toBe(true);
+    expect(promptFor(leadOnly, question).template).toBe('macsql-bird');
+    expect(promptFor(shipped, question).userLeadOnly).toBeUndefined();
+  });
+
+  it('pre-registers the tail-closing-first arm as one lever on the shipped prompt', () => {
+    const shipped = ARMS.find((arm) => arm.name === 'macsql-prompt') as Arm;
+    const closingFirst = ARMS.find((arm) => arm.name === 'tail-closing-first') as Arm;
+    expect(closingFirst).toBeDefined();
+    expect(changedLevers(shipped, closingFirst)).toEqual(['closingFirst']);
+    expect(ON_DEMAND_ARMS['tail-closing-first']).toMatch(/pre-registered/);
+    expect(PAIRS).toContainEqual(['macsql-prompt', 'tail-closing-first']);
+    expect(promptFor(closingFirst, question).closingFirst).toBe(true);
+    expect(promptFor(closingFirst, question).template).toBe('macsql-bird');
+    expect(promptFor(shipped, question).closingFirst).toBeUndefined();
   });
 
   it('names every arm in a pair', () => {

@@ -123,6 +123,26 @@ export interface PromptOptions extends SchemaCardOptions {
    * CHASE-SQL's online synthetic generator, and it is why the two are priced as different arms.
    */
   readonly examples?: readonly SyntheticExample[];
+  /**
+   * Send only the fixed lead in the user turn; the template's 【Question】 block is the one place
+   * the question appears.
+   *
+   * The shipped request repeats the question verbatim in the user message after the lead. The
+   * repeat sits after the cached prefix, so every case bills it at list price and the model reads
+   * the same question twice. `true` keeps the lead (`Use the schema above.`) and drops the
+   * repeat. Requires a template prompt and `linking: false` — the lead must be fixed text rather
+   * than a per-question column hint — and absent leaves the shipped request byte-identical.
+   */
+  readonly userLeadOnly?: boolean;
+  /**
+   * Render the template's closing instruction before the 【Question】 block.
+   *
+   * The closing sentence is fixed text that repeats every case; in the shipped order it follows
+   * the question, outside the shared cached prefix. `true` moves it in front of the question so
+   * the prefix cache can serve it. Template-only and absent by default, so the shipped prompt
+   * stays byte-identical until a paired run prices the reorder.
+   */
+  readonly closingFirst?: boolean;
 }
 
 export interface PromptProfile extends SchemaCardOptions {
@@ -472,6 +492,9 @@ export function buildSqlPrompt(
   options: boolean | PromptOptions = false,
 ): string {
   const resolved: PromptOptions = typeof options === 'boolean' ? { samples: options } : options;
+  if (resolved.template === undefined && (resolved.userLeadOnly === true || resolved.closingFirst === true)) {
+    throw new Error('userLeadOnly and closingFirst act on a template prompt; name a template or drop the option');
+  }
   if (resolved.template !== undefined) {
     // Before anything is assembled: a template is the whole prompt, so a block it cannot carry
     // must stop the call rather than be dropped. `assertTemplateCarries` is the same rule the
@@ -490,6 +513,7 @@ export function buildSqlPrompt(
       ...(resolved.demonstrations === undefined ? {} : { demonstrations: resolved.demonstrations }),
       ...(resolved.reasoning === undefined ? {} : { reasoning: resolved.reasoning }),
       ...(resolved.joinPaths === undefined ? {} : { joinPaths: resolved.joinPaths }),
+      ...(resolved.closingFirst === true ? { closingFirst: true } : {}),
     });
   }
   const rules = [
@@ -647,6 +671,10 @@ export function buildAskMessages(input: AskMessagesInput): {
       : linked.length > 0
         ? `Likely columns: ${linked.map((column) => `${column.table}.${column.column}`).join(', ')}`
         : 'No column matched; use the schema above.';
+  const leadOnly = input.prompt?.userLeadOnly === true;
+  if (leadOnly && input.linking !== false) {
+    throw new Error('userLeadOnly sends only the fixed lead in the user turn and requires linking: false');
+  }
   return {
     linked,
     messages: [
@@ -667,7 +695,7 @@ export function buildAskMessages(input: AskMessagesInput): {
           ...(input.reasoning === undefined ? {} : { reasoning: input.reasoning }),
         }),
       },
-      { role: 'user', content: `${schemaHint}\n${input.question}` },
+      { role: 'user', content: leadOnly ? `${schemaHint}\n` : `${schemaHint}\n${input.question}` },
     ],
   };
 }

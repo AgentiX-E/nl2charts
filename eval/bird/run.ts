@@ -493,6 +493,23 @@ export interface Arm {
    */
   readonly joinPathHint?: boolean;
   /**
+   * Send only the fixed lead in the user turn of a template prompt.
+   *
+   * One lever from `macsql-prompt`: the shipped request echoes the question in the user turn after
+   * the lead, and that repeat sits after the cached prefix so every case pays list price for it.
+   * The question still appears once in the template's 【Question】 block. Absent leaves the shipped
+   * request byte-identical; pre-registered before any dispatch.
+   */
+  readonly userLeadOnly?: boolean;
+  /**
+   * Render the template's closing instruction before the 【Question】 block.
+   *
+   * One lever from `macsql-prompt`: the closing sentence is fixed text that repeats every case,
+   * and in the shipped order it follows the per-question question outside the cached prefix.
+   * Absent leaves the shipped prompt byte-identical; pre-registered before any dispatch.
+   */
+  readonly closingFirst?: boolean;
+  /**
    * What a repair turn says: a diagnosis (default) or the engine's raw error.
    * Both cost the same calls, so the pair prices the diagnosis and not the retry.
    */
@@ -1321,6 +1338,17 @@ export const ARMS: readonly Arm[] = [
   // (round 383): the shipped prompt plus the shortest FK join path block after Evidence. One lever
   // from `macsql-prompt` — `joinPathHint` — so a paired run prices the hint and not a second change.
   { name: 'join-path-hint', notes: false, evidence: 'dataset', repairs: 0, linking: false, template: 'macsql-bird', joinPathHint: true },
+  // Pre-registered in docs/benchmarks.md and readings/407/bird-tail-user-lead-preregistration-407.json
+  // (round 407) from the zero-call tail audit: the shipped request echoes the question in the user
+  // turn after the fixed lead, and that repeat sits after the cached prefix so every case bills it
+  // at list price. One lever from `macsql-prompt` — `userLeadOnly` — with a ceiling of 35.74
+  // bill-bearing tokens a case (11.27% of the 317-token ledger); not dispatched until approved.
+  { name: 'tail-user-lead', notes: false, evidence: 'dataset', repairs: 0, linking: false, template: 'macsql-bird', userLeadOnly: true },
+  // Pre-registered in docs/benchmarks.md and readings/407/bird-tail-closing-first-preregistration-407.json
+  // (round 407) from the same audit: the fixed closing instruction sits after the question, where
+  // the prefix cache cannot serve it. One lever from `macsql-prompt` — `closingFirst` — with a
+  // ceiling of 51.31 bill-bearing tokens a case (16.19%); not dispatched until approved.
+  { name: 'tail-closing-first', notes: false, evidence: 'dataset', repairs: 0, linking: false, template: 'macsql-bird', closingFirst: true },
   // The shipped prompt with its card priced in tokens rather than lines. Three tiers from the
   // offline pre-price (`bench:bird:card-budget`): 300, 400 and 800 tokens against the shipped
   // 400-line card, one arm per tier, each one lever from `macsql-prompt`. The budget keeps
@@ -2334,6 +2362,8 @@ export const ON_DEMAND_ARMS: Readonly<Record<string, string>> = {
   'macsql-prompt-reasoning': 'the shipped prompt with the eight-label SQL-Like working-note block before the statement: pre-registered in docs/benchmarks.md (round 370) as >= +1.0pp against macsql-prompt on dev 1,532 with exact McNemar p < 0.05, one call a case and the prompt guard passing; dispatched in round 382 (run 49772626932): 1,006 against 993, +0.85pp (90 won, 77 lost, net +13), exact McNemar p = 0.3531, accuracy bar failed, budget and shape bars passed; retired to closed-levers as `sql-like-prompt` with no second arm',
   'macsql-prompt+repair': 'the shipped prompt with one repair turn on the engine sentence: the only arm that can test the 1.63pp market the refusal census measured, registered at >= +1.0pp with exact McNemar p < 0.05 (>= 16 of 25) and dispatched alone beside `macsql-prompt` in one artifact so the delta is paired',
   'card-lines-160': 'the shipped prompt with its card rendered at 160 column lines instead of the measured 400: one lever from `macsql-prompt`, pre-registered in docs/benchmarks.md and readings/401/bird-card-160-preregistration-401.json (round 401) from the zero-call sweep that found 160 lines the smallest width hiding no gold table or column, saving 31.66 estimated tokens a question (0.86% of the prompt, 9.99% of bill-bearing) — registered as non-inferiority on accuracy (two-sided 95% lower bound on the paired delta >= -1.0pp, exact McNemar) with a lower bill (bill-bearing per question strictly below 1.00x) and no shape regressing more than 1.0pp; dispatched in round 405 (run 50228891544): 988 against 997, -0.59pp (27 won, 36 lost, net -9), CI [-1.60, +0.43], exact McNemar p = 0.3135, accuracy and cost bars failed (bill-bearing 412 -> 424, 1.03x, the card sits in the cached prefix so the 37 prompt-token saving lost 48 cached tokens), shape bar passed; retired to closed-levers as `card-lines-160` with no second arm',
+  'tail-user-lead': 'the shipped prompt with only the fixed lead in the user turn: one lever from `macsql-prompt` — `userLeadOnly` — pre-registered in docs/benchmarks.md and readings/407/bird-tail-user-lead-preregistration-407.json (round 407) from the zero-call tail audit, whose ceiling is the echoed question section (23.68 estimated tokens a case, 35.74 bill-bearing tokens a case = 11.27% of the 317-token ledger); registered as non-inferiority on accuracy (two-sided 95% lower bound on the paired delta >= -1.0pp, exact McNemar) with mean prompt <= 1.00x, bill-bearing per question strictly below 1.00x, cached share drop <= 0.5pp and no shape regressing more than 1.0pp; zero calls this round, not dispatched until the 5.36 yuan ceiling is approved',
+  'tail-closing-first': 'the shipped prompt with the fixed closing instruction rendered before the Question block, inside the shared cached prefix: one lever from `macsql-prompt` — `closingFirst` — pre-registered in docs/benchmarks.md and readings/407/bird-tail-closing-first-preregistration-407.json (round 407) from the zero-call tail audit, whose ceiling is the closing section (34.00 estimated tokens a case, 51.31 bill-bearing tokens a case = 16.19% of the 317-token ledger); registered as non-inferiority on accuracy (two-sided 95% lower bound on the paired delta >= -1.0pp, exact McNemar) with mean prompt <= 1.00x + 1 token slack (the reorder keeps the same characters and length), bill-bearing per question strictly below 1.00x, cached share drop <= 0.5pp and no shape regressing more than 1.0pp; zero calls this round, not dispatched until the 5.36 yuan ceiling is approved',
   // Moved out of the chain in the round that priced it. Each has a verdict, and each verdict
   // was taken on the split that can express it; what none of them can do is produce a *new*
   // verdict on 498 questions, because every one of their gaps is inside its own MDE there.
@@ -2820,6 +2850,10 @@ export const PAIRS: readonly (readonly [string, string])[] = [
   // One lever: the join-path block on the shipped prompt, derived per question from the FK graph.
   ['macsql-prompt', 'join-path-hint'],
   ['macsql-prompt', 'card-lines-160'],
+  // One lever each: the two billable-tail candidates from the round-406 tail audit, against the
+  // shipped prompt whose ledger priced their ceilings (zero calls).
+  ['macsql-prompt', 'tail-user-lead'],
+  ['macsql-prompt', 'tail-closing-first'],
   ['macsql-prompt', 'macsql-tokens-300'],
   ['macsql-prompt', 'macsql-tokens-400'],
   ['macsql-prompt', 'macsql-tokens-800'],
@@ -6725,6 +6759,8 @@ export function promptFor(arm: Arm, question: BirdQuestion, blocks: PromptBlocks
     ...(arm.joinPathHint !== true || joinPaths === undefined || joinPaths.length === 0 ? {} : { joinPaths }),
     ...(arm.template === undefined ? {} : { template: arm.template }),
     ...(arm.template !== 'macsql-bird-os' || examples === undefined || examples.length === 0 ? {} : { examples }),
+    ...(arm.userLeadOnly === true ? { userLeadOnly: true } : {}),
+    ...(arm.closingFirst === true ? { closingFirst: true } : {}),
   };
   // The same refusal the prompt builder makes, one layer earlier: an arm that asks for a whole
   // template and a block the template has no slot for is a declaration whose name claims a

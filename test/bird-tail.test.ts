@@ -3,13 +3,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  TAIL_CANDIDATES,
+  TAIL_CANDIDATE_SPECS,
   TAIL_SECTIONS,
   TAIL_SHAPES,
   describeTail,
+  estimateTailCandidate,
   main,
   resolveTailSettings,
   runTail,
   splitTemplatePrompt,
+  tailCandidateOf,
+  verifyTailTransform,
 } from '../eval/bird/tail.js';
 import type { TailReport, TailSectionId } from '../eval/bird/tail.js';
 import { TEMPLATE_SHAPES } from '../packages/ai/src/template.js';
@@ -216,6 +221,163 @@ describe('the tail audit', () => {
   });
 });
 
+describe('the tail candidates', () => {
+  it('registers the two single-lever candidates against their parent and resolves them by name', () => {
+    expect([...TAIL_CANDIDATES]).toEqual(['tail-user-lead', 'tail-closing-first']);
+    expect(TAIL_CANDIDATE_SPECS['tail-user-lead']).toMatchObject({
+      arm: 'tail-user-lead',
+      parent: 'macsql-prompt',
+      lever: 'userLeadOnly',
+      section: 'user-question',
+      action: 'removed',
+    });
+    expect(TAIL_CANDIDATE_SPECS['tail-closing-first']).toMatchObject({
+      arm: 'tail-closing-first',
+      parent: 'macsql-prompt',
+      lever: 'closingFirst',
+      section: 'closing',
+      action: 'moved-to-prefix',
+    });
+    for (const id of TAIL_CANDIDATES) expect(TAIL_CANDIDATE_SPECS[id].mechanism.length).toBeGreaterThan(20);
+    expect(tailCandidateOf('tail-user-lead')).toEqual(TAIL_CANDIDATE_SPECS['tail-user-lead']);
+    expect(tailCandidateOf('macsql-prompt')).toBeUndefined();
+    expect(tailCandidateOf('not-an-arm')).toBeUndefined();
+  });
+
+  it('prices tail-user-lead against the parent ledger and its verified transform', () => {
+    const { dir, artifact } = chainArtifact();
+    const report = runTail({
+      root: dir,
+      artifact,
+      arm: 'tail-user-lead',
+      layout: resolveLayout({ BIRD_DATA: dir }, dir),
+    });
+    expect(report.arm).toBe('tail-user-lead');
+    expect(report.ledgerArm).toBe('macsql-prompt');
+    expect(report.questions).toBe(3);
+    const question = section(report, 'user-question');
+    expect(report.candidate).toMatchObject({
+      arm: 'tail-user-lead',
+      parent: 'macsql-prompt',
+      lever: 'userLeadOnly',
+      section: 'user-question',
+      action: 'removed',
+      sectionTokensMean: question.tokensMean,
+      ceilingBillTokensMean: question.billTokensMean,
+      ceilingShareOfBillBearingPercent: question.shareOfBillBearingPercent,
+      verifiedQuestions: 3,
+      mismatches: 0,
+      problems: [],
+    });
+    expect(report.candidate?.estimatedBillBearingMean).toBe(
+      Math.round((report.ledger.billBearingMean - question.billTokensMean) * 100) / 100,
+    );
+    expect(report.verdict).toContain('candidate tail-user-lead (userLeadOnly) removes the user-question section');
+    expect(report.verdict).toContain('pre-registered paired accuracy run');
+    expect(report.problems).toEqual([]);
+    const lines = describeTail(report).join('\n');
+    expect(lines).toContain('(ledger from macsql-prompt)');
+    expect(lines).toContain('candidate tail-user-lead · lever userLeadOnly · section user-question (removed)');
+    expect(lines).toContain('transform verified 3/3');
+  });
+
+  it('prices tail-closing-first against the parent ledger and its moved closing section', () => {
+    const { dir, artifact } = chainArtifact();
+    const report = runTail({
+      root: dir,
+      artifact,
+      arm: 'tail-closing-first',
+      layout: resolveLayout({ BIRD_DATA: dir }, dir),
+    });
+    expect(report.ledgerArm).toBe('macsql-prompt');
+    const closingSection = section(report, 'closing');
+    expect(report.candidate).toMatchObject({
+      arm: 'tail-closing-first',
+      lever: 'closingFirst',
+      section: 'closing',
+      action: 'moved-to-prefix',
+      sectionTokensMean: closingSection.tokensMean,
+      ceilingBillTokensMean: closingSection.billTokensMean,
+      ceilingShareOfBillBearingPercent: closingSection.shareOfBillBearingPercent,
+      verifiedQuestions: 3,
+      mismatches: 0,
+      problems: [],
+    });
+    expect(report.candidate?.estimatedBillBearingMean).toBe(
+      Math.round((report.ledger.billBearingMean - closingSection.billTokensMean) * 100) / 100,
+    );
+    expect(report.verdict).toContain('candidate tail-closing-first (closingFirst) moves the closing section');
+    expect(describeTail(report).join('\n')).toContain('section closing (moved-to-prefix)');
+  });
+
+  it('prices an empty candidate population with zeros and refuses a missing section', () => {
+    const none = chainArtifact({ cases: [{ arm: 'other-arm', id: 1 }] });
+    const empty = runTail({
+      root: none.dir,
+      artifact: none.artifact,
+      arm: 'tail-user-lead',
+      layout: resolveLayout({ BIRD_DATA: none.dir }, none.dir),
+    });
+    expect(empty.questions).toBe(0);
+    expect(empty.candidate).toMatchObject({
+      verifiedQuestions: 0,
+      mismatches: 0,
+      ceilingBillTokensMean: 0,
+      estimatedBillBearingMean: empty.ledger.billBearingMean,
+    });
+    expect(empty.verdict).toBe('no question was read');
+    expect(empty.problems).toEqual(['TAIL: no question was read']);
+    const { dir, artifact } = chainArtifact();
+    const report = runTail({
+      root: dir,
+      artifact,
+      arm: 'macsql-prompt',
+      layout: resolveLayout({ BIRD_DATA: dir }, dir),
+    });
+    const missing = { ...report, sections: report.sections.filter((entry) => entry.id !== 'user-question') };
+    expect(() => estimateTailCandidate(missing, 'tail-user-lead')).toThrow(/has no user-question section/);
+  });
+});
+
+describe('verifying a candidate transform', () => {
+  const closing = TEMPLATE_SHAPES['macsql-bird'].closing;
+  const system = `Opening\n【Constraints】\n- rule\n【Question】\nWhat?\n【Evidence】\nNone\n\n${closing}`;
+  const user = 'Use the schema above.\nWhat?';
+  const parts = splitTemplatePrompt(system, user, closing);
+  const baseline = [{ id: 'q1', system, user }];
+
+  it('accepts the declared transform and names each mismatch', () => {
+    expect(
+      verifyTailTransform('tail-user-lead', baseline, new Map([['q1', { system, user: parts.userLead }]]), closing),
+    ).toEqual({ verified: 1, mismatches: 0, problems: [] });
+    expect(
+      verifyTailTransform(
+        'tail-closing-first',
+        baseline,
+        new Map([['q1', { system: `${parts.prefix}\n${closing}\n\n${parts.question.slice(1)}${parts.evidence}`, user }]]),
+        closing,
+      ),
+    ).toEqual({ verified: 1, mismatches: 0, problems: [] });
+    const missing = verifyTailTransform('tail-user-lead', baseline, new Map(), closing);
+    expect(missing.verified).toBe(0);
+    expect(missing.mismatches).toBe(1);
+    expect(missing.problems[0]).toContain('missing question q1');
+    const wrongUser = verifyTailTransform('tail-user-lead', baseline, new Map([['q1', { system, user }]]), closing);
+    expect(wrongUser.problems[0]).toContain('question q1: user turn is not the parent lead alone');
+    const wrongSystem = verifyTailTransform(
+      'tail-user-lead',
+      baseline,
+      new Map([['q1', { system: `${system} `, user: parts.userLead }]]),
+      closing,
+    );
+    expect(wrongSystem.problems[0]).toContain('system turn changed');
+    const movedUser = verifyTailTransform('tail-closing-first', baseline, new Map([['q1', { system, user: parts.userLead }]]), closing);
+    expect(movedUser.problems[0]).toContain('user turn changed');
+    const movedSystem = verifyTailTransform('tail-closing-first', baseline, new Map([['q1', { system, user }]]), closing);
+    expect(movedSystem.problems[0]).toContain('system turn is not the parent with the closing moved before 【Question】');
+  });
+});
+
 describe('the tail command', () => {
   it('parses flags with defaults and refuses bad input', () => {
     const root = '/tmp/root';
@@ -258,6 +420,24 @@ describe('the tail command', () => {
       const code = main(['--out', out], dir, { BIRD_DATA: dir }, { run: () => bad });
       expect(code).toBe(1);
       expect(logs2.some((line) => line.includes('TAIL: synthetic'))).toBe(true);
+    } finally {
+      console.log = spy;
+    }
+  });
+
+  it('writes a candidate report from the command line', () => {
+    const { dir, artifact } = chainArtifact();
+    const out = join(dir, 'candidate.json');
+    const logs: string[] = [];
+    const spy = console.log;
+    console.log = (line: string) => logs.push(line);
+    try {
+      const code = main(['--artifact', artifact, '--arm', 'tail-closing-first', '--out', out], dir, { BIRD_DATA: dir });
+      expect(code).toBe(0);
+      const written = JSON.parse(readFileSync(out, 'utf8')) as TailReport;
+      expect(written.candidate?.arm).toBe('tail-closing-first');
+      expect(written.ledgerArm).toBe('macsql-prompt');
+      expect(logs.some((line) => line.includes('candidate tail-closing-first'))).toBe(true);
     } finally {
       console.log = spy;
     }

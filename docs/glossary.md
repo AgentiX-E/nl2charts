@@ -1357,3 +1357,21 @@ not itself a price or a model call; a priced verdict still needs a real paired d
 **Tail audit** — The zero-call instrument `eval/bird/tail.ts` (`pnpm bench:bird:tail --artifact … --arm macsql-prompt`) that cuts each template prompt into its cached prefix, live question, evidence, closing instruction, user lead and echoed user question, and allocates the artifact's metered miss over the uncached tail. On the shipped dev artifact (1,532 cases) the prefix is 94.32% of estimated prompt tokens and 95.05% of the prompt was cached; 53.34% of the 121.26 estimated tail tokens are fixed closing/lead text or the echoed question, worth at most 97.61 bill-bearing tokens a case (30.79% of 317) — a ceiling that needs a pre-registered paired run before any arm could test it. See [benchmarks § round 406](benchmarks.md).
 
 **Protocol-version validation option** — `validateArmReading(raw, { protocolVersion })` and `validateMultiRunReading(raw, { protocolVersion })` in `eval/ux/parity.ts` re-validate an archived receipt under the protocol version it was written for (default: the current version). Comparisons still validate against the current version only, so v1 and v2 receipts cannot be mixed. Round 406 used it to audit 16 archived receipts and 6 live readings: all pass under their own version, all v1 receipts are refused by v2, all v1 live verdicts match `judgeAnswerV1` (63/63), and v2 differs on exactly `t09-average-priority`. See [benchmarks § round 406](benchmarks.md).
+
+**Tail candidate arm** — An on-demand arm in `eval/bird/run.ts` that changes one lever on the
+shipped prompt's billable tail and is priced without a call by `eval/bird/tail.ts`
+(`TAIL_CANDIDATES`, `tailCandidateOf`, `verifyTailTransform`, `estimateTailCandidate`): the
+candidate is rendered with `cacheIdMessages`, priced from its parent's metered ledger, and every
+question's rendered prompt must match the declared transform byte for byte. Round 407 registers
+`tail-user-lead` and `tail-closing-first` as one-lever arms on `macsql-prompt` (1,532/1,532
+transforms verified each), with a non-inferiority accuracy bar, a strictly lower bill-bearing bar
+and a ¥5.36 ceiling quote; neither is dispatched. See [benchmarks § round 407](benchmarks.md).
+
+**Prompt tail options** — The opt-in `PromptOptions` fields `userLeadOnly` and `closingFirst`
+(`packages/ai/src/pipeline.ts`, `template.ts`) that act on a template prompt's uncached tail:
+`userLeadOnly` sends only the fixed user lead so the question is not repeated after the cached
+prefix (requires a template prompt and `linking: false`), and `closingFirst` renders the closing
+instruction before `【Question】` so the prefix cache serves it, keeping the same characters and
+length. Absent, the request is byte-identical to the shipped prompt; either option without a
+template throws. See [guide § natural language](guide/05-natural-language.md) and
+[benchmarks § round 407](benchmarks.md).

@@ -30772,3 +30772,81 @@ across 96 documents registered, 1,221 tracked files secret-clean, 25/25 closed l
 knowledge 4 pages / 22 marks / 15 rules / 15 codes, shipment `shipped-sql`, worker member
 coverage 77 modules / 112 members, and no shipped default changed.
 
+
+## Round 407 — two pre-registered billable-tail levers priced at zero call; pending ceilings
+
+Round 407 made **zero model calls and zero database calls** (¥0) and changed no product default.
+It turned the round-406 tail audit into two independent one-lever candidates on `macsql-prompt`,
+registered them with their accuracy, cost and shape bars, and priced each with the spend ledger.
+Both carry a **ceiling only** and stay undispatched until the owner approves the ceiling.
+
+### Two pre-registered candidates
+
+The round-406 audit allocated 97.61 bill-bearing tokens a case (30.79% of the 317-token bill) to
+text that follows the per-question question: the closing instruction, the fixed user lead and the
+question echoed a second time in the user turn. Round 407 splits that ceiling into two arms, each
+one lever from `macsql-prompt` (`eval/bird/run.ts`, `ON_DEMAND_ARMS`):
+
+| arm | lever | what changes | section | est. tokens a case | ceiling bill tokens | share of bill | est. bill after |
+|---|---|---|---:|---:|---:|---:|---:|
+| `tail-user-lead` | `userLeadOnly` | user turn carries the fixed lead only; the question stays once, in the system prompt | user-question | 23.68 | 35.74 | 11.27% | 281.26 |
+| `tail-closing-first` | `closingFirst` | closing instruction rendered before `【Question】`, inside the shared prefix | closing | 34.00 | 51.31 | 16.19% | 265.69 |
+
+Both are opt-in fields on `PromptOptions` (`packages/ai/src/pipeline.ts`, `template.ts`); absent,
+the rendered request is byte-identical to the shipped one. `closingFirst` reorders the closing
+line without changing its characters (same length, same lines), and `userLeadOnly` requires a
+template prompt and `linking: false` so the hint stays in the user message; either option without
+a template throws. The bars (`readings/407/bird-tail-*-preregistration-407.json`): paired
+non-inferiority against `macsql-prompt` with the two-sided 95% lower bound of the paired
+difference at or above −1.0pp and exact McNemar counts; mean prompt tokens at most 1.00x + 1 token slack
+(the reorder keeps the same characters and length); bill-bearing `(prompt − cached) + completion` strictly below 1.00x;
+cached-share drop at most 0.5pp; each failure shape (`values`, `row-count`, `column-count`,
+`empty`) regresses by at most 1.0pp. A failed bar retires the arm into closed-levers with no
+second dispatch; a passing run needs a second confirming dispatch before a default could move.
+
+### Zero-call pricing verifies the single-lever transform
+
+`eval/bird/tail.ts` now accepts a candidate arm (`TAIL_CANDIDATES`, `TAIL_CANDIDATE_SPECS`,
+`tailCandidateOf`, `verifyTailTransform`, `estimateTailCandidate`): it prices the candidate from
+its parent's metered ledger (`ledgerArm: 'macsql-prompt'`), prices the section it removes or moves
+at the section's allocated bill tokens, and checks every rendered candidate prompt against the
+declared transform byte for byte. On the shipped dev artifact (`readings/407/bird-tail-user-lead-407.json`,
+`readings/407/bird-tail-closing-first-407.json`, 1,532 cases, run `44991167518`, prompt 3,694 /
+cached 3,511 / completion 134, bill-bearing 317):
+
+- `tail-user-lead`: 1,532/1,532 transforms verified, 0 mismatches; ceiling **35.74** bill tokens a
+  case (**11.27%**), estimated bill-bearing **281.26**;
+- `tail-closing-first`: 1,532/1,532 verified, 0 mismatches; ceiling **51.31** (**16.19%**),
+  estimated bill-bearing **265.69**.
+
+`describeTail` prints `ledger from macsql-prompt` and the candidate line; the readings carry
+`ledgerArm` and the `candidate` block. Nothing was dispatched: `pnpm bench:spend --model
+deepseek-chat --limit 1532` quotes `¥0.0023 a case × 1532 × 1.5 safety = ¥5.36` for each candidate
+against the ¥10 budget (`budget.projectedYuan` / `budget.ceilingYuan`, both
+`ceilingApproved: false`, `dispatched: false`; basis ledger `macsql-prompt`, run `49772626932`).
+
+### Closed levers and product consistency
+
+`eval/baseline/closed-levers.json` stays at **25/25** (text2sql 16, text2sparql 5, text2cypher 2,
+text2viz 2) with no re-dispatch; no shipped default changed (`BIRD_SCHEMA_LINES` 400, card width
+400 lines, `SHIPPED_CHART_CONSTRAINTS` `['count-group-color']`, `DEFAULT_RULES` /
+`REASONING_RULES` unchanged). The two pending ceilings are the only open quotes, each ¥5.36.
+
+### Tests, coverage and gates
+
+`packages/ai/test/template.test.ts` grows 45 -> 51 (closing-first reorder and ordering with join
+paths / reasoning, user-lead truncation, option refusal without a template, `userLeadOnly` with
+`linking: true`, pipeline delivery to the provider), `test/bird-tail.test.ts` grows 9 -> 15
+(candidate registry, zero-call pricing and verdicts, missing-section refusal, eight-path transform
+check, CLI write) and `test/bird-arms.test.ts` grows 250 -> 252 (one-lever registration of both
+candidates).
+`gate:all` exits **0**: 475 test files with **12,509 passed | 38 skipped**; statements and lines
+99.71% (64,903/65,089), branches 98.79% (30,455/30,827), functions 100% (3,828/3,828); the eval
+ledger covers **277 files** all at or above 95% on every dimension (99.71/99.71/100/98.79), with
+`eval/bird/tail.ts` at 100/100/100/100 and `eval/bird/run.ts` at 99.63/99.63/100/96.22 branches;
+`packages/ai/src/template.ts` at 100/100/100/98.87 and `packages/ai/src/pipeline.ts` at
+100/100/100/96.36; exports 1,007 symbols across 9 packages with no drift, all 10 bundle budgets
+within limit (chart 54,295/55,000 B, ai 184,849/185,000 B, core 42,824/43,000 B), 339 commands
+across 96 documents registered, 1,223 tracked files secret-clean, 25/25 closed levers registered,
+knowledge 4 pages / 22 marks / 15 rules / 15 codes, shipment `shipped-sql`, worker member
+coverage 77 modules / 112 members, and no shipped default changed.

@@ -352,6 +352,32 @@ by your code, and a pair whose statement is not a read, repeats an earlier one, 
 was cut off mid-fence is dropped — a truncated statement in the prompt teaches a
 syntax error.
 
+### Two opt-in tail options
+
+Two fields on `PromptOptions` act on the part of a template prompt that follows the question —
+the text a provider's prefix cache cannot serve — and both are off by default:
+
+- `closingFirst: true` renders the closing instruction immediately before the
+  `【Question】` block instead of at the end, so it sits inside the shared prefix. It reorders the
+  same characters (same length, same lines) and only applies to a template prompt.
+- `userLeadOnly: true` sends only the fixed lead (`Use the schema above.`) in the user turn, so
+  the question is not sent a second time after the cached prefix. It requires a template prompt
+  and `linking: false`, because the hint lives in that user message.
+
+```ts
+const pipeline = createPipeline({
+  provider,
+  prompt: { template: 'macsql-bird', closingFirst: true },
+  linking: false,
+});
+```
+
+Absent, the request is byte-identical to the shipped one, and either option without a template
+throws. Each is a measurement lever, not a shipped default: on 1,532 BIRD dev questions the tail
+audit prices `closingFirst` at a ceiling of 51.31 bill-bearing tokens a case (16.19% of the bill)
+and `userLeadOnly` at 35.74 (11.27%), so each needs a paired accuracy run before a default could
+move. See [benchmarks](../benchmarks.md).
+
 ### What ships, as one object
 
 A `template` plus an `evidence` plus a card setting is a *combination*, and a
