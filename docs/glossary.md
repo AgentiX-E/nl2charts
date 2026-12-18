@@ -1513,3 +1513,17 @@ round 415 replayed both tail verdicts against a same-window baseline; see
 pre-registered accuracy, cost and shape bars against both the canonical and the same-window
 baseline and were retired into closed-levers with no second arm; see
 [benchmarks § round 415](benchmarks.md).
+
+**Baseline freshness gate** — The pre-bar checks in `eval/bird/paired-verdict.ts` that refuse to
+price a challenger against a baseline from another window, another model or a drifted completion
+ledger. `generatedAt` must sit within 14 days, `model` and `servedModels` must agree, and the
+same-arm ledger `eval/baseline/bird-freshness.json` must not differ by more than 10 completion
+tokens a case; failures return `unreadable` / `fix-artifact` with named problems
+(`stale-baseline`, `stale-completion-baseline`, `model-mismatch`, `served-model-drift`). See
+[benchmarks § round 416](benchmarks.md).
+
+**Completion ledger drift** — A completion-token change of more than ten tokens a case between a
+baseline artifact and the newest same-arm reading with identical prompt and cached tokens. The
+gate names it `stale-completion-baseline` and asks for a same-window baseline instead of charging
+the challenger for the endpoint's change. See [benchmarks § round 416](benchmarks.md).
+

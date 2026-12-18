@@ -31394,3 +31394,78 @@ packages within budget; eval ledger 280/280 files at or above 95% on every dimen
 levers; shipment manifest 4/4 agree; pre-arm register 6 candidates / 0 dispatchable /
 `no-dispatch`; worker 77 modules / 112 members; npm publish 10 packages ready 8 rules; gate
 parity 29 checks.
+
+## Round 416 — baselines must be fresh: the verdict gate names endpoint drift before pricing a lever
+
+Round 416 spent **¥0** and made **0 model calls and 0 database calls**. It closed the gap the
+round-415 counter-intuitive audit exposed: `judgePaired` (`eval/bird/paired-verdict.ts`) and its
+two policies, `judgeTail` (`eval/bird/tail-verdict.ts`) and `judgeCard`
+(`eval/bird/card-verdict.ts`), now refuse a stale or drifted baseline **by name** instead of
+pricing a lever against endpoint drift. No frozen verdict JSON was edited, no shipped default
+changed and no arm was dispatched.
+
+### The freshness gate
+
+`PairedFreshnessPolicy` adds three checks to the shared verdict arithmetic, applied before any
+bar is read:
+
+| check | bar | named refusal |
+|---|---|---|
+| same-window timestamps | `maxBaselineAgeDays = 14` between the two artifacts' `generatedAt` | `stale-baseline` (or `<side> artifact has no valid generatedAt timestamp`) |
+| model identity | top-level `model` and recorded `servedModels` must agree | `model-mismatch`, `served-model-drift` |
+| same-arm ledger | `eval/baseline/bird-freshness.json`, `maxCompletionDriftTokens = 10` | `stale-completion-baseline`, `completion-ledger-mismatch`, `freshness-ledger-arm-mismatch`, `freshness-ledger-unreadable` |
+
+The ledger check finds the readings whose prompt and cached token counts match the baseline's,
+takes the newest by date (file order breaks ties), and refuses when its completion count differs
+from the baseline's by more than ten tokens a case. `pnpm bench:bird:tail-verdict` reads
+`--freshness <ledger>` (default `eval/baseline/bird-freshness.json`) and echoes the measured
+`freshness` block (`windowDays`, `baselineAgeDays`, `completionDriftTokens`) on every verdict it
+returns. A refused pair is `unreadable` / `fix-artifact` with empty bars, so a stale artifact
+cannot silently flow into a `confirm` or a `close`.
+
+A zero-call probe against the frozen artifacts shows the flip: pairing the December re-read
+(run `49462063252`, 2026-12-15, completion 229) against the canonical November artifact (run
+`44991167518`, 2026-11-22, completion 134) is refused with both `stale-baseline` (22.9 days from
+the challenger, limit 14) and `stale-completion-baseline` (134 vs newest 228, drift 94 > 10);
+the same pair against the December artifact is readable (completion drift 1 token, age 0 days)
+and proceeds to its bars (`readings/416/freshness-gate-probe-416.json`).
+
+### Counter-intuitive audit: what the closing reorder actually spent
+
+Moving the fixed closing instruction before `【Question】` was registered to lengthen the shared
+cached prefix, yet the same-window comparison reported cached 3,511 → 3,474 tokens (shorter by
+37) and cached share 95.05% → 94.04% (down 1.00pp, past the 0.5pp bar). Against the same-window
+baseline the completion ledger fell 229 → 191 tokens a case (−38, −16.6%), so the reorder's real
+token saving was in output length, not prefix cache; bill-bearing cost moved 412 → 411 (−1 token,
+0.24%), not down by a prefix gain. Accuracy against the same-window baseline was −0.65pp (CI
+[−1.89, +0.59]) and −1.50pp against the canonical artifact, so the lever failed on accuracy
+regardless; the cached-share failure records that a provider prefix cache did not reward the
+reorder as predicted (the boundary moved and the hit count fell 37 tokens). The 3,511 → 3,474
+drop is reported as observed; the prompt-cache accounting that produces it is the endpoint's.
+
+### Screening, levers and tests
+
+The closed-levers registry stays **27** (text2sql 18, text2sparql 5, text2cypher 2, text2viz 2)
+with no duplicate ids, aliases or normalized collisions; both single-lever tail candidates stay
+retired and the conditional combination stays unregistered. The pre-arm register stays **6
+candidates, 0 ready, 0 dispatchable, `no-dispatch`**. A fresh zero-call run of
+`pnpm bench:bird:mechanism` over the frozen 997/1,532 reading (535 failures; buckets table-set
+162, predicate 288, aggregate 30, grain 5, projection 39, window 5, same-statement 3, other 3)
+returns `no-new-arm`: all nine surveyed mechanisms are inadmissible (closed axes, multi-call
+budgets, history corpus, training or unavailable attention weights) and none clears the 16-net-win
+bar. Nothing new is pre-registered and no ceiling is requested.
+
+`test/bird-tail-verdict.test.ts` grows 6 → **18 tests** (+12), first red then green: a stale
+baseline, missing/invalid timestamps, a model swap, served-model drift, a stale completion
+ledger, the newest-ledger acceptance, ledger mismatch and arm mismatch, malformed ledger rows,
+undated ordering, unmatched prompts, a broken-and-stale pair and the CLI `--freshness` path
+exiting 1 with the named problem. `paired-verdict.ts`, `tail-verdict.ts` and `card-verdict.ts`
+all measure **100%** statements, branches, functions and lines. `gate:all` exits **0**: 479 test
+files, **12,622 passed | 38 skipped**; main packages 99.49/99.49/97.80/99.71 (16,669/16,753,
+9,020/9,222, 1,045/1,048); eval ledger 280/280 files at or above 95% on every dimension
+(99.71/99.71/100/98.81; 66,112/66,298, 31,047/31,419, 3,866/3,866); 27/27 closed levers;
+shipment manifest 4/4 agree; exports 1,007/9; commands 342/96; secrets 1,235 tracked files clean;
+npm publish 10 packages ready 8 rules; gate parity 29 checks. All four domain readings and every
+shipped default are unchanged; UX archive re-run shows no drift (16 receipts, 6 live readings,
+63 questions, 63/63 v1 matches, one v2 difference on `t09-average-priority`). npm remains
+unpublished.

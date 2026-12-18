@@ -59,6 +59,45 @@ export interface PairedShapeReading {
   readonly regressed: boolean;
 }
 
+/** One same-arm reading in a freshness ledger (for example `eval/baseline/bird-freshness.json`). */
+export interface FreshnessReading {
+  readonly run?: unknown;
+  readonly date?: unknown;
+  readonly tokens?: { readonly prompt?: unknown; readonly cached?: unknown; readonly completion?: unknown };
+}
+
+/** A same-arm freshness ledger: the readings that show whether completion ledgers have drifted. */
+export interface FreshnessLedger {
+  readonly arm?: unknown;
+  readonly readings?: unknown;
+}
+
+/**
+ * The bars that stop a verdict against a baseline from another window or another endpoint.
+ *
+ * A model alias can keep its name while the service behind it changes how many completion tokens
+ * it spends (BIRD `macsql-prompt` moved 134 -> 229 on unchanged prompt and cached tokens), so a
+ * challenger judged against an old baseline can look cheaper or costlier for reasons that are not
+ * the lever. The gate refuses such a pair instead of pricing the lever by the endpoint's drift.
+ */
+export interface PairedFreshnessPolicy {
+  /** Largest allowed gap between the two artifacts' `generatedAt` timestamps, in days. */
+  readonly maxBaselineAgeDays: number;
+  /** Largest completion drift tolerated before a baseline is named stale, in tokens a case. */
+  readonly maxCompletionDriftTokens: number;
+  /** The same-arm completion ledger; when absent only timestamp and model checks run. */
+  readonly ledger?: unknown;
+}
+
+/** What the freshness gate measured, echoed on every verdict it judged. */
+export interface PairedFreshnessReading {
+  readonly windowDays: number;
+  /** Absolute day distance between the challenger and baseline timestamps, or null when unreadable. */
+  readonly baselineAgeDays: number | null;
+  /** Completion drift between the baseline and the newest same-arm ledger row, or null when unchecked. */
+  readonly completionDriftTokens: number | null;
+}
+
 export interface PairedVerdict {
   readonly verdict: PairedVerdictKind;
   readonly action: PairedAction;
@@ -86,6 +125,7 @@ export interface PairedVerdict {
   readonly bars: readonly PairedBar[];
   readonly shapes: readonly PairedShapeReading[];
   readonly problems: readonly string[];
+  readonly freshness?: PairedFreshnessReading;
 }
 
 /** One paired verdict policy: the two arm names, the lever name and its bars. */
@@ -94,6 +134,8 @@ export interface PairedPolicy {
   readonly right: string;
   readonly lever: string;
   readonly bars: PairedBars;
+  /** Optional baseline-freshness gate; when absent the policy reads only the registered bars. */
+  readonly freshness?: PairedFreshnessPolicy;
 }
 
 interface CardCase {
@@ -107,10 +149,13 @@ interface CardArm {
   readonly arm?: unknown;
   readonly tokens?: { readonly prompt?: unknown; readonly cached?: unknown; readonly completion?: unknown };
   readonly calls?: { readonly mean?: unknown };
+  readonly servedModels?: unknown;
 }
 
 interface CardArtifact {
   readonly model?: unknown;
+  readonly generatedAt?: unknown;
+  readonly provenance?: unknown;
   readonly arms?: unknown;
   readonly cases?: unknown;
 }
@@ -119,6 +164,10 @@ interface ArmReading {
   readonly passed: Map<string, { readonly passed: boolean; readonly reason: string }>;
   readonly tokens: { readonly prompt: number; readonly cached: number; readonly completion: number };
   readonly callsMean: number;
+  readonly model?: string;
+  readonly generatedAt?: number;
+  readonly run?: string;
+  readonly servedModels?: readonly string[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -131,6 +180,19 @@ function finite(value: unknown): value is number {
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+function timestampOf(value: unknown): number | undefined {
+  if (typeof value !== 'string') return undefined;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/** Sorted names of the models an arm row says answered, when it recorded any. */
+function servedModelsOf(row: CardArm): readonly string[] | undefined {
+  if (!isRecord(row.servedModels)) return undefined;
+  const names = Object.keys(row.servedModels).sort();
+  return names.length === 0 ? undefined : names;
 }
 
 /** Read one arm's cases and token ledger; return the problem that stops the reading instead of guessing. */
@@ -162,10 +224,20 @@ function readArm(artifact: unknown, arm: string, label: string): ArmReading | st
     passed.set(id, { passed: item.passed, reason: typeof item.reason === 'string' ? item.reason : '' });
   }
   if (passed.size === 0) return `${label} artifact holds no case for arm '${arm}'`;
+  const provenance = (artifact as CardArtifact).provenance;
+  const run = isRecord(provenance) && typeof provenance.run === 'string' ? provenance.run : undefined;
+  const model = typeof (artifact as CardArtifact).model === 'string' ? ((artifact as CardArtifact).model as string) : undefined;
+  const servedModels = servedModelsOf(row);
   return {
     passed,
     tokens: { prompt: tokens.prompt, cached, completion: tokens.completion },
     callsMean: row.calls.mean,
+    ...(model === undefined ? {} : { model }),
+    ...(timestampOf((artifact as CardArtifact).generatedAt) === undefined
+      ? {}
+      : { generatedAt: timestampOf((artifact as CardArtifact).generatedAt) as number }),
+    ...(run === undefined ? {} : { run }),
+    ...(servedModels === undefined ? {} : { servedModels }),
   };
 }
 
@@ -175,6 +247,141 @@ function countShape(reading: ArmReading, ids: readonly string[], shape: string):
 
 function signedPp(value: number): string {
   return `${value >= 0 ? '+' : ''}${value.toFixed(2)}pp`;
+}
+
+interface LedgerRow {
+  readonly run: string;
+  readonly date?: string;
+  readonly at?: number;
+  readonly prompt?: number;
+  readonly cached?: number;
+  readonly completion?: number;
+  readonly order: number;
+}
+
+/** Parse a same-arm ledger; a malformed ledger is a named problem rather than silently skipped. */
+function readLedgerRows(value: unknown): LedgerRow[] | string {
+  if (!isRecord(value) || !Array.isArray(value.readings)) {
+    return 'freshness-ledger-unreadable: ledger must be an object with a readings array';
+  }
+  const rows: LedgerRow[] = [];
+  for (const [order, entry] of value.readings.entries()) {
+    if (!isRecord(entry) || typeof entry.run !== 'string') {
+      return `freshness-ledger-unreadable: readings[${String(order)}] must name a run`;
+    }
+    const tokens = isRecord(entry.tokens) ? entry.tokens : {};
+    const at = timestampOf(entry.date);
+    rows.push({
+      run: entry.run,
+      ...(typeof entry.date === 'string' ? { date: entry.date } : {}),
+      ...(at === undefined ? {} : { at }),
+      ...(finite(tokens.prompt) ? { prompt: tokens.prompt } : {}),
+      ...(finite(tokens.cached) ? { cached: tokens.cached } : {}),
+      ...(finite(tokens.completion) ? { completion: tokens.completion } : {}),
+      order,
+    });
+  }
+  return rows;
+}
+
+/**
+ * Measure the freshness of one pair and collect every named reason it cannot be judged.
+ *
+ * The gate exists because a baseline from another window can price a lever by endpoint drift:
+ * the shipped `macsql-prompt` kept its 3,694 prompt and 3,511 cached tokens while completion
+ * moved 134 -> 229 -> 228, so judging a December candidate against the November artifact
+ * charged it about 95 completion tokens a case it did not spend. Timestamps catch the window,
+ * the model/served names catch an alias swap, and the optional same-arm ledger catches a
+ * completion ledger that drifted while the prompt stayed identical.
+ */
+function checkFreshness(
+  challenger: ArmReading,
+  incumbent: ArmReading,
+  incumbentArm: string,
+  policy: PairedFreshnessPolicy,
+): { readonly problems: string[]; readonly reading: PairedFreshnessReading } {
+  const problems: string[] = [];
+  const dayMs = 86_400_000;
+  if (incumbent.generatedAt === undefined) {
+    problems.push('baseline artifact has no valid generatedAt timestamp; freshness cannot be established');
+  }
+  if (challenger.generatedAt === undefined) {
+    problems.push('challenger artifact has no valid generatedAt timestamp; freshness cannot be established');
+  }
+  const ageDays =
+    incumbent.generatedAt === undefined || challenger.generatedAt === undefined
+      ? null
+      : round2(Math.abs(challenger.generatedAt - incumbent.generatedAt) / dayMs);
+  if (ageDays !== null && ageDays > policy.maxBaselineAgeDays) {
+    problems.push(
+      `stale-baseline: baseline is ${ageDays.toFixed(1)} day(s) from the challenger ` +
+        `(limit ${String(policy.maxBaselineAgeDays)} day(s)); select a same-window baseline`,
+    );
+  }
+  if (incumbent.model !== undefined && challenger.model !== undefined && incumbent.model !== challenger.model) {
+    problems.push(
+      `model-mismatch: baseline model '${incumbent.model}' differs from challenger model '${challenger.model}'`,
+    );
+  }
+  if (incumbent.servedModels !== undefined && challenger.servedModels !== undefined) {
+    const left = incumbent.servedModels.join(',');
+    const right = challenger.servedModels.join(',');
+    if (left !== right) {
+      problems.push(`served-model-drift: baseline served [${left}] vs challenger served [${right}]`);
+    }
+  }
+  let completionDrift: number | null = null;
+  if (policy.ledger !== undefined) {
+    const rows = readLedgerRows(policy.ledger);
+    if (typeof rows === 'string') {
+      problems.push(rows);
+    } else {
+      const arm = (policy.ledger as FreshnessLedger).arm;
+      if (typeof arm === 'string' && arm !== incumbentArm) {
+        problems.push(
+          `freshness-ledger-arm-mismatch: ledger tracks '${arm}' but the baseline arm is '${incumbentArm}'`,
+        );
+      }
+      if (incumbent.run !== undefined) {
+        const own = rows.find((row) => row.run === incumbent.run && row.completion !== undefined);
+        if (own !== undefined && own.completion !== incumbent.tokens.completion) {
+          problems.push(
+            `completion-ledger-mismatch: baseline run ${incumbent.run} records completion ` +
+              `${String(incumbent.tokens.completion)} but the freshness ledger records ${String(own.completion)}`,
+          );
+        }
+        const same = rows.filter(
+          (row): row is LedgerRow & { readonly completion: number } =>
+            row.completion !== undefined &&
+            row.prompt === incumbent.tokens.prompt &&
+            row.cached === incumbent.tokens.cached,
+        );
+        if (same.length > 0) {
+          const newest = [...same].sort(
+            (left, right) => (right.at ?? -Infinity) - (left.at ?? -Infinity) || right.order - left.order,
+          )[0] as LedgerRow & { readonly completion: number };
+          if (newest.run === incumbent.run) {
+            completionDrift = 0;
+          } else {
+            completionDrift = Math.abs(newest.completion - incumbent.tokens.completion);
+            if (completionDrift > policy.maxCompletionDriftTokens) {
+              problems.push(
+                `stale-completion-baseline: baseline run ${incumbent.run} records completion ` +
+                  `${String(incumbent.tokens.completion)} but the newest same-arm reading ` +
+                  `(run ${newest.run}, ${newest.date ?? 'undated'}) records ${String(newest.completion)} ` +
+                  `(drift ${String(completionDrift)} > ${String(policy.maxCompletionDriftTokens)} tokens); ` +
+                  'select a same-window baseline',
+              );
+            }
+          }
+        }
+      }
+    }
+  }
+  return {
+    problems,
+    reading: { windowDays: policy.maxBaselineAgeDays, baselineAgeDays: ageDays, completionDriftTokens: completionDrift },
+  };
 }
 
 /** Apply a policy's three registered bars to the challenger and baseline artifacts. */
@@ -206,6 +413,8 @@ export function judgePaired(artifact: unknown, baseline: unknown, policy: Paired
     };
   }
 
+  const freshness = policy.freshness === undefined ? undefined : checkFreshness(challenger, incumbent, left, policy.freshness);
+  const freshnessFields = freshness === undefined ? {} : { freshness: freshness.reading };
   const ids = [...challenger.passed.keys()];
   const unpaired = ids.filter((id) => !incumbent.passed.has(id));
   const missing = [...incumbent.passed.keys()].filter((id) => !challenger.passed.has(id));
@@ -225,7 +434,31 @@ export function judgePaired(artifact: unknown, baseline: unknown, policy: Paired
       p: 1,
       bars: [],
       shapes: [],
-      problems: [`the artifacts are not paired: ${String(unpaired.length)} challenger-only and ${String(missing.length)} baseline-only id(s)`],
+      problems: [
+        `the artifacts are not paired: ${String(unpaired.length)} challenger-only and ${String(missing.length)} baseline-only id(s)`,
+        ...(freshness?.problems ?? []),
+      ],
+      ...freshnessFields,
+    };
+  }
+  if (freshness !== undefined && freshness.problems.length > 0) {
+    return {
+      verdict: 'unreadable',
+      action: 'fix-artifact',
+      ...base,
+      examined: 0,
+      wins: 0,
+      losses: 0,
+      both: 0,
+      neither: 0,
+      deltaPp: 0,
+      lowerBoundPp: 0,
+      upperBoundPp: 0,
+      p: 1,
+      bars: [],
+      shapes: [],
+      problems: freshness.problems,
+      ...freshnessFields,
     };
   }
 
@@ -327,5 +560,6 @@ export function judgePaired(artifact: unknown, baseline: unknown, policy: Paired
     bars: allBars,
     shapes,
     problems: [],
+    ...freshnessFields,
   };
 }

@@ -33,6 +33,25 @@ const ROOT = resolve(HERE, '..', '..');
 
 export const TAIL_VERDICT_LEFT = 'macsql-prompt';
 
+/**
+ * The same-arm completion ledger consulted by default: the shipped `macsql-prompt` read three
+ * times (134 -> 229 -> 228 completion tokens on unchanged prompt/cached tokens).
+ */
+export const DEFAULT_FRESHNESS_LEDGER = resolve(ROOT, 'eval/baseline/bird-freshness.json');
+
+/**
+ * The freshness gate registered beside the tail bars.
+ *
+ * Fourteen days keeps a pair inside one dispatch window (the canonical November artifact and a
+ * December challenger were 25 days apart); ten completion tokens a case is the tolerance above
+ * which a baseline's completion ledger is treated as drifted rather than noisy (the December
+ * re-readings differed by one token, the drift was 94).
+ */
+export const TAIL_FRESHNESS_BARS = {
+  maxBaselineAgeDays: 14,
+  maxCompletionDriftTokens: 10,
+} as const;
+
 /** The registered thresholds shared by both tail candidates, as numbers. */
 export const TAIL_VERDICT_BARS = {
   /** Lower bound of the two-sided 95% paired difference may not sit below this. */
@@ -79,6 +98,8 @@ export interface TailJudgeOptions {
   readonly right: string;
   readonly left?: string;
   readonly lever?: string;
+  /** Same-arm completion ledger; `null` skips the ledger check, omitted means no ledger passed. */
+  readonly freshnessLedger?: unknown;
 }
 
 /** Apply the registered tail bars to the challenger and baseline artifacts. */
@@ -99,6 +120,10 @@ export function judgeTail(
     right: options.right,
     lever: options.lever ?? spec.lever,
     bars: { ...TAIL_VERDICT_BARS, maxPromptSlackTokens: slack },
+    freshness: {
+      ...TAIL_FRESHNESS_BARS,
+      ...(options.freshnessLedger === undefined ? {} : { ledger: options.freshnessLedger }),
+    },
   });
   return { ...verdict, promptSlackTokens: slack };
 }
@@ -116,6 +141,13 @@ export function describeTailVerdict(verdict: TailVerdict): readonly string[] {
   ];
   for (const bar of verdict.bars) {
     lines.push(`  bar ${bar.bar.padEnd(8)} ${bar.passed ? 'PASS' : 'FAIL'}  ${bar.detail}`);
+  }
+  if (verdict.freshness !== undefined) {
+    const age = verdict.freshness.baselineAgeDays === null ? 'unknown' : `${verdict.freshness.baselineAgeDays.toFixed(1)} day(s)`;
+    const drift = verdict.freshness.completionDriftTokens === null ? 'not checked' : `${String(verdict.freshness.completionDriftTokens)} token(s)`;
+    lines.push(
+      `  freshness: baseline age ${age} (window ${String(verdict.freshness.windowDays)} day(s)), completion drift ${drift}`,
+    );
   }
   for (const problem of verdict.problems) lines.push(`  problem: ${problem}`);
   if (verdict.verdict === 'confirm') {
@@ -135,17 +167,19 @@ export interface TailVerdictOptions {
   readonly left: string;
   readonly right: string;
   readonly lever: string;
+  readonly freshness: string;
   readonly json: boolean;
 }
 
 export function parseTailVerdictArgs(argv: readonly string[]): TailVerdictOptions {
-  const takesValue = new Set(['--artifact', '--baseline', '--out', '--left', '--right', '--lever']);
+  const takesValue = new Set(['--artifact', '--baseline', '--out', '--left', '--right', '--lever', '--freshness']);
   let artifact: string | undefined;
   let baseline: string | undefined;
   let out = resolve(ROOT, 'eval/out/bird-tail-verdict.json');
   let left: string | undefined;
   let right: string | undefined;
   let lever: string | undefined;
+  let freshness = DEFAULT_FRESHNESS_LEDGER;
   let json = false;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index] as string;
@@ -155,7 +189,7 @@ export function parseTailVerdictArgs(argv: readonly string[]): TailVerdictOption
     }
     if (!takesValue.has(token)) {
       throw new Error(
-        `unrecognized argument ${token}: this harness takes --artifact, --baseline, --right, --left, --out, --lever and --json`,
+        `unrecognized argument ${token}: this harness takes --artifact, --baseline, --right, --left, --out, --lever, --freshness and --json`,
       );
     }
     const value = argv[index + 1];
@@ -165,6 +199,7 @@ export function parseTailVerdictArgs(argv: readonly string[]): TailVerdictOption
     else if (token === '--out') out = value;
     else if (token === '--left') left = value;
     else if (token === '--right') right = value;
+    else if (token === '--freshness') freshness = value;
     else lever = value;
     index += 1;
   }
@@ -184,6 +219,7 @@ export function parseTailVerdictArgs(argv: readonly string[]): TailVerdictOption
     left: left ?? spec.parent,
     right,
     lever: lever ?? spec.lever,
+    freshness,
     json,
   };
 }
@@ -198,10 +234,12 @@ export function main(argv: readonly string[] = process.argv.slice(2), deps: Tail
   const options = parseTailVerdictArgs(argv);
   const artifact = JSON.parse(readFileSync(options.artifact, 'utf8')) as unknown;
   const baseline = JSON.parse(readFileSync(options.baseline, 'utf8')) as unknown;
+  const ledger = JSON.parse(readFileSync(options.freshness, 'utf8')) as unknown;
   const verdict = judgeTail(artifact, baseline, {
     right: options.right,
     left: options.left,
     lever: options.lever,
+    freshnessLedger: ledger,
   });
   mkdirSync(dirname(options.out), { recursive: true });
   (deps.write ?? writeFileSync)(options.out, `${JSON.stringify(verdict, null, 2)}\n`);

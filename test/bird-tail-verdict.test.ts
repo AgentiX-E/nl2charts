@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_FRESHNESS_LEDGER,
+  TAIL_FRESHNESS_BARS,
   TAIL_PROMPT_SLACK_TOKENS,
   TAIL_VERDICT_BARS,
   TAIL_VERDICT_LEFT,
@@ -28,6 +30,17 @@ afterEach(() => {
 });
 
 const BASE_TOKENS = { prompt: 3694, cached: 3511, completion: 134 };
+const BASELINE_AT = '2026-12-15T08:00:00.000Z';
+const CHALLENGER_AT = '2026-12-17T08:00:00.000Z';
+const CANONICAL_AT = '2026-11-22T08:00:00.000Z';
+
+interface ArtifactMeta {
+  readonly generatedAt?: string;
+  readonly model?: string;
+  readonly servedModels?: readonly string[];
+  readonly run?: string;
+  readonly armServedModels?: readonly string[];
+}
 
 interface CaseSpec {
   readonly id: string;
@@ -40,10 +53,18 @@ function artifact(
   cases: readonly CaseSpec[],
   tokens: { prompt: number; cached?: number; completion: number } = BASE_TOKENS,
   callsMean = 1,
+  meta: ArtifactMeta = {},
 ): unknown {
+  const armRow: Record<string, unknown> = { arm, tokens, calls: { mean: callsMean } };
+  if (meta.armServedModels !== undefined) {
+    armRow.servedModels = Object.fromEntries(meta.armServedModels.map((model) => [model, cases.length]));
+  }
   return {
-    model: 'deepseek-chat',
-    arms: [{ arm, tokens, calls: { mean: callsMean } }],
+    model: meta.model ?? 'deepseek-chat',
+    generatedAt: meta.generatedAt ?? BASELINE_AT,
+    provenance: { run: meta.run ?? null, workflow: 'bird-dev' },
+    ...(meta.servedModels === undefined ? {} : { servedModels: meta.servedModels }),
+    arms: [armRow],
     cases: cases.map((entry) => ({ arm, ...entry })),
   };
 }
@@ -57,6 +78,8 @@ function pair(
     readonly size?: number;
     readonly rightTokens?: { prompt: number; cached?: number; completion: number };
     readonly rightCallsMean?: number;
+    readonly baselineMeta?: ArtifactMeta;
+    readonly challengerMeta?: ArtifactMeta;
   } = {},
 ): { baseline: unknown; challenger: unknown } {
   const size = options.size ?? 200;
@@ -72,12 +95,16 @@ function pair(
     reason: rightWrong.includes(index) ? 'values' : 'match',
   }));
   return {
-    baseline: artifact(TAIL_VERDICT_LEFT, left),
+    baseline: artifact(TAIL_VERDICT_LEFT, left, BASE_TOKENS, 1, {
+      generatedAt: BASELINE_AT,
+      ...options.baselineMeta,
+    }),
     challenger: artifact(
       right,
       rightCases,
       options.rightTokens ?? { prompt: 3670, cached: 3511, completion: 134 },
       options.rightCallsMean ?? 1,
+      { generatedAt: CHALLENGER_AT, ...options.challengerMeta },
     ),
   };
 }
@@ -208,6 +235,8 @@ describe('the tail candidate verdict', () => {
     ).not.toThrow();
 
     const zero = (arm: string) => ({
+      model: 'deepseek-chat',
+      generatedAt: BASELINE_AT,
       arms: [{ arm, tokens: { prompt: 0, completion: 0 }, calls: { mean: 1 } }],
       cases: [{ arm, id: 'q', passed: true, reason: 'match' }],
     });
@@ -264,6 +293,7 @@ describe('the tail candidate verdict', () => {
       left: 'l',
       right: 'tail-closing-first',
       lever: 'v',
+      freshness: DEFAULT_FRESHNESS_LEDGER,
       json: true,
     });
     expect(() => parseTailVerdictArgs([])).toThrow(/--artifact/);
@@ -333,5 +363,298 @@ describe('the tail candidate verdict', () => {
     expect(promptSlackTokens('tail-closing-first')).toBe(1);
     expect(promptSlackTokens('card-lines-160')).toBe(0);
     expect(Object.keys(TAIL_PROMPT_SLACK_TOKENS).sort()).toEqual([...TAIL_CANDIDATES].sort());
+  });
+});
+
+describe('baseline freshness gate', () => {
+  /** The same-arm ledger recording the canonical run and the two December re-readings. */
+  const ledger = {
+    arm: TAIL_VERDICT_LEFT,
+    readings: [
+      { run: '44991167518', date: '2026-11-22', tokens: { prompt: 3694, cached: 3511, completion: 134 } },
+      { run: '49462063252', date: '2026-12-15', tokens: { prompt: 3694, cached: 3511, completion: 229 } },
+      { run: '49772626932', date: '2026-12-16', tokens: { prompt: 3694, cached: 3511, completion: 228 } },
+    ],
+  };
+
+  it('refuses a stale canonical baseline outside the same-window limit by name', () => {
+    const { baseline, challenger } = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { generatedAt: CANONICAL_AT, run: '44991167518' },
+    });
+    const verdict = judgeTail(challenger, baseline, { right: 'tail-user-lead' });
+    expect(verdict.verdict).toBe('unreadable');
+    expect(verdict.action).toBe('fix-artifact');
+    expect(verdict.bars).toEqual([]);
+    expect(verdict.shapes).toEqual([]);
+    expect(verdict.problems).toHaveLength(1);
+    expect(verdict.problems[0]).toContain('stale-baseline');
+    expect(verdict.problems[0]).toContain('25.0 day(s)');
+    expect(verdict.problems[0]).toContain(`limit ${String(TAIL_FRESHNESS_BARS.maxBaselineAgeDays)} day(s)`);
+    expect(verdict.freshness).toEqual({
+      windowDays: TAIL_FRESHNESS_BARS.maxBaselineAgeDays,
+      baselineAgeDays: 25,
+      completionDriftTokens: null,
+    });
+    expect(describeTailVerdict(verdict).some((line) => line.includes('freshness: baseline age 25.0 day(s)'))).toBe(true);
+  });
+
+  it('refuses a missing or unparseable timestamp on either side of the pair', () => {
+    const noBaseline = pair('tail-user-lead', [0], [0]);
+    const dropped = { ...(noBaseline.baseline as Record<string, unknown>) };
+    delete dropped.generatedAt;
+    const missing = judgeTail(noBaseline.challenger, dropped, { right: 'tail-user-lead' });
+    expect(missing.verdict).toBe('unreadable');
+    expect(missing.problems.join('|')).toContain('baseline artifact has no valid generatedAt timestamp');
+
+    const invalid = judgeTail(
+      noBaseline.challenger,
+      { ...(noBaseline.baseline as Record<string, unknown>), generatedAt: 'yesterday' },
+      { right: 'tail-user-lead' },
+    );
+    expect(invalid.verdict).toBe('unreadable');
+    expect(invalid.problems.join('|')).toContain('baseline artifact has no valid generatedAt timestamp');
+
+    const badChallenger = { ...(noBaseline.challenger as Record<string, unknown>), generatedAt: 42 };
+    const right = judgeTail(badChallenger, noBaseline.baseline, { right: 'tail-user-lead' });
+    expect(right.verdict).toBe('unreadable');
+    expect(right.problems.join('|')).toContain('challenger artifact has no valid generatedAt timestamp');
+    expect(right.freshness?.baselineAgeDays).toBeNull();
+    const lines = describeTailVerdict(right);
+    expect(lines.some((line) => line.includes('baseline age unknown'))).toBe(true);
+    expect(lines.some((line) => line.includes('completion drift not checked'))).toBe(true);
+  });
+
+  it('refuses a model swap and backend model drift between the two artifacts', () => {
+    const swapped = pair('tail-user-lead', [0], [0], {
+      challengerMeta: { model: 'deepseek-reasoner' },
+    });
+    const model = judgeTail(swapped.challenger, swapped.baseline, { right: 'tail-user-lead' });
+    expect(model.verdict).toBe('unreadable');
+    expect(model.problems.join('|')).toContain("model-mismatch: baseline model 'deepseek-chat' differs from challenger model 'deepseek-reasoner'");
+
+    const drifted = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { armServedModels: ['deepseek-flash'] },
+      challengerMeta: { armServedModels: ['deepseek-chat-1228'] },
+    });
+    const served = judgeTail(drifted.challenger, drifted.baseline, { right: 'tail-user-lead' });
+    expect(served.verdict).toBe('unreadable');
+    expect(served.problems.join('|')).toContain('served-model-drift: baseline served [deepseek-flash] vs challenger served [deepseek-chat-1228]');
+
+    const same = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { armServedModels: ['deepseek-flash'] },
+      challengerMeta: { armServedModels: ['deepseek-flash'] },
+    });
+    expect(judgeTail(same.challenger, same.baseline, { right: 'tail-user-lead' }).verdict).toBe('confirm');
+  });
+
+  it('refuses a stale completion baseline named by the same-arm ledger', () => {
+    const { baseline, challenger } = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { generatedAt: BASELINE_AT, run: '44991167518' },
+      challengerMeta: { generatedAt: CHALLENGER_AT, run: '50316961319' },
+    });
+    const verdict = judgeTail(challenger, baseline, { right: 'tail-user-lead', freshnessLedger: ledger });
+    expect(verdict.verdict).toBe('unreadable');
+    expect(verdict.action).toBe('fix-artifact');
+    expect(verdict.problems.join('|')).toContain('stale-completion-baseline');
+    expect(verdict.problems.join('|')).toContain('run 44991167518 records completion 134');
+    expect(verdict.problems.join('|')).toContain('newest same-arm reading (run 49772626932, 2026-12-16) records 228');
+    expect(verdict.problems.join('|')).toContain('drift 94 > 10 tokens');
+    expect(verdict.freshness).toMatchObject({ baselineAgeDays: 2, completionDriftTokens: 94 });
+  });
+
+  it('accepts the newest same-window baseline and reports its completion drift', () => {
+    const { challenger } = pair('tail-user-lead', [0], [0], {
+      challengerMeta: { generatedAt: CHALLENGER_AT, run: '50316961319' },
+    });
+    const freshBaseline = artifact(
+      TAIL_VERDICT_LEFT,
+      Array.from({ length: 200 }, (_, index) => ({
+        id: `q${String(index)}`,
+        passed: index !== 0,
+        reason: index === 0 ? 'values' : 'match',
+      })),
+      { prompt: 3694, cached: 3511, completion: 229 },
+      1,
+      { generatedAt: CHALLENGER_AT, run: '49462063252' },
+    );
+    const verdict = judgeTail(challenger, freshBaseline, { right: 'tail-user-lead', freshnessLedger: ledger });
+    expect(verdict.verdict).toBe('confirm');
+    expect(verdict.freshness).toEqual({ windowDays: 14, baselineAgeDays: 0, completionDriftTokens: 1 });
+    expect(describeTailVerdict(verdict).some((line) => line.includes('completion drift 1 token(s)'))).toBe(true);
+  });
+
+  it('refuses a ledger whose own row disagrees with the baseline artifact or the arm', () => {
+    const { baseline, challenger } = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { generatedAt: BASELINE_AT, run: '44991167518' },
+    });
+    const wrongCompletion = {
+      arm: TAIL_VERDICT_LEFT,
+      readings: [{ run: '44991167518', tokens: { prompt: 3694, cached: 3511, completion: 150 } }],
+    };
+    const mismatch = judgeTail(challenger, baseline, { right: 'tail-user-lead', freshnessLedger: wrongCompletion });
+    expect(mismatch.verdict).toBe('unreadable');
+    expect(mismatch.problems.join('|')).toContain('completion-ledger-mismatch');
+
+    const wrongArm = judgeTail(challenger, baseline, {
+      right: 'tail-user-lead',
+      freshnessLedger: { ...ledger, arm: 'select-mixed-rule' },
+    });
+    expect(wrongArm.verdict).toBe('unreadable');
+    expect(wrongArm.problems.join('|')).toContain("freshness-ledger-arm-mismatch: ledger tracks 'select-mixed-rule'");
+
+    const malformed = judgeTail(challenger, baseline, { right: 'tail-user-lead', freshnessLedger: { arm: 'x' } });
+    expect(malformed.verdict).toBe('unreadable');
+    expect(malformed.problems.join('|')).toContain('freshness-ledger-unreadable: ledger must be an object with a readings array');
+  });
+
+  it('judges paired artifacts whose baseline is the newest ledger reading without a drift complaint', () => {
+    const readings = Array.from({ length: 200 }, (_, index) => ({
+      id: `q${String(index)}`,
+      passed: index !== 0 && index !== 1,
+      reason: index === 0 || index === 1 ? 'values' : 'match',
+    }));
+    const baseline = artifact(TAIL_VERDICT_LEFT, readings, { prompt: 3694, cached: 3511, completion: 228 }, 1, {
+      generatedAt: '2026-12-16T08:00:00.000Z',
+      run: '49772626932',
+    });
+    const challenger = artifact(
+      'tail-user-lead',
+      readings.map((entry, index) => ({ ...entry, passed: index !== 1 })),
+      { prompt: 3670, cached: 3511, completion: 120 },
+      1,
+      { generatedAt: CHALLENGER_AT },
+    );
+    const verdict = judgeTail(challenger, baseline, { right: 'tail-user-lead', freshnessLedger: ledger });
+    expect(verdict.verdict).toBe('confirm');
+    expect(verdict.freshness?.completionDriftTokens).toBe(0);
+  });
+
+  it('carries the freshness ledger through the CLI and refuses a stale baseline with exit 1', () => {
+    const directory = scratch();
+    const { baseline, challenger } = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { generatedAt: BASELINE_AT, run: '44991167518' },
+    });
+    const artifactPath = join(directory, 'tail.json');
+    const baselinePath = join(directory, 'baseline.json');
+    const ledgerPath = join(directory, 'ledger.json');
+    const out = join(directory, 'verdict.json');
+    writeFileSync(artifactPath, JSON.stringify(challenger));
+    writeFileSync(baselinePath, JSON.stringify(baseline));
+    writeFileSync(ledgerPath, JSON.stringify(ledger));
+    expect(parseTailVerdictArgs([
+      '--artifact', 'a.json', '--baseline', 'b.json', '--right', 'tail-user-lead', '--freshness', ledgerPath,
+    ]).freshness).toBe(ledgerPath);
+    const lines: string[] = [];
+    expect(
+      main(
+        [
+          '--artifact', artifactPath, '--baseline', baselinePath, '--right', 'tail-user-lead',
+          '--freshness', ledgerPath, '--out', out,
+        ],
+        { log: (line) => lines.push(line) },
+      ),
+    ).toBe(1);
+    expect(lines.some((line) => line.includes('problem: stale-completion-baseline'))).toBe(true);
+    expect(JSON.parse(readFileSync(out, 'utf8'))).toMatchObject({ verdict: 'unreadable', action: 'fix-artifact' });
+  });
+
+  it('treats an empty served-model map as unreported and names malformed ledger rows', () => {
+    const emptyServed = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { armServedModels: [] },
+      challengerMeta: { armServedModels: [] },
+    });
+    const verdict = judgeTail(emptyServed.challenger, emptyServed.baseline, { right: 'tail-user-lead' });
+    expect(verdict.verdict).toBe('confirm');
+
+    const { baseline, challenger } = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { generatedAt: BASELINE_AT, run: '44991167518' },
+    });
+    for (const readings of [[42], [{ date: '2026-12-15' }]]) {
+      const malformed = judgeTail(challenger, baseline, {
+        right: 'tail-user-lead',
+        freshnessLedger: { arm: TAIL_VERDICT_LEFT, readings },
+      });
+      expect(malformed.verdict).toBe('unreadable');
+      expect(malformed.problems.join('|')).toContain('must name a run');
+    }
+    const sparse = judgeTail(challenger, baseline, {
+      right: 'tail-user-lead',
+      freshnessLedger: {
+        readings: [{ run: 'undated', date: 17 }],
+      },
+    });
+    expect(sparse.verdict).toBe('confirm');
+    expect(sparse.freshness).toMatchObject({ completionDriftTokens: null });
+  });
+
+  it('orders undated ledger readings by file order and names an undated newest reading', () => {
+    const readings = Array.from({ length: 200 }, (_, index) => ({
+      id: `q${String(index)}`,
+      passed: index !== 0 && index !== 1,
+      reason: index === 0 || index === 1 ? 'values' : 'match',
+    }));
+    const challenger = artifact(
+      'tail-user-lead',
+      readings.map((entry, index) => ({ ...entry, passed: index !== 1 })),
+      { prompt: 3670, cached: 3511, completion: 120 },
+      1,
+      { generatedAt: CHALLENGER_AT, run: '50316961319' },
+    );
+    const baseline = artifact(TAIL_VERDICT_LEFT, readings, { prompt: 3694, cached: 3511, completion: 134 }, 1, {
+      generatedAt: BASELINE_AT,
+      run: '44991167518',
+    });
+    const near = judgeTail(challenger, baseline, {
+      right: 'tail-user-lead',
+      freshnessLedger: {
+        arm: TAIL_VERDICT_LEFT,
+        readings: [
+          { run: '44991167518', tokens: { prompt: 3694, cached: 3511, completion: 134 } },
+          { run: 'second', tokens: { prompt: 3694, cached: 3511, completion: 140 } },
+        ],
+      },
+    });
+    expect(near.verdict).toBe('confirm');
+    expect(near.freshness?.completionDriftTokens).toBe(6);
+
+    const stale = judgeTail(challenger, baseline, {
+      right: 'tail-user-lead',
+      freshnessLedger: {
+        arm: TAIL_VERDICT_LEFT,
+        readings: [
+          { run: '44991167518', tokens: { prompt: 3694, cached: 3511, completion: 134 } },
+          { run: 'second', tokens: { prompt: 3694, cached: 3511, completion: 300 } },
+        ],
+      },
+    });
+    expect(stale.verdict).toBe('unreadable');
+    expect(stale.problems.join('|')).toContain('(run second, undated) records 300');
+  });
+
+  it('leaves the completion drift unchecked when no ledger row matches the baseline prompt', () => {
+    const { baseline, challenger } = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { generatedAt: BASELINE_AT, run: '44991167518' },
+    });
+    const verdict = judgeTail(challenger, baseline, {
+      right: 'tail-user-lead',
+      freshnessLedger: {
+        arm: TAIL_VERDICT_LEFT,
+        readings: [{ run: 'other-prompt', tokens: { prompt: 100, cached: 50, completion: 500 } }],
+      },
+    });
+    expect(verdict.verdict).toBe('confirm');
+    expect(verdict.freshness?.completionDriftTokens).toBeNull();
+  });
+
+  it('keeps both pairing and freshness problems when a pair is broken and stale', () => {
+    const { baseline, challenger } = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { generatedAt: CANONICAL_AT, run: '44991167518' },
+    });
+    const cut = { ...(challenger as Record<string, unknown>) };
+    cut.cases = (cut.cases as unknown[]).slice(1);
+    const verdict = judgeTail(cut, baseline, { right: 'tail-user-lead' });
+    expect(verdict.verdict).toBe('unreadable');
+    expect(verdict.problems.join('|')).toContain('not paired');
+    expect(verdict.problems.join('|')).toContain('stale-baseline');
   });
 });
