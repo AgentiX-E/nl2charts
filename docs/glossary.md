@@ -1375,3 +1375,22 @@ instruction before `【Question】` so the prefix cache serves it, keeping the s
 length. Absent, the request is byte-identical to the shipped prompt; either option without a
 template throws. See [guide § natural language](guide/05-natural-language.md) and
 [benchmarks § round 407](benchmarks.md).
+
+**Paired verdict engine** — The shared arithmetic in `eval/bird/paired-verdict.ts` that turns two
+artifacts into `confirm`, `close` or `unreadable`: pairs cases by question id and refuses an
+unpaired set, computes the paired 95% interval and exact McNemar p, checks calls, prompt ratio
+(with optional tokenisation slack), bill-bearing `(prompt − cached) + completion`, cached-share
+drop and the four failure-shape deltas, and returns the per-bar detail. Both the card-width
+verdict (`card-verdict.ts`) and the tail candidate verdict (`tail-verdict.ts`) supply only arm
+names, lever and bars, so the two verdicts cannot drift. See [benchmarks § round 408](benchmarks.md).
+
+**Tail candidate verdict** — The pre-registered verdict for the two billable-tail candidates,
+written as arithmetic in `eval/bird/tail-verdict.ts`
+(`pnpm bench:bird:tail-verdict --artifact … --baseline … --right tail-user-lead|tail-closing-first --out …`).
+It uses the shared paired verdict engine with the round-407 bars (paired lower bound ≥ −1.0pp,
+one call a case, prompt ≤ 1.00x with one token of tokenisation slack for `tail-closing-first`
+and none for `tail-user-lead`, bill-bearing strictly < 1.00x, cached-share drop ≤ 0.5pp, each
+failure shape ≤ 1.0pp) and returns `confirm` / `close` / `unreadable`. Tests exercise the
+arithmetic on synthetic paired artifacts (`test/bird-tail-verdict.test.ts`) and keep the frozen
+`card-lines-160` verdict equal to its recorded reading; neither candidate is dispatched. See
+[benchmarks § round 408](benchmarks.md).

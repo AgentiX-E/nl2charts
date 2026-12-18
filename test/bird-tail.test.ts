@@ -310,6 +310,27 @@ describe('the tail candidates', () => {
     expect(describeTail(report).join('\n')).toContain('section closing (moved-to-prefix)');
   });
 
+  it('prices the two candidates as disjoint sections whose ceilings add up and leave the user lead', () => {
+    const { dir, artifact } = chainArtifact();
+    const layout = resolveLayout({ BIRD_DATA: dir }, dir);
+    const parent = runTail({ root: dir, artifact, arm: 'macsql-prompt', layout });
+    const basis = { questions: parent.questions, ledger: parent.ledger, sections: parent.sections };
+    const lead = estimateTailCandidate(basis, 'tail-user-lead');
+    const closing = estimateTailCandidate(basis, 'tail-closing-first');
+    expect(lead.section).not.toBe(closing.section);
+    const closingBill = section(parent, 'closing').billTokensMean;
+    const duplicateBill = section(parent, 'user-question').billTokensMean;
+    expect(lead.ceilingBillTokensMean).toBe(duplicateBill);
+    expect(closing.ceilingBillTokensMean).toBe(closingBill);
+    const combined = Math.round((lead.ceilingBillTokensMean + closing.ceilingBillTokensMean) * 100) / 100;
+    expect(combined).toBeLessThanOrEqual(parent.estimates.reducibleCeilingBillTokensMean + 0.01);
+    expect(parent.estimates.reducibleCeilingBillTokensMean - combined).toBeCloseTo(
+      section(parent, 'user-lead').billTokensMean,
+      1,
+    );
+    expect(Math.round((parent.ledger.billBearingMean - combined) * 100) / 100).toBeGreaterThanOrEqual(0);
+  });
+
   it('prices an empty candidate population with zeros and refuses a missing section', () => {
     const none = chainArtifact({ cases: [{ arm: 'other-arm', id: 1 }] });
     const empty = runTail({

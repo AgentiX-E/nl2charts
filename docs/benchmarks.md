@@ -30850,3 +30850,82 @@ within limit (chart 54,295/55,000 B, ai 184,849/185,000 B, core 42,824/43,000 B)
 across 96 documents registered, 1,223 tracked files secret-clean, 25/25 closed levers registered,
 knowledge 4 pages / 22 marks / 15 rules / 15 codes, shipment `shipped-sql`, worker member
 coverage 77 modules / 112 members, and no shipped default changed.
+
+## Round 408 — pre-registered tail verdict, combination ceiling, pending ceilings
+
+Round 408 made **zero model calls and zero database calls** (¥0) and changed no product default.
+It turned the two pre-registered tail candidates of round 407 into a one-command verdict, priced
+their combination at zero call, and left both ceilings undispatched.
+
+### Tail candidate verdict (zero-call arithmetic)
+
+`eval/bird/paired-verdict.ts` now carries the shared arithmetic of a pre-registered paired
+non-inferiority verdict, extracted from `eval/bird/card-verdict.ts` so the card-width verdict and
+the tail verdicts cannot drift apart. Each policy file supplies only arm names, lever and bars;
+the frozen `card-lines-160` verdict still reproduces its recorded reading unchanged.
+
+`eval/bird/tail-verdict.ts` judges either registered candidate against a frozen `macsql-prompt`
+artifact by question id
+(`pnpm bench:bird:tail-verdict --artifact <candidate.json> --baseline <macsql.json> --right tail-user-lead|tail-closing-first --out <verdict.json>`):
+
+| bar | registered threshold | candidate detail |
+|---|---|---|
+| accuracy | paired 95% lower bound ≥ −1.0pp, exact McNemar | same for both candidates |
+| cost | 1 call/case; prompt ≤ 1.00x; bill-bearing strictly < 1.00x; cached-share drop ≤ 0.5pp | `tail-closing-first` adds at most 1 token of prompt slack (`TAIL_PROMPT_SLACK_TOKENS`); `tail-user-lead` has 0 |
+| shapes | each failure shape (`values`, `row-count`, `column-count`, `empty`) ≤ 1.0pp regression | same for both candidates |
+
+It returns `confirm` (action `second-confirming-dispatch`), `close` (action `close-lever`, retire
+into closed-levers with no second dispatch) or `unreadable` (action `fix-artifact`) and refuses
+an unregistered arm by name. `test/bird-tail-verdict.test.ts` covers the three bars, both
+candidates' prompt slack, the close paths, unreadable artifacts and the CLI; no candidate was
+dispatched.
+
+### Combination ceiling (zero call, no combined arm registered)
+
+The two candidate sections are disjoint (`user-question` and `closing`), so their ceilings add on
+the same metered parent ledger (`readings/408/tail-combination-408.json`, derived from the 1,532
+shipped dev cases, run `44991167518`, prompt 3,694 / cached 3,511 / completion 134 / bill 317):
+
+| quantity | value |
+|---|---:|
+| `tail-user-lead` ceiling | 35.74 bill tokens (11.27%) |
+| `tail-closing-first` ceiling | 51.31 bill tokens (16.19%) |
+| combined ceiling | **87.05** bill tokens (**27.46%** of 317) |
+| estimated bill if the moved closing is cached | **229.95** (72.54% of 317) |
+| estimated bill if the moved closing is not cached | **281.26** (only the duplicate-question saving) |
+| remaining reducible tail | 10.56 (fixed `user-lead`, 3.33%) |
+| remaining dynamic tail | question 40.77 + evidence 44.62 per question |
+
+Moving the 34.00 estimated closing tokens into the shared prefix raises the estimated cacheable
+prefix from 2,013.31 to 2,047.31 of 2,110.89 total tokens (94.32% -> 96.99% estimated prefix
+share); the saving assumes the endpoint serves the moved text from cache exactly as it serves the
+parent prefix. A combined arm would be two levers from `macsql-prompt` and would break the
+one-lever `PAIRS` invariant, so it stays unregistered until each single-lever candidate has its
+own paired evidence; nothing was dispatched or defaulted.
+
+### Closed levers, product consistency and UX archives
+
+`eval/baseline/closed-levers.json` stays at **25/25** (text2sql 16, text2sparql 5, text2cypher 2,
+text2viz 2) with no re-dispatch, and no shipped default changed (`BIRD_SCHEMA_LINES` 400, card
+width 400 lines, `SHIPPED_CHART_CONSTRAINTS` `['count-group-color']`, `DEFAULT_RULES` /
+`REASONING_RULES` unchanged). The UX archive audit was re-run unchanged
+(`readings/408/ux-archive-consistency-408.json`): 16 receipts (12 arm, 4 multi; 8 v1 + 8 v2) pass
+under their own protocol version, v1 is refused by current v2, v2 accepted; 6 live readings
+(63 questions) match `judgeAnswerV1` 63/63, with the single v2 difference on
+`t09-average-priority`; `claim: none`.
+
+### Tests, coverage and gates
+
+`test/bird-tail-verdict.test.ts` is new (6 tests), `test/bird-tail.test.ts` grows 15 -> 16 with
+the disjoint-ceiling additivity test, and the 8 card-verdict tests including frozen equality
+still pass. `gate:all` exits **0**: 476 test files with **12,516 passed | 38 skipped**;
+statements and lines 99.71% (65,054/65,240), branches 98.79% (30,524/30,896), functions 100%
+(3,837/3,837); the eval ledger grows 277 -> **279 files** all at or above 95% on every dimension
+(99.71/99.71/100/98.79), with `eval/bird/paired-verdict.ts`, `eval/bird/tail-verdict.ts`,
+`eval/bird/card-verdict.ts` and `eval/bird/tail.ts` all at 100/100/100/100 and `eval/bird/run.ts`
+at 99.63/99.63/100/96.22; exports 1,007 symbols across 9 packages with no drift; all 10 bundle
+budgets within limit (chart 54,295/55,000 B, ai 184,849/185,000 B, core 42,824/43,000 B);
+341 commands across 96 documents registered, 1,223 tracked files secret-clean, 25/25 closed
+levers registered, knowledge 4 pages / 22 marks / 15 rules / 15 codes, shipment `shipped-sql`,
+worker member coverage 77 modules / 112 members. Both pending ceilings remain ¥5.36 each
+(`ceilingApproved: false`, `dispatched: false`); npm remains unpublished.

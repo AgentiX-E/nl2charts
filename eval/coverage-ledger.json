@@ -430,6 +430,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/bird/paired-verdict.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/bird/partial-coverage.ts": {
       "lines": 98.76,
       "statements": 98.76,
@@ -665,6 +671,12 @@
       "branches": 97.7
     },
     "eval/bird/synthesize.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/bird/tail-verdict.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,
