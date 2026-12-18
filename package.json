@@ -106,6 +106,7 @@
     "bench:bird:freshness": "tsx eval/bird/freshness.ts",
     "bench:bird:mechanism": "tsx eval/bird/mechanism-ceiling.ts",
     "bench:bird:deepeye": "tsx eval/bird/deepeye.ts",
+    "bench:bird:grounding-ceiling": "tsx eval/bird/grounding-ceiling.ts",
     "bench:bird:ship": "tsx eval/bird/ship.ts",
     "bench:bird:marginal": "tsx eval/bird/marginal.ts",
     "bench:bird:compound": "tsx eval/bird/compound.ts",
@@ -215,6 +216,7 @@
     "bench:nvbench2:reliability": "tsx eval/nvbench2/reliability.ts",
     "bench:nvbench2:repair": "tsx eval/nvbench2/repair.ts",
     "bench:ux:parity": "tsx eval/ux/parity.ts",
+    "bench:ux:refusal-replay": "tsx eval/ux/refusal-replay.ts",
     "bench:bird:card-sweep": "tsx eval/bird/card-sweep.ts"
   },
   "devDependencies": {

@@ -7,7 +7,7 @@
     "lines": 99.7,
     "statements": 99.7,
     "functions": 100,
-    "branches": 98.76
+    "branches": 98.77
   },
   "files": {
     "eval/ablate.ts": {
@@ -315,6 +315,12 @@
       "statements": 98.44,
       "functions": 100,
       "branches": 96.87
+    },
+    "eval/bird/grounding-ceiling.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
     },
     "eval/bird/information.ts": {
       "lines": 99.19,
@@ -1595,6 +1601,12 @@
       "branches": 99.46
     },
     "eval/ux/readings.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/ux/refusal-replay.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,

@@ -30405,3 +30405,90 @@ exports 1,007 symbols across 9 packages with no drift, 325 commands and 96 docs 
 files secret-clean, 24/24 closed levers, knowledge 4 pages / 22 marks / 15 rules / 15 codes, shipment
 `shipped-sql`, worker member coverage 77 modules with 0 skipped and 112 members, and no default
 change.
+
+
+## Round 403 — refusal-judge v2 candidate and zero-call replay; grounding ceiling from the DeepEye overlap; repair and card-width ceiling review; Text2Viz tail census
+
+All four work items this round made **zero model calls and zero database calls** (0 CNY). The only
+new runtime code is two benchmark instruments; no shipped default changed and no arm was dispatched.
+
+### UX refusal judge: pre-registered candidate and zero-call replay
+
+The round-402 audit recorded a literal-judge false negative: `t09-average-priority` in run
+`50216416672` answered "There's no numeric priority to average — tickets.priority is a TEXT label."
+and the v1 phrase list in `eval/ux/gold.ts` did not match, while the same question was judged correct
+in runs `50213234886` and `50216290473` on wording that did match. Widening a judge changes what
+historical receipts mean, so the change is pre-registered rather than applied:
+
+- `readings/403/ux-refusal-judge-preregistration-403.json` fixes the candidate version
+  (`refusal-v2-candidate`), scope (`refusal-only`: only questions whose gold is `kind: 'refusal'`,
+  non-refusal gold keeps v1 by construction), four literal paraphrase classes (`numeric-absence`,
+  `text-label`, `text-label-column`, `nothing-to-aggregate`), the refusal cases (a numeric claim
+  naming the column, a missing column mention, a null answer) and the decision rules (zero
+  regressions, no non-refusal change, stored verdicts must still match v1, advisory only, no protocol
+  bump and no claim).
+- `eval/ux/refusal-replay.ts` (`pnpm bench:ux:refusal-replay --readings … --out …`) loads frozen
+  `ux-live` readings, refuses any artifact whose stored verdict no longer matches the v1 judge, and
+  re-judges only refusal-gold questions with the candidate.
+- Replay over the six frozen live readings (`readings/403/ux-refusal-replay-403.json`): 63 question
+  records, 6 refusal questions; refusal correct 5 -> 6, overall 60/63 (95.24%) -> 61/63 (96.83%),
+  changed exactly one record (`t09-average-priority@ux-live-tickets-50216416672.json`,
+  incorrect -> correct), regressions 0, agreement with stored verdicts 98.41%. The v1 judge, stored
+  receipts, `PARITY_PROTOCOL_VERSION` and `claim: none` are unchanged; adoption remains a separate
+  protocol decision.
+
+### Text2SQL grounding ceiling priced from the DeepEye overlap
+
+`eval/bird/grounding-ceiling.ts` (`pnpm bench:bird:grounding-ceiling --overlap … --out …`) reads a
+frozen DeepEye overlap artifact and the closed-lever registry, checks the bucket sum against the
+DeepEye-only count, maps every single-call grounding mechanism to the buckets it can act on and to
+the levers that own that axis, and refuses a citation the registry does not hold:
+
+- grounding residual: 160 of 197 DeepEye-only wins (81.22%) are `predicate` (108) or `table-set` (52);
+- six candidates priced: `semantic-value-retrieval` reach 108 (`values-rewrite`, `corpus-compound`),
+  `robust-schema-linking` 160 (`join-path-hint`, `macsql-mschema`), `join-path-closure` 52
+  (`join-path-hint`), `schema-card-mschema` 52 (`macsql-mschema`), `demonstration-retrieval` 108
+  (`askdata-demonstrations`), `multi-call-grounding-ensemble` 160 (`candidate-pool-width`,
+  `selector-redesign`; blocker `multi-call`) — all `inadmissible`, none above the 16-net-win bar
+  without a closed lever or blocker;
+- decision `no-new-arm`, uncovered buckets none, closed levers cited sorted from the registry.
+
+### Ceiling review: card-160 stays pending, repair reviewed as no-dispatch
+
+`readings/403/ceiling-review-403.json` re-prices the two ceiling points with `bench:spend`:
+
+- `card-lines-160` remains `pending-approval`: quote 0.0023 CNY/case x 1,532 x 1.5 = **¥5.36** against
+  the ¥10 budget (`spend: ok`), `ceilingApproved: false`, `dispatched: false`.
+- `macsql-prompt+repair` is recorded `reviewed-no-dispatch` rather than added to the approval list.
+  The paired reading already exists (run `45866761911`): parent 999, repair 1,019 (+20, +1.31pp,
+  46:26, exact McNemar p = 0.0245), but 1,509 of 1,532 prompts were byte-identical and moved +0.93pp
+  (39:25, p = 0.1034) from endpoint re-sampling; the turn's own share on the 23 changed prompts is
+  +6 statements = **+0.39pp** (p = 0.0703), below the +1.0pp / 16-net-win bar. Its worst-case quote
+  (3,068 calls = ¥10.72) needs `--accept-cost 11` and without `--arms` refuses
+  `over-budget-no-probe`. Re-dispatching would repeat a measured mechanism and cannot clear the bar;
+  no new paid call.
+
+### Text2Viz tail residual census (zero call)
+
+`bench:nvbench2:tail-residual` over the four frozen arms (chat-dev, reasoner-dev, chat-test,
+reasoner-test-repaired) reproduces the tail buckets and prices the four closed-form candidates:
+chat-dev 314 failed (aggregate 6, encoding-option 12, unparseable 2) F1@3 31.96%; reasoner-dev 322
+(7/13/12) 34.92%; chat-test 349 (11/7/1) 33.02%; reasoner-test 323 (14/13/1) 36.54%. Every candidate
+clears false on dev (best dev delta +0.11pp on `axis-sort-from-question` and `drop-unaasked-sum`;
+negative on test for `bin-any-channel` and `date-name-time-unit-year`); verdict `no-new-arm`, no arm
+pre-registered (`readings/403/text2viz-tail-residual-403.json`).
+
+### Tests, coverage and gates
+
+`test/ux-refusal-replay.test.ts` adds 7 tests (v1 and paraphrase classes, refusals, artifact loading
+and refusals, replay counts and change list, regression predicate, description lines, CLI flags and
+sinks) and `test/bird-grounding-ceiling.test.ts` adds 7 tests (artifact and registry validation, real
+candidate pricing, open/below-bar/multiple/uncovered pricing, description, CLI flags and sinks).
+Full gates pass: 470 test files with 12,457 passed and 38 skipped; statements and lines 99.7%
+(63,906/64,092), branches 98.77% (30,102/30,475), functions 100% (3,786/3,786); the eval ledger
+covers 273 files all at or above 95% on every dimension (99.70/99.70/100/98.77), with
+`eval/ux/refusal-replay.ts` and `eval/bird/grounding-ceiling.ts` both 100/100/100/100; chart budget
+54,295/55,000 B, exports 1,007 symbols across 9 packages with no drift, 329 commands and 96 docs
+checks, 1,209 tracked files secret-clean, 24/24 closed levers, knowledge 4 pages / 22 marks / 15
+rules / 15 codes, shipment `shipped-sql`, worker member coverage 77 modules with 0 skipped and 112
+members, and no default change.
