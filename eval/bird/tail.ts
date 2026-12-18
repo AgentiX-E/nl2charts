@@ -129,6 +129,136 @@ export function tailCandidateOf(name: string): TailCandidateSpec | undefined {
     : undefined;
 }
 
+/**
+ * The conditional two-lever combination, designed but never registered or dispatched.
+ *
+ * The two single-lever candidates touch disjoint sections of the same parent ledger, so a
+ * combined prompt can be priced as the sum of their ceilings. It is two levers from
+ * `macsql-prompt`, which would break the one-lever `PAIRS` invariant in `run.ts`, so no arm of
+ * this name exists: `resolveArm` refuses it and `ON_DEMAND_ARMS` does not carry it. The gate
+ * below only opens after both single-lever candidates survived their first paired run and a
+ * second confirming dispatch; even then the combination needs its own pre-registration and
+ * ceiling approval before anything could be dispatched.
+ */
+export const TAIL_COMBINATION = {
+  arm: 'tail-user-lead-closing-first',
+  parent: 'macsql-prompt',
+  levers: ['userLeadOnly', 'closingFirst'],
+  sections: ['user-question', 'closing'],
+  conditionalOn: ['tail-user-lead', 'tail-closing-first'],
+  confirmationsRequired: 2,
+  registered: false,
+  dispatchable: false,
+} as const;
+
+export type TailCombinationArm = (typeof TAIL_COMBINATION)['arm'];
+
+/** What the combined prompt is worth on the parent ledger, under both cache assumptions. */
+export interface TailCombinationEstimate {
+  readonly arm: TailCombinationArm;
+  readonly parent: string;
+  readonly levers: readonly string[];
+  readonly sections: readonly TailSectionId[];
+  /** Ceiling if both sections leave the billable tail: the sum of their allocated bill tokens. */
+  readonly ceilingBillTokensMean: number;
+  readonly ceilingShareOfBillBearingPercent: number;
+  readonly parentBillBearingMean: number;
+  /** Estimated bill if the moved closing is served from the prefix cache like the parent prefix. */
+  readonly ifClosingCachedBillBearingMean: number;
+  /** Estimated bill if the moved closing is not cached: only the duplicate question is removed. */
+  readonly ifClosingNotCachedBillBearingMean: number;
+  readonly conditional: true;
+  readonly registered: boolean;
+  readonly dispatchable: boolean;
+  readonly verifiedQuestions: number;
+  readonly mismatches: number;
+  readonly problems: readonly string[];
+}
+
+/** A single-lever candidate's outcome as the combination gate reads it. */
+export interface TailCombinationCandidateVerdict {
+  readonly action: 'confirm' | 'close' | 'unreadable';
+  readonly confirmations: number;
+}
+
+export interface TailCombinationGate {
+  readonly arm: TailCombinationArm;
+  readonly eligible: boolean;
+  readonly requiredConfirmations: number;
+  readonly reasons: readonly string[];
+}
+
+/**
+ * Decide whether both single-lever candidates have earned a combined pre-registration.
+ *
+ * A `confirm` verdict only earns a second confirming dispatch; the combination is two levers
+ * away from the parent, so it waits until both candidates confirmed twice. The reasons name
+ * the candidate and the missing step, never a silent false.
+ */
+export function tailCombinationGate(input: {
+  readonly userLead: TailCombinationCandidateVerdict;
+  readonly closingFirst: TailCombinationCandidateVerdict;
+}): TailCombinationGate {
+  const reasons: string[] = [];
+  const inspect = (name: string, verdict: TailCombinationCandidateVerdict): void => {
+    if (verdict.action !== 'confirm') {
+      reasons.push(`${name} is ${verdict.action}, not confirm`);
+    } else if (verdict.confirmations < TAIL_COMBINATION.confirmationsRequired) {
+      reasons.push(
+        `${name} has ${String(verdict.confirmations)} confirmation(s); ${String(TAIL_COMBINATION.confirmationsRequired)} ` +
+          'are required before a two-lever arm may be pre-registered for dispatch',
+      );
+    }
+  };
+  inspect('tail-user-lead', input.userLead);
+  inspect('tail-closing-first', input.closingFirst);
+  return {
+    arm: TAIL_COMBINATION.arm,
+    eligible: reasons.length === 0,
+    requiredConfirmations: TAIL_COMBINATION.confirmationsRequired,
+    reasons,
+  };
+}
+
+/**
+ * Price the conditional combination from the parent report's sections and metered ledger.
+ *
+ * The two sections are disjoint by construction; a report missing either is refused rather
+ * than priced from a partial tail. The paired band is an estimator range, not a measurement.
+ */
+export function estimateTailCombination(
+  basis: TailCandidateBasis,
+  check: TailTransformCheck = { verified: 0, mismatches: 0, problems: [] },
+): TailCombinationEstimate {
+  const pick = (id: TailSectionId): TailSection => {
+    const found = basis.sections.find((entry) => entry.id === id);
+    if (found === undefined) {
+      throw new Error(`tail: the report has no ${id} section to price ${TAIL_COMBINATION.arm}`);
+    }
+    return found;
+  };
+  const moved = pick('closing');
+  const removed = pick('user-question');
+  const ceiling = round2(moved.billTokensMean + removed.billTokensMean);
+  return {
+    arm: TAIL_COMBINATION.arm,
+    parent: TAIL_COMBINATION.parent,
+    levers: [...TAIL_COMBINATION.levers],
+    sections: [...TAIL_COMBINATION.sections],
+    ceilingBillTokensMean: ceiling,
+    ceilingShareOfBillBearingPercent: sharePercent(ceiling, basis.ledger.billBearingMean),
+    parentBillBearingMean: basis.ledger.billBearingMean,
+    ifClosingCachedBillBearingMean: round2(basis.ledger.billBearingMean - ceiling),
+    ifClosingNotCachedBillBearingMean: round2(basis.ledger.billBearingMean - removed.billTokensMean),
+    conditional: true,
+    registered: TAIL_COMBINATION.registered,
+    dispatchable: TAIL_COMBINATION.dispatchable,
+    verifiedQuestions: check.verified,
+    mismatches: check.mismatches,
+    problems: check.problems,
+  };
+}
+
 /** One prompt as the transform check reads it: the question id and the two turns. */
 export interface TailPromptRow {
   readonly id: string;
@@ -211,6 +341,44 @@ export function verifyTailTransform(
     else {
       mismatches += 1;
       problems.push(`TAIL: ${candidate} differs from the declared single-lever transform on question ${row.id}: ${mismatch}`);
+    }
+  }
+  return { verified, mismatches, problems };
+}
+
+/**
+ * Check that a combined render is the parent with both declared single-lever changes at once.
+ *
+ * The expected system turn is the parent with the closing moved before the live 【Question】
+ * block; the expected user turn is the fixed lead alone. A render that makes only one change
+ * is a measurement of a single-lever arm and is refused here.
+ */
+export function verifyCombinedTransform(
+  baseline: readonly TailPromptRow[],
+  challenger: ReadonlyMap<string, { readonly system: string; readonly user: string }>,
+  closing: string,
+): TailTransformCheck {
+  let verified = 0;
+  let mismatches = 0;
+  const problems: string[] = [];
+  for (const row of baseline) {
+    const other = challenger.get(row.id);
+    if (other === undefined) {
+      mismatches += 1;
+      problems.push(`TAIL: ${TAIL_COMBINATION.arm} render is missing question ${row.id}`);
+      continue;
+    }
+    const parts = splitTemplatePrompt(row.system, row.user, closing);
+    const expected = `${parts.prefix}\n${closing}\n\n${parts.question.slice(1)}${parts.evidence}`;
+    let mismatch: string | undefined;
+    if (other.user !== parts.userLead) mismatch = 'user turn is not the parent lead alone';
+    else if (other.system !== expected) mismatch = 'system turn is not the parent with the closing moved before 【Question】';
+    if (mismatch === undefined) verified += 1;
+    else {
+      mismatches += 1;
+      problems.push(
+        `TAIL: ${TAIL_COMBINATION.arm} differs from the declared two-lever transform on question ${row.id}: ${mismatch}`,
+      );
     }
   }
   return { verified, mismatches, problems };

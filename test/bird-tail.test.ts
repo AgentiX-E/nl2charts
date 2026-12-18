@@ -5,21 +5,25 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   TAIL_CANDIDATES,
   TAIL_CANDIDATE_SPECS,
+  TAIL_COMBINATION,
   TAIL_SECTIONS,
   TAIL_SHAPES,
   describeTail,
   estimateTailCandidate,
+  estimateTailCombination,
   main,
   resolveTailSettings,
   runTail,
   splitTemplatePrompt,
   tailCandidateOf,
+  tailCombinationGate,
+  verifyCombinedTransform,
   verifyTailTransform,
 } from '../eval/bird/tail.js';
 import type { TailReport, TailSectionId } from '../eval/bird/tail.js';
 import { TEMPLATE_SHAPES } from '../packages/ai/src/template.js';
 import { CHAIN_QUESTIONS, MINI_DB, writeChainBirdDataset } from './helpers/bird-dataset.js';
-import { resolveLayout } from '../eval/bird/run.js';
+import { ON_DEMAND_ARMS, PAIRS, resolveArm, resolveLayout } from '../eval/bird/run.js';
 
 const directories: string[] = [];
 
@@ -462,5 +466,120 @@ describe('the tail command', () => {
     } finally {
       console.log = spy;
     }
+  });
+});
+
+
+describe('the conditional two-lever combination', () => {
+  it('is designed but not registered, dispatchable or paired', () => {
+    expect(TAIL_COMBINATION).toMatchObject({
+      arm: 'tail-user-lead-closing-first',
+      parent: 'macsql-prompt',
+      levers: ['userLeadOnly', 'closingFirst'],
+      sections: ['user-question', 'closing'],
+      registered: false,
+      dispatchable: false,
+      confirmationsRequired: 2,
+    });
+    expect(tailCandidateOf(TAIL_COMBINATION.arm)).toBeUndefined();
+    expect(resolveArm(TAIL_COMBINATION.arm)).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(ON_DEMAND_ARMS, TAIL_COMBINATION.arm)).toBe(false);
+    expect(PAIRS.flat().includes(TAIL_COMBINATION.arm)).toBe(false);
+  });
+
+  it('prices the combined ceiling and both cache-boundary bills from the parent report', () => {
+    const { dir, artifact } = chainArtifact();
+    const layout = resolveLayout({ BIRD_DATA: dir }, dir);
+    const parent = runTail({ root: dir, artifact, arm: 'macsql-prompt', layout });
+    const basis = { questions: parent.questions, ledger: parent.ledger, sections: parent.sections };
+    const closing = section(parent, 'closing').billTokensMean;
+    const duplicate = section(parent, 'user-question').billTokensMean;
+    const combined = estimateTailCombination(basis, { verified: 3, mismatches: 0, problems: [] });
+    expect(combined.arm).toBe(TAIL_COMBINATION.arm);
+    expect(combined.parent).toBe('macsql-prompt');
+    expect(combined.levers).toEqual(['userLeadOnly', 'closingFirst']);
+    expect(combined.sections).toEqual(['user-question', 'closing']);
+    expect(combined.parentBillBearingMean).toBe(parent.ledger.billBearingMean);
+    expect(combined.ceilingBillTokensMean).toBe(Math.round((closing + duplicate) * 100) / 100);
+    expect(combined.ceilingShareOfBillBearingPercent).toBeGreaterThan(0);
+    expect(combined.ifClosingCachedBillBearingMean).toBe(
+      Math.round((parent.ledger.billBearingMean - closing - duplicate) * 100) / 100,
+    );
+    expect(combined.ifClosingNotCachedBillBearingMean).toBe(
+      Math.round((parent.ledger.billBearingMean - duplicate) * 100) / 100,
+    );
+    expect(combined).toMatchObject({
+      conditional: true,
+      registered: false,
+      dispatchable: false,
+      verifiedQuestions: 3,
+      mismatches: 0,
+      problems: [],
+    });
+    const defaults = estimateTailCombination(basis);
+    expect(defaults.verifiedQuestions).toBe(0);
+    expect(defaults.mismatches).toBe(0);
+    expect(defaults.problems).toEqual([]);
+    for (const id of ['closing', 'user-question'] as const) {
+      const missing = { ...parent, sections: parent.sections.filter((entry) => entry.id !== id) };
+      expect(() => estimateTailCombination(missing)).toThrow(new RegExp(`has no ${id} section`));
+    }
+  });
+
+  it('verifies the combined transform and names each mismatch', () => {
+    const closing = TEMPLATE_SHAPES['macsql-bird'].closing;
+    const system = `Opening\n【Constraints】\n- rule\n【Question】\nWhat?\n【Evidence】\nNone\n\n${closing}`;
+    const user = 'Use the schema above.\nWhat?';
+    const parts = splitTemplatePrompt(system, user, closing);
+    const baseline = [{ id: 'q1', system, user }];
+    const combinedSystem = `${parts.prefix}\n${closing}\n\n${parts.question.slice(1)}${parts.evidence}`;
+    expect(
+      verifyCombinedTransform(baseline, new Map([['q1', { system: combinedSystem, user: parts.userLead }]]), closing),
+    ).toEqual({ verified: 1, mismatches: 0, problems: [] });
+    const missing = verifyCombinedTransform(baseline, new Map(), closing);
+    expect(missing.problems[0]).toContain(`TAIL: ${TAIL_COMBINATION.arm} render is missing question q1`);
+    const wrongUser = verifyCombinedTransform(baseline, new Map([['q1', { system: combinedSystem, user }]]), closing);
+    expect(wrongUser.problems[0]).toContain('user turn is not the parent lead alone');
+    const wrongSystem = verifyCombinedTransform(baseline, new Map([['q1', { system, user: parts.userLead }]]), closing);
+    expect(wrongSystem.problems[0]).toContain(
+      'system turn is not the parent with the closing moved before 【Question】',
+    );
+  });
+
+  it('opens only after both single-lever candidates confirm twice', () => {
+    expect(
+      tailCombinationGate({
+        userLead: { action: 'confirm', confirmations: 2 },
+        closingFirst: { action: 'confirm', confirmations: 2 },
+      }),
+    ).toEqual({ arm: TAIL_COMBINATION.arm, eligible: true, requiredConfirmations: 2, reasons: [] });
+    expect(
+      tailCombinationGate({
+        userLead: { action: 'close', confirmations: 2 },
+        closingFirst: { action: 'confirm', confirmations: 2 },
+      }),
+    ).toMatchObject({ eligible: false, reasons: ['tail-user-lead is close, not confirm'] });
+    expect(
+      tailCombinationGate({
+        userLead: { action: 'confirm', confirmations: 1 },
+        closingFirst: { action: 'unreadable', confirmations: 0 },
+      }),
+    ).toEqual({
+      arm: TAIL_COMBINATION.arm,
+      eligible: false,
+      requiredConfirmations: 2,
+      reasons: [
+        'tail-user-lead has 1 confirmation(s); 2 are required before a two-lever arm may be pre-registered for dispatch',
+        'tail-closing-first is unreadable, not confirm',
+      ],
+    });
+    expect(
+      tailCombinationGate({
+        userLead: { action: 'confirm', confirmations: 2 },
+        closingFirst: { action: 'confirm', confirmations: 1 },
+      }).reasons,
+    ).toEqual([
+      'tail-closing-first has 1 confirmation(s); 2 are required before a two-lever arm may be pre-registered for dispatch',
+    ]);
   });
 });

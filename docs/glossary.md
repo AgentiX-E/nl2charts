@@ -1394,3 +1394,19 @@ failure shape ≤ 1.0pp) and returns `confirm` / `close` / `unreadable`. Tests e
 arithmetic on synthetic paired artifacts (`test/bird-tail-verdict.test.ts`) and keep the frozen
 `card-lines-160` verdict equal to its recorded reading; neither candidate is dispatched. See
 [benchmarks § round 408](benchmarks.md).
+
+**Conditional combination gate** — The zero-call contract in `eval/bird/tail.ts`
+(`TAIL_COMBINATION`, `tailCombinationGate`, `estimateTailCombination`, `verifyCombinedTransform`)
+for the two-lever tail combination `tail-user-lead-closing-first` (`userLeadOnly` + `closingFirst`
+on `macsql-prompt`). It is designed but `registered: false` and `dispatchable: false`: no arm
+entry exists and `resolveArm` refuses it. The gate opens only after both single-lever candidates
+confirmed twice; the ceiling is the sum of the two disjoint sections (87.05 bill tokens/case,
+27.46% of 317), with an estimated bill band of 229.95 (moved closing cached) to 281.26 (not
+cached), and 1,532/1,532 combined transforms verified. See [benchmarks § round 409](benchmarks.md).
+
+**User lead ceiling** — The last fixed section of the billable tail: the user-turn lead
+`Use the schema above.\n` (22 characters, 7 estimated tokens, identical on 1,532/1,532 shipped dev
+questions) allocates 10.56 bill tokens a case (3.33% of 317). It cannot enter the shared prefix
+cache because the user turn follows the per-question question, and dropping or shrinking it
+changes the multi-provider chat contract; the round-409 audit records it as protocol-necessary
+with no arm and no default change. See [benchmarks § round 409](benchmarks.md).

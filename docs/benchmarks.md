@@ -30929,3 +30929,75 @@ budgets within limit (chart 54,295/55,000 B, ai 184,849/185,000 B, core 42,824/4
 levers registered, knowledge 4 pages / 22 marks / 15 rules / 15 codes, shipment `shipped-sql`,
 worker member coverage 77 modules / 112 members. Both pending ceilings remain ¥5.36 each
 (`ceilingApproved: false`, `dispatched: false`); npm remains unpublished.
+
+## Round 409 — conditional combination pre-registration, remaining user-lead ceiling
+
+Round 409 made **zero model calls and zero database calls** (¥0) and changed no product default.
+It wrote the conditional contract and pre-registration for the two-lever tail combination, audited
+the last fixed tail section, re-ran the archive checks, and fixed a coverage-reporting mix-up.
+
+### Conditional two-lever combination (designed, not registered)
+
+`eval/bird/tail.ts` now carries the conditional contract for combining the two round-407
+candidates: `TAIL_COMBINATION` names `tail-user-lead-closing-first` on `macsql-prompt` with levers
+`userLeadOnly` + `closingFirst` over the disjoint sections `user-question` + `closing`. It is
+explicitly `registered: false` and `dispatchable: false`: no arm of that name exists in `ARMS`,
+`ON_DEMAND_ARMS` or `PAIRS`, and `resolveArm` refuses it, so the one-lever pairing invariant stays
+intact. `tailCombinationGate` opens only after both single-lever candidates return `confirm` with
+at least two confirmations each (the first paired run plus a second confirming dispatch);
+otherwise it returns a named reason. `estimateTailCombination` prices the combination from the
+parent ledger (`readings/409/bird-tail-combined-preregistration-409.json`):
+
+| quantity | value |
+|---|---:|
+| combined ceiling | **87.05** bill tokens (27.46% of 317) |
+| estimated bill if moved closing is cached | **229.95** |
+| estimated bill if moved closing is not cached | **281.26** |
+| verified combined transforms | 1,532 / 1,532 (0 mismatches) |
+| per-dispatch ceiling | ¥5.36 (maximum two dispatches ¥10.72) |
+| registered / approved / dispatched | false / false / false |
+
+The combined render was verified question by question against the parent with both opt-in levers
+applied; the transform check refuses a render that makes only one change. No arm was registered,
+no ceiling was approved and nothing was dispatched.
+
+### Remaining user-lead ceiling (10.56 bill tokens, 3.33%)
+
+`readings/409/user-lead-ceiling-409.json` audits the last fixed section of the billable tail: the
+user-turn lead is byte-identical on 1,532/1,532 questions (`Use the schema above.\n`, 22
+characters, 7 estimated tokens) and allocates 10.56 bill tokens a case (3.33% of 317). Four options
+— omit the user turn, empty the user turn, move the lead into the prefix, shrink the lead — all
+leave the multi-provider chat contract with a legal non-empty user turn or require a new
+single-lever pre-registration; the lead cannot be cached because the user turn always follows the
+per-question question. It is recorded as protocol-necessary: no arm was created and no default
+moved. The remaining dynamic tail (question 40.77 + evidence 44.62 bill tokens) carries
+per-question information and is irreducible.
+
+### Corrected coverage reporting (self-audit finding)
+
+Rounds 406–408 recorded the eval coverage totals in the `main` block of their coverage readings;
+the main gate actually measures the packages (`coverage/coverage-summary.json`) and the eval
+ledger measures `eval/` (`coverage-eval/coverage-summary.json`). Round 409 separates them: main
+statements and lines 99.49% (16,653/16,737), branches 97.80% (9,010/9,212), functions 99.71%
+(1,044/1,047) — all ten packages at or above 95%; eval ledger 279/279 files at or above 95%
+(99.71/99.71/100/98.79), with `eval/bird/tail.ts` at 100/100/100/100. No gate threshold or ledger
+entry changed; only the recorded reading was corrected.
+
+### Tests, coverage and gates
+
+`test/bird-tail.test.ts` grows 16 -> 20 with four tests for the combination contract (unregistered
+status, the two cache-boundary bills and ceiling, the combined transform check, and the two
+confirmations gate). `gate:all` exits **0**: 476 test files with **12,520 passed | 38 skipped**;
+main packages statements and lines 99.49% (16,653/16,737), branches 97.80% (9,010/9,212),
+functions 99.71% (1,044/1,047); eval ledger 279 files all at or above 95% on every dimension
+(99.71/99.71/100/98.79), with `eval/bird/tail.ts` at 100/100/100/100 and `eval/bird/run.ts` at
+99.63/99.63/100/96.13; exports 1,007 symbols across 9 packages with no drift; all 10 bundle budgets
+within limit (chart 54,295/55,000 B, ai 184,849/185,000 B, core 42,824/43,000 B); 341 commands
+across 96 documents registered, 1,226 tracked files secret-clean, 25/25 closed levers registered,
+knowledge 4 pages / 22 marks / 15 rules / 15 codes, shipment `shipped-sql`, worker member coverage
+77 modules / 112 members. The UX archive audit was re-run unchanged
+(`readings/409/ux-archive-consistency-409.json`): 16 receipts (12 arm, 4 multi; 8 v1 + 8 v2) and
+6 live readings (63 questions) pass under their own protocol version, summary byte-equal to round
+408, `claim: none`. Both pending single-lever ceilings remain ¥5.36 each (`ceilingApproved: false`,
+`dispatched: false`); the conditional combination stays unregistered and unapproved; npm remains
+unpublished.
