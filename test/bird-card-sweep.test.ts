@@ -142,7 +142,10 @@ describe('the card width sweep', () => {
       cardTokensAtSafe: report.points[2]!.cardTokensMean,
       deltaTokensMean: 0,
       shareOfPromptPercent: 0,
-      shareOfBillBearingPercent: 0,
+      shareOfBillBearingPercentCeiling: 0,
+      shareOfBillBearingPercentFloor: 0,
+      cachedSharePercent: 83.33,
+      cachedPrefixPresent: true,
     });
     expect(report.verdict).toContain('the widest swept; no card tokens can be saved inside this sweep');
     expect(report.problems).toEqual([]);
@@ -164,9 +167,13 @@ describe('the card width sweep', () => {
     expect(report.safeLines).toBe(1);
     expect(report.compression?.deltaTokensMean).toBeGreaterThan(0);
     expect(report.compression?.shareOfPromptPercent).toBeGreaterThan(0);
-    expect(report.compression?.shareOfBillBearingPercent).toBeGreaterThan(0);
+    expect(report.compression?.shareOfBillBearingPercentCeiling).toBeGreaterThan(0);
+    expect(report.compression?.shareOfBillBearingPercentFloor).toBe(0);
+    expect(report.compression?.cachedPrefixPresent).toBe(true);
     expect(report.verdict).toContain('no gold table or column is hidden');
     expect(report.verdict).toContain('tokens a question');
+    expect(report.verdict).toContain('the bill-bearing saving floor is 0%');
+    expect(report.verdict).toContain('the card precedes the question so the floor applies');
   });
 
   it('reports no safe width when every swept width hides a gold table', async () => {
@@ -201,6 +208,25 @@ describe('the card width sweep', () => {
     expect(report.problems).toContain('SWEEP: the 40-line reading has no question to read');
     expect(report.source).toEqual({ path: artifact });
     expect(report.split).toBe('minidev');
+  });
+
+  it('states that the ceiling applies when the artifact cached no prefix', async () => {
+    const { dir, artifact } = chainArtifact({
+      cases: [{ arm: 'macsql-prompt', id: 1, gold: 'select count(*) from items', asked: { db: MINI_DB } }],
+      arms: [{ arm: 'macsql-prompt', tokens: { prompt: 120, cached: 0, completion: 8 } }],
+    });
+    const report = await runCardSweep({
+      root: dir,
+      artifact,
+      arm: 'macsql-prompt',
+      layout: resolveLayout({ BIRD_DATA: dir }, dir),
+      budgets: [1, 400],
+    });
+    expect(report.compression?.cachedPrefixPresent).toBe(false);
+    expect(report.compression?.shareOfBillBearingPercentFloor).toBe(
+      report.compression?.shareOfBillBearingPercentCeiling,
+    );
+    expect(report.verdict).toContain('no prefix was cached so the ceiling applies');
   });
 
   it('refuses an invalid budget list, a missing database schema and a missing arm ledger', async () => {
@@ -265,7 +291,49 @@ describe('the sweep gates and compression arithmetic', () => {
       cardTokensAtSafe: 30,
       deltaTokensMean: 20,
       shareOfPromptPercent: 20,
-      shareOfBillBearingPercent: 66.67,
+      shareOfBillBearingPercentCeiling: 66.67,
+      shareOfBillBearingPercentFloor: 0,
+      cachedSharePercent: 80,
+      cachedPrefixPresent: true,
+    });
+  });
+
+  it('keeps the ceiling as a ceiling: an uncached artifact makes the floor equal the ceiling', () => {
+    const uncached = ledgerOf({ prompt: 100, cached: 0, completion: 10 });
+    const reading = compressionOf(
+      [point({ lines: 40, cardTokensMean: 30 }), point({ lines: 400, hiddenColumns: 0, cardTokensMean: 50 })],
+      uncached,
+    );
+    expect(reading).toMatchObject({
+      shareOfBillBearingPercentCeiling: 18.18,
+      shareOfBillBearingPercentFloor: 18.18,
+      cachedSharePercent: 0,
+      cachedPrefixPresent: false,
+    });
+    const emptyBill = compressionOf(
+      [point({ lines: 40, cardTokensMean: 30 }), point({ lines: 400, hiddenColumns: 0, cardTokensMean: 50 })],
+      ledgerOf({ prompt: 100, cached: 100, completion: 0 }),
+    );
+    expect(emptyBill).toMatchObject({ shareOfBillBearingPercentCeiling: 0, shareOfBillBearingPercentFloor: 0 });
+  });
+
+  it('freezes the round-405 card-lines-160 counterexample: a 37-token prompt cut is not a bill cut', () => {
+    const ledger = ledgerOf({ prompt: 3694, cached: 3511, completion: 134 });
+    expect(ledger.missMean).toBe(183);
+    expect(ledger.billBearingMean).toBe(317);
+    const reading = compressionOf(
+      [point({ lines: 160, cardTokensMean: 1852.55, hiddenColumns: 0 }), point({ lines: 400, cardTokensMean: 1884.21, hiddenColumns: 0 })],
+      ledger,
+    );
+    expect(reading).toMatchObject({
+      safeLines: 160,
+      widestLines: 400,
+      deltaTokensMean: 31.66,
+      shareOfPromptPercent: 0.86,
+      shareOfBillBearingPercentFloor: 0,
+      shareOfBillBearingPercentCeiling: 9.99,
+      cachedSharePercent: 95.05,
+      cachedPrefixPresent: true,
     });
   });
 });

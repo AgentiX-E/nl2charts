@@ -30676,3 +30676,99 @@ documents registered, 1,217 tracked files secret-clean, 25/25 closed levers regi
 knowledge 4 pages / 22 marks / 15 rules / 15 codes, shipment `shipped-sql`, worker member
 coverage 77 modules / 112 members, and no shipped default changed.
 
+## Round 406 — bill-bearing floor and ceiling; the billable tail of the prompt; v1/v2 archive re-validation
+
+Round 406 made **zero model calls and zero database calls** (¥0) and changed no product default.
+It corrected the billing model that the round-401 card-width pre-registration relied on, measured
+where the shipped prompt's uncached tail goes, and made archived UX receipts re-validatable under
+the protocol version they were written for.
+
+### The card-sweep billing correction: floor 0%, ceiling 9.99%
+
+The round-400 sweep priced a saved card token as if it lowered the bill-bearing count
+(`prompt - cached + completion`) by the same amount — 9.99% on the 160-line card. Round 405's
+`card-lines-160` dispatch showed the opposite: a 37-token prompt cut lost 48 cached tokens and
+raised bill-bearing by 12 (412 -> 424, 1.03x). The card is rendered **before** the question, so
+it sits inside the prefix the endpoint caches; cutting it shrinks prompt and cached together and
+leaves the bill-bearing count at a floor of zero. The ceiling — 9.99% — is realized only when the
+artifact cached nothing.
+
+`eval/bird/card-sweep.ts` now reports both bounds and the cached share, and never publishes the
+ceiling as an expectation: `shareOfBillBearingPercentFloor`, `shareOfBillBearingPercentCeiling`,
+`cachedSharePercent`, `cachedPrefixPresent`. On the shipped artifact (run `44991167518`, prompt
+3,694 / cached 3,511 / completion 134, bill-bearing 317) the re-run
+(`readings/406/bird-card-sweep-406.json`) reproduces the coverage table exactly and now reads:
+
+- at 160 lines no gold table or column is hidden; against 400 lines the card saves **31.66**
+  estimated tokens a question (**0.86%** of the prompt);
+- bill-bearing saving **floor 0%**, **ceiling 9.99%**, cached share **95.05%** — the card precedes
+  the question, so the floor applies.
+
+A frozen arithmetic test locks the round-405 counterexample (3,694 / 3,511 / 134, 31.66-token
+delta -> floor 0, ceiling 9.99), and an uncached-ledger test confirms floor = ceiling when nothing
+was cached.
+
+### The shipped prompt's billable tail
+
+New instrument `eval/bird/tail.ts` (`pnpm bench:bird:tail --artifact … --arm macsql-prompt`) cuts
+each `macsql-bird` template prompt into its sections — using the same `cacheIdMessages` renderer
+the cache instrument uses — and allocates the artifact's metered miss (183 tokens) over the
+uncached tail by each section's share of estimated tail tokens. On the shipped dev artifact
+(`readings/406/bird-tail-406.json`, 1,532 cases):
+
+| section | est. tokens a case | share of prompt | bill tokens a case | share of bill | role |
+|---|---:|---:|---:|---:|---|
+| prefix | 2,013.31 | 94.32% | 0.00 | 0.00% | cached prefix (95.05% cached) |
+| question | 27.02 | 1.27% | 40.77 | 12.86% | dynamic tail |
+| evidence | 29.56 | 1.38% | 44.62 | 14.08% | dynamic tail |
+| closing | 34.00 | 1.59% | 51.31 | 16.19% | **fixed tail** (repeats every case, sits after the question) |
+| user-lead (`Use the schema above.`) | 7.00 | 0.33% | 10.56 | 3.33% | **fixed tail** |
+| user-question (question echoed in user turn) | 23.68 | 1.11% | 35.74 | 11.27% | **duplicate** |
+
+**64.68 of the 121.26 estimated tail tokens (53.34%)** are fixed or duplicated text that the
+prefix cache cannot serve, because it follows the per-question question: the closing instruction,
+the fixed user lead, and the question echoed a second time in the user turn. Removing all three
+would save at most **97.61 bill-bearing tokens a case (30.79% of the 317-token bill-bearing
+ledger)** — the largest zero-call bill lever found so far, and a **ceiling** only: any arm that
+trims or reorders them changes the prompt the model reads, so it needs pre-registration and a
+paired accuracy run before a default could move. Nothing was dispatched in round 406.
+
+### Archived UX receipts re-validated under their own protocol version
+
+`validateArmReading` and `validateMultiRunReading` accept an optional
+`{ protocolVersion }` (default: current protocol 2), so archived receipts can be re-validated under
+the version they were written for; comparisons still validate against the current version only, so
+v1 and v2 receipts cannot be mixed. A set of 16 archived receipts (8 protocol-1 arms/multi-run
+receipts from `readings/401` and `readings/402`, 8 protocol-2 receipts from `readings/405`) and 6
+archived live readings (63 questions) was audited (`readings/406/ux-archive-consistency-406.json`):
+every receipt passes under its own version, every protocol-1 receipt is refused by the current
+protocol, every protocol-2 receipt passes, every stored v1 verdict matches `judgeAnswerV1` (63/63),
+and v2 differs on exactly one record (`readings/402/ux-live-tickets-50216416672.json`,
+`t09-average-priority` incorrect -> correct) — consistent with round 405's adoption record.
+
+### Closed levers and product consistency
+
+`eval/baseline/closed-levers.json` holds **25/25** closed levers (text2sql 16, text2sparql 5,
+text2cypher 2, text2viz 2) with unique ids and aliases (`tools/check-closed-levers.mjs` passes);
+`card-lines-160` stays retired with no second arm. No shipped default changed: `BIRD_SCHEMA_LINES`
+is still 400, the card width is still 400 lines, `SHIPPED_CHART_CONSTRAINTS` is still
+`['count-group-color']`, and `DEFAULT_RULES`/`REASONING_RULES` are unchanged. No new pending
+ceiling is open.
+
+### Tests, coverage and gates
+
+`test/bird-card-sweep.test.ts` grows to 15 tests (bill floor/ceiling, uncached ledger, frozen
+round-405 counterexample, uncached verdict branch), new `test/bird-tail.test.ts` adds 9 tests
+(section split and refusals, ledger allocation, case filtering, zero-bill/zero-miss, CLI), and
+`test/ux-parity.test.ts` grows 29 -> 30 (archived protocol-version validation for arm and
+multi-run receipts). `gate:all` exits **0**: 475 test files with **12,495 passed | 38 skipped**; statements and
+lines 99.71% (64,766/64,952), branches 98.79% (30,407/30,779), functions 100% (3,824/3,824); the
+eval ledger covers **277 files** all at or above 95% on every dimension
+(99.71/99.71/100/98.79), with `eval/bird/tail.ts` at 100/100/100/100, `eval/bird/card-sweep.ts`
+at 100/100/100/99.13 branches, `eval/bird/cache.ts` at 99.22/99.33/100 and `eval/ux/parity.ts`
+at 99.48% branches; exports 1,007 symbols across 9 packages with no drift, all 10 bundle budgets
+within limit (chart 54,295/55,000 B, ai 184,519/185,000 B, core 42,824/43,000 B), 338 commands
+across 96 documents registered, 1,221 tracked files secret-clean, 25/25 closed levers registered,
+knowledge 4 pages / 22 marks / 15 rules / 15 codes, shipment `shipped-sql`, worker member
+coverage 77 modules / 112 members, and no shipped default changed.
+

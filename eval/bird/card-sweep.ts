@@ -12,10 +12,14 @@
  * - **Card tokens** — per width, the card text's estimated tokens averaged over the questions by
  *   database frequency, and its share of the prompt the published artifact recorded.
  * - **Bill relation** — the artifact's own mean prompt, cached and completion tokens, reduced to
- *   the bill-bearing count the freshness ledger uses: (prompt - cached) + completion. A saved card
- *   token sits somewhere between fully cached (billed at a fraction) and fully uncached, so the
- *   report states the saving as a share of the prompt and of the bill-bearing count and does not
- *   invent a price.
+ *   the bill-bearing count the freshness ledger uses: (prompt - cached) + completion. The card is
+ *   rendered before the question, so the saved card token sits inside the cached prefix whenever
+ *   the endpoint reported cached tokens: cutting it shrinks prompt and cached together and leaves
+ *   the bill-bearing count at its floor of zero. Only a run that cached nothing bills the saved
+ *   token at list price, which is the ceiling. Round 405 measured that direction on `card-lines-160`
+ *   (run 50228891544): a 37-token prompt cut lost 48 cached tokens and raised bill-bearing by 12.
+ *   The report therefore states both bounds — floor and ceiling — and never publishes the ceiling
+ *   as the expected saving.
  *
  * Nothing here decides a default. A width that hides nothing is a precondition for compression,
  * not evidence that a smaller card answers as well; promotion needs a paired accuracy run.
@@ -66,7 +70,21 @@ export interface CompressionReading {
   readonly cardTokensAtSafe: number;
   readonly deltaTokensMean: number;
   readonly shareOfPromptPercent: number;
-  readonly shareOfBillBearingPercent: number;
+  /**
+   * Ceiling of the bill-bearing saving: every saved card token billed at list price because the
+   * card was outside any cache hit. An upper bound, not an expectation.
+   */
+  readonly shareOfBillBearingPercentCeiling: number;
+  /**
+   * Floor of the bill-bearing saving: every saved card token sat inside a cached prefix, so the
+   * freshness bill-bearing count (`prompt - cached + completion`) does not fall. The card precedes
+   * the question, so this is the case that applies whenever the endpoint cached the prefix.
+   */
+  readonly shareOfBillBearingPercentFloor: number;
+  /** Share of the prompt the endpoint served from its cache, from the arm ledger. */
+  readonly cachedSharePercent: number;
+  /** True when the artifact recorded a cached prefix (cachedMean > 0). */
+  readonly cachedPrefixPresent: boolean;
 }
 
 export interface CardSweepReport {
@@ -135,20 +153,29 @@ export function ledgerOf(tokens: ArmTokens): TokenLedger {
   };
 }
 
+function sharePercent(part: number, whole: number): number {
+  return whole === 0 ? 0 : round2((part / whole) * 100);
+}
+
 /** The smallest saved card over the sweep that hides no gold table or column, or null when none is safe. */
 export function compressionOf(points: readonly SweepPoint[], ledger: TokenLedger): CompressionReading | null {
   const safe = points.find((point) => point.hiddenTables === 0 && point.hiddenColumns === 0);
   if (safe === undefined) return null;
   const widest = points[points.length - 1] as SweepPoint;
   const deltaTokensMean = round2(widest.cardTokensMean - safe.cardTokensMean);
+  const ceiling = sharePercent(deltaTokensMean, ledger.billBearingMean);
+  const cachedPrefixPresent = ledger.cachedMean > 0;
   return {
     widestLines: widest.lines,
     cardTokensAtWidest: widest.cardTokensMean,
     safeLines: safe.lines,
     cardTokensAtSafe: safe.cardTokensMean,
     deltaTokensMean,
-    shareOfPromptPercent: round2((deltaTokensMean / ledger.promptMean) * 100),
-    shareOfBillBearingPercent: round2((deltaTokensMean / ledger.billBearingMean) * 100),
+    shareOfPromptPercent: sharePercent(deltaTokensMean, ledger.promptMean),
+    shareOfBillBearingPercentCeiling: ceiling,
+    shareOfBillBearingPercentFloor: cachedPrefixPresent ? 0 : ceiling,
+    cachedSharePercent: sharePercent(ledger.cachedMean, ledger.promptMean),
+    cachedPrefixPresent,
   };
 }
 
@@ -252,8 +279,10 @@ export async function runCardSweep(settings: CardSweepSettings): Promise<CardSwe
   } else {
     verdict =
       `at ${String(compression.safeLines)} lines no gold table or column is hidden; against ${String(compression.widestLines)} lines ` +
-      `the card saves ${String(compression.deltaTokensMean)} tokens a question (${String(compression.shareOfPromptPercent)}% of the prompt, ` +
-      `${String(compression.shareOfBillBearingPercent)}% of the bill-bearing tokens)`;
+      `the card saves ${String(compression.deltaTokensMean)} tokens a question (${String(compression.shareOfPromptPercent)}% of the prompt); ` +
+      `the bill-bearing saving floor is ${String(compression.shareOfBillBearingPercentFloor)}% and its ceiling is ` +
+      `${String(compression.shareOfBillBearingPercentCeiling)}% (cached share ${String(compression.cachedSharePercent)}%` +
+      `${compression.cachedPrefixPresent ? ', the card precedes the question so the floor applies' : ', no prefix was cached so the ceiling applies'})`;
   }
   return {
     split: body.split ?? settings.layout.split,

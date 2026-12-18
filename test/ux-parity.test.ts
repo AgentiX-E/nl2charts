@@ -281,6 +281,19 @@ describe('validating an arm reading', () => {
     expect(validateArmReading(tampered).join('|')).toMatch(/summary does not match the question records/);
     expect(validateArmReading({ ...clone(), summary: null }).join('|')).toMatch(/summary must be an object/);
   });
+
+  it('re-validates an archived receipt only when asked for the protocol version it was written under', async () => {
+    const arm = await collectOfflineArm();
+    const archived = {
+      ...arm,
+      fingerprint: { ...arm.fingerprint, protocolVersion: 1 },
+    };
+    expect(validateArmReading(archived)).toContain(
+      `fingerprint.protocolVersion must be ${PARITY_PROTOCOL_VERSION}`,
+    );
+    expect(validateArmReading(archived, { protocolVersion: 1 })).toEqual([]);
+    expect(validateArmReading(archived, { protocolVersion: 2 })).toContain('fingerprint.protocolVersion must be 2');
+  });
 });
 
 describe('comparing two arms', () => {
@@ -755,6 +768,18 @@ describe('filing several runs of one arm as a multi-run reading', () => {
     expect(validateMultiRunReading(tamperedDescriptor)).toContain('descriptor does not match the run receipts');
     const tamperedFingerprint = { ...multi, fingerprint: { ...multi.fingerprint, maxTurns: 5 } };
     expect(validateMultiRunReading(tamperedFingerprint)).toContain('fingerprint does not match the run receipts');
+
+    const v1 = {
+      ...multi,
+      protocolVersion: 1,
+      fingerprint: { ...multi.fingerprint, protocolVersion: 1 },
+      runs: multi.runs.map((run) => ({ ...run, fingerprint: { ...run.fingerprint, protocolVersion: 1 } })),
+    };
+    expect(validateMultiRunReading(v1)).toContain(`protocolVersion must be ${PARITY_PROTOCOL_VERSION}`);
+    expect(validateMultiRunReading(v1)).toContain(
+      `runs[0]: fingerprint.protocolVersion must be ${PARITY_PROTOCOL_VERSION}`,
+    );
+    expect(validateMultiRunReading(v1, { protocolVersion: 1 })).toEqual([]);
 
     const mixed = [
       multi.runs[0] as ParityArmReading,

@@ -453,8 +453,12 @@ export interface Arm {
    * One lever from `macsql-prompt`, pre-registered from the round-400 zero-call sweep
    * (`eval/bird/card-sweep.ts`): 160 lines is the smallest swept width that hides no gold table and
    * no gold column on dev 1,532, and it trims the card by 31.66 estimated tokens a question
-   * (0.86% of the prompt, 9.99% of the bill-bearing count) against the measured 400. The sweep is a
-   * precondition, not a score: a width change needs its own paired accuracy run with a
+   * (0.86% of the prompt) against the measured 400. Round 406 corrected the bill arithmetic: the
+   * card precedes the question, so the saved token sits inside the cached prefix and the
+   * bill-bearing saving has a floor of 0% and an uncached ceiling of 9.99%. The round-405 dispatch
+   * (`card-lines-160`, run 50228891544) confirmed the floor: a 37-token prompt cut lost 48 cached
+   * tokens and raised bill-bearing by 12 (412 -> 424, 1.03x), so the lever was retired. The sweep
+   * is a precondition, not a score: a width change needs its own paired accuracy run with a
    * non-inferiority bar and a lower bill before any default could move. Absent leaves the 400-line
    * prompt byte-identical.
    */

@@ -466,13 +466,18 @@ function validateDescriptor(value: unknown, errors: string[]): void {
   if (!isNonEmptyString(value.model)) errors.push('descriptor.model must be a non-empty string');
 }
 
-function validateFingerprint(value: unknown, descriptor: unknown, errors: string[]): void {
+function validateFingerprint(
+  value: unknown,
+  descriptor: unknown,
+  errors: string[],
+  protocolVersion = PARITY_PROTOCOL_VERSION,
+): void {
   if (!isRecord(value)) {
     errors.push('fingerprint must be an object');
     return;
   }
-  if (value.protocolVersion !== PARITY_PROTOCOL_VERSION) {
-    errors.push(`fingerprint.protocolVersion must be ${PARITY_PROTOCOL_VERSION}`);
+  if (value.protocolVersion !== protocolVersion) {
+    errors.push(`fingerprint.protocolVersion must be ${protocolVersion}`);
   }
   const datasetOk = DATASETS.includes(value.dataset as UxDataset);
   if (!datasetOk) errors.push(`fingerprint.dataset must be one of ${DATASETS.join(', ')}`);
@@ -542,12 +547,19 @@ function validateProbes(value: unknown, errors: string[]): void {
   }
 }
 
+/** Options for re-validating an archived receipt under the protocol version it was written for. */
+export interface ValidationOptions {
+  /** Protocol version the receipt is expected to declare; defaults to the current protocol. */
+  readonly protocolVersion?: number;
+}
+
 /** Validate one arm receipt against the protocol and recompute its summary from its records. */
-export function validateArmReading(raw: unknown): readonly string[] {
+export function validateArmReading(raw: unknown, options: ValidationOptions = {}): readonly string[] {
   if (!isRecord(raw)) return ['reading must be an object'];
+  const protocolVersion = options.protocolVersion ?? PARITY_PROTOCOL_VERSION;
   const errors: string[] = [];
   validateDescriptor(raw.descriptor, errors);
-  validateFingerprint(raw.fingerprint, raw.descriptor, errors);
+  validateFingerprint(raw.fingerprint, raw.descriptor, errors, protocolVersion);
   const dataset =
     isRecord(raw.fingerprint) && DATASETS.includes(raw.fingerprint.dataset as UxDataset)
       ? (raw.fingerprint.dataset as UxDataset)
@@ -665,10 +677,13 @@ function sameValues(left: unknown, right: unknown, fields: readonly string[]): s
  * mixing two fingerprints or two descriptors would silently average two different questions, so
  * both are refused at the boundary rather than summed into a number nobody can decompose.
  */
-export function aggregateArms(arms: readonly ParityArmReading[]): ParityMultiRunReading {
+export function aggregateArms(
+  arms: readonly ParityArmReading[],
+  options: ValidationOptions = {},
+): ParityMultiRunReading {
   if (!Array.isArray(arms) || arms.length === 0) throw new Error('aggregateArms needs at least one arm receipt');
   for (const [index, arm] of arms.entries()) {
-    const errors = validateArmReading(arm);
+    const errors = validateArmReading(arm, options);
     if (errors.length > 0) throw new Error(`arm ${String(index)} is not a canonical receipt: ${errors.join('; ')}`);
     if (arm.descriptor.runs !== 1) {
       throw new Error(`arm ${String(index)} claims ${String(arm.descriptor.runs)} runs; a multi-run reading takes single-run receipts`);
@@ -705,26 +720,27 @@ export function aggregateArms(arms: readonly ParityArmReading[]): ParityMultiRun
 }
 
 /** Validate a multi-run reading against the protocol and its own receipts. */
-export function validateMultiRunReading(raw: unknown): readonly string[] {
+export function validateMultiRunReading(raw: unknown, options: ValidationOptions = {}): readonly string[] {
   if (!isRecord(raw)) return ['reading must be an object'];
+  const protocolVersion = options.protocolVersion ?? PARITY_PROTOCOL_VERSION;
   const errors: string[] = [];
-  if (raw.protocolVersion !== PARITY_PROTOCOL_VERSION) {
-    errors.push(`protocolVersion must be ${PARITY_PROTOCOL_VERSION}`);
+  if (raw.protocolVersion !== protocolVersion) {
+    errors.push(`protocolVersion must be ${protocolVersion}`);
   }
   validateDescriptor(raw.descriptor, errors);
-  validateFingerprint(raw.fingerprint, raw.descriptor, errors);
+  validateFingerprint(raw.fingerprint, raw.descriptor, errors, protocolVersion);
   if (!Array.isArray(raw.runs) || raw.runs.length === 0) {
     errors.push('reading.runs must be a non-empty array');
     return errors;
   }
   for (const [index, run] of raw.runs.entries()) {
-    const runErrors = validateArmReading(run);
+    const runErrors = validateArmReading(run, { protocolVersion });
     for (const error of runErrors) errors.push(`runs[${String(index)}]: ${error}`);
   }
   if (errors.length > 0) return errors;
   let recomputed: ParityMultiRunReading;
   try {
-    recomputed = aggregateArms(raw.runs as ParityArmReading[]);
+    recomputed = aggregateArms(raw.runs as ParityArmReading[], { protocolVersion });
   } catch (caught) {
     return [String(caught)];
   }

@@ -67,6 +67,11 @@ export interface CacheMessage {
   readonly user: string;
 }
 
+/** The same message keyed by the question id the artifact records, for instruments that filter to its cases. */
+export interface CacheIdMessage extends CacheMessage {
+  readonly id: string;
+}
+
 export interface CacheRow {
   readonly db: string;
   readonly questions: number;
@@ -356,7 +361,7 @@ export interface CacheArtifact {
  * An arm that is not renderable here is refused rather than priced as its parent — a card missing
  * the block its arm declares is a prompt nobody sends, and its prefix would be a shorter one.
  */
-export function cacheMessages(armName: string, artifact: CacheArtifact, layout: BirdLayout): CacheMessage[] {
+export function cacheIdMessages(armName: string, artifact: CacheArtifact, layout: BirdLayout): CacheIdMessage[] {
   const arm = resolveArm(armName);
   if (arm === undefined) throw new Error(`${layout.split}: there is no arm called ${armName}`);
   if (!renderableArm(arm)) throw new Error(`arm ${armName} is an aggregate, not a prompt: only an arm that writes its own messages has a prefix`);
@@ -378,8 +383,12 @@ export function cacheMessages(armName: string, artifact: CacheArtifact, layout: 
       }
     }
     const built = promptOf(arm, question, definitions[db] ?? '', table, notes, valuesFor(db));
-    return { db, system: built.system, user: built.user };
+    return { id: String(question.question_id), db, system: built.system, user: built.user };
   });
+}
+
+export function cacheMessages(armName: string, artifact: CacheArtifact, layout: BirdLayout): CacheMessage[] {
+  return cacheIdMessages(armName, artifact, layout).map(({ db, system, user }) => ({ db, system, user }));
 }
 
 /**
