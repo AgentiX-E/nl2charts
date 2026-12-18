@@ -30190,3 +30190,92 @@ branches). The main package suite has 467 test files, 12,423 passed | 38 skipped
 and lines 99.49% (16,645/16,729), branches 97.80% (8,994/9,196) and functions 99.71% (1,044/1,047).
 `gate:all` exits 0 with closed levers 24/24, secret guard clean and npm unpublished; round cost is
 ¥0.
+
+## Round 401: end-to-end UX parity receipts, a pre-registered 160-line card arm, and a competitor snapshot refresh
+
+Round 401 spent **¥0.05962232** on two live usability readings (65 provider calls) and **zero** on
+benchmarks. No shipped default changed, no benchmark arm was dispatched, and no competitor test was
+re-run.
+
+### UI/UX: live readings filed as canonical end-to-end parity arms
+
+`eval/ux/parity.ts` now accepts `--from-live <ux-live.json> --dataset <name> --max-turns <n>`,
+which validates a live reading (`instrument: ux-live`, dataset, model, all questions and probes in
+the canonical shape) and files it as a canonical arm receipt through `armFromLiveReceipt`; the
+receipt is re-validated by `validateArmReading` and compared by `compareArms`. `ux-live.yml` runs
+this step automatically after the live reading and uploads a `ux-parity-arm` artifact.
+
+| dataset | run | answers | steps / tool calls / retries | median / p95 latency | end-to-end arm |
+| --- | --- | --- | --- | --- | --- |
+| `ux-orders` | `50213231865` | 11/12 correct (91.67%) | 12 / 12 / 0 | 2,260 ms / 3,746 ms | validated, `runs: 1`, `claim: none` |
+| `ux-tickets` | `50213234886` | 9/9 correct (100%) | 10 / 10 / 1 | 2,614 ms / 4,207 ms | validated, `runs: 1`, `claim: none` |
+
+Both arms record `latencyBasis: end-to-end`, `model: deepseek-chat`, zero validation errors and a
+recomputed summary identical to the receipt. Both comparisons remain
+`not-comparable (reference-arm-absent)` with `claim: none`; no Grafana receipt exists, so nothing
+is claimed about Grafana. The one incorrect question is `q10-monthly-revenue` on `ux-orders`: the
+agent summed `amount * quantity` (321.00 / 650.25 / 1,420.00) while the fixed gold is the sum of
+`amount` (200.5 / 250.25 / 400). The same question was judged incorrect in round 359 and correct in
+round 360 with an unchanged prompt path, so this is run-to-run answer variance at a fixed endpoint,
+not a protocol or judge change. The two readings spent 102,031 prompt / 87,808 cached / 3,458
+completion tokens = ¥0.034286 + ¥0.02533632 = **¥0.05962232** at the list price (ceiling ¥0.30).
+
+### Text2SQL: `card-lines-160` is built and pre-registered, not dispatched
+
+`Arm` gains an optional `cardLines` lever (absent = the shipped 400 lines, byte-identical), and
+`card-lines-160` is added to the arm catalogue and `ON_DEMAND_ARMS` as one lever from
+`macsql-prompt`. The pre-registration in `readings/401/bird-card-160-preregistration-401.json` is
+grounded in the round-400 zero-call sweep (160 lines is the first width hiding no gold table or
+gold column; 31.66 fewer card tokens a question, 0.86% of the prompt and 9.99% of bill-bearing):
+
+- **accuracy** — non-inferiority: two-sided 95% confidence lower bound of the paired difference
+  (160 minus 400) ≥ −1.0pp with exact McNemar counts; no superiority claim from this run;
+- **cost** — 1 call a case, mean prompt ≤ 1.00x, mean bill-bearing ((prompt − cached) + completion)
+  < 1.00x, cached share drop ≤ 0.5pp;
+- **shapes** — no non-error failure shape regressing more than 1.0pp;
+- **procedure** — failure retires the arm to closed-levers with no second dispatch; passing needs a
+  second confirming dispatch before `BIRD_SCHEMA_LINES` could move.
+
+`pnpm bench:spend --model deepseek-chat --limit 1532` dry-run quote: ¥0.0023 a case × 1,532 × 1.5
+safety = **¥5.36** against the ¥10 budget (ledger `macsql-prompt`, run `49772626932`). The ceiling
+is recorded as **not approved** and the arm is **not dispatched**; no model call was spent on it.
+
+### Four-domain competitor snapshot refresh (zero calls)
+
+A zero-call refresh of public leaderboards and papers (archived as
+`readings/401/competitor-snapshot-401.json`) shows no existing training-free baseline moving and
+no new open-source release above the recorded references:
+
+- **Text2SQL (BIRD official Execution Accuracy leaderboard, page updated 2026-11-09):** the 2026
+  board now lists more submissions above the earlier top entries — SiriusAI-SQL (Tencent) at 83.62
+  test, AskData + GPT-4o at 78.49 dev / 83.40 test (paper arXiv:2505.19988, code not listed),
+  GrainSQL 77.77 / 82.95, DataGallery-Text2SQL 78.10 / 82.39, Agentar-Scale-SQL 74.90 / 81.67
+  (code released), Sber 75.74 / 81.33, Xiaomi 73.66 / 80.83, RAS 72.49 / 79.82, DeepEye 74.49 /
+  79.09, MarkovSQL 75.10 / 78.70, DeepEye-SQL 74.49 / 78.42, Spektr-SQL 73.09 / 78.31, TriSQL
+  78.31 test, LongData-SQL 74.32 / 77.53. nl2charts' 65.93% dev (1,010/1,532) is not on the board;
+  DecoSearch (70.53 dev with a DeepSeek backbone) remains the leading training-free paper
+  reference. The cited SOTA frontier is 83.62 test.
+- **Text2Viz (nvBench 2.0 paper and Benchmark Almanac entry refreshed 2026-12-13):** Step-NL2VIS
+  81.50 F1@3 (trained Qwen2.5-7B with Step-DPO) remains top; GPT-4o-Step 60.78 and GPT-4o 58.96.
+  nl2charts' best arm 36.54 F1@3 (`reasoner-test`) is unchanged and not SOTA.
+- **Text2Cypher (CypherBench as reported by CypherGuard, arXiv:2610.41755, submitted 2026-10-30):**
+  CypherGuard 88.50 EX with gpt-5.4-mini (+25.08pp over the same-backbone zero-shot 63.42) is
+  unchanged; no public code repository was found (the name collides with unrelated projects). The
+  2.60pp gap to nl2charts' 85.90% remains a reported-number comparison, not a paired run; a
+  secondary summary's claim of >94% on a stronger backbone is not stated in the abstract and is
+  not adopted.
+- **Text2Sparql (Spider4SPARQL public test as reported by SchemaForge, arXiv:2508.01815v2):**
+  SchemaForge 64.18 EX with 73.0% Top-1 / 97.0% Top-3 graph allocation and +11.50pp average across
+  four benchmarks is unchanged; no code released. Compared with nl2charts' 66.63% on the fixed-graph
+  dev split, the alignment stays `not-comparable` (task, subset, backbone and call budget differ).
+
+### Tests, coverage and gates
+
+`test/ux-parity.test.ts` grows 17 → 21 tests (live receipt conversion, malformed-source refusal,
+CLI round trip and reference/mismatch handling, flag parsing) and `test/bird-arms.test.ts` adds the
+one-lever and prompt-width test for `card-lines-160`. `gate:all` exits 0: 467 test files, **12,428
+passed | 38 skipped**, statements/lines 99.49% (16,645/16,729), branches 97.80% (8,994/9,196),
+functions 99.71% (1,044/1,047); eval 270 files meet 95% on all four dimensions (99.70% lines,
+99.70% statements, 100% functions, 98.75% branches; `eval/ux/parity.ts` 100/100/100/98.06);
+closed levers 24/24, secret guard clean over 1,207 tracked files, exports 1,007 symbols across 9
+packages, chart 54,295/55,000 B gzip, npm unpublished. No default changed.
