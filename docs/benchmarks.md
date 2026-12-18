@@ -31267,3 +31267,53 @@ chart 54,295/55,000 B, ai 185,159/186,000 B, core 42,824/43,000 B, node 51,528/5
 commands across 96 documents, 1,235 tracked files secret-clean, 25/25 closed levers registered,
 shipment manifest 4/4 agree, prearm register 6 candidates / 0 dispatchable, worker coverage 77
 modules / 112 members, npm publish 10 packages ready.
+
+## Round 414 — the pre-arm register is grounded in the product shipment and pins its evidence
+
+**Grounding, not a copied number.** `eval/prearms/register.ts` now loads
+`eval/shipment-manifest.json` through `loadShipmentAnchors` and rebuilds each of the four domain
+winners from the manifest's own candidate row: accuracy is `correct / total` rounded to two
+decimals — Text2SQL 1,010/1,532 = 65.93, Text2Cypher 2,017/2,348 = 85.90, Text2SPARQL 689/1,034
+= 66.63 and Text2Viz 676/1,470 = 45.99 — and the normalized score is
+`accuracyPercent / (costValue / costScale)` in the declared cost unit: 207.98 (tokens),
+89.26 (tokens), 40,066.15 (CNY) and `null` for the zero-cost deterministic Text2Viz winner.
+The loader refuses a malformed manifest (schema version, kind, producer, cost scale, summary
+counts, domain list, gate pass, non-empty refusals, selection gate and product agreement, winner
+membership, positive totals, non-negative cost, zero-cost invariants, score equality and summary
+cost-domain membership).
+
+**Denominator alignment.** `manifestTotalFor` equates the register bar with the manifest winner
+total only where both read the same ledger: BIRD dev 1,532, CypherBench 2,348 and Spider4SPARQL
+1,034. The register's Text2Viz bar is nvBench 2.0 dev (750) while the manifest anchors the
+1,470-row Text2Vis baseline, so that anchor is verified against its own arithmetic without
+equating two different populations. A register whose benchmark denominator drifts from the
+manifest winner total is refused by name.
+
+**Pinned evidence identity.** Every candidate in `eval/prearms/designs.json` now carries
+`evidenceSha256`, one lowercase 64-hex digest per cited repository file (14 unique files). The
+gate recomputes SHA-256 from bytes, refuses a missing, extra, malformed or drifted digest, and
+refuses an evidence path that resolves to a directory. The report echoes each candidate's
+digests and the four `shipment` anchors, so a reader can re-hash the evidence and rebuild the
+product numbers from one artifact.
+
+**Exact rounding.** The six committed cost projections are pinned to their rounded values:
+DeepEye ¥0.2317 per case → ¥354.9644 projected → **¥532.45** ceiling; Agentar ¥0.163131 →
+¥249.9164 → **¥374.88**; CypherGuard measured ¥0.007149 → ¥19.1514 → **¥28.73**; SchemaForge
+¥0.001663 → ¥5.4303 → **¥8.15**; both zero-call designs record `{perCaseYuan: 0, projectedYuan:
+0, ceilingYuan: 0}`.
+
+**Tests and gates.** `test/prearms.test.ts` grows from 31 to **39 tests** (+8): four-domain anchor
+values, benchmark alignment cases, 41 named manifest mutation refusals, exact rounding of all six
+cost projections, evidence digest verification, a denominator drift refusal and a missing
+manifest report. The register mutation table grows to 53 cases (six new evidence-digest
+mutations). Combined targeted mutation refusals **94** (53 register + 41 manifest). New module
+coverage stays **100/100/100/100**. Test files 479, **12,609 passed | 38 skipped** (+8 tests).
+Main packages: statements and lines **99.49%** (16,669/16,753), branches **97.81%**
+(9,022/9,224), functions **99.71%** (1,045/1,048), 10 packages within budget. Eval ledger
+**280/280** files at or above 95% on every dimension; `gate:all` exits **0** — 10 packages, 342
+commands across 96 documents, 1,235 tracked files secret-clean, 25/25 closed levers, shipment
+manifest 4/4 agree, prearm register 6 candidates / 0 dispatchable / `no-dispatch`, worker
+coverage 77 modules / 112 members, npm publish 10 packages ready 8 rules, gate parity 29 checks.
+This round makes **0 model calls and 0 database calls, ¥0**; the two tail ceilings remain ¥5.36
+each unapproved and undispatched, the combination remains unregistered, and npm remains
+unpublished.

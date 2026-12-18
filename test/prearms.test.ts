@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -5,10 +6,13 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_REGISTER_PATH,
+  SHIPMENT_MANIFEST_PATH,
   buildReport,
   computeCost,
   loadBenchmarks,
+  loadShipmentAnchors,
   main,
+  manifestTotalFor,
   parseArgs,
   readClosedRegistry,
   requiredNetWins,
@@ -17,6 +21,8 @@ import {
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const temps: string[] = [];
+
+type Json = Record<string, any>;
 
 interface MutableCandidate {
   id: string;
@@ -27,6 +33,7 @@ interface MutableCandidate {
   mechanism: string;
   mappedLevers: string[];
   evidence: string[];
+  evidenceSha256?: Record<string, string>;
   status: string;
   blocker?: string;
   benchmark: string;
@@ -47,6 +54,16 @@ interface MutableRegister {
 
 function rawRegister(): MutableRegister {
   return JSON.parse(readFileSync(resolve(ROOT, DEFAULT_REGISTER_PATH), 'utf8')) as MutableRegister;
+}
+
+function manifestRaw(): Json {
+  return JSON.parse(readFileSync(resolve(ROOT, SHIPMENT_MANIFEST_PATH), 'utf8')) as Json;
+}
+
+function manifestScratch(mutate: (manifest: Json) => void): string {
+  const manifest = manifestRaw();
+  mutate(manifest);
+  return scratch({ [SHIPMENT_MANIFEST_PATH]: JSON.stringify(manifest) });
 }
 
 function scratch(files: Record<string, string>): string {
@@ -118,6 +135,123 @@ describe('benchmarks from the shipped ledgers', () => {
   it('refuses a closed-lever registry without a levers array', () => {
     const dir = scratch({ 'eval/baseline/closed-levers.json': '{}' });
     expect(() => readClosedRegistry(dir)).toThrow(/closed-levers\.levers must be an array/);
+  });
+});
+
+describe('shipment manifest anchors', () => {
+  it('reads the four domain winners and rebuilds their accuracy and normalized scores', () => {
+    expect(loadShipmentAnchors(ROOT)).toEqual({
+      text2sql: {
+        domain: 'text2sql',
+        winner: 'macsql-prompt',
+        correct: 1010,
+        total: 1532,
+        accuracyPercent: 65.93,
+        costUnit: 'tokensPerCase',
+        costValue: 317,
+        normalizedScore: 207.98,
+        ledgerPath: 'eval/bird/shipment.json',
+      },
+      text2cypher: {
+        domain: 'text2cypher',
+        winner: 'llm-link-exemplar-mask-resolve-retry-arrow-clauses',
+        correct: 2017,
+        total: 2348,
+        accuracyPercent: 85.9,
+        costUnit: 'tokensPerCase',
+        costValue: 962.36,
+        normalizedScore: 89.26,
+        ledgerPath: 'eval/graph/default-arm.json',
+      },
+      text2sparql: {
+        domain: 'text2sparql',
+        winner: 'sparql-arm@3',
+        correct: 689,
+        total: 1034,
+        accuracyPercent: 66.63,
+        costUnit: 'yuanPerCase',
+        costValue: 0.001663,
+        normalizedScore: 40066.15,
+        ledgerPath: 'eval/baseline/spider4sparql-arm.json',
+      },
+      text2viz: {
+        domain: 'text2viz',
+        winner: 'rule-recommender',
+        correct: 676,
+        total: 1470,
+        accuracyPercent: 45.99,
+        costUnit: 'tokensPerCase',
+        costValue: 0,
+        normalizedScore: null,
+        ledgerPath: 'eval/text2vis/baseline.json',
+      },
+    });
+  });
+
+  it('aligns only the three benchmarks whose ledger the manifest carries', () => {
+    const anchors = loadShipmentAnchors(ROOT);
+    expect(manifestTotalFor(anchors, 'text2sql', 'bird-dev')).toBe(1532);
+    expect(manifestTotalFor(anchors, 'text2cypher', 'cypherbench-test')).toBe(2348);
+    expect(manifestTotalFor(anchors, 'text2sparql', 'spider4sparql-dev')).toBe(1034);
+    expect(manifestTotalFor(anchors, 'text2viz', 'nvbench2-dev')).toBeNull();
+    expect(manifestTotalFor(anchors, 'text2sql', 'cypherbench-test')).toBeNull();
+    expect(manifestTotalFor(null, 'text2sql', 'bird-dev')).toBeNull();
+    expect(manifestTotalFor(anchors, undefined, 'bird-dev')).toBeNull();
+  });
+
+  it('names a missing shipment manifest', () => {
+    expect(() => loadShipmentAnchors(scratch({}))).toThrow(/missing eval\/shipment-manifest\.json/);
+  });
+
+  it('refuses every malformed manifest field with a named reason', () => {
+    const cases: Array<[string, (manifest: Json) => void, RegExp]> = [
+      ['schema version', (m) => { m.schemaVersion = 2; }, /schemaVersion/],
+      ['kind', (m) => { m.kind = 'other'; }, /kind/],
+      ['generatedBy', (m) => { m.generatedBy = 'other'; }, /generatedBy/],
+      ['formula not an object', (m) => { m.formula = null; }, /formula must be an object/],
+      ['cost scale', (m) => { m.formula.costScale.tokensPerCase = 999; }, /costScale/],
+      ['summary not an object', (m) => { m.summary = null; }, /summary must be an object/],
+      ['summary not agreed', (m) => { m.summary.agreed = 3; }, /summary/],
+      ['domains not an array', (m) => { m.domains = {}; }, /domains must be an array/],
+      ['too few domains', (m) => { m.domains.pop(); }, /must list 4 domains/],
+      ['domain entry not an object', (m) => { m.domains[0] = null; }, /shipment domain must be an object/],
+      ['unknown domain', (m) => { m.domains[0].domain = 'text2graph'; }, /domain must be one of/],
+      ['repeated domain', (m) => { m.domains[1].domain = 'text2sql'; }, /repeats domain/],
+      ['gate not an object', (m) => { m.domains[0].gate = null; }, /gate must be an object/],
+      ['gate not passed', (m) => { m.domains[0].gate.passed = false; }, /gate did not pass/],
+      ['refusals present', (m) => { m.domains[0].refusals = ['refused']; }, /no refusals/],
+      ['selection not an object', (m) => { m.domains[0].selection = null; }, /selection must be an object/],
+      ['selection gate failed', (m) => { m.domains[0].selection.gatePassed = false; }, /gatePassed/],
+      ['selection disagrees', (m) => { m.domains[0].selection.agreesWithProduct = false; }, /agree with product/],
+      ['empty winner', (m) => { m.domains[0].selection.winner = ''; }, /winner must be a non-empty string/],
+      ['evidence not an object', (m) => { m.domains[0].evidence = null; }, /evidence must be an object/],
+      ['ledger not an object', (m) => { m.domains[0].evidence.ledger = null; }, /ledger must be an object/],
+      ['wrong ledger path', (m) => { m.domains[0].evidence.ledger.path = 'eval/other.json'; }, /ledger must be eval\/bird\/shipment\.json/],
+      ['no candidates', (m) => { m.domains[0].evidence.candidates = []; }, /candidates must be a non-empty array/],
+      ['candidate not an object', (m) => { m.domains[0].evidence.candidates = [null]; }, /candidate must be an object/],
+      ['winner missing', (m) => { m.domains[0].selection.winner = 'nobody'; }, /not among its candidates/],
+      ['winner correct not positive', (m) => { m.domains[0].evidence.candidates[1].correct = 0; }, /winner correct must be a positive integer/],
+      ['winner total not integer', (m) => { m.domains[0].evidence.candidates[1].total = 1532.5; }, /winner total must be a positive integer/],
+      ['accuracy not finite', (m) => { m.domains[0].evidence.candidates[1].accuracyPercent = '65.93'; }, /accuracyPercent must be a finite number/],
+      ['accuracy drift', (m) => { m.domains[0].evidence.candidates[1].accuracyPercent = 65.94; }, /accuracyPercent 65\.94 drifts from 1010\/1532=65\.93/],
+      ['cost not an object', (m) => { m.domains[0].evidence.candidates[1].cost = null; }, /winner cost must be an object/],
+      ['unknown cost unit', (m) => { m.domains[0].evidence.candidates[1].cost.unit = 'calls'; }, /cost unit/],
+      ['negative cost', (m) => { m.domains[0].evidence.candidates[1].cost.value = -1; }, /cost value/],
+      ['zero cost on paid winner', (m) => { m.domains[0].evidence.candidates[1].cost.value = 0; }, /zero-cost shipment text2sql/],
+      ['viz zero cost flag false', (m) => { m.domains[3].evidence.candidates[0].zeroCost = false; }, /zero-cost shipment text2viz/],
+      ['viz zero cost with numeric score', (m) => { m.domains[3].evidence.candidates[0].normalizedScore = 0; }, /zero-cost shipment text2viz/],
+      ['normalized score drift', (m) => { m.domains[0].evidence.candidates[1].normalizedScore = 207.99; }, /normalizedScore 207\.99 drifts from recomputed 207\.98/],
+      ['selection score drift', (m) => { m.domains[0].selection.score = 207.97; }, /selection score/],
+      ['normalized domain list drift', (m) => { m.summary.normalizedScoreDomains = ['text2sql']; }, /summary cost domains/],
+      ['zero domain list drift', (m) => { m.summary.zeroCostDomains = []; }, /summary cost domains/],
+      ['normalized domain list not array', (m) => { m.summary.normalizedScoreDomains = 'text2sql'; }, /summary cost domains/],
+      ['zero domain list not array', (m) => { m.summary.zeroCostDomains = null; }, /summary cost domains/],
+    ];
+    for (const [label, mutate, pattern] of cases) {
+      expect(() => loadShipmentAnchors(manifestScratch(mutate)), label).toThrow(pattern);
+    }
+    const arrayManifest = scratch({ [SHIPMENT_MANIFEST_PATH]: '[]' });
+    expect(() => loadShipmentAnchors(arrayManifest)).toThrow(/shipment manifest must be an object/);
   });
 });
 
@@ -265,6 +399,87 @@ describe('the committed register', () => {
     expect(byId.get('text2viz-execution-repair')?.requiredNetWins).toBe(15);
   });
 
+  it('pins all six committed cost projections to their exact rounding and ceiling', () => {
+    const report = buildReport(ROOT, rawRegister());
+    const byId = new Map(report.candidates.map((candidate) => [candidate.id, candidate]));
+    expect(byId.get('deepeye-tool-chain-revision')?.cost).toEqual({
+      kind: 'token',
+      perCaseYuan: 0.2317,
+      projectedYuan: 354.9644,
+      ceilingYuan: 532.45,
+    });
+    expect(byId.get('agentar-scaled-candidate-selection')?.cost).toEqual({
+      kind: 'token',
+      perCaseYuan: 0.163131,
+      projectedYuan: 249.9164,
+      ceilingYuan: 374.88,
+    });
+    expect(byId.get('cypherguard-db-grounded-repair')?.cost).toEqual({
+      kind: 'measured',
+      perCaseYuan: 0.007149,
+      projectedYuan: 19.1514,
+      ceilingYuan: 28.73,
+    });
+    expect(byId.get('schemaforge-counterfactual-verifier')?.cost).toEqual({
+      kind: 'measured',
+      perCaseYuan: 0.001663,
+      projectedYuan: 5.4303,
+      ceilingYuan: 8.15,
+    });
+    for (const id of ['text2viz-execution-repair', 'stepnvis-step-dpo']) {
+      expect(byId.get(id)?.cost).toEqual({
+        kind: 'zero-call',
+        perCaseYuan: 0,
+        projectedYuan: 0,
+        ceilingYuan: 0,
+      });
+    }
+  });
+
+  it('pins the evidence digest of every cited file in the report and in the register', () => {
+    const register = rawRegister();
+    const report = buildReport(ROOT, register);
+    expect(report.shipment).toEqual(loadShipmentAnchors(ROOT));
+    for (const candidate of register.candidates) {
+      const reported = report.candidates.find((entry) => entry.id === candidate.id);
+      expect(reported?.evidence.map((item) => item.path)).toEqual(candidate.evidence);
+      for (const rel of candidate.evidence) {
+        const digest = createHash('sha256').update(readFileSync(resolve(ROOT, rel))).digest('hex');
+        expect(candidate.evidenceSha256?.[rel], rel).toBe(digest);
+        expect(reported?.evidence.find((item) => item.path === rel)?.sha256, rel).toBe(digest);
+      }
+    }
+  });
+
+  it('refuses a register whose benchmark denominator drifts from its ledger because the manifest moved', () => {
+    const bird = JSON.parse(readFileSync(resolve(ROOT, 'eval/bird/shipment.json'), 'utf8')) as {
+      decisions: Array<{ challenger: { total: number } }>;
+    };
+    bird.decisions[0]!.challenger.total = 1500;
+    const dir = scratch({
+      [SHIPMENT_MANIFEST_PATH]: readFileSync(resolve(ROOT, SHIPMENT_MANIFEST_PATH), 'utf8'),
+      'eval/bird/shipment.json': JSON.stringify(bird),
+      'eval/graph/default-arm.json': readFileSync(resolve(ROOT, 'eval/graph/default-arm.json'), 'utf8'),
+      'eval/baseline/spider4sparql-arm.json': readFileSync(resolve(ROOT, 'eval/baseline/spider4sparql-arm.json'), 'utf8'),
+      'eval/baseline/closed-levers.json': readFileSync(resolve(ROOT, 'eval/baseline/closed-levers.json'), 'utf8'),
+    });
+    const register = rawRegister();
+    register.candidates[0]!.bar.denominator = 1500;
+    expect(validateRegister(dir, register).join(' ')).toMatch(
+      /benchmark 'bird-dev' denominator 1500 drifts from shipment manifest text2sql winner total 1532/,
+    );
+  });
+
+  it('reports a missing shipment manifest alongside the other register problems', () => {
+    const dir = scratch({
+      'eval/bird/shipment.json': JSON.stringify({ decisions: [{ challenger: { total: 1532, correct: 1010 } }] }),
+      'eval/graph/default-arm.json': JSON.stringify({ evidence: { total: 2348 } }),
+      'eval/baseline/spider4sparql-arm.json': JSON.stringify({ scored: 1034 }),
+      'eval/baseline/closed-levers.json': readFileSync(resolve(ROOT, 'eval/baseline/closed-levers.json'), 'utf8'),
+    });
+    expect(validateRegister(dir, rawRegister()).join(' ')).toMatch(/missing eval\/shipment-manifest\.json/);
+  });
+
   it('validates every candidate status rule and name collision through targeted mutations', () => {
     const cases: Array<[string, (register: MutableRegister) => void, RegExp]> = [
       ['non-object register', (register) => { (register as unknown as Record<string, unknown>).schemaVersion = 2; }, /schemaVersion/],
@@ -314,6 +529,15 @@ describe('the committed register', () => {
       ['delta-pp negative ceiling', (register) => { register.candidates[4]!.zeroCallCeiling = { kind: 'delta-pp', value: -1, source: 'x' }; }, /ceiling/],
       ['cost basis not an object', (register) => { (register.candidates[0] as unknown as Record<string, unknown>).costBasis = 'x'; }, /costBasis/],
       ['approval not an object', (register) => { (register.candidates[0] as unknown as Record<string, unknown>).approval = null; }, /approval/],
+      ['evidence digests not an object', (register) => { (register.candidates[0] as unknown as Record<string, unknown>).evidenceSha256 = 'x'; }, /evidenceSha256 must be an object/],
+      ['evidence digests an array', (register) => { (register.candidates[0] as unknown as Record<string, unknown>).evidenceSha256 = []; }, /evidenceSha256 must be an object/],
+      ['evidence digest key missing', (register) => { delete register.candidates[0]!.evidenceSha256!['eval/bird/deepeye.ts']; }, /evidenceSha256 must map exactly the evidence paths/],
+      ['evidence digest malformed', (register) => { register.candidates[0]!.evidenceSha256!['eval/bird/deepeye.ts'] = 'ABC'; }, /64-character lowercase sha256/],
+      ['evidence digest drift', (register) => { register.candidates[0]!.evidenceSha256!['eval/bird/deepeye.ts'] = '0'.repeat(64); }, /sha256 drift/],
+      ['evidence path is a directory', (register) => {
+        register.candidates[0]!.evidence = ['eval'];
+        register.candidates[0]!.evidenceSha256 = { eval: '0'.repeat(64) };
+      }, /not a readable file/],
     ];
     for (const [label, mutate, pattern] of cases) {
       const register = rawRegister();

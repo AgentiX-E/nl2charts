@@ -21,9 +21,21 @@
  * the committed ledgers and the price table, so a drifted denominator, a renamed closed lever, a
  * missing evidence file or a cheaper invented price fails the gate.
  *
+ * ## Product grounding and evidence identity
+ *
+ * The register also reads the committed four-domain shipment manifest and rebuilds each domain
+ * winner's accuracy from its own `correct / total` and its cost-normalized score from its own
+ * cost unit and value. Where the manifest carries the same ledger the register bar is priced on
+ * (BIRD dev, CypherBench, Spider4SPARQL) the two denominators must agree; the manifest's
+ * Text2Vis baseline is a different corpus from the register's nvbench 2.0 bar, so it is verified
+ * internally without equating the two populations. Every cited evidence file is hashed with
+ * SHA-256 and must match the digest pinned beside it in the register, so a silently edited
+ * evidence file cannot leave a stale design passing the gate.
+ *
  *   tsx eval/prearms/register.ts --check
  *   tsx eval/prearms/register.ts --out readings/413/prearm-register-413.json
  */
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +50,9 @@ const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
 /** Where the committed register lives, relative to the repository root. */
 export const DEFAULT_REGISTER_PATH = 'eval/prearms/designs.json';
+
+/** Where the four-domain product shipment manifest lives, relative to the repository root. */
+export const SHIPMENT_MANIFEST_PATH = 'eval/shipment-manifest.json';
 
 export const DOMAINS = ['text2sql', 'text2viz', 'text2cypher', 'text2sparql'] as const;
 export type Domain = (typeof DOMAINS)[number];
@@ -58,6 +73,29 @@ export interface Benchmark {
 }
 
 export type BenchmarkMap = Readonly<Record<string, Benchmark>>;
+
+export type CostUnit = 'tokensPerCase' | 'yuanPerCase';
+
+/** One domain's winning shipment reading, rebuilt from the manifest's own candidate row. */
+export interface ShipmentAnchor {
+  readonly domain: Domain;
+  readonly winner: string;
+  readonly correct: number;
+  readonly total: number;
+  readonly accuracyPercent: number;
+  readonly costUnit: CostUnit;
+  readonly costValue: number;
+  readonly normalizedScore: number | null;
+  readonly ledgerPath: string;
+}
+
+export type ShipmentAnchors = Readonly<Record<Domain, ShipmentAnchor>>;
+
+/** SHA-256 of one cited evidence file, pinned in the register and echoed in the report. */
+export interface EvidenceDigest {
+  readonly path: string;
+  readonly sha256: string;
+}
 
 export interface TokenCostBasis {
   readonly kind: 'token';
@@ -119,6 +157,7 @@ export interface ReportCandidate {
   readonly requiredNetWins: number;
   readonly ceilingMeetsBar: boolean | null;
   readonly cost: CostProjection | null;
+  readonly evidence: readonly EvidenceDigest[];
   readonly approval: Approval;
   readonly dispatchable: boolean;
 }
@@ -130,6 +169,7 @@ export interface PrearmReport {
   readonly ok: true;
   readonly closedLevers: { readonly total: number; readonly byDomain: Readonly<Record<Domain, number>> };
   readonly benchmarks: BenchmarkMap;
+  readonly shipment: ShipmentAnchors;
   readonly candidates: readonly ReportCandidate[];
   readonly decision: {
     readonly action: 'dispatchable' | 'awaiting-approval' | 'no-dispatch';
@@ -144,8 +184,25 @@ interface Analysis {
   readonly problems: string[];
   readonly closed: LeverRegistry | null;
   readonly benchmarks: BenchmarkMap | null;
+  readonly anchors: ShipmentAnchors | null;
   readonly entries: readonly ReportCandidate[];
 }
+
+const MANIFEST_LEDGER: Readonly<Record<Domain, string>> = {
+  text2sql: 'eval/bird/shipment.json',
+  text2cypher: 'eval/graph/default-arm.json',
+  text2sparql: 'eval/baseline/spider4sparql-arm.json',
+  text2viz: 'eval/text2vis/baseline.json',
+};
+
+const COST_SCALE: Readonly<Record<CostUnit, number>> = { tokensPerCase: 1000, yuanPerCase: 1 };
+
+/** The register benchmarks whose population is the same ledger the manifest anchors. */
+const ALIGNED_BENCHMARK: Readonly<Partial<Record<Domain, string>>> = {
+  text2sql: 'bird-dev',
+  text2cypher: 'cypherbench-test',
+  text2sparql: 'spider4sparql-dev',
+};
 
 interface CliOptions {
   readonly check: boolean;
@@ -221,6 +278,180 @@ export function readClosedRegistry(root: string): LeverRegistry {
     throw new Error('prearm register: closed-levers.levers must be an array');
   }
   return parsed as unknown as LeverRegistry;
+}
+
+function sameMembers(actual: unknown, expected: readonly string[]): boolean {
+  return (
+    Array.isArray(actual) &&
+    actual.length === expected.length &&
+    expected.every((item) => (actual as unknown[]).includes(item))
+  );
+}
+
+/**
+ * Rebuild the four winning shipment anchors from the product manifest itself.
+ *
+ * Accuracy is `correct / total` rounded to two decimals and the normalized score is
+ * `accuracyPercent / (costValue / costScale)` in the unit the evidence declares. Nothing is
+ * copied from the manifest's printed score: a printed number that does not survive its own
+ * arithmetic is a refusal, and so is a gate that did not pass or a winner the evidence does not
+ * contain.
+ */
+export function loadShipmentAnchors(root: string): ShipmentAnchors {
+  const manifest = asRecord(readJson(root, SHIPMENT_MANIFEST_PATH), 'shipment manifest');
+  if (manifest.schemaVersion !== 1) throw new Error('prearm register: shipment manifest schemaVersion must be 1');
+  if (manifest.kind !== 'product-shipment-manifest') {
+    throw new Error('prearm register: shipment manifest kind must be product-shipment-manifest');
+  }
+  if (manifest.generatedBy !== 'tools/shipment-manifest.ts') {
+    throw new Error('prearm register: shipment manifest generatedBy must be tools/shipment-manifest.ts');
+  }
+  const formula = asRecord(manifest.formula, 'shipment formula');
+  const costScale = asRecord(formula.costScale, 'shipment costScale');
+  if (
+    costScale.tokensPerCase !== COST_SCALE.tokensPerCase ||
+    costScale.yuanPerCase !== COST_SCALE.yuanPerCase
+  ) {
+    throw new Error('prearm register: shipment formula.costScale must be tokensPerCase=1000 and yuanPerCase=1');
+  }
+  const summary = asRecord(manifest.summary, 'shipment summary');
+  if (
+    summary.domains !== DOMAINS.length ||
+    summary.agreed !== DOMAINS.length ||
+    summary.refused !== 0 ||
+    summary.allAgree !== true
+  ) {
+    throw new Error(`prearm register: shipment summary must report ${String(DOMAINS.length)} agreed domains with 0 refusals`);
+  }
+  if (!Array.isArray(manifest.domains)) throw new Error('prearm register: shipment manifest domains must be an array');
+  if (manifest.domains.length !== DOMAINS.length) {
+    throw new Error(`prearm register: shipment manifest must list ${String(DOMAINS.length)} domains`);
+  }
+  const anchors: Partial<Record<Domain, ShipmentAnchor>> = {};
+  for (const rawDomain of manifest.domains as unknown[]) {
+    const entry = asRecord(rawDomain, 'shipment domain');
+    const domainRaw = entry.domain;
+    const domain = typeof domainRaw === 'string' && (DOMAINS as readonly string[]).includes(domainRaw)
+      ? (domainRaw as Domain)
+      : undefined;
+    if (domain === undefined) {
+      throw new Error(`prearm register: shipment manifest domain must be one of ${DOMAINS.join(', ')}`);
+    }
+    if (anchors[domain] !== undefined) {
+      throw new Error(`prearm register: shipment manifest repeats domain ${domain}`);
+    }
+    const gate = asRecord(entry.gate, `shipment ${domain} gate`);
+    if (gate.passed !== true) throw new Error(`prearm register: shipment ${domain} gate did not pass`);
+    if (!Array.isArray(entry.refusals) || entry.refusals.length !== 0) {
+      throw new Error(`prearm register: shipment ${domain} must have no refusals`);
+    }
+    const selection = asRecord(entry.selection, `shipment ${domain} selection`);
+    if (selection.gatePassed !== true) {
+      throw new Error(`prearm register: shipment ${domain} selection gatePassed must be true`);
+    }
+    if (selection.agreesWithProduct !== true) {
+      throw new Error(`prearm register: shipment ${domain} selection must agree with product`);
+    }
+    if (typeof selection.winner !== 'string' || selection.winner.trim() === '') {
+      throw new Error(`prearm register: shipment ${domain} selection winner must be a non-empty string`);
+    }
+    const evidence = asRecord(entry.evidence, `shipment ${domain} evidence`);
+    const ledger = asRecord(evidence.ledger, `shipment ${domain} ledger`);
+    if (ledger.path !== MANIFEST_LEDGER[domain]) {
+      throw new Error(`prearm register: shipment ${domain} ledger must be ${MANIFEST_LEDGER[domain]}`);
+    }
+    if (!Array.isArray(evidence.candidates) || evidence.candidates.length === 0) {
+      throw new Error(`prearm register: shipment ${domain} candidates must be a non-empty array`);
+    }
+    const winner = (evidence.candidates as unknown[])
+      .map((rawCandidate) => asRecord(rawCandidate, `shipment ${domain} candidate`))
+      .find((candidate) => candidate.id === selection.winner);
+    if (winner === undefined) {
+      throw new Error(`prearm register: shipment ${domain} winner '${selection.winner}' is not among its candidates`);
+    }
+    const correct = positiveInteger(winner.correct, `shipment ${domain} winner correct`);
+    const total = positiveInteger(winner.total, `shipment ${domain} winner total`);
+    const accuracyPercent = winner.accuracyPercent;
+    if (typeof accuracyPercent !== 'number' || !Number.isFinite(accuracyPercent)) {
+      throw new Error(`prearm register: shipment ${domain} winner accuracyPercent must be a finite number`);
+    }
+    const recomputedAccuracy = roundTo((correct / total) * 100, 2);
+    if (recomputedAccuracy !== accuracyPercent) {
+      throw new Error(
+        `prearm register: shipment ${domain} accuracyPercent ${String(accuracyPercent)} drifts from `
+        + `${String(correct)}/${String(total)}=${String(recomputedAccuracy)}`,
+      );
+    }
+    const cost = asRecord(winner.cost, `shipment ${domain} winner cost`);
+    const unit =
+      cost.unit === 'tokensPerCase' || cost.unit === 'yuanPerCase' ? (cost.unit as CostUnit) : undefined;
+    if (unit === undefined) {
+      throw new Error(`prearm register: shipment ${domain} cost unit must be tokensPerCase or yuanPerCase`);
+    }
+    const costValue = cost.value;
+    if (typeof costValue !== 'number' || !Number.isFinite(costValue) || costValue < 0) {
+      throw new Error(`prearm register: shipment ${domain} cost value must be a non-negative number`);
+    }
+    let normalizedScore: number | null;
+    if (costValue === 0) {
+      if (winner.zeroCost !== true || winner.normalizedScore !== null) {
+        throw new Error(`prearm register: zero-cost shipment ${domain} must set zeroCost true and normalizedScore null`);
+      }
+      normalizedScore = null;
+    } else {
+      normalizedScore = roundTo(accuracyPercent / (costValue / COST_SCALE[unit]), 2);
+      if (winner.normalizedScore !== normalizedScore) {
+        throw new Error(
+          `prearm register: shipment ${domain} normalizedScore ${String(winner.normalizedScore)} `
+          + `drifts from recomputed ${String(normalizedScore)}`,
+        );
+      }
+    }
+    if (selection.score !== normalizedScore) {
+      throw new Error(
+        `prearm register: shipment ${domain} selection score must equal the winner score ${String(normalizedScore)}`,
+      );
+    }
+    anchors[domain] = {
+      domain,
+      winner: selection.winner,
+      correct,
+      total,
+      accuracyPercent,
+      costUnit: unit,
+      costValue,
+      normalizedScore,
+      ledgerPath: ledger.path as string,
+    };
+  }
+  const anchored = anchors as Record<Domain, ShipmentAnchor>;
+  const scoredDomains = DOMAINS.filter((domain) => anchored[domain].normalizedScore !== null);
+  const zeroDomains = DOMAINS.filter((domain) => anchored[domain].normalizedScore === null);
+  if (
+    !sameMembers(summary.normalizedScoreDomains, scoredDomains) ||
+    !sameMembers(summary.zeroCostDomains, zeroDomains)
+  ) {
+    throw new Error('prearm register: shipment summary cost domains drift from the winner scores');
+  }
+  return anchored;
+}
+
+/**
+ * The manifest winner's denominator when the register benchmark reads the same population.
+ *
+ * Text2SQL, Text2Cypher and Text2SPARQL bars are priced on the exact ledger the manifest anchors;
+ * the register's Text2Viz bar is nvbench 2.0 dev while the manifest anchors the 1,470-row Text2Vis
+ * baseline, so there is no shared denominator to equate.
+ */
+export function manifestTotalFor(
+  anchors: ShipmentAnchors | null,
+  domain: Domain | undefined,
+  benchmarkId: string,
+): number | null {
+  if (anchors === null || domain === undefined) return null;
+  const aligned = ALIGNED_BENCHMARK[domain];
+  if (aligned === undefined || aligned !== benchmarkId) return null;
+  return anchors[domain].total;
 }
 
 /** Net wins needed to clear a +minDeltaPp accuracy bar on `denominator` questions. */
@@ -303,7 +534,7 @@ export function computeCost(basis: CostBasis, denominator: number): CostProjecti
 
 function analyseRegister(root: string, raw: unknown): Analysis {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { problems: ['prearm register: register must be an object'], closed: null, benchmarks: null, entries: [] };
+    return { problems: ['prearm register: register must be an object'], closed: null, benchmarks: null, anchors: null, entries: [] };
   }
   const register = raw as Record<string, unknown>;
   const problems: string[] = [];
@@ -317,7 +548,7 @@ function analyseRegister(root: string, raw: unknown): Analysis {
   }
   if (!Array.isArray(register.candidates) || register.candidates.length === 0) {
     problems.push('prearm register: candidates must be a non-empty array');
-    return { problems, closed: null, benchmarks: null, entries: [] };
+    return { problems, closed: null, benchmarks: null, anchors: null, entries: [] };
   }
   let benchmarks: BenchmarkMap;
   let closed: LeverRegistry;
@@ -325,13 +556,19 @@ function analyseRegister(root: string, raw: unknown): Analysis {
     benchmarks = loadBenchmarks(root);
   } catch (error) {
     problems.push(String(error));
-    return { problems, closed: null, benchmarks: null, entries: [] };
+    return { problems, closed: null, benchmarks: null, anchors: null, entries: [] };
   }
   try {
     closed = readClosedRegistry(root);
   } catch (error) {
     problems.push(String(error));
-    return { problems, closed: null, benchmarks: null, entries: [] };
+    return { problems, closed: null, benchmarks: null, anchors: null, entries: [] };
+  }
+  let anchors: ShipmentAnchors | null = null;
+  try {
+    anchors = loadShipmentAnchors(root);
+  } catch (error) {
+    problems.push(String(error));
   }
 
   const seen = new Map<string, string>();
@@ -429,6 +666,14 @@ function analyseRegister(root: string, raw: unknown): Analysis {
       }
     }
 
+    const manifestTotal = manifestTotalFor(anchors, domain, benchmarkId);
+    if (manifestTotal !== null && barDenominator !== undefined && barDenominator !== manifestTotal) {
+      problems.push(
+        `prearm register: ${at}.benchmark '${benchmarkId}' denominator ${String(barDenominator)} `
+        + `drifts from shipment manifest ${domain} winner total ${String(manifestTotal)}`,
+      );
+    }
+
     for (const key of ['competitor', 'reference', 'mechanism', 'decisionRule'] as const) {
       if (typeof candidate[key] !== 'string' || (candidate[key] as string).trim() === '') {
         problems.push(`prearm register: ${at}.${key} must be a non-empty string`);
@@ -457,6 +702,8 @@ function analyseRegister(root: string, raw: unknown): Analysis {
       }
     }
 
+    let readableEvidence: string[] | null = null;
+    const evidenceDigests: EvidenceDigest[] = [];
     if (
       !Array.isArray(candidate.evidence) ||
       candidate.evidence.length === 0 ||
@@ -464,11 +711,41 @@ function analyseRegister(root: string, raw: unknown): Analysis {
     ) {
       problems.push(`prearm register: ${at}.evidence must be a non-empty array of repository paths`);
     } else {
+      readableEvidence = [];
       for (const rel of candidate.evidence as string[]) {
         const target = resolve(root, rel);
         const relToRoot = relative(root, target);
         if (isAbsolute(rel) || relToRoot.startsWith('..') || !existsSync(target)) {
           problems.push(`prearm register: ${at}.evidence '${rel}' is not a readable file inside the repository`);
+          continue;
+        }
+        try {
+          const bytes = readFileSync(target);
+          readableEvidence.push(rel);
+          evidenceDigests.push({ path: rel, sha256: createHash('sha256').update(bytes).digest('hex') });
+        } catch {
+          problems.push(`prearm register: ${at}.evidence '${rel}' is not a readable file inside the repository`);
+        }
+      }
+      const rawDigests = candidate.evidenceSha256;
+      if (rawDigests === null || typeof rawDigests !== 'object' || Array.isArray(rawDigests)) {
+        problems.push(`prearm register: ${at}.evidenceSha256 must be an object mapping each evidence path to its sha256`);
+      } else {
+        const declared = rawDigests as Record<string, unknown>;
+        const keys = Object.keys(declared);
+        if (keys.length !== readableEvidence.length || readableEvidence.some((rel) => !(rel in declared))) {
+          problems.push(`prearm register: ${at}.evidenceSha256 must map exactly the evidence paths`);
+        }
+        for (const digest of evidenceDigests) {
+          const expected = declared[digest.path];
+          if (typeof expected !== 'string' || !/^[0-9a-f]{64}$/.test(expected)) {
+            problems.push(`prearm register: ${at}.evidenceSha256['${digest.path}'] must be a 64-character lowercase sha256`);
+          } else if (expected !== digest.sha256) {
+            problems.push(
+              `prearm register: ${at}.evidenceSha256['${digest.path}'] sha256 drift: `
+              + `expected ${expected}, computed ${digest.sha256}`,
+            );
+          }
         }
       }
     }
@@ -603,6 +880,7 @@ function analyseRegister(root: string, raw: unknown): Analysis {
         requiredNetWins: required,
         ceilingMeetsBar,
         cost,
+        evidence: evidenceDigests,
         approval,
         dispatchable: status === 'ready-for-approval' && approval.registered && approval.ceilingApproved,
       });
@@ -614,7 +892,7 @@ function analyseRegister(root: string, raw: unknown): Analysis {
       problems.push(`prearm register: the register must cover all four domains; no candidate for ${domain}`);
     }
   }
-  return { problems, closed, benchmarks, entries };
+  return { problems, closed, benchmarks, anchors, entries };
 }
 
 /** Validate the register and report every problem; an empty array is the gate's pass. */
@@ -622,8 +900,14 @@ export function validateRegister(root: string, raw: unknown): string[] {
   return analyseRegister(root, raw).problems;
 }
 
-function reportFromAnalysis(analysis: Analysis & { readonly closed: LeverRegistry; readonly benchmarks: BenchmarkMap }): PrearmReport {
-  const { closed, benchmarks, entries } = analysis;
+function reportFromAnalysis(
+  analysis: Analysis & {
+    readonly closed: LeverRegistry;
+    readonly benchmarks: BenchmarkMap;
+    readonly anchors: ShipmentAnchors;
+  },
+): PrearmReport {
+  const { closed, benchmarks, anchors, entries } = analysis;
   const byDomain: Record<Domain, number> = { text2sql: 0, text2viz: 0, text2cypher: 0, text2sparql: 0 };
   let total = 0;
   for (const lever of closed.levers) {
@@ -647,6 +931,7 @@ function reportFromAnalysis(analysis: Analysis & { readonly closed: LeverRegistr
     ok: true,
     closedLevers: { total, byDomain },
     benchmarks,
+    shipment: anchors,
     candidates: entries,
     decision: { action, reason, awaitingApproval, dispatchable },
     refusals: [],
@@ -656,10 +941,20 @@ function reportFromAnalysis(analysis: Analysis & { readonly closed: LeverRegistr
 /** Build the machine-readable report; an invalid register is refused, never reported as passing. */
 export function buildReport(root: string, raw: unknown): PrearmReport {
   const analysis = analyseRegister(root, raw);
-  if (analysis.problems.length > 0 || analysis.closed === null || analysis.benchmarks === null) {
+  if (
+    analysis.problems.length > 0 ||
+    analysis.closed === null ||
+    analysis.benchmarks === null ||
+    analysis.anchors === null
+  ) {
     throw new Error(`prearm register: ${analysis.problems.join('; ')}`);
   }
-  return reportFromAnalysis({ ...analysis, closed: analysis.closed, benchmarks: analysis.benchmarks });
+  return reportFromAnalysis({
+    ...analysis,
+    closed: analysis.closed,
+    benchmarks: analysis.benchmarks,
+    anchors: analysis.anchors,
+  });
 }
 
 export function parseArgs(argv: readonly string[]): CliOptions {
@@ -718,6 +1013,7 @@ export function main(argv: readonly string[], deps: MainDeps = {}): number {
     ...analysis,
     closed: analysis.closed as LeverRegistry,
     benchmarks: analysis.benchmarks as BenchmarkMap,
+    anchors: analysis.anchors as ShipmentAnchors,
   });
   if (options.out !== undefined) {
     const outPath = resolve(root, options.out);

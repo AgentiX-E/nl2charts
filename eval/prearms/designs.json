@@ -23,6 +23,11 @@
         "eval/baseline/bird-refusals.json",
         "eval/baseline/closed-levers.json"
       ],
+      "evidenceSha256": {
+        "eval/bird/deepeye.ts": "1ddcf7ad46464aaeb0c041af0cd9fcd60e6a9f1802a88f3047c326e85859fef2",
+        "eval/baseline/bird-refusals.json": "5ee0e21bbeef092eec919bb6fff59dd725ec8900445c320a591e76403beb9aff",
+        "eval/baseline/closed-levers.json": "32d50378f5f8b4e87e4767f3e8af3c7317b12eaa77a4123ada5ce5acd9bdcefa"
+      },
       "status": "measured-closed",
       "benchmark": "bird-dev",
       "bar": {
@@ -66,6 +71,11 @@
         "eval/bird/shipment.json",
         "eval/baseline/closed-levers.json"
       ],
+      "evidenceSha256": {
+        "eval/bird/agentar.ts": "1beb75386a61e2e6d5c1df68ebbb010df8462b7a76558f92a81dc2da930287dc",
+        "eval/bird/shipment.json": "e9ad8cb4490f52688037b2d9222368a6478a9bc7f71d26e983672e4a29dd8d46",
+        "eval/baseline/closed-levers.json": "32d50378f5f8b4e87e4767f3e8af3c7317b12eaa77a4123ada5ce5acd9bdcefa"
+      },
       "status": "measured-closed",
       "benchmark": "bird-dev",
       "bar": {
@@ -110,6 +120,12 @@
         "eval/graph/clause-headroom.ts",
         "eval/baseline/closed-levers.json"
       ],
+      "evidenceSha256": {
+        "eval/graph/default-arm.json": "d660f40a4bdfa8e4d69196d1dc202d58f2b77458bab3b1f6dd41091994c7ea2d",
+        "eval/graph/real-metrics.json": "1807e4bf529e380bf98b07c660a5b32ec8bdcd92714f382d0967ef142892adc7",
+        "eval/graph/clause-headroom.ts": "7e284fb734fad9ec87a8dcc3ca600ee54e88e277ac5438bc3b0354f05ad026cc",
+        "eval/baseline/closed-levers.json": "32d50378f5f8b4e87e4767f3e8af3c7317b12eaa77a4123ada5ce5acd9bdcefa"
+      },
       "status": "blocked",
       "blocker": "Multi-call database-grounded correction: the 331-failure post-normaliser residual has no zero-call ceiling (the largest deterministic class is 7 net wins against the 24-net-win bar), so it cannot be pre-registered until a zero-call ceiling clears the bar.",
       "benchmark": "cypherbench-test",
@@ -157,6 +173,12 @@
         "eval/baseline/spider4sparql-arm.json",
         "eval/baseline/closed-levers.json"
       ],
+      "evidenceSha256": {
+        "eval/text2sparql/validator.ts": "6ca4bf0bd83ebf7822452d173fb84497d5269573df70b589d9d1a4f3c35b7d4c",
+        "eval/text2sparql/structure.ts": "642a694b2926f84c1bd90e37b798ec8e48ac15b0c3ee78105d80b15b3ebeb5bf",
+        "eval/baseline/spider4sparql-arm.json": "390714752743d043fa26ed1282d693d99abbb4d18f5491ac5e8ec582b48c571b",
+        "eval/baseline/closed-levers.json": "32d50378f5f8b4e87e4767f3e8af3c7317b12eaa77a4123ada5ce5acd9bdcefa"
+      },
       "status": "blocked",
       "blocker": "Counterfactual verification needs at least three perturbed answer-set checks per candidate (4.18 calls per question reported); no zero-call ceiling over the 347 frozen failures clears the 11-net-win bar and the reported task split is not comparable to Spider4SPARQL dev.",
       "benchmark": "spider4sparql-dev",
@@ -197,6 +219,11 @@
         "eval/text2vis/baseline.json",
         "eval/baseline/closed-levers.json"
       ],
+      "evidenceSha256": {
+        "eval/text2vis/generation-repair.ts": "cb7b6d5df2137cdea234193178d50c9f3a992000b45b84a8637df34df89a8e61",
+        "eval/text2vis/baseline.json": "de4eaa6835ad2bbbbcbf796165cc2d0097b13a86d5468185cb2bbcbce921e463",
+        "eval/baseline/closed-levers.json": "32d50378f5f8b4e87e4767f3e8af3c7317b12eaa77a4123ada5ce5acd9bdcefa"
+      },
       "status": "below-bar",
       "benchmark": "nvbench2-dev",
       "bar": {
@@ -236,6 +263,10 @@
         "eval/nvbench2/stepnvis.ts",
         "eval/text2vis/baseline.json"
       ],
+      "evidenceSha256": {
+        "eval/nvbench2/stepnvis.ts": "7adf6b1e7a7ff8a899d9ca09d722e347c380c522ca6ffec183a5360a7827f59c",
+        "eval/text2vis/baseline.json": "de4eaa6835ad2bbbbcbf796165cc2d0097b13a86d5468185cb2bbcbce921e463"
+      },
       "status": "training-dependent",
       "blocker": "Supervised fine-tuning on the 6,377-query train split and Step-DPO preference optimization require model training, outside the training-free constraint.",
       "benchmark": "nvbench2-dev",

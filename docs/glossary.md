@@ -1480,3 +1480,21 @@ measured token basis (`billOf` on the price table) or a measured arm bill, scale
 candidate's call budget and the shared 1.5 safety multiple, then rounded up to the cent. The
 pre-arm register refuses a candidate whose price model, call budget or denominator is malformed
 or whose cost basis has no price row. See [benchmarks § round 413](benchmarks.md).
+
+**Shipment anchor** — One domain's winning shipment reading rebuilt from its own manifest
+candidate row: `correct / total` rounded to two decimals, the cost unit and value, and the
+cost-normalized score `accuracyPercent / (costValue / costScale)`, with `null` for a zero-cost
+winner. `loadShipmentAnchors` in `eval/prearms/register.ts` refuses any manifest field, gate,
+winner or printed score that does not survive its own arithmetic; see
+[benchmarks § round 414](benchmarks.md).
+
+**Evidence digest pin** — The `evidenceSha256` map beside a pre-arm candidate's evidence list,
+one lowercase 64-hex SHA-256 per cited repository file. Validation recomputes the digest from
+bytes and refuses a missing, extra, malformed or drifted entry, so a silently edited evidence
+file cannot leave a stale design passing the gate. See [benchmarks § round 414](benchmarks.md).
+
+**Manifest denominator alignment** — The rule that a register bar may be equated to a shipment
+manifest winner total only when both read the same ledger (BIRD 1,532, CypherBench 2,348,
+Spider4SPARQL 1,034). The Text2Viz manifest anchors the 1,470-row Text2Vis baseline while the
+register bar is nvBench 2.0 dev 750, so the two populations are never conflated. See
+[benchmarks § round 414](benchmarks.md).
