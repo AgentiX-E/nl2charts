@@ -31740,3 +31740,49 @@ exits **0**: 480 test files, **12,648 passed | 38 skipped**; main packages 99.50
 / 0 ready / 0 dispatchable / `no-dispatch`; shipment manifest 4/4; worker coverage 77/112; npm
 publish 10 packages ready / 8 rules; gate parity 30. No model call, no database call, ¥0 spent and
 npm unpublished.
+
+## Round 421 — packed tarballs verified and the publish-ready signal recorded; no zero-call optimization remains
+
+Round 421 spent **¥0** and made **0 model calls and 0 database calls**. It closed the last gap
+between the static publish checks and the shipped artifact by packing every publishable package with
+real `pnpm pack` into a temporary directory and inspecting the archives, then recorded the
+optimization-exhaustion state and the explicit publish-ready signal.
+
+### Packed tarballs, not just manifests
+
+`pnpm gate:npm-publish` passes PUB1–PUB8 over 10 packages, but those rules read manifests and the
+built tree — not the archive a registry would serve. Packing all 10 packages (`@agentix-e/nl2charts-*`
+1.0.0) produced 800,511 bytes across 10 tarballs and confirmed in every archive: `workspace:*`
+rewritten to the shared `1.0.0` (zero references left), `README.md`, `LICENSE`, `dist/` and at
+least one declaration file present, every `main`/`module`/`types`/`exports` target present, and no
+`src/`, test, source-map or credential-shaped content. Per-package entry counts range from 7
+(chart, cli, devkit, mcp, studio) to 33 (node) and 380,628 bytes (ai) is the largest tarball.
+`readings/421/publish-readiness-421.json` holds the per-package audit.
+
+### No zero-call optimization remains
+
+- **Text2SQL**: shipped `macsql-prompt` 1,010/1,532 = 65.93%; the 535-failure mechanism census
+  surveyed 9 training-free candidates, 0 admissible (`no-new-arm`).
+- **Text2Cypher**: shipped arm 2,017/2,348 = 85.90%; the engine-failure follow-up turn is product
+  code behind `failureRetry: 'diagnosed'` (default `'off'`) with a 7-net-win zero-call ceiling
+  against a 24-net-win bar (`blocked`).
+- **Text2Sparql**: shipped arm 689/1,034 = 66.63%; no deterministic ceiling clears 11 net wins
+  (`blocked`).
+- **Text2Viz**: shipped `count-group-color` F1@3 31.96 chat-dev / 34.92 reasoner-dev / 33.02
+  chat-test / 36.54 reasoner-test; the remaining repair candidate is below bar at 0.7pp against a
+  2.0pp MDE.
+- **UI/UX**: 0 Grafana receipts, claim `none`, `not-comparable (reference-arm-absent)`; the owner
+  declined the receipt-acquisition path, so this stays closed.
+- **Register**: 6 candidates / 0 ready / 0 dispatchable / `no-dispatch`.
+
+Every remaining gap either sits below its pre-registered net-win bar or requires a resource the
+standing constraints exclude (training/fine-tuning, gold-reading verifier, multi-graph benchmark
+substitution, competitor receipt). No optimization is available at zero calls, and all shipped
+defaults are unchanged.
+
+### Publish-ready signal
+
+The repository is **publish-ready**: 10 packages at version 1.0.0, public access, Apache-2.0,
+typecheck/build/tests/coverage gates green, PUB1–PUB8 passing and every packed tarball verified as
+above. `readings/421/publish-readiness-421.json` records `ready-to-publish`. Publishing is not
+executed here — it remains the final owner step.
