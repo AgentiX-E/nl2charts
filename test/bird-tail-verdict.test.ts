@@ -589,6 +589,7 @@ describe('baseline freshness gate', () => {
     const sparse = judgeTail(challenger, baseline, {
       right: 'tail-user-lead',
       freshnessLedger: {
+        arm: TAIL_VERDICT_LEFT,
         readings: [{ run: 'undated', date: 17 }],
       },
     });
@@ -638,6 +639,25 @@ describe('baseline freshness gate', () => {
     });
     expect(stale.verdict).toBe('unreadable');
     expect(stale.problems.join('|')).toContain('(run second, undated) records 300');
+  });
+
+  it('refuses a freshness ledger that does not name the arm it tracks', () => {
+    // A ledger that tracks no named arm cannot be bound to the baseline's arm: the arm check used to
+    // skip a missing or non-string value and accept rows measured on an unknown prompt.
+    const { baseline, challenger } = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { generatedAt: BASELINE_AT, run: '44991167518' },
+    });
+    for (const arm of [undefined, 42, '']) {
+      const verdict = judgeTail(challenger, baseline, {
+        right: 'tail-user-lead',
+        freshnessLedger: {
+          arm,
+          readings: [{ run: '44991167518', tokens: { prompt: 3694, cached: 3511, completion: 134 } }],
+        } as never,
+      });
+      expect(verdict.verdict, String(arm)).toBe('unreadable');
+      expect(verdict.problems.join('|'), String(arm)).toContain('freshness-ledger-unreadable: ledger must name the arm it tracks');
+    }
   });
 
   it('leaves the completion drift unchecked when no ledger row matches the baseline prompt', () => {

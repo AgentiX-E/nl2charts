@@ -70,6 +70,32 @@ export function deriveDecision(record: ShipmentRecord): ShipmentDecision {
   };
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Why a stored decision record cannot be folded, in the words the ledger has to fix. */
+function decisionProblems(record: unknown, index: number): readonly string[] {
+  if (!isRecord(record)) return [`decision ${String(index)} is not an object`];
+  const run = record.run;
+  const label = typeof run === 'string' && run !== '' ? run : `decision ${String(index)}`;
+  const problems: string[] = [];
+  if (typeof run !== 'string' || run === '') {
+    problems.push(`decision ${String(index)} names no run, so the ledger cannot attribute it to a dispatch`);
+  }
+  for (const side of ['incumbent', 'challenger'] as const) {
+    const arm = record[side];
+    if (!isRecord(arm)) {
+      problems.push(`${label}: the ledger decision names no ${side} arm`);
+    } else if (typeof arm.arm !== 'string' || arm.arm === '') {
+      problems.push(`${label}: the ledger decision's ${side} arm is not a string`);
+    }
+  }
+  if (!isRecord(record.paired)) {
+    problems.push(`${label}: the ledger decision carries no paired counts`);
+  }
+  return problems;
+}
+
 /** What the ledger says, and whether the product agrees with it. */
 export interface ShipmentCheck {
   readonly result: ShipmentResult;
@@ -91,8 +117,14 @@ export function checkShipment(
   policy: ShipmentPolicy = DEFAULT_SHIPMENT_POLICY,
   recipes: readonly SqlRecipe[] = SQL_RECIPES,
 ): ShipmentCheck {
-  const result = adjudicateShipment(records.map(deriveDecision), policy, recipes);
   const problems: string[] = [];
+  const valid: ShipmentRecord[] = [];
+  for (const [index, record] of (records as readonly unknown[]).entries()) {
+    const found = decisionProblems(record, index);
+    if (found.length > 0) problems.push(...found);
+    else valid.push(record as ShipmentRecord);
+  }
+  const result = adjudicateShipment(valid.map(deriveDecision), policy, recipes);
   for (const step of result.steps) {
     for (const problem of step.problems) problems.push(`${step.run}: ${problem}`);
     // A row for an arm no recipe resolves is a decision the fold could not apply. Refusing it
@@ -338,6 +370,11 @@ export function selfTest(check: typeof checkShipment = checkShipment): readonly 
       ships: 'assembled',
     },
     { name: 'an empty ledger', records: [], ships: 'assembled' },
+    {
+      name: 'a decision with no run',
+      records: [{ ...SHIPPED_RECORD, run: '' }],
+      ships: 'assembled',
+    },
   ];
   for (const probe of expected) {
     const checked = check(probe.records);
@@ -366,7 +403,7 @@ export function main(
   if (argv.includes('--self-test')) {
     const problems = selfTest(check);
     for (const problem of problems) log(`FAILED ${problem}`);
-    log(`shipment self-test: 1 accepted, 4 refused${problems.length === 0 ? '' : `, ${String(problems.length)} problems`}`);
+    log(`shipment self-test: 1 accepted, 5 refused${problems.length === 0 ? '' : `, ${String(problems.length)} problems`}`);
     return problems.length === 0 ? 0 : 1;
   }
   const flag = argv.indexOf('--ledger');

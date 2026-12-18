@@ -142,6 +142,7 @@ export const CODES = [
   'artifact-model-mismatch',
   'artifact-too-thin',
   'artifact-unattributed',
+  'ledger-row-unreadable',
   'no-cost-basis',
   'over-budget-no-probe',
   'accept-cost-missing',
@@ -253,6 +254,43 @@ interface ArtifactRefusal {
 const isRefusal = (value: unknown): value is ArtifactRefusal =>
   typeof value === 'object' && value !== null && 'code' in value;
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * Why a stored ledger row cannot price a dispatch, or undefined when it can.
+ *
+ * The row is read off JSON, and a missing `prompt` used to flow into `billOf` as `NaN`: the
+ * projection was `NaN`, the `NaN > 10` budget comparison was false, and the gate returned `ok`
+ * while printing "¥NaN a case". Validation here keeps every malformed shape a named refusal
+ * before the arithmetic runs, and mirrors the row fields `recordRow` writes.
+ */
+function ledgerRowProblem(row: unknown): string | undefined {
+  if (!isRecord(row)) return 'the row is not an object';
+  for (const field of ['prompt', 'completion', 'cached'] as const) {
+    const value = row[field];
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      return `${field} must be a non-negative finite number, not ${JSON.stringify(value)}`;
+    }
+  }
+  if ((row.cached as number) > (row.prompt as number)) {
+    return `cached ${String(row.cached)} exceeds prompt ${String(row.prompt)}`;
+  }
+  if (typeof row.cases !== 'number' || !Number.isInteger(row.cases) || row.cases < 1) {
+    return `cases must be a positive integer, not ${JSON.stringify(row.cases)}`;
+  }
+  if (typeof row.arm !== 'string' || row.arm === '') return 'arm must be a non-empty string';
+  if (typeof row.run !== 'string' || row.run === '') return 'run must be a non-empty string';
+  if (typeof row.asOf !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(row.asOf)) return 'asOf must be a YYYY-MM-DD date';
+  if (
+    row.served !== undefined &&
+    (!Array.isArray(row.served) || row.served.some((name) => typeof name !== 'string'))
+  ) {
+    return 'served must be a list of model names';
+  }
+  return undefined;
+}
+
 /**
  * The gain the tariff demands at a given price multiple, in percentage points.
  *
@@ -274,7 +312,8 @@ export function requiredPp(multiple: number): number {
 
 /** One arm's mean tokens a case, and the money it becomes at today's price. */
 function armBasis(artifact: SpendArtifact, model: string): CostBasis | ArtifactRefusal {
-  const cases = (artifact.cases ?? []).filter((entry) => entry.tokens !== undefined);
+  const entries = Array.isArray(artifact.cases) ? artifact.cases : [];
+  const cases = entries.filter((entry) => entry.tokens !== undefined);
   if (cases.length < MIN_BASIS_CASES) {
     return {
       code: 'artifact-too-thin',
@@ -373,14 +412,15 @@ export function recordRow(artifact: SpendArtifact, model: string): { readonly ro
   const basis = basisOf(artifact, model);
   if (isRefusal(basis)) return basis;
   const run = artifact.provenance?.run;
-  const asOf = artifact.generatedAt?.slice(0, 10);
-  if (run === undefined || run === '' || asOf === undefined || !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
+  const asOf = typeof artifact.generatedAt === 'string' ? artifact.generatedAt.slice(0, 10) : undefined;
+  if (typeof run !== 'string' || run === '' || asOf === undefined || !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
     return {
       code: 'artifact-unattributed',
-      message: `the artifact names no run or no date (run ${String(run)}, generatedAt ${String(artifact.generatedAt)}); a basis nobody can check is not a basis`,
+      message: `the artifact names no run or no date (run ${String(run)}, generatedAt ${JSON.stringify(artifact.generatedAt)}); a basis nobody can check is not a basis`,
     };
   }
-  const served = (artifact.arms ?? []).find((entry) => entry.arm === basis.arm)?.servedModels;
+  const arms = Array.isArray(artifact.arms) ? artifact.arms : [];
+  const served = arms.find((entry) => entry.arm === basis.arm)?.servedModels;
   return {
     row: {
       prompt: basis.prompt,
@@ -391,7 +431,7 @@ export function recordRow(artifact: SpendArtifact, model: string): { readonly ro
       arm: basis.arm,
       run,
       asOf,
-      served: Object.keys(served ?? {}),
+      served: isRecord(served) ? Object.keys(served) : [],
     },
   };
 }
@@ -492,8 +532,18 @@ export function adjudicateSpend(
     if (isRefusal(measured)) return refuse(measured.code, measured.message);
     basis = measured;
   } else {
-    const stored = ledger.rows[model];
-    if (stored !== undefined && stored.cases >= MIN_BASIS_CASES) basis = { ...stored, source: 'ledger' };
+    const rows = isRecord(ledger.rows) ? ledger.rows : {};
+    const stored = rows[model];
+    if (stored !== undefined) {
+      const problem = ledgerRowProblem(stored);
+      if (problem !== undefined) {
+        return refuse(
+          'ledger-row-unreadable',
+          `the ledger row for ${model} cannot price a dispatch: ${problem}. Re-record it with \`--record\` from the artifact that measured it.`,
+        );
+      }
+      if (stored.cases >= MIN_BASIS_CASES) basis = { ...stored, source: 'ledger' };
+    }
   }
 
   if (basis === undefined) {
@@ -838,6 +888,20 @@ export function selfTest(): {
       'ok',
     ],
     ['the recorded row is attributed', 'row' in recordRow(fat, 'deepseek-chat'), true],
+    [
+      'a malformed ledger row is refused before it prices anything',
+      adjudicateSpend(
+        { model: 'deepseek-chat', limit: 1534 },
+        {
+          ledger: {
+            rows: {
+              'deepseek-chat': { cases: 1532, arm: 'a', run: '1', asOf: '2026-11-22' } as unknown as LedgerRow,
+            },
+          },
+        },
+      ).code,
+      'ledger-row-unreadable',
+    ],
     ['the tariff is five points a unit of extra cost', [requiredPp(2), requiredPp(9)], [TOKEN_TARIFF, TOKEN_TARIFF * 8]],
     [
       'the askdata bill is refused on cached share and on bill',

@@ -230,6 +230,59 @@ describe('the cost basis', () => {
     expect(thin.code).toBe('no-cost-basis');
   });
 
+  it('refuses a ledger row it cannot price instead of projecting NaN', () => {
+    // A row with a missing token count priced a dispatch at `NaN`: the projection was `NaN`, the
+    // budget comparison `NaN > 10` was false, and the gate returned `ok` while printing "¥NaN a
+    // case". Every malformed shape is a named refusal before any arithmetic runs.
+    const base = row({ prompt: 3694, completion: 228, cached: 3511 });
+    const broken: readonly (readonly [string, Record<string, unknown>, string])[] = [
+      ['a missing prompt', { ...base, prompt: undefined }, 'prompt'],
+      ['a string completion', { ...base, completion: '228' }, 'completion'],
+      ['a negative cached count', { ...base, cached: -1 }, 'cached'],
+      ['cached above prompt', { ...base, cached: 9999 }, 'cached 9999 exceeds prompt 3694'],
+      ['a fractional case count', { ...base, cases: 1532.5 }, 'cases'],
+      ['no case count', { ...base, cases: 0 }, 'cases'],
+      ['no arm', { ...base, arm: '' }, 'arm'],
+      ['no run', { ...base, run: '' }, 'run'],
+      ['an undated row', { ...base, asOf: 'yesterday' }, 'asOf'],
+      ['a malformed served list', { ...base, served: 'deepseek-flash' }, 'served'],
+      ['a served list with a non-string name', { ...base, served: [42] }, 'served'],
+    ];
+    for (const [name, bad, field] of broken) {
+      const verdict = adjudicateSpend(
+        { model: 'deepseek-chat', limit: 3068 },
+        { ledger: { rows: { 'deepseek-chat': bad } } as unknown as Ledger },
+      );
+      expect(verdict.ok, name).toBe(false);
+      expect(verdict.code, name).toBe('ledger-row-unreadable');
+      expect(verdict.message, name).toContain(field);
+      expect(verdict.projection, name).toBeUndefined();
+    }
+  });
+
+  it('refuses a row that is not an object and a ledger with no rows map', () => {
+    const verdict = adjudicateSpend(
+      { model: 'deepseek-chat', limit: 3068 },
+      { ledger: { rows: { 'deepseek-chat': 42 } } as unknown as Ledger },
+    );
+    expect(verdict.code).toBe('ledger-row-unreadable');
+    expect(verdict.message).toContain('not an object');
+    const missing = adjudicateSpend({ model: 'deepseek-chat', limit: 3068 }, { ledger: {} as Ledger });
+    expect(missing.code).toBe('no-cost-basis');
+  });
+
+  it('accepts a row with no served list, which older ledgers did not write', () => {
+    const base = row({ prompt: 3694, completion: 228, cached: 3511 });
+    const ledger: Ledger = {
+      rows: { 'deepseek-chat': { ...base, served: undefined } as unknown as (typeof ledger)['rows'][string] },
+    };
+    const verdict = adjudicateSpend(
+      { model: 'deepseek-chat', limit: 3068, arms: ['an-arm'], acceptCostYuan: 200 },
+      { ledger },
+    );
+    expect(verdict.code).toBe('ok');
+  });
+
   it('refuses a probe measured on another model', () => {
     // This is the shape of the mistake: an artifact from a cheap run offered as evidence for an
     // expensive one. Its token counts would silently price the wrong endpoint.
@@ -715,7 +768,7 @@ describe('the ledger file', () => {
   it('holds every refusal the self-test claims to make', () => {
     const { problems, assertions } = selfTest();
     expect(problems).toEqual([]);
-    expect(assertions).toBe(14);
+    expect(assertions).toBe(15);
   });
 
   it('reads a ledger written before rows existed as empty rather than crashing', () => {
@@ -743,6 +796,33 @@ describe('an artifact that is missing pieces', () => {
     const recorded = recordRow(aged, 'deepseek-chat');
     expect('row' in recorded && recorded.row.arm).toBe('unnamed');
     expect('row' in recorded && recorded.row.prompt).toBe(0);
+  });
+
+  it('refuses an artifact whose date is not a string instead of throwing', () => {
+    // `generatedAt` is read off JSON, so a numeric timestamp is a shape this code meets: calling
+    // `.slice` on it threw a TypeError instead of the named attribution refusal.
+    const numeric = {
+      ...reading('deepseek-chat', { arm: { prompt: 1, completion: 1 } }),
+      generatedAt: 20261216,
+    };
+    const recorded = recordRow(numeric as unknown as SpendArtifact, 'deepseek-chat');
+    expect('code' in recorded && recorded.code).toBe('artifact-unattributed');
+    expect('code' in recorded && recorded.message).toContain('generatedAt 20261216');
+  });
+
+  it('records an artifact whose arms or cases field has the wrong type instead of throwing', () => {
+    const noArms = {
+      ...reading('deepseek-chat', { arm: { prompt: 3000, completion: 100 } }),
+      arms: {},
+    };
+    const recorded = recordRow(noArms as unknown as SpendArtifact, 'deepseek-chat');
+    expect('row' in recorded && recorded.row.served).toEqual([]);
+    const badCases = {
+      ...reading('deepseek-chat', { arm: { prompt: 1, completion: 1 } }),
+      cases: {},
+    };
+    const refused = recordRow(badCases as unknown as SpendArtifact, 'deepseek-chat');
+    expect('code' in refused && refused.code).toBe('artifact-too-thin');
   });
 
   it('refuses an artifact with no cases field at all', () => {

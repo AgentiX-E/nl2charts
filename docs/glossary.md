@@ -1552,3 +1552,18 @@ more than once`). A duplicate row would let a lookup hide one completion count b
 so the ledger is refused before any drift or cost bar is read. See
 [benchmarks § round 418](benchmarks.md).
 
+**Ledger row validation** — The rule that a stored spend-ledger row is checked before pricing: a
+non-object row, missing/non-finite/negative token counts, `cached > prompt`, non-integer or zero
+`cases`, an empty `arm` or `run`, an undated `asOf`, or a malformed `served` list is refused as
+`ledger-row-unreadable` with no projection. Without it a row missing `prompt` priced a dispatch at
+`NaN` and `NaN > budget` passed silently. See [benchmarks § round 419](benchmarks.md).
+
+**Decision record validation** — The rule that a shipment-ledger decision record is checked before
+the fold: a non-object row, a missing `run`, a missing or non-string incumbent/challenger arm, or
+missing `paired` counts is a named problem rather than a `TypeError` or an unattributed decision.
+See [benchmarks § round 419](benchmarks.md).
+
+**Arm-bound freshness ledger** — The rule that a same-arm freshness ledger must name the arm it
+tracks (a non-empty string); a missing, numeric or empty `arm` is `freshness-ledger-unreadable:
+ledger must name the arm it tracks`, and a different name is `freshness-ledger-arm-mismatch`,
+both refused before any cost bar is read. See [benchmarks § round 419](benchmarks.md).

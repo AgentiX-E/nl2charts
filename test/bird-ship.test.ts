@@ -84,6 +84,41 @@ describe('the check', () => {
     expect(checked.problems.join('\n')).toContain("the ledger names challenger 'macsql-prompt-reasoning'");
   });
 
+  it('refuses a malformed decision record by name instead of throwing', () => {
+    // The ledger is read off JSON. A record missing `paired`, `incumbent` or `challenger` threw a
+    // TypeError out of `deriveDecision` instead of naming the row the build has to fix, and a
+    // record with no run was accepted as an attributable decision.
+    const noPaired = checkShipment([{ ...RECORD, paired: undefined } as unknown as ShipmentRecord]);
+    expect(noPaired.problems.join('|')).toContain('44991167518: the ledger decision carries no paired counts');
+    expect(noPaired.result.recipe).toBe('assembled');
+
+    const noIncumbent = checkShipment([{ ...RECORD, incumbent: undefined } as unknown as ShipmentRecord]);
+    expect(noIncumbent.problems.join('|')).toContain('44991167518: the ledger decision names no incumbent arm');
+
+    const noChallenger = checkShipment([{ ...RECORD, challenger: undefined } as unknown as ShipmentRecord]);
+    expect(noChallenger.problems.join('|')).toContain('44991167518: the ledger decision names no challenger arm');
+
+    const namelessArm = checkShipment([
+      { ...RECORD, challenger: { ...RECORD.challenger, arm: 42 } } as unknown as ShipmentRecord,
+    ]);
+    expect(namelessArm.problems.join('|')).toContain("44991167518: the ledger decision's challenger arm is not a string");
+
+    const nullRecord = checkShipment([null] as unknown as ShipmentRecord[]);
+    expect(nullRecord.problems.join('|')).toContain('decision 0 is not an object');
+    expect(nullRecord.result.recipe).toBe('assembled');
+
+    const noRun = checkShipment([{ ...RECORD, run: '' } as unknown as ShipmentRecord]);
+    expect(noRun.problems.join('|')).toContain('decision 0 names no run');
+    expect(noRun.result.recipe).toBe('assembled');
+  });
+
+  it('keeps the well-formed decisions when a broken row sits beside them', () => {
+    const checked = checkShipment([RECORD, { ...RECORD, paired: undefined } as unknown as ShipmentRecord]);
+    expect(checked.problems.join('|')).toContain('44991167518: the ledger decision carries no paired counts');
+    expect(checked.result.recipe).toBe('shipped-sql');
+    expect(checked.problems.join('|')).not.toContain("the ledger ends on");
+  });
+
   it('carries the arithmetic problems up, prefixed with the run that produced them', () => {
     const tampered: ShipmentRecord = { ...RECORD, challenger: { ...RECORD.challenger, correct: 1009 } };
     const checked = checkShipment([tampered]);
@@ -125,9 +160,9 @@ describe('the self-test', () => {
     const permissive = (): ShipmentCheck => ({ result: { steps: [], recipe: 'shipped-sql', moved: false }, problems: [] });
     const problems = selfTest(permissive);
     // Two problems a probe: it was accepted, and it ended on the wrong recipe.
-    expect(problems).toHaveLength(8);
-    expect(problems.filter((problem) => problem.includes('was accepted'))).toHaveLength(4);
-    expect(problems.filter((problem) => problem.includes('ends on shipped-sql, not assembled'))).toHaveLength(4);
+    expect(problems).toHaveLength(10);
+    expect(problems.filter((problem) => problem.includes('was accepted'))).toHaveLength(5);
+    expect(problems.filter((problem) => problem.includes('ends on shipped-sql, not assembled'))).toHaveLength(5);
   });
 
   it('reports a refused reading and a fold that ended somewhere else, separately', () => {
@@ -155,17 +190,17 @@ describe('the command', () => {
     expect(lines[2]).toContain('1 decision(s)');
   });
 
-  it('reports the self-test as one accepted and four refused', () => {
+  it('reports the self-test as one accepted and five refused', () => {
     const lines: string[] = [];
     expect(main(['--self-test'], (line) => lines.push(line))).toBe(0);
-    expect(lines.at(-1)).toBe('shipment self-test: 1 accepted, 4 refused');
+    expect(lines.at(-1)).toBe('shipment self-test: 1 accepted, 5 refused');
   });
 
   it('exits non-zero when the self-test itself finds problems', () => {
     const lines: string[] = [];
     const permissive = (): ShipmentCheck => ({ result: { steps: [], recipe: 'shipped-sql', moved: false }, problems: [] });
     expect(main(['--self-test'], (line) => lines.push(line), permissive)).toBe(1);
-    expect(lines.at(-1)).toBe('shipment self-test: 1 accepted, 4 refused, 8 problems');
+    expect(lines.at(-1)).toBe('shipment self-test: 1 accepted, 5 refused, 10 problems');
   });
 
   it('runs as a command, which is how CI reads its exit code', () => {

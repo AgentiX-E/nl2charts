@@ -344,7 +344,9 @@ function checkFreshness(
       problems.push(rows);
     } else {
       const arm = (policy.ledger as FreshnessLedger).arm;
-      if (typeof arm === 'string' && arm !== incumbentArm) {
+      if (typeof arm !== 'string' || arm === '') {
+        problems.push('freshness-ledger-unreadable: ledger must name the arm it tracks');
+      } else if (arm !== incumbentArm) {
         problems.push(
           `freshness-ledger-arm-mismatch: ledger tracks '${arm}' but the baseline arm is '${incumbentArm}'`,
         );

@@ -31584,3 +31584,72 @@ levers; shipment manifest 4/4; pre-arm register 6 candidates / 0 ready / `no-dis
 rules. Zero-call re-screens are unchanged: mechanism screening `no-new-arm` (535 failures, 9
 mechanisms, 0 admissible), UX archive summary equal to rounds 408–417, four domain readings and
 every shipped default unchanged, npm unpublished.
+
+## Round 419 — a ledger row that cannot be priced is refused, not projected as `NaN`
+
+Round 419 spent **¥0** and made **0 model calls and 0 database calls**. It audited the remaining
+verdict and audit chain paths (`spend.ts`, `ship.ts`, `tail.ts`, `card-verdict.ts`) against the
+round-416–418 ledger rules and closed three real gaps. No frozen verdict JSON was edited, no
+shipped default changed and no arm was dispatched.
+
+### A malformed spend row priced a dispatch at `NaN`
+
+`eval/bird/spend.ts` read a stored ledger row without validating it. A row missing `prompt` (or
+carrying a string token count, a negative count, `cached > prompt`, a fractional or zero `cases`,
+an empty `arm`/`run`, an undated `asOf` or a malformed `served` list) flowed into `billOf` as
+`NaN`: the projection was `NaN`, `NaN > 10` was false, and `adjudicateSpend` returned `ok` while
+printing "¥NaN a case". The gate now validates every row before any arithmetic and returns the
+named `ledger-row-unreadable` code with no projection. A row with no `served` list (older
+ledgers) stays valid; a ledger with no `rows` map prices nothing instead of throwing.
+
+`recordRow` threw a `TypeError` when `generatedAt` was not a string (`artifact.generatedAt.slice`
+on a numeric timestamp) and when `arms` was not an array; both now return the existing named
+refusal (`artifact-unattributed`) or treat the missing list as empty (`served: []`), and a
+non-array `cases` field is `artifact-too-thin`. The spend self-test grows a 15th assertion for the
+malformed row.
+
+### A malformed shipment decision threw out of the gate
+
+`eval/bird/ship.ts` mapped `records.map(deriveDecision)` before checking the record shape. A
+decision missing `paired`, `incumbent` or `challenger`, or a non-object row, threw a `TypeError`
+instead of naming the row; a decision with an empty `run` was accepted as attributed. The gate
+now validates each record first (`decision 0 is not an object`, `decision 0 names no run`,
+`…: the ledger decision names no incumbent/challenger arm`, `…: the ledger decision's … arm is not
+a string`, `…: the ledger decision carries no paired counts`), folds the well-formed rows and
+reports every problem. The self-test adds a fifth refused ledger (a decision with no run).
+
+### A freshness ledger has to name the arm it tracks
+
+The freshness gate skipped its arm check when the ledger `arm` was missing or non-string (`typeof
+arm === 'string' && arm !== incumbentArm`). A ledger that names no arm cannot be bound to the
+baseline's arm, so it is now refused with `freshness-ledger-unreadable: ledger must name the arm
+it tracks` before any cost bar is read; a named different arm still gives
+`freshness-ledger-arm-mismatch`.
+
+### Frozen-ledger probe and remaining paths
+
+`readings/419/ledger-gate-probe-419.json` replays the shipped ledgers with zero calls: the real
+spend row prices a 3,068-call dispatch at ¥10.72 from run `49772626932` (`ok` with the ceiling
+stated), every malformed copy is `ledger-row-unreadable`, a numeric `generatedAt` is
+`artifact-unattributed`, the shipped shipment ledger folds to `shipped-sql` with no problems,
+malformed decision rows are named, and a freshness ledger with a missing, numeric or empty arm is
+`unreadable` while the clean pair is readable with drift 1 token. `card-verdict.ts` still
+delegates to `judgePaired` with the frozen card policy (no freshness policy, frozen verdict
+reproduced unchanged); `tail.ts` prices artifact arm tokens through `readArmTokens`, which already
+rejects non-finite or impossible token ledgers.
+
+### Tests and gates
+
+`test/spend.test.ts` 55 → **60 tests** (+5), `test/bird-ship.test.ts` 19 → **21 tests** (+2) and
+`test/bird-tail-verdict.test.ts` 21 → **22 tests** (+1), written red then green. `paired-verdict.ts`
+stays **100%** (412/412, 212/212, 12/12); `spend.ts` reads 584/586 statements, 16/16 functions,
+187/188 branches (99.65/100/99.46); `ship.ts` reads 264/266, 9/9, 95/96 (99.24/100/98.95). `gate:all`
+exits **0**: 479 test files, **12,640 passed | 38 skipped**; main packages
+99.49/99.49/97.80/99.71 (16,669/16,753, 9,021/9,223, 1,045/1,048); eval ledger 280/280 files at or
+above 95% (99.72/99.72/100/98.81; 66,289/66,475, 31,146/31,518, 3,871/3,871); 27/27 closed levers;
+shipment 4/4; pre-arm register 6 candidates / 0 ready / `no-dispatch`; exports 1,007/9; commands
+345/96; secrets 1,235 tracked files clean; npm publish 10 packages ready 8 rules. Zero-call
+re-screens unchanged: mechanism screening `no-new-arm` (535 failures, 9 mechanisms, 0 admissible),
+UX archive summary equal to rounds 408–418, freshness audit `freshness: ok` (latest
+`49772626932`), closed levers 27 with 0 collisions, four domain readings and every shipped default
+unchanged, npm unpublished.
