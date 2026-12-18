@@ -31317,3 +31317,80 @@ coverage 77 modules / 112 members, npm publish 10 packages ready 8 rules, gate p
 This round makes **0 model calls and 0 database calls, ¥0**; the two tail ceilings remain ¥5.36
 each unapproved and undispatched, the combination remains unregistered, and npm remains
 unpublished.
+
+## Round 415 — owner-approved tail ceilings dispatched: both single-lever candidates closed
+
+Round 415 spent **¥7.14892480** (two owner-approved ceilings of ¥5.36 each) and made no other
+model or database calls. Under the explicit owner approval, the two round-407 tail candidates
+were dispatched alone on the full BIRD dev split through the `bird-dev` GitHub workflow, judged
+with the pre-registered `tail-verdict` arithmetic against the frozen canonical `macsql-prompt`
+artifact (run `44991167518`), and both returned **close** — accuracy, cost and shape bars failed
+— so both levers were retired into closed-levers with no second arm.
+
+### Dispatches
+
+| arm | run | correct / total | accuracy | tokens/case (prompt / cached / completion) | bill/case | list price |
+|---|---|---:|---:|---|---:|---:|
+| `tail-user-lead` | `50316961319` | 991 / 1,532 | 64.69% | 3,676 / 3,486 / 255 | 445 | ¥3.92106208 |
+| `tail-closing-first` | `50316993225` | 987 / 1,532 | 64.43% | 3,694 / 3,474 / 191 | 411 | ¥3.22786272 |
+
+The canonical baseline (`44991167518`) is 1,010 / 1,532 = 65.93% at 3,694 / 3,511 / 134, bill
+317. Each candidate made exactly 1.00 call a case.
+
+### Pre-registered verdicts (canonical baseline)
+
+| arm | paired delta (CI95) | McNemar p | accuracy bar | cost bar | shape bar | verdict |
+|---|---|---|---:|---|---|---|
+| `tail-user-lead` | −1.24pp (67 won, 86 lost), [−2.82, +0.34] | 0.1454 | FAIL (lower bound < −1.0pp) | FAIL: prompt 0.995x, cached drop 0.21pp, bill 317 -> 445 = 1.40x | FAIL: values +1.37pp, column-count +0.20pp | **close** |
+| `tail-closing-first` | −1.50pp (58 won, 81 lost), [−3.01, +0.01] | 0.0616 | FAIL (lower bound < −1.0pp) | FAIL: prompt 1.00x within slack, cached 3,511 -> 3,474 (share drop 1.00pp), bill 317 -> 411 = 1.30x | FAIL: values +1.83pp, column-count +0.07pp | **close** |
+
+### Counter-intuitive audit: endpoint completion drift, and a same-window replay
+
+Both readings triggered the repository's counter-intuitive rule. The candidate completion ledgers
+were far above the canonical baseline's 134, and the unchanged `macsql-prompt` itself already
+moved from completion 134 to 229 / 228 on 2026-12-15 / 2026-12-16 while keeping the 3,694 prompt
+and 3,511 cached tokens (`eval/baseline/bird-freshness.json`, runs `49462063252` / `49772626932`):
+the `deepseek-chat` alias still serves the name `deepseek-flash`, but its real completion length
+changed after the canonical November run. The three-probe `baseFingerprint` (completion 10 tokens)
+reproduces unchanged and cannot see this shift. The pre-registered canonical comparison therefore
+conflates the lever with roughly +95 completion tokens of endpoint drift; the cost bar expressed
+against the November bill (317) cannot be read as a pure lever price.
+
+To separate the two, the same verdict arithmetic was replayed against the nearest frozen
+same-window `macsql-prompt` artifact (run `49462063252`: 997 / 1,532 = 65.08%, completion 229,
+bill 412). It returns the same decision for both candidates:
+
+- `tail-user-lead`: −0.39pp (42 won, 48 lost), CI [−1.61, +0.82], p = 0.5984; accuracy lower
+  bound failed; bill 412 -> 445 = 1.08x (cost bar failed); shapes passed (values +0.13pp):
+  **close**.
+- `tail-closing-first`: −0.65pp (42 won, 52 lost), CI [−1.89, +0.59], p = 0.3533; accuracy lower
+  bound failed; bill 412 -> 411 (reported 1.00x) and cached-share drop 1.00pp still failed the
+  cost bar; shapes passed (values +0.59pp): **close**.
+
+A second counter-intuitive reading sits inside the closing reorder: moving the fixed closing
+before `【Question】` was priced to raise the cached prefix, yet cached tokens fell 37 (3,511 ->
+3,474) and cached share fell 1.00pp. The registration retires both levers with no second arm and
+does not open the conditional two-lever combination (its own pre-registration required both
+single-lever candidates to confirm). The shipped prompt remains `macsql-prompt` and every
+shipped default is unchanged.
+
+### Closed levers, tests and gates
+
+`eval/baseline/closed-levers.json` grows **25 -> 27** (text2sql 18, text2sparql 5, text2cypher 2,
+text2viz 2): `tail-user-lead` (aliases `user-lead-only`, `userleadonly`, `tail-user-only-lead`)
+and `tail-closing-first` (aliases `closing-first`, `closingfirst`,
+`tail-closing-instruction-first`) carry the dispatched runs, verdict readings and reasons.
+`test/closed-levers.test.ts` adds one test refusing both retired levers and their aliases; the
+committed pre-arm register tests now expect 27 closed levers (18 text2sql). `eval/prearms/designs.json`
+re-pins the changed evidence digests. No shipped default changed: `BIRD_SCHEMA_LINES` stays 400,
+card width 400, `DEFAULT_RULES` / `REASONING_RULES` / `SHIPPED_CHART_CONSTRAINTS` unchanged;
+the three other domain readings are unchanged and the UX archive audit is re-run with no drift
+(`readings/415/ux-archive-consistency-415.json`, summary equals rounds 408–414). `gate:all` exits
+**0**: 479 test files, **12,610 passed | 38 skipped** (+1 test); main packages statements/lines
+99.49% (16,669/16,753), branches 97.81% (9,023/9,225), functions 99.71% (1,045/1,048), 10
+packages within budget; eval ledger 280/280 files at or above 95% on every dimension
+(99.71/99.71/100/98.81; 65,933/66,119, 30,948/31,320, 3,862/3,862); exports 1,007 symbols across
+9 packages; 342 commands across 96 documents; 1,235 tracked files secret-clean; 27/27 closed
+levers; shipment manifest 4/4 agree; pre-arm register 6 candidates / 0 dispatchable /
+`no-dispatch`; worker 77 modules / 112 members; npm publish 10 packages ready 8 rules; gate
+parity 29 checks.

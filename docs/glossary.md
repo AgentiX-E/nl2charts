@@ -1498,3 +1498,18 @@ manifest winner total only when both read the same ledger (BIRD 1,532, CypherBen
 Spider4SPARQL 1,034). The Text2Viz manifest anchors the 1,470-row Text2Vis baseline while the
 register bar is nvBench 2.0 dev 750, so the two populations are never conflated. See
 [benchmarks § round 414](benchmarks.md).
+
+**Endpoint completion drift** — The change in completion-token usage of an unchanged prompt
+against an unchanged model alias between two dates. The canonical `macsql-prompt` dev artifact
+(run `44991167518`) reported completion 134 tokens a case, while the same prompt measured
+229 / 228 on 2026-12-15 / 2026-12-16 under the same `deepseek-chat` alias served as
+`deepseek-flash`; the three-probe base fingerprint (10 completion tokens) did not move. A cost
+bar written against a frozen completion ledger therefore mixes the lever with drift, which is why
+round 415 replayed both tail verdicts against a same-window baseline; see
+[benchmarks § round 415](benchmarks.md).
+
+**Retired tail lever** — One of `tail-user-lead` (`userLeadOnly`) or `tail-closing-first`
+(`closingFirst`) after the round-415 owner-approved dispatch. Both returned `close` on the
+pre-registered accuracy, cost and shape bars against both the canonical and the same-window
+baseline and were retired into closed-levers with no second arm; see
+[benchmarks § round 415](benchmarks.md).

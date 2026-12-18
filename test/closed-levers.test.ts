@@ -204,4 +204,17 @@ describe('a closed lever cannot be evaded by respelling its name', () => {
     ]);
     expect(validateRegistry(colliding).join(' ')).toMatch(/alias|collision/i);
   });
+
+  it('refuses the two round-415 retired tail levers and their aliases', () => {
+    const shipped = shippedRegistry();
+    for (const name of ['tail-user-lead', 'User-Lead-Only', 'tail-closing-first', 'closing_first']) {
+      const verdict = assertNotClosed(name, shipped);
+      expect(verdict.allowed).toBe(false);
+      expect(verdict.reason).toMatch(/closed/i);
+    }
+    const ids = shipped.levers.map((lever) => lever.id);
+    expect(ids).toContain('tail-user-lead');
+    expect(ids).toContain('tail-closing-first');
+    expect(shipped.levers.filter((lever) => lever.domain === 'text2sql')).toHaveLength(18);
+  });
 });
