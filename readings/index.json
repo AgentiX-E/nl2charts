@@ -5,12 +5,12 @@
    "kind": "bench-readback",
    "commit": "a28b87b21b5fbea8f51a355be6c6200e6df07ec7",
    "workflow": "bird-dev",
-   "runId": "50316961319",
+   "runId": "50316993225",
    "split": "dev",
    "dataset": "bird-dev",
    "model": "deepseek-chat",
    "secondModel": null,
-   "generatedAt": "2026-12-18T14:40:44.198Z",
+   "generatedAt": "2026-12-18T14:56:23.643Z",
    "corpus": {
     "digest": "db9e8a1aba23ddd9",
     "rows": 1534,
@@ -22,20 +22,20 @@
    },
    "arms": [
     {
-     "arm": "tail-user-lead",
-     "passed": 991,
+     "arm": "tail-closing-first",
+     "passed": 987,
      "total": 1532,
-     "accuracy": 0.6468668407310705,
+     "accuracy": 0.6442558746736292,
      "calls": 1,
-     "promptTokens": 3676,
-     "completionTokens": 255,
-     "strictPassed": 899
+     "promptTokens": 3694,
+     "completionTokens": 191,
+     "strictPassed": 896
     }
    ],
    "rves": {
-    "rves": 0.5931788511749347,
+    "rves": 0.591873368146214,
     "repeats": 5,
-    "floor": 0.6057441253263708
+    "floor": 0.6101501305483029
    }
   }
  }
