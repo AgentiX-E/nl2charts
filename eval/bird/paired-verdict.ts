@@ -342,7 +342,12 @@ function checkFreshness(
           `freshness-ledger-arm-mismatch: ledger tracks '${arm}' but the baseline arm is '${incumbentArm}'`,
         );
       }
-      if (incumbent.run !== undefined) {
+      if (incumbent.run === undefined) {
+        problems.push(
+          'freshness-baseline-run-unknown: baseline artifact names no provenance run, ' +
+            'so the same-arm ledger cannot be matched',
+        );
+      } else {
         const own = rows.find((row) => row.run === incumbent.run && row.completion !== undefined);
         if (own !== undefined && own.completion !== incumbent.tokens.completion) {
           problems.push(

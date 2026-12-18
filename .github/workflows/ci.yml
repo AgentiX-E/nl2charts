@@ -223,6 +223,11 @@ jobs:
         # generated from the discordant counts instead, so a cell and the pooled line under it
         # cannot disagree, and a document that loses its block is red rather than unchecked.
         run: pnpm gate:readings
+      - name: Same-arm freshness ledger audit
+        # The verdict freshness gate refuses a baseline whose completion ledger drifted; this
+        # step audits the same ledger against the baseline floors, shipment record and spend
+        # basis, so a reordered or retyped row cannot pass unnoticed.
+        run: pnpm gate:freshness
       - name: Leaderboard coverage is what the code can produce
         # A table of "where we stand on BIRD / Spider / WikiSQL / Text2Vis / nvBench / VisCodeBench"
         # is a claim about coverage, and until this step existed nothing refused a row that cited a

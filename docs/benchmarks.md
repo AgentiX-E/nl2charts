@@ -31469,3 +31469,61 @@ npm publish 10 packages ready 8 rules; gate parity 29 checks. All four domain re
 shipped default are unchanged; UX archive re-run shows no drift (16 receipts, 6 live readings,
 63 questions, 63/63 v1 matches, one v2 difference on `t09-average-priority`). npm remains
 unpublished.
+
+## Round 417 — a freshness ledger that is read in one order and gated in CI
+
+Round 417 spent **¥0** and made **0 model calls and 0 database calls**. It closed two gaps left in
+the round-416 freshness gate and put the same-arm ledger audit into the aggregate gate and CI.
+No frozen verdict JSON was edited, no shipped default changed and no arm was dispatched.
+
+### Two fixes in the freshness checks
+
+1. **Date order, not array order.** `eval/bird/freshness.ts` chose "the latest reading" as the last
+   element of `readings`, while `judgePaired`'s freshness gate sorted by parsed date (undated
+   older than dated, file order breaking ties). A ledger row appended out of order therefore made
+   the spend-basis check name a different "latest" reading than the verdict gate. The audit now
+   uses the same rule as the gate, and a reordered ledger still selects run `49772626932`
+   (2026-12-16) with the spend basis on that run. Two tests pin the ordering (out-of-order rows
+   and an undated row); a third pins an undated canonical baseline being superseded by a dated
+   reading, and a same-day tie going to the later row.
+2. **A baseline with no run cannot skip the ledger.** When a freshness ledger was supplied,
+   `checkFreshness` only compared completion drift inside `if (incumbent.run !== undefined)`, so
+   an artifact whose `provenance.run` was missing or null silently passed the ledger check. It now
+   returns `unreadable` / `fix-artifact` with
+   `freshness-baseline-run-unknown: baseline artifact names no provenance run, so the same-arm
+   ledger cannot be matched`. A frozen-artifact probe
+   (`readings/417/freshness-gate-probe-417.json`) confirms the stale canonical pair is still
+   refused, the same-window pair is still readable, and the anonymous copy is refused with the new
+   problem.
+
+### The ledger is now a gate
+
+`pnpm gate:freshness` runs `tsx eval/bird/freshness.ts --self-test` and then the full ledger
+audit; it is part of `gate:all` and of the CI `quality` job (`gate parity: 30 check commands`).
+The audit passes: `freshness: ok`, three readings `44991167518` (65.93%, 317 bill tokens a case),
+`49462063252` (65.08%, 412) and `49772626932` (64.82%, 411), prompt/cached tokens identical,
+tolerance 1.58pp, spend basis run `49772626932` at ¥0.0023 a case (¥10.72 for 3,068 calls ×1.5).
+`readings/417/freshness-ledger-audit-417.json` carries the machine-readable result.
+
+### Closed-levers audit correction
+
+Round 416's reading script normalised names by stripping every non-alphanumeric character, so it
+listed the compact spellings `userleadonly` and `closingfirst` as duplicate aliases while its note
+claimed zero duplicates. The registry's own `normalizeName` folds separator runs to `-` and keeps
+those distinct from `user-lead-only` and `closing-first`, so the registry is clean: **27** levers
+(text2sql 18, text2sparql 5, text2cypher 2, text2viz 2), 0 duplicate ids, 0 duplicate aliases, 0
+alias/id collisions. Round 417's reading uses the registry normalizer and records the correction.
+
+### Tests and gates
+
+`test/bird-freshness.test.ts` 29 → **32 tests** (+3) and `test/bird-tail-verdict.test.ts` 18 → **19
+tests** (+1), written red then green. `freshness.ts` now measures 312/314 statements, 10/10
+functions, 120/121 branches (99.36/100/100/99.17, above its ledger 99.33/100/99.1).
+`gate:all` exits **0**: 479 test files, **12,628 passed | 38 skipped**; main packages
+99.49/99.49/97.81/99.71 (16,669/16,753, 9,022/9,224, 1,045/1,048); eval ledger 280/280 files at or
+above 95% (99.71/99.71/100/98.81; 66,129/66,315, 31,056/31,428, 3,867/3,867); 27/27 closed levers;
+shipment manifest 4/4; pre-arm register 6 candidates / 0 ready / `no-dispatch`; exports 1,007/9;
+commands 344/96; secrets 1,235 tracked files clean; npm publish 10 packages ready 8 rules.
+Zero-call re-screens are unchanged: mechanism screening `no-new-arm` (535 failures, 9 mechanisms,
+0 admissible), UX archive summary equal to rounds 408–416, four domain readings and every shipped
+default unchanged, npm unpublished.

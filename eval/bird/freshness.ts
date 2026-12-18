@@ -280,8 +280,21 @@ export function auditFreshness(ledger: FreshnessLedger, inputs: FreshnessInputs)
     }
   }
 
+  // Newest by date, undated rows older than dated ones, file order breaks ties. The verdict's
+  // freshness gate orders the same ledger the same way, so the spend basis and the gate can never
+  // name two different "latest" readings just because a row was appended out of order.
   let latest = canonical;
-  for (const reading of readings) latest = reading;
+  let latestIndex = readings.indexOf(canonical);
+  for (const [index, reading] of readings.entries()) {
+    const at = Date.parse(reading.date);
+    const latestAt = Date.parse(latest.date);
+    const candidateScore = Number.isFinite(at) ? at : -Infinity;
+    const latestScore = Number.isFinite(latestAt) ? latestAt : -Infinity;
+    if (candidateScore > latestScore || (candidateScore === latestScore && index >= latestIndex)) {
+      latest = reading;
+      latestIndex = index;
+    }
+  }
   const spendRow = spendRows?.[ledger.model];
   let spend: FreshnessAudit['spend'];
   if (spendRow !== undefined) {
@@ -451,6 +464,11 @@ export function main(
   return audit.problems.length === 0 ? 0 : 1;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === new URL(`file://${resolve(process.argv[1])}`).href) {
+/** Whether this module is running as the CLI entry point rather than imported by a test. */
+export function isEntrypoint(argv1: string | undefined, moduleUrl: string): boolean {
+  return argv1 !== undefined && moduleUrl === new URL(`file://${resolve(argv1)}`).href;
+}
+
+if (isEntrypoint(process.argv[1], import.meta.url)) {
   process.exitCode = main();
 }

@@ -1527,3 +1527,15 @@ baseline artifact and the newest same-arm reading with identical prompt and cach
 gate names it `stale-completion-baseline` and asks for a same-window baseline instead of charging
 the challenger for the endpoint's change. See [benchmarks § round 416](benchmarks.md).
 
+**Freshness ledger ordering** — The rule that the newest same-arm reading is chosen by parsed
+date, undated rows older than dated ones, with file order breaking ties. Both
+`eval/bird/freshness.ts` and the `eval/bird/paired-verdict.ts` freshness gate apply it, so the
+spend-basis check and a verdict can never name different "latest" readings. See
+[benchmarks § round 417](benchmarks.md).
+
+**Unknown-run baseline refusal** — The freshness-gate problem `freshness-baseline-run-unknown`
+returned with `unreadable` / `fix-artifact` when a freshness ledger is supplied but the baseline
+artifact carries no `provenance.run`; without a run the same-arm completion ledger cannot be
+matched, so the pair is refused instead of skipping the check. See
+[benchmarks § round 417](benchmarks.md).
+

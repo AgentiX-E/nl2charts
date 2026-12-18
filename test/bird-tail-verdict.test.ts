@@ -76,6 +76,7 @@ function pair(
   rightWrong: readonly number[],
   options: {
     readonly size?: number;
+    readonly baselineTokens?: { prompt: number; cached?: number; completion: number };
     readonly rightTokens?: { prompt: number; cached?: number; completion: number };
     readonly rightCallsMean?: number;
     readonly baselineMeta?: ArtifactMeta;
@@ -95,7 +96,7 @@ function pair(
     reason: rightWrong.includes(index) ? 'values' : 'match',
   }));
   return {
-    baseline: artifact(TAIL_VERDICT_LEFT, left, BASE_TOKENS, 1, {
+    baseline: artifact(TAIL_VERDICT_LEFT, left, options.baselineTokens ?? BASE_TOKENS, 1, {
       generatedAt: BASELINE_AT,
       ...options.baselineMeta,
     }),
@@ -249,7 +250,10 @@ describe('the tail candidate verdict', () => {
 
   it('parses flags and writes the verdict through injected and default sinks', () => {
     const directory = scratch();
-    const { baseline, challenger } = pair('tail-user-lead', [0], [0]);
+    const { baseline, challenger } = pair('tail-user-lead', [0], [0], {
+      baselineTokens: { prompt: 3694, cached: 3511, completion: 228 },
+      baselineMeta: { generatedAt: '2026-12-16T08:00:00.000Z', run: '49772626932' },
+    });
     const artifactPath = join(directory, 'tail.json');
     const baselinePath = join(directory, 'baseline.json');
     const out = join(directory, 'nested', 'verdict.json');
@@ -656,5 +660,20 @@ describe('baseline freshness gate', () => {
     expect(verdict.verdict).toBe('unreadable');
     expect(verdict.problems.join('|')).toContain('not paired');
     expect(verdict.problems.join('|')).toContain('stale-baseline');
+  });
+
+  it('refuses a ledger check when the baseline artifact names no run', () => {
+    const { baseline, challenger } = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { generatedAt: BASELINE_AT },
+    });
+    const verdict = judgeTail(challenger, baseline, {
+      right: 'tail-user-lead',
+      freshnessLedger: { arm: TAIL_VERDICT_LEFT, readings: [] },
+    });
+    expect(verdict.verdict).toBe('unreadable');
+    expect(verdict.action).toBe('fix-artifact');
+    expect(verdict.bars).toEqual([]);
+    expect(verdict.problems.join('|')).toContain('freshness-baseline-run-unknown');
+    expect(verdict.freshness?.completionDriftTokens).toBeNull();
   });
 });

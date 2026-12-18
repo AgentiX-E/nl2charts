@@ -10,6 +10,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { ShipmentRecord } from '@agentix-e/nl2charts-ai';
 import {
@@ -17,6 +18,7 @@ import {
   billTokens,
   DISPATCH_CALLS,
   freshnessLines,
+  isEntrypoint,
   main,
   missTokens,
   resolveFreshnessSettings,
@@ -70,6 +72,53 @@ describe('the real records', () => {
     // The old ledger said 134; the canonical arm summary is 183 miss + 134 reply = 317.
     expect(billTokens({ prompt: 3694, cached: 3511, completion: 134 })).toBe(317);
     expect(missTokens({ prompt: 3694, cached: 3511, completion: 134 })).toBe(183);
+  });
+
+  it('selects the latest reading by date rather than by file order', () => {
+    const reordered: FreshnessLedger = {
+      ...ledger(),
+      readings: [ledger().readings[2]!, ledger().readings[0]!, ledger().readings[1]!],
+    };
+    const audit = auditFreshness(reordered, inputs());
+    expect(audit.problems).toEqual([]);
+    expect(audit.latest?.run).toBe('49772626932');
+    expect(audit.spend?.basisRun).toBe('49772626932');
+  });
+
+  it('treats an undated canonical baseline as older than every dated reading', () => {
+    const broken: FreshnessLedger = {
+      ...ledger(),
+      readings: [
+        { ...ledger().readings[0]!, date: 'unknown' },
+        ledger().readings[2]!,
+      ],
+    };
+    const audit = auditFreshness(broken, inputs());
+    expect(audit.latest?.run).toBe('49772626932');
+    expect(audit.problems).toEqual([]);
+  });
+
+  it('returns the newest reading when two rows share a date', () => {
+    const sameDay: FreshnessLedger = {
+      ...ledger(),
+      readings: [
+        ledger().readings[0]!,
+        { ...ledger().readings[2]!, date: '2026-12-16' },
+        { ...ledger().readings[2]!, run: 'later-same-day', date: '2026-12-16' },
+      ],
+    };
+    const audit = auditFreshness(sameDay, { baseline: baseline(), shipment: shipment() });
+    expect(audit.latest?.run).toBe('later-same-day');
+  });
+
+  it('treats undated ledger rows as older than dated ones', () => {
+    const undated: FreshnessLedger = {
+      ...ledger(),
+      readings: [ledger().readings[0]!, ledger().readings[2]!, { ...ledger().readings[1]!, date: 'not-a-date' }],
+    };
+    const audit = auditFreshness(undated, inputs());
+    expect(audit.latest?.run).toBe('49772626932');
+    expect(audit.problems).toEqual([]);
   });
 
   it('prices the latest reading rather than a stale run', () => {
@@ -360,6 +409,13 @@ describe('the command line and its self-test', () => {
     const missing: string[] = [];
     expect(main(['--ledger', join(dir, 'absent.json')], ROOT, (line) => missing.push(line))).toBe(1);
     expect(missing.join('\n')).toContain('ENOENT');
+  });
+
+  it('detects whether it is running as the entry point', () => {
+    const self = fileURLToPath(new URL('../eval/bird/freshness.ts', import.meta.url));
+    expect(isEntrypoint(undefined, 'file:///whatever.js')).toBe(false);
+    expect(isEntrypoint('/some/other/file.js', 'file:///whatever.js')).toBe(false);
+    expect(isEntrypoint(self, pathToFileURL(self).href)).toBe(true);
   });
 
   it('passes its own self-test', () => {
