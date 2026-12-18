@@ -4,8 +4,8 @@
   "tolerancePp": 0.2,
   "measuredAt": "2026-12-18",
   "totals": {
-    "lines": 99.7,
-    "statements": 99.7,
+    "lines": 99.71,
+    "statements": 99.71,
     "functions": 100,
     "branches": 98.77
   },
@@ -51,6 +51,12 @@
       "statements": 98.87,
       "functions": 100,
       "branches": 96.2
+    },
+    "eval/bird/agentar.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
     },
     "eval/bird/agents.ts": {
       "lines": 99.2,
@@ -1157,6 +1163,12 @@
       "branches": 100
     },
     "eval/nvbench2/residual.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/nvbench2/stepnvis.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,

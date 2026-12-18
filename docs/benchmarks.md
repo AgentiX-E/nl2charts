@@ -30492,3 +30492,82 @@ covers 273 files all at or above 95% on every dimension (99.70/99.70/100/98.77),
 checks, 1,209 tracked files secret-clean, 24/24 closed levers, knowledge 4 pages / 22 marks / 15
 rules / 15 codes, shipment `shipped-sql`, worker member coverage 77 modules with 0 skipped and 112
 members, and no default change.
+
+
+## Round 404 — Agentar-Scale-SQL audited zero-call; Step-NL2VIS training-free split; refusal-judge v2 adoption point; four-domain competitor snapshot
+
+Every item this round made **zero model calls and zero database calls** (0 CNY). Two new audit
+instruments read only their own constants and the closed-lever registry; no shipped default changed
+and no paid arm was opened.
+
+### Agentar-Scale-SQL: 70 nominal calls and two RL components, no released predictions
+
+`eval/bird/agentar.ts` (`pnpm bench:bird:agentar --levers … --out …`) records what the paper
+(arXiv:2509.24403v6) and the repository (Apache-2.0) actually release and maps its five Table 2
+ablation axes to the closed-lever registry, refusing any lever the registry does not hold:
+
+- claim: 74.90 dev / 81.67 test / 77.00 R-VES; Table 5 breakdown 1 task understanding + 17
+  generation + 1 refinement + 51 selection = **70 nominal calls per question** (70x the shipped
+  1-call arm), 17 candidate SQLs; no token or latency table is reported and the printed Table 5
+  total is ambiguous;
+- release status: only the light schema engine, offline preprocessing pipeline and
+  Agentar-Scale-SQL-Generation-32B weights are out; task understanding, both generators, iterative
+  refinement, SQL selection and Selection-32B remain roadmap items, and **no BIRD dev predictions
+  are published**, so a zero-call overlap like DeepEye cannot be run;
+- axes: task understanding (−0.45, measured-closed: `values-rewrite`, `corpus-compound`,
+  `askdata-demonstrations`), reasoning generator (−4.89, training-dependent: RL on BIRD train;
+  nearest training-free axes `decoding-mode`, `sql-like-prompt` closed), ICL generator (−3.78,
+  measured-closed), iterative refinement (−0.52, measured-closed: `bird-error-rewrite`,
+  `shape-rewrite`, paired repair +0.39pp reviewed no-dispatch), tournament selection (−1.82,
+  measured-closed: `candidate-pool-width`, `selector-redesign`);
+- admission: single-call false, training-free false, zero-call comparable false; decision
+  **`no-new-arm`** (`readings/404/bird-agentar-404.json`).
+
+### Text2Viz Step-NL2VIS: the 81.50 headline is fine-tuning, not a prompt component
+
+`eval/nvbench2/stepnvis.ts` (`pnpm bench:nvbench2:stepnvis --out …`) splits the nvBench 2.0 winner
+(Step-Text2Vis / Step-NL2VIS, arXiv:2503.12880, Qwen2.5-7B-Instruct) into training-free and
+training-only components:
+
+- claim: 81.50 F1@3 / 80.88 F1@5 after SFT on the 6,377-query train split and Step-DPO on
+  reasoning paths from the 750-question dev split; best training-free reference in the same table
+  is Qwen3-235B-Step 78.62 and GPT-4o prompting 58.96 (gaps 2.88pp and 22.54pp);
+- components: step prompting and multi-proposal K=1..5 are training-free and already shipped (the
+  reasoning tier reads 36.54 vs 33.02 chat test; `ask=5` read 29.50 over 250 dev vs 27.46 for
+  `ask=3`); supervised fine-tuning and Step-DPO are training-dependent;
+- verdict **`not-replicable-training-free`**, unshipped training-free components none, no new arm
+  (`readings/404/text2viz-stepnvis-404.json`).
+
+### Refusal-judge v2: adoption is an owner decision, not an automatic edit
+
+`readings/404/ux-refusal-v2-decision-404.json` packages the round-403 pre-registration and replay
+into a decision table: keeping v1 leaves 60/63 = 95.24% and every published reading untouched;
+adopting `refusal-v2-candidate` requires a `PARITY_PROTOCOL_VERSION` bump and moves the six frozen
+readings to 61/63 = 96.83% with one changed record, 62 unchanged, zero regressions and 98.41%
+agreement. The default remains **keep-v1** until the owner approves the protocol change; stored
+receipts, v1 judge and `claim: none` are unchanged either way.
+
+### Four-domain competitor snapshot and lever dedup
+
+`readings/404/competitor-snapshot-404.json` records the read-only snapshot (BIRD leaderboard as of
+2026-10-29: AskData 83.40/78.49, GrainSQL 82.95/77.77, DataGallery 82.39/78.10, SiriusAI-SQL
+82.28/77.77, Agentar 81.67/74.90, DeepEye 79.09/74.49; nvBench 2.0 as above; CypherBench
+CypherGuard 0.933 PSJS / 99.83% executable, CypherSmith 74.8 EX fine-tuned; Spider4SPARQL
+SchemaForge 64.18 test not comparable, Spider4SSC 17.2 SPARQL EX fine-tuned). Each domain's
+candidate mechanisms either map to a closed lever or are marked training-dependent; no new
+pre-registration is opened. `card-lines-160` stays pending approval at ¥5.36.
+
+### Tests, coverage and gates
+
+`test/bird-agentar.test.ts` adds 6 tests (call budget and axis summary, lever citation refusal,
+description lines, flag parsing, injected sinks, default console/writer) and
+`test/nvbench2-stepnvis.test.ts` adds 6 tests (training-free split and gaps, open-component branch,
+description lines, flag parsing, injected sinks, default console/writer).
+`gate:all` exits 0 with 472 test files and 12,469 passed | 38 skipped; statements and lines 99.71%
+(64,175/64,361), branches 98.77% (30,155/30,528), functions 100% (3,797/3,797); the eval ledger
+covers 275 files at 99.71/99.71/100/98.77 with both new files 100/100/100/100; bundle budgets all
+within limit (chart 54,295/55,000 B, ai 184,519/185,000 B, core 42,824/43,000 B), exports 1,007
+symbols across 9 packages with no drift, 331 commands across 96 documents registered, 1,213
+tracked files secret-clean, 24/24 closed levers registered, knowledge 4 pages / 22 marks / 15
+rules / 15 codes, shipment `shipped-sql`, worker member coverage 77 modules / 112 members, and no
+default changed.
