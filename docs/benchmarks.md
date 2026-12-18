@@ -31058,3 +31058,67 @@ protocol version; the recomputed summary is byte-equal to rounds 408 and 409; `c
 four domain readings, the 25 closed levers and every default are unchanged. Both pending
 single-lever tail ceilings remain ¥5.36 each (`ceilingApproved: false`, `dispatched: false`); the
 conditional combination stays unregistered and unapproved; npm remains unpublished.
+
+## Round 411 — read-only legacy coverage audit, custom-provider contract pin
+
+Round 411 made **zero model calls and zero database calls** (¥0), changed no source code and no
+product default. It recorded a read-only audit of the pre-format coverage readings, pinned the
+custom-`LlmProvider` contract with tests, and re-ran the archive and closed-lever checks.
+
+### Legacy coverage audit (rounds 406–409, read-only)
+
+`tools/coverage-reading.mjs` gained `auditLegacyReadings` and the CLI mode
+`node tools/coverage-reading.mjs --legacy-audit <path…> [--round N] [--out <file>]`. It runs the
+current checker against legacy files and records structurally what they lack without ever writing
+back to them (`kind: legacy-coverage-audit`, `readOnly: true`, `rewritten: false`):
+
+| reading | missing threshold | missing source | main mirrors own eval | categories |
+|---|---|---|---|---|
+| 406 | main, eval | main, eval | yes | missing-threshold, missing-source, main-mirrors-eval, refused-by-check |
+| 407 | main, eval | main, eval | yes | missing-threshold, missing-source, main-mirrors-eval, refused-by-check |
+| 408 | main, eval | main, eval | yes | missing-threshold, missing-source, main-mirrors-eval, refused-by-check |
+| 409 | main, eval | — | no | missing-threshold, refused-by-check |
+
+`main-mirrors-eval` is the internal signature of the round-406–408 mix-up: the `main` block's four
+percentages equal the file's own `eval` percentages, which names the scope problem even though the
+historical summaries no longer exist to compare counts. The receipt is
+`readings/411/legacy-coverage-audit-411.json`: **4 of 4 refused, 0 accepted**, and no legacy file
+was modified. `test/coverage-reading.test.ts` grew from 12 to 20 tests (4 unit for the audit, 4
+CLI covering `--legacy-audit`, `--check`, and `--round/--out`); the CLI exits non-zero when a path
+handed to the legacy audit is already a current reading, and the self-test now includes a legacy
+fixture.
+
+### Custom-`LlmProvider` contract pin
+
+Three tests pin the provider-agnostic contract that a hand-written `LlmProvider` relies on:
+
+- `withCallCounter` preserves a declared `capabilities` object by identity and **omits** the field
+  when the provider declared none, so the pipeline's "unknown protocol" reading cannot turn into
+  an empty chat declaration;
+- `omitted()` counts dropped request parameters per answer (two answers reporting `temperature`
+  and one reporting `top_p` read 2 and 1);
+- a hand-written provider with **no capabilities and no usage** completes a full `createPipeline`
+  call; the meter records one `unbilled` call and zero token counts rather than a free arm.
+
+The source already satisfied all three; no implementation change or budget change was needed
+(`provider.test.ts` +2, `ai.test.ts` +1).
+
+### Tests, coverage and gates
+
+Test files 477, **12,546 passed | 38 skipped** (+11). Main packages (147 measured source files):
+statements and lines **99.49%** (16,669/16,753), branches **97.81%** (9,022/9,224), functions
+**99.71%** (1,045/1,048); all 10 packages at or above 95% on every dimension. Eval ledger 279/279
+files at or above 95% (99.71/99.71/100/98.79). The aggregate gate exits **0**: exports 1,007
+symbols across 9 packages, 10 bundle budgets within limit (unchanged: chart 54,295/55,000 B, ai
+185,159/186,000 B, core 42,824/43,000 B, node 51,528/52,000 B), 341 commands across 96 documents,
+1,229 tracked files secret-clean, 25/25 closed levers registered, knowledge 4 pages / 22 marks /
+15 rules / 15 codes, shipment `shipped-sql`, worker member coverage 77 modules / 112 members.
+
+### Archive, four domains and pending ceilings
+
+The UX archive audit was re-run unchanged (`readings/411/ux-archive-consistency-411.json`):
+16 receipts (12 arm, 4 multi; 8 v1 + 8 v2) and 6 live readings (63 questions) pass under their own
+protocol version; the recomputed summary matches round 410; `claim: none`. The four domain
+readings, the 25 closed levers and every default are unchanged. Both pending single-lever tail
+ceilings remain ¥5.36 each (`ceilingApproved: false`, `dispatched: false`); the conditional
+combination stays unregistered and unapproved; npm remains unpublished.

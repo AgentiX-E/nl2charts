@@ -303,6 +303,85 @@ export function checkReading(reading, { mainSummary, evalSummary, threshold = TH
   return problems;
 }
 
+/**
+ * Whether a reading's `main` block mirrors its own `eval` percentages.
+ *
+ * The pre-round-409 readings wrote the eval totals under `main` while keeping the eval block
+ * beside them, so the two blocks repeated one scope's percentages. That signature is what names
+ * the round-406–408 mix-up on a file whose historical summaries no longer exist to compare with:
+ * the figures cannot equal today's summaries, but they still equal each other inside the file.
+ */
+function mainMirrorsEval(reading) {
+  const main = reading?.main;
+  const evaluation = reading?.eval;
+  if (typeof main !== 'object' || main === null || typeof evaluation !== 'object' || evaluation === null) return false;
+  let comparable = 0;
+  for (const dimension of DIMENSIONS) {
+    const mainRow = main[dimension];
+    const mainPct = typeof mainRow === 'object' && mainRow !== null ? mainRow.pct : mainRow;
+    const evalRow = evaluation[dimension];
+    const evalPct = typeof evalRow === 'object' && evalRow !== null ? evalRow.pct : evalRow;
+    if (typeof mainPct !== 'number' || typeof evalPct !== 'number') return false;
+    comparable += 1;
+    if (mainPct !== evalPct) return false;
+  }
+  return comparable === DIMENSIONS.length;
+}
+
+/**
+ * Audit legacy readings against the current tool without rewriting them.
+ *
+ * Rounds 406–409 were written before the reading carried a threshold or a source, and 406–408
+ * also placed the eval totals in the `main` block. Those files are history and must stay as
+ * written; this audit records what the current checker says about each one, names the missing
+ * fields structurally, and counts how many the checker refuses. It never mutates its input and
+ * never writes a legacy file back.
+ */
+export function auditLegacyReadings(entries, { mainSummary, evalSummary, threshold = THRESHOLD } = {}) {
+  const audited = entries.map(({ path, reading }) => {
+    const problems = checkReading(reading, { mainSummary, evalSummary, threshold });
+    const main = typeof reading?.main === 'object' && reading.main !== null ? reading.main : undefined;
+    const evaluation = typeof reading?.eval === 'object' && reading.eval !== null ? reading.eval : undefined;
+    const missingBlock = main === undefined || evaluation === undefined;
+    const missingThreshold = [];
+    if (main !== undefined && typeof main.threshold !== 'number') missingThreshold.push('main');
+    if (evaluation !== undefined && typeof evaluation.threshold !== 'number') missingThreshold.push('eval');
+    const missingSource = [];
+    if (main !== undefined && main.source !== MAIN_SOURCE) missingSource.push('main');
+    if (evaluation !== undefined && evaluation.source !== EVAL_SOURCE) missingSource.push('eval');
+    const mirrors = mainMirrorsEval(reading);
+    const categories = [];
+    if (missingBlock) categories.push('missing-block');
+    if (missingThreshold.length > 0) categories.push('missing-threshold');
+    if (missingSource.length > 0) categories.push('missing-source');
+    if (mirrors) categories.push('main-mirrors-eval');
+    if (problems.length > 0) categories.push('refused-by-check');
+    const accepted = problems.length === 0 && categories.length === 0;
+    return {
+      path,
+      round: typeof reading?.round === 'number' ? reading.round : null,
+      accepted,
+      missingThreshold,
+      missingSource,
+      mainMirrorsEval: mirrors,
+      categories,
+      problems: [...problems],
+    };
+  });
+  return {
+    kind: 'legacy-coverage-audit',
+    readOnly: true,
+    rewritten: false,
+    threshold,
+    entries: audited,
+    summary: {
+      files: audited.length,
+      accepted: audited.filter((entry) => entry.accepted).length,
+      refused: audited.filter((entry) => !entry.accepted).length,
+    },
+  };
+}
+
 function readJson(path) {
   if (!existsSync(path)) throw new Error(`coverage-reading: ${path} does not exist`);
   return JSON.parse(readFileSync(path, 'utf8'));
@@ -351,6 +430,28 @@ function selfTest() {
   if (!checkReading(noThreshold, { mainSummary: main, evalSummary: evaluation }).some((p) => p.includes('threshold'))) {
     failures.push('a reading without a threshold was accepted');
   }
+  const legacy = {
+    round: 406,
+    main: {
+      files: 1,
+      statements: { pct: 100, covered: 10, total: 10 },
+      lines: { pct: 100, covered: 10, total: 10 },
+      branches: { pct: 100, covered: 10, total: 10 },
+      functions: { pct: 100, covered: 10, total: 10 },
+    },
+    eval: { files: 1, statements: 100, lines: 100, branches: 100, functions: 100 },
+  };
+  const audit = auditLegacyReadings([{ path: 'legacy.json', reading: legacy }], { mainSummary: main, evalSummary: evaluation });
+  const entry = audit.entries[0];
+  if (entry.accepted || !entry.categories.includes('main-mirrors-eval') || !entry.categories.includes('missing-threshold')) {
+    failures.push('a legacy reading was not refused with its structural categories named');
+  }
+  if (audit.readOnly !== true || audit.rewritten !== false || audit.summary.refused !== 1) {
+    failures.push('the legacy audit did not report itself as read-only and refused');
+  }
+  if (!auditLegacyReadings([{ path: 'clean.json', reading }], { mainSummary: main, evalSummary: evaluation }).entries[0].accepted) {
+    failures.push('a clean reading was not accepted by the legacy audit');
+  }
   return failures;
 }
 
@@ -359,7 +460,7 @@ function main(argv) {
     const failures = selfTest();
     for (const failure of failures) console.error(failure);
     if (failures.length > 0) process.exit(1);
-    console.log('coverage reading self-test: a clean reading passes, a mixed-scope main summary is refused, a main block carrying eval figures is named mixed scope, and a missing threshold is refused');
+    console.log('coverage reading self-test: a clean reading passes, a mixed-scope main summary is refused, a main block carrying eval figures is named mixed scope, a missing threshold is refused, and a legacy reading is audited read-only');
     return;
   }
   const value = (flag) => {
@@ -370,6 +471,39 @@ function main(argv) {
   const evalPath = value('--eval') ?? DEFAULT_EVAL;
   const mainSummary = readJson(mainPath);
   const evalSummary = readJson(evalPath);
+  const auditIndex = argv.indexOf('--legacy-audit');
+  if (auditIndex !== -1) {
+    const paths = [];
+    for (let index = auditIndex + 1; index < argv.length; index += 1) {
+      const token = argv[index];
+      if (token.startsWith('--')) break;
+      paths.push(token);
+    }
+    if (paths.length === 0) {
+      console.error('coverage reading: --legacy-audit needs at least one reading path');
+      process.exit(1);
+      return;
+    }
+    const entries = paths.map((path) => ({ path, reading: readJson(resolve(path)) }));
+    const audit = auditLegacyReadings(entries, { mainSummary, evalSummary });
+    const roundArg = value('--round');
+    const receipt = roundArg === undefined ? audit : { round: Number(roundArg), ...audit };
+    const out = value('--out');
+    const text = `${JSON.stringify(receipt, null, 2)}\n`;
+    if (out !== undefined) {
+      writeFileSync(resolve(out), text);
+      console.log(`coverage reading: wrote legacy audit ${resolve(out)} (${String(audit.summary.refused)} of ${String(audit.summary.files)} refused)`);
+    } else {
+      process.stdout.write(text);
+    }
+    if (audit.summary.accepted > 0) {
+      for (const entry of audit.entries.filter((item) => item.accepted)) {
+        console.error(`coverage reading: ${entry.path} is accepted by the current tool and is not a legacy reading`);
+      }
+      process.exit(1);
+    }
+    return;
+  }
   const checkPath = value('--check');
   if (checkPath !== undefined) {
     const problems = checkReading(readJson(resolve(checkPath)), { mainSummary, evalSummary });

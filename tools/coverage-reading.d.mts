@@ -63,3 +63,28 @@ export function checkReading(
   reading: unknown,
   options?: { mainSummary?: Record<string, unknown>; evalSummary?: Record<string, unknown>; threshold?: number },
 ): string[];
+
+export interface LegacyAuditEntry {
+  path: string;
+  round: number | null;
+  accepted: boolean;
+  missingThreshold: string[];
+  missingSource: string[];
+  mainMirrorsEval: boolean;
+  categories: string[];
+  problems: string[];
+}
+
+export interface LegacyCoverageAudit {
+  kind: 'legacy-coverage-audit';
+  readOnly: true;
+  rewritten: false;
+  threshold: number;
+  entries: LegacyAuditEntry[];
+  summary: { files: number; accepted: number; refused: number };
+}
+
+export function auditLegacyReadings(
+  entries: readonly { path: string; reading: unknown }[],
+  options?: { mainSummary?: Record<string, unknown>; evalSummary?: Record<string, unknown>; threshold?: number },
+): LegacyCoverageAudit;

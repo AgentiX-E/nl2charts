@@ -1425,3 +1425,19 @@ shared `parseReasonedChoice`; the default chat instruction and prompt stay byte-
 with the custom-`EmbeddingProvider` count guard in `columnRecall.ts` (`embedding: provider returned
 N vectors for M texts`), these were the two contract gaps closed by the round-410 audit. See
 [benchmarks § round 410](benchmarks.md).
+
+**Legacy coverage audit** — The read-only mode of `tools/coverage-reading.mjs`
+(`--legacy-audit <path…>` / `auditLegacyReadings`) that runs the current checker against
+pre-round-410 coverage readings and records what they lack without rewriting them. It reports
+`missingThreshold` and `missingSource` per block, the `main-mirrors-eval` signature (the `main`
+block's four percentages equal the file's own `eval` percentages, which identifies the
+round-406–408 mix-up without historical summaries), and the checker's refusal problems. The
+round-411 receipt (`readings/411/legacy-coverage-audit-411.json`) records 4 of 4 refused and 0
+accepted. See [benchmarks § round 411](benchmarks.md).
+
+**Provider-agnostic contract pin** — The round-411 tests that hold a hand-written
+`LlmProvider` to the library's contract: `withCallCounter` preserves declared `capabilities` by
+identity and omits the property when undeclared, `omitted()` counts dropped request parameters
+per answer, and a provider with no capabilities and no usage completes a full `createPipeline`
+run while being metered as one `unbilled` call rather than zero cost. See
+[benchmarks § round 411](benchmarks.md).

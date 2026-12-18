@@ -4,6 +4,7 @@ import { buildAskMessages, buildSqlPrompt, choosePromptProfile, createPipeline, 
 import { linkSchema, namesTable, renderName, renderSchemaCard, tokenizeQuestion } from '../src/linking.js';
 import type { SchemaTable } from '../src/linking.js';
 import { createReplayProvider, recordProvider } from '../src/replay.js';
+import { withCallCounter } from '../src/provider.js';
 import type { LlmProvider } from '../src/provider.js';
 import type { RecordedCall } from '../src/replay.js';
 
@@ -304,6 +305,35 @@ describe('question to guarded sql', () => {
     const result = await pipeline.ask({ question: 'revenue by region', schema });
     expect(result.attempts).toBe(2);
     expect(result.sql).toBe('SELECT region FROM orders');
+  });
+
+  it('runs a hand-written provider with no capabilities and no usage through the whole pipeline', async () => {
+    // The provider-agnostic contract: a custom LlmProvider that declares neither capabilities nor
+    // usage must still be able to answer. The pipeline reads absence as "unknown protocol" and the
+    // call counter must mark the cost unknown rather than zero, so neither the request nor the
+    // cost column invents a fact the endpoint never stated.
+    const requests: unknown[] = [];
+    const handwritten: LlmProvider = {
+      id: 'handwritten',
+      model: 'weak-model',
+      complete: async (request) => {
+        requests.push(request);
+        return { text: 'SELECT COUNT(*) AS total FROM orders', model: 'weak-model' };
+      },
+    };
+    const metered = withCallCounter(handwritten);
+    const pipeline = createPipeline({
+      provider: metered.provider,
+      maxRepairs: 0,
+      prompt: { dialect: 'SQLite' },
+      execute: async () => ({ rows: 1 }),
+    });
+    const result = await pipeline.ask({ question: 'How many orders?', schema });
+    expect(result.sql).toBe('SELECT COUNT(*) AS total FROM orders');
+    expect(requests).toHaveLength(1);
+    expect(metered.calls()).toBe(1);
+    expect(metered.provider.capabilities).toBeUndefined();
+    expect(metered.usage()).toMatchObject({ promptTokens: 0, completionTokens: 0, unbilled: 1 });
   });
 
   it('gives up after the repair budget and reports why', async () => {

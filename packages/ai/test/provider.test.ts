@@ -758,6 +758,45 @@ describe('withCallCounter', () => {
     expect(counted.byPurpose().get('generate')?.unbilled).toBe(0);
   });
 
+  it('preserves a declared capability object by identity and omits the field when undeclared', () => {
+    const declared = {
+      family: 'reasoning' as const,
+      sampling: 'ignored' as const,
+      jsonMode: false,
+      maxOutputTokens: 8192,
+      thinksAloud: true,
+      thinkingSwitch: true,
+    };
+    const wrapped = withCallCounter({
+      id: 'declared',
+      model: 'reasoner',
+      capabilities: declared,
+      complete: async () => ({ text: 'ok', model: 'reasoner' }),
+    });
+    expect(wrapped.provider.capabilities).toBe(declared);
+    const bare = withCallCounter(stub('ok').provider);
+    // An undeclared provider must not gain an empty declaration: the pipeline reads absence as
+    // "unknown protocol" and a `{}` there would read as a declared chat endpoint instead.
+    expect('capabilities' in bare.provider).toBe(false);
+  });
+
+  it('counts dropped request parameters in omitted, per answer that reported them', async () => {
+    let answer = 0;
+    const counted = withCallCounter({
+      id: 'dropping',
+      model: 'm',
+      complete: async () => {
+        answer += 1;
+        return answer === 1
+          ? { text: 'x', model: 'm', ignored: ['temperature'] }
+          : { text: 'x', model: 'm', ignored: ['temperature', 'top_p'] };
+      },
+    });
+    await counted.provider.complete({ messages: [{ role: 'user', content: 'a' }] });
+    await counted.provider.complete({ messages: [{ role: 'user', content: 'b' }] });
+    expect(counted.omitted()).toEqual(new Map([['temperature', 2], ['top_p', 1]]));
+  });
+
   it('counts two counters separately, so a concurrent case cannot borrow another case\'s calls', async () => {
     const inner = stub('ok');
     const first = withCallCounter(inner.provider);
