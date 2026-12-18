@@ -252,7 +252,12 @@ describe('the tail candidate verdict', () => {
     const directory = scratch();
     const { baseline, challenger } = pair('tail-user-lead', [0], [0], {
       baselineTokens: { prompt: 3694, cached: 3511, completion: 228 },
-      baselineMeta: { generatedAt: '2026-12-16T08:00:00.000Z', run: '49772626932' },
+      baselineMeta: {
+        generatedAt: '2026-12-16T08:00:00.000Z',
+        run: '49772626932',
+        armServedModels: ['deepseek-flash'],
+      },
+      challengerMeta: { armServedModels: ['deepseek-flash'] },
     });
     const artifactPath = join(directory, 'tail.json');
     const baselinePath = join(directory, 'baseline.json');
@@ -660,6 +665,117 @@ describe('baseline freshness gate', () => {
     expect(verdict.verdict).toBe('unreadable');
     expect(verdict.problems.join('|')).toContain('not paired');
     expect(verdict.problems.join('|')).toContain('stale-baseline');
+  });
+
+  it('refuses a freshness ledger that tracks another model or served set', () => {
+    const { baseline, challenger } = pair('tail-user-lead', [0], [0], {
+      baselineMeta: {
+        generatedAt: BASELINE_AT,
+        run: '44991167518',
+        armServedModels: ['deepseek-flash'],
+      },
+      challengerMeta: {
+        generatedAt: CHALLENGER_AT,
+        run: '50316961319',
+        armServedModels: ['deepseek-flash'],
+      },
+    });
+    const pinned = {
+      ...ledger,
+      model: 'deepseek-chat',
+      served: ['deepseek-flash'],
+      readings: [ledger.readings[0]!],
+    };
+    const matching = judgeTail(challenger, baseline, { right: 'tail-user-lead', freshnessLedger: pinned });
+    expect(matching.verdict).toBe('confirm');
+    expect(matching.problems).toEqual([]);
+
+    const wrongModel = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { generatedAt: BASELINE_AT, run: '44991167518', model: 'deepseek-reasoner' },
+    });
+    const model = judgeTail(wrongModel.challenger, wrongModel.baseline, {
+      right: 'tail-user-lead',
+      freshnessLedger: pinned,
+    });
+    expect(model.verdict).toBe('unreadable');
+    expect(model.problems.join('|')).toContain(
+      "freshness-ledger-model-mismatch: ledger tracks model 'deepseek-chat' but the baseline model is 'deepseek-reasoner'",
+    );
+
+    const unverifiedModel = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { generatedAt: BASELINE_AT, run: '44991167518' },
+    });
+    const bare = { ...(unverifiedModel.baseline as Record<string, unknown>) };
+    delete bare.model;
+    const unverified = judgeTail(unverifiedModel.challenger, bare, {
+      right: 'tail-user-lead',
+      freshnessLedger: pinned,
+    });
+    expect(unverified.verdict).toBe('unreadable');
+    expect(unverified.problems.join('|')).toContain(
+      "freshness-ledger-model-unverified: ledger tracks model 'deepseek-chat' but the baseline artifact names no model",
+    );
+
+    const servedPair = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { generatedAt: BASELINE_AT, run: '44991167518', armServedModels: ['deepseek-chat-1228'] },
+      challengerMeta: { generatedAt: CHALLENGER_AT, run: '50316961319', armServedModels: ['deepseek-chat-1228'] },
+    });
+    const served = judgeTail(servedPair.challenger, servedPair.baseline, {
+      right: 'tail-user-lead',
+      freshnessLedger: pinned,
+    });
+    expect(served.verdict).toBe('unreadable');
+    expect(served.problems.join('|')).toContain(
+      'freshness-ledger-served-mismatch: ledger tracks served [deepseek-flash] but baseline served [deepseek-chat-1228]',
+    );
+    expect(served.problems.join('|')).toContain(
+      'freshness-ledger-served-mismatch: ledger tracks served [deepseek-flash] but challenger served [deepseek-chat-1228]',
+    );
+
+    const noServedPair = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { generatedAt: BASELINE_AT, run: '44991167518' },
+    });
+    const noServed = judgeTail(noServedPair.challenger, noServedPair.baseline, {
+      right: 'tail-user-lead',
+      freshnessLedger: pinned,
+    });
+    expect(noServed.verdict).toBe('unreadable');
+    expect(noServed.problems.join('|')).toContain(
+      'freshness-ledger-served-unverified: ledger tracks served [deepseek-flash] but the baseline artifact names no served models',
+    );
+
+    for (const [malformed, message] of [
+      [{ ...pinned, model: 42 }, 'freshness-ledger-unreadable: ledger model must be a string'],
+      [{ ...pinned, served: ['deepseek-flash', 7] }, 'freshness-ledger-unreadable: ledger served must be a list of model names'],
+      [{ ...pinned, served: 'deepseek-flash' }, 'freshness-ledger-unreadable: ledger served must be a list of model names'],
+    ] as const) {
+      const broken = judgeTail(challenger, baseline, { right: 'tail-user-lead', freshnessLedger: malformed });
+      expect(broken.verdict).toBe('unreadable');
+      expect(broken.problems.join('|')).toContain(message);
+    }
+    const emptyServed = judgeTail(challenger, baseline, {
+      right: 'tail-user-lead',
+      freshnessLedger: { ...pinned, served: [] },
+    });
+    expect(emptyServed.verdict).toBe('confirm');
+  });
+
+  it('refuses a freshness ledger that names one run twice', () => {
+    const { baseline, challenger } = pair('tail-user-lead', [0], [0], {
+      baselineMeta: { generatedAt: BASELINE_AT, run: '44991167518' },
+    });
+    const verdict = judgeTail(challenger, baseline, {
+      right: 'tail-user-lead',
+      freshnessLedger: {
+        arm: TAIL_VERDICT_LEFT,
+        readings: [
+          { run: '44991167518', tokens: { prompt: 3694, cached: 3511, completion: 134 } },
+          { run: '44991167518', tokens: { prompt: 3694, cached: 3511, completion: 134 } },
+        ],
+      },
+    });
+    expect(verdict.verdict).toBe('unreadable');
+    expect(verdict.problems.join('|')).toContain("freshness-ledger-duplicate-run: ledger names run '44991167518' more than once");
   });
 
   it('refuses a ledger check when the baseline artifact names no run', () => {

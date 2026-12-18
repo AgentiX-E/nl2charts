@@ -31527,3 +31527,60 @@ commands 344/96; secrets 1,235 tracked files clean; npm publish 10 packages read
 Zero-call re-screens are unchanged: mechanism screening `no-new-arm` (535 failures, 9 mechanisms,
 0 admissible), UX archive summary equal to rounds 408–416, four domain readings and every shipped
 default unchanged, npm unpublished.
+
+## Round 418 — a freshness ledger has to name the same endpoint it priced
+
+Round 418 spent **¥0** and made **0 model calls and 0 database calls**. It closed three identity
+gaps left in the round-416/417 freshness gate and its audit. No frozen verdict JSON was edited,
+no shipped default changed and no arm was dispatched.
+
+### The ledger itself is now checked against the artifacts
+
+Round 417 made `judgePaired` refuse a baseline naming no run; the ledger it read could still
+declare a model or served set different from the pair, or list the same run twice. Three named
+refusals close that:
+
+1. **Model identity.** A ledger declaring `model` must name the same model as the baseline and
+   the challenger; a different name is `freshness-ledger-model-mismatch`, a non-string value is
+   `freshness-ledger-unreadable`, and an artifact that names no model while the ledger does is
+   `freshness-ledger-model-unverified` (the same unverified rule round 417 applied to a missing
+   run).
+2. **Served-set identity.** A ledger declaring `served` must match the sorted served-model names
+   on both artifacts (`freshness-ledger-served-mismatch`), a missing artifact record is
+   `freshness-ledger-served-unverified`, and a non-list or non-string entry is
+   `freshness-ledger-unreadable`. An empty list is treated as unreported.
+3. **One run, one row.** A ledger naming the same run twice would let `find` hide one completion
+   count behind the other, so `readLedgerRows` now returns
+   `freshness-ledger-duplicate-run: ledger names run '…' more than once` before any drift is read.
+
+`eval/bird/freshness.ts` applies the same duplicate-run rule to its audit and also compares the
+spend row's `arm` and `served` fields with the ledger's (`the spend ledger's arm for … is …, not
+…`; `the spend ledger's served models for … are […], not […]`), so a row priced from another
+arm or endpoint is reported instead of silently re-pricing the ledger.
+
+### Frozen-artifact probe
+
+`readings/418/freshness-gate-probe-418.json` replays the frozen BIRD artifacts: the stale
+canonical baseline against the December re-read is still refused (`stale-baseline` 22.9 days;
+`stale-completion-baseline` 134 vs 228, drift 94 > 10), the same-window pair is still readable
+(drift 1), and the anonymous baseline is still refused (`freshness-baseline-run-unknown`). A
+ledger declaring `deepseek-reasoner` is refused with model mismatch on both sides; one declaring
+`deepseek-chat-1228` is refused with served mismatch on both sides; a duplicated newest reading
+is refused with `freshness-ledger-duplicate-run`; the spend-ledger audit reports a row whose arm
+is `select-mixed-rule` or whose served set is `deepseek-chat-1228`, while the real audit stays
+`freshness: ok` with spend basis run `49772626932`.
+
+### Tests and gates
+
+`test/bird-freshness.test.ts` 32 → **34 tests** (+2) and `test/bird-tail-verdict.test.ts` 19 → **21
+tests** (+2), written red then green. `paired-verdict.ts` stays **100%** statements, branches,
+functions and lines (410/410, 210/210, 12/12); `freshness.ts` reads 331/333 statements, 10/10
+functions, 127/128 branches (99.39/100/100/99.21, above its ledger 99.33/100/99.1).
+`gate:all` exits **0**: 479 test files, **12,632 passed | 38 skipped**; main packages
+99.49/99.49/97.81/99.71 (16,669/16,753, 9,022/9,224, 1,045/1,048); eval ledger 280/280 files at
+or above 95% (99.71/99.71/100/98.81; 66,199/66,385, 31,086/31,458, 3,867/3,867); 27/27 closed
+levers; shipment manifest 4/4; pre-arm register 6 candidates / 0 ready / `no-dispatch`; exports
+1,007/9; commands 345/96; secrets 1,235 tracked files clean; npm publish 10 packages ready 8
+rules. Zero-call re-screens are unchanged: mechanism screening `no-new-arm` (535 failures, 9
+mechanisms, 0 admissible), UX archive summary equal to rounds 408–417, four domain readings and
+every shipped default unchanged, npm unpublished.

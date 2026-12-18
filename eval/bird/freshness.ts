@@ -81,6 +81,7 @@ export interface SpendBasisRow {
   readonly cached: number;
   readonly run?: string;
   readonly arm?: string;
+  readonly served?: readonly string[];
 }
 
 export interface FreshnessRow {
@@ -170,6 +171,11 @@ export function auditFreshness(ledger: FreshnessLedger, inputs: FreshnessInputs)
   }
   const readings = ledger.readings;
   if (readings.length === 0) problems.push('the freshness ledger carries no readings');
+  const seenRuns = new Set<string>();
+  for (const reading of readings) {
+    if (seenRuns.has(reading.run)) problems.push(`the freshness ledger names run ${reading.run} more than once`);
+    seenRuns.add(reading.run);
+  }
   const canonical = readings.find((reading) => reading.run === ledger.canonicalRun);
   if (canonical === undefined && readings.length > 0) {
     problems.push(`the freshness ledger names canonical run ${ledger.canonicalRun}, which it does not carry`);
@@ -310,6 +316,20 @@ export function auditFreshness(ledger: FreshnessLedger, inputs: FreshnessInputs)
           `latest same-arm reading run ${latest.run} ` +
           `(${String(latest.tokens.prompt)}/${String(latest.tokens.cached)}/${String(latest.tokens.completion)})`,
       );
+    }
+    if (spendRow.arm !== undefined && spendRow.arm !== ledger.arm) {
+      problems.push(
+        `the spend ledger's arm for ${ledger.model} is '${spendRow.arm}', not '${ledger.arm}'`,
+      );
+    }
+    if (spendRow.served !== undefined && spendRow.served.length > 0) {
+      const spendServed = [...spendRow.served].sort().join(',');
+      const ledgerServed = [...ledger.served].sort().join(',');
+      if (spendServed !== ledgerServed) {
+        problems.push(
+          `the spend ledger's served models for ${ledger.model} are [${spendServed}], not [${ledgerServed}]`,
+        );
+      }
     }
     const perCase = billOf(ledger.model, {
       promptTokens: spendRow.prompt,

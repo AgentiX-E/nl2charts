@@ -1539,3 +1539,16 @@ artifact carries no `provenance.run`; without a run the same-arm completion ledg
 matched, so the pair is refused instead of skipping the check. See
 [benchmarks § round 417](benchmarks.md).
 
+**Freshness ledger identity** — The rule that a same-arm freshness ledger declaring a `model` or
+`served` set must match the sorted model and served-model names on both artifacts; a different
+name is `freshness-ledger-model-mismatch` / `freshness-ledger-served-mismatch`, a missing
+artifact record is `…-unverified`, and a malformed value is `freshness-ledger-unreadable`. The
+ledger audit also checks the spend row's `arm` and `served` fields against the ledger. See
+[benchmarks § round 418](benchmarks.md).
+
+**Duplicate ledger run** — The problem `freshness-ledger-duplicate-run` returned when a same-arm
+ledger lists the same run id more than once (or the audit's `the freshness ledger names run …
+more than once`). A duplicate row would let a lookup hide one completion count behind another,
+so the ledger is refused before any drift or cost bar is read. See
+[benchmarks § round 418](benchmarks.md).
+

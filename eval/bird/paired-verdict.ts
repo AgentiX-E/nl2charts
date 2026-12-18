@@ -69,6 +69,8 @@ export interface FreshnessReading {
 /** A same-arm freshness ledger: the readings that show whether completion ledgers have drifted. */
 export interface FreshnessLedger {
   readonly arm?: unknown;
+  readonly model?: unknown;
+  readonly served?: unknown;
   readonly readings?: unknown;
 }
 
@@ -265,10 +267,15 @@ function readLedgerRows(value: unknown): LedgerRow[] | string {
     return 'freshness-ledger-unreadable: ledger must be an object with a readings array';
   }
   const rows: LedgerRow[] = [];
+  const seen = new Set<string>();
   for (const [order, entry] of value.readings.entries()) {
     if (!isRecord(entry) || typeof entry.run !== 'string') {
       return `freshness-ledger-unreadable: readings[${String(order)}] must name a run`;
     }
+    if (seen.has(entry.run)) {
+      return `freshness-ledger-duplicate-run: ledger names run '${entry.run}' more than once`;
+    }
+    seen.add(entry.run);
     const tokens = isRecord(entry.tokens) ? entry.tokens : {};
     const at = timestampOf(entry.date);
     rows.push({
@@ -341,6 +348,52 @@ function checkFreshness(
         problems.push(
           `freshness-ledger-arm-mismatch: ledger tracks '${arm}' but the baseline arm is '${incumbentArm}'`,
         );
+      }
+      const ledgerModel = (policy.ledger as FreshnessLedger).model;
+      const sides = [
+        ['baseline', incumbent],
+        ['challenger', challenger],
+      ] as const;
+      if (ledgerModel !== undefined && typeof ledgerModel !== 'string') {
+        problems.push('freshness-ledger-unreadable: ledger model must be a string');
+      } else if (ledgerModel !== undefined) {
+        for (const [label, side] of sides) {
+          if (side.model === undefined) {
+            problems.push(
+              `freshness-ledger-model-unverified: ledger tracks model '${ledgerModel}' ` +
+                `but the ${label} artifact names no model`,
+            );
+          } else if (side.model !== ledgerModel) {
+            problems.push(
+              `freshness-ledger-model-mismatch: ledger tracks model '${ledgerModel}' ` +
+                `but the ${label} model is '${side.model}'`,
+            );
+          }
+        }
+      }
+      const rawServed = (policy.ledger as FreshnessLedger).served;
+      if (rawServed !== undefined) {
+        if (!Array.isArray(rawServed) || rawServed.some((name) => typeof name !== 'string')) {
+          problems.push('freshness-ledger-unreadable: ledger served must be a list of model names');
+        } else if (rawServed.length > 0) {
+          const ledgerServed = [...(rawServed as readonly string[])].sort().join(',');
+          for (const [label, side] of sides) {
+            if (side.servedModels === undefined) {
+              problems.push(
+                `freshness-ledger-served-unverified: ledger tracks served [${ledgerServed}] ` +
+                  `but the ${label} artifact names no served models`,
+              );
+            } else {
+              const sideServed = side.servedModels.join(',');
+              if (sideServed !== ledgerServed) {
+                problems.push(
+                  `freshness-ledger-served-mismatch: ledger tracks served [${ledgerServed}] ` +
+                    `but ${label} served [${sideServed}]`,
+                );
+              }
+            }
+          }
+        }
       }
       if (incumbent.run === undefined) {
         problems.push(

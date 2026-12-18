@@ -418,6 +418,45 @@ describe('the command line and its self-test', () => {
     expect(isEntrypoint(self, pathToFileURL(self).href)).toBe(true);
   });
 
+  it('refuses a ledger that names the same run twice', () => {
+    const duplicated: FreshnessLedger = {
+      ...ledger(),
+      readings: [...ledger().readings, { ...ledger().readings[2]!, correct: 900 }],
+    };
+    const audit = auditFreshness(duplicated, inputs());
+    expect(audit.problems).toContain('the freshness ledger names run 49772626932 more than once');
+    expect(audit.latest?.run).toBe('49772626932');
+  });
+
+  it('refuses a spend row priced from another arm or served set', () => {
+    const rows = spendRows();
+    const current = rows['deepseek-chat'] as SpendBasisRow;
+    const wrongArm = auditFreshness(ledger(), {
+      ...inputs(),
+      spendRows: { ...rows, 'deepseek-chat': { ...current, arm: 'select-mixed-rule' } },
+    });
+    expect(wrongArm.problems).toContain(
+      "the spend ledger's arm for deepseek-chat is 'select-mixed-rule', not 'macsql-prompt'",
+    );
+    const wrongServed = auditFreshness(ledger(), {
+      ...inputs(),
+      spendRows: { ...rows, 'deepseek-chat': { ...current, served: ['deepseek-v4'] } },
+    });
+    expect(wrongServed.problems).toContain(
+      "the spend ledger's served models for deepseek-chat are [deepseek-v4], not [deepseek-flash]",
+    );
+    const reordered = auditFreshness(ledger(), {
+      ...inputs(),
+      spendRows: { ...rows, 'deepseek-chat': { ...current, served: ['deepseek-flash'] } },
+    });
+    expect(reordered.problems).toEqual([]);
+    const emptyServed = auditFreshness(ledger(), {
+      ...inputs(),
+      spendRows: { ...rows, 'deepseek-chat': { ...current, served: [] } },
+    });
+    expect(emptyServed.problems).toEqual([]);
+  });
+
   it('passes its own self-test', () => {
     const result = selfTest();
     expect(result.problems).toEqual([]);
