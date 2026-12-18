@@ -31194,3 +31194,76 @@ shipment `shipped-sql`, worker coverage 77 modules / 112 members, npm publish 10
 The UX archive audit and closed-lever review were re-run with no drift; both pending tail ceilings
 remain ¥5.36 each (`ceilingApproved: false`, `dispatched: false`), the conditional combination
 remains unregistered, and npm remains unpublished.
+
+## Round 413 — cross-domain pre-arm register with cost ceilings and a dispatch gate
+
+Round 413 made **zero model calls and zero database calls** (¥0) and changed no shipped default.
+It turns the remaining training-free competitor mechanisms in all four domains into one
+machine-readable register with bars, zero-call ceilings, cost ceilings and an approval state, so
+a paid arm can no longer be opened by prose alone.
+
+### The register
+
+`eval/prearms/designs.json` is validated by `eval/prearms/register.ts`
+(`tsx eval/prearms/register.ts --check`, wired into `gate:all`; `--out` writes the JSON report).
+Six candidates cover the four domains and are all non-dispatchable:
+
+| candidate | domain | competitor / mechanism | mapped closed levers | status | bar (net wins) | cost ceiling |
+|---|---|---|---|---|---|---:|
+| `deepeye-tool-chain-revision` | text2sql | DeepEye-SQL tool-chain testing & revision | `bird-error-rewrite`, `shape-rewrite` | measured-closed | 16/1,532 | ¥532.45 |
+| `agentar-scaled-candidate-selection` | text2sql | Agentar 70-call tournament over 17 candidates | `candidate-pool-width`, `selector-redesign` | measured-closed | 16/1,532 | ¥374.88 |
+| `cypherguard-db-grounded-repair` | text2cypher | CypherGuard structure rules + database-grounded correction | `error-rewrite`, `two-hop-path-block` | blocked (no zero-call ceiling) | 24/2,348 | ¥28.73 |
+| `schemaforge-counterfactual-verifier` | text2sparql | SchemaForge counterfactual verifier (4.18 calls/question) | all five Sparql rewrite levers | blocked (no zero-call ceiling) | 11/1,034 | ¥8.15 |
+| `text2viz-execution-repair` | text2viz | VisCoder / execution-feedback repair | none | below-bar (0.70pp < 2.0pp MDE) | 15/750 | ¥0 |
+| `stepnvis-step-dpo` | text2viz | Step-NL2VIS SFT + Step-DPO (81.50 F1@3 trained) | none | training-dependent | 15/750 | ¥0 |
+
+**Arithmetic, not quotation.** Each denominator is read from its own ledger — `shipment.json`
+1,532, `default-arm.json` 2,348, `spider4sparql-arm.json` 1,034 and the nvBench 2.0 split counts
+750/751 — and the net-win bar is `ceil(n * minDeltaPp / 100)`. A token cost basis is priced with
+`billOf` on the `deepseek-chat` table and multiplied by the 1.5 dispatch safety multiple:
+DeepEye's Table 11 token averages (23,210 input + 23,160 output per query) price at ¥354.9644
+projected and ¥532.45 ceiling; Agentar's 70 nominal calls on the shipped one-call token basis
+price at ¥249.9164 / ¥374.88. A measured cost basis scales the measured arm bill instead:
+CypherGuard adds 1 + 331/2,348 calls to the pooled ¥16.7852 arm → ¥19.1514 / ¥28.73; SchemaForge
+scales the ¥1.72 Spider4SPARQL bill from 1.323985 to 4.18 calls per question → ¥5.4303 / ¥8.15.
+The two zero-call designs record ¥0; the Text2Viz execution-repair candidate records a 0.70pp
+perfect-repair ceiling against the 2.0pp bar.
+
+**Gate and refusal.** The validator rejects an object that is not a register, missing candidates,
+a candidate domain or benchmark mismatch, a wrong denominator or metric, a bar with non-positive
+`minDeltaPp` or alpha outside (0, 1), missing or escaping evidence paths, a mapped lever that is
+missing, open or in another domain, a duplicate id or alias, an alias colliding with any closed
+lever id or alias (normalized), a status rule violation (measured-closed without a mapped lever,
+below-bar without a below-bar ceiling, blocked/training-dependent without a blocker,
+ready-for-approval without a paid cost basis or with a ceiling below the bar), malformed approval
+flags, and any domain left uncovered. A candidate becomes dispatchable only when its status is
+`ready-for-approval` and both `registered` and `ceilingApproved` are true; the committed register
+has all flags false and the report's decision is `no-dispatch` (6 candidates, 4 domains, 0 ready,
+0 dispatchable).
+
+### Four-domain archive and closure
+
+The UX archive audit was re-run unchanged (`readings/413/ux-archive-consistency-413.json`):
+16 receipts (12 arm, 4 multi; 8 v1 + 8 v2) and 6 live readings (63 questions) pass under their own
+protocol version; 63/63 v1 verdicts match `judgeAnswerV1`; v2 differs only on
+`t09-average-priority`; the summary equals rounds 408–412. Closed levers remain 25/25 (text2sql
+16, text2sparql 5, text2cypher 2, text2viz 2), none added or removed. The four-domain readings
+and every shipped default are unchanged; both pending single-lever tail ceilings remain ¥5.36
+each (`ceilingApproved: false`, `dispatched: false`), the conditional combination remains
+unregistered, and npm remains unpublished.
+
+### Tests, coverage and gates
+
+`test/prearms.test.ts` adds 31 tests: bar rounding, ledger-derived denominators and malformed
+ledger refusals, token and measured cost projections including the known ¥5.36 ceiling, zero-call
+pricing, the committed six-candidate report, 47 targeted mutation refusals, an open-lever refusal,
+a `ready-for-approval` flow through awaiting-approval to dispatchable and its inconsistent-flag
+refusals, CLI argument parsing, `--check`/`--out` and error exits. The new eval file covers
+**100/100/100/100**. Test files 479, **12,601 passed | 38 skipped** (+1 file, +31 tests). Main
+packages: statements and lines **99.49%** (16,669/16,753), branches **97.81%** (9,023/9,225),
+functions **99.71%** (1,045/1,048). Eval ledger **280/280** files at or above 95% on every
+dimension (99.71/99.71/100/98.80). `gate:all` exits **0**: 10 packages within budget (unchanged
+chart 54,295/55,000 B, ai 185,159/186,000 B, core 42,824/43,000 B, node 51,528/52,000 B), 342
+commands across 96 documents, 1,235 tracked files secret-clean, 25/25 closed levers registered,
+shipment manifest 4/4 agree, prearm register 6 candidates / 0 dispatchable, worker coverage 77
+modules / 112 members, npm publish 10 packages ready.

@@ -1,0 +1,260 @@
+{
+  "schemaVersion": 1,
+  "kind": "prearm-design-register",
+  "generatedBy": "eval/prearms/register.ts",
+  "note": "Zero-call designs for the remaining training-free competitor mechanisms in all four domains. Every candidate records its competitor source, the local closed lever that owns the same axis, the benchmark denominator and derived net-win bar, its zero-call ceiling when measured and a cost ceiling recomputed from a measured token basis or a measured arm bill. No candidate is registered, approved or dispatched: the committed register is a gate input, not a dispatch order.",
+  "candidates": [
+    {
+      "id": "deepeye-tool-chain-revision",
+      "aliases": [
+        "deepeye-revision",
+        "deepeye-tool-chain"
+      ],
+      "domain": "text2sql",
+      "competitor": "DeepEye-SQL",
+      "reference": "HKUSTDial/DeepEye-SQL, arXiv:2510.17586v3 (Table 10 tool-chain testing & revision -2.1pp; Table 11 average 23,210 input + 23,160 output tokens per query)",
+      "mechanism": "Multi-stage generation with tool-chain testing and revision: execute and check a generated SQL statement, feed syntax, logic and execution errors back, and revise the statement.",
+      "mappedLevers": [
+        "bird-error-rewrite",
+        "shape-rewrite"
+      ],
+      "evidence": [
+        "eval/bird/deepeye.ts",
+        "eval/baseline/bird-refusals.json",
+        "eval/baseline/closed-levers.json"
+      ],
+      "status": "measured-closed",
+      "benchmark": "bird-dev",
+      "bar": {
+        "metric": "EX",
+        "denominator": 1532,
+        "minDeltaPp": 1.0,
+        "alpha": 0.05
+      },
+      "costBasis": {
+        "kind": "token",
+        "model": "deepseek-chat",
+        "promptTokensPerCase": 23210,
+        "cachedPromptTokensPerCase": 0,
+        "completionTokensPerCase": 23160,
+        "callsPerCase": 1,
+        "basisNote": "DeepEye-SQL Table 11 per-query token averages re-priced at the deepseek-chat list table with no cache credit, as an upper-bound cost ceiling; the token figures already aggregate DeepEye's multi-stage calls."
+      },
+      "decisionRule": "Paired exact McNemar on BIRD dev at +1.0pp (16 net wins) with p < 0.05 and one call per case. The mechanism is already measured and closed through the repair, error-rewrite and shape-rewrite levers; no dispatch.",
+      "approval": {
+        "registered": false,
+        "ceilingApproved": false,
+        "dispatched": false
+      }
+    },
+    {
+      "id": "agentar-scaled-candidate-selection",
+      "aliases": [
+        "agentar-tournament-selection",
+        "agentar-scale-selection"
+      ],
+      "domain": "text2sql",
+      "competitor": "Agentar-Scale-SQL",
+      "reference": "antgroup/Agentar-Scale-SQL, arXiv:2509.24403v6 (Table 2: tournament selection -1.82pp; Table 5: 1 task understanding + 17 generation + 1 refinement + 51 selection = 70 nominal calls)",
+      "mechanism": "Test-time scaling stack with task understanding, 17-way candidate SQL generation, iterative refinement and a 51-call pairwise tournament selector over execution results.",
+      "mappedLevers": [
+        "candidate-pool-width",
+        "selector-redesign"
+      ],
+      "evidence": [
+        "eval/bird/agentar.ts",
+        "eval/bird/shipment.json",
+        "eval/baseline/closed-levers.json"
+      ],
+      "status": "measured-closed",
+      "benchmark": "bird-dev",
+      "bar": {
+        "metric": "EX",
+        "denominator": 1532,
+        "minDeltaPp": 1.0,
+        "alpha": 0.05
+      },
+      "costBasis": {
+        "kind": "token",
+        "model": "deepseek-chat",
+        "promptTokensPerCase": 3694,
+        "cachedPromptTokensPerCase": 3511,
+        "completionTokensPerCase": 228,
+        "callsPerCase": 70,
+        "basisNote": "Upper bound: the shipped one-call token basis (3,694 prompt / 3,511 cached / 228 completion) scaled by the 70 nominal calls Agentar-Scale-SQL prints in Table 5."
+      },
+      "decisionRule": "Pool width and selector redesign are closed on BIRD dev (92-95% of ceiling over three selectors), the remaining generator axes are training-dependent, and a 70-call budget cannot clear the one-call bar; no dispatch.",
+      "approval": {
+        "registered": false,
+        "ceilingApproved": false,
+        "dispatched": false
+      }
+    },
+    {
+      "id": "cypherguard-db-grounded-repair",
+      "aliases": [
+        "cypherguard-grounding",
+        "graph-db-grounded-repair"
+      ],
+      "domain": "text2cypher",
+      "competitor": "CypherGuard",
+      "reference": "CypherGuard, arXiv:2610.41755 (88.50 EX / 0.933 PSJS with gpt-5.4-mini; structure-rule mining plus database-grounded error correction; no public code release)",
+      "mechanism": "Schema structure-rule mining followed by a multi-turn database-grounded error correction loop on failed Cypher statements.",
+      "mappedLevers": [
+        "error-rewrite",
+        "two-hop-path-block"
+      ],
+      "evidence": [
+        "eval/graph/default-arm.json",
+        "eval/graph/real-metrics.json",
+        "eval/graph/clause-headroom.ts",
+        "eval/baseline/closed-levers.json"
+      ],
+      "status": "blocked",
+      "blocker": "Multi-call database-grounded correction: the 331-failure post-normaliser residual has no zero-call ceiling (the largest deterministic class is 7 net wins against the 24-net-win bar), so it cannot be pre-registered until a zero-call ceiling clears the bar.",
+      "benchmark": "cypherbench-test",
+      "bar": {
+        "metric": "EX",
+        "denominator": 2348,
+        "minDeltaPp": 1.0,
+        "alpha": 0.05
+      },
+      "costBasis": {
+        "kind": "measured",
+        "measuredYuan": 16.7852,
+        "scored": 2348,
+        "callsPerCase": 1,
+        "candidateCallsPerCase": 1.140971,
+        "basisNote": "Pooled seven-graph arrow arm run 49479122908 billed CNY 16.7852 over 2,348 questions at one call per case; the candidate adds one conditional correction call on the 331/2,348 post-normaliser failures."
+      },
+      "decisionRule": "Paired EX +1.0pp (24 net wins) with exact McNemar p < 0.05 and PSJS/executable guards within two standard errors. Dispatch requires a zero-call ceiling first, then pre-registration, ceiling approval and a separate dispatch.",
+      "approval": {
+        "registered": false,
+        "ceilingApproved": false,
+        "dispatched": false
+      }
+    },
+    {
+      "id": "schemaforge-counterfactual-verifier",
+      "aliases": [
+        "schemaforge-verifier",
+        "sparql-counterfactual-verifier"
+      ],
+      "domain": "text2sparql",
+      "competitor": "SchemaForge",
+      "reference": "SchemaForge, arXiv:2508.01815v3 (64.18 EX on a 994-question routable test subset; counterfactual verifier ablation -3.65pp; reported 4.18 calls per question)",
+      "mechanism": "Graph allocation and SPARQL generation followed by a counterfactual verifier that perturbs answer sets and needs at least three execution checks per candidate.",
+      "mappedLevers": [
+        "join-retention",
+        "projection-rewrite",
+        "empty-rewrite",
+        "residual-rewrite",
+        "duplicates-rewrite"
+      ],
+      "evidence": [
+        "eval/text2sparql/validator.ts",
+        "eval/text2sparql/structure.ts",
+        "eval/baseline/spider4sparql-arm.json",
+        "eval/baseline/closed-levers.json"
+      ],
+      "status": "blocked",
+      "blocker": "Counterfactual verification needs at least three perturbed answer-set checks per candidate (4.18 calls per question reported); no zero-call ceiling over the 347 frozen failures clears the 11-net-win bar and the reported task split is not comparable to Spider4SPARQL dev.",
+      "benchmark": "spider4sparql-dev",
+      "bar": {
+        "metric": "EA",
+        "denominator": 1034,
+        "minDeltaPp": 1.0,
+        "alpha": 0.05
+      },
+      "costBasis": {
+        "kind": "measured",
+        "measuredYuan": 1.72,
+        "scored": 1034,
+        "callsPerCase": 1.323985,
+        "candidateCallsPerCase": 4.18,
+        "basisNote": "Shipped Spider4SPARQL arm run 48946348339 billed CNY 1.72 for 1,369 calls over 1,034 questions (1.323985 calls per case, including the correction turns); scaled to SchemaForge's reported 4.18 calls per question."
+      },
+      "decisionRule": "Paired EA +1.0pp (11 net wins) with exact McNemar p < 0.05 and parse/executable guards within two standard errors. Dispatch requires a zero-call ceiling first, then pre-registration, ceiling approval and a separate dispatch.",
+      "approval": {
+        "registered": false,
+        "ceilingApproved": false,
+        "dispatched": false
+      }
+    },
+    {
+      "id": "text2viz-execution-repair",
+      "aliases": [
+        "viscoder-execution-repair",
+        "chart-execution-feedback-repair"
+      ],
+      "domain": "text2viz",
+      "competitor": "VisCoder / VisCoder2 and arXiv:2506.06175",
+      "reference": "arXiv:2506.06175, arXiv:2506.03930 and arXiv:2510.23642 (execution-feedback Draft-Execute-Repair for chart code)",
+      "mechanism": "Feed the chart program's execution or render error back to the model and rewrite the program once, keeping the same question, data and chart intent.",
+      "mappedLevers": [],
+      "evidence": [
+        "eval/text2vis/generation-repair.ts",
+        "eval/text2vis/baseline.json",
+        "eval/baseline/closed-levers.json"
+      ],
+      "status": "below-bar",
+      "benchmark": "nvbench2-dev",
+      "bar": {
+        "metric": "F1@3",
+        "denominator": 750,
+        "minDeltaPp": 2.0,
+        "alpha": 0.05
+      },
+      "zeroCallCeiling": {
+        "kind": "delta-pp",
+        "value": 0.7,
+        "source": "eval/text2vis/generation-repair.ts repairCeiling over the committed 100-row probe: even a perfect repair adds at most +0.70pp full-window (+0.1357pp conditioned), both below the 2.0pp MDE."
+      },
+      "costBasis": {
+        "kind": "zero-call",
+        "basisNote": "Closed on a zero-call ceiling below MDE; no model call is bought."
+      },
+      "decisionRule": "F1@3 +2.0pp on nvBench 2.0 dev with a paired 95% bootstrap interval excluding zero and both test arms confirming; a perfect-repair ceiling below MDE retires the candidate without a call.",
+      "approval": {
+        "registered": false,
+        "ceilingApproved": false,
+        "dispatched": false
+      }
+    },
+    {
+      "id": "stepnvis-step-dpo",
+      "aliases": [
+        "step-nl2vis-dpo",
+        "step-text2vis-dpo"
+      ],
+      "domain": "text2viz",
+      "competitor": "Step-NL2VIS (Step-Text2Vis)",
+      "reference": "Step-Text2Vis, arXiv:2503.12880 (81.50 F1@3 after SFT on 6,377 queries and Step-DPO on 750 dev reasoning paths with Qwen2.5-7B-Instruct)",
+      "mechanism": "Supervised fine-tuning of the chart generator on the training split followed by Step-DPO preference optimization over reasoning paths.",
+      "mappedLevers": [],
+      "evidence": [
+        "eval/nvbench2/stepnvis.ts",
+        "eval/text2vis/baseline.json"
+      ],
+      "status": "training-dependent",
+      "blocker": "Supervised fine-tuning on the 6,377-query train split and Step-DPO preference optimization require model training, outside the training-free constraint.",
+      "benchmark": "nvbench2-dev",
+      "bar": {
+        "metric": "F1@3",
+        "denominator": 750,
+        "minDeltaPp": 2.0,
+        "alpha": 0.05
+      },
+      "costBasis": {
+        "kind": "zero-call",
+        "basisNote": "Training-dependent; no inference arm can be pre-registered without weights produced by a training run."
+      },
+      "decisionRule": "Not admissible while the project requires training-free mechanisms; recorded so the 81.50 headline stays attributed to its training split and Step-DPO.",
+      "approval": {
+        "registered": false,
+        "ceilingApproved": false,
+        "dispatched": false
+      }
+    }
+  ]
+}

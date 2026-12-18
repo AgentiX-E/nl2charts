@@ -1460,3 +1460,23 @@ declaration (`SHIPPED_SQL`, `GRAPH_RECIPE`, `SHIPPED_CHART_CONSTRAINTS`, the `cr
 default lines) and compares it, and the evidence ledger hashes, against the stored manifest. A
 source or ledger edit without regenerating the manifest makes `gate:shipment-manifest` fail and
 names the differing path. See [benchmarks § round 412](benchmarks.md).
+
+**Pre-arm register** — `eval/prearms/designs.json`, validated by `eval/prearms/register.ts`
+(`tsx eval/prearms/register.ts --check`, wired into `gate:all`): the cross-domain record of
+remaining training-free competitor mechanisms (DeepEye tool-chain revision, Agentar scaled
+selection, CypherGuard grounding repair, SchemaForge counterfactual verifier, VisCoder
+execution repair, Step-NL2VIS Step-DPO) with mapped closed levers, derived net-win bars,
+zero-call ceilings, computed cost ceilings and zero approved or dispatched arms. The report's
+decision is `no-dispatch`; see [benchmarks § round 413](benchmarks.md).
+
+**Zero-call ceiling** — The largest reach or gain a candidate mechanism could deliver before any
+model call, measured over a frozen failure census. In the pre-arm register it is either a net-win
+count against the `ceil(n * minDeltaPp / 100)` bar or a pp gain against the bar; a below-bar
+ceiling retires the candidate without spending, while a candidate with no ceiling yet stays
+blocked. See [benchmarks § round 413](benchmarks.md).
+
+**Candidate cost ceiling** — The projected CNY cost of a candidate paid arm recomputed from a
+measured token basis (`billOf` on the price table) or a measured arm bill, scaled by the
+candidate's call budget and the shared 1.5 safety multiple, then rounded up to the cent. The
+pre-arm register refuses a candidate whose price model, call budget or denominator is malformed
+or whose cost basis has no price row. See [benchmarks § round 413](benchmarks.md).
