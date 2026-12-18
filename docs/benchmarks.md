@@ -31122,3 +31122,75 @@ protocol version; the recomputed summary matches round 410; `claim: none`. The f
 readings, the 25 closed levers and every default are unchanged. Both pending single-lever tail
 ceilings remain ¥5.36 each (`ceilingApproved: false`, `dispatched: false`); the conditional
 combination stays unregistered and unapproved; npm remains unpublished.
+
+## Round 412 — the product shipment manifest and its byte-level contract
+
+Round 412 made **zero model calls and zero database calls** (¥0) and changed no shipped default.
+It closes the gap between the experiment side and the product side with one manifest that names
+all four domains' shipped combinations, derives the cost-normalized selection from the evidence,
+and pins the exact bytes of each product declaration and ledger.
+
+### The manifest
+
+`eval/shipment-manifest.json` is generated and checked by `tools/shipment-manifest.ts`
+(`pnpm gate:shipment-manifest`, wired into `gate:all`). It records, for each domain, the product
+declaration values, the SHA-256 of the exact declaration bytes in the source file, the evidence
+ledger path and SHA-256, every candidate with its accuracy and structured cost, the domain gate
+verdict, and the selection:
+
+| domain | product declaration | winner | basis | score |
+|---|---|---|---|---|
+| text2sql | `SHIPPED_SQL` (`packages/ai/src/recipe.ts`) | `macsql-prompt` | cost-normalized score | 207.98 (`assembled` 86.92) |
+| text2cypher | `GRAPH_RECIPE` (`packages/ai/src/graph-recipe.ts`) | `llm-link-exemplar-mask-resolve-retry-arrow-clauses` | cost-normalized score | 89.26 (predecessor 87.53) |
+| text2sparql | `createGraphAsk` defaults + `GRAPH_RECIPE` | `sparql-arm@3` | single confirmed reading | 40,066.15 points per CNY |
+| text2viz | `SHIPPED_CHART_CONSTRAINTS` (`packages/chart/src/constraints.ts`) | `rule-recommender` | zero-token deterministic | undefined (`zeroCost: true`) |
+
+The score is `accuracyPercent / (costPerCase / costScale)` with `costScale` 1000 for
+`tokensPerCase` (accuracy points per 1,000 bill tokens) and 1 for `yuanPerCase` (points per CNY).
+Scores compare only inside one domain, on one denominator and one cost unit; a zero-cost arm gets
+`normalizedScore: null` and `zeroCost: true` rather than an invented number. Ties break by higher
+accuracy and then lexicographically smaller id.
+
+**The costs come from the ledgers, not from prose.** SQL: 317 vs 736 tokens per case in
+`eval/bird/shipment.json`; the paired shipment gate confirms +1.96pp (p = 0.0441, cost ratio 0.43).
+Cypher: 962.36 tokens per case from `pooled-arrow-364.spend` (6,778,870 tokens over 3 × 2,348
+cases); the promoted `pooled-clauses-390` reading is a zero-incremental replay at the same commit
+and denominator, so it inherits the same prompt cost; the promotion gate confirms +1.66pp with
+PSJS/executable inside the guard band. SPARQL: ¥0.001663 per case (¥1.72 over 1,034 scored cases,
+1,369 calls) and 66.63% (689/1,034), with the asker's `emptyRetry: 'diagnosed'` default and the
+vocabulary-repair call verified at their exact source lines. Text2Viz: 676/1,470 = 45.99% for the
+deterministic rule recommender at zero tokens, with the census hit (676) equal to the baseline
+top-1 and `SHIPPED_CHART_CONSTRAINTS` verified against its literal.
+
+### Byte-level contract and refusal
+
+`--check` rebuilds the manifest from disk and compares it byte-for-byte with the committed file.
+It exits 1 and names the path when any of these holds: a product literal changed without the
+manifest, an evidence ledger changed without the manifest, the manifest formatting drifted, the
+manifest is missing or unparseable, a domain gate did not pass, a candidate's score does not
+match its cost, the selection winner is not the top-ranked candidate, or the selected combination
+does not equal the product declaration. `--write` refuses to write over a manifest that has an
+internal refusal. A cheaper-but-less-accurate arm cannot pass on score alone: the paired gate is
+still required, and a test tampers `shipment.json` so that the score keeps a losing arm while the
+gate refuses it.
+
+`test/shipment-manifest.test.ts` adds 24 tests: arithmetic, literal extraction, the real
+manifest's four domains, 7 tampered-tree refusals (edited winner, formatting drift,
+missing/unreadable/unbuildable manifest, product literal arm changed, ledger selection flip,
+cheaper-but-wrong arm refused by the paired gate, bypassed graph gate and mismatched SPARQL
+accuracy), `firstDifference` paths, the self-test (`9 checks, 3 tampered manifests refused`), and
+a real CLI process. No model or database call is made anywhere in this round.
+
+### Tests, coverage and gates
+
+Test files 478, **12,570 passed | 38 skipped** (+1 file, +24 tests). Main packages: statements and
+lines **99.49%** (16,669/16,753), branches **97.81%** (9,023/9,225), functions **99.71%**
+(1,045/1,048). Eval ledger 279/279 files at or above 95% on every dimension
+(99.71/99.71/100/98.79). `gate:all` exits **0**: exports 1,007 symbols across 9 packages, 10
+packages within budget (unchanged: chart 54,295/55,000 B, ai 185,159/186,000 B, core
+42,824/43,000 B, node 51,528/52,000 B), 342 commands across 96 documents, 1,232 tracked files
+secret-clean, 25/25 closed levers registered, knowledge 4 pages / 22 marks / 15 rules / 15 codes,
+shipment `shipped-sql`, worker coverage 77 modules / 112 members, npm publish 10 packages ready.
+The UX archive audit and closed-lever review were re-run with no drift; both pending tail ceilings
+remain ¥5.36 each (`ceilingApproved: false`, `dispatched: false`), the conditional combination
+remains unregistered, and npm remains unpublished.

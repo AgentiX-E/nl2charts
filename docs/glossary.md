@@ -1441,3 +1441,22 @@ identity and omits the property when undeclared, `omitted()` counts dropped requ
 per answer, and a provider with no capabilities and no usage completes a full `createPipeline`
 run while being metered as one `unbilled` call rather than zero cost. See
 [benchmarks § round 411](benchmarks.md).
+
+**Shipment manifest** — `eval/shipment-manifest.json`, generated and checked by
+`tools/shipment-manifest.ts`: the single record that names each of the four domains' shipped
+combinations (`SHIPPED_SQL`, `GRAPH_RECIPE`, the `createGraphAsk` defaults, and
+`SHIPPED_CHART_CONSTRAINTS`), the evidence ledger they come from, and the SHA-256 of each exact
+product declaration literal and ledger. `--check` refuses any difference from a fresh rebuild and
+any selection that disagrees with the product; see [benchmarks § round 412](benchmarks.md).
+
+**Cost-normalized score** — The manifest's deterministic selection score,
+`accuracyPercent / (costPerCase / costScale)`, where `costScale` is 1000 for tokens per case
+(points per 1,000 bill tokens) and 1 for CNY per case (points per CNY). Comparable only inside
+one domain on one denominator; a zero-cost arm records `normalizedScore: null` and
+`zeroCost: true` instead of an infinite value. See [benchmarks § round 412](benchmarks.md).
+
+**Literal digest contract** — The byte-level check that hashes the exact source slice of a shipped
+declaration (`SHIPPED_SQL`, `GRAPH_RECIPE`, `SHIPPED_CHART_CONSTRAINTS`, the `createGraphAsk`
+default lines) and compares it, and the evidence ledger hashes, against the stored manifest. A
+source or ledger edit without regenerating the manifest makes `gate:shipment-manifest` fail and
+names the differing path. See [benchmarks § round 412](benchmarks.md).
