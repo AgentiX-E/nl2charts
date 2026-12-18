@@ -144,6 +144,11 @@ export interface SelectionPromptOptions {
   readonly evidence?: string;
 }
 
+/** The think-first instruction shared by both selectors; the subject is the only difference. */
+function thinkFirstPrompt(subject: 'candidate' | 'statement'): string {
+  return `Think about which ${subject} answers the question, then write the number of your choice alone on the final line.`;
+}
+
 export function buildSelectionPrompt(
   question: string,
   candidates: readonly Candidate[],
@@ -166,7 +171,7 @@ export function buildSelectionPrompt(
     // The reasoning branch is a different instruction, not a longer one: it asks for the work
     // and fixes where the answer has to end, so the reader can still be strict about the answer.
     options.reasoning === true
-      ? 'Think about which candidate answers the question, then write the number of your choice alone on the final line.'
+      ? thinkFirstPrompt('candidate')
       : 'Answer with the number of the chosen candidate and nothing else.',
     '',
     `Question: ${question}`,
@@ -336,14 +341,22 @@ export async function chooseCandidate(
  * no index to anchor on. This is that shape, as a prompt, so the comparison stays a
  * comparison of mechanisms rather than of weights.
  */
-export function buildPairwisePrompt(question: string, left: Candidate, right: Candidate): string {
+export function buildPairwisePrompt(
+  question: string,
+  left: Candidate,
+  right: Candidate,
+  options: SelectionPromptOptions = {},
+): string {
   return [
     'Two statements were written for the same question and both were executed.',
     'Which one answers the question?',
     'Rules:',
     ...RULES,
     '- If both would be judged correct, answer 1.',
-    'Answer with 1 or 2 and nothing else.',
+    // Same contract as the many-candidate selector: a reasoning endpoint is asked for its
+    // deliberation and told where the answer has to end, so the reader can stay strict about the
+    // final line. Absent, the instruction is byte-identical to every reading taken with it.
+    options.reasoning === true ? thinkFirstPrompt('statement') : 'Answer with 1 or 2 and nothing else.',
     '',
     `Question: ${question}`,
     renderCandidate(left, '1'),
@@ -352,10 +365,11 @@ export function buildPairwisePrompt(question: string, left: Candidate, right: Ca
 }
 
 /** Read a pairwise answer back: 0 or 1, or -1 when the reply carries neither. */
-export function parsePairwise(text: string): number {
-  const cleaned = text.trim().replace(/^[*_`\s]+|[*_`\s.]+$/g, '');
-  const match = /^(?:candidates?\s*[:#-]?\s*)?([12])$/i.exec(cleaned);
-  return match === null ? -1 : Number(match[1]) - 1;
+export function parsePairwise(text: string, options: SelectionPromptOptions = {}): number {
+  // Same two-stage reader as `parseSelection`: strict token first, final line only when the
+  // endpoint was asked for deliberation; then narrowed to the two labels this prompt offers.
+  const token = options.reasoning === true ? parseReasonedChoice(text) : parseChoiceToken(text);
+  return token === 1 || token === 2 ? token - 1 : -1;
 }
 
 /**
@@ -385,19 +399,28 @@ export async function chooseCandidatePairwise(
 ): Promise<SelectionDecision & { readonly sql: string; readonly comparisons: number; readonly unreadable: number }> {
   if (executed.length === 0) throw new Error('chooseCandidatePairwise needs at least one executed candidate');
   const offered = executed.map((candidate) => toCandidate(candidate));
+  // The endpoint's declared protocol decides the instruction and the reader, exactly as
+  // `chooseCandidate` does above: a reasoning provider told "1 or 2 and nothing else" either
+  // ignores the instruction (unreadable prose) or gives up the deliberation it was chosen for.
+  const reasoning = provider.capabilities?.thinksAloud === true;
   let best = 0;
   let decided = true;
   let unreadable = 0;
   for (let challenger = 1; challenger < offered.length; challenger += 1) {
     const reply = await provider.complete({
       messages: [
-        { role: 'system', content: buildPairwisePrompt(question, offered[best] as Candidate, offered[challenger] as Candidate) },
+        {
+          role: 'system',
+          content: buildPairwisePrompt(question, offered[best] as Candidate, offered[challenger] as Candidate, {
+            reasoning,
+          }),
+        },
         { role: 'user', content: question },
       ],
       temperature: turnTemperature(temperature),
       purpose: 'compare',
     });
-    const choice = parsePairwise(reply.text);
+    const choice = parsePairwise(reply.text, { reasoning });
     if (choice === -1) {
       decided = false;
       unreadable += 1;

@@ -31001,3 +31001,60 @@ knowledge 4 pages / 22 marks / 15 rules / 15 codes, shipment `shipped-sql`, work
 408, `claim: none`. Both pending single-lever ceilings remain ¥5.36 each (`ceilingApproved: false`,
 `dispatched: false`); the conditional combination stays unregistered and unapproved; npm remains
 unpublished.
+
+## Round 410 — coverage reading provenance, strong-model pairwise contract, custom-provider guard
+
+Round 410 made **zero model calls and zero database calls** (¥0) and changed no product default.
+It closed the coverage-reporting gap found in round 409, closed two provider-contract gaps found by
+a read-only audit, and re-ran the archive and closed-lever checks.
+
+### Coverage reading provenance tool
+
+`tools/coverage-reading.mjs` is the read-only tool that builds and checks a coverage reading from
+its two summaries. `main` is aggregated from `coverage/coverage-summary.json` and only from entries
+under a package; `eval` is aggregated from `coverage-eval/coverage-summary.json` and only from
+entries under `eval/`. Both blocks record `threshold: 95` and their source summary. The tool refuses:
+
+- a packages summary that carries an `eval/` entry, and an eval summary that carries a package
+  entry — the mixed-scope shape that produced rounds 406–408's wrong `main` block;
+- a reading whose `main` block reports the eval figures, named explicitly as mixed scope;
+- a reading without a numeric threshold, with a lowered threshold, or with drifted counts;
+- a summary whose `total` row contradicts its entries, and an empty summary.
+
+Percentages follow vitest's truncation to two decimals (`99.4986 → 99.49`), so a reading cannot
+disagree with the gate line for the same run by a rounding step. `test/coverage-reading.test.ts`
+carries 12 tests (written red first), and `node tools/coverage-reading.mjs --self-test` runs inside
+the aggregate gate. `readings/410/coverage-410.json` is the first reading produced and checked by
+it; rounds 409 and earlier predate the format and were not retrofitted.
+
+### Multi-provider and custom-provider audit (two gaps closed)
+
+The read-only audit of the provider-agnostic contract found two real gaps and fixed them:
+
+| gap | fix | tests |
+|---|---|---|
+| `chooseCandidatePairwise` never read `provider.capabilities?.thinksAloud`: a reasoning endpoint got the chat instruction "Answer with 1 or 2 and nothing else" and a strict reader that rejected its prose | the think-first instruction (`Think about which statement answers the question, then write the number of your choice alone on the final line.`) and final-line reading via the selector's shared `parseReasonedChoice`; default chat prompt byte-identical | `select.test.ts` 59 → 60 |
+| `vectorRecallColumns` / `vectorLinkedColumns` took a custom `EmbeddingProvider`'s vector list on trust: a short list crashed inside `cosine` on an undefined row and an overlong list silently dropped rows | `embedAll` refuses a count mismatch with `embedding: provider returned N vectors for M texts` | `columnRecall.test.ts` 25 → 27 |
+
+The ai bundle measures **185,159 B gzip** (+310 B, 0.17%) against a reviewed budget raise
+185,000 → 186,000 B recorded in `budgets.json`; no export was removed and no shipped prompt changed.
+
+### Tests, coverage and gates
+
+Test files 477, **12,535 passed | 38 skipped**. Main packages (147 measured source files):
+statements and lines **99.49%** (16,669/16,753), branches **97.80%** (9,021/9,223), functions
+**99.71%** (1,045/1,048); all 10 packages at or above 95% on every dimension. Eval ledger 279/279
+files at or above 95% (99.71/99.71/100/98.79). The aggregate gate exits **0**: exports 1,007
+symbols across 9 packages, 10 bundle budgets within limit (chart 54,295/55,000 B, ai
+185,159/186,000 B, core 42,824/43,000 B, node 51,528/52,000 B), 341 commands across 96 documents,
+1,226 tracked files secret-clean, 25/25 closed levers registered, knowledge 4 pages / 22 marks /
+15 rules / 15 codes, shipment `shipped-sql`, worker member coverage 77 modules / 112 members.
+
+### Archive, four domains and pending ceilings
+
+The UX archive audit was re-run unchanged (`readings/410/ux-archive-consistency-410.json`):
+16 receipts (12 arm, 4 multi; 8 v1 + 8 v2) and 6 live readings (63 questions) pass under their own
+protocol version; the recomputed summary is byte-equal to rounds 408 and 409; `claim: none`. The
+four domain readings, the 25 closed levers and every default are unchanged. Both pending
+single-lever tail ceilings remain ¥5.36 each (`ceilingApproved: false`, `dispatched: false`); the
+conditional combination stays unregistered and unapproved; npm remains unpublished.

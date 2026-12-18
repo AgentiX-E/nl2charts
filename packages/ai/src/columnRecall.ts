@@ -94,6 +94,12 @@ async function embedAll(
   purpose: EmbeddingPurpose,
 ): Promise<readonly (readonly number[])[]> {
   const response = await provider.embed({ texts, purpose });
+  // A hand-written provider is an untrusted boundary like any other: a short list used to surface
+  // as a TypeError inside `cosine` on the first missing index and an overlong list silently
+  // dropped the extra vectors. Both are refused here by the counts the caller can check.
+  if (response.vectors.length !== texts.length) {
+    throw new Error(`embedding: provider returned ${String(response.vectors.length)} vectors for ${String(texts.length)} texts`);
+  }
   return response.vectors;
 }
 

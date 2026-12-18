@@ -1410,3 +1410,18 @@ questions) allocates 10.56 bill tokens a case (3.33% of 317). It cannot enter th
 cache because the user turn follows the per-question question, and dropping or shrinking it
 changes the multi-provider chat contract; the round-409 audit records it as protocol-necessary
 with no arm and no default change. See [benchmarks § round 409](benchmarks.md).
+
+**Coverage reading tool** — `tools/coverage-reading.mjs`, the read-only builder and checker for a
+round's coverage reading. It aggregates `main` from `coverage/coverage-summary.json` (package
+entries only) and `eval` from `coverage-eval/coverage-summary.json` (eval entries only), records
+`threshold: 95` and the source summary in each block, and refuses a summary or a reading that mixes
+the two scopes, omits or lowers the threshold, or drifts from the measured counts. Percentages
+truncate to two decimals like vitest. See [benchmarks § round 410](benchmarks.md).
+
+**Pairwise reasoning contract** — The strong-model branch of `chooseCandidatePairwise` in
+`packages/ai/src/select.ts`: when the provider declares `capabilities.thinksAloud`, it sends the
+think-first instruction and reads the answer from the final non-empty line through the selector's
+shared `parseReasonedChoice`; the default chat instruction and prompt stay byte-identical. Paired
+with the custom-`EmbeddingProvider` count guard in `columnRecall.ts` (`embedding: provider returned
+N vectors for M texts`), these were the two contract gaps closed by the round-410 audit. See
+[benchmarks § round 410](benchmarks.md).

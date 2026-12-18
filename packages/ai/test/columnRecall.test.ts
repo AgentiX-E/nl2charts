@@ -146,6 +146,41 @@ describe('vectorRecallColumns', () => {
     expect(await vectorRecallColumns('', ['sales.city'], provider)).toEqual([]);
   });
 
+  it('refuses a custom provider that returns fewer vectors than texts instead of crashing downstream', async () => {
+    const short: EmbeddingProvider = {
+      id: 'short-custom',
+      model: 'short-custom',
+      async embed(request) {
+        return {
+          vectors: request.texts.slice(0, 1).map(() => [1, 0, 0]),
+          model: 'short-custom',
+          dimensions: 3,
+        };
+      },
+    };
+    await expect(vectorRecallColumns('revenue', ['orders.total', 'orders.revenue'], short)).rejects.toThrow(
+      /returned 1 vectors for 2 texts/,
+    );
+  });
+
+  it('refuses a custom provider that returns more vectors than texts instead of silently dropping rows', async () => {
+    const extra: EmbeddingProvider = {
+      id: 'extra-custom',
+      model: 'extra-custom',
+      async embed(request) {
+        const count = request.texts.length === 1 ? 1 : request.texts.length + 1;
+        return {
+          vectors: Array.from({ length: count }, () => [1, 0, 0]),
+          model: 'extra-custom',
+          dimensions: 3,
+        };
+      },
+    };
+    await expect(vectorRecallColumns('revenue', ['orders.total', 'orders.revenue'], extra)).rejects.toThrow(
+      /returned 3 vectors for 2 texts/,
+    );
+  });
+
   it('propagates a dimension mismatch from the boundary instead of returning a wrong rank', async () => {
     const bad = fixedEmbed({ paris: [1, 0, 0], 'sales.city': [1, 0] });
     await expect(vectorRecallColumns('paris', ['sales.city'], bad)).rejects.toThrow('dimension mismatch');

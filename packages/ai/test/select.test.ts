@@ -293,6 +293,44 @@ describe('pairwise selection', () => {
     expect(parsePairwise('3')).toBe(-1);
   });
 
+  it('gives a reasoning endpoint the think-first instruction and reads its final line', async () => {
+    const reasoning = buildPairwisePrompt('How many orders?', candidates[0] as Candidate, candidates[1] as Candidate, {
+      reasoning: true,
+    });
+    expect(reasoning).toContain('Think about which statement answers the question, then write the number of your choice alone on the final line.');
+    expect(reasoning).not.toContain('Answer with 1 or 2 and nothing else.');
+    const plain = buildPairwisePrompt('How many orders?', candidates[0] as Candidate, candidates[1] as Candidate);
+    expect(plain).toContain('Answer with 1 or 2 and nothing else.');
+    expect(parsePairwise('Comparing the two, B matches.\n2', { reasoning: true })).toBe(1);
+    expect(parsePairwise('Comparing the two, B matches.\n2')).toBe(-1);
+    expect(parsePairwise('no number here\nstill none', { reasoning: true })).toBe(-1);
+    expect(parsePairwise('   ', { reasoning: true })).toBe(-1);
+
+    const sent: string[] = [];
+    const provider: LlmProvider = {
+      id: 'custom-reasoner',
+      model: 'private-reasoning-v1',
+      capabilities: {
+        family: 'reasoning',
+        sampling: 'ignored',
+        jsonMode: false,
+        maxOutputTokens: 8192,
+        thinksAloud: true,
+        thinkingSwitch: false,
+      },
+      async complete(request) {
+        sent.push(request.messages[0]?.content ?? '');
+        return { text: 'First statement returns 1 row.\n2', model: 'private-reasoning-v1' };
+      },
+    };
+    const decision = await chooseCandidatePairwise(provider, 'q', executed.slice(0, 2));
+    expect(decision.index).toBe(1);
+    expect(decision.decided).toBe(true);
+    expect(decision.unreadable).toBe(0);
+    expect(sent).toHaveLength(1);
+    for (const prompt of sent) expect(prompt).toContain('write the number of your choice alone on the final line');
+  });
+
   it('refuses an empty candidate list rather than inventing one', async () => {
     await expect(chooseCandidatePairwise(replies([]).provider, 'q', [])).rejects.toThrow(/at least one/);
   });
