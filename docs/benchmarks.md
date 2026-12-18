@@ -31464,7 +31464,7 @@ all measure **100%** statements, branches, functions and lines. `gate:all` exits
 files, **12,622 passed | 38 skipped**; main packages 99.49/99.49/97.80/99.71 (16,669/16,753,
 9,020/9,222, 1,045/1,048); eval ledger 280/280 files at or above 95% on every dimension
 (99.71/99.71/100/98.81; 66,112/66,298, 31,047/31,419, 3,866/3,866); 27/27 closed levers;
-shipment manifest 4/4 agree; exports 1,007/9; commands 342/96; secrets 1,235 tracked files clean;
+shipment manifest 4/4 agree; exports 1,007/9; commands 344/96; secrets 1,235 tracked files clean;
 npm publish 10 packages ready 8 rules; gate parity 29 checks. All four domain readings and every
 shipped default are unchanged; UX archive re-run shows no drift (16 receipts, 6 live readings,
 63 questions, 63/63 v1 matches, one v2 difference on `t09-average-priority`). npm remains
