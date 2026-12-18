@@ -145,6 +145,12 @@ describe('createHttpEmbeddingProvider', () => {
     await expect(provider.embed({ texts: ['a', 'b'] })).rejects.toThrow(/dimension/i);
   });
 
+  it('BUG GUARD: rejects a reply whose width contradicts the declared dimensions', async () => {
+    const endpoint = await embeddingEndpoint(() => ({ raw: embeddingBody([[1, 0]]) }));
+    const provider = createHttpEmbeddingProvider({ baseUrl: endpoint.url, model: 'emb-1', dimensions: 3 });
+    await expect(provider.embed({ texts: ['a'] })).rejects.toThrow(/dimensions/i);
+  });
+
   it('passes the dimensions field only when configured', async () => {
     const endpoint = await embeddingEndpoint(() => ({ raw: embeddingBody([[1, 0, 0]]) }));
     const provider = createHttpEmbeddingProvider({ baseUrl: endpoint.url, model: 'emb-1', dimensions: 3 });
@@ -311,6 +317,26 @@ describe('response parsing edge cases', () => {
     expect(() => parse('{"data":[{"index":0,"embedding":"nope"}]}', 1)).toThrow(/finite numbers/i);
   });
 
+  it('BUG GUARD: rejects duplicate indices that would silently misattach a vector', () => {
+    const body = JSON.stringify({ data: [{ index: 0, embedding: [1] }, { index: 0, embedding: [0] }] });
+    expect(() => parse(body, 2)).toThrow(/index/i);
+  });
+
+  it('BUG GUARD: rejects an out-of-range index even when the record count matches', () => {
+    const body = JSON.stringify({ data: [{ index: 0, embedding: [1] }, { index: 5, embedding: [0] }] });
+    expect(() => parse(body, 2)).toThrow(/index/i);
+  });
+
+  it('BUG GUARD: rejects a fractional or non-numeric explicit index instead of reordering by position', () => {
+    expect(() => parse(JSON.stringify({ data: [{ index: 1.5, embedding: [1] }, { index: 0, embedding: [0] }] }), 2)).toThrow(/index/i);
+    expect(() => parse(JSON.stringify({ data: [{ index: 'x', embedding: [1] }] }), 1)).toThrow(/index/i);
+  });
+
+  it('fills a partial omitted index from record position without colliding with explicit indices', () => {
+    const body = JSON.stringify({ data: [{ embedding: [1] }, { index: 1, embedding: [0] }] });
+    expect(parse(body, 2).vectors).toEqual([[1], [0]]);
+  });
+
   it('usage: no usage object, or a non-object usage, yields undefined', () => {
     expect(parse('{"data":[{"index":0,"embedding":[1]}]}', 1).usage).toBeUndefined();
     expect(parse('{"data":[{"index":0,"embedding":[1]}],"usage":"x"}', 1).usage).toBeUndefined();
@@ -357,6 +383,15 @@ describe('HTTP transport edge cases', () => {
     expect(calls).toBe(2);
   });
 
+  it('an empty batch skips the dimension check even when dimensions are declared', async () => {
+    const endpoint = await embeddingEndpoint(() => ({ raw: '{"data":[],"model":"emb-1"}' }));
+    const provider = createHttpEmbeddingProvider({ baseUrl: endpoint.url, model: 'emb-1', dimensions: 3 });
+    const response = await provider.embed({ texts: [] });
+    expect(response.vectors).toEqual([]);
+    expect(response.dimensions).toBe(0);
+    expect(endpoint.requests).toHaveLength(0);
+  });
+
   it('uses the real timer and jitter paths when no injection is provided', async () => {
     const endpoint = await embeddingEndpoint((_request, index) =>
       index === 0 ? { status: 429 } : { raw: embeddingBody([[1]]) });
@@ -396,6 +431,22 @@ describe('signal and lifecycle branches', () => {
     });
     const controller = new AbortController();
     await expect(provider.embed({ texts: ['a'] }, { signal: controller.signal })).rejects.toThrow();
+    expect(calls).toBe(1);
+  });
+
+  it('stops between batches when the caller aborts after the first one', async () => {
+    const controller = new AbortController();
+    let calls = 0;
+    const provider = createHttpEmbeddingProvider({
+      baseUrl: 'http://127.0.0.1:1/v1', model: 'emb-1', batchSize: 1,
+      fetchImpl: async () => {
+        calls += 1;
+        const response = new Response(embeddingBody([[1]]), { status: 200 });
+        controller.abort();
+        return response;
+      },
+    });
+    await expect(provider.embed({ texts: ['a', 'b'] }, { signal: controller.signal })).rejects.toThrow(/aborted before send/i);
     expect(calls).toBe(1);
   });
 

@@ -120,10 +120,21 @@ export function parseEmbeddingBody(raw: string, expectedCount: number): { vector
   try { body = JSON.parse(raw) as Record<string, unknown>; } catch { throw new Error('embedding: malformed JSON response'); }
   if (!Array.isArray(body.data)) throw new Error('embedding: response has no data array');
   const records: VectorRecord[] = [];
-  for (const item of body.data) {
+  for (const [position, item] of body.data.entries()) {
     if (typeof item !== 'object' || item === null) throw new Error('embedding: malformed data record');
     const record = item as Record<string, unknown>;
-    const index = typeof record.index === 'number' ? record.index : records.length;
+    // A record may omit `index` (some vendors do), in which case its position is its identity.
+    // An index that is present has to be a usable integer in the expected range: a fractional,
+    // non-numeric, duplicate or out-of-range index would sort into the wrong slot and attach a
+    // vector to a text it was never computed from. `records.length` is the old fallback for a
+    // missing field; it is not a fallback for a broken one.
+    let index = position;
+    if (record.index !== undefined) {
+      if (typeof record.index !== 'number' || !Number.isInteger(record.index) || record.index < 0 || record.index >= expectedCount) {
+        throw new Error(`embedding: vector index ${String(record.index)} is not an integer in 0..${String(expectedCount - 1)}`);
+      }
+      index = record.index;
+    }
     if (!Array.isArray(record.embedding) || !record.embedding.every((value) => typeof value === 'number' && Number.isFinite(value))) {
       throw new Error('embedding: a vector is not an array of finite numbers');
     }
@@ -132,6 +143,9 @@ export function parseEmbeddingBody(raw: string, expectedCount: number): { vector
   // Vendors may return a batch out of order; index, not position, is the identity.
   records.sort((left, right) => left.index - right.index);
   if (records.length !== expectedCount) throw new Error(`embedding: expected ${String(expectedCount)} vectors, got ${String(records.length)}`);
+  for (const [position, row] of records.entries()) {
+    if (row.index !== position) throw new Error(`embedding: vector indices must cover 0..${String(expectedCount - 1)} without duplicates (position ${String(position)} has index ${String(row.index)})`);
+  }
   const dimensions = records[0]?.vector.length;
   if (records.some((row) => row.vector.length !== dimensions)) throw new Error('embedding: dimension drift inside one batch');
   return { vectors: records.map((row) => row.vector), usage: parseUsage(body.usage) };
@@ -189,6 +203,10 @@ export function createHttpEmbeddingProvider(options: HttpEmbeddingOptions): Embe
       lastBody = await response.text();
       if (response.ok) {
         const parsed = parseEmbeddingBody(lastBody, texts.length);
+        const width = parsed.vectors[0]?.length;
+        if (options.dimensions !== undefined && width !== undefined && width !== options.dimensions) {
+          throw new Error(`embedding: declared dimensions ${String(options.dimensions)} but the endpoint returned ${String(width)}`);
+        }
         return parsed;
       }
       if (!RETRYABLE.has(response.status) || attempt === retries - 1) break;

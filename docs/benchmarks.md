@@ -29991,3 +29991,92 @@ to 13 tests and keeps 100/100/100/100.
 Two tests are added for the merged-cost contract (13 tests in `test/nvbench2-repair.test.ts`);
 all other readings are zero-call replays with no code change. `gate:all` exits 0 with the same
 12,384 passed | 38 skipped, eval ledger 268 files, closed levers 24/24 and npm unpublished.
+
+## Round 399 — Zero-call failure-shape census closes the Text2SQL, Text2Sparql and Text2Cypher residual axes, and the embedding contract rejects misattached vectors
+
+Round 399 runs the zero-call residual axes the round-398 plan named and fixes two embedding-provider
+bugs. No model call was made; spend is ¥0.
+
+### Text2SQL: 522 failures, all closed-form edits below the 16-question bar
+
+The shipped `macsql-prompt` arm on BIRD dev (1,532 scored, 1,010 correct, 522 failing, run
+`44991167518`) is dissected by `eval/bird/shape-gap.ts`, `census.ts`, `residual-audit.ts`,
+`reach.ts` and `mechanism-ceiling.ts`. The shape census splits the 522 failures into `values` 265,
+`row-count` 121, `empty` 57, `column-count` 51 and `error` 28, with `scale` 0. Every deterministic
+rewrite stays far below the 16-question bar (`drop-limit` 2 wins / 140 losses; `add-distinct` 1 /
+11; `drop-distinct` 0 / 3), and the oracle ceilings are `oracle-gold-limit` 6, `oracle-trim-columns`
+13 of 22 wide cases, `oracle-gold-distinct` 0; the axis closes without spend.
+
+The first-differing-part census names the missing part for all 522: `tables` 173 (33.1% of failures,
+11.29pp of the split; missing 81 / extra 37 / both 55), `projection` 115, `aggregate` 108, `filter`
+53, `grain` 46, `window` 17, `tie` 5, `unmodelled` 5. Only 110 failures differ in a single part
+(`filter` 53, `projection` 50, `window` 5, `grain` 2); the rest are multi-part rewrites a closed-form
+edit cannot reach. The residual audit accounts for all 1,010 passes and reports no unclassified
+row; the schema card reach test shows a 40-line card hides a gold table for 38.32% of questions
+(587/1,532) while 400 lines hides none of 75 tables / 798 columns, so schema reach is a size
+decision rather than a retrieval miss.
+
+`mechanism-ceiling.ts` prices nine recent mechanisms against the same one-call bar (16 questions):
+Memo-SQL decomposition and error-fix memory, APEX-SQL hypothesis/verify, DPC dual paradigm,
+AttnLink attention linking, PASCAL clarification, SQL-Zero self-play, LuthorSQL system-1 and
+Alpha-SQL MCTS are all inadmissible (multi-call, trained, attention-dependent, interactive, or
+already replicated at −0.60pp), so the verdict is `no-new-arm`. DecoSearch (paper-only,
+arXiv:2606.17821, 70.53% dev on DeepSeek-V3) is a five-mechanism multi-call agent: per-question
+LLM routing, DAG decomposition with one generation per sub-question, RAG over training examples,
+topology refiner, and schema selector. Its own ablation prices four of five (always decompose
+−10.65pp, no decomposition −1.43pp, no topology refinement −0.78pp, no schema selector −1.82pp at
+6.3× tokens); its training-example RAG is the only knowledge-bearing part and would leak the dev
+board if built from BIRD train. No candidate clears the bar; nothing is pre-registered and no
+dispatch is requested.
+
+### Text2Sparql: 347 failing statements, deterministic repairs lose more than they win
+
+`eval/text2sparql/residual-gap.ts` replays all 1,034 answers against the 20 materialised graphs
+(answers digest `95c2fa6b…`): `row-count-differs` 85, `values-differ` 66; first classes
+`predicate-mixed` 53, `other-structure` 26, `count-distinct` 15, `limit` 13, `distinct` 13,
+`grouping` 9, `literal-missing` 6, `predicate-subset` 6, `aggregate-missing` 5, `predicate-superset`
+3, `ordering` 1, `literal-case` 1. The best deterministic rule (`lowercase-literals`) wins 31 but
+loses 146; every oracle ceiling (`oracle-gold-pattern` 46, `oracle-gold-limit` 6,
+`oracle-gold-literals` 3, `oracle-gold-distinct` 0) touches far fewer than the 11-question bar, so
+the axis closes without spend. `structure.ts` maps all 347 failures and prices
+`limit-from-superlative` at net −2 and `drop-count-distinct` at net −33 (`year-boundary-filter` 0);
+`no-preregistration`. `semantics.ts` finds 171 of 347 failing statements share gold's structural
+feature vector; the largest single-axis mismatch is `filter` on 36 questions (above the bar 11),
+but it is content-bearing — no gold-free statement rewrite can synthesize a filter literal — so
+the verdict is `no-mechanism`.
+
+### Text2Cypher: only non-closed-form classes clear the bar post-normaliser
+
+On the frozen seven-graph shards (`eval/graph`), `clause-ceiling.ts` confirms the shipped
+`clause-normaliser` is the only candidate whose zero-call ceiling (29) clears the 24-net-win bar;
+`clause-headroom.ts` finds every closed-form class below it (`order-limit-trim` 5,
+`aggregate-rewrite` 2, `variable-length-guard` 3) and only the non-closed-form `with-grouping` (39)
+and `direction-normalise` (41) above it, so no gold-free closed-form candidate is pre-registered.
+`residual-ceiling.ts` on the pre-normaliser shards (370 failures: structure 250, constant 80,
+distinct 32, no-statement 5, case 2, edge-property 1) prices every candidate at ≤ 8 against 24
+(`distinct-add` 8, `statement-recovery` 5, `question-conditioned-path-block` 4, `case-recasing` 2,
+`edge-property-constraint` 1), and `constant-headroom.ts` closes the constant residual with no
+closed-form family clearing the bar. The post-normaliser sub-census from round 398 stands at 331
+failures (structure 217, constant 81, distinct 28, no-statement 2, case 2, edge-property 1). What
+remains above the bar needs semantic rewriting, not a deterministic edit.
+
+### Embedding provider: two contract bugs fixed
+
+`parseEmbeddingBody` sorted records by `index` without validating index identity, so a vendor that
+returned duplicate, fractional or out-of-range indices could pass the count and dimension checks
+and silently attach a vector to the wrong text — exactly the failure its docstring claims to stop.
+It now requires every explicit index to be an integer in `0..expectedCount-1`, fills only omitted
+indices from record position, and rejects any gap or duplicate. `createHttpEmbeddingProvider` also
+never compared the returned vector width with a declared `dimensions` option; a 1024-dimension
+deployment could receive 256-wide vectors and only fail later in a cosine comparison. It now
+rejects a reply whose width contradicts the declared dimensions (empty batches skip the check).
+Seven tests are added in `packages/ai/test/embedding.test.ts` (58 total), including duplicate
+index, out-of-range, fractional/non-numeric, partial omitted index, wrong width, empty batch and
+batch-boundary abort; `embedding.ts` stays 100/100/100/100.
+
+### Tests and coverage
+
+No eval source changed; the `eval/coverage-ledger.json` stays at 268 files. `gate:all` exits 0
+with 12,393 passed | 38 skipped, `embedding.ts` 100% on all four dimensions, closed levers 24/24
+and npm unpublished. Every survey is a zero-call replay of frozen artifacts; no arm is
+pre-registered and no paid dispatch is requested.
