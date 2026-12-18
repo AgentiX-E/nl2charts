@@ -7,7 +7,9 @@ import {
   PARITY_MODEL,
   PARITY_PROTOCOL_VERSION,
   armFromLive,
+  armFromLiveReceipt,
   collectOfflineArm,
+  describeArm,
   compareArms,
   describeParity,
   fingerprintOf,
@@ -483,5 +485,113 @@ describe('the parity command', () => {
     expect(code).toBe(0);
     expect(JSON.parse(readFileSync(out, 'utf8'))).toEqual(report);
     expect(logs).toEqual(describeParity(report));
+  });
+});
+
+describe('filing a live reading as a canonical arm receipt', () => {
+  async function liveReading(): Promise<Awaited<ReturnType<typeof runLiveReading>>> {
+    const agent: LlmProvider = {
+      id: 'agent',
+      model: 'live-model',
+      complete: async (request) => {
+        const last = request.messages.at(-1)!.content;
+        if (last.startsWith('You answer')) {
+          return { text: '{"tool":"ask_question","arguments":{"question":"How many orders are there?"}}', model: 'live-model' };
+        }
+        return { text: '{"answer":"6"}', model: 'live-model' };
+      },
+    };
+    const host: HostModel = {
+      modelName: 'live-model',
+      apiKey: 'offline-host',
+      provider: { id: 'host', model: 'live-model', complete: async () => ({ text: 'SELECT 1 AS n', model: 'live-model' }) },
+    };
+    return runLiveReading(
+      { baseUrl: 'http://ux.instrument/v1', model: 'live-model', apiKey: 'k', maxTurns: 3 },
+      { agent, host },
+    );
+  }
+
+  it('converts a valid live reading and keeps the end-to-end basis and model', async () => {
+    const reading = await liveReading();
+    const arm = armFromLiveReceipt(reading, 3);
+    expect(arm).toEqual(armFromLive(reading, { maxTurns: 3 }));
+    expect(arm.descriptor.latencyBasis).toBe('end-to-end');
+    expect(arm.descriptor.model).toBe('live-model');
+    expect(arm.fingerprint).toEqual(fingerprintOf('ux-orders', 'live-model', 3));
+    expect(validateArmReading(arm)).toEqual([]);
+    expect(describeArm(arm)[0]).toContain('latency end-to-end');
+    expect(describeArm(arm)).toHaveLength(3);
+  });
+
+  it('refuses receipts that are not a canonical live reading', async () => {
+    const reading = await liveReading();
+    expect(() => armFromLiveReceipt(null)).toThrow(/must be an object/);
+    expect(() => armFromLiveReceipt({ ...reading, instrument: 'ux-live-scripted' })).toThrow(/instrument must be ux-live/);
+    expect(() => armFromLiveReceipt({ ...reading, dataset: 'ux-nope' })).toThrow(/dataset must be one of ux-orders, ux-tickets/);
+    expect(() => armFromLiveReceipt({ ...reading, model: '  ' })).toThrow(/model must be a non-empty string/);
+    expect(() => armFromLiveReceipt(reading, 0)).toThrow(/maxTurns must be a positive integer/);
+    const missing = { ...reading, questions: reading.questions.slice(0, 3) };
+    expect(() => armFromLiveReceipt(missing)).toThrow(/not a canonical source: questions expected 12/);
+    const badProbe = { ...reading, probes: [{ id: '', outcome: 'ok', steps: 0, toolCalls: 0, retries: 0 }] };
+    expect(() => armFromLiveReceipt(badProbe)).toThrow(/probes\[0\]\.id must be a non-empty string/);
+  });
+
+  it('writes the arm receipt through the command and compares it against a reference', async () => {
+    const directory = scratch();
+    const reading = await liveReading();
+    const source = join(directory, 'ux-live.json');
+    writeFileSync(source, JSON.stringify(reading));
+    const out = join(directory, 'nested', 'ux-parity-arm.json');
+    const logs: string[] = [];
+    const code = await main(
+      ['--from-live', source, '--out', out, '--dataset', 'ux-orders', '--max-turns', '3'],
+      { log: (line) => logs.push(line) },
+    );
+    expect(code).toBe(0);
+    const written = JSON.parse(readFileSync(out, 'utf8')) as ParityArmReading;
+    expect(written).toEqual(armFromLiveReceipt(reading, 3));
+    expect(logs.slice(0, 3)).toEqual(describeArm(written));
+    expect(logs.at(-1)).toBe('comparison: not-comparable (reference-arm-absent); claim: none');
+
+    const reference = join(directory, 'reference.json');
+    writeFileSync(reference, JSON.stringify(written));
+    const matched: string[] = [];
+    const matchedCode = await main(
+      ['--from-live', source, '--out', join(directory, 'matched.json'), '--dataset', 'ux-orders', '--max-turns', '3', '--reference', reference],
+      { log: (line) => matched.push(line) },
+    );
+    expect(matchedCode).toBe(0);
+    expect(matched.at(-1)).toBe('comparison: comparable; claim: none');
+
+    const brokenReference = join(directory, 'broken.json');
+    writeFileSync(brokenReference, '{not json');
+    const brokenLogs: string[] = [];
+    const brokenCode = await main(
+      ['--from-live', source, '--out', join(directory, 'broken-arm.json'), '--dataset', 'ux-orders', '--max-turns', '3', '--reference', brokenReference],
+      { log: (line) => brokenLogs.push(line) },
+    );
+    expect(brokenCode).toBe(1);
+    expect(brokenLogs.at(-1)).toMatch(/^comparison: invalid \(reference: /);
+
+    await expect(
+      main(['--from-live', source, '--out', join(directory, 'wrong.json'), '--dataset', 'ux-tickets', '--max-turns', '3'], { log: () => {} }),
+    ).rejects.toThrow(/does not match the live reading dataset ux-orders/);
+  });
+
+  it('parses the live flags and rejects a bad turn budget', () => {
+    expect(parseArgs(['--from-live', '/tmp/live.json', '--dataset', 'ux-tickets', '--max-turns', '4', '--out', '/tmp/a.json'])).toEqual({
+      out: '/tmp/a.json',
+      dataset: 'ux-tickets',
+      fromLive: '/tmp/live.json',
+      maxTurns: 4,
+    });
+    expect(parseArgs(['--from-live', '/tmp/live.json', '--out', '/tmp/a.json'])).toEqual({
+      out: '/tmp/a.json',
+      dataset: 'ux-orders',
+      fromLive: '/tmp/live.json',
+    });
+    expect(() => parseArgs(['--max-turns', '0'])).toThrow(/--max-turns needs a positive integer/);
+    expect(() => parseArgs(['--max-turns', '1.5'])).toThrow(/--max-turns needs a positive integer/);
   });
 });

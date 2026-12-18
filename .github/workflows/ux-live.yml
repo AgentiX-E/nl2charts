@@ -77,6 +77,14 @@ jobs:
           fi
       - name: Live agent over the MCP host
         run: pnpm bench:ux:live --out eval/out/ux-live.json --base-url "$LLM_BASE_URL" --model "$LLM_MODEL" --max-turns "$MAX_TURNS" --dataset "$DATASET"
+      - name: File the live reading as a canonical parity arm
+        if: always()
+        run: |
+          if [ -f eval/out/ux-live.json ]; then
+            pnpm bench:ux:parity --from-live eval/out/ux-live.json --out eval/out/ux-parity-arm.json --dataset "$DATASET" --max-turns "$MAX_TURNS"
+          else
+            echo 'no live reading was written, so no parity arm can be filed'
+          fi
       - name: Publish summary
         if: always()
         run: |
@@ -91,5 +99,13 @@ jobs:
         with:
           name: ux-live-reading
           path: eval/out/ux-live.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Upload parity arm receipt
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: ux-parity-arm
+          path: eval/out/ux-parity-arm.json
           if-no-files-found: warn
           retention-days: 30

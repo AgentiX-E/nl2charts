@@ -448,6 +448,18 @@ export interface Arm {
    */
   readonly cardTokens?: number;
   /**
+   * Column lines the card may spend, replacing the shipped 400 when present.
+   *
+   * One lever from `macsql-prompt`, pre-registered from the round-400 zero-call sweep
+   * (`eval/bird/card-sweep.ts`): 160 lines is the smallest swept width that hides no gold table and
+   * no gold column on dev 1,532, and it trims the card by 31.66 estimated tokens a question
+   * (0.86% of the prompt, 9.99% of the bill-bearing count) against the measured 400. The sweep is a
+   * precondition, not a score: a width change needs its own paired accuracy run with a
+   * non-inferiority bar and a lower bill before any default could move. Absent leaves the 400-line
+   * prompt byte-identical.
+   */
+  readonly cardLines?: number;
+  /**
    * Render each neighbour with the steps its statement encodes.
    *
    * The parent is `inline+icl`, which sends (question, evidence, SQL). This sends the same
@@ -1291,6 +1303,12 @@ export const ARMS: readonly Arm[] = [
   // `promptFor` forces them for a template arm — so the only field that differs from that parent is
   // this one.
   { name: 'macsql-prompt', notes: false, evidence: 'dataset', repairs: 0, linking: false, template: 'macsql-bird' },
+  // Pre-registered in docs/benchmarks.md and readings/401/bird-card-160-preregistration-401.json
+  // (round 401) from the zero-call width sweep: 160 column lines is the smallest swept width
+  // that hides no gold table and no gold column, trimming the card by 31.66 estimated tokens a
+  // question against the measured 400. One lever from `macsql-prompt` — `cardLines` — and not
+  // dispatched until the registered ceiling is approved.
+  { name: 'card-lines-160', notes: false, evidence: 'dataset', repairs: 0, linking: false, template: 'macsql-bird', cardLines: 160 },
   // Pre-registered in docs/benchmarks.md (round 370) and built here with zero calls: the shipped
   // prompt plus the eight-label SQL-Like working-note block before the ```sql reply. One lever
   // from `macsql-prompt` — `reasoning` — so a paired run prices the format, not a second change.
@@ -2311,6 +2329,7 @@ export const ON_DEMAND_ARMS: Readonly<Record<string, string>> = {
   'join-path-hint': 'the shipped prompt with the shortest foreign-key join paths between the tables the question names, rendered after Evidence from the shared-source FK graph: pre-registered in docs/benchmarks.md and readings/383/bird-next-mechanism-preregistration-383.json as >= +1.0pp against macsql-prompt on dev 1,532 with exact McNemar p < 0.05, one call a case, prompt <= 1.20x, cached share down <= 10pp, bill <= 1.50x and no non-error shape regressing more than 1.0pp; dispatched in round 384 (run 49798399498): 982 against 995, -0.85pp (43 won, 56 lost, net -13), exact McNemar p = 0.2276, accuracy bar failed, budget and shape bars passed; retired to closed-levers as `join-path-hint` with no second arm; budget 10.72 yuan with the 1.5 safety, ceiling 11.49 yuan',
   'macsql-prompt-reasoning': 'the shipped prompt with the eight-label SQL-Like working-note block before the statement: pre-registered in docs/benchmarks.md (round 370) as >= +1.0pp against macsql-prompt on dev 1,532 with exact McNemar p < 0.05, one call a case and the prompt guard passing; dispatched in round 382 (run 49772626932): 1,006 against 993, +0.85pp (90 won, 77 lost, net +13), exact McNemar p = 0.3531, accuracy bar failed, budget and shape bars passed; retired to closed-levers as `sql-like-prompt` with no second arm',
   'macsql-prompt+repair': 'the shipped prompt with one repair turn on the engine sentence: the only arm that can test the 1.63pp market the refusal census measured, registered at >= +1.0pp with exact McNemar p < 0.05 (>= 16 of 25) and dispatched alone beside `macsql-prompt` in one artifact so the delta is paired',
+  'card-lines-160': 'the shipped prompt with its card rendered at 160 column lines instead of the measured 400: one lever from `macsql-prompt`, pre-registered in docs/benchmarks.md and readings/401/bird-card-160-preregistration-401.json (round 401) from the zero-call sweep that found 160 lines the smallest width hiding no gold table or column, saving 31.66 estimated tokens a question (0.86% of the prompt, 9.99% of bill-bearing) — registered as non-inferiority on accuracy (one-sided 95% lower bound on the paired delta >= -1.0pp, exact McNemar) with a lower bill (bill-bearing per question strictly below 1.00x) and no shape regressing more than 1.0pp; on demand, not dispatched until the registered ceiling is approved',
   // Moved out of the chain in the round that priced it. Each has a verdict, and each verdict
   // was taken on the split that can express it; what none of them can do is produce a *new*
   // verdict on 498 questions, because every one of their gaps is inside its own MDE there.
@@ -2796,6 +2815,7 @@ export const PAIRS: readonly (readonly [string, string])[] = [
   // `budgets.cardTokens` can become a shipped default.
   // One lever: the join-path block on the shipped prompt, derived per question from the FK graph.
   ['macsql-prompt', 'join-path-hint'],
+  ['macsql-prompt', 'card-lines-160'],
   ['macsql-prompt', 'macsql-tokens-300'],
   ['macsql-prompt', 'macsql-tokens-400'],
   ['macsql-prompt', 'macsql-tokens-800'],
@@ -6646,6 +6666,9 @@ export function narrowFields(
 }
 
 export function promptFor(arm: Arm, question: BirdQuestion, blocks: PromptBlocks = {}): PromptOptions {
+  if (arm.cardLines !== undefined && (!Number.isInteger(arm.cardLines) || arm.cardLines < 1)) {
+    throw new Error(`arm ${arm.name}: cardLines must be a positive integer; got ${String(arm.cardLines)}`);
+  }
   const { synthesized, definitions, retrieved, demonstrations, values, rows, examples, joinPaths } = blocks;
   const profile = arm.profile === 'adaptive' ? choosePromptProfile(question.question) : undefined;
   const evidence =
@@ -6680,7 +6703,7 @@ export function promptFor(arm: Arm, question: BirdQuestion, blocks: PromptBlocks
           : (profile?.descriptions ?? arm.notes),
     foreignKeys: profile?.foreignKeys ?? arm.notes,
     samples: arm.samples !== undefined,
-    schemaLines: BIRD_SCHEMA_LINES,
+    schemaLines: arm.cardLines ?? BIRD_SCHEMA_LINES,
     ...(arm.cardTokens === undefined ? {} : { tokenBudget: arm.cardTokens }),
     ...(profile === undefined && arm.intent !== 'query' && arm.projection !== 'asked' ? {} : { notes }),
     ...(arm.definitions !== undefined && definitions !== undefined && definitions.length > 0 ? { definitions } : {}),
@@ -7048,6 +7071,9 @@ export async function prepareRun(settings: BirdSettings, io: PrepareIo): Promise
   // Every arm whose prompt this run sends, which is not `settings.arms`: a mixed arm sends one
   // prompt per source, so the blocks to load are decided by the sources too.
   const inEffect = armsInEffect(settings.arms);
+  // One card width per run unless an arm overrides it: a single-arm receipt records the width it
+  // actually rendered, so the width the artifact claims and the prompt it paid for cannot disagree.
+  const runSchemaLines = inEffect.length === 1 ? inEffect[0]?.cardLines ?? BIRD_SCHEMA_LINES : BIRD_SCHEMA_LINES;
   // The masked block is only built when an arm asks for it: it costs a string transform per
   // example, and a run of five plain arms should not pay for a prompt none of them sends.
   const needsMasking = inEffect.some((arm) => arm.masked === true);
@@ -7597,7 +7623,7 @@ export async function prepareRun(settings: BirdSettings, io: PrepareIo): Promise
   let tablesTotal = 0;
   const truncated: { db: string; shown: number; total: number }[] = [];
   for (const [db, schema] of schemas) {
-    const card = renderSchemaCard(schema, BIRD_SCHEMA_LINES, { descriptions: true, foreignKeys: true, samples: false });
+    const card = renderSchemaCard(schema, runSchemaLines, { descriptions: true, foreignKeys: true, samples: false });
     const shown = card.split('\n').filter((line) => !line.startsWith('  ')).length;
     tablesInPrompts += shown;
     tablesTotal += schema.length;
@@ -7829,7 +7855,7 @@ export async function prepareRun(settings: BirdSettings, io: PrepareIo): Promise
     schemaMissingTotal: missingColumns.length,
     tablesInPrompts,
     tablesTotal,
-    schemaLines: BIRD_SCHEMA_LINES,
+    schemaLines: runSchemaLines,
     // Columns whose stored values reached the card, and how many values that is. An arm
     // that asks for samples and gets none is its parent renamed, so the count is a control
     // and the gate reads it.

@@ -30,6 +30,7 @@
  * superiority is claimed.
  *
  *   pnpm bench:ux:parity [--dataset ux-orders|ux-tickets] [--reference receipt.json] [--out path]
+ *   pnpm bench:ux:parity --from-live eval/out/ux-live.json --dataset ux-orders --max-turns 6 --out eval/out/ux-parity-arm.json
  */
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -338,6 +339,49 @@ export function armFromLive(reading: LiveReading, options: ArmFromLiveOptions = 
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Read a live usability reading (`eval/ux/live.ts`) and file it as a canonical parity arm.
+ *
+ * The live artifact is shaped for the reading it describes (agent turns, provider calls, tokens),
+ * not for this protocol, so it is validated here before its question and probe records are copied
+ * into an arm: a malformed reading must fail at the boundary rather than become a receipt whose
+ * missing question silently lowers the denominator. The latency basis stays `end-to-end` because
+ * the live reading timed real provider turns; the model and the fingerprint come from the reading.
+ */
+export function armFromLiveReceipt(raw: unknown, maxTurns: number = DEFAULT_MAX_TURNS): ParityArmReading {
+  if (!isRecord(raw)) throw new Error('live reading must be an object');
+  if (raw.instrument !== 'ux-live') throw new Error(`live reading instrument must be ux-live; got ${String(raw.instrument)}`);
+  if (!DATASETS.includes(raw.dataset as UxDataset)) {
+    throw new Error(`live reading dataset must be one of ${DATASETS.join(', ')}; got ${String(raw.dataset)}`);
+  }
+  if (!isNonEmptyString(raw.model)) throw new Error('live reading model must be a non-empty string');
+  if (!Number.isInteger(maxTurns) || maxTurns < 1) throw new Error(`maxTurns must be a positive integer; got ${String(maxTurns)}`);
+  const errors: string[] = [];
+  validateQuestions(raw.questions, raw.dataset as UxDataset, errors);
+  validateProbes(raw.probes, errors);
+  if (errors.length > 0) throw new Error(`live reading is not a canonical source: ${errors.join('; ')}`);
+  const reading = raw as unknown as LiveReading;
+  const arm = armFromLive(reading, { maxTurns });
+  const armErrors = validateArmReading(arm);
+  if (armErrors.length > 0) throw new Error(`converted arm is not a canonical receipt: ${armErrors.join('; ')}`);
+  return arm;
+}
+
+/** The human-readable ledger of one arm, without any comparison. */
+export function describeArm(arm: ParityArmReading): readonly string[] {
+  const summary = arm.summary;
+  return [
+    `${arm.fingerprint.dataset}: ${String(summary.questions)} questions, arm ${arm.descriptor.kind} ` +
+      `(${arm.descriptor.product}, ${arm.descriptor.hosting}, latency ${arm.descriptor.latencyBasis}), model ${arm.descriptor.model}`,
+    `answers: correct ${String(summary.correct)}, incorrect ${String(summary.incorrect)}, unanswered ${String(summary.unanswered)} ` +
+      `(${String(summary.accuracyPercent)}% of ${String(summary.questions)})`,
+    `steps total ${String(summary.totalSteps)}, median ${String(summary.medianSteps)}, max ${String(summary.maxSteps)}; ` +
+      `tool calls ${String(summary.totalToolCalls)}, retries ${String(summary.totalRetries)}; ` +
+      `failure paths ${String(summary.questionsWithFailurePath)}, probe failures ${String(summary.probeFailures)}; ` +
+      `latency median ${String(summary.medianLatencyMs)}ms p95 ${String(summary.p95LatencyMs)}ms`,
+  ];
 }
 
 function isIntegerAt(value: unknown, minimum: number): value is number {
@@ -678,17 +722,23 @@ export interface ParityOptions {
   readonly out: string;
   readonly dataset: UxDataset;
   readonly reference?: string;
+  /** A live usability reading to file as a canonical arm receipt instead of running the offline arm. */
+  readonly fromLive?: string;
+  /** Agent turns the reading allowed; carried into the fingerprint (default 6, matching live.ts). */
+  readonly maxTurns?: number;
 }
 
 export function parseArgs(argv: readonly string[]): ParityOptions {
-  const takesValue = new Set(['--out', '--dataset', '--reference']);
+  const takesValue = new Set(['--out', '--dataset', '--reference', '--from-live', '--max-turns']);
   let out = join(ROOT, 'eval/out/ux-parity.json');
   let dataset: UxDataset = 'ux-orders';
   let reference: string | undefined;
+  let fromLive: string | undefined;
+  let maxTurns: number | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index] as string;
     if (!takesValue.has(token)) {
-      throw new Error(`unrecognized argument ${token}: this harness takes --out, --dataset and --reference`);
+      throw new Error(`unrecognized argument ${token}: this harness takes --out, --dataset, --reference, --from-live and --max-turns`);
     }
     const value = argv[index + 1];
     if (value === undefined || value.startsWith('--')) throw new Error(`${token} needs a value`);
@@ -698,10 +748,21 @@ export function parseArgs(argv: readonly string[]): ParityOptions {
         throw new Error(`--dataset must be one of ${DATASETS.join(', ')}; got "${value}"`);
       }
       dataset = value as UxDataset;
+    } else if (token === '--from-live') fromLive = value;
+    else if (token === '--max-turns') {
+      const parsed = Number(value);
+      if (!Number.isInteger(parsed) || parsed < 1) throw new Error(`--max-turns needs a positive integer; got "${value}"`);
+      maxTurns = parsed;
     } else reference = value;
     index += 1;
   }
-  return { out, dataset, ...(reference === undefined ? {} : { reference }) };
+  return {
+    out,
+    dataset,
+    ...(reference === undefined ? {} : { reference }),
+    ...(fromLive === undefined ? {} : { fromLive }),
+    ...(maxTurns === undefined ? {} : { maxTurns }),
+  };
 }
 
 export interface ParityMainDeps {
@@ -712,6 +773,33 @@ export interface ParityMainDeps {
 export async function main(argv: readonly string[] = process.argv.slice(2), deps: ParityMainDeps = {}): Promise<number> {
   const log = deps.log ?? ((line: string) => console.log(line));
   const options = parseArgs(argv);
+  if (options.fromLive !== undefined) {
+    const raw = JSON.parse(readFileSync(options.fromLive, 'utf8')) as unknown;
+    const arm = armFromLiveReceipt(raw, options.maxTurns ?? DEFAULT_MAX_TURNS);
+    if (arm.fingerprint.dataset !== options.dataset) {
+      throw new Error(
+        `--dataset ${options.dataset} does not match the live reading dataset ${arm.fingerprint.dataset}; pass the matching --dataset`,
+      );
+    }
+    mkdirSync(dirname(options.out), { recursive: true });
+    writeFileSync(options.out, `${JSON.stringify(arm, null, 2)}\n`);
+    for (const line of describeArm(arm)) log(line);
+    const comparison =
+      options.reference === undefined
+        ? compareArms(arm)
+        : (() => {
+            const read = readReference(options.reference);
+            return read.error === undefined
+              ? compareArms(arm, read.raw)
+              : ({ status: 'invalid', reasons: [`reference: ${read.error}`], claim: 'none' } as const);
+          })();
+    log(
+      comparison.status === 'comparable'
+        ? `comparison: comparable; claim: ${comparison.claim}`
+        : `comparison: ${comparison.status} (${comparison.reasons.join(', ')}); claim: ${comparison.claim}`,
+    );
+    return comparison.status === 'invalid' ? 1 : 0;
+  }
   const report = await (deps.reading ?? runParity)({
     dataset: options.dataset,
     ...(options.reference === undefined ? {} : { referencePath: options.reference }),
