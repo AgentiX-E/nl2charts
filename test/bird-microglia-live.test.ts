@@ -543,6 +543,8 @@ describe('running the live pairing', () => {
     expect(report.arms.control.correct).toBe(0);
     expect(report.arms.memory.correct).toBe(0);
     expect(report.arms.memory.repairs).toBe(1);
+    expect(report.arms.control.repairs).toBe(0);
+    expect(report.arms.control.packs).toBe(0);
   });
 
   it('exposes a typed host from the opened memory for artifacts', async () => {

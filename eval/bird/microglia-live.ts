@@ -528,8 +528,11 @@ export async function runLivePair(settings: LivePairSettings): Promise<LivePairR
     promptTokens: counter.usage().promptTokens,
     completionTokens: counter.usage().completionTokens,
     cachedTokens: counter.usage().cachedTokens,
-    repairs: cases.reduce((sum, entry) => sum + entry.repairs, 0),
-    packs: cases.reduce((sum, entry) => sum + entry.packs, 0),
+    // Repairs and packs belong to the memory arm: the control arm runs without the connector
+    // and with zero repair turns, so reporting the memory totals under `control` would read as
+    // a repair turn on an arm that has none.
+    repairs: name === 'memory' ? cases.reduce((sum, entry) => sum + entry.repairs, 0) : 0,
+    packs: name === 'memory' ? cases.reduce((sum, entry) => sum + entry.packs, 0) : 0,
   });
   const controlArm = summary('control', controlCounter, tally.controlCorrect);
   const memoryArm = summary('memory', memoryCounter, tally.memoryCorrect);
