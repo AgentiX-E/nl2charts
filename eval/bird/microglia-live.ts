@@ -150,6 +150,8 @@ export interface LivePairSettings {
   readonly mode: 'probe' | 'pair';
   readonly ceilingYuan: number;
   readonly distillEvery: number;
+  /** Cases in flight at once; default 1 keeps the per-case order and bill deterministic. */
+  readonly concurrency?: number;
 }
 
 /** Keep the requested questions as live cases in ascending id order; undefined keeps every question. */
@@ -433,7 +435,6 @@ export async function runLivePair(settings: LivePairSettings): Promise<LivePairR
     if (result.ok) gold.set(entry.id, result.rows);
   }
   const runnable = settings.cases.filter((entry) => gold.has(entry.id));
-  const cases: LiveCaseResult[] = [];
   const bill = (): number => {
     const control = controlCounter.usage();
     const memory = memoryCounter.usage();
@@ -451,7 +452,17 @@ export async function runLivePair(settings: LivePairSettings): Promise<LivePairR
       }) as number;
     return controlYuan + memoryYuan;
   };
-  for (const [index, entry] of runnable.entries()) {
+  const workers = settings.concurrency ?? 1;
+  if (!Number.isInteger(workers) || workers < 1) {
+    throw new Error('microglia-live: concurrency must be a positive integer');
+  }
+  const results: (LiveCaseResult | undefined)[] = new Array(runnable.length).fill(undefined);
+  let next = 0;
+  let completed = 0;
+  let breach: Error | undefined;
+  let maintenance = Promise.resolve();
+  const runOne = async (index: number): Promise<void> => {
+    const entry = runnable[index] as LiveCase;
     const schema = settings.schemas.get(entry.db) as readonly SchemaTable[];
     const goldRows = gold.get(entry.id) as readonly (readonly unknown[])[];
     const control = await runControl({
@@ -471,24 +482,41 @@ export async function runLivePair(settings: LivePairSettings): Promise<LivePairR
       schema,
       bridge: settings.bridge,
     });
-    cases.push({
+    results[index] = {
       id: entry.id,
       controlPassed: control.passed,
       memoryPassed: memory.passed,
       repairs: memory.repairs,
       packs: memory.packs,
-    });
+    };
+    completed += 1;
     const spent = bill();
-    if (spent > settings.ceilingYuan) {
-      throw new Error(
+    if (spent > settings.ceilingYuan && breach === undefined) {
+      breach = new Error(
         `microglia-live: ceiling exceeded after ${entry.id}: ¥${spent.toFixed(4)} > ¥${settings.ceilingYuan.toFixed(4)}`,
       );
     }
-    if ((index + 1) % settings.distillEvery === 0) {
-      await settings.distill();
-      await settings.bridge.flush();
+    if (completed % settings.distillEvery === 0) {
+      maintenance = maintenance.then(async () => {
+        await settings.distill();
+        await settings.bridge.flush();
+      });
+      await maintenance;
     }
-  }
+  };
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      if (breach !== undefined) return;
+      const index = next;
+      next += 1;
+      if (index >= runnable.length) return;
+      await runOne(index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(workers, Math.max(runnable.length, 1)) }, () => worker()));
+  if (breach !== undefined) throw breach;
+  const cases = results.filter((entry): entry is LiveCaseResult => entry !== undefined);
+  await maintenance;
   await settings.distill();
   await settings.bridge.flush();
   const tally = pairedSummary(cases);
@@ -544,6 +572,7 @@ export interface LiveArgs {
   readonly storeDir?: string;
   readonly warmup: 'synthetic' | 'none';
   readonly distillEvery: number;
+  readonly concurrency: number;
   readonly keyEnv: string;
 }
 
@@ -569,6 +598,8 @@ export function parseArgs(argv: readonly string[]): LiveArgs {
   if (!Number.isFinite(ceilingYuan) || ceilingYuan <= 0) throw new Error('microglia-live: ceiling must be a positive number');
   const distillEvery = Number(values.get('--distill-every') ?? '200');
   if (!Number.isInteger(distillEvery) || distillEvery < 1) throw new Error('microglia-live: distill-every must be a positive integer');
+  const concurrency = Number(values.get('--concurrency') ?? '1');
+  if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error('microglia-live: concurrency must be a positive integer');
   const storeDir = values.get('--store');
   return {
     dataDir: required('--data'),
@@ -585,6 +616,7 @@ export function parseArgs(argv: readonly string[]): LiveArgs {
     ...(storeDir === undefined ? {} : { storeDir }),
     warmup,
     distillEvery,
+    concurrency,
     keyEnv: values.get('--key-env') ?? 'DEEPSEEK_API_KEY',
   };
 }
@@ -645,6 +677,7 @@ export async function runCli(
       mode: args.slice === 'probe' ? 'probe' : 'pair',
       ceilingYuan: args.ceilingYuan,
       distillEvery: args.distillEvery,
+      concurrency: args.concurrency,
     });
     mkdirSync(dirname(resolve(args.out)), { recursive: true });
     writeFileSync(args.out, `${JSON.stringify(report, null, 2)}\n`);

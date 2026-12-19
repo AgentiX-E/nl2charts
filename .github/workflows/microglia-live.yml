@@ -46,6 +46,10 @@ on:
         description: 'Microglia namespace for the store this dispatch writes'
         required: false
         default: 'nl2charts-bird'
+      concurrency:
+        description: 'Cases in flight at once (default 8; 1 is sequential)'
+        required: false
+        default: '8'
 
 jobs:
   live:
@@ -63,6 +67,7 @@ jobs:
       LIVE_LIMIT: ${{ inputs.limit }}
       LIVE_CEILING: ${{ inputs.ceiling }}
       LIVE_NAMESPACE: ${{ inputs.namespace }}
+      LIVE_CONCURRENCY: ${{ inputs.concurrency }}
       BIRD_SPLIT: dev
     steps:
       - uses: actions/checkout@v4
@@ -100,7 +105,7 @@ jobs:
             --out live-out/live-pair.json --oracle eval/bird/oracle.py
             --database-root eval/.cache/bird/dev/dev_20240627/dev_databases
             --package ../microglia/packages/microglia --namespace "$LIVE_NAMESPACE"
-            --model deepseek-chat --ceiling "$CEILING")
+            --model deepseek-chat --ceiling "$CEILING" --concurrency "$LIVE_CONCURRENCY")
           if [ -n "$LIVE_LIMIT" ]; then ARGS+=(--limit "$LIVE_LIMIT"); fi
           pnpm exec tsx eval/bird/microglia-live.ts "${ARGS[@]}"
       - name: Publish the report to the step summary

@@ -249,6 +249,7 @@ describe('bird microglia live helpers', () => {
       limit: 0,
       ceilingYuan: 0.25,
       distillEvery: 200,
+      concurrency: 1,
       model: 'deepseek-chat',
       namespace: 'nl2charts-bird',
       keyEnv: 'DEEPSEEK_API_KEY',
@@ -256,7 +257,7 @@ describe('bird microglia live helpers', () => {
     expect(minimal.storeDir).toBeUndefined();
     const full = parseArgs([
       '--data', 'd', '--out', 'o', '--oracle', 'os', '--database-root', 'dr',
-      '--slice', 'all', '--warmup', 'none', '--limit', '5', '--ceiling', '1.5', '--distill-every', '10',
+      '--slice', 'all', '--warmup', 'none', '--limit', '5', '--ceiling', '1.5', '--distill-every', '10', '--concurrency', '4',
       '--package', 'p', '--namespace', 'n', '--model', 'm', '--base-url', 'u', '--key-env', 'K', '--store', 's',
     ]);
     expect(full).toMatchObject({
@@ -265,6 +266,7 @@ describe('bird microglia live helpers', () => {
       limit: 5,
       ceilingYuan: 1.5,
       distillEvery: 10,
+      concurrency: 4,
       packageDir: 'p',
       namespace: 'n',
       model: 'm',
@@ -278,6 +280,7 @@ describe('bird microglia live helpers', () => {
     expect(() => parseArgs(['--data', 'd', '--out', 'o', '--oracle', 'os', '--database-root', 'dr', '--limit', '-1'])).toThrow(/bad limit/);
     expect(() => parseArgs(['--data', 'd', '--out', 'o', '--oracle', 'os', '--database-root', 'dr', '--ceiling', '0'])).toThrow(/ceiling must be/);
     expect(() => parseArgs(['--data', 'd', '--out', 'o', '--oracle', 'os', '--database-root', 'dr', '--distill-every', '0'])).toThrow(/distill-every must be/);
+    expect(() => parseArgs(['--data', 'd', '--out', 'o', '--oracle', 'os', '--database-root', 'dr', '--concurrency', '0'])).toThrow(/concurrency must be/);
     expect(() => parseArgs(['--data', 'd', '--oracle', 'os', '--database-root', 'dr'])).toThrow(/--out <path> is required/);
   });
 
@@ -463,6 +466,49 @@ describe('running the live pairing', () => {
       expect(report.arms.memory.correct).toBe(1);
       expect(report.paired.netWins).toBe(0);
       expect(report.bar.reached).toBe(false);
+    } finally {
+      await memory.close();
+      await executor.close();
+    }
+  });
+
+  it('runs cases concurrently when asked and refuses a zero worker count', async () => {
+    const dir = fixtureDir();
+    const data = writeMiniDataset(dir);
+    const schemas = loadSchemasFor(data, ['shop']);
+    const executor = sqliteExecutor(data);
+    const memory = await openLiveMemory(MICROGLIA_PACKAGE, 'ns-par', join(dir, 'store'));
+    const bridge = createMicrogliaBridge({ microglia: memory.host, task: 'bird-sql', model: 'deepseek-chat' });
+    const entries: LiveCase[] = ['1', '2', '3'].map((id) => ({
+      id,
+      db: 'shop',
+      question: 'List the order ids?',
+      evidence: '',
+      goldSql: 'SELECT id FROM orders ORDER BY id',
+    }));
+    const common = {
+      schemas,
+      arm: ARM,
+      executor,
+      bridge,
+      distill: () => memory.host.distill(),
+      mode: 'pair' as const,
+      distillEvery: 2,
+    };
+    try {
+      await expect(
+        runLivePair({ ...common, cases: entries, provider: validProvider(), model: 'deepseek-chat', ceilingYuan: 5, concurrency: 0 }),
+      ).rejects.toThrow(/concurrency must be/);
+      const report = await runLivePair({
+        ...common,
+        cases: entries,
+        provider: validProvider(),
+        model: 'deepseek-chat',
+        ceilingYuan: 5,
+        concurrency: 3,
+      });
+      expect(report.cases.map((entry) => entry.id)).toEqual(['1', '2', '3']);
+      expect(report.arms.memory.correct).toBe(3);
     } finally {
       await memory.close();
       await executor.close();
