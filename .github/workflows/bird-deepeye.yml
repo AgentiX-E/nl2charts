@@ -124,7 +124,7 @@ jobs:
           CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_value_retrieval.py
       - name: Guard after value retrieval
         if: inputs.mode == 'live'
-        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/value_retrieval.snapshot.data/items.jsonl | tee probe-out/guard-value_retrieval.json
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/value_retrieval.snapshot.data/items.jsonl --expect 25 | tee probe-out/guard-value_retrieval.json
       - name: Few-shot preparation without LLM masking
         if: inputs.mode == 'live'
         run: |
@@ -132,7 +132,7 @@ jobs:
           CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_few_shot_preparation.py --skip_mask_llm
       - name: Guard after few-shot preparation
         if: inputs.mode == 'live'
-        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/few_shot_preparation.snapshot.data/items.jsonl | tee probe-out/guard-few_shot_preparation.json
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/few_shot_preparation.snapshot.data/items.jsonl --expect 25 | tee probe-out/guard-few_shot_preparation.json
       - name: Schema linking
         if: inputs.mode == 'live'
         run: |
@@ -140,7 +140,7 @@ jobs:
           CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_schema_linking.py
       - name: Guard after schema linking
         if: inputs.mode == 'live'
-        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/schema_linking.snapshot.data/items.jsonl | tee probe-out/guard-schema_linking.json
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/schema_linking.snapshot.data/items.jsonl --expect 25 | tee probe-out/guard-schema_linking.json
       - name: SQL generation
         if: inputs.mode == 'live'
         run: |
@@ -148,7 +148,7 @@ jobs:
           CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_sql_generation.py
       - name: Guard after SQL generation
         if: inputs.mode == 'live'
-        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/sql_generation.snapshot.data/items.jsonl | tee probe-out/guard-sql_generation.json
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/sql_generation.snapshot.data/items.jsonl --expect 25 | tee probe-out/guard-sql_generation.json
       - name: SQL revision
         if: inputs.mode == 'live'
         run: |
@@ -156,7 +156,7 @@ jobs:
           CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_sql_revision.py
       - name: Guard after SQL revision
         if: inputs.mode == 'live'
-        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/sql_revision.snapshot.data/items.jsonl | tee probe-out/guard-sql_revision.json
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/sql_revision.snapshot.data/items.jsonl --expect 25 | tee probe-out/guard-sql_revision.json
       - name: SQL selection
         if: inputs.mode == 'live'
         run: |
@@ -164,7 +164,7 @@ jobs:
           CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_sql_selection.py
       - name: Guard after SQL selection
         if: inputs.mode == 'live'
-        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/sql_selection.snapshot.data/items.jsonl | tee probe-out/guard-sql_selection.json
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/sql_selection.snapshot.data/items.jsonl --expect 25 | tee probe-out/guard-sql_selection.json
       - name: Export predictions
         if: inputs.mode == 'live'
         run: |

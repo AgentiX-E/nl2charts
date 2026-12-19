@@ -111,6 +111,10 @@ export interface TokenTotals {
  * and after preparation while the metadata held 1,198,316/98,473 more, so the run crossed
  * the CNY 8.69 ceiling (list price CNY 10.6361) without the guard firing. The count is part
  * of the bill from the preparation stage onward and stays constant across later snapshots.
+ *
+ * Fail-closed: a snapshot before preparation has no metadata and contributes zero, but once
+ * a usage block or a generated source is present, anything unreadable throws. Treating a
+ * malformed usage as zero would silently reopen the same blind spot.
  */
 export function hiddenPreliminaryTokens(record: unknown): { prompt: number; completion: number } {
   if (!isRecord(record)) return { prompt: 0, completion: 0 };
@@ -121,10 +125,23 @@ export function hiddenPreliminaryTokens(record: unknown): { prompt: number; comp
   const preliminary = metadata.preliminary_sql;
   if (!isRecord(preliminary)) return { prompt: 0, completion: 0 };
   const usage = preliminary.token_usage;
-  if (!isRecord(usage)) return { prompt: 0, completion: 0 };
+  if (usage === undefined || usage === null) {
+    if (preliminary.source === 'generated') throw new Error('generated preliminary_sql has no token_usage');
+    return { prompt: 0, completion: 0 };
+  }
+  if (!isRecord(usage)) throw new Error('preliminary_sql.token_usage must be an object');
   const prompt = usage.prompt_tokens;
   const completion = usage.completion_tokens;
-  if (typeof prompt !== 'number' || typeof completion !== 'number') return { prompt: 0, completion: 0 };
+  if (
+    typeof prompt !== 'number' ||
+    typeof completion !== 'number' ||
+    !Number.isFinite(prompt) ||
+    !Number.isFinite(completion) ||
+    prompt < 0 ||
+    completion < 0
+  ) {
+    throw new Error('preliminary_sql.token_usage must carry non-negative numeric prompt_tokens and completion_tokens');
+  }
   return { prompt, completion };
 }
 
@@ -259,6 +276,15 @@ function writeJson(path: string, value: unknown): void {
   writeFileSync(resolve(path), `${JSON.stringify(value, null, 2)}\n`, 'utf8');
 }
 
+/** Optional `--expect N`: refuse a snapshot whose item count differs from the registered slice. */
+function parseExpect(args: readonly string[]): number | undefined {
+  const at = args.indexOf('--expect');
+  if (at < 0) return undefined;
+  const raw = args[at + 1];
+  if (raw === undefined || !/^[1-9]\d*$/.test(raw)) throw new Error('--expect must be a positive integer');
+  return Number(raw);
+}
+
 export interface ProbeDeps {
   readonly env?: NodeJS.ProcessEnv;
   readonly oracle?: Oracle;
@@ -291,6 +317,10 @@ export async function main(argv: readonly string[], deps: ProbeDeps = {}): Promi
   if (command === 'guard') {
     const snapshot = readFileSync(resolve(required(args, '--snapshot')), 'utf8');
     const totals = sumSnapshotTokens(snapshot);
+    const expected = parseExpect(args);
+    if (expected !== undefined && totals.items !== expected) {
+      throw new Error(`snapshot has ${String(totals.items)} items, expected ${String(expected)}`);
+    }
     const cost = costYuan(totals);
     const over = crossedCeiling(totals);
     console.log(JSON.stringify({ ...totals, costYuan: cost, ceilingYuan: CEILING_YUAN, over }));

@@ -163,8 +163,9 @@ describe('snapshot token accounting', () => {
       hiddenPreliminaryPrompt: 1000,
       hiddenPreliminaryCompletion: 200,
     });
-    // Absent or malformed metadata contributes nothing rather than throwing: snapshots before
-    // the preparation stage have no such field at all.
+    // Absent metadata contributes nothing: snapshots before the preparation stage have no
+    // such field at all. Anything present but unreadable throws, because a silent zero would
+    // let a schema change put the bill back under the ceiling (fail-closed).
     for (const record of [
       null,
       {},
@@ -173,9 +174,20 @@ describe('snapshot token accounting', () => {
       { input: { few_shot_preparation_metadata: null } },
       { input: { few_shot_preparation_metadata: { preliminary_sql: null } } },
       { input: { few_shot_preparation_metadata: { preliminary_sql: {} } } },
-      { input: { few_shot_preparation_metadata: { preliminary_sql: { token_usage: { prompt_tokens: '1' } } } } },
+      { input: { few_shot_preparation_metadata: { preliminary_sql: { source: 'map', selected: false, token_usage: null } } } },
     ]) {
       expect(hiddenPreliminaryTokens(record)).toEqual({ prompt: 0, completion: 0 });
+    }
+    for (const record of [
+      { input: { few_shot_preparation_metadata: { preliminary_sql: { token_usage: 'oops' } } } },
+      { input: { few_shot_preparation_metadata: { preliminary_sql: { token_usage: { prompt_tokens: '1', completion_tokens: 2 } } } } },
+      { input: { few_shot_preparation_metadata: { preliminary_sql: { token_usage: { prompt_tokens: 1 } } } } },
+      { input: { few_shot_preparation_metadata: { preliminary_sql: { token_usage: { prompt_tokens: -1, completion_tokens: 0 } } } } },
+      { input: { few_shot_preparation_metadata: { preliminary_sql: { source: 'generated', selected: true } } } },
+      { input: { few_shot_preparation_metadata: { preliminary_sql: { token_usage: { prompt_tokens: Number.NaN, completion_tokens: 0 } } } } },
+      { input: { few_shot_preparation_metadata: { preliminary_sql: { token_usage: { prompt_tokens: 1, completion_tokens: Number.POSITIVE_INFINITY } } } } },
+    ]) {
+      expect(() => hiddenPreliminaryTokens(record)).toThrow();
     }
   });
 
@@ -298,6 +310,19 @@ describe('main dispatches each probe command', () => {
       expect(report.over).toBe(true);
       expect(report.costYuan).toBe(8.8);
       expect(report.ceilingYuan).toBe(CEILING_YUAN);
+      expect(await main(['guard', '--snapshot', low, '--expect', '1'])).toBe(0);
+      await expect(main(['guard', '--snapshot', low, '--expect', '25'])).rejects.toThrow(
+        'snapshot has 1 items, expected 25',
+      );
+      await expect(main(['guard', '--snapshot', low, '--expect', 'twenty'])).rejects.toThrow(
+        '--expect must be a positive integer',
+      );
+      await expect(main(['guard', '--snapshot', low, '--expect', '0'])).rejects.toThrow(
+        '--expect must be a positive integer',
+      );
+      await expect(main(['guard', '--snapshot', low, '--expect'])).rejects.toThrow(
+        '--expect must be a positive integer',
+      );
     } finally {
       log.mockRestore();
     }

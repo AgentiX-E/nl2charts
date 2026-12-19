@@ -32026,3 +32026,29 @@ was crossed, the 14/25 reading is recorded as **exploratory**, not a clean Gate 
 150-question expansion is not dispatched and needs a separate pre-registration, ceiling approval
 and the fail-closed guard. No gold leakage was found: upstream reads `gold_sql` only in
 `_eval_schema_linking_recall` for post-hoc recall metrics.
+
+## Round 425 — DeepEye token accounting audit, fail-closed guard and the ceiling a clean rerun needs (zero calls)
+
+The round-424b fix closed one blind spot; this round asks whether any other LLM call in the
+pinned upstream could be missing from `total_llm_cost`. All eight `LLM(...)` instantiation sites
+were traced to their accounting: value retrieval keyword extraction, schema linking, SQL
+generation, SQL revision (both branches) and SQL selection (all three branches) add their usage
+to `total_llm_cost`; the preliminary SQL generator does not (counted by the probe since 424b);
+`build_few_shot_index.py` and the few-shot masker construct no LLM under `--skip_mask_llm`.
+No other hidden token path was found (`readings/425/token-accounting-audit-425.json`).
+
+The guard is now fail-closed on the two remaining ways to undercount: `hiddenPreliminaryTokens`
+throws when a present usage block is malformed or a `generated` preliminary has none (absence
+before preparation still reads zero), and every workflow guard passes `--expect 25` so a
+truncated snapshot stops the run instead of pricing fewer items. Replaying the downloaded
+round-424b snapshots reproduces the corrected bills with 25/25 items: 0.0335, 3.2179, 6.2923,
+**8.9832 (exit 3)**, 10.5274, 10.6361. `test/bird-deepeye-probe.test.ts` holds 22 tests; probe
+coverage is 100/100/100/97.76%.
+
+The operational fact that follows: the corrected guard stops after SQL generation at CNY
+8.9832, before revision, selection and scoring. **No clean six-stage Gate 1 reading exists under
+the registered CNY 8.69 ceiling.** A revalidation of the same 25-question slice is pre-registered
+in `readings/425/gate1-revalidation-425.json` with a proposed ceiling of CNY 15.96 (1.5× the
+observed CNY 10.6361) and the same ≥ 14/25 rule; it is **not dispatched** because that ceiling
+is above the CNY 10 no-approval line and needs the owner's approval. No model or database call
+was made this round.
