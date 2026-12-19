@@ -133,6 +133,16 @@ jobs:
         run: pnpm typecheck
       - name: Build
         run: pnpm build
+      # The microglia bridge integration tests run against the real pre-release package
+      # linked from its public repository at a pinned commit: `@agentix-e/microglia` is not
+      # on npm yet, so `pnpm install` cannot fetch it. The pin keeps the linked host
+      # reproducible while the package is still moving; remove this step once it publishes.
+      - name: Link the pre-release microglia package
+        run: |
+          git clone --quiet --filter=blob:none https://github.com/AgentiX-E/microglia.git ../microglia
+          git -C ../microglia checkout --quiet a5c3e2b63922e3fb14febecfa285829c3b11661d
+          pnpm --dir ../microglia install --frozen-lockfile
+          pnpm --dir ../microglia build
       - name: Unit and integration tests with coverage
         run: pnpm test:coverage
       - name: Coverage gate (per package, all four dimensions)

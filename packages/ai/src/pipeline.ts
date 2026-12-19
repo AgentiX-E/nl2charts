@@ -52,6 +52,18 @@ export interface PromptOptions extends SchemaCardOptions {
    */
   readonly values?: string;
   /**
+   * Recalled experience to place in front of the model as its own block, above the question.
+   *
+   * The block is appended near the end of the context, after the data-derived hints, because
+   * the consumer that fills it (a memory flywheel) measured that context placed *after* a
+   * failure is the placement that does not cost accuracy: the rules-naming-the-case block put
+   * before a first answer lost 3.7pp on BIRD Mini-Dev, the same block after a failed answer
+   * lost nothing. An empty or whitespace-only value adds no heading and leaves the prompt
+   * byte-identical to the one without this field, which is what lets a host forward a pack
+   * unconditionally and pay only when it has something to say.
+   */
+  readonly knowledge?: string;
+  /**
    * A few stored rows per table, as text.
    *
    * The other data-derived block, and the one that carries something `values` cannot: a value's
@@ -186,6 +198,28 @@ export function choosePromptProfile(question: string): PromptProfile {
     };
   }
   return { descriptions: true, foreignKeys: true, notes: [] };
+}
+
+/** Request context handed to a host connector when a trace opens. */
+export interface TraceStart {
+  /** Empty when no observability callbacks are configured, because no trace id was allocated. */
+  readonly traceId: string;
+  readonly question: string;
+  readonly schema: readonly SchemaTable[];
+}
+
+/** What a failed, repairable attempt hands to `recallOnFailure`. */
+export interface RepairFailure {
+  readonly traceId: string;
+  readonly question: string;
+  /** The attempt that just failed, 1-based. */
+  readonly attempt: number;
+  readonly failureClass: FailureClass;
+  readonly errorCode?: ErrorCode;
+  /** One-line diagnosis the repair turn receives. */
+  readonly diagnosis: string;
+  /** The statement that was rejected, before any repair. */
+  readonly sql: string;
 }
 
 export interface PipelineOptions {
@@ -352,6 +386,23 @@ export interface PipelineOptions {
    * allocated and the query path is byte-for-byte unchanged.
    */
   readonly observability?: ObservabilityOptions;
+  /**
+   * Called once per `ask`, immediately after the trace opens and before the first stage.
+   *
+   * A host connector (memory, tracing) binds the request's text and schema to the trace here;
+   * without it the observability events carry only the trace id. Isolated like the observers: a
+   * throwing handler never reaches the query. Only a hook, no behaviour change when absent.
+   */
+  readonly onTraceStart?: (start: TraceStart) => void;
+  /**
+   * Called on a failed, repairable attempt before the next turn is assembled.
+   *
+   * Its resolved text is appended to the repair user message under the diagnosis, and only then
+   * — an absent hook, a throwing hook, or an empty return leave the message byte-identical.
+   * This is the injection point a memory flywheel uses to recall after failure rather than
+   * before the first answer.
+   */
+  readonly recallOnFailure?: (failure: RepairFailure) => Promise<string | undefined> | string | undefined;
 }
 
 export interface AskRequest {
@@ -442,6 +493,13 @@ export interface AskResult {
    * difference in the model.
    */
   readonly truncated?: boolean;
+  /**
+   * The observability trace this request ran under, present only when a trace was allocated.
+   *
+   * A host connector uses it to file the answer against the attempt records the observer
+   * opened; without callbacks the field is absent, so an unobserved result is unchanged.
+   */
+  readonly traceId?: string;
 }
 
 const SQL_FENCE = /```(?:sql)?\s*([\s\S]*?)```/gi;
@@ -585,6 +643,11 @@ export function buildSqlPrompt(
         resolved.demonstrations.trim(),
       ].join('\n'),
     );
+  }
+  if (resolved.knowledge !== undefined && resolved.knowledge.trim().length > 0) {
+    // Data, not a rule: the heading is a section label, so a remembered case reads as
+    // something observed rather than as an instruction that overrides the question.
+    context.push(['Recalled knowledge:', resolved.knowledge.trim()].join('\n'));
   }
   return [
     ...rules,
@@ -741,6 +804,13 @@ export function createPipeline(options: PipelineOptions): {
   return {
     async ask(request) {
       const observer = createObserver(options.observability);
+      if (options.onTraceStart !== undefined) {
+        try {
+          options.onTraceStart({ traceId: observer.traceId, question: request.question, schema: request.schema });
+        } catch {
+          // A host connector callback is isolated on the same rule as the observers.
+        }
+      }
       // One extra call, only when asked: a reading of the question, written with
       // the column semantics in view, then carried into the SQL prompt.
       let interpretation: string | undefined;
@@ -876,12 +946,12 @@ export function createPipeline(options: PipelineOptions): {
             ...(response.finishReason === undefined ? {} : { 'nl2charts.reply.finish': response.finishReason }),
           },
         });
-        const recordFailure = (
+        const recordFailure = async (
           diagnosis: Diagnosis,
           span: ObservationSpan,
           sqlForError: string,
           errorCode: ErrorCode | undefined,
-        ): void => {
+        ): Promise<void> => {
           failures.push(diagnosis.failureClass);
           diagnoses.push(diagnosis.summary);
           const terminal = attempts > maxRepairs;
@@ -897,8 +967,29 @@ export function createPipeline(options: PipelineOptions): {
             attrs: { 'nl2charts.attempt': attempts },
           });
           if (terminal) throw exhausted(diagnosis, attempts, sqlForError, failures, diagnoses, firstShape);
+          let recalled: string | undefined;
+          if (options.recallOnFailure !== undefined) {
+            try {
+              recalled = await options.recallOnFailure({
+                traceId: observer.traceId,
+                question: request.question,
+                attempt: attempts,
+                failureClass: diagnosis.failureClass,
+                ...(errorCode === undefined ? {} : { errorCode }),
+                diagnosis: diagnosis.summary,
+                sql,
+              });
+            } catch {
+              // A host connector that fails to recall must not fail the repair turn.
+              recalled = undefined;
+            }
+          }
           messages.push({ role: 'assistant', content: response.text });
-          messages.push({ role: 'user', content: diagnosis.feedback });
+          const memory = recalled === undefined ? '' : recalled.trim();
+          messages.push({
+            role: 'user',
+            content: memory.length === 0 ? diagnosis.feedback : `${diagnosis.feedback}\n\n${memory}`,
+          });
         };
         const read = readReply(response.text);
         if (firstShape === undefined) firstShape = replyShape(response.text);
@@ -1050,7 +1141,21 @@ export function createPipeline(options: PipelineOptions): {
             );
           }
           if (!options.execute) {
-            return { sql: final, attempts: spent, linked, failures, diagnoses, ...audit, ...grounding, ...cap, ...nullOrder, ...steps, ...shape, ...cut };
+            return {
+              sql: final,
+              attempts: spent,
+              linked,
+              failures,
+              diagnoses,
+              ...audit,
+              ...grounding,
+              ...cap,
+              ...nullOrder,
+              ...steps,
+              ...shape,
+              ...cut,
+              ...(observer.traceId === '' ? {} : { traceId: observer.traceId }),
+            };
           }
           const executeSpan = observer.start('execute', { 'nl2charts.attempt': attempts }, { attempt: attempts });
           let outcome: { readonly rows: number } | void;
@@ -1064,7 +1169,7 @@ export function createPipeline(options: PipelineOptions): {
               ...(options.repairFeedback === undefined ? {} : { mode: options.repairFeedback }),
               error,
             });
-            recordFailure(diagnosis, executeSpan, final, errorCodeOf(error));
+            await recordFailure(diagnosis, executeSpan, final, errorCodeOf(error));
             continue;
           }
           const rows = rowCountOf(outcome);
@@ -1102,7 +1207,7 @@ export function createPipeline(options: PipelineOptions): {
                 ...(options.repairFeedback === undefined ? {} : { mode: options.repairFeedback }),
                 error,
               });
-              recordFailure(diagnosis, retrySpan, final, errorCodeOf(error));
+              await recordFailure(diagnosis, retrySpan, final, errorCodeOf(error));
               continue;
             }
             retrySpan.end({
@@ -1122,9 +1227,24 @@ export function createPipeline(options: PipelineOptions): {
               ...nullOrder,
               ...steps,
               ...shape,
+              ...(observer.traceId === '' ? {} : { traceId: observer.traceId }),
             };
           }
-          return { sql: final, attempts: spent, linked, failures, diagnoses, ...audit, ...grounding, ...cap, ...nullOrder, ...steps, ...shape, ...cut };
+          return {
+            sql: final,
+            attempts: spent,
+            linked,
+            failures,
+            diagnoses,
+            ...audit,
+            ...grounding,
+            ...cap,
+            ...nullOrder,
+            ...steps,
+            ...shape,
+            ...cut,
+            ...(observer.traceId === '' ? {} : { traceId: observer.traceId }),
+          };
         }
         const diagnosis = diagnoseFailure({
           sql,
@@ -1140,7 +1260,7 @@ export function createPipeline(options: PipelineOptions): {
               }
             : { guard: { reason: verdict.reason, detail: verdict.detail } }),
         });
-        recordFailure(diagnosis, guardSpan, sql, undefined);
+        await recordFailure(diagnosis, guardSpan, sql, undefined);
       }
     },
   };

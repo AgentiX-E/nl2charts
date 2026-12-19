@@ -1,0 +1,275 @@
+# The microglia connector: a memory flywheel driven by observability
+
+`nl2charts` already reports every fact a memory layer needs while a question runs: the trace a
+request belongs to, the attempt each stage belongs to, whether a failure ended the operation,
+its class and its code. What it did not have is a connector that turns those facts into the
+lifecycle a feedback flywheel consumes and puts a recalled rule in front of the model at the
+one moment that helps. `createMicrogliaBridge()` is that connector. It lives in
+`@agentix-e/nl2charts-ai`, imports no part of microglia, and adds no SQL or chart vocabulary to
+microglia's side of the seam.
+
+Three questions, one connector:
+
+1. **How does memory hear about a request?** `observability` reports traces, attempts and
+   failures; the bridge opens one microglia task per trace and one run per attempt, and closes
+   failed runs with their failure class as the outcome code.
+2. **When does memory speak?** After a failed, repairable attempt — never before the first
+   answer. `recallOnFailure` resolves a block that is appended to the repair turn; an empty
+   pack leaves the prompt byte-identical.
+3. **How does a correction get back in?** `record()` files the answer that was accepted and
+   `edit()`/`rate()`/`clarify()`/`abstain()`/`outcome()` record what a user or evaluator said
+   about it, against that accepted run.
+
+The bridge makes **zero model calls and zero database calls**.
+
+## The seam: four hooks, one bridge
+
+```ts
+import { createPipeline, createMicrogliaBridge } from '@agentix-e/nl2charts-ai';
+import type { LlmProvider, MicrogliaHost } from '@agentix-e/nl2charts-ai';
+import type { SchemaTable } from '@agentix-e/nl2charts-ai';
+
+declare const provider: LlmProvider;
+declare const microglia: MicrogliaHost;
+declare const question: string;
+declare const schema: readonly SchemaTable[];
+
+const bridge = createMicrogliaBridge({
+  microglia,
+  task: 'query',
+  model: 'your-model',
+  promptVersion: 'sql-v3',
+  scopeOf: ({ schemaDigest }) => ({ schemaDigest }),
+});
+
+const pipeline = createPipeline({
+  provider,
+  observability: bridge.observability,
+  onTraceStart: bridge.onTraceStart,
+  recallOnFailure: bridge.recallOnFailure,
+});
+
+const answer = await pipeline.ask({ question, schema });
+if (answer.traceId !== undefined) {
+  await bridge.record(answer.traceId, { sql: answer.sql });
+}
+await bridge.flush();
+```
+
+| hook | where it is passed | what it adds |
+|---|---|---|
+| `bridge.observability` | `PipelineOptions.observability` (any surface's `observability`) | opens a task per trace, a run per attempt, closes failed runs with `failureClass` and a terminal task as `abandoned` |
+| `bridge.onTraceStart` | `PipelineOptions.onTraceStart` | binds the question and a deterministic schema digest to the trace before the first stage |
+| `bridge.recallOnFailure` | `PipelineOptions.recallOnFailure` | recalls keyed by the failure class and returns the block for the repair turn |
+| `bridge.record(...)` | after `ask` resolves, keyed by `AskResult.traceId` | completes the final run with the answer and accepts the task |
+
+`AskResult.traceId` is present exactly when a trace was allocated — which is always true with the
+bridge, because its `observability` object defines both callbacks. A pipeline without
+`observability` reports no trace id and the bridge is not involved.
+
+The pipeline seams are small and optional:
+
+| option / field | owner | rule |
+|---|---|---|
+| `PipelineOptions.onTraceStart` | `packages/ai/src/pipeline.ts` | called once per `ask` after the trace opens; a throwing hook is swallowed |
+| `PipelineOptions.recallOnFailure` | `packages/ai/src/pipeline.ts` | called on a failed, repairable attempt before the next turn is assembled; absent, throwing or empty leaves the repair message byte-identical |
+| `AskResult.traceId` | `packages/ai/src/pipeline.ts` | present only when the request ran under an observer |
+| `PromptOptions.knowledge` | `packages/ai/src/pipeline.ts` | a static `Recalled knowledge:` block placed after the data hints and above the question; empty adds no heading |
+| `RepairFailure` / `TraceStart` | `packages/ai/src/pipeline.ts` | the shapes handed to the two hooks |
+
+## Linking microglia before it is published
+
+Microglia is pre-release: `@agentix-e/microglia` is not on npm yet. The connector deliberately
+types the host structurally (`MicrogliaHost` has only `recall` and `openTask`), so nl2charts can
+ship and test the bridge today and pass the published instance tomorrow without a code change.
+
+Until the release:
+
+- Build microglia from a checkout of `AgentiX-E/microglia` (`pnpm install --frozen-lockfile && pnpm build`)
+  and link its `packages/microglia` package into the host (`pnpm link ../microglia/packages/microglia`
+  or a workspace `link:` dependency). The open Microglia instance it exports satisfies
+  `MicrogliaHost` directly.
+- This repository's `quality` CI job clones microglia at the pinned commit `a5c3e2b6` into
+  `../microglia`, builds it, and runs the bridge tests against the real package. After the
+  first npm release the step and the link are removed; the tests keep running against the
+  registry package.
+- `deepseek` or any other model choice stays on the nl2charts side; microglia receives only the
+  `model` provenance string the host passes in options.
+
+The real package's `recall()` returns an object satisfying `MicrogliaKnowledgePack`
+(`rendered`, `ids`, `hash`, `tokens`, optional `truncated` and `suppressed`). Nothing in the
+bridge imports its classes or types, so a minor API change in microglia surfaces as a type
+error at the host call site, not inside a query.
+
+## What the bridge does with each event
+
+One `ask` (one trace) opens one microglia task (`taskId = traceId`, `taskType = options.task ?? 'query'`).
+Each generation attempt is one run, numbered 1, 2, … in the order attempts begin.
+
+| moment | observability / pipeline signal | microglia call |
+|---|---|---|
+| trace opens | `onTraceStart` | `openTask({ taskId, taskType, sessionId? })` |
+| first stage starts (`generate` or any earlier stage) | `StageEvent` start with a new trace | `task.begin({ attempt: 1, input: { question, schemaDigest }, metadata: { traceId }, … })` |
+| a generation attempt fails and a repair follows | non-terminal `FailureEvent` then next `generate`/`repair` start with a higher `attempt` | `run.complete({ failed: true, stage, failureClass, errorCode? })`, then `run.outcome(false, failureClass, stage[:errorCode])` |
+| a failure ends the request | `FailureEvent` with `terminal: true` | `run.complete(...)` then `task.complete({ status: 'abandoned', reasonCode: failureClass })` |
+| the answer is recorded | `bridge.record(traceId, output, meta?)` | `run.complete(output, { ...meta, traceId, attempt })` then `task.complete({ status: 'accepted' })` |
+| user or evaluator feedback | `bridge.edit/rate/clarify/abstain/outcome` | forwarded to that accepted run |
+
+Three details make the lifecycle reliable:
+
+- **Every write is serialised per trace.** `enqueue()` chains run completions, feedback and
+  `task.complete()` on one tail promise, so the store never sees an outcome before the run that
+  owns it is completed. `bridge.flush()` awaits every queued write.
+- **A failed attempt is labelled as cheaply and strongly as microglia allows.** The failure
+  class becomes the outcome code (`reasonCode` on the task when it is abandoned) and the
+  `complete` output records the stage, class and code. This is the label microglia's rule
+  interpreter turns into a negative statement scoped by `reasonCode`.
+- **A closed trace is a closed trace.** `record()` after a terminal failure throws
+  `microglia bridge: trace '<id>' is already closed`; feedback before `record()` throws
+  `microglia bridge: record the answer for trace '<id>' before feedback`; an unknown trace throws
+  `microglia bridge: no trace '<id>' to …`. These are caller errors and are not swallowed.
+
+`schemaDigestOf()` hashes `{ table, columns: ["name:type", …] }` with FNV-1a 32-bit and formats
+it as `fnv1a-xxxxxxxx`, so equal schemas produce equal digests across runs and platforms.
+
+## When memory is injected
+
+Microglia's own public measurement on BIRD Mini-Dev is the reason for the timing: a knowledge
+pack placed before the first answer cost **−3.7pp** over four significant runs, while the same
+pack placed after a failed answer cost **0.0pp** over six runs. The connector therefore recalls
+only on a non-terminal failure, through `PipelineOptions.recallOnFailure`:
+
+```ts
+const recalled = await bridge.recallOnFailure(failure);
+```
+
+`failure` carries `traceId`, `question`, the 1-based `attempt`, `failureClass`, optional
+`errorCode`, the one-line `diagnosis` and the rejected `sql`. The bridge calls:
+
+```ts
+host.recall({
+  task: taskType,
+  text: failure.question,
+  scope: {
+    ...scopeOf({ question, schemaDigest?, failureClass, errorCode? }),
+    // schemaDigest is filled from the trace unless scopeOf returned its own
+    reasonCode: failureClass,
+  },
+  ...options.recall,
+});
+```
+
+and returns `pack.rendered` when it is non-empty. The pack is cached for the next attempt and
+passed to `task.begin({ pack })` as provenance. Empty and suppressed packs both render as `''`,
+so the bridge returns `undefined`; the pipeline then builds the repair message exactly as if no
+hook existed. Setting `recallOnFailure: false` turns recall off while still recording runs,
+outcomes and feedback.
+
+The repair user message becomes `diagnosis` followed by a blank line and the block only when the
+block is non-empty. `PromptOptions.knowledge` is available for a host that already has a static
+or externally placed pack; it renders under a `Recalled knowledge:` heading after the data
+hints and before the question, in the same place the diagnostic goes last. An empty value adds
+no heading and leaves `buildSqlPrompt` byte-identical.
+
+## Recording what a user said
+
+All five feedback methods take the `traceId` of an answer already filed with `record()` and
+forward to the same run handle. The optional trailing object is microglia's feedback options
+(`actor`, `at`, `trustCeiling`), plus `note` for `edit` and `comment` for `rate`.
+
+| method | use it for |
+|---|---|
+| `bridge.edit(traceId, after, { note? })` | a user corrected the statement; `after` is the corrected microglia JSON |
+| `bridge.rate(traceId, 'up' \| 'down', reasons?, { comment? })` | a thumbs verdict, optionally with reason codes |
+| `bridge.clarify(traceId, question, answer)` | a user explained a term the request used; two corroborated clarifications are the shortest path to an active lexicon rule |
+| `bridge.abstain(traceId, reason)` | the request could not be answered in this deployment |
+| `bridge.outcome(traceId, ok, code?, detail?)` | an explicit execution outcome, for example downstream verification |
+
+`record()` itself can also carry a `meta` object merged ahead of `traceId` and `attempt` in the
+run's completion metadata. `bridge.outcome()` is for a recorded answer; the failures the bridge
+observes itself are already filed as outcomes when each failed attempt closes.
+
+## The scope seam, and why nothing crosses domains
+
+The bridge fills only the transport-level scope keys (`task`, `reasonCode`). Every
+domain-specific dimension is supplied by the host through `scopeOf`, which receives the
+question, the trace's `schemaDigest`, the failure class and the optional error code and returns
+any of microglia's `MicrogliaKnowledgeScope` fields except `task` and `reasonCode` (for example
+`domain`, `intent`, `field`, or a host-chosen `schemaDigest` override). A host with no domain
+dimension omits `scopeOf`; recall then scopes on `task`, `schemaDigest` and `reasonCode` alone.
+
+Neither side learns the other's vocabulary:
+
+- `packages/ai/src/microglia.ts` imports nothing from microglia, and its types are local
+  structural contracts.
+- It contains no SQL keyword, column name, chart type or benchmark word; the only strings it
+  writes are lifecycle labels (`failed`, `accepted`, `abandoned`, stage names and failure
+  classes that already belong to nl2charts' observability contract).
+- The `MicrogliaHost` interface is the minimum two methods the connector calls; the production
+  facade and any test double satisfy it.
+
+## Operational guarantees
+
+- **A failing memory layer never fails a query.** `onEvent`, `onFailure`, `onTraceStart` and
+  `recallOnFailure` each run inside their own `try/catch`; failures are reported to
+  `onError(error, operation)` where `operation` is `'start' | 'event' | 'recall' | 'record' | 'feedback'`,
+  and a throwing `onError` is itself swallowed. A recall that throws returns `undefined` and the
+  repair prompt is unchanged.
+- **No hidden calls.** The bridge makes no model or database call; it calls the host methods
+  the host gave it and nothing else.
+- **Zero-cost when absent.** Without `observability` no trace id is allocated and `traceId` is
+  empty; the bridge ignores empty trace ids. Without `recallOnFailure` the pipeline never calls
+  the hook and prompt assembly is unchanged. With the bridge wired and an empty store, the
+  repair prompt is byte-identical to the baseline.
+- **Pre-release safe.** A pinned build is exercised in CI while the package is unpublished; the
+  npm release removes the linking step and changes no bridge code.
+
+### The reach gap between a learned lesson and the hook that can deliver it
+
+`recallOnFailure` keys `reasonCode` to the pipeline's `failureClass`, because the repair turn is
+exactly when the pipeline asks memory. That reaches lessons learned from stage failures
+(`outcome(false, failureClass)`), whose scope is `{ task, reasonCode }`: a missing field on the
+stored rule matches any filter value, so the recall query's `schemaDigest` does not hide them. It
+does **not** reach a lesson whose `reasonCode` is a host rating reason outside the ten failure
+classes — for example an evaluator's `values` or `column-count`. Such a rule can be active in the
+store, but no pipeline failure carries that reason, so no recall ever asks for its scope. A host
+that wants those lessons in a prompt must either record the rating under a failure class that will
+be recalled, or recall them itself and pass the rendered pack through `PromptOptions.knowledge`.
+
+Activation also needs corroboration across traces, not repetitions inside one. Microglia's score
+counts the strongest evidence per microglia task, and one trace is one task (`taskId = traceId`)
+on the default policy (prior `0.35`, activation `0.6`, `minSupport 0.8`): a negative rule from
+`outcome(false, code)` becomes active on the 8th distinct trace and one from a down-rating with a
+reason on the 17th. A store that has seen only a handful of failures calls recall, receives an
+empty pack and leaves the repair message byte-identical.
+
+## What is measured, and what is not yet
+
+- **Owners' measurement (microglia):** the −3.7pp before-first-answer cost and 0.0pp
+  after-failure cost on BIRD Mini-Dev quoted above are microglia's public result, not a new
+  nl2charts measurement.
+- **This repository's tests:** 11 bridge tests run against the real built microglia package and
+  a real `EmbeddedMemory` store, plus 4 pipeline-seam tests assert byte-equality of prompts
+  without a pack, recall after failure, schema-digest stability, terminal vs repaired failure
+  outcomes and isolation. They prove the wiring and the contract; they make no accuracy claim.
+- **Zero-call replay:** `eval/bird/microglia-value.ts` replays a frozen BIRD dev run through the
+  real pipeline and bridge against the linked microglia build with a scripted provider. It
+  measures the failure census, which rules activate, which packs are delivered and the power
+  arithmetic of a live paired dispatch; because the model output is held fixed it cannot and
+  does not measure an accuracy lift.
+- **What remains to be measured:** whether knowledge accumulated by microglia raises nl2charts'
+  answer accuracy on a corpus. That needs a paired dispatch on a held-out split with the
+  memory-on and memory-off arms over the same questions and an exact paired test; until such a
+  reading exists, this guide claims wiring, isolation and timing, not a gain.
+
+## Where to go next
+
+- [Observability: stage callbacks, failure callbacks and metrics](77-observability-metrics-and-callbacks.md) — the
+  event contract the bridge consumes and the metrics collector a host can share.
+- [What a failure means](74-what-a-failure-means.md) — the diagnosis and failure class the
+  recall is keyed by.
+- [Bringing your own backend, and your own host](70-bring-your-own-backend.md) — the other
+  host-supplied seams.
+- [Your first query](04-first-query.md) — the `guard`/`execute` path observed by the runner.
+- [API reference](../USAGE.md#11-configuration-reference) — the connector options table.
+- [Glossary](../glossary.md) — `MicrogliaBridge`, `MicrogliaHost`, `RepairFailure`, `TraceStart`.

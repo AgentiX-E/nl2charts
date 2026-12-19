@@ -1733,6 +1733,9 @@ Two things to take from the reading:
 | `policy` | `createRunner` | `DEFAULT_POLICY` | guard rule set |
 | `onSpan` | `createRunner` | none | legacy per-execution span sink (never throws into the query) |
 | `observability` | `createRunner` / `createPipeline` / `createGraphAsk` / `createGraphLlmGenerator` / `createHttpProvider`; MCP `AskOptions` / `GraphToolOptions` | none | real-time stage events, failure callbacks and metrics collector (guide 77) |
+| `onTraceStart` | `createPipeline` | none | called once per `ask` with `{ traceId, question, schema }` after the trace opens; isolated (guide 78) |
+| `recallOnFailure` | `createPipeline` | none | called on a failed, repairable attempt; a non-empty returned block is appended to the repair turn, empty/absent/throwing leaves it byte-identical (guide 78) |
+| `knowledge` | `PromptOptions` / `buildSqlPrompt` | none | static `Recalled knowledge:` block placed after the data hints and above the question; whitespace adds no heading |
 | `maxRepairs` | `createPipeline` | `3` | diagnose-and-retry turns |
 | `topK` | `createPipeline` | `12` | candidates considered |
 | `temperature` | `createPipeline` / `explore` | `0` | `undefined` = default zero; `null` = omit the field |
@@ -1761,6 +1764,35 @@ and failures by class, code and stage. The detailed user guide, with examples an
 and metrics tables, is [guide 77](guide/77-observability-metrics-and-callbacks.md). The older
 `RunnerConfig.onSpan` remains supported and receives its one-event-per-execution `SpanEvent` as
 before.
+
+### Microglia connector: a memory flywheel over the same events
+
+`createMicrogliaBridge()` from `@agentix-e/nl2charts-ai` turns the observability stream into the
+lifecycle a feedback memory layer consumes and injects recalled knowledge only where it helps:
+
+```ts
+const bridge = createMicrogliaBridge({ microglia, task: 'query', scopeOf: ({ schemaDigest }) => ({ schemaDigest }) });
+const pipeline = createPipeline({
+  provider,
+  observability: bridge.observability,
+  onTraceStart: bridge.onTraceStart,
+  recallOnFailure: bridge.recallOnFailure,
+});
+const answer = await pipeline.ask({ question, schema });
+if (answer.traceId !== undefined) await bridge.record(answer.traceId, { sql: answer.sql });
+```
+
+One `ask` (trace) opens one microglia task; each generation attempt is one run. Failed,
+repairable attempts are closed with `outcome(false, failureClass, …)`; a terminal failure
+abandons the task with `reasonCode = failureClass`; `record()` completes the accepted run and
+accepts the task. `edit`/`rate`/`clarify`/`abstain`/`outcome` record feedback against that
+accepted run, serialised per trace and drained by `bridge.flush()`. `recallOnFailure` keys
+`microglia.recall()` on the failure class (`scope.reasonCode`), caches the pack for the next
+attempt, and returns `undefined` for an empty pack so the repair prompt stays byte-identical.
+The bridge imports no part of microglia (`MicrogliaHost` is a structural contract), teaches it
+no SQL or chart vocabulary, and isolates every host callback. Microglia is pre-release; link
+the built package until its first npm release. The full contract, lifecycle table and guarantees
+are in [guide 78](guide/78-microglia-connector.md).
 
 ## 12. MCP, validation and contract tests
 

@@ -87,7 +87,7 @@ export { formatProfile, replyShape } from './format.js';
 export type { Compliance, FormatProfile, ReplyShape } from './format.js';
 export { DEFAULT_STRATEGY, MIN_OBSERVATIONS, STRATEGIES, admissible, chooseStrategy, createObserver, probeProtocol, strategy, wilson } from './adapt.js';
 export type { Answer, Decision, DecisionOptions, FirstContact, Interval, Observer, ObserverOptions, ProtocolStep, ProtocolVerdict, Refusal, Strategy, StrategyName, Tally } from './adapt.js';
-export type { AskMessagesInput, AskRequest, AskResult, PipelineOptions, PromptOptions, PromptProfile } from './pipeline.js';
+export type { AskMessagesInput, AskRequest, AskResult, PipelineOptions, PromptOptions, PromptProfile, RepairFailure, TraceStart } from './pipeline.js';
 export { clauseAt, guardNullOrder, splitKeys } from './null-order.js';
 export { asksForRanking, stripUnfoundedCap } from './unfounded-cap.js';
 export type { UnfoundedCap } from './unfounded-cap.js';
@@ -106,3 +106,19 @@ export { generateCypherPlan, generateSparqlPlan, graphGeneratorRules } from './g
 export type { GraphGenerationDialect } from './graph-generate.js';
 export { SYSTEM_CONFIG_KEYS, cardOptionsOf, knowledgeSwitchesOf, shipmentPolicyOf } from './config.js';
 export type { KnowledgeSwitchesFromConfig } from './config.js';
+export { createMicrogliaBridge } from './microglia.js';
+export type {
+  MicrogliaAttemptStart,
+  MicrogliaBridge,
+  MicrogliaBridgeOptions,
+  MicrogliaFeedbackOptions,
+  MicrogliaHost,
+  MicrogliaJson,
+  MicrogliaJsonObject,
+  MicrogliaKnowledgePack,
+  MicrogliaKnowledgeScope,
+  MicrogliaRecallQuery,
+  MicrogliaRunHandle,
+  MicrogliaScopeInput,
+  MicrogliaTaskHandle,
+} from './microglia.js';

@@ -1603,3 +1603,32 @@ See [benchmarks § round 419](benchmarks.md).
 tracks (a non-empty string); a missing, numeric or empty `arm` is `freshness-ledger-unreadable:
 ledger must name the arm it tracks`, and a different name is `freshness-ledger-arm-mismatch`,
 both refused before any cost bar is read. See [benchmarks § round 419](benchmarks.md).
+
+**Microglia bridge** — `createMicrogliaBridge()` from `@agentix-e/nl2charts-ai`: the host
+connector that maps the observability contract onto a memory flywheel's lifecycle. One trace
+opens one task; each generation attempt is one run; a failed repairable attempt closes with
+`outcome(false, failureClass, …)`, a terminal failure abandons the task with
+`reasonCode = failureClass`, and `record()` completes the accepted run and accepts the task.
+`edit`/`rate`/`clarify`/`abstain`/`outcome` forward feedback to that accepted run, serialised
+per trace and drained by `flush()`. It imports no microglia code, carries no SQL or chart
+vocabulary and isolates every host callback. See
+[the microglia connector guide](guide/78-microglia-connector.md).
+
+**Microglia host** — The structural contract `MicrogliaHost` (`recall` and `openTask`) the
+bridge calls. Any object satisfying it works, including the pre-release package linked from
+source or the unpublished `@agentix-e/microglia` facade once released; nl2charts never imports
+the package. Domain scope comes from the host's `scopeOf`, not from nl2charts. See
+[the microglia connector guide](guide/78-microglia-connector.md).
+
+**Trace start hook** — `PipelineOptions.onTraceStart` receives `TraceStart`
+(`traceId`, `question`, `schema`) once per `ask` after the trace opens and before the first
+stage, so a connector can bind request context to the trace. It is a hook only: throwing is
+isolated, and `AskResult.traceId` is present only when an observer allocated a trace. See
+[the microglia connector guide](guide/78-microglia-connector.md).
+
+**Repair failure hook** — `PipelineOptions.recallOnFailure` receives a `RepairFailure`
+(`traceId`, `question`, `attempt`, `failureClass`, `errorCode?`, `diagnosis`, `sql`) on a
+failed, repairable attempt before the next turn is assembled. A non-empty returned block is
+appended to the repair user message under the diagnosis; `undefined`, empty or a throwing hook
+leaves the message byte-identical. `PromptOptions.knowledge` is the static equivalent. See
+[the microglia connector guide](guide/78-microglia-connector.md).
