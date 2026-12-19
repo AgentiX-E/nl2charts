@@ -830,6 +830,7 @@ may not depend on `devkit`, because a binary whose import graph reached the test
 | `pnpm gate:budgets` | a package exceeded its gzip ceiling |
 | `pnpm gate:eval-coverage` | an `eval/` file dropped below its recorded coverage |
 | `pnpm gate:commands` | a document tells a reader to run a script `package.json` does not have |
+| `pnpm gate:doc-inventory` | a user-facing document disagrees with the package inventory or the PUB rule table |
 | `pnpm gate:readings` | a published table, or a number quoted in prose, is not what the reading ledger derives |
 | `pnpm bench` | a control broke (oracle ≠ 100% or empty ≠ 0%) |
 

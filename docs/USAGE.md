@@ -26,7 +26,7 @@
 
 ## 1. Overview
 
-nl2charts is nine small packages with one rule: **the runtime does not need a model**.
+nl2charts is ten small packages with one rule: **the runtime does not need a model**.
 `core` executes SQL behind a lexical guard and returns canonical rows; `chart` profiles
 those rows and compiles them to a chart. Only if you want questions answered in natural
 language do you install `ai`, and you bring your own provider — nl2charts names no LLM
@@ -68,6 +68,7 @@ version `1.0.0` with public access.
 | `@agentix-e/nl2charts-ai` | Prompting, schema linking, repair loop, DPC/APEX cores |
 | `@agentix-e/nl2charts-studio` | Model validation |
 | `@agentix-e/nl2charts-mcp` | MCP tools over stdio |
+| `@agentix-e/nl2charts-cli` | Host binary: MCP server over stdio (`nl2charts mcp --db ...`) |
 | `@agentix-e/nl2charts-devkit` | Contract suites and golden cases |
 | `@agentix-e/nl2charts-openui` | Optional generative-UI host adapter (see § 10) |
 

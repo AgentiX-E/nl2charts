@@ -2,7 +2,7 @@
 
 > TypeScript toolkit that turns rows into charts and questions into guarded SQL. The runtime needs no model; natural language lives in an optional, provider-agnostic package.
 
-Eight npm packages under `@agentix-e`, all v1.0.0, Apache-2.0:
+Ten npm packages under `@agentix-e`, all v1.0.0, Apache-2.0:
 - `@agentix-e/nl2charts-spec` — contract types, JSON Schema, error codes
 - `@agentix-e/nl2charts-core` — guarded SQL runner, semantic metric compiler
 - `@agentix-e/nl2charts-node` — DuckDB / SQLite / PostgreSQL / MySQL engines, file cache
@@ -10,7 +10,9 @@ Eight npm packages under `@agentix-e`, all v1.0.0, Apache-2.0:
 - `@agentix-e/nl2charts-ai` — NL pipeline, schema linking, repair, DPC/APEX cores
 - `@agentix-e/nl2charts-studio` — model validation
 - `@agentix-e/nl2charts-mcp` — MCP tools over stdio
+- `@agentix-e/nl2charts-cli` — host binary: MCP server over stdio
 - `@agentix-e/nl2charts-devkit` — contract suites and golden cases
+- `@agentix-e/nl2charts-openui` — optional generative-UI host adapter
 
 ## Documentation
 

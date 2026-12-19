@@ -1,18 +1,20 @@
-# Guide 58 — How the eight packages are published (OIDC, no stored token)
+# Guide 58 — How the ten packages are published (OIDC, no stored token)
 
 ## The packages
 
-The root workspace is private. Eight packages are published under the `@agentix-e` scope, all at
+The root workspace is private. Ten packages are published under the `@agentix-e` scope, all at
 the same version (`1.0.0`) with `publishConfig.access: public`:
 
 | package | npm name |
 |---|---|
 | `ai` | `@agentix-e/nl2charts-ai` |
 | `chart` | `@agentix-e/nl2charts-chart` |
+| `cli` | `@agentix-e/nl2charts-cli` |
 | `core` | `@agentix-e/nl2charts-core` |
 | `devkit` | `@agentix-e/nl2charts-devkit` |
 | `mcp` | `@agentix-e/nl2charts-mcp` |
 | `node` | `@agentix-e/nl2charts-node` |
+| `openui` | `@agentix-e/nl2charts-openui` |
 | `spec` | `@agentix-e/nl2charts-spec` |
 | `studio` | `@agentix-e/nl2charts-studio` |
 
@@ -25,7 +27,7 @@ Publishing uses npm's **OIDC trusted publishing**. The release job requests a sh
 
 ## One-time setup on npmjs.com
 
-For each of the eight packages, configure a trusted publisher with:
+For each of the ten packages, configure a trusted publisher with:
 
 - repository: `AgentiX-E/nl2charts`
 - workflow file: `.github/workflows/release.yml`
@@ -41,7 +43,7 @@ Two ways, both running `.github/workflows/release.yml`:
 
 1. **Tag**: push a `v*` tag. The `quality` job runs the full `pnpm gate:all` (the same gate as CI,
    including databases and the Python programs the tests spawn); on success the `publish-npm` job
-   publishes any of the eight packages whose version is not already on npm.
+   publishes any of the ten packages whose version is not already on npm.
 2. **Manual dry run**: dispatch the workflow with `dry_run: true`. Quality gates still run, and a
    `verify-tarballs` job packs every package and confirms each tarball carries `README.md` and
    `LICENSE`, with no publish. Use this to validate the release path before tagging.

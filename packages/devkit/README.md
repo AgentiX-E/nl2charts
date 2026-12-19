@@ -1,7 +1,7 @@
 # @agentix-e/nl2charts-devkit
 
 Contract tests and benchmark helpers for contributors. **Never a production dependency** — it
-exists so the eight packages can be checked against one shared contract in CI.
+exists so the ten packages can be checked against one shared contract in CI.
 
 ```bash
 npm install --save-dev @agentix-e/nl2charts-devkit

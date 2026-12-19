@@ -2,7 +2,7 @@
 
 ## Symptom
 
-None, until it matters: the eight packages disagree about their version, or the
+None, until it matters: the ten packages disagree about their version, or the
 public API differs from `api-surface.json`.
 
 ## What it means
@@ -14,7 +14,7 @@ working). A mixed workspace is how that promise quietly stops being true.
 
 ## Do this
 
-1. **Roll back all eight together.** The packages share a lockstep version on
+1. **Roll back all ten together.** The packages share a lockstep version on
    purpose; a partial rollback produces a graph nobody tested.
 2. **Run the gates before and after**:
 
@@ -33,6 +33,6 @@ working). A mixed workspace is how that promise quietly stops being true.
 
 ## Drill
 
-`test/runbooks.test.ts` → *runbook: version rollback* asserts that all eight
+`test/runbooks.test.ts` → *runbook: version rollback* asserts that all ten
 package manifests carry one version and that `api-surface.json` contains an entry
 for every package.

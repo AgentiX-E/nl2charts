@@ -2,7 +2,7 @@
 
 ## The gap this guide closes
 
-The eight packages share one version and pass every build, test and quality gate. That is not the
+The ten packages share one version and pass every build, test and quality gate. That is not the
 same as being publishable. A workspace can be fully green and still fail at `npm publish`, or
 publish a package a user cannot evaluate:
 
@@ -24,9 +24,9 @@ and `package.json`. No README, no license text.
   and its dependency notes. Every documented subpath (`core/guard`, `ai/llm`, `node/duckdb`, …)
   and every guide link was checked against the tree, so a README cannot promise an import that
   does not exist.
-- `publishConfig.access: public` in all eight scoped packages (three lines each, no format drift).
+- `publishConfig.access: public` in all ten scoped packages (three lines each, no format drift).
 
-## The check — PUB1–PUB8
+## The check — PUB1–PUB11
 
 `tools/check-npm-publish.mjs` turns those conditions into a gate. It runs without contacting the
 registry and needs no token:
@@ -41,13 +41,17 @@ registry and needs no token:
 | PUB6 | every `main`/`module`/`types`/`exports` target exists after build |
 | PUB7 | internal `workspace:*` ranges resolve to the shared version |
 | PUB8 | no credential-shaped value in any `package.json` |
+| PUB9 | the Release workflow covers every publishable package |
+| PUB10 | the Release workflow packs tarballs before publishing (npm keeps `workspace:*` literal) |
+| PUB11 | every package declares a `repository` pointing at this project and its own directory |
 
-`--self-test` drives all eight rules through both branches with synthetic package sets. Each case
+`--self-test` drives all eleven rules through both branches with synthetic package sets. Each case
 introduces exactly one defect and asserts only that rule fires, so a predicate that over-reports
 in the real tree cannot hide behind an all-red self-test.
 
 The check is wired into `gate:all` and the CI quality job as `pnpm gate:npm-publish`; the gate-parity
-guard now covers 27 commands, so a CI check that `gate:all` does not run still fails the build.
+guard checks that every CI step is reachable from `gate:all`, so a CI check that `gate:all`
+does not run still fails the build.
 
 ## Verifying the tarballs
 
@@ -58,13 +62,13 @@ packing into a temporary directory:
 pnpm -r pack --pack-destination /tmp/nl2charts-pack-check
 ```
 
-All nine tarballs were inspected: the eight products plus the private root (`private: true`, so it
-cannot be published by accident). Every one carries `README.md`, `LICENSE` and `package.json`, and
+Every workspace tarball was inspected: the ten packages, plus the private root (`private: true`,
+so it cannot be published by accident). Every one carries `README.md`, `LICENSE` and `package.json`, and
 every `@agentix-e/*` dependency that was `workspace:*` in the source is `1.0.0` in the tarball —
 zero leftover protocol ranges. No registry was contacted and no credential was read.
 
 ```bash
-pnpm gate:npm-publish                          # the eight rules, against the real tree
+pnpm gate:npm-publish                          # the eleven rules, against the real tree
 node tools/check-npm-publish.mjs --self-test   # both branches of every rule
 ```
 

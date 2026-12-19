@@ -55,7 +55,7 @@ T3  development  devkit
 T4  leaf         openui
 ```
 
-Nine packages share one version. `spec` depends only on `zod`; `core` depends
+Ten packages share one version. `spec` depends only on `zod`; `core` depends
 only on `spec`; `ai` and `node` depend on `core`; `chart` is a pure function
 library over `spec`; `mcp` and `studio` are entry points; `devkit` is
 test-only; `openui` is a leaf that reads `spec`, `core` and `chart` and is read
@@ -69,7 +69,7 @@ contract version `3.0` — all readable from source.
 `openui` sits at T4 rather than T2 because it is not an access path into the
 kernel: it is a projection out of it, and a package that imported it would put a
 UI host's vocabulary inside the kernel. The edge is measured, not asserted — the
-layering gate fails the build if any of the eight other manifests gains a
+layering gate fails the build if any of the nine other manifests gains a
 dependency on it, and the adapter's own contract check fails if the marks it
 groups stop matching the marks `chart` can draw.
 
