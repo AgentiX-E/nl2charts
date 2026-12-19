@@ -19,6 +19,7 @@ import {
   costYuan,
   crossedCeiling,
   filterDev,
+  hiddenPreliminaryTokens,
   itemTokens,
   main,
   renderConfig,
@@ -135,7 +136,47 @@ describe('snapshot token accounting', () => {
 
   it('sums the cumulative bill over every non-blank line', () => {
     const jsonl = `${sticky(100, 10)}\n\n${sticky(50, 20)}\n`;
-    expect(sumSnapshotTokens(jsonl)).toEqual({ promptTokens: 150, completionTokens: 30, items: 2 });
+    expect(sumSnapshotTokens(jsonl)).toEqual({
+      promptTokens: 150,
+      completionTokens: 30,
+      items: 2,
+      hiddenPreliminaryPrompt: 0,
+      hiddenPreliminaryCompletion: 0,
+    });
+  });
+
+  it('adds the preliminary SQL usage upstream keeps out of total_llm_cost', () => {
+    const withPreliminary = JSON.stringify({
+      input: {
+        question_id: 1,
+        few_shot_preparation_metadata: { preliminary_sql: { token_usage: { prompt_tokens: 1000, completion_tokens: 200 } } },
+      },
+      pipeline_artifacts: { metrics: { total_llm_cost: { prompt_tokens: 10, completion_tokens: 5 } } },
+    });
+    expect(hiddenPreliminaryTokens(JSON.parse(withPreliminary))).toEqual({ prompt: 1000, completion: 200 });
+    expect(itemTokens(JSON.parse(withPreliminary))).toEqual({ prompt: 1010, completion: 205 });
+    const totals = sumSnapshotTokens(`${withPreliminary}\n`);
+    expect(totals).toEqual({
+      promptTokens: 1010,
+      completionTokens: 205,
+      items: 1,
+      hiddenPreliminaryPrompt: 1000,
+      hiddenPreliminaryCompletion: 200,
+    });
+    // Absent or malformed metadata contributes nothing rather than throwing: snapshots before
+    // the preparation stage have no such field at all.
+    for (const record of [
+      null,
+      {},
+      { input: null },
+      { input: {} },
+      { input: { few_shot_preparation_metadata: null } },
+      { input: { few_shot_preparation_metadata: { preliminary_sql: null } } },
+      { input: { few_shot_preparation_metadata: { preliminary_sql: {} } } },
+      { input: { few_shot_preparation_metadata: { preliminary_sql: { token_usage: { prompt_tokens: '1' } } } } },
+    ]) {
+      expect(hiddenPreliminaryTokens(record)).toEqual({ prompt: 0, completion: 0 });
+    }
   });
 
   it('refuses an empty snapshot and a malformed line', () => {

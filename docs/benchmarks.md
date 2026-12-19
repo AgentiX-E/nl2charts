@@ -32003,3 +32003,26 @@ exports predictions and scores the slice with the same SQLite oracle. The probe 
 covered at 100% lines/statements/functions and 97.05% branches.
 
 Status: amended before dispatch. Dispatch results are appended below once the workflow runs.
+
+### Dispatch result and the ceiling breach it exposed
+
+Run `50427565223` (`mode=live`, head `860191f`) completed all six paid stages in 15m49s.
+**Captured 14/25 (56.0%, Wilson 95% CI 37.1–73.3%)** of the pre-registered DeepEye-only slice —
+exactly the registered pass threshold (>= 14/25) — with 25/25 non-empty predictions judged by
+result-set equality (no prediction equals its gold string literally).
+
+The bill carries the other half. Upstream `runner/run_few_shot_preparation.py` stores preliminary
+SQL usage only in `few_shot_preparation_metadata.preliminary_sql.token_usage` and never adds it
+to `total_llm_cost` (1,198,316 prompt + 98,473 completion tokens over the 25 questions). The
+probe's first guard read only `total_llm_cost`, so the run passed the ceiling unnoticed: recorded
+tokens ended at 2,523,863 / 300,498 (CNY 7.4517) while the corrected total is **3,722,179 prompt
++ 398,971 completion = CNY 10.6361**, **CNY 1.9461 above the CNY 8.69 ceiling**. Priced with the
+fixed guard the run would have stopped after SQL generation at CNY 8.9832 (exit 3).
+
+The fix lands with this reading: `eval/bird/deepeye-probe.ts` adds the hidden preliminary usage
+to every snapshot from the preparation stage onward (22 tests; coverage 100/100/100/97.41%);
+re-pricing the downloaded artifact reproduces the stop point stage by stage. Because the ceiling
+was crossed, the 14/25 reading is recorded as **exploratory**, not a clean Gate 1 pass: the
+150-question expansion is not dispatched and needs a separate pre-registration, ceiling approval
+and the fail-closed guard. No gold leakage was found: upstream reads `gold_sql` only in
+`_eval_schema_linking_recall` for post-hoc recall metrics.

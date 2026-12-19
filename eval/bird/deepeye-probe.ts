@@ -97,9 +97,38 @@ export interface TokenTotals {
   readonly promptTokens: number;
   readonly completionTokens: number;
   readonly items: number;
+  /** Tokens billed to preliminary SQL generation that upstream snapshots keep out of total_llm_cost. */
+  readonly hiddenPreliminaryPrompt: number;
+  readonly hiddenPreliminaryCompletion: number;
 }
 
-/** Read one item's cumulative `total_llm_cost` out of an upstream snapshot record. */
+/**
+ * Preliminary SQL token usage that upstream run_few_shot_preparation records only in
+ * `input.few_shot_preparation_metadata.preliminary_sql.token_usage` and never adds to
+ * `pipeline_artifacts.metrics.total_llm_cost`.
+ *
+ * The 2026-12-19 live run exposed this: the guard read 12,802/987 prompt/completion before
+ * and after preparation while the metadata held 1,198,316/98,473 more, so the run crossed
+ * the CNY 8.69 ceiling (list price CNY 10.6361) without the guard firing. The count is part
+ * of the bill from the preparation stage onward and stays constant across later snapshots.
+ */
+export function hiddenPreliminaryTokens(record: unknown): { prompt: number; completion: number } {
+  if (!isRecord(record)) return { prompt: 0, completion: 0 };
+  const input = record.input;
+  if (!isRecord(input)) return { prompt: 0, completion: 0 };
+  const metadata = input.few_shot_preparation_metadata;
+  if (!isRecord(metadata)) return { prompt: 0, completion: 0 };
+  const preliminary = metadata.preliminary_sql;
+  if (!isRecord(preliminary)) return { prompt: 0, completion: 0 };
+  const usage = preliminary.token_usage;
+  if (!isRecord(usage)) return { prompt: 0, completion: 0 };
+  const prompt = usage.prompt_tokens;
+  const completion = usage.completion_tokens;
+  if (typeof prompt !== 'number' || typeof completion !== 'number') return { prompt: 0, completion: 0 };
+  return { prompt, completion };
+}
+
+/** Read one item's cumulative bill out of an upstream snapshot record. */
 export function itemTokens(record: unknown): { prompt: number; completion: number } {
   if (!isRecord(record)) throw new Error('snapshot record must be an object');
   const artifacts = record.pipeline_artifacts;
@@ -113,13 +142,16 @@ export function itemTokens(record: unknown): { prompt: number; completion: numbe
   if (typeof prompt !== 'number' || typeof completion !== 'number') {
     throw new Error('total_llm_cost must carry numeric prompt_tokens and completion_tokens');
   }
-  return { prompt, completion };
+  const hidden = hiddenPreliminaryTokens(record);
+  return { prompt: prompt + hidden.prompt, completion: completion + hidden.completion };
 }
 
 /** Sum the cumulative bill over every item in an upstream `items.jsonl`. */
 export function sumSnapshotTokens(jsonl: string): TokenTotals {
   let promptTokens = 0;
   let completionTokens = 0;
+  let hiddenPrompt = 0;
+  let hiddenCompletion = 0;
   let items = 0;
   for (const line of jsonl.split('\n')) {
     if (line.trim() === '') continue;
@@ -129,13 +161,22 @@ export function sumSnapshotTokens(jsonl: string): TokenTotals {
     } catch {
       throw new Error('snapshot line is not JSON');
     }
+    const hidden = hiddenPreliminaryTokens(record);
+    hiddenPrompt += hidden.prompt;
+    hiddenCompletion += hidden.completion;
     const tokens = itemTokens(record);
     promptTokens += tokens.prompt;
     completionTokens += tokens.completion;
     items += 1;
   }
   if (items === 0) throw new Error('snapshot holds no item');
-  return { promptTokens, completionTokens, items };
+  return {
+    promptTokens,
+    completionTokens,
+    items,
+    hiddenPreliminaryPrompt: hiddenPrompt,
+    hiddenPreliminaryCompletion: hiddenCompletion,
+  };
 }
 
 /** Unrounded list-price cost of a token total; the ceiling test reads this one. */
