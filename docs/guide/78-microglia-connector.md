@@ -314,6 +314,42 @@ What makes each target viable or not:
 - **P2** is a cheap wiring check on a real model: it can show that a pack changes a repair, not
   that accuracy rises. It is not a substitute for P0 or P1.
 
+### Running the live pairing
+
+`eval/bird/microglia-live.ts` is the harness behind those numbers. It builds the frozen
+`macsql-prompt` arm with `promptFor`/`ARMS` from `eval/bird/run.ts` (so the prompt cannot drift
+from the published arm), runs the memory-free arm and the same arm with `maxRepairs: 1` and the
+host-side `createMicrogliaBridge`, executes every produced statement against BIRD's SQLite files
+through the real oracle, judges with the official tuple rule (no judge call), counts every paid
+call through `withCallCounter` and prices the run with the list table in `eval/price.ts`. The
+run stops with a non-zero exit as soon as the accumulated bill passes `--ceiling`, so the
+ceiling bounds every stage; the pinned 24-question slice (`VISIBLE_FAILURE_IDS`) is fixed in
+code, not typed per dispatch.
+
+```bash
+# P2 diagnostic probe: 24 visible-failure cases, ceiling ¥0.25, synthetic binding warm-up (0 calls)
+pnpm exec tsx eval/bird/microglia-live.ts \
+  --data eval/.cache/bird/dev/dev_20240627 --slice probe \
+  --out live-out/live-pair.json --oracle eval/bird/oracle.py \
+  --database-root eval/.cache/bird/dev/dev_20240627/dev_databases \
+  --package ../microglia/packages/microglia --ceiling 0.25
+```
+
+- `--slice probe` selects the 24 frozen pipeline-visible failures and runs a synthetic 8-trace
+  binding warm-up (scripted provider, zero model calls) so a repair turn can receive a pack; the
+  report is diagnostic and carries no accuracy verdict.
+- `--slice all` selects the full 1,532-question dev split on a fresh store. It is P3, the
+  fresh-store baseline; its report prints the paired counts, exact McNemar p and the bill.
+- `--store <dir>` keeps the microglia JSONL store across dispatches instead of using a
+  temporary directory; `--limit N` takes the first N cases for a smoke run; `--ceiling` is in
+  yuan and defaults to 0.25.
+
+The same run is dispatchable from GitHub Actions through `.github/workflows/microglia-live.yml`
+(`slice` `probe` or `all`, optional `limit`/`ceiling`/`namespace`). The workflow links the
+pre-release microglia package at the same pinned commit as the compatibility fixture, fetches
+the public dev split, uses the org `DEEPSEEK_API_KEY` secret, and uploads `live-out/live-pair.json`
+as an artifact; it never writes a key to a file or a log.
+
 ## Where to go next
 
 - [Observability: stage callbacks, failure callbacks and metrics](77-observability-metrics-and-callbacks.md) — the

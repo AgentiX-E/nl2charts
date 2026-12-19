@@ -1,0 +1,138 @@
+name: microglia-live
+
+# The live paired dispatch of the host-side microglia connector (guide 78).
+#
+# Guide 78 pre-registers three live targets. Two of them are runnable by this workflow today:
+#
+#   probe  P2 diagnostic probe over the 24 pipeline-visible dev failures (23 execution failures
+#          plus question 960, which the guard refuses). 71 paid asks, estimated ¥0.17, ceiling
+#          ¥0.25. It carries no accuracy verdict: the report says whether packs were delivered
+#          and whether a repair turn changed the statement.
+#   all    P3 full BIRD dev (1,532 questions), two paired arms on a fresh store. 3,087 paid asks,
+#          estimated ¥7.2, ceiling ¥10.80. It cannot reach the registered bar by construction
+#          (only `binding`, 14 cases, passes the 8-trace activation threshold, leaving 6
+#          recall-eligible cases against a bar of 16 net wins) and must not be registered as
+#          confirmatory. It is the fresh-store baseline the P0 warmed-store run is read against.
+#
+# P0 needs a train warm-up and is dispatched by the matching mode of the same harness once its
+# inputs are wired here; P1 needs a host-side semantic-feedback path that does not exist yet.
+#
+# The run bills DeepSeek through the org secret and is dispatch-only. The harness counts tokens
+# through the provider seam, prices them at the list table in eval/price.ts and stops with a
+# non-zero exit the moment the accumulated bill passes --ceiling, so the stated ceiling bounds
+# every dispatch. No key is written to a file or a log; the oracle, the dev split and the
+# microglia checkout are public and cached.
+
+on:
+  workflow_dispatch:
+    inputs:
+      slice:
+        description: 'probe is the 24-question visible-failure slice (P2); all is full BIRD dev (P3)'
+        required: true
+        type: choice
+        default: probe
+        options:
+          - probe
+          - all
+      limit:
+        description: 'First N cases of the slice (blank = the whole slice)'
+        required: false
+        default: ''
+      ceiling:
+        description: 'Yuan ceiling for this dispatch (blank = 0.25 for probe, 10.80 for all)'
+        required: false
+        default: ''
+      namespace:
+        description: 'Microglia namespace for the store this dispatch writes'
+        required: false
+        default: 'nl2charts-bird'
+
+jobs:
+  live:
+    name: Microglia live pairing (${{ inputs.slice }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    permissions:
+      contents: read
+    concurrency:
+      group: bird-eval-DEEPSEEK_API_KEY
+      cancel-in-progress: false
+    env:
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      LIVE_SLICE: ${{ inputs.slice }}
+      LIVE_LIMIT: ${{ inputs.limit }}
+      LIVE_CEILING: ${{ inputs.ceiling }}
+      LIVE_NAMESPACE: ${{ inputs.namespace }}
+      BIRD_SPLIT: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The pre-release microglia package is not on npm yet; the harness drives the linked build
+      # at the same pinned commit the CI compatibility fixture uses.
+      - name: Link the pre-release microglia package
+        run: |
+          git clone --quiet --filter=blob:none https://github.com/AgentiX-E/microglia.git ../microglia
+          git -C ../microglia checkout --quiet a5c3e2b63922e3fb14febecfa285829c3b11661d
+          pnpm --dir ../microglia install --frozen-lockfile
+          pnpm --dir ../microglia build
+      - name: Cache the dev split
+        uses: actions/cache@v4
+        with:
+          path: eval/.cache/bird/dev
+          key: bird-dev-20240627-${{ runner.os }}
+      - name: Fetch the dev split (no-op when the cache is warm)
+        run: pnpm bench:bird:fetch
+      - name: Run the paired live dispatch
+        run: |
+          mkdir -p live-out
+          CEILING="$LIVE_CEILING"
+          if [ -z "$CEILING" ]; then
+            if [ "$LIVE_SLICE" = "probe" ]; then CEILING="0.25"; else CEILING="10.80"; fi
+          fi
+          ARGS=(--data eval/.cache/bird/dev/dev_20240627 --slice "$LIVE_SLICE"
+            --out live-out/live-pair.json --oracle eval/bird/oracle.py
+            --database-root eval/.cache/bird/dev/dev_20240627/dev_databases
+            --package ../microglia/packages/microglia --namespace "$LIVE_NAMESPACE"
+            --model deepseek-chat --ceiling "$CEILING")
+          if [ -n "$LIVE_LIMIT" ]; then ARGS+=(--limit "$LIVE_LIMIT"); fi
+          pnpm exec tsx eval/bird/microglia-live.ts "${ARGS[@]}"
+      - name: Publish the report to the step summary
+        if: always()
+        run: |
+          if [ -f live-out/live-pair.json ]; then
+            node -e '
+              const r = require("./live-out/live-pair.json");
+              const lines = [
+                "## Microglia live pairing (" + r.mode + ")",
+                "",
+                "| arm | correct | total | calls | repairs | packs |",
+                "|---|---|---|---|---|---|",
+              ];
+              for (const key of ["control", "memory"]) {
+                const a = r.arms[key];
+                lines.push("| " + key + " | " + a.correct + " | " + a.total + " | " + a.calls + " | " + a.repairs + " | " + a.packs + " |");
+              }
+              lines.push("");
+              lines.push("paired: onlyControl " + r.paired.onlyControl + ", onlyMemory " + r.paired.onlyMemory
+                + ", netWins " + r.paired.netWins + " (" + r.paired.deltaPp.toFixed(2) + "pp), p " + r.paired.p.toFixed(4));
+              lines.push("bill ¥" + r.billYuan.toFixed(4) + " of ceiling ¥" + r.ceilingYuan.toFixed(4));
+              require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+            '
+          else
+            echo 'no live-pair.json was written' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: microglia-live-${{ inputs.slice }}
+          path: live-out/
+          if-no-files-found: warn
+          retention-days: 30
