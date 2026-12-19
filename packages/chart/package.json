@@ -3,6 +3,11 @@
   "version": "1.0.0",
   "description": "Deterministic chart selection, linting and ECharts option compilation. No DOM, no model.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AgentiX-E/nl2charts.git",
+    "directory": "packages/chart"
+  },
   "publishConfig": {
     "access": "public"
   },

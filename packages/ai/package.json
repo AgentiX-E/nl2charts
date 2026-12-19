@@ -3,6 +3,11 @@
   "version": "1.0.0",
   "description": "Natural language layer: schema linking, prompts and provider-agnostic LLM calls.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AgentiX-E/nl2charts.git",
+    "directory": "packages/ai"
+  },
   "publishConfig": {
     "access": "public"
   },

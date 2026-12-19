@@ -3,6 +3,11 @@
   "version": "1.0.0",
   "description": "Model validation core for the semantic layer editor. Deliberately UI-free.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AgentiX-E/nl2charts.git",
+    "directory": "packages/studio"
+  },
   "publishConfig": {
     "access": "public"
   },

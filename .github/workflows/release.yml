@@ -1,6 +1,6 @@
 name: Release
 
-# Publish the eight @agentix-e/nl2charts-* packages to npm with OIDC trusted publishing.
+# Publish the ten @agentix-e/nl2charts-* packages to npm with OIDC trusted publishing.
 # No token is stored in this repository: `id-token: write` gives the job a short-lived OIDC
 # identity that npm trusts once the package's trusted-publisher is configured on npmjs.com
 # for owner/repo and this workflow file. Mirrors AgentiX-E/timesfm-ts's release job.
@@ -106,16 +106,26 @@ jobs:
       - name: Publish packages (skip versions already on npm)
         run: |
           set -euo pipefail
-          for pkg in ai chart core devkit mcp node openui spec studio; do
-            cd "packages/${pkg}"
-            PKG_NAME=$(node -p "require('./package.json').name")
-            PKG_VER=$(node -p "require('./package.json').version")
-            cd ../..
+          PACKS="${RUNNER_TEMP}/nl2charts-packs"
+          mkdir -p "${PACKS}"
+          # Iterate the package directories instead of a hand-kept list: the list once named 9 of
+          # 10 packages and omitted @agentix-e/nl2charts-cli, so the README's own `npx` command
+          # would have 404ed after a release.
+          for dir in packages/*; do
+            PKG_NAME=$(node -p "require('./${dir}/package.json').name")
+            PKG_VER=$(node -p "require('./${dir}/package.json').version")
             if npm view "${PKG_NAME}@${PKG_VER}" version >/dev/null 2>&1; then
               echo "skip ${PKG_NAME}@${PKG_VER}: already published"
               continue
             fi
-            npm publish "./packages/${pkg}" --access public --provenance
+            # pnpm pack rewrites workspace:* to the shared version and includes the root LICENSE.
+            # `npm publish ./packages/<dir>` keeps workspace:* literal, which no consumer can
+            # install, so pack with pnpm and publish the tarball.
+            DEST="${PACKS}/$(basename "${dir}")"
+            mkdir -p "${DEST}"
+            pnpm --dir "${dir}" pack --pack-destination "${DEST}"
+            TGZ=$(ls "${DEST}"/*.tgz)
+            npm publish "${TGZ}" --access public --provenance
           done
 
       - name: Publish summary

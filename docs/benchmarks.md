@@ -31750,14 +31750,33 @@ optimization-exhaustion state and the explicit publish-ready signal.
 
 ### Packed tarballs, not just manifests
 
-`pnpm gate:npm-publish` passes PUB1–PUB8 over 10 packages, but those rules read manifests and the
+`pnpm gate:npm-publish` passed PUB1–PUB8 over 10 packages, but those rules read manifests and the
 built tree — not the archive a registry would serve. Packing all 10 packages (`@agentix-e/nl2charts-*`
 1.0.0) produced 800,511 bytes across 10 tarballs and confirmed in every archive: `workspace:*`
 rewritten to the shared `1.0.0` (zero references left), `README.md`, `LICENSE`, `dist/` and at
 least one declaration file present, every `main`/`module`/`types`/`exports` target present, and no
 `src/`, test, source-map or credential-shaped content. Per-package entry counts range from 7
 (chart, cli, devkit, mcp, studio) to 33 (node) and 380,628 bytes (ai) is the largest tarball.
-`readings/421/publish-readiness-421.json` holds the per-package audit.
+
+That same audit found the Release workflow could not ship what the gates described, in three ways,
+and all three are fixed in this round:
+
+- **The publish loop named 9 of 10 packages and omitted `cli`** — `@agentix-e/nl2charts-cli`, so
+  the README's own `npx @agentix-e/nl2charts-cli` command would have 404ed after a release. The
+  loop now iterates `packages/*`.
+- **`npm publish "./packages/<dir>"` keeps `workspace:*` literal** — verified with `npm pack`,
+  whose tarball manifest still read `"@agentix-e/nl2charts-spec": "workspace:*"` (and omitted the
+  root LICENSE). The workflow now packs with `pnpm --dir <dir> pack`, which rewrites the protocol
+  and includes LICENSE, then publishes the tarball.
+- **No package declared `repository`**, which `npm publish --provenance` requires. All 10
+  manifests now point at `git+https://github.com/AgentiX-E/nl2charts.git` with their own
+  `packages/<dir>` directory.
+
+`tools/check-npm-publish.mjs` grows to 11 rules with PUB9 (workflow covers every package), PUB10
+(the workflow runs `pnpm pack` before publish; no direct directory publish) and PUB11 (repository names this project
+and the package directory), each with self-test branches and six new tests in
+`test/npm-publish.test.ts` written red first. The static gate now prints
+`10 packages ready, 11 rules passed`.
 
 ### No zero-call optimization remains
 
@@ -31783,6 +31802,6 @@ defaults are unchanged.
 ### Publish-ready signal
 
 The repository is **publish-ready**: 10 packages at version 1.0.0, public access, Apache-2.0,
-typecheck/build/tests/coverage gates green, PUB1–PUB8 passing and every packed tarball verified as
+typecheck/build/tests/coverage gates green, PUB1–PUB11 passing and every packed tarball verified as
 above. `readings/421/publish-readiness-421.json` records `ready-to-publish`. Publishing is not
 executed here — it remains the final owner step.

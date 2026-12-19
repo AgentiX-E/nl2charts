@@ -3,6 +3,11 @@
   "version": "1.0.0",
   "description": "Optional presentation adapter: translates the trusted chart kernel into a generative-UI host protocol without deciding anything.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AgentiX-E/nl2charts.git",
+    "directory": "packages/openui"
+  },
   "publishConfig": {
     "access": "public"
   },

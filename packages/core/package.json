@@ -3,6 +3,11 @@
   "version": "1.0.0",
   "description": "SQL-first runtime: guard, normalization, routing and execution. No model calls.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AgentiX-E/nl2charts.git",
+    "directory": "packages/core"
+  },
   "publishConfig": {
     "access": "public"
   },

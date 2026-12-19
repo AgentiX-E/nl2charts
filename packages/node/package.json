@@ -3,6 +3,11 @@
   "version": "1.0.0",
   "description": "Node-only bindings: native DuckDB, SQLite, PostgreSQL, MySQL, files and the file cache.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AgentiX-E/nl2charts.git",
+    "directory": "packages/node"
+  },
   "publishConfig": {
     "access": "public"
   },

@@ -3,6 +3,11 @@
   "version": "1.0.0",
   "description": "Model Context Protocol server exposing guarded SQL execution as tools.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AgentiX-E/nl2charts.git",
+    "directory": "packages/mcp"
+  },
   "publishConfig": {
     "access": "public"
   },

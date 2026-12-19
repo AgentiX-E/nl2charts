@@ -22,6 +22,10 @@
  *   PUB6  every declared main/module/types/exports target exists after build
  *   PUB7  internal workspace:* dependencies point at the shared version
  *   PUB8  no credential-shaped value in any package.json
+ *   PUB9  the Release workflow covers every publishable package
+ *   PUB10 the Release workflow packs with pnpm before `npm publish` (npm keeps `workspace:*` literal)
+ *   PUB11 every package declares a `repository` pointing at this project and its own directory
+ *         (`npm publish --provenance` requires it)
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -57,6 +61,41 @@ export function declaredTargets(json) {
   };
   walk(json.exports);
   return [...targets].sort();
+}
+
+/**
+ * Rules about the Release workflow, which a manifest check cannot see.
+ *
+ * A package can be perfectly shaped and still never ship: the loop names a hand-kept list that
+ * once left `cli` out, and `npm publish ./packages/<dir>` publishes the manifest with `workspace:*`
+ * untouched (verified with `npm pack`), which no consumer can install. Packing with pnpm rewrites
+ * the protocol and includes the root LICENSE, so the workflow must do that and publish the tarball.
+ */
+export function checkRelease(workflow, packages = loadPackages()) {
+  const issues = [];
+  // Comments explain the rules; they are not commands. Scanning them made the workflow's own
+  // warning about `npm publish ./packages/<dir>` fire as if the workflow still did it.
+  const live = workflow.split('\n').filter((line) => !line.trim().startsWith('#')).join('\n');
+  const loop = /for\s+\w+\s+in\s+([^;]+);\s*do/.exec(live);
+  if (loop === null) {
+    issues.push('PUB9: release workflow has no package loop');
+  } else {
+    const items = loop[1].trim().split(/\s+/).map((item) => item.replace(/^['"]|['"]$/g, ''));
+    const dynamic = items.some((item) => item === 'packages/*' || item === 'packages/*/');
+    if (!dynamic) {
+      const listed = new Set(items.map((item) => item.replace(/^\.?\/?packages\//, '').replace(/\/$/, '')));
+      for (const pkg of packages) {
+        if (!listed.has(pkg.dir)) issues.push(`PUB9: release workflow does not publish package dir ${pkg.dir}`);
+      }
+    }
+  }
+  if (/npm\s+publish\s+["']?\.?\/?packages\//.test(live)) {
+    issues.push('PUB10: release workflow publishes a package directory directly (npm keeps workspace:* literal); pack with pnpm and publish the tarball');
+  }
+  if (!/\bpnpm\b[^\n]*\bpack\b/.test(live)) {
+    issues.push('PUB10: release workflow does not pack with pnpm');
+  }
+  return issues;
 }
 
 /** Internal workspace dependency versions. The `workspace:` protocol itself marks an internal dep. */
@@ -109,6 +148,13 @@ export function check(root, exists, packages = loadPackages(root)) {
     if (CREDENTIAL.test(JSON.stringify(p.json))) {
       issues.push(`PUB8: ${label} package.json contains a credential-shaped value`);
     }
+    const repository = p.json.repository;
+    const expectedDirectory = `packages/${p.dir}`;
+    if (typeof repository?.url !== 'string' || !repository.url.includes('AgentiX-E/nl2charts')) {
+      issues.push(`PUB11: ${label} declares no repository pointing at AgentiX-E/nl2charts`);
+    } else if (repository.directory !== expectedDirectory) {
+      issues.push(`PUB11: ${label} repository.directory is ${String(repository.directory)} not ${expectedDirectory}`);
+    }
   }
 
   if (!exists(join(root, 'LICENSE'))) issues.push('PUB3: repository has no LICENSE file');
@@ -126,6 +172,7 @@ function selfTest() {
     { dir: 'spec', path: 'x', json: {
       name: '@scope/spec', version: '1.0.0', license: 'Apache-2.0',
       publishConfig: { access: 'public' }, main: './dist/index.cjs',
+      repository: { type: 'git', url: 'git+https://github.com/AgentiX-E/nl2charts.git', directory: 'packages/spec' },
       types: './dist/index.d.ts', exports: { '.': { import: './dist/index.js' } },
       dependencies: { '@scope/other': 'workspace:*' },
     } },
@@ -146,6 +193,8 @@ function selfTest() {
     // Assembled, not written literally: this file is tracked, and check-secrets scans tracked
     // files for the credential shape — a literal here would fail the very gate this tool guards.
     ['PUB8 credential', [{ ...good[0], json: { ...good[0].json, token: 'github_pat_' + 'x'.repeat(24) } }], 'PUB8'],
+    ['PUB11 missing repository', [{ ...good[0], json: { ...good[0].json, repository: undefined } }], 'PUB11'],
+    ['PUB11 wrong directory', [{ ...good[0], json: { ...good[0].json, repository: { ...good[0].json.repository, directory: 'packages/other' } } }], 'PUB11'],
   ];
   for (const [label, pkgs, rule] of cases) {
     // PUB6 must fail for exactly ONE declared target, not all of them — otherwise synthetic
@@ -158,8 +207,9 @@ function selfTest() {
       return true;
     };
     const hits = check('/r', exists, pkgs);
-    checkOne(`${label} fires`, hits.some((h) => h.startsWith(rule)), true);
-    checkOne(`${label} is specific`, hits.filter((h) => h.startsWith(rule)).length, 1);
+    // Colon boundary: `PUB1:` must not match PUB11's message.
+    checkOne(`${label} fires`, hits.some((h) => h.startsWith(`${rule}:`)), true);
+    checkOne(`${label} is specific`, hits.filter((h) => h.startsWith(`${rule}:`)).length, 1);
   }
 
   // Predicate helpers.
@@ -168,20 +218,29 @@ function selfTest() {
   checkOne('workspaceDeps ignores external', workspaceDeps({ dependencies: { lodash: '^4' } }).length, 0);
   checkOne('workspaceDeps finds internal', workspaceDeps({ dependencies: { '@x/y': 'workspace:*' } }).length, 1);
 
+  // Release workflow rules.
+  const cleanWorkflow = 'for dir in packages/*; do\n  pnpm --dir "${dir}" pack --pack-destination "${DEST}"\n  npm publish "${TGZ}" --access public --provenance\ndone\n';
+  checkOne('release workflow clean', checkRelease(cleanWorkflow, good).length, 0);
+  checkOne('release workflow omits a package', checkRelease(cleanWorkflow.replace('packages/*', 'packages/other'), good).some((issue) => issue.startsWith('PUB9')), true);
+  checkOne('release workflow publishes a directory', checkRelease(cleanWorkflow.replace('npm publish "${TGZ}"', 'npm publish "./packages/spec"'), good).some((issue) => issue.startsWith('PUB10')), true);
+  checkOne('release workflow packs without pnpm', checkRelease(cleanWorkflow.replace('pnpm --dir "${dir}" pack --pack-destination "${DEST}"', 'npm pack'), good).some((issue) => issue.startsWith('PUB10')), true);
+
   if (issues.length > 0) {
     for (const issue of issues) console.error(issue);
     process.exit(1);
   }
-  console.log('npm publish self-test: 8 rules, both branches, all passed');
+  console.log('npm publish self-test: 11 rules, both branches, all passed');
 }
 
 function main() {
   const hits = check(ROOT, (p) => existsSync(p));
+  const workflow = join(ROOT, '.github', 'workflows', 'release.yml');
+  if (existsSync(workflow)) hits.push(...checkRelease(readFileSync(workflow, 'utf8'), loadPackages(ROOT)));
   if (hits.length > 0) {
     for (const hit of hits) console.error(hit);
     process.exit(1);
   }
-  console.log(`npm publish: ${loadPackages().length} packages ready, 8 rules passed`);
+  console.log(`npm publish: ${loadPackages().length} packages ready, 11 rules passed`);
 }
 
 if (process.argv[1] !== undefined && pathToFileURL(process.argv[1]).href === import.meta.url) {

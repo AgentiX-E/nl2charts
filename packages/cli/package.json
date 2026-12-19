@@ -3,6 +3,11 @@
   "version": "1.0.0",
   "description": "The host: a binary that wires the engine, the server and the knowledge layer together.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AgentiX-E/nl2charts.git",
+    "directory": "packages/cli"
+  },
   "publishConfig": {
     "access": "public"
   },
