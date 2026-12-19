@@ -328,6 +328,41 @@ describe('main dispatches each probe command', () => {
     }
   });
 
+  it('guard honours an explicit ceiling and writes its report to --out', async () => {
+    const dir = workspace();
+    const snapshot = join(dir, 'snap.jsonl');
+    const out = join(dir, 'out', 'guard.json');
+    writeFileSync(snapshot, `${sticky(0, 1_127_500)}\n`);
+    const lines: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    try {
+      expect(await main(['guard', '--snapshot', snapshot, '--ceiling', '15.96', '--expect', '1', '--out', out])).toBe(0);
+      const report = JSON.parse(lines[0] as string) as { costYuan: number; ceilingYuan: number; over: boolean };
+      expect(report.costYuan).toBe(9.02);
+      expect(report.ceilingYuan).toBe(15.96);
+      expect(report.over).toBe(false);
+      expect(readFileSync(out, 'utf8')).toBe(`${lines[0] as string}\n`);
+      expect(await main(['guard', '--snapshot', snapshot, '--ceiling', '9'])).toBe(3);
+      await expect(main(['guard', '--snapshot', snapshot, '--ceiling', 'zero'])).rejects.toThrow(
+        '--ceiling must be a positive number',
+      );
+      await expect(main(['guard', '--snapshot', snapshot, '--ceiling'])).rejects.toThrow(
+        '--ceiling must be a positive number',
+      );
+      await expect(main(['guard', '--snapshot', snapshot, '--ceiling', '-1'])).rejects.toThrow(
+        '--ceiling must be a positive number',
+      );
+      await expect(main(['guard', '--snapshot', snapshot, '--ceiling', '0'])).rejects.toThrow(
+        '--ceiling must be a positive number',
+      );
+      expect(await main(['guard', '--snapshot', snapshot, '--out', ''])).toBe(3);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('score runs the injected oracle and writes the gate verdict', async () => {
     const dir = workspace();
     const predictions = join(dir, 'predictions.json');

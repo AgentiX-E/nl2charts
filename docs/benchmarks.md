@@ -32052,3 +32052,30 @@ in `readings/425/gate1-revalidation-425.json` with a proposed ceiling of CNY 15.
 observed CNY 10.6361) and the same ≥ 14/25 rule; it is **not dispatched** because that ceiling
 is above the CNY 10 no-approval line and needs the owner's approval. No model or database call
 was made this round.
+
+## Round 426 — Gate 1 revalidation under the approved CNY 15.96 ceiling: 14/25 reproduced, and the guard bug the run exposed
+
+The owner approved a CNY 15.96 ceiling for the same 25-question slice with the corrected
+accounting; run `50434320724` (`mode=live`, head `75b7020`, 15m07s) completed all six stages and
+scored **14/25 = 56.0%** (Wilson 95% CI 37.1–73.3%) with **every one of the 25 case verdicts
+identical to round 424b**: passed ids 4, 57, 98, 411, 451, 736, 766, 860, 1017, 1042, 1235,
+1296, 1376, 1526; 25/25 non-empty predictions judged by result-set equality. Spend was
+3,782,910 prompt + 411,543 completion tokens (including 1,198,316 + 102,830 hidden preliminary
+SQL tokens) = **CNY 10.8582**, CNY 5.1018 under the approved ceiling.
+
+This run also exposed a guard-enforcement bug. The guard still hard-coded the round-423 CNY
+8.69 constant (no `--ceiling` flag), so from SQL generation onward it wrote `over: true` against
+8.69; and the workflow ran it through `guard ... | tee`, while GitHub's default `bash -e` shell
+does not set pipefail, so exit code 3 was swallowed by tee and later stages ran anyway. No
+approved-ceiling breach occurred — actual spend 10.8582 stayed below 15.96 — but the guard would
+not have stopped a run that crossed it. `eval/bird/deepeye-probe.ts` now takes `--ceiling` and
+`--out`, all six workflow guards run `--expect 25 --ceiling 15.96 --out probe-out/guard-<stage>.json`
+with no shell pipe (23 tests; coverage 100/100/100/97.94%), and replaying the snapshots at 15.96
+passes all six stages while replaying at 8.69 exits 3 at SQL generation.
+
+The 14/25 reading is recorded as clean on spend, slice and rule (`readings/426/gate1-revalidation-result-426.json`)
+with the enforcement defect disclosed and fixed. It is far from the 144/197 = 73.1% capture the
+74.48% line needs, so a 150-question extension of the remaining 172 DeepEye-only questions is
+pre-registered in `readings/426/gate1-150-extension-preregistration.json` (projected CNY 65.1492,
+proposed ceiling CNY 97.72) and **not dispatched**: it needs the owner's ceiling approval. No new
+model or database call was made beyond the approved revalidation run.

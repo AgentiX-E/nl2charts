@@ -285,6 +285,18 @@ function parseExpect(args: readonly string[]): number | undefined {
   return Number(raw);
 }
 
+/** Optional `--ceiling N`: the approved ceiling for this dispatch; defaults to the round-423 figure. */
+function parseCeiling(args: readonly string[]): number {
+  const at = args.indexOf('--ceiling');
+  if (at < 0) return CEILING_YUAN;
+  const raw = args[at + 1];
+  const value = raw === undefined ? Number.NaN : Number(raw);
+  if (!/^\d+(\.\d+)?$/.test(raw ?? '') || !Number.isFinite(value) || value <= 0) {
+    throw new Error('--ceiling must be a positive number');
+  }
+  return value;
+}
+
 export interface ProbeDeps {
   readonly env?: NodeJS.ProcessEnv;
   readonly oracle?: Oracle;
@@ -321,9 +333,16 @@ export async function main(argv: readonly string[], deps: ProbeDeps = {}): Promi
     if (expected !== undefined && totals.items !== expected) {
       throw new Error(`snapshot has ${String(totals.items)} items, expected ${String(expected)}`);
     }
+    const ceiling = parseCeiling(args);
     const cost = costYuan(totals);
-    const over = crossedCeiling(totals);
-    console.log(JSON.stringify({ ...totals, costYuan: cost, ceilingYuan: CEILING_YUAN, over }));
+    const over = crossedCeiling(totals, ceiling);
+    const report = JSON.stringify({ ...totals, costYuan: cost, ceilingYuan: ceiling, over });
+    console.log(report);
+    const out = flag(args, '--out');
+    if (out !== undefined && out !== '') {
+      mkdirSync(dirname(resolve(out)), { recursive: true });
+      writeFileSync(resolve(out), `${report}\n`, 'utf8');
+    }
     return over ? 3 : 0;
   }
   if (command === 'score') {
