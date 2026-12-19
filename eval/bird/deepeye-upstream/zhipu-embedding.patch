@@ -94,10 +94,10 @@ index eed0a4e..17333be 100644
          if use_qwen3_embedding:
 diff --git a/app/vector_db/zhipu_embedding.py b/app/vector_db/zhipu_embedding.py
 new file mode 100644
-index 0000000..32bf060
+index 0000000..b89f104
 --- /dev/null
 +++ b/app/vector_db/zhipu_embedding.py
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,246 @@
 +"""Real dense-embedding backend (Zhipu embedding-3) for the DeepEye probe.
 +
 +Added by eval/bird/deepeye-upstream/zhipu-embedding.patch. Calls the OpenAI-compatible
@@ -107,7 +107,10 @@ index 0000000..32bf060
 +* at most 64 texts per request (the API answers code 1214 above that);
 +* at most 3072 tokens per text (every value/document in this probe is far shorter);
 +* optional custom width 256-2048 (the probe asks for 512 so the 1,076,019-value index
-+  stays inside the runner's disk and memory budget).
++  stays inside the runner's disk and memory budget);
++* no empty string in ``input``: an empty value makes the vendor answer HTTP 400 code 1210
++  for the whole batch, so blank values are not sent and receive a zero vector (cosine
++  distance 1.0, filtered by the value-distance threshold).
 +
 +Silent failures are the failure mode that matters for a retrieval index, so every
 +response is validated before it is returned: the vector count equals the batch size,
@@ -206,12 +209,28 @@ index 0000000..32bf060
 +
 +    def __call__(self, input: List[str]) -> List[np.ndarray]:
 +        texts = [str(text) for text in input]
-+        vectors: List[np.ndarray] = []
-+        for start in range(0, len(texts), self.batch_size):
-+            batch = texts[start : start + self.batch_size]
-+            if batch:
-+                vectors.extend(self._embed_batch(batch))
-+        return vectors
++        vectors: List[Optional[np.ndarray]] = [None] * len(texts)
++        pending = [(position, text) for position, text in enumerate(texts) if text.strip()]
++        width: Optional[int] = self.dimensions
++        for start in range(0, len(pending), self.batch_size):
++            chunk = pending[start : start + self.batch_size]
++            embedded = self._embed_batch([text for _, text in chunk])
++            for (position, _), vector in zip(chunk, embedded):
++                vectors[position] = vector
++            width = int(embedded[0].shape[0])
++        if len(pending) < len(texts):
++            if width is None:
++                raise ZhipuEmbeddingError(
++                    "blank inputs need zero vectors, but no dimensions are configured"
++                )
++            zero = np.zeros(width, dtype=np.float32)
++            for position, value in enumerate(vectors):
++                if value is None:
++                    vectors[position] = zero
++        resolved = [vector for vector in vectors if vector is not None]
++        if len(resolved) != len(texts):
++            raise ZhipuEmbeddingError("embedding call did not produce one vector per input")
++        return resolved
 +
 +    def _post(self, body: dict) -> dict:
 +        url = f"{self.base_url}/embeddings"

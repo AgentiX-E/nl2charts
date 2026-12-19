@@ -560,6 +560,9 @@ describe('the round-428 real-embedding arm (P1)', () => {
     expect(patch).toContain('app/vector_db/zhipu_embedding.py');
     expect(patch).not.toContain('lexical_embedding');
     expect(patch).not.toContain('lexical-bow');
+    expect(patch).toContain('if text.strip()');
+    expect(patch).toContain('blank inputs need zero vectors');
+    expect(patch).toContain('zero = np.zeros(width, dtype=np.float32)');
 
     const workflow = readFileSync(resolve(process.cwd(), '.github/workflows/bird-deepeye.yml'), 'utf8');
     expect(workflow).toContain('ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}');
