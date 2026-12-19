@@ -5,18 +5,24 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LlmProvider } from '@agentix-e/nl2charts-ai';
 import { createMicrogliaBridge } from './fixtures/microglia/bridge.js';
+import type { MicrogliaBridge } from './fixtures/microglia/bridge.js';
 import {
   VISIBLE_FAILURE_IDS,
   casesOf,
   judgeCase,
   liveHooks,
   loadSchemasFor,
+  loadTrainSchemas,
   main,
   openLiveMemory,
   oracleExecutor,
   pairedSummary,
   parseArgs,
   runLivePair,
+  runTrainWarmup,
+  runWarmupCase,
+  trainCasesOf,
+  trainExecutor,
   warmBindingStore,
   type LiveCase,
   type LiveCaseResult,
@@ -250,6 +256,7 @@ describe('bird microglia live helpers', () => {
       ceilingYuan: 0.25,
       distillEvery: 200,
       concurrency: 1,
+      trainLimit: 0,
       model: 'deepseek-chat',
       namespace: 'nl2charts-bird',
       keyEnv: 'DEEPSEEK_API_KEY',
@@ -257,12 +264,15 @@ describe('bird microglia live helpers', () => {
     expect(minimal.storeDir).toBeUndefined();
     const full = parseArgs([
       '--data', 'd', '--out', 'o', '--oracle', 'os', '--database-root', 'dr',
-      '--slice', 'all', '--warmup', 'none', '--limit', '5', '--ceiling', '1.5', '--distill-every', '10', '--concurrency', '4',
+      '--slice', 'all', '--warmup', 'train', '--limit', '5', '--ceiling', '1.5', '--distill-every', '10', '--concurrency', '4',
+      '--train', 't', '--train-limit', '3',
       '--package', 'p', '--namespace', 'n', '--model', 'm', '--base-url', 'u', '--key-env', 'K', '--store', 's',
     ]);
     expect(full).toMatchObject({
       slice: 'all',
-      warmup: 'none',
+      warmup: 'train',
+      trainDir: 't',
+      trainLimit: 3,
       limit: 5,
       ceilingYuan: 1.5,
       distillEvery: 10,
@@ -281,6 +291,8 @@ describe('bird microglia live helpers', () => {
     expect(() => parseArgs(['--data', 'd', '--out', 'o', '--oracle', 'os', '--database-root', 'dr', '--ceiling', '0'])).toThrow(/ceiling must be/);
     expect(() => parseArgs(['--data', 'd', '--out', 'o', '--oracle', 'os', '--database-root', 'dr', '--distill-every', '0'])).toThrow(/distill-every must be/);
     expect(() => parseArgs(['--data', 'd', '--out', 'o', '--oracle', 'os', '--database-root', 'dr', '--concurrency', '0'])).toThrow(/concurrency must be/);
+    expect(() => parseArgs(['--data', 'd', '--out', 'o', '--oracle', 'os', '--database-root', 'dr', '--train-limit', '-1'])).toThrow(/bad train-limit/);
+    expect(parseArgs(['--data', 'd', '--out', 'o', '--oracle', 'os', '--database-root', 'dr', '--warmup', 'train']).trainDir).toBeUndefined();
     expect(() => parseArgs(['--data', 'd', '--oracle', 'os', '--database-root', 'dr'])).toThrow(/--out <path> is required/);
   });
 
@@ -538,13 +550,268 @@ describe('running the live pairing', () => {
     expect(code).toBe(0);
     expect(closed).toBe(true);
     const report = JSON.parse(readFileSync(out, 'utf8')) as {
-      arms: { control: { correct: number }; memory: { correct: number; repairs: number } };
+      arms: { control: { correct: number; repairs: number; packs: number }; memory: { correct: number; repairs: number } };
     };
     expect(report.arms.control.correct).toBe(0);
     expect(report.arms.memory.correct).toBe(0);
     expect(report.arms.memory.repairs).toBe(1);
     expect(report.arms.control.repairs).toBe(0);
     expect(report.arms.control.packs).toBe(0);
+  });
+
+  it('maps train questions, builds train schemas and executes on an empty in-memory schema', async () => {
+    const dir = fixtureDir();
+    const data = writeMiniDataset(dir);
+    const trainDir = join(dir, 'train');
+    mkdirSync(trainDir, { recursive: true });
+    const tablesFile = join(trainDir, 'train_tables.json');
+    writeFileSync(tablesFile, readFileSync(join(data, 'dev_tables.json'), 'utf8'));
+    const questions: BirdQuestion[] = [questionRow('1'), questionRow('2')];
+    const cases = trainCasesOf(questions);
+    expect(cases).toEqual([
+      { id: '1', db: 'shop', question: 'List the order ids?', evidence: 'none' },
+      { id: '2', db: 'shop', question: 'List the order ids again?', evidence: 'none' },
+    ]);
+    expect(trainCasesOf([{ ...(questionRow('1') as unknown as Record<string, unknown>), question_id: undefined } as unknown as BirdQuestion])[0]?.id).toBe('0');
+    expect(loadTrainSchemas(tablesFile, ['shop']).get('shop')?.[0]?.table).toBe('orders');
+    expect(() => loadTrainSchemas(tablesFile, ['missing'])).toThrow(/no entry for missing/);
+    const executor = trainExecutor(tablesFile, ['shop', 'shop']);
+    try {
+      expect(await executor.run('shop', 'SELECT id FROM orders')).toEqual({ ok: true, rows: [] });
+      const failed = await executor.run('shop', 'SELECT nope FROM orders');
+      expect(failed.ok).toBe(false);
+      expect(failed.error).toMatch(/no such column/);
+      expect(failed.errorName).toBe('SQLITE_ERROR');
+      const missing = await executor.run('other', 'SELECT 1');
+      expect(missing.ok).toBe(false);
+      expect(missing.errorName).toBe('UNKNOWN_DB');
+    } finally {
+      await executor.close();
+    }
+    expect(() => trainExecutor(tablesFile, ['missing'])).toThrow(/no entry for missing/);
+    const oddFile = join(trainDir, 'odd_tables.json');
+    writeFileSync(
+      oddFile,
+      JSON.stringify([
+        {
+          db_id: 'odd',
+          table_names: ['ghost'],
+          table_names_original: ['ghost'],
+          column_names: [[-1, '*']],
+          column_names_original: [[-1, '*']],
+          column_types: [],
+          foreign_keys: [],
+        },
+      ]),
+    );
+    expect(loadTrainSchemas(oddFile, ['odd']).get('odd')?.[0]?.table).toBe('ghost');
+    const odd = trainExecutor(oddFile, ['odd']);
+    try {
+      expect(await odd.run('odd', 'SELECT _empty FROM ghost')).toEqual({ ok: true, rows: [] });
+    } finally {
+      await odd.close();
+    }
+  });
+
+  it('warm-up cases handle missing evidence, non-numeric ids, pack delivery and terminal failures', async () => {
+    const dir = fixtureDir();
+    const data = writeMiniDataset(dir);
+    const trainDir = join(dir, 'train');
+    mkdirSync(trainDir, { recursive: true });
+    const tablesFile = join(trainDir, 'train_tables.json');
+    writeFileSync(tablesFile, readFileSync(join(data, 'dev_tables.json'), 'utf8'));
+    const schemas = loadTrainSchemas(tablesFile, ['shop']);
+    const schema = schemas.get('shop') as NonNullable<ReturnType<typeof schemas.get>>;
+    const noEvidence = { ...questionRow('1'), evidence: undefined } as unknown as BirdQuestion;
+    expect(trainCasesOf([noEvidence])[0]?.evidence).toBe('');
+    const executor: LiveExecutor = {
+      run: async (_db, sql) =>
+        sql.includes('missing') ? { ok: false, rows: [] } : { ok: true, rows: [[1]] },
+      close: async () => undefined,
+    };
+    let packs = 0;
+    let repairs = 0;
+    const bridge = {
+      observability: {},
+      onTraceStart: () => undefined,
+      recallOnFailure: async () => 'pack text',
+      record: async () => undefined,
+      flush: async () => undefined,
+    } as unknown as MicrogliaBridge;
+    const provider: LlmProvider = {
+      id: 'scripted',
+      model: 'scripted',
+      complete: async (request) => ({
+        text: request.messages.some((message) => message.role === 'assistant')
+          ? 'SELECT id FROM orders ORDER BY id'
+          : 'SELECT missing FROM orders',
+        model: 'scripted',
+      }),
+    };
+    await runWarmupCase({
+      provider,
+      executor,
+      arm: ARM,
+      case: { id: 'not-a-number', db: 'shop', question: 'List ids?', evidence: '' },
+      schema,
+      bridge,
+      onRepair: () => {
+        repairs += 1;
+      },
+      onPack: () => {
+        packs += 1;
+      },
+    });
+    expect(repairs).toBe(1);
+    expect(packs).toBe(1);
+    const failing: LlmProvider = {
+      id: 'scripted',
+      model: 'scripted',
+      complete: async () => ({ text: 'SELECT missing FROM orders', model: 'scripted' }),
+    };
+    await expect(
+      runWarmupCase({
+        provider: failing,
+        executor,
+        arm: ARM,
+        case: { id: '1', db: 'shop', question: 'List ids?', evidence: '' },
+        schema,
+        bridge,
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('warms a store on train cases, counts repairs and enforces the ceiling', async () => {
+    const dir = fixtureDir();
+    const data = writeMiniDataset(dir);
+    const trainDir = join(dir, 'train');
+    mkdirSync(trainDir, { recursive: true });
+    const tablesFile = join(trainDir, 'train_tables.json');
+    writeFileSync(tablesFile, readFileSync(join(data, 'dev_tables.json'), 'utf8'));
+    const cases = trainCasesOf([questionRow('1'), questionRow('2')]);
+    const schemas = loadTrainSchemas(tablesFile, ['shop']);
+    const executor = trainExecutor(tablesFile, ['shop']);
+    const memory = await openLiveMemory(MICROGLIA_PACKAGE, 'ns-train', join(dir, 'store'));
+    const bridge = createMicrogliaBridge({ microglia: memory.host, task: 'bird-sql', model: 'deepseek-chat' });
+    const common = {
+      schemas,
+      arm: ARM,
+      executor,
+      bridge,
+      distill: () => memory.host.distill(),
+      model: 'deepseek-chat',
+    };
+    try {
+      await expect(
+        runTrainWarmup({ ...common, cases, provider: scriptedProvider(), model: 'no-such-model', ceilingYuan: 5 }),
+      ).rejects.toThrow(/no price row/);
+      await expect(
+        runTrainWarmup({ ...common, cases, provider: scriptedProvider(), ceilingYuan: 5, concurrency: 0 }),
+      ).rejects.toThrow(/concurrency must be/);
+      await expect(
+        runTrainWarmup({
+          ...common,
+          cases: [{ id: '1', db: 'missing', question: 'q', evidence: '' }],
+          provider: scriptedProvider(),
+          ceilingYuan: 5,
+        }),
+      ).rejects.toThrow(/no schema for missing/);
+      await expect(
+        runTrainWarmup({ ...common, cases, provider: scriptedProvider(), ceilingYuan: 0.0001 }),
+      ).rejects.toThrow(/ceiling exceeded/);
+      const summary = await runTrainWarmup({
+        ...common,
+        cases,
+        provider: scriptedProvider(),
+        ceilingYuan: 5,
+        concurrency: 2,
+        distillEvery: 2,
+      });
+      expect(summary.cases).toBe(2);
+      expect(summary.calls).toBeGreaterThanOrEqual(4);
+      expect(summary.repairs).toBe(2);
+      expect(summary.billYuan).toBeGreaterThan(0);
+    } finally {
+      await memory.close();
+      await executor.close();
+    }
+  });
+
+  it('runs a train warm-up before the dev pairing and records its bill and needs', async () => {
+    const dir = fixtureDir();
+    const data = writeMiniDataset(dir);
+    writeDevQuestions(data, [questionRow('1')]);
+    const trainDir = join(dir, 'train');
+    mkdirSync(trainDir, { recursive: true });
+    writeFileSync(join(trainDir, 'train.json'), JSON.stringify([questionRow('1'), questionRow('2')]));
+    writeFileSync(join(trainDir, 'train_tables.json'), readFileSync(join(data, 'dev_tables.json'), 'utf8'));
+    const out = join(dir, 'report.json');
+    const hooks = testHooks(data);
+    await expect(
+      main(baseArgs(data, out, ['--slice', 'all', '--warmup', 'train', '--ceiling', '5']), { DEEPSEEK_API_KEY: 'k' }, hooks),
+    ).rejects.toThrow(/--train <dir> is required/);
+    await expect(
+      main(baseArgs(data, out, ['--slice', 'all', '--warmup', 'train', '--train', join(dir, 'none'), '--ceiling', '5']), { DEEPSEEK_API_KEY: 'k' }, hooks),
+    ).rejects.toThrow(/no train questions/);
+    const noTables = join(dir, 'no-tables');
+    mkdirSync(noTables, { recursive: true });
+    writeFileSync(join(noTables, 'train.json'), JSON.stringify([questionRow('1')]));
+    await expect(
+      main(baseArgs(data, out, ['--slice', 'all', '--warmup', 'train', '--train', noTables, '--ceiling', '5']), { DEEPSEEK_API_KEY: 'k' }, hooks),
+    ).rejects.toThrow(/no train tables/);
+    await expect(
+      main(baseArgs(data, out, ['--slice', 'all', '--warmup', 'train', '--train', trainDir, '--ceiling', '5']), { DEEPSEEK_API_KEY: 'k' }, hooks),
+    ).resolves.toBe(0);
+    await expect(
+      main(baseArgs(data, out, ['--slice', 'all', '--warmup', 'train', '--train', trainDir, '--train-limit', '1', '--ceiling', '5']), { DEEPSEEK_API_KEY: 'k' }, hooks),
+    ).resolves.toBe(0);
+    const report = JSON.parse(readFileSync(out, 'utf8')) as {
+      total: number;
+      billYuan: number;
+      warmup: { cases: number; calls: number; billYuan: number; repairs: number };
+    };
+    expect(report.total).toBe(1);
+    expect(report.warmup.cases).toBe(1);
+    expect(report.warmup.repairs).toBe(1);
+    expect(report.warmup.billYuan).toBeGreaterThan(0);
+    expect(report.billYuan).toBeGreaterThan(report.warmup.billYuan);
+  });
+
+  it('marks the registered bar reached when sixteen memory-only wins clear the p gate', async () => {
+    const dir = fixtureDir();
+    const data = writeMiniDataset(dir);
+    const schemas = loadSchemasFor(data, ['shop']);
+    const executor = sqliteExecutor(data);
+    const memory = await openLiveMemory(MICROGLIA_PACKAGE, 'ns-bar', join(dir, 'store'));
+    const bridge = createMicrogliaBridge({ microglia: memory.host, task: 'bird-sql', model: 'deepseek-chat' });
+    const entries: LiveCase[] = Array.from({ length: 16 }, (_, index) => ({
+      id: String(index + 1),
+      db: 'shop',
+      question: 'List the order ids?',
+      evidence: '',
+      goldSql: 'SELECT id FROM orders ORDER BY id',
+    }));
+    try {
+      const report = await runLivePair({
+        cases: entries,
+        schemas,
+        provider: scriptedProvider(),
+        arm: ARM,
+        executor,
+        bridge,
+        distill: () => memory.host.distill(),
+        model: 'deepseek-chat',
+        mode: 'pair',
+        ceilingYuan: 5,
+        distillEvery: 8,
+        concurrency: 4,
+      });
+      expect(report.paired.netWins).toBe(16);
+      expect(report.bar.reached).toBe(true);
+    } finally {
+      await memory.close();
+      await executor.close();
+    }
   });
 
   it('exposes a typed host from the opened memory for artifacts', async () => {

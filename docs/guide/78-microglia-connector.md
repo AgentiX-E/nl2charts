@@ -343,9 +343,20 @@ pnpm exec tsx eval/bird/microglia-live.ts \
 - `--store <dir>` keeps the microglia JSONL store across dispatches instead of using a
   temporary directory; `--limit N` takes the first N cases for a smoke run; `--ceiling` is in
   yuan and defaults to 0.25.
+- `--warmup train --train <dir>` runs the P0 pre-warm-up before the pairing: it reads
+  `train.json` and `train_tables.json` from `<dir>`, builds the schema cards from the tables
+  (the arm carries no column notes), executes against an empty in-memory SQLite schema with
+  those tables' columns, and makes one memory-arm call per train question so microglia records
+  outcomes without scoring them. The report gains a `warmup` block (cases, calls, tokens, bill,
+  repairs, packs) and the warm-up bill counts against the same `--ceiling` as the pairing;
+  `--train-limit N` takes the first N train questions for a smoke run. On the pinned BIRD
+  train split (9,428 questions) the warm-up plus the full dev pairing is the P0 confirmatory
+  target with a ¥43.80 ceiling.
 
 The same run is dispatchable from GitHub Actions through `.github/workflows/microglia-live.yml`
-(`slice` `probe` or `all`, optional `limit`/`ceiling`/`namespace`). The workflow links the
+(`slice` `probe` or `all`, `warmup` `synthetic` | `none` | `train`, optional
+`limit`/`ceiling`/`namespace`/`concurrency`); the `train` warm-up extracts `train.json` and
+`train_tables.json` from the public 8.5 GB archive on a cold cache and caches both. The workflow links the
 pre-release microglia package at the same pinned commit as the compatibility fixture, fetches
 the public dev split, uses the org `DEEPSEEK_API_KEY` secret, and uploads `live-out/live-pair.json`
 as an artifact; it never writes a key to a file or a log.

@@ -14,8 +14,12 @@ name: microglia-live
 #          recall-eligible cases against a bar of 16 net wins) and must not be registered as
 #          confirmatory. It is the fresh-store baseline the P0 warmed-store run is read against.
 #
-# P0 needs a train warm-up and is dispatched by the matching mode of the same harness once its
-# inputs are wired here; P1 needs a host-side semantic-feedback path that does not exist yet.
+#   all + warmup=train is P0: one memory arm warms on 9,428 BIRD train questions (train.json and
+#          train_tables.json extracted from the 8.5 GB public archive and cached, execution on an
+#          empty in-memory schema from train_tables.json) and the full dev pairing follows on the
+#          same store, with 3,088 dev asks + 9,428 warm-up asks estimated at ¥29.2 and a ceiling
+#          of ¥43.80. It is the only deployable confirmatory target: net wins >= 16 and p < 0.05.
+# P1 needs a host-side semantic-feedback path that does not exist yet.
 #
 # The run bills DeepSeek through the org secret and is dispatch-only. The harness counts tokens
 # through the provider seam, prices them at the list table in eval/price.ts and stops with a
@@ -27,13 +31,22 @@ on:
   workflow_dispatch:
     inputs:
       slice:
-        description: 'probe is the 24-question visible-failure slice (P2); all is full BIRD dev (P3)'
+        description: 'probe is the 24-question visible-failure slice (P2); all is full BIRD dev (P3/P0)'
         required: true
         type: choice
         default: probe
         options:
           - probe
           - all
+      warmup:
+        description: 'synthetic activates the binding rule with 0 calls; none is fresh; train warms on 9,428 BIRD train questions (P0, paid)'
+        required: true
+        type: choice
+        default: synthetic
+        options:
+          - synthetic
+          - none
+          - train
       limit:
         description: 'First N cases of the slice (blank = the whole slice)'
         required: false
@@ -64,6 +77,7 @@ jobs:
     env:
       DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
       LIVE_SLICE: ${{ inputs.slice }}
+      LIVE_WARMUP: ${{ inputs.warmup }}
       LIVE_LIMIT: ${{ inputs.limit }}
       LIVE_CEILING: ${{ inputs.ceiling }}
       LIVE_NAMESPACE: ${{ inputs.namespace }}
@@ -94,18 +108,42 @@ jobs:
           key: bird-dev-20240627-${{ runner.os }}
       - name: Fetch the dev split (no-op when the cache is warm)
         run: pnpm bench:bird:fetch
+      - name: Free runner disk space for the train archive
+        if: inputs.warmup == 'train'
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost /usr/share/swift
+      - name: Cache the train split and tables
+        if: inputs.warmup == 'train'
+        uses: actions/cache@v4
+        with:
+          path: eval/.cache/bird/train
+          key: bird-train-v2-20240627-${{ runner.os }}
+      - name: Fetch train questions and tables when the cache is cold
+        if: inputs.warmup == 'train'
+        run: |
+          if [ -f eval/.cache/bird/train/train.json ] && [ -f eval/.cache/bird/train/train_tables.json ]; then
+            echo "train cache is warm"
+          else
+            mkdir -p eval/.cache/bird/train
+            curl -fsSL -o eval/.cache/bird/train.zip https://bird-bench.oss-cn-beijing.aliyuncs.com/train.zip
+            unzip -qo eval/.cache/bird/train.zip train/train.json train/train_tables.json -d eval/.cache/bird
+            rm -f eval/.cache/bird/train.zip
+          fi
       - name: Run the paired live dispatch
         run: |
           mkdir -p live-out
           CEILING="$LIVE_CEILING"
           if [ -z "$CEILING" ]; then
-            if [ "$LIVE_SLICE" = "probe" ]; then CEILING="0.25"; else CEILING="10.80"; fi
+            if [ "$LIVE_SLICE" = "probe" ]; then CEILING="0.25"
+            elif [ "$LIVE_WARMUP" = "train" ]; then CEILING="43.80"
+            else CEILING="10.80"; fi
           fi
           ARGS=(--data eval/.cache/bird/dev/dev_20240627 --slice "$LIVE_SLICE"
             --out live-out/live-pair.json --oracle eval/bird/oracle.py
             --database-root eval/.cache/bird/dev/dev_20240627/dev_databases
             --package ../microglia/packages/microglia --namespace "$LIVE_NAMESPACE"
-            --model deepseek-chat --ceiling "$CEILING" --concurrency "$LIVE_CONCURRENCY")
+            --model deepseek-chat --ceiling "$CEILING" --concurrency "$LIVE_CONCURRENCY"
+            --warmup "$LIVE_WARMUP")
+          if [ "$LIVE_WARMUP" = "train" ]; then ARGS+=(--train eval/.cache/bird/train); fi
           if [ -n "$LIVE_LIMIT" ]; then ARGS+=(--limit "$LIVE_LIMIT"); fi
           pnpm exec tsx eval/bird/microglia-live.ts "${ARGS[@]}"
       - name: Publish the report to the step summary
@@ -127,6 +165,9 @@ jobs:
               lines.push("");
               lines.push("paired: onlyControl " + r.paired.onlyControl + ", onlyMemory " + r.paired.onlyMemory
                 + ", netWins " + r.paired.netWins + " (" + r.paired.deltaPp.toFixed(2) + "pp), p " + r.paired.p.toFixed(4));
+              if (r.warmup) {
+                lines.push("warm-up: " + r.warmup.cases + " cases, " + r.warmup.calls + " calls, " + r.warmup.repairs + " repairs, " + r.warmup.packs + " packs, ¥" + r.warmup.billYuan.toFixed(4));
+              }
               lines.push("bill ¥" + r.billYuan.toFixed(4) + " of ceiling ¥" + r.ceilingYuan.toFixed(4));
               require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
             '

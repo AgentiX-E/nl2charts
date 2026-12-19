@@ -419,10 +419,10 @@
       "branches": 96.15
     },
     "eval/bird/microglia-live.ts": {
-      "lines": 100,
-      "statements": 100,
-      "functions": 96.66,
-      "branches": 98.14
+      "lines": 99.71,
+      "statements": 99.71,
+      "functions": 97.67,
+      "branches": 98.82
     },
     "eval/bird/microglia-value.ts": {
       "lines": 100,

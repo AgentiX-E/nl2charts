@@ -27,6 +27,7 @@
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHttpProvider, createPipeline, withCallCounter } from '@agentix-e/nl2charts-ai';
@@ -135,6 +136,7 @@ export interface LivePairReport {
   readonly ceilingYuan: number;
   readonly bar: { readonly netWins: number; readonly reached: boolean; readonly alpha: number };
   readonly cases: readonly LiveCaseResult[];
+  readonly warmup?: LiveWarmupSummary;
 }
 
 /** The settings one pairing run needs. */
@@ -152,6 +154,8 @@ export interface LivePairSettings {
   readonly distillEvery: number;
   /** Cases in flight at once; default 1 keeps the per-case order and bill deterministic. */
   readonly concurrency?: number;
+  /** Bill already spent by a preceding warm-up in the same dispatch, counted against the ceiling. */
+  readonly initialBillYuan?: number;
 }
 
 /** Keep the requested questions as live cases in ascending id order; undefined keeps every question. */
@@ -385,6 +389,245 @@ export async function warmBindingStore(options: {
   }
   await options.microglia.distill();
   await options.bridge.flush();
+  await executor.close();
+}
+
+/** One train question a warm-up asks without scoring it. */
+export interface LiveWarmupCase {
+  readonly id: string;
+  readonly db: string;
+  readonly question: string;
+  readonly evidence: string;
+}
+
+/** What a warm-up spent and how much feedback it produced. */
+export interface LiveWarmupSummary {
+  readonly cases: number;
+  readonly calls: number;
+  readonly promptTokens: number;
+  readonly completionTokens: number;
+  readonly cachedTokens: number;
+  readonly billYuan: number;
+  readonly repairs: number;
+  readonly packs: number;
+}
+
+/** Turn train questions into warm-up cases, keeping file order. */
+export function trainCasesOf(questions: readonly BirdQuestion[]): LiveWarmupCase[] {
+  return questions.map((entry, index) => ({
+    id: String((entry as BirdQuestion & { question_id?: number }).question_id ?? index),
+    db: entry.db_id,
+    question: entry.question,
+    evidence: entry.evidence ?? '',
+  }));
+}
+
+/** Build schema cards from train_tables.json (the arm carries no column notes). */
+export function loadTrainSchemas(tablesFile: string, dbIds: readonly string[]): Map<string, readonly SchemaTable[]> {
+  const tables = loadTables(tablesFile);
+  const schemas = new Map<string, readonly SchemaTable[]>();
+  for (const db of new Set(dbIds)) {
+    const table = tables.get(db);
+    if (table === undefined) throw new Error(`microglia-live: train_tables.json has no entry for ${db}`);
+    schemas.set(db, buildSchema(table, new Map(), { withNotes: false }));
+  }
+  return schemas;
+}
+
+/** An in-memory SQLite executor with the train tables' columns and no rows. */
+export function trainExecutor(tablesFile: string, dbIds: readonly string[]): LiveExecutor {
+  const tables = loadTables(tablesFile);
+  const connections = new Map<string, DatabaseSync>();
+  for (const db of new Set(dbIds)) {
+    const table = tables.get(db);
+    if (table === undefined) throw new Error(`microglia-live: train_tables.json has no entry for ${db}`);
+    const database = new DatabaseSync(':memory:');
+    table.tableNames.forEach((name, tableIndex) => {
+      const seen = new Set<string>();
+      const defs: string[] = [];
+      table.columnNames.forEach((entry, columnIndex) => {
+        const [owner, column] = entry;
+        if (owner !== tableIndex || column === '*' || seen.has(column)) return;
+        seen.add(column);
+        const type = String(table.columnTypes[columnIndex] ?? 'text').toUpperCase();
+        defs.push(`"${column.replace(/"/g, '""')}" ${type}`);
+      });
+      if (defs.length === 0) defs.push('"_empty" TEXT');
+      database.exec(`CREATE TABLE "${name.replace(/"/g, '""')}" (${defs.join(', ')})`);
+    });
+    connections.set(db, database);
+  }
+  return {
+    run: async (db, sql) => {
+      const database = connections.get(db);
+      if (database === undefined) {
+        return { ok: false, rows: [], error: `no such database: ${db}`, errorName: 'UNKNOWN_DB' };
+      }
+      try {
+        const statement = database.prepare(sql);
+        const rows = (statement.all() as Record<string, unknown>[]).map((row) => Object.values(row));
+        return { ok: true, rows };
+      } catch (error) {
+        return { ok: false, rows: [], error: (error as Error).message, errorName: 'SQLITE_ERROR' };
+      }
+    },
+    close: async () => {
+      for (const database of connections.values()) database.close();
+      connections.clear();
+    },
+  };
+}
+
+/** Ask one warm-up question through the memory arm; failures are recorded by observability. */
+export async function runWarmupCase(options: {
+  readonly provider: LlmProvider;
+  readonly executor: LiveExecutor;
+  readonly arm: Arm;
+  readonly case: LiveWarmupCase;
+  readonly schema: readonly SchemaTable[];
+  readonly bridge: MicrogliaBridge;
+  readonly onRepair?: () => void;
+  readonly onPack?: () => void;
+}): Promise<void> {
+  const entry = options.case;
+  const question: BirdQuestion = {
+    question_id: Number.isFinite(Number(entry.id)) ? Number(entry.id) : 0,
+    db_id: entry.db,
+    question: entry.question,
+    evidence: entry.evidence,
+    SQL: '',
+    difficulty: 'simple',
+  };
+  const bridge = options.bridge;
+  const pipeline = createPipeline({
+    provider: options.provider,
+    maxRepairs: 1,
+    linking: false,
+    prompt: promptFor(options.arm, question, {}),
+    observability: bridge.observability,
+    onTraceStart: bridge.onTraceStart,
+    recallOnFailure: async (failure) => {
+      options.onRepair?.();
+      const text = await bridge.recallOnFailure(failure);
+      if (text !== undefined) options.onPack?.();
+      return text;
+    },
+    execute: async (sql) => {
+      const result = await options.executor.run(entry.db, sql);
+      if (result.ok) return { rows: result.rows.length };
+      const message = result.error ?? 'execution failed';
+      throw Object.assign(new Error(message), {
+        details: {
+          engineError: {
+            message: message.replace(/^\w*Error:\s*/, ''),
+            ...(result.errorName === undefined ? {} : { code: result.errorName }),
+          },
+        },
+      });
+    },
+  });
+  try {
+    const result = await pipeline.ask({ question: question.question, schema: options.schema });
+    if (result.traceId !== undefined && result.traceId !== '') {
+      await bridge.record(result.traceId, { sql: result.sql });
+    }
+  } catch {
+    // Terminal failures already close their microglia task through the observability callbacks.
+  }
+}
+
+/** Settings for a one-arm train warm-up. */
+export interface TrainWarmupSettings {
+  readonly cases: readonly LiveWarmupCase[];
+  readonly schemas: ReadonlyMap<string, readonly SchemaTable[]>;
+  readonly provider: LlmProvider;
+  readonly arm: Arm;
+  readonly executor: LiveExecutor;
+  readonly bridge: MicrogliaBridge;
+  readonly distill: () => Promise<unknown>;
+  readonly model: string;
+  readonly ceilingYuan: number;
+  readonly concurrency?: number;
+  readonly distillEvery?: number;
+}
+
+/** Ask every warm-up case on one arm, recording outcomes and stopping at the ceiling. */
+export async function runTrainWarmup(settings: TrainWarmupSettings): Promise<LiveWarmupSummary> {
+  const priced = billOf(settings.model, { promptTokens: 0, completionTokens: 0, cachedPromptTokens: 0 });
+  if (priced === undefined) throw new Error(`microglia-live: no price row for model '${settings.model}'`);
+  const workers = settings.concurrency ?? 1;
+  if (!Number.isInteger(workers) || workers < 1) {
+    throw new Error('microglia-live: concurrency must be a positive integer');
+  }
+  const distillEvery = settings.distillEvery ?? 200;
+  const counter = withCallCounter(settings.provider);
+  const bill = (): number =>
+    billOf(settings.model, {
+      promptTokens: counter.usage().promptTokens,
+      completionTokens: counter.usage().completionTokens,
+      cachedPromptTokens: counter.usage().cachedTokens,
+    }) as number;
+  let next = 0;
+  let completed = 0;
+  let repairs = 0;
+  let packs = 0;
+  let breach: Error | undefined;
+  let maintenance = Promise.resolve();
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      if (breach !== undefined) return;
+      const index = next;
+      next += 1;
+      const entry = settings.cases[index];
+      if (entry === undefined) return;
+      const schema = settings.schemas.get(entry.db);
+      if (schema === undefined) throw new Error(`microglia-live: no schema for ${entry.db}`);
+      await runWarmupCase({
+        provider: counter.provider,
+        executor: settings.executor,
+        arm: settings.arm,
+        case: entry,
+        schema,
+        bridge: settings.bridge,
+        onRepair: () => {
+          repairs += 1;
+        },
+        onPack: () => {
+          packs += 1;
+        },
+      });
+      completed += 1;
+      const spent = bill();
+      if (spent > settings.ceilingYuan && breach === undefined) {
+        breach = new Error(
+          `microglia-live: ceiling exceeded after warm-up case ${entry.id}: ¥${spent.toFixed(4)} > ¥${settings.ceilingYuan.toFixed(4)}`,
+        );
+      }
+      if (completed % distillEvery === 0) {
+        maintenance = maintenance.then(async () => {
+          await settings.distill();
+          await settings.bridge.flush();
+        });
+        await maintenance;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(workers, Math.max(settings.cases.length, 1)) }, () => worker()));
+  if (breach !== undefined) throw breach;
+  await maintenance;
+  await settings.distill();
+  await settings.bridge.flush();
+  const usage = counter.usage();
+  return {
+    cases: completed,
+    calls: counter.calls(),
+    promptTokens: usage.promptTokens,
+    completionTokens: usage.completionTokens,
+    cachedTokens: usage.cachedTokens,
+    billYuan: bill(),
+    repairs,
+    packs,
+  };
 }
 
 /** Tail of one pairing arm's summary. */
@@ -435,6 +678,7 @@ export async function runLivePair(settings: LivePairSettings): Promise<LivePairR
     if (result.ok) gold.set(entry.id, result.rows);
   }
   const runnable = settings.cases.filter((entry) => gold.has(entry.id));
+  const initialBillYuan = settings.initialBillYuan ?? 0;
   const bill = (): number => {
     const control = controlCounter.usage();
     const memory = memoryCounter.usage();
@@ -450,7 +694,7 @@ export async function runLivePair(settings: LivePairSettings): Promise<LivePairR
         completionTokens: memory.completionTokens,
         cachedPromptTokens: memory.cachedTokens,
       }) as number;
-    return controlYuan + memoryYuan;
+    return initialBillYuan + controlYuan + memoryYuan;
   };
   const workers = settings.concurrency ?? 1;
   if (!Number.isInteger(workers) || workers < 1) {
@@ -573,7 +817,9 @@ export interface LiveArgs {
   readonly oracleScript: string;
   readonly databaseRoot: string;
   readonly storeDir?: string;
-  readonly warmup: 'synthetic' | 'none';
+  readonly warmup: 'synthetic' | 'none' | 'train';
+  readonly trainDir?: string;
+  readonly trainLimit: number;
   readonly distillEvery: number;
   readonly concurrency: number;
   readonly keyEnv: string;
@@ -594,7 +840,14 @@ export function parseArgs(argv: readonly string[]): LiveArgs {
   const slice = values.get('--slice') ?? 'probe';
   if (slice !== 'probe' && slice !== 'all') throw new Error(`microglia-live: unknown slice '${slice}'`);
   const warmup = values.get('--warmup') ?? 'synthetic';
-  if (warmup !== 'synthetic' && warmup !== 'none') throw new Error(`microglia-live: unknown warmup '${warmup}'`);
+  if (warmup !== 'synthetic' && warmup !== 'none' && warmup !== 'train') {
+    throw new Error(`microglia-live: unknown warmup '${warmup}'`);
+  }
+  const trainDir = values.get('--train');
+  const trainLimit = Number(values.get('--train-limit') ?? '0');
+  if (!Number.isInteger(trainLimit) || trainLimit < 0) {
+    throw new Error(`microglia-live: bad train-limit '${String(values.get('--train-limit'))}'`);
+  }
   const limit = Number(values.get('--limit') ?? '0');
   if (!Number.isInteger(limit) || limit < 0) throw new Error(`microglia-live: bad limit '${String(values.get('--limit'))}'`);
   const ceilingYuan = Number(values.get('--ceiling') ?? '0.25');
@@ -618,6 +871,8 @@ export function parseArgs(argv: readonly string[]): LiveArgs {
     databaseRoot: required('--database-root'),
     ...(storeDir === undefined ? {} : { storeDir }),
     warmup,
+    ...(trainDir === undefined ? {} : { trainDir }),
+    trainLimit,
     distillEvery,
     concurrency,
     keyEnv: values.get('--key-env') ?? 'DEEPSEEK_API_KEY',
@@ -663,11 +918,42 @@ export async function runCli(
   const executor = hooks.createExecutor(args.oracleScript, args.databaseRoot);
   const storeDir = args.storeDir ?? mkdtempSync(join(tmpdir(), 'nl2charts-microglia-live-'));
   const memory = await hooks.openMemory(args.packageDir, args.namespace, storeDir);
+  const distill = (): Promise<unknown> => memory.host.distill();
   try {
-    const bridge = createMicrogliaBridge({ microglia: memory.host, task: 'bird-sql', model: args.model });
     if (args.warmup === 'synthetic') {
+      const bridge = createMicrogliaBridge({ microglia: memory.host, task: 'bird-sql', model: args.model });
       await warmBindingStore({ microglia: memory.host, bridge, arm });
     }
+    let warmup: LiveWarmupSummary | undefined;
+    if (args.warmup === 'train') {
+      if (args.trainDir === undefined) throw new Error('microglia-live: --train <dir> is required for --warmup train');
+      const trainQuestions = join(args.trainDir, 'train.json');
+      const trainTables = join(args.trainDir, 'train_tables.json');
+      if (!existsSync(trainQuestions)) throw new Error(`microglia-live: no train questions at ${trainQuestions}`);
+      if (!existsSync(trainTables)) throw new Error(`microglia-live: no train tables at ${trainTables}`);
+      const allTrain = trainCasesOf(loadQuestions(trainQuestions));
+      const trainCases = args.trainLimit > 0 ? allTrain.slice(0, args.trainLimit) : allTrain;
+      const trainSchemas = loadTrainSchemas(trainTables, trainCases.map((entry) => entry.db));
+      const trainExec = trainExecutor(trainTables, trainCases.map((entry) => entry.db));
+      const bridge = createMicrogliaBridge({ microglia: memory.host, task: 'bird-sql', model: args.model });
+      try {
+        warmup = await runTrainWarmup({
+          cases: trainCases,
+          schemas: trainSchemas,
+          provider,
+          arm,
+          executor: trainExec,
+          bridge,
+          distill,
+          model: args.model,
+          ceilingYuan: args.ceilingYuan,
+          concurrency: args.concurrency,
+        });
+      } finally {
+        await trainExec.close();
+      }
+    }
+    const bridge = createMicrogliaBridge({ microglia: memory.host, task: 'bird-sql', model: args.model });
     const report = await runLivePair({
       cases,
       schemas,
@@ -675,21 +961,23 @@ export async function runCli(
       arm,
       executor,
       bridge,
-      distill: () => memory.host.distill(),
+      distill,
       model: args.model,
       mode: args.slice === 'probe' ? 'probe' : 'pair',
       ceilingYuan: args.ceilingYuan,
       distillEvery: args.distillEvery,
       concurrency: args.concurrency,
+      ...(warmup === undefined ? {} : { initialBillYuan: warmup.billYuan }),
     });
+    const written: LivePairReport = warmup === undefined ? report : { ...report, warmup };
     mkdirSync(dirname(resolve(args.out)), { recursive: true });
-    writeFileSync(args.out, `${JSON.stringify(report, null, 2)}\n`);
+    writeFileSync(args.out, `${JSON.stringify(written, null, 2)}\n`);
     console.log(
-      `microglia-live: ${String(report.total)} cases (${String(report.excluded)} excluded), `
-        + `control ${String(report.arms.control.correct)}, memory ${String(report.arms.memory.correct)}, `
-        + `net ${String(report.paired.netWins)}, packs ${String(report.arms.memory.packs)}, `
-        + `repairs ${String(report.arms.memory.repairs)}, bill ¥${report.billYuan.toFixed(4)} `
-        + `(ceiling ¥${report.ceilingYuan.toFixed(4)})`,
+      `microglia-live: ${String(written.total)} cases (${String(written.excluded)} excluded), `
+        + `control ${String(written.arms.control.correct)}, memory ${String(written.arms.memory.correct)}, `
+        + `net ${String(written.paired.netWins)}, packs ${String(written.arms.memory.packs)}, `
+        + `repairs ${String(written.arms.memory.repairs)}, bill ¥${written.billYuan.toFixed(4)} `
+        + `(ceiling ¥${written.ceilingYuan.toFixed(4)})`,
     );
     return 0;
   } finally {
