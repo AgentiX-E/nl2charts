@@ -145,9 +145,10 @@ event stream without adding a dependency edge. Stage events nest by `parentSpanI
 (`retry` spans own the retried `plan`/`execute`/`classify`/`render` stages), failed stage
 ends are also delivered to `onFailure` with a `terminal` flag, and every handler call is
 isolated so observation never fails a query. `RunnerConfig.onSpan` remains as the legacy
-per-execution sink. `createMicrogliaBridge()` in `ai` consumes that same stream to drive an
-external memory flywheel (one task per trace, one run per attempt, failure-class outcomes,
-recall only after a failed attempt) without importing it; it is documented in
+per-execution sink. A host-side connector fixture (`test/fixtures/microglia/bridge.ts`, not part of any published
+package) consumes that same stream to drive an external memory flywheel (one task per trace,
+one run per attempt, failure-class outcomes, recall only after a failed attempt) without
+importing it; the product only carries the generic hooks. It is documented in
 [guide 78](guide/78-microglia-connector.md).
 
 ## Engines

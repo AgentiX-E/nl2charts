@@ -38,12 +38,12 @@ describe('pipeline memory hooks', () => {
     }
     const withKnowledge = buildSqlPrompt('How many orders?', schema, {
       samples: true,
-      knowledge: '  <microglia-knowledge>rule A</microglia-knowledge>  ',
+      knowledge: '  <recalled-rule>rule A</recalled-rule>  ',
     });
     expect(withKnowledge).toBe(
       plain.replace(
         'Question: How many orders?',
-        'Recalled knowledge:\n<microglia-knowledge>rule A</microglia-knowledge>\nQuestion: How many orders?',
+        'Recalled knowledge:\n<recalled-rule>rule A</recalled-rule>\nQuestion: How many orders?',
       ),
     );
     expect(withKnowledge.indexOf('Recalled knowledge:')).toBeLessThan(withKnowledge.indexOf('Question:'));
@@ -66,7 +66,7 @@ describe('pipeline memory hooks', () => {
       },
       recallOnFailure: async (failure) => {
         calls.push(failure as unknown as Record<string, unknown>);
-        return '  <microglia-knowledge>lesson</microglia-knowledge>  ';
+        return '  <recalled-rule>lesson</recalled-rule>  ';
       },
     });
     const result = await pipeline.ask({ question: 'How many orders?', schema });
@@ -85,10 +85,10 @@ describe('pipeline memory hooks', () => {
     expect(typeof calls[0]?.['diagnosis']).toBe('string');
 
     expect(requests).toHaveLength(2);
-    expect(requests[0]?.messages.at(-1)?.content).not.toContain('<microglia-knowledge>');
+    expect(requests[0]?.messages.at(-1)?.content).not.toContain('<recalled-rule>');
     const repair = requests[1]?.messages.at(-1);
     expect(repair?.role).toBe('user');
-    expect(repair?.content).toContain('<microglia-knowledge>lesson</microglia-knowledge>');
+    expect(repair?.content).toContain('<recalled-rule>lesson</recalled-rule>');
     expect(repair?.content.startsWith('That statement was rejected')).toBe(true);
     expect(repair?.content).toContain('Guard: unclassified-statement');
     expect(repair?.content).not.toMatch(/\s+$/);

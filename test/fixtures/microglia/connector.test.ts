@@ -3,17 +3,19 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createPipeline } from '../src/pipeline.js';
-import { createMicrogliaBridge } from '../src/microglia.js';
-import type { MicrogliaHost, MicrogliaKnowledgePack } from '../src/microglia.js';
-import type { LlmProvider, LlmRequest } from '../src/provider.js';
+import { createPipeline } from '@agentix-e/nl2charts-ai';
+import type { LlmProvider, LlmRequest } from '@agentix-e/nl2charts-ai';
+import { createMicrogliaBridge } from './bridge.js';
+import type { MicrogliaHost, MicrogliaKnowledgePack } from './bridge.js';
 import type { ErrorCode, FailureClass, FailureEvent } from '@agentix-e/nl2charts-spec';
 
 /**
- * These tests run against the real `@agentix-e/microglia` package linked from the sibling checkout
- * (`../microglia/packages/microglia`, built), not a stand-in: the bridge's structural contract is
- * only worth anything if the actual facade satisfies it, the actual store persists the runs, and
- * the actual distiller turns the outcomes into a pack the bridge then recalls.
+ * Host-side compatibility fixture. It runs the `./bridge.js` connector against the real
+ * `@agentix-e/microglia` package linked from the sibling checkout (`../microglia/packages/microglia`,
+ * built), not a stand-in: the bridge's structural contract is only worth anything if the actual
+ * facade satisfies it, the actual store persists the runs, and the actual distiller turns the
+ * outcomes into a pack the bridge then recalls. Nothing in a published package imports the bridge;
+ * this test enters the CI gate suite through the test glob in `vitest.config.ts`.
  */
 const MICROGLIA_PACKAGE = process.env.MICROGLIA_PACKAGE ?? resolve(process.cwd(), '../microglia/packages/microglia');
 

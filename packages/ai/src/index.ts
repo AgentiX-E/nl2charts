@@ -106,19 +106,3 @@ export { generateCypherPlan, generateSparqlPlan, graphGeneratorRules } from './g
 export type { GraphGenerationDialect } from './graph-generate.js';
 export { SYSTEM_CONFIG_KEYS, cardOptionsOf, knowledgeSwitchesOf, shipmentPolicyOf } from './config.js';
 export type { KnowledgeSwitchesFromConfig } from './config.js';
-export { createMicrogliaBridge } from './microglia.js';
-export type {
-  MicrogliaAttemptStart,
-  MicrogliaBridge,
-  MicrogliaBridgeOptions,
-  MicrogliaFeedbackOptions,
-  MicrogliaHost,
-  MicrogliaJson,
-  MicrogliaJsonObject,
-  MicrogliaKnowledgePack,
-  MicrogliaKnowledgeScope,
-  MicrogliaRecallQuery,
-  MicrogliaRunHandle,
-  MicrogliaScopeInput,
-  MicrogliaTaskHandle,
-} from './microglia.js';

@@ -504,8 +504,8 @@ returns a shared no-op observer that allocates nothing.
 - [Your first query](04-first-query.md) — the `guard`/`execute` path observed by the runner.
 - [Production checklist](07-production.md) — wiring an exporter without failing requests.
 - [What a failure means](74-what-a-failure-means.md) — how `failureClass` relates to `ERROR_CODES`.
-- [The microglia connector](78-microglia-connector.md) — turning this event stream into a memory
-  flywheel's task/run lifecycle and recalling only after a failed attempt.
+- [The host-side memory connector fixture](78-microglia-connector.md) — how a host turns this
+  event stream into a memory flywheel's task/run lifecycle and recalls only after a failed attempt.
 - [API reference](../USAGE.md#11-configuration-reference) — configuration table entries.
 - [Glossary](../glossary.md) — `StageEvent`, `LlmCallEvent`, `TransportEvent`, `FailureEvent`,
   `MetricsCollector`.

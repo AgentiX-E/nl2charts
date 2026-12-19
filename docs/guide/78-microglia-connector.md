@@ -1,12 +1,20 @@
-# The microglia connector: a memory flywheel driven by observability
+# The microglia connector fixture: a memory flywheel driven by observability
 
 `nl2charts` already reports every fact a memory layer needs while a question runs: the trace a
 request belongs to, the attempt each stage belongs to, whether a failure ended the operation,
-its class and its code. What it did not have is a connector that turns those facts into the
-lifecycle a feedback flywheel consumes and puts a recalled rule in front of the model at the
-one moment that helps. `createMicrogliaBridge()` is that connector. It lives in
-`@agentix-e/nl2charts-ai`, imports no part of microglia, and adds no SQL or chart vocabulary to
-microglia's side of the seam.
+its class and its code. What a host that embeds a memory flywheel still needs is a connector
+that turns those facts into the lifecycle the flywheel consumes and puts a recalled rule in
+front of the model at the one moment that helps.
+
+**That connector is host-side, not product-side.** It lives in the repository as
+`test/fixtures/microglia/bridge.ts` — a fixture, imported by no published package — and the
+compatibility test `test/fixtures/microglia/connector.test.ts` runs it against the real linked
+pre-release microglia package inside the CI gate suite. The product side exposes only generic
+host hooks (`PipelineOptions.observability`, `PipelineOptions.onTraceStart`,
+`PipelineOptions.recallOnFailure`, `PromptOptions.knowledge` and `AskResult.traceId`) and
+mentions no memory product. A host copies the fixture (or writes its own connector against the
+same hooks) in its own repository; nl2charts ships no microglia vocabulary, no microglia
+import and no dependency on the unpublished package.
 
 Three questions, one connector:
 
@@ -25,9 +33,11 @@ The bridge makes **zero model calls and zero database calls**.
 ## The seam: four hooks, one bridge
 
 ```ts
-import { createPipeline, createMicrogliaBridge } from '@agentix-e/nl2charts-ai';
-import type { LlmProvider, MicrogliaHost } from '@agentix-e/nl2charts-ai';
-import type { SchemaTable } from '@agentix-e/nl2charts-ai';
+import { createPipeline } from '@agentix-e/nl2charts-ai';
+import type { LlmProvider, SchemaTable } from '@agentix-e/nl2charts-ai';
+// Host-side fixture, copied into the host repository. Not exported by any package.
+import { createMicrogliaBridge } from './fixtures/microglia/bridge.js';
+import type { MicrogliaHost } from './fixtures/microglia/bridge.js';
 
 declare const provider: LlmProvider;
 declare const microglia: MicrogliaHost;
@@ -79,9 +89,10 @@ The pipeline seams are small and optional:
 
 ## Linking microglia before it is published
 
-Microglia is pre-release: `@agentix-e/microglia` is not on npm yet. The connector deliberately
-types the host structurally (`MicrogliaHost` has only `recall` and `openTask`), so nl2charts can
-ship and test the bridge today and pass the published instance tomorrow without a code change.
+Microglia is pre-release: `@agentix-e/microglia` is not on npm yet. The fixture deliberately
+types the host structurally (`MicrogliaHost` has only `recall` and `openTask`), so the host-side
+connector and its compatibility test can run today and pass the published instance tomorrow
+without a code change.
 
 Until the release:
 
@@ -90,9 +101,10 @@ Until the release:
   or a workspace `link:` dependency). The open Microglia instance it exports satisfies
   `MicrogliaHost` directly.
 - This repository's `quality` CI job clones microglia at the pinned commit `a5c3e2b6` into
-  `../microglia`, builds it, and runs the bridge tests against the real package. After the
-  first npm release the step and the link are removed; the tests keep running against the
-  registry package.
+  `../microglia`, builds it, and runs the fixture compatibility test against the real package
+  as part of the ordinary test gate (`vitest.config.ts` includes the test glob under `test/`).
+  After the first npm release the linking step is removed; the test keeps running against the
+  registry package. No product package imports either the fixture or microglia.
 - `deepseek` or any other model choice stays on the nl2charts side; microglia receives only the
   `model` provenance string the host passes in options.
 
@@ -200,8 +212,8 @@ dimension omits `scopeOf`; recall then scopes on `task`, `schemaDigest` and `rea
 
 Neither side learns the other's vocabulary:
 
-- `packages/ai/src/microglia.ts` imports nothing from microglia, and its types are local
-  structural contracts.
+- `test/fixtures/microglia/bridge.ts` imports nothing from microglia, and its types are local
+  structural contracts. Nothing under `packages/` imports the fixture.
 - It contains no SQL keyword, column name, chart type or benchmark word; the only strings it
   writes are lifecycle labels (`failed`, `accepted`, `abandoned`, stage names and failure
   classes that already belong to nl2charts' observability contract).
@@ -221,8 +233,9 @@ Neither side learns the other's vocabulary:
   empty; the bridge ignores empty trace ids. Without `recallOnFailure` the pipeline never calls
   the hook and prompt assembly is unchanged. With the bridge wired and an empty store, the
   repair prompt is byte-identical to the baseline.
-- **Pre-release safe.** A pinned build is exercised in CI while the package is unpublished; the
-  npm release removes the linking step and changes no bridge code.
+- **Pre-release safe.** A pinned build is exercised in the CI gate through the host-side fixture
+  while the package is unpublished; the npm release removes the linking step and changes no
+  fixture code.
 
 ### The reach gap between a learned lesson and the hook that can deliver it
 
@@ -248,8 +261,9 @@ empty pack and leaves the repair message byte-identical.
 - **Owners' measurement (microglia):** the −3.7pp before-first-answer cost and 0.0pp
   after-failure cost on BIRD Mini-Dev quoted above are microglia's public result, not a new
   nl2charts measurement.
-- **This repository's tests:** 11 bridge tests run against the real built microglia package and
-  a real `EmbeddedMemory` store, plus 4 pipeline-seam tests assert byte-equality of prompts
+- **This repository's tests:** 11 compatibility tests in `test/fixtures/microglia/connector.test.ts`
+  run against the real built microglia package and a real `EmbeddedMemory` store, plus 4
+  pipeline-seam tests (generic hooks, no microglia import) assert byte-equality of prompts
   without a pack, recall after failure, schema-digest stability, terminal vs repaired failure
   outcomes and isolation. They prove the wiring and the contract; they make no accuracy claim.
 - **Zero-call replay:** `eval/bird/microglia-value.ts` replays a frozen BIRD dev run through the
@@ -261,6 +275,44 @@ empty pack and leaves the repair message byte-identical.
   answer accuracy on a corpus. That needs a paired dispatch on a held-out split with the
   memory-on and memory-off arms over the same questions and an exact paired test; until such a
   reading exists, this guide claims wiring, isolation and timing, not a gain.
+
+## Pre-registered live pairing: targets, slices and cost
+
+A live paired dispatch is the only instrument that can turn `accuracyLift: unproven` into a number.
+The zero-call replay fixes the inputs a registration can be written against: 1,532 scored dev
+questions (997 pass, 535 fail), 24 of the 535 reaching a pipeline callback (23 repair-time recalls),
+512 semantic failures (`values` 437, `column-count` 75) that no callback sees, and the activation
+arithmetic of microglia's default policy (8 distinct traces for an outcome rule, 17 for a
+down-rating reason). Costs use the measured `deepseek-chat` basis in `eval/spend/per-case.json`
+(3,694 prompt / 3,511 cached / 228 completion tokens an ask, run `49772626932`, ¥0.002330 an ask
+at the peak upper-bound price row), doubled for the two paired arms plus the repair calls the
+treatment arm sends, and the `spend.ts` 1.5x safety multiple in parentheses. Grading is execution
+accuracy against BIRD's gold SQL (no judge call), microglia's distill is zero model calls, and
+recall packs add under ¥0.01. Every row below is a decision, not a quote.
+
+| target | slice and size | paired asks | cost ¥ (safety) | resolution at 80% power | pre-registered bar |
+|---|---|---|---|---|---|
+| **P0 confirmatory, callback-only, pre-warmed store** | full dev 1,532, after a one-arm warm-up on BIRD train 9,428 | 3,088 dev (2 × 1,532 + 24 repairs) + 9,428 warm-up | 29.2 (43.8) | at most 23 discordant pairs: MDE 0.90pp < bar | net wins >= 16 (+1.04pp), exact McNemar p < 0.05 |
+| **P1 confirmatory, semantic feedback (host-side extension required)** | semantic-failure stratum 512 (`values` 437 + `column-count` 75) | 1,024 | 2.4 (3.6) | 10% discordant: MDE 3.92pp; 3.7%: 2.58pp | net wins >= 20 (+3.91pp) on the stratum, p < 0.05 |
+| **P2 diagnostic mechanism probe (not confirmatory)** | pipeline-visible failure stratum 24 | 71 | 0.17 (0.25) | n/a: no accuracy claim | reports packs delivered and repairs changed, no verdict |
+| **P3 full dev, fresh store (must not be registered as confirmatory)** | full dev 1,532 | 3,087 | 7.2 (10.8) | ceiling <= 6 net wins | unreachable: only `binding` (14 cases) passes 8 traces, leaving 6 recall-eligible cases < 16 |
+
+Sub-strata priced the same way: `values` 437 -> ¥2.04 (¥3.06); `column-count` 75 -> ¥0.35 (¥0.52);
+BIRD train warm-up alone 9,428 -> ¥21.97 (¥32.96); a 150-question probe -> ¥0.75 (¥1.13).
+
+What makes each target viable or not:
+
+- **P0** is the only deployable path today: the connector in this fixture, the product's existing
+  hooks, no host logic beyond storing the microglia directory. The warm-up is what closes the
+  activation gap without paying for a second design; its ceiling is still 23 failures, so the
+  registration succeeds only if at least 16 of them flip. A fresh-store dispatch cannot reach the
+  bar by construction and is listed so it is not accidentally bought.
+- **P1** needs a host-side mechanism that does not exist yet: the pipeline has no semantic failure
+  event and `recallOnFailure` never fires on a wrong-but-executing statement. Closing that gap in
+  the host (a post-execution verifier feeding `rate('down', [reason])` and a host-owned repair or
+  recall path) is a prerequisite; pre-answer recall is measured at -3.7pp and is not an option.
+- **P2** is a cheap wiring check on a real model: it can show that a pack changes a repair, not
+  that accuracy rises. It is not a substitute for P0 or P1.
 
 ## Where to go next
 

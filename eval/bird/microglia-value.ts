@@ -3,8 +3,8 @@
  *
  * This is a zero-call replay on the public BIRD dev split (1,532 scored `macsql-prompt` cases).
  * It replays each frozen statement through the real `createPipeline` with a scripted provider
- * (the frozen model reply) and the real `createMicrogliaBridge` linked to the sibling microglia
- * build. No model call is made; no database is executed for cases whose frozen run already
+ * (the frozen model reply) and the host-side `createMicrogliaBridge` fixture linked to the sibling
+ * microglia build. No model call is made; no database is executed for cases whose frozen run already
  * proved the statement executes (that execution status is reused), while execution-error cases
  * run their recorded statement against the split's SQLite files so the pipeline classifies the
  * real engine error.
@@ -35,8 +35,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createMicrogliaBridge, createPipeline } from '@agentix-e/nl2charts-ai';
-import type { MicrogliaBridge, MicrogliaHost } from '@agentix-e/nl2charts-ai';
+import { createPipeline } from '@agentix-e/nl2charts-ai';
+import { createMicrogliaBridge } from '../../test/fixtures/microglia/bridge.js';
+import type { MicrogliaBridge, MicrogliaHost } from '../../test/fixtures/microglia/bridge.js';
 import { createSqliteEngine } from '@agentix-e/nl2charts-node';
 import { casesForEffect, pairedResolution } from '@agentix-e/nl2charts-devkit';
 import { FAILURE_CLASSES } from '@agentix-e/nl2charts-spec';

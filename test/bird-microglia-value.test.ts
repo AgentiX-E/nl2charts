@@ -18,8 +18,8 @@ import {
   type FrozenCase,
   type FrozenReport,
 } from '../eval/bird/microglia-value.js';
-import { createMicrogliaBridge } from '@agentix-e/nl2charts-ai';
-import type { MicrogliaHost } from '@agentix-e/nl2charts-ai';
+import { createMicrogliaBridge } from './fixtures/microglia/bridge.js';
+import type { MicrogliaHost } from './fixtures/microglia/bridge.js';
 
 const MICROGLIA_PACKAGE = process.env.MICROGLIA_PACKAGE ?? resolve(process.cwd(), '../microglia/packages/microglia');
 

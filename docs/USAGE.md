@@ -1765,12 +1765,20 @@ and metrics tables, is [guide 77](guide/77-observability-metrics-and-callbacks.m
 `RunnerConfig.onSpan` remains supported and receives its one-event-per-execution `SpanEvent` as
 before.
 
-### Microglia connector: a memory flywheel over the same events
+### Host-side memory connector fixture (not shipped)
 
-`createMicrogliaBridge()` from `@agentix-e/nl2charts-ai` turns the observability stream into the
-lifecycle a feedback memory layer consumes and injects recalled knowledge only where it helps:
+`nl2charts` ships no memory-product connector. The product exposes only the generic host hooks
+the observability stream and the repair turn offer (`PipelineOptions.observability`,
+`PipelineOptions.onTraceStart`, `PipelineOptions.recallOnFailure`, `PromptOptions.knowledge`
+and `AskResult.traceId`). The repository carries a **host-side fixture**,
+`test/fixtures/microglia/bridge.ts`, that shows how a host turns those hooks into a memory
+flywheel's lifecycle and injects recalled knowledge only where it helps:
 
 ```ts
+// Host-side fixture — copied into the host repository, not exported by any package.
+import { createMicrogliaBridge } from './fixtures/microglia/bridge.js';
+import { createPipeline } from '@agentix-e/nl2charts-ai';
+
 const bridge = createMicrogliaBridge({ microglia, task: 'query', scopeOf: ({ schemaDigest }) => ({ schemaDigest }) });
 const pipeline = createPipeline({
   provider,
@@ -1789,10 +1797,12 @@ accepts the task. `edit`/`rate`/`clarify`/`abstain`/`outcome` record feedback ag
 accepted run, serialised per trace and drained by `bridge.flush()`. `recallOnFailure` keys
 `microglia.recall()` on the failure class (`scope.reasonCode`), caches the pack for the next
 attempt, and returns `undefined` for an empty pack so the repair prompt stays byte-identical.
-The bridge imports no part of microglia (`MicrogliaHost` is a structural contract), teaches it
-no SQL or chart vocabulary, and isolates every host callback. Microglia is pre-release; link
-the built package until its first npm release. The full contract, lifecycle table and guarantees
-are in [guide 78](guide/78-microglia-connector.md).
+The fixture imports no part of microglia (`MicrogliaHost` is a structural contract), teaches it
+no SQL or chart vocabulary, and isolates every host callback. Its compatibility test
+(`test/fixtures/microglia/connector.test.ts`) runs against the real pre-release package in the
+CI gate suite; microglia is linked from source until its first npm release. No published package
+imports the fixture or microglia. The full contract, lifecycle table, guarantees and the
+pre-registered live-pairing targets are in [guide 78](guide/78-microglia-connector.md).
 
 ## 12. MCP, validation and contract tests
 

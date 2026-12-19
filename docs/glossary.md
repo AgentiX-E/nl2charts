@@ -1604,8 +1604,10 @@ tracks (a non-empty string); a missing, numeric or empty `arm` is `freshness-led
 ledger must name the arm it tracks`, and a different name is `freshness-ledger-arm-mismatch`,
 both refused before any cost bar is read. See [benchmarks § round 419](benchmarks.md).
 
-**Microglia bridge** — `createMicrogliaBridge()` from `@agentix-e/nl2charts-ai`: the host
-connector that maps the observability contract onto a memory flywheel's lifecycle. One trace
+**Microglia bridge** — `createMicrogliaBridge()` in the host-side fixture
+`test/fixtures/microglia/bridge.ts` (not exported by any published package): the connector a
+host copies into its own repository to map the observability contract onto a memory flywheel's
+lifecycle. One trace
 opens one task; each generation attempt is one run; a failed repairable attempt closes with
 `outcome(false, failureClass, …)`, a terminal failure abandons the task with
 `reasonCode = failureClass`, and `record()` completes the accepted run and accepts the task.
@@ -1616,8 +1618,8 @@ vocabulary and isolates every host callback. See
 
 **Microglia host** — The structural contract `MicrogliaHost` (`recall` and `openTask`) the
 bridge calls. Any object satisfying it works, including the pre-release package linked from
-source or the unpublished `@agentix-e/microglia` facade once released; nl2charts never imports
-the package. Domain scope comes from the host's `scopeOf`, not from nl2charts. See
+source or the published `@agentix-e/microglia` facade once released; nl2charts never imports
+the package and ships no connector that does. Domain scope comes from the host's `scopeOf`, not from nl2charts. See
 [the microglia connector guide](guide/78-microglia-connector.md).
 
 **Trace start hook** — `PipelineOptions.onTraceStart` receives `TraceStart`

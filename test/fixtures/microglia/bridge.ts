@@ -1,20 +1,30 @@
 /**
- * Microglia bridge: the host connector between nl2charts and an embedded memory flywheel.
+ * Host-side connector fixture: a memory flywheel driven by nl2charts observability.
  *
- * ## What this module is, and what it deliberately is not
+ * ## Where this lives, and why not in a package
+ *
+ * This file is **not** shipped. It is a host-side fixture under `test/fixtures/microglia/`, next
+ * to the compatibility test that runs it against the real linked `@agentix-e/microglia` package
+ * in the CI gate suite. The product packages expose only the generic seams it consumes — the
+ * observability callbacks, `PipelineOptions.onTraceStart`, `PipelineOptions.recallOnFailure`,
+ * `PromptOptions.knowledge` and `AskResult.traceId` — and know nothing about microglia. A host
+ * that embeds a memory flywheel owns this connector: copy the fixture, or write your own against
+ * the same seams, in the host repository where the choice of memory product belongs.
+ *
+ * ## What this connector is, and what it deliberately is not
  *
  * `nl2charts` already emits every fact a memory layer needs through its observability
  * contract: the attempt a stage belongs to, whether a failure ended the operation
  * (`terminal`), the failure class, the error code, and the trace a request runs under.
- * What it did not have is a way to turn those facts into the lifecycle a feedback
+ * What a host still needs is a way to turn those facts into the lifecycle a feedback
  * flywheel consumes — an immutable run per attempt, a task per request, an outcome per
  * run — and a way to put a recalled rule in front of the model at the one moment it
- * helps. This module is that adapter and occupies neither side's domain:
+ * helps. This fixture is that adapter and occupies neither side's domain:
  *
  *  - It imports **no** part of microglia. `MicrogliaHost` is a structural contract that
- *    the real package satisfies, so nl2charts can publish today while microglia is
- *    still pre-release and a host can link the built package locally. The moment the
- *    package is published on npm, the same object is passed without a code change.
+ *    the real package satisfies, so a host can run today while microglia is still
+ *    pre-release and link the built package locally. The moment the package is published
+ *    on npm, the same object is passed without a code change.
  *  - It teaches microglia **no** SQL or chart vocabulary. Domain knowledge stays in the
  *    host (scope fields, interpreter, edit semantics); the bridge only forwards request
  *    context and failure classes.
@@ -36,7 +46,7 @@
  * ## Why recall happens after a failure
  *
  * The public text-to-SQL measurement microglia documents is explicit: a pack placed
- * before the first answer costs accuracy (−3.7pp on BIRD Mini-Dev, four significant
+ * before the first answer costs accuracy (-3.7pp on BIRD Mini-Dev, four significant
  * runs), while the same pack placed after a failed answer costs nothing (0.0pp across six
  * runs). The bridge therefore exposes `recallOnFailure`, wired to
  * `PipelineOptions.recallOnFailure`: the pipeline calls it for a non-terminal failure,
@@ -52,8 +62,7 @@ import type {
   ObservabilityEvent,
   ObservabilityOptions,
 } from '@agentix-e/nl2charts-spec';
-import type { SchemaTable } from './linking.js';
-import type { RepairFailure, TraceStart } from './pipeline.js';
+import type { RepairFailure, SchemaTable, TraceStart } from '@agentix-e/nl2charts-ai';
 
 /** The JSON shape microglia's public contract accepts, declared locally so nothing is imported. */
 export type MicrogliaJson =
