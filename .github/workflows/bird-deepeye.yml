@@ -115,7 +115,8 @@ jobs:
           CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/build_few_shot_index.py --skip_mask_llm
       - name: Dry-run stops here
         if: inputs.mode == 'dry-run'
-        run: echo "dry-run complete: dataset, value index and few-shot index built with zero model calls"
+        run: |
+          echo "dry-run complete: dataset, value index and few-shot index built with zero model calls"
       - name: Value retrieval
         if: inputs.mode == 'live'
         run: |
