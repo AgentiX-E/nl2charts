@@ -21,7 +21,16 @@ import { resolve } from 'node:path';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
 /** Setup, not a check. Anything else CI runs must be in the aggregate. */
-const EXEMPT = [/^pnpm install\b/, /^python3 -m pip install\b/];
+const EXEMPT = [
+  /^pnpm install\b/,
+  /^python3 -m pip install\b/,
+  // Pre-release linking is environment setup, not a check: CI and a local gate both need the
+  // built sibling microglia package before the bridge tests can run, and a local gate reuses a
+  // checkout it already built rather than cloning from the network.
+  /^git clone\b/,
+  /^git -C \.\.\/microglia checkout\b/,
+  /^pnpm --dir \.\.\/microglia (?:install|build)\b/,
+];
 
 /**
  * Split a shell chain and expand `pnpm <script>` to the script's own chain.
@@ -104,6 +113,18 @@ function selfTest() {
   const gap = parity({ scripts: { ...scripts, 'gate:all': 'pnpm typecheck' }, yaml });
   if (!gap.missing.includes('node tools/b.mjs')) {
     issues.push('a command CI runs and the aggregate does not is accepted');
+  }
+  // The pre-release link is setup that fetches and builds a sibling checkout; it must not be
+  // demanded of the local aggregate, while the check step beside it is still compared.
+  const linked = parity({
+    scripts,
+    yaml: yaml.replace(
+      '      - run: pnpm typecheck',
+      '      - run: git clone --quiet --filter=blob:none https://example.invalid/microglia.git ../microglia && git -C ../microglia checkout --quiet 0123456789abcdef && pnpm --dir ../microglia install --frozen-lockfile && pnpm --dir ../microglia build\n      - run: pnpm typecheck',
+    ),
+  });
+  if (linked.missing.length !== 0) {
+    issues.push(`a pre-release link step was demanded of the local gate (${linked.missing.join(', ')})`);
   }
   // An alias must be followed: gate:b covers both of its leaves, and the raw command alone
   // would not look like it covers the self-test.
