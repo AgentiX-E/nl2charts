@@ -11,7 +11,10 @@ name: bird-deepeye
 # embeds with the real Zhipu embedding-3 model (zhipu-embedding.patch + the embedding3 template:
 # embedding-3, 512 dimensions, batches of 64, key from the org secret). The embedding spend sits
 # on the owner's embedding-3 token pack; the guard after the index builds stops the run before
-# any DeepSeek call if the recorded embedding tokens reach the 12,000,000-token ceiling.
+# any DeepSeek call if the recorded embedding tokens reach the 22,000,000-token ceiling. The
+# ceiling was raised from 12,000,000 for the round-428 attempt-3 retry after the owner approved
+# it: attempt 2 built every index with the empty-string fix and billed 18,865,162 embedding
+# tokens, tripping the original guard at the pre-LLM checkpoint with zero DeepSeek spend.
 # The ceiling and expected item count come from the slice input, never from prose, so a dispatch
 # cannot inherit the other slice's limit. Remaining deviations (D2 skip masking, D3 deepseek-chat,
 # D4 parallelism) are recorded in readings/424/gate1-amendment-424.json and readings/428/.
@@ -140,7 +143,7 @@ jobs:
           cd upstream
           CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/build_few_shot_index.py --skip_mask_llm
       - name: Guard embedding-3 token spend
-        run: pnpm exec tsx eval/bird/deepeye-probe.ts embedding-usage --usage "$ZHIPU_USAGE_LOG" --ceiling-tokens 12000000 --out probe-out/zhipu-usage-pre-llm.json
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts embedding-usage --usage "$ZHIPU_USAGE_LOG" --ceiling-tokens 22000000 --out probe-out/zhipu-usage-pre-llm.json
       - name: Dry-run stops here
         if: inputs.mode == 'dry-run'
         run: |

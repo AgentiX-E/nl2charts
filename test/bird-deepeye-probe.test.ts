@@ -568,7 +568,8 @@ describe('the round-428 real-embedding arm (P1)', () => {
     expect(workflow).toContain('ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}');
     expect(workflow).toContain('zhipu-embedding.patch');
     expect(workflow).toContain('config-bird-dev-embedding3.toml');
-    expect(workflow).toContain('--ceiling-tokens 12000000');
+    expect(workflow).toContain('--ceiling-tokens 22000000');
+    expect(workflow).not.toContain('--ceiling-tokens 12000000');
     expect(workflow).not.toContain('lexical-embedding.patch');
     const commands = workflow
       .split('\n')
