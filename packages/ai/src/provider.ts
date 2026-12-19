@@ -1,4 +1,5 @@
-import { isNl2ChartsError, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import { createObserver, isNl2ChartsError, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import type { ObservabilityOptions } from '@agentix-e/nl2charts-spec';
 import { adaptRequest, capabilitiesOf } from './capability.js';
 import type { ModelCapabilities } from './capability.js';
 
@@ -339,6 +340,16 @@ export interface HttpProviderOptions {
    * about which spelling was wrong.
    */
   readonly imageDialect?: ImageDialect;
+  /**
+   * Per-attempt transport events for every call this provider makes.
+   *
+   * Each HTTP attempt emits one `kind: 'transport'` event with its attempt number, HTTP status
+   * (when a response arrived), whether it decided to retry and whether the failure ended the
+   * call. The provider has no pipeline span, so these events carry their own trace id; a
+   * pipeline's `llm` event is the logical call that succeeded or failed. Absent means none are
+   * created.
+   */
+  readonly observability?: ObservabilityOptions;
 }
 
 /** Statuses that mean "try again", as opposed to "the request is wrong". */
@@ -571,6 +582,7 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
     model: options.model,
     capabilities,
     async complete(request, callOptions) {
+      const observe = createObserver(options.observability);
       const external = callOptions?.signal;
       // One deadline per attempt, not one per call. A timer armed once for the whole call cannot be
       // reset for the next attempt: after it fired, the shared controller stayed aborted and every
@@ -654,6 +666,8 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
           payload = undefined;
           for (let attempt = 1; attempt <= retries; attempt += 1) {
           attempts = attempt;
+          const attemptStartMs = Date.now();
+          let attemptStatus: number | undefined;
           const controller = new AbortController();
           inflight = controller;
           let timedOut = false;
@@ -674,7 +688,20 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
             });
             // A fetch implementation that resolves to nothing is an outcome, not a crash:
             // the guard below turns it into "returned nothing".
-            if (response === undefined) break;
+            if (response === undefined) {
+              observe.transport({
+                attempt,
+                maxAttempts: retries,
+                status: 'error',
+                errorCode: 'NL2C_E_LLM_UNAVAILABLE',
+                retrying: false,
+                terminal: true,
+                startMs: attemptStartMs,
+                endMs: Date.now(),
+              });
+              break;
+            }
+            attemptStatus = response.status;
             if (response.ok) {
               // The body is read inside the attempt, because a connection that dies
               // mid-body is the same transient failure as one that never opened — and it
@@ -691,11 +718,46 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
                 const parsed: unknown = JSON.parse(text);
                 payload = parsed !== null && typeof parsed === 'object' ? (parsed as CompletionBody) : undefined;
               } catch (error) {
+                observe.transport({
+                  attempt,
+                  maxAttempts: retries,
+                  status: 'error',
+                  httpStatus: attemptStatus,
+                  errorCode: 'NL2C_E_LLM_INVALID_RESPONSE',
+                  retrying: false,
+                  terminal: true,
+                  startMs: attemptStartMs,
+                  endMs: Date.now(),
+                });
                 throw toNl2ChartsError('NL2C_E_LLM_INVALID_RESPONSE', 'llm response is not JSON', error, { attempts });
               }
+              observe.transport({
+                attempt,
+                maxAttempts: retries,
+                status: 'ok',
+                httpStatus: attemptStatus,
+                retrying: false,
+                startMs: attemptStartMs,
+                endMs: Date.now(),
+                attrs: { 'nl2charts.transport.bytes': text.length },
+              });
               break;
             }
-            if (!RETRYABLE.has(response.status) || attempt === retries) break;
+            const willRetry = RETRYABLE.has(response.status) && attempt < retries;
+            const refused =
+              response.status >= 400 && response.status < 500 && response.status !== 408 && !RETRYABLE.has(response.status);
+            observe.transport({
+              attempt,
+              maxAttempts: retries,
+              status: 'error',
+              httpStatus: attemptStatus,
+              errorCode: refused ? 'NL2C_E_LLM_REJECTED' : 'NL2C_E_LLM_UNAVAILABLE',
+              retrying: willRetry,
+              terminal: !willRetry,
+              startMs: attemptStartMs,
+              endMs: Date.now(),
+            });
+            if (!willRetry) break;
             // Backoff doubles per attempt; Retry-After wins when the endpoint sends one,
             // because only it knows when its own window reopens.
             await sleep(retryAfterMs(response, backoff(attempt)));
@@ -709,9 +771,22 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
             // the caller said stop, and a timeout is the caller's own deadline.
             transport = error;
             const callerStopped = external?.aborted === true;
+            const willRetry = !(callerStopped || attempt === retries);
+            observe.transport({
+              attempt,
+              maxAttempts: retries,
+              status: 'error',
+              httpStatus: attemptStatus,
+              errorCode: 'NL2C_E_LLM_UNAVAILABLE',
+              retrying: willRetry,
+              terminal: !willRetry,
+              startMs: attemptStartMs,
+              endMs: Date.now(),
+              ...(timedOut || controller.signal.aborted ? { attrs: { 'nl2charts.transport.timedOut': true } } : {}),
+            });
             // A per-attempt timeout is a transport fault and retries like a 429; the caller's own
             // abort is final and is never retried.
-            if (callerStopped || attempt === retries) {
+            if (!willRetry) {
               throw toNl2ChartsError(
                 'NL2C_E_LLM_UNAVAILABLE',
                 timedOut || controller.signal.aborted ? 'llm call timed out' : 'llm endpoint unreachable',

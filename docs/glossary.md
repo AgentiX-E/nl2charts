@@ -370,8 +370,44 @@ actually changes. `bench:bird:recall-seam` computes it for the lexical and union
 zero-LLM provider and a paired McNemar test; it is a free ceiling on whether an execution
 dispatch is worth buying, not an accuracy claim.
 
-**Span** — One observability event per execution, delivered to `onSpan`. A
-throwing hook cannot fail the query.
+**Span** — The legacy one-event-per-execution record delivered to `RunnerConfig.onSpan`.
+A throwing hook cannot fail the query. For nested stage start/end events, LLM calls,
+transport attempts and failure callbacks see `ObservabilityOptions` and the event entries
+below.
+
+**Observability event** — One member of the `ObservabilityEvent` union exported from
+`spec`: a `StageEvent` (phase `start`/`end` for one of the 15 `EXECUTION_STAGES`), an
+`LlmCallEvent` (one logical provider call with purpose, chars/images and reported usage)
+or a `TransportEvent` (one HTTP attempt with `attempt`, `maxAttempts`, `retrying` and
+`terminal`). Every event carries `traceId`, `spanId`, timing and scalar `attrs`; handlers
+that throw are isolated.
+
+**Stage event** — A `StageEvent` reports one stage starting and ending while a request
+runs. Nested stages carry `parentSpanId` (for example a retried `execute` beneath its
+`retry` span). A failed end carries `failureClass`, optional `errorCode` and a `terminal`
+flag; `phase: 'end'` defaults `status` to `ok` when no result is supplied.
+
+**LLM call event** — An `LlmCallEvent` emitted for one logical provider call beneath its
+owning stage: `provider`, `model`, `purpose`, `chars`, `images`, optional reported `usage`
+and `finishReason`, optional `errorCode` and `attempt`. Absent `usage` is an unmeasured
+call, counted as `llm.unbilled`, never zero tokens.
+
+**Transport event** — A `TransportEvent` emitted by `createHttpProvider` for each HTTP
+attempt: `attempt`, `maxAttempts`, `httpStatus`, `errorCode`, `retrying` and `terminal`,
+plus `attrs['nl2charts.transport.timedOut']` when the per-attempt deadline cut it. The
+provider has no pipeline span, so transport events carry their own `traceId`.
+
+**Failure event** — A `FailureEvent` derived from every error-ending `StageEvent` and
+delivered to `onFailure`, carrying `stage`, `failureClass` (one of the 10 closed
+`FAILURE_CLASSES`), optional `errorCode`, `attempt`, `durationMs` and `terminal`.
+`terminal: false` marks an attempt a bounded repair/retry recovered from; `terminal: true`
+marks the failure that ended the operation.
+
+**Metrics collector** — `createMetricsCollector()` from `spec`: a passive folder of the
+`ObservabilityEvent` stream. `onEvent` updates counters, `snapshot()` returns a fresh copy
+(`events`, `traces`, per-stage counters/durations, LLM calls/tokens by purpose, transport
+attempts/retries/statuses, failures by class/code/stage), and `reset()` starts a new
+window.
 
 **Truncated** — True when the engine returned more rows than the cap. Detected by
 fetching `limit + 1` rows, not by a second count query.

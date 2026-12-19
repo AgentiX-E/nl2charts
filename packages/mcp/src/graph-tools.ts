@@ -30,6 +30,7 @@ import { shippedGraphOptions } from '@agentix-e/nl2charts-ai';
 import type { LlmProvider } from '@agentix-e/nl2charts-ai';
 import { createGraphAsk, createGraphLlmGenerator } from '@agentix-e/nl2charts-ai/graph';
 import type { GraphAskOptions, GraphLlmOptions, GraphRenderer } from '@agentix-e/nl2charts-ai/graph';
+import type { ObservabilityOptions } from '@agentix-e/nl2charts-spec';
 import type { GraphDbPort, OntologyDbPort } from '@agentix-e/nl2charts-spec';
 import type { ToolDefinition } from './server.js';
 import type { ToolFailure } from './semantic.js';
@@ -108,6 +109,14 @@ export interface GraphToolOptions {
   readonly maxTokens?: number;
   /** Sampling temperature, when the deployment sets one. Not a recipe switch. */
   readonly temperature?: number | null;
+  /**
+   * Real-time events for the graph asker and its model generator.
+   *
+   * Forwarded to both `createGraphAsk` (validate/plan/execute/rewrite/classify/retry/render) and
+   * `createGraphLlmGenerator` (generate/repair LLM calls and rewrite events), so one sink sees the
+   * whole graph question. Absent means none are created.
+   */
+  readonly observability?: ObservabilityOptions;
 }
 
 /**
@@ -130,6 +139,7 @@ export function graphGeneratorOptions(context: GraphToolOptions): GraphLlmOption
     ...(context.valueOwners === undefined ? {} : { valueOwners: context.valueOwners }),
     ...(context.maxTokens === undefined ? {} : { maxTokens: context.maxTokens }),
     ...(context.temperature === undefined ? {} : { temperature: context.temperature }),
+    ...(context.observability === undefined ? {} : { observability: context.observability }),
   };
 }
 
@@ -152,6 +162,7 @@ export function graphAskOptionsFor(
     ports,
     ...(context.maxRows === undefined ? {} : { maxRows: context.maxRows }),
     ...(context.render === undefined ? {} : { render: context.render }),
+    ...(context.observability === undefined ? {} : { observability: context.observability }),
     ...(delegate === undefined
       ? {}
       : { delegate, strategy: 'llm-first' as const, emptyRetry: shipped.emptyRetry, arrowProbe: shipped.arrowProbe }),

@@ -22,21 +22,27 @@
  *    injects a renderer. Without one the answer is still complete: the text card is what
  *    every kind gets, and the image is the optional second form.
  */
-import { isImageKind, isNl2ChartsError, portShapeProblems } from '@agentix-e/nl2charts-spec';
+import { createObserver, isImageKind, isNl2ChartsError, portShapeProblems } from '@agentix-e/nl2charts-spec';
 import type {
   AnswerEvidence,
   Classification,
   ErrorCode,
+  EventAttrs,
+  ExecutionStage,
   GraphAnswer,
   GraphAnswerRefused,
   GraphDbPort,
   GraphPlan,
   GraphSchema,
+  ObservabilityOptions,
+  ObservationSpan,
+  Observer,
   OntologyDbPort,
   OntologySchema,
   ResultEnvelope,
   ResultKind,
 } from '@agentix-e/nl2charts-spec';
+import { failureFieldsOf } from './observe.js';
 import { generateCypherPlan, generateSparqlPlan } from './graph-generate.js';
 import { repairVocabulary, vocabularyOfSchema, type VocabularyRenaming } from './sparql-vocabulary.js';
 import { reverseDirectedArrows } from './graph-repair.js';
@@ -235,6 +241,15 @@ export interface GraphAskOptions {
    * shipped combination passes `shippedGraphOptions().arrowProbe` here.
    */
   readonly arrowProbe?: boolean;
+  /**
+   * Real-time stage events, failure callbacks and the shared metrics contract.
+   *
+   * Every graph stage (`validate`, `plan`, `execute`, `rewrite`, `classify`, `retry`, `render`)
+   * is reported here, with each retry turn nested beneath its `retry` span. A model generator
+   * reports its own `llm` events when it was built with the same callbacks
+   * (`GraphLlmOptions.observability`; `GraphToolOptions.observability` wires both).
+   */
+  readonly observability?: ObservabilityOptions;
 }
 
 export interface GraphAskRequest {
@@ -392,6 +407,12 @@ async function choosePlan(
   }
 }
 
+type StageOwner = Observer | ObservationSpan;
+
+function startOn(owner: StageOwner, stage: ExecutionStage, attrs?: EventAttrs, attempt?: number): ObservationSpan {
+  return owner.start(stage, attrs, attempt === undefined ? undefined : { attempt });
+}
+
 /**
  * Build the single entry point.
  *
@@ -404,14 +425,25 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
   const maxRows = options.maxRows ?? DEFAULT_MAX_ROWS;
   return {
     async ask(question, request = {}) {
+      const observer = createObserver(options.observability);
+      const validateSpan = observer.start('validate');
       const chosen = selectPort(options.ports, request.backend, question);
-      if (isRefused(chosen)) return chosen;
+      if (isRefused(chosen)) {
+        validateSpan.end({ status: 'error', errorCode: chosen.errorCode, terminal: true });
+        return chosen;
+      }
       const backend = chosen.name;
 
       // The boundary allow-list, first gate: a port that is not exactly
       // `{ name, schema, one executor }` is refused before any statement exists.
       const portProblems = portShapeProblems(chosen);
       if (portProblems.length > 0) {
+        validateSpan.end({
+          status: 'error',
+          errorCode: 'NL2C_E_CONTRACT_VIOLATION',
+          terminal: true,
+          attrs: { 'nl2charts.problem.count': portProblems.length },
+        });
         return refuse(
           question,
           backend,
@@ -419,22 +451,29 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
           `the ${backend} port is not a graph port: ${portProblems.join(', ')}`,
         );
       }
+      validateSpan.end({ status: 'ok', attrs: { 'nl2charts.backend': backend } });
 
+      const strategy = options.strategy ?? 'llm-first';
+      const planSpan = observer.start('plan', { 'nl2charts.strategy': strategy });
       let chosenPlan: ChosenPlan;
       try {
-        chosenPlan = await choosePlan(chosen, question, options.delegate, options.strategy ?? 'llm-first');
+        chosenPlan = await choosePlan(chosen, question, options.delegate, strategy);
       } catch (error) {
         // A question the vocabulary cannot place is this capability's normal negative outcome,
         // so it is reported as such rather than as a failure of the deployment. Anything else
         // thrown while reading the schema is the caller's mistake — the schema is their data.
         const unsupported = isNl2ChartsError(error) && error.code === 'NL2C_E_NOT_SUPPORTED';
-        return refuse(
-          question,
-          backend,
-          unsupported ? 'NL2C_E_UNSUPPORTED_QUESTION' : isNl2ChartsError(error) ? error.code : 'NL2C_E_INVALID_INPUT',
-          messageOf(error),
-        );
+        const code: ErrorCode = unsupported ? 'NL2C_E_UNSUPPORTED_QUESTION' : isNl2ChartsError(error) ? error.code : 'NL2C_E_INVALID_INPUT';
+        planSpan.end({ status: 'error', errorCode: code, terminal: true });
+        return refuse(question, backend, code, messageOf(error));
       }
+      planSpan.end({
+        status: 'ok',
+        attrs: {
+          'nl2charts.generation.source': chosenPlan.generation.source,
+          'nl2charts.rewrites': chosenPlan.rewrites?.length ?? 0,
+        },
+      });
       /**
        * Run one chosen plan and turn what came back into an answer.
        *
@@ -443,7 +482,8 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
        * code, and a copy of it for the retry would be a second place for "an empty result is a
        * refusal" to be true or false.
        */
-      const runTurn = async (chosenPlan: ChosenPlan, retried: boolean): Promise<GraphAnswer> => {
+      const runTurn = async (chosenPlan: ChosenPlan, retried: boolean, parent?: ObservationSpan): Promise<GraphAnswer> => {
+        const owner: StageOwner = parent ?? observer;
         const plan = chosenPlan.plan;
         // A failure on the second turn is still a turn that was spent: the refusal says `fired`
         // without `recovered`, which is what lets a reading price the mechanism on the cases it
@@ -466,9 +506,36 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
           typeof (chosen as GraphDbPort).cypher === 'function'
             ? (chosen as GraphDbPort).cypher(query)
             : (chosen as OntologyDbPort).sparql(query);
+        const willRetryFailure =
+          !retried && options.failureRetry === 'diagnosed' && options.delegate !== undefined && chosenPlan.reply !== undefined;
+        const executeQuery = async (
+          query: string,
+          mechanism: string,
+          terminalOnError: boolean,
+          spanOwner: StageOwner = owner,
+        ): Promise<ResultEnvelope> => {
+          const executeSpan = startOn(spanOwner, 'execute', {
+            'nl2charts.mechanism': mechanism,
+            ...(retried ? { 'nl2charts.retry': true } : {}),
+          });
+          try {
+            const answer = await execute(query);
+            executeSpan.end({ status: 'ok' });
+            return answer;
+          } catch (error) {
+            executeSpan.end({
+              status: 'error',
+              errorCode: isNl2ChartsError(error) ? error.code : 'NL2C_E_ENGINE_FAILED',
+              failureClass: 'unknown',
+              terminal: terminalOnError,
+              attrs: { 'nl2charts.mechanism': mechanism },
+            });
+            throw error;
+          }
+        };
         let envelope: ResultEnvelope;
         try {
-          envelope = await execute(statement);
+          envelope = await executeQuery(statement, 'initial', !retried && !willRetryFailure);
           // An empty result on a Cypher store, answered before any model turn: reverse every
           // directed arrow and adopt the reversed statement only when it answers. Deterministic,
           // free, and restricted to EMPTY so a boolean answer is never turned into rows.
@@ -480,16 +547,21 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
           ) {
             const reversed = reverseDirectedArrows(statement);
             if (reversed !== undefined) {
+              const rewriteSpan = owner.start('rewrite', { 'nl2charts.rewrite': 'arrow-probe' });
               try {
-                const probed = await execute(reversed);
+                const probed = await executeQuery(reversed, 'arrow-probe', false, rewriteSpan);
                 if (envelopeProblems(probed).length === 0 && classifyEnvelope(probed).kind !== 'EMPTY') {
                   statement = reversed;
                   arrowProbe = true;
                   envelope = probed;
+                  rewriteSpan.end({ status: 'ok', attrs: { 'nl2charts.rewrite.adopted': true } });
+                } else {
+                  rewriteSpan.end({ status: 'ok', attrs: { 'nl2charts.rewrite.adopted': false } });
                 }
               } catch {
                 // A reversed statement the engine refuses says nothing about the question; the
                 // first statement and the turn after it stand exactly as they were.
+                rewriteSpan.end({ status: 'ok', attrs: { 'nl2charts.rewrite.adopted': false } });
               }
             }
           }
@@ -510,8 +582,9 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
           ) {
             const repair = repairVocabulary(statement, vocabularyOfSchema((chosen as OntologyDbPort).schema));
             if (repair !== undefined) {
+              const rewriteSpan = owner.start('rewrite', { 'nl2charts.rewrite': 'vocabulary-repair' });
               try {
-                const mended = await execute(repair.query);
+                const mended = await executeQuery(repair.query, 'vocabulary-repair', false, rewriteSpan);
                 // Adopted only when it answers the question *and* the answer is usable: a repair
                 // that returns nothing leaves the first statement, and the turn after it, exactly
                 // as they were. The shape is checked here rather than only downstream because a
@@ -522,10 +595,17 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
                   statement = repair.query;
                   vocabularyRepair = repair.renamed;
                   envelope = mended;
+                  rewriteSpan.end({
+                    status: 'ok',
+                    attrs: { 'nl2charts.rewrite.adopted': true, 'nl2charts.rewrite.renamed': repair.renamed.length },
+                  });
+                } else {
+                  rewriteSpan.end({ status: 'ok', attrs: { 'nl2charts.rewrite.adopted': false } });
                 }
               } catch {
                 // A repaired statement the engine refuses is a suggestion that was wrong. The empty
                 // answer stands, and the turn after it is still available.
+                rewriteSpan.end({ status: 'ok', attrs: { 'nl2charts.rewrite.adopted': false } });
               }
             }
           }
@@ -547,7 +627,7 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
           ) {
             return first;
           }
-          const second = await retryAfterFailure({
+          return retryAfterFailure({
             chosenPlan,
             previous: chosenPlan.reply,
             first,
@@ -555,12 +635,19 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
             delegate: options.delegate,
             port: chosen,
             runTurn,
+            owner,
           });
-          return second ?? first;
         }
 
         const malformed = envelopeProblems(envelope);
+        const classifySpan = owner.start('classify');
         if (malformed.length > 0) {
+          classifySpan.end({
+            status: 'error',
+            errorCode: 'NL2C_E_CONTRACT_VIOLATION',
+            terminal: !retried,
+            attrs: { 'nl2charts.problem.count': malformed.length },
+          });
           return refuse(
             question,
             backend,
@@ -574,7 +661,44 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
         // truncated table into a series and a truncated series into a chart of the cap.
         const observed = classifyEnvelope(envelope);
         const capped = envelope.rows.length > maxRows ? { ...envelope, rows: envelope.rows.slice(0, maxRows) } : envelope;
-        const text = renderText(observed.kind, capped);
+        let willRetryEmpty = false;
+        if (observed.kind === 'EMPTY') {
+          willRetryEmpty =
+            !retried
+            && (options.emptyRetry ?? 'diagnosed') !== 'off'
+            && options.delegate !== undefined
+            && chosenPlan.reply !== undefined;
+          classifySpan.end({
+            status: 'error',
+            errorCode: 'NL2C_E_EMPTY_RESULT',
+            terminal: !retried && !willRetryEmpty,
+            attrs: { 'nl2charts.kind': 'EMPTY', 'nl2charts.classify.rule': observed.rule },
+          });
+        } else {
+          classifySpan.end({
+            status: 'ok',
+            attrs: {
+              'nl2charts.kind': observed.kind,
+              'nl2charts.classify.rule': observed.rule,
+              'nl2charts.rows': envelope.rows.length,
+            },
+          });
+        }
+
+        // The image is drawn only for an image kind and only when the host can draw it. The
+        // renderer sees the capped envelope, so what it draws is what the reader is told about.
+        const renderSpan = owner.start('render', { 'nl2charts.kind': observed.kind });
+        let text: string;
+        let image: string | undefined;
+        try {
+          text = renderText(observed.kind, capped);
+          image = isImageKind(observed.kind) ? options.render?.render(observed.kind, capped) : undefined;
+        } catch (error) {
+          renderSpan.end({ status: 'error', ...failureFieldsOf(error), terminal: !retried });
+          throw error;
+        }
+        renderSpan.end({ status: 'ok', ...(image === undefined ? {} : { attrs: { 'nl2charts.image': true } }) });
+
         const evidence: AnswerEvidence = {
           question,
           backend,
@@ -616,13 +740,10 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
             delegate: options.delegate,
             port: chosen,
             runTurn,
+            owner,
           });
           return second ?? first;
         }
-
-        // The image is drawn only for an image kind and only when the host can draw it. The
-        // renderer sees the capped envelope, so what it draws is what the reader is told about.
-        const image = isImageKind(observed.kind) ? options.render?.render(observed.kind, capped) : undefined;
 
         return {
           status: 'OK',
@@ -642,6 +763,27 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
 }
 
 /**
+ * Finish a retry span from the answer the retry produced: success ends it `ok`, a refusal ends it
+ * `error` with the refusal's code and `terminal: true`. The refused attempt itself was recorded
+ * with `terminal: false`, so the failed stage that ended the operation is unambiguous.
+ */
+function finishRetry(span: ObservationSpan, answer: GraphAnswer, kind: 'empty' | 'failure'): void {
+  if (answer.status === 'OK') {
+    span.end({
+      status: 'ok',
+      attrs: { 'nl2charts.retry.kind': kind, 'nl2charts.retry.fired': true, 'nl2charts.retry.recovered': true },
+    });
+    return;
+  }
+  span.end({
+    status: 'error',
+    errorCode: answer.errorCode,
+    terminal: true,
+    attrs: { 'nl2charts.retry.kind': kind, 'nl2charts.retry.fired': true, 'nl2charts.retry.recovered': false },
+  });
+}
+
+/**
  * The turn after a statement ran and returned nothing, or `undefined` when there is none to take.
  *
  * Everything that could make this turn an invention is a condition stated here rather than left to
@@ -657,7 +799,8 @@ async function retryAfterEmpty(input: {
   readonly retry: 'off' | 'diagnosed' | 'blind';
   readonly delegate: GraphLlmGenerator | undefined;
   readonly port: GraphDbPort | OntologyDbPort;
-  readonly runTurn: (plan: ChosenPlan, retried: boolean) => Promise<GraphAnswer>;
+  readonly runTurn: (plan: ChosenPlan, retried: boolean, parent?: ObservationSpan) => Promise<GraphAnswer>;
+  readonly owner: StageOwner;
 }): Promise<GraphAnswer | undefined> {
   const { retry, delegate, chosenPlan, first } = input;
   // One turn, not two: a second retry on a question that has already been re-asked is a third
@@ -666,6 +809,8 @@ async function retryAfterEmpty(input: {
   const previous = chosenPlan.reply;
   if (previous === undefined) return undefined;
   const statement = chosenPlan.plan.query;
+  const retrySpan = startOn(input.owner, 'retry', { 'nl2charts.retry.kind': 'empty', 'nl2charts.retry.mode': retry });
+  const planSpan = startOn(retrySpan, 'plan', { 'nl2charts.retry.kind': 'empty', 'nl2charts.retry.mode': retry }, 2);
   let next;
   try {
     next = await delegate.plan(dialectOf(input.port), statement, input.port.schema, {
@@ -673,13 +818,21 @@ async function retryAfterEmpty(input: {
       statement,
       mode: retry,
     });
-  } catch {
+  } catch (error) {
     // A second turn the endpoint could not serve leaves the first refusal standing. Swallowing this
     // is not hiding a defect: the answer already says the question was not answered, and the
     // endpoint's failure is not a fact about the question. It is still recorded as a turn that was
     // attempted, because an arm that pays a call for nothing has to be able to see it.
-    return { ...first, evidence: { ...first.evidence, retry: { fired: true, recovered: false } } };
+    planSpan.end({
+      status: 'error',
+      errorCode: isNl2ChartsError(error) ? error.code : 'NL2C_E_LLM_UNAVAILABLE',
+      terminal: false,
+    });
+    const refused: GraphAnswer = { ...first, evidence: { ...first.evidence, retry: { fired: true, recovered: false } } };
+    finishRetry(retrySpan, refused, 'empty');
+    return refused;
   }
+  planSpan.end({ status: 'ok', attrs: { 'nl2charts.generation.source': 'llm' } });
   const second: ChosenPlan = {
     plan: next.plan,
     // The second turn wrote a new statement, so the rewrites that shaped it are that turn's, not the
@@ -690,7 +843,14 @@ async function retryAfterEmpty(input: {
     generation: sumGeneration(chosenPlan.generation, next.usage),
     reply: next.reply,
   };
-  const answer = await input.runTurn(second, true);
+  let answer: GraphAnswer;
+  try {
+    answer = await input.runTurn(second, true, retrySpan);
+  } catch (error) {
+    retrySpan.end({ status: 'error', ...failureFieldsOf(error), terminal: true });
+    throw error;
+  }
+  finishRetry(retrySpan, answer, 'empty');
   if (answer.status === 'OK') return answer;
   // Two refusals, and which one to keep is not a matter of taste. Both statements are wrong on a
   // corpus whose gold results are never empty, and the later one was written with the extra fact,
@@ -742,10 +902,13 @@ async function retryAfterFailure(input: {
   readonly failure: string;
   readonly delegate: GraphLlmGenerator;
   readonly port: GraphDbPort | OntologyDbPort;
-  readonly runTurn: (plan: ChosenPlan, retried: boolean) => Promise<GraphAnswer>;
-}): Promise<GraphAnswer | undefined> {
+  readonly runTurn: (plan: ChosenPlan, retried: boolean, parent?: ObservationSpan) => Promise<GraphAnswer>;
+  readonly owner: StageOwner;
+}): Promise<GraphAnswer> {
   const { chosenPlan, previous, first, delegate, port } = input;
   const statement = chosenPlan.plan.query;
+  const retrySpan = startOn(input.owner, 'retry', { 'nl2charts.retry.kind': 'failure', 'nl2charts.retry.mode': 'diagnosed' });
+  const planSpan = startOn(retrySpan, 'plan', { 'nl2charts.retry.kind': 'failure', 'nl2charts.retry.mode': 'diagnosed' }, 2);
   let next;
   try {
     next = await delegate.plan(dialectOf(port), statement, port.schema, {
@@ -754,18 +917,33 @@ async function retryAfterFailure(input: {
       mode: 'diagnosed',
       failure: input.failure,
     });
-  } catch {
+  } catch (error) {
     // The endpoint failed while serving the second turn; the first refusal stands and the turn is
     // still recorded as spent, exactly as the empty-result retry does.
-    return { ...first, evidence: { ...first.evidence, retry: { fired: true, recovered: false } } };
+    planSpan.end({
+      status: 'error',
+      errorCode: isNl2ChartsError(error) ? error.code : 'NL2C_E_LLM_UNAVAILABLE',
+      terminal: false,
+    });
+    const refused: GraphAnswer = { ...first, evidence: { ...first.evidence, retry: { fired: true, recovered: false } } };
+    finishRetry(retrySpan, refused, 'failure');
+    return refused;
   }
+  planSpan.end({ status: 'ok', attrs: { 'nl2charts.generation.source': 'llm' } });
   const second: ChosenPlan = {
     plan: next.plan,
     ...(next.rewrites === undefined ? {} : { rewrites: next.rewrites }),
     generation: sumGeneration(chosenPlan.generation, next.usage),
     reply: next.reply,
   };
-  const answer = await input.runTurn(second, true);
+  let answer: GraphAnswer;
+  try {
+    answer = await input.runTurn(second, true, retrySpan);
+  } catch (error) {
+    retrySpan.end({ status: 'error', ...failureFieldsOf(error), terminal: true });
+    throw error;
+  }
+  finishRetry(retrySpan, answer, 'failure');
   if (answer.status === 'OK') return answer;
   const later =
     answer.errorCode === 'NL2C_E_EMPTY_RESULT' || answer.errorCode === 'NL2C_E_ENGINE_FAILED'

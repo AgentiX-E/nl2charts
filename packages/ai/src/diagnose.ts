@@ -1,3 +1,4 @@
+import type { FailureClass } from '@agentix-e/nl2charts-spec';
 import type { SchemaTable } from './linking.js';
 
 /**
@@ -9,18 +10,11 @@ import type { SchemaTable } from './linking.js';
  * GROUP BY. A single "that failed, try again" sentence — which is what this pipeline
  * used to send — carries none of that, and the measured result was that repair bought
  * nothing (see docs/benchmarks.md).
+ *
+ * The union is owned by `spec` so the failure callback, the metrics snapshot and the
+ * diagnose function all describe one taxonomy rather than three copies of it.
  */
-export type FailureClass =
-  | 'guard'
-  | 'syntax'
-  | 'binding'
-  | 'ambiguity'
-  | 'type'
-  | 'grouping'
-  | 'permission'
-  | 'timeout'
-  | 'shape'
-  | 'unknown';
+export type { FailureClass } from '@agentix-e/nl2charts-spec';
 
 /** The fields a driver reported, normalised across engines. */
 export interface EngineErrorFields {

@@ -33,6 +33,37 @@ export type { ChartSystemConfig, ConfigLever, ConfigTraceEntry, ResolvedSystemCo
 export { chartIrJsonSchema } from './jsonschema.js';
 export type { SpanEvent } from './span.js';
 export {
+  EXECUTION_STAGES,
+  FAILURE_CLASSES,
+  createMetricsCollector,
+  createObserver,
+} from './observability.js';
+export type {
+  EventAttrs,
+  ExecutionMetrics,
+  ExecutionStage,
+  FailureClass,
+  FailureEvent,
+  FailureMetrics,
+  LlmCallEvent,
+  LlmMetrics,
+  LlmObservation,
+  LlmUsageEvent,
+  MetricsCollector,
+  ObservabilityEvent,
+  ObservabilityOptions,
+  ObservationSpan,
+  Observer,
+  PurposeMetrics,
+  StageEnd,
+  StageEvent,
+  StageMetrics,
+  StageStatus,
+  TransportEvent,
+  TransportMetrics,
+  TransportObservation,
+} from './observability.js';
+export {
   ANSWER_STATUSES,
   FIXED_SEMIRINGS,
   RESULT_KINDS,

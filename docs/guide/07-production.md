@@ -57,6 +57,43 @@ A throwing exporter cannot break a query: the call is wrapped. Attribute names
 use the `nl2charts.` prefix; mapping them to OpenTelemetry is the host's job, so
 the library does not depend on an observability SDK.
 
+### Real-time stages, failure callbacks and metrics
+
+Every surface that can call a model or an engine — `createRunner`, `createPipeline`,
+`createGraphAsk`, `createGraphLlmGenerator`, `createHttpProvider` and the MCP
+`AskOptions`/`GraphToolOptions` forwarders — also accepts `observability`:
+
+```ts
+import { createMetricsCollector } from '@agentix-e/nl2charts-spec';
+import { createRunner } from '@agentix-e/nl2charts-core';
+
+const collector = createMetricsCollector();
+const runner = createRunner({
+  engine,
+  observability: {
+    onEvent: (event) => {
+      collector.onEvent(event);
+      if (event.kind === 'stage' && event.phase === 'end' && event.status === 'error') {
+        console.warn('stage failed', event.stage, event.failureClass, event.errorCode, event.terminal);
+      }
+    },
+    onFailure: (failure) => {
+      // terminal: false means a bounded repair/retry handled this attempt.
+      if (failure.terminal) metrics.alert(failure.stage, failure.failureClass, failure.errorCode);
+    },
+  },
+});
+```
+
+`onEvent` delivers start/end `StageEvent`s as they happen (nested by `parentSpanId`),
+`LlmCallEvent`s with purpose/usage and `TransportEvent`s for each HTTP attempt.
+`onFailure` delivers every failed stage attempt with `stage`, `failureClass`, `errorCode`,
+`attempt` and `terminal`; a failure the repair loop recovered from is `terminal: false`, and
+only `terminal: true` ended the request. `collector.snapshot()` returns stage durations,
+LLM calls/tokens by purpose, transport retries and failures by class/code/stage. Callbacks
+are isolated and throw only into a swallowed handler; they never add a model or database
+call. See [guide 77](77-observability-metrics-and-callbacks.md) for the full contract.
+
 ## MCP server
 
 ```ts

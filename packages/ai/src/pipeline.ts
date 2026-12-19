@@ -1,5 +1,7 @@
 import { attemptsStatement, inspectSql } from '@agentix-e/nl2charts-core';
-import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import { createObserver, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import type { ErrorCode, ObservabilityOptions, ObservationSpan } from '@agentix-e/nl2charts-spec';
+import { errorCodeOf, failureFieldsOf, observedComplete, withObservedStage } from './observe.js';
 import type { LlmMessage, LlmProvider } from './provider.js';
 import { turnTemperature } from './provider.js';
 import { withEmbeddingCache, type EmbeddingProvider } from './embedding.js';
@@ -341,6 +343,15 @@ export interface PipelineOptions {
    * one call and re-sends the conversation, which is what `audit` in the meter prices.
    */
   readonly audit?: 'conditions';
+  /**
+   * Real-time stage events, failure callbacks and the shared metrics contract.
+   *
+   * Every stage this pipeline owns (`prompt`, `interpret`, `plan`, `generate`, `guard`,
+   * `execute`, `repair`, `rewrite`, `ground`, `audit`, `retry`) and every provider call is
+   * reported through this sink; a handler that throws is swallowed. Absent means no observer is
+   * allocated and the query path is byte-for-byte unchanged.
+   */
+  readonly observability?: ObservabilityOptions;
 }
 
 export interface AskRequest {
@@ -591,6 +602,10 @@ export function buildSqlPrompt(
  * was rejected, because "the model could not produce a statement" is a fact the caller
  * can do nothing with.
  */
+function exhaustedCodeOf(failureClass: FailureClass): ErrorCode {
+  return failureClass === 'guard' || failureClass === 'permission' ? 'NL2C_E_GUARD_REJECTED' : 'NL2C_E_ENGINE_FAILED';
+}
+
 function exhausted(
   diagnosis: Diagnosis,
   attempts: number,
@@ -599,7 +614,7 @@ function exhausted(
   diagnoses: readonly string[],
   shape: ReplyShape | undefined,
 ): Error {
-  const code = diagnosis.failureClass === 'guard' || diagnosis.failureClass === 'permission' ? 'NL2C_E_GUARD_REJECTED' : 'NL2C_E_ENGINE_FAILED';
+  const code = exhaustedCodeOf(diagnosis.failureClass);
   return toNl2ChartsError(
     code,
     diagnosis.failureClass === 'guard' ? 'model could not produce a safe statement' : 'model could not produce an executable statement',
@@ -725,67 +740,93 @@ export function createPipeline(options: PipelineOptions): {
 
   return {
     async ask(request) {
+      const observer = createObserver(options.observability);
       // One extra call, only when asked: a reading of the question, written with
       // the column semantics in view, then carried into the SQL prompt.
       let interpretation: string | undefined;
       if (options.interpret === true) {
-        const reading = await options.provider.complete({
-          messages: [
-            { role: 'system', content: buildInterpretationPrompt(request.question, request.schema) },
-            { role: 'user', content: request.question },
-          ],
-          temperature,
-          ...(options.thinking === undefined ? {} : { thinking: options.thinking }),
-          // Named for the meter: this call exists only on an arm that asked for a reading, and
-          // a cost table that folded it into generation would make it look like part of the
-          // statement's price.
-          purpose: 'interpret',
+        const interpretSpan = observer.start('interpret');
+        const parsed = await withObservedStage(interpretSpan, async () => {
+          const reading = await observedComplete(
+            interpretSpan,
+            options.provider,
+            {
+              messages: [
+                { role: 'system', content: buildInterpretationPrompt(request.question, request.schema) },
+                { role: 'user', content: request.question },
+              ],
+              temperature,
+              ...(options.thinking === undefined ? {} : { thinking: options.thinking }),
+              // Named for the meter: this call exists only on an arm that asked for a reading, and
+              // a cost table that folded it into generation would make it look like part of the
+              // statement's price.
+              purpose: 'interpret',
+            },
+            { purpose: 'interpret' },
+          );
+          return parseInterpretation(reading.text);
         });
-        const parsed = parseInterpretation(reading.text);
         if (parsed.length > 0) interpretation = parsed;
+        interpretSpan.end({ status: 'ok', attrs: { 'nl2charts.interpret.found': parsed.length > 0 } });
       }
       // One extra call, only when asked: the plan is written with the schema in view
       // and then carried into the SQL prompt as its own block.
       let plan: string | undefined;
       if (options.plan === true) {
+        const planSpan = observer.start('plan');
         const planner = options.planProvider ?? options.provider;
-        const planned = await planner.complete({
-          messages: [{ role: 'user', content: buildPlanPrompt(request.question, request.schema) }],
-          temperature,
-          ...(options.thinking === undefined ? {} : { thinking: options.thinking }),
-          purpose: 'plan',
+        const parsed = await withObservedStage(planSpan, async () => {
+          const planned = await observedComplete(
+            planSpan,
+            planner,
+            {
+              messages: [{ role: 'user', content: buildPlanPrompt(request.question, request.schema) }],
+              temperature,
+              ...(options.thinking === undefined ? {} : { thinking: options.thinking }),
+              purpose: 'plan',
+            },
+            { purpose: 'plan' },
+          );
+          return parsePlan(planned.text);
         });
-        const parsed = parsePlan(planned.text);
         if (parsed.length > 0) plan = parsed;
+        planSpan.end({ status: 'ok', attrs: { 'nl2charts.plan.found': parsed.length > 0 } });
       }
       // The opt-in recall is resolved before the builder so the experiment arm and the product
       // arm take one path. Skip the embed entirely when the hint is switched off — paying for
       // vectors `buildAskMessages` will discard is a cost with no effect. Absent provider or
       // empty schema both resolve to a value the builder treats as byte-absent.
-      const extraLinked =
-        options.linking === false
-          ? undefined
-          : await resolveExtraLinked(
-              request.question,
-              request.schema,
-              recallProvider,
-              options.recallOptions,
-            );
-      const built = buildAskMessages({
-        question: request.question,
-        schema: request.schema,
-        ...(options.prompt === undefined ? {} : { prompt: options.prompt }),
-        ...(options.linking === undefined ? {} : { linking: options.linking }),
-        ...(options.recallers === undefined ? {} : { recallers: options.recallers }),
-        ...(extraLinked === undefined ? {} : { extraLinked }),
-        ...(options.linkEvidence === undefined ? {} : { linkEvidence: options.linkEvidence }),
-        ...(options.samples === undefined ? {} : { samples: options.samples }),
-        ...(interpretation === undefined ? {} : { interpretation }),
-        ...(plan === undefined ? {} : { plan }),
-        decompose: options.decompose === true,
-        ...(options.reasoning === undefined ? {} : { reasoning: options.reasoning }),
-        topK,
+      const promptSpan = observer.start('prompt', {
+        'nl2charts.linking': options.linking !== false,
+        'nl2charts.schema.tables': request.schema.length,
       });
+      const built = await withObservedStage(promptSpan, async () => {
+        const extraLinked =
+          options.linking === false
+            ? undefined
+            : await resolveExtraLinked(
+                request.question,
+                request.schema,
+                recallProvider,
+                options.recallOptions,
+              );
+        return buildAskMessages({
+          question: request.question,
+          schema: request.schema,
+          ...(options.prompt === undefined ? {} : { prompt: options.prompt }),
+          ...(options.linking === undefined ? {} : { linking: options.linking }),
+          ...(options.recallers === undefined ? {} : { recallers: options.recallers }),
+          ...(extraLinked === undefined ? {} : { extraLinked }),
+          ...(options.linkEvidence === undefined ? {} : { linkEvidence: options.linkEvidence }),
+          ...(options.samples === undefined ? {} : { samples: options.samples }),
+          ...(interpretation === undefined ? {} : { interpretation }),
+          ...(plan === undefined ? {} : { plan }),
+          decompose: options.decompose === true,
+          ...(options.reasoning === undefined ? {} : { reasoning: options.reasoning }),
+          topK,
+        });
+      });
+      promptSpan.end({ status: 'ok', attrs: { 'nl2charts.linked': built.linked.length } });
       // The builder returns a pair; the repair loop appends to a copy of it.
       const messages: LlmMessage[] = [...built.messages];
       const linked = built.linked;
@@ -810,15 +851,55 @@ export function createPipeline(options: PipelineOptions): {
         });
       for (;;) {
         attempts += 1;
-        const response = await options.provider.complete({
-          messages,
-          temperature,
-          ...(options.thinking === undefined ? {} : { thinking: options.thinking }),
-          // The first turn is the statement the arm is named for; every later turn is a repair,
-          // and a repair's price is the thing a repair arm is judged on. One label would make
-          // "three attempts cost three times one attempt" an assumption instead of a column.
-          purpose: attempts === 1 ? 'generate' : 'retry',
+        const turnStage = attempts === 1 ? 'generate' : 'repair';
+        const turnSpan = observer.start(turnStage, { 'nl2charts.attempt': attempts }, { attempt: attempts });
+        const response = await withObservedStage(turnSpan, () =>
+          observedComplete(
+            turnSpan,
+            options.provider,
+            {
+              messages,
+              temperature,
+              ...(options.thinking === undefined ? {} : { thinking: options.thinking }),
+              // The first turn is the statement the arm is named for; every later turn is a repair,
+              // and a repair's price is the thing a repair arm is judged on. One label would make
+              // "three attempts cost three times one attempt" an assumption instead of a column.
+              purpose: attempts === 1 ? 'generate' : 'retry',
+            },
+            { purpose: attempts === 1 ? 'generate' : 'retry', attempt: attempts },
+          ),
+        );
+        turnSpan.end({
+          status: 'ok',
+          attrs: {
+            'nl2charts.reply.chars': response.text.length,
+            ...(response.finishReason === undefined ? {} : { 'nl2charts.reply.finish': response.finishReason }),
+          },
         });
+        const recordFailure = (
+          diagnosis: Diagnosis,
+          span: ObservationSpan,
+          sqlForError: string,
+          errorCode: ErrorCode | undefined,
+        ): void => {
+          failures.push(diagnosis.failureClass);
+          diagnoses.push(diagnosis.summary);
+          const terminal = attempts > maxRepairs;
+          span.end({
+            status: 'error',
+            failureClass: diagnosis.failureClass,
+            ...(terminal
+              ? { errorCode: exhaustedCodeOf(diagnosis.failureClass) }
+              : errorCode === undefined
+                ? {}
+                : { errorCode }),
+            terminal,
+            attrs: { 'nl2charts.attempt': attempts },
+          });
+          if (terminal) throw exhausted(diagnosis, attempts, sqlForError, failures, diagnoses, firstShape);
+          messages.push({ role: 'assistant', content: response.text });
+          messages.push({ role: 'user', content: diagnosis.feedback });
+        };
         const read = readReply(response.text);
         if (firstShape === undefined) firstShape = replyShape(response.text);
         const sql = read.sql;
@@ -840,12 +921,14 @@ export function createPipeline(options: PipelineOptions): {
         // guard speaks only for an untruncated reply that tried to be a statement.
         const shaped = truncated || !attempted;
         const verdict = inspectSql(sql);
+        const guardSpan = observer.start('guard', { 'nl2charts.attempt': attempts }, { attempt: attempts });
         // Reported on the answer as well as refused when there is nothing to report on: a reply
         // the cap cut, whose statement still parsed, is a statement the caller should know is a
         // prefix. Counting these is how a cap gets priced — `truncated && passed` is the cost of
         // a cap too tight, and `truncated && !passed` is the cost of a reply too long.
         const cut = truncated ? { truncated: true as const } : {};
         if (verdict.ok) {
+          guardSpan.end({ status: 'ok', attrs: { 'nl2charts.guard': 'accepted' } });
           // Read once, where the guard says yes: this is the reply the arm's own prompt
           // produced, and the turns appended below belong to levers the arm may or may not
           // carry. A profile that included them would make `inline+evidence` and
@@ -856,34 +939,53 @@ export function createPipeline(options: PipelineOptions): {
           // the one executed. It runs *before* any execution on purpose — the failure class it
           // targets is the one that runs and returns rows, so a trigger keyed on the engine's
           // answer would never fire on it.
-          const audited =
-            options.audit === 'conditions'
-              ? await auditStatement({
-                  provider: options.provider,
-                  question: request.question,
-                  messages,
-                  previous: response.text,
-                  statement: sql,
-                  temperature,
-                  ...(options.thinking === undefined ? {} : { thinking: options.thinking }),
-                  read: (text: string) => readReply(text).sql,
-                })
-              : undefined;
+          let audited: { readonly sql: string; readonly named: number } | undefined;
+          if (options.audit === 'conditions') {
+            const auditSpan = observer.start('audit', { 'nl2charts.attempt': attempts }, { attempt: attempts });
+            const checked = await withObservedStage(auditSpan, () =>
+              auditStatement({
+                provider: options.provider,
+                question: request.question,
+                messages,
+                previous: response.text,
+                statement: sql,
+                temperature,
+                ...(options.thinking === undefined ? {} : { thinking: options.thinking }),
+                read: (text: string) => readReply(text).sql,
+                span: auditSpan,
+              }),
+            );
+            audited = checked;
+            auditSpan.end({
+              status: 'ok',
+              attrs: { 'nl2charts.audit.named': checked.named, 'nl2charts.audit.rewritten': checked.sql !== sql },
+            });
+          }
           const written = audited === undefined ? sql : audited.sql;
           const spent = audited === undefined ? attempts : attempts + 1;
-          const audit =
-            audited === undefined
-              ? {}
-              : { audit: { fired: true, named: audited.named, rewritten: written !== sql } };
+          const audit = audited === undefined ? {} : { audit: { fired: true, named: audited.named, rewritten: written !== sql } };
           // The one rewrite the data proves, applied to whatever statement is about to run — the
           // generation's, a repair's, or the audit turn's. It sits here rather than on the first
           // `sql` because every one of those is a statement the model wrote from the same prompt,
           // and a rule that only reached the first would price itself on the turns it never saw.
-          const grounded =
-            options.readColumnValues === undefined ? undefined : await groundLiterals(written, options.readColumnValues);
+          let grounded: Awaited<ReturnType<typeof groundLiterals>> | undefined;
+          const readColumnValues = options.readColumnValues;
+          if (readColumnValues !== undefined) {
+            const groundSpan = observer.start('ground', { 'nl2charts.attempt': attempts }, { attempt: attempts });
+            grounded = await withObservedStage(groundSpan, () => groundLiterals(written, readColumnValues));
+            groundSpan.end({
+              status: 'ok',
+              attrs: {
+                'nl2charts.ground.substitutions': grounded.substitutions.length,
+                'nl2charts.ground.refused': grounded.refused.length,
+              },
+            });
+          }
           const substituted = grounded === undefined || grounded.substitutions.length === 0 ? written : grounded.sql;
           const grounding =
-            grounded === undefined ? {} : { grounding: { substitutions: grounded.substitutions.length, refused: grounded.refused.length } };
+            grounded === undefined
+              ? {}
+              : { grounding: { substitutions: grounded.substitutions.length, refused: grounded.refused.length } };
           // The second engine-level rewrite, and the one that needs no data: a statement that keeps
           // the first k rows of an unordered relation is not answering the question it was asked,
           // and the clause it keeps the rows with is the only part of it that says so. It runs on
@@ -891,6 +993,10 @@ export function createPipeline(options: PipelineOptions): {
           // edits touch different spans and a rule that ran before grounding would be measured on a
           // statement the run did not execute.
           const capped = stripUnfoundedCap(substituted, request.question);
+          if (capped !== undefined) {
+            const rewriteSpan = observer.start('rewrite', { 'nl2charts.rewrite': 'cap-strip' });
+            rewriteSpan.end({ status: 'ok', attrs: { 'nl2charts.rewrite.fired': true } });
+          }
           const stated = capped === undefined ? substituted : capped.sql;
           const cap = capped === undefined ? {} : { capStripped: capped.cap };
           // The third engine-level rewrite, and the second one that needs no data. It runs after the
@@ -905,10 +1011,30 @@ export function createPipeline(options: PipelineOptions): {
           // row for, which is why a caller that declared nothing gets the statement it wrote back
           // unchanged rather than a rewrite made on SQLite's behalf.
           const guarded = guardNullOrder(stated, options.prompt?.dialect);
+          if (guarded !== undefined) {
+            const rewriteSpan = observer.start('rewrite', { 'nl2charts.rewrite': 'null-order' });
+            rewriteSpan.end({ status: 'ok', attrs: { 'nl2charts.rewrite.fired': true } });
+          }
           const final = guarded === undefined ? stated : guarded.sql;
           const nullOrder = guarded === undefined ? {} : { nullOrderGuarded: guarded.key };
           const invalidAggregate = findNonNumericAggregate(final, request.schema);
           if (invalidAggregate !== undefined) {
+            const aggregateSpan = observer.start(
+              'guard',
+              { 'nl2charts.attempt': attempts, 'nl2charts.guard.kind': 'aggregate' },
+              { attempt: attempts },
+            );
+            aggregateSpan.end({
+              status: 'error',
+              errorCode: 'NL2C_E_GUARD_REJECTED',
+              failureClass: 'guard',
+              terminal: true,
+              attrs: {
+                'nl2charts.guard.reason': 'non-numeric-aggregate',
+                'nl2charts.guard.function': invalidAggregate.fn,
+                'nl2charts.guard.column': `${invalidAggregate.table}.${invalidAggregate.column}`,
+              },
+            });
             throw toNl2ChartsError(
               'NL2C_E_GUARD_REJECTED',
               `SQL guard refused ${invalidAggregate.fn.toUpperCase()}(${invalidAggregate.column}): ` +
@@ -923,28 +1049,13 @@ export function createPipeline(options: PipelineOptions): {
               },
             );
           }
-          if (!options.execute) return { sql: final, attempts: spent, linked, failures, diagnoses, ...audit, ...grounding, ...cap, ...nullOrder, ...steps, ...shape, ...cut };
-          try {
-            const outcome = await options.execute(final);
-            const rows = rowCountOf(outcome);
-            if (rows === 0 && options.emptyRetry !== undefined) {
-              const retried = await retryEmpty({ provider: options.provider, mode: options.emptyRetry, execute: options.execute, messages, previous: response.text, sql: final, temperature, read: (text: string) => readReply(text).sql });
-              return {
-                sql: retried.sql,
-                attempts: spent + 1,
-                linked,
-                failures,
-                diagnoses,
-                emptyRetry: { fired: true, recovered: retried.recovered },
-                ...audit,
-                ...grounding,
-                ...cap,
-                ...nullOrder,
-                ...steps,
-                ...shape,
-              };
-            }
+          if (!options.execute) {
             return { sql: final, attempts: spent, linked, failures, diagnoses, ...audit, ...grounding, ...cap, ...nullOrder, ...steps, ...shape, ...cut };
+          }
+          const executeSpan = observer.start('execute', { 'nl2charts.attempt': attempts }, { attempt: attempts });
+          let outcome: { readonly rows: number } | void;
+          try {
+            outcome = await options.execute(final);
           } catch (error) {
             const diagnosis = diagnoseFailure({
               sql: final,
@@ -953,13 +1064,67 @@ export function createPipeline(options: PipelineOptions): {
               ...(options.repairFeedback === undefined ? {} : { mode: options.repairFeedback }),
               error,
             });
-            failures.push(diagnosis.failureClass);
-            diagnoses.push(diagnosis.summary);
-            if (attempts > maxRepairs) throw exhausted(diagnosis, attempts, final, failures, diagnoses, firstShape);
-            messages.push({ role: 'assistant', content: response.text });
-            messages.push({ role: 'user', content: diagnosis.feedback });
+            recordFailure(diagnosis, executeSpan, final, errorCodeOf(error));
             continue;
           }
+          const rows = rowCountOf(outcome);
+          executeSpan.end({
+            status: 'ok',
+            attrs:
+              rows === undefined
+                ? { 'nl2charts.rows.measured': false }
+                : { 'nl2charts.rows.measured': true, 'nl2charts.rows': rows },
+          });
+          if (rows === 0 && options.emptyRetry !== undefined) {
+            const retrySpan = observer.start(
+              'retry',
+              { 'nl2charts.attempt': attempts + 1, 'nl2charts.retry.mode': options.emptyRetry },
+              { attempt: attempts + 1 },
+            );
+            let retried: { readonly sql: string; readonly recovered: boolean };
+            try {
+              retried = await retryEmpty({
+                provider: options.provider,
+                mode: options.emptyRetry,
+                execute: options.execute,
+                messages,
+                previous: response.text,
+                sql: final,
+                temperature,
+                read: (text: string) => readReply(text).sql,
+                span: retrySpan,
+              });
+            } catch (error) {
+              const diagnosis = diagnoseFailure({
+                sql: final,
+                schema: request.schema,
+                ...(options.prompt?.dialect === undefined ? {} : { dialect: options.prompt.dialect }),
+                ...(options.repairFeedback === undefined ? {} : { mode: options.repairFeedback }),
+                error,
+              });
+              recordFailure(diagnosis, retrySpan, final, errorCodeOf(error));
+              continue;
+            }
+            retrySpan.end({
+              status: 'ok',
+              attrs: { 'nl2charts.retry.fired': true, 'nl2charts.retry.recovered': retried.recovered },
+            });
+            return {
+              sql: retried.sql,
+              attempts: spent + 1,
+              linked,
+              failures,
+              diagnoses,
+              emptyRetry: { fired: true, recovered: retried.recovered },
+              ...audit,
+              ...grounding,
+              ...cap,
+              ...nullOrder,
+              ...steps,
+              ...shape,
+            };
+          }
+          return { sql: final, attempts: spent, linked, failures, diagnoses, ...audit, ...grounding, ...cap, ...nullOrder, ...steps, ...shape, ...cut };
         }
         const diagnosis = diagnoseFailure({
           sql,
@@ -975,11 +1140,7 @@ export function createPipeline(options: PipelineOptions): {
               }
             : { guard: { reason: verdict.reason, detail: verdict.detail } }),
         });
-        failures.push(diagnosis.failureClass);
-        diagnoses.push(diagnosis.summary);
-        if (attempts > maxRepairs) throw exhausted(diagnosis, attempts, sql, failures, diagnoses, firstShape);
-        messages.push({ role: 'assistant', content: response.text });
-        messages.push({ role: 'user', content: diagnosis.feedback });
+        recordFailure(diagnosis, guardSpan, sql, undefined);
       }
     },
   };
@@ -1030,15 +1191,22 @@ async function auditStatement(input: {
    */
   readonly thinking?: boolean;
   readonly read: (text: string) => string;
+  /** The audit stage span, which parents the LLM call event. */
+  readonly span: ObservationSpan;
 }): Promise<{ readonly sql: string; readonly named: number }> {
-  const response = await input.provider.complete({
-    messages: [...input.messages, ...auditMessages(input.question, input.statement, input.previous)],
-    temperature: input.temperature,
-    ...(input.thinking === undefined ? {} : { thinking: input.thinking }),
-    // Its own purpose, so the price table can say what the check cost rather than folding it
-    // into generation: on a one-call arm this turn doubles the characters billed.
-    purpose: 'audit',
-  });
+  const response = await observedComplete(
+    input.span,
+    input.provider,
+    {
+      messages: [...input.messages, ...auditMessages(input.question, input.statement, input.previous)],
+      temperature: input.temperature,
+      ...(input.thinking === undefined ? {} : { thinking: input.thinking }),
+      // Its own purpose, so the price table can say what the check cost rather than folding it
+      // into generation: on a one-call arm this turn doubles the characters billed.
+      purpose: 'audit',
+    },
+    { purpose: 'audit' },
+  );
   const named = countNamedConditions(response.text);
   const candidate = input.read(response.text);
   if (!inspectSql(candidate).ok) return { sql: input.statement, named };
@@ -1063,18 +1231,44 @@ async function retryEmpty(input: {
   readonly temperature: number | null;
   /** How a reply is read: the last block under a decomposition, the first otherwise. */
   readonly read: (text: string) => string;
+  /** The retry stage span, which parents the retry call and its probe execution. */
+  readonly span: ObservationSpan;
 }): Promise<{ readonly sql: string; readonly recovered: boolean }> {
-  const response = await input.provider.complete({
-    messages: [...input.messages, ...emptyRetryMessages(input.mode, input.sql, input.previous)],
-    temperature: input.temperature,
-    purpose: 'retry',
-  });
+  const response = await observedComplete(
+    input.span,
+    input.provider,
+    {
+      messages: [...input.messages, ...emptyRetryMessages(input.mode, input.sql, input.previous)],
+      temperature: input.temperature,
+      purpose: 'retry',
+    },
+    { purpose: 'retry' },
+  );
   const candidate = input.read(response.text);
-  if (!inspectSql(candidate).ok) return { sql: input.sql, recovered: false };
+  const verdict = inspectSql(candidate);
+  if (!verdict.ok) {
+    const guardSpan = input.span.start('guard', { 'nl2charts.retry': 'empty' });
+    guardSpan.end({
+      status: 'error',
+      failureClass: 'guard',
+      terminal: false,
+      attrs: { 'nl2charts.guard.reason': verdict.reason, 'nl2charts.guard.detail': verdict.detail },
+    });
+    return { sql: input.sql, recovered: false };
+  }
+  const probeSpan = input.span.start('execute', { 'nl2charts.retry': 'empty' });
   try {
     const rows = rowCountOf(await input.execute(candidate));
+    probeSpan.end({
+      status: 'ok',
+      attrs:
+        rows === undefined
+          ? { 'nl2charts.rows.measured': false }
+          : { 'nl2charts.rows.measured': true, 'nl2charts.rows': rows },
+    });
     return { sql: candidate, recovered: rows !== undefined && rows > 0 };
-  } catch {
+  } catch (error) {
+    probeSpan.end({ status: 'error', ...failureFieldsOf(error), terminal: false });
     return { sql: input.sql, recovered: false };
   }
 }

@@ -72,6 +72,31 @@ reason:
 - `NL2C_E_EMPTY_RESULT` is a **data** failure. The statement ran and matched nothing. Reporting it as
   an answer turns "the query matched nothing" into "the answer is nothing".
 
+## Watching failures at runtime
+
+The error code is what a caller receives when an operation stops; while it runs, a bounded
+repair loop can reject several attempts before the successful one. To observe that process
+without parsing logs, pass `observability` to the runner, pipeline, graph asker/generator,
+HTTP provider or MCP forwarders:
+
+```ts
+import type { ObservabilityOptions } from '@agentix-e/nl2charts-spec';
+
+const observability: ObservabilityOptions = {
+  onFailure: (failure) => {
+    // failure.stage, failure.failureClass, failure.errorCode?, failure.terminal
+    if (failure.terminal) report(failure.stage, failure.failureClass, failure.errorCode);
+  },
+};
+```
+
+`onFailure` receives a `FailureEvent` for every error-ending stage: `failureClass` is one of
+the 10 closed `FAILURE_CLASSES` (the diagnosis the repair loop acted on), `errorCode` is
+the contract code from `ERROR_CODES` when one was assigned, and `terminal: false` marks an
+attempt the loop recovered from while `terminal: true` marks the failure that ended the
+request. The same event stream feeds `createMetricsCollector()` for counters and durations,
+and [guide 77](77-observability-metrics-and-callbacks.md) documents the full contract.
+
 ## Choosing a picture is the third question
 
 `MARKS` says what each of the 22 series types needs — channels, numbers per row, a registered map, a

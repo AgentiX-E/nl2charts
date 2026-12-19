@@ -55,6 +55,11 @@ Three details worth knowing:
 - **Timeouts are real.** The runner races the engine against an abort promise,
   so a driver that ignores `AbortSignal` cannot hang the caller.
 
+For real-time stage events, failure callbacks and metrics, pass `observability` to
+`createRunner` as well; the same option exists on the pipeline, graph asker/generator and
+HTTP provider. See [guide 77](77-observability-metrics-and-callbacks.md). The `onSpan` sink
+above keeps working unchanged.
+
 ## Reading the guard's answer
 
 ```ts

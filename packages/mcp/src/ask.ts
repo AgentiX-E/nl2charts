@@ -1,5 +1,6 @@
 import { createGroundingReader, createPipeline, resolveShipment, shippedEdit } from '@agentix-e/nl2charts-ai';
 import type { LlmProvider, SchemaColumn, SchemaTable } from '@agentix-e/nl2charts-ai';
+import type { ObservabilityOptions } from '@agentix-e/nl2charts-spec';
 import type { Runner } from '@agentix-e/nl2charts-core';
 import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { ToolDefinition } from './server.js';
@@ -166,6 +167,15 @@ export interface AskOptions {
    * that runs.
    */
   readonly readDomains?: boolean;
+  /**
+   * Real-time pipeline events, failure callbacks and the shared metrics contract.
+   *
+   * Forwarded to the pipeline `ask_question` builds for each call, so the tool's stage events
+   * (`prompt`, `generate`, `guard`, `execute`, `repair`, ...) and its LLM call events arrive at
+   * the host's handlers. Pass the same callbacks to the `Runner` when the tool's executions
+   * should be observed too: the runner owns its SQL execution events and trace.
+   */
+  readonly observability?: ObservabilityOptions;
 }
 
 export interface AskContext {
@@ -358,6 +368,7 @@ export async function askQuestion(
         ? { readColumnValues: domainReaderFor(context.runner) }
         : {}),
       prompt: shipped.options,
+      ...(context.ask.observability === undefined ? {} : { observability: context.ask.observability }),
       // Part of the recipe, not of the call: the hint lives in the user message, so a pipeline
       // that turned it on would send a prompt the arm that chose this recipe never sent.
       linking: shipped.linking,

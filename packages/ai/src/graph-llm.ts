@@ -16,9 +16,18 @@
  * question the rule table refuses, and the pruned-schema arm is the ablation that says whether
  * the tokens bought anything.
  */
-import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import { createObserver, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import { RESULT_KINDS, quoteCypherIdentifier } from '@agentix-e/nl2charts-spec';
-import type { GraphPlan, GraphSchema, OntologySchema, RelationshipEnd, ResultKind, SchemaListElement } from '@agentix-e/nl2charts-spec';
+import type {
+  ExecutionStage,
+  GraphPlan,
+  GraphSchema,
+  ObservabilityOptions,
+  OntologySchema,
+  RelationshipEnd,
+  ResultKind,
+  SchemaListElement,
+} from '@agentix-e/nl2charts-spec';
 import { emptyTurnMessages } from './empty.js';
 import type { LlmMessage } from './provider.js';
 import { pruneSchema } from './graph-prune.js';
@@ -32,7 +41,8 @@ import { repairCypherQuoting } from './graph-repair.js';
 import type { ValueOwners } from './graph-link.js';
 import { listColumnsOf, rewriteListMembership, unwrapListProjection } from './graph-list.js';
 import { applyClauseRewrites, clauseVocabularyOf } from './graph-clause.js';
-import type { LlmProvider, LlmUsage } from './provider.js';
+import type { LlmProvider, LlmResponse, LlmUsage } from './provider.js';
+import { observedComplete } from './observe.js';
 
 /** The two dialects a delegated plan can be written in. */
 export type DelegatedDialect = 'cypher' | 'sparql';
@@ -279,6 +289,15 @@ export interface GraphLlmOptions {
    * an ontology has no FROM/TO relationship endpoints to compose.
    */
   readonly pathBlock?: boolean;
+  /**
+   * Real-time events for the generator's own calls and rewrites.
+   *
+   * The SQL and graph askers accept their own `observability`, and a host that builds the
+   * generator directly — as `askGraph` does through `GraphToolOptions.observability` — passes
+   * this here so the `llm` event for each generated statement is reported beside the asker's
+   * `plan`/`execute`/`classify` stages.
+   */
+  readonly observability?: ObservabilityOptions;
 }
 
 /** A plan and what it cost, kept together so a caller cannot report one without the other. */
@@ -995,34 +1014,53 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         ...(examples === undefined ? {} : { examples }),
         ...(paths === '' ? {} : { paths }),
       });
-      let response;
+      const observer = createObserver(options.observability);
+      const turnStage: ExecutionStage = followUp === undefined ? 'generate' : 'repair';
+      const turnSpan = observer.start(turnStage, { 'nl2charts.dialect': dialect }, followUp === undefined ? { attempt: 1 } : { attempt: 2 });
+      let response: LlmResponse;
       try {
-        response = await options.provider.complete({
-          // The second turn is the same conversation continued: the model's own reply, then the one
-          // fact the first turn could not have. `emptyRetryMessages` is the SQL pipeline's message,
-          // shared on purpose — one diagnosis for both dialects, and a `blind` mode that is the
-          // control for it.
-          messages:
-            followUp === undefined
-              ? [{ role: 'user', content: prompt }]
-              : [
-                  { role: 'user', content: prompt },
-                  ...(followUp.failure === undefined
-                    ? emptyTurnMessages(followUp.mode, followUp.statement, followUp.previous)
-                    : failedTurnMessages(followUp.failure, followUp.previous, dialect)),
-                ],
-          temperature: options.temperature ?? 0,
-          maxTokens: options.maxTokens ?? 512,
-          json: true,
-          // A second turn is a different thing to price: an arm that buys one on every empty result
-          // has to be able to say what those calls cost, which one label would hide.
-          purpose: followUp === undefined ? 'plan' : 'retry',
-        });
+        response = await observedComplete(
+          turnSpan,
+          options.provider,
+          {
+            // The second turn is the same conversation continued: the model's own reply, then the one
+            // fact the first turn could not have. `emptyRetryMessages` is the SQL pipeline's message,
+            // shared on purpose — one diagnosis for both dialects, and a `blind` mode that is the
+            // control for it.
+            messages:
+              followUp === undefined
+                ? [{ role: 'user', content: prompt }]
+                : [
+                    { role: 'user', content: prompt },
+                    ...(followUp.failure === undefined
+                      ? emptyTurnMessages(followUp.mode, followUp.statement, followUp.previous)
+                      : failedTurnMessages(followUp.failure, followUp.previous, dialect)),
+                  ],
+            temperature: options.temperature ?? 0,
+            maxTokens: options.maxTokens ?? 512,
+            json: true,
+            // A second turn is a different thing to price: an arm that buys one on every empty result
+            // has to be able to say what those calls cost, which one label would hide.
+            purpose: followUp === undefined ? 'plan' : 'retry',
+          },
+          {
+            purpose: followUp === undefined ? 'plan' : 'retry',
+            ...(followUp === undefined ? {} : { attempt: 2 }),
+          },
+        );
       } catch (error) {
+        turnSpan.end({ status: 'error', errorCode: 'NL2C_E_LLM_UNAVAILABLE', terminal: true });
         throw toNl2ChartsError('NL2C_E_LLM_UNAVAILABLE', 'the delegated generator could not reach its provider', error, {
           provider: options.provider.id,
         });
       }
+      turnSpan.end({
+        status: 'ok',
+        attrs: {
+          'nl2charts.reply.chars': response.text.length,
+          ...(response.finishReason === undefined ? {} : { 'nl2charts.reply.finish': response.finishReason }),
+        },
+      });
       const parsed = planFromReply(response.text, dialect);
       // Each rewrite reads the text the previous one finished with, carried in one variable. The
       // alternative — a chain of `a?.query ?? b?.query ?? …` at every call site — is a second place
@@ -1120,6 +1158,10 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         ...(unwrapped === undefined ? [] : ['list-unwind']),
         ...(normalised === undefined ? [] : ['clause-normaliser']),
       ];
+      if (rewrites.length > 0) {
+        const rewriteSpan = observer.start('rewrite', { 'nl2charts.dialect': dialect });
+        rewriteSpan.end({ status: 'ok', attrs: { 'nl2charts.rewrites': rewrites.join(',') } });
+      }
       return {
         plan,
         usage: response.usage,

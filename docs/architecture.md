@@ -131,12 +131,21 @@ question
          ├─ withRowLimit()                     cap + 1 for truncation detection
          ├─ engine.run()                       native or WASM
          ├─ canonicalRow()                     cross-runtime equality
-         └─ onSpan()                           observability, failure isolated
+         └─ onSpan() / observability          stage/llm/transport events, failure isolated
 ```
 
 The guard runs twice on purpose. The pipeline's check explains a rejection to
 the model; the runner's check is the one that protects the engine, including SQL
 that came from somewhere else.
+
+The same observability contract lives in `spec` (`ObservabilityOptions`, `StageEvent`,
+`LlmCallEvent`, `TransportEvent`, `FailureEvent`, `ObservabilityEvent` and
+`createMetricsCollector`) so `core`, `ai`, `mcp` and the HTTP provider report into one
+event stream without adding a dependency edge. Stage events nest by `parentSpanId`
+(`retry` spans own the retried `plan`/`execute`/`classify`/`render` stages), failed stage
+ends are also delivered to `onFailure` with a `terminal` flag, and every handler call is
+isolated so observation never fails a query. `RunnerConfig.onSpan` remains as the legacy
+per-execution sink.
 
 ## Engines
 
@@ -1029,7 +1038,7 @@ that differs in method rather than in prompt or in draw.
 
 - **No UI framework adapter.** The library exposes promises and async iterables;
   a React binding would triple the compatibility matrix for little value.
-- **No OpenTelemetry dependency.** A span hook is enough; the host maps it.
+- **No OpenTelemetry dependency.** The built-in `observability` contract — stage, LLM call, transport and failure events plus a metrics collector — lives in `spec`; the host maps events to its own tracer.
 - **Replay is a provider, not a mock.** CI exercises the real pipeline with
   recorded responses, so the code path is identical to production.
 - **Benchmarks have controls.** A number without a positive and a negative

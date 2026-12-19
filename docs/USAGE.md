@@ -1731,13 +1731,36 @@ Two things to take from the reading:
 | `maxRows` | `createRunner` | `10000` | row cap before `truncated` |
 | `timeoutMs` | `createRunner` | none | query deadline |
 | `policy` | `createRunner` | `DEFAULT_POLICY` | guard rule set |
-| `onSpan` | `createRunner` | none | observability sink (never throws into the query) |
+| `onSpan` | `createRunner` | none | legacy per-execution span sink (never throws into the query) |
+| `observability` | `createRunner` / `createPipeline` / `createGraphAsk` / `createGraphLlmGenerator` / `createHttpProvider`; MCP `AskOptions` / `GraphToolOptions` | none | real-time stage events, failure callbacks and metrics collector (guide 77) |
 | `maxRepairs` | `createPipeline` | `3` | diagnose-and-retry turns |
 | `topK` | `createPipeline` | `12` | candidates considered |
 | `temperature` | `createPipeline` / `explore` | `0` | `undefined` = default zero; `null` = omit the field |
 | `maxSteps` | `explore` | required | hard loop ceiling |
 
 `limit` and `signal` can be passed per `runner.sql(text, { limit, signal })` call.
+
+### Observability: stages, failures and metrics
+
+Every entry point that can call a model or an engine — `createRunner`, `createPipeline`,
+`createGraphAsk`, `createGraphLlmGenerator`, `createHttpProvider`, and the MCP
+`AskOptions`/`GraphToolOptions` forwarders — accepts an `observability` option with two callbacks:
+
+- `onEvent(event)` receives `StageEvent` (`phase: 'start' | 'end'` for each of the 15 named stages),
+  `LlmCallEvent` (one per provider call, with purpose, chars/images and reported usage) and
+  `TransportEvent` (one per HTTP attempt, with retry/terminal flags).
+- `onFailure(failure)` receives every failed stage attempt as a `FailureEvent` carrying `stage`,
+  `failureClass` (one of the 10 closed `FAILURE_CLASSES`), `errorCode`, `attempt` and `terminal`.
+  `terminal: false` marks an attempt the repair loop recovered from; `terminal: true` marks the
+  failure that ended the operation.
+
+Both callbacks are isolated: a throwing handler is swallowed and never changes a query's result or
+error. `createMetricsCollector()` from `@agentix-e/nl2charts-spec` folds the same event stream into
+an immutable snapshot of stage counters/durations, LLM calls/tokens by purpose, transport retries
+and failures by class, code and stage. The detailed user guide, with examples and the full event
+and metrics tables, is [guide 77](guide/77-observability-metrics-and-callbacks.md). The older
+`RunnerConfig.onSpan` remains supported and receives its one-event-per-execution `SpanEvent` as
+before.
 
 ## 12. MCP, validation and contract tests
 
