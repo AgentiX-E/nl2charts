@@ -363,7 +363,7 @@ describe('running the live pairing', () => {
     const hooks = testHooks(data);
     const code = await main(
       baseArgs(data, out, ['--slice', 'all', '--warmup', 'synthetic', '--distill-every', '1', '--ceiling', '5', '--store', store]),
-      { DEEPSEEK_API_KEY: 'test-key' },
+      { DEEPSEEK_API_KEY: 'k' },
       hooks,
     );
     expect(code).toBe(0);
@@ -408,7 +408,7 @@ describe('running the live pairing', () => {
     const hooks = testHooks(data);
     const code = await main(
       baseArgs(data, out, ['--slice', 'all', '--limit', '1', '--warmup', 'none', '--ceiling', '5', '--distill-every', '10']),
-      { DEEPSEEK_API_KEY: 'test-key' },
+      { DEEPSEEK_API_KEY: 'k' },
       hooks,
     );
     expect(code).toBe(0);
