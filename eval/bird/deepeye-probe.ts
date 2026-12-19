@@ -32,6 +32,37 @@ export const GATE1_IDS: readonly number[] = [
   1296, 1298, 1376, 1407, 1512, 1526,
 ];
 
+/**
+ * The 150-question extension pre-registered in readings/426/gate1-150-extension-preregistration.json:
+ * the first 150 of the 172 DeepEye-only questions not in GATE1_IDS, drawn by the same frozen
+ * 11-database largest-remainder stratification and within-database
+ * sha256("r423-deepeye-fastfail:" + id) order. Sorted ascending here; the draw itself is pinned
+ * by sha256 of the comma-joined list in the test file.
+ */
+export const GATE1_EXTENSION_IDS: readonly number[] = [
+  15, 18, 19, 22, 30, 50, 54, 63, 66, 73, 76, 77, 80, 86, 93, 95, 99, 101, 111, 114, 124, 135, 159,
+  163, 173, 189, 201, 245, 273, 287, 298, 308, 332, 354, 371, 383, 384, 405, 412, 416, 434, 435,
+  440, 453, 476, 498, 515, 520, 525, 580, 605, 617, 652, 653, 671, 672, 689, 698, 700, 744, 758,
+  765, 769, 794, 802, 803, 810, 829, 832, 851, 852, 873, 879, 891, 901, 913, 924, 927, 944, 949,
+  951, 954, 959, 962, 967, 975, 976, 987, 992, 996, 1007, 1013, 1015, 1016, 1034, 1061, 1108, 1126,
+  1137, 1142, 1146, 1149, 1152, 1160, 1166, 1178, 1182, 1186, 1203, 1216, 1222, 1249, 1250, 1256,
+  1264, 1267, 1277, 1278, 1280, 1283, 1286, 1287, 1291, 1295, 1297, 1302, 1304, 1314, 1339, 1350,
+  1365, 1405, 1425, 1434, 1442, 1452, 1458, 1464, 1470, 1473, 1484, 1486, 1490, 1501, 1505, 1510,
+  1523, 1524, 1525, 1533,
+];
+
+/** Captured count recorded by the round-426 clean-on-spend Gate 1 revalidation (14/25). */
+export const GATE1_REVALIDATION_CAPTURED = 14;
+export const GATE1_REVALIDATION_SLICE = 25;
+
+export type SliceName = 'gate1-25' | 'extension150';
+
+/** The two pre-registered slices a dispatch may name with `--slice`. */
+export const SLICE_IDS: Record<SliceName, readonly number[]> = {
+  'gate1-25': GATE1_IDS,
+  extension150: GATE1_EXTENSION_IDS,
+};
+
 /** Ceiling registered in round 423: 25 x CNY 0.2317 projected, x 1.5 safety = CNY 8.69. */
 export const CEILING_YUAN = 8.69;
 
@@ -228,18 +259,13 @@ export interface Gate1Score {
   readonly cases: readonly Gate1ScoreCase[];
 }
 
-/**
- * Execute predictions on the pre-registered 25 questions and apply the Gate 1 rule.
- *
- * Every id stays in the denominator: a missing or unparsable prediction is a wrong answer,
- * not a dropped case. `judge` is injected so the arithmetic is testable without SQLite.
- */
-export async function scoreGate1(
+/** Judge every pre-registered id; a missing or unparsable prediction is a wrong answer. */
+async function runCases(
   predictions: ReadonlyMap<string, string>,
   dev: readonly Record<string, unknown>[],
   judge: (db: string, sql: string, gold: string) => Promise<boolean>,
-  ids: readonly number[] = GATE1_IDS,
-): Promise<Gate1Score> {
+  ids: readonly number[],
+): Promise<{ cases: Gate1ScoreCase[]; captured: number }> {
   const byId = new Map<number, { db: string; gold: string }>();
   for (const row of dev) {
     if (typeof row.question_id !== 'number') continue;
@@ -257,7 +283,95 @@ export async function scoreGate1(
     if (passed) captured += 1;
     cases.push({ id, db: entry.db, passed });
   }
+  return { cases, captured };
+}
+
+/**
+ * Execute predictions on the pre-registered 25 questions and apply the Gate 1 rule.
+ *
+ * Every id stays in the denominator: a missing or unparsable prediction is a wrong answer,
+ * not a dropped case. `judge` is injected so the arithmetic is testable without SQLite.
+ */
+export async function scoreGate1(
+  predictions: ReadonlyMap<string, string>,
+  dev: readonly Record<string, unknown>[],
+  judge: (db: string, sql: string, gold: string) => Promise<boolean>,
+  ids: readonly number[] = GATE1_IDS,
+): Promise<Gate1Score> {
+  const { cases, captured } = await runCases(predictions, dev, judge, ids);
   return { slice: ids.length, captured, passAtLeast: PASS_AT_LEAST, passed: captured >= PASS_AT_LEAST, cases };
+}
+
+/**
+ * Wilson 95% score interval in percent, rounded to 0.1 and clamped to [0, 100].
+ *
+ * z = 1.96 reproduces the recorded 14/25 interval of 37.1-73.3; the extension's decision use
+ * is this interval rather than a pass/fail mark, and the registered slice stays the denominator.
+ */
+export function wilson95Percent(captured: number, n: number): [number, number] {
+  if (!Number.isInteger(captured) || !Number.isInteger(n) || n <= 0 || captured < 0 || captured > n) {
+    throw new Error('wilson95Percent needs 0 <= captured <= n and n > 0');
+  }
+  const z = 1.96;
+  const p = captured / n;
+  const denominator = 1 + (z * z) / n;
+  const center = (p + (z * z) / (2 * n)) / denominator;
+  const half = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / denominator;
+  const round = (value: number): number => Math.round(Math.min(1, Math.max(0, value)) * 1000) / 10;
+  return [round(center - half), round(center + half)];
+}
+
+export interface ExtensionScore {
+  readonly slice: number;
+  readonly captured: number;
+  readonly ratePercent: number;
+  readonly wilson95Percent: readonly [number, number];
+  /** The 14/25 revalidation pooled with this slice: 175 questions of the 197-question population. */
+  readonly pooledWithGate1: {
+    readonly slice: number;
+    readonly captured: number;
+    readonly ratePercent: number;
+    readonly wilson95Percent: readonly [number, number];
+  };
+  readonly cases: readonly Gate1ScoreCase[];
+}
+
+/**
+ * Score the pre-registered 150-question extension: captured/150 with its Wilson interval and
+ * the pooled estimate with the round-426 14/25 revalidation. No pass mark exists for this slice
+ * (readings/426/gate1-150-extension-preregistration.json); the verdict is the reported rate.
+ */
+export async function scoreExtension(
+  predictions: ReadonlyMap<string, string>,
+  dev: readonly Record<string, unknown>[],
+  judge: (db: string, sql: string, gold: string) => Promise<boolean>,
+): Promise<ExtensionScore> {
+  const { cases, captured } = await runCases(predictions, dev, judge, GATE1_EXTENSION_IDS);
+  const slice = GATE1_EXTENSION_IDS.length;
+  const pooledSlice = slice + GATE1_REVALIDATION_SLICE;
+  const pooledCaptured = captured + GATE1_REVALIDATION_CAPTURED;
+  return {
+    slice,
+    captured,
+    ratePercent: Math.round((captured / slice) * 1000) / 10,
+    wilson95Percent: wilson95Percent(captured, slice),
+    pooledWithGate1: {
+      slice: pooledSlice,
+      captured: pooledCaptured,
+      ratePercent: Math.round((pooledCaptured / pooledSlice) * 1000) / 10,
+      wilson95Percent: wilson95Percent(pooledCaptured, pooledSlice),
+    },
+    cases,
+  };
+}
+
+/** Optional `--slice`: which registered slice a subset or score call targets. */
+function parseSlice(args: readonly string[]): SliceName {
+  const at = args.indexOf('--slice');
+  if (at < 0) return 'gate1-25';
+  const raw = args[at + 1] ?? '';
+  if (raw === 'gate1-25' || raw === 'extension150') return raw;
+  throw new Error(`unknown --slice ${raw} (expected gate1-25 or extension150)`);
 }
 
 function flag(args: readonly string[], name: string): string | undefined {
@@ -311,10 +425,11 @@ export async function main(argv: readonly string[], deps: ProbeDeps = {}): Promi
   const [command, ...args] = argv;
   if (command === 'subset') {
     const out = required(args, '--out');
+    const slice = parseSlice(args);
     const dev = JSON.parse(readFileSync(resolve(required(args, '--dev')), 'utf8')) as unknown;
-    const rows = filterDev(dev);
+    const rows = filterDev(dev, SLICE_IDS[slice]);
     writeJson(out, rows);
-    console.log(`subset: ${String(rows.length)} questions -> ${out}`);
+    console.log(`subset (${slice}): ${String(rows.length)} questions -> ${out}`);
     return 0;
   }
   if (command === 'render-config') {
@@ -346,6 +461,7 @@ export async function main(argv: readonly string[], deps: ProbeDeps = {}): Promi
     return over ? 3 : 0;
   }
   if (command === 'score') {
+    const slice = parseSlice(args);
     const predictionsRaw = JSON.parse(readFileSync(resolve(required(args, '--predictions')), 'utf8')) as unknown;
     if (!isRecord(predictionsRaw)) throw new Error('predictions must be an object mapping question id to SQL');
     const predictions = new Map<string, string>();
@@ -359,7 +475,17 @@ export async function main(argv: readonly string[], deps: ProbeDeps = {}): Promi
     const owned = deps.oracle === undefined ? (deps.oracleFactory ?? ((root: string) => createOracle(ORACLE_SCRIPT, root)))(dbRoot) : undefined;
     const oracle = deps.oracle ?? (owned as Oracle);
     try {
-      const score = await scoreGate1(predictions, dev as Record<string, unknown>[], (db, sql, gold) => judgeSql(oracle, db, sql, gold));
+      const judge = (db: string, sql: string, gold: string): Promise<boolean> => judgeSql(oracle, db, sql, gold);
+      if (slice === 'extension150') {
+        const score = await scoreExtension(predictions, dev as Record<string, unknown>[], judge);
+        writeJson(out, score);
+        console.log(
+          `score (extension150): captured ${String(score.captured)}/${String(score.slice)} = ${String(score.ratePercent)}% ` +
+            `(pooled ${String(score.pooledWithGate1.captured)}/${String(score.pooledWithGate1.slice)} = ${String(score.pooledWithGate1.ratePercent)}%)`,
+        );
+        return 0;
+      }
+      const score = await scoreGate1(predictions, dev as Record<string, unknown>[], judge);
       writeJson(out, score);
       console.log(`score: captured ${String(score.captured)}/${String(score.slice)} (${score.passed ? 'pass' : 'stop'})`);
       return 0;

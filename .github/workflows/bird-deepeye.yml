@@ -1,9 +1,12 @@
 name: bird-deepeye
 
-# Gate 1 of the DeepEye fast-fail probe: the pinned upstream HKUSTDial/DeepEye-SQL pipeline at
-# 252ab45a, driven by deepseek-chat on the 25 pre-registered DeepEye-only BIRD dev questions,
-# under the owner-approved CNY 15.96 ceiling of round 425's revalidation preregistration and the
-# deviations recorded in readings/424/gate1-amendment-424.json.
+# The DeepEye fast-fail probe: the pinned upstream HKUSTDial/DeepEye-SQL pipeline at 252ab45a,
+# driven by deepseek-chat on one of two pre-registered DeepEye-only BIRD dev slices:
+#   gate1-25      the 25-question Gate 1 slice; owner-approved ceiling CNY 15.96 (round 426)
+#   extension150  the 150-question extension from readings/426/gate1-150-extension-preregistration.json;
+#                 owner-approved ceiling CNY 97.72 (round 427)
+# The ceiling and expected item count come from the slice input, never from prose, so a dispatch
+# cannot inherit the other slice's limit. Deviations are recorded in readings/424/gate1-amendment-424.json.
 #
 # The run is dispatch-only because it bills a paid model. Every paid stage is followed by the
 # snapshot guard: it prices the accumulated tokens at list price and exits non-zero the moment
@@ -17,17 +20,25 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'dry-run stops before the first paid stage; live runs the 25-question probe'
+        description: 'dry-run stops before the first paid stage; live runs the paid stages of the chosen slice'
         required: true
         type: choice
         default: dry-run
         options:
           - dry-run
           - live
+      slice:
+        description: 'gate1-25 is the 25-question revalidation; extension150 is the 150-question extension'
+        required: true
+        type: choice
+        default: extension150
+        options:
+          - extension150
+          - gate1-25
 
 jobs:
   deepeye:
-    name: DeepEye Gate 1 probe (25 questions)
+    name: DeepEye probe (${{ inputs.slice }})
     runs-on: ubuntu-latest
     timeout-minutes: 330
     permissions:
@@ -37,6 +48,9 @@ jobs:
       cancel-in-progress: false
     env:
       DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      PROBE_SLICE: ${{ inputs.slice }}
+      PROBE_EXPECT: ${{ inputs.slice == 'extension150' && '150' || '25' }}
+      PROBE_CEILING: ${{ inputs.slice == 'extension150' && '97.72' || '15.96' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -94,16 +108,16 @@ jobs:
           )
           print(f"train records: {len(records)}")
           PY
-      - name: Narrow dev.json to the 25 pre-registered questions
+      - name: Narrow dev.json to the pre-registered slice
         run: |
           mkdir -p probe-out
-          pnpm exec tsx eval/bird/deepeye-probe.ts subset --dev upstream/data/bird/dev/dev.json --out upstream/data/bird/dev/dev.25.json
+          pnpm exec tsx eval/bird/deepeye-probe.ts subset --slice "$PROBE_SLICE" --dev upstream/data/bird/dev/dev.json --out upstream/data/bird/dev/dev.slice.json
           mv upstream/data/bird/dev/dev.json upstream/data/bird/dev/dev.official.json
-          mv upstream/data/bird/dev/dev.25.json upstream/data/bird/dev/dev.json
+          mv upstream/data/bird/dev/dev.slice.json upstream/data/bird/dev/dev.json
       - name: Render the upstream config for DeepSeek
         run: |
           pnpm exec tsx eval/bird/deepeye-probe.ts render-config --template eval/bird/deepeye-upstream/config-bird-dev.toml --out upstream/config/local/deepseek/config-bird-dev.toml
-      - name: Preprocess the 25 questions
+      - name: Preprocess the registered questions
         run: |
           cd upstream
           CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/preprocess_dataset.py
@@ -126,7 +140,7 @@ jobs:
           CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_value_retrieval.py
       - name: Guard after value retrieval
         if: inputs.mode == 'live'
-        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/value_retrieval.snapshot.data/items.jsonl --expect 25 --ceiling 15.96 --out probe-out/guard-value_retrieval.json
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/value_retrieval.snapshot.data/items.jsonl --expect "$PROBE_EXPECT" --ceiling "$PROBE_CEILING" --out probe-out/guard-value_retrieval.json
       - name: Few-shot preparation without LLM masking
         if: inputs.mode == 'live'
         run: |
@@ -134,7 +148,7 @@ jobs:
           CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_few_shot_preparation.py --skip_mask_llm
       - name: Guard after few-shot preparation
         if: inputs.mode == 'live'
-        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/few_shot_preparation.snapshot.data/items.jsonl --expect 25 --ceiling 15.96 --out probe-out/guard-few_shot_preparation.json
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/few_shot_preparation.snapshot.data/items.jsonl --expect "$PROBE_EXPECT" --ceiling "$PROBE_CEILING" --out probe-out/guard-few_shot_preparation.json
       - name: Schema linking
         if: inputs.mode == 'live'
         run: |
@@ -142,7 +156,7 @@ jobs:
           CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_schema_linking.py
       - name: Guard after schema linking
         if: inputs.mode == 'live'
-        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/schema_linking.snapshot.data/items.jsonl --expect 25 --ceiling 15.96 --out probe-out/guard-schema_linking.json
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/schema_linking.snapshot.data/items.jsonl --expect "$PROBE_EXPECT" --ceiling "$PROBE_CEILING" --out probe-out/guard-schema_linking.json
       - name: SQL generation
         if: inputs.mode == 'live'
         run: |
@@ -150,7 +164,7 @@ jobs:
           CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_sql_generation.py
       - name: Guard after SQL generation
         if: inputs.mode == 'live'
-        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/sql_generation.snapshot.data/items.jsonl --expect 25 --ceiling 15.96 --out probe-out/guard-sql_generation.json
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/sql_generation.snapshot.data/items.jsonl --expect "$PROBE_EXPECT" --ceiling "$PROBE_CEILING" --out probe-out/guard-sql_generation.json
       - name: SQL revision
         if: inputs.mode == 'live'
         run: |
@@ -158,7 +172,7 @@ jobs:
           CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_sql_revision.py
       - name: Guard after SQL revision
         if: inputs.mode == 'live'
-        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/sql_revision.snapshot.data/items.jsonl --expect 25 --ceiling 15.96 --out probe-out/guard-sql_revision.json
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/sql_revision.snapshot.data/items.jsonl --expect "$PROBE_EXPECT" --ceiling "$PROBE_CEILING" --out probe-out/guard-sql_revision.json
       - name: SQL selection
         if: inputs.mode == 'live'
         run: |
@@ -166,16 +180,16 @@ jobs:
           CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_sql_selection.py
       - name: Guard after SQL selection
         if: inputs.mode == 'live'
-        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/sql_selection.snapshot.data/items.jsonl --expect 25 --ceiling 15.96 --out probe-out/guard-sql_selection.json
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/sql_selection.snapshot.data/items.jsonl --expect "$PROBE_EXPECT" --ceiling "$PROBE_CEILING" --out probe-out/guard-sql_selection.json
       - name: Export predictions
         if: inputs.mode == 'live'
         run: |
           cd upstream
           CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/convert_snapshot_to_sql.py --snapshot_path workspace/runs/bird-dev/sql_selection.snapshot --output workspace/runs/bird-dev/predictions.json
-      - name: Score the Gate 1 slice
+      - name: Score the registered slice
         if: inputs.mode == 'live'
         run: |
-          pnpm exec tsx eval/bird/deepeye-probe.ts score --predictions upstream/workspace/runs/bird-dev/predictions.json --dev upstream/data/bird/dev/dev.json --db-root upstream/data/bird/dev/dev_databases --out probe-out/score.json
+          pnpm exec tsx eval/bird/deepeye-probe.ts score --slice "$PROBE_SLICE" --predictions upstream/workspace/runs/bird-dev/predictions.json --dev upstream/data/bird/dev/dev.json --db-root upstream/data/bird/dev/dev_databases --out probe-out/score.json
       - name: Collect probe outputs
         if: always()
         run: |
@@ -192,7 +206,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: deepeye-gate1-probe
+          name: deepeye-probe-${{ inputs.slice }}
           path: probe-out/
           if-no-files-found: warn
           retention-days: 30

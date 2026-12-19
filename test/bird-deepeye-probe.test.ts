@@ -6,12 +6,15 @@
  * regression in the ceiling or the denominator fails here rather than on a paid run.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   CEILING_YUAN,
+  GATE1_EXTENSION_IDS,
   GATE1_IDS,
+  GATE1_REVALIDATION_CAPTURED,
   KEY_PLACEHOLDER,
   PASS_AT_LEAST,
   PRICE_YUAN_PER_MILLION,
@@ -23,8 +26,10 @@ import {
   itemTokens,
   main,
   renderConfig,
+  scoreExtension,
   scoreGate1,
   sumSnapshotTokens,
+  wilson95Percent,
 } from '../eval/bird/deepeye-probe.js';
 import type { Oracle } from '../eval/bird/oracle.js';
 
@@ -419,5 +424,104 @@ describe('main dispatches each probe command', () => {
     await expect(main(['guard'])).rejects.toThrow('missing --snapshot');
     await expect(main([])).rejects.toThrow('usage: deepeye-probe.ts');
     await expect(main(['unknown'])).rejects.toThrow('usage: deepeye-probe.ts');
+  });
+});
+
+describe('the extension150 slice registered in round 426', () => {
+  it('pins the 150 extension ids disjoint from the 25-question slice', () => {
+    expect(GATE1_EXTENSION_IDS).toHaveLength(150);
+    expect(new Set(GATE1_EXTENSION_IDS).size).toBe(150);
+    expect(GATE1_EXTENSION_IDS.filter((id) => GATE1_IDS.includes(id))).toEqual([]);
+    expect(GATE1_EXTENSION_IDS[0]).toBe(15);
+    expect(GATE1_EXTENSION_IDS[149]).toBe(1533);
+    expect(GATE1_REVALIDATION_CAPTURED).toBe(14);
+    const digest = createHash('sha256').update(GATE1_EXTENSION_IDS.join(',')).digest('hex');
+    expect(digest).toBe('227e33c083663c39cf79ade4223fea4adbd5dc5acc637830918440c22aea715f');
+  });
+
+  it('computes the Wilson 95 percent interval, clamps its ends and refuses bad counts', () => {
+    expect(wilson95Percent(14, 25)).toEqual([37.1, 73.3]);
+    expect(wilson95Percent(0, 150)).toEqual([0, 2.5]);
+    expect(wilson95Percent(150, 150)).toEqual([97.5, 100]);
+    expect(wilson95Percent(90, 150)).toEqual([52, 67.5]);
+    for (const [k, n] of [[1, 0], [-1, 10], [11, 10], [1.5, 10], [1, 1.5]]) {
+      expect(() => wilson95Percent(k as number, n as number)).toThrow('wilson95Percent needs 0 <= captured <= n and n > 0');
+    }
+  });
+
+  const devRows = GATE1_EXTENSION_IDS.map((id) => ({ question_id: id, db_id: `db${String(id)}`, SQL: 'MATCH' }));
+
+  it('scores the 150-question slice and pools it with the 14/25 revalidation', async () => {
+    const predictions = new Map<string, string>(
+      GATE1_EXTENSION_IDS.slice(0, 90).map((id) => [String(id), 'GOOD']),
+    );
+    const score = await scoreExtension(predictions, devRows, async (_db, sql) => sql === 'GOOD');
+    expect(score.slice).toBe(150);
+    expect(score.captured).toBe(90);
+    expect(score.ratePercent).toBe(60);
+    expect(score.wilson95Percent).toEqual([52, 67.5]);
+    expect(score.pooledWithGate1).toEqual({
+      slice: 175,
+      captured: 104,
+      ratePercent: 59.4,
+      wilson95Percent: [52, 66.4],
+    });
+    expect(score.cases).toHaveLength(150);
+    expect(score.cases[0]).toEqual({ id: 15, db: 'db15', passed: true });
+    expect(score.cases[90]).toEqual({ id: GATE1_EXTENSION_IDS[90], db: `db${String(GATE1_EXTENSION_IDS[90])}`, passed: false });
+    expect('passed' in score).toBe(false);
+  });
+
+  it('refuses a dev file missing an extension id', async () => {
+    await expect(scoreExtension(new Map(), devRows.slice(1), async () => true)).rejects.toThrow(
+      'no row for pre-registered id 15',
+    );
+  });
+
+  it('subset and score honour --slice extension150 and refuse an unknown slice', async () => {
+    const dir = workspace();
+    const dev = join(dir, 'dev.json');
+    const predictions = join(dir, 'predictions.json');
+    const out = join(dir, 'out', 'score.json');
+    const subsetOut = join(dir, 'dev.150.json');
+    writeFileSync(dev, JSON.stringify([...devRows, { question_id: 9999, db_id: 'x', SQL: 'x' }]));
+    writeFileSync(
+      predictions,
+      JSON.stringify(Object.fromEntries(GATE1_EXTENSION_IDS.map((id) => [String(id), 'GOOD']))),
+    );
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      expect(await main(['subset', '--dev', dev, '--slice', 'extension150', '--out', subsetOut])).toBe(0);
+      expect(JSON.parse(readFileSync(subsetOut, 'utf8'))).toHaveLength(150);
+      expect(
+        await main(
+          ['score', '--slice', 'extension150', '--predictions', predictions, '--dev', dev, '--db-root', join(dir, 'dbs'), '--out', out],
+          { oracle: scoringOracle({ closed: 0 }) },
+        ),
+      ).toBe(0);
+      const score = JSON.parse(readFileSync(out, 'utf8')) as {
+        slice: number;
+        captured: number;
+        pooledWithGate1: { slice: number; captured: number };
+      };
+      expect(score.slice).toBe(150);
+      expect(score.captured).toBe(150);
+      expect(score.pooledWithGate1.slice).toBe(175);
+      expect(score.pooledWithGate1.captured).toBe(164);
+      await expect(main(['subset', '--dev', dev, '--slice', 'nope', '--out', subsetOut])).rejects.toThrow(
+        'unknown --slice nope',
+      );
+      await expect(
+        main(['score', '--slice', 'nope', '--predictions', predictions, '--dev', dev, '--db-root', dir, '--out', out]),
+      ).rejects.toThrow('unknown --slice nope');
+      await expect(main(['subset', '--dev', dev, '--slice', '--out', subsetOut])).rejects.toThrow(
+        'unknown --slice --out',
+      );
+      await expect(main(['subset', '--dev', dev, '--out', subsetOut, '--slice'])).rejects.toThrow(
+        'unknown --slice  (expected gate1-25 or extension150)',
+      );
+    } finally {
+      log.mockRestore();
+    }
   });
 });
