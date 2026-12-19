@@ -32171,3 +32171,39 @@ By the pre-registered decision rule (<= 15/25) P1 stops here: swapping only D1 t
 512-d embedding-3 encoder does not lift the DeepEye port under `deepseek-chat` with skipped
 masking, so the arm remains closed and no 150-question extension is dispatched. No further
 paid call was made under round 428; default parameters are unchanged.
+
+## Round 433 — the host-side microglia connector goes live: P2 probe and P3 fresh-store baseline
+
+Round 432 registered four live targets for the host-side connector fixture and the product's
+generic hooks. Round 433 turns the registration into a runnable instrument:
+`eval/bird/microglia-live.ts` (23 tests, module coverage 99.71% statements / 98.82% branches /
+97.67% functions / 99.71% lines) builds the frozen `macsql-prompt` arm from `promptFor`/`ARMS`,
+runs the control arm and the memory arm (`maxRepairs: 1` with `createMicrogliaBridge`) over the
+same cases, executes every statement through the real BIRD SQLite oracle, judges with the
+official tuple rule (no judge call), bills tokens through `withCallCounter` and `eval/price.ts`,
+and stops with a non-zero exit once the accumulated bill passes `--ceiling`.
+`.github/workflows/microglia-live.yml` dispatches the runs with the org `DEEPSEEK_API_KEY`
+secret, pins the pre-release microglia commit `a5c3e2b6`, and uploads the report.
+
+**P2 diagnostic probe (run `50508298229`, head `446ba58`, 3m29s, ceiling ¥0.25).** The pinned
+24-question visible-failure slice (`VISIBLE_FAILURE_IDS`, 23 execution failures plus question
+960 which the guard refuses) with a zero-call synthetic 8-trace binding warm-up: control 1/24,
+memory 3/24; onlyControl 1, onlyMemory 3, net wins +2, exact McNemar p = 0.625; 16 repair turns
+fired and 10 delivered a pack; 64 paid calls (control 24, memory 40), 260,612 prompt / 15,678
+completion / 247,290 cached tokens, bill **CNY 0.1620** of the CNY 0.25 ceiling. The probe has
+no accuracy verdict; it shows the connector puts packs into real repair turns. The artifact's
+arm-level `control.repairs`/`control.packs` fields were summed from the memory arm by a report
+bug fixed in `db73e3e` (the per-case rows and paired counts were unaffected); the fixed report
+is the one P3 writes.
+
+**P3 fresh-store full dev baseline (run `50508928416`, head `db73e3e`, 12m39s, ceiling
+¥10.80).** All 1,534 dev questions minus the same two whose gold SQL the official split cannot
+run (ids 518, 701) → 1,532 scored. Control 996/1,532 (65.01%), memory 994/1,532 (64.88%);
+onlyControl 22, onlyMemory 20, net wins **-2 (-0.13pp)**, exact McNemar p = 0.878; memory arm
+24 repair turns, 12 packs delivered (two pack-carrying repairs, ids 662 and 901, flipped to
+correct); 3,088 paid calls (control 1,532, memory 1,556), 11,419,774 prompt / 705,370
+completion / 10,853,162 cached tokens, bill **CNY 7.2103** of the CNY 10.80 ceiling. As
+registered, a fresh store cannot reach the bar of 16 net wins: only `binding` crosses the
+8-trace activation threshold during the run. The 42 discordant pairs (2.74%) are dominated by
+the 38 cases with no repair or pack — model sampling noise, not a memory effect; the result is
+consistent with zero and is not registered as confirmatory.
