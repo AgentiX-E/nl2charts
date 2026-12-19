@@ -32207,3 +32207,17 @@ registered, a fresh store cannot reach the bar of 16 net wins: only `binding` cr
 8-trace activation threshold during the run. The 42 discordant pairs (2.74%) are dominated by
 the 38 cases with no repair or pack — model sampling noise, not a memory effect; the result is
 consistent with zero and is not registered as confirmatory.
+
+**P0 train-warmed confirmatory dispatch (run `50509614761`, head `e43e550`, 39m58s, ceiling
+¥43.80).** The one-arm warm-up ran 9,428 train questions (9,801 calls, 373 repairs, 350 packs,
+24,746,704 prompt / 2,372,167 completion / 22,243,328 cached tokens, bill CNY 24.8738), then
+the same paired dev dispatch scored 1,532 questions (the same two exclusions): control
+991/1,532 (64.69%), memory 1,004/1,532 (65.54%); onlyControl 20, onlyMemory 33, net wins
+**+13 (+0.85pp)**, exact McNemar p = 0.0984; 21 repair turns and 15 packs delivered (memory
+1,553 calls, control 1,532; dev tokens 11,403,080 / 704,943 / 10,836,778, dev bill CNY
+7.2056; total bill **CNY 32.0794**, within the ceiling). The pre-registered bar (>= 16 net
+wins and p < 0.05) was not reached (`bar.reached = false`): 50 of the 53 discordant pairs had
+no repair or pack (31 vs 19), and only ids 662 and 901 flipped up on a pack while 1432
+flipped down. The result is consistent with sampling noise; the confirmatory criterion is
+not met, `accuracyLift` remains `unproven`, default parameters are unchanged and no accuracy
+gain is claimed.

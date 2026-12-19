@@ -284,11 +284,22 @@ empty pack and leaves the repair message byte-identical.
   registered, a fresh store cannot reach the bar (only `binding` crosses the 8-trace threshold
   mid-run, leaving at most 6 recall-eligible cases): the result is consistent with zero, and
   the 42 discordant pairs (2.74%) measure model noise, not a memory effect.
+- **P0 train-warmed confirmatory dispatch on full BIRD dev (round 433):** a one-arm warm-up
+  on 9,428 train questions (9,801 calls, 373 repairs, 350 packs, bill ¥24.8738) preceded the
+  paired dev run on 1,532 scored questions, ceiling ¥43.80. Control 991/1,532 (64.69%),
+  memory 1,004/1,532 (65.54%); onlyControl 20, onlyMemory 33, net wins +13 (+0.85pp), exact
+  McNemar p = 0.0984; 21 repair turns, 15 packs delivered; total bill ¥32.0794 (dev ¥7.2056).
+  The pre-registered bar (>= 16 net wins and p < 0.05) was not reached: 50 of the 53
+  discordant pairs had no repair or pack (31 vs 19), and only ids 662 and 901 flipped up on a
+  pack while 1432 flipped down, so the result is consistent with sampling noise. `accuracyLift`
+  stays `unproven`, default parameters are unchanged, and this guide does not claim an accuracy
+  gain.
 - **What remains to be measured:** whether knowledge accumulated by microglia raises nl2charts'
-  answer accuracy on a corpus. That needs a paired dispatch on a held-out split with the
-  memory-on and memory-off arms over the same questions and an exact paired test; the P0
-  train-warmed run of the same harness is that test, and until a confirmatory reading clears
-  its pre-registered bar this guide claims wiring, isolation and timing, not a gain.
+  answer accuracy on a corpus. P0 is the callback-only confirmatory test on a held-out split
+  with the memory-on and memory-off arms and an exact paired test, and its run did not clear
+  the bar above; P1 (host-side semantic feedback) is not implemented and needs its own
+  registration. Until a confirmatory reading clears its bar this guide claims wiring,
+  isolation and timing, not a gain.
 
 ## Pre-registered live pairing: targets, slices and cost
 
