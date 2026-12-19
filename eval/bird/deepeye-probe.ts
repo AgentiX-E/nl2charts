@@ -75,6 +75,12 @@ export const PRICE_YUAN_PER_MILLION = { prompt: 2, completion: 8 } as const;
 /** Placeholder in eval/bird/deepeye-upstream/config-bird-dev.toml. */
 export const KEY_PLACEHOLDER = '__DEEPSEEK_API_KEY__';
 
+/** Placeholder in the round-428 real-embedding template for the Zhipu embedding-3 key. */
+export const ZHIPU_KEY_PLACEHOLDER = '__ZHIPU_API_KEY__';
+
+/** `embedding-3` list price per million tokens, same table as eval/price.ts. */
+export const EMBEDDING3_PRICE_YUAN_PER_MILLION = 0.5;
+
 /** Upstream DeepEye-SQL commit the workflow checks out and patches. */
 export const UPSTREAM_COMMIT = '252ab45a7adf9f88fb93d1ff27ca019d20f0449a';
 
@@ -109,17 +115,25 @@ export function filterDev(raw: unknown, ids: readonly number[] = GATE1_IDS): Rec
 }
 
 /**
- * Put the API key into the committed config template.
+ * Put the API keys into the committed config template.
  *
- * The template is data and committed; the key is not and never is. A template without the
- * placeholder is refused because writing a key into nobody's field would dispatch with an
- * empty credential, and a leftover placeholder is refused for the same reason in reverse.
+ * The template is data and committed; the keys are not and never are. A template without the
+ * DeepSeek placeholder is refused because writing a key into nobody's field would dispatch with
+ * an empty credential, and a leftover placeholder is refused for the same reason in reverse.
+ * The round-428 real-embedding template also carries the Zhipu placeholder; it is required
+ * only when the template mentions it, so the closed lexical template keeps rendering as before.
  */
-export function renderConfig(template: string, apiKey: string): string {
+export function renderConfig(template: string, apiKey: string, zhipuKey = ''): string {
   const key = apiKey.trim();
   if (key === '') throw new Error('DEEPSEEK_API_KEY is empty');
   if (!template.includes(KEY_PLACEHOLDER)) throw new Error('config template has no API key placeholder');
-  const rendered = template.split(KEY_PLACEHOLDER).join(key);
+  let rendered = template.split(KEY_PLACEHOLDER).join(key);
+  if (rendered.includes(ZHIPU_KEY_PLACEHOLDER)) {
+    const zhipu = zhipuKey.trim();
+    if (zhipu === '') throw new Error('ZHIPU_API_KEY is empty');
+    rendered = rendered.split(ZHIPU_KEY_PLACEHOLDER).join(zhipu);
+    if (rendered.includes(ZHIPU_KEY_PLACEHOLDER)) throw new Error('config template still holds the Zhipu API key placeholder');
+  }
   if (rendered.includes(KEY_PLACEHOLDER)) throw new Error('config template still holds the API key placeholder');
   return rendered;
 }
@@ -365,6 +379,75 @@ export async function scoreExtension(
   };
 }
 
+export interface EmbeddingUsageTotals {
+  readonly requests: number;
+  readonly texts: number;
+  readonly promptTokens: number;
+  readonly totalTokens: number;
+  /** Lines whose vendor response carried no usage block; never priced, always reported. */
+  readonly linesWithoutUsage: number;
+  readonly costYuan: number;
+}
+
+/**
+ * Sum the embedding-3 usage lines the upstream embedding backend appends to `$ZHIPU_USAGE_LOG`.
+ *
+ * Fail-closed: an empty or malformed log throws rather than pricing a paid run at zero, and a
+ * line that carries only one of prompt/total tokens is refused because the two cannot be
+ * reconciled into a bill. A line with neither is counted in `linesWithoutUsage` instead of
+ * being dropped silently.
+ */
+export function sumEmbeddingUsage(jsonl: string): EmbeddingUsageTotals {
+  let requests = 0;
+  let texts = 0;
+  let promptTokens = 0;
+  let totalTokens = 0;
+  let linesWithoutUsage = 0;
+  for (const line of jsonl.split('\n')) {
+    if (line.trim() === '') continue;
+    let record: unknown;
+    try {
+      record = JSON.parse(line) as unknown;
+    } catch {
+      throw new Error('embedding usage line is not JSON');
+    }
+    if (!isRecord(record)) throw new Error('embedding usage line must be an object');
+    const batchTexts = record.texts;
+    if (typeof batchTexts !== 'number' || !Number.isInteger(batchTexts) || batchTexts < 0) {
+      throw new Error('embedding usage line needs a non-negative integer texts count');
+    }
+    const prompt = record.prompt_tokens;
+    const total = record.total_tokens;
+    const promptAbsent = prompt === undefined || prompt === null;
+    const totalAbsent = total === undefined || total === null;
+    if (promptAbsent && totalAbsent) {
+      requests += 1;
+      texts += batchTexts;
+      linesWithoutUsage += 1;
+      continue;
+    }
+    if (
+      promptAbsent ||
+      totalAbsent ||
+      typeof prompt !== 'number' ||
+      typeof total !== 'number' ||
+      !Number.isFinite(prompt) ||
+      !Number.isFinite(total) ||
+      prompt < 0 ||
+      total < 0
+    ) {
+      throw new Error('embedding usage line must carry both prompt_tokens and total_tokens as non-negative numbers');
+    }
+    requests += 1;
+    texts += batchTexts;
+    promptTokens += prompt;
+    totalTokens += total;
+  }
+  if (requests === 0) throw new Error('embedding usage log holds no request');
+  const costYuan = Math.round((totalTokens / 1_000_000) * EMBEDDING3_PRICE_YUAN_PER_MILLION * 10_000) / 10_000;
+  return { requests, texts, promptTokens, totalTokens, linesWithoutUsage, costYuan };
+}
+
 /** Optional `--slice`: which registered slice a subset or score call targets. */
 function parseSlice(args: readonly string[]): SliceName {
   const at = args.indexOf('--slice');
@@ -411,6 +494,15 @@ function parseCeiling(args: readonly string[]): number {
   return value;
 }
 
+/** Optional `--ceiling-tokens N`: stop before LLM stages when embedding-3 tokens reach N. */
+function parseCeilingTokens(args: readonly string[]): number | undefined {
+  const at = args.indexOf('--ceiling-tokens');
+  if (at < 0) return undefined;
+  const raw = args[at + 1];
+  if (raw === undefined || !/^[1-9]\d*$/.test(raw)) throw new Error('--ceiling-tokens must be a positive integer');
+  return Number(raw);
+}
+
 export interface ProbeDeps {
   readonly env?: NodeJS.ProcessEnv;
   readonly oracle?: Oracle;
@@ -437,9 +529,26 @@ export async function main(argv: readonly string[], deps: ProbeDeps = {}): Promi
     const env = deps.env ?? process.env;
     const out = required(args, '--out');
     mkdirSync(dirname(resolve(out)), { recursive: true });
-    writeFileSync(resolve(out), renderConfig(template, env.DEEPSEEK_API_KEY ?? ''), 'utf8');
+    writeFileSync(resolve(out), renderConfig(template, env.DEEPSEEK_API_KEY ?? '', env.ZHIPU_API_KEY ?? ''), 'utf8');
     console.log(`render-config: wrote ${out}`);
     return 0;
+  }
+  if (command === 'embedding-usage') {
+    const raw = readFileSync(resolve(required(args, '--usage')), 'utf8');
+    const totals = sumEmbeddingUsage(raw);
+    const ceilingTokens = parseCeilingTokens(args);
+    const over = ceilingTokens !== undefined && totals.totalTokens >= ceilingTokens;
+    const report = JSON.stringify({
+      ...totals,
+      ...(ceilingTokens === undefined ? {} : { ceilingTokens, over }),
+    });
+    console.log(report);
+    const out = flag(args, '--out');
+    if (out !== undefined && out !== '') {
+      mkdirSync(dirname(resolve(out)), { recursive: true });
+      writeFileSync(resolve(out), `${report}\n`, 'utf8');
+    }
+    return over ? 3 : 0;
   }
   if (command === 'guard') {
     const snapshot = readFileSync(resolve(required(args, '--snapshot')), 'utf8');
@@ -494,7 +603,7 @@ export async function main(argv: readonly string[], deps: ProbeDeps = {}): Promi
     }
   }
   throw new Error(
-    'usage: deepeye-probe.ts <subset|render-config|guard|score> ... ' +
+    'usage: deepeye-probe.ts <subset|render-config|guard|score|embedding-usage> ... ' +
       '(see the header comment for the flags of each command)',
   );
 }

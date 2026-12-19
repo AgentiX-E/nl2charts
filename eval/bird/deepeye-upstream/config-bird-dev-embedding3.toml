@@ -1,0 +1,122 @@
+# DeepEye-SQL BIRD dev config for the P1 real-embedding probe (round 428).
+#
+# Provenance: adapted from HKUSTDial/DeepEye-SQL@252ab45a
+# config/template/Qwen3.6-27B/config-bird-dev.toml (MIT). This is the closed
+# lexical arm's template (config-bird-dev.toml) with deviation D1 removed: the
+# hashed bag-of-words vector is replaced by the real neural encoder
+# Zhipu embedding-3 (eval/bird/deepeye-upstream/zhipu-embedding.patch). Every
+# remaining departure from the upstream template is unchanged from
+# readings/424/gate1-amendment-424.json:
+#   * the two LLM profiles point at deepseek-chat on the DeepSeek v1 endpoint;
+#   * n_call_strategy="split" with max_request_n=1: one request per sample, the
+#     same budget the template asks for with n>1, so providers without n>1 work;
+#   * max_tokens=4096 and extra_body={}: Qwen-only sampling fields removed;
+#   * [embedding] api_type="zhipu", model embedding-3, dimensions=512: the
+#     published model substitutes Qwen3-Embedding-0.6B on the hosted runner;
+#     512 keeps the 1,076,019-value index (2.2 GB) inside runner disk/memory;
+#   * embedding_batch_size=64: the vendor's documented per-request maximum
+#     (code 1214 above it);
+#   * run.parallelism=4: bounds the in-flight embedding requests and peak memory.
+# __DEEPSEEK_API_KEY__ and __ZHIPU_API_KEY__ are replaced at dispatch time and
+# never committed.
+
+[logger]
+print_level = "INFO"
+
+[run]
+save_root = "workspace/runs"
+exp_name = "bird-dev"
+parallelism = 4
+embedding_batch_size = 64
+llm_timeout = 300
+progress_log_interval = 50
+checkpoint_interval = 20
+default_llm_profile = "deepseek_thinking"
+
+[llm_profiles.deepseek_thinking]
+model = "deepseek-chat"
+base_url = "https://api.deepseek.com/v1"
+api_key = "__DEEPSEEK_API_KEY__"
+max_tokens = 4096
+temperature = 0.6
+n_call_strategy = "split"
+max_request_n = 1
+api_type = "openai"
+max_model_len = 65536
+extra_body = {}
+
+[llm_profiles.deepseek_instruct]
+model = "deepseek-chat"
+base_url = "https://api.deepseek.com/v1"
+api_key = "__DEEPSEEK_API_KEY__"
+max_tokens = 4096
+temperature = 0.7
+n_call_strategy = "split"
+max_request_n = 1
+api_type = "openai"
+max_model_len = 65536
+extra_body = {}
+
+[embedding]
+api_type = "zhipu"
+embedding_model_name_or_path = "embedding-3"
+base_url = "https://open.bigmodel.cn/api/paas/v4"
+api_key = "__ZHIPU_API_KEY__"
+dimensions = 512
+normalize_embeddings = true
+
+[dataset]
+type = "bird"
+split = "dev"
+root_path = "data/bird"
+sql_execution_timeout = 600
+
+[vector_database]
+max_value_length = 100
+lower_meta_data = true
+build_backend = "local_index"
+
+[few_shot_index]
+num_examples = 7
+question_weight = 0.6
+sql_weight = 0.4
+similarity_device = "cpu"
+force_rebuild = false
+llm_profile = "deepseek_instruct"
+
+[few_shot_index.preliminary_sql]
+enabled = true
+dc_sampling_budget = 4
+skeleton_sampling_budget = 4
+llm_profile = "deepseek_thinking"
+
+[value_retrieval]
+max_values_per_column = 5
+backend = "local_index"
+local_index_device = "cpu"
+llm_profile = "deepseek_instruct"
+
+[schema_linking]
+direct_linking_sampling_budget = 4
+reversed_linking_sampling_budget = 4
+value_distance_threshold = 0.05
+llm_profile = "deepseek_thinking"
+
+[sql_generation]
+dc_sampling_budget = 4
+skeleton_sampling_budget = 4
+icl_sampling_budget = 4
+llm_profile = "deepseek_thinking"
+
+[sql_revision]
+checker_sampling_budget = 5
+llm_profile = "deepseek_thinking"
+
+[sql_selection]
+filter_top_k_sql = 2
+evaluator_sampling_budget = 5
+shortcut_consistency_score_threshold = 0.6
+llm_profile = "deepseek_thinking"
+
+[llm_extractor]
+max_retry = 5

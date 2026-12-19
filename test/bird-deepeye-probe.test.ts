@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   CEILING_YUAN,
+  EMBEDDING3_PRICE_YUAN_PER_MILLION,
   GATE1_EXTENSION_IDS,
   GATE1_IDS,
   GATE1_REVALIDATION_CAPTURED,
@@ -19,6 +20,7 @@ import {
   PASS_AT_LEAST,
   PRICE_YUAN_PER_MILLION,
   UPSTREAM_COMMIT,
+  ZHIPU_KEY_PLACEHOLDER,
   costYuan,
   crossedCeiling,
   filterDev,
@@ -28,6 +30,7 @@ import {
   renderConfig,
   scoreExtension,
   scoreGate1,
+  sumEmbeddingUsage,
   sumSnapshotTokens,
   wilson95Percent,
 } from '../eval/bird/deepeye-probe.js';
@@ -520,6 +523,137 @@ describe('the extension150 slice registered in round 426', () => {
       await expect(main(['subset', '--dev', dev, '--out', subsetOut, '--slice'])).rejects.toThrow(
         'unknown --slice  (expected gate1-25 or extension150)',
       );
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
+describe('the round-428 real-embedding arm (P1)', () => {
+  it('renders both the DeepSeek and the Zhipu key placeholders and refuses either missing', () => {
+    const template = `deep = "${KEY_PLACEHOLDER}"\nzhipu = "${ZHIPU_KEY_PLACEHOLDER}"\n`;
+    expect(renderConfig(template, 'sk-deep', ' zp-key ')).toBe('deep = "sk-deep"\nzhipu = "zp-key"\n');
+    expect(() => renderConfig(template, 'sk-deep', '   ')).toThrow('ZHIPU_API_KEY is empty');
+    expect(() => renderConfig(template, 'sk-deep')).toThrow('ZHIPU_API_KEY is empty');
+    expect(() => renderConfig(template, 'sk-deep', ZHIPU_KEY_PLACEHOLDER)).toThrow(
+      'config template still holds the Zhipu API key placeholder',
+    );
+    expect(() => renderConfig(`deep = "${KEY_PLACEHOLDER}"`, 'sk-deep')).not.toThrow();
+  });
+
+  it('pins the committed embedding-3 template, patch and workflow wiring', () => {
+    const template = readFileSync(resolve(process.cwd(), 'eval/bird/deepeye-upstream/config-bird-dev-embedding3.toml'), 'utf8');
+    expect(template).toContain('api_type = "zhipu"');
+    expect(template).toContain('embedding_model_name_or_path = "embedding-3"');
+    expect(template).toContain('base_url = "https://open.bigmodel.cn/api/paas/v4"');
+    expect(template).toContain(`api_key = "${ZHIPU_KEY_PLACEHOLDER}"`);
+    expect(template).toContain('api_key = "__DEEPSEEK_API_KEY__"');
+    expect(template).toContain('dimensions = 512');
+    expect(template).toContain('embedding_batch_size = 64');
+    expect(template).toContain('model = "deepseek-chat"');
+    expect(template).not.toContain('api_type = "lexical"');
+    expect(template).not.toContain('lexical-bow');
+
+    const patch = readFileSync(resolve(process.cwd(), 'eval/bird/deepeye-upstream/zhipu-embedding.patch'), 'utf8');
+    expect(patch).toContain('class ZhipuEmbeddingFunction');
+    expect(patch).toContain('api_type == "zhipu"');
+    expect(patch).toContain('app/vector_db/zhipu_embedding.py');
+    expect(patch).not.toContain('lexical_embedding');
+    expect(patch).not.toContain('lexical-bow');
+
+    const workflow = readFileSync(resolve(process.cwd(), '.github/workflows/bird-deepeye.yml'), 'utf8');
+    expect(workflow).toContain('ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}');
+    expect(workflow).toContain('zhipu-embedding.patch');
+    expect(workflow).toContain('config-bird-dev-embedding3.toml');
+    expect(workflow).toContain('--ceiling-tokens 12000000');
+    expect(workflow).not.toContain('lexical-embedding.patch');
+    const commands = workflow
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('#'))
+      .join('\n');
+    expect(commands).not.toContain('| tee');
+  });
+
+  it('sums the embedding-3 usage log and prices it at the published rate', () => {
+    const jsonl = [
+      JSON.stringify({ model: 'embedding-3', texts: 64, prompt_tokens: 1_000_000, total_tokens: 1_000_000 }),
+      '',
+      JSON.stringify({ model: 'embedding-3', texts: 2, prompt_tokens: 500_000, total_tokens: 500_000 }),
+      JSON.stringify({ model: 'embedding-3', texts: 4, prompt_tokens: null, total_tokens: null }),
+    ].join('\n');
+    const totals = sumEmbeddingUsage(jsonl);
+    expect(totals.requests).toBe(3);
+    expect(totals.texts).toBe(70);
+    expect(totals.promptTokens).toBe(1_500_000);
+    expect(totals.totalTokens).toBe(1_500_000);
+    expect(totals.linesWithoutUsage).toBe(1);
+    expect(totals.costYuan).toBe(0.75);
+    expect(EMBEDDING3_PRICE_YUAN_PER_MILLION).toBe(0.5);
+  });
+
+  it('refuses an empty, malformed or partial usage log', () => {
+    expect(() => sumEmbeddingUsage('\n \n')).toThrow('embedding usage log holds no request');
+    expect(() => sumEmbeddingUsage('{nope}\n')).toThrow('embedding usage line is not JSON');
+    expect(() => sumEmbeddingUsage('[]\n')).toThrow('embedding usage line must be an object');
+    for (const line of [
+      { texts: -1, prompt_tokens: 1, total_tokens: 1 },
+      { texts: '64', prompt_tokens: 1, total_tokens: 1 },
+      { texts: 1, prompt_tokens: 1 },
+      { texts: 1, prompt_tokens: 1, total_tokens: null },
+      { texts: 1, prompt_tokens: -1, total_tokens: 1 },
+      { texts: 1, prompt_tokens: 'x', total_tokens: 1 },
+      { texts: 1, prompt_tokens: 1, total_tokens: Number.POSITIVE_INFINITY },
+    ]) {
+      expect(() => sumEmbeddingUsage(`${JSON.stringify(line)}\n`)).toThrow();
+    }
+  });
+
+  it('reports embedding usage and stops at the token ceiling inclusively', async () => {
+    const dir = workspace();
+    const usage = join(dir, 'usage.jsonl');
+    const out = join(dir, 'out', 'usage.json');
+    writeFileSync(usage, `${JSON.stringify({ model: 'embedding-3', texts: 64, prompt_tokens: 12_000_000, total_tokens: 12_000_000 })}\n`);
+    const lines: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    try {
+      expect(await main(['embedding-usage', '--usage', usage, '--out', out])).toBe(0);
+      expect(JSON.parse(readFileSync(out, 'utf8'))).toMatchObject({ requests: 1, totalTokens: 12_000_000, costYuan: 6 });
+      expect(await main(['embedding-usage', '--usage', usage, '--out', out, '--ceiling-tokens', '12000001'])).toBe(0);
+      expect(await main(['embedding-usage', '--usage', usage, '--out', out, '--ceiling-tokens', '12000000'])).toBe(3);
+      const report = JSON.parse(lines[2] as string) as { over: boolean; ceilingTokens: number };
+      expect(report.over).toBe(true);
+      expect(report.ceilingTokens).toBe(12_000_000);
+      await expect(main(['embedding-usage'])).rejects.toThrow('missing --usage');
+      await expect(main(['embedding-usage', '--usage', usage, '--ceiling-tokens', '0'])).rejects.toThrow(
+        '--ceiling-tokens must be a positive integer',
+      );
+      await expect(main(['embedding-usage', '--usage', usage, '--ceiling-tokens', 'many'])).rejects.toThrow(
+        '--ceiling-tokens must be a positive integer',
+      );
+      await expect(main(['render-config', '--template', join(dir, 'nope.toml'), '--out', out], { env: {} })).rejects.toThrow();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('render-config dispatches the Zhipu key from the environment', async () => {
+    const dir = workspace();
+    const template = join(dir, 'template.toml');
+    const out = join(dir, 'config.toml');
+    writeFileSync(template, `deep = "${KEY_PLACEHOLDER}"\nzhipu = "${ZHIPU_KEY_PLACEHOLDER}"\n`);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      expect(
+        await main(['render-config', '--template', template, '--out', out], {
+          env: { DEEPSEEK_API_KEY: 'sk-x', ZHIPU_API_KEY: 'zp-y' },
+        }),
+      ).toBe(0);
+      expect(readFileSync(out, 'utf8')).toBe('deep = "sk-x"\nzhipu = "zp-y"\n');
+      await expect(
+        main(['render-config', '--template', template, '--out', out], { env: { DEEPSEEK_API_KEY: 'sk-x' } }),
+      ).rejects.toThrow('ZHIPU_API_KEY is empty');
     } finally {
       log.mockRestore();
     }

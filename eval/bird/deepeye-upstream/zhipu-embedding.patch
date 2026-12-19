@@ -1,0 +1,339 @@
+diff --git a/app/config/config.py b/app/config/config.py
+index ffa5604..700a2b3 100644
+--- a/app/config/config.py
++++ b/app/config/config.py
+@@ -74,8 +74,9 @@ class DatasetConfig(BaseModel):
+ 
+ 
+ class VectorDatabaseConfig(BaseModel):
+-    api_type: Literal["local", "openai"] = Field(default="local", description="The type of the embedding api")
++    api_type: Literal["local", "openai", "zhipu"] = Field(default="local", description="The type of the embedding api")
+     embedding_model_name_or_path: Optional[str] = Field(default=None, description="The embedding model name or path")
++    dimensions: Optional[int] = Field(default=None, description="Optional custom embedding width (zhipu embedding-3: 256-2048)")
+     use_qwen3_embedding: bool = Field(default=False, description="Whether to use Qwen3 embedding")
+     local_files_only: bool = Field(default=False, description="Whether to use local files only")
+     normalize_embeddings: bool = Field(default=False, description="Whether to normalize embeddings")
+@@ -89,8 +90,9 @@ class VectorDatabaseConfig(BaseModel):
+ 
+ 
+ class EmbeddingConfig(BaseModel):
+-    api_type: Literal["local", "openai"] = Field(default="local", description="The type of the embedding api")
++    api_type: Literal["local", "openai", "zhipu"] = Field(default="local", description="The type of the embedding api")
+     embedding_model_name_or_path: str = Field(..., description="The embedding model name or path")
++    dimensions: Optional[int] = Field(default=None, description="Optional custom embedding width (zhipu embedding-3: 256-2048)")
+     use_qwen3_embedding: bool = Field(default=False, description="Whether to use Qwen3 embedding")
+     local_files_only: bool = Field(default=False, description="Whether to use local files only")
+     normalize_embeddings: bool = Field(default=False, description="Whether to normalize embeddings")
+@@ -434,6 +436,7 @@ class Config:
+             "normalize_embeddings": (vector_database_embedding_config or {}).get("normalize_embeddings", False),
+             "base_url": (vector_database_embedding_config or {}).get("base_url", None),
+             "api_key": (vector_database_embedding_config or {}).get("api_key", None),
++            "dimensions": (vector_database_embedding_config or {}).get("dimensions", None),
+             "max_value_length": vector_database_config.get("max_value_length", 100),
+             "lower_meta_data": vector_database_config.get("lower_meta_data", True),
+             "build_backend": vector_database_config.get("build_backend", "both"),
+diff --git a/app/few_shot/index_builder.py b/app/few_shot/index_builder.py
+index be282ac..1660632 100644
+--- a/app/few_shot/index_builder.py
++++ b/app/few_shot/index_builder.py
+@@ -111,6 +111,7 @@ def build_few_shot_index(
+         base_url=embedding_config.base_url,
+         api_key=embedding_config.api_key,
+         embedding_device=embedding_config.embedding_device,
++        dimensions=getattr(embedding_config, "dimensions", None),
+     )
+     embedding_checkpoint_key = _embedding_checkpoint_key(embedding_config, embedding_batch_size)
+ 
+diff --git a/app/few_shot/retriever.py b/app/few_shot/retriever.py
+index e281601..8de295c 100644
+--- a/app/few_shot/retriever.py
++++ b/app/few_shot/retriever.py
+@@ -340,6 +340,7 @@ class FewShotRetriever:
+                 base_url=self.embedding_config.base_url,
+                 api_key=self.embedding_config.api_key,
+                 embedding_device=self.embedding_config.embedding_device,
++                dimensions=getattr(self.embedding_config, "dimensions", None),
+             )
+         return self._embedding_function
+ 
+diff --git a/app/pipeline/value_retrieval/value_retrieval.py b/app/pipeline/value_retrieval/value_retrieval.py
+index 2a7aaa7..9ee12a4 100644
+--- a/app/pipeline/value_retrieval/value_retrieval.py
++++ b/app/pipeline/value_retrieval/value_retrieval.py
+@@ -110,6 +110,7 @@ class ValueRetrievalRunner:
+                 base_url=self._vector_database_config.base_url,
+                 api_key=self._vector_database_config.api_key,
+                 embedding_device=self._vector_database_config.embedding_device,
++                dimensions=getattr(self._vector_database_config, "dimensions", None),
+             )
+         else:
+             logger.info("Skipping embedding function initialization for Spider2 dataset")
+diff --git a/app/vector_db/vector_db.py b/app/vector_db/vector_db.py
+index eed0a4e..17333be 100644
+--- a/app/vector_db/vector_db.py
++++ b/app/vector_db/vector_db.py
+@@ -67,7 +67,19 @@ def get_embedding_function(
+     base_url: str = None, 
+     api_key: str = None,
+     embedding_device: str = "auto",
++    dimensions: int = None,
+ ):
++    if api_type == "zhipu":
++        from .zhipu_embedding import ZhipuEmbeddingFunction
++
++        logger.info(f"Using Zhipu embedding function for {model_name_or_path} (dimensions={dimensions})")
++        return ZhipuEmbeddingFunction(
++            model_name=model_name_or_path,
++            base_url=base_url or "https://open.bigmodel.cn/api/paas/v4",
++            api_key=api_key,
++            normalize_embeddings=normalize_embeddings,
++            dimensions=dimensions,
++        )
+     if api_type == "local":
+         resolved_device = _resolve_local_embedding_device(embedding_device)
+         if use_qwen3_embedding:
+diff --git a/app/vector_db/zhipu_embedding.py b/app/vector_db/zhipu_embedding.py
+new file mode 100644
+index 0000000..32bf060
+--- /dev/null
++++ b/app/vector_db/zhipu_embedding.py
+@@ -0,0 +1,227 @@
++"""Real dense-embedding backend (Zhipu embedding-3) for the DeepEye probe.
++
++Added by eval/bird/deepeye-upstream/zhipu-embedding.patch. Calls the OpenAI-compatible
++Zhipu ``/embeddings`` endpoint with ``embedding-3`` and honours the limits the vendor
++publishes for that model:
++
++* at most 64 texts per request (the API answers code 1214 above that);
++* at most 3072 tokens per text (every value/document in this probe is far shorter);
++* optional custom width 256-2048 (the probe asks for 512 so the 1,076,019-value index
++  stays inside the runner's disk and memory budget).
++
++Silent failures are the failure mode that matters for a retrieval index, so every
++response is validated before it is returned: the vector count equals the batch size,
++the ``index`` fields cover 0..n-1 exactly once (vendors may answer out of order),
++every vector has the requested width, every coordinate is finite. 429 and 5xx are
++retried with exponential backoff and jitter; other 4xx responses fail closed with the
++vendor code and message.  Each successful response's token usage is appended to
++``$ZHIPU_USAGE_LOG`` as one JSON line so the probe can price the embedding spend.
++"""
++from __future__ import annotations
++
++import json
++import os
++import random
++import threading
++import time
++from typing import List, Optional
++
++import numpy as np
++import requests
++
++_RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
++_MAX_BATCH_SIZE = 64
++_MIN_DIMENSIONS = 256
++_MAX_DIMENSIONS = 2048
++
++
++class ZhipuEmbeddingError(RuntimeError):
++    """A request that cannot be retried, or exhausted its retries."""
++
++
++def _vendor_error(response: requests.Response) -> tuple[str, str]:
++    """Return the vendor error code and message from a failed response body."""
++    try:
++        body = response.json()
++    except ValueError:
++        return "unknown", (response.text or "")[:200]
++    if isinstance(body, dict):
++        error = body.get("error")
++        if isinstance(error, dict):
++            code = str(error.get("code", "unknown"))
++            message = str(error.get("message", ""))[:200]
++            return code, message
++    return "unknown", json.dumps(body, ensure_ascii=False)[:200]
++
++
++class ZhipuEmbeddingFunction:
++    """Callable matching the embedding-function surface used by the pipeline."""
++
++    def __init__(
++        self,
++        model_name: str = "embedding-3",
++        base_url: str = "https://open.bigmodel.cn/api/paas/v4",
++        api_key: Optional[str] = None,
++        normalize_embeddings: bool = False,
++        dimensions: Optional[int] = None,
++        batch_size: int = _MAX_BATCH_SIZE,
++        timeout: float = 120.0,
++        max_retries: int = 6,
++        retry_base_seconds: float = 1.0,
++        retry_max_seconds: float = 60.0,
++        sleep=time.sleep,
++    ) -> None:
++        if not api_key:
++            raise ZhipuEmbeddingError("ZHIPU_API_KEY is empty")
++        if not isinstance(batch_size, int) or isinstance(batch_size, bool) or not 1 <= batch_size <= _MAX_BATCH_SIZE:
++            raise ZhipuEmbeddingError(f"batch_size must be in 1..{_MAX_BATCH_SIZE}, got {batch_size!r}")
++        if dimensions is not None and (
++            not isinstance(dimensions, int)
++            or isinstance(dimensions, bool)
++            or not _MIN_DIMENSIONS <= dimensions <= _MAX_DIMENSIONS
++        ):
++            raise ZhipuEmbeddingError(
++                f"dimensions must be an integer in {_MIN_DIMENSIONS}..{_MAX_DIMENSIONS}, got {dimensions!r}"
++            )
++        if max_retries < 1:
++            raise ZhipuEmbeddingError(f"max_retries must be >= 1, got {max_retries}")
++        self.model_name = model_name
++        self.base_url = base_url.rstrip("/")
++        self.normalize_embeddings = normalize_embeddings
++        self.dimensions = dimensions
++        self.batch_size = batch_size
++        self.timeout = timeout
++        self.max_retries = max_retries
++        self.retry_base_seconds = retry_base_seconds
++        self.retry_max_seconds = retry_max_seconds
++        self._sleep = sleep
++        self._api_key = api_key
++        self._session = requests.Session()
++        # Whether this instance is shared by threads or owned by one worker, a single
++        # in-flight request per instance keeps the vendor's concurrency accounting simple.
++        self._lock = threading.Lock()
++        self._usage_lock = threading.Lock()
++        self._usage_path = os.environ.get("ZHIPU_USAGE_LOG") or None
++        self.usage = {"requests": 0, "texts": 0, "prompt_tokens": 0, "total_tokens": 0}
++
++    def __call__(self, input: List[str]) -> List[np.ndarray]:
++        texts = [str(text) for text in input]
++        vectors: List[np.ndarray] = []
++        for start in range(0, len(texts), self.batch_size):
++            batch = texts[start : start + self.batch_size]
++            if batch:
++                vectors.extend(self._embed_batch(batch))
++        return vectors
++
++    def _post(self, body: dict) -> dict:
++        url = f"{self.base_url}/embeddings"
++        headers = {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
++        last_error = "no attempt"
++        for attempt in range(self.max_retries):
++            if attempt > 0:
++                delay = min(self.retry_max_seconds, self.retry_base_seconds * (2 ** (attempt - 1)))
++                self._sleep(delay * (0.5 + 0.5 * random.random()))
++            try:
++                response = self._session.post(url, headers=headers, json=body, timeout=self.timeout)
++            except requests.RequestException as exc:
++                last_error = f"transport error: {exc}"
++                continue
++            if response.status_code == 200:
++                try:
++                    payload = response.json()
++                except ValueError as exc:
++                    raise ZhipuEmbeddingError("embedding endpoint returned malformed JSON") from exc
++                if not isinstance(payload, dict):
++                    raise ZhipuEmbeddingError("embedding endpoint returned a non-object body")
++                return payload
++            code, message = _vendor_error(response)
++            last_error = f"HTTP {response.status_code} code={code}: {message}"
++            if response.status_code not in _RETRYABLE_STATUS:
++                raise ZhipuEmbeddingError(f"embedding endpoint refused the request ({last_error})")
++        raise ZhipuEmbeddingError(
++            f"embedding endpoint failed after {self.max_retries} attempts ({last_error})"
++        )
++
++    def _embed_batch(self, batch: List[str]) -> List[np.ndarray]:
++        body = {"model": self.model_name, "input": batch}
++        if self.dimensions is not None:
++            body["dimensions"] = self.dimensions
++        with self._lock:
++            payload = self._post(body)
++
++        data = payload.get("data")
++        if not isinstance(data, list):
++            raise ZhipuEmbeddingError("embedding response has no data array")
++        if len(data) != len(batch):
++            raise ZhipuEmbeddingError(
++                f"embedding response returned {len(data)} vectors for {len(batch)} texts"
++            )
++        ordered: List[Optional[np.ndarray]] = [None] * len(batch)
++        for position, record in enumerate(data):
++            if not isinstance(record, dict):
++                raise ZhipuEmbeddingError("embedding response has a non-object data record")
++            index = record.get("index", position)
++            if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(batch):
++                raise ZhipuEmbeddingError(f"embedding index {index!r} is outside 0..{len(batch) - 1}")
++            if ordered[index] is not None:
++                raise ZhipuEmbeddingError(f"embedding index {index} appears more than once")
++            vector = record.get("embedding")
++            if not isinstance(vector, list) or not vector:
++                raise ZhipuEmbeddingError("embedding record has no vector")
++            if not all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in vector):
++                raise ZhipuEmbeddingError("embedding vector contains a non-numeric coordinate")
++            array = np.asarray(vector, dtype=np.float32)
++            if array.ndim != 1 or not np.all(np.isfinite(array)):
++                raise ZhipuEmbeddingError("embedding vector contains a non-finite coordinate")
++            if self.dimensions is not None and int(array.shape[0]) != self.dimensions:
++                raise ZhipuEmbeddingError(
++                    f"embedding width {array.shape[0]} does not match the requested dimensions {self.dimensions}"
++                )
++            ordered[index] = array
++        if any(vector is None for vector in ordered):
++            raise ZhipuEmbeddingError("embedding response does not cover every input index")
++        vectors = [vector for vector in ordered if vector is not None]
++        width = int(vectors[0].shape[0])
++        if any(int(vector.shape[0]) != width for vector in vectors):
++            raise ZhipuEmbeddingError("embedding dimension drift inside one response")
++        if self.normalize_embeddings:
++            normalized: List[np.ndarray] = []
++            for vector in vectors:
++                norm = float(np.linalg.norm(vector))
++                normalized.append(vector / norm if norm > 0.0 else vector)
++            vectors = normalized
++        self._record_usage(len(batch), payload.get("usage"))
++        return vectors
++
++    def _record_usage(self, count: int, usage: object) -> None:
++        prompt_tokens: Optional[int] = None
++        total_tokens: Optional[int] = None
++        if isinstance(usage, dict):
++            prompt = usage.get("prompt_tokens")
++            total = usage.get("total_tokens")
++            if isinstance(prompt, (int, float)) and not isinstance(prompt, bool) and prompt >= 0:
++                prompt_tokens = int(prompt)
++            if isinstance(total, (int, float)) and not isinstance(total, bool) and total >= 0:
++                total_tokens = int(total)
++        with self._usage_lock:
++            self.usage["requests"] += 1
++            self.usage["texts"] += count
++            if prompt_tokens is not None:
++                self.usage["prompt_tokens"] += prompt_tokens
++            if total_tokens is not None:
++                self.usage["total_tokens"] += total_tokens
++            if self._usage_path:
++                line = {
++                    "model": self.model_name,
++                    "texts": count,
++                    "prompt_tokens": prompt_tokens,
++                    "total_tokens": total_tokens,
++                }
++                directory = os.path.dirname(self._usage_path)
++                if directory:
++                    os.makedirs(directory, exist_ok=True)
++                fd = os.open(self._usage_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
++                try:
++                    os.write(fd, (json.dumps(line, ensure_ascii=False) + "\n").encode("utf-8"))
++                finally:
++                    os.close(fd)
+diff --git a/runner/create_vector_db_parallel.py b/runner/create_vector_db_parallel.py
+index 474e85e..d26926d 100644
+--- a/runner/create_vector_db_parallel.py
++++ b/runner/create_vector_db_parallel.py
+@@ -48,6 +48,7 @@ def _get_worker_embedding_function(vector_database_config):
+             base_url=vector_database_config.base_url,
+             api_key=vector_database_config.api_key,
+             embedding_device=vector_database_config.embedding_device,
++            dimensions=getattr(vector_database_config, "dimensions", None),
+         )
+     return embedding_cache[cache_key]
+ 
