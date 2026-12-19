@@ -32079,3 +32079,44 @@ with the enforcement defect disclosed and fixed. It is far from the 144/197 = 73
 pre-registered in `readings/426/gate1-150-extension-preregistration.json` (projected CNY 65.1492,
 proposed ceiling CNY 97.72) and **not dispatched**: it needs the owner's ceiling approval. No new
 model or database call was made beyond the approved revalidation run.
+
+## Round 427 — DeepEye 150-question extension: 50.9% pooled capture, CNY 72.2116, ceiling held
+
+The owner approved the CNY 97.72 ceiling for the 150-question extension registered in
+`readings/426/gate1-150-extension-preregistration.json`
+(`readings/427/gate1-150-ceiling-approval-427.json`). To carry that slice the probe gained
+`--slice` (`gate1-25` default, `extension150`), the frozen `GATE1_EXTENSION_IDS` (150 ids: the
+first 150 of the 172 remaining DeepEye-only questions under the frozen stratification and
+sha256 order, pinned by sha256 of the comma-joined list `227e33c0…a715f`), `wilson95Percent`
+and `scoreExtension` (captured/150 with its interval plus the pooled estimate with the 14/25
+revalidation). The workflow's new `slice` input derives `PROBE_EXPECT` (150) and
+`PROBE_CEILING` (97.72) from itself rather than from prose, so a dispatch cannot inherit the
+other slice's limit. 28 tests (`test/bird-deepeye-probe.test.ts`), probe coverage
+100/100/100/98.19%, eval ledger 281 files at 99.72/99.72/100/98.81. Dry-run `50439525975`
+printed `subset (extension150): 150 questions` with `PROBE_EXPECT: 150, PROBE_CEILING: 97.72`
+before any paid step.
+
+Run `50440050337` (`mode=live`, `slice=extension150`, head `397b7e3c`,
+03:52:26Z–05:18:33Z, 86m07s) completed all six stages on 150/150 items: **captured
+75/150 = 50.0% (Wilson 95% CI 42.1–57.9)**; pooled with the round-426 14/25 revalidation,
+**89/175 = 50.9% (43.5–58.2)**, about 100 of the 197 DeepEye-only questions. Per database
+(captured/total): california_schools 9/14, card_games 6/16, codebase_community 4/10,
+debit_card_specializing 8/12, european_football_2 1/7, financial 7/12, formula_1 13/25,
+student_club 10/11, superhero 9/10, thrombosis_prediction 3/26, toxicology 5/7. Every
+prediction was non-empty and judged by the repository's SQLite oracle.
+
+The bill was 23,147,913 prompt + 3,239,475 completion tokens (including 7,333,973 + 767,462
+hidden preliminary SQL tokens) = **CNY 72.2116** (CNY 0.4814 per question), **CNY 25.5084
+under the approved CNY 97.72 ceiling**. The projection from the 25-question revalidation was
+CNY 65.15; the extension's questions answer longer (21,596 completion tokens per question vs
+16,462) and the miss was 10.8%, absorbed by the 1.5× ceiling. All six guards ran with
+`--expect 150 --ceiling 97.72 --out` and wrote `over:false` — the first live exercise of the
+parameterized guard after the round-426 fix.
+
+What this settles: 144/197 = 73.1% capture is needed to lift the frozen 997/1,532
+`macsql-prompt` reading to DeepEye's 74.48%; the pooled 50.9% is far below it, and even
+capturing all 22 unmeasured questions would reach only 111/197 = 56.3%. **The DeepEye port
+on `deepseek-chat` is closed as a path to the 74.48% line**: the gap is dominated by the
+declared D1–D3 deviations (deepseek-chat vs Qwen3.6-27B, lexical embedding vs
+Qwen3-Embedding-0.6B, skipped LLM masking), not by sampling noise. The remaining 22 questions
+are not dispatched; any new DeepEye-style arm needs its own preregistration and ceiling.
