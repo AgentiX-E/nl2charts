@@ -32120,3 +32120,54 @@ on `deepseek-chat` is closed as a path to the 74.48% line**: the gap is dominate
 declared D1–D3 deviations (deepseek-chat vs Qwen3.6-27B, lexical embedding vs
 Qwen3-Embedding-0.6B, skipped LLM masking), not by sampling noise. The remaining 22 questions
 are not dispatched; any new DeepEye-style arm needs its own preregistration and ceiling.
+
+## Round 428 — DeepEye P1 real embedding-3 on Gate 1: 12/25 against the lexical arm's 14/25, P1 stopped at the pre-registered line
+
+P1 replaced deviation D1 only: `eval/bird/deepeye-upstream/zhipu-embedding.patch` adds a
+real Zhipu `embedding-3` backend (512 dimensions, batches of 64, L2 normalized, key from the
+org secret) for the 1,076,019-value index, the few-shot index and every runtime query; D2
+`--skip_mask_llm`, D3 `deepseek-chat` split sampling, D4 parallelism 4 and D5 uv.lock rewrite
+are unchanged. The pre-registered Gate 1 rule on the same frozen 25 ids compared against the
+lexical arm's 14/25: captured >= 16/25 continues P1 to a separately registered 150-question
+extension; captured <= 15/25 stops P1. Embedding spend sits on the owner's embedding-3 token
+pack (list price CNY 0.5/M recorded for accounting only) and the run guards the embedding
+tokens before any DeepSeek call.
+
+Three attempts were spent to get one clean reading, all disclosed:
+
+- Attempt 1 (`50451067606`, head `72a4b398`): the value index built 5/11 databases; the other
+  six failed with Zhipu HTTP 400 code 1210 because the upstream `SELECT DISTINCT` includes
+  the empty string and the vendor rejects any batch containing `''`. Their `local_index` was
+  deleted, so value retrieval aborted. Embedding cost 7,315,698 tokens (CNY 3.6578);
+  DeepSeek spend CNY 0. The patch now filters whitespace-only inputs out of each request and
+  zero-fills their vectors (cosine distance 1.0, below the 0.05 value threshold), pinned by
+  `test/bird-deepeye-probe.test.ts` (34/34).
+- Attempt 2 (`50457629883`, head `af2101d1`): all 11 databases and the few-shot index built,
+  but the vendor billed 18,865,162 tokens (CNY 9.4326), 1.87x the 10.1M-token projection, so
+  the registered 12,000,000-token guard stopped the job at the pre-LLM checkpoint with code 3.
+  DeepSeek spend CNY 0. The owner approved raising the per-run ceiling to 22,000,000 tokens.
+- Attempt 3 (`50467418219`, head `5da88696`, 08:51:09Z–10:23:00Z, 92m): six stages all
+  25/25 items, 25/25 non-empty predictions. Captured **12/25 = 48.0% (Wilson 95% CI
+  30.0–66.5)**. The pre-LLM guard passed with 17,212 requests / 1,089,201 texts / 18,865,162
+  tokens (`over:false`, ceiling 22,000,000); the final embedding total including runtime
+  queries was 18,870,272 tokens = **CNY 9.4351** from the pack. Across the three attempts
+  round 428 consumed 45,051,132 embedding tokens = CNY 22.5256 of the owner's pack.
+
+The paid DeepSeek bill was 3,246,988 prompt + 426,523 completion tokens (including
+1,211,974 + 106,474 hidden preliminary SQL tokens) = **CNY 9.9062** (CNY 0.396248 per
+question), CNY 6.3938 under the approved CNY 16.30 ceiling; all six stage guards wrote
+`over:false`. Projection was CNY 10.86, so the bill landed 8.8% under projection.
+
+Paired against the lexical arm on the same ids, real embedding gained nothing and lost two:
+the lexical arm passed 4, 57, 98, 411, 451, 736, 766, 860, 1017, 1042, 1235, 1296, 1376, 1526;
+real embedding passed 57, 98, 411, 451, 736, 766, 860, 1017, 1042, 1296, 1376, 1526 — ids 4
+and 1235 lost, none gained, delta -2 / -8.0 percentage points, and 12/25 also misses the
+14/25 pass line. Per database (captured/total): california_schools 1/2, card_games 2/3,
+codebase_community 0/2, debit_card_specializing 1/2, european_football_2 1/1, financial 1/2,
+formula_1 2/4, student_club 1/2, superhero 2/2, thrombosis_prediction 1/4,
+toxicology 0/1.
+
+By the pre-registered decision rule (<= 15/25) P1 stops here: swapping only D1 to a real
+512-d embedding-3 encoder does not lift the DeepEye port under `deepseek-chat` with skipped
+masking, so the arm remains closed and no 150-question extension is dispatched. No further
+paid call was made under round 428; default parameters are unchanged.
