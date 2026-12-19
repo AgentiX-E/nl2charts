@@ -31820,10 +31820,13 @@ the full working is in `readings/422/sota-budget-422.json`.
 - **Reopen `measured-closed` + paid multi-call** lifts two gates: the 27 entries in
   `eval/baseline/closed-levers.json` may be dispatched again, and the one-call / cost bar in
   `eval/bird/spend.ts` and the pre-arm register no longer stops candidates that spend several calls
-  per question. Behind the door the ledger already holds the prices: DeepEye-SQL reproduces at
-  1,141/1,532 = **74.48%** locally from its released predictions, but bills 23,210 prompt + 23,160
-  completion tokens a question — ¥0.2317 a case, **¥354.96 projected / ¥532.45 ceiling** for the
-  full dev split, and even with 100% input cache credit it is ¥285.27 / ¥427.91. Agentar's 70
+  per question. Behind the door the ledger already holds the prices: DeepEye-SQL's released
+  predictions score 1,141/1,532 = **74.48%** locally against our oracle with **zero model calls
+  and CNY 0** (offline judging of their published output — not a spend, and not our system). The
+  price is a counterfactual for re-serving a pipeline with the token usage the paper reports:
+  23,210 prompt + 23,160 completion tokens a question — ¥0.2317 a case, **¥354.96 projected /
+  ¥532.45 ceiling** for the full dev split, and even with 100% input cache credit it is
+  ¥285.27 / ¥427.91; CNY 100 would cover only 431.6 of 1,532 questions. Agentar's 70
   nominal calls (1 task understanding + 17 generation + 1 refinement + 51 selection) cost ¥0.163131
   a case, **¥249.92 / ¥374.88**; its largest unreleased gain is GRPO-RL training on unreleased
   models, not an API purchase. A stronger backbone is measured: `deepseek-v4-pro` cost **¥110.08**
