@@ -31805,3 +31805,104 @@ The repository is **publish-ready**: 10 packages at version 1.0.0, public access
 typecheck/build/tests/coverage gates green, PUB1–PUB11 passing and every packed tarball verified as
 above. `readings/421/publish-readiness-421.json` records `ready-to-publish`. Publishing is not
 executed here — it remains the final owner step.
+
+## Round 422 — the three relaxations priced: no legitimate SOTA inside ¥100, and the only crossing number is a gold verifier on CypherBench
+
+Round 422 spent **¥0** and made **0 model calls and 0 database calls**. It prices the three
+relaxations the owner named — reopening measured-closed levers with paid multi-call, allowing a
+gold/semantic verifier, or changing the benchmark protocol — and answers whether any of them buys
+SOTA within ¥100. Every figure below is arithmetic on committed token counts at the `eval/price.ts`
+table (`deepseek-chat` 2 / 8 / 0.04 元 per million prompt / output / cached; safety multiple 1.5);
+the full working is in `readings/422/sota-budget-422.json`.
+
+### What the three doors actually change
+
+- **Reopen `measured-closed` + paid multi-call** lifts two gates: the 27 entries in
+  `eval/baseline/closed-levers.json` may be dispatched again, and the one-call / cost bar in
+  `eval/bird/spend.ts` and the pre-arm register no longer stops candidates that spend several calls
+  per question. Behind the door the ledger already holds the prices: DeepEye-SQL reproduces at
+  1,141/1,532 = **74.48%** locally from its released predictions, but bills 23,210 prompt + 23,160
+  completion tokens a question — ¥0.2317 a case, **¥354.96 projected / ¥532.45 ceiling** for the
+  full dev split, and even with 100% input cache credit it is ¥285.27 / ¥427.91. Agentar's 70
+  nominal calls (1 task understanding + 17 generation + 1 refinement + 51 selection) cost ¥0.163131
+  a case, **¥249.92 / ¥374.88**; its largest unreleased gain is GRPO-RL training on unreleased
+  models, not an API purchase. A stronger backbone is measured: `deepseek-v4-pro` cost **¥110.08**
+  for one full BIRD pass and lost 2.09pp paired (63.64 vs 66.58, p = 0.341); at the same
+  per-question tokens one CypherBench pass would be ¥168.71. Thinking mode is +1.37pp (p = 0.112)
+  on `macsql-prompt` and +0.85pp (p = 0.341) on `macsql-bird-os` for the 6.76× multiple in
+  `spend.ts` — not significant, and ~¥113 for a Cypher 3-sample pass. Candidate width has measured
+  ceilings 57.21 / 64.92 / 68.55 / 69.96 / 71.33% at n = 1/3/6/9/12 on Mini-Dev 496, but the
+  9-candidate arm scored +0.40pp against a second run of three (15:17, p = 0.860) at 2.82× tokens
+  per correct answer because selectors convert 88–95% of ceiling and the A/A drift was 4.23pp.
+  Reopening mostly rebuys negative or below-bar readings.
+- **Gold / semantic verifier** — a gold verifier compares candidates to the gold answer set at
+  inference, which is the oracle ceiling machinery and reads the answer key, so its number measures
+  candidate recall rather than system accuracy. A semantic verifier is a gold-free selector (result
+  voting, equivalence checks, LLM judge). Existing evidence: majority-of-three converts 1,978/2,022
+  = 97.8% of the three-sample pool; a selector redesign plateaus at 92–95%; an LLM card selector
+  scored −5.65pp on BIRD.
+- **Change benchmark protocol** — moving the denominator or task contract: Spider4SPARQL
+  readPercent 67.02 vs 66.63, or the 872 gold-returns-rows questions at 68.92%; BIRD Mini-Dev 496
+  vs full dev vs board test; CypherBench PSJS 0.9032 or executable 99.49%; SchemaForge's 994-question
+  routable subset over 20 graphs at 4.18 calls/question; nvBench 2.0 F1@3 against the Text2Vis
+  label scale 64.42%. None is a comparable SOTA: the leaderboard denominators are fixed and the
+  Spider4SPARQL test split is unpublished. A protocol change moves a printed number without a call
+  and does not survive a comparability review.
+
+### What ¥100 buys, from measured token counts
+
+| domain | measured unit | projected full split | ceiling (×1.5) | ¥100 buys (spend / ceiling-bound) |
+|---|---|---:|---:|---|
+| Text2SQL BIRD dev 1,532 | 3,694 prompt / 3,511 cached / 228 completion = ¥0.00233044 a call | ¥3.57 | ¥5.36 | 28.0 / 18.67 calls a question |
+| Text2Cypher 2,348 | 6,240,957 prompt / 4,336,792 cached / 537,913 completion over 7,044 calls = ¥0.00117615 a sample billed; ¥0.00238291 ledger without cache credit | ¥8.29 billed, ¥16.79 ledger (3 samples) | ¥12.43 / ¥25.18 | 36.2 / 24.1 samples a question billed; 17.9 / 11.9 on the ledger basis |
+| Text2SPARQL 1,034 | 1,369 calls ¥1.72 = ¥0.001256 a call; 4.18 calls a question = ¥5.43 | ¥5.43 | ¥8.15 | 77.0 / 51.3 calls a question |
+| Text2Viz nvBench 2.0 dev 750 | chat-dev generation ¥2.826358 = ¥0.003768 a question | ¥2.83 | ¥4.24 | 35.4 / 23.6 full runs |
+
+The ceilings are where the budget actually binds: on the conservative ledger basis a 100-yuan
+ceiling buys **11.9 samples a question on CypherBench**, 18.67 calls a question on BIRD and 51.3
+calls a question on Spider4SPARQL; with cache credit on CypherBench it is 24.1 samples. Against
+the two expensive candidates, ¥100 covers only 431.6 DeepEye questions (287.7 under the ceiling),
+28% of the dev split, or 613 Agentar questions (408.7), 40% — not a full-board result either way.
+
+### Why no domain reaches SOTA inside the budget
+
+- **Text2Cypher (closest): +2.60pp / 61 net wins.** The frozen shipped shards (three samples,
+  run `49479122908`) hold pass counts 0/1/2/3 = 326 / 44 / 71 / 1,907. Any-pass is 2,022/2,348 =
+  86.12%; after the deterministic clause normaliser a perfect selector over the same three samples
+  reaches **2,057 = 87.61%**, still **21 net wins short** of CypherGuard's 2,078/2,348 = 88.50.
+  A beta-binomial fit to those counts (α = 0.115, β = 0.0223; predicted any-pass at 3 = 2,023
+  against 2,022 observed) is an extrapolation, not a measurement: it puts the pre-clause oracle
+  ceiling at 87.33% (K = 6), 87.94% (K = 9), 88.35% (K = 12), 88.65% (K = 15), while the predicted
+  majority stays flat at ~83.8% for every K because the failures are systematic (326 never passed
+  in three). Applying the measured +1.49pp any-pass clause shift to every candidate would put the
+  K = 6 ceiling near 88.8%, but at the observed 98.05% conversion (2,017/2,057) the score would be
+  ~87.0%; crossing 88.50 at 98% conversion needs a ~90.3% ceiling, which the fitted curve only
+  approaches near K ≈ 20 (about ¥55.2 billed or ¥111.9 ledger-basis projected). A gold verifier
+  reaches the target around K = 6 (¥16.57 billed / ¥24.86 ceiling, or ¥33.57 / ¥50.36 on the ledger
+  basis) by about 8 questions in expectation — and reads the answer key, so it is not a claim.
+- **Text2SQL: +71 net wins to the training-free paper leader (70.53), +193 to the board dev leader
+  (78.49), +272 to the board test SOTA (83.62).** The 100-yuan ceiling stops at 18.67 calls a
+  question across 1,532 questions; the measured 12-sample pool ceiling on Mini-Dev is 71.33% with
+  a perfect selector, and the 9-candidate arm actually gained +0.40pp over a repeat of three.
+  DeepEye-class pipelines (¥355 projected), Agentar's 70 calls (¥250) and one `deepseek-v4-pro`
+  pass (¥110, negative) are all out of reach for the full denominator.
+- **Text2SPARQL: no comparable target, not a budget limit.** The shipped 689/1,034 = 66.63% is dev;
+  SchemaForge's 64.18 is test on a different 994-question multi-graph task with no code released and
+  the test split is unpublished. Budget allows ~51 calls a question across the whole dev split,
+  which buys any gold-free mechanism one cares to define, but no admissible mechanism clears the
+  11-net-win bar: deterministic rules are net negative (`lowercase-literals` 31 wins / 146 losses)
+  and 171/347 failures share the gold structural vector.
+- **Text2Viz: capability, not budget.** ¥100 buys 23.6–35.4 full runs, but the best arm is 36.54
+  F1@3 against GPT-4o prompting at 58.96 (+22.42pp) and the trained Step-NL2VIS at 81.50
+  (+44.96pp); the 100-row repair ceiling is +0.70pp and the SOTA arm is a fine-tuned Qwen2.5-7B
+  with Step-DPO.
+
+### Verdict and the only bounded test that fits
+
+No legitimate SOTA path exists inside ¥100 under any of the three relaxations. The only
+pre-registerable test that fits the budget is CypherBench at K = 6 samples per question with the
+clause normaliser applied to every candidate, paired against the shipped 85.90% with a bar of
++2.60pp / 61 net wins: ¥16.57 billed (¥24.86 ceiling) or ¥33.57 (¥50.36) on the ledger basis. The
+zero-call analysis above predicts it would fail the bar without a gold verifier; no dispatch is
+made, all shipped defaults are unchanged, and the register stays 6 candidates / 0 ready /
+`no-dispatch`.
