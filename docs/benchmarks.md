@@ -31909,3 +31909,57 @@ clause normaliser applied to every candidate, paired against the shipped 85.90% 
 zero-call analysis above predicts it would fail the bar without a gold verifier; no dispatch is
 made, all shipped defaults are unchanged, and the register stays 6 candidates / 0 ready /
 `no-dispatch`.
+
+## Round 423 — DeepEye fast-fail Gate 0 audit and Gate 1 pre-registration (zero calls)
+
+The owner rejected quoting a full-split price before any cheap falsification. This round therefore
+does not re-price the full split: it audits the released DeepEye-SQL code and pre-registers a small
+killable probe.
+
+### Gate 0 — what the released pipeline actually costs in calls
+
+`HKUSTDial/DeepEye-SQL` at commit `252ab45a7adf9f88fb93d1ff27ca019d20f0449a` (MIT) declares, in
+`config/template/Qwen3.6-27B/config-bird-dev.toml`, per-question sampling budgets of 4 preliminary
+divide-and-conquer plus 4 preliminary skeleton calls for few-shot retrieval, 4 direct plus 4 reversed
+schema-linking calls, 4 divide-and-conquer plus 4 skeleton plus 4 ICL generation calls, 5 checker
+calls for revision and 5 evaluator calls for selection. That is a nominal ceiling of 38 sampling
+calls per question before value retrieval, embedding calls and deterministic work; the paper's
+per-query averages are 23,210 prompt and 23,160 completion tokens, which price at ¥0.2317 a case
+on `deepseek-chat` (2 / 8 / 0.04 yuan per million).
+
+The pipeline needs an OpenAI-compatible chat endpoint (replaceable by `https://api.deepseek.com/v1`)
+and a Qwen3-Embedding-0.6B-capable embeddings endpoint for value retrieval and the few-shot index.
+DeepSeek exposes no embedding endpoint, so any probe must declare a substitute (local
+Qwen3-Embedding-0.6B on CPU, or `embedding-3` from Zhipu) and record it as a deviation; the dynamic
+few-shot index also needs the BIRD train split. None of this needs a paid call to establish.
+
+### Gate 1 — pre-registered 25-question fast fail
+
+- **Population**: the 197 DeepEye-only questions (our frozen `macsql-prompt` artifact 997/1,532 is
+  wrong and DeepEye's released predictions are right). On this slice the baseline is 0/25 by
+  construction and DeepEye is 25/25.
+- **Sample**: 25 stratified across all 11 dev databases by largest-remainder allocation and ordered
+  within each database by `sha256("r423-deepeye-fastfail:" + question_id)` (IDs recorded in
+  `readings/423/deepeye-fastfail-423.json`).
+- **Price**: 25 × ¥0.2317 = ¥5.7925 projected, ¥8.69 at the 1.5× safety multiple — under the ¥10
+  line, so no large ceiling is requested.
+- **Kill rule** (pre-registered): continue only at ≥ 14/25 captured; stop at ≤ 13/25. Reaching
+  74.48% from 997 requires capturing 144/197 = 73.1% of DeepEye-only wins if nothing is lost. With a
+  true capture rate of 73% the probe passes with probability 98.0%; at 24% it passes with
+  probability 0.06%.
+- **Hard stops**: abort before dispatch if the projection or ceiling changes; abort the run at the
+  ¥8.69 ceiling; no expansion past 25 questions without a separate registration and ceiling.
+- **Status**: pre-registered, not dispatched. A faithful upstream executor (Python environment,
+  embedding substitute, BIRD train few-shot index) is not yet wired into this repository's
+  workflow, and no model call was made this round.
+
+### Scientific-rigour policy for the three relaxations
+
+`readings/423/rigor-policy-423.json` records the boundary. A gold verifier is admissible only as an
+offline oracle upper bound and never as a claim; a semantic verifier is admissible when it is
+gold-free, fixed before the run, reads only question/schema/candidates/execution results, is paired
+on a fixed split, and reports ceiling conversion; a protocol change is admissible only when
+pre-registered with fixed denominator, split and metric for both arms and labelled not-comparable,
+or when another official benchmark is evaluated under its own official protocol. Post-hoc subsets,
+label leakage and cross-backbone comparisons remain inadmissible. Under these rules the round-422
+verdict is unchanged; the fast-fail probe is the next empirical step.
