@@ -1,0 +1,195 @@
+name: bird-deepeye
+
+# Gate 1 of the DeepEye fast-fail probe: the pinned upstream HKUSTDial/DeepEye-SQL pipeline at
+# 252ab45a, driven by deepseek-chat on the 25 pre-registered DeepEye-only BIRD dev questions,
+# under the CNY 8.69 ceiling of round 423 and the deviations recorded in
+# readings/424/gate1-amendment-424.json.
+#
+# The run is dispatch-only because it bills a paid model. Every paid stage is followed by the
+# snapshot guard: it prices the accumulated tokens at list price and exits non-zero the moment
+# the bill reaches the ceiling, so no later stage starts. `dry-run` stops after the zero-LLM
+# stages (dataset narrowing, lexical value index, lexical few-shot index) and proves the
+# environment before any paid step runs.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'dry-run stops before the first paid stage; live runs the 25-question probe'
+        required: true
+        type: choice
+        default: dry-run
+        options:
+          - dry-run
+          - live
+
+jobs:
+  deepeye:
+    name: DeepEye Gate 1 probe (25 questions)
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    permissions:
+      contents: read
+    concurrency:
+      group: bird-eval-DEEPSEEK_API_KEY
+      cancel-in-progress: false
+    env:
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install uv
+        run: pip install uv
+      - name: Free runner disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost /usr/share/swift
+      - name: Checkout upstream DeepEye-SQL and apply the lexical embedding patch
+        run: |
+          git clone https://github.com/HKUSTDial/DeepEye-SQL.git upstream
+          git -C upstream checkout 252ab45a7adf9f88fb93d1ff27ca019d20f0449a
+          git -C upstream apply "$GITHUB_WORKSPACE/eval/bird/deepeye-upstream/lexical-embedding.patch"
+      - name: Install upstream Python environment
+        run: |
+          cd upstream
+          # The lockfile records wheels on a PyPI mirror that answers 403 for several files
+          # (pillow, chromadb); the same paths exist on files.pythonhosted.org, with the hashes
+          # in the lockfile still guarding what is installed. Versions do not change.
+          sed -i 's|https://pypi.tuna.tsinghua.edu.cn|https://files.pythonhosted.org|g' uv.lock
+          uv sync --frozen
+          rm -rf ~/.cache/uv
+      - name: Prepare BIRD dev databases and filtered train questions
+        run: |
+          mkdir -p upstream/data/bird/train
+          curl -fsSL -o upstream/data/bird/dev.zip https://bird-bench.oss-cn-beijing.aliyuncs.com/dev.zip
+          unzip -q upstream/data/bird/dev.zip -d upstream/data/bird
+          mv upstream/data/bird/dev_20240627 upstream/data/bird/dev
+          unzip -q upstream/data/bird/dev/dev_databases.zip -d upstream/data/bird/dev
+          rm -f upstream/data/bird/dev.zip upstream/data/bird/dev/dev_databases.zip
+          curl -fsSL -o upstream/data/bird/train/train_filtered.jsonl https://huggingface.co/datasets/birdsql/bird23-train-filtered/resolve/main/data/train-00000-of-00001.jsonl
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          records = []
+          with Path("upstream/data/bird/train/train_filtered.jsonl").open(encoding="utf-8") as handle:
+              for index, line in enumerate(handle):
+                  if not line.strip():
+                      continue
+                  record = json.loads(line)
+                  record.setdefault("question_id", index)
+                  record.setdefault("difficulty", "")
+                  records.append(record)
+          Path("upstream/data/bird/train/train.json").write_text(
+              json.dumps(records, ensure_ascii=False), encoding="utf-8"
+          )
+          print(f"train records: {len(records)}")
+          PY
+      - name: Narrow dev.json to the 25 pre-registered questions
+        run: |
+          mkdir -p probe-out
+          pnpm exec tsx eval/bird/deepeye-probe.ts subset --dev upstream/data/bird/dev/dev.json --out upstream/data/bird/dev/dev.25.json
+          mv upstream/data/bird/dev/dev.json upstream/data/bird/dev/dev.official.json
+          mv upstream/data/bird/dev/dev.25.json upstream/data/bird/dev/dev.json
+      - name: Render the upstream config for DeepSeek
+        run: |
+          pnpm exec tsx eval/bird/deepeye-probe.ts render-config --template eval/bird/deepeye-upstream/config-bird-dev.toml --out upstream/config/local/deepseek/config-bird-dev.toml
+      - name: Preprocess the 25 questions
+        run: |
+          cd upstream
+          CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/preprocess_dataset.py
+      - name: Build lexical value index
+        run: |
+          cd upstream
+          CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/create_vector_db_parallel.py
+      - name: Build lexical few-shot index without LLM masking
+        run: |
+          cd upstream
+          CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/build_few_shot_index.py --skip_mask_llm
+      - name: Dry-run stops here
+        if: inputs.mode == 'dry-run'
+        run: echo "dry-run complete: dataset, value index and few-shot index built with zero model calls"
+      - name: Value retrieval
+        if: inputs.mode == 'live'
+        run: |
+          cd upstream
+          CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_value_retrieval.py
+      - name: Guard after value retrieval
+        if: inputs.mode == 'live'
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/value_retrieval.snapshot.data/items.jsonl | tee probe-out/guard-value_retrieval.json
+      - name: Few-shot preparation without LLM masking
+        if: inputs.mode == 'live'
+        run: |
+          cd upstream
+          CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_few_shot_preparation.py --skip_mask_llm
+      - name: Guard after few-shot preparation
+        if: inputs.mode == 'live'
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/few_shot_preparation.snapshot.data/items.jsonl | tee probe-out/guard-few_shot_preparation.json
+      - name: Schema linking
+        if: inputs.mode == 'live'
+        run: |
+          cd upstream
+          CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_schema_linking.py
+      - name: Guard after schema linking
+        if: inputs.mode == 'live'
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/schema_linking.snapshot.data/items.jsonl | tee probe-out/guard-schema_linking.json
+      - name: SQL generation
+        if: inputs.mode == 'live'
+        run: |
+          cd upstream
+          CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_sql_generation.py
+      - name: Guard after SQL generation
+        if: inputs.mode == 'live'
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/sql_generation.snapshot.data/items.jsonl | tee probe-out/guard-sql_generation.json
+      - name: SQL revision
+        if: inputs.mode == 'live'
+        run: |
+          cd upstream
+          CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_sql_revision.py
+      - name: Guard after SQL revision
+        if: inputs.mode == 'live'
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/sql_revision.snapshot.data/items.jsonl | tee probe-out/guard-sql_revision.json
+      - name: SQL selection
+        if: inputs.mode == 'live'
+        run: |
+          cd upstream
+          CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/run_sql_selection.py
+      - name: Guard after SQL selection
+        if: inputs.mode == 'live'
+        run: pnpm exec tsx eval/bird/deepeye-probe.ts guard --snapshot upstream/workspace/runs/bird-dev/sql_selection.snapshot.data/items.jsonl | tee probe-out/guard-sql_selection.json
+      - name: Export predictions
+        if: inputs.mode == 'live'
+        run: |
+          cd upstream
+          CONFIG_PATH=config/local/deepseek/config-bird-dev.toml uv run python runner/convert_snapshot_to_sql.py --snapshot_path workspace/runs/bird-dev/sql_selection.snapshot --output workspace/runs/bird-dev/predictions.json
+      - name: Score the Gate 1 slice
+        if: inputs.mode == 'live'
+        run: |
+          pnpm exec tsx eval/bird/deepeye-probe.ts score --predictions upstream/workspace/runs/bird-dev/predictions.json --dev upstream/data/bird/dev/dev.json --db-root upstream/data/bird/dev/dev_databases --out probe-out/score.json
+      - name: Collect probe outputs
+        if: always()
+        run: |
+          mkdir -p probe-out/snapshots
+          for stage in value_retrieval few_shot_preparation schema_linking sql_generation sql_revision sql_selection; do
+            if [ -f "upstream/workspace/runs/bird-dev/${stage}.snapshot.data/items.jsonl" ]; then
+              cp "upstream/workspace/runs/bird-dev/${stage}.snapshot.data/items.jsonl" "probe-out/snapshots/${stage}.items.jsonl"
+            fi
+          done
+          if [ -f upstream/workspace/runs/bird-dev/predictions.json ]; then
+            cp upstream/workspace/runs/bird-dev/predictions.json probe-out/predictions.json
+          fi
+      - name: Upload probe outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deepeye-gate1-probe
+          path: probe-out/
+          if-no-files-found: warn
+          retention-days: 30

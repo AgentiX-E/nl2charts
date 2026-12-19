@@ -1,0 +1,91 @@
+diff --git a/app/config/config.py b/app/config/config.py
+index ffa5604..e6dd539 100644
+--- a/app/config/config.py
++++ b/app/config/config.py
+@@ -74,7 +74,7 @@ class DatasetConfig(BaseModel):
+ 
+ 
+ class VectorDatabaseConfig(BaseModel):
+-    api_type: Literal["local", "openai"] = Field(default="local", description="The type of the embedding api")
++    api_type: Literal["local", "openai", "lexical"] = Field(default="local", description="The type of the embedding api")
+     embedding_model_name_or_path: Optional[str] = Field(default=None, description="The embedding model name or path")
+     use_qwen3_embedding: bool = Field(default=False, description="Whether to use Qwen3 embedding")
+     local_files_only: bool = Field(default=False, description="Whether to use local files only")
+@@ -89,7 +89,7 @@ class VectorDatabaseConfig(BaseModel):
+ 
+ 
+ class EmbeddingConfig(BaseModel):
+-    api_type: Literal["local", "openai"] = Field(default="local", description="The type of the embedding api")
++    api_type: Literal["local", "openai", "lexical"] = Field(default="local", description="The type of the embedding api")
+     embedding_model_name_or_path: str = Field(..., description="The embedding model name or path")
+     use_qwen3_embedding: bool = Field(default=False, description="Whether to use Qwen3 embedding")
+     local_files_only: bool = Field(default=False, description="Whether to use local files only")
+diff --git a/app/vector_db/lexical_embedding.py b/app/vector_db/lexical_embedding.py
+new file mode 100644
+index 0000000..16a560f
+--- /dev/null
++++ b/app/vector_db/lexical_embedding.py
+@@ -0,0 +1,47 @@
++"""Deterministic lexical embedding backend for the nl2charts Gate 1 probe.
++
++Added by eval/bird/deepeye-upstream/lexical-embedding.patch. A text is embedded
++as a signed hashed bag of words (blake2b token hashes into 256 dimensions, L2
++normalised), so cosine similarity is token overlap. This replaces the dense
++Qwen3-Embedding-0.6B encoder on CPU-only runners where no embedding endpoint is
++configured; the deviation is recorded in readings/424/gate1-amendment-424.json.
++"""
++from __future__ import annotations
++
++import hashlib
++import re
++from typing import List
++
++import numpy as np
++
++_TOKEN_PATTERN = re.compile(r"[a-z0-9]+")
++DIMENSION = 256
++
++
++def embed_text(text: str, dim: int = DIMENSION) -> np.ndarray:
++    vector = np.zeros(dim, dtype=np.float32)
++    for token in _TOKEN_PATTERN.findall(str(text).lower()):
++        digest = hashlib.blake2b(token.encode("utf-8"), digest_size=8).digest()
++        index = int.from_bytes(digest, "big") % dim
++        sign = 1.0 if (digest[0] & 1) else -1.0
++        vector[index] += sign
++    return vector
++
++
++class LexicalEmbeddingFunction:
++    """Callable matching the embedding-function surface used by the pipeline."""
++
++    def __init__(self, normalize_embeddings: bool = True, dim: int = DIMENSION) -> None:
++        self.normalize_embeddings = normalize_embeddings
++        self.dim = dim
++
++    def __call__(self, input: List[str]) -> List[np.ndarray]:
++        embeddings: List[np.ndarray] = []
++        for text in input:
++            vector = embed_text(text, self.dim)
++            if self.normalize_embeddings:
++                norm = float(np.linalg.norm(vector))
++                if norm > 0.0:
++                    vector = vector / norm
++            embeddings.append(vector)
++        return embeddings
+diff --git a/app/vector_db/vector_db.py b/app/vector_db/vector_db.py
+index eed0a4e..e4db069 100644
+--- a/app/vector_db/vector_db.py
++++ b/app/vector_db/vector_db.py
+@@ -68,6 +68,11 @@ def get_embedding_function(
+     api_key: str = None,
+     embedding_device: str = "auto",
+ ):
++    if api_type == "lexical":
++        from .lexical_embedding import LexicalEmbeddingFunction
++
++        logger.info(f"Using lexical embedding function for {model_name_or_path}")
++        return LexicalEmbeddingFunction(normalize_embeddings=normalize_embeddings)
+     if api_type == "local":
+         resolved_device = _resolve_local_embedding_device(embedding_device)
+         if use_qwen3_embedding:

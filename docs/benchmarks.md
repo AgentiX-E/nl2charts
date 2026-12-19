@@ -31963,3 +31963,43 @@ pre-registered with fixed denominator, split and metric for both arms and labell
 or when another official benchmark is evaluated under its own official protocol. Post-hoc subsets,
 label leakage and cross-backbone comparisons remain inadmissible. Under these rules the round-422
 verdict is unchanged; the fast-fail probe is the next empirical step.
+
+## Round 424 — DeepEye Gate 1 executor wiring and pre-dispatch amendment (zero calls)
+
+Round 423 named its blocker: no faithful upstream executor was wired into a workflow. This
+round prices that executor before spending anything and records the amendment before dispatch.
+
+### What the upstream executor actually needs (zero calls)
+
+- Value retrieval indexes every distinct non-numeric, non-UUID text value of at most 100
+  characters per text column of all 11 BIRD dev databases: **1,076,019 values across 293
+  columns** (largest column 160,581 values; 2,666,050 distinct text values before the length,
+  numeric and UUID filters). The template expects a local Qwen3-Embedding-0.6B encoder on
+  `cuda:0`; a hosted CPU runner cannot carry that model at usable speed.
+- Dynamic few-shot masking runs the mask prompt (2,055 template characters; 2,363 characters
+  with the average train example) over **6,601** filtered BIRD train questions — about 3.90M
+  prompt tokens, **CNY 12.02–15.72** uncached (4.26–7.96 even with a 600-token cached prefix
+  on every call), above the CNY 8.69 ceiling.
+- A local dry run of the pinned upstream commit `252ab45a` with the lexical embedding patch
+  (`eval/bird/deepeye-upstream/lexical-embedding.patch`) builds the value index (11/11
+  databases, 1.1 GB `local_index`, 77 s) and the few-shot index (6,601 examples, 5.5 s) with
+  **zero model calls**.
+
+### Amendment (readings/424/gate1-amendment-424.json)
+
+Ceiling (CNY 8.69), slice (the 25 pre-registered ids) and pass rule (>= 14/25) are unchanged.
+Five deviations are recorded before any call: D1 deterministic 256-dim hashed bag-of-words
+embedding in place of Qwen3-Embedding-0.6B; D2 `--skip_mask_llm` for train index and target
+preparation; D3 a `deepseek-chat` profile (temperature 0.6/0.7, split sampling, max_tokens
+4096, empty `extra_body`); D4 parallelism 4; D5 lockfile wheel URLs moved to
+files.pythonhosted.org. The result is a budget-bounded feasibility probe, not a replication
+of 74.48%.
+
+`.github/workflows/bird-deepeye.yml` installs the pinned upstream code, narrows `dev.json` to
+the 25 ids (data only, source untouched), renders the config with the key at dispatch time,
+and runs the stages: `mode=dry-run` stops after the zero-LLM stages; `mode=live` follows every
+paid stage with `eval/bird/deepeye-probe.ts guard`, which stops the job at the ceiling, then
+exports predictions and scores the slice with the same SQLite oracle. The probe helpers are
+covered at 100% lines/statements/functions and 97.05% branches.
+
+Status: amended before dispatch. Dispatch results are appended below once the workflow runs.
