@@ -248,6 +248,11 @@ classes — for example an evaluator's `values` or `column-count`. Such a rule c
 store, but no pipeline failure carries that reason, so no recall ever asks for its scope. A host
 that wants those lessons in a prompt must either record the rating under a failure class that will
 be recalled, or recall them itself and pass the rendered pack through `PromptOptions.knowledge`.
+The fixture now exposes the second route as `bridge.recallForReason(traceId, reason, question)`:
+it builds the same scoped query (`reasonCode: reason`, plus `scopeOf` and `schemaDigest`),
+returns the rendered block or `undefined`, and applies the same isolation rules as
+`recallOnFailure`. The host decides where the block goes in its own repair turn; the P1
+confirmatory harness appends it after the verifier's sentence on the memory arm only.
 
 Activation also needs corroboration across traces, not repetitions inside one. Microglia's score
 counts the strongest evidence per microglia task, and one trace is one task (`taskId = traceId`)
@@ -318,7 +323,7 @@ recall packs add under ¥0.01. Every row below is a decision, not a quote.
 | target | slice and size | paired asks | cost ¥ (safety) | resolution at 80% power | pre-registered bar |
 |---|---|---|---|---|---|
 | **P0 confirmatory, callback-only, pre-warmed store** | full dev 1,532, after a one-arm warm-up on BIRD train 9,428 | 3,088 dev (2 × 1,532 + 24 repairs) + 9,428 warm-up | 29.2 (43.8) | at most 23 discordant pairs: MDE 0.90pp < bar | net wins >= 16 (+1.04pp), exact McNemar p < 0.05 |
-| **P1 confirmatory, semantic feedback (host-side extension required)** | semantic-failure stratum 512 (`values` 437 + `column-count` 75) | 1,024 | 2.4 (3.6) | 10% discordant: MDE 3.92pp; 3.7%: 2.58pp | net wins >= 20 (+3.91pp) on the stratum, p < 0.05 |
+| **P1 confirmatory, semantic feedback (host-side extension, implemented round 434)** | semantic-failure stratum 512 (`values` 437 + `column-count` 75) | 2,048 max (2 × 512 first answers + up to 2 × 512 host repairs) | 4.8 (ceiling 5.4) | 10% discordant: MDE 3.92pp; 3.7%: 2.58pp | net wins >= 20 (+3.91pp) on the stratum, exact McNemar p < 0.05 |
 | **P2 diagnostic mechanism probe (not confirmatory)** | pipeline-visible failure stratum 24 | 71 | 0.17 (0.25) | n/a: no accuracy claim | reports packs delivered and repairs changed, no verdict |
 | **P3 full dev, fresh store (must not be registered as confirmatory)** | full dev 1,532 | 3,087 | 7.2 (10.8) | ceiling <= 6 net wins | unreachable: only `binding` (14 cases) passes 8 traces, leaving 6 recall-eligible cases < 16 |
 
@@ -332,10 +337,17 @@ What makes each target viable or not:
   activation gap without paying for a second design; its ceiling is still 23 failures, so the
   registration succeeds only if at least 16 of them flip. A fresh-store dispatch cannot reach the
   bar by construction and is listed so it is not accidentally bought.
-- **P1** needs a host-side mechanism that does not exist yet: the pipeline has no semantic failure
-  event and `recallOnFailure` never fires on a wrong-but-executing statement. Closing that gap in
-  the host (a post-execution verifier feeding `rate('down', [reason])` and a host-owned repair or
-  recall path) is a prerequisite; pre-answer recall is measured at -3.7pp and is not an option.
+- **P1** closes the semantic-failure gap in the host, not in a product package: the fixture's
+  `createMicrogliaBridge` adds `recallForReason(traceId, reason, question)`, and
+  `eval/bird/microglia-live.ts --slice semantic` detects an executing wrong answer, files
+  `rate('down', [reason])` with the host reason (`values` or `column-count`), recalls the pack
+  for that reason, and runs a host-owned repair turn built from the product's own
+  `buildAskMessages` + the provider. Both arms receive the same verifier sentence and repair
+  turn; only the memory arm appends the recalled pack after the sentence. In the evaluation
+  harness the verifier is the BIRD gold comparison (a perfect semantic detector); a production
+  host must supply its own verifier or user feedback at the same seam. Pre-answer recall is
+  measured at -3.7pp and is not used. The slice needs no warm-up: the 17-trace activation of a
+  down-rated rule is reached inside the stratum itself (`--distill-every 16`, zero model calls).
 - **P2** is a cheap wiring check on a real model: it can show that a pack changes a repair, not
   that accuracy rises. It is not a substitute for P0 or P1.
 
@@ -365,6 +377,10 @@ pnpm exec tsx eval/bird/microglia-live.ts \
   report is diagnostic and carries no accuracy verdict.
 - `--slice all` selects the full 1,532-question dev split on a fresh store. It is P3, the
   fresh-store baseline; its report prints the paired counts, exact McNemar p and the bill.
+- `--slice semantic` selects the frozen 512-question semantic-failure stratum (P1). A host-side
+  oracle verifier files a down-rating for the failure reason and the host makes a repair turn
+  on both arms; the memory arm appends the pack recalled with `recallForReason`. Its bar is
+  20 net wins and p < 0.05.
 - `--store <dir>` keeps the microglia JSONL store across dispatches instead of using a
   temporary directory; `--limit N` takes the first N cases for a smoke run; `--ceiling` is in
   yuan and defaults to 0.25.
@@ -379,7 +395,7 @@ pnpm exec tsx eval/bird/microglia-live.ts \
   target with a ¥43.80 ceiling.
 
 The same run is dispatchable from GitHub Actions through `.github/workflows/microglia-live.yml`
-(`slice` `probe` or `all`, `warmup` `synthetic` | `none` | `train`, optional
+(`slice` `probe`, `all` or `semantic`, `warmup` `synthetic` | `none` | `train`, optional
 `limit`/`ceiling`/`namespace`/`concurrency`); the `train` warm-up extracts `train.json` and
 `train_tables.json` from the public 8.5 GB archive on a cold cache and caches both. The workflow links the
 pre-release microglia package at the same pinned commit as the compatibility fixture, fetches

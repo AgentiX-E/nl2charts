@@ -2,7 +2,7 @@
   "note": "Per-file eval coverage. Enforced by tools/check-eval-coverage.mjs: a number may rise freely and may only fall with an explicit, reviewed edit. `target` is the standard every file must reach before eval/ joins the main gate.",
   "target": 95,
   "tolerancePp": 0.2,
-  "measuredAt": "2026-12-19",
+  "measuredAt": "2026-12-20",
   "totals": {
     "lines": 99.72,
     "statements": 99.72,
@@ -419,9 +419,9 @@
       "branches": 96.15
     },
     "eval/bird/microglia-live.ts": {
-      "lines": 99.71,
-      "statements": 99.71,
-      "functions": 97.67,
+      "lines": 99.77,
+      "statements": 99.77,
+      "functions": 97.91,
       "branches": 98.82
     },
     "eval/bird/microglia-value.ts": {

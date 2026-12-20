@@ -759,4 +759,89 @@ describe('createMicrogliaBridge against the linked microglia package', () => {
     await bridge.flush();
     expect(notes).toEqual(['disk full']);
   });
+
+  it('recalls a host-assigned reason code with scope, options and the same isolation rules', async () => {
+    const recalls: Record<string, unknown>[] = [];
+    const { host } = wrapHost(mg);
+    const bridge = createMicrogliaBridge({
+      microglia: {
+        openTask: host.openTask,
+        recall: async (query) => {
+          recalls.push(query as unknown as Record<string, unknown>);
+          return host.recall(query);
+        },
+      },
+      task: 'sql.ask',
+      scopeOf: () => ({ field: 'sql', schemaDigest: 'host-digest' }),
+      recall: { limit: 3, minCoverage: 0.01 },
+    });
+    expect(await bridge.recallForReason('', 'values', 'Which orders are wrong?')).toBeUndefined();
+    expect(recalls[0]).toMatchObject({
+      task: 'sql.ask',
+      text: 'Which orders are wrong?',
+      limit: 3,
+      minCoverage: 0.01,
+      scope: { reasonCode: 'values', field: 'sql', schemaDigest: 'host-digest' },
+    });
+
+    const trace = createPipeline({
+      provider: scriptedProvider(['SELECT COUNT(*) FROM orders']).provider,
+      observability: bridge.observability,
+      onTraceStart: bridge.onTraceStart,
+    });
+    const started = await trace.ask({ question: 'How many orders?', schema });
+    const traceId = started.traceId as string;
+    expect(await bridge.recallForReason(traceId, 'column-count', 'How many orders?')).toBeUndefined();
+    expect(recalls[1]?.['scope']).toMatchObject({ reasonCode: 'column-count', field: 'sql', schemaDigest: 'host-digest' });
+
+    const silent = createMicrogliaBridge({
+      microglia: {
+        openTask: host.openTask,
+        recall: async () => ({ rendered: '   ', ids: [], hash: '', tokens: 0 }),
+      },
+    });
+    expect(await silent.recallForReason('', 'values', 'q')).toBeUndefined();
+
+    const notes: string[] = [];
+    const broken = createMicrogliaBridge({
+      microglia: {
+        openTask: host.openTask,
+        recall: async () => {
+          throw new Error('recall down');
+        },
+      },
+      onError: (error, operation) => {
+        notes.push(`${operation}:${(error as Error).message}`);
+      },
+    });
+    expect(await broken.recallForReason('', 'values', 'q')).toBeUndefined();
+    expect(notes).toEqual(['recall:recall down']);
+
+    const disabled = createMicrogliaBridge({ microglia: host, recallOnFailure: false });
+    const before = recalls.length;
+    expect(await disabled.recallForReason('', 'values', 'q')).toBeUndefined();
+    expect(recalls).toHaveLength(before);
+  });
+
+  it('delivers a host-reason pack once repeated down-ratings activate a rule', async () => {
+    const { host } = wrapHost(mg);
+    const bridge = createMicrogliaBridge({ microglia: host, task: 'sql.ask' });
+    const { provider } = scriptedProvider(['SELECT COUNT(*) AS total FROM orders']);
+    for (let index = 0; index < 17; index += 1) {
+      const pipeline = createPipeline({
+        provider,
+        observability: bridge.observability,
+        onTraceStart: bridge.onTraceStart,
+      });
+      const result = await pipeline.ask({ question: `How many orders ${String(index)}?`, schema });
+      const traceId = result.traceId as string;
+      await bridge.record(traceId, result.sql);
+      await bridge.rate(traceId, 'down', ['values']);
+    }
+    await bridge.flush();
+    await mg.distill();
+    const pack = await bridge.recallForReason('', 'values', 'How many orders are there?');
+    expect(pack).toBeDefined();
+    expect(pack ?? '').toContain('values');
+  });
 });

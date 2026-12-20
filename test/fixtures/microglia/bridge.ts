@@ -194,6 +194,16 @@ export interface MicrogliaBridge {
   readonly onTraceStart: (start: TraceStart) => void;
   /** Pass to `PipelineOptions.recallOnFailure`; resolves to the repair block or `undefined`. */
   readonly recallOnFailure: (failure: RepairFailure) => Promise<string | undefined>;
+  /**
+   * Recall a pack for a host-assigned reason code outside the pipeline's failure classes.
+   *
+   * A post-execution verifier can file a down-rating with its own reason (for example
+   * `values` or `column-count`) that no `recallOnFailure` can ask for, because no stage failure
+   * carries that code. The host calls this method to recall the lesson learned from those
+   * ratings and decides where the block goes in its own repair turn. An empty or suppressed
+   * pack resolves to `undefined`, and a failing recall is reported and returns `undefined`.
+   */
+  recallForReason(traceId: string, reason: string, question: string): Promise<string | undefined>;
   /** Complete the final attempt with the answer and accept the task. */
   record(traceId: string, output: MicrogliaJson, meta?: MicrogliaJsonObject): Promise<void>;
   /** Record a user's correction to a recorded answer. */
@@ -488,6 +498,44 @@ export function createMicrogliaBridge(options: MicrogliaBridgeOptions): Microgli
     }
   };
 
+  const recallForReason = async (
+    traceId: string,
+    reason: string,
+    question: string,
+  ): Promise<string | undefined> => {
+    if (!recallEnabled) return undefined;
+    try {
+      const state = traceId === '' ? undefined : ensureState(traceId);
+      const scopeOf = options.scopeOf;
+      const extra =
+        scopeOf === undefined
+          ? undefined
+          : scopeOf({
+              question,
+              ...(state?.schemaDigest === undefined ? {} : { schemaDigest: state.schemaDigest }),
+            });
+      const scope: Omit<MicrogliaKnowledgeScope, 'task'> = {
+        ...(extra ?? {}),
+        ...(state?.schemaDigest === undefined || extra?.schemaDigest !== undefined
+          ? {}
+          : { schemaDigest: state.schemaDigest }),
+        reasonCode: reason,
+      };
+      const pack = await host.recall({
+        task: taskType,
+        text: question,
+        scope,
+        ...(options.recall ?? {}),
+      });
+      if (state !== undefined) state.pendingPack = pack;
+      if (pack.rendered.trim().length === 0) return undefined;
+      return pack.rendered;
+    } catch (error) {
+      report(error, 'recall');
+      return undefined;
+    }
+  };
+
   const recorded = (traceId: string, operation: 'record' | 'feedback'): TraceState => {
     const state = states.get(traceId);
     if (state === undefined) throw new Error(`microglia bridge: no trace '${traceId}' to ${operation}`);
@@ -556,6 +604,7 @@ export function createMicrogliaBridge(options: MicrogliaBridgeOptions): Microgli
     observability: { onEvent, onFailure },
     onTraceStart,
     recallOnFailure,
+    recallForReason,
     record,
     edit,
     rate,

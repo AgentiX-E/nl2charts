@@ -7,6 +7,8 @@ import type { LlmProvider } from '@agentix-e/nl2charts-ai';
 import { createMicrogliaBridge } from './fixtures/microglia/bridge.js';
 import type { MicrogliaBridge } from './fixtures/microglia/bridge.js';
 import {
+  P1_BAR_NET_WINS,
+  SEMANTIC_FAILURE_IDS,
   VISIBLE_FAILURE_IDS,
   casesOf,
   judgeCase,
@@ -18,9 +20,12 @@ import {
   oracleExecutor,
   pairedSummary,
   parseArgs,
+  runHostRepair,
   runLivePair,
+  runSemanticCase,
   runTrainWarmup,
   runWarmupCase,
+  semanticFeedbackOf,
   trainCasesOf,
   trainExecutor,
   warmBindingStore,
@@ -160,7 +165,33 @@ const QUESTION_TEXT: Record<string, string> = {
   '4': 'provider explodes here?',
   '1452': 'List the order ids?',
   '99': 'bad gold?',
+  '15': 'List the order amounts?',
 };
+
+/**
+ * A provider whose first answer is the given statement and whose host-repair answer is the
+ * second (or the same when omitted). The repair call is recognised by the assistant turn the
+ * host puts before its feedback message, matching the host-owned repair shape.
+ */
+function semanticProvider(
+  first: string,
+  repair: string = 'SELECT id FROM orders ORDER BY id',
+  options: { readonly throwOnRepair?: boolean; readonly seen?: string[] } = {},
+): LlmProvider {
+  return {
+    id: 'semantic-scripted',
+    model: 'scripted',
+    complete: async (request) => {
+      const repairTurn = request.messages.some((message) => message.role === 'assistant');
+      options.seen?.push(request.messages.map((message) => message.content).join('\n'));
+      if (repairTurn) {
+        if (options.throwOnRepair === true) throw new Error('repair endpoint down');
+        return { text: repair, model: 'scripted', usage: volatileUsage };
+      }
+      return { text: first, model: 'scripted', usage: volatileUsage };
+    },
+  };
+}
 
 function questionRow(id: string, gold = 'SELECT id FROM orders ORDER BY id'): BirdQuestion {
   return {
@@ -183,11 +214,12 @@ function baseArgs(data: string, out: string, extra: readonly string[] = []): str
 
 interface RunHooksOptions {
   readonly executor?: (data: string) => LiveExecutor;
+  readonly provider?: () => LlmProvider;
 }
 
 function testHooks(data: string, options: RunHooksOptions = {}): LiveHooks {
   return {
-    createProvider: (() => scriptedProvider()) as unknown as LiveHooks['createProvider'],
+    createProvider: (() => (options.provider ?? scriptedProvider)()) as unknown as LiveHooks['createProvider'],
     createExecutor: (() => (options.executor ?? sqliteExecutor)(data)) as unknown as LiveHooks['createExecutor'],
     openMemory: openLiveMemory,
   };
@@ -820,5 +852,289 @@ describe('running the live pairing', () => {
     const host: LiveMicrogliaHost = memory.host;
     expect(typeof host.distill).toBe('function');
     await memory.close();
+  });
+});
+
+describe('semantic feedback slice and host-owned repair', () => {
+  it('keeps the semantic slice frozen at 512 and labels both verifier reasons', () => {
+    expect(SEMANTIC_FAILURE_IDS).toHaveLength(512);
+    expect(new Set(SEMANTIC_FAILURE_IDS).size).toBe(512);
+    expect(SEMANTIC_FAILURE_IDS[0]).toBe(4);
+    expect(SEMANTIC_FAILURE_IDS).toContain(1533);
+    expect(SEMANTIC_FAILURE_IDS).not.toContain(0);
+    expect(P1_BAR_NET_WINS).toBe(20);
+    expect(semanticFeedbackOf('values')).toContain('wrong values');
+    expect(semanticFeedbackOf('column-count')).toContain('wrong number of columns');
+  });
+
+  it('runs a host repair with the verifier sentence and appends a recalled pack only when present', async () => {
+    const dir = fixtureDir();
+    const data = writeMiniDataset(dir);
+    const executor = sqliteExecutor(data);
+    const entry: LiveCase = { id: '1', db: 'shop', question: 'List the order ids?', evidence: 'none', goldSql: 'SELECT id FROM orders ORDER BY id' };
+    const schemas = loadSchemasFor(data, ['shop']);
+    const schema = schemas.get('shop') as NonNullable<ReturnType<typeof schemas.get>>;
+    try {
+      const seen: string[] = [];
+      const provider = semanticProvider('SELECT amount FROM orders ORDER BY id', 'SELECT id FROM orders ORDER BY id', { seen });
+      const without = await runHostRepair({
+        provider,
+        executor,
+        arm: ARM,
+        case: entry,
+        gold: [[1], [2]],
+        schema,
+        firstSql: 'SELECT amount FROM orders ORDER BY id',
+        reason: 'values',
+      });
+      expect(without).toEqual({ passed: true, sql: 'SELECT id FROM orders ORDER BY id' });
+      expect(seen[0]).toContain('wrong values');
+      expect(seen[0]).not.toContain('<microglia-knowledge');
+      const pack = '<microglia-knowledge>lesson</microglia-knowledge>';
+      const withPack = await runHostRepair({
+        provider,
+        executor,
+        arm: ARM,
+        case: entry,
+        gold: [[1], [2]],
+        schema,
+        firstSql: 'SELECT amount FROM orders ORDER BY id',
+        reason: 'column-count',
+        pack,
+      });
+      expect(withPack.passed).toBe(true);
+      expect(seen[1]).toContain('wrong number of columns');
+      expect(seen[1]).toContain(pack);
+      const plain = ARMS.find((candidate) => candidate.name === 'names');
+      if (plain === undefined) throw new Error('test fixture: names arm is missing');
+      const noTemplate = await runHostRepair({
+        provider: semanticProvider('SELECT id FROM orders ORDER BY id'),
+        executor,
+        arm: plain,
+        case: entry,
+        gold: [[1], [2]],
+        schema,
+        firstSql: 'SELECT amount FROM orders ORDER BY id',
+        reason: 'values',
+      });
+      expect(noTemplate.passed).toBe(true);
+    } finally {
+      await executor.close();
+    }
+  });
+
+  it('scores empty, unsafe, unexecutable, wrong and throwing host repairs false', async () => {
+    const dir = fixtureDir();
+    const data = writeMiniDataset(dir);
+    const executor = sqliteExecutor(data);
+    const entry: LiveCase = { id: '1', db: 'shop', question: 'List the order ids?', evidence: 'none', goldSql: 'SELECT id FROM orders ORDER BY id' };
+    const schema = loadSchemasFor(data, ['shop']).get('shop') as NonNullable<ReturnType<ReturnType<typeof loadSchemasFor>['get']>>;
+    const repaired = async (provider: LlmProvider) =>
+      runHostRepair({
+        provider,
+        executor,
+        arm: ARM,
+        case: entry,
+        gold: [[1], [2]],
+        schema,
+        firstSql: 'SELECT id FROM orders ORDER BY id',
+        reason: 'values',
+      });
+    try {
+      expect(await repaired(semanticProvider('', ''))).toEqual({ passed: false, sql: '' });
+      expect(await repaired(semanticProvider('', 'DELETE FROM orders'))).toEqual({ passed: false, sql: 'DELETE FROM orders' });
+      expect(await repaired(semanticProvider('', 'SELECT nope FROM orders'))).toEqual({ passed: false, sql: 'SELECT nope FROM orders' });
+      expect(await repaired(semanticProvider('', 'SELECT id FROM orders WHERE id = 1'))).toEqual({
+        passed: false,
+        sql: 'SELECT id FROM orders WHERE id = 1',
+      });
+      expect(await repaired(semanticProvider('', '', { throwOnRepair: true }))).toEqual({ passed: false, sql: '' });
+    } finally {
+      await executor.close();
+    }
+  });
+
+  it('runs one semantic case on both arms and stops without repair when the first answer executes wrongly or fails', async () => {
+    const dir = fixtureDir();
+    const data = writeMiniDataset(dir);
+    const executor = sqliteExecutor(data);
+    const entry: LiveCase = { id: '1', db: 'shop', question: 'List the order ids?', evidence: 'none', goldSql: 'SELECT id FROM orders ORDER BY id' };
+    const schema = loadSchemasFor(data, ['shop']).get('shop') as NonNullable<ReturnType<ReturnType<typeof loadSchemasFor>['get']>>;
+    const common = { executor, arm: ARM, case: entry, gold: [[1], [2]], schema } as const;
+    try {
+      const values = await runSemanticCase({ ...common, provider: semanticProvider('SELECT amount FROM orders ORDER BY id') });
+      expect(values).toEqual({ passed: true, repairs: 1, packs: 0, semantic: 'values' });
+      const columns = await runSemanticCase({ ...common, provider: semanticProvider('SELECT id, amount FROM orders ORDER BY id') });
+      expect(columns).toEqual({ passed: true, repairs: 1, packs: 0, semantic: 'column-count' });
+      const firstPass = await runSemanticCase({ ...common, provider: semanticProvider('SELECT id FROM orders ORDER BY id') });
+      expect(firstPass).toEqual({ passed: true, repairs: 0, packs: 0 });
+      const failedRepair = await runSemanticCase({
+        ...common,
+        provider: semanticProvider('SELECT amount FROM orders ORDER BY id', 'SELECT amount FROM orders ORDER BY id'),
+      });
+      expect(failedRepair).toEqual({ passed: false, repairs: 1, packs: 0, semantic: 'values' });
+      const executionFailure = await runSemanticCase({ ...common, provider: semanticProvider('SELECT nope FROM orders') });
+      expect(executionFailure).toEqual({ passed: false, repairs: 0, packs: 0 });
+      const guardFailure = await runSemanticCase({ ...common, provider: semanticProvider('DELETE FROM orders') });
+      expect(guardFailure).toEqual({ passed: false, repairs: 0, packs: 0 });
+      const silentExecutor: LiveExecutor = {
+        run: async () => ({ ok: false, rows: [] }),
+        close: async () => undefined,
+      };
+      const silent = await runSemanticCase({ ...common, provider: semanticProvider('SELECT missing FROM orders'), executor: silentExecutor });
+      expect(silent).toEqual({ passed: false, repairs: 0, packs: 0 });
+      const namedErrorExecutor: LiveExecutor = {
+        run: async () => ({ ok: false, rows: [], error: 'boom' }),
+        close: async () => undefined,
+      };
+      const named = await runSemanticCase({ ...common, provider: semanticProvider('SELECT missing FROM orders'), executor: namedErrorExecutor });
+      expect(named).toEqual({ passed: false, repairs: 0, packs: 0 });
+    } finally {
+      await executor.close();
+    }
+  });
+
+  it('recalls a host reason pack on the memory arm once down-ratings activate the rule', async () => {
+    const dir = fixtureDir();
+    const data = writeMiniDataset(dir);
+    const executor = sqliteExecutor(data);
+    const entry: LiveCase = { id: '1', db: 'shop', question: 'List the order ids?', evidence: 'none', goldSql: 'SELECT id FROM orders ORDER BY id' };
+    const schema = loadSchemasFor(data, ['shop']).get('shop') as NonNullable<ReturnType<ReturnType<typeof loadSchemasFor>['get']>>;
+    const memory = await openLiveMemory(MICROGLIA_PACKAGE, 'ns-sem', join(dir, 'store'));
+    const bridge = createMicrogliaBridge({ microglia: memory.host, task: 'bird-sql', model: 'deepseek-chat' });
+    try {
+      for (let index = 0; index < 17; index += 1) {
+        await runSemanticCase({
+          provider: semanticProvider('SELECT amount FROM orders ORDER BY id', 'SELECT amount FROM orders ORDER BY id'),
+          executor,
+          arm: ARM,
+          case: entry,
+          gold: [[1], [2]],
+          schema,
+          bridge,
+        });
+      }
+      await bridge.flush();
+      await memory.host.distill();
+      const seen: string[] = [];
+      const outcome = await runSemanticCase({
+        provider: semanticProvider('SELECT amount FROM orders ORDER BY id', 'SELECT id FROM orders ORDER BY id', { seen }),
+        executor,
+        arm: ARM,
+        case: entry,
+        gold: [[1], [2]],
+        schema,
+        bridge,
+      });
+      expect(outcome).toEqual({ passed: true, repairs: 1, packs: 1, semantic: 'values' });
+      expect(seen[1]).toContain('<microglia-knowledge');
+    } finally {
+      await memory.close();
+      await executor.close();
+    }
+  });
+
+  it('marks the P1 bar reached when twenty memory-only repairs carry a host-reason pack', async () => {
+    const dir = fixtureDir();
+    const data = writeMiniDataset(dir);
+    const executor = sqliteExecutor(data);
+    const schema = loadSchemasFor(data, ['shop']).get('shop') as NonNullable<ReturnType<ReturnType<typeof loadSchemasFor>['get']>>;
+    const memory = await openLiveMemory(MICROGLIA_PACKAGE, 'ns-sem-bar', join(dir, 'store'));
+    const bridge = createMicrogliaBridge({ microglia: memory.host, task: 'bird-sql', model: 'deepseek-chat' });
+    const seed: LiveCase = { id: '0', db: 'shop', question: 'List the order ids?', evidence: 'none', goldSql: 'SELECT id FROM orders ORDER BY id' };
+    const entries: LiveCase[] = Array.from({ length: 20 }, (_, index) => ({
+      id: String(index + 1),
+      db: 'shop',
+      question: 'List the order ids?',
+      evidence: 'none',
+      goldSql: 'SELECT id FROM orders ORDER BY id',
+    }));
+    try {
+      for (let index = 0; index < 17; index += 1) {
+        await runSemanticCase({
+          provider: semanticProvider('SELECT amount FROM orders ORDER BY id', 'SELECT amount FROM orders ORDER BY id'),
+          executor,
+          arm: ARM,
+          case: seed,
+          gold: [[1], [2]],
+          schema,
+          bridge,
+        });
+      }
+      await bridge.flush();
+      await memory.host.distill();
+      const provider: LlmProvider = {
+        id: 'semantic-bar',
+        model: 'scripted',
+        complete: async (request) => {
+          const repairTurn = request.messages.some((message) => message.role === 'assistant');
+          if (!repairTurn) return { text: 'SELECT amount FROM orders ORDER BY id', model: 'scripted', usage: volatileUsage };
+          const text = request.messages.map((message) => message.content).join('\n');
+          return {
+            text: text.includes('<microglia-knowledge') ? 'SELECT id FROM orders ORDER BY id' : 'SELECT amount FROM orders ORDER BY id',
+            model: 'scripted',
+            usage: volatileUsage,
+          };
+        },
+      };
+      const report = await runLivePair({
+        cases: entries,
+        schemas: loadSchemasFor(data, ['shop']),
+        provider,
+        arm: ARM,
+        executor,
+        bridge,
+        distill: () => memory.host.distill(),
+        model: 'deepseek-chat',
+        mode: 'semantic',
+        ceilingYuan: 5,
+        distillEvery: 10,
+        concurrency: 2,
+      });
+      expect(report.mode).toBe('semantic');
+      expect(report.paired.onlyMemory).toBe(20);
+      expect(report.paired.netWins).toBe(20);
+      expect(report.bar).toMatchObject({ netWins: 20, reached: true });
+      expect(report.arms.control.repairs).toBe(20);
+      expect(report.arms.memory.repairs).toBe(20);
+      expect(report.arms.memory.packs).toBe(20);
+      expect(report.cases.every((entry) => entry.semantic === 'values')).toBe(true);
+    } finally {
+      await memory.close();
+      await executor.close();
+    }
+  });
+
+  it('runs the semantic slice through the CLI and reports the 20-win bar', async () => {
+    const dir = fixtureDir();
+    const data = writeMiniDataset(dir);
+    writeDevQuestions(data, [questionRow('1'), questionRow('4'), questionRow('15')]);
+    const out = join(dir, 'report.json');
+    const hooks = testHooks(data, {
+      provider: () => semanticProvider('SELECT amount FROM orders ORDER BY id'),
+    });
+    const code = await main(
+      baseArgs(data, out, ['--slice', 'semantic', '--warmup', 'none', '--limit', '2', '--distill-every', '1', '--ceiling', '5']),
+      { DEEPSEEK_API_KEY: 'k' },
+      hooks,
+    );
+    expect(code).toBe(0);
+    const report = JSON.parse(readFileSync(out, 'utf8')) as {
+      mode: string;
+      total: number;
+      arms: { control: { correct: number; repairs: number }; memory: { correct: number; repairs: number } };
+      bar: { netWins: number; reached: boolean };
+      cases: LiveCaseResult[];
+    };
+    expect(report.mode).toBe('semantic');
+    expect(report.total).toBe(2);
+    expect(report.cases.map((entry) => entry.id)).toEqual(['4', '15']);
+    expect(report.arms.control.correct).toBe(2);
+    expect(report.arms.memory.correct).toBe(2);
+    expect(report.arms.control.repairs).toBe(2);
+    expect(report.arms.memory.repairs).toBe(2);
+    expect(report.bar.netWins).toBe(20);
+    expect(report.bar.reached).toBe(false);
+    expect(report.cases[0]?.semantic).toBe('values');
   });
 });
