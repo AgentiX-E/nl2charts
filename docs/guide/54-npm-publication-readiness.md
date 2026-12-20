@@ -1,5 +1,9 @@
 # Guide 54 — What has to be true before these packages can be published
 
+> **Published.** These checks are now a gate: all ten packages were published at `1.0.0` on
+> 20 December 2026 through `.github/workflows/release.yml` with OIDC provenance. The guide stays
+> as the record of what a release must satisfy and as the checklist for the next version.
+
 ## The gap this guide closes
 
 The ten packages share one version and pass every build, test and quality gate. That is not the

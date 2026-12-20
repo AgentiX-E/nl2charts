@@ -49,7 +49,20 @@ tells the two absences apart by the error text — a path under
 run — and prints the sentence that can help. DuckDB needs no such entry: its binary is
 a separate prebuilt package, not a script.
 
-## From source (npm packages are not published yet)
+## From npm
+
+All ten packages are published under `@agentix-e` at `1.0.0` (Apache-2.0, OIDC trusted publishing
+with provenance attached to every version):
+
+```bash
+npm install @agentix-e/nl2charts-spec @agentix-e/nl2charts-core @agentix-e/nl2charts-node
+npm install @agentix-e/nl2charts-chart          # rendering
+npm install @agentix-e/nl2charts-ai             # optional: natural language
+npm install @agentix-e/nl2charts-cli            # the `npx @agentix-e/nl2charts-cli mcp --db ...` host
+```
+
+## From source
+
 
 ```bash
 git clone https://github.com/AgentiX-E/nl2charts.git
@@ -91,8 +104,8 @@ Inside this workspace, depend on them with the workspace protocol:
 }
 ```
 
-Outside the workspace, wait for the first publish, or build and pack the
-packages you need:
+Outside the workspace, install the published packages from npm (above), or build and pack a
+local checkout when you need an unreleased change:
 
 ```bash
 pnpm --filter @agentix-e/nl2charts-core build

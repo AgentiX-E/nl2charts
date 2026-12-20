@@ -224,7 +224,9 @@ pnpm build
 pnpm verify        # typecheck, build, tests with coverage, all gates, benchmark
 ```
 
-Node 20.19+ (Node 22 is what CI uses). The packages are not published to npm yet.
+Node 20.19+ (Node 22 is what CI uses). All ten packages are published to npm at `1.0.0`
+under `@agentix-e` (Apache-2.0, OIDC trusted publishing with provenance); `npx @agentix-e/nl2charts-cli ...`
+runs the published binary, and `pnpm add @agentix-e/nl2charts-core` installs a library without a clone.
 
 ### Running every gate locally
 

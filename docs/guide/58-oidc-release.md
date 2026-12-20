@@ -3,7 +3,9 @@
 ## The packages
 
 The root workspace is private. Ten packages are published under the `@agentix-e` scope, all at
-the same version (`1.0.0`) with `publishConfig.access: public`:
+the same version (`1.0.0`) with `publishConfig.access: public`. The first release was tagged
+`v1.0.0` on 20 December 2026 and published all ten packages through this workflow with OIDC
+provenance; every package now resolves at `1.0.0` with `latest` pointing at it.
 
 | package | npm name |
 |---|---|
@@ -30,8 +32,8 @@ Publishing uses npm's **OIDC trusted publishing**. The release job requests a sh
 A placeholder package must exist before its trusted-publisher settings can be configured. All ten
 placeholders were created on 20 December 2026 with `npx setup-npm-trusted-publish
 @agentix-e/nl2charts-<name>`: each package is on npm at `0.0.0` (npm keeps its automatic
-`0.0.0-stage` first-publish placeholder as a second version; `latest` points at `0.0.0`). The next
-version each package will carry is `1.0.0`, so the placeholder never shadows a real release. For a
+`0.0.0-stage` first-publish placeholder as a second version; `latest` pointed at `0.0.0` until
+the `1.0.0` release). The release version `1.0.0` never collided with the placeholder. For a
 future package the same command creates its placeholder with a token that has publish rights; the
 token is used only for that one publish and is never stored in this repository.
 

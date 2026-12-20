@@ -56,9 +56,9 @@ npm install @agentix-e/nl2charts-ai             # optional: natural language
 npm install @agentix-e/nl2charts-studio @agentix-e/nl2charts-mcp @agentix-e/nl2charts-devkit  # optional tools
 ```
 
-Node.js 20.19+ is required (Node 22 is what CI runs). The ten packages are prepared for
-publication under `@agentix-e`, all at version `1.0.0`, Apache-2.0; until the first release the
-only installation path is from source ([installation guide](guide/02-installation.md)).
+Node.js 20.19+ is required (Node 22 is what CI runs). The ten packages are published on npm
+under `@agentix-e`, all at version `1.0.0`, Apache-2.0, with OIDC provenance; `npm install` works
+directly, and building from source is in the [installation guide](guide/02-installation.md).
 
 | Package | Use |
 |---|---|

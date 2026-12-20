@@ -76,6 +76,27 @@ describe('external documents match the shipped tree', () => {
     }
   });
 
+  it('the user documents say the packages are published at the shared package version', () => {
+    const versions = new Set(
+      publishablePackages().map((pkg) =>
+        String((JSON.parse(readFileSync(join(pkg.dir, 'package.json'), 'utf8')) as { version?: unknown }).version),
+      ),
+    );
+    expect(versions.size).toBe(1);
+    const version = [...versions][0]!;
+    const documents = ['README.md', 'docs/USAGE.md', 'docs/guide/02-installation.md'];
+    for (const document of documents) {
+      const text = read(document);
+      expect(text, `${document} should name the published version ${version}`).toContain(version);
+      expect(text, `${document} must not claim the packages are unpublished`).not.toMatch(
+        /not published to npm|npm packages are not published|prepared for\s+publication|wait for the first publish/i,
+      );
+    }
+    const guide = read('docs/guide/02-installation.md');
+    expect(guide).toContain('## From npm');
+    expect(guide).toContain('npm install @agentix-e/nl2charts-spec @agentix-e/nl2charts-core');
+  });
+
   it('the installation guide quotes the current verify receipt', () => {
     const packages = publishablePackages();
     const counts = new Map<string, number>();
