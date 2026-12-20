@@ -20,7 +20,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: release-${{ github.ref_name }}
@@ -76,6 +75,12 @@ jobs:
       - name: Install the Python dependencies the tests spawn
         run: python3 -m pip install --quiet 'matplotlib==3.10.8' requests
       - run: pnpm install --frozen-lockfile
+      # The microglia bridge integration tests run against the real pre-release package
+      # linked from its public repository at a pinned commit: `@agentix-e/microglia` is not
+      # on npm yet, so `pnpm install` cannot fetch it. The clone must stay identical to ci.yml:
+      # a release that runs the tests without it fails on a fresh runner while CI stays green.
+      - name: Link the pre-release microglia package
+        run: git clone --quiet --filter=blob:none https://github.com/AgentiX-E/microglia.git ../microglia && git -C ../microglia checkout --quiet a5c3e2b63922e3fb14febecfa285829c3b11661d && pnpm --dir ../microglia install --frozen-lockfile && pnpm --dir ../microglia build
       - name: Full quality gate
         run: pnpm gate:all
 
@@ -103,6 +108,16 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
 
+      - name: Tag matches the shared package version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          VERSION=$(node -e "const fs=require('fs'); const v=new Set(fs.readdirSync('packages').map(d=>JSON.parse(fs.readFileSync('packages/'+d+'/package.json','utf8')).version)); if(v.size!==1){console.error('packages disagree on version: '+[...v]);process.exit(1);} console.log([...v][0]);")
+          if [ "${GITHUB_REF_NAME}" != "v${VERSION}" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match package version v${VERSION}" >&2
+            exit 1
+          fi
+
       - name: Publish packages (skip versions already on npm)
         run: |
           set -euo pipefail
@@ -128,16 +143,39 @@ jobs:
             npm publish "${TGZ}" --access public --provenance
           done
 
+      - name: Verify every package is published and resolvable
+        run: |
+          set -euo pipefail
+          VERSION=$(node -e "const fs=require('fs'); const v=new Set(fs.readdirSync('packages').map(d=>JSON.parse(fs.readFileSync('packages/'+d+'/package.json','utf8')).version)); if(v.size!==1){console.error('packages disagree on version: '+[...v]);process.exit(1);} console.log([...v][0]);")
+          TOTAL=$(ls -d packages/* | wc -l)
+          for attempt in $(seq 1 36); do
+            missing=0
+            for dir in packages/*; do
+              PKG_NAME=$(node -p "require('./${dir}/package.json').name")
+              if ! npm view "${PKG_NAME}@${VERSION}" version >/dev/null 2>&1; then
+                missing=$((missing + 1))
+              fi
+            done
+            if [ "${missing}" -eq 0 ]; then
+              echo "all ${TOTAL} packages resolve at ${VERSION}"
+              exit 0
+            fi
+            echo "waiting for registry propagation (${attempt}/36): ${missing} package(s) not yet visible"
+            sleep 10
+          done
+          echo "registry never resolved all ${TOTAL} packages at ${VERSION}" >&2
+          exit 1
+
       - name: Publish summary
         run: |
           {
             echo "### npm packages"
             echo "| package | version |"
             echo "|---|---|"
-            for pkg in ai chart core devkit mcp node openui spec studio; do
-              name=$(node -p "require('./packages/${pkg}/package.json').name")
-              version=$(node -p "require('./packages/${pkg}/package.json').version")
-              echo "| \`${name}\` | ${version} |"
+            for dir in packages/*; do
+              name=$(node -p "require('./${dir}/package.json').name")
+              version=$(node -p "require('./${dir}/package.json').version")
+              printf '| \`%s\` | %s |\n' "${name}" "${version}"
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -159,14 +197,44 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - name: Pack all packages
-        run: pnpm -r pack --pack-destination /tmp/nl2charts-packs
-      - name: Confirm every tarball carries README and LICENSE
+        # The workspace root is private and packs as `nl2charts-0.0.0.tgz`; only the ten
+        # publishable packages belong in the dry run.
+        run: pnpm -r --filter "./packages/*" pack --pack-destination /tmp/nl2charts-packs
+      - name: Confirm every tarball is complete and publishable
         run: |
           set -euo pipefail
+          VERSION=$(node -e "const fs=require('fs'); const v=new Set(fs.readdirSync('packages').map(d=>JSON.parse(fs.readFileSync('packages/'+d+'/package.json','utf8')).version)); if(v.size!==1){console.error('packages disagree on version: '+[...v]);process.exit(1);} console.log([...v][0]);")
+          EXPECTED=$(ls -d packages/* | wc -l)
           count=0
           for tgz in /tmp/nl2charts-packs/*.tgz; do
-            tar -tzf "$tgz" | grep -q 'package/README.md'
-            tar -tzf "$tgz" | grep -q 'package/LICENSE'
+            TARBALL="$tgz" VERSION="$VERSION" node --input-type=module -e "
+              import { execFileSync } from 'node:child_process';
+              const tgz = process.env.TARBALL;
+              const listing = execFileSync('tar', ['-tzf', tgz], { encoding: 'utf8' }).split('\n');
+              for (const required of ['package/README.md', 'package/LICENSE', 'package/package.json']) {
+                if (!listing.includes(required)) {
+                  console.error(tgz + ' is missing ' + required);
+                  process.exit(1);
+                }
+              }
+              const manifest = JSON.parse(execFileSync('tar', ['-xzf', tgz, '-O', 'package/package.json'], { encoding: 'utf8' }));
+              if (manifest.version !== process.env.VERSION) {
+                console.error(manifest.name + ' is ' + manifest.version + ', expected ' + process.env.VERSION);
+                process.exit(1);
+              }
+              if (JSON.stringify(manifest).includes('workspace:')) {
+                console.error(manifest.name + ' still carries a workspace: range');
+                process.exit(1);
+              }
+              if (manifest.repository?.url !== 'git+https://github.com/AgentiX-E/nl2charts.git') {
+                console.error(manifest.name + ' has repository.url ' + manifest.repository?.url);
+                process.exit(1);
+              }
+            "
             count=$((count + 1))
           done
-          echo "verified ${count} tarballs (README + LICENSE present)"
+          if [ "$count" -ne "$EXPECTED" ]; then
+            echo "expected ${EXPECTED} tarballs, found ${count}" >&2
+            exit 1
+          fi
+          echo "verified ${count} tarballs (README, LICENSE, shared version, repository, no workspace ranges)"

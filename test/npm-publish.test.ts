@@ -54,6 +54,56 @@ describe('the release workflow can ship every package', () => {
   });
 });
 
+describe('the release workflow is ready for OIDC publishing', () => {
+  const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+  // Comments explain the workflow; a claim about `id-token` in prose is not a permission grant.
+  const live = WORKFLOW.split('\n').filter((line) => !line.trim().startsWith('#')).join('\n');
+  const jobs = live.split('\njobs:\n')[1] ?? '';
+
+  it('links the same pinned pre-release microglia package as CI before running the full gate', () => {
+    const ciLink = ci.split('\n').map((line) => line.trim()).find((line) => line.startsWith('run: git clone') && line.includes('microglia.git'));
+    expect(ciLink).toBeDefined();
+    expect(ciLink).toContain('a5c3e2b63922e3fb14febecfa285829c3b11661d');
+    expect(live).toContain(ciLink!);
+    const quality = jobs.slice(0, jobs.indexOf('  publish-npm:'));
+    expect(quality).toContain('run: pnpm gate:all');
+  });
+
+  it('grants id-token: write only to the publish job', () => {
+    expect(live.split('\njobs:\n')[0]).not.toContain('id-token');
+    const publish = jobs.slice(jobs.indexOf('  publish-npm:'), jobs.indexOf('  verify-tarballs:'));
+    expect(publish).toContain('id-token: write');
+    expect(jobs.slice(jobs.indexOf('  verify-tarballs:'))).not.toContain('id-token');
+  });
+
+  it('derives the publish summary and post-publish verification from packages/*', () => {
+    expect(live).not.toContain('for pkg in ai chart core devkit mcp node openui spec studio');
+    const publish = jobs.slice(jobs.indexOf('  publish-npm:'), jobs.indexOf('  verify-tarballs:'));
+    const summary = publish.slice(publish.indexOf('Publish summary'));
+    expect(summary).toContain('for dir in packages/*; do');
+    expect(summary).toContain('GITHUB_STEP_SUMMARY');
+    expect(publish).toContain('Verify every package is published and resolvable');
+    expect(publish).toContain('npm view "${PKG_NAME}@${VERSION}" version');
+    expect(publish).toContain('Tag matches the shared package version');
+  });
+
+  it('the dry run rejects an incomplete or unpublishable tarball', () => {
+    const verify = jobs.slice(jobs.indexOf('  verify-tarballs:'));
+    for (const token of [
+      'package/README.md',
+      'package/LICENSE',
+      'package/package.json',
+      'manifest.version',
+      "JSON.stringify(manifest).includes('workspace:')",
+      'manifest.repository?.url',
+      'expected ${EXPECTED} tarballs',
+      'pnpm -r --filter "./packages/*" pack --pack-destination /tmp/nl2charts-packs',
+    ]) {
+      expect(verify).toContain(token);
+    }
+  });
+});
+
 describe('the real tree', () => {
   it('passes every publication rule', () => {
     expect(check(ROOT, (p: string) => existsSync(p))).toEqual([]);
