@@ -72,8 +72,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install the Python dependencies the tests spawn
-        run: python3 -m pip install --quiet 'matplotlib==3.10.8' requests
+      - name: Install the Python dependencies gate:all spawns
+        # matplotlib + requests are spawned by the vitest suite; pandas is imported by
+        # eval/nvbench2/metadata.py --self-test inside gate:all (pinned as in text2vis-generate.yml).
+        run: python3 -m pip install --quiet 'matplotlib==3.10.8' requests 'pandas==2.2.3'
       - run: pnpm install --frozen-lockfile
       # The microglia bridge integration tests run against the real pre-release package
       # linked from its public repository at a pinned commit: `@agentix-e/microglia` is not
