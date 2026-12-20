@@ -32221,3 +32221,36 @@ no repair or pack (31 vs 19), and only ids 662 and 901 flipped up on a pack whil
 flipped down. The result is consistent with sampling noise; the confirmatory criterion is
 not met, `accuracyLift` remains `unproven`, default parameters are unchanged and no accuracy
 gain is claimed.
+
+## Round 434 — host-side semantic feedback (P1): packs delivered on 430 of 478 repairs, net wins 0
+
+Round 434 implements the host-side semantic-feedback path registered as P1 in round 433. It
+touches no product package: the host fixture adds `recallForReason(traceId, reason, question)`
+(same scoped query and isolation rules as `recallOnFailure`), and
+`eval/bird/microglia-live.ts --slice semantic` runs the frozen 512-question semantic-failure
+stratum (`values` 437, `column-count` 75) with a host-side oracle verifier. When the first
+answer executes and is judged wrong, the host files `rate('down', [reason])` and makes a
+host-owned repair turn built from the product's `buildAskMessages` plus the provider. Both arms
+receive the same verifier sentence; only the memory arm appends the pack recalled for the host
+reason after it. `--distill-every 16` lets the 17-trace activation of a down-rated rule happen
+inside the stratum; no model judge and no warm-up calls are used. The workflow dispatches
+`slice=semantic` with a ¥5.40 ceiling and the pre-registered bar of 20 net wins and p < 0.05.
+
+**P1 confirmatory dispatch (run `50559985521`, head `1e5d2a2`, 6m30s, ceiling ¥5.40).** 512
+questions scored, none excluded: control 95/512 (18.55%), memory 95/512 (18.55%);
+onlyControl 27, onlyMemory 27, net wins **0 (0.00pp)**, exact McNemar p = 1.0; 478 host repair
+turns on each arm, 430 packs delivered on the memory arm; 990 paid calls per arm; control
+3,778,133 prompt / 201,587 completion / 3,585,055 cached tokens, memory 3,815,834 / 183,158 /
+3,614,489; bill **CNY 4.1548** of the CNY 5.40 ceiling. The pre-registered bar was not reached
+(`bar.reached = false`): the recalled packs changed which individual cases passed (27 each
+way, symmetric) without changing the count. The result does not support an accuracy claim;
+`accuracyLift` remains `unproven`, default parameters are unchanged, and the connector stays
+opt-in. Both confirmatory branches of the registration (P0 callback-only and P1 semantic
+feedback) have now been measured and neither cleared its bar.
+
+The refreshed Text2SQL accuracy-cost chart `charts/r434_text2sql_accuracy_cost.png` in the
+docs repository adds the round-433 P0 pair (control 64.69% at 412 bill-bearing tokens/case;
+memory 65.54% at 418 dev tokens/case, 3,600 amortising the warm-up) and notes the P1 reading.
+Evidence: `test/bird-microglia-live.test.ts` 30 tests and `test/fixtures/microglia/connector.test.ts`
+13 tests; module coverage 99.77% statements / 98.82% branches / 97.91% functions / 99.77% lines;
+full suite 491 files, 12,833 passed | 38 skipped; eval coverage 283/283 files at >= 95%.

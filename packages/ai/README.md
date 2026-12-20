@@ -12,6 +12,7 @@ Subpath exports:
 
 - `@agentix-e/nl2charts-ai/linking` — schema linking helpers.
 - `@agentix-e/nl2charts-ai/llm` — the provider-agnostic LLM interface.
+- `@agentix-e/nl2charts-ai/graph` — question-to-graph-query (`createGraphAsk`, `createGraphLlmGenerator`).
 
 Bring your own `LlmProvider`: the layer does not lock you to one vendor. API keys are read from
 your environment and never stored in the package. See the

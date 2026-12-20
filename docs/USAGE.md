@@ -18,7 +18,7 @@
 9. [Graph queries: SPARQL and Cypher](#9-graph-queries-sparql-and-cypher)
 10. [Presenting charts in a host](#10-presenting-charts-in-a-host)
 11. [Configuration reference](#11-configuration-reference)
-12. [MCP, validation and contract tests](#12-mcp-validation-and-contract-tests)
+12. [MCP, the server, validation and contract tests](#12-mcp-the-server-validation-and-contract-tests)
 13. [Troubleshooting](#13-troubleshooting)
 14. [Further reading](#14-further-reading)
 
@@ -56,8 +56,9 @@ npm install @agentix-e/nl2charts-ai             # optional: natural language
 npm install @agentix-e/nl2charts-studio @agentix-e/nl2charts-mcp @agentix-e/nl2charts-devkit  # optional tools
 ```
 
-Node.js ≥ 22 is required. The ten packages are published under `@agentix-e`, all at
-version `1.0.0` with public access.
+Node.js 20.19+ is required (Node 22 is what CI runs). The ten packages are prepared for
+publication under `@agentix-e`, all at version `1.0.0`, Apache-2.0; until the first release the
+only installation path is from source ([installation guide](guide/02-installation.md)).
 
 | Package | Use |
 |---|---|
@@ -1280,9 +1281,9 @@ There are three ways to run a graph statement, and only the third has a driver:
 
 | Shape | Entry | What the host installs |
 | --- | --- | --- |
-| embedded, shipped adapter | `createCypherEngine` / `createSparqlEngine` (`nl2charts-node/graph`) | `lbug` / `oxigraph` — optional, loaded with `import()` |
+| embedded, shipped adapter | `createCypherEngine` / `createSparqlEngine` (`@agentix-e/nl2charts-node/graph`) | `lbug` / `oxigraph` — optional, loaded with `import()` |
 | embedded, your binding | `createCypherEngine({ driver })` | anything with `Database` + `Connection` |
-| a server | `cypherHttpPort` / `sparqlHttpPort` (`nl2charts-node/graph-remote`) | nothing |
+| a server | `cypherHttpPort` / `sparqlHttpPort` (`@agentix-e/nl2charts-node/graph-remote`) | nothing |
 
 `GraphDbPort` and `OntologyDbPort` are the contracts the rest of the pipeline takes, so a store is
 usable everywhere an embedded one is — `graphAsk`, the MCP tools, the generator and the golden
@@ -1804,12 +1805,34 @@ CI gate suite; microglia is linked from source until its first npm release. No p
 imports the fixture or microglia. The full contract, lifecycle table, guarantees and the
 pre-registered live-pairing targets are in [guide 78](guide/78-microglia-connector.md).
 
-## 12. MCP, validation and contract tests
+## 12. MCP, the server, validation and contract tests
 
-- **MCP**: `attachStreams(server, input, write)` exposes tools that speak metrics over stdio.
+The toolkit ships a process as well as libraries. One command opens a database, builds a runner
+and serves the toolkit over the Model Context Protocol on stdio:
+
+```bash
+npx @agentix-e/nl2charts-cli mcp --db sales.duckdb
+```
+
+`--db` takes a `.duckdb`/`.ddb` file, a `.sqlite`/`.db`/`.sqlite3` file, `:memory:`, a
+`postgres://` or a `mysql://` URL; anything else is refused before a connection is opened. Every
+target except `:memory:` is opened read-only. The server lists the tools it can answer for that
+database — `run_sql`, `engine_info`, `query_metric`, `explain_metric`, `explain_mark`,
+`explain_lint_rule` — and adds `ask_question` only when you name a model
+(`--llm <base-url> --model <name>`; the key comes from the environment, never a flag). The
+schema `ask_question` works against is read from the database catalog at startup, so the client
+does not send one. Exit codes: `0` when the stream ends, `2` for a command line it cannot
+honour, `1` for a failure. The full engine table, a worked session and the exit-code contract
+are in [running the server](guide/75-running-the-server.md).
+
+- **MCP as a library**: `attachStreams(server, input, write)` exposes the same tools over any
+  newline-delimited JSON-RPC stream you already own.
 - **Validation**: `validateModel(model)` returns `Diagnostic[]` for a model document.
 - **Contract tests**: `runContractSuite(runner, cases)` from `devkit` runs golden cases
   against any runner.
+- **Observability**: every entry point accepts `observability` (see § 11) and MCP callers can
+  pass it through `AskOptions`/`GraphToolOptions`; [guide 77](guide/77-observability-metrics-and-callbacks.md)
+  has the event and metrics tables.
 
 ## 13. Troubleshooting
 
@@ -1852,3 +1875,7 @@ to a mechanism.
 - [DPC candidate selection](guide/59-dpc-dual-paradigm.md) ·
   [APEX agentic exploration](guide/60-apex-exploration.md) ·
   [Producing DPC/APEX artifacts](guide/61-dpc-apex-producer.md)
+- [Running the server](guide/75-running-the-server.md) ·
+  [Host integration contract](guide/76-host-integration-contract.md) ·
+  [Observability: metrics and callbacks](guide/77-observability-metrics-and-callbacks.md) ·
+  [Microglia connector](guide/78-microglia-connector.md)

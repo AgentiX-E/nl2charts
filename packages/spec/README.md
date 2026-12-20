@@ -8,7 +8,9 @@ npm install @agentix-e/nl2charts-spec
 ```
 
 The schemas define the shapes that cross package boundaries — queries, results, chart specs and
-metric definitions — so a producer and a consumer agree on one contract. See the
+metric definitions — so a producer and a consumer agree on one contract. The
+`@agentix-e/nl2charts-spec/present` subpath holds the present-contract schemas used by the
+generative-UI host adapter. See the
 [concepts guide](https://github.com/AgentiX-E/nl2charts/blob/master/docs/guide/01-concepts.md)
 for the model those types encode.
 

@@ -299,12 +299,21 @@ empty pack and leaves the repair message byte-identical.
   pack while 1432 flipped down, so the result is consistent with sampling noise. `accuracyLift`
   stays `unproven`, default parameters are unchanged, and this guide does not claim an accuracy
   gain.
+- **P1 semantic-feedback dispatch on the 512-question stratum (round 434):** the host-side
+  verifier (BIRD gold comparison in the harness) filed `rate('down', [values|column-count])`
+  for executing wrong answers and made a host-owned repair turn on both arms; the memory arm
+  recalled a pack for the host reason with `recallForReason`. Control 95/512 (18.55%), memory
+  95/512 (18.55%); onlyControl 27, onlyMemory 27, net wins 0, exact McNemar p = 1.0; 478 repair
+  turns per arm, 430 packs delivered on the memory arm, 990 calls per arm; bill ¥4.1548 of the
+  ¥5.40 ceiling. The pre-registered bar (>= 20 net wins, p < 0.05) was not reached: the
+  recalled packs changed which cases passed without changing the count. `accuracyLift` stays
+  `unproven`, default parameters are unchanged, and this guide does not claim an accuracy gain.
 - **What remains to be measured:** whether knowledge accumulated by microglia raises nl2charts'
-  answer accuracy on a corpus. P0 is the callback-only confirmatory test on a held-out split
-  with the memory-on and memory-off arms and an exact paired test, and its run did not clear
-  the bar above; P1 (host-side semantic feedback) is not implemented and needs its own
-  registration. Until a confirmatory reading clears its bar this guide claims wiring,
-  isolation and timing, not a gain.
+  answer accuracy on a corpus. Both confirmatory tests (P0 callback-only + train warm-up, P1
+  semantic feedback) were run and neither cleared its bar; the connector remains opt-in and
+  shipped defaults do not route through it. Any further paid arm needs a fresh pre-registration
+  and ceiling. Until a confirmatory reading clears its bar this guide claims wiring, isolation
+  and timing, not a gain.
 
 ## Pre-registered live pairing: targets, slices and cost
 

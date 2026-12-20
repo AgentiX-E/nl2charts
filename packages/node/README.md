@@ -15,11 +15,12 @@ install.
 
 | Subpath | What it is | Optional driver |
 | --- | --- | --- |
-| `nl2charts-node` | SQL connectors, the file cache, connector metadata | `pg`, `mysql2`, `@duckdb/node-api` |
-| `nl2charts-node/duckdb` | the native DuckDB engine | `@duckdb/node-api` |
-| `nl2charts-node/sqlite` | the built-in SQLite engine | none (Node's `node:sqlite`) |
-| `nl2charts-node/graph` | embedded SPARQL and Cypher engines | `oxigraph`, `lbug` (LadybugDB) |
-| `nl2charts-node/graph-remote` | the same two ports over HTTP — any SPARQL or Cypher server | none at all |
+| `@agentix-e/nl2charts-node` | SQL connectors, connector metadata, `readCatalog` | `pg`, `mysql2`, `@duckdb/node-api` |
+| `@agentix-e/nl2charts-node/duckdb` | the native DuckDB engine | `@duckdb/node-api` |
+| `@agentix-e/nl2charts-node/sqlite` | the built-in SQLite engine | none (Node's `node:sqlite`) |
+| `@agentix-e/nl2charts-node/cache` | the file cache over query results | none |
+| `@agentix-e/nl2charts-node/graph` | embedded SPARQL and Cypher engines | `oxigraph`, `lbug` (LadybugDB) |
+| `@agentix-e/nl2charts-node/graph-remote` | the same two ports over HTTP — any SPARQL or Cypher server | none at all |
 
 ## Reading the catalog
 

@@ -19,13 +19,13 @@ not install five engines, and importing it does not load one:
 
 | You want | Install | What you get |
 | --- | --- | --- |
-| DuckDB | `@duckdb/node-api` | `createDuckDbEngine`, via `nl2charts-node/duckdb` |
+| DuckDB | `@duckdb/node-api` | `createDuckDbEngine`, via `@agentix-e/nl2charts-node/duckdb` |
 | PostgreSQL | `pg` | `createPostgresEngine` |
 | MySQL | `mysql2` | `createMysqlEngine` |
 | SQLite | nothing | `createSqliteEngine` (Node's built-in `node:sqlite`) |
-| embedded Cypher | `lbug` (LadybugDB) | `createCypherEngine`, via `nl2charts-node/graph` |
+| embedded Cypher | `lbug` (LadybugDB) | `createCypherEngine`, via `@agentix-e/nl2charts-node/graph` |
 | embedded SPARQL | `oxigraph` | `createSparqlEngine`, same subpath |
-| any Cypher or SPARQL **server** | nothing | `cypherHttpPort` / `sparqlHttpPort`, via `nl2charts-node/graph-remote` |
+| any Cypher or SPARQL **server** | nothing | `cypherHttpPort` / `sparqlHttpPort`, via `@agentix-e/nl2charts-node/graph-remote` |
 
 A missing driver is a refusal that names what to do — `NL2C_E_ENGINE_UNAVAILABLE`,
 either "add `lbug` as a dependency of the host" or "installed but was never
@@ -63,17 +63,17 @@ Verify the checkout before using it:
 
 ```bash
 pnpm typecheck        # strict TypeScript, no emit
-pnpm test:coverage    # 11,000+ tests, per-package coverage gate
+pnpm test:coverage    # 12,000+ tests, per-package coverage gate
 pnpm verify           # everything, including the benchmark
 ```
 
 `pnpm verify` should end with:
 
 ```
-coverage gate: 9 packages, all dimensions >= 95%
-layering: 9 packages, 0 forbidden edges
+coverage gate: 10 packages, all dimensions >= 95%
+layering: 10 packages, 0 forbidden edges
 platform: PLT1-PLT7 clean
-api surface: 896 symbols across 9 packages, no drift
+api surface: 1036 symbols across 9 packages, no drift
 harness: controls hold (oracle 100%, empty 0%)
 ```
 
