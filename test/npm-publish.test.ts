@@ -67,6 +67,8 @@ describe('the release workflow is ready for OIDC publishing', () => {
     expect(live).toContain(ciLink!);
     const quality = jobs.slice(0, jobs.indexOf('  publish-npm:'));
     expect(quality).toContain('run: pnpm gate:all');
+    // gate:all runs eval/nvbench2/metadata.py --self-test, which imports pandas.
+    expect(quality).toContain("'pandas==2.2.3'");
   });
 
   it('grants id-token: write only to the publish job', () => {
