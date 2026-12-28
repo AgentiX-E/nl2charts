@@ -100,7 +100,7 @@ Until the release:
   and link its `packages/microglia` package into the host (`pnpm link ../microglia/packages/microglia`
   or a workspace `link:` dependency). The open Microglia instance it exports satisfies
   `MicrogliaHost` directly.
-- This repository's `quality` CI job clones microglia at the pinned commit `a5c3e2b6` into
+- This repository's `quality` CI job clones microglia at the pinned commit `f6688c22` into
   `../microglia`, builds it, and runs the fixture compatibility test against the real package
   as part of the ordinary test gate (`vitest.config.ts` includes the test glob under `test/`).
   After the first npm release the linking step is removed; the test keeps running against the

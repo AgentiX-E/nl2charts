@@ -104,7 +104,7 @@ jobs:
       - name: Link the pre-release microglia package
         run: |
           git clone --quiet --filter=blob:none https://github.com/AgentiX-E/microglia.git ../microglia
-          git -C ../microglia checkout --quiet a5c3e2b63922e3fb14febecfa285829c3b11661d
+          git -C ../microglia checkout --quiet f6688c22bd46f2ac7729d35ea70dd3a0c2574563
           pnpm --dir ../microglia install --frozen-lockfile
           pnpm --dir ../microglia build
       - name: Cache the dev split
