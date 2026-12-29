@@ -64,6 +64,9 @@ export const benchModel: SemanticModel = {
     ...salesModel.metrics,
     { kind: 'derived', name: 'aov_plus_tax', expr: 'aov + tax' },
     { kind: 'ratio', name: 'tax_share', numerator: 'tax', denominator: 'revenue' },
+    { kind: 'offset', name: 'revenue_prev', input: 'revenue', orderBy: 'month', offset: -1 },
+    { kind: 'derived', name: 'revenue_change', expr: 'revenue - revenue_prev' },
+    { kind: 'derived', name: 'revenue_growth', expr: '(revenue - revenue_prev) / revenue_prev' },
     { kind: 'cumulative', name: 'rolling_revenue', input: 'revenue', orderBy: 'month', frame: 'trailing', window: 3 },
     {
       kind: 'simple',
@@ -80,7 +83,7 @@ export const benchModel: SemanticModel = {
 
 export interface BenchQuestion {
   readonly id: string;
-  readonly tier: 'simple' | 'ratio' | 'derived' | 'window' | 'join' | 'filter' | 'complex' | 'temporal' | 'segment' | 'snapshot' | 'nested';
+  readonly tier: 'simple' | 'ratio' | 'derived' | 'window' | 'join' | 'filter' | 'complex' | 'temporal' | 'segment' | 'snapshot' | 'nested' | 'offset';
   readonly question: string;
   readonly gold: string;
   readonly metricQuery: MetricQuery;
@@ -429,6 +432,29 @@ export const QUESTIONS: readonly BenchQuestion[] = [
       orderBy: [{ field: 'revenue', direction: 'desc' }, { field: 'zone', direction: 'asc' }],
       limit: 1,
     },
+  },
+  {
+    id: 'revenue_change_by_month',
+    tier: 'offset',
+    question: "What is the month-over-month revenue change (revenue minus the previous month's revenue) by month?",
+    gold: `with monthly as (select date_trunc('month', order_date) as month, ${REVENUE} as revenue from orders group by 1) select month, revenue - lag(revenue) over (order by month) as revenue_change from monthly`,
+    metricQuery: { metrics: ['revenue_change'], dimensions: ['month'] },
+  },
+  {
+    id: 'revenue_growth_by_month',
+    tier: 'offset',
+    question:
+      "What is the month-over-month revenue growth rate (revenue minus the previous month's revenue, divided by the previous month's revenue) by month?",
+    gold: `with monthly as (select date_trunc('month', order_date) as month, ${REVENUE} as revenue from orders group by 1) select month, (revenue - lag(revenue) over (order by month)) / nullif(lag(revenue) over (order by month), 0) as revenue_growth from monthly`,
+    metricQuery: { metrics: ['revenue_growth'], dimensions: ['month'] },
+  },
+  {
+    id: 'revenue_growth_by_channel',
+    tier: 'offset',
+    question:
+      "What is the month-over-month revenue growth rate (revenue minus the previous month's revenue, divided by the previous month's revenue) by channel and month?",
+    gold: `with monthly as (select channel, date_trunc('month', order_date) as month, ${REVENUE} as revenue from orders group by 1, 2) select channel, month, (revenue - lag(revenue) over (partition by channel order by month)) / nullif(lag(revenue) over (partition by channel order by month), 0) as revenue_growth from monthly`,
+    metricQuery: { metrics: ['revenue_growth'], dimensions: ['channel', 'month'] },
   },
 ];
 

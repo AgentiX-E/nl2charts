@@ -245,6 +245,7 @@
     "type Measure",
     "type MetricDef",
     "type MetricQuery",
+    "type OffsetMetric",
     "type OrderKey",
     "type Plan",
     "type PlanNode",

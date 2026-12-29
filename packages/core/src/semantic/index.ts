@@ -23,6 +23,7 @@ export type {
   HavingPredicate,
   JoinStep,
   MetricDef,
+  OffsetMetric,
   MetricQuery,
   OrderKey,
   Predicate,

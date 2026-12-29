@@ -54,6 +54,8 @@ function metricText(metric: MetricDef): string {
       const width = metric.frame === 'trailing' ? `trailing ${String(metric.window ?? 0)}` : 'unbounded';
       return `- ${head} = cumulative ${metric.input} over ${metric.orderBy} (${width})${rationale}`;
     }
+    case 'offset':
+      return `- ${head} = offset ${String(metric.offset)} of ${metric.input} along ${metric.orderBy} (negative is earlier)${rationale}`;
     case 'conversion':
       return `- ${head} = conversion on ${metric.table}: count where ${metric.numerator.map(predicateText).join(' and ')} / count where ${metric.denominator.map(predicateText).join(' and ')}${rationale}`;
   }
@@ -66,6 +68,7 @@ const RULES = [
   'A filter value is a value: quote strings, keep numbers numeric, and use the declared dimension names.',
   'Use a declared segment instead of restating its filter.',
   'A time dimension may be re-grained per query with timeGrain: day, month, quarter or year.',
+  'An offset metric is the value of its input shifted along its dimension: select that dimension, and read negative offsets as earlier periods and positive offsets as later ones.',
 ];
 
 function touchesMasked(predicate: Predicate, masked: ReadonlySet<string>): boolean {

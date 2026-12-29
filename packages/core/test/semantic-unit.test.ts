@@ -4,6 +4,7 @@ import {
   buildContext,
   buildPlan,
   compileQuery,
+  componentsOf,
   dimensionOf,
   explainQuery,
   joinPath,
@@ -1039,5 +1040,92 @@ describe('expression metrics', () => {
   it('renders an expression metric in the guide', () => {
     const guide = renderSemanticGuide(ticketModel());
     expect(guide).toContain(`- average_resolution_days = avg(date_diff('day', opened_date, closed_date)) on tickets; grain ticket_id; non_additive`);
+  });
+});
+
+describe('offset metrics', () => {
+  const modelWith = (extra: readonly Record<string, unknown>[]): SemanticModel => ({
+    ...salesModel,
+    metrics: [
+      ...salesModel.metrics,
+      { kind: 'offset', name: 'revenue_prev', input: 'revenue', orderBy: 'month', offset: -1 },
+      ...(extra as never),
+    ],
+  });
+
+  it('computes an earlier period with lag ordered by the time dimension', () => {
+    const compiled = compileQuery({ metrics: ['revenue_prev'], dimensions: ['month'] }, modelWith([]));
+    expect(compiled.sql).toContain('lag("revenue_prev__in", 1) over (order by "month")');
+  });
+
+  it('partitions the shift by the other selected dimensions and looks forward for a positive offset', () => {
+    const model = modelWith([{ kind: 'offset', name: 'revenue_ahead', input: 'revenue', orderBy: 'month', offset: 2 }]);
+    const compiled = compileQuery({ metrics: ['revenue_ahead'], dimensions: ['month', 'channel'] }, model);
+    expect(compiled.sql).toContain('lead("revenue_ahead__in", 2) over (partition by "channel" order by "month")');
+  });
+
+  it('feeds a derived metric from a prior-period component', () => {
+    const model = modelWith([{ kind: 'derived', name: 'revenue_growth', expr: '(revenue - revenue_prev) / revenue_prev' }]);
+    const compiled = compileQuery({ metrics: ['revenue_growth'], dimensions: ['month'] }, model);
+    expect(compiled.sql).toContain('lag("__c1__in", 1) over (order by "month")');
+    expect(compiled.sql).toContain('/ nullif(');
+  });
+
+  it('accepts an expression metric as its input', () => {
+    const model: SemanticModel = {
+      name: 'tickets',
+      tables: [
+        {
+          name: 'tickets',
+          columns: [
+            { name: 'ticket_id', type: 'number' },
+            { name: 'opened_date', type: 'date' },
+            { name: 'closed_date', type: 'date' },
+          ],
+        },
+      ],
+      relationships: [],
+      dimensions: [{ name: 'month', table: 'tickets', column: 'opened_date', kind: 'time', grain: 'month' }],
+      metrics: [
+        {
+          kind: 'expression',
+          name: 'avg_resolution',
+          table: 'tickets',
+          aggregation: 'avg',
+          expression: { kind: 'date_diff', unit: 'day', from: 'opened_date', to: 'closed_date' },
+          grain: ['ticket_id'],
+          additivity: 'non_additive',
+        },
+        { kind: 'offset', name: 'previous_resolution', input: 'avg_resolution', orderBy: 'month', offset: -1 },
+      ],
+    };
+    const compiled = compileQuery({ metrics: ['previous_resolution'], dimensions: ['month'] }, model);
+    expect(compiled.sql).toContain('lag("previous_resolution__in", 1) over (order by "month")');
+    expect(compiled.sql).toContain("avg(date_diff('day', \"opened_date\", \"closed_date\"))");
+  });
+
+  it('refuses a missing order dimension, a zero or fractional offset and a non-measure input', () => {
+    expect(codeOf(() => compileQuery({ metrics: ['revenue_prev'], dimensions: ['region'] }, modelWith([])))).toBe(
+      'MISSING_WINDOW_ORDER',
+    );
+    for (const offset of [0, 1.5]) {
+      const model = modelWith([{ kind: 'offset', name: 'bad_shift', input: 'revenue', orderBy: 'month', offset }]);
+      expect(codeOf(() => compileQuery({ metrics: ['bad_shift'], dimensions: ['month'] }, model))).toBe('BAD_OFFSET');
+    }
+    const overRatio = modelWith([{ kind: 'offset', name: 'bad_input', input: 'aov', orderBy: 'month', offset: -1 }]);
+    expect(codeOf(() => compileQuery({ metrics: ['bad_input'], dimensions: ['month'] }, overRatio))).toBe(
+      'METRIC_KIND_MISMATCH',
+    );
+  });
+
+  it('exposes the input metric as the offset metric dependency', () => {
+    const [dependency] = componentsOf(modelWith([]), metricOf(modelWith([]), 'revenue_prev'));
+    expect(dependency?.metric.name).toBe('revenue');
+  });
+
+  it('renders an offset metric and its rule in the guide', () => {
+    const guide = renderSemanticGuide(modelWith([]));
+    expect(guide).toContain('- revenue_prev = offset -1 of revenue along month (negative is earlier)');
+    expect(guide).toContain('An offset metric is the value of its input shifted along its dimension');
   });
 });

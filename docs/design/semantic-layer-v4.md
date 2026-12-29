@@ -60,6 +60,25 @@ already takes: `FILTER (WHERE …)` aggregation, remote dimensions, grain-first 
 for additive metrics, the semi-additive snapshot chain, and the derived/ratio metric graph.
 `renderSemanticGuide` states the formula (`avg(date_diff('day', from, to)) on table`).
 
+### Offset metrics
+
+An `offset` metric states a shifted value along a selected time dimension:
+
+```ts
+{ kind: 'offset', name: 'revenue_prev', input: 'revenue', orderBy: 'month', offset: -1 }
+```
+
+A negative offset lowers to `lag(x, n)` and a positive one to `lead(x, n)`, partitioned by
+every other selected dimension and ordered by `orderBy`. The input is a `simple` or
+`expression` metric — validated through `measureMetricOf` (`METRIC_KIND_MISMATCH`) — so the
+shift sits on top of grain-first aggregation and inherits its filter, join and snapshot
+semantics. The offset must be a non-zero integer (`BAD_OFFSET`) and `orderBy` must be one of
+the query's dimensions (`MISSING_WINDOW_ORDER`), mirroring the cumulative metric's contract.
+A derived metric can then express period-over-period change and growth:
+`(revenue - revenue_prev) / revenue_prev` renders the division as `nullif(..., 0)` so the
+first period of a series is NULL rather than an error. The shift walks the selected rows in
+order; a missing period is skipped rather than filled, which is documented as the v0.4 limit.
+
 ## Validation plan
 
 1. Unit tests first (`packages/core/test/semantic-unit.test.ts`): related-table metric

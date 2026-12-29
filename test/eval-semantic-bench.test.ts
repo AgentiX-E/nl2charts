@@ -82,9 +82,9 @@ describe('question set and gold SQL', () => {
   it('covers every metric kind and every question has a unique id', () => {
     expect(new Set(QUESTIONS.map((question) => question.id)).size).toBe(QUESTIONS.length);
     expect(new Set(QUESTIONS.map((question) => question.tier))).toEqual(
-      new Set(['simple', 'ratio', 'derived', 'window', 'join', 'filter', 'complex', 'temporal', 'segment', 'snapshot', 'nested']),
+      new Set(['simple', 'ratio', 'derived', 'window', 'join', 'filter', 'complex', 'temporal', 'segment', 'snapshot', 'nested', 'offset']),
     );
-    expect(QUESTIONS.length).toBe(40);
+    expect(QUESTIONS.length).toBe(43);
   });
 
   it('executes every gold query to the same result as its metric query', async () => {

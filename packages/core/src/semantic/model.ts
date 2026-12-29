@@ -140,6 +140,19 @@ export interface CumulativeMetric extends MetricBase {
   readonly window?: number;
 }
 
+/**
+ * The value of its input shifted along a selected time dimension: a negative
+ * offset reads earlier periods and a positive offset later ones. An offset of
+ * zero is refused because it would silently restate the input.
+ */
+export interface OffsetMetric extends MetricBase {
+  readonly kind: 'offset';
+  readonly input: string;
+  /** The selected time dimension that orders the shift. */
+  readonly orderBy: string;
+  readonly offset: number;
+}
+
 export interface ConversionMetric extends MetricBase {
   readonly kind: 'conversion';
   readonly table: string;
@@ -148,7 +161,7 @@ export interface ConversionMetric extends MetricBase {
   readonly grain: readonly string[];
 }
 
-export type MetricDef = SimpleMetric | ExpressionMetric | RatioMetric | DerivedMetric | CumulativeMetric | ConversionMetric;
+export type MetricDef = SimpleMetric | ExpressionMetric | RatioMetric | DerivedMetric | CumulativeMetric | OffsetMetric | ConversionMetric;
 
 export interface SemanticModel {
   readonly name: string;

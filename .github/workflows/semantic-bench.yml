@@ -2,7 +2,7 @@ name: semantic-bench
 
 # The paired semantic-layer benchmark, on demand.
 #
-# Three arms answer the same forty questions over one DuckDB fixture: the raw schema
+# Three arms answer the same forty-three questions over one DuckDB fixture: the raw schema
 # only, the schema plus the rendered semantic guide, and a metric-query JSON lowered by
 # the compiler. Every answer is executed against hand-written gold SQL and paired case by
 # case, so a dispatch produces the accuracy delta and the exact McNemar p-value.

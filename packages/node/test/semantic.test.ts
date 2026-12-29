@@ -317,6 +317,28 @@ describe('semantic models v2 execution equivalence', () => {
     expect(same(await rowsOf(compiled.sql), await rowsOf(gold))).toBe(true);
   });
 
+  it('evaluates an offset metric and a growth ratio over it', async () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      metrics: [
+        ...salesModel.metrics,
+        { kind: 'offset', name: 'revenue_prev', input: 'revenue', orderBy: 'month', offset: -1 },
+        { kind: 'derived', name: 'revenue_change', expr: 'revenue - revenue_prev' },
+        { kind: 'derived', name: 'revenue_growth', expr: '(revenue - revenue_prev) / revenue_prev' },
+      ],
+    };
+    const change =
+      "with monthly as (select date_trunc('month', order_date) as month, sum(amount) filter (where status = 'completed') as revenue from orders group by 1) select month, revenue - lag(revenue) over (order by month) as revenue_change from monthly order by month";
+    const changeRows = await rowsOf(compileQuery({ metrics: ['revenue_change'], dimensions: ['month'] }, model).sql);
+    expect(same(changeRows, await rowsOf(change))).toBe(true);
+    const growth =
+      "with monthly as (select channel, date_trunc('month', order_date) as month, sum(amount) filter (where status = 'completed') as revenue from orders group by 1, 2) select channel, month, (revenue - lag(revenue) over (partition by channel order by month)) / nullif(lag(revenue) over (partition by channel order by month), 0) as revenue_growth from monthly order by channel, month";
+    const growthRows = await rowsOf(
+      compileQuery({ metrics: ['revenue_growth'], dimensions: ['channel', 'month'] }, model).sql,
+    );
+    expect(same(growthRows, await rowsOf(growth))).toBe(true);
+  });
+
   const balanceModel: SemanticModel = {
     name: 'balances',
     tables: [

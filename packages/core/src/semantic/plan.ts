@@ -158,6 +158,18 @@ function simpleOf(model: SemanticModel, name: string): SimpleMetric {
   return metric;
 }
 
+function measureMetricOf(model: SemanticModel, name: string): MeasureMetric {
+  const metric = metricOf(model, name);
+  if (metric.kind !== 'simple' && metric.kind !== 'expression') {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `metric "${name}" must be a simple or expression metric here`, undefined, {
+      code: 'METRIC_KIND_MISMATCH',
+      metric: name,
+      kind: metric.kind,
+    });
+  }
+  return metric;
+}
+
 /**
  * Direct dependencies of a metric, without evaluating it. Nested kinds are
  * accepted, because a derived metric over a ratio has real dependencies that a
@@ -202,6 +214,7 @@ export function componentsOf(model: SemanticModel, metric: MetricDef): Component
       return output;
     }
     case 'cumulative':
+    case 'offset':
       return [{ metric: metricOf(model, metric.input), alias: '__c0' }];
   }
 }
@@ -649,6 +662,37 @@ function chainForMetric(
       .filter((part) => part.length > 0)
       .join(' ');
     const windowed = builder.window(base.node, alias, `sum("${inputAlias}") over (${over})`);
+    return finish(windowed);
+  }
+
+  if (metric.kind === 'offset') {
+    if (!dimensions.some((dimension) => dimension.name === metric.orderBy)) {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `offset metric "${metric.name}" requires dimension "${metric.orderBy}"`, undefined, {
+        code: 'MISSING_WINDOW_ORDER',
+        metric: metric.name,
+        dimension: metric.orderBy,
+      });
+    }
+    if (!Number.isInteger(metric.offset) || metric.offset === 0) {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `offset metric "${metric.name}" needs a non-zero integer offset`, undefined, {
+        code: 'BAD_OFFSET',
+        metric: metric.name,
+        offset: metric.offset,
+      });
+    }
+    const base = chainForMeasure(env, measureMetricOf(ctx.model, metric.input), `${alias}__in`);
+    const partition = dimensionNames.filter((name) => name !== metric.orderBy);
+    const over = [
+      partition.length > 0 ? `partition by ${partition.map((name) => `"${name}"`).join(', ')}` : '',
+      `order by "${metric.orderBy}"`,
+    ]
+      .filter((part) => part.length > 0)
+      .join(' ');
+    const shift =
+      metric.offset < 0
+        ? `lag("${alias}__in", ${Math.abs(metric.offset)})`
+        : `lead("${alias}__in", ${metric.offset})`;
+    const windowed = builder.window(base.node, alias, `${shift} over (${over})`);
     return finish(windowed);
   }
 

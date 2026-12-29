@@ -75,7 +75,7 @@ const model: SemanticModel = {
 };
 ```
 
-## Six metric types
+## Seven metric types
 
 | Kind | Compiles to | Trap it avoids |
 | --- | --- | --- |
@@ -85,6 +85,7 @@ const model: SemanticModel = {
 | `cumulative` | window `sum(...) over (order by month rows between unbounded preceding and current row)` — or `rows between window - 1 preceding and current row` for a trailing frame | a self-join that double counts, or a trailing window that silently becomes year-to-date |
 | `conversion` | two conditional counts, then divided | counting the denominator after filtering the numerator |
 | `expression` | one aggregate over a row-level `date_diff` (`avg(date_diff('day', "a", "b"))`) | computing a duration in prose, or dividing two aggregates |
+| `offset` | `lag(x, n) over (partition by … order by month)` for a negative offset, `lead(x, n)` for a positive one | a self-join that misaligns periods, or a growth ratio divided by zero |
 
 `ratio` is worth an example. `sum(amount) / count(order_id)` and
 `avg(amount)` are equal only when every group has the same number of rows. The
@@ -147,6 +148,28 @@ simple metric: the running sum of an already divided ratio has no agreed meaning
 rejects a `window` (`BAD_WINDOW_SIZE`). `frame: 'trailing'` requires a positive
 integer `window` (`MISSING_WINDOW_SIZE` / `BAD_WINDOW_SIZE`) and renders
 `rows between window - 1 preceding and current row`.
+
+## Offset metrics
+
+An `offset` metric is the value of its input shifted along a time dimension that the query
+selects. A negative offset reads earlier periods (`lag(x, n)`), a positive offset later ones
+(`lead(x, n)`); other selected dimensions partition the window, so a monthly series per channel
+only shifts within each channel:
+
+```ts
+{ kind: 'offset', name: 'revenue_prev', input: 'revenue', orderBy: 'month', offset: -1 }
+{ kind: 'derived', name: 'revenue_growth', expr: '(revenue - revenue_prev) / revenue_prev' }
+```
+
+```sql
+-- monthly growth: the ratio divides by nullif(..., 0) and the first month is NULL
+SELECT month, (("__c0" - "__c1") / nullif("__c1", 0)) AS "revenue_growth" ...
+```
+
+The input must be a `simple` or `expression` metric (`METRIC_KIND_MISMATCH`), the query must
+select `orderBy` (`MISSING_WINDOW_ORDER`), and the offset must be a non-zero integer
+(`BAD_OFFSET`). Because the shift walks the selected rows in order, a missing period is
+skipped rather than filled; a calendar-exact offset window is not part of v0.4.
 
 ## Semi-additive snapshots
 
@@ -304,14 +327,15 @@ compileQuery({ metrics: ['revenue'], dimensions: ['email'] }, model);
 | `MASKED_COLUMN` | the column is not readable |
 | `AMBIGUOUS_JOIN` | more than one relationship connects the tables; candidates are listed |
 | `NO_JOIN_PATH` | no declared relationship connects the tables |
-| `MISSING_WINDOW_ORDER` | a cumulative metric was queried without its order dimension |
+| `MISSING_WINDOW_ORDER` | a cumulative or offset metric was queried without its order dimension |
 | `FANOUT_FILTER` | a filter's only join path would multiply the metric's rows |
 | `UNKNOWN_SEGMENT` | a selected segment is not declared by the model |
 | `BAD_TIME_GRAIN` | a `timeGrain` value is not `day`, `month`, `quarter` or `year` |
 | `NOT_TIME_DIMENSION` | a `timeGrain` override names a categorical dimension |
 | `TIME_GRAIN_NOT_SELECTED` | a `timeGrain` override names a time dimension the query did not select |
 | `NO_METRIC_REFS` | a derived expression references no metric |
-| `METRIC_KIND_MISMATCH` | a cumulative metric's input is not simple |
+| `METRIC_KIND_MISMATCH` | a cumulative metric's input is not simple, or an offset metric's input is neither simple nor expression |
+| `BAD_OFFSET` | an offset metric's offset is zero or not an integer |
 | `METRIC_CYCLE` | metric definitions reference each other in a cycle; `details.path` closes it |
 | `MISSING_WINDOW_SIZE` | a trailing cumulative metric has no `window` |
 | `BAD_WINDOW_SIZE` | a window is not a positive integer, or an unbounded frame declares one |
@@ -423,7 +447,8 @@ Three behaviours are worth knowing before you build on it:
   cardinality restriction can fan out only when a dimension table is on the many side
   of its relationship; declare grain-first metrics as `additive` or `non_additive`
   according to the definition.
-- `ratio` and `derived` nest freely; `cumulative.input` must be a simple metric.
+- `ratio` and `derived` nest freely; `cumulative.input` must be a simple metric and
+  `offset.input` a simple or expression metric.
 - `semi_additive` requires its `timeDimension` on the metric's own table, and its
   snapshot semantics assume rows are complete snapshots at each timestamp.
 - One dialect is rendered (DuckDB). Other engines need a new visitor set over
