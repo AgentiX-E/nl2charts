@@ -107,6 +107,12 @@ compiler 6/8, the two misses being the questions the model cannot express yet (a
 total and a cross-table reconciliation count). The full table and cost are in
 `docs/benchmarks.md` (Round 444).
 
+Round 445 closes those two gaps — a share metric and a correlated aggregate predicate — and
+the suite is 8/8 expressible. On head `a2a2dab` both `guide` and `compiler` answer all eight
+questions on `deepseek-chat` and `deepseek-reasoner` (the raw schema arm answers 3/8 and 5/8),
+at CNY 0.0304 and CNY 0.0757. The full table and paired statistics are in
+`docs/benchmarks.md` (Round 445).
+
 ### Share metrics and correlated aggregate predicates (round 445)
 
 Two gaps measured by the fan-out suite close in round 445. A **share** metric states a part

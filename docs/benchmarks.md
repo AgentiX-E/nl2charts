@@ -32629,3 +32629,65 @@ against hand-written `EXISTS` and `median` gold plus the naive-join inflation),
 53,645 B / 54,000 B); package coverage 99.53% statements, 99.53% lines, 99.73% functions,
 97.96% branches; eval coverage 99.71% statements, 99.71% lines, 99.97% functions, 98.81%
 branches with 286 of 286 files at target; suite 495 files, 12,968 passed | 45 skipped.
+
+## Round 445 — share metrics, correlated aggregate predicates and the fan-out suite at 8/8
+
+Two capabilities complete the metric model on the fan-out suite. A **share** metric is its
+input divided by that input's total across every selected dimension:
+
+```ts
+{ kind: 'share', name: 'payment_share', input: 'total_payments' }
+```
+
+`sum("payment_share__in") over ()` is the denominator and the division is guarded by
+`nullif(..., 0)`; an input that is not a `simple` or `expression` metric is refused with
+`METRIC_KIND_MISMATCH`. An **aggregate predicate** compares a base column with an aggregate
+of its related rows through a correlated scalar subquery:
+
+```ts
+{ kind: 'aggregate', aggregation: 'sum', column: 'payments.amount',
+  against: 'orders.order_total', op: '>', value: 0.01, absolute: true }
+```
+
+It lands on the base read beside the existence filters, never as an aggregate `FILTER`,
+refusing a bad value/operator/aggregation, a same-table comparison and a predicate on
+another table's read with `BAD_PREDICATE`. Both appear in the guide and in the compiler
+guide (eight metric types). The fan-out fixture now carries a five-cent overpayment on every
+fiftieth order, so reconciliation has twenty mismatched orders rather than an empty answer,
+and every one of the eight questions is expressible — seven metric queries and one refusal
+probe.
+
+**Fan-out suite readings (`semantic-fanout.yml`, head `a2a2dab`, 8 questions, 8 expressible).**
+
+| model | arm | passed | prompt tokens | completion tokens |
+| --- | --- | ---: | ---: | ---: |
+| `deepseek-chat` (run `52563884409`) | `schema` | 3/8 37.5% | 897 | 322 |
+| | `guide` | 8/8 100.0% | 5,409 | 345 |
+| | `compiler` | 8/8 100.0% | 5,769 | 114 |
+| `deepseek-reasoner` (run `52563889532`) | `schema` | 5/8 62.5% | 1,105 | 2,583 |
+| | `guide` | 8/8 100.0% | 5,617 | 3,205 |
+| | `compiler` | 8/8 100.0% | 5,977 | 501 |
+
+Paired exact McNemar (eight questions): chat `schema` vs `guide` +62.5pp (onlyFirst 0,
+onlySecond 5, p=0.0625), `schema` vs `compiler` +62.5pp (0/5, p=0.0625), `guide` vs `compiler`
+0.0pp (p=1); reasoner `schema` vs `guide` +37.5pp (0/3, p=0.25), `schema` vs `compiler`
++37.5pp (0/3, p=0.25), `guide` vs `compiler` 0.0pp (p=1). Both guide and compiler answer all
+eight on both models — the share and reconciliation questions included — while the raw
+schema arm misses them, the reconciliation query (grouping by order and still over-counting
+or mis-filtering), the share query, `orders_per_month` (a string month that does not equal
+the date-truncated gold) and the refusal probe. Completeness on the suite rises from 6/8 in
+round 444 to 8/8.
+
+Run cost: chat 12,075 prompt + 781 completion = **CNY 0.0304**; reasoner 12,699 prompt +
+6,289 completion = **CNY 0.0757**; round total **CNY 0.1061**.
+
+Evidence: `docs/guide/08-semantic-compiler.md` (eight metric types, Share metrics, aggregate
+predicates, `BAD_PREDICATE`), `docs/design/semantic-layer-v4.md` (round 445), tests in
+`packages/core/test/semantic-unit.test.ts` (eleven new tests across share, correlated
+aggregates, multi-step paths, masked guide segments and refusal cases),
+`packages/node/test/semantic.test.ts` (DuckDB equality for a share ratio and a reconciliation
+count), `test/eval-semantic-fanout.test.ts` (eight expressible questions, gold equality for
+every metric query), exports 1,054; budgets 10/10 (core 55,395 B / 56,000 B); package
+coverage 99.53% statements, 99.53% lines, 99.73% functions, 97.96% branches; eval coverage
+99.71/99.71/99.97/98.81 with 286 of 286 files at target; suite 495 files, 12,980 passed |
+45 skipped.
