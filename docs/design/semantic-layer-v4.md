@@ -105,3 +105,8 @@ of eleven questions on `deepseek-chat` and `deepseek-reasoner` alike; the one mi
 arm and both models is the ambiguous `premiums_by_policy_holder` wording, whose gold groups
 by `party_identifier`. Completeness, cost and paired statistics are recorded in
 `docs/benchmarks.md` (Round 441 and Round 442).
+
+Round 443 adds offset metrics and the 43-question paired reading: the `offset` tier is
+0/3 → 2/3 → 3/3 on `deepseek-chat` and 0/3 → 3/3 → 3/3 on `deepseek-reasoner`, and the
+compiler arm answers all 43 questions on both models. The full table and cost are in
+`docs/benchmarks.md` (Round 443).

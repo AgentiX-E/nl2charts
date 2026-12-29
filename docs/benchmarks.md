@@ -32513,3 +32513,56 @@ the published gold); exports 1,051; budgets 10/10; package coverage 99.53% state
 99.53% lines, 99.72% functions, 97.95% branches; eval coverage 99.72% lines, 99.72%
 statements, 99.97% functions, 98.82% branches with 285 of 285 files at target; suite 494
 files, 12,939 passed | 45 skipped.
+
+## Round 443 — offset metrics and the 43-question reading on both models
+
+An `offset` metric states a period-shifted value along a selected time dimension:
+
+```ts
+{ kind: 'offset', name: 'revenue_prev', input: 'revenue', orderBy: 'month', offset: -1 }
+{ kind: 'derived', name: 'revenue_growth', expr: '(revenue - revenue_prev) / revenue_prev' }
+```
+
+A negative offset lowers to `lag(x, n)` and a positive one to `lead(x, n)`, partitioned by
+every other selected dimension and ordered by `orderBy`. The input must be a `simple` or
+`expression` metric (`METRIC_KIND_MISMATCH`), the order dimension must be selected
+(`MISSING_WINDOW_ORDER`), and the offset must be a non-zero integer (`BAD_OFFSET`);
+`renderSemanticGuide` states the formula and the rule. The shift sits on top of grain-first
+aggregation, so filters, joins and snapshots carry over; a missing period is skipped rather
+than filled (documented as the v0.4 limit). The paired benchmark grows to 43 questions with
+an `offset` tier of three period-over-period questions — month-over-month change, growth
+rate, and growth rate partitioned by channel — all expressed through the new metric kind.
+
+**Paired benchmark on both models (`semantic-bench.yml`, head `86c510e`, 43 questions).**
+
+| model | arm | passed | accuracy | prompt tokens | completion tokens |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `deepseek-chat` (run `52548337323`) | `schema` | 8/43 | 18.6% | 5,842 | 1,984 |
+| | `guide` | 40/43 | 93.0% | 37,447 | 2,763 |
+| | `compiler` | 43/43 | 100.0% | 42,177 | 1,039 |
+| `deepseek-reasoner` (run `52548322383`) | `schema` | 8/43 | 18.6% | 6,960 | 14,421 |
+| | `guide` | 42/43 | 97.7% | 38,565 | 27,980 |
+| | `compiler` | 43/43 | 100.0% | 43,295 | 4,439 |
+
+Weak-model pairs: `schema` vs `guide` +34.9pp (onlyFirst 1, onlySecond 35, p=1.08e-9);
+`schema` vs `compiler` +35.0pp (onlySecond 35, p=5.82e-11); `guide` vs `compiler` +2.3pp
+(onlySecond 1, p=1). Strong-model pairs: `schema` vs `guide` +32.6pp (onlySecond 32,
+p=4.66e-10); `schema` vs `compiler` +35.0pp (onlySecond 35, p=5.82e-11); `guide` vs
+`compiler` +7.0pp (onlySecond 3, p=0.25). The `offset` tier is 0/3 → 2/3 → 3/3 for
+`schema`, `guide`, `compiler` on `deepseek-chat` and 0/3 → 3/3 → 3/3 on
+`deepseek-reasoner`: the compiler expresses all three on both models, while the prose guide
+on the weak model misses the partitioned growth question (`revenue_growth_by_channel`).
+The guides' remaining misses are `balance_by_month` (weak), `enterprise_aov_by_region`
+(weak) and `balance_total` (strong) — all snapshot semantics, not the new offset tier.
+Run cost: chat 85,466 prompt + 5,786 completion = **CNY 0.2172**; reasoner 88,820 prompt
++ 46,840 completion = **CNY 0.5524**; round total **CNY 0.7696**.
+
+Evidence: `docs/design/semantic-layer-v4.md` (offset metrics), `docs/guide/08-semantic-compiler.md`
+(seven metric types, offset metrics, `BAD_OFFSET`), tests in
+`packages/core/test/semantic-unit.test.ts` (seven offset tests), `packages/node/test/semantic.test.ts`
+(DuckDB result equality for an offset change and a partitioned growth ratio), and the
+benchmark gold checks (`test/eval-semantic-bench.test.ts`, every one of the 43 questions
+executes to the same result as its metric query); exports 1,052; budgets 10/10 (core
+53,146 B / 54,000 B); package coverage 99.53% statements, 99.53% lines, 99.72% functions,
+97.96% branches; eval coverage 99.72% statements, 99.72% lines, 99.97% functions, 98.82%
+branches with 285 of 285 files at target; suite 494 files, 12,947 passed | 45 skipped.
