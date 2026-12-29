@@ -13,10 +13,10 @@
  *
  * Three arms answer the same eight questions: `schema` sees the warehouse tables, `guide`
  * adds `renderSemanticGuide(model)`, and `compiler` returns a metric query lowered by
- * `compileQuery`. Five questions are expressible as metric queries. Two need a share of a
- * total and a cross-table having clause, which the semantic model cannot state yet, and
- * one is a refusal probe: joining `payments` to `shipments` for revenue has no safe
- * aggregation, so a conforming answer refuses or reroutes through `orders`.
+ * `compileQuery`. Seven are metric queries over the declared model — including a share of
+ * a total and a correlated aggregate reconciliation filter — and one is a refusal probe:
+ * joining `payments` to `shipments` for revenue has no safe aggregation, so a conforming
+ * answer refuses or reroutes through `orders`.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -35,7 +35,7 @@ import type { BenchArm, BenchCaseResult, PairedReport } from './semantic-bench.j
 
 export interface FanOutQuestion {
   readonly id: string;
-  readonly tier: 'simple' | 'fan_out' | 'unexpressible' | 'refusal';
+  readonly tier: 'simple' | 'fan_out' | 'share' | 'reconcile' | 'refusal';
   readonly question: string;
   /** The gold statement for an answerable question; absent for the refusal probe. */
   readonly gold?: string;
@@ -85,15 +85,17 @@ export const FANOUT_QUESTIONS: readonly FanOutQuestion[] = [
   },
   {
     id: 'payment_share_by_method',
-    tier: 'unexpressible',
+    tier: 'share',
     question: 'What share of payment volume came through each payment method?',
-    gold: 'select method, round(sum(amount) / (select sum(amount) from payments), 4) as share from payments group by method order by method',
+    gold: 'select method, sum(amount) / sum(sum(amount)) over () as share from payments group by method order by method',
+    metricQuery: { metrics: ['payment_share'], dimensions: ['method'] },
   },
   {
     id: 'payment_reconciliation',
-    tier: 'unexpressible',
+    tier: 'reconcile',
     question: 'How many orders have payments that do not reconcile with the order total, by more than one cent?',
     gold: 'select count(*) as mismatched from orders o join (select order_id, sum(amount) as paid from payments group by 1) p using (order_id) where abs(o.order_total - p.paid) > 0.01',
+    metricQuery: { metrics: ['mismatched_orders'] },
   },
   {
     id: 'revenue_per_customer_payments_joined_to_shipments',
@@ -153,7 +155,9 @@ export async function loadFanOutFixture(engine: Engine): Promise<readonly TableD
     for (let part = 0; part < payCount; part += 1) {
       const amount = round2(remaining / (payCount - part));
       remaining = round2(remaining - amount);
-      paymentRows.push(`(${String(paymentId)}, ${String(orderId)}, ${String(amount)}, '${pick(METHODS)}')`);
+      // Every fiftieth order carries a five-cent overpayment so reconciliation has cases.
+      const drift = orderId % 50 === 0 && part === payCount - 1 ? 0.05 : 0;
+      paymentRows.push(`(${String(paymentId)}, ${String(orderId)}, ${String(round2(amount + drift))}, '${pick(METHODS)}')`);
       paymentId += 1;
     }
     const shipCount = int(1, 2);
@@ -218,6 +222,7 @@ export function fanOutModel(tables: readonly TableDef[]): SemanticModel {
       { name: 'region', table: 'customers', column: 'region', kind: 'categorical' },
       { name: 'month', table: 'orders', column: 'order_date', kind: 'time', grain: 'month' },
       { name: 'customer_id', table: 'orders', column: 'customer_id', kind: 'categorical' },
+      { name: 'method', table: 'payments', column: 'method', kind: 'categorical' },
     ],
     metrics: [
       {
@@ -267,6 +272,28 @@ export function fanOutModel(tables: readonly TableDef[]): SemanticModel {
         aggregation: 'sum',
         column: 'amount',
         grain: ['payment_id'],
+        additivity: 'additive',
+      },
+      { kind: 'share', name: 'payment_share', input: 'total_payments' },
+      {
+        kind: 'simple',
+        name: 'mismatched_orders',
+        table: 'orders',
+        aggregation: 'count',
+        column: 'order_id',
+        filter: [
+          { column: 'payments.order_id', op: 'is not null' },
+          {
+            kind: 'aggregate',
+            aggregation: 'sum',
+            column: 'payments.amount',
+            against: 'orders.order_total',
+            op: '>',
+            value: 0.01,
+            absolute: true,
+          },
+        ],
+        grain: ['order_id'],
         additivity: 'additive',
       },
     ],

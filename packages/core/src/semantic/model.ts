@@ -16,18 +16,43 @@ export interface ColumnDef {
   readonly masked?: boolean;
 }
 
-export interface Predicate {
+export type PredicateOp = '=' | '!=' | '>' | '>=' | '<' | '<=' | 'in' | 'is null' | 'is not null';
+export type ComparisonOp = '=' | '!=' | '>' | '>=' | '<' | '<=';
+
+export interface ColumnPredicate {
+  readonly kind?: 'column';
   /** Either `column` or `table.column`. */
   readonly column: string;
-  readonly op: '=' | '!=' | '>' | '>=' | '<' | '<=' | 'in' | 'is null' | 'is not null';
+  readonly op: PredicateOp;
   readonly value?: string | number | boolean | readonly (string | number)[];
 }
+
+/**
+ * Compares a base row's column with an aggregate of its related rows — for example
+ * the orders whose summed payments differ from the order total by more than a cent.
+ * The predicate is evaluated per base row as a correlated scalar subquery, so the
+ * related rows can never multiply the measure.
+ */
+export interface AggregatePredicate {
+  readonly kind: 'aggregate';
+  readonly aggregation: Aggregation;
+  /** Qualified `table.column` on the related table to aggregate. */
+  readonly column: string;
+  /** `table.column` on the base table the aggregate is compared with. */
+  readonly against: string;
+  readonly op: ComparisonOp;
+  readonly value: number;
+  /** Compare the absolute difference instead of the signed one. */
+  readonly absolute?: boolean;
+}
+
+export type Predicate = ColumnPredicate | AggregatePredicate;
 
 export interface TableDef {
   readonly name: string;
   readonly columns: readonly ColumnDef[];
   /** Row-level security: injected into every read of this table. */
-  readonly rls?: readonly Predicate[];
+  readonly rls?: readonly ColumnPredicate[];
 }
 
 export interface RelationshipDef {
@@ -153,15 +178,32 @@ export interface OffsetMetric extends MetricBase {
   readonly offset: number;
 }
 
+/**
+ * The input's value divided by that same input's total across every selected
+ * dimension — a share of the whole for the dimension the query selects.
+ */
+export interface ShareMetric extends MetricBase {
+  readonly kind: 'share';
+  readonly input: string;
+}
+
 export interface ConversionMetric extends MetricBase {
   readonly kind: 'conversion';
   readonly table: string;
-  readonly numerator: readonly Predicate[];
-  readonly denominator: readonly Predicate[];
+  readonly numerator: readonly ColumnPredicate[];
+  readonly denominator: readonly ColumnPredicate[];
   readonly grain: readonly string[];
 }
 
-export type MetricDef = SimpleMetric | ExpressionMetric | RatioMetric | DerivedMetric | CumulativeMetric | OffsetMetric | ConversionMetric;
+export type MetricDef =
+  | SimpleMetric
+  | ExpressionMetric
+  | RatioMetric
+  | DerivedMetric
+  | CumulativeMetric
+  | OffsetMetric
+  | ShareMetric
+  | ConversionMetric;
 
 export interface SemanticModel {
   readonly name: string;
@@ -222,13 +264,31 @@ export interface ExistsFilter {
   readonly predicate: ResolvedPredicate;
 }
 
+/** A correlated aggregate comparison resolved against the model's tables. */
+export interface ResolvedAggregate {
+  readonly aggregation: Aggregation;
+  /** Related table and column being aggregated. */
+  readonly table: string;
+  readonly column: string;
+  /** Base table and column the aggregate is compared with. */
+  readonly againstTable: string;
+  readonly against: string;
+  /** Join path from the base table to the aggregated table. */
+  readonly steps: readonly JoinStep[];
+  readonly op: ComparisonOp;
+  readonly value: number;
+  readonly absolute: boolean;
+}
+
 export interface ResolvedPredicate {
   readonly table: string;
   readonly column: string;
-  readonly op: Predicate['op'];
+  readonly op: PredicateOp;
   readonly value?: string | number | boolean | readonly (string | number)[];
   /** Present when the predicate is a semi-join rather than a comparison on the base read. */
   readonly exists?: ExistsFilter;
+  /** Present when the predicate compares a base column with a related aggregate. */
+  readonly aggregate?: ResolvedAggregate;
 }
 
 export interface QueryContext {
@@ -448,7 +508,43 @@ export function relationshipBetween(
   return candidates[0] as RelationshipDef;
 }
 
+const AGGREGATIONS = new Set<string>(['sum', 'count', 'count_distinct', 'min', 'max', 'avg', 'median']);
+const COMPARISONS = new Set<string>(['=', '!=', '>', '>=', '<', '<=']);
+
 export function resolvePredicate(model: SemanticModel, predicate: Predicate): ResolvedPredicate {
+  if (predicate.kind === 'aggregate') {
+    const validValue = typeof predicate.value === 'number' && Number.isFinite(predicate.value);
+    if (!validValue || !COMPARISONS.has(predicate.op) || !AGGREGATIONS.has(predicate.aggregation)) {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'bad aggregate predicate', undefined, { code: 'BAD_PREDICATE' });
+    }
+    const target = resolveColumn(model, predicate.column);
+    const base = resolveColumn(model, predicate.against);
+    if (target.table === base.table) {
+      throw toNl2ChartsError(
+        'NL2C_E_INVALID_INPUT',
+        `aggregate predicate needs a related table; ${target.table} is the compared table`,
+        undefined,
+        { code: 'BAD_PREDICATE', table: target.table },
+      );
+    }
+    return {
+      table: base.table,
+      column: base.column,
+      op: predicate.op,
+      value: predicate.value,
+      aggregate: {
+        aggregation: predicate.aggregation,
+        table: target.table,
+        column: target.column,
+        againstTable: base.table,
+        against: base.column,
+        steps: joinPath(model, base.table, target.table),
+        op: predicate.op,
+        value: predicate.value,
+        absolute: predicate.absolute === true,
+      },
+    };
+  }
   const resolved = resolveColumn(model, predicate.column);
   const output: ResolvedPredicate = { table: resolved.table, column: resolved.column, op: predicate.op };
   if (predicate.value !== undefined) return { ...output, value: predicate.value };

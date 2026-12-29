@@ -107,6 +107,41 @@ compiler 6/8, the two misses being the questions the model cannot express yet (a
 total and a cross-table reconciliation count). The full table and cost are in
 `docs/benchmarks.md` (Round 444).
 
+### Share metrics and correlated aggregate predicates (round 445)
+
+Two gaps measured by the fan-out suite close in round 445. A **share** metric states a part
+of a whole — `{ kind: 'share', input }` divides the input by `sum(x) over ()` across every
+selected dimension:
+
+```ts
+{ kind: 'share', name: 'payment_share', input: 'total_payments' }
+```
+
+The input is validated as `simple` or `expression` (`METRIC_KIND_MISMATCH`), the denominator
+is guarded by `nullif(..., 0)`, and the guide states the formula and the rule. No dimension
+selected yields a single row with share one; two dimensions yield shares across their
+combinations, which is the declared meaning of "part of the whole the query selects".
+
+An **aggregate predicate** extends the predicate union with a correlated aggregate
+comparison — `{ kind: 'aggregate', aggregation, column, against, op, value, absolute? }`.
+`resolvePredicate` validates the value, operator, aggregation and distinct tables, resolves
+the join path from the compared table to the aggregated table, and the predicate belongs to
+the compared table's read. `renderPredicate` lowers it to a correlated scalar subquery:
+
+```sql
+abs((SELECT sum("payments"."amount") FROM "payments"
+  WHERE "payments"."order_id" = "orders"."order_id") - "orders"."order_total") > 0.01
+```
+
+It is placed on the base read (never an aggregate `FILTER`), via `resolveMetricFilters`'s
+`correlated` bucket for metric filters and `predicatesFor` for query filters and segments; an
+aggregate predicate on a read of another table is refused with `BAD_PREDICATE`, as is a
+metric filter whose compared table differs from the metric's table. Multi-hop paths join the
+intermediate tables inside the subquery. Empty related sets aggregate to NULL and do not
+match, so "orders that have a payment" is expressed by pairing with the existing
+`is not null` existence filter. `renderSemanticGuide` renders the predicate in formulas and
+hides segments that touch masked columns through either side.
+
 ## Validation plan
 
 1. Unit tests first (`packages/core/test/semantic-unit.test.ts`): related-table metric

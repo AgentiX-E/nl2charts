@@ -1190,3 +1190,249 @@ describe('offset metrics', () => {
     expect(guide).toContain('An offset metric is the value of its input shifted along its dimension');
   });
 });
+
+describe('share metrics and aggregate predicates', () => {
+  const model: SemanticModel = {
+    name: 'orders_payments',
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'order_id', type: 'number' },
+          { name: 'status', type: 'string' },
+          { name: 'amount', type: 'number' },
+        ],
+      },
+      {
+        name: 'payments',
+        columns: [
+          { name: 'payment_id', type: 'number' },
+          { name: 'order_id', type: 'number' },
+          { name: 'amount', type: 'number' },
+          { name: 'method', type: 'string' },
+        ],
+      },
+    ],
+    relationships: [
+      { from: 'payments', to: 'orders', on: { from: 'order_id', to: 'order_id' }, cardinality: 'many_to_one' },
+    ],
+    dimensions: [
+      { name: 'method', table: 'payments', column: 'method', kind: 'categorical' },
+      { name: 'status', table: 'orders', column: 'status', kind: 'categorical' },
+    ],
+    metrics: [
+      {
+        kind: 'simple',
+        name: 'order_revenue',
+        table: 'orders',
+        aggregation: 'sum',
+        column: 'amount',
+        grain: ['order_id'],
+        additivity: 'additive',
+      },
+      {
+        kind: 'simple',
+        name: 'payment_volume',
+        table: 'payments',
+        aggregation: 'sum',
+        column: 'amount',
+        grain: ['payment_id'],
+        additivity: 'additive',
+      },
+      { kind: 'ratio', name: 'payment_ratio', numerator: 'payment_volume', denominator: 'order_revenue' },
+      { kind: 'share', name: 'payment_share', input: 'payment_volume' },
+      { kind: 'share', name: 'bad_share', input: 'payment_ratio' },
+      {
+        kind: 'simple',
+        name: 'mismatched_orders',
+        table: 'orders',
+        aggregation: 'count',
+        column: 'order_id',
+        filter: [
+          { column: 'payments.order_id', op: 'is not null' },
+          {
+            kind: 'aggregate',
+            aggregation: 'sum',
+            column: 'payments.amount',
+            against: 'orders.amount',
+            op: '>',
+            value: 0.01,
+            absolute: true,
+          },
+        ],
+        grain: ['order_id'],
+        additivity: 'additive',
+      },
+    ],
+  };
+
+  it('divides a share by the window total of its input', () => {
+    const compiled = compileQuery({ metrics: ['payment_share'], dimensions: ['method'] }, model);
+    expect(compiled.sql).toContain('sum("payment_share__in") over ()');
+    expect(compiled.sql).toContain('nullif("payment_share__total", 0)');
+    expect(compiled.sql).toContain('FROM "payments"');
+  });
+
+  it('refuses a share of a metric that is not a measure', () => {
+    expect(codeOf(() => compileQuery({ metrics: ['bad_share'] }, model))).toBe('METRIC_KIND_MISMATCH');
+  });
+
+  it('exposes the share input and renders the share formula and rule', () => {
+    const badShare = metricOf(model, 'bad_share') as never;
+    expect(componentsOf(model, badShare)[0]?.metric.name).toBe('payment_ratio');
+    const guide = renderSemanticGuide(model);
+    expect(guide).toContain('- payment_share = share of payment_volume');
+    expect(guide).toContain('A share metric divides its input by that input\'s total across the query');
+  });
+
+  it('turns an aggregate predicate into a correlated subquery on the base read', () => {
+    const compiled = compileQuery({ metrics: ['mismatched_orders'] }, model);
+    expect(compiled.sql).toContain(
+      'abs((SELECT sum("payments"."amount") FROM "payments" WHERE "payments"."order_id" = "orders"."order_id") - "orders"."amount") > 0.01',
+    );
+    expect(compiled.sql).not.toContain('FILTER (WHERE abs');
+  });
+
+  it('applies an aggregate predicate from a query filter', () => {
+    const compiled = compileQuery(
+      {
+        metrics: ['order_revenue'],
+        dimensions: ['status'],
+        filters: [{ kind: 'aggregate', aggregation: 'sum', column: 'payments.amount', against: 'orders.amount', op: '>', value: 0.01 }],
+      },
+      model,
+    );
+    expect(compiled.sql).toContain(
+      '((SELECT sum("payments"."amount") FROM "payments" WHERE "payments"."order_id" = "orders"."order_id") - "orders"."amount") > 0.01',
+    );
+    expect(compiled.sql).not.toContain('abs(');
+  });
+
+  it('renders an aggregate predicate with count distinct and an inequality', () => {
+    const compiled = compileQuery(
+      {
+        metrics: ['order_revenue'],
+        filters: [
+          {
+            kind: 'aggregate',
+            aggregation: 'count_distinct',
+            column: 'payments.method',
+            against: 'orders.amount',
+            op: '!=',
+            value: 1,
+          },
+        ],
+      },
+      model,
+    );
+    expect(compiled.sql).toContain(
+      '((SELECT count(distinct "payments"."method") FROM "payments" WHERE "payments"."order_id" = "orders"."order_id") - "orders"."amount") <> 1',
+    );
+    expect(renderSemanticGuide(model)).toContain('abs(sum(payments.amount) - orders.amount) > 0.01');
+  });
+
+  it('rejects malformed aggregate predicates', () => {
+    const base = { kind: 'aggregate', aggregation: 'sum', column: 'payments.amount', against: 'orders.amount', op: '>' } as const;
+    expect(codeOf(() => compileQuery({ metrics: ['order_revenue'], filters: [{ ...base, value: Number.NaN }] }, model))).toBe(
+      'BAD_PREDICATE',
+    );
+    expect(codeOf(() => compileQuery({ metrics: ['order_revenue'], filters: [{ ...base, op: 'in', value: 1 } as never] }, model))).toBe(
+      'BAD_PREDICATE',
+    );
+    expect(
+      codeOf(() => compileQuery({ metrics: ['order_revenue'], filters: [{ ...base, column: 'orders.amount', value: 1 }] }, model)),
+    ).toBe('BAD_PREDICATE');
+    expect(
+      codeOf(() =>
+        compileQuery({ metrics: ['order_revenue'], filters: [{ ...base, aggregation: 'bogus', value: 1 } as never] }, model),
+      ),
+    ).toBe('BAD_PREDICATE');
+    expect(codeOf(() => compileQuery({ metrics: ['payment_volume'], filters: [{ ...base, value: 1 }] }, model))).toBe(
+      'BAD_PREDICATE',
+    );
+  });
+
+  it('renders the aggregate predicate inside the metric formula in the guide', () => {
+    expect(renderSemanticGuide(model)).toContain(
+      '- mismatched_orders = count(order_id) filter payments.order_id is not null and abs(sum(payments.amount) - orders.amount) > 0.01 on orders',
+    );
+  });
+
+  it('joins a multi-step path in a correlated aggregate and compares it with the signed difference', () => {
+    const chained: SemanticModel = {
+      name: 'billing',
+      tables: [
+        { name: 'orders', columns: [{ name: 'order_id', type: 'number' }, { name: 'customer_id', type: 'number' }, { name: 'amount', type: 'number' }] },
+        { name: 'customers', columns: [{ name: 'customer_id', type: 'number' }, { name: 'email', type: 'string', masked: true }] },
+        {
+          name: 'invoices',
+          columns: [
+            { name: 'invoice_id', type: 'number' },
+            { name: 'customer_id', type: 'number' },
+            { name: 'amount', type: 'number' },
+          ],
+        },
+      ],
+      relationships: [
+        { from: 'orders', to: 'customers', on: { from: 'customer_id', to: 'customer_id' }, cardinality: 'many_to_one' },
+        { from: 'invoices', to: 'customers', on: { from: 'customer_id', to: 'customer_id' }, cardinality: 'many_to_one' },
+      ],
+      dimensions: [],
+      segments: [
+        {
+          name: 'hidden_masked_aggregate',
+          predicates: [
+            { kind: 'aggregate', aggregation: 'sum', column: 'customers.email', against: 'orders.amount', op: '<', value: 1 },
+          ],
+        },
+        {
+          name: 'hidden_masked_against',
+          predicates: [
+            { kind: 'aggregate', aggregation: 'sum', column: 'invoices.amount', against: 'customers.email', op: '<', value: 1 },
+          ],
+        },
+        { name: 'visible_subset', predicates: [{ column: 'orders.order_id', op: 'is not null' }] },
+      ],
+      metrics: [
+        {
+          kind: 'simple',
+          name: 'under_billed',
+          table: 'orders',
+          aggregation: 'count',
+          column: 'order_id',
+          filter: [{ kind: 'aggregate', aggregation: 'sum', column: 'invoices.amount', against: 'orders.amount', op: '>', value: 5 }],
+          grain: ['order_id'],
+          additivity: 'additive',
+        },
+      ],
+    };
+    const compiled = compileQuery({ metrics: ['under_billed'] }, chained);
+    expect(compiled.sql).toContain(
+      '((SELECT sum("invoices"."amount") FROM "customers" JOIN "invoices" ON "customers"."customer_id" = "invoices"."customer_id" WHERE "customers"."customer_id" = "orders"."customer_id") - "orders"."amount") > 5',
+    );
+    const guide = renderSemanticGuide(chained);
+    expect(guide).toContain('visible_subset');
+    expect(guide).not.toContain('hidden_masked_aggregate');
+    expect(guide).not.toContain('hidden_masked_against');
+  });
+
+  it('refuses an aggregate metric filter whose compared table is not the metric table', () => {
+    const offBase: SemanticModel = {
+      ...model,
+      metrics: [
+        ...model.metrics,
+        {
+          kind: 'simple',
+          name: 'payment_mismatch',
+          table: 'payments',
+          aggregation: 'count',
+          column: 'payment_id',
+          filter: [{ kind: 'aggregate', aggregation: 'sum', column: 'payments.amount', against: 'orders.amount', op: '>', value: 1 }],
+          grain: ['payment_id'],
+          additivity: 'additive',
+        },
+      ],
+    };
+    expect(codeOf(() => compileQuery({ metrics: ['payment_mismatch'] }, offBase))).toBe('BAD_PREDICATE');
+  });
+});

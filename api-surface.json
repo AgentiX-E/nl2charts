@@ -263,6 +263,7 @@
     "type ScalarType",
     "type SegmentDef",
     "type SemanticModel",
+    "type ShareMetric",
     "type SimpleMetric",
     "type SqlPlan",
     "type TableDef",

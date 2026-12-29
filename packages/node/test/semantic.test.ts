@@ -635,3 +635,75 @@ describe('existence filters and median aggregation', () => {
     expect(same(await rowsOf(compiled.sql), await rowsOf(gold))).toBe(true);
   });
 });
+
+describe('share metrics and correlated aggregate filters', () => {
+  it('computes a share of a total equal to the hand-written window ratio', async () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      metrics: [...salesModel.metrics, { kind: 'share', name: 'revenue_share', input: 'revenue' }],
+    };
+    const compiled = compileQuery({ metrics: ['revenue_share'], dimensions: ['region'] }, model);
+    expect(compiled.sql).toContain('sum("revenue_share__in") over ()');
+    const gold =
+      "select region, sum(amount) filter (where status = 'completed') / sum(sum(amount) filter (where status = 'completed')) over () as revenue_share from orders group by region order by region";
+    expect(same(await rowsOf(compiled.sql), await rowsOf(gold))).toBe(true);
+  });
+
+  it('counts the orders whose remittances do not reconcile with the order amount', async () => {
+    await engine.run(
+      'CREATE OR REPLACE TABLE remittances (remittance_id INTEGER, order_id INTEGER, amount DECIMAL(12,2), channel VARCHAR)',
+    );
+    await engine.run(
+      "INSERT INTO remittances SELECT order_id * 10 + 1, order_id, amount, 'bank' FROM orders WHERE order_id <= 30 UNION ALL SELECT order_id * 10 + 2, order_id, 0.05, 'bank' FROM orders WHERE order_id IN (5, 17)",
+    );
+    const model: SemanticModel = {
+      ...salesModel,
+      tables: [
+        ...salesModel.tables,
+        {
+          name: 'remittances',
+          columns: [
+            { name: 'remittance_id', type: 'number' },
+            { name: 'order_id', type: 'number' },
+            { name: 'amount', type: 'number' },
+            { name: 'channel', type: 'string' },
+          ],
+        },
+      ],
+      relationships: [
+        ...salesModel.relationships,
+        { from: 'remittances', to: 'orders', on: { from: 'order_id', to: 'order_id' }, cardinality: 'many_to_one' },
+      ],
+      metrics: [
+        ...salesModel.metrics,
+        {
+          kind: 'simple',
+          name: 'mismatched_orders',
+          table: 'orders',
+          aggregation: 'count',
+          column: 'order_id',
+          filter: [
+            { column: 'remittances.order_id', op: 'is not null' },
+            {
+              kind: 'aggregate',
+              aggregation: 'sum',
+              column: 'remittances.amount',
+              against: 'orders.amount',
+              op: '>',
+              value: 0.01,
+              absolute: true,
+            },
+          ],
+          grain: ['order_id'],
+          additivity: 'additive',
+        },
+      ],
+    };
+    const compiled = compileQuery({ metrics: ['mismatched_orders'] }, model);
+    expect(compiled.sql).toContain('abs((SELECT sum("remittances"."amount") FROM "remittances"');
+    const gold =
+      'select count(*) as mismatched_orders from orders o join (select order_id, sum(amount) as paid from remittances group by 1) r on r.order_id = o.order_id where abs(o.amount - r.paid) > 0.01';
+    expect(same(await rowsOf(compiled.sql), await rowsOf(gold))).toBe(true);
+    expect(Number((await rowsOf(compiled.sql))[0]?.mismatched_orders)).toBe(2);
+  });
+});

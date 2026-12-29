@@ -14,6 +14,11 @@ function literals(value: string | number | boolean | readonly (string | number)[
 }
 
 function predicateText(predicate: Predicate): string {
+  if (predicate.kind === 'aggregate') {
+    const difference = `${predicate.aggregation}(${predicate.column}) - ${predicate.against}`;
+    const left = predicate.absolute === true ? `abs(${difference})` : `(${difference})`;
+    return `${left} ${predicate.op === '!=' ? '<>' : predicate.op} ${literals(predicate.value)}`;
+  }
   if (predicate.op === 'is null' || predicate.op === 'is not null') return `${predicate.column} ${predicate.op}`;
   if (predicate.op === 'in') return `${predicate.column} in ${literals(predicate.value)}`;
   return `${predicate.column} ${predicate.op === '!=' ? '<>' : predicate.op} ${literals(predicate.value)}`;
@@ -56,6 +61,8 @@ function metricText(metric: MetricDef): string {
     }
     case 'offset':
       return `- ${head} = offset ${String(metric.offset)} of ${metric.input} along ${metric.orderBy} (negative is earlier)${rationale}`;
+    case 'share':
+      return `- ${head} = share of ${metric.input}: ${metric.input} divided by its total across the query${rationale}`;
     case 'conversion':
       return `- ${head} = conversion on ${metric.table}: count where ${metric.numerator.map(predicateText).join(' and ')} / count where ${metric.denominator.map(predicateText).join(' and ')}${rationale}`;
   }
@@ -69,15 +76,23 @@ const RULES = [
   'Use a declared segment instead of restating its filter.',
   'A time dimension may be re-grained per query with timeGrain: day, month, quarter or year.',
   'An offset metric is the value of its input shifted along its dimension: select that dimension, and read negative offsets as earlier periods and positive offsets as later ones.',
+  'A share metric divides its input by that input\'s total across the query: select the dimension that distributes the share, and never recompute it from partial sums.',
 ];
 
-function touchesMasked(predicate: Predicate, masked: ReadonlySet<string>): boolean {
-  if (masked.has(predicate.column)) return true;
-  if (predicate.column.includes('.')) return false;
-  for (const column of masked) {
-    if (column.endsWith(`.${predicate.column}`)) return true;
+function maskedColumn(column: string, masked: ReadonlySet<string>): boolean {
+  if (masked.has(column)) return true;
+  if (column.includes('.')) return false;
+  for (const entry of masked) {
+    if (entry.endsWith(`.${column}`)) return true;
   }
   return false;
+}
+
+function touchesMasked(predicate: Predicate, masked: ReadonlySet<string>): boolean {
+  if (predicate.kind === 'aggregate') {
+    return maskedColumn(predicate.column, masked) || maskedColumn(predicate.against, masked);
+  }
+  return maskedColumn(predicate.column, masked);
 }
 
 function visibleSegments(model: SemanticModel, masked: ReadonlySet<string>): readonly SegmentDef[] {

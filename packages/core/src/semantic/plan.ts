@@ -217,6 +217,7 @@ export function componentsOf(model: SemanticModel, metric: MetricDef): Component
     }
     case 'cumulative':
     case 'offset':
+    case 'share':
       return [{ metric: metricOf(model, metric.input), alias: '__c0' }];
   }
 }
@@ -293,12 +294,28 @@ function resolveMetricFilters(
   model: SemanticModel,
   table: string,
   predicates: readonly Predicate[] | undefined,
-): { readonly local: ResolvedPredicate[]; readonly remote: Map<string, ResolvedPredicate[]>; readonly exists: ResolvedPredicate[] } {
+): {
+  readonly local: ResolvedPredicate[];
+  readonly remote: Map<string, ResolvedPredicate[]>;
+  readonly exists: ResolvedPredicate[];
+  readonly correlated: ResolvedPredicate[];
+} {
   const local: ResolvedPredicate[] = [];
   const remote = new Map<string, ResolvedPredicate[]>();
   const exists: ResolvedPredicate[] = [];
+  const correlated: ResolvedPredicate[] = [];
   for (const predicate of predicates ?? []) {
     const resolved = resolvePredicate(model, predicate);
+    if (resolved.aggregate !== undefined) {
+      if (resolved.table !== table) {
+        throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `aggregate filter of ${table} compares ${resolved.table}`, undefined, {
+          code: 'BAD_PREDICATE',
+          table,
+        });
+      }
+      correlated.push(resolved);
+      continue;
+    }
     if (resolved.table === table) {
       local.push(resolved);
       continue;
@@ -312,7 +329,7 @@ function resolveMetricFilters(
     bucket.push(resolved);
     remote.set(resolved.table, bucket);
   }
-  return { local, remote, exists };
+  return { local, remote, exists, correlated };
 }
 
 /** Remote tables a predicate names, refusing paths that would multiply the base table. */
@@ -335,6 +352,14 @@ function readPredicatesFor(ctx: QueryContext, table: string): ResolvedPredicate[
   const exists: ResolvedPredicate[] = [];
   for (const predicate of ctx.predicates) {
     if (predicate.table === table) continue;
+    if (predicate.aggregate !== undefined) {
+      throw toNl2ChartsError(
+        'NL2C_E_INVALID_INPUT',
+        `an aggregate predicate on ${predicate.table} needs a metric based on ${predicate.table}`,
+        undefined,
+        { code: 'BAD_PREDICATE', table: predicate.table },
+      );
+    }
     const path = joinPath(ctx.model, table, predicate.table);
     if (path.some((step) => stepMultiplies(step))) exists.push(semiJoin(table, path, predicate));
   }
@@ -504,7 +529,11 @@ function chainForMeasure(env: ChainEnv, metric: MeasureMetric, alias: string): C
   const table = metric.table;
   const measure = measureOf(ctx.model, metric);
   const metricFilters = resolveMetricFilters(ctx.model, table, metric.filter);
-  const readNode = builder.read(ctx.model, table, [...readPredicatesFor(ctx, table), ...metricFilters.exists]);
+  const readNode = builder.read(ctx.model, table, [
+    ...readPredicatesFor(ctx, table),
+    ...metricFilters.exists,
+    ...metricFilters.correlated,
+  ]);
   const read =
     metricFilters.remote.size === 0
       ? readNode
@@ -717,6 +746,20 @@ function chainForMetric(
         : `lead("${alias}__in", ${metric.offset})`;
     const windowed = builder.window(base.node, alias, `${shift} over (${over})`);
     return finish(windowed);
+  }
+
+  if (metric.kind === 'share') {
+    const inputAlias = `${alias}__in`;
+    const totalAlias = `${alias}__total`;
+    const base = chainForMeasure(env, measureMetricOf(ctx.model, metric.input), inputAlias);
+    const total = builder.window(base.node, totalAlias, `sum("${inputAlias}") over ()`);
+    const computed = builder.compute(total, alias, {
+      type: 'binary',
+      op: '/',
+      left: { type: 'ref', name: inputAlias },
+      right: { type: 'ref', name: totalAlias },
+    });
+    return finish(computed);
   }
 
   const table = metric.table;

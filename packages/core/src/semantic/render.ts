@@ -1,7 +1,7 @@
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { AggregateSpec, GroupExpr, Measure, PlanNode } from './plan.js';
 import type { ExprAst } from './expr.js';
-import type { JoinStep, ResolvedPredicate } from './model.js';
+import type { JoinStep, ResolvedAggregate, ResolvedPredicate } from './model.js';
 
 export interface Cte {
   readonly name: string;
@@ -55,7 +55,23 @@ function conditionSql(column: string, predicate: ResolvedPredicate): string {
   }
 }
 
+function renderAggregate(predicate: ResolvedPredicate): string {
+  const aggregate = predicate.aggregate as ResolvedAggregate;
+  const first = aggregate.steps[0] as JoinStep;
+  const joins = aggregate.steps
+    .slice(1)
+    .map((step) => ` JOIN ${quote(step.toTable)} ON ${quote(step.fromTable)}.${quote(step.fromColumn)} = ${quote(step.toTable)}.${quote(step.toColumn)}`)
+    .join('');
+  const column = `${quote(aggregate.table)}.${quote(aggregate.column)}`;
+  const call = aggregate.aggregation === 'count_distinct' ? `count(distinct ${column})` : `${aggregate.aggregation}(${column})`;
+  const correlated = `(SELECT ${call} FROM ${quote(first.toTable)}${joins} WHERE ${quote(first.toTable)}.${quote(first.toColumn)} = ${quote(first.fromTable)}.${quote(first.fromColumn)})`;
+  const base = `${quote(aggregate.againstTable)}.${quote(aggregate.against)}`;
+  const difference = aggregate.absolute ? `abs(${correlated} - ${base})` : `(${correlated} - ${base})`;
+  return `${difference} ${aggregate.op === '!=' ? '<>' : aggregate.op} ${literal(aggregate.value)}`;
+}
+
 export function renderPredicate(predicate: ResolvedPredicate): string {
+  if (predicate.aggregate !== undefined) return renderAggregate(predicate);
   if (predicate.exists !== undefined) return renderExists(predicate);
   return conditionSql(quote(predicate.column), predicate);
 }

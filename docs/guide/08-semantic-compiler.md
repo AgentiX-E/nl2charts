@@ -75,7 +75,7 @@ const model: SemanticModel = {
 };
 ```
 
-## Seven metric types
+## Eight metric types
 
 | Kind | Compiles to | Trap it avoids |
 | --- | --- | --- |
@@ -86,6 +86,7 @@ const model: SemanticModel = {
 | `conversion` | two conditional counts, then divided | counting the denominator after filtering the numerator |
 | `expression` | one aggregate over a row-level `date_diff` (`avg(date_diff('day', "a", "b"))`) | computing a duration in prose, or dividing two aggregates |
 | `offset` | `lag(x, n) over (partition by … order by month)` for a negative offset, `lead(x, n)` for a positive one | a self-join that misaligns periods, or a growth ratio divided by zero |
+| `share` | the input divided by `sum(x) over ()` — its total across every selected dimension | a share computed against a partial sum, or rounded in a way that hides a zero denominator |
 
 A `simple` or `expression` metric aggregates with one of `sum`, `count`, `count_distinct`,
 `min`, `max`, `avg` or `median`; `median` compiles to `median(x)` and is usually `non_additive`.
@@ -173,6 +174,27 @@ The input must be a `simple` or `expression` metric (`METRIC_KIND_MISMATCH`), th
 select `orderBy` (`MISSING_WINDOW_ORDER`), and the offset must be a non-zero integer
 (`BAD_OFFSET`). Because the shift walks the selected rows in order, a missing period is
 skipped rather than filled; a calendar-exact offset window is not part of v0.4.
+
+## Share metrics
+
+A `share` metric is its input divided by that same input's total across every selected
+dimension. Ask for the dimension that splits the share and the compiler emits the
+whole-total denominator as a window, so the shares sum to one:
+
+```ts
+{ kind: 'share', name: 'payment_share', input: 'total_payments' }
+```
+
+```sql
+-- SELECT method, ("payment_share__in" / nullif("payment_share__total", 0))
+--   with sum("payment_share__in") over () AS "payment_share__total"
+```
+
+The input must be a `simple` or `expression` metric (`METRIC_KIND_MISMATCH`); the division
+is guarded by `nullif(..., 0)`, so a share with no total is NULL rather than an error.
+Selecting no dimension gives a single row whose share is one. The guide states the formula
+and the rule: select the splitting dimension and never recompute the share from partial
+sums.
 
 ## Semi-additive snapshots
 
@@ -281,7 +303,8 @@ A filter whose column lives on another table follows the shortest join path from
 table. A path of `many_to_one`/`one_to_one` steps joins that table with an inner join. A path
 that crosses a one-to-many step becomes a **semi-join**: the base read gains an `EXISTS`
 subquery correlated on the path, so the filter asks whether at least one related row matches
-and can never multiply the measure:
+and can never multiply the measure. When the condition is a **comparison with an aggregate of
+the related rows**, use an aggregate predicate instead:
 
 ```sql
 -- select sum(order_total) from orders where exists (select 1 from payments ...)
@@ -310,9 +333,32 @@ related table without the join ever inflating it:
 ```
 
 A filter on a one-to-many table is an existence test, not a row join: `orders` filtered by
-`payments.method = 'card'` counts each order once if it has at least one card payment. An
-unknown or masked column is resolved first and refused with `UNKNOWN_COLUMN` or
-`MASKED_COLUMN`.
+`payments.method = 'card'` counts each order once if it has at least one card payment.
+
+An `aggregate` predicate compares a base column with an aggregate of the related rows. It is
+evaluated once per base row as a correlated scalar subquery, so the related rows still never
+multiply the measure:
+
+```ts
+{
+  kind: 'aggregate', aggregation: 'sum', column: 'payments.amount',
+  against: 'orders.order_total', op: '>', value: 0.01, absolute: true,
+}
+```
+
+```sql
+-- WHERE abs((SELECT sum("payments"."amount") FROM "payments"
+--   WHERE "payments"."order_id" = "orders"."order_id") - "orders"."order_total") > 0.01
+```
+
+`absolute: true` compares the absolute difference; without it the signed difference is
+compared. The aggregation is one of the seven stated above (`count_distinct` renders
+`count(distinct x)`), the value must be a finite number, the two columns must live on
+different tables, and the predicate applies to a read whose base table is its `against`
+table — otherwise it is refused with `BAD_PREDICATE`. A base row with no related rows
+aggregates to NULL and does not match; pair the predicate with `is not null` on the child key
+when the question means "orders that have a related row". An unknown or masked column is
+resolved first and refused with `UNKNOWN_COLUMN` or `MASKED_COLUMN`.
 
 ## Row-level security and masking
 
@@ -348,6 +394,7 @@ compileQuery({ metrics: ['revenue'], dimensions: ['email'] }, model);
 | `NO_METRIC_REFS` | a derived expression references no metric |
 | `METRIC_KIND_MISMATCH` | a cumulative metric's input is not simple, or an offset metric's input is neither simple nor expression |
 | `BAD_OFFSET` | an offset metric's offset is zero or not an integer |
+| `BAD_PREDICATE` | an aggregate predicate has a bad value, operator or aggregation, compares a table with itself, or sits on a read of another table |
 | `METRIC_CYCLE` | metric definitions reference each other in a cycle; `details.path` closes it |
 | `MISSING_WINDOW_SIZE` | a trailing cumulative metric has no `window` |
 | `BAD_WINDOW_SIZE` | a window is not a positive integer, or an unbounded frame declares one |
@@ -459,8 +506,8 @@ Three behaviours are worth knowing before you build on it:
   cardinality restriction can fan out only when a dimension table is on the many side
   of its relationship; declare grain-first metrics as `additive` or `non_additive`
   according to the definition.
-- `ratio` and `derived` nest freely; `cumulative.input` must be a simple metric and
-  `offset.input` a simple or expression metric.
+- `ratio` and `derived` nest freely; `cumulative.input` must be a simple metric,
+  `offset.input` and `share.input` a simple or expression metric.
 - `semi_additive` requires its `timeDimension` on the metric's own table, and its
   snapshot semantics assume rows are complete snapshots at each timestamp.
 - One dialect is rendered (DuckDB). Other engines need a new visitor set over

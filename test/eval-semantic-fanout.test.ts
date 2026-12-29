@@ -88,20 +88,27 @@ describe('the fan-trap warehouse and its question set', () => {
     expect(Number(counts.rows[0]?.shipments)).toBeLessThanOrEqual(2000);
     const reconciliation = FANOUT_QUESTIONS.find((question) => question.id === 'payment_reconciliation') as FanOutQuestion;
     const mismatched = await runOne(reconciliation.gold as string);
-    expect(Number(mismatched.rows[0]?.mismatched)).toBe(0);
+    expect(Number(mismatched.rows[0]?.mismatched)).toBe(20);
     expect(model.tables.map((table) => table.name)).toEqual(['customers', 'orders', 'payments', 'shipments']);
     expect(model.relationships).toHaveLength(3);
     expect(model.metrics.find((metric) => metric.name === 'revenue_with_payments_and_shipments')?.kind).toBe('simple');
   });
 
-  it('publishes eight unique questions, six of them expressible with one refusal probe', () => {
+  it('publishes eight unique questions, seven expressible with one refusal probe', () => {
     expect(FANOUT_QUESTIONS).toHaveLength(8);
     expect(new Set(FANOUT_QUESTIONS.map((question) => question.id)).size).toBe(8);
     const expressible = FANOUT_QUESTIONS.filter((question) => question.metricQuery !== undefined || question.tier === 'refusal');
-    expect(expressible).toHaveLength(6);
-    expect(FANOUT_QUESTIONS.filter((question) => question.tier === 'unexpressible')).toHaveLength(2);
+    expect(expressible).toHaveLength(8);
+    expect(FANOUT_QUESTIONS.filter((question) => question.tier === 'refusal')).toHaveLength(1);
     expect(FANOUT_QUESTIONS.find((question) => question.id === 'revenue_with_payments_and_shipments')?.metricQuery).toEqual({
       metrics: ['revenue_with_payments_and_shipments'],
+    });
+    expect(FANOUT_QUESTIONS.find((question) => question.id === 'payment_share_by_method')?.metricQuery).toEqual({
+      metrics: ['payment_share'],
+      dimensions: ['method'],
+    });
+    expect(FANOUT_QUESTIONS.find((question) => question.id === 'payment_reconciliation')?.metricQuery).toEqual({
+      metrics: ['mismatched_orders'],
     });
   });
 
@@ -201,8 +208,8 @@ describe('runFanOutBench with a scripted provider', () => {
     expect(report.generatedAt).toBe('2026-12-29T00:00:00.000Z');
     expect(report.provider).toBe('scripted');
     expect(report.dataset).toContain('semlayer fan_trap-style suite');
-    expect(report.dataset).toContain('4 questions, 3 expressible');
-    expect(report.expressible).toBe(3);
+    expect(report.dataset).toContain('4 questions, 4 expressible');
+    expect(report.expressible).toBe(4);
     expect(report.arms.map((arm) => [arm.arm, arm.passed, arm.total])).toEqual([
       ['schema', 2, 4],
       ['guide', 4, 4],
@@ -281,7 +288,7 @@ describe('the command entry point', () => {
     expect(report.arms.map((arm) => [arm.arm, arm.passed, arm.total])).toEqual([
       ['schema', 8, 8],
       ['guide', 8, 8],
-      ['compiler', 6, 8],
+      ['compiler', 8, 8],
     ]);
     expect(existsSync(join(directory, 'semantic-fanout.json'))).toBe(true);
     const artifact = JSON.parse(readFileSync(join(directory, 'semantic-fanout.json'), 'utf8')) as { dataset: string; arms: unknown[] };

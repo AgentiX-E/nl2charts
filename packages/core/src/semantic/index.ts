@@ -29,6 +29,7 @@ export type {
   Predicate,
   QueryContext,
   RatioMetric,
+  ShareMetric,
   RelationshipDef,
   ResolvedHaving,
   ResolvedOrderKey,
