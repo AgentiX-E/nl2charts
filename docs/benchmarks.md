@@ -32808,3 +32808,53 @@ statements, 97.99% branches, 99.74% functions, 99.53% lines (core
 Cost: **CNY 0** (no paid arm). Evidence: `docs/guide/08-semantic-compiler.md`
 (stage pipelines, Ossie interchange and two new error codes),
 `docs/design/semantic-layer-v4.md` (round 448).
+
+## Round 449 — multi-stage expressions: derived dimensions, query-time overrides, time_shift and rank (offline)
+
+The macro layer gains four constructs that previously needed one metric definition per
+pattern, and the paired benchmark grows a `multi` tier that exercises all four.
+
+- **Derived dimensions** (`packages/core/src/semantic/dimension-expr.ts`): a closed
+  expression grammar over a dimension's table columns — columns, numbers, string
+  literals, `+ - * /`, `||`, parentheses and `case when <column> <op> <literal> then
+  <expr> … else <expr> end` — parsed by `parseDimensionExpr`, rendered by
+  `renderDimensionExpr` (division as `(a / nullif(b, 0))`) and validated against the
+  model (`UNKNOWN_COLUMN`, `MASKED_COLUMN`, `BAD_DIMENSION_EXPRESSION`). Local
+  grouping renders the expression inline and remote grouping renders prefixed columns
+  after the join; the guide prints `- name = expr (derived)`, hides derived dimensions
+  over masked or unparseable expressions, and Ossie export renders or withholds them
+  the same way.
+- **Query-time inner overrides**: `MetricQuery.metricFilters` appends predicates to
+  one selected simple/expression metric's aggregate `FILTER` without touching sibling
+  metrics; `MetricQuery.metricGrain` replaces the inner grain of one selected
+  additive metric. Keys resolve names or aliases; errors are
+  `METRIC_OVERRIDE_NOT_SELECTED`, `METRIC_OVERRIDE_UNSUPPORTED`, `BAD_PREDICATE` and
+  `MASKED_COLUMN`.
+- **`time_shift` metrics**: the input is aggregated over the query's dimensions, its
+  time label moved by `INTERVAL n unit` in a `derive` stage (new `date_shift`
+  `ExprAst` variant) and renamed back, then left-joined on the selected dimensions.
+  A period with no input row is NULL instead of `lag` reading the previous existing
+  row. Units are day, week, month, quarter and year (week renders `n * 7 DAY`,
+  quarter `n * 3 MONTH`); refusals are `BAD_TIME_SHIFT`.
+- **`rank` metrics**: `rank` (default), `dense_rank` or `row_number` over
+  `partition by <selected dims> order by <input> asc|desc` in a `window` stage,
+  joined back on the partition dimensions and selected as an ordinary measure that
+  `having` can filter; refusals are `BAD_RANK`.
+- The guide carries twelve rules (compact five), one per construct. The benchmark
+  model adds `amount_band` (derived), `revenue_prev_month` (time_shift) and
+  `channel_rank` (rank), and the `multi` tier adds four questions — bringing the set
+  to **49 questions over 14 tiers**: derived-dimension grouping, combined
+  `metricFilters`+`metricGrain` over two metrics, month-over-month with a missing
+  month (NULL, not a lag), and top-2 channels per region via rank + `having`. Gold
+  SQL executes in DuckDB and matches every compiled query; the stage SQL golden
+  fixture grows from 49 to 53 entries with the 45 pre-existing benchmark statements
+  byte-identical.
+
+Verification: full suite 500 files, 13,055 passed | 45 skipped; coverage 99.55%
+statements, 98.07% branches, 99.74% functions, 99.55% lines (core
+100/99.19/100/100; `dimension-expr.ts` 100/100/100); eval coverage 286/286 files
+≥95%; exports 1,103 (+16: 4 functions, 12 types); budgets 10/10 (core 71,269 B /
+72,000 B, note `core_round449`). Cost: **CNY 0** offline (the paid paired reading
+follows). Evidence: `docs/guide/08-semantic-compiler.md` (ten metric types,
+derived dimensions, query-time overrides, time_shift, rank and five new error
+codes), `docs/design/semantic-layer-v4.md` (round 449).

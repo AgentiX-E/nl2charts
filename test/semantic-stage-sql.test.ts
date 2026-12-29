@@ -47,7 +47,7 @@ const ticketModel: SemanticModel = {
 };
 
 describe('stage-macro SQL goldens', () => {
-  it('emits byte-identical SQL for all 45 benchmark questions', () => {
+  it('emits byte-identical SQL for all 49 benchmark questions', () => {
     for (const question of QUESTIONS) {
       const key = `bench/${question.id}`;
       expect(compileQuery(question.metricQuery, benchModel).sql, key).toBe(goldens[key]);

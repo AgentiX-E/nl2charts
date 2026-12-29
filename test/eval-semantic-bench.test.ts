@@ -82,9 +82,9 @@ describe('question set and gold SQL', () => {
   it('covers every metric kind and every question has a unique id', () => {
     expect(new Set(QUESTIONS.map((question) => question.id)).size).toBe(QUESTIONS.length);
     expect(new Set(QUESTIONS.map((question) => question.tier))).toEqual(
-      new Set(['simple', 'ratio', 'derived', 'window', 'join', 'filter', 'complex', 'temporal', 'segment', 'snapshot', 'nested', 'offset', 'week']),
+      new Set(['simple', 'ratio', 'derived', 'window', 'join', 'filter', 'complex', 'temporal', 'segment', 'snapshot', 'nested', 'offset', 'week', 'multi']),
     );
-    expect(QUESTIONS.length).toBe(45);
+    expect(QUESTIONS.length).toBe(49);
   });
 
   it('executes every gold query to the same result as its metric query', async () => {
@@ -200,6 +200,31 @@ describe('prompts and parsing', () => {
     });
     expect(extractMetricQuery('{"metrics":["revenue"],"timeGrain":{"month":"hour"}}')).toBeUndefined();
     expect(extractMetricQuery('{"metrics":["revenue"],"timeGrain":{"":"month"}}')).toBeUndefined();
+    expect(
+      extractMetricQuery(
+        '{"metrics":["revenue","orders"],"metricFilters":{"revenue":[{"column":"orders.channel","op":"=","value":"web"}]},"metricGrain":{"revenue":["order_id","channel"]}}',
+      ),
+    ).toEqual({
+      metrics: ['revenue', 'orders'],
+      metricFilters: { revenue: [{ column: 'orders.channel', op: '=', value: 'web' }] },
+      metricGrain: { revenue: ['order_id', 'channel'] },
+    });
+    expect(extractMetricQuery('{"metrics":["revenue"],"metricFilters":"web"}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"metricFilters":[]}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"metricFilters":{"revenue":[]}}')).toEqual({
+      metrics: ['revenue'],
+      metricFilters: { revenue: [] },
+    });
+    expect(extractMetricQuery('{"metrics":["revenue"],"metricFilters":{"revenue":[{"column":"","op":"="}]}}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"metricFilters":{"revenue":[{"column":"orders.channel","op":"~"}]}}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"metricFilters":{"revenue":{}}}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"metricFilters":{"revenue":[null]}}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"metricFilters":{"revenue":[[]]}}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"metricFilters":{"revenue":["web"]}}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"metricGrain":{"revenue":"order_id"}}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"metricGrain":{"revenue":[]}}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"metricGrain":{"revenue":[1]}}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"metricGrain":["order_id"]}')).toBeUndefined();
   });
 });
 

@@ -1,6 +1,8 @@
 export {
   buildContext,
   columnOf,
+  dimensionColumns,
+  dimensionExpression,
   dimensionOf,
   joinPath,
   metricOf,
@@ -13,10 +15,13 @@ export type {
   Additivity,
   Aggregation,
   ColumnDef,
+  ColumnDimension,
   ConversionMetric,
   CumulativeMetric,
+  DerivedDimension,
   DerivedMetric,
   DimensionDef,
+  DimensionKind,
   DurationUnit,
   ExpressionMetric,
   HavingOp,
@@ -28,6 +33,8 @@ export type {
   OrderKey,
   Predicate,
   QueryContext,
+  RankFunction,
+  RankMetric,
   RatioMetric,
   ShareMetric,
   RelationshipDef,
@@ -42,6 +49,8 @@ export type {
   SimpleMetric,
   TableDef,
   TimeGrain,
+  TimeShiftMetric,
+  TimeShiftUnit,
 } from './model.js';
 export { compileQuery, explainQuery } from './compile.js';
 export type { CompileOptions, CompiledQuery } from './compile.js';
@@ -63,6 +72,8 @@ export { optimizePlan } from './optimize.js';
 export { lowerPlan, renderExpr, renderPredicate, renderSqlPlan, renderWindowSpec } from './render.js';
 export type { Cte, SqlPlan } from './render.js';
 export { parseMetricExpr, refsOf } from './expr.js';
+export { dimensionExprRefs, parseDimensionExpr, renderDimensionExpr } from './dimension-expr.js';
+export type { DimensionBranch, DimensionComparisonOp, DimensionExpr } from './dimension-expr.js';
 export { renderSemanticGuide } from './guide.js';
 export { fromOssie, toOssie } from './ossie.js';
 export type {
@@ -79,7 +90,7 @@ export type {
   OssieSemanticModel,
 } from './ossie.js';
 export type { SemanticGuideOptions } from './guide.js';
-export type { ExprAst } from './expr.js';
+export type { ExprAst, MetricExprAst } from './expr.js';
 export { INTENT_FUNCTIONS, INTENT_OPERATORS, compileIntent, parseQueryIntent, renderIntent, renderIntentExpression } from './intent.js';
 export type {
   IntentCompilation,

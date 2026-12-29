@@ -1,7 +1,7 @@
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { AggregateSpec, GroupExpr, Measure, PlanNode, WindowFrameBound, WindowSpec } from './plan.js';
 import type { ExprAst } from './expr.js';
-import type { JoinStep, ResolvedAggregate, ResolvedPredicate } from './model.js';
+import type { JoinStep, ResolvedAggregate, ResolvedPredicate, TimeShiftUnit } from './model.js';
 
 export interface Cte {
   readonly name: string;
@@ -76,9 +76,21 @@ export function renderPredicate(predicate: ResolvedPredicate): string {
   return conditionSql(quote(predicate.column), predicate);
 }
 
+/**
+ * A calendar shift rendered as an interval addition. Weeks and quarters fold
+ * into days and months so the spelling uses the two units every target engine
+ * agrees on.
+ */
+function intervalSql(amount: number, unit: TimeShiftUnit): string {
+  if (unit === 'day' || unit === 'week') return `INTERVAL ${unit === 'week' ? amount * 7 : amount} DAY`;
+  const months = unit === 'month' ? amount : unit === 'quarter' ? amount * 3 : amount * 12;
+  return `INTERVAL ${months} MONTH`;
+}
+
 export function renderExpr(ast: ExprAst): string {
   if (ast.type === 'ref') return quote(ast.name);
   if (ast.type === 'number') return String(ast.value);
+  if (ast.type === 'date_shift') return `(${quote(ast.name)} + ${intervalSql(ast.amount, ast.unit)})`;
   const left = renderExpr(ast.left);
   const right = renderExpr(ast.right);
   if (ast.op === '/') return `(${left} / nullif(${right}, 0))`;

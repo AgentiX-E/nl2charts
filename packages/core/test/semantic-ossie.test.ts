@@ -87,6 +87,21 @@ const extendedModel: SemanticModel = {
   ],
 };
 
+const multistageModel: SemanticModel = {
+  ...cleanModel,
+  name: 'multistage',
+  dimensions: [
+    ...cleanModel.dimensions,
+    { name: 'band', table: 'orders', kind: 'categorical', expr: "case when amount >= 25 then 'high' else 'low' end" },
+  ],
+  metrics: [
+    ...cleanModel.metrics,
+    { kind: 'time_shift', name: 'shifted_revenue', input: 'revenue', dimension: 'month', amount: 1, unit: 'month' },
+    { kind: 'rank', name: 'channel_rank', input: 'revenue', partitionBy: ['region'], direction: 'desc' },
+    { kind: 'rank', name: 'dense_rank_metric', input: 'revenue', partitionBy: [], direction: 'asc', fn: 'dense_rank' },
+  ],
+};
+
 describe('Apache Ossie 0.1.1 export', () => {
   const schema = JSON.parse(readFileSync(new URL('./fixtures/ossie-0.1.1.schema.json', import.meta.url), 'utf8')) as object;
   const validate = new Ajv2020({ allErrors: true, strict: false }).compile(schema);
@@ -171,6 +186,49 @@ describe('Apache Ossie 0.1.1 export', () => {
     );
     expect(formulaOf(extended, 'doubled')).toBe('(SUM("percent") * 2)');
     expect(formulaOf(extended, 'ratio')).toBe('(SUM("percent") / NULLIF(COUNT(*), 0))');
+  });
+
+  it('exports derived dimensions and multi-stage metrics with readable formulas', () => {
+    const doc = toOssie(multistageModel);
+    expect(validate(doc)).toBe(true);
+    expect(formulaOf(doc, 'shifted_revenue')).toBe('TIME_SHIFT(SUM("amount") FILTER (WHERE "status" = \'completed\'), "order_date", 1, month)');
+    expect(formulaOf(doc, 'channel_rank')).toBe(
+      'RANK() OVER (PARTITION BY "region" ORDER BY SUM("amount") FILTER (WHERE "status" = \'completed\') DESC)',
+    );
+    expect(formulaOf(doc, 'dense_rank_metric')).toBe(
+      'DENSE_RANK() OVER (ORDER BY SUM("amount") FILTER (WHERE "status" = \'completed\') ASC)',
+    );
+    expect(fromOssie(doc)).toStrictEqual(multistageModel);
+  });
+
+  it('renders a derived dimension as a rank partition formula', () => {
+    const model: SemanticModel = {
+      ...multistageModel,
+      metrics: [
+        ...multistageModel.metrics,
+        { kind: 'rank', name: 'band_rank', input: 'revenue', partitionBy: ['band'], direction: 'desc' },
+      ],
+    };
+    const doc = toOssie(model);
+    expect(formulaOf(doc, 'band_rank')).toBe(
+      `RANK() OVER (PARTITION BY CASE WHEN "amount" >= 25 THEN 'high' ELSE 'low' END ORDER BY SUM("amount") FILTER (WHERE "status" = 'completed') DESC)`,
+    );
+  });
+
+  it('withholds derived dimensions over masked or unparseable expressions', () => {
+    const model: SemanticModel = {
+      ...multistageModel,
+      dimensions: [
+        ...multistageModel.dimensions,
+        { name: 'leak', table: 'customers', kind: 'categorical', expr: "email || 'x'" },
+        { name: 'broken', table: 'orders', kind: 'categorical', expr: 'amount +' },
+      ],
+    };
+    const stored = JSON.parse(inner(toOssie(model)).custom_extensions?.[0]?.data ?? '{}') as Record<string, unknown>;
+    const names = (stored['x-nl2charts-dimensions'] as { name: string }[]).map((dimension) => dimension.name);
+    expect(names).toContain('band');
+    expect(names).not.toContain('leak');
+    expect(names).not.toContain('broken');
   });
 
   it('renders expression, offset-lag, share and remote-predicate formulas', () => {

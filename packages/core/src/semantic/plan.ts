@@ -1,8 +1,10 @@
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type {
   Aggregation,
+  ColumnDimension,
   ConversionMetric,
   CumulativeMetric,
+  DerivedDimension,
   DerivedMetric,
   DimensionDef,
   DurationUnit,
@@ -12,16 +14,21 @@ import type {
   OffsetMetric,
   Predicate,
   QueryContext,
+  RankFunction,
+  RankMetric,
   RatioMetric,
   ResolvedPredicate,
   SemanticModel,
   ShareMetric,
   SimpleMetric,
+  TimeShiftMetric,
+  TimeShiftUnit,
 } from './model.js';
-import { columnOf, dimensionOf, joinPath, metricOf, resolvePredicate, tableOf } from './model.js';
+import { columnOf, dimensionExpression, dimensionOf, joinPath, metricOf, resolvePredicate, tableOf } from './model.js';
 import type { JoinStep } from './model.js';
 import { parseMetricExpr, refsOf } from './expr.js';
-import type { ExprAst } from './expr.js';
+import type { ExprAst, MetricExprAst } from './expr.js';
+import { renderDimensionExpr } from './dimension-expr.js';
 import { runPipeline } from './stage.js';
 import type { JoinPair, Pipeline, ReadSource, Stage, StageRuntime } from './stage.js';
 
@@ -295,6 +302,8 @@ export function componentsOf(model: SemanticModel, metric: MetricDef): Component
     case 'cumulative':
     case 'offset':
     case 'share':
+    case 'time_shift':
+    case 'rank':
       return [{ metric: metricOf(model, metric.input), alias: '__c0' }];
   }
 }
@@ -338,16 +347,45 @@ function columnGroup(alias: string, column: string): GroupExpr {
   return { alias, expr: `"${column}"` };
 }
 
-function dimensionGroup(dimension: DimensionDef, source: string): GroupExpr {
+/** Joined reads carry their table name in the alias so a remote column cannot collide with a local one. */
+function prefixOf(table: string): string {
+  return `${table}__`;
+}
+
+function quoteColumn(column: string): string {
+  return `"${column.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Group a derived dimension at the read/join level: local columns are bare and
+ * related table columns carry their table prefix.
+ */
+function derivedSourceGroup(model: SemanticModel, dimension: DerivedDimension, nameOf: (column: string) => string): GroupExpr {
+  return { alias: dimension.name, expr: renderDimensionExpr(dimensionExpression(model, dimension), nameOf) };
+}
+
+/** Group expression for a dimension over the relation that holds its table's columns. */
+function sourceGroup(model: SemanticModel, baseTable: string, dimension: DimensionDef): GroupExpr {
+  const nameOf = (column: string): string => (dimension.table === baseTable ? column : `${prefixOf(dimension.table)}${column}`);
+  if ('expr' in dimension) return derivedSourceGroup(model, dimension, (column) => quoteColumn(nameOf(column)));
+  const source = nameOf(dimension.column);
   if (dimension.kind === 'time' && dimension.grain !== undefined) {
     return { alias: dimension.name, expr: `date_trunc('${dimension.grain}', "${source}")` };
   }
   return { alias: dimension.name, expr: `"${source}"` };
 }
 
-/** Joined reads carry their table name in the alias so a remote column cannot collide with a local one. */
-function prefixOf(table: string): string {
-  return `${table}__`;
+/**
+ * Group expression after the grain-first aggregate: local dimensions already
+ * carry their name as a column, while related tables are joined afterwards and
+ * still expose prefixed columns.
+ */
+function rolledGroup(model: SemanticModel, baseTable: string, dimension: DimensionDef): GroupExpr {
+  if (dimension.table === baseTable) return { alias: dimension.name, expr: `"${dimension.name}"` };
+  if ('expr' in dimension) {
+    return derivedSourceGroup(model, dimension, (column) => quoteColumn(`${prefixOf(dimension.table)}${column}`));
+  }
+  return { alias: dimension.name, expr: `"${prefixOf(dimension.table)}${dimension.column}"` };
 }
 
 /**
@@ -490,41 +528,20 @@ function remoteJoinStages(ctx: QueryContext, baseTable: string, remoteTables: re
   return stages;
 }
 
-/** Where each selected dimension is read from once its table is attached. */
-function dimensionSources(table: string, dimensions: readonly DimensionDef[]): Map<string, string> {
-  const sources = new Map<string, string>();
-  for (const dimension of dimensions.filter((candidate) => candidate.table === table)) {
-    sources.set(dimension.name, dimension.column);
-  }
-  for (const dimension of dimensions.filter((candidate) => candidate.table !== table)) {
-    sources.set(dimension.name, `${prefixOf(dimension.table)}${dimension.column}`);
-  }
-  return sources;
-}
-
-/** Where a dimension is read after the first aggregate: local ones carry their own name. */
-function rolledSources(table: string, dimensions: readonly DimensionDef[]): Map<string, string> {
-  const sources = new Map<string, string>();
-  for (const dimension of dimensions.filter((candidate) => candidate.table === table)) {
-    sources.set(dimension.name, dimension.name);
-  }
-  for (const dimension of dimensions.filter((candidate) => candidate.table !== table)) {
-    sources.set(dimension.name, `${prefixOf(dimension.table)}${dimension.column}`);
-  }
-  return sources;
-}
-
 /**
- * Join the remote tables a dimension list and the query's filters need.
+ * Join the remote tables a dimension list and the query's filters need, and
+ * hand back each selected dimension's group expression over the joined read.
  */
-function attachStages(ctx: QueryContext, table: string, dimensions: readonly DimensionDef[]): { readonly sources: Map<string, string>; readonly stages: Stage[] } {
+function attachStages(ctx: QueryContext, table: string, dimensions: readonly DimensionDef[]): { readonly groups: Map<string, GroupExpr>; readonly stages: Stage[] } {
   const remoteTables = [
     ...new Set([
       ...dimensions.filter((dimension) => dimension.table !== table).map((dimension) => dimension.table),
       ...predicateRemoteTables(ctx.model, table, ctx.predicates),
     ]),
   ];
-  return { sources: dimensionSources(table, dimensions), stages: remoteJoinStages(ctx, table, remoteTables) };
+  const groups = new Map<string, GroupExpr>();
+  for (const dimension of dimensions) groups.set(dimension.name, sourceGroup(ctx.model, table, dimension));
+  return { groups, stages: remoteJoinStages(ctx, table, remoteTables) };
 }
 
 type MeasureMetric = SimpleMetric | ExpressionMetric;
@@ -598,7 +615,7 @@ function projectStage(dimensions: readonly DimensionDef[], alias: string): Stage
   };
 }
 
-function semiAdditiveTimeDimension(model: SemanticModel, metric: MeasureMetric): DimensionDef {
+function semiAdditiveTimeDimension(model: SemanticModel, metric: MeasureMetric): ColumnDimension {
   if (metric.timeDimension === undefined) {
     throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `semi-additive metric "${metric.name}" needs a time dimension`, undefined, {
       code: 'MISSING_TIME_DIMENSION',
@@ -606,7 +623,7 @@ function semiAdditiveTimeDimension(model: SemanticModel, metric: MeasureMetric):
     });
   }
   const timeDimension = dimensionOf(model, metric.timeDimension);
-  if (timeDimension.kind !== 'time' || timeDimension.table !== metric.table) {
+  if (!('column' in timeDimension) || timeDimension.kind !== 'time' || timeDimension.table !== metric.table) {
     throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `time dimension "${metric.timeDimension}" cannot order metric "${metric.name}"`, undefined, {
       code: 'BAD_TIME_DIMENSION',
       metric: metric.name,
@@ -620,7 +637,7 @@ function expandMeasure(env: PipelineEnv, metric: MeasureMetric, alias: string): 
   const { ctx, dimensions } = env;
   const table = metric.table;
   const measure = measureOf(ctx.model, metric);
-  const metricFilters = resolveMetricFilters(ctx.model, table, metric.filter);
+  const metricFilters = resolveMetricFilters(ctx.model, table, [...(metric.filter ?? []), ...(ctx.metricFilters.get(metric.name) ?? [])]);
   const read: ReadSource = {
     kind: 'read',
     table,
@@ -649,7 +666,7 @@ function expandMeasure(env: PipelineEnv, metric: MeasureMetric, alias: string): 
         ...attach.stages,
         {
           kind: 'aggregate',
-          groupBy: [columnGroup(timeAlias, timeDimension.column), ...dimensions.map((dimension) => dimensionGroup(dimension, attach.sources.get(dimension.name) as string))],
+          groupBy: [columnGroup(timeAlias, timeDimension.column), ...dimensions.map((dimension) => attach.groups.get(dimension.name) as GroupExpr)],
           aggregates: [{ ...aggregation, alias: periodAlias }],
         },
         {
@@ -682,7 +699,7 @@ function expandMeasure(env: PipelineEnv, metric: MeasureMetric, alias: string): 
         ...attach.stages,
         {
           kind: 'aggregate',
-          groupBy: dimensions.map((dimension) => dimensionGroup(dimension, attach.sources.get(dimension.name) as string)),
+          groupBy: dimensions.map((dimension) => attach.groups.get(dimension.name) as GroupExpr),
           aggregates: [aggregation],
         },
         projectStage(dimensions, alias),
@@ -698,11 +715,11 @@ function expandMeasure(env: PipelineEnv, metric: MeasureMetric, alias: string): 
   ];
   const local = dimensions.filter((dimension) => dimension.table === table);
   const firstKeys = remoteTables.map((remote) => (joinPath(ctx.model, table, remote)[0] as JoinStep).fromColumn);
+  const grain = ctx.metricGrain.get(metric.name) ?? metric.grain;
   const groupBy = [
-    ...[...new Set([...metric.grain, ...firstKeys])].map((column) => columnGroup(column, column)),
-    ...local.map((dimension) => dimensionGroup(dimension, dimension.column)),
+    ...[...new Set([...grain, ...firstKeys])].map((column) => columnGroup(column, column)),
+    ...local.map((dimension) => sourceGroup(ctx.model, table, dimension)),
   ];
-  const sources = rolledSources(table, dimensions);
   return {
     source: read,
     stages: [
@@ -711,7 +728,7 @@ function expandMeasure(env: PipelineEnv, metric: MeasureMetric, alias: string): 
       ...remoteJoinStages(ctx, table, remoteTables),
       {
         kind: 'aggregate',
-        groupBy: dimensions.map((dimension) => columnGroup(dimension.name, sources.get(dimension.name) as string)),
+        groupBy: dimensions.map((dimension) => rolledGroup(ctx.model, table, dimension)),
         aggregates: [{ type: 'sum', alias, source: alias }],
       },
       projectStage(dimensions, alias),
@@ -739,7 +756,7 @@ function expandRatio(context: MacroContext, metric: RatioMetric): Pipeline {
 
 function expandDerived(context: MacroContext, metric: DerivedMetric): Pipeline {
   const { env, alias, nested, topLevel } = context;
-  let ast: ExprAst;
+  let ast: MetricExprAst;
   try {
     ast = parseMetricExpr(metric.expr);
   } catch (error) {
@@ -887,7 +904,7 @@ function expandConversion(context: MacroContext, metric: ConversionMetric): Pipe
       ...attach.stages,
       {
         kind: 'aggregate',
-        groupBy: dimensions.map((dimension) => dimensionGroup(dimension, attach.sources.get(dimension.name) as string)),
+        groupBy: dimensions.map((dimension) => attach.groups.get(dimension.name) as GroupExpr),
         aggregates: [
           { type: 'agg', alias: numerator, fn: 'count', measure: { kind: 'column', column: '*' }, filter: aggregateFilter(table, metric.numerator) },
           { type: 'agg', alias: denominator, fn: 'count', measure: { kind: 'column', column: '*' }, filter: aggregateFilter(table, metric.denominator) },
@@ -897,6 +914,108 @@ function expandConversion(context: MacroContext, metric: ConversionMetric): Pipe
         kind: 'derive',
         alias,
         expr: { type: 'binary', op: '/', left: { type: 'ref', name: numerator }, right: { type: 'ref', name: denominator } },
+      },
+      projectStage(dimensions, alias),
+    ],
+  };
+}
+
+const TIME_SHIFT_UNITS = new Set<TimeShiftUnit>(['day', 'week', 'month', 'quarter', 'year']);
+const RANK_FUNCTIONS = new Set<RankFunction>(['rank', 'dense_rank', 'row_number']);
+
+/**
+ * A calendar shift: the input is aggregated over the query's dimensions, then
+ * its time dimension is moved forward by the shift and the row is relabelled.
+ * A column labelled `t` therefore carries the input of `t - shift`; a period
+ * with no earlier data is NULL, unlike a row offset that would read the last
+ * period that happened to exist.
+ */
+function expandTimeShift(context: MacroContext, metric: TimeShiftMetric): Pipeline {
+  const { env, alias } = context;
+  const { dimensions } = env;
+  const dimension = dimensions.find((candidate) => candidate.name === metric.dimension);
+  if (dimension === undefined || dimension.kind !== 'time') {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `time_shift metric "${metric.name}" requires a selected time dimension "${metric.dimension}"`, undefined, {
+      code: 'BAD_TIME_SHIFT',
+      metric: metric.name,
+      dimension: metric.dimension,
+    });
+  }
+  if (!TIME_SHIFT_UNITS.has(metric.unit)) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `time_shift metric "${metric.name}" has unknown unit "${String(metric.unit)}"`, undefined, {
+      code: 'BAD_TIME_SHIFT',
+      metric: metric.name,
+      unit: metric.unit,
+    });
+  }
+  if (!Number.isInteger(metric.amount) || metric.amount < 1) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `time_shift metric "${metric.name}" needs a positive integer amount`, undefined, {
+      code: 'BAD_TIME_SHIFT',
+      metric: metric.name,
+      amount: metric.amount,
+    });
+  }
+  const inputAlias = `${alias}__in`;
+  const shiftedAlias = `${alias}__shifted`;
+  return {
+    source: metricPipeline(env, metric.input, inputAlias, context.nested, false),
+    stages: [
+      {
+        kind: 'derive',
+        alias: shiftedAlias,
+        expr: { type: 'date_shift', name: metric.dimension, amount: metric.amount, unit: metric.unit },
+      },
+      {
+        kind: 'project',
+        columns: [
+          ...dimensions.map((entry) => ({ alias: entry.name, source: entry.name === metric.dimension ? shiftedAlias : entry.name })),
+          { alias, source: inputAlias },
+        ],
+      },
+    ],
+  };
+}
+
+/** A ranking over the query's groups, partitioned by selected dimensions. */
+function expandRank(context: MacroContext, metric: RankMetric): Pipeline {
+  const { env, alias } = context;
+  const { dimensions } = env;
+  const fn = metric.fn ?? 'rank';
+  if (!RANK_FUNCTIONS.has(fn)) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `rank metric "${metric.name}" has unknown function "${String(fn)}"`, undefined, {
+      code: 'BAD_RANK',
+      metric: metric.name,
+      fn,
+    });
+  }
+  if (metric.direction !== 'asc' && metric.direction !== 'desc') {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `rank metric "${metric.name}" needs direction asc or desc`, undefined, {
+      code: 'BAD_RANK',
+      metric: metric.name,
+      direction: metric.direction,
+    });
+  }
+  for (const name of metric.partitionBy) {
+    if (!dimensions.some((dimension) => dimension.name === name)) {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `rank metric "${metric.name}" partitions by unselected dimension "${name}"`, undefined, {
+        code: 'BAD_RANK',
+        metric: metric.name,
+        dimension: name,
+      });
+    }
+  }
+  const inputAlias = `${alias}__in`;
+  return {
+    source: metricPipeline(env, metric.input, inputAlias, context.nested, false),
+    stages: [
+      {
+        kind: 'window',
+        alias,
+        spec: {
+          fn,
+          partitionBy: metric.partitionBy,
+          orderBy: [{ column: inputAlias, direction: metric.direction }],
+        },
       },
       projectStage(dimensions, alias),
     ],
@@ -916,6 +1035,8 @@ const METRIC_EXPANDERS: { readonly [K in MetricDef['kind']]: MetricExpander<K> }
   offset: expandOffset,
   share: expandShare,
   conversion: expandConversion,
+  time_shift: expandTimeShift,
+  rank: expandRank,
 };
 
 function expandMetric(context: MacroContext, metric: MetricDef): Pipeline {
@@ -935,7 +1056,7 @@ function metricPipeline(env: PipelineEnv, name: string, alias: string, nested: r
   return expandMetric({ env, alias, nested: [...nested, metric.name], topLevel }, metric);
 }
 
-function rewrite(ast: ExprAst, mapping: ReadonlyMap<string, string>): ExprAst {
+function rewrite(ast: MetricExprAst, mapping: ReadonlyMap<string, string>): MetricExprAst {
   if (ast.type === 'ref') {
     return { type: 'ref', name: mapping.get(ast.name) as string };
   }

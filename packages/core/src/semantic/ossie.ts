@@ -25,9 +25,10 @@ import type {
   SimpleMetric,
   TableDef,
 } from './model.js';
-import { dimensionOf, joinPath, metricOf, resolvePredicate } from './model.js';
-import type { ExprAst } from './expr.js';
+import { dimensionColumns, dimensionExpression, dimensionOf, joinPath, metricOf, resolvePredicate } from './model.js';
+import type { MetricExprAst } from './expr.js';
 import { parseMetricExpr, refsOf } from './expr.js';
+import { renderDimensionExpr } from './dimension-expr.js';
 import { renderPredicate } from './render.js';
 
 export const OSSIE_VERSION = '0.1.1';
@@ -156,7 +157,9 @@ function toField(column: ColumnDef): OssieField {
 
 function toDataset(table: TableDef, dimensions: readonly DimensionDef[]): OssieDataset {
   const timeColumns = new Set(
-    dimensions.filter((dimension) => dimension.table === table.name && dimension.kind === 'time').map((dimension) => dimension.column),
+    dimensions.flatMap((dimension) =>
+      dimension.table === table.name && dimension.kind === 'time' && 'column' in dimension ? [dimension.column] : [],
+    ),
   );
   const fields = table.columns
     .filter((column) => column.masked !== true)
@@ -232,7 +235,7 @@ function rowMeasure(metric: SimpleMetric | ExpressionMetric): string {
   return `date_diff('${unit}', ${quote(from)}, ${quote(to)})`;
 }
 
-function renderFormulaExpr(ast: ExprAst, mapping: ReadonlyMap<string, string>): string {
+function renderFormulaExpr(ast: MetricExprAst, mapping: ReadonlyMap<string, string>): string {
   if (ast.type === 'ref') return mapping.get(ast.name) as string;
   if (ast.type === 'number') return String(ast.value);
   const left = renderFormulaExpr(ast.left, mapping);
@@ -242,7 +245,7 @@ function renderFormulaExpr(ast: ExprAst, mapping: ReadonlyMap<string, string>): 
 }
 
 function derivedFormula(model: SemanticModel, metric: MetricDef & { readonly kind: 'derived' }, stack: readonly string[]): string {
-  let ast: ExprAst;
+  let ast: MetricExprAst;
   try {
     ast = parseMetricExpr(metric.expr);
   } catch (error) {
@@ -256,6 +259,12 @@ function derivedFormula(model: SemanticModel, metric: MetricDef & { readonly kin
     mapping.set(name, formulaOf(model, metricOf(model, name), stack));
   }
   return renderFormulaExpr(ast, mapping);
+}
+
+/** A dimension as it appears in an ANSI SQL formula. */
+function dimensionFormula(model: SemanticModel, dimension: DimensionDef): string {
+  if ('column' in dimension) return quote(dimension.column);
+  return renderDimensionExpr(dimensionExpression(model, dimension), quote);
 }
 
 function formulaOf(model: SemanticModel, metric: MetricDef, stack: readonly string[]): string {
@@ -279,14 +288,14 @@ function formulaOf(model: SemanticModel, metric: MetricDef, stack: readonly stri
     case 'derived':
       return derivedFormula(model, metric, nested);
     case 'cumulative': {
-      const column = quote(dimensionOf(model, metric.orderBy).column);
+      const column = dimensionFormula(model, dimensionOf(model, metric.orderBy));
       const frame = metric.frame === 'unbounded'
         ? 'ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW'
         : `ROWS BETWEEN ${(metric.window as number) - 1} PRECEDING AND CURRENT ROW`;
       return `SUM(${formulaOf(model, metricOf(model, metric.input), nested)}) OVER (ORDER BY ${column} ${frame})`;
     }
     case 'offset': {
-      const column = quote(dimensionOf(model, metric.orderBy).column);
+      const column = dimensionFormula(model, dimensionOf(model, metric.orderBy));
       const shift = `${metric.offset < 0 ? 'LAG' : 'LEAD'}(${formulaOf(model, metricOf(model, metric.input), nested)}, ${Math.abs(metric.offset)})`;
       return `${shift} OVER (ORDER BY ${column})`;
     }
@@ -298,6 +307,20 @@ function formulaOf(model: SemanticModel, metric: MetricDef, stack: readonly stri
       const numerator = `COUNT(*)${conversionFilterClause(metric.table, metric.numerator)}`;
       const denominator = `COUNT(*)${conversionFilterClause(metric.table, metric.denominator)}`;
       return `(${numerator} / NULLIF(${denominator}, 0))`;
+    }
+    case 'time_shift': {
+      // Ossie models definition, not evaluation: the call names the shift and the exact
+      // definition travels unchanged in x-nl2charts-definition.
+      const input = formulaOf(model, metricOf(model, metric.input), nested);
+      const dimension = dimensionFormula(model, dimensionOf(model, metric.dimension));
+      return `TIME_SHIFT(${input}, ${dimension}, ${String(metric.amount)}, ${metric.unit})`;
+    }
+    case 'rank': {
+      const fn = metric.fn ?? 'rank';
+      const partition = metric.partitionBy.map((name) => dimensionFormula(model, dimensionOf(model, name)));
+      const order = `${formulaOf(model, metricOf(model, metric.input), nested)} ${metric.direction.toUpperCase()}`;
+      const clause = `${partition.length === 0 ? '' : `PARTITION BY ${partition.join(', ')} `}ORDER BY ${order}`;
+      return `${fn.toUpperCase()}() OVER (${clause})`;
     }
   }
 }
@@ -313,12 +336,28 @@ function toMetric(model: SemanticModel, metric: MetricDef): OssieMetric {
   };
 }
 
-/** Dimensions over readable columns only: a masked column must not leak through its dimension. */
+/**
+ * Dimensions over readable columns only: a masked column must not leak through
+ * its dimension, whether read directly or through a derived expression. An
+ * expression that cannot be parsed is withheld for the same reason.
+ */
 function exportableDimensions(model: SemanticModel): readonly DimensionDef[] {
   return model.dimensions.filter((dimension) => {
     const table = model.tables.find((candidate) => candidate.name === dimension.table);
-    const column = table?.columns.find((candidate) => candidate.name === dimension.column);
-    return column !== undefined && column.masked !== true;
+    if (table === undefined) return false;
+    let columns: readonly string[];
+    if ('column' in dimension) columns = [dimension.column];
+    else {
+      try {
+        columns = dimensionColumns(dimension);
+      } catch {
+        return false;
+      }
+    }
+    return columns.length > 0 && columns.every((name) => {
+      const column = table.columns.find((candidate) => candidate.name === name);
+      return column !== undefined && column.masked !== true;
+    });
   });
 }
 

@@ -52,6 +52,12 @@ export const benchModel: SemanticModel = {
     { name: 'week', table: 'orders', column: 'order_date', kind: 'time', grain: 'week' },
     { name: 'snapshot_month', table: 'balances', column: 'snapshot_date', kind: 'time', grain: 'month' },
     { name: 'balance_region', table: 'balances', column: 'region', kind: 'categorical' },
+    {
+      name: 'amount_band',
+      table: 'orders',
+      kind: 'categorical',
+      expr: "case when amount >= 25 then 'high' when amount >= 15 then 'medium' else 'low' end",
+    },
   ],
   segments: [
     { name: 'web', description: 'orders placed on the web', predicates: [{ column: 'orders.channel', op: '=', value: 'web' }] },
@@ -81,6 +87,8 @@ export const benchModel: SemanticModel = {
       additivity: 'semi_additive',
       timeDimension: 'snapshot_month',
     },
+    { kind: 'time_shift', name: 'revenue_prev_month', input: 'revenue', dimension: 'month', amount: 1, unit: 'month' },
+    { kind: 'rank', name: 'channel_rank', input: 'revenue', partitionBy: ['region'], direction: 'desc' },
   ],
 };
 
@@ -99,7 +107,8 @@ export interface BenchQuestion {
     | 'snapshot'
     | 'nested'
     | 'offset'
-    | 'week';
+    | 'week'
+    | 'multi';
   readonly question: string;
   readonly gold: string;
   readonly metricQuery: MetricQuery;
@@ -487,6 +496,46 @@ export const QUESTIONS: readonly BenchQuestion[] = [
     gold: `with weekly as (select date_trunc('week', order_date) as week, ${REVENUE} as revenue from orders group by 1) select week, (revenue - lag(revenue) over (order by week)) / nullif(lag(revenue) over (order by week), 0) as revenue_wow from weekly`,
     metricQuery: { metrics: ['revenue_wow'], dimensions: ['week'] },
   },
+  {
+    id: 'revenue_by_amount_band',
+    tier: 'multi',
+    question: 'What is revenue by order amount band (low, medium or high)?',
+    gold: `select case when amount >= 25 then 'high' when amount >= 15 then 'medium' else 'low' end as amount_band, ${REVENUE} as revenue from orders group by 1`,
+    metricQuery: { metrics: ['revenue'], dimensions: ['amount_band'] },
+  },
+  {
+    id: 'web_revenue_and_orders_by_region',
+    tier: 'multi',
+    question: 'What is revenue from web orders and the total order count by region?',
+    gold:
+      "select region, sum(amount) filter (where status = 'completed' and channel = 'web') as revenue, count(order_id) as orders from orders group by region",
+    metricQuery: {
+      metrics: ['revenue', 'orders'],
+      dimensions: ['region'],
+      metricFilters: { revenue: [{ column: 'orders.channel', op: '=', value: 'web' }] },
+      metricGrain: { revenue: ['order_id', 'channel'] },
+    },
+  },
+  {
+    id: 'revenue_and_prev_month_by_month',
+    tier: 'multi',
+    question: "What are total revenue and the previous month's revenue for each month?",
+    gold: `with monthly as (select date_trunc('month', order_date) as month, ${REVENUE} as revenue from orders group by 1) select month, revenue, lag(revenue) over (order by month) as revenue_prev_month from monthly`,
+    metricQuery: { metrics: ['revenue', 'revenue_prev_month'], dimensions: ['month'] },
+  },
+  {
+    id: 'top_channels_by_region',
+    tier: 'multi',
+    question:
+      "For each order region, list the two channels with the highest revenue: return region, channel, revenue and the channel's rank within its region (highest revenue first).",
+    gold: `with per_group as (select region, channel, ${REVENUE} as revenue from orders group by 1, 2), ranked as (select region, channel, revenue, rank() over (partition by region order by revenue desc) as channel_rank from per_group) select region, channel, revenue, channel_rank from ranked where channel_rank <= 2 order by region asc, revenue desc`,
+    metricQuery: {
+      metrics: ['revenue', 'channel_rank'],
+      dimensions: ['region', 'channel'],
+      having: [{ metric: 'channel_rank', op: '<=', value: 2 }],
+      orderBy: [{ field: 'region', direction: 'asc' }, { field: 'revenue', direction: 'desc' }],
+    },
+  },
 ];
 
 /** The raw table and column list, the baseline arm's whole context. */
@@ -525,8 +574,8 @@ export function promptFor(arm: BenchArm, model: SemanticModel, question: BenchQu
     content = [
       'You translate a question into a metric query over a semantic model.',
       compilerGuide,
-      'Answer with one JSON object only: {"metrics": ["revenue"], "dimensions": ["month"], "segments": ["web"], "timeGrain": {"month": "quarter"}, "filters": [{"column": "orders.region", "op": "=", "value": "north"}], "having": [{"metric": "aov", "op": ">", "value": 10}], "orderBy": [{"field": "revenue", "direction": "desc"}], "limit": 10}. Every key is optional; omit the ones you do not need.',
-      'Use only the metric, dimension and segment names from the guide. "timeGrain" maps one of the time dimensions you selected to day, week, month, quarter or year, so every key is a time dimension you selected; "filters" name a column as "table.column".',
+      'Answer with one JSON object only: {"metrics": ["revenue"], "dimensions": ["month"], "segments": ["web"], "timeGrain": {"month": "quarter"}, "filters": [{"column": "orders.region", "op": "=", "value": "north"}], "metricFilters": {"revenue": [{"column": "orders.channel", "op": "=", "value": "web"}]}, "metricGrain": {"revenue": ["order_id"]}, "having": [{"metric": "aov", "op": ">", "value": 10}], "orderBy": [{"field": "revenue", "direction": "desc"}], "limit": 10}. Every key is optional; omit the ones you do not need.',
+      'Use only the metric, dimension and segment names from the guide. "timeGrain" maps one of the time dimensions you selected to day, week, month, quarter or year, so every key is a time dimension you selected; "filters" name a column as "table.column". "metricFilters" maps one selected metric to extra inner filter predicates that restrict only that metric inside its aggregate; "metricGrain" maps one selected additive metric to the inner grain columns it is first aggregated by.',
       'Return the columns the question asks for: do not add a dimension, ordering or limit the question does not request. A semi-additive metric already returns the latest snapshot when no dimension is selected.',
       `Question: ${question.question}`,
     ].join('\n\n');
@@ -546,6 +595,30 @@ export function extractSql(text: string): string {
 
 const HAVING_OPS_BENCH = new Set(['=', '!=', '>', '>=', '<', '<=']);
 const TIME_GRAINS_BENCH = new Set(['day', 'week', 'month', 'quarter', 'year']);
+const PREDICATE_OPS_BENCH = new Set(['=', '!=', '>', '>=', '<', '<=', 'in', 'is null', 'is not null']);
+
+function isPredicateList(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every((entry) => {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false;
+      const item = entry as { column?: unknown; op?: unknown };
+      return typeof item.column === 'string' && item.column.length > 0 && typeof item.op === 'string' && PREDICATE_OPS_BENCH.has(item.op);
+    })
+  );
+}
+
+function isMetricFilterMap(value: unknown): value is Record<string, NonNullable<MetricQuery['metricFilters']>[string]> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  return Object.values(value as Record<string, unknown>).every(isPredicateList);
+}
+
+function isMetricGrainMap(value: unknown): value is Record<string, readonly string[]> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  return Object.values(value as Record<string, unknown>).every(
+    (entry) => Array.isArray(entry) && entry.length > 0 && entry.every((column) => typeof column === 'string' && column.length > 0),
+  );
+}
 
 function isTimeGrainMap(value: unknown): value is Record<string, NonNullable<MetricQuery['timeGrain']>[string]> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -602,6 +675,8 @@ export function extractMetricQuery(text: string): MetricQuery | undefined {
     limit?: unknown;
     segments?: unknown;
     timeGrain?: unknown;
+    metricFilters?: unknown;
+    metricGrain?: unknown;
   };
   if (!Array.isArray(candidate.metrics) || !candidate.metrics.every((entry) => typeof entry === 'string')) return undefined;
   if (candidate.dimensions !== undefined && (!Array.isArray(candidate.dimensions) || !candidate.dimensions.every((entry) => typeof entry === 'string'))) {
@@ -615,6 +690,8 @@ export function extractMetricQuery(text: string): MetricQuery | undefined {
     return undefined;
   }
   if (candidate.timeGrain !== undefined && !isTimeGrainMap(candidate.timeGrain)) return undefined;
+  if (candidate.metricFilters !== undefined && !isMetricFilterMap(candidate.metricFilters)) return undefined;
+  if (candidate.metricGrain !== undefined && !isMetricGrainMap(candidate.metricGrain)) return undefined;
   return {
     metrics: candidate.metrics,
     ...(candidate.dimensions === undefined ? {} : { dimensions: candidate.dimensions as string[] }),
@@ -624,6 +701,8 @@ export function extractMetricQuery(text: string): MetricQuery | undefined {
     ...(candidate.limit === undefined ? {} : { limit: candidate.limit }),
     ...(candidate.segments === undefined ? {} : { segments: candidate.segments as string[] }),
     ...(candidate.timeGrain === undefined ? {} : { timeGrain: candidate.timeGrain }),
+    ...(candidate.metricFilters === undefined ? {} : { metricFilters: candidate.metricFilters }),
+    ...(candidate.metricGrain === undefined ? {} : { metricGrain: candidate.metricGrain }),
   };
 }
 

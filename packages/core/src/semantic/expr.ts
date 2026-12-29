@@ -3,10 +3,21 @@
  * numeric literals and metric names. Anything else is rejected, because the
  * expression is embedded in generated SQL.
  */
-export type ExprAst =
+import type { TimeShiftUnit } from './model.js';
+
+/** Arithmetic over metric references, as the parser produces it. */
+export type MetricExprAst =
   | { readonly type: 'ref'; readonly name: string }
   | { readonly type: 'number'; readonly value: number }
-  | { readonly type: 'binary'; readonly op: '+' | '-' | '*' | '/'; readonly left: ExprAst; readonly right: ExprAst };
+  | { readonly type: 'binary'; readonly op: '+' | '-' | '*' | '/'; readonly left: MetricExprAst; readonly right: MetricExprAst };
+
+/**
+ * A plan expression. `date_shift` is built by the planner for time_shift
+ * metrics; the arithmetic grammar below never parses it.
+ */
+export type ExprAst =
+  | MetricExprAst
+  | { readonly type: 'date_shift'; readonly name: string; readonly amount: number; readonly unit: TimeShiftUnit };
 
 type Token = { readonly type: 'name' | 'number' | 'op' | 'paren'; readonly value: string };
 
@@ -48,7 +59,7 @@ function tokenize(text: string): Token[] {
   return tokens;
 }
 
-export function parseMetricExpr(text: string): ExprAst {
+export function parseMetricExpr(text: string): MetricExprAst {
   const tokens = tokenize(text);
   let position = 0;
 
@@ -60,7 +71,7 @@ export function parseMetricExpr(text: string): ExprAst {
     return token;
   };
 
-  const parsePrimary = (): ExprAst => {
+  const parsePrimary = (): MetricExprAst => {
     const token = next();
     if (token.type === 'number') {
       const value = Number(token.value);
@@ -77,7 +88,7 @@ export function parseMetricExpr(text: string): ExprAst {
     throw new Error(`unexpected token ${token.value}`);
   };
 
-  const parseProduct = (): ExprAst => {
+  const parseProduct = (): MetricExprAst => {
     let left = parsePrimary();
     while (peek()?.type === 'op' && (peek()?.value === '*' || peek()?.value === '/')) {
       const op = next().value as '*' | '/';
@@ -86,7 +97,7 @@ export function parseMetricExpr(text: string): ExprAst {
     return left;
   };
 
-  const parseSum = (): ExprAst => {
+  const parseSum = (): MetricExprAst => {
     let left = parseProduct();
     while (peek()?.type === 'op' && (peek()?.value === '+' || peek()?.value === '-')) {
       const op = next().value as '+' | '-';
@@ -100,7 +111,7 @@ export function parseMetricExpr(text: string): ExprAst {
   return ast;
 }
 
-export function refsOf(ast: ExprAst): string[] {
+export function refsOf(ast: MetricExprAst): string[] {
   if (ast.type === 'ref') return [ast.name];
   if (ast.type === 'number') return [];
   return [...refsOf(ast.left), ...refsOf(ast.right)];

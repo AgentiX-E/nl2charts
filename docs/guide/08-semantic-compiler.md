@@ -49,7 +49,7 @@ plans of the same width with `union`, `intersect` or `except`, with or without
 
 ### Stage pipelines
 
-Each of the eight metric kinds expands into one declarative `Pipeline`: a source
+Each of the ten metric kinds expands into one declarative `Pipeline`: a source
 (a table read or another pipeline) plus a list of `Stage` values — `aggregate`,
 `window`, `derive`, `join`, `joinRead`, `setOp`, `filter`, `project`, `sort`,
 `limit`. `runPipeline(runtime, pipeline)` folds the stages through the builder,
@@ -95,7 +95,7 @@ const model: SemanticModel = {
 };
 ```
 
-## Eight metric types
+## Ten metric types
 
 | Kind | Compiles to | Trap it avoids |
 | --- | --- | --- |
@@ -107,6 +107,8 @@ const model: SemanticModel = {
 | `expression` | one aggregate over a row-level `date_diff` (`avg(date_diff('day', "a", "b"))`) | computing a duration in prose, or dividing two aggregates |
 | `offset` | `lag(x, n) over (partition by … order by month)` for a negative offset, `lead(x, n)` for a positive one | a self-join that misaligns periods, or a growth ratio divided by zero |
 | `share` | the input divided by `sum(x) over ()` — its total across every selected dimension | a share computed against a partial sum, or rounded in a way that hides a zero denominator |
+| `time_shift` | an inner pipeline shifted by `INTERVAL n unit` on a selected time dimension, left-joined back on the shifted label | a `lag` that reads the previous *existing* row instead of the previous calendar period |
+| `rank` | `fn() over (partition by … order by input direction)` in a window stage, selected as an ordinary measure and filtered with `having` | hand-written ranking SQL that drifts from the metric it ranks |
 
 A `simple` or `expression` metric aggregates with one of `sum`, `count`, `count_distinct`,
 `min`, `max`, `avg` or `median`; `median` compiles to `median(x)` and is usually `non_additive`.
@@ -193,7 +195,114 @@ SELECT month, (("__c0" - "__c1") / nullif("__c1", 0)) AS "revenue_growth" ...
 The input must be a `simple` or `expression` metric (`METRIC_KIND_MISMATCH`), the query must
 select `orderBy` (`MISSING_WINDOW_ORDER`), and the offset must be a non-zero integer
 (`BAD_OFFSET`). Because the shift walks the selected rows in order, a missing period is
-skipped rather than filled; a calendar-exact offset window is not part of v0.4.
+skipped rather than filled; use a `time_shift` metric when the question means the
+calendar period itself.
+
+## Time-shift metrics
+
+A `time_shift` metric answers "the value one period earlier" calendar-exactly. It takes
+the input metric, the time dimension to shift along and an integer amount of days,
+weeks, months, quarters or years:
+
+```ts
+{ kind: 'time_shift', name: 'revenue_prev_month', input: 'revenue', dimension: 'month', amount: 1, unit: 'month' }
+```
+
+The compiler builds the input pipeline, adds `INTERVAL 1 MONTH` to its time label in a
+`derive` stage, renames the shifted label back, and left-joins the result onto the main
+query's rows on the time dimension (and on any other selected dimensions). A period with
+no input row is NULL — unlike `lag`, which reads whichever row happened to exist before:
+
+```sql
+-- "n9" AS (SELECT *, ("month" + INTERVAL 1 MONTH) AS "revenue_prev_month__shifted" FROM "n7")
+-- "n11" AS (SELECT "n3".*, "n10"."revenue_prev_month" FROM "n3" LEFT JOIN "n10" ON "n3"."month" = "n10"."month")
+```
+
+The dimension must be a time dimension selected by the query, `amount` must be a positive
+integer and `unit` one of `day`, `week`, `month`, `quarter`, `year`; anything else is
+refused with `BAD_TIME_SHIFT`. Weeks render as `INTERVAL n * 7 DAY` and quarters as
+`INTERVAL n * 3 MONTH`, so the shift is a calendar operation on the database side.
+
+## Rank metrics
+
+A `rank` metric orders the groups inside each partition and returns the rank as a value
+you can select, order by or filter with `having`:
+
+```ts
+{ kind: 'rank', name: 'channel_rank', input: 'revenue', partitionBy: ['region'], direction: 'desc' }
+// rank() over (partition by "region" order by "revenue" desc)
+```
+
+`fn` is `rank` (default), `dense_rank` or `row_number`; `direction` is `asc` or `desc`;
+every `partitionBy` name must be a dimension the query selects, and `input` is any
+metric. The rank is computed in a `window` stage over the input's rows and joined back on
+the partition dimensions, so a query can ask for the top two channels per region:
+
+```ts
+compileQuery(
+  {
+    metrics: ['revenue', 'channel_rank'],
+    dimensions: ['region', 'channel'],
+    having: [{ metric: 'channel_rank', op: '<=', value: 2 }],
+    orderBy: [{ field: 'region', direction: 'asc' }, { field: 'revenue', direction: 'desc' }],
+  },
+  model,
+);
+```
+
+An unsupported function or direction, a non-positive input or an unselected partition
+dimension fails with `BAD_RANK`.
+
+## Derived dimensions
+
+A dimension can be an expression over columns of its table instead of a single column.
+`DerivedDimension` carries a closed expression grammar — columns, numbers, string
+literals, `+ - * /`, `||`, parentheses and `case when <column> <op> <literal> then <expr>
+... else <expr> end` — parsed by `parseDimensionExpr`:
+
+```ts
+{
+  name: 'amount_band',
+  table: 'orders',
+  kind: 'categorical',
+  expr: "case when amount >= 25 then 'high' when amount >= 15 then 'medium' else 'low' end",
+}
+```
+
+The expression is rendered by `renderDimensionExpr` where the dimension is grouped and
+in any query that groups by it; division renders as `(a / nullif(b, 0))`. Every column
+referenced must exist and be readable (`UNKNOWN_COLUMN`, `MASKED_COLUMN`), and an
+expression that does not parse is refused at model validation with
+`BAD_DIMENSION_EXPRESSION`. The guide prints derived dimensions as `name = expr`, hides
+any derived dimension that references a masked column and never exports one to Ossie.
+`dimensionExpression(model, dimension)` returns the parsed AST and `dimensionColumns`
+the columns it references.
+
+## Query-time overrides for one metric
+
+A query can tighten one selected measure metric without redefining the model. Two
+optional fields carry the override:
+
+```ts
+compileQuery(
+  {
+    metrics: ['revenue', 'orders'],
+    dimensions: ['region'],
+    metricFilters: { revenue: [{ column: 'orders.channel', op: '=', value: 'web' }] },
+    metricGrain: { revenue: ['order_id', 'channel'] },
+  },
+  model,
+);
+```
+
+`metricFilters` maps a selected metric name (or alias) to predicates that are appended to
+that metric's own `filter` inside its aggregate — the `FILTER (WHERE …)` clause — so other
+metrics in the same query are untouched. `metricGrain` replaces the inner grain of one
+selected additive metric, changing the subquery's `GROUP BY`; a metric whose grain is
+masked fails with `MASKED_COLUMN`. A key that names an unselected metric fails with
+`METRIC_OVERRIDE_NOT_SELECTED`, a metric kind that cannot take the override (a ratio, a
+window metric, a second override on the same key) fails with `METRIC_OVERRIDE_UNSUPPORTED`,
+and a malformed predicate fails with `BAD_PREDICATE`.
 
 ## Share metrics
 
@@ -412,6 +521,11 @@ compileQuery({ metrics: ['revenue'], dimensions: ['email'] }, model);
 | `BAD_WINDOW_SPEC` | a window function has the wrong argument shape, a lag/lead offset, or a malformed frame bound |
 | `SET_OP_ARITY` | the two sides of a set operation have different column counts |
 | `BAD_OSSIE_DOCUMENT` | an Ossie document has another version, not exactly one semantic model, a non-single-column relationship key, or a field expression that is not a column |
+| `BAD_DIMENSION_EXPRESSION` | a derived dimension expression does not parse or fails validation |
+| `BAD_TIME_SHIFT` | a `time_shift` metric has an unselected or non-time dimension, a non-positive amount, or an unknown unit |
+| `BAD_RANK` | a `rank` metric has an unsupported function or direction, or a partition dimension the query did not select |
+| `METRIC_OVERRIDE_NOT_SELECTED` | `metricFilters` or `metricGrain` names a metric the query did not select |
+| `METRIC_OVERRIDE_UNSUPPORTED` | an override targets a metric kind that cannot take it, or overrides the same key twice |
 | `UNSUPPORTED_OSSIE_METRIC` | an imported Ossie metric carries no `x-nl2charts-definition` payload |
 | `NOT_TIME_DIMENSION` | a `timeGrain` override names a categorical dimension |
 | `TIME_GRAIN_NOT_SELECTED` | a `timeGrain` override names a time dimension the query did not select |
@@ -562,9 +676,12 @@ type widens to `string`, and an absent relationship cardinality defaults to
   of its relationship; declare grain-first metrics as `additive` or `non_additive`
   according to the definition.
 - `ratio` and `derived` nest freely; `cumulative.input` must be a simple metric,
-  `offset.input` and `share.input` a simple or expression metric.
-- `semi_additive` requires its `timeDimension` on the metric's own table, and its
-  snapshot semantics assume rows are complete snapshots at each timestamp.
+  `offset.input` and `share.input` a simple or expression metric, and `time_shift.input`
+  and `rank.input` any metric.
+- `semi_additive` requires its `timeDimension` on the metric's own table and as a single
+  column, and its snapshot semantics assume rows are complete snapshots at each timestamp.
+- `time_shift` joins on the selected time dimension and the other selected dimensions, so
+  a query that selects no time dimension or no other dimension gets one row per period.
 - One dialect is rendered (DuckDB). Other engines need a new visitor set over
   `SqlPlan`; the plan itself is dialect-neutral.
 - Optimizations are read deduplication, projection collapse and limit merging.
@@ -582,6 +699,6 @@ it through `describe_model` next to `query_metric` and `explain_metric`.
 
 `renderSemanticGuide(model, { compact: true })` keeps every declaration name, formula,
 segment and join path but drops scalar types, time/categorical suffixes, rationales and
-the longer rule prose, and reduces the rules to four sentences. A compiler arm that pays
+the longer rule prose, and reduces the rules to five sentences. A compiler arm that pays
 for its prompt per character can carry the same vocabulary in fewer tokens; the
 benchmark runs it beside the full guide as the `compiler-compact` arm.

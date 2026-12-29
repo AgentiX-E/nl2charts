@@ -744,3 +744,115 @@ describe('set operations and general window plans', () => {
     expect(same(await rowsOf(sql), await rowsOf(gold))).toBe(true);
   });
 });
+
+describe('multi-stage expressions in DuckDB', () => {
+  const multiModel: SemanticModel = {
+    ...salesModel,
+    dimensions: [
+      ...salesModel.dimensions,
+      {
+        name: 'amount_band',
+        table: 'orders',
+        kind: 'categorical',
+        expr: "case when amount >= 25 then 'high' when amount >= 15 then 'medium' else 'low' end",
+      },
+    ],
+    metrics: [
+      ...salesModel.metrics,
+      { kind: 'time_shift', name: 'revenue_prev_month', input: 'revenue', dimension: 'month', amount: 1, unit: 'month' },
+      { kind: 'rank', name: 'channel_rank', input: 'revenue', partitionBy: ['region'], direction: 'desc' },
+    ],
+  };
+
+  it('groups by a derived dimension and matches the hand-written case', async () => {
+    const compiled = compileQuery({ metrics: ['revenue'], dimensions: ['amount_band'] }, multiModel);
+    const gold =
+      "select case when amount >= 25 then 'high' when amount >= 15 then 'medium' else 'low' end as amount_band, sum(amount) filter (where status = 'completed') as revenue from orders group by 1";
+    const rows = await rowsOf(compiled.sql);
+    expect(same(rows, await rowsOf(gold))).toBe(true);
+    expect(rows.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('applies a per-metric inner filter without filtering the other metric', async () => {
+    const compiled = compileQuery(
+      {
+        metrics: ['revenue', 'orders'],
+        dimensions: ['region'],
+        metricFilters: { revenue: [{ column: 'orders.channel', op: '=', value: 'web' }] },
+      },
+      multiModel,
+    );
+    const gold =
+      "select region, sum(amount) filter (where status = 'completed' and channel = 'web') as revenue, count(order_id) as orders from orders group by region";
+    expect(same(await rowsOf(compiled.sql), await rowsOf(gold))).toBe(true);
+    const unfiltered = await rowsOf(
+      compileQuery({ metrics: ['revenue', 'orders'], dimensions: ['region'] }, multiModel).sql,
+    );
+    expect(same(await rowsOf(compiled.sql), unfiltered)).toBe(false);
+  });
+
+  it('honours a grain override structurally while preserving additive totals', async () => {
+    const base = compileQuery({ metrics: ['revenue'], dimensions: ['region'] }, multiModel);
+    const overridden = compileQuery(
+      { metrics: ['revenue'], dimensions: ['region'], metricGrain: { revenue: ['order_id', 'channel'] } },
+      multiModel,
+    );
+    expect(overridden.sql).toContain('GROUP BY "order_id", "channel", "region"');
+    expect(base.sql).not.toContain('"channel", "region"');
+    expect(same(await rowsOf(base.sql), await rowsOf(overridden.sql))).toBe(true);
+  });
+
+  it('shifts a metric by one calendar month and matches lag over dense months', async () => {
+    const compiled = compileQuery({ metrics: ['revenue', 'revenue_prev_month'], dimensions: ['month'] }, multiModel);
+    const gold =
+      "with monthly as (select date_trunc('month', order_date) as month, sum(amount) filter (where status = 'completed') as revenue from orders group by 1) select month, revenue, lag(revenue) over (order by month) as revenue_prev_month from monthly";
+    const rows = await rowsOf(compiled.sql);
+    expect(rows.length).toBe(5);
+    expect(same(rows, await rowsOf(gold))).toBe(true);
+  });
+
+  it('leaves a gap period NULL rather than reading the previous existing row', async () => {
+    await engine.run(
+      "create or replace table gap_sales as select * from (values (DATE '2026-01-10', 10), (DATE '2026-02-12', 20), (DATE '2026-04-15', 30)) t(sold_on, amount)",
+    );
+    const gapModel: SemanticModel = {
+      name: 'gap',
+      tables: [{ name: 'gap_sales', columns: [{ name: 'sold_on', type: 'date' }, { name: 'amount', type: 'number' }] }],
+      relationships: [],
+      dimensions: [{ name: 'month', table: 'gap_sales', column: 'sold_on', kind: 'time', grain: 'month' }],
+      metrics: [
+        { kind: 'simple', name: 'revenue', table: 'gap_sales', aggregation: 'sum', column: 'amount', grain: ['sold_on'], additivity: 'additive' },
+        { kind: 'time_shift', name: 'revenue_prev_month', input: 'revenue', dimension: 'month', amount: 1, unit: 'month' },
+      ],
+    };
+    const compiled = compileQuery({ metrics: ['revenue', 'revenue_prev_month'], dimensions: ['month'] }, gapModel);
+    const gold =
+      "with agg as (select date_trunc('month', sold_on) as month, sum(amount) as revenue from gap_sales group by 1) select cur.month, cur.revenue, prev.revenue as revenue_prev_month from agg cur left join agg prev on prev.month = cur.month - INTERVAL 1 MONTH order by 1";
+    const rows = await rowsOf(compiled.sql);
+    expect(same(rows, await rowsOf(gold))).toBe(true);
+    const april = rows.find((row) => String(row.month).startsWith('2026-04'));
+    expect(april?.revenue_prev_month).toBeNull();
+    const lagged = await rowsOf(
+      "with agg as (select date_trunc('month', sold_on) as month, sum(amount) as revenue from gap_sales group by 1) select month, lag(revenue) over (order by month) as revenue_prev_month from agg order by 1",
+    );
+    expect(lagged.find((row) => String(row.month).startsWith('2026-04'))?.revenue_prev_month).toBe(20);
+  });
+
+  it('filters groups to the top two ranked channels per region', async () => {
+    const compiled = compileQuery(
+      {
+        metrics: ['revenue', 'channel_rank'],
+        dimensions: ['region', 'channel'],
+        having: [{ metric: 'channel_rank', op: '<=', value: 2 }],
+        orderBy: [{ field: 'region', direction: 'asc' }, { field: 'revenue', direction: 'desc' }],
+      },
+      multiModel,
+    );
+    const gold =
+      "with per_group as (select region, channel, sum(amount) filter (where status = 'completed') as revenue from orders group by 1, 2), ranked as (select region, channel, revenue, rank() over (partition by region order by revenue desc) as channel_rank from per_group) select region, channel, revenue, channel_rank from ranked where channel_rank <= 2 order by region asc, revenue desc";
+    const rows = await rowsOf(compiled.sql);
+    expect(same(rows, await rowsOf(gold))).toBe(true);
+    expect(rows.every((row) => Number(row.channel_rank) <= 2)).toBe(true);
+    expect(rows.length).toBeGreaterThan(0);
+  });
+});

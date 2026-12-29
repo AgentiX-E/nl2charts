@@ -6,6 +6,8 @@
  * silent choice here becomes a wrong number in a chart.
  */
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import { dimensionExprRefs, parseDimensionExpr } from './dimension-expr.js';
+import type { DimensionExpr } from './dimension-expr.js';
 
 export type ScalarType = 'string' | 'number' | 'date' | 'boolean';
 
@@ -64,14 +66,32 @@ export interface RelationshipDef {
 
 export type TimeGrain = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
-export interface DimensionDef {
+export type DimensionKind = 'categorical' | 'time';
+
+interface DimensionBase {
   readonly name: string;
   readonly table: string;
-  readonly column: string;
-  readonly kind: 'categorical' | 'time';
   /** Time dimensions are truncated to this grain; a query may override it. */
   readonly grain?: TimeGrain;
 }
+
+/** A dimension that reads one column of its table. */
+export interface ColumnDimension extends DimensionBase {
+  readonly kind: DimensionKind;
+  readonly column: string;
+}
+
+/**
+ * A dimension computed from a row-level expression over columns of its table —
+ * a bucket, a concatenated label or an arithmetic value. Expressions are
+ * categorical: a time dimension needs a column and a grain.
+ */
+export interface DerivedDimension extends DimensionBase {
+  readonly kind: 'categorical';
+  readonly expr: string;
+}
+
+export type DimensionDef = ColumnDimension | DerivedDimension;
 
 /**
  * Named, reusable filter. A query selects it by name and receives its predicates
@@ -187,6 +207,41 @@ export interface ShareMetric extends MetricBase {
   readonly input: string;
 }
 
+export type TimeShiftUnit = 'day' | 'week' | 'month' | 'quarter' | 'year';
+
+/**
+ * The input shifted along a selected time dimension by calendar units: the row
+ * labelled period `t` carries the input's value of `t` shifted back by `amount`
+ * units, so `amount: 1, unit: 'month'` reads the previous month. A missing
+ * period yields NULL instead of the previous row the way a row offset would.
+ */
+export interface TimeShiftMetric extends MetricBase {
+  readonly kind: 'time_shift';
+  readonly input: string;
+  /** The selected time dimension the shift advances along. */
+  readonly dimension: string;
+  /** Positive integer number of units; zero or negative is refused. */
+  readonly amount: number;
+  readonly unit: TimeShiftUnit;
+}
+
+export type RankFunction = 'rank' | 'dense_rank' | 'row_number';
+
+/**
+ * Ranks the query's groups within a partition of selected dimensions by the
+ * input metric. It is a selected metric like any other, so a ranking filter is
+ * a `having` predicate on it (`rank <= 2`).
+ */
+export interface RankMetric extends MetricBase {
+  readonly kind: 'rank';
+  readonly input: string;
+  /** Selected dimensions forming each peer group; empty ranks across the whole query. */
+  readonly partitionBy: readonly string[];
+  readonly direction: 'asc' | 'desc';
+  /** Ranking window function; defaults to `rank` (ties share a rank, leaving gaps). */
+  readonly fn?: RankFunction;
+}
+
 export interface ConversionMetric extends MetricBase {
   readonly kind: 'conversion';
   readonly table: string;
@@ -203,7 +258,9 @@ export type MetricDef =
   | CumulativeMetric
   | OffsetMetric
   | ShareMetric
-  | ConversionMetric;
+  | ConversionMetric
+  | TimeShiftMetric
+  | RankMetric;
 
 export interface SemanticModel {
   readonly name: string;
@@ -240,6 +297,17 @@ export interface MetricQuery {
   readonly segments?: readonly string[];
   /** Per-query grain overrides, keyed by a selected time dimension. */
   readonly timeGrain?: Readonly<Record<string, TimeGrain>>;
+  /**
+   * Extra inner filters folded into a selected simple or expression metric's
+   * aggregate (`FILTER (WHERE ...)`), keyed by the selected metric's name or
+   * alias. They restrict that metric alone; row filters belong in `filters`.
+   */
+  readonly metricFilters?: Readonly<Record<string, readonly Predicate[]>>;
+  /**
+   * Inner grain override for a selected additive metric, keyed by the selected
+   * metric's name or alias: the columns the measure is first aggregated by.
+   */
+  readonly metricGrain?: Readonly<Record<string, readonly string[]>>;
 }
 
 export interface ResolvedOrderKey {
@@ -299,6 +367,10 @@ export interface QueryContext {
   readonly orderBy: readonly ResolvedOrderKey[];
   readonly having: readonly ResolvedHaving[];
   readonly segments: readonly SegmentDef[];
+  /** Query-time inner filters per selected measure metric, keyed by canonical metric name. */
+  readonly metricFilters: ReadonlyMap<string, readonly Predicate[]>;
+  /** Query-time inner grain overrides per selected additive metric, keyed by canonical metric name. */
+  readonly metricGrain: ReadonlyMap<string, readonly string[]>;
 }
 
 export function tableOf(model: SemanticModel, name: string): TableDef {
@@ -468,6 +540,31 @@ export function metricOf(model: SemanticModel, name: string): MetricDef {
   });
 }
 
+/**
+ * Parse and validate a derived dimension's expression against its table. Every
+ * referenced column must exist and be readable; a masked column is refused here
+ * so an expression can never leak it.
+ */
+export function dimensionExpression(model: SemanticModel, dimension: DerivedDimension): DimensionExpr {
+  let ast: DimensionExpr;
+  try {
+    ast = parseDimensionExpr(dimension.expr);
+  } catch (error) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `cannot parse dimension expression "${dimension.expr}"`, error, {
+      code: 'BAD_DIMENSION_EXPRESSION',
+      dimension: dimension.name,
+    });
+  }
+  for (const column of dimensionExprRefs(ast)) columnOf(model, dimension.table, column);
+  return ast;
+}
+
+/** Columns a dimension reads: its own column, or the refs of a derived expression. */
+export function dimensionColumns(dimension: DimensionDef): readonly string[] {
+  if ('column' in dimension) return [dimension.column];
+  return dimensionExprRefs(parseDimensionExpr(dimension.expr));
+}
+
 export function dimensionOf(model: SemanticModel, name: string): DimensionDef {
   const dimension = model.dimensions.find((candidate) => candidate.name === name);
   if (!dimension) {
@@ -476,7 +573,8 @@ export function dimensionOf(model: SemanticModel, name: string): DimensionDef {
       dimension: name,
     });
   }
-  columnOf(model, dimension.table, dimension.column);
+  if ('column' in dimension) columnOf(model, dimension.table, dimension.column);
+  else dimensionExpression(model, dimension);
   return dimension;
 }
 
@@ -688,6 +786,90 @@ function applyTimeGrain(
   });
 }
 
+function selectedMetricForOverride(metrics: readonly MetricDef[], field: string, key: string): MetricDef {
+  const match = metrics.find((metric) => metric.name === key || (metric.aliases?.includes(key) ?? false));
+  if (match === undefined) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `${field} override "${key}" names a metric the query does not select`, undefined, {
+      code: 'METRIC_OVERRIDE_NOT_SELECTED',
+      metric: key,
+    });
+  }
+  return match;
+}
+
+function measureOverrideMetric(
+  metrics: readonly MetricDef[],
+  field: string,
+  key: string,
+): SimpleMetric | ExpressionMetric {
+  const metric = selectedMetricForOverride(metrics, field, key);
+  if (metric.kind !== 'simple' && metric.kind !== 'expression') {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `${field} override on "${metric.name}" needs a simple or expression metric`, undefined, {
+      code: 'METRIC_OVERRIDE_UNSUPPORTED',
+      metric: metric.name,
+      kind: metric.kind,
+    });
+  }
+  return metric;
+}
+
+function setOverride<T>(map: Map<string, T>, metric: MetricDef, field: string, value: T): void {
+  if (map.has(metric.name)) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `${field} names metric "${metric.name}" more than once`, undefined, {
+      code: 'METRIC_OVERRIDE_UNSUPPORTED',
+      metric: metric.name,
+    });
+  }
+  map.set(metric.name, value);
+}
+
+function resolveMetricFilterOverrides(
+  model: SemanticModel,
+  metrics: readonly MetricDef[],
+  overrides: Readonly<Record<string, readonly Predicate[]>> | undefined,
+): ReadonlyMap<string, readonly Predicate[]> {
+  const resolved = new Map<string, readonly Predicate[]>();
+  for (const [key, predicates] of Object.entries(overrides ?? {})) {
+    const metric = measureOverrideMetric(metrics, 'metricFilters', key);
+    if (!Array.isArray(predicates) || !predicates.every((predicate) => typeof predicate === 'object' && predicate !== null && typeof (predicate as { column?: unknown }).column === 'string')) {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `metricFilters.${metric.name} must be a list of attribute predicates`, undefined, {
+        code: 'BAD_PREDICATE',
+        metric: metric.name,
+      });
+    }
+    for (const predicate of predicates) resolvePredicate(model, predicate);
+    setOverride(resolved, metric, 'metricFilters', [...predicates]);
+  }
+  return resolved;
+}
+
+function resolveMetricGrainOverrides(
+  model: SemanticModel,
+  metrics: readonly MetricDef[],
+  overrides: Readonly<Record<string, readonly string[]>> | undefined,
+): ReadonlyMap<string, readonly string[]> {
+  const resolved = new Map<string, readonly string[]>();
+  for (const [key, columns] of Object.entries(overrides ?? {})) {
+    const metric = measureOverrideMetric(metrics, 'metricGrain', key);
+    if (metric.additivity !== 'additive') {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `metricGrain override on "${metric.name}" needs an additive metric`, undefined, {
+        code: 'METRIC_OVERRIDE_UNSUPPORTED',
+        metric: metric.name,
+        additivity: metric.additivity,
+      });
+    }
+    if (!Array.isArray(columns) || columns.length === 0 || !columns.every((column) => typeof column === 'string' && column.length > 0)) {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `metricGrain.${metric.name} must be a non-empty list of column names`, undefined, {
+        code: 'METRIC_OVERRIDE_UNSUPPORTED',
+        metric: metric.name,
+      });
+    }
+    for (const column of columns) columnOf(model, metric.table, column);
+    setOverride(resolved, metric, 'metricGrain', [...new Set(columns)]);
+  }
+  return resolved;
+}
+
 export function buildContext(query: MetricQuery, model: SemanticModel): QueryContext {
   if (query.metrics.length === 0) {
     throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a query needs at least one metric', undefined, {
@@ -706,5 +888,7 @@ export function buildContext(query: MetricQuery, model: SemanticModel): QueryCon
   const selectedMetrics = new Set(metrics.map((metric) => metric.name));
   const orderBy = (query.orderBy ?? []).map((key) => resolveOrderKey(model, selectedMetrics, selectedDimensions, key));
   const having = (query.having ?? []).map((predicate) => resolveHaving(model, selectedMetrics, predicate));
-  return { model, metrics, dimensions, predicates, orderBy, having, segments };
+  const metricFilters = resolveMetricFilterOverrides(model, metrics, query.metricFilters);
+  const metricGrain = resolveMetricGrainOverrides(model, metrics, query.metricGrain);
+  return { model, metrics, dimensions, predicates, orderBy, having, segments, metricFilters, metricGrain };
 }

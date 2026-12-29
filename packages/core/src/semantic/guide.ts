@@ -5,7 +5,8 @@
  * a reviewer approved are restated in the words a model can read, deterministically
  * and without touching any data values. Masked columns never appear.
  */
-import type { DimensionDef, ExpressionMetric, MetricDef, Predicate, SegmentDef, SemanticModel, SimpleMetric } from './model.js';
+import type { DerivedDimension, DimensionDef, ExpressionMetric, MetricDef, Predicate, SegmentDef, SemanticModel, SimpleMetric } from './model.js';
+import { dimensionExprRefs, parseDimensionExpr, renderDimensionExpr } from './dimension-expr.js';
 
 function literals(value: string | number | boolean | readonly (string | number)[] | undefined): string {
   if (Array.isArray(value)) return `(${value.map((entry) => literals(entry as string | number)).join(', ')})`;
@@ -33,7 +34,13 @@ function simpleFormula(metric: SimpleMetric | ExpressionMetric): string {
   return `${metric.aggregation}(${value})${filter} on ${metric.table}`;
 }
 
-function dimensionText(dimension: DimensionDef, compact: boolean): string {
+function derivedDimensionText(dimension: DerivedDimension, compact: boolean): string {
+  const expression = renderDimensionExpr(parseDimensionExpr(dimension.expr), (column) => `${dimension.table}.${column}`);
+  return `- ${dimension.name} = ${expression}${compact ? '' : ' (derived)'}`;
+}
+
+function dimensionText(dimension: DimensionDef, compact: boolean): string | undefined {
+  if ('expr' in dimension) return derivedDimensionText(dimension, compact);
   if (dimension.kind === 'time') {
     const grain = dimension.grain ?? 'day';
     const suffix = compact ? '' : ' (time)';
@@ -41,6 +48,20 @@ function dimensionText(dimension: DimensionDef, compact: boolean): string {
   }
   const suffix = compact ? '' : ' (categorical)';
   return `- ${dimension.name} = ${dimension.table}.${dimension.column}${suffix}`;
+}
+
+/**
+ * A dimension is visible only when no column it reads is masked. A derived
+ * dimension whose expression cannot be parsed is hidden too: without its refs
+ * there is no way to prove it does not read a masked column.
+ */
+function dimensionVisible(dimension: DimensionDef, masked: ReadonlySet<string>): boolean {
+  if ('column' in dimension) return !masked.has(`${dimension.table}.${dimension.column}`);
+  try {
+    return dimensionExprRefs(parseDimensionExpr(dimension.expr)).every((column) => !masked.has(`${dimension.table}.${column}`));
+  } catch {
+    return false;
+  }
 }
 
 function metricText(metric: MetricDef, compact: boolean): string {
@@ -68,6 +89,15 @@ function metricText(metric: MetricDef, compact: boolean): string {
       return `- ${head} = share of ${metric.input}: ${metric.input} divided by its total across the query${rationale}`;
     case 'conversion':
       return `- ${head} = conversion on ${metric.table}: count where ${metric.numerator.map(predicateText).join(' and ')} / count where ${metric.denominator.map(predicateText).join(' and ')}${rationale}`;
+    case 'time_shift': {
+      const period = `${String(metric.amount)} ${metric.unit}${metric.amount === 1 ? '' : 's'}`;
+      return `- ${head} = time_shift of ${metric.input} along ${metric.dimension} by ${period}: each row shows the value ${period} earlier${rationale}`;
+    }
+    case 'rank': {
+      const fn = metric.fn ?? 'rank';
+      const scope = metric.partitionBy.length === 0 ? 'the whole query' : `partition by ${metric.partitionBy.join(', ')}`;
+      return `- ${head} = ${fn}() of ${metric.input} (${metric.direction}) over ${scope}: select it and filter with having${rationale}`;
+    }
   }
 }
 
@@ -80,6 +110,10 @@ const RULES = [
   'A time dimension may be re-grained per query with timeGrain: day, week, month, quarter or year.',
   'An offset metric is the value of its input shifted along its dimension: select that dimension, and read negative offsets as earlier periods and positive offsets as later ones.',
   'A share metric divides its input by that input\'s total across the query: select the dimension that distributes the share, and never recompute it from partial sums.',
+  'A derived dimension is computed by the model from columns of its table: select it like any dimension and never restate its expression.',
+  'A time_shift metric shifts its input along a selected time dimension: a row shows the value of the declared number of units earlier.',
+  'A rank metric ranks the groups within its partition dimensions: select it and filter it with having, for example a rank at most 2.',
+  'metricFilters and metricGrain override one selected measure metric for a single query: metricFilters adds inner filter predicates, metricGrain replaces the inner grain of an additive metric.',
 ];
 
 /**
@@ -92,6 +126,7 @@ const COMPACT_RULES = [
   'A semi-additive or cumulative metric is evaluated only through the compiler; its window is part of the definition.',
   "Quote string filter values and keep numbers numeric; use declared dimension names; timeGrain is day, week, month, quarter or year on a selected time dimension; use a declared segment instead of restating its filter.",
   "An offset metric reads its input shifted along its dimension (negative earlier, positive later); a share divides its input by that input's total across the query.",
+  'A derived dimension, time_shift metric and rank metric are used as declared; time_shift looks back along a selected time dimension; filter a rank metric with having; metricFilters and metricGrain are keyed by a selected metric name.',
 ];
 
 /** Options for `renderSemanticGuide`. */
@@ -151,10 +186,13 @@ export function renderSemanticGuide(model: SemanticModel, options: SemanticGuide
       if (column.masked === true) masked.add(`${table.name}.${column.name}`);
     }
   }
-  const dimensions = model.dimensions.filter((dimension) => !masked.has(`${dimension.table}.${dimension.column}`));
+  const dimensions = model.dimensions.filter((dimension) => dimensionVisible(dimension, masked));
   lines.push('', 'Dimensions:');
   if (dimensions.length === 0) lines.push('- none');
-  for (const dimension of dimensions) lines.push(dimensionText(dimension, compact));
+  for (const dimension of dimensions) {
+    const text = dimensionText(dimension, compact);
+    if (text !== undefined) lines.push(text);
+  }
   const segments = visibleSegments(model, masked);
   if (segments.length > 0) {
     lines.push('', 'Segments:');

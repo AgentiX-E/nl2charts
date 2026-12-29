@@ -118,6 +118,18 @@ describe('general window specification', () => {
         ),
       ),
     ).toBe('BAD_WINDOW_SPEC');
+    expect(
+      codeOf(() =>
+        sqlOf(
+          windowOver({
+            fn: 'sum',
+            column: 'revenue',
+            frame: { mode: 'rows', start: 'bogus bound' as never, end: 'current row' },
+          }),
+        ),
+      ),
+    ).toBe('BAD_WINDOW_SPEC');
+    expect(codeOf(() => sqlOf(windowOver({ fn: 'percentile' as never, column: 'revenue' })))).toBe('BAD_WINDOW_SPEC');
   });
 });
 

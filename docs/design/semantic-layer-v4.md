@@ -191,7 +191,7 @@ Two additions close gaps a compiler prompt pays for:
   growth.
 - `renderSemanticGuide(model, { compact: true })` keeps every declaration name, formula,
   relationship, segment and join path but omits scalar types, `(time)`/`(categorical)`
-  suffixes and rationales, and states the rules in four sentences instead of eight.
+  suffixes and rationales, and states the rules in five sentences instead of twelve.
   `SemanticGuideOptions` is exported (api surface 1,055). The benchmark runs the
   compiler arm twice — full guide and compact guide — so the token saving is a paired
   reading against accuracy rather than an estimate.
@@ -259,6 +259,69 @@ for byte.
   non-column field expression (`BAD_OSSIE_DOCUMENT`), and a metric without the
   definition payload (`UNSUPPORTED_OSSIE_METRIC`).
 
+## Multi-stage expressions (round 449)
+
+Four constructs that used to need one metric definition per pattern are now part of
+the macro layer:
+
+- **Derived dimensions** (`packages/core/src/semantic/dimension-expr.ts`):
+  `DerivedDimension` (`kind: 'categorical'`, `expr`) carries a closed expression
+  grammar — columns, numbers, string literals, `+ - * /`, `||`, parentheses and
+  `case when <column> <op> <literal> then <expr> … else <expr> end`. `parseDimensionExpr`
+  produces a `DimensionExpr` tree, `dimensionExprRefs` lists referenced columns and
+  `renderDimensionExpr` renders it with a caller-supplied column renderer; `/` renders
+  as `(a / nullif(b, 0))`. Validation resolves every referenced column
+  (`UNKNOWN_COLUMN`, `MASKED_COLUMN`) and refuses malformed text with
+  `BAD_DIMENSION_EXPRESSION`. `dimensionExpression(model, dimension)` and
+  `dimensionColumns(dimension)` expose the validated AST and its columns. Local
+  grouping renders the expression inline in the aggregate; a dimension on a joined
+  table renders prefixed columns after the join. The guide prints
+  `- name = expr (derived)` (without the suffix in compact mode), hides a derived
+  dimension over a masked column or unparseable expression, and Ossie export renders
+  the expression and withholds unreadable derived dimensions.
+- **Query-time inner overrides**: `MetricQuery.metricFilters` appends predicates to
+  one selected simple or expression metric's aggregate `FILTER (WHERE …)`, leaving
+  sibling metrics untouched (including a related-table predicate, which joins or
+  becomes an `EXISTS` as usual). `MetricQuery.metricGrain` replaces the inner grain
+  of one selected additive metric, changing the subquery's `GROUP BY`. Keys resolve a
+  metric name or alias; failures are `METRIC_OVERRIDE_NOT_SELECTED`,
+  `METRIC_OVERRIDE_UNSUPPORTED`, `BAD_PREDICATE` and `MASKED_COLUMN`.
+- **`time_shift` metrics**: `{ kind: 'time_shift', input, dimension, amount, unit }`
+  aggregates the input over the query's dimensions, moves the time label by
+  `INTERVAL n unit` in a `derive` stage (a new `date_shift` `ExprAst` variant),
+  renames the label back and left-joins the result to the main chain on the selected
+  dimensions. A period with no data is NULL instead of `lag` reading the previous
+  existing row. Units are `day`, `week`, `month`, `quarter` and `year` (week renders
+  `n * 7 DAY`, quarter `n * 3 MONTH`); a missing or non-time dimension, unknown unit
+  or non-positive amount is `BAD_TIME_SHIFT`.
+- **`rank` metrics**: `{ kind: 'rank', input, partitionBy, direction, fn? }` with
+  `rank` (default), `dense_rank` or `row_number` renders
+  `fn() over (partition by … order by "<input>__in" asc|desc)` in a `window` stage,
+  joins back on the partition dimensions and is selected as an ordinary measure that
+  `having` can filter. Unknown function or direction or an unselected partition
+  dimension is `BAD_RANK`.
+
+The guide carries twelve rules (compact five), one per new construct. The benchmark
+model gains `amount_band` (derived), `revenue_prev_month` (time_shift) and
+`channel_rank` (rank), and a fourth-per-tier `multi` tier brings the set to 49
+questions over 14 tiers: derived-dimension grouping, a combined
+`metricFilters`+`metricGrain` question where two metrics share one query, a
+month-over-month comparison and top-2 channels per region via rank+having. The stage
+SQL golden fixture grows to 53 entries (the 45 existing benchmark SQL strings stay
+byte-identical, the 4 new questions and 4 expression/share/conversion queries are
+new). DuckDB execution proves each gold statement matches its compiled query
+(including a missing-month fixture where `time_shift` yields NULL rather than a lag).
+
+Tests: `packages/core/test/semantic-multistage.test.ts` (26),
+`packages/core/test/semantic-ossie.test.ts` (16), `packages/node/test/semantic.test.ts`
+(52, six DuckDB equivalence tests for the new constructs),
+`test/semantic-stage-sql.test.ts` (2) and `test/eval-semantic-bench.test.ts` (16,
+including the `multi` tier and extractor validation for `metricFilters`/`metricGrain`).
+Coverage: `dimension-expr.ts` 100% statements, branches and functions; core
+100/99.19/100/100; full suite 99.55/98.07/99.74/99.55; 500 files, 13,055 passed
+| 45 skipped. Exports 1,103 (+16: 4 functions, 12 types); core budget 66,000 →
+72,000 B (measured 71,269 B).
+
 ## External benchmark landscape and the roadmap from round 447
 
 Three candidate external harnesses were checked on 2026-12-30 before the next round was
@@ -293,10 +356,10 @@ amount.
 
 | Round | Scope | Paid run | Gate |
 |---|---|---|---|
-| 447 | `Stage` macro layer (eight metric kinds compile through stage pipelines; IR gains `setOp` and a general `window`), plus a pure `toOssie`/`fromOssie` adapter with `x-nl2charts-*` round-trip | ¥0 | SQL snapshots byte-identical; 45-question/ACME/fan-out readings unchanged; four-dimension coverage ≥95% |
-| 448 | Multi-stage expressions: derived dimensions, inner metric filter and `grain`, `time_shift`, `rank`; new benchmark tier; 3-arm reading (schema, guide, compiler-compact) | ≈¥1 | new tier expressible; compiler arm 100% on both models |
-| 449 | Model-authoring harness in the semlayer CQ shape: 16–20 paired scenarios with `expected_kind`/`wrong_sql` canaries; primary metric execution accuracy of the authored model, plus invariant safety and failure propagation; untouched-control arithmetic and honest negatives reported | ¥2–5 | pre-registered bar; no default-parameter change without evidence |
-| 450 | Deterministic semantic-guide arm on a BIRD dev slice, selected after round 449 by the messy-schema concentration result | ¥1–3 | frozen baseline arm; halts on a negative result |
+| 448 | `Stage` macro layer (metric kinds compile through stage pipelines; IR gains `setOp` and a general `window`), plus a pure `toOssie`/`fromOssie` adapter with `x-nl2charts-*` round-trip | ¥0 | SQL snapshots byte-identical; 45-question/ACME/fan-out readings unchanged; four-dimension coverage ≥95% |
+| 449 | Multi-stage expressions: derived dimensions, inner metric filter and `grain`, `time_shift`, `rank`; new `multi` benchmark tier; 4-arm reading (schema, guide, compiler, compiler-compact) | ≈¥1 | new tier expressible; compiler arm 100% on the 49-question set |
+| 450 | Model-authoring harness in the semlayer CQ shape: 16–20 paired scenarios with `expected_kind`/`wrong_sql` canaries; primary metric execution accuracy of the authored model, plus invariant safety and failure propagation; untouched-control arithmetic and honest negatives reported | ¥2–5 | pre-registered bar; no default-parameter change without evidence |
+| 451 | Deterministic semantic-guide arm on a BIRD dev slice, selected after round 450 by the messy-schema concentration result | ¥1–3 | frozen baseline arm; halts on a negative result |
 
 COLSQL's difficulty taxonomy is used only as an offline rubric for the generated
 descriptions in round 449; no COLSQL file is redistributed.

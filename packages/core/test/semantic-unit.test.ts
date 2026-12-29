@@ -465,6 +465,7 @@ describe('rendering', () => {
     expect(renderPredicate({ ...predicateBase, op: 'is not null' })).toBe('"amount" IS NOT NULL');
     expect(renderPredicate({ ...predicateBase, op: 'in', value: ['a', 2] })).toBe('"amount" IN (\'a\', 2)');
     expect(renderPredicate({ ...predicateBase, op: '=', value: true })).toBe('"amount" = TRUE');
+    expect(renderPredicate({ ...predicateBase, op: '=', value: false })).toBe('"amount" = FALSE');
     expect(renderPredicate({ ...predicateBase, op: '=', value: null as never })).toBe('"amount" = NULL');
     expect(renderPredicate({ ...predicateBase, op: '=', value: Number.POSITIVE_INFINITY })).toBe('"amount" = NULL');
   });
