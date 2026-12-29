@@ -32462,3 +32462,54 @@ warehouse, gold conformance, all arms and failure paths), and `test/eval-semanti
 statements, 99.97% functions, 98.82% branches with 285 of 285 files at target;
 `eval/semantic-dbt.ts` 99.45% lines, 99.45% statements, 100% functions, 100% branches;
 workflows 29; exports 1,047; budgets 10/10.
+
+
+## Round 442 — expression measures and the ACME reading on both models
+
+A measure no longer has to be a column. The `expression` metric kind states a row-level
+`date_diff` over two date columns of its own table (`hour`, `day`, `month` or `year`) and
+aggregates it per row: `avg(date_diff('day', "claim_open_date", "claim_close_date"))`. The
+aggregate operand is generalised from a column to a `Measure`, so filters, dimensions,
+segments, grain-first aggregation and the semi-additive snapshot chain apply unchanged;
+unknown or masked columns fail with `UNKNOWN_COLUMN` / `MASKED_COLUMN`, a non-date column
+or an unsupported unit with `BAD_EXPRESSION`; `renderSemanticGuide` states the formula. On
+the dbt Labs ACME set this was the one question the model could not express: with the
+duration metric declared, all eleven published questions have a metric query and every
+compiled statement matches the published gold result on DuckDB.
+
+**External benchmark on both models (`semantic-dbt.yml`, head `0446ad6`, 11 questions).**
+
+| model | arm | passed | accuracy | prompt tokens | completion tokens |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `deepseek-chat` (run `52542458059`) | `schema` | 9/11 | 81.8% | 11,574 | 11,093 |
+| | `guide` | 10/11 | 90.9% | 31,561 | 7,457 |
+| | `compiler` | 10/11 | 90.9% | 22,123 | 992 |
+| `deepseek-reasoner` (run `52542453432`) | `schema` | 8/11 | 72.7% | 11,288 | 651 |
+| | `guide` | 9/11 | 81.8% | 31,275 | 822 |
+| | `compiler` | 10/11 | 90.9% | 21,837 | 190 |
+
+Weak-model pairs: `schema` vs `guide` +1 question (onlySecond 1, p=1); `schema` vs
+`compiler` +1 (onlySecond 1, p=1); `guide` vs `compiler` 0 (p=1). Strong-model pairs:
+`schema` vs `guide` +1 (onlySecond 1, p=1); `schema` vs `compiler` +2 (onlySecond 2,
+p=0.5); `guide` vs `compiler` +1 (onlySecond 1, p=1). Against round 441 on `deepseek-chat`
+(schema 7/11, guide 9/11, compiler 9/11 with the duration question outside the model), the
+guide and compiler each gain one question; the compiler arm answers every question except
+the ambiguous one on both models. On `deepseek-reasoner` the guide is 9/11 because it
+grouped `policies_per_agent` by nothing, while the contract arm grouped by agent id.
+
+The remaining miss on every arm and both models is `premiums_by_policy_holder` — the
+published wording "what is the total amount of premiums that a policy holder has paid"
+reads as one scalar, while its gold groups by `party_identifier`. The set is eleven
+questions, so the paired differences are within noise; the reading is the score of the
+published set, not a tuned subset. Run cost: chat 65,258 prompt + 19,542 completion =
+**CNY 0.2869**; reasoner 64,400 prompt + 1,663 completion = **CNY 0.1421**; round total
+**CNY 0.4290**.
+
+Evidence: `docs/design/semantic-layer-v4.md`, `docs/guide/08-semantic-compiler.md`
+(expression measures), tests in `packages/core/test/semantic-unit.test.ts` (six tests),
+`packages/node/test/semantic.test.ts` (DuckDB result equality for a `date_diff` average),
+and `test/eval-semantic-dbt.test.ts` (thirteen tests; all eleven questions matched against
+the published gold); exports 1,051; budgets 10/10; package coverage 99.53% statements,
+99.53% lines, 99.72% functions, 97.95% branches; eval coverage 99.72% lines, 99.72%
+statements, 99.97% functions, 98.82% branches with 285 of 285 files at target; suite 494
+files, 12,939 passed | 45 skipped.

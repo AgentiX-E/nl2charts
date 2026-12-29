@@ -1,0 +1,88 @@
+# Semantic layer v4: related-table metric filters and expression measures
+
+Rounds 441 and 442. The v3 layer (round 440) added query-time grains, named segments and
+filters on related tables; the paired benchmark grew to forty questions across eleven tiers.
+Two gaps remained between what a business question says and what the model could state:
+
+| # | Gap | Why it matters for a complex question |
+| --- | --- | --- |
+| 1 | A metric's own `filter` had to name a column of the metric's table | "premiums paid" is a sum over `policy_amount` restricted to the rows that have a `premium` row; the table that decides existence is a related table, not the measure's |
+| 2 | A measure had to be a column | "average time to settle a claim" is a duration between two dates on the same claim row; as a column it cannot be written at all, so the question fell outside the model |
+
+## Design
+
+### Related-table metric filters
+
+`resolveMetricFilters(model, table, predicates)` splits a metric's own `filter` into two
+parts, resolving every predicate first so an unknown or masked column still fails with
+`UNKNOWN_COLUMN` / `MASKED_COLUMN`:
+
+- a predicate on the metric's own table stays a local aggregate filter (`FILTER (WHERE …)`),
+  exactly as before;
+- a predicate on a related table traverses the shortest join path from the metric's table.
+  If any step can produce more than one row per source row the filter is refused with
+  `FANOUT_FILTER` rather than inflating the aggregate; otherwise the table is joined with
+  an inner join before aggregation, carrying the predicate.
+
+`joinRemoteTables` gains a `JoinExtras { predicates, inner }` parameter: the join's read
+combines the query's predicates with the metric's predicates for that table, and the join
+is inner when the table is named by a metric filter. `chainForSimple` calls
+`resolveMetricFilters` after the metric table is read and joins any remote tables it
+returns. Because the rule is the one query filters already followed, a metric filter and a
+query filter on the same table produce the same join.
+
+### Expression measures
+
+A new metric kind, `expression`, states a row-level value instead of a column:
+
+```ts
+{
+  kind: 'expression',
+  name: 'average_resolution_days',
+  table: 'tickets',
+  aggregation: 'avg',
+  expression: { kind: 'date_diff', unit: 'day', from: 'opened_date', to: 'closed_date' },
+  grain: ['ticket_id'],
+  additivity: 'non_additive',
+}
+```
+
+`date_diff` is `to - from` in `hour`, `day`, `month` or `year`. Both columns must exist on
+the metric's table and be `date`; an unsupported unit or a non-date column is refused with
+`BAD_EXPRESSION`, and a masked or unknown column with `MASKED_COLUMN` / `UNKNOWN_COLUMN`.
+The expression is structured rather than a SQL string so the plan stays dialect-neutral and
+the renderer owns quoting; DuckDB renders it as `date_diff('day', "opened_date",
+"closed_date")`.
+
+The compiler's aggregate operand is generalised from a column to a `Measure` (a column or a
+`date_diff`). That one change carries expression metrics through every path a simple metric
+already takes: `FILTER (WHERE …)` aggregation, remote dimensions, grain-first aggregation
+for additive metrics, the semi-additive snapshot chain, and the derived/ratio metric graph.
+`renderSemanticGuide` states the formula (`avg(date_diff('day', from, to)) on table`).
+
+## Validation plan
+
+1. Unit tests first (`packages/core/test/semantic-unit.test.ts`): related-table metric
+   filters join and filter as an inner join, stay local on the metric's table, refuse a
+   multiplying path, and resolve unknown/masked columns; expression metrics render the
+   `date_diff` aggregate, join a remote dimension, keep a metric filter as an aggregate
+   filter, refuse unknown/masked/non-date columns and unsupported units, and render in the
+   guide.
+2. Execution tests (`packages/node/test/semantic.test.ts`): a related-table metric filter
+   and a `date_diff` average match hand-written SQL on DuckDB.
+3. External benchmark (`eval/semantic-dbt.ts`, `semantic-dbt.yml`): dbt Labs' published
+   eleven-question ACME Insurance set over the vendored warehouse. Ten questions were
+   expressible in round 441; the duration question becomes expressible once expression
+   metrics exist, and the compiler arm's statement must match the published gold result on
+   DuckDB. All eleven questions, all three arms, exact McNemar pairing.
+4. Runner measurement: `semantic-dbt.yml` with `deepseek-chat` and `deepseek-reasoner` on
+   the same question set, so the weak and strong model readings are comparable.
+
+## Outcomes
+
+On the published ACME set (`semantic-dbt.yml`, head `0446ad6`) the duration question is
+answered by the guide and compiler arms on both models, and the compiler arm answers ten
+of eleven questions on `deepseek-chat` and `deepseek-reasoner` alike; the one miss on every
+arm and both models is the ambiguous `premiums_by_policy_holder` wording, whose gold groups
+by `party_identifier`. Completeness, cost and paired statistics are recorded in
+`docs/benchmarks.md` (Round 441 and Round 442).
