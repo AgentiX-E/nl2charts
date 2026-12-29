@@ -47,6 +47,17 @@ engine would reject or, worse, silently reinterpret. A `setOp` node combines two
 plans of the same width with `union`, `intersect` or `except`, with or without
 `all`; a width mismatch is refused with `SET_OP_ARITY`.
 
+### Stage pipelines
+
+Each of the eight metric kinds expands into one declarative `Pipeline`: a source
+(a table read or another pipeline) plus a list of `Stage` values — `aggregate`,
+`window`, `derive`, `join`, `joinRead`, `setOp`, `filter`, `project`, `sort`,
+`limit`. `runPipeline(runtime, pipeline)` folds the stages through the builder,
+and `createStageRuntime(model)` returns the builder-backed runtime so a pipeline
+can be run without re-implementing the builder. Stages are data: node ids are
+allocated in application order, which is why the SQL for every metric kind is
+byte-identical to the hand-assembled plan it replaced.
+
 ## The model in one screen
 
 ```ts
@@ -400,6 +411,8 @@ compileQuery({ metrics: ['revenue'], dimensions: ['email'] }, model);
 | `BAD_TIME_GRAIN` | a `timeGrain` value is not `day`, `week`, `month`, `quarter` or `year` |
 | `BAD_WINDOW_SPEC` | a window function has the wrong argument shape, a lag/lead offset, or a malformed frame bound |
 | `SET_OP_ARITY` | the two sides of a set operation have different column counts |
+| `BAD_OSSIE_DOCUMENT` | an Ossie document has another version, not exactly one semantic model, a non-single-column relationship key, or a field expression that is not a column |
+| `UNSUPPORTED_OSSIE_METRIC` | an imported Ossie metric carries no `x-nl2charts-definition` payload |
 | `NOT_TIME_DIMENSION` | a `timeGrain` override names a categorical dimension |
 | `TIME_GRAIN_NOT_SELECTED` | a `timeGrain` override names a time dimension the query did not select |
 | `NO_METRIC_REFS` | a derived expression references no metric |
@@ -499,6 +512,37 @@ Three behaviours are worth knowing before you build on it:
   remove.
 - **The statement still goes through the guard** when it is executed by the runner. Rendering removes
   text defects; it does not make a statement read-only by itself.
+
+## Interchange with Apache Ossie
+
+`toOssie(model)` serialises a model as an Apache Ossie 0.1.1 document — the
+`{ version, dialects, semantic_model }` envelope — and `fromOssie(document)`
+imports one back. Standard fields carry what an Ossie consumer can read:
+datasets, fields with quoted ANSI SQL column expressions, relationships (a
+one-to-many declaration is emitted on the many side, as the spec requires), and
+metrics whose `expression.dialects[]` holds an ANSI SQL formula rendered for
+that metric kind. `rationale` becomes `description` and `aliases` become
+`ai_context.synonyms`.
+
+Ossie standardises definition, not evaluation. Grain, additivity, filters,
+`timeDimension` and the exact metric definition travel in `x-nl2charts-*`
+payloads inside `custom_extensions` (vendor `COMMON`, the only extension slot
+the 0.1.1 schema allows). Masked columns — and dimensions over them — are never
+exported.
+
+`fromOssie` refuses instead of guessing:
+
+| code | when |
+| --- | --- |
+| `BAD_OSSIE_DOCUMENT` | a version other than 0.1.1, not exactly one semantic model, a relationship whose keys are not single-column, or a field expression that is not a column reference |
+| `UNSUPPORTED_OSSIE_METRIC` | a metric without the `x-nl2charts-definition` payload; an Ossie expression cannot recover grain, filter or additivity |
+| `METRIC_CYCLE` / `BAD_EXPRESSION` | during export, a derived metric whose formula loops or does not parse |
+
+A foreign document without extensions still imports its datasets, fields and
+relationships: `dimension.is_time` becomes a time dimension, an absent column
+type widens to `string`, and an absent relationship cardinality defaults to
+`many_to_one` per the spec. Its metrics are refused with
+`UNSUPPORTED_OSSIE_METRIC`, because a wrong grain is a silently wrong number.
 
 ## Determinism and limits
 

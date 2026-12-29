@@ -32774,3 +32774,37 @@ matched against hand-written SQL). Suite 496 files, 12,998 passed | 45 skipped; 
 
 Cost: **CNY 0** (no paid arm). Evidence: `docs/guide/08-semantic-compiler.md` (plan node
 kinds and two new error codes), `docs/design/semantic-layer-v4.md` (round 447).
+
+## Round 448 — stage pipelines and the Apache Ossie 0.1.1 adapter (no paid run)
+
+No model was called this round. The planner now expands each of the eight metric
+kinds into one declarative `Pipeline` folded by `runPipeline`, and the new Ossie
+adapter exchanges models with the 0.1.1 schema.
+
+- Stage pipelines (`packages/core/src/semantic/stage.ts`): ten stage kinds
+  (`aggregate`, `window`, `derive`, `join`, `joinRead`, `setOp`, `filter`,
+  `project`, `sort`, `limit`), one interpreter; `createStageRuntime(model)` exposes
+  the builder-backed runtime; `METRIC_EXPANDERS` has one expander per metric kind.
+  A 49-query golden fixture recorded before the refactor (all 45 benchmark
+  questions plus expression, share and conversion queries) matches byte for byte.
+- Apache Ossie adapter (`packages/core/src/semantic/ossie.ts`): `toOssie` emits the
+  0.1.1 envelope with datasets, fields, relationships (one-to-many on the many
+  side) and per-kind ANSI SQL formulas in `expression.dialects[]`; evaluation
+  semantics travel in `x-nl2charts-*` payloads under `custom_extensions` and
+  masked columns never leave the model. `fromOssie` round-trips an export exactly,
+  imports foreign documents from standard fields, and refuses other versions,
+  non-single-column keys, non-column field expressions
+  (`BAD_OSSIE_DOCUMENT`) and metrics without the definition payload
+  (`UNSUPPORTED_OSSIE_METRIC`). The emitted document validates against the pinned
+  0.1.1 JSON Schema (`packages/core/test/fixtures/ossie-0.1.1.schema.json`).
+- New tests: `packages/core/test/semantic-stage.test.ts` (7),
+  `packages/core/test/semantic-ossie.test.ts` (13),
+  `test/semantic-stage-sql.test.ts` (2). Semantic-module coverage is 100% on
+  `stage.ts` and `ossie.ts`.
+
+Verification: full suite 499 files, 13,020 passed | 45 skipped; coverage 99.53%
+statements, 97.99% branches, 99.74% functions, 99.53% lines (core
+99.94/98.88/100/99.94); exports 1,087; budgets 10/10 (core 64,247 B / 66,000 B).
+Cost: **CNY 0** (no paid arm). Evidence: `docs/guide/08-semantic-compiler.md`
+(stage pipelines, Ossie interchange and two new error codes),
+`docs/design/semantic-layer-v4.md` (round 448).

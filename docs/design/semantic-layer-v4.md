@@ -224,6 +224,41 @@ Exported: `renderWindowSpec` and the types `WindowSpec`, `WindowFrame`,
 window SQL assertions unchanged, and two DuckDB execution-equivalence tests in
 `packages/node/test/semantic.test.ts` (a union over two reads and a partitioned `rank`).
 
+## Stage pipelines and the Apache Ossie adapter (round 448)
+
+The planner no longer assembles plan nodes per metric kind. Each of the eight
+kinds returns a declarative `Pipeline` — a source (a table read or another
+pipeline) plus a list of `Stage` values (`aggregate`, `window`, `derive`, `join`,
+`joinRead`, `setOp`, `filter`, `project`, `sort`, `limit`) — and one interpreter,
+`runPipeline`, folds it through the builder; `createStageRuntime(model)` exposes
+the builder-backed runtime. `join` and `setOp` stages hold their right-hand
+pipeline so it runs at the stage position, and `joinRead` allocates the related
+read at the same position it had before; that is what keeps node numbering, and
+therefore every SQL string, byte-identical. A 49-query golden fixture recorded
+before the refactor (`test/fixtures/semantic-stage-goldens.json`: all 45
+benchmark questions plus expression, share and conversion queries) matches byte
+for byte.
+
+`packages/core/src/semantic/ossie.ts` implements the Apache Ossie 0.1.1 adapter
+(ADR-027, ADR-066, ADR-102):
+
+- `toOssie(model)` emits the 0.1.1 envelope `{ version: "0.1.1", dialects:
+  ["ANSI_SQL"], semantic_model: [...] }`, validated in tests against the pinned
+  JSON Schema (`packages/core/test/fixtures/ossie-0.1.1.schema.json`, from
+  `apache/ossie` tag 0.1.1, Apache-2.0). Standard fields carry datasets, fields,
+  relationships (one-to-many flips to the many side) and a per-kind ANSI SQL
+  formula in `expression.dialects[]`; rationale becomes `description`, aliases
+  become `ai_context.synonyms`. Grain, additivity, filters, segments, RLS and the
+  exact metric definition travel in `x-nl2charts-*` payloads under
+  `custom_extensions` (vendor `COMMON`, the only extension slot the schema
+  allows). Masked columns and the dimensions over them are never exported.
+- `fromOssie(document)` round-trips an export exactly, imports a foreign
+  document without extensions from the standard fields (time flag, widening to
+  `string`, many-side default), and refuses what it cannot know: another
+  version, not exactly one semantic model, composite relationship keys or a
+  non-column field expression (`BAD_OSSIE_DOCUMENT`), and a metric without the
+  definition payload (`UNSUPPORTED_OSSIE_METRIC`).
+
 ## External benchmark landscape and the roadmap from round 447
 
 Three candidate external harnesses were checked on 2026-12-30 before the next round was
