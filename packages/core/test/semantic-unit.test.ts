@@ -878,3 +878,79 @@ describe('named segments', () => {
     expect(renderSemanticGuide({ ...salesModel }).includes('Segments:')).toBe(false);
   });
 });
+
+describe('metric filters on related tables', () => {
+  const enterprise: SemanticModel = {
+    ...salesModel,
+    metrics: [
+      ...salesModel.metrics,
+      {
+        kind: 'simple',
+        name: 'enterprise_revenue',
+        table: 'orders',
+        aggregation: 'sum',
+        column: 'amount',
+        filter: [
+          { column: 'status', op: '=', value: 'completed' },
+          { column: 'customers.segment', op: '=', value: 'enterprise' },
+        ],
+        grain: ['order_id'],
+        additivity: 'additive',
+      },
+    ],
+  };
+
+  it('joins the related table named only by a metric filter', () => {
+    const compiled = compileQuery({ metrics: ['enterprise_revenue'] }, enterprise);
+    expect(compiled.sql).toContain('INNER JOIN');
+    expect(compiled.sql).toContain(`FROM "customers" WHERE "segment" = 'enterprise'`);
+    expect(compiled.sql).toContain(`FILTER (WHERE "status" = 'completed')`);
+  });
+
+  it('keeps a metric filter on the metric table local', () => {
+    const compiled = compileQuery({ metrics: ['revenue'] }, enterprise);
+    expect(compiled.sql).not.toContain('customers');
+    expect(compiled.sql).toContain(`FILTER (WHERE "status" = 'completed')`);
+  });
+
+  it('refuses a metric filter whose path would multiply rows', () => {
+    const multiplying: SemanticModel = {
+      ...salesModel,
+      metrics: [
+        ...salesModel.metrics,
+        {
+          kind: 'simple',
+          name: 'large_item_revenue',
+          table: 'orders',
+          aggregation: 'sum',
+          column: 'amount',
+          filter: [{ column: 'order_items.quantity', op: '>', value: 1 }],
+          grain: ['order_id'],
+          additivity: 'additive',
+        },
+      ],
+    };
+    expect(codeOf(() => compileQuery({ metrics: ['large_item_revenue'] }, multiplying))).toBe('FANOUT_FILTER');
+  });
+
+  it('resolves a metric filter column and refuses unknown or masked columns', () => {
+    const withBadColumn = (column: string): SemanticModel => ({
+      ...salesModel,
+      metrics: [
+        ...salesModel.metrics,
+        {
+          kind: 'simple',
+          name: 'bad_filter',
+          table: 'orders',
+          aggregation: 'sum',
+          column: 'amount',
+          filter: [{ column, op: '=', value: 'x' }],
+          grain: ['order_id'],
+          additivity: 'additive',
+        },
+      ],
+    });
+    expect(codeOf(() => compileQuery({ metrics: ['bad_filter'] }, withBadColumn('customers.nope')))).toBe('UNKNOWN_COLUMN');
+    expect(codeOf(() => compileQuery({ metrics: ['bad_filter'] }, withBadColumn('customers.email')))).toBe('MASKED_COLUMN');
+  });
+});

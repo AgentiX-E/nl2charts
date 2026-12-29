@@ -1,6 +1,6 @@
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
-import type { Aggregation, CumulativeMetric, DimensionDef, HavingOp, MetricDef, QueryContext, ResolvedPredicate, SemanticModel, SimpleMetric } from './model.js';
-import { columnOf, dimensionOf, joinPath, metricOf, tableOf } from './model.js';
+import type { Aggregation, CumulativeMetric, DimensionDef, HavingOp, MetricDef, Predicate, QueryContext, ResolvedPredicate, SemanticModel, SimpleMetric } from './model.js';
+import { columnOf, dimensionOf, joinPath, metricOf, resolvePredicate, tableOf } from './model.js';
 import type { JoinStep } from './model.js';
 import { parseMetricExpr, refsOf } from './expr.js';
 import type { ExprAst } from './expr.js';
@@ -209,9 +209,8 @@ function predicatesFor(ctx: QueryContext, table: string): ResolvedPredicate[] {
 
 function aggregateFilter(
   table: string,
-  predicates: readonly { column: string; op: ResolvedPredicate['op']; value?: ResolvedPredicate['value'] }[] | undefined,
-): ResolvedPredicate[] | undefined {
-  if (predicates === undefined) return undefined;
+  predicates: readonly { column: string; op: ResolvedPredicate['op']; value?: ResolvedPredicate['value'] }[],
+): ResolvedPredicate[] {
   return predicates.map((predicate) => {
     const column = predicate.column.includes('.') ? (predicate.column.split('.')[1] as string) : predicate.column;
     return { table, column, op: predicate.op, ...(predicate.value === undefined ? {} : { value: predicate.value }) };
@@ -246,6 +245,39 @@ function stepMultiplies(step: JoinStep): boolean {
   return false;
 }
 
+/**
+ * Split a metric's own filters into local predicates and predicates on related tables.
+ * A related-table filter pulls that table in through its join path; a path that would
+ * multiply the metric's rows is refused instead of inflating the aggregate.
+ */
+function resolveMetricFilters(
+  model: SemanticModel,
+  table: string,
+  predicates: readonly Predicate[] | undefined,
+): { readonly local: ResolvedPredicate[]; readonly remote: Map<string, ResolvedPredicate[]> } {
+  const local: ResolvedPredicate[] = [];
+  const remote = new Map<string, ResolvedPredicate[]>();
+  for (const predicate of predicates ?? []) {
+    const resolved = resolvePredicate(model, predicate);
+    if (resolved.table === table) {
+      local.push(resolved);
+      continue;
+    }
+    const path = joinPath(model, table, resolved.table);
+    if (path.some((step) => stepMultiplies(step))) {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `filter on ${resolved.table}.${resolved.column} would multiply the rows of ${table}`, undefined, {
+        code: 'FANOUT_FILTER',
+        table: resolved.table,
+        column: resolved.column,
+      });
+    }
+    const bucket = remote.get(resolved.table) ?? [];
+    bucket.push(resolved);
+    remote.set(resolved.table, bucket);
+  }
+  return { local, remote };
+}
+
 /** Remote tables a predicate names, refusing paths that would multiply the base table. */
 function predicateRemoteTables(model: SemanticModel, baseTable: string, predicates: readonly ResolvedPredicate[]): string[] {
   const tables = new Set<string>();
@@ -269,12 +301,20 @@ function predicateRemoteTables(model: SemanticModel, baseTable: string, predicat
  * intermediates. The base table is the only table whose columns keep bare
  * names; every joined table exposes `${table}__${column}`.
  */
+interface JoinExtras {
+  /** Extra predicates a related table must carry when it is joined, such as metric filters. */
+  readonly predicates?: ReadonlyMap<string, readonly ResolvedPredicate[]>;
+  /** Related tables whose join must be inner because a filter restricts them. */
+  readonly inner?: ReadonlySet<string>;
+}
+
 function joinRemoteTables(
   builder: Builder,
   ctx: QueryContext,
   baseTable: string,
   node: PlanNode,
   remoteTables: readonly string[],
+  extras: JoinExtras = {},
 ): PlanNode {
   if (remoteTables.length === 0) return node;
   const steps: JoinStep[] = [];
@@ -289,10 +329,19 @@ function joinRemoteTables(
   }
   const innerTables = new Set<string>();
   for (const step of steps) {
-    const right = builder.read(ctx.model, step.toTable, predicatesFor(ctx, step.toTable), prefixOf(step.toTable));
+    const extraPredicates = extras.predicates?.get(step.toTable) ?? [];
+    const right = builder.read(
+      ctx.model,
+      step.toTable,
+      [...predicatesFor(ctx, step.toTable), ...extraPredicates],
+      prefixOf(step.toTable),
+    );
     const leftKey = step.fromTable === baseTable ? step.fromColumn : `${prefixOf(step.fromTable)}${step.fromColumn}`;
     const rightKey = `${prefixOf(step.toTable)}${step.toColumn}`;
-    const inner = ctx.predicates.some((predicate) => predicate.table === step.toTable) || innerTables.has(step.fromTable);
+    const inner =
+      extras.inner?.has(step.toTable) === true ||
+      ctx.predicates.some((predicate) => predicate.table === step.toTable) ||
+      innerTables.has(step.fromTable);
     node = builder.join(node, right, [{ left: leftKey, right: rightKey }], inner ? 'inner' : 'left');
     if (inner) innerTables.add(step.toTable);
   }
@@ -379,8 +428,16 @@ function chainForSemiAdditive(
 function chainForSimple(env: ChainEnv, metric: SimpleMetric, alias: string): Chain {
   const { builder, ctx, dimensions } = env;
   const table = metric.table;
-  const read = builder.read(ctx.model, table, predicatesFor(ctx, table));
-  const filter = aggregateFilter(table, metric.filter);
+  const readNode = builder.read(ctx.model, table, predicatesFor(ctx, table));
+  const metricFilters = resolveMetricFilters(ctx.model, table, metric.filter);
+  const read =
+    metricFilters.remote.size === 0
+      ? readNode
+      : joinRemoteTables(builder, ctx, table, readNode, [...metricFilters.remote.keys()], {
+          predicates: metricFilters.remote,
+          inner: new Set(metricFilters.remote.keys()),
+        });
+  const filter = metricFilters.local.length === 0 ? undefined : metricFilters.local;
   const dimensionAliases = dimensions.map((dimension) => dimension.name);
 
   if (metric.additivity === 'semi_additive') return chainForSemiAdditive(env, metric, alias, read, filter);

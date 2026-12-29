@@ -1,0 +1,53 @@
+name: semantic-dbt
+
+# The external semantic-layer benchmark on dbt Labs' published ACME question set.
+#
+# Eleven business questions from `dbt-labs/dbt-llm-sl-bench` run over a DuckDB copy of
+# the ACME Insurance warehouse under three arms: the raw warehouse schema, the schema
+# plus the rendered semantic guide, and a metric query lowered by the compiler. Every
+# answer is executed against the published gold SQL and paired case by case.
+#
+# The endpoint is the organisation's DeepSeek key; no embedding provider is involved.
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model name (blank = deepseek-chat)
+        required: false
+        default: ''
+
+jobs:
+  bench:
+    name: dbt ACME semantic-layer benchmark (3 arms)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    concurrency:
+      group: semantic-dbt-DEEPSEEK_API_KEY
+      cancel-in-progress: false
+    env:
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      LLM_BASE_URL: https://api.deepseek.com/v1
+      LLM_MODEL: ${{ inputs.model != '' && inputs.model || 'deepseek-chat' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Run the external semantic benchmark
+        run: pnpm bench:semantic-dbt
+      - name: Upload the artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semantic-dbt
+          path: eval/out/semantic-dbt.json
+          if-no-files-found: warn

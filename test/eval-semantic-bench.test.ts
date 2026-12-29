@@ -129,6 +129,7 @@ describe('prompts and parsing', () => {
     expect(compiler).toContain('"timeGrain": {"month": "quarter"}');
     expect(compiler).not.toContain('{"dimension":');
     expect(compiler).toContain('every key is a time dimension you selected');
+    expect(compiler).toContain('do not add a dimension, ordering or limit');
   });
 
   it('extracts a statement from plain, fenced and prose replies', () => {

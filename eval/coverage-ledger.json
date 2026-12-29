@@ -1304,7 +1304,13 @@
       "lines": 99.7,
       "statements": 99.7,
       "functions": 100,
-      "branches": 99.4
+      "branches": 99.41
+    },
+    "eval/semantic-dbt.ts": {
+      "lines": 99.45,
+      "statements": 99.45,
+      "functions": 100,
+      "branches": 100
     },
     "eval/spider/ask.ts": {
       "lines": 100,

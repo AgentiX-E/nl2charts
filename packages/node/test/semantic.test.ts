@@ -411,6 +411,34 @@ describe('semantic models v2 execution equivalence', () => {
     expect(same(await rowsOf(ytd.sql), await rowsOf(ytdGold))).toBe(true);
   });
 
+
+  it("applies a metric filter on a related table through an inner join", async () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      metrics: [
+        ...salesModel.metrics,
+        {
+          kind: "simple",
+          name: "enterprise_revenue",
+          table: "orders",
+          aggregation: "sum",
+          column: "amount",
+          filter: [
+            { column: "status", op: "=", value: "completed" },
+            { column: "customers.segment", op: "=", value: "enterprise" },
+          ],
+          grain: ["order_id"],
+          additivity: "additive",
+        },
+      ],
+    };
+    const compiled = compileQuery({ metrics: ["enterprise_revenue"], dimensions: ["region"] }, model);
+    const gold =
+      "select o.region as region, sum(o.amount) filter (where o.status = 'completed') as enterprise_revenue from orders o join customers c on o.customer_id = c.customer_id where c.segment = 'enterprise' group by o.region order by region";
+    expect(compiled.sql).toContain("INNER JOIN");
+    expect(same(await rowsOf(compiled.sql), await rowsOf(gold))).toBe(true);
+  });
+
   it("applies named segments locally and through a remote join", async () => {
     const model: SemanticModel = {
       ...salesModel,

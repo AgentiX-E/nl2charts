@@ -468,6 +468,7 @@ export function promptFor(arm: BenchArm, model: SemanticModel, question: BenchQu
       guide,
       'Answer with one JSON object only: {"metrics": ["revenue"], "dimensions": ["month"], "segments": ["web"], "timeGrain": {"month": "quarter"}, "filters": [{"column": "orders.region", "op": "=", "value": "north"}], "having": [{"metric": "aov", "op": ">", "value": 10}], "orderBy": [{"field": "revenue", "direction": "desc"}], "limit": 10}. Every key is optional; omit the ones you do not need.',
       'Use only the metric, dimension and segment names from the guide. "timeGrain" maps one of the time dimensions you selected to day, month, quarter or year, so every key is a time dimension you selected; "filters" name a column as "table.column".',
+      'Return the columns the question asks for: do not add a dimension, ordering or limit the question does not request. A semi-additive metric already returns the latest snapshot when no dimension is selected.',
       `Question: ${question.question}`,
     ].join('\n\n');
   }

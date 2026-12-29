@@ -230,6 +230,29 @@ A filter whose column lives on another table joins that table when the path cann
 base rows (a chain of `many_to_one`/`one_to_one` steps). If the only path crosses a one-to-many
 side, the query is refused with `FANOUT_FILTER` instead of silently inflating the measure.
 
+A metric's own `filter` uses the same rule. A predicate on the metric's table is applied as a
+filtered aggregate (`FILTER (WHERE …)`) as before; a predicate on a related table pulls that
+table in with an inner join before the aggregate, so a measure can be constrained by the rows
+that exist in a related table:
+
+```ts
+// premium amount counts only policy amounts that have a premium row
+{
+  kind: 'simple',
+  name: 'premiums',
+  table: 'policy_amount',
+  aggregation: 'sum',
+  column: 'policy_amount',
+  filter: [{ column: 'premium.policy_amount_identifier', op: 'is not null' }],
+  grain: ['policy_amount_identifier'],
+  additivity: 'additive',
+}
+```
+
+A related-table metric filter whose path would multiply the metric's rows is refused with
+`FANOUT_FILTER`; an unknown or masked column is resolved first and refused with `UNKNOWN_COLUMN`
+or `MASKED_COLUMN`.
+
 ## Row-level security and masking
 
 - `rls` predicates are injected into **every** read of the table, including the
