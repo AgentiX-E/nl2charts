@@ -30,6 +30,7 @@ import {
   schemaText,
 } from '../eval/semantic-bench.js';
 import type { BenchQuestion, SemanticBenchOptions } from '../eval/semantic-bench.js';
+import { startEndpoint } from './helpers/endpoint.js';
 
 let runner: Runner;
 const outDir = mkdtempSync(join(tmpdir(), 'nl2charts-semantic-bench-'));
@@ -154,6 +155,26 @@ describe('provider configuration', () => {
     expect(providerFromEnv({ DEEPSEEK_API_KEY: 'k', LLM_MODEL: 'custom-model', LLM_BASE_URL: 'http://example.test/v1' }).model).toBe(
       'custom-model',
     );
+  });
+
+  it('retries a 5xx inside the configured bounds', async () => {
+    const endpoint = await startEndpoint({
+      reply: (_request, index) => (index === 0 ? { status: 500 } : { content: 'select 1' }),
+    });
+    try {
+      const provider = providerFromEnv({
+        DEEPSEEK_API_KEY: 'k',
+        LLM_BASE_URL: endpoint.url,
+        NL2CHARTS_LLM_RETRIES: '2',
+        NL2CHARTS_LLM_RETRY_DELAY_MS: '1',
+        NL2CHARTS_LLM_TIMEOUT_MS: '5000',
+      });
+      const response = await provider.complete({ messages: [{ role: 'user', content: 'hi' }] });
+      expect(response.text).toBe('select 1');
+      expect(endpoint.requests.length).toBe(2);
+    } finally {
+      await endpoint.close();
+    }
   });
 });
 

@@ -422,7 +422,13 @@ export interface SemanticBenchMainOptions {
   readonly now?: () => string;
 }
 
-/** Build the HTTP provider named by the environment, or refuse before any call is made. */
+/**
+ * Build the HTTP provider named by the environment, or refuse before any call is made.
+ *
+ * Attempts follow the same shape as the BIRD runner: a 5xx is a fact about the endpoint, not
+ * about the answer, so it is retried inside the provider with exponential backoff and jitter
+ * rather than surfacing as a scored failure. `NL2CHARTS_LLM_*` overrides the defaults.
+ */
 export function providerFromEnv(env: Readonly<Record<string, string | undefined>>): LlmProvider {
   const apiKey = env.DEEPSEEK_API_KEY ?? env.NL2CHARTS_API_KEY;
   if (apiKey === undefined || apiKey.length === 0) {
@@ -432,6 +438,9 @@ export function providerFromEnv(env: Readonly<Record<string, string | undefined>
     baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com/v1',
     apiKey,
     model: env.LLM_MODEL ?? 'deepseek-chat',
+    retries: Number(env.NL2CHARTS_LLM_RETRIES ?? 4),
+    retryDelayMs: Number(env.NL2CHARTS_LLM_RETRY_DELAY_MS ?? 1000),
+    timeoutMs: Number(env.NL2CHARTS_LLM_TIMEOUT_MS ?? 60000),
   });
 }
 
