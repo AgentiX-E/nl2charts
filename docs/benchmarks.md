@@ -32254,3 +32254,44 @@ memory 65.54% at 418 dev tokens/case, 3,600 amortising the warm-up) and notes th
 Evidence: `test/bird-microglia-live.test.ts` 30 tests and `test/fixtures/microglia/connector.test.ts`
 13 tests; module coverage 99.77% statements / 98.82% branches / 97.91% functions / 99.77% lines;
 full suite 491 files, 12,833 passed | 38 skipped; eval coverage 283/283 files at >= 95%.
+
+## Round 438 — semantic layer v2: schema 20.0% → guide 93.3% → compiler 100%
+
+The semantic layer was rebuilt around four capabilities the v1 compiler could not express and
+one silent correctness defect it hid. `joinPath` walks the relationship graph breadth-first and
+returns the shortest path, refusing `NO_JOIN_PATH` and `AMBIGUOUS_JOIN` with the candidate
+signatures rather than guessing. Join columns are now qualified (`customers__region`) so a
+remote table's `region` can no longer shadow the base table's own `region` — the probe
+`revenue by customer_region` used to group by `orders.region` without complaining. Metric
+dependencies are recursive (`ratio`/`derived` may reference any metric kind) with `METRIC_CYCLE`
+carrying the path; `cumulative` trailing windows require a positive integer and render
+`ROWS BETWEEN n-1 PRECEDING` (`MISSING_WINDOW_SIZE`, `BAD_WINDOW_SIZE`); and `semi_additive`
+metrics take the last snapshot per dimension through the declared time dimension
+(`MISSING_TIME_DIMENSION`, `BAD_TIME_DIMENSION`) instead of summing snapshots. `renderSemanticGuide`
+exposes the model to a language model and the eighth MCP tool `describe_model` returns it.
+
+**Paired benchmark (`semantic-bench.yml`, run `52515132139`, head `3452044`, `deepseek-chat`,
+15 questions over the DuckDB fixture `eval/fixtures/semantic.sql`).** Three arms answer the
+same questions and every statement is executed against hand-written gold SQL, judged by the
+official tuple rule:
+
+| arm | passed | accuracy | prompt tokens | completion tokens |
+| --- | ---: | ---: | ---: | ---: |
+| `schema` (raw tables only) | 3/15 | 20.0% | 1,742 | 526 |
+| `guide` (schema + rendered semantic guide) | 14/15 | 93.3% | 9,362 | 730 |
+| `compiler` (metric-query JSON lowered by the compiler) | 15/15 | 100.0% | 9,017 | 251 |
+
+Paired exact McNemar: `schema` vs `guide` +73.3pp (onlySecond 11, onlyFirst 0, p=0.00098);
+`schema` vs `compiler` +80.0pp (onlySecond 12, p=0.00049); `guide` vs `compiler` +6.7pp
+(onlySecond 1, p=1.0, not resolved at 15 questions). By tier the raw schema scores 1/4 simple,
+1/3 ratio, 0/2 derived, 0/3 join, 1/1 filter, 0/2 window; the guide scores 4/4, 3/3, 2/2, 3/3,
+1/1, 1/2 — its only miss is a YTD window written as an aggregate-level `OVER` inside a
+`GROUP BY`; the compiler renders both window questions correctly. The compiler's lower
+completion count (251 vs 730) is the metric-query contract doing the work: the model names a
+metric, the compiler writes the SQL. The guide costs 5.4x the prompt tokens of the raw schema
+(9,362 vs 1,742), the price of making the model read the definitions the schema does not carry.
+
+Evidence: `test/eval-semantic-bench.test.ts` 15 tests and
+`packages/{core,node,mcp}/test/semantic*.test.ts`; semantic module coverage 100% statements /
+98.94% branches / 100% functions / 100% lines; eval harness coverage 99.46/99.13/100/99.46;
+the eval coverage ledger records 284 files.
