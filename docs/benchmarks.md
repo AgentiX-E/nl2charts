@@ -32334,3 +32334,62 @@ benchmark asserts every gold query equals its compiled metric query for all 20 q
 `test/eval-semantic-bench.test.ts` 15 tests. Semantic module coverage 100% statements /
 98.94% branches / 100% functions / 100% lines; eval harness 99.56/99.31/100/99.56; core
 budget 50,500 B (measured 49,928 B); exports 1,045 symbols.
+
+## Round 440 — semantic layer v3: query-time grains and named segments, 40 questions, compiler 40/40
+
+The semantic layer gains the two capabilities a business question asks for before the compiler can
+answer it, and the paired benchmark widens from 20 to 40 questions across eleven tiers. A time
+dimension's grain is no longer fixed at model definition time: `MetricQuery.timeGrain` re-grains
+the monthly dimension to `quarter`, `year` or `day` per query, and `buildContext` validates the
+override in a fixed order (`BAD_TIME_GRAIN`, `UNKNOWN_DIMENSION`, `NOT_TIME_DIMENSION`,
+`TIME_GRAIN_NOT_SELECTED`) so a grain that changes nothing is refused rather than ignored. Named
+filters become `SegmentDef` entries (`name`, optional `description`, `predicates`); a query names
+one in `segments` and its predicates are appended after the query's own filters, inheriting remote
+table joins, RLS and masking. A predicate on a related table now pulls that table in through its
+join path (an inner join when filtered); a predicate whose only path would multiply the metric's
+rows is refused with `FANOUT_FILTER` instead of changing the aggregate silently. The previous
+`UNUSED_FILTER` guard was unreachable and is gone. `renderSemanticGuide` adds a `Segments:`
+section (omitting segments that touch masked columns) and two rules: use a declared segment
+instead of restating its filter, and re-grain a time dimension per query with `timeGrain`.
+
+The benchmark adds `temporal` (four questions: quarter and year revenue, quarter revenue and
+orders, quarter year-to-date revenue), `segment` (four: web orders by region, enterprise revenue,
+a segment plus an explicit filter, a segment on a remote table), `snapshot` (four semi-additive
+balance questions), `nested` (four ratio/derived questions over multi-hop dimensions), and five
+more `complex` questions (top segments, net-revenue threshold, top channels by average order value,
+web-only top zone), all judged against hand-written gold SQL executed on the DuckDB fixture.
+
+**Paired benchmark (`semantic-bench.yml`, run `52528856286`, head `ea06bb9`, `deepseek-chat`,
+40 questions).** A first dispatch (`52527926009`, head `3ef1902`) exposed a prompt defect: the
+compiler arm's JSON example carried the placeholder key `"timeGrain": {"dimension": "quarter"}`,
+the model copied it verbatim, and the compiler correctly refused `unknown dimension "dimension"`
+on eight time-dimension questions (compiler 32/40). The example now uses a real dimension
+(`{"month": "quarter"}`) and states that every `timeGrain` key must be a selected time dimension;
+after that fix the same three arms score:
+
+| arm | passed | accuracy | prompt tokens | completion tokens |
+| --- | ---: | ---: | ---: | ---: |
+| `schema` (raw tables only) | 8/40 | 20.0% | 5,393 | 1,626 |
+| `guide` (schema + rendered semantic guide) | 34/40 | 85.0% | 31,673 | 6,412 |
+| `compiler` (metric-query JSON lowered by the compiler) | 40/40 | 100.0% | 34,513 | 1,084 |
+
+Paired exact McNemar: `schema` vs `guide` **+65.0pp** (onlySecond 26, onlyFirst 0,
+p=2.98e-8); `schema` vs `compiler` **+80.0pp** (onlySecond 32, p=4.66e-10); `guide` vs `compiler`
+**+15.0pp** (onlySecond 6, onlyFirst 0, p=0.03125) — at 40 questions the compiler's advantage over
+the prose guide is now resolved. By tier, `schema` scores 1/4 simple, 1/3 ratio, 0/2 derived,
+0/3 join, 1/1 filter, 0/2 window, 0/9 complex, 0/4 temporal, 2/4 segment, 3/4 snapshot, 0/4
+nested; `guide` scores 4/4, 3/3, 2/2, 3/3, 1/1, 1/2, 8/9, 3/4, 3/4, 3/4, 3/4 (its six misses are two engine errors and four wrong answers: both YTD
+window questions, the remote-table segment, a snapshot balance, a nested ratio/derived question
+and the top-channels-by-AOV question); `compiler` scores every question in every tier. Compiler completion
+tokens (1,084) stay six times below the guide's (6,412): the model names metrics, dimensions,
+segments and grains; the compiler writes the SQL. Run cost: 81,579 prompt + 9,122 completion
+tokens = **CNY 0.2361** at `deepseek-chat` list price.
+
+Evidence: `docs/design/semantic-layer-v3.md`; unit and branch tests in
+`packages/core/test/semantic-unit.test.ts` and `semantic-branches.test.ts` (time grains, segments,
+fan-out refusal, masked-segment omission, safe join directions); DuckDB execution tests in
+`packages/node/test/semantic.test.ts` (quarter/year revenue, cumulatives, local and remote
+segments); `test/eval-semantic-bench.test.ts` (40 questions, straight-line gold, parsing round
+trips, concrete compiler prompt example). Semantic directory coverage stays at 100% statements,
+branches, functions and lines for model/plan/compile/guide; eval harness 99.7/99.4/100/99.7; core
+budget 52,000 B (measured 51,282 B); exports 1,047 symbols.
