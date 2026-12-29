@@ -1,5 +1,5 @@
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
-import type { AggregateSpec, GroupExpr, Measure, PlanNode } from './plan.js';
+import type { AggregateSpec, GroupExpr, Measure, PlanNode, WindowFrameBound, WindowSpec } from './plan.js';
 import type { ExprAst } from './expr.js';
 import type { JoinStep, ResolvedAggregate, ResolvedPredicate } from './model.js';
 
@@ -98,6 +98,73 @@ function aggregation(spec: Extract<AggregateSpec, { type: 'agg' }>): string {
   return `${call}${filter}`;
 }
 
+const WINDOW_VALUE_FUNCTIONS = new Set<WindowSpec['fn']>([
+  'sum',
+  'avg',
+  'min',
+  'max',
+  'count',
+  'first_value',
+  'last_value',
+  'lag',
+  'lead',
+]);
+
+const WINDOW_RANKING_FUNCTIONS = new Set<WindowSpec['fn']>(['row_number', 'rank', 'dense_rank']);
+
+const WINDOW_FRAME_BOUNDS = new Set<string>(['unbounded preceding', 'current row', 'unbounded following']);
+
+function badWindow(message: string): never {
+  throw toNl2ChartsError('NL2C_E_INVALID_INPUT', message, undefined, { code: 'BAD_WINDOW_SPEC' });
+}
+
+function frameBound(bound: WindowFrameBound): string {
+  if (typeof bound === 'string') {
+    if (!WINDOW_FRAME_BOUNDS.has(bound)) badWindow(`unknown window frame bound "${bound}"`);
+    return bound;
+  }
+  if ('preceding' in bound) {
+    if (!Number.isInteger(bound.preceding) || bound.preceding < 0) badWindow('window frame bound must be a non-negative integer');
+    return `${bound.preceding} preceding`;
+  }
+  if (!Number.isInteger(bound.following) || bound.following < 0) badWindow('window frame bound must be a non-negative integer');
+  return `${bound.following} following`;
+}
+
+/**
+ * Render a structured window specification. Validation lives here so every path
+ * that emits SQL refuses a malformed spec instead of letting the engine reject it
+ * or, worse, run a different window.
+ */
+export function renderWindowSpec(spec: WindowSpec): string {
+  if (WINDOW_VALUE_FUNCTIONS.has(spec.fn)) {
+    if (spec.column === undefined || spec.column === '') badWindow(`window function ${spec.fn} needs a column`);
+  } else if (WINDOW_RANKING_FUNCTIONS.has(spec.fn)) {
+    if (spec.column !== undefined) badWindow(`ranking window ${spec.fn} takes no column`);
+  } else {
+    badWindow(`unknown window function "${String(spec.fn)}"`);
+  }
+  if ((spec.fn === 'lag' || spec.fn === 'lead') && spec.offset === undefined) {
+    badWindow(`${spec.fn} needs an offset`);
+  }
+  if (spec.offset !== undefined) {
+    if (spec.fn !== 'lag' && spec.fn !== 'lead') badWindow(`window function ${spec.fn} takes no offset`);
+    if (!Number.isInteger(spec.offset) || spec.offset < 1) badWindow('window offset must be a positive integer');
+  }
+  const args = spec.column === undefined ? [] : [quote(spec.column), ...(spec.offset === undefined ? [] : [String(spec.offset)])];
+  const parts: string[] = [];
+  if (spec.partitionBy !== undefined && spec.partitionBy.length > 0) {
+    parts.push(`partition by ${spec.partitionBy.map(quote).join(', ')}`);
+  }
+  if (spec.orderBy !== undefined && spec.orderBy.length > 0) {
+    parts.push(`order by ${spec.orderBy.map((key) => `${quote(key.column)}${key.direction === undefined ? '' : ` ${key.direction}`}`).join(', ')}`);
+  }
+  if (spec.frame !== undefined) {
+    parts.push(`${spec.frame.mode} between ${frameBound(spec.frame.start)} and ${frameBound(spec.frame.end)}`);
+  }
+  return `${spec.fn}(${args.join(', ')}) over (${parts.join(' ')})`;
+}
+
 function aggregateProjection(aggregates: readonly AggregateSpec[]): string[] {
   return aggregates.map((spec) =>
     spec.type === 'sum' ? `sum(${quote(spec.source)}) AS ${quote(spec.alias)}` : `${aggregation(spec)} AS ${quote(spec.alias)}`,
@@ -166,8 +233,22 @@ export function lowerPlan(root: PlanNode, columns: readonly string[]): SqlPlan {
         const input = lower(node.input);
         ctes.push({
           name: node.id,
-          sql: `SELECT *, ${node.expression} AS ${quote(node.alias)} FROM ${quote(input)}`,
+          sql: `SELECT *, ${renderWindowSpec(node.spec)} AS ${quote(node.alias)} FROM ${quote(input)}`,
         });
+        return node.id;
+      }
+      case 'setOp': {
+        if (node.left.outputs.length !== node.right.outputs.length) {
+          throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `set operation ${node.op} needs matching column counts`, undefined, {
+            code: 'SET_OP_ARITY',
+            left: node.left.outputs.length,
+            right: node.right.outputs.length,
+          });
+        }
+        const left = lower(node.left);
+        const right = lower(node.right);
+        const keyword = `${node.op.toUpperCase()}${node.all ? ' ALL' : ''}`;
+        ctes.push({ name: node.id, sql: `SELECT * FROM ${quote(left)} ${keyword} SELECT * FROM ${quote(right)}` });
         return node.id;
       }
       case 'project': {

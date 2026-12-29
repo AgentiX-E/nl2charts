@@ -33,6 +33,55 @@ export interface ReadColumn {
   readonly alias: string;
 }
 
+export type WindowFunction =
+  | 'sum'
+  | 'avg'
+  | 'min'
+  | 'max'
+  | 'count'
+  | 'first_value'
+  | 'last_value'
+  | 'lag'
+  | 'lead'
+  | 'row_number'
+  | 'rank'
+  | 'dense_rank';
+
+export interface WindowOrder {
+  readonly column: string;
+  readonly direction?: 'asc' | 'desc';
+}
+
+export type WindowFrameBound =
+  | 'unbounded preceding'
+  | 'current row'
+  | 'unbounded following'
+  | { readonly preceding: number }
+  | { readonly following: number };
+
+export interface WindowFrame {
+  readonly mode: 'rows' | 'range';
+  readonly start: WindowFrameBound;
+  readonly end: WindowFrameBound;
+}
+
+/**
+ * A window function over a plan relation. `column` is the value argument; it is
+ * required by every function except the ranking functions. `offset` belongs to
+ * `lag`/`lead` only. The spec is data so the renderer, not each metric kind,
+ * decides the SQL spelling.
+ */
+export interface WindowSpec {
+  readonly fn: WindowFunction;
+  readonly column?: string;
+  readonly offset?: number;
+  readonly partitionBy?: readonly string[];
+  readonly orderBy?: readonly WindowOrder[];
+  readonly frame?: WindowFrame;
+}
+
+export type SetOpKind = 'union' | 'intersect' | 'except';
+
 export type PlanNode =
   | {
       readonly kind: 'read';
@@ -46,7 +95,8 @@ export type PlanNode =
   | { readonly kind: 'aggregate'; readonly id: string; readonly input: PlanNode; readonly groupBy: readonly GroupExpr[]; readonly aggregates: readonly AggregateSpec[]; readonly outputs: readonly string[] }
   | { readonly kind: 'join'; readonly id: string; readonly left: PlanNode; readonly right: PlanNode; readonly pairs: readonly { readonly left: string; readonly right: string }[]; readonly joinType: 'left' | 'inner'; readonly outputs: readonly string[] }
   | { readonly kind: 'compute'; readonly id: string; readonly input: PlanNode; readonly alias: string; readonly expr: ExprAst; readonly outputs: readonly string[] }
-  | { readonly kind: 'window'; readonly id: string; readonly input: PlanNode; readonly alias: string; readonly expression: string; readonly outputs: readonly string[] }
+  | { readonly kind: 'window'; readonly id: string; readonly input: PlanNode; readonly alias: string; readonly spec: WindowSpec; readonly outputs: readonly string[] }
+  | { readonly kind: 'setOp'; readonly id: string; readonly op: SetOpKind; readonly all: boolean; readonly left: PlanNode; readonly right: PlanNode; readonly outputs: readonly string[] }
   | { readonly kind: 'project'; readonly id: string; readonly input: PlanNode; readonly columns: readonly { readonly alias: string; readonly source: string }[]; readonly outputs: readonly string[] }
   | { readonly kind: 'filter'; readonly id: string; readonly input: PlanNode; readonly predicates: readonly { readonly column: string; readonly op: HavingOp; readonly value: number }[]; readonly outputs: readonly string[] }
   | { readonly kind: 'sort'; readonly id: string; readonly input: PlanNode; readonly keys: readonly { readonly column: string; readonly direction: 'asc' | 'desc' }[]; readonly outputs: readonly string[] }
@@ -111,8 +161,8 @@ class Builder {
     return { kind: 'compute', id: this.nextId(), input, alias, expr, outputs: [...input.outputs, alias] };
   }
 
-  window(input: PlanNode, alias: string, expression: string): PlanNode {
-    return { kind: 'window', id: this.nextId(), input, alias, expression, outputs: [...input.outputs, alias] };
+  window(input: PlanNode, alias: string, spec: WindowSpec): PlanNode {
+    return { kind: 'window', id: this.nextId(), input, alias, spec, outputs: [...input.outputs, alias] };
   }
 
   project(input: PlanNode, columns: readonly { alias: string; source: string }[]): PlanNode {
@@ -502,16 +552,14 @@ function chainForSemiAdditive(
     [columnGroup(timeAlias, timeDimension.column), ...dimensions.map((dimension) => dimensionGroup(dimension, attached.sources.get(dimension.name) as string))],
     [{ type: 'agg', alias: periodAlias, fn: metric.aggregation, measure, ...(filter === undefined ? {} : { filter }) }],
   );
-  const partition = dimensions.map((dimension) => `"${dimension.name}"`);
-  const over = [
-    partition.length > 0 ? `partition by ${partition.join(', ')}` : '',
-    `order by "${timeAlias}"`,
-    'rows between unbounded preceding and unbounded following',
-  ]
-    .filter((part) => part.length > 0)
-    .join(' ');
   const snapshotAlias = `${alias}__snapshot`;
-  const windowed = builder.window(stage, snapshotAlias, `last_value("${periodAlias}") over (${over})`);
+  const windowed = builder.window(stage, snapshotAlias, {
+    fn: 'last_value',
+    column: periodAlias,
+    partitionBy: dimensions.map((dimension) => dimension.name),
+    orderBy: [{ column: timeAlias }],
+    frame: { mode: 'rows', start: 'unbounded preceding', end: 'unbounded following' },
+  });
   const restored = builder.aggregate(
     windowed,
     dimensions.map((dimension) => columnGroup(dimension.name, dimension.name)),
@@ -590,7 +638,7 @@ function joinChains(builder: Builder, left: Chain, right: Chain, dimensions: rea
   return { node, columns: [...left.columns, ...right.columns.filter((column) => !left.columns.includes(column))] };
 }
 
-function frameOf(metric: CumulativeMetric): string {
+function frameOf(metric: CumulativeMetric): WindowFrame {
   if (metric.frame === 'unbounded') {
     if (metric.window !== undefined) {
       throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `unbounded cumulative metric "${metric.name}" must not declare a window`, undefined, {
@@ -599,7 +647,7 @@ function frameOf(metric: CumulativeMetric): string {
         window: metric.window,
       });
     }
-    return 'rows between unbounded preceding and current row';
+    return { mode: 'rows', start: 'unbounded preceding', end: 'current row' };
   }
   const width = metric.window;
   if (width === undefined) {
@@ -615,7 +663,7 @@ function frameOf(metric: CumulativeMetric): string {
       window: width,
     });
   }
-  return `rows between ${width - 1} preceding and current row`;
+  return { mode: 'rows', start: { preceding: width - 1 }, end: 'current row' };
 }
 
 function chainForMetric(
@@ -706,14 +754,13 @@ function chainForMetric(
     const inputAlias = `${alias}__in`;
     const base = chainForMeasure(env, input, inputAlias);
     const partition = dimensionNames.filter((name) => name !== metric.orderBy);
-    const over = [
-      partition.length > 0 ? `partition by ${partition.map((name) => `"${name}"`).join(', ')}` : '',
-      `order by "${metric.orderBy}"`,
+    const windowed = builder.window(base.node, alias, {
+      fn: 'sum',
+      column: inputAlias,
+      partitionBy: partition,
+      orderBy: [{ column: metric.orderBy }],
       frame,
-    ]
-      .filter((part) => part.length > 0)
-      .join(' ');
-    const windowed = builder.window(base.node, alias, `sum("${inputAlias}") over (${over})`);
+    });
     return finish(windowed);
   }
 
@@ -734,17 +781,13 @@ function chainForMetric(
     }
     const base = chainForMeasure(env, measureMetricOf(ctx.model, metric.input), `${alias}__in`);
     const partition = dimensionNames.filter((name) => name !== metric.orderBy);
-    const over = [
-      partition.length > 0 ? `partition by ${partition.map((name) => `"${name}"`).join(', ')}` : '',
-      `order by "${metric.orderBy}"`,
-    ]
-      .filter((part) => part.length > 0)
-      .join(' ');
-    const shift =
-      metric.offset < 0
-        ? `lag("${alias}__in", ${Math.abs(metric.offset)})`
-        : `lead("${alias}__in", ${metric.offset})`;
-    const windowed = builder.window(base.node, alias, `${shift} over (${over})`);
+    const windowed = builder.window(base.node, alias, {
+      fn: metric.offset < 0 ? 'lag' : 'lead',
+      column: `${alias}__in`,
+      offset: Math.abs(metric.offset),
+      partitionBy: partition,
+      orderBy: [{ column: metric.orderBy }],
+    });
     return finish(windowed);
   }
 
@@ -752,7 +795,7 @@ function chainForMetric(
     const inputAlias = `${alias}__in`;
     const totalAlias = `${alias}__total`;
     const base = chainForMeasure(env, measureMetricOf(ctx.model, metric.input), inputAlias);
-    const total = builder.window(base.node, totalAlias, `sum("${inputAlias}") over ()`);
+    const total = builder.window(base.node, totalAlias, { fn: 'sum', column: inputAlias });
     const computed = builder.compute(total, alias, {
       type: 'binary',
       op: '/',

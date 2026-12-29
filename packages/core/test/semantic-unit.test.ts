@@ -36,7 +36,7 @@ const codeOf = (fn: () => unknown): string | undefined => {
 const readNodes = (node: PlanNode, seen: Extract<PlanNode, { kind: 'read' }>[] = []): Extract<PlanNode, { kind: 'read' }>[] => {
   if (node.kind === 'read') {
     seen.push(node);
-  } else if (node.kind === 'join') {
+  } else if (node.kind === 'join' || node.kind === 'setOp') {
     readNodes(node.left, seen);
     readNodes(node.right, seen);
   } else {
@@ -47,7 +47,7 @@ const readNodes = (node: PlanNode, seen: Extract<PlanNode, { kind: 'read' }>[] =
 
 const kinds = (node: PlanNode, seen: string[] = []): string[] => {
   seen.push(node.kind);
-  if (node.kind === 'join') {
+  if (node.kind === 'join' || node.kind === 'setOp') {
     kinds(node.left, seen);
     kinds(node.right, seen);
   } else if (node.kind !== 'read') {

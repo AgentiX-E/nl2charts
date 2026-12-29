@@ -213,6 +213,7 @@
     "renderPredicate",
     "renderSemanticGuide",
     "renderSqlPlan",
+    "renderWindowSpec",
     "resolveColumn",
     "resolvePredicate",
     "tableOf",
@@ -264,11 +265,17 @@
     "type SegmentDef",
     "type SemanticGuideOptions",
     "type SemanticModel",
+    "type SetOpKind",
     "type ShareMetric",
     "type SimpleMetric",
     "type SqlPlan",
     "type TableDef",
-    "type TimeGrain"
+    "type TimeGrain",
+    "type WindowFrame",
+    "type WindowFrameBound",
+    "type WindowFunction",
+    "type WindowOrder",
+    "type WindowSpec"
   ],
   "ai": [
     "ACTIONS",

@@ -201,6 +201,29 @@ is 0/2 on `schema` and 2/2 on `guide`, `compiler` and `compiler-compact` for bot
 `compiler` answers 45/45 on both. The compact guide saves 6,120 prompt tokens over the full
 guide in both runs (12.6% / 12.3% of the compiler prompt, 136 tokens a question) at 45/45.
 
+## Structured window specifications and set operations (round 447)
+
+Two nodes of the `PlanNode` graph become data rather than pre-rendered text, so that
+later stages (rank, time shift, derived dimensions) can be expressed without each metric
+kind assembling its own SQL string:
+
+- `window` now carries a `WindowSpec` — `fn` (twelve functions: `sum`, `avg`, `min`,
+  `max`, `count`, `first_value`, `last_value`, `lag`, `lead`, `row_number`, `rank`,
+  `dense_rank`), an optional `column`, an optional `offset` for `lag`/`lead`, optional
+  `partitionBy`, `orderBy` and a `rows`/`range` frame with string or numeric bounds.
+  `renderWindowSpec` renders and validates it; a missing column, a column on a ranking
+  function, a wrong offset or a malformed frame bound is refused with `BAD_WINDOW_SPEC`.
+  Existing cumulative, offset, share and semi-additive queries emit byte-identical SQL.
+- `setOp` combines two plans of equal width with `union`, `intersect` or `except`, with
+  or without `all`; the optimizer rewrites both sides and the renderer refuses a width
+  mismatch with `SET_OP_ARITY`.
+
+Exported: `renderWindowSpec` and the types `WindowSpec`, `WindowFrame`,
+`WindowFrameBound`, `WindowFunction`, `WindowOrder`, `SetOpKind` (api surface 1,055 →
+1,062). Tests: `packages/core/test/semantic-ir.test.ts` (12 unit tests), the existing
+window SQL assertions unchanged, and two DuckDB execution-equivalence tests in
+`packages/node/test/semantic.test.ts` (a union over two reads and a partitioned `rank`).
+
 ## External benchmark landscape and the roadmap from round 447
 
 Three candidate external harnesses were checked on 2026-12-30 before the next round was

@@ -32747,3 +32747,30 @@ coverage 99.53% statements, 99.53% lines, 99.73% functions, 97.96% branches (cor
 100/98.84/100/100); eval coverage 99.71/99.71/99.97/98.81 with 286 of 286 files at target;
 exports 1,055; budgets 10/10 (core 55,916 B / 57,000 B); suite 495 files, 12,984 passed |
 45 skipped.
+
+## Round 447 — structured window specifications and set operations in the plan IR (no paid run)
+
+No model was called this round; the round changes what the compiler's intermediate
+representation can express, with byte-identical SQL for every existing metric kind.
+
+- `window` nodes now carry a structured `WindowSpec` (function, optional column and
+  offset, partition, order, frame) instead of a pre-rendered SQL string. The exported
+  `renderWindowSpec` validates and renders twelve functions (`sum`, `avg`, `min`, `max`,
+  `count`, `first_value`, `last_value`, `lag`, `lead`, `row_number`, `rank`,
+  `dense_rank`) and refuses a malformed spec with `BAD_WINDOW_SPEC`.
+- `setOp` nodes combine two plans of equal width with `union`, `intersect` or `except`
+  and an optional `all` flag; the optimizer rewrites both sides and the renderer refuses
+  a width mismatch with `SET_OP_ARITY`.
+- Existing cumulative, offset, share and semi-additive queries keep their exact SQL strings
+  (the existing window assertions pass unedited).
+
+Verification: `packages/core/test/semantic-ir.test.ts` (12 tests: ranking windows, lag/lead
+offsets, row and range frames, malformed specs, every set operation with and without
+`ALL`, arity mismatch, optimizer rewriting) and two DuckDB execution-equivalence tests in
+`packages/node/test/semantic.test.ts` (a union over two reads and a partitioned `rank`
+matched against hand-written SQL). Suite 496 files, 12,998 passed | 45 skipped; coverage
+99.52% statements, 97.95% branches, 99.73% functions, 99.52% lines (core
+99.93/98.75/100/99.93); exports 1,062; budgets 10/10 (core 57,274 B / 59,000 B).
+
+Cost: **CNY 0** (no paid arm). Evidence: `docs/guide/08-semantic-compiler.md` (plan node
+kinds and two new error codes), `docs/design/semantic-layer-v4.md` (round 447).

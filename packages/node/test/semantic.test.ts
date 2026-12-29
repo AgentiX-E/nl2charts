@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { canonicalRow, createRunner } from '@agentix-e/nl2charts-core';
 import type { Runner } from '@agentix-e/nl2charts-core';
-import { compileQuery } from '@agentix-e/nl2charts-core/semantic';
-import type { MetricQuery, SemanticModel } from '@agentix-e/nl2charts-core/semantic';
+import { compileQuery, lowerPlan, renderSqlPlan } from '@agentix-e/nl2charts-core/semantic';
+import type { MetricQuery, PlanNode, SemanticModel } from '@agentix-e/nl2charts-core/semantic';
 import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import { createDuckDbEngine } from '../src/index.js';
 import type { Engine } from '@agentix-e/nl2charts-core';
@@ -705,5 +705,42 @@ describe('share metrics and correlated aggregate filters', () => {
       'select count(*) as mismatched_orders from orders o join (select order_id, sum(amount) as paid from remittances group by 1) r on r.order_id = o.order_id where abs(o.amount - r.paid) > 0.01';
     expect(same(await rowsOf(compiled.sql), await rowsOf(gold))).toBe(true);
     expect(Number((await rowsOf(compiled.sql))[0]?.mismatched_orders)).toBe(2);
+  });
+});
+
+describe('set operations and general window plans', () => {
+  it('executes a union over two reads and matches the hand-written union', async () => {
+    const left: PlanNode = {
+      kind: 'read',
+      id: 'u_left',
+      table: 'orders',
+      predicates: [{ table: 'orders', column: 'amount', op: '>', value: 200 }],
+      outputs: ['region', 'amount'],
+    };
+    const right: PlanNode = {
+      kind: 'read',
+      id: 'u_right',
+      table: 'orders',
+      predicates: [{ table: 'orders', column: 'amount', op: '<', value: 50 }],
+      outputs: ['region', 'amount'],
+    };
+    const plan: PlanNode = { kind: 'setOp', id: 'u_root', op: 'union', all: false, left, right, outputs: ['region', 'amount'] };
+    const sql = renderSqlPlan(lowerPlan(plan, ['region', 'amount']));
+    const gold = 'select region, amount from orders where amount > 200 union select region, amount from orders where amount < 50';
+    expect(same(await rowsOf(sql), await rowsOf(gold))).toBe(true);
+  });
+
+  it('executes a vectorised window over a planned read and matches hand-written rank', async () => {
+    const plan: PlanNode = {
+      kind: 'window',
+      id: 'w_root',
+      input: { kind: 'read', id: 'w_read', table: 'orders', predicates: [], outputs: ['region', 'amount'] },
+      alias: 'ranked',
+      spec: { fn: 'rank', partitionBy: ['region'], orderBy: [{ column: 'amount', direction: 'desc' }] },
+      outputs: ['region', 'amount', 'ranked'],
+    };
+    const sql = renderSqlPlan(lowerPlan(plan, ['region', 'amount', 'ranked']));
+    const gold = 'select region, amount, rank() over (partition by region order by amount desc) as ranked from orders';
+    expect(same(await rowsOf(sql), await rowsOf(gold))).toBe(true);
   });
 });

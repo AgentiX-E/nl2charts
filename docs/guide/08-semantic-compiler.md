@@ -38,6 +38,15 @@ compiled.sqlPlan;      // the CTEs
 
 `explainQuery()` returns the same plan without rendering SQL.
 
+The plan is a graph of ten node kinds: `read`, `aggregate`, `join`, `compute`,
+`window`, `setOp`, `project`, `filter`, `sort` and `limit`. A `window` node carries
+a structured `WindowSpec` — function, optional column and offset, partition, order
+and frame — and the exported `renderWindowSpec` turns it into SQL, refusing a
+function/argument mismatch with `BAD_WINDOW_SPEC` instead of emitting SQL the
+engine would reject or, worse, silently reinterpret. A `setOp` node combines two
+plans of the same width with `union`, `intersect` or `except`, with or without
+`all`; a width mismatch is refused with `SET_OP_ARITY`.
+
 ## The model in one screen
 
 ```ts
@@ -389,6 +398,8 @@ compileQuery({ metrics: ['revenue'], dimensions: ['email'] }, model);
 | `MISSING_WINDOW_ORDER` | a cumulative or offset metric was queried without its order dimension |
 | `UNKNOWN_SEGMENT` | a selected segment is not declared by the model |
 | `BAD_TIME_GRAIN` | a `timeGrain` value is not `day`, `week`, `month`, `quarter` or `year` |
+| `BAD_WINDOW_SPEC` | a window function has the wrong argument shape, a lag/lead offset, or a malformed frame bound |
+| `SET_OP_ARITY` | the two sides of a set operation have different column counts |
 | `NOT_TIME_DIMENSION` | a `timeGrain` override names a categorical dimension |
 | `TIME_GRAIN_NOT_SELECTED` | a `timeGrain` override names a time dimension the query did not select |
 | `NO_METRIC_REFS` | a derived expression references no metric |

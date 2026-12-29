@@ -46,9 +46,9 @@ export type {
 export { compileQuery, explainQuery } from './compile.js';
 export type { CompileOptions, CompiledQuery } from './compile.js';
 export { buildPlan, componentsOf } from './plan.js';
-export type { AggregateSpec, GroupExpr, Measure, Plan, PlanNode, PlanQuery } from './plan.js';
+export type { AggregateSpec, GroupExpr, Measure, Plan, PlanNode, PlanQuery, SetOpKind, WindowFrame, WindowFrameBound, WindowFunction, WindowOrder, WindowSpec } from './plan.js';
 export { optimizePlan } from './optimize.js';
-export { lowerPlan, renderExpr, renderPredicate, renderSqlPlan } from './render.js';
+export { lowerPlan, renderExpr, renderPredicate, renderSqlPlan, renderWindowSpec } from './render.js';
 export type { Cte, SqlPlan } from './render.js';
 export { parseMetricExpr, refsOf } from './expr.js';
 export { renderSemanticGuide } from './guide.js';
