@@ -258,18 +258,21 @@ describe('compilation stages', () => {
     ]);
   });
 
-  it('filters through a many-to-one relationship and refuses a multiplying one', () => {
+  it('filters through a many-to-one relationship and a semi-join through a multiplying one', () => {
     const compiled = compileQuery(
       { metrics: ['revenue'], filters: [{ column: 'customers.segment', op: '=', value: 'enterprise' }] },
       salesModel,
     );
     expect(compiled.sql).toContain('INNER JOIN');
     expect(compiled.sql).toContain(`"segment" = 'enterprise'`);
-    expect(
-      codeOf(() =>
-        compileQuery({ metrics: ['revenue'], filters: [{ column: 'order_items.quantity', op: '>', value: 1 }] }, salesModel),
-      ),
-    ).toBe('FANOUT_FILTER');
+    const exists = compileQuery(
+      { metrics: ['revenue'], filters: [{ column: 'order_items.quantity', op: '>', value: 1 }] },
+      salesModel,
+    );
+    expect(exists.sql).toContain(
+      `EXISTS (SELECT 1 FROM "order_items" WHERE "order_items"."order_id" = "orders"."order_id" AND "order_items"."quantity" > 1)`,
+    );
+    expect(exists.sql).not.toContain('JOIN "order_items"');
     const reversed: SemanticModel = {
       ...salesModel,
       relationships: salesModel.relationships.map((relationship) =>
@@ -278,9 +281,60 @@ describe('compilation stages', () => {
           : relationship,
       ),
     };
-    expect(
-      codeOf(() => compileQuery({ metrics: ['revenue'], filters: [{ column: 'customers.segment', op: '=', value: 'enterprise' }] }, reversed)),
-    ).toBe('FANOUT_FILTER');
+    const reversible = compileQuery(
+      { metrics: ['revenue'], filters: [{ column: 'customers.segment', op: '=', value: 'enterprise' }] },
+      reversed,
+    );
+    expect(reversible.sql).toContain(
+      `EXISTS (SELECT 1 FROM "customers" WHERE "customers"."customer_id" = "orders"."customer_id" AND "customers"."segment" = 'enterprise')`,
+    );
+  });
+
+  it('semi-joins a multi-step path and keeps the filter correlated to the base table', () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      metrics: [
+        ...salesModel.metrics,
+        {
+          kind: 'simple',
+          name: 'customers_count',
+          table: 'customers',
+          aggregation: 'count',
+          column: 'customer_id',
+          grain: ['customer_id'],
+          additivity: 'additive',
+        },
+      ],
+    };
+    const compiled = compileQuery(
+      { metrics: ['customers_count'], filters: [{ column: 'order_items.quantity', op: '>', value: 1 }] },
+      model,
+    );
+    expect(compiled.sql).toContain(
+      `EXISTS (SELECT 1 FROM "orders" JOIN "order_items" ON "orders"."order_id" = "order_items"."order_id" WHERE "orders"."customer_id" = "customers"."customer_id" AND "order_items"."quantity" > 1)`,
+    );
+    expect(compiled.sql).not.toContain('JOIN "order_items" ON "orders"."order_id" = "order_items"."order_id" WHERE "order_items"');
+  });
+
+  it('aggregates a simple metric with median', () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      metrics: [
+        ...salesModel.metrics,
+        {
+          kind: 'simple',
+          name: 'median_order',
+          table: 'orders',
+          aggregation: 'median',
+          column: 'amount',
+          grain: ['order_id'],
+          additivity: 'non_additive',
+        },
+      ],
+    };
+    const compiled = compileQuery({ metrics: ['median_order'], dimensions: ['region'] }, model);
+    expect(compiled.sql).toContain('median("amount")');
+    expect(renderSemanticGuide(model)).toContain('- median_order = median(amount) on orders');
   });
 
   it('nests a ratio over another ratio and a derived metric over a ratio', () => {
@@ -914,7 +968,7 @@ describe('metric filters on related tables', () => {
     expect(compiled.sql).toContain(`FILTER (WHERE "status" = 'completed')`);
   });
 
-  it('refuses a metric filter whose path would multiply rows', () => {
+  it('turns a metric filter whose path would multiply rows into an existence filter on the read', () => {
     const multiplying: SemanticModel = {
       ...salesModel,
       metrics: [
@@ -931,7 +985,14 @@ describe('metric filters on related tables', () => {
         },
       ],
     };
-    expect(codeOf(() => compileQuery({ metrics: ['large_item_revenue'] }, multiplying))).toBe('FANOUT_FILTER');
+    const compiled = compileQuery({ metrics: ['large_item_revenue'] }, multiplying);
+    expect(compiled.sql).toContain(
+      `FROM "orders" WHERE EXISTS (SELECT 1 FROM "order_items" WHERE "order_items"."order_id" = "orders"."order_id" AND "order_items"."quantity" > 1)`,
+    );
+    expect(compiled.sql).not.toContain('JOIN "order_items"');
+    const reads = readNodes(buildPlan({ metrics: ['large_item_revenue'] }, buildContext({ metrics: ['large_item_revenue'] }, multiplying)).root);
+    const orders = reads.find((node) => node.table === 'orders') as Extract<PlanNode, { kind: 'read' }>;
+    expect(orders.predicates[0]?.exists?.steps).toHaveLength(1);
   });
 
   it('resolves a metric filter column and refuses unknown or masked columns', () => {

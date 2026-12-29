@@ -20,9 +20,9 @@ parts, resolving every predicate first so an unknown or masked column still fail
 - a predicate on the metric's own table stays a local aggregate filter (`FILTER (WHERE …)`),
   exactly as before;
 - a predicate on a related table traverses the shortest join path from the metric's table.
-  If any step can produce more than one row per source row the filter is refused with
-  `FANOUT_FILTER` rather than inflating the aggregate; otherwise the table is joined with
-  an inner join before aggregation, carrying the predicate.
+  A path that cannot multiply the rows is joined with an inner join before aggregation,
+  carrying the predicate. A path that crosses a one-to-many step became a semi-join in
+  round 444 (originally refused with `FANOUT_FILTER`, see below).
 
 `joinRemoteTables` gains a `JoinExtras { predicates, inner }` parameter: the join's read
 combines the query's predicates with the metric's predicates for that table, and the join
@@ -78,6 +78,27 @@ A derived metric can then express period-over-period change and growth:
 `(revenue - revenue_prev) / revenue_prev` renders the division as `nullif(..., 0)` so the
 first period of a series is NULL rather than an error. The shift walks the selected rows in
 order; a missing period is skipped rather than filled, which is documented as the v0.4 limit.
+
+### Existence filters and median (round 444)
+
+A filter on a one-to-many related table has two readings: "rows whose child matches" (which
+is what a business question means and what a semi-join computes) and "one row per matching
+child" (which inflates an aggregate). Round 441 refused that filter with `FANOUT_FILTER`;
+round 444 resolves it as an existence filter, which is both safe and useful:
+
+- `semiJoin(table, steps, predicate)` wraps the resolved predicate in a `ResolvedPredicate`
+  carrying `exists: { steps, predicate }`; `renderExists` lowers it to
+  `EXISTS (SELECT 1 FROM "child" JOIN … WHERE "child"."key" = "base"."key" AND condition)`.
+- A metric filter on such a path is placed on the metric's base read, beside the query
+  filters, so it is evaluated once per base row and cannot inflate the aggregate. Local
+  metric filters stay aggregate `FILTER (WHERE …)` clauses.
+- Query filters and segment predicates on one-to-many tables become semi-joins through
+  `readPredicatesFor`; to-one filters still join through `predicateRemoteTables`.
+- `median` joins the aggregation union (`sum`, `count`, `count_distinct`, `min`, `max`,
+  `avg`, `median`) and renders as `median(x)`; the guide formula follows without special
+  casing.
+- The fan-out trap benchmark (`eval/semantic-fanout.ts`) runs the two-child existence
+  question: a naive join inflates revenue well past 2x, the compiler returns the exact sum.
 
 ## Validation plan
 

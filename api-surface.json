@@ -228,6 +228,7 @@
     "type DerivedMetric",
     "type DimensionDef",
     "type DurationUnit",
+    "type ExistsFilter",
     "type ExprAst",
     "type ExpressionMetric",
     "type GroupExpr",

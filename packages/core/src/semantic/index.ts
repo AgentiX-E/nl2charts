@@ -32,6 +32,7 @@ export type {
   RelationshipDef,
   ResolvedHaving,
   ResolvedOrderKey,
+  ExistsFilter,
   ResolvedPredicate,
   RowExpression,
   ScalarType,

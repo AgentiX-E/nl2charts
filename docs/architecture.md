@@ -104,8 +104,9 @@ Two invariants are enforced by construction rather than by review:
    benchmark reproduces a 3.00x inflation for a hand-written join and 0x for the
    compiler.
 2. **Filters cannot be swallowed.** A query filter on a related table pulls that table
-   in through its join path (inner join when filtered), and a filter whose only path
-   would multiply the metric's rows is refused with `FANOUT_FILTER`.
+   in through its join path (inner join when filtered); a filter whose only path crosses a
+   one-to-many step becomes a correlated `EXISTS` semi-join on the base read, so it asks
+   whether a matching related row exists without ever multiplying the measure.
 
 The optimizer is measured, not asserted: 200 generated queries are executed with
 and without it, and every pair must produce identical result sets. It currently

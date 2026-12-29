@@ -1,0 +1,56 @@
+name: semantic-fanout
+
+# The second external semantic-layer benchmark: the fan-out trap suite.
+#
+# A fact table joined one-to-many to payments and shipments, plus a many-to-one customer
+# dimension. Eight questions follow the shapes of the public neocatalystlabs/semlayer
+# fan_trap competency suite (fixture and gold are written for this repository). Three arms
+# answer them: the raw schema, the schema plus the rendered semantic guide, and a metric
+# query lowered by the compiler. Every answer is executed against gold in DuckDB and paired
+# case by case; two questions need features the model cannot express yet and one is a
+# refusal probe.
+#
+# The endpoint is the organisation's DeepSeek key; no embedding provider is involved.
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model name (blank = deepseek-chat)
+        required: false
+        default: ''
+
+jobs:
+  bench:
+    name: fan-out trap semantic-layer benchmark (3 arms)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    concurrency:
+      group: semantic-fanout-DEEPSEEK_API_KEY
+      cancel-in-progress: false
+    env:
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      LLM_BASE_URL: https://api.deepseek.com/v1
+      LLM_MODEL: ${{ inputs.model != '' && inputs.model || 'deepseek-chat' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Run the external semantic benchmark
+        run: pnpm bench:semantic-fanout
+      - name: Upload the artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semantic-fanout
+          path: eval/out/semantic-fanout.json
+          if-no-files-found: warn

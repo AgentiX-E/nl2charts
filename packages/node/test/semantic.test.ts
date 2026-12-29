@@ -528,3 +528,110 @@ describe('semantic models v2 execution equivalence', () => {
     expect(same(await rowsOf(remote.sql), await rowsOf(remoteGold))).toBe(true);
   });
 });
+
+describe('existence filters and median aggregation', () => {
+  it('answers a filter over a one-to-many table without double counting', async () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      metrics: [
+        ...salesModel.metrics,
+        {
+          kind: 'simple',
+          name: 'revenue_with_bulk_items',
+          table: 'orders',
+          aggregation: 'sum',
+          column: 'amount',
+          filter: [{ column: 'order_items.quantity', op: '>', value: 1 }],
+          grain: ['order_id'],
+          additivity: 'additive',
+        },
+      ],
+    };
+    const compiled = compileQuery({ metrics: ['revenue_with_bulk_items'] }, model);
+    expect(compiled.sql).toContain('EXISTS (SELECT 1 FROM "order_items"');
+    const gold =
+      'select sum(amount) as revenue_with_bulk_items from orders where order_id in (select order_id from order_items where quantity > 1)';
+    expect(same(await rowsOf(compiled.sql), await rowsOf(gold))).toBe(true);
+    const naive = await rowsOf(
+      'select sum(o.amount) filter (where o.status = \'completed\') as revenue_with_bulk_items from orders o join order_items i on i.order_id = o.order_id where i.quantity > 1',
+    );
+    expect(sumOf(naive, 'revenue_with_bulk_items')).toBeGreaterThan(sumOf(await rowsOf(compiled.sql), 'revenue_with_bulk_items'));
+  });
+
+  it('runs a filter on two one-to-many tables as two existence checks', async () => {
+    await engine.run(
+      'CREATE TABLE payments AS SELECT order_id * 10 + 1 AS payment_id, order_id, 1.0 AS amount FROM orders UNION ALL SELECT order_id * 10 + 2, order_id, 2.0 FROM orders WHERE order_id % 2 = 0',
+    );
+    await engine.run('CREATE TABLE shipments AS SELECT order_id AS shipment_id, order_id FROM orders WHERE order_id % 2 = 0');
+    const model: SemanticModel = {
+      ...salesModel,
+      tables: [
+        ...salesModel.tables,
+        {
+          name: 'payments',
+          columns: [
+            { name: 'payment_id', type: 'number' },
+            { name: 'order_id', type: 'number' },
+            { name: 'amount', type: 'number' },
+          ],
+        },
+        {
+          name: 'shipments',
+          columns: [
+            { name: 'shipment_id', type: 'number' },
+            { name: 'order_id', type: 'number' },
+          ],
+        },
+      ],
+      relationships: [
+        ...salesModel.relationships,
+        { from: 'payments', to: 'orders', on: { from: 'order_id', to: 'order_id' }, cardinality: 'many_to_one' },
+        { from: 'shipments', to: 'orders', on: { from: 'order_id', to: 'order_id' }, cardinality: 'many_to_one' },
+      ],
+      metrics: [
+        ...salesModel.metrics,
+        {
+          kind: 'simple',
+          name: 'paid_shipped_revenue',
+          table: 'orders',
+          aggregation: 'sum',
+          column: 'amount',
+          filter: [
+            { column: 'payments.order_id', op: 'is not null' },
+            { column: 'shipments.order_id', op: 'is not null' },
+          ],
+          grain: ['order_id'],
+          additivity: 'additive',
+        },
+      ],
+    };
+    const compiled = compileQuery({ metrics: ['paid_shipped_revenue'] }, model);
+    expect(compiled.sql).toContain('EXISTS (SELECT 1 FROM "payments"');
+    expect(compiled.sql).toContain('EXISTS (SELECT 1 FROM "shipments"');
+    const gold =
+      'select sum(o.amount) as paid_shipped_revenue from orders o where exists (select 1 from payments p where p.order_id = o.order_id) and exists (select 1 from shipments s where s.order_id = o.order_id)';
+    expect(same(await rowsOf(compiled.sql), await rowsOf(gold))).toBe(true);
+  });
+
+  it('computes a median equal to the hand-written median', async () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      metrics: [
+        ...salesModel.metrics,
+        {
+          kind: 'simple',
+          name: 'median_amount',
+          table: 'orders',
+          aggregation: 'median',
+          column: 'amount',
+          grain: ['order_id'],
+          additivity: 'non_additive',
+        },
+      ],
+    };
+    const compiled = compileQuery({ metrics: ['median_amount'], dimensions: ['region'] }, model);
+    expect(compiled.sql).toContain('median("amount")');
+    const gold = 'select region, median(amount) as median_amount from orders group by region order by region';
+    expect(same(await rowsOf(compiled.sql), await rowsOf(gold))).toBe(true);
+  });
+});

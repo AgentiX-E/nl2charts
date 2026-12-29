@@ -87,6 +87,9 @@ const model: SemanticModel = {
 | `expression` | one aggregate over a row-level `date_diff` (`avg(date_diff('day', "a", "b"))`) | computing a duration in prose, or dividing two aggregates |
 | `offset` | `lag(x, n) over (partition by … order by month)` for a negative offset, `lead(x, n)` for a positive one | a self-join that misaligns periods, or a growth ratio divided by zero |
 
+A `simple` or `expression` metric aggregates with one of `sum`, `count`, `count_distinct`,
+`min`, `max`, `avg` or `median`; `median` compiles to `median(x)` and is usually `non_additive`.
+
 `ratio` is worth an example. `sum(amount) / count(order_id)` and
 `avg(amount)` are equal only when every group has the same number of rows. The
 compiler emits the first; the model cannot express the second as a ratio.
@@ -274,14 +277,23 @@ usual.
 
 ## Filters on related tables
 
-A filter whose column lives on another table joins that table when the path cannot multiply the
-base rows (a chain of `many_to_one`/`one_to_one` steps). If the only path crosses a one-to-many
-side, the query is refused with `FANOUT_FILTER` instead of silently inflating the measure.
+A filter whose column lives on another table follows the shortest join path from the base
+table. A path of `many_to_one`/`one_to_one` steps joins that table with an inner join. A path
+that crosses a one-to-many step becomes a **semi-join**: the base read gains an `EXISTS`
+subquery correlated on the path, so the filter asks whether at least one related row matches
+and can never multiply the measure:
 
-A metric's own `filter` uses the same rule. A predicate on the metric's table is applied as a
-filtered aggregate (`FILTER (WHERE …)`) as before; a predicate on a related table pulls that
-table in with an inner join before the aggregate, so a measure can be constrained by the rows
-that exist in a related table:
+```sql
+-- select sum(order_total) from orders where exists (select 1 from payments ...)
+SELECT sum("order_total") AS "total_revenue" FROM "orders"
+WHERE EXISTS (SELECT 1 FROM "payments" WHERE "payments"."order_id" = "orders"."order_id" AND "payments"."method" = 'card')
+```
+
+The same rule applies to query filters, named segments and a metric's own `filter`. A predicate
+on the metric's table stays a filtered aggregate (`FILTER (WHERE …)`); a predicate on a related
+table joins it with an inner join when the path cannot multiply, or filters the base read with
+an `EXISTS` when it would. A measure can therefore be constrained by the rows that exist in a
+related table without the join ever inflating it:
 
 ```ts
 // premium amount counts only policy amounts that have a premium row
@@ -297,9 +309,10 @@ that exist in a related table:
 }
 ```
 
-A related-table metric filter whose path would multiply the metric's rows is refused with
-`FANOUT_FILTER`; an unknown or masked column is resolved first and refused with `UNKNOWN_COLUMN`
-or `MASKED_COLUMN`.
+A filter on a one-to-many table is an existence test, not a row join: `orders` filtered by
+`payments.method = 'card'` counts each order once if it has at least one card payment. An
+unknown or masked column is resolved first and refused with `UNKNOWN_COLUMN` or
+`MASKED_COLUMN`.
 
 ## Row-level security and masking
 
@@ -328,7 +341,6 @@ compileQuery({ metrics: ['revenue'], dimensions: ['email'] }, model);
 | `AMBIGUOUS_JOIN` | more than one relationship connects the tables; candidates are listed |
 | `NO_JOIN_PATH` | no declared relationship connects the tables |
 | `MISSING_WINDOW_ORDER` | a cumulative or offset metric was queried without its order dimension |
-| `FANOUT_FILTER` | a filter's only join path would multiply the metric's rows |
 | `UNKNOWN_SEGMENT` | a selected segment is not declared by the model |
 | `BAD_TIME_GRAIN` | a `timeGrain` value is not `day`, `month`, `quarter` or `year` |
 | `NOT_TIME_DIMENSION` | a `timeGrain` override names a categorical dimension |

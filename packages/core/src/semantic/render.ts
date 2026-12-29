@@ -1,7 +1,7 @@
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { AggregateSpec, GroupExpr, Measure, PlanNode } from './plan.js';
 import type { ExprAst } from './expr.js';
-import type { ResolvedPredicate } from './model.js';
+import type { JoinStep, ResolvedPredicate } from './model.js';
 
 export interface Cte {
   readonly name: string;
@@ -26,8 +26,17 @@ function literal(value: unknown): string {
   return `'${String(value).replace(/'/g, "''")}'`;
 }
 
-export function renderPredicate(predicate: ResolvedPredicate): string {
-  const column = quote(predicate.column);
+function renderExists(predicate: ResolvedPredicate): string {
+  const filter = predicate.exists as NonNullable<ResolvedPredicate['exists']>;
+  const first = filter.steps[0] as JoinStep;
+  const joins = filter.steps.slice(1).map((step) => ` JOIN ${quote(step.toTable)} ON ${quote(step.fromTable)}.${quote(step.fromColumn)} = ${quote(step.toTable)}.${quote(step.toColumn)}`).join('');
+  const inner = quote(filter.predicate.column);
+  const column = `${quote(filter.predicate.table)}.${inner}`;
+  const condition = conditionSql(column, filter.predicate);
+  return `EXISTS (SELECT 1 FROM ${quote(first.toTable)}${joins} WHERE ${quote(first.toTable)}.${quote(first.toColumn)} = ${quote(first.fromTable)}.${quote(first.fromColumn)} AND ${condition})`;
+}
+
+function conditionSql(column: string, predicate: ResolvedPredicate): string {
   switch (predicate.op) {
     case 'is null':
       return `${column} IS NULL`;
@@ -44,6 +53,11 @@ export function renderPredicate(predicate: ResolvedPredicate): string {
     default:
       return `${column} ${predicate.op} ${literal(predicate.value)}`;
   }
+}
+
+export function renderPredicate(predicate: ResolvedPredicate): string {
+  if (predicate.exists !== undefined) return renderExists(predicate);
+  return conditionSql(quote(predicate.column), predicate);
 }
 
 export function renderExpr(ast: ExprAst): string {

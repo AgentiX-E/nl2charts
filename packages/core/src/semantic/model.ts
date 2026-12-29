@@ -58,7 +58,7 @@ export interface SegmentDef {
   readonly predicates: readonly Predicate[];
 }
 
-export type Aggregation = 'sum' | 'count' | 'count_distinct' | 'min' | 'max' | 'avg';
+export type Aggregation = 'sum' | 'count' | 'count_distinct' | 'min' | 'max' | 'avg' | 'median';
 export type Additivity = 'additive' | 'semi_additive' | 'non_additive';
 
 interface MetricBase {
@@ -211,11 +211,24 @@ export interface ResolvedHaving {
   readonly value: number;
 }
 
+/**
+ * A semi-join over the join path from the base table to the filtered table: the base
+ * row survives when at least one related row along `steps` satisfies `predicate`.
+ * Filters whose only path is one-to-many use this instead of a join so they can never
+ * multiply the measure.
+ */
+export interface ExistsFilter {
+  readonly steps: readonly JoinStep[];
+  readonly predicate: ResolvedPredicate;
+}
+
 export interface ResolvedPredicate {
   readonly table: string;
   readonly column: string;
   readonly op: Predicate['op'];
   readonly value?: string | number | boolean | readonly (string | number)[];
+  /** Present when the predicate is a semi-join rather than a comparison on the base read. */
+  readonly exists?: ExistsFilter;
 }
 
 export interface QueryContext {

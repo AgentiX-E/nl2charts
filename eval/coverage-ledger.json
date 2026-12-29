@@ -1301,8 +1301,8 @@
       "branches": 97.95
     },
     "eval/semantic-bench.ts": {
-      "lines": 99.7,
-      "statements": 99.7,
+      "lines": 99.71,
+      "statements": 99.71,
       "functions": 100,
       "branches": 99.41
     },
@@ -1311,6 +1311,12 @@
       "statements": 99.47,
       "functions": 100,
       "branches": 100
+    },
+    "eval/semantic-fanout.ts": {
+      "lines": 98.63,
+      "statements": 98.63,
+      "functions": 100,
+      "branches": 96.84
     },
     "eval/spider/ask.ts": {
       "lines": 100,

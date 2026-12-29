@@ -82,7 +82,9 @@ class Builder {
     // `predicatesFor` filters the query context by table before every read, so a predicate whose
     // `table` differs from this one cannot arrive here. A check for that case would be a branch no
     // input can reach; the column check below is the reachable one that still matters.
-    for (const predicate of predicates) columnOf(model, table, predicate.column);
+    for (const predicate of predicates) {
+      if (predicate.exists === undefined) columnOf(model, table, predicate.column);
+    }
     const columns = definition.columns
       .filter((column) => column.masked !== true)
       .map((column) => ({ column: column.name, alias: `${prefix}${column.name}` }));
@@ -219,6 +221,21 @@ export function componentsOf(model: SemanticModel, metric: MetricDef): Component
   }
 }
 
+/**
+ * A filter whose only path from `table` is one-to-many becomes a semi-join on the read:
+ * the row survives when at least one related row matches, so the measure is never
+ * multiplied the way a join would multiply it.
+ */
+function semiJoin(table: string, steps: readonly JoinStep[], predicate: ResolvedPredicate): ResolvedPredicate {
+  return {
+    table,
+    column: predicate.column,
+    op: predicate.op,
+    ...(predicate.value === undefined ? {} : { value: predicate.value }),
+    exists: { steps, predicate },
+  };
+}
+
 function predicatesFor(ctx: QueryContext, table: string): ResolvedPredicate[] {
   const definition = tableOf(ctx.model, table);
   const rls = (definition.rls ?? []).map((predicate) => {
@@ -276,9 +293,10 @@ function resolveMetricFilters(
   model: SemanticModel,
   table: string,
   predicates: readonly Predicate[] | undefined,
-): { readonly local: ResolvedPredicate[]; readonly remote: Map<string, ResolvedPredicate[]> } {
+): { readonly local: ResolvedPredicate[]; readonly remote: Map<string, ResolvedPredicate[]>; readonly exists: ResolvedPredicate[] } {
   const local: ResolvedPredicate[] = [];
   const remote = new Map<string, ResolvedPredicate[]>();
+  const exists: ResolvedPredicate[] = [];
   for (const predicate of predicates ?? []) {
     const resolved = resolvePredicate(model, predicate);
     if (resolved.table === table) {
@@ -287,35 +305,40 @@ function resolveMetricFilters(
     }
     const path = joinPath(model, table, resolved.table);
     if (path.some((step) => stepMultiplies(step))) {
-      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `filter on ${resolved.table}.${resolved.column} would multiply the rows of ${table}`, undefined, {
-        code: 'FANOUT_FILTER',
-        table: resolved.table,
-        column: resolved.column,
-      });
+      exists.push(semiJoin(table, path, resolved));
+      continue;
     }
     const bucket = remote.get(resolved.table) ?? [];
     bucket.push(resolved);
     remote.set(resolved.table, bucket);
   }
-  return { local, remote };
+  return { local, remote, exists };
 }
 
 /** Remote tables a predicate names, refusing paths that would multiply the base table. */
 function predicateRemoteTables(model: SemanticModel, baseTable: string, predicates: readonly ResolvedPredicate[]): string[] {
   const tables = new Set<string>();
   for (const predicate of predicates) {
-    if (predicate.table === baseTable) continue;
-    const path = joinPath(model, baseTable, predicate.table);
-    if (path.some((step) => stepMultiplies(step))) {
-      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `filter on ${predicate.table}.${predicate.column} would multiply the rows of ${baseTable}`, undefined, {
-        code: 'FANOUT_FILTER',
-        table: predicate.table,
-        column: predicate.column,
-      });
-    }
+    if (predicate.table === baseTable || predicate.exists !== undefined) continue;
+    if (joinPath(model, baseTable, predicate.table).some((step) => stepMultiplies(step))) continue;
     tables.add(predicate.table);
   }
   return [...tables];
+}
+
+/**
+ * Predicates for a metric's own base read: local filters plus a semi-join for every
+ * filter whose only path from the table is one-to-many.
+ */
+function readPredicatesFor(ctx: QueryContext, table: string): ResolvedPredicate[] {
+  const local = predicatesFor(ctx, table);
+  const exists: ResolvedPredicate[] = [];
+  for (const predicate of ctx.predicates) {
+    if (predicate.table === table) continue;
+    const path = joinPath(ctx.model, table, predicate.table);
+    if (path.some((step) => stepMultiplies(step))) exists.push(semiJoin(table, path, predicate));
+  }
+  return [...local, ...exists];
 }
 
 /**
@@ -480,8 +503,8 @@ function chainForMeasure(env: ChainEnv, metric: MeasureMetric, alias: string): C
   const { builder, ctx, dimensions } = env;
   const table = metric.table;
   const measure = measureOf(ctx.model, metric);
-  const readNode = builder.read(ctx.model, table, predicatesFor(ctx, table));
   const metricFilters = resolveMetricFilters(ctx.model, table, metric.filter);
+  const readNode = builder.read(ctx.model, table, [...readPredicatesFor(ctx, table), ...metricFilters.exists]);
   const read =
     metricFilters.remote.size === 0
       ? readNode
@@ -697,7 +720,7 @@ function chainForMetric(
   }
 
   const table = metric.table;
-  const read = builder.read(ctx.model, table, predicatesFor(ctx, table));
+  const read = builder.read(ctx.model, table, readPredicatesFor(ctx, table));
   const attached = attachDimensions(builder, ctx, table, read, dimensions);
   const numerator = `${alias}__n`;
   const denominator = `${alias}__d`;
