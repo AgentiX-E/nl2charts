@@ -82,9 +82,9 @@ describe('question set and gold SQL', () => {
   it('covers every metric kind and every question has a unique id', () => {
     expect(new Set(QUESTIONS.map((question) => question.id)).size).toBe(QUESTIONS.length);
     expect(new Set(QUESTIONS.map((question) => question.tier))).toEqual(
-      new Set(['simple', 'ratio', 'derived', 'window', 'join', 'filter', 'complex', 'temporal', 'segment', 'snapshot', 'nested', 'offset']),
+      new Set(['simple', 'ratio', 'derived', 'window', 'join', 'filter', 'complex', 'temporal', 'segment', 'snapshot', 'nested', 'offset', 'week']),
     );
-    expect(QUESTIONS.length).toBe(43);
+    expect(QUESTIONS.length).toBe(45);
   });
 
   it('executes every gold query to the same result as its metric query', async () => {
@@ -122,6 +122,11 @@ describe('prompts and parsing', () => {
     const compiler = promptFor('compiler', benchModel, question)[0]?.content as string;
     expect(compiler).toContain('JSON object only');
     expect(compiler).not.toContain('Tables (DuckDB)');
+    const compact = promptFor('compiler-compact', benchModel, question)[0]?.content as string;
+    expect(compact).toContain('JSON object only');
+    expect(compact.length).toBeLessThan(compiler.length);
+    expect(compact).not.toContain('order_id: number');
+    expect(compact).toContain('order_id, customer_id');
   });
 
   it('shows a concrete time grain in the compiler prompt', () => {
@@ -188,7 +193,12 @@ describe('prompts and parsing', () => {
     expect(extractMetricQuery('{"metrics":["revenue"],"segments":[1]}')).toBeUndefined();
     expect(extractMetricQuery('{"metrics":["revenue"],"timeGrain":"quarter"}')).toBeUndefined();
     expect(extractMetricQuery('{"metrics":["revenue"],"timeGrain":[]}')).toBeUndefined();
-    expect(extractMetricQuery('{"metrics":["revenue"],"timeGrain":{"month":"week"}}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"dimensions":["month"],"timeGrain":{"month":"week"}}')).toEqual({
+      metrics: ['revenue'],
+      dimensions: ['month'],
+      timeGrain: { month: 'week' },
+    });
+    expect(extractMetricQuery('{"metrics":["revenue"],"timeGrain":{"month":"hour"}}')).toBeUndefined();
     expect(extractMetricQuery('{"metrics":["revenue"],"timeGrain":{"":"month"}}')).toBeUndefined();
   });
 });
@@ -270,6 +280,7 @@ describe('runSemanticBench with a scripted provider', () => {
       ['schema', 2, 4],
       ['guide', 3, 4],
       ['compiler', 2, 4],
+      ['compiler-compact', 2, 4],
     ]);
     const schema = report.arms[0];
     expect(schema?.promptTokens).toBe(10);
@@ -281,7 +292,7 @@ describe('runSemanticBench with a scripted provider', () => {
     const compiler = report.arms[2];
     expect(compiler?.cases.find((entry) => entry.id === 'revenue_by_zone')?.error).toBe('reply is not a metric query');
     expect(compiler?.cases.find((entry) => entry.id === 'tax_share_by_region')?.error).toMatch(/unknown metric/);
-    expect(report.comparisons).toHaveLength(3);
+    expect(report.comparisons).toHaveLength(6);
     const schemaVsGuide = report.comparisons.find((entry) => entry.first === 'schema' && entry.second === 'guide');
     expect(schemaVsGuide).toMatchObject({ onlyFirst: 0, onlySecond: 1, delta: 0.25 });
     expect(schemaVsGuide?.p).toBeGreaterThan(0);

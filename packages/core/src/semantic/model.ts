@@ -62,7 +62,7 @@ export interface RelationshipDef {
   readonly cardinality: 'many_to_one' | 'one_to_many' | 'one_to_one';
 }
 
-export type TimeGrain = 'day' | 'month' | 'quarter' | 'year';
+export type TimeGrain = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
 export interface DimensionDef {
   readonly name: string;
@@ -626,7 +626,7 @@ function resolveHaving(model: SemanticModel, selectedMetrics: ReadonlySet<string
   return { metric: metric.name, op: predicate.op, value: predicate.value };
 }
 
-const TIME_GRAINS = new Set<TimeGrain>(['day', 'month', 'quarter', 'year']);
+const TIME_GRAINS = new Set<TimeGrain>(['day', 'week', 'month', 'quarter', 'year']);
 
 function segmentOf(model: SemanticModel, name: string): SegmentDef {
   const segment = (model.segments ?? []).find((candidate) => candidate.name === name);

@@ -270,7 +270,7 @@ compiler keeps the deterministic default of ordering by every output column asce
 
 ## Query-time time grains
 
-A time dimension carries a default grain (`day`, `month`, `quarter` or `year`) and a query may
+A time dimension carries a default grain (`day`, `week`, `month`, `quarter` or `year`) and a query may
 override it without redefining the model:
 
 ```ts
@@ -388,7 +388,7 @@ compileQuery({ metrics: ['revenue'], dimensions: ['email'] }, model);
 | `NO_JOIN_PATH` | no declared relationship connects the tables |
 | `MISSING_WINDOW_ORDER` | a cumulative or offset metric was queried without its order dimension |
 | `UNKNOWN_SEGMENT` | a selected segment is not declared by the model |
-| `BAD_TIME_GRAIN` | a `timeGrain` value is not `day`, `month`, `quarter` or `year` |
+| `BAD_TIME_GRAIN` | a `timeGrain` value is not `day`, `week`, `month`, `quarter` or `year` |
 | `NOT_TIME_DIMENSION` | a `timeGrain` override names a categorical dimension |
 | `TIME_GRAIN_NOT_SELECTED` | a `timeGrain` override names a time dimension the query did not select |
 | `NO_METRIC_REFS` | a derived expression references no metric |
@@ -524,3 +524,9 @@ formulas, grain, additivity and rationale, and a short rules block. It is safe t
 place in a prompt (`PromptOptions.knowledge`) or return from a tool: it contains no
 data values, and the same model always renders the same bytes. The MCP server exposes
 it through `describe_model` next to `query_metric` and `explain_metric`.
+
+`renderSemanticGuide(model, { compact: true })` keeps every declaration name, formula,
+segment and join path but drops scalar types, time/categorical suffixes, rationales and
+the longer rule prose, and reduces the rules to four sentences. A compiler arm that pays
+for its prompt per character can carry the same vocabulary in fewer tokens; the
+benchmark runs it beside the full guide as the `compiler-compact` arm.

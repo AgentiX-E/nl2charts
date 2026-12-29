@@ -2,10 +2,11 @@ name: semantic-bench
 
 # The paired semantic-layer benchmark, on demand.
 #
-# Three arms answer the same forty-three questions over one DuckDB fixture: the raw schema
-# only, the schema plus the rendered semantic guide, and a metric-query JSON lowered by
-# the compiler. Every answer is executed against hand-written gold SQL and paired case by
-# case, so a dispatch produces the accuracy delta and the exact McNemar p-value.
+# Four arms answer the same forty-five questions over one DuckDB fixture: the raw schema
+# only, the schema plus the rendered semantic guide, a metric-query JSON lowered by the
+# compiler, and the same compiler arm reading the compact guide. Every answer is executed
+# against hand-written gold SQL and paired case by case, so a dispatch produces the
+# accuracy delta, the token difference and the exact McNemar p-value.
 #
 # The endpoint is the organisation's DeepSeek key; no embedding provider is involved.
 
@@ -19,7 +20,7 @@ on:
 
 jobs:
   bench:
-    name: Semantic layer paired benchmark (3 arms)
+    name: Semantic layer paired benchmark (4 arms)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

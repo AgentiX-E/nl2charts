@@ -33,17 +33,20 @@ function simpleFormula(metric: SimpleMetric | ExpressionMetric): string {
   return `${metric.aggregation}(${value})${filter} on ${metric.table}`;
 }
 
-function dimensionText(dimension: DimensionDef): string {
+function dimensionText(dimension: DimensionDef, compact: boolean): string {
   if (dimension.kind === 'time') {
     const grain = dimension.grain ?? 'day';
-    return `- ${dimension.name} = date_trunc('${grain}', ${dimension.table}.${dimension.column}) (time)`;
+    const suffix = compact ? '' : ' (time)';
+    return `- ${dimension.name} = date_trunc('${grain}', ${dimension.table}.${dimension.column})${suffix}`;
   }
-  return `- ${dimension.name} = ${dimension.table}.${dimension.column} (categorical)`;
+  const suffix = compact ? '' : ' (categorical)';
+  return `- ${dimension.name} = ${dimension.table}.${dimension.column}${suffix}`;
 }
 
-function metricText(metric: MetricDef): string {
+function metricText(metric: MetricDef, compact: boolean): string {
   const head = metric.aliases && metric.aliases.length > 0 ? `${metric.name} (aliases: ${metric.aliases.join(', ')})` : metric.name;
-  const rationale = metric.rationale !== undefined && metric.rationale.trim().length > 0 ? `; rationale: ${metric.rationale}` : '';
+  const rationale =
+    compact || metric.rationale === undefined || metric.rationale.trim().length === 0 ? '' : `; rationale: ${metric.rationale}`;
   switch (metric.kind) {
     case 'simple':
     case 'expression': {
@@ -74,10 +77,32 @@ const RULES = [
   'A semi-additive or cumulative metric is evaluated only through the compiler: its window is part of the definition.',
   'A filter value is a value: quote strings, keep numbers numeric, and use the declared dimension names.',
   'Use a declared segment instead of restating its filter.',
-  'A time dimension may be re-grained per query with timeGrain: day, month, quarter or year.',
+  'A time dimension may be re-grained per query with timeGrain: day, week, month, quarter or year.',
   'An offset metric is the value of its input shifted along its dimension: select that dimension, and read negative offsets as earlier periods and positive offsets as later ones.',
   'A share metric divides its input by that input\'s total across the query: select the dimension that distributes the share, and never recompute it from partial sums.',
 ];
+
+/**
+ * The same rules without the explanations, for a prompt that pays for every
+ * character. Each sentence still states one behaviour the compiler depends on;
+ * dropping the prose is an economy, not a licence to invent a query.
+ */
+const COMPACT_RULES = [
+  'Use only the declared metrics, dimensions and segments; never invent an aggregation, join or filter; do not recompute a ratio or derived metric from its parts.',
+  'A semi-additive or cumulative metric is evaluated only through the compiler; its window is part of the definition.',
+  "Quote string filter values and keep numbers numeric; use declared dimension names; timeGrain is day, week, month, quarter or year on a selected time dimension; use a declared segment instead of restating its filter.",
+  "An offset metric reads its input shifted along its dimension (negative earlier, positive later); a share divides its input by that input's total across the query.",
+];
+
+/** Options for `renderSemanticGuide`. */
+export interface SemanticGuideOptions {
+  /**
+   * Omit scalar types, time/categorical suffixes, rationales and the longer
+   * rule prose. Every declaration name and formula is kept, so a compiler arm
+   * reads the same vocabulary with fewer prompt tokens.
+   */
+  readonly compact?: boolean;
+}
 
 function maskedColumn(column: string, masked: ReadonlySet<string>): boolean {
   if (masked.has(column)) return true;
@@ -101,12 +126,15 @@ function visibleSegments(model: SemanticModel, masked: ReadonlySet<string>): rea
   );
 }
 
-export function renderSemanticGuide(model: SemanticModel): string {
+export function renderSemanticGuide(model: SemanticModel, options: SemanticGuideOptions = {}): string {
+  const compact = options.compact === true;
   const lines: string[] = [];
   lines.push(`# Semantic model: ${model.name}`, '');
   lines.push('Tables:');
   for (const table of model.tables) {
-    const columns = table.columns.filter((column) => column.masked !== true).map((column) => `${column.name}: ${column.type}`);
+    const columns = table.columns
+      .filter((column) => column.masked !== true)
+      .map((column) => (compact ? column.name : `${column.name}: ${column.type}`));
     lines.push(`- ${table.name} (${columns.join(', ')})`);
     if (table.rls !== undefined && table.rls.length > 0) {
       lines.push(`  rls: ${table.rls.map(predicateText).join(' and ')}`);
@@ -126,7 +154,7 @@ export function renderSemanticGuide(model: SemanticModel): string {
   const dimensions = model.dimensions.filter((dimension) => !masked.has(`${dimension.table}.${dimension.column}`));
   lines.push('', 'Dimensions:');
   if (dimensions.length === 0) lines.push('- none');
-  for (const dimension of dimensions) lines.push(dimensionText(dimension));
+  for (const dimension of dimensions) lines.push(dimensionText(dimension, compact));
   const segments = visibleSegments(model, masked);
   if (segments.length > 0) {
     lines.push('', 'Segments:');
@@ -137,8 +165,8 @@ export function renderSemanticGuide(model: SemanticModel): string {
   }
   lines.push('', 'Metrics:');
   if (model.metrics.length === 0) lines.push('- none');
-  for (const metric of model.metrics) lines.push(metricText(metric));
+  for (const metric of model.metrics) lines.push(metricText(metric, compact));
   lines.push('', 'Rules:');
-  for (const rule of RULES) lines.push(`- ${rule}`);
+  for (const rule of compact ? COMPACT_RULES : RULES) lines.push(`- ${rule}`);
   return lines.join('\n');
 }

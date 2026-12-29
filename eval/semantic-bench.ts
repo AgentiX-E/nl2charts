@@ -29,8 +29,8 @@ import type { LlmMessage, LlmProvider } from '@agentix-e/nl2charts-ai';
 import { ROOT } from './run.js';
 import { salesModel } from './fixtures/semantic-model.js';
 
-export type BenchArm = 'schema' | 'guide' | 'compiler';
-export const BENCH_ARMS: readonly BenchArm[] = ['schema', 'guide', 'compiler'];
+export type BenchArm = 'schema' | 'guide' | 'compiler' | 'compiler-compact';
+export const BENCH_ARMS: readonly BenchArm[] = ['schema', 'guide', 'compiler', 'compiler-compact'];
 
 /** The fixture model plus the v2 metrics and segments the questions exercise. */
 export const benchModel: SemanticModel = {
@@ -49,6 +49,7 @@ export const benchModel: SemanticModel = {
   ],
   dimensions: [
     ...salesModel.dimensions,
+    { name: 'week', table: 'orders', column: 'order_date', kind: 'time', grain: 'week' },
     { name: 'snapshot_month', table: 'balances', column: 'snapshot_date', kind: 'time', grain: 'month' },
     { name: 'balance_region', table: 'balances', column: 'region', kind: 'categorical' },
   ],
@@ -67,6 +68,8 @@ export const benchModel: SemanticModel = {
     { kind: 'offset', name: 'revenue_prev', input: 'revenue', orderBy: 'month', offset: -1 },
     { kind: 'derived', name: 'revenue_change', expr: 'revenue - revenue_prev' },
     { kind: 'derived', name: 'revenue_growth', expr: '(revenue - revenue_prev) / revenue_prev' },
+    { kind: 'offset', name: 'revenue_prev_week', input: 'revenue', orderBy: 'week', offset: -1 },
+    { kind: 'derived', name: 'revenue_wow', expr: '(revenue - revenue_prev_week) / revenue_prev_week' },
     { kind: 'cumulative', name: 'rolling_revenue', input: 'revenue', orderBy: 'month', frame: 'trailing', window: 3 },
     {
       kind: 'simple',
@@ -83,7 +86,20 @@ export const benchModel: SemanticModel = {
 
 export interface BenchQuestion {
   readonly id: string;
-  readonly tier: 'simple' | 'ratio' | 'derived' | 'window' | 'join' | 'filter' | 'complex' | 'temporal' | 'segment' | 'snapshot' | 'nested' | 'offset';
+  readonly tier:
+    | 'simple'
+    | 'ratio'
+    | 'derived'
+    | 'window'
+    | 'join'
+    | 'filter'
+    | 'complex'
+    | 'temporal'
+    | 'segment'
+    | 'snapshot'
+    | 'nested'
+    | 'offset'
+    | 'week';
   readonly question: string;
   readonly gold: string;
   readonly metricQuery: MetricQuery;
@@ -456,6 +472,21 @@ export const QUESTIONS: readonly BenchQuestion[] = [
     gold: `with monthly as (select channel, date_trunc('month', order_date) as month, ${REVENUE} as revenue from orders group by 1, 2) select channel, month, (revenue - lag(revenue) over (partition by channel order by month)) / nullif(lag(revenue) over (partition by channel order by month), 0) as revenue_growth from monthly`,
     metricQuery: { metrics: ['revenue_growth'], dimensions: ['channel', 'month'] },
   },
+  {
+    id: 'revenue_by_week',
+    tier: 'week',
+    question: 'What is revenue by week?',
+    gold: `select date_trunc('week', order_date) as week, ${REVENUE} as revenue from orders group by 1`,
+    metricQuery: { metrics: ['revenue'], dimensions: ['week'] },
+  },
+  {
+    id: 'revenue_wow_by_week',
+    tier: 'week',
+    question:
+      "What is the week-over-week revenue growth rate (revenue minus the previous week's revenue, divided by the previous week's revenue) by week?",
+    gold: `with weekly as (select date_trunc('week', order_date) as week, ${REVENUE} as revenue from orders group by 1) select week, (revenue - lag(revenue) over (order by week)) / nullif(lag(revenue) over (order by week), 0) as revenue_wow from weekly`,
+    metricQuery: { metrics: ['revenue_wow'], dimensions: ['week'] },
+  },
 ];
 
 /** The raw table and column list, the baseline arm's whole context. */
@@ -475,7 +506,9 @@ const SQL_INSTRUCTION = 'You answer a question about a DuckDB database by writin
 
 export function promptFor(arm: BenchArm, model: SemanticModel, question: BenchQuestion): LlmMessage[] {
   const schema = schemaText(model);
+  const compact = arm === 'compiler-compact';
   const guide = renderSemanticGuide(model);
+  const compilerGuide = compact ? renderSemanticGuide(model, { compact: true }) : guide;
   let content: string;
   if (arm === 'schema') {
     content = [SQL_INSTRUCTION, schema, `Question: ${question.question}`, 'Reply with the SQL query only.'].join('\n\n');
@@ -491,9 +524,9 @@ export function promptFor(arm: BenchArm, model: SemanticModel, question: BenchQu
   } else {
     content = [
       'You translate a question into a metric query over a semantic model.',
-      guide,
+      compilerGuide,
       'Answer with one JSON object only: {"metrics": ["revenue"], "dimensions": ["month"], "segments": ["web"], "timeGrain": {"month": "quarter"}, "filters": [{"column": "orders.region", "op": "=", "value": "north"}], "having": [{"metric": "aov", "op": ">", "value": 10}], "orderBy": [{"field": "revenue", "direction": "desc"}], "limit": 10}. Every key is optional; omit the ones you do not need.',
-      'Use only the metric, dimension and segment names from the guide. "timeGrain" maps one of the time dimensions you selected to day, month, quarter or year, so every key is a time dimension you selected; "filters" name a column as "table.column".',
+      'Use only the metric, dimension and segment names from the guide. "timeGrain" maps one of the time dimensions you selected to day, week, month, quarter or year, so every key is a time dimension you selected; "filters" name a column as "table.column".',
       'Return the columns the question asks for: do not add a dimension, ordering or limit the question does not request. A semi-additive metric already returns the latest snapshot when no dimension is selected.',
       `Question: ${question.question}`,
     ].join('\n\n');
@@ -512,7 +545,7 @@ export function extractSql(text: string): string {
 }
 
 const HAVING_OPS_BENCH = new Set(['=', '!=', '>', '>=', '<', '<=']);
-const TIME_GRAINS_BENCH = new Set(['day', 'month', 'quarter', 'year']);
+const TIME_GRAINS_BENCH = new Set(['day', 'week', 'month', 'quarter', 'year']);
 
 function isTimeGrainMap(value: unknown): value is Record<string, NonNullable<MetricQuery['timeGrain']>[string]> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -663,7 +696,7 @@ async function runCase(
   const completionTokens = response.usage?.completionTokens ?? 0;
   let sql = '';
   let error: string | undefined;
-  if (arm === 'compiler') {
+  if (arm === 'compiler' || arm === 'compiler-compact') {
     const query = extractMetricQuery(response.text);
     if (query === undefined) {
       error = 'reply is not a metric query';

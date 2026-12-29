@@ -833,7 +833,7 @@ describe('query-time time grains', () => {
   });
 
   it('accepts every supported grain and applies it to cumulative partitions', () => {
-    for (const grain of ['day', 'month', 'quarter', 'year'] as const) {
+    for (const grain of ['day', 'week', 'month', 'quarter', 'year'] as const) {
       const compiled = compileQuery({ metrics: ['revenue'], dimensions: ['month'], timeGrain: { month: grain } }, salesModel);
       expect(compiled.sql).toContain(`date_trunc('${grain}', "order_date")`);
     }
@@ -849,7 +849,7 @@ describe('query-time time grains', () => {
     expect(
       codeOf(() =>
         buildContext(
-          { metrics: ['revenue'], dimensions: ['month'], timeGrain: { month: 'week' as 'day' } },
+          { metrics: ['revenue'], dimensions: ['month'], timeGrain: { month: 'hour' as 'day' } },
           salesModel,
         ),
       ),
@@ -1434,5 +1434,48 @@ describe('share metrics and aggregate predicates', () => {
       ],
     };
     expect(codeOf(() => compileQuery({ metrics: ['payment_mismatch'] }, offBase))).toBe('BAD_PREDICATE');
+  });
+});
+
+describe('compact semantic guide', () => {
+  it('renders every declaration in less text while keeping names, formulas and rules', () => {
+    const full = renderSemanticGuide(salesModel);
+    const compact = renderSemanticGuide(salesModel, { compact: true });
+    expect(compact.length).toBeLessThan(full.length);
+    expect(compact).toContain('# Semantic model: sales');
+    // Table lines keep column names and drop the scalar types.
+    expect(compact).toContain('- orders (order_id, customer_id, order_date, region, channel, amount, tax, status)');
+    expect(compact).not.toContain('order_id: number');
+    // Every dimension, metric and segment name still appears; formulas keep their meaning.
+    for (const name of ['region', 'month', 'segment', 'zone', 'revenue', 'aov', 'net_revenue', 'ytd_revenue', 'paid_rate', 'avg_order']) {
+      expect(compact).toContain(name);
+    }
+    expect(compact).toContain(`- revenue (aliases: sales) = sum(amount) filter status = 'completed' on orders`);
+    expect(compact).not.toContain('rationale: completed orders only');
+    expect(compact).toContain(`date_trunc('month', orders.order_date)`);
+    expect(compact).not.toContain('(time)');
+    expect(compact).not.toContain('(categorical)');
+    // Segments keep their predicates.
+    expect(compact).toContain(`paid_rate = conversion on orders`);
+    // Compact rules still declare the four behaviours the compiler depends on.
+    expect(compact).toContain('never invent an aggregation, join or filter');
+    expect(compact).toContain('timeGrain is day, week, month, quarter or year on a selected time dimension');
+    expect(compact).toContain('An offset metric reads its input shifted along its dimension');
+    expect(compact.split('\n').length).toBeLessThan(full.split('\n').length);
+  });
+
+  it('hides masked columns in both forms', () => {
+    for (const options of [undefined, { compact: true } as const]) {
+      const guide = renderSemanticGuide(secureModel, options);
+      expect(guide).not.toContain('email');
+    }
+  });
+
+  it('names week as a supported grain', () => {
+    expect(renderSemanticGuide(salesModel)).toContain('timeGrain: day, week, month, quarter or year');
+  });
+
+  it('keeps the guide identical when no options are passed', () => {
+    expect(renderSemanticGuide(salesModel)).toBe(renderSemanticGuide(salesModel, {}));
   });
 });

@@ -262,6 +262,7 @@
     "type RowExpression",
     "type ScalarType",
     "type SegmentDef",
+    "type SemanticGuideOptions",
     "type SemanticModel",
     "type ShareMetric",
     "type SimpleMetric",
