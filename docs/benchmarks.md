@@ -32854,7 +32854,38 @@ Verification: full suite 500 files, 13,055 passed | 45 skipped; coverage 99.55%
 statements, 98.07% branches, 99.74% functions, 99.55% lines (core
 100/99.19/100/100; `dimension-expr.ts` 100/100/100); eval coverage 286/286 files
 ≥95%; exports 1,103 (+16: 4 functions, 12 types); budgets 10/10 (core 71,269 B /
-72,000 B, note `core_round449`). Cost: **CNY 0** offline (the paid paired reading
-follows). Evidence: `docs/guide/08-semantic-compiler.md` (ten metric types,
-derived dimensions, query-time overrides, time_shift, rank and five new error
-codes), `docs/design/semantic-layer-v4.md` (round 449).
+72,000 B, note `core_round449`).
+
+**Paired semantic-layer readings (`semantic-bench.yml`, head `04de00c`, 49 questions, 14 tiers).**
+
+| model | arm | passed | prompt tokens | completion tokens |
+| --- | --- | ---: | ---: | ---: |
+| `deepseek-chat` (run `52639214923`) | `schema` | 8/49 16.3% | 6,686 | 2,421 |
+| | `guide` | 45/49 91.8% | 57,499 | 3,109 |
+| | `compiler` | 48/49 98.0% | 67,299 | 1,172 |
+| | `compiler-compact` | 48/49 98.0% | 57,058 | 1,170 |
+| `deepseek-reasoner` (run `52639723129`) | `schema` | 8/49 16.3% | 7,960 | 16,871 |
+| | `guide` | 47/49 95.9% | 58,773 | 40,501 |
+| | `compiler` | 48/49 98.0% | 68,573 | 6,468 |
+| | `compiler-compact` | 49/49 100.0% | 58,332 | 6,912 |
+
+Cost: **CNY 1.3934** (chat ¥0.4401, reasoner ¥0.9533; ¥2/M prompt + ¥8/M
+completion, the same pricing as round 446). The new `multi` tier reads: chat
+schema 0/4, guide 4/4, compiler 3/4, compact 3/4; reasoner schema 0/4, guide 4/4,
+compiler 3/4, compact 4/4. Paired exact McNemar: chat `schema→guide` +75.5pp
+(0:37, p=1.46e-11), `schema→compiler` +81.6pp (0:40, p=1.82e-12),
+`guide→compiler` +6.1pp (1:4, p=0.375), `compiler` vs `compiler-compact` 0.0pp
+(p=1); reasoner `schema→guide` +79.6pp (1:40, p=3.82e-11),
+`schema→compiler-compact` +83.7pp (0:41, p=9.09e-13), `guide→compiler` +2.0pp
+(1:2, p=1), `compiler` vs `compiler-compact` +2.0pp (0:1, p=1). The compact guide
+saves 10,241 prompt tokens per run (15.2% of the compiler prompt on chat, 14.9%
+on reasoner). The one `multi` question both compiler arms miss is
+`web_revenue_and_orders_by_region`: the model answers with a query-level
+`filters` entry instead of the per-metric `metricFilters` override, so the
+channel predicate also narrows the order count; the compiled SQL is a valid
+query for a different question, not a compiler defect, and the guide arm solves
+the question 4/4 on both models. No default parameter changed.
+
+Evidence: `docs/guide/08-semantic-compiler.md` (ten metric types, derived
+dimensions, query-time overrides, time_shift, rank and five new error codes),
+`docs/design/semantic-layer-v4.md` (round 449).
