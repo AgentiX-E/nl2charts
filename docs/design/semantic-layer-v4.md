@@ -100,6 +100,13 @@ round 444 resolves it as an existence filter, which is both safe and useful:
 - The fan-out trap benchmark (`eval/semantic-fanout.ts`) runs the two-child existence
   question: a naive join inflates revenue well past 2x, the compiler returns the exact sum.
 
+Round 444 readings (`semantic-fanout.yml`, head `f00fcec`): on the six expressible questions
+both `guide` and `compiler` answer 6/6 on `deepseek-chat` and `deepseek-reasoner`, while the
+raw schema arm answers 4/6 on both; over all eight questions the guide answers 7/8 and the
+compiler 6/8, the two misses being the questions the model cannot express yet (a share of a
+total and a cross-table reconciliation count). The full table and cost are in
+`docs/benchmarks.md` (Round 444).
+
 ## Validation plan
 
 1. Unit tests first (`packages/core/test/semantic-unit.test.ts`): related-table metric

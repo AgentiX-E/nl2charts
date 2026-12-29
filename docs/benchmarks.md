@@ -32566,3 +32566,66 @@ executes to the same result as its metric query); exports 1,052; budgets 10/10 (
 53,146 B / 54,000 B); package coverage 99.53% statements, 99.53% lines, 99.72% functions,
 97.96% branches; eval coverage 99.72% statements, 99.72% lines, 99.97% functions, 98.82%
 branches with 285 of 285 files at target; suite 494 files, 12,947 passed | 45 skipped.
+
+## Round 444 — existence filters, median aggregation and the fan-out trap benchmark
+
+A filter whose only path to a related table crosses a one-to-many step used to be refused
+with `FANOUT_FILTER`. It is now a **semi-join**: the base read gains a correlated `EXISTS`
+subquery, so the filter states "at least one related row matches" and can never multiply the
+measure.
+
+```sql
+SELECT sum("order_total") AS "total_revenue" FROM "orders"
+WHERE EXISTS (SELECT 1 FROM "payments" WHERE "payments"."order_id" = "orders"."order_id" AND "payments"."method" = 'card')
+```
+
+`resolveMetricFilters` returns a third bucket (`exists`) applied on the base read beside query
+filters; `readPredicatesFor` turns a query filter or segment predicate on a one-to-many table
+into the same semi-join while to-one filters still join through `predicateRemoteTables`;
+`renderExists` lowers `ResolvedPredicate.exists` (steps plus inner predicate) to SQL. `median`
+joins the aggregation set (`sum`, `count`, `count_distinct`, `min`, `max`, `avg`, `median`) and
+renders as `median(x)`.
+
+**Second external benchmark (`eval/semantic-fanout.ts`, workflow `semantic-fanout.yml`).**
+A generated fan-trap warehouse — 50 customers, 1,000 orders, one to three split payments and
+one to two shipments per order — with the eight question shapes of the public
+`neocatalystlabs/semlayer` `fan_trap` suite (that suite is not vendored; fixture and gold are
+written here). Six questions are expressible: four simple aggregates, a time-grain count, the
+two-child existence question (`revenue_with_payments_and_shipments` compiles to two `EXISTS`
+subqueries and equals the gold exactly where a naive join inflates revenue more than 2x), and
+one refusal probe (`revenue per customer using payments joined to shipments`). Two questions
+need features the model cannot state yet — a share of a total (no percent-of-total metric) and
+a cross-table reconciliation count (no cross-table metric predicate).
+
+| model | arm | all 8 | expressible 6 | prompt tokens | completion tokens |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `deepseek-chat` (run `52554937191`) | `schema` | 4/8 50.0% | 4/6 66.7% | 897 | 316 |
+| | `guide` | 7/8 87.5% | 6/6 100.0% | 4,537 | 364 |
+| | `compiler` | 6/8 75.0% | 6/6 100.0% | 4,897 | 143 |
+| `deepseek-reasoner` (run `52554941933`) | `schema` | 5/8 62.5% | 4/6 66.7% | 1,105 | 1,827 |
+| | `guide` | 7/8 87.5% | 6/6 100.0% | 4,745 | 3,445 |
+| | `compiler` | 6/8 75.0% | 6/6 100.0% | 5,105 | 960 |
+
+Paired exact McNemar (all eight): chat `schema` vs `guide` +37.5pp (onlyFirst 0, onlySecond 3,
+p=0.25), `guide` vs `compiler` -12.5pp (onlyFirst 1, onlySecond 0, p=1); reasoner `schema` vs
+`guide` +25.0pp (onlyFirst 0, onlySecond 2, p=0.5), `schema` vs `compiler` +12.5pp (1/2, p=1),
+`guide` vs `compiler` -12.5pp (1/0, p=1). With six expressible cases both guide and compiler
+answer 6/6 on both models while raw schema answers 4/6 (`orders_per_month` emits
+`strftime('%Y-%m')` strings where the gold returns a truncated date, which exact tuple
+comparison counts as a mismatch, and the refusal probe answers with a naive payments x
+shipments join). Guide and compiler each miss `payment_share_by_method`; only the guide arm
+writes SQL for `payment_reconciliation` — the two questions the metric model still cannot
+express, which is the measured completeness gap (6 of 8 = 75%).
+
+Run cost: chat 10,331 prompt + 823 completion = **CNY 0.0272**; reasoner 10,955 prompt +
+6,232 completion = **CNY 0.0718**; round total **CNY 0.0990**.
+
+Evidence: `docs/guide/08-semantic-compiler.md` (filters on related tables, seven metric types,
+`median`), `docs/design/semantic-layer-v4.md` (existence filters and median), tests in
+`packages/core/test/semantic-unit.test.ts` (semi-join over one-to-many, multi-step path,
+metric existence filter, median), `packages/node/test/semantic.test.ts` (DuckDB equality
+against hand-written `EXISTS` and `median` gold plus the naive-join inflation),
+`test/eval-semantic-fanout.test.ts` (16 tests), exports 1,053; budgets 10/10 (core
+53,645 B / 54,000 B); package coverage 99.53% statements, 99.53% lines, 99.73% functions,
+97.96% branches; eval coverage 99.71% statements, 99.71% lines, 99.97% functions, 98.81%
+branches with 286 of 286 files at target; suite 495 files, 12,968 passed | 45 skipped.
