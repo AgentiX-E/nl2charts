@@ -32691,3 +32691,59 @@ every metric query), exports 1,054; budgets 10/10 (core 55,395 B / 56,000 B); pa
 coverage 99.53% statements, 99.53% lines, 99.73% functions, 97.96% branches; eval coverage
 99.71/99.71/99.97/98.81 with 286 of 286 files at target; suite 495 files, 12,980 passed |
 45 skipped.
+
+## Round 446 — week time grain and a compact guide arm priced against accuracy
+
+Two additions close gaps that a compiler prompt pays for on every question. `TimeGrain` now
+includes `week`, so a time dimension can be re-grained with `date_trunc('week', …)` and an
+offset metric can shift along a week; `TIME_GRAINS`, the guide rule and the benchmark parser
+accept it, and the new `week` tier asks weekly revenue and week-over-week growth.
+`renderSemanticGuide(model, { compact: true })` keeps every declaration name, formula,
+relationship, segment and join path but omits scalar types, `(time)`/`(categorical)` suffixes
+and rationales, and states the rules in four sentences instead of eight
+(`SemanticGuideOptions` exported, api surface 1,055). The paired benchmark now runs 45
+questions across four arms — `schema`, `guide`, `compiler` and `compiler-compact`, the
+compiler arm reading the compact guide — so the token saving is a paired reading, not an
+estimate.
+
+**Paired semantic-layer readings (`semantic-bench.yml`, head `a75f5fe`, 45 questions, 13 tiers).**
+
+| model | arm | passed | prompt tokens | completion tokens |
+| --- | --- | ---: | ---: | ---: |
+| `deepseek-chat` (run `52570274939`) | `schema` | 8/45 17.8% | 6,122 | 2,191 |
+| | `guide` | 42/45 93.3% | 43,382 | 7,051 |
+| | `compiler` | 45/45 100.0% | 48,422 | 1,054 |
+| | `compiler-compact` | 45/45 100.0% | 42,302 | 1,059 |
+| `deepseek-reasoner` (run `52570279964`) | `schema` | 9/45 20.0% | 7,292 | 16,282 |
+| | `guide` | 43/45 95.6% | 44,552 | 31,724 |
+| | `compiler` | 45/45 100.0% | 49,592 | 4,617 |
+| | `compiler-compact` | 45/45 100.0% | 43,472 | 5,323 |
+
+Paired exact McNemar: chat `schema` vs `guide` +75.6pp (onlyFirst 0, onlySecond 34,
+p=1.16e-10), `schema` vs `compiler` +82.2pp (0/37, p=1.46e-11), `guide` vs `compiler` +6.7pp
+(0/3, p=0.25), `compiler` vs `compiler-compact` 0.0pp (p=1); reasoner `schema` vs `guide`
++75.6pp (2/36, p=5.4e-9), `schema` vs `compiler` +80.0pp (0/36, p=2.91e-11), `guide` vs
+`compiler` +4.4pp (0/2, p=0.5), `compiler` vs `compiler-compact` 0.0pp (p=1). The `week`
+tier is 0/2 on `schema` and 2/2 on `guide`, `compiler` and `compiler-compact` on both models;
+`guide` misses three on chat (a guard-rejected long statement on `top_regions_by_aov`,
+`balance_by_month`, `aov_plus_tax_top_segments`) and two on reasoner (`balance_by_region`
+engine failure, `top_balance_region`).
+
+**Token saving of the compact guide:** the compiler arm's prompt falls from 48,422 to 42,302
+tokens on chat and from 49,592 to 43,472 on reasoner — **6,120 tokens saved in both runs
+(12.6% / 12.3% of the compiler prompt, 136 tokens a question)** at the same 45/45 accuracy.
+That is the same vocabulary in fewer prompt tokens: the compact form is a drop-in for the
+compiler arm, while `renderSemanticGuide(model)` stays the full form for tools and guides.
+
+Run cost: chat 140,228 prompt + 11,355 completion = **CNY 0.3713**; reasoner 144,908 prompt +
+57,946 completion = **CNY 0.7534**; round total **CNY 1.1247**.
+
+Evidence: `docs/guide/08-semantic-compiler.md` (grains and compact guide),
+`docs/design/semantic-layer-v4.md` (round 446), tests in
+`packages/core/test/semantic-unit.test.ts` (week grain accepted and refused grains;
+compact guide length, type/rationale omission, masked columns, week rule),
+`test/eval-semantic-bench.test.ts` (45 questions, 13 tiers, four-arm parity), package
+coverage 99.53% statements, 99.53% lines, 99.73% functions, 97.96% branches (core
+100/98.84/100/100); eval coverage 99.71/99.71/99.97/98.81 with 286 of 286 files at target;
+exports 1,055; budgets 10/10 (core 55,916 B / 57,000 B); suite 495 files, 12,984 passed |
+45 skipped.

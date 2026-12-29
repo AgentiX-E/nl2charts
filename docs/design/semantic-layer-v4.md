@@ -179,3 +179,24 @@ Round 443 adds offset metrics and the 43-question paired reading: the `offset` t
 0/3 → 2/3 → 3/3 on `deepseek-chat` and 0/3 → 3/3 → 3/3 on `deepseek-reasoner`, and the
 compiler arm answers all 43 questions on both models. The full table and cost are in
 `docs/benchmarks.md` (Round 443).
+
+## Week grain and a compact guide (round 446)
+
+Two additions close gaps a compiler prompt pays for:
+
+- `TimeGrain` gains `week` (`day | week | month | quarter | year`), so a query can
+  re-grain a time dimension to `date_trunc('week', …)` and an offset metric can shift
+  along a week. `TIME_GRAINS`, the guide's rule sentence, the benchmark's parser and the
+  paired question set accept it; the `week` tier adds weekly revenue and week-over-week
+  growth.
+- `renderSemanticGuide(model, { compact: true })` keeps every declaration name, formula,
+  relationship, segment and join path but omits scalar types, `(time)`/`(categorical)`
+  suffixes and rationales, and states the rules in four sentences instead of eight.
+  `SemanticGuideOptions` is exported (api surface 1,055). The benchmark runs the
+  compiler arm twice — full guide and compact guide — so the token saving is a paired
+  reading against accuracy rather than an estimate.
+
+On the 45-question benchmark (`semantic-bench.yml`, head `a75f5fe`, runs `52570274939` and `52570279964`), the `week` tier
+is 0/2 on `schema` and 2/2 on `guide`, `compiler` and `compiler-compact` for both models;
+`compiler` answers 45/45 on both. The compact guide saves 6,120 prompt tokens over the full
+guide in both runs (12.6% / 12.3% of the compiler prompt, 136 tokens a question) at 45/45.
