@@ -1,5 +1,5 @@
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
-import type { Aggregation, CumulativeMetric, DimensionDef, MetricDef, QueryContext, ResolvedPredicate, SemanticModel, SimpleMetric } from './model.js';
+import type { Aggregation, CumulativeMetric, DimensionDef, HavingOp, MetricDef, QueryContext, ResolvedPredicate, SemanticModel, SimpleMetric } from './model.js';
 import { columnOf, dimensionOf, joinPath, metricOf, tableOf } from './model.js';
 import type { JoinStep } from './model.js';
 import { parseMetricExpr, refsOf } from './expr.js';
@@ -40,7 +40,8 @@ export type PlanNode =
   | { readonly kind: 'compute'; readonly id: string; readonly input: PlanNode; readonly alias: string; readonly expr: ExprAst; readonly outputs: readonly string[] }
   | { readonly kind: 'window'; readonly id: string; readonly input: PlanNode; readonly alias: string; readonly expression: string; readonly outputs: readonly string[] }
   | { readonly kind: 'project'; readonly id: string; readonly input: PlanNode; readonly columns: readonly { readonly alias: string; readonly source: string }[]; readonly outputs: readonly string[] }
-  | { readonly kind: 'sort'; readonly id: string; readonly input: PlanNode; readonly keys: readonly string[]; readonly outputs: readonly string[] }
+  | { readonly kind: 'filter'; readonly id: string; readonly input: PlanNode; readonly predicates: readonly { readonly column: string; readonly op: HavingOp; readonly value: number }[]; readonly outputs: readonly string[] }
+  | { readonly kind: 'sort'; readonly id: string; readonly input: PlanNode; readonly keys: readonly { readonly column: string; readonly direction: 'asc' | 'desc' }[]; readonly outputs: readonly string[] }
   | { readonly kind: 'limit'; readonly id: string; readonly input: PlanNode; readonly count: number; readonly outputs: readonly string[] };
 
 export interface Plan {
@@ -108,8 +109,12 @@ class Builder {
     return { kind: 'project', id: this.nextId(), input, columns, outputs: columns.map((column) => column.alias) };
   }
 
-  sort(input: PlanNode, keys: readonly string[]): PlanNode {
+  sort(input: PlanNode, keys: readonly { readonly column: string; readonly direction: 'asc' | 'desc' }[]): PlanNode {
     return { kind: 'sort', id: this.nextId(), input, keys, outputs: input.outputs };
+  }
+
+  filter(input: PlanNode, predicates: readonly { readonly column: string; readonly op: HavingOp; readonly value: number }[]): PlanNode {
+    return { kind: 'filter', id: this.nextId(), input, predicates, outputs: input.outputs };
   }
 
   limit(input: PlanNode, count: number): PlanNode {
@@ -550,9 +555,18 @@ export function buildPlan(query: PlanQuery, ctx: QueryContext): Plan {
 
   const columns = [...dimensions.map((dimension) => dimension.name), ...ctx.metrics.map((metric) => metric.name)];
   const projected = env.builder.project(chain.node, columns.map((column) => ({ alias: column, source: column })));
-  const limited = query.limit === undefined
+  const filtered = ctx.having.length === 0
     ? projected
-    : env.builder.limit(env.builder.sort(projected, columns), query.limit);
+    : env.builder.filter(projected, ctx.having.map((predicate) => ({ column: predicate.metric, op: predicate.op, value: predicate.value })));
+  const keys = ctx.orderBy.length > 0
+    ? ctx.orderBy
+    : query.limit === undefined
+      ? []
+      : columns.map((column) => ({ field: column, direction: 'asc' as const }));
+  const sorted = keys.length === 0
+    ? filtered
+    : env.builder.sort(filtered, keys.map((key) => ({ column: key.field, direction: key.direction })));
+  const limited = query.limit === undefined ? sorted : env.builder.limit(sorted, query.limit);
   return { root: limited, columns, nodeCount: env.builder.size };
 }
 

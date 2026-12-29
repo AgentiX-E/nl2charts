@@ -164,6 +164,37 @@ value. The fixture's `balances` table is the execution test: a monthly query ret
 the last day's balance of each month, and a regional query returns the latest
 snapshot per region.
 
+## Ordering and having
+
+`orderBy` names a selected metric or dimension and optionally `asc` (default) or `desc`.
+It is applied to the projected rows, before `limit`:
+
+```ts
+compileQuery(
+  { metrics: ['net_revenue'], dimensions: ['channel'], orderBy: [{ field: 'net_revenue', direction: 'desc' }], limit: 2 },
+  model,
+);
+// ... ORDER BY "net_revenue" DESC ... LIMIT 2
+```
+
+`having` filters the aggregated rows — unlike `filters`, which filters the reads before
+aggregation. Each entry names one of the query's metrics with an operator (`=`, `!=`,
+`>`, `>=`, `<`, `<=`) and a finite number:
+
+```ts
+compileQuery(
+  { metrics: ['aov'], dimensions: ['segment'], having: [{ metric: 'aov', op: '>', value: 7 }] },
+  model,
+);
+// ... WHERE "aov" > 7
+```
+
+Aliases resolve in both keys and `having` (`sales` → `revenue`), just like metric names
+elsewhere. Ordering a row that was not selected, or naming an unknown field, is refused
+with `ORDER_FIELD_NOT_SELECTED` / `UNKNOWN_ORDER_FIELD`; a `having` on an unselected
+metric fails with `HAVING_METRIC_NOT_SELECTED`. With no `orderBy` and a `limit`, the
+compiler keeps the deterministic default of ordering by every output column ascending.
+
 ## Row-level security and masking
 
 - `rls` predicates are injected into **every** read of the table, including the
@@ -199,6 +230,12 @@ compileQuery({ metrics: ['revenue'], dimensions: ['email'] }, model);
 | `BAD_WINDOW_SIZE` | a window is not a positive integer, or an unbounded frame declares one |
 | `MISSING_TIME_DIMENSION` | a semi-additive metric has no `timeDimension` |
 | `BAD_TIME_DIMENSION` | `timeDimension` is not a time dimension on the metric's table |
+| `UNKNOWN_ORDER_FIELD` | an `orderBy` field is neither a selected dimension nor a metric |
+| `ORDER_FIELD_NOT_SELECTED` | an `orderBy` metric is not selected by the query |
+| `BAD_ORDER_DIRECTION` | `orderBy` direction is not `asc` or `desc` |
+| `HAVING_METRIC_NOT_SELECTED` | a `having` metric is not selected by the query |
+| `BAD_HAVING_OP` | a `having` operator is outside `= != > >= < <=` |
+| `BAD_HAVING_VALUE` | a `having` threshold is not a finite number |
 
 Every code is a value in `details`, so a UI can branch without parsing messages.
 
@@ -284,8 +321,9 @@ Three behaviours are worth knowing before you build on it:
 
 ## Determinism and limits
 
-- A query with `limit` is compiled with an `ORDER BY` over all output columns
-  before the cap, so the truncated set is reproducible.
+- A query with `limit` and no `orderBy` is compiled with an `ORDER BY` over all output
+  columns before the cap, so the truncated set is reproducible; an explicit `orderBy`
+  replaces that default and runs before the limit.
 - The compiler is pure: no I/O, no clock, no random identifiers. The same model
   and query produce the same SQL.
 - Generated SQL still goes through the statement guard when executed by the

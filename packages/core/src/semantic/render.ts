@@ -140,9 +140,18 @@ export function lowerPlan(root: PlanNode, columns: readonly string[]): SqlPlan {
         ctes.push({ name: node.id, sql: `SELECT ${projection.join(', ')} FROM ${quote(input)}` });
         return node.id;
       }
+      case 'filter': {
+        const input = lower(node.input);
+        const where = node.predicates
+          .map((predicate) => `${quote(predicate.column)} ${predicate.op === '!=' ? '<>' : predicate.op} ${literal(predicate.value)}`)
+          .join(' AND ');
+        ctes.push({ name: node.id, sql: `SELECT * FROM ${quote(input)} WHERE ${where}` });
+        return node.id;
+      }
       case 'sort': {
         const input = lower(node.input);
-        ctes.push({ name: node.id, sql: `SELECT * FROM ${quote(input)} ORDER BY ${node.keys.map(quote).join(', ')}` });
+        const order = node.keys.map((key) => `${quote(key.column)} ${key.direction === 'desc' ? 'DESC' : 'ASC'}`);
+        ctes.push({ name: node.id, sql: `SELECT * FROM ${quote(input)} ORDER BY ${order.join(', ')}` });
         return node.id;
       }
       case 'limit': {

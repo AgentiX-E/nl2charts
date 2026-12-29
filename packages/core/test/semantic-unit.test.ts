@@ -628,3 +628,124 @@ describe('semantic guide', () => {
     expect(guide).not.toContain('email');
   });
 });
+
+describe('ordering and post-aggregation having', () => {
+  it('sorts by a metric before applying the limit', () => {
+    const compiled = compileQuery(
+      { metrics: ['revenue'], dimensions: ['region'], orderBy: [{ field: 'revenue', direction: 'desc' }], limit: 3 },
+      salesModel,
+    );
+    expect(compiled.sql).toContain('ORDER BY "revenue" DESC');
+    expect(compiled.sql.indexOf('ORDER BY "revenue" DESC')).toBeLessThan(compiled.sql.indexOf('LIMIT 3'));
+    expect(compiled.optimizedPlan.kind).toBe('limit');
+    expect(kinds(compiled.optimizedPlan)).toContain('sort');
+  });
+
+  it('defaults the direction to ascending and accepts a dimension key', () => {
+    const compiled = compileQuery(
+      { metrics: ['revenue'], dimensions: ['region'], orderBy: [{ field: 'region' }] },
+      salesModel,
+    );
+    expect(compiled.sql).toContain('ORDER BY "region" ASC');
+    expect(compiled.optimizedPlan.kind).toBe('sort');
+  });
+
+  it('resolves a metric alias in the order key to its canonical name', () => {
+    const compiled = compileQuery(
+      { metrics: ['revenue'], dimensions: ['region'], orderBy: [{ field: 'sales', direction: 'desc' }] },
+      salesModel,
+    );
+    expect(compiled.sql).toContain('ORDER BY "revenue" DESC');
+  });
+
+  it('filters aggregated metrics with having and orders the surviving rows', () => {
+    const compiled = compileQuery(
+      {
+        metrics: ['aov'],
+        dimensions: ['segment'],
+        having: [{ metric: 'aov', op: '>', value: 7 }],
+        orderBy: [{ field: 'aov', direction: 'desc' }],
+        limit: 2,
+      },
+      salesModel,
+    );
+    expect(compiled.sql).toContain('WHERE "aov" > 7');
+    expect(compiled.sql).toContain('ORDER BY "aov" DESC');
+    expect(compiled.sql.indexOf('WHERE "aov" > 7')).toBeLessThan(compiled.sql.indexOf('ORDER BY "aov" DESC'));
+    expect(compiled.sql.indexOf('ORDER BY "aov" DESC')).toBeLessThan(compiled.sql.indexOf('LIMIT 2'));
+    expect(kinds(compiled.optimizedPlan)).toContain('filter');
+  });
+
+  it('renders every having operator and rejects malformed ones', () => {
+    const eq = compileQuery({ metrics: ['revenue'], dimensions: ['region'], having: [{ metric: 'revenue', op: '!=', value: 0 }] }, salesModel);
+    expect(eq.sql).toContain('WHERE "revenue" <> 0');
+    expect(
+      codeOf(() =>
+        compileQuery(
+          { metrics: ['revenue'], having: [{ metric: 'revenue', op: '~' as '=', value: 1 }] },
+          salesModel,
+        ),
+      ),
+    ).toBe('BAD_HAVING_OP');
+    expect(
+      codeOf(() =>
+        compileQuery(
+          { metrics: ['revenue'], having: [{ metric: 'revenue', op: '>', value: Number.NaN }] },
+          salesModel,
+        ),
+      ),
+    ).toBe('BAD_HAVING_VALUE');
+    expect(
+      codeOf(() => compileQuery({ metrics: ['revenue'], having: [{ metric: 'ghost', op: '>', value: 1 }] }, salesModel)),
+    ).toBe('UNKNOWN_METRIC');
+    expect(
+      codeOf(() => compileQuery({ metrics: ['revenue'], having: [{ metric: 'tax', op: '>', value: 1 }] }, salesModel)),
+    ).toBe('HAVING_METRIC_NOT_SELECTED');
+  });
+
+  it('rejects unknown, unselected and malformed order keys', () => {
+    expect(
+      codeOf(() => compileQuery({ metrics: ['revenue'], orderBy: [{ field: 'ghost' }] }, salesModel)),
+    ).toBe('UNKNOWN_ORDER_FIELD');
+    expect(
+      codeOf(() => compileQuery({ metrics: ['revenue'], orderBy: [{ field: 'tax' }] }, salesModel)),
+    ).toBe('ORDER_FIELD_NOT_SELECTED');
+    expect(
+      codeOf(() =>
+        compileQuery(
+          { metrics: ['revenue'], dimensions: ['region'], orderBy: [{ field: 'region', direction: 'up' as 'asc' }] },
+          salesModel,
+        ),
+      ),
+    ).toBe('BAD_ORDER_DIRECTION');
+  });
+
+  it('orders a limited query by every projected column ascending when no key is given', () => {
+    const compiled = compileQuery({ metrics: ['revenue'], dimensions: ['region'], limit: 5 }, salesModel);
+    expect(compiled.sql).toContain('ORDER BY "region" ASC, "revenue" ASC');
+  });
+
+  it('resolves having and order keys through the query context', () => {
+    const ctx = buildContext(
+      {
+        metrics: ['aov'],
+        dimensions: ['segment'],
+        having: [{ metric: 'aov', op: '>=', value: 5 }],
+        orderBy: [{ field: 'aov', direction: 'asc' }],
+      },
+      salesModel,
+    );
+    expect(ctx.having).toEqual([{ metric: 'aov', op: '>=', value: 5 }]);
+    expect(ctx.orderBy).toEqual([{ field: 'aov', direction: 'asc' }]);
+  });
+
+  it('refuses an ambiguous metric alias in an order or having key', () => {
+    const ambiguous: SemanticModel = {
+      ...salesModel,
+      metrics: [...salesModel.metrics, { kind: 'derived', name: 'other_revenue', expr: 'revenue - tax', aliases: ['sales'] }],
+    };
+    expect(
+      codeOf(() => compileQuery({ metrics: ['revenue'], dimensions: ['region'], orderBy: [{ field: 'sales' }] }, ambiguous)),
+    ).toBe('AMBIGUOUS_METRIC');
+  });
+});

@@ -45,7 +45,7 @@ export const benchModel: SemanticModel = {
 
 export interface BenchQuestion {
   readonly id: string;
-  readonly tier: 'simple' | 'ratio' | 'derived' | 'window' | 'join' | 'filter';
+  readonly tier: 'simple' | 'ratio' | 'derived' | 'window' | 'join' | 'filter' | 'complex';
   readonly question: string;
   readonly gold: string;
   readonly metricQuery: MetricQuery;
@@ -160,6 +160,65 @@ export const QUESTIONS: readonly BenchQuestion[] = [
     gold: `select region, ${TAX} / nullif(${REVENUE}, 0) as tax_share from orders group by region`,
     metricQuery: { metrics: ['tax_share'], dimensions: ['region'] },
   },
+  {
+    id: 'top_channels_by_net_revenue',
+    tier: 'complex',
+    question: 'Which two channels have the highest net revenue (revenue minus tax)? List channel and net revenue from highest to lowest.',
+    gold: `select channel, ${REVENUE} - ${TAX} as net_revenue from orders group by channel order by net_revenue desc limit 2`,
+    metricQuery: {
+      metrics: ['net_revenue'],
+      dimensions: ['channel'],
+      orderBy: [{ field: 'net_revenue', direction: 'desc' }],
+      limit: 2,
+    },
+  },
+  {
+    id: 'top_zone_by_revenue',
+    tier: 'complex',
+    question: 'Which zone has the highest revenue? Return the zone and its revenue.',
+    gold: `select r.zone as zone, sum(o.amount) filter (where o.status = 'completed') as revenue from orders o join customers c on o.customer_id = c.customer_id join regions r on c.region = r.region_name group by r.zone order by revenue desc limit 1`,
+    metricQuery: {
+      metrics: ['revenue'],
+      dimensions: ['zone'],
+      orderBy: [{ field: 'revenue', direction: 'desc' }],
+      limit: 1,
+    },
+  },
+  {
+    id: 'high_aov_segments',
+    tier: 'complex',
+    question: 'Which customer segments have an average order value above 7? Return segment and aov, highest aov first.',
+    gold: `with per_segment as (select c.segment as segment, sum(o.amount) filter (where o.status = 'completed') / count(o.order_id) as aov from orders o join customers c on o.customer_id = c.customer_id group by c.segment) select segment, aov from per_segment where aov > 7 order by aov desc`,
+    metricQuery: {
+      metrics: ['aov'],
+      dimensions: ['segment'],
+      having: [{ metric: 'aov', op: '>', value: 7 }],
+      orderBy: [{ field: 'aov', direction: 'desc' }],
+    },
+  },
+  {
+    id: 'top_regions_by_aov',
+    tier: 'complex',
+    question: 'Which two order regions have the highest average order value? Return region and aov from highest to lowest.',
+    gold: `with per_region as (select region, ${REVENUE} / count(order_id) as aov from orders group by region) select region, aov from per_region order by aov desc limit 2`,
+    metricQuery: {
+      metrics: ['aov'],
+      dimensions: ['region'],
+      orderBy: [{ field: 'aov', direction: 'desc' }],
+      limit: 2,
+    },
+  },
+  {
+    id: 'rolling_revenue_latest_first',
+    tier: 'complex',
+    question: 'What is the three-month rolling revenue by month, with the newest month first?',
+    gold: `with monthly as (select date_trunc('month', order_date) as month, ${REVENUE} as revenue from orders group by 1) select month, sum(revenue) over (order by month rows between 2 preceding and current row) as rolling_revenue from monthly order by month desc`,
+    metricQuery: {
+      metrics: ['rolling_revenue'],
+      dimensions: ['month'],
+      orderBy: [{ field: 'month', direction: 'desc' }],
+    },
+  },
 ];
 
 /** The raw table and column list, the baseline arm's whole context. */
@@ -196,7 +255,7 @@ export function promptFor(arm: BenchArm, model: SemanticModel, question: BenchQu
     content = [
       'You translate a question into a metric query over a semantic model.',
       guide,
-      'Answer with one JSON object only: {"metrics": [...], "dimensions": [...], "filters": [{"column": "table.column", "op": "=", "value": "..."}], "limit": 10}. Omit empty keys.',
+      'Answer with one JSON object only: {"metrics": [...], "dimensions": [...], "filters": [{"column": "table.column", "op": "=", "value": "..."}], "having": [{"metric": "metric", "op": ">", "value": 10}], "orderBy": [{"field": "metric_or_dimension", "direction": "desc"}], "limit": 10}. Omit empty keys.',
       'Use only the metric and dimension names from the guide. A filter column is "table.column".',
       `Question: ${question.question}`,
     ].join('\n\n');
@@ -214,6 +273,36 @@ export function extractSql(text: string): string {
   return (semicolon === -1 ? tail : tail.slice(0, semicolon)).trim();
 }
 
+const HAVING_OPS_BENCH = new Set(['=', '!=', '>', '>=', '<', '<=']);
+
+function isHavingArray(value: unknown): value is NonNullable<MetricQuery['having']> {
+  if (!Array.isArray(value)) return false;
+  return value.every((entry) => {
+    if (typeof entry !== 'object' || entry === null) return false;
+    const item = entry as { metric?: unknown; op?: unknown; value?: unknown };
+    return (
+      typeof item.metric === 'string' &&
+      typeof item.op === 'string' &&
+      HAVING_OPS_BENCH.has(item.op) &&
+      typeof item.value === 'number' &&
+      Number.isFinite(item.value)
+    );
+  });
+}
+
+function isOrderArray(value: unknown): value is NonNullable<MetricQuery['orderBy']> {
+  if (!Array.isArray(value)) return false;
+  return value.every((entry) => {
+    if (typeof entry !== 'object' || entry === null) return false;
+    const item = entry as { field?: unknown; direction?: unknown };
+    return (
+      typeof item.field === 'string' &&
+      item.field.length > 0 &&
+      (item.direction === undefined || item.direction === 'asc' || item.direction === 'desc')
+    );
+  });
+}
+
 /** Parse a compiler-arm reply, returning undefined for anything that is not a metric query. */
 export function extractMetricQuery(text: string): MetricQuery | undefined {
   const start = text.indexOf('{');
@@ -225,17 +314,28 @@ export function extractMetricQuery(text: string): MetricQuery | undefined {
   } catch {
     return undefined;
   }
-  const candidate = parsed as { metrics?: unknown; dimensions?: unknown; filters?: unknown; limit?: unknown };
+  const candidate = parsed as {
+    metrics?: unknown;
+    dimensions?: unknown;
+    filters?: unknown;
+    having?: unknown;
+    orderBy?: unknown;
+    limit?: unknown;
+  };
   if (!Array.isArray(candidate.metrics) || !candidate.metrics.every((entry) => typeof entry === 'string')) return undefined;
   if (candidate.dimensions !== undefined && (!Array.isArray(candidate.dimensions) || !candidate.dimensions.every((entry) => typeof entry === 'string'))) {
     return undefined;
   }
   if (candidate.filters !== undefined && !Array.isArray(candidate.filters)) return undefined;
   if (candidate.limit !== undefined && typeof candidate.limit !== 'number') return undefined;
+  if (candidate.having !== undefined && !isHavingArray(candidate.having)) return undefined;
+  if (candidate.orderBy !== undefined && !isOrderArray(candidate.orderBy)) return undefined;
   return {
     metrics: candidate.metrics,
     ...(candidate.dimensions === undefined ? {} : { dimensions: candidate.dimensions as string[] }),
     ...(candidate.filters === undefined ? {} : { filters: candidate.filters as MetricQuery['filters'] }),
+    ...(candidate.having === undefined ? {} : { having: candidate.having }),
+    ...(candidate.orderBy === undefined ? {} : { orderBy: candidate.orderBy }),
     ...(candidate.limit === undefined ? {} : { limit: candidate.limit }),
   };
 }

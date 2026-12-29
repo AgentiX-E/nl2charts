@@ -81,7 +81,9 @@ async function runOne(sql: string) {
 describe('question set and gold SQL', () => {
   it('covers every metric kind and every question has a unique id', () => {
     expect(new Set(QUESTIONS.map((question) => question.id)).size).toBe(QUESTIONS.length);
-    expect(new Set(QUESTIONS.map((question) => question.tier))).toEqual(new Set(['simple', 'ratio', 'derived', 'window', 'join', 'filter']));
+    expect(new Set(QUESTIONS.map((question) => question.tier))).toEqual(
+      new Set(['simple', 'ratio', 'derived', 'window', 'join', 'filter', 'complex']),
+    );
     expect(QUESTIONS.length).toBeGreaterThanOrEqual(15);
   });
 
@@ -144,6 +146,26 @@ describe('prompts and parsing', () => {
     expect(extractMetricQuery('{"metrics":["revenue"],"dimensions":[1]}')).toBeUndefined();
     expect(extractMetricQuery('{"metrics":["revenue"],"filters":{}}')).toBeUndefined();
     expect(extractMetricQuery('{"metrics":["revenue"],"limit":"5"}')).toBeUndefined();
+    expect(
+      extractMetricQuery(
+        '{"metrics":["aov"],"dimensions":["segment"],"having":[{"metric":"aov","op":">","value":7}],"orderBy":[{"field":"aov","direction":"desc"}],"limit":2}',
+      ),
+    ).toEqual({
+      metrics: ['aov'],
+      dimensions: ['segment'],
+      having: [{ metric: 'aov', op: '>', value: 7 }],
+      orderBy: [{ field: 'aov', direction: 'desc' }],
+      limit: 2,
+    });
+    expect(extractMetricQuery('{"metrics":["revenue"],"having":"aov > 7"}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"having":[{"metric":"aov","op":"~","value":7}]}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"having":[{"metric":"aov","op":">","value":"7"}]}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"having":[null]}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"orderBy":"revenue"}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"orderBy":[{"field":"revenue","direction":"up"}]}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"orderBy":[{"field":""}]}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"orderBy":[7]}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"orderBy":[null]}')).toBeUndefined();
   });
 });
 

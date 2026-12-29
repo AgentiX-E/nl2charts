@@ -116,11 +116,39 @@ export interface SemanticModel {
   readonly metrics: readonly MetricDef[];
 }
 
+export type HavingOp = '=' | '!=' | '>' | '>=' | '<' | '<=';
+
+export interface OrderKey {
+  /** A metric or dimension selected by the query. */
+  readonly field: string;
+  readonly direction?: 'asc' | 'desc';
+}
+
+/** A post-aggregation filter on one of the query's metrics. */
+export interface HavingPredicate {
+  readonly metric: string;
+  readonly op: HavingOp;
+  readonly value: number;
+}
+
 export interface MetricQuery {
   readonly metrics: readonly string[];
   readonly dimensions?: readonly string[];
   readonly filters?: readonly Predicate[];
+  readonly having?: readonly HavingPredicate[];
+  readonly orderBy?: readonly OrderKey[];
   readonly limit?: number;
+}
+
+export interface ResolvedOrderKey {
+  readonly field: string;
+  readonly direction: 'asc' | 'desc';
+}
+
+export interface ResolvedHaving {
+  readonly metric: string;
+  readonly op: HavingOp;
+  readonly value: number;
 }
 
 export interface ResolvedPredicate {
@@ -135,6 +163,8 @@ export interface QueryContext {
   readonly metrics: readonly MetricDef[];
   readonly dimensions: readonly DimensionDef[];
   readonly predicates: readonly ResolvedPredicate[];
+  readonly orderBy: readonly ResolvedOrderKey[];
+  readonly having: readonly ResolvedHaving[];
 }
 
 export function tableOf(model: SemanticModel, name: string): TableDef {
@@ -351,6 +381,81 @@ export function resolvePredicate(model: SemanticModel, predicate: Predicate): Re
   return output;
 }
 
+const ORDER_DIRECTIONS = new Set(['asc', 'desc']);
+const HAVING_OPS = new Set(['=', '!=', '>', '>=', '<', '<=']);
+
+function metricByName(model: SemanticModel, name: string): MetricDef | undefined {
+  const direct = model.metrics.find((metric) => metric.name === name);
+  if (direct) return direct;
+  const aliased = model.metrics.filter((metric) => metric.aliases?.includes(name) === true);
+  if (aliased.length > 1) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `metric alias "${name}" is ambiguous`, undefined, {
+      code: 'AMBIGUOUS_METRIC',
+      candidates: aliased.map((metric) => metric.name),
+    });
+  }
+  return aliased[0];
+}
+
+function resolveOrderKey(
+  model: SemanticModel,
+  selectedMetrics: ReadonlySet<string>,
+  selectedDimensions: ReadonlySet<string>,
+  key: OrderKey,
+): ResolvedOrderKey {
+  const direction = key.direction ?? 'asc';
+  if (!ORDER_DIRECTIONS.has(direction)) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `unknown order direction "${String(key.direction)}"`, undefined, {
+      code: 'BAD_ORDER_DIRECTION',
+      direction: key.direction,
+    });
+  }
+  if (selectedDimensions.has(key.field)) return { field: key.field, direction };
+  const metric = metricByName(model, key.field);
+  if (metric === undefined) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `order field "${key.field}" is neither a selected dimension nor a metric`, undefined, {
+      code: 'UNKNOWN_ORDER_FIELD',
+      field: key.field,
+    });
+  }
+  if (!selectedMetrics.has(metric.name)) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `order field "${key.field}" is not selected by the query`, undefined, {
+      code: 'ORDER_FIELD_NOT_SELECTED',
+      field: key.field,
+    });
+  }
+  return { field: metric.name, direction };
+}
+
+function resolveHaving(model: SemanticModel, selectedMetrics: ReadonlySet<string>, predicate: HavingPredicate): ResolvedHaving {
+  if (!HAVING_OPS.has(predicate.op)) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `unknown having operator "${String(predicate.op)}"`, undefined, {
+      code: 'BAD_HAVING_OP',
+      op: predicate.op,
+    });
+  }
+  if (typeof predicate.value !== 'number' || !Number.isFinite(predicate.value)) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `having on "${predicate.metric}" needs a finite number`, undefined, {
+      code: 'BAD_HAVING_VALUE',
+      metric: predicate.metric,
+    });
+  }
+  const metric = metricByName(model, predicate.metric);
+  if (metric === undefined) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `unknown metric "${predicate.metric}"`, undefined, {
+      code: 'UNKNOWN_METRIC',
+      metric: predicate.metric,
+    });
+  }
+  if (!selectedMetrics.has(metric.name)) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `having metric "${metric.name}" is not selected by the query`, undefined, {
+      code: 'HAVING_METRIC_NOT_SELECTED',
+      metric: metric.name,
+    });
+  }
+  return { metric: metric.name, op: predicate.op, value: predicate.value };
+}
+
 export function buildContext(query: MetricQuery, model: SemanticModel): QueryContext {
   if (query.metrics.length === 0) {
     throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a query needs at least one metric', undefined, {
@@ -360,5 +465,9 @@ export function buildContext(query: MetricQuery, model: SemanticModel): QueryCon
   const metrics = query.metrics.map((name) => metricOf(model, name));
   const dimensions = (query.dimensions ?? []).map((name) => dimensionOf(model, name));
   const predicates = (query.filters ?? []).map((predicate) => resolvePredicate(model, predicate));
-  return { model, metrics, dimensions, predicates };
+  const selectedMetrics = new Set(metrics.map((metric) => metric.name));
+  const selectedDimensions = new Set(dimensions.map((dimension) => dimension.name));
+  const orderBy = (query.orderBy ?? []).map((key) => resolveOrderKey(model, selectedMetrics, selectedDimensions, key));
+  const having = (query.having ?? []).map((predicate) => resolveHaving(model, selectedMetrics, predicate));
+  return { model, metrics, dimensions, predicates, orderBy, having };
 }

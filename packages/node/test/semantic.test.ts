@@ -324,4 +324,66 @@ describe('semantic models v2 execution equivalence', () => {
     expect(same(rows, await rowsOf(gold))).toBe(true);
     expect(Number(rows[0]?.balance)).toBe(717);
   });
+
+  it('orders top channels by a derived metric descending and limits after sorting', async () => {
+    const compiled = compileQuery(
+      { metrics: ['net_revenue'], dimensions: ['channel'], orderBy: [{ field: 'net_revenue', direction: 'desc' }], limit: 1 },
+      salesModel,
+    );
+    const rows = await rowsOf(compiled.sql);
+    expect(rows.map((row) => row.channel)).toEqual(['web']);
+    expect(Number(rows[0]?.net_revenue)).toBeCloseTo(174.6, 5);
+  });
+
+  it('applies having to a ratio metric and orders the surviving groups', async () => {
+    const gold =
+      "with per_segment as (select c.segment as segment, sum(o.amount) filter (where o.status = 'completed') / count(o.order_id) as aov from orders o join customers c on o.customer_id = c.customer_id group by c.segment) select segment, aov from per_segment where aov > 7 order by aov desc";
+    const compiled = compileQuery(
+      {
+        metrics: ['aov'],
+        dimensions: ['segment'],
+        having: [{ metric: 'aov', op: '>', value: 7 }],
+        orderBy: [{ field: 'aov', direction: 'desc' }],
+      },
+      salesModel,
+    );
+    const rows = await rowsOf(compiled.sql);
+    expect(rows.map((row) => row.segment)).toEqual(['enterprise', 'smb']);
+    expect(same(rows, await rowsOf(gold))).toBe(true);
+  });
+
+  it('combines a two-hop join with ordering and a limit', async () => {
+    const compiled = compileQuery(
+      { metrics: ['revenue'], dimensions: ['zone'], orderBy: [{ field: 'revenue', direction: 'desc' }], limit: 1 },
+      salesModel,
+    );
+    const rows = await rowsOf(compiled.sql);
+    expect(rows.map((row) => row.zone)).toEqual(['zone_2']);
+  });
+
+  it('orders a cumulative window newest first and sorts top regions by a ratio', async () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      metrics: [
+        ...salesModel.metrics,
+        { kind: 'cumulative', name: 'rolling_revenue', input: 'revenue', orderBy: 'month', frame: 'trailing', window: 3 },
+      ],
+    };
+    const rolling = compileQuery(
+      { metrics: ['rolling_revenue'], dimensions: ['month'], orderBy: [{ field: 'month', direction: 'desc' }] },
+      model,
+    );
+    const rollingRows = await rowsOf(rolling.sql);
+    const months = rollingRows.map((row) => String(row.month));
+    expect(months).toEqual([...months].sort().reverse());
+
+    const top = compileQuery(
+      { metrics: ['aov'], dimensions: ['region'], orderBy: [{ field: 'aov', direction: 'desc' }], limit: 2 },
+      salesModel,
+    );
+    const topRows = await rowsOf(top.sql);
+    expect(topRows).toHaveLength(2);
+    const values = topRows.map((row) => Number(row.aov));
+    expect(values[0]).toBeGreaterThanOrEqual(values[1] as number);
+  });
 });

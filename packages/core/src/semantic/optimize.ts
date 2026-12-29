@@ -28,6 +28,8 @@ export function optimizePlan(node: PlanNode): PlanNode {
         return { ...current, input: rewrite(current.input) };
       case 'window':
         return { ...current, input: rewrite(current.input) };
+      case 'filter':
+        return { ...current, input: rewrite(current.input) };
       case 'sort':
         return { ...current, input: rewrite(current.input) };
       case 'limit': {
