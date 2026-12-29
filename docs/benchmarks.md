@@ -32295,3 +32295,42 @@ Evidence: `test/eval-semantic-bench.test.ts` 15 tests and
 `packages/{core,node,mcp}/test/semantic*.test.ts`; semantic module coverage 100% statements /
 98.94% branches / 100% functions / 100% lines; eval harness coverage 99.46/99.13/100/99.46;
 the eval coverage ledger records 284 files.
+
+## Round 439 — complex semantic queries: schema 15.0% → guide 95.0% → compiler 100% on 20 questions
+
+The semantic layer now expresses the shapes a "super complex" question asks for. `MetricQuery`
+gains `orderBy` (a selected metric or dimension, `asc` by default or `desc`) and `having`
+(an operator and a finite number over a selected metric), applied after aggregation and
+before the limit. `buildContext` resolves metric aliases, rejects unknown or unselected
+ordering keys (`UNKNOWN_ORDER_FIELD`, `ORDER_FIELD_NOT_SELECTED`, `BAD_ORDER_DIRECTION`)
+and malformed `having` predicates (`HAVING_METRIC_NOT_SELECTED`, `BAD_HAVING_OP`,
+`BAD_HAVING_VALUE`). The plan gains a post-projection `filter` node; `sort` keys carry a
+direction; render and optimizer handle both. A `limit` without `orderBy` keeps the
+deterministic all-columns-ascending default.
+
+**Paired benchmark (`semantic-bench.yml`, run `52519590119`, head `a980533`,
+`deepseek-chat`, 20 questions over the DuckDB fixture).** Five new `complex` questions
+join the set: top channels by derived net revenue, top zone by revenue (two-hop join),
+segments with average order value above a threshold (`having` on a ratio), top two regions
+by average order value, and three-month rolling revenue ordered newest first.
+
+| arm | passed | accuracy | prompt tokens | completion tokens |
+| --- | ---: | ---: | ---: | ---: |
+| `schema` (raw tables only) | 3/20 | 15.0% | 2,365 | 787 |
+| `guide` (schema + rendered semantic guide) | 19/20 | 95.0% | 12,525 | 1,107 |
+| `compiler` (metric-query JSON lowered by the compiler) | 20/20 | 100.0% | 12,945 | 445 |
+
+Paired exact McNemar: `schema` vs `guide` **+80.0pp** (onlySecond 16, onlyFirst 0,
+p=0.0000305); `schema` vs `compiler` **+85.0pp** (onlySecond 17, p=0.0000153); `guide` vs
+`compiler` +5.0pp (onlySecond 1, p=1.0). The complex tier is `schema` 0/5, `guide` 4/5,
+`compiler` 5/5 — the guide's single miss writes an aggregate-level `OVER` inside a
+`GROUP BY`, the same failure shape as round 438's YTD question. Compiler completion tokens
+(445) stay below the guide's (1,107) across the harder set. Run cost: 27,835 prompt +
+2,339 completion tokens = **CNY 0.0744** at the `deepseek-chat` list price.
+
+Evidence: `packages/core/test/semantic-unit.test.ts` + `semantic-branches.test.ts` and
+`packages/node/test/semantic.test.ts` execute the new keys against DuckDB; the paired
+benchmark asserts every gold query equals its compiled metric query for all 20 questions;
+`test/eval-semantic-bench.test.ts` 15 tests. Semantic module coverage 100% statements /
+98.94% branches / 100% functions / 100% lines; eval harness 99.56/99.31/100/99.56; core
+budget 50,500 B (measured 49,928 B); exports 1,045 symbols.
