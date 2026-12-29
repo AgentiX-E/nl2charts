@@ -4,7 +4,7 @@ import type { JsonRpcRequest, JsonRpcResponse } from './jsonrpc.js';
 import { encodeMessage } from './jsonrpc.js';
 import { askToolFor, askQuestion } from './ask.js';
 import type { AskOptions } from './ask.js';
-import { SEMANTIC_TOOLS, explainMetric, runQueryMetric } from './semantic.js';
+import { SEMANTIC_TOOLS, describeModel, explainMetric, runQueryMetric } from './semantic.js';
 import { askGraph, graphToolsFor } from './graph-tools.js';
 import type { GraphToolOptions } from './graph-tools.js';
 import { explainLintRule, explainMark, knowledgeToolsFor } from './knowledge.js';
@@ -139,6 +139,11 @@ export function createMcpServer(options: McpServerOptions): {
     }
     if (toolName === 'explain_metric') {
       const payload = explainMetric(args);
+      if (isFailure(payload)) return failureResponse(id, payload);
+      return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }], isError: false } };
+    }
+    if (toolName === 'describe_model') {
+      const payload = describeModel(args);
       if (isFailure(payload)) return failureResponse(id, payload);
       return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }], isError: false } };
     }

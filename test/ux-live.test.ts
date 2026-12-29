@@ -87,7 +87,7 @@ describe('the live usability reading', () => {
     expect(reading.model).toBe('test-model');
     expect(reading.baseUrl).toBe('http://ux.instrument/v1');
     expect(reading.handshakeSteps).toBe(2);
-    expect(reading.toolCount).toBe(7);
+    expect(reading.toolCount).toBe(8);
     expect(reading.tools).toContain('ask_question');
     expect(reading.questions).toHaveLength(12);
     expect(reading.summary.ok).toBe(12);
@@ -251,7 +251,7 @@ describe('the live usability reading', () => {
     const reading = await runLiveReading(config, { agent: playingAgent(steps), host: noUsageHost });
     const lines = describeLiveReading(reading);
     expect(lines[0]).toBe('ux-orders: 12 questions, live agent model (test-model)');
-    expect(lines[1]).toBe('handshake 2 steps, tools 7');
+    expect(lines[1]).toBe('handshake 2 steps, tools 8');
     expect(lines[2]).toBe('questions: ok 12, recovered 0, failed 0');
     expect(lines[3]).toBe('answers: correct 0, incorrect 12, unanswered 0 (0% of 12)');
     expect(lines[4]).toContain('steps total 12, median 1, max 1');

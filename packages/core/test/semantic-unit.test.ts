@@ -6,6 +6,7 @@ import {
   compileQuery,
   dimensionOf,
   explainQuery,
+  joinPath,
   lowerPlan,
   metricOf,
   optimizePlan,
@@ -13,13 +14,14 @@ import {
   refsOf,
   relationshipBetween,
   renderExpr,
+  renderSemanticGuide,
   renderPredicate,
   renderSqlPlan,
   resolveColumn,
   tableOf,
 } from '../src/semantic/index.js';
 import type { PlanNode, SemanticModel } from '../src/semantic/index.js';
-import { salesModel } from '../../../eval/fixtures/semantic-model.js';
+import { salesModel, secureModel } from '../../../eval/fixtures/semantic-model.js';
 
 const codeOf = (fn: () => unknown): string | undefined => {
   try {
@@ -264,12 +266,75 @@ describe('compilation stages', () => {
     ).toBe('UNUSED_FILTER');
   });
 
-  it('rejects a ratio over a non-simple metric', () => {
+  it('nests a ratio over another ratio and a derived metric over a ratio', () => {
     const model: SemanticModel = {
       ...salesModel,
-      metrics: [...salesModel.metrics, { kind: 'ratio', name: 'broken', numerator: 'aov', denominator: 'orders' }],
+      metrics: [
+        ...salesModel.metrics,
+        { kind: 'ratio', name: 'aov_per_order', numerator: 'aov', denominator: 'orders' },
+        { kind: 'derived', name: 'aov_plus_tax', expr: 'aov + tax' },
+      ],
     };
-    expect(codeOf(() => compileQuery({ metrics: ['broken'] }, model))).toBe('METRIC_KIND_MISMATCH');
+    const nested = compileQuery({ metrics: ['aov_per_order'], dimensions: ['region'] }, model);
+    expect(nested.sql).toContain('"aov_per_order__n__n"');
+    expect(nested.sql).toContain('"aov_per_order__n__d"');
+    const derived = compileQuery({ metrics: ['aov_plus_tax'], dimensions: ['region'] }, model);
+    expect(derived.sql).toContain('"__c0"');
+    expect(derived.sql).toContain('"__c1"');
+    expect(derived.sql).toContain('"__c0__n"');
+    expect(derived.sql).toContain('"__c0__d"');
+  });
+
+  it('rejects a dependency cycle with the path that closes it', () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      metrics: [
+        ...salesModel.metrics,
+        { kind: 'derived', name: 'loop_a', expr: 'loop_b + 1' },
+        { kind: 'derived', name: 'loop_b', expr: 'loop_a + 1' },
+        { kind: 'derived', name: 'self_loop', expr: 'self_loop + 1' },
+      ],
+    };
+    try {
+      compileQuery({ metrics: ['loop_a'] }, model);
+      throw new Error('expected a rejection');
+    } catch (error) {
+      expect(isNl2ChartsError(error) && error.details.code).toBe('METRIC_CYCLE');
+      if (isNl2ChartsError(error)) expect(error.details.path).toEqual(['loop_a', 'loop_b', 'loop_a']);
+    }
+    expect(codeOf(() => compileQuery({ metrics: ['self_loop'] }, model))).toBe('METRIC_CYCLE');
+  });
+
+  it('keeps a cumulative metric restricted to a simple input', () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      metrics: [...salesModel.metrics, { kind: 'cumulative', name: 'bad_running', input: 'aov', orderBy: 'month', frame: 'unbounded' }],
+    };
+    expect(codeOf(() => compileQuery({ metrics: ['bad_running'], dimensions: ['month'] }, model))).toBe('METRIC_KIND_MISMATCH');
+  });
+
+  it('renders a trailing cumulative frame as a bounded row window', () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      metrics: [
+        ...salesModel.metrics,
+        { kind: 'cumulative', name: 'rolling_revenue', input: 'revenue', orderBy: 'month', frame: 'trailing', window: 3 },
+        { kind: 'cumulative', name: 'current_revenue', input: 'revenue', orderBy: 'month', frame: 'trailing', window: 1 },
+        { kind: 'cumulative', name: 'no_width', input: 'revenue', orderBy: 'month', frame: 'trailing' },
+        { kind: 'cumulative', name: 'zero_width', input: 'revenue', orderBy: 'month', frame: 'trailing', window: 0 },
+        { kind: 'cumulative', name: 'fractional', input: 'revenue', orderBy: 'month', frame: 'trailing', window: 2.5 },
+        { kind: 'cumulative', name: 'unbounded_width', input: 'revenue', orderBy: 'month', frame: 'unbounded', window: 3 },
+      ],
+    };
+    const rolling = compileQuery({ metrics: ['rolling_revenue'], dimensions: ['month'] }, model);
+    expect(rolling.sql).toContain('rows between 2 preceding and current row');
+    expect(compileQuery({ metrics: ['current_revenue'], dimensions: ['month'] }, model).sql).toContain(
+      'rows between 0 preceding and current row',
+    );
+    expect(codeOf(() => compileQuery({ metrics: ['no_width'], dimensions: ['month'] }, model))).toBe('MISSING_WINDOW_SIZE');
+    expect(codeOf(() => compileQuery({ metrics: ['zero_width'], dimensions: ['month'] }, model))).toBe('BAD_WINDOW_SIZE');
+    expect(codeOf(() => compileQuery({ metrics: ['fractional'], dimensions: ['month'] }, model))).toBe('BAD_WINDOW_SIZE');
+    expect(codeOf(() => compileQuery({ metrics: ['unbounded_width'], dimensions: ['month'] }, model))).toBe('BAD_WINDOW_SIZE');
   });
 
   it('rejects a derived metric that references an unknown name', () => {
@@ -360,5 +425,206 @@ describe('rendering', () => {
     const sql = renderSqlPlan(plan);
     expect(sql).toContain('"we""ird"');
     expect(sql).toContain('"a""b"');
+  });
+});
+
+describe('join paths and column qualification', () => {
+  it('finds a shortest path across several relationships', () => {
+    const steps = joinPath(salesModel, 'order_items', 'regions');
+    expect(steps.map((step) => step.toTable)).toEqual(['orders', 'customers', 'regions']);
+    expect(steps[0]).toMatchObject({ fromTable: 'order_items', fromColumn: 'order_id', toColumn: 'order_id' });
+    expect(steps[2]).toMatchObject({ fromTable: 'customers', fromColumn: 'region', toColumn: 'region_name' });
+    expect(joinPath(salesModel, 'regions', 'orders').map((step) => step.toTable)).toEqual(['customers', 'orders']);
+    expect(joinPath(salesModel, 'orders', 'orders')).toEqual([]);
+  });
+
+  it('reports a missing path and an ambiguous one with candidates', () => {
+    const graph: SemanticModel = {
+      name: 'graph',
+      tables: ['a', 'b', 'c', 'd'].map((name) => ({ name, columns: [{ name: 'id', type: 'number' as const }] })),
+      relationships: [
+        { from: 'a', to: 'b', on: { from: 'id', to: 'id' }, cardinality: 'many_to_one' },
+        { from: 'a', to: 'c', on: { from: 'id', to: 'id' }, cardinality: 'many_to_one' },
+        { from: 'b', to: 'd', on: { from: 'id', to: 'id' }, cardinality: 'many_to_one' },
+        { from: 'c', to: 'd', on: { from: 'id', to: 'id' }, cardinality: 'many_to_one' },
+      ],
+      dimensions: [],
+      metrics: [],
+    };
+    expect(codeOf(() => joinPath(graph, 'a', 'missing'))).toBe('NO_JOIN_PATH');
+    try {
+      joinPath(graph, 'a', 'd');
+      throw new Error('expected a rejection');
+    } catch (error) {
+      expect(isNl2ChartsError(error) && error.details.code).toBe('AMBIGUOUS_JOIN');
+      if (isNl2ChartsError(error)) expect(error.details.candidates).toHaveLength(2);
+    }
+  });
+
+  it('quotes prefixed aliases so a remote column cannot be shadowed by a local one', () => {
+    const compiled = compileQuery({ metrics: ['revenue'], dimensions: ['customer_region'] }, salesModel);
+    expect(compiled.sql).toContain('"region" AS "customers__region"');
+    expect(compiled.sql).toContain('GROUP BY "customers__region"');
+    expect(compiled.sql).toContain('"n2"."customer_id" = "n3"."customers__customer_id"');
+  });
+
+  it('joins two remote tables on a shared intermediate once', () => {
+    const compiled = compileQuery({ metrics: ['revenue'], dimensions: ['segment', 'zone'] }, salesModel);
+    expect(compiled.sql.match(/FROM "customers"/g) ?? []).toHaveLength(1);
+    expect(compiled.sql).toContain('"n4"."customers__region" = "n5"."regions__region_name"');
+    expect(compiled.sql).toContain('"regions__zone" AS "zone"');
+  });
+
+  it('keeps the optimized plan free of duplicate reads after prefixed joins', () => {
+    const compiled = compileQuery({ metrics: ['revenue', 'tax'], dimensions: ['zone'] }, salesModel);
+    const reads = readNodes(compiled.optimizedPlan);
+    expect(new Set(reads.filter((node) => node.table === 'regions').map((node) => node.id)).size).toBe(1);
+    expect(reads.every((node) => node.outputs.every((name) => !name.includes(' ')))).toBe(true);
+  });
+
+  it('keeps the local alias when the model has no remote dimension', () => {
+    const compiled = compileQuery({ metrics: ['revenue'], dimensions: ['region'] }, salesModel);
+    expect(compiled.sql).not.toContain('customers__region');
+  });
+
+  it('reads a qualified column into the inner-side read CTE', () => {
+    const compiled = compileQuery(
+      { metrics: ['revenue'], dimensions: ['zone'], filters: [{ column: 'regions.zone', op: '=', value: 'zone_1' }] },
+      salesModel,
+    );
+    expect(compiled.sql).toContain('INNER JOIN');
+    expect(compiled.sql).toContain('"zone" = \'zone_1\'');
+  });
+});
+
+describe('semi-additive snapshots', () => {
+  const base: SemanticModel = {
+    name: 'balances',
+    tables: [
+      {
+        name: 'balances',
+        columns: [
+          { name: 'account_id', type: 'number' },
+          { name: 'snapshot_date', type: 'date' },
+          { name: 'balance', type: 'number' },
+        ],
+      },
+      {
+        name: 'accounts',
+        columns: [
+          { name: 'account_id', type: 'number' },
+          { name: 'tier', type: 'string' },
+        ],
+      },
+    ],
+    relationships: [{ from: 'balances', to: 'accounts', on: { from: 'account_id', to: 'account_id' }, cardinality: 'many_to_one' }],
+    dimensions: [
+      { name: 'month', table: 'balances', column: 'snapshot_date', kind: 'time', grain: 'month' },
+      { name: 'tier', table: 'accounts', column: 'tier', kind: 'categorical' },
+    ],
+    metrics: [
+      {
+        kind: 'simple',
+        name: 'balance',
+        table: 'balances',
+        aggregation: 'sum',
+        column: 'balance',
+        grain: ['account_id', 'snapshot_date'],
+        additivity: 'semi_additive',
+        timeDimension: 'month',
+      },
+      {
+        kind: 'simple',
+        name: 'untimed',
+        table: 'balances',
+        aggregation: 'sum',
+        column: 'balance',
+        grain: ['account_id', 'snapshot_date'],
+        additivity: 'semi_additive',
+      },
+      {
+        kind: 'simple',
+        name: 'bad_time',
+        table: 'balances',
+        aggregation: 'sum',
+        column: 'balance',
+        grain: ['account_id', 'snapshot_date'],
+        additivity: 'semi_additive',
+        timeDimension: 'tier',
+      },
+      {
+        kind: 'simple',
+        name: 'remote_time',
+        table: 'balances',
+        aggregation: 'sum',
+        column: 'balance',
+        grain: ['account_id', 'snapshot_date'],
+        additivity: 'semi_additive',
+        timeDimension: 'month',
+      },
+    ],
+  };
+
+  it('takes the last snapshot within a period through a window and a max restore', () => {
+    const compiled = compileQuery({ metrics: ['balance'], dimensions: ['month'] }, base);
+    expect(compiled.sql).toContain('last_value("balance__period") over (partition by "month" order by "__semi_time" rows between unbounded preceding and unbounded following)');
+    expect(compiled.sql).toContain('max("balance__snapshot") AS "balance"');
+    expect(compiled.sql).toContain('GROUP BY "month"');
+  });
+
+  it('takes the last snapshot overall when no time dimension is requested', () => {
+    const compiled = compileQuery({ metrics: ['balance'], dimensions: ['tier'] }, base);
+    expect(compiled.sql).toContain('partition by "tier" order by "__semi_time"');
+    expect(compiled.sql).toContain('LEFT JOIN');
+  });
+
+  it('refuses a semi-additive metric without a usable time dimension', () => {
+    expect(codeOf(() => compileQuery({ metrics: ['untimed'] }, base))).toBe('MISSING_TIME_DIMENSION');
+    expect(codeOf(() => compileQuery({ metrics: ['bad_time'] }, base))).toBe('BAD_TIME_DIMENSION');
+    const crossTable: SemanticModel = {
+      ...base,
+      dimensions: [...base.dimensions, { name: 'remote_month', table: 'accounts', column: 'account_id', kind: 'time', grain: 'month' }],
+      metrics: base.metrics.map((metric) =>
+        metric.name === 'remote_time' ? { ...metric, timeDimension: 'remote_month' } : metric,
+      ),
+    };
+    expect(codeOf(() => compileQuery({ metrics: ['remote_time'] }, crossTable))).toBe('BAD_TIME_DIMENSION');
+    expect(codeOf(() => compileQuery({ metrics: ['untimed'] }, { ...base, metrics: base.metrics.map((m) => m.name === 'untimed' ? { ...m, timeDimension: 'ghost' } as never : m) }))).toBe('UNKNOWN_DIMENSION');
+  });
+});
+
+describe('semantic guide', () => {
+  it('renders every metric kind, relationships, dimensions and rules deterministically', () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      metrics: [
+        ...salesModel.metrics,
+        { kind: 'cumulative', name: 'rolling_revenue', input: 'revenue', orderBy: 'month', frame: 'trailing', window: 3 },
+      ],
+    };
+    const guide = renderSemanticGuide(model);
+    expect(guide).toContain('# Semantic model: sales');
+    expect(guide).toContain('Tables:');
+    expect(guide).toContain('- orders (order_id: number');
+    expect(guide).toContain('Relationships:');
+    expect(guide).toContain('- orders.customer_id -> customers.customer_id (many_to_one)');
+    expect(guide).toContain('Dimensions:');
+    expect(guide).toContain('- month = date_trunc(\'month\', orders.order_date) (time)');
+    expect(guide).toContain('Metrics:');
+    expect(guide).toContain('- revenue (aliases: sales)');
+    expect(guide).toContain('aov = revenue / orders');
+    expect(guide).toContain('net_revenue = revenue - tax');
+    expect(guide).toContain('ytd_revenue = cumulative revenue over month (unbounded)');
+    expect(guide).toContain('rolling_revenue = cumulative revenue over month (trailing 3)');
+    expect(guide).toContain('paid_rate = conversion on orders');
+    expect(guide).toContain('Rules:');
+    expect(guide).not.toContain('email');
+    expect(renderSemanticGuide(model)).toBe(guide);
+  });
+
+  it('renders row-level security and leaves out masked columns', () => {
+    const guide = renderSemanticGuide(secureModel);
+    expect(guide).toContain("rls: region = 'north'");
+    expect(guide).not.toContain('email');
   });
 });

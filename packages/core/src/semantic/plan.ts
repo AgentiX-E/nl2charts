@@ -1,6 +1,7 @@
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
-import type { Aggregation, DimensionDef, MetricDef, QueryContext, ResolvedPredicate, SemanticModel, SimpleMetric } from './model.js';
-import { columnOf, metricOf, relationshipBetween, tableOf } from './model.js';
+import type { Aggregation, CumulativeMetric, DimensionDef, MetricDef, QueryContext, ResolvedPredicate, SemanticModel, SimpleMetric } from './model.js';
+import { columnOf, dimensionOf, joinPath, metricOf, tableOf } from './model.js';
+import type { JoinStep } from './model.js';
 import { parseMetricExpr, refsOf } from './expr.js';
 import type { ExprAst } from './expr.js';
 
@@ -19,8 +20,21 @@ export type AggregateSpec =
     }
   | { readonly type: 'sum'; readonly alias: string; readonly source: string };
 
+export interface ReadColumn {
+  readonly column: string;
+  readonly alias: string;
+}
+
 export type PlanNode =
-  | { readonly kind: 'read'; readonly id: string; readonly table: string; readonly predicates: readonly ResolvedPredicate[]; readonly outputs: readonly string[] }
+  | {
+      readonly kind: 'read';
+      readonly id: string;
+      readonly table: string;
+      readonly predicates: readonly ResolvedPredicate[];
+      readonly outputs: readonly string[];
+      /** Present when a joined read renames its columns to keep them out of the base namespace. */
+      readonly columns?: readonly ReadColumn[];
+    }
   | { readonly kind: 'aggregate'; readonly id: string; readonly input: PlanNode; readonly groupBy: readonly GroupExpr[]; readonly aggregates: readonly AggregateSpec[]; readonly outputs: readonly string[] }
   | { readonly kind: 'join'; readonly id: string; readonly left: PlanNode; readonly right: PlanNode; readonly pairs: readonly { readonly left: string; readonly right: string }[]; readonly joinType: 'left' | 'inner'; readonly outputs: readonly string[] }
   | { readonly kind: 'compute'; readonly id: string; readonly input: PlanNode; readonly alias: string; readonly expr: ExprAst; readonly outputs: readonly string[] }
@@ -54,14 +68,16 @@ class Builder {
     return this.counter;
   }
 
-  read(model: SemanticModel, table: string, predicates: readonly ResolvedPredicate[]): PlanNode {
+  read(model: SemanticModel, table: string, predicates: readonly ResolvedPredicate[], prefix = ''): PlanNode {
     const definition = tableOf(model, table);
     // `predicatesFor` filters the query context by table before every read, so a predicate whose
     // `table` differs from this one cannot arrive here. A check for that case would be a branch no
     // input can reach; the column check below is the reachable one that still matters.
     for (const predicate of predicates) columnOf(model, table, predicate.column);
-    const outputs = definition.columns.filter((column) => column.masked !== true).map((column) => column.name);
-    return { kind: 'read', id: this.nextId(), table, predicates, outputs };
+    const columns = definition.columns
+      .filter((column) => column.masked !== true)
+      .map((column) => ({ column: column.name, alias: `${prefix}${column.name}` }));
+    return { kind: 'read', id: this.nextId(), table, predicates, outputs: columns.map((column) => column.alias), columns };
   }
 
   aggregate(input: PlanNode, groupBy: readonly GroupExpr[], aggregates: readonly AggregateSpec[]): PlanNode {
@@ -107,8 +123,14 @@ interface Chain {
 }
 
 interface Component {
-  readonly metric: SimpleMetric;
+  readonly metric: MetricDef;
   readonly alias: string;
+}
+
+interface ChainEnv {
+  readonly builder: Builder;
+  readonly ctx: QueryContext;
+  readonly dimensions: readonly DimensionDef[];
 }
 
 function simpleOf(model: SemanticModel, name: string): SimpleMetric {
@@ -123,25 +145,20 @@ function simpleOf(model: SemanticModel, name: string): SimpleMetric {
   return metric;
 }
 
+/**
+ * Direct dependencies of a metric, without evaluating it. Nested kinds are
+ * accepted, because a derived metric over a ratio has real dependencies that a
+ * caller inspecting the definition needs to see.
+ */
 export function componentsOf(model: SemanticModel, metric: MetricDef): Component[] {
-  const unique = (names: readonly string[]): Component[] => {
-    const seen = new Set<string>();
-    const output: Component[] = [];
-    for (const name of names) {
-      if (seen.has(name)) continue;
-      seen.add(name);
-      output.push({ metric: simpleOf(model, name), alias: `__c${output.length}` });
-    }
-    return output;
-  };
   switch (metric.kind) {
     case 'simple':
     case 'conversion':
       return [];
     case 'ratio':
       return [
-        { metric: simpleOf(model, metric.numerator), alias: '__num' },
-        { metric: simpleOf(model, metric.denominator), alias: '__den' },
+        { metric: metricOf(model, metric.numerator), alias: '__num' },
+        { metric: metricOf(model, metric.denominator), alias: '__den' },
       ];
     case 'derived': {
       let ast: ExprAst;
@@ -153,17 +170,25 @@ export function componentsOf(model: SemanticModel, metric: MetricDef): Component
           metric: metric.name,
         });
       }
-      const refs = unique(refsOf(ast));
-      if (refs.length === 0) {
+      const names = refsOf(ast);
+      if (names.length === 0) {
         throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `metric expression "${metric.expr}" references no metric`, undefined, {
           code: 'NO_METRIC_REFS',
           metric: metric.name,
         });
       }
-      return refs;
+      const seen = new Set<string>();
+      const output: Component[] = [];
+      for (const name of names) {
+        const dependency = metricOf(model, name);
+        if (seen.has(dependency.name)) continue;
+        seen.add(dependency.name);
+        output.push({ metric: dependency, alias: `__c${output.length}` });
+      }
+      return output;
     }
     case 'cumulative':
-      return [{ metric: simpleOf(model, metric.input), alias: '__c0' }];
+      return [{ metric: metricOf(model, metric.input), alias: '__c0' }];
   }
 }
 
@@ -199,6 +224,46 @@ function dimensionGroup(dimension: DimensionDef, source: string): GroupExpr {
   return { alias: dimension.name, expr: `"${source}"` };
 }
 
+/** Joined reads carry their table name in the alias so a remote column cannot collide with a local one. */
+function prefixOf(table: string): string {
+  return `${table}__`;
+}
+
+/**
+ * Join every remote table needed by `remoteTables` onto `node`, sharing
+ * intermediates. The base table is the only table whose columns keep bare
+ * names; every joined table exposes `${table}__${column}`.
+ */
+function joinRemoteTables(
+  builder: Builder,
+  ctx: QueryContext,
+  baseTable: string,
+  node: PlanNode,
+  remoteTables: readonly string[],
+): PlanNode {
+  if (remoteTables.length === 0) return node;
+  const steps: JoinStep[] = [];
+  const seen = new Set<string>();
+  for (const remote of remoteTables) {
+    for (const step of joinPath(ctx.model, baseTable, remote)) {
+      const key = `${step.fromTable}.${step.fromColumn}=${step.toTable}.${step.toColumn}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      steps.push(step);
+    }
+  }
+  const innerTables = new Set<string>();
+  for (const step of steps) {
+    const right = builder.read(ctx.model, step.toTable, predicatesFor(ctx, step.toTable), prefixOf(step.toTable));
+    const leftKey = step.fromTable === baseTable ? step.fromColumn : `${prefixOf(step.fromTable)}${step.fromColumn}`;
+    const rightKey = `${prefixOf(step.toTable)}${step.toColumn}`;
+    const inner = ctx.predicates.some((predicate) => predicate.table === step.toTable) || innerTables.has(step.fromTable);
+    node = builder.join(node, right, [{ left: leftKey, right: rightKey }], inner ? 'inner' : 'left');
+    if (inner) innerTables.add(step.toTable);
+  }
+  return node;
+}
+
 /** Join remote dimension tables onto a per-grain node. */
 function attachDimensions(
   builder: Builder,
@@ -212,24 +277,73 @@ function attachDimensions(
     sources.set(dimension.name, dimension.column);
   }
   const remoteTables = [...new Set(dimensions.filter((dimension) => dimension.table !== table).map((dimension) => dimension.table))];
-  for (const remote of remoteTables) {
-    const relationship = relationshipBetween(ctx.model, table, remote);
-    const leftKey = relationship.from === table ? relationship.on.from : relationship.on.to;
-    const rightKey = relationship.from === table ? relationship.on.to : relationship.on.from;
-    const right = builder.read(ctx.model, remote, predicatesFor(ctx, remote));
-    node = builder.join(node, right, [{ left: leftKey, right: rightKey }], ctx.predicates.some((predicate) => predicate.table === remote) ? 'inner' : 'left');
-    for (const dimension of dimensions.filter((candidate) => candidate.table === remote)) {
-      sources.set(dimension.name, dimension.column);
-    }
+  node = joinRemoteTables(builder, ctx, table, node, remoteTables);
+  for (const dimension of dimensions.filter((candidate) => candidate.table !== table)) {
+    sources.set(dimension.name, `${prefixOf(dimension.table)}${dimension.column}`);
   }
   return { node, sources };
 }
 
-function chainForSimple(builder: Builder, ctx: QueryContext, metric: SimpleMetric, alias: string, dimensions: readonly DimensionDef[]): Chain {
+function chainForSemiAdditive(
+  env: ChainEnv,
+  metric: SimpleMetric,
+  alias: string,
+  read: PlanNode,
+  filter: ResolvedPredicate[] | undefined,
+): Chain {
+  const { builder, ctx, dimensions } = env;
+  if (metric.timeDimension === undefined) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `semi-additive metric "${metric.name}" needs a time dimension`, undefined, {
+      code: 'MISSING_TIME_DIMENSION',
+      metric: metric.name,
+    });
+  }
+  const timeDimension = dimensionOf(ctx.model, metric.timeDimension);
+  if (timeDimension.kind !== 'time' || timeDimension.table !== metric.table) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `time dimension "${metric.timeDimension}" cannot order metric "${metric.name}"`, undefined, {
+      code: 'BAD_TIME_DIMENSION',
+      metric: metric.name,
+      dimension: metric.timeDimension,
+    });
+  }
+  const attached = attachDimensions(builder, ctx, metric.table, read, dimensions);
+  const periodAlias = `${alias}__period`;
+  const timeAlias = '__semi_time';
+  const stage = builder.aggregate(
+    attached.node,
+    [columnGroup(timeAlias, timeDimension.column), ...dimensions.map((dimension) => dimensionGroup(dimension, attached.sources.get(dimension.name) as string))],
+    [{ type: 'agg', alias: periodAlias, fn: metric.aggregation, column: metric.column, ...(filter === undefined ? {} : { filter }) }],
+  );
+  const partition = dimensions.map((dimension) => `"${dimension.name}"`);
+  const over = [
+    partition.length > 0 ? `partition by ${partition.join(', ')}` : '',
+    `order by "${timeAlias}"`,
+    'rows between unbounded preceding and unbounded following',
+  ]
+    .filter((part) => part.length > 0)
+    .join(' ');
+  const snapshotAlias = `${alias}__snapshot`;
+  const windowed = builder.window(stage, snapshotAlias, `last_value("${periodAlias}") over (${over})`);
+  const restored = builder.aggregate(
+    windowed,
+    dimensions.map((dimension) => columnGroup(dimension.name, dimension.name)),
+    [{ type: 'agg', alias, fn: 'max', column: snapshotAlias }],
+  );
+  const dimensionAliases = dimensions.map((dimension) => dimension.name);
+  return {
+    node: builder.project(restored, [...dimensionAliases.map((name) => ({ alias: name, source: name })), { alias, source: alias }]),
+    columns: [...dimensionAliases, alias],
+  };
+}
+
+function chainForSimple(env: ChainEnv, metric: SimpleMetric, alias: string): Chain {
+  const { builder, ctx, dimensions } = env;
   const table = metric.table;
   const read = builder.read(ctx.model, table, predicatesFor(ctx, table));
   const filter = aggregateFilter(table, metric.filter);
   const dimensionAliases = dimensions.map((dimension) => dimension.name);
+
+  if (metric.additivity === 'semi_additive') return chainForSemiAdditive(env, metric, alias, read, filter);
 
   if (metric.additivity === 'non_additive') {
     const attached = attachDimensions(builder, ctx, table, read, dimensions);
@@ -241,39 +355,24 @@ function chainForSimple(builder: Builder, ctx: QueryContext, metric: SimpleMetri
     return { node: builder.project(aggregated, [...dimensionAliases.map((name) => ({ alias: name, source: name })), { alias, source: alias }]), columns: [...dimensionAliases, alias] };
   }
 
-  const remote = dimensions.filter((dimension) => dimension.table !== table);
+  const remoteTables = [...new Set(dimensions.filter((dimension) => dimension.table !== table).map((dimension) => dimension.table))];
   const local = dimensions.filter((dimension) => dimension.table === table);
-  const keyMap = new Map<string, string>();
-  for (const dimension of remote) {
-    const relationship = relationshipBetween(ctx.model, table, dimension.table);
-    keyMap.set(dimension.table, relationship.from === table ? relationship.on.from : relationship.on.to);
-  }
+  const firstKeys = remoteTables.map((remote) => (joinPath(ctx.model, table, remote)[0] as JoinStep).fromColumn);
   const groupBy = [
-    ...[...new Set([...metric.grain, ...keyMap.values()])].map((column) => columnGroup(column, column)),
+    ...[...new Set([...metric.grain, ...firstKeys])].map((column) => columnGroup(column, column)),
     ...local.map((dimension) => dimensionGroup(dimension, dimension.column)),
   ];
   let node = builder.aggregate(read, groupBy, [
     { type: 'agg', alias, fn: metric.aggregation, column: metric.column, ...(filter === undefined ? {} : { filter }) },
   ]);
-
+  node = joinRemoteTables(builder, ctx, table, node, remoteTables);
   const sources = new Map<string, string>(local.map((dimension) => [dimension.name, dimension.name]));
-  for (const [remoteTable, key] of keyMap) {
-    const relationship = relationshipBetween(ctx.model, table, remoteTable);
-    const right = builder.read(ctx.model, remoteTable, predicatesFor(ctx, remoteTable));
-    node = builder.join(node, right, [{
-      left: relationship.from === table ? key : relationship.on.from,
-      right: relationship.from === table ? relationship.on.to : key,
-    }], ctx.predicates.some((predicate) => predicate.table === remoteTable) ? 'inner' : 'left');
-    for (const dimension of remote.filter((candidate) => candidate.table === remoteTable)) {
-      sources.set(dimension.name, dimension.column);
-    }
+  for (const dimension of dimensions.filter((candidate) => candidate.table !== table)) {
+    sources.set(dimension.name, `${prefixOf(dimension.table)}${dimension.column}`);
   }
-
   const rolled = builder.aggregate(
     node,
-    dimensions.map((dimension) => {
-      return columnGroup(dimension.name, sources.get(dimension.name) as string);
-    }),
+    dimensions.map((dimension) => columnGroup(dimension.name, sources.get(dimension.name) as string)),
     [{ type: 'sum', alias, source: alias }],
   );
   return { node: builder.project(rolled, [...dimensionAliases.map((name) => ({ alias: name, source: name })), { alias, source: alias }]), columns: [...dimensionAliases, alias] };
@@ -285,36 +384,107 @@ function joinChains(builder: Builder, left: Chain, right: Chain, dimensions: rea
   return { node, columns: [...left.columns, ...right.columns.filter((column) => !left.columns.includes(column))] };
 }
 
-function buildMetricChain(builder: Builder, ctx: QueryContext, metric: MetricDef, dimensions: readonly DimensionDef[]): Chain {
+function frameOf(metric: CumulativeMetric): string {
+  if (metric.frame === 'unbounded') {
+    if (metric.window !== undefined) {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `unbounded cumulative metric "${metric.name}" must not declare a window`, undefined, {
+        code: 'BAD_WINDOW_SIZE',
+        metric: metric.name,
+        window: metric.window,
+      });
+    }
+    return 'rows between unbounded preceding and current row';
+  }
+  const width = metric.window;
+  if (width === undefined) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `trailing cumulative metric "${metric.name}" needs a window`, undefined, {
+      code: 'MISSING_WINDOW_SIZE',
+      metric: metric.name,
+    });
+  }
+  if (!Number.isInteger(width) || width < 1) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `cumulative window for "${metric.name}" must be a positive integer`, undefined, {
+      code: 'BAD_WINDOW_SIZE',
+      metric: metric.name,
+      window: width,
+    });
+  }
+  return `rows between ${width - 1} preceding and current row`;
+}
+
+function chainForMetric(
+  env: ChainEnv,
+  name: string,
+  alias: string,
+  stack: readonly string[],
+  topLevel: boolean,
+): Chain {
+  const { builder, ctx, dimensions } = env;
+  const metric = metricOf(ctx.model, name);
+  if (stack.includes(metric.name)) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `metric "${metric.name}" depends on itself`, undefined, {
+      code: 'METRIC_CYCLE',
+      metric: metric.name,
+      path: [...stack, metric.name],
+    });
+  }
+  const nested = [...stack, metric.name];
   const dimensionNames = dimensions.map((dimension) => dimension.name);
+  const finish = (node: PlanNode): Chain => ({
+    node: builder.project(node, [...dimensionNames.map((dimension) => ({ alias: dimension, source: dimension })), { alias, source: alias }]),
+    columns: [...dimensionNames, alias],
+  });
+
+  if (metric.kind === 'simple') return chainForSimple(env, metric, alias);
 
   if (metric.kind === 'ratio') {
-    const [numerator, denominator] = componentsOf(ctx.model, metric) as [Component, Component];
-    const joined = joinChains(
-      builder,
-      chainForSimple(builder, ctx, numerator.metric, numerator.alias, dimensions),
-      chainForSimple(builder, ctx, denominator.metric, denominator.alias, dimensions),
-      dimensions,
-    );
-    const computed = builder.compute(joined.node, metric.name, {
+    const left = chainForMetric(env, metric.numerator, `${alias}__n`, nested, false);
+    const right = chainForMetric(env, metric.denominator, `${alias}__d`, nested, false);
+    const joined = joinChains(builder, left, right, dimensions);
+    const computed = builder.compute(joined.node, alias, {
       type: 'binary',
       op: '/',
-      left: { type: 'ref', name: numerator.alias },
-      right: { type: 'ref', name: denominator.alias },
+      left: { type: 'ref', name: `${alias}__n` },
+      right: { type: 'ref', name: `${alias}__d` },
     });
-    return { node: builder.project(computed, [...dimensionNames.map((name) => ({ alias: name, source: name })), { alias: metric.name, source: metric.name }]), columns: [...dimensionNames, metric.name] };
+    return finish(computed);
   }
 
   if (metric.kind === 'derived') {
-    const components = componentsOf(ctx.model, metric);
-    const first = components[0] as Component;
-    let chain = chainForSimple(builder, ctx, first.metric, first.alias, dimensions);
-    for (const component of components.slice(1)) {
-      chain = joinChains(builder, chain, chainForSimple(builder, ctx, component.metric, component.alias, dimensions), dimensions);
+    let ast: ExprAst;
+    try {
+      ast = parseMetricExpr(metric.expr);
+    } catch (error) {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `cannot parse metric expression "${metric.expr}"`, error, {
+        code: 'BAD_EXPRESSION',
+        metric: metric.name,
+      });
     }
-    const mapping = new Map(components.map((component) => [component.metric.name, component.alias]));
-    const computed = builder.compute(chain.node, metric.name, rewrite(parseMetricExpr(metric.expr), mapping));
-    return { node: builder.project(computed, [...dimensionNames.map((name) => ({ alias: name, source: name })), { alias: metric.name, source: metric.name }]), columns: [...dimensionNames, metric.name] };
+    const names = refsOf(ast);
+    if (names.length === 0) {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `metric expression "${metric.expr}" references no metric`, undefined, {
+        code: 'NO_METRIC_REFS',
+        metric: metric.name,
+      });
+    }
+    const entries: { name: string; alias: string }[] = [];
+    const mapping = new Map<string, string>();
+    for (const ref of names) {
+      const dependency = metricOf(ctx.model, ref);
+      let entry = entries.find((candidate) => candidate.name === dependency.name);
+      if (!entry) {
+        entry = { name: dependency.name, alias: topLevel ? `__c${entries.length}` : `${alias}__r${entries.length}` };
+        entries.push(entry);
+      }
+      mapping.set(ref, entry.alias);
+    }
+    const first = entries[0] as { name: string; alias: string };
+    let chain = chainForMetric(env, first.name, first.alias, nested, false);
+    for (const entry of entries.slice(1)) {
+      chain = joinChains(builder, chain, chainForMetric(env, entry.name, entry.alias, nested, false), dimensions);
+    }
+    const computed = builder.compute(chain.node, alias, rewrite(ast, mapping));
+    return finish(computed);
   }
 
   if (metric.kind === 'cumulative') {
@@ -325,40 +495,42 @@ function buildMetricChain(builder: Builder, ctx: QueryContext, metric: MetricDef
         dimension: metric.orderBy,
       });
     }
-    const component = componentsOf(ctx.model, metric)[0] as Component;
-    const base = chainForSimple(builder, ctx, component.metric, component.alias, dimensions);
+    const frame = frameOf(metric);
+    const input = simpleOf(ctx.model, metric.input);
+    const inputAlias = `${alias}__in`;
+    const base = chainForSimple(env, input, inputAlias);
     const partition = dimensionNames.filter((name) => name !== metric.orderBy);
     const over = [
       partition.length > 0 ? `partition by ${partition.map((name) => `"${name}"`).join(', ')}` : '',
       `order by "${metric.orderBy}"`,
-      'rows between unbounded preceding and current row',
-    ].filter((part) => part.length > 0).join(' ');
-    const windowed = builder.window(base.node, metric.name, `sum("${component.alias}") over (${over})`);
-    return { node: builder.project(windowed, [...dimensionNames.map((name) => ({ alias: name, source: name })), { alias: metric.name, source: metric.name }]), columns: [...dimensionNames, metric.name] };
+      frame,
+    ]
+      .filter((part) => part.length > 0)
+      .join(' ');
+    const windowed = builder.window(base.node, alias, `sum("${inputAlias}") over (${over})`);
+    return finish(windowed);
   }
 
-  if (metric.kind === 'conversion') {
-    const table = metric.table;
-    const read = builder.read(ctx.model, table, predicatesFor(ctx, table));
-    const attached = attachDimensions(builder, ctx, table, read, dimensions);
-    const aggregated = builder.aggregate(
-      attached.node,
-      dimensions.map((dimension) => dimensionGroup(dimension, attached.sources.get(dimension.name) as string)),
-      [
-        { type: 'agg', alias: '__num', fn: 'count', column: '*', filter: aggregateFilter(table, metric.numerator) },
-        { type: 'agg', alias: '__den', fn: 'count', column: '*', filter: aggregateFilter(table, metric.denominator) },
-      ],
-    );
-    const computed = builder.compute(aggregated, metric.name, {
-      type: 'binary',
-      op: '/',
-      left: { type: 'ref', name: '__num' },
-      right: { type: 'ref', name: '__den' },
-    });
-    return { node: builder.project(computed, [...dimensionNames.map((name) => ({ alias: name, source: name })), { alias: metric.name, source: metric.name }]), columns: [...dimensionNames, metric.name] };
-  }
-
-  return chainForSimple(builder, ctx, metric, metric.name, dimensions);
+  const table = metric.table;
+  const read = builder.read(ctx.model, table, predicatesFor(ctx, table));
+  const attached = attachDimensions(builder, ctx, table, read, dimensions);
+  const numerator = `${alias}__n`;
+  const denominator = `${alias}__d`;
+  const aggregated = builder.aggregate(
+    attached.node,
+    dimensions.map((dimension) => dimensionGroup(dimension, attached.sources.get(dimension.name) as string)),
+    [
+      { type: 'agg', alias: numerator, fn: 'count', column: '*', filter: aggregateFilter(table, metric.numerator) },
+      { type: 'agg', alias: denominator, fn: 'count', column: '*', filter: aggregateFilter(table, metric.denominator) },
+    ],
+  );
+  const computed = builder.compute(aggregated, alias, {
+    type: 'binary',
+    op: '/',
+    left: { type: 'ref', name: numerator },
+    right: { type: 'ref', name: denominator },
+  });
+  return finish(computed);
 }
 
 function rewrite(ast: ExprAst, mapping: ReadonlyMap<string, string>): ExprAst {
@@ -370,18 +542,18 @@ function rewrite(ast: ExprAst, mapping: ReadonlyMap<string, string>): ExprAst {
 }
 
 export function buildPlan(query: PlanQuery, ctx: QueryContext): Plan {
-  const builder = new Builder();
+  const env: ChainEnv = { builder: new Builder(), ctx, dimensions: ctx.dimensions };
   const dimensions = ctx.dimensions;
-  const chains = ctx.metrics.map((metric) => buildMetricChain(builder, ctx, metric, dimensions));
+  const chains = ctx.metrics.map((metric) => chainForMetric(env, metric.name, metric.name, [], true));
   let chain = chains[0] as Chain;
-  for (const next of chains.slice(1)) chain = joinChains(builder, chain, next, dimensions);
+  for (const next of chains.slice(1)) chain = joinChains(env.builder, chain, next, dimensions);
 
   const columns = [...dimensions.map((dimension) => dimension.name), ...ctx.metrics.map((metric) => metric.name)];
-  const projected = builder.project(chain.node, columns.map((column) => ({ alias: column, source: column })));
+  const projected = env.builder.project(chain.node, columns.map((column) => ({ alias: column, source: column })));
   const limited = query.limit === undefined
     ? projected
-    : builder.limit(builder.sort(projected, columns), query.limit);
-  return { root: limited, columns, nodeCount: builder.size };
+    : env.builder.limit(env.builder.sort(projected, columns), query.limit);
+  return { root: limited, columns, nodeCount: env.builder.size };
 }
 
 export { predicatesFor };

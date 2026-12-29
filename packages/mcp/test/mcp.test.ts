@@ -56,7 +56,7 @@ describe('mcp server', () => {
     const tools = (response?.result as { tools: { name: string }[] }).tools;
     // `query_metric` and `explain_metric` let a client name a metric instead of
     // writing SQL, which is the point of the semantic layer.
-    expect(tools.map((tool) => tool.name).sort()).toEqual(['engine_info', 'explain_metric', 'query_metric', 'run_sql']);
+    expect(tools.map((tool) => tool.name).sort()).toEqual(['describe_model', 'engine_info', 'explain_metric', 'query_metric', 'run_sql']);
   });
 
   it('runs a query through the guard and returns rows', async () => {

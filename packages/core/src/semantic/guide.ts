@@ -1,0 +1,96 @@
+/**
+ * Render a semantic model as a compact guide for a language model.
+ *
+ * This is the bridge between the semantic layer and a prompt: the definitions
+ * a reviewer approved are restated in the words a model can read, deterministically
+ * and without touching any data values. Masked columns never appear.
+ */
+import type { DimensionDef, MetricDef, Predicate, SemanticModel, SimpleMetric } from './model.js';
+
+function literals(value: string | number | boolean | readonly (string | number)[] | undefined): string {
+  if (Array.isArray(value)) return `(${value.map((entry) => literals(entry as string | number)).join(', ')})`;
+  if (typeof value === 'string') return `'${value.replace(/'/g, "''")}'`;
+  return String(value);
+}
+
+function predicateText(predicate: Predicate): string {
+  if (predicate.op === 'is null' || predicate.op === 'is not null') return `${predicate.column} ${predicate.op}`;
+  if (predicate.op === 'in') return `${predicate.column} in ${literals(predicate.value)}`;
+  return `${predicate.column} ${predicate.op === '!=' ? '<>' : predicate.op} ${literals(predicate.value)}`;
+}
+
+function simpleFormula(metric: SimpleMetric): string {
+  const filter = metric.filter && metric.filter.length > 0 ? ` filter ${metric.filter.map(predicateText).join(' and ')}` : '';
+  return `${metric.aggregation}(${metric.column})${filter} on ${metric.table}`;
+}
+
+function dimensionText(dimension: DimensionDef): string {
+  if (dimension.kind === 'time') {
+    const grain = dimension.grain ?? 'day';
+    return `- ${dimension.name} = date_trunc('${grain}', ${dimension.table}.${dimension.column}) (time)`;
+  }
+  return `- ${dimension.name} = ${dimension.table}.${dimension.column} (categorical)`;
+}
+
+function metricText(metric: MetricDef): string {
+  const head = metric.aliases && metric.aliases.length > 0 ? `${metric.name} (aliases: ${metric.aliases.join(', ')})` : metric.name;
+  const rationale = metric.rationale !== undefined && metric.rationale.trim().length > 0 ? `; rationale: ${metric.rationale}` : '';
+  switch (metric.kind) {
+    case 'simple': {
+      const details = [`grain ${metric.grain.join(', ')}`, metric.additivity];
+      const time = metric.timeDimension === undefined ? '' : ` ordered by ${metric.timeDimension}`;
+      return `- ${head} = ${simpleFormula(metric)}; ${details.join('; ')}${time}${rationale}`;
+    }
+    case 'ratio':
+      return `- ${head} = ${metric.numerator} / ${metric.denominator}${rationale}`;
+    case 'derived':
+      return `- ${head} = ${metric.expr}${rationale}`;
+    case 'cumulative': {
+      const width = metric.frame === 'trailing' ? `trailing ${String(metric.window ?? 0)}` : 'unbounded';
+      return `- ${head} = cumulative ${metric.input} over ${metric.orderBy} (${width})${rationale}`;
+    }
+    case 'conversion':
+      return `- ${head} = conversion on ${metric.table}: count where ${metric.numerator.map(predicateText).join(' and ')} / count where ${metric.denominator.map(predicateText).join(' and ')}${rationale}`;
+  }
+}
+
+const RULES = [
+  'Answer with the declared metrics and dimensions; never invent an aggregation, a join or a filter.',
+  'A ratio or derived metric is computed from its components; do not recompute it with ad-hoc arithmetic.',
+  'A semi-additive or cumulative metric is evaluated only through the compiler: its window is part of the definition.',
+  'A filter value is a value: quote strings, keep numbers numeric, and use the declared dimension names.',
+];
+
+export function renderSemanticGuide(model: SemanticModel): string {
+  const lines: string[] = [];
+  lines.push(`# Semantic model: ${model.name}`, '');
+  lines.push('Tables:');
+  for (const table of model.tables) {
+    const columns = table.columns.filter((column) => column.masked !== true).map((column) => `${column.name}: ${column.type}`);
+    lines.push(`- ${table.name} (${columns.join(', ')})`);
+    if (table.rls !== undefined && table.rls.length > 0) {
+      lines.push(`  rls: ${table.rls.map(predicateText).join(' and ')}`);
+    }
+  }
+  lines.push('', 'Relationships:');
+  if (model.relationships.length === 0) lines.push('- none');
+  for (const relationship of model.relationships) {
+    lines.push(`- ${relationship.from}.${relationship.on.from} -> ${relationship.to}.${relationship.on.to} (${relationship.cardinality})`);
+  }
+  const masked = new Set<string>();
+  for (const table of model.tables) {
+    for (const column of table.columns) {
+      if (column.masked === true) masked.add(`${table.name}.${column.name}`);
+    }
+  }
+  const dimensions = model.dimensions.filter((dimension) => !masked.has(`${dimension.table}.${dimension.column}`));
+  lines.push('', 'Dimensions:');
+  if (dimensions.length === 0) lines.push('- none');
+  for (const dimension of dimensions) lines.push(dimensionText(dimension));
+  lines.push('', 'Metrics:');
+  if (model.metrics.length === 0) lines.push('- none');
+  for (const metric of model.metrics) lines.push(metricText(metric));
+  lines.push('', 'Rules:');
+  for (const rule of RULES) lines.push(`- ${rule}`);
+  return lines.join('\n');
+}

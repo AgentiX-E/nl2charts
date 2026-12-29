@@ -22,7 +22,7 @@
  * JSON-RPC in, responses out. That is the transport every MCP client already speaks, so the product
  * becomes usable from an editor without this repository shipping a client. The tools are the ones the
  * server can answer for the database it was given — `run_sql`, `engine_info`, `query_metric`,
- * `explain_metric` — plus `explain_mark` and `explain_lint_rule` from the knowledge layer, injected
+ * `explain_metric`, `describe_model` — plus `explain_mark` and `explain_lint_rule` from the knowledge layer, injected
  * here because `mcp` may not import `chart`.
  *
  * ## The seventh tool, and the two things it needs
@@ -66,7 +66,7 @@ Usage
   nl2charts --version
 
 The mcp subcommand speaks Model Context Protocol over stdio and answers with the tools
-this deployment can honour: run_sql, engine_info, query_metric, explain_metric, and the
+this deployment can honour: run_sql, engine_info, query_metric, explain_metric, describe_model, and the
 knowledge layer's explain_mark and explain_lint_rule. With --llm it also lists
 ask_question, against the catalog it reads from the database at startup.
 

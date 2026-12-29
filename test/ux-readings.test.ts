@@ -23,7 +23,7 @@ describe('the usability instrument', () => {
     expect(reading.dataset).toBe('ux-orders');
     expect(reading.offline).toBe(true);
     expect(reading.handshakeSteps).toBe(2);
-    expect(reading.toolCount).toBe(7);
+    expect(reading.toolCount).toBe(8);
     expect(reading.tools).toContain('ask_question');
     expect(reading.questions).toHaveLength(12);
     expect(reading.questions.map((question) => question.schemaSource)).toEqual([
@@ -83,7 +83,7 @@ describe('the usability instrument', () => {
     expect(reading.probes[1]?.detail).toContain('NL2C_E_GUARD_REJECTED');
     expect(reading.probes[2]).toMatchObject({ outcome: 'failed', steps: 1, retries: 0 });
     expect(reading.probes[3]).toMatchObject({ outcome: 'unavailable', steps: 2, toolCalls: 0 });
-    expect(reading.probes[3]?.detail).toContain('6 tools');
+    expect(reading.probes[3]?.detail).toContain('7 tools');
     expect(reading.probes[4]?.detail).toContain('this database has no tables');
   });
 
@@ -91,7 +91,7 @@ describe('the usability instrument', () => {
     const reading = await runReading();
     const lines = describeReading(reading);
     expect(lines[0]).toBe('ux-orders: 12 questions, offline scripted model (ux-scripted)');
-    expect(lines[1]).toBe('handshake 2 steps, tools 7');
+    expect(lines[1]).toBe('handshake 2 steps, tools 8');
     expect(lines[2]).toBe('questions: ok 10, recovered 1, failed 1');
     expect(lines[3]).toContain('steps total 14, median 1, max 2');
     expect(lines[4]).toContain('probe-missing-question: recovered');

@@ -103,7 +103,7 @@ const server = createMcpServer({ runner, name: 'warehouse', version: '1.0.0' });
 await attachStreams(server, process.stdin, (chunk) => process.stdout.write(chunk));
 ```
 
-Four tools are exposed:
+Five tools are exposed:
 
 | Tool | Input | Returns |
 | --- | --- | --- |
@@ -111,6 +111,7 @@ Four tools are exposed:
 | `engine_info` | `{}` | engine id, dialect, row cap |
 | `query_metric` | `{ model, query }` | compiled SQL and rows |
 | `explain_metric` | `{ model, query, optimize? }` | SQL before and after optimization, both plans |
+| `describe_model` | `{ model }` | metric and dimension names plus a readable guide to the model |
 
 `query_metric` is the one to give an agent. `run_sql` asks the caller to write the
 statement, and a caller that does not know what `revenue` means writes the wrong

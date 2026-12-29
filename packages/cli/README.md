@@ -13,8 +13,8 @@ target except `:memory:` is opened read-only; a statement that writes is refused
 named code, not by the connection.
 
 The tools it lists are the ones it can answer for that database: `run_sql`, `engine_info`,
-`query_metric`, `explain_metric`, and the knowledge layer's `explain_mark` and `explain_lint_rule`.
-Give it a model and it lists a seventh — the capability the project is named for:
+`query_metric`, `explain_metric`, `describe_model`, and the knowledge layer's `explain_mark` and
+`explain_lint_rule`. Give it a model and it lists an eighth — the capability the project is named for:
 
 ```bash
 export NL2CHARTS_API_KEY=…       # or DEEPSEEK_API_KEY, or ZHIPU_API_KEY

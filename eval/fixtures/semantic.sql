@@ -27,3 +27,17 @@ select
   1 + (j % 3) as quantity,
   CAST(5 + (i % 7) AS DECIMAL(10, 2)) as price
 from range(1, 41) t(i), range(1, 4) t2(j);
+
+create table regions as
+select distinct
+  region as region_name,
+  case when region in ('north', 'east') then 'zone_1' else 'zone_2' end as zone
+from orders;
+
+create table balances as
+select
+  a as account_id,
+  DATE '2026-01-01' + CAST(d AS INTEGER) as snapshot_date,
+  CAST(100 * a + d AS DECIMAL(10, 2)) as balance,
+  (['north', 'south', 'east'])[a] as region
+from range(1, 4) t(a), range(0, 40) t2(d);

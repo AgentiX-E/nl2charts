@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
-import { componentsOf, compileQuery, parseMetricExpr, refsOf, relationshipBetween, resolveColumn, resolvePredicate } from '../src/semantic/index.js';
+import { componentsOf, compileQuery, parseMetricExpr, refsOf, relationshipBetween, renderSemanticGuide, resolveColumn, resolvePredicate } from '../src/semantic/index.js';
 import type { MetricDef, SemanticModel } from '../src/semantic/index.js';
 import { salesModel } from '../../../eval/fixtures/semantic-model.js';
 
@@ -129,5 +129,150 @@ describe('expression edge cases', () => {
 
   it('returns no references for a number node', () => {
     expect(refsOf({ type: 'number', value: 3 })).toEqual([]);
+  });
+});
+
+describe('component expansion for nested kinds', () => {
+  it('lists direct dependencies of a ratio and a cumulative metric', () => {
+    const ratio = salesModel.metrics.find((metric) => metric.name === 'aov') as MetricDef;
+    const cumulative = salesModel.metrics.find((metric) => metric.name === 'ytd_revenue') as MetricDef;
+    expect(componentsOf(salesModel, ratio).map((component) => component.metric.name)).toEqual(['revenue', 'orders']);
+    expect(componentsOf(salesModel, cumulative).map((component) => component.metric.name)).toEqual(['revenue']);
+  });
+
+  it('reports a derived metric with no references or a malformed expression', () => {
+    const noRefs = withMetrics([{ kind: 'derived', name: 'constant', expr: '1 + 2' }]).metrics.at(-1) as MetricDef;
+    expect(codeOf(() => componentsOf(withMetrics([{ kind: 'derived', name: 'constant', expr: '1 + 2' }]), noRefs))).toBe('NO_METRIC_REFS');
+    const bad = { kind: 'derived' as const, name: 'bad', expr: 'a @ b' };
+    expect(codeOf(() => componentsOf(withMetrics([bad]), bad))).toBe('BAD_EXPRESSION');
+  });
+});
+
+describe('more compiler branches', () => {
+  it('accepts a qualified aggregate filter column', () => {
+    const model = withMetrics([
+      {
+        kind: 'simple',
+        name: 'qualified_revenue',
+        table: 'orders',
+        aggregation: 'sum',
+        column: 'amount',
+        filter: [{ column: 'orders.status', op: '=', value: 'completed' }],
+        grain: ['order_id'],
+        additivity: 'additive',
+      },
+      {
+        kind: 'simple',
+        name: 'filtered_avg',
+        table: 'orders',
+        aggregation: 'avg',
+        column: 'amount',
+        filter: [{ column: 'status', op: '=', value: 'completed' }],
+        grain: ['order_id'],
+        additivity: 'non_additive',
+      },
+    ]);
+    expect(compileQuery({ metrics: ['qualified_revenue'] }, model).sql).toContain('FILTER (WHERE "status" = \'completed\')');
+    expect(compileQuery({ metrics: ['filtered_avg'] }, model).sql).toContain('FILTER (WHERE "status" = \'completed\')');
+  });
+
+  it('partitions a cumulative window by the dimensions that are not the order', () => {
+    const compiled = compileQuery({ metrics: ['ytd_revenue'], dimensions: ['month', 'region'] }, salesModel);
+    expect(compiled.sql).toContain('partition by "region" order by "month"');
+  });
+
+  it('rewrites a numeric literal inside a derived expression', () => {
+    const model = withMetrics([{ kind: 'derived', name: 'double_revenue', expr: 'revenue * 2' }]);
+    expect(compileQuery({ metrics: ['double_revenue'], dimensions: ['region'] }, model).sql).toContain('2');
+  });
+
+  it('aggregates a filtered semi-additive snapshot', () => {
+    const model: SemanticModel = {
+      name: 'balances',
+      tables: [
+        {
+          name: 'balances',
+          columns: [
+            { name: 'account_id', type: 'number' },
+            { name: 'snapshot_date', type: 'date' },
+            { name: 'balance', type: 'number' },
+            { name: 'region', type: 'string' },
+          ],
+        },
+      ],
+      relationships: [],
+      dimensions: [{ name: 'month', table: 'balances', column: 'snapshot_date', kind: 'time', grain: 'month' }],
+      metrics: [
+        {
+          kind: 'simple',
+          name: 'north_balance',
+          table: 'balances',
+          aggregation: 'sum',
+          column: 'balance',
+          filter: [{ column: 'region', op: '=', value: 'north' }],
+          grain: ['account_id', 'snapshot_date'],
+          additivity: 'semi_additive',
+          timeDimension: 'month',
+        },
+      ],
+    };
+    expect(compileQuery({ metrics: ['north_balance'], dimensions: ['month'] }, model).sql).toContain("FILTER (WHERE \"region\" = 'north')");
+  });
+});
+
+describe('guide edge cases', () => {
+  it('renders predicate operators, missing grains, empty sections and time-ordered metrics', () => {
+    const model: SemanticModel = {
+      name: 'edge',
+      tables: [
+        {
+          name: 'facts',
+          columns: [
+            { name: 'id', type: 'number' },
+            { name: 'day', type: 'date' },
+            { name: 'amount', type: 'number' },
+            { name: 'label', type: 'string' },
+          ],
+          rls: [
+            { column: 'label', op: 'is null' },
+            { column: 'label', op: '!=', value: "O'Brien" },
+            { column: 'id', op: 'in', value: [1, 2] },
+          ],
+        },
+      ],
+      relationships: [],
+      dimensions: [],
+      metrics: [
+        {
+          kind: 'simple',
+          name: 'snapshot',
+          table: 'facts',
+          aggregation: 'sum',
+          column: 'amount',
+          grain: ['id'],
+          additivity: 'semi_additive',
+          timeDimension: 'day',
+        },
+        { kind: 'cumulative', name: 'tail', input: 'snapshot', orderBy: 'day', frame: 'trailing' },
+      ],
+    };
+    const guide = renderSemanticGuide(model);
+    expect(guide).toContain("rls: label is null and label <> 'O''Brien' and id in (1, 2)");
+    expect(guide).toContain('Relationships:\n- none');
+    expect(guide).toContain('Dimensions:\n- none');
+    expect(guide).toContain('ordered by day');
+    expect(guide).toContain('cumulative snapshot over day (trailing 0)');
+    expect(renderSemanticGuide({ ...model, metrics: [], dimensions: [] })).toContain('Metrics:\n- none');
+  });
+
+  it('renders a time dimension without a grain as day', () => {
+    const model: SemanticModel = {
+      name: 'time',
+      tables: [{ name: 'events', columns: [{ name: 'at', type: 'date' }] }],
+      relationships: [],
+      dimensions: [{ name: 'at', table: 'events', column: 'at', kind: 'time' }],
+      metrics: [],
+    };
+    expect(renderSemanticGuide(model)).toContain("at = date_trunc('day', events.at) (time)");
   });
 });

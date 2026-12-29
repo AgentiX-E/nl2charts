@@ -83,6 +83,7 @@ describe('the tool list', () => {
       'engine_info',
       'query_metric',
       'explain_metric',
+      'describe_model',
     ]);
   });
 

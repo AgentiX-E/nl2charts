@@ -1,4 +1,4 @@
-import { compileQuery } from '@agentix-e/nl2charts-core/semantic';
+import { compileQuery, renderSemanticGuide } from '@agentix-e/nl2charts-core/semantic';
 import type { MetricQuery, SemanticModel } from '@agentix-e/nl2charts-core/semantic';
 import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { Runner } from '@agentix-e/nl2charts-core';
@@ -65,6 +65,17 @@ export const SEMANTIC_TOOLS: readonly ToolDefinition[] = [
         optimize: { type: 'boolean', description: 'Include the optimized plan. Defaults to true.' },
       },
       required: ['model', 'query'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'describe_model',
+    description:
+      'Describe a semantic model: its metric names, dimension names and a readable guide with definitions, grains, join paths and rules. Call it before query_metric to learn the vocabulary.',
+    inputSchema: {
+      type: 'object',
+      properties: { model: MODEL_SCHEMA },
+      required: ['model'],
       additionalProperties: false,
     },
   },
@@ -176,4 +187,15 @@ export function explainMetric(
   } catch (error) {
     return failure(error);
   }
+}
+
+/** Describe a model without executing anything. */
+export function describeModel(args: Record<string, unknown>): Record<string, unknown> | ToolFailure {
+  const model = asModel(args.model);
+  if (isFailure(model)) return model;
+  return {
+    metrics: model.metrics.map((metric) => metric.name),
+    dimensions: model.dimensions.map((dimension) => dimension.name),
+    guide: renderSemanticGuide(model),
+  };
 }

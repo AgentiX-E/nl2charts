@@ -10,7 +10,7 @@ export function optimizePlan(node: PlanNode): PlanNode {
   const rewrite = (current: PlanNode): PlanNode => {
     switch (current.kind) {
       case 'read': {
-        const signature = `${current.table}:${JSON.stringify(current.predicates)}`;
+        const signature = `${current.table}:${JSON.stringify(current.predicates)}:${current.outputs.join(',')}`;
         const existing = reads.get(signature);
         if (existing) return existing;
         reads.set(signature, current);

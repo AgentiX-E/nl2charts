@@ -1817,8 +1817,8 @@ npx @agentix-e/nl2charts-cli mcp --db sales.duckdb
 `--db` takes a `.duckdb`/`.ddb` file, a `.sqlite`/`.db`/`.sqlite3` file, `:memory:`, a
 `postgres://` or a `mysql://` URL; anything else is refused before a connection is opened. Every
 target except `:memory:` is opened read-only. The server lists the tools it can answer for that
-database — `run_sql`, `engine_info`, `query_metric`, `explain_metric`, `explain_mark`,
-`explain_lint_rule` — and adds `ask_question` only when you name a model
+database — `run_sql`, `engine_info`, `query_metric`, `explain_metric`, `describe_model`,
+`explain_mark`, `explain_lint_rule` — and adds `ask_question` only when you name a model
 (`--llm <base-url> --model <name>`; the key comes from the environment, never a flag). The
 schema `ask_question` works against is read from the database catalog at startup, so the client
 does not send one. Exit codes: `0` when the stream ends, `2` for a command line it cannot

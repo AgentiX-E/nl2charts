@@ -43,7 +43,7 @@ postgres://, or mysql://
 
 ## What it answers
 
-Six tools, always. `tools/list` is the authority, and each of them can be answered for any database
+Seven tools, always. `tools/list` is the authority, and each of them can be answered for any database
 the host was given:
 
 | Tool | What it does |
@@ -52,6 +52,7 @@ the host was given:
 | `engine_info` | engine id, dialect, row cap |
 | `query_metric` | compile a metric query against a semantic model, then run it |
 | `explain_metric` | the same compilation, with both plans, without running it |
+| `describe_model` | metric and dimension names plus a readable guide to the model |
 | `explain_mark` | when a series type is the right picture, what it needs, what it invites |
 | `explain_lint_rule` | what a lint rule caught and what to change |
 

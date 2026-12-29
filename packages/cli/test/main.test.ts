@@ -216,7 +216,7 @@ describe('the server a client gets', () => {
     expect(result.code).toBe(0);
     expect((result.messages[0]?.result as { protocolVersion?: string }).protocolVersion).toBe('2025-06-18');
     const listed = (result.messages[1]?.result as { tools: { name: string }[] }).tools.map((tool) => tool.name);
-    expect(listed).toEqual(['run_sql', 'engine_info', 'query_metric', 'explain_metric', 'explain_mark', 'explain_lint_rule']);
+    expect(listed).toEqual(['run_sql', 'engine_info', 'query_metric', 'explain_metric', 'describe_model', 'explain_mark', 'explain_lint_rule']);
     expect(payloadOf(result.messages[2]).rows).toEqual([{ n: 42 }]);
   });
 
@@ -279,6 +279,7 @@ describe('the server a client gets', () => {
       'engine_info',
       'query_metric',
       'explain_metric',
+      'describe_model',
       'explain_mark',
       'explain_lint_rule',
     ]);

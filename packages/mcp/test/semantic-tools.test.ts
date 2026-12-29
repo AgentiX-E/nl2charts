@@ -174,7 +174,21 @@ describe('semantic tools', () => {
   it('lists the semantic tools next to the SQL ones', async () => {
     const server = createMcpServer({ runner });
     const names = server.tools.map((tool) => tool.name);
-    expect(names).toEqual(['run_sql', 'engine_info', 'query_metric', 'explain_metric']);
+    expect(names).toEqual(['run_sql', 'engine_info', 'query_metric', 'explain_metric', 'describe_model']);
+  });
+
+  it('describes a model so an agent can plan a metric query before spending one', async () => {
+    const server = createMcpServer({ runner });
+    const payload = textOf(await call(server, 'describe_model', { model: MODEL }));
+    expect(payload.metrics).toEqual(['revenue', 'orders']);
+    expect(payload.dimensions).toEqual(['region', 'segment']);
+    expect(String(payload.guide)).toContain('# Semantic model: shop');
+  });
+
+  it('rejects describe_model without a model', async () => {
+    const server = createMcpServer({ runner });
+    const response = await call(server, 'describe_model', {});
+    expect(response?.error?.code).toBe(-32602);
   });
 
   it('publishes a schema a client can validate against', async () => {

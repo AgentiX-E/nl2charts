@@ -82,7 +82,7 @@ const model: SemanticModel = {
 | `simple` | one aggregate, optional `FILTER (WHERE …)` | a filter written as a `WHERE` that drops other aggregates |
 | `ratio` | numerator and denominator aggregated separately, then divided | `avg(a/b)` instead of `sum(a)/sum(b)` |
 | `derived` | arithmetic over components (`revenue - tax`) | computing on unaggregated rows |
-| `cumulative` | window `sum(...) over (order by month rows between unbounded preceding and current row)` | a self-join that double counts |
+| `cumulative` | window `sum(...) over (order by month rows between unbounded preceding and current row)` — or `rows between window - 1 preceding and current row` for a trailing frame | a self-join that double counts, or a trailing window that silently becomes year-to-date |
 | `conversion` | two conditional counts, then divided | counting the denominator after filtering the numerator |
 
 `ratio` is worth an example. `sum(amount) / count(order_id)` and
@@ -109,6 +109,60 @@ Measured on the benchmark fixture, the naive join is **3.00x** the compiled
 result for every customer segment. The compiler never adds that join unless a
 requested dimension needs it, and when it does, the measure is already
 aggregated.
+
+## Join paths and qualified columns
+
+A dimension may live any number of relationships away. `joinPath(model, from, to)`
+finds the shortest path breadth-first and returns oriented `JoinStep`s; a diamond
+with two equally short paths is `AMBIGUOUS_JOIN` with every candidate path, and a
+disconnected pair is `NO_JOIN_PATH`. Joining a dimension that needs two hops
+(`orders → customers → regions`) shares the intermediate table with any other
+dimension that needs it, and a query filter on a joined table turns that join and
+the rest of its path into inner joins.
+
+Columns of joined tables are exposed under a table prefix (`customers__region`), so
+a remote dimension whose column name also exists on the fact table reads the remote
+column. Without that rule `revenue by customer_region` would silently group by
+`orders.region` — the fixture has both columns, and the execution test proves the two
+answers differ.
+
+## Nested metric references
+
+`ratio` and `derived` may reference any metric kind, not only `simple`:
+
+```ts
+{ kind: 'ratio', name: 'aov_per_order', numerator: 'aov', denominator: 'orders' }
+{ kind: 'derived', name: 'aov_plus_tax', expr: 'aov + tax' }
+```
+
+Each chain carries a scoped alias (`aov_per_order__n`, `aov_per_order__n__d`, …) so
+two nested components cannot collide in a join. A cycle is refused with
+`METRIC_CYCLE` and the closing path in `details.path`. `cumulative.input` stays a
+simple metric: the running sum of an already divided ratio has no agreed meaning.
+
+## Cumulative frames
+
+`frame: 'unbounded'` renders `rows between unbounded preceding and current row` and
+rejects a `window` (`BAD_WINDOW_SIZE`). `frame: 'trailing'` requires a positive
+integer `window` (`MISSING_WINDOW_SIZE` / `BAD_WINDOW_SIZE`) and renders
+`rows between window - 1 preceding and current row`.
+
+## Semi-additive snapshots
+
+A `semi_additive` simple metric must name a `timeDimension` — a time dimension on the
+same table (`MISSING_TIME_DIMENSION` / `BAD_TIME_DIMENSION`). Its rule:
+
+> Within one timestamp the metric aggregates with its own aggregation across entities.
+> Across time the latest timestamp of each requested period wins; a coarser period or
+> a query with no time dimension returns the last snapshot in it.
+
+The compiler emits an aggregate per raw timestamp and requested dimension, a
+`last_value(...) over (partition by ... order by ... rows between unbounded preceding
+and unbounded following)` window, and a final `max(...)` restore per requested
+dimension. `max` is exact because every row in a partition already carries the last
+value. The fixture's `balances` table is the execution test: a monthly query returns
+the last day's balance of each month, and a regional query returns the latest
+snapshot per region.
 
 ## Row-level security and masking
 
@@ -139,7 +193,12 @@ compileQuery({ metrics: ['revenue'], dimensions: ['email'] }, model);
 | `MISSING_WINDOW_ORDER` | a cumulative metric was queried without its order dimension |
 | `UNUSED_FILTER` | a filter targets a table the query never reads |
 | `NO_METRIC_REFS` | a derived expression references no metric |
-| `METRIC_KIND_MISMATCH` | a ratio or derived metric references a metric that is not simple |
+| `METRIC_KIND_MISMATCH` | a cumulative metric's input is not simple |
+| `METRIC_CYCLE` | metric definitions reference each other in a cycle; `details.path` closes it |
+| `MISSING_WINDOW_SIZE` | a trailing cumulative metric has no `window` |
+| `BAD_WINDOW_SIZE` | a window is not a positive integer, or an unbounded frame declares one |
+| `MISSING_TIME_DIMENSION` | a semi-additive metric has no `timeDimension` |
+| `BAD_TIME_DIMENSION` | `timeDimension` is not a time dimension on the metric's table |
 
 Every code is a value in `details`, so a UI can branch without parsing messages.
 
@@ -234,10 +293,25 @@ Three behaviours are worth knowing before you build on it:
 
 ## Current limits (v0.2.0)
 
-- Dimensions may come from the metric's table or one `many_to_one` hop away.
-- `derived` metrics reference `simple` metrics only.
+- Dimensions may come from the metric's table or any shortest join path; a cycle in
+  the relationship graph is never traversed. Joining two tables on a path that has no
+  cardinality restriction can fan out only when a dimension table is on the many side
+  of its relationship; declare grain-first metrics as `additive` or `non_additive`
+  according to the definition.
+- `ratio` and `derived` nest freely; `cumulative.input` must be a simple metric.
+- `semi_additive` requires its `timeDimension` on the metric's own table, and its
+  snapshot semantics assume rows are complete snapshots at each timestamp.
 - One dialect is rendered (DuckDB). Other engines need a new visitor set over
   `SqlPlan`; the plan itself is dialect-neutral.
 - Optimizations are read deduplication, projection collapse and limit merging.
   Join pruning is not needed yet because joins are only added when a dimension
   needs them — and that is checked by the 144-query equivalence benchmark.
+
+## A guide for a language model
+
+`renderSemanticGuide(model)` renders the model as deterministic English markdown —
+tables without masked columns, relationships, dimensions with grains, metrics with
+formulas, grain, additivity and rationale, and a short rules block. It is safe to
+place in a prompt (`PromptOptions.knowledge`) or return from a tool: it contains no
+data values, and the same model always renders the same bytes. The MCP server exposes
+it through `describe_model` next to `query_metric` and `explain_metric`.

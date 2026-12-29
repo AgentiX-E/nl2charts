@@ -1,0 +1,53 @@
+name: semantic-bench
+
+# The paired semantic-layer benchmark, on demand.
+#
+# Three arms answer the same fifteen questions over one DuckDB fixture: the raw schema
+# only, the schema plus the rendered semantic guide, and a metric-query JSON lowered by
+# the compiler. Every answer is executed against hand-written gold SQL and paired case by
+# case, so a dispatch produces the accuracy delta and the exact McNemar p-value.
+#
+# The endpoint is the organisation's DeepSeek key; no embedding provider is involved.
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model name (blank = deepseek-chat)
+        required: false
+        default: ''
+
+jobs:
+  bench:
+    name: Semantic layer paired benchmark (3 arms)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    concurrency:
+      group: semantic-bench-DEEPSEEK_API_KEY
+      cancel-in-progress: false
+    env:
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      LLM_BASE_URL: https://api.deepseek.com/v1
+      LLM_MODEL: ${{ inputs.model != '' && inputs.model || 'deepseek-chat' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Run the paired semantic benchmark
+        run: pnpm bench:semantic-layer
+      - name: Upload the artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semantic-bench
+          path: eval/out/semantic-bench.json
+          if-no-files-found: warn

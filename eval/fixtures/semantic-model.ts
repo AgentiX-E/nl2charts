@@ -34,10 +34,18 @@ export const salesModel: SemanticModel = {
         { name: 'email', type: 'string', masked: true },
       ],
     },
+    {
+      name: 'regions',
+      columns: [
+        { name: 'region_name', type: 'string' },
+        { name: 'zone', type: 'string' },
+      ],
+    },
   ],
   relationships: [
     { from: 'orders', to: 'customers', on: { from: 'customer_id', to: 'customer_id' }, cardinality: 'many_to_one' },
     { from: 'order_items', to: 'orders', on: { from: 'order_id', to: 'order_id' }, cardinality: 'many_to_one' },
+    { from: 'customers', to: 'regions', on: { from: 'region', to: 'region_name' }, cardinality: 'many_to_one' },
   ],
   dimensions: [
     { name: 'region', table: 'orders', column: 'region', kind: 'categorical' },
@@ -47,6 +55,7 @@ export const salesModel: SemanticModel = {
     { name: 'segment', table: 'customers', column: 'segment', kind: 'categorical' },
     { name: 'customer_region', table: 'customers', column: 'region', kind: 'categorical' },
     { name: 'email', table: 'customers', column: 'email', kind: 'categorical' },
+    { name: 'zone', table: 'regions', column: 'zone', kind: 'categorical' },
   ],
   metrics: [
     {

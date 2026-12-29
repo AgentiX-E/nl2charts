@@ -65,6 +65,11 @@ export interface SimpleMetric extends MetricBase {
   /** The grain of the table this measure lives on (for example `order_id`). */
   readonly grain: readonly string[];
   readonly additivity: Additivity;
+  /**
+   * The time dimension that establishes the snapshot order of a semi-additive
+   * measure. Required for `semi_additive`, ignored for the other additivities.
+   */
+  readonly timeDimension?: string;
 }
 
 export interface RatioMetric extends MetricBase {
@@ -85,6 +90,12 @@ export interface CumulativeMetric extends MetricBase {
   /** Dimension the running total advances along. */
   readonly orderBy: string;
   readonly frame: 'unbounded' | 'trailing';
+  /**
+   * Frame width in rows for `trailing`: the window covers the current row and
+   * the `window - 1` rows before it. Forbidden on `unbounded`, where it could
+   * only be a width the compiler silently ignores.
+   */
+  readonly window?: number;
 }
 
 export interface ConversionMetric extends MetricBase {
@@ -155,6 +166,93 @@ export function columnOf(model: SemanticModel, table: string, column: string): C
     });
   }
   return found;
+}
+
+export interface JoinStep {
+  readonly fromTable: string;
+  readonly toTable: string;
+  readonly fromColumn: string;
+  readonly toColumn: string;
+  readonly relationship: RelationshipDef;
+}
+
+function stepFrom(relationship: RelationshipDef, table: string): JoinStep {
+  if (relationship.from === table) {
+    return {
+      fromTable: table,
+      toTable: relationship.to,
+      fromColumn: relationship.on.from,
+      toColumn: relationship.on.to,
+      relationship,
+    };
+  }
+  return {
+    fromTable: table,
+    toTable: relationship.from,
+    fromColumn: relationship.on.to,
+    toColumn: relationship.on.from,
+    relationship,
+  };
+}
+
+function pathSignature(steps: readonly JoinStep[]): string {
+  return steps.map((step) => `${step.fromTable}.${step.fromColumn}=${step.toTable}.${step.toColumn}`).join(' -> ');
+}
+
+/**
+ * Shortest join path between two tables, traversed in the given direction.
+ *
+ * Breadth-first so the shortest path wins, and at most two paths per table per
+ * level are kept: that is enough to detect an ambiguous shortest path without
+ * enumerating paths in a cyclic graph. Ambiguity is an error with the candidate
+ * paths, never a silent pick.
+ */
+export function joinPath(model: SemanticModel, from: string, to: string): JoinStep[] {
+  if (from === to) return [];
+  let frontier = new Map<string, JoinStep[][]>([[from, [[]]]]);
+  const visited = new Set<string>([from]);
+  let found: JoinStep[][] = [];
+  while (frontier.size > 0 && found.length === 0) {
+    const next = new Map<string, JoinStep[][]>();
+    for (const [table, paths] of frontier) {
+      for (const relationship of model.relationships) {
+        if (relationship.from !== table && relationship.to !== table) continue;
+        const neighbor = relationship.from === table ? relationship.to : relationship.from;
+        if (visited.has(neighbor)) continue;
+        const step = stepFrom(relationship, table);
+        for (const path of paths) {
+          const extended = [...path, step];
+          const signature = pathSignature(extended);
+          if (neighbor === to) {
+            if (!found.some((existing) => pathSignature(existing) === signature)) found.push(extended);
+          } else {
+            const bucket = next.get(neighbor) ?? [];
+            if (!bucket.some((existing) => pathSignature(existing) === signature)) bucket.push(extended);
+            next.set(neighbor, bucket.slice(0, 2));
+          }
+        }
+      }
+    }
+    if (found.length > 0) break;
+    for (const table of next.keys()) visited.add(table);
+    frontier = next;
+  }
+  if (found.length === 0) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `no join path from ${from} to ${to}`, undefined, {
+      code: 'NO_JOIN_PATH',
+      from,
+      to,
+    });
+  }
+  if (found.length > 1) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `join path from ${from} to ${to} is ambiguous`, undefined, {
+      code: 'AMBIGUOUS_JOIN',
+      from,
+      to,
+      candidates: found.map((path) => pathSignature(path)),
+    });
+  }
+  return found[0] as JoinStep[];
 }
 
 /** Resolve `column` or `table.column` to exactly one table. */

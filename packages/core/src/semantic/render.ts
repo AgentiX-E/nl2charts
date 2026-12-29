@@ -88,9 +88,11 @@ export function lowerPlan(root: PlanNode, columns: readonly string[]): SqlPlan {
     switch (node.kind) {
       case 'read': {
         const where = node.predicates.length > 0 ? ` WHERE ${node.predicates.map(renderPredicate).join(' AND ')}` : '';
+        const columns = node.columns ?? node.outputs.map((column) => ({ column, alias: column }));
+        const projection = columns.map((column) => (column.column === column.alias ? quote(column.column) : `${quote(column.column)} AS ${quote(column.alias)}`));
         ctes.push({
           name: node.id,
-          sql: `SELECT ${node.outputs.map(quote).join(', ')} FROM ${quote(node.table)}${where}`,
+          sql: `SELECT ${projection.join(', ')} FROM ${quote(node.table)}${where}`,
         });
         return node.id;
       }

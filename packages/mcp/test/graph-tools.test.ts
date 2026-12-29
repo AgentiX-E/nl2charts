@@ -100,7 +100,7 @@ describe('graphToolsFor — a tool is listed only when it can run', () => {
 
 describe('toolsFor — the list is derived from the same options the dispatcher reads', () => {
   it('adds no graph tool when no backend is registered', () => {
-    expect(server().tools.map((tool) => tool.name)).toEqual(['run_sql', 'engine_info', 'query_metric', 'explain_metric']);
+    expect(server().tools.map((tool) => tool.name)).toEqual(['run_sql', 'engine_info', 'query_metric', 'explain_metric', 'describe_model']);
   });
 
   it('adds both graph tools after the SQL tools when both languages are registered', () => {
@@ -109,6 +109,7 @@ describe('toolsFor — the list is derived from the same options the dispatcher 
       'engine_info',
       'query_metric',
       'explain_metric',
+      'describe_model',
       'ask_sparql',
       'ask_cypher',
     ]);

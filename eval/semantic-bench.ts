@@ -1,0 +1,480 @@
+/**
+ * Paired semantic-layer benchmark.
+ *
+ * The deterministic semantic ablation proves the compiler preserves rows and avoids
+ * fan-out. This benchmark asks the other question: does a semantic model make a model
+ * answer a business question better? It runs the same questions through three arms on
+ * the same DuckDB fixture and grades every answer by executing it against gold SQL:
+ *
+ * - `schema`: the table and column list only, write SQL.
+ * - `guide`: the same schema plus `renderSemanticGuide(model)`, write SQL.
+ * - `compiler`: the guide only, return a metric query JSON that `compileQuery` lowers to SQL.
+ *
+ * Every arm is paired case by case with `compareArms` and tested with `mcnemarExact`.
+ * The harness is offline-testable with a scripted provider; the entry point calls the
+ * endpoint only when the caller supplies a key through the environment.
+ */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createRunner } from '@agentix-e/nl2charts-core';
+import type { Runner } from '@agentix-e/nl2charts-core';
+import { compileQuery, renderSemanticGuide } from '@agentix-e/nl2charts-core/semantic';
+import type { MetricQuery, SemanticModel } from '@agentix-e/nl2charts-core/semantic';
+import { createDuckDbEngine } from '@agentix-e/nl2charts-node';
+import { compareArms, judgeOfficialResult, mcnemarExact, summarise } from '@agentix-e/nl2charts-devkit';
+import type { ArmResult, SqlResultSet } from '@agentix-e/nl2charts-devkit';
+import { createHttpProvider } from '@agentix-e/nl2charts-ai';
+import type { LlmMessage, LlmProvider } from '@agentix-e/nl2charts-ai';
+import { ROOT } from './run.js';
+import { salesModel } from './fixtures/semantic-model.js';
+
+export type BenchArm = 'schema' | 'guide' | 'compiler';
+export const BENCH_ARMS: readonly BenchArm[] = ['schema', 'guide', 'compiler'];
+
+/** The fixture model plus the v2 metrics the questions exercise. */
+export const benchModel: SemanticModel = {
+  ...salesModel,
+  metrics: [
+    ...salesModel.metrics,
+    { kind: 'derived', name: 'aov_plus_tax', expr: 'aov + tax' },
+    { kind: 'ratio', name: 'tax_share', numerator: 'tax', denominator: 'revenue' },
+    { kind: 'cumulative', name: 'rolling_revenue', input: 'revenue', orderBy: 'month', frame: 'trailing', window: 3 },
+  ],
+};
+
+export interface BenchQuestion {
+  readonly id: string;
+  readonly tier: 'simple' | 'ratio' | 'derived' | 'window' | 'join' | 'filter';
+  readonly question: string;
+  readonly gold: string;
+  readonly metricQuery: MetricQuery;
+}
+
+const REVENUE = "sum(amount) filter (where status = 'completed')";
+const TAX = "sum(tax) filter (where status = 'completed')";
+
+export const QUESTIONS: readonly BenchQuestion[] = [
+  {
+    id: 'total_revenue',
+    tier: 'simple',
+    question: 'What is total revenue from completed orders?',
+    gold: `select ${REVENUE} as revenue from orders`,
+    metricQuery: { metrics: ['revenue'] },
+  },
+  {
+    id: 'order_count',
+    tier: 'simple',
+    question: 'How many orders are there in total?',
+    gold: 'select count(order_id) as orders from orders',
+    metricQuery: { metrics: ['orders'] },
+  },
+  {
+    id: 'revenue_by_region',
+    tier: 'simple',
+    question: 'What is revenue by order region?',
+    gold: `select region, ${REVENUE} as revenue from orders group by region`,
+    metricQuery: { metrics: ['revenue'], dimensions: ['region'] },
+  },
+  {
+    id: 'aov_by_region',
+    tier: 'ratio',
+    question: 'What is the average order value by order region?',
+    gold: `select region, ${REVENUE} / count(order_id) as aov from orders group by region`,
+    metricQuery: { metrics: ['aov'], dimensions: ['region'] },
+  },
+  {
+    id: 'net_revenue_by_channel',
+    tier: 'derived',
+    question: 'What is net revenue (revenue minus tax) by channel?',
+    gold: `select channel, ${REVENUE} - ${TAX} as net_revenue from orders group by channel`,
+    metricQuery: { metrics: ['net_revenue'], dimensions: ['channel'] },
+  },
+  {
+    id: 'revenue_and_orders_by_month',
+    tier: 'simple',
+    question: 'What are revenue and order count by month?',
+    gold: `select date_trunc('month', order_date) as month, ${REVENUE} as revenue, count(order_id) as orders from orders group by 1`,
+    metricQuery: { metrics: ['revenue', 'orders'], dimensions: ['month'] },
+  },
+  {
+    id: 'revenue_by_segment',
+    tier: 'join',
+    question: 'What is revenue by customer segment?',
+    gold: `select c.segment as segment, sum(o.amount) filter (where o.status = 'completed') as revenue from orders o join customers c on o.customer_id = c.customer_id group by c.segment`,
+    metricQuery: { metrics: ['revenue'], dimensions: ['segment'] },
+  },
+  {
+    id: 'revenue_by_customer_region',
+    tier: 'join',
+    question: 'What is revenue by the customer region (the region stored on the customer record, not the order region)?',
+    gold: `select c.region as customer_region, sum(o.amount) filter (where o.status = 'completed') as revenue from orders o join customers c on o.customer_id = c.customer_id group by c.region`,
+    metricQuery: { metrics: ['revenue'], dimensions: ['customer_region'] },
+  },
+  {
+    id: 'revenue_by_zone',
+    tier: 'join',
+    question: 'What is revenue by zone, where each customer region belongs to a zone?',
+    gold: `select r.zone as zone, sum(o.amount) filter (where o.status = 'completed') as revenue from orders o join customers c on o.customer_id = c.customer_id join regions r on c.region = r.region_name group by r.zone`,
+    metricQuery: { metrics: ['revenue'], dimensions: ['zone'] },
+  },
+  {
+    id: 'north_revenue_by_channel',
+    tier: 'filter',
+    question: 'What is revenue by channel for orders whose order region is north?',
+    gold: `select channel, ${REVENUE} as revenue from orders where region = 'north' group by channel`,
+    metricQuery: { metrics: ['revenue'], dimensions: ['channel'], filters: [{ column: 'orders.region', op: '=', value: 'north' }] },
+  },
+  {
+    id: 'paid_rate_by_region',
+    tier: 'ratio',
+    question: 'What is the paid rate (completed orders divided by all orders) by region?',
+    gold: "select region, count(*) filter (where status = 'completed') / count(*) as paid_rate from orders group by region",
+    metricQuery: { metrics: ['paid_rate'], dimensions: ['region'] },
+  },
+  {
+    id: 'ytd_revenue_by_month',
+    tier: 'window',
+    question: 'What is year-to-date revenue by month?',
+    gold: `with monthly as (select date_trunc('month', order_date) as month, ${REVENUE} as revenue from orders group by 1) select month, sum(revenue) over (order by month rows between unbounded preceding and current row) as ytd_revenue from monthly`,
+    metricQuery: { metrics: ['ytd_revenue'], dimensions: ['month'] },
+  },
+  {
+    id: 'rolling_revenue_by_month',
+    tier: 'window',
+    question: 'What is the three-month rolling revenue by month?',
+    gold: `with monthly as (select date_trunc('month', order_date) as month, ${REVENUE} as revenue from orders group by 1) select month, sum(revenue) over (order by month rows between 2 preceding and current row) as rolling_revenue from monthly`,
+    metricQuery: { metrics: ['rolling_revenue'], dimensions: ['month'] },
+  },
+  {
+    id: 'aov_plus_tax_by_region',
+    tier: 'derived',
+    question: 'What is average order value plus tax by region?',
+    gold: `select region, ${REVENUE} / count(order_id) + ${TAX} as aov_plus_tax from orders group by region`,
+    metricQuery: { metrics: ['aov_plus_tax'], dimensions: ['region'] },
+  },
+  {
+    id: 'tax_share_by_region',
+    tier: 'ratio',
+    question: 'What is tax as a share of revenue by region?',
+    gold: `select region, ${TAX} / nullif(${REVENUE}, 0) as tax_share from orders group by region`,
+    metricQuery: { metrics: ['tax_share'], dimensions: ['region'] },
+  },
+];
+
+/** The raw table and column list, the baseline arm's whole context. */
+export function schemaText(model: SemanticModel): string {
+  const lines = ['Tables (DuckDB):'];
+  for (const table of model.tables) {
+    const columns = table.columns
+      .filter((column) => column.masked !== true)
+      .map((column) => `${column.name} ${column.type}`)
+      .join(', ');
+    lines.push(`- ${table.name}(${columns})`);
+  }
+  return lines.join('\n');
+}
+
+const SQL_INSTRUCTION = 'You answer a question about a DuckDB database by writing one read-only SQL query.';
+
+export function promptFor(arm: BenchArm, model: SemanticModel, question: BenchQuestion): LlmMessage[] {
+  const schema = schemaText(model);
+  const guide = renderSemanticGuide(model);
+  let content: string;
+  if (arm === 'schema') {
+    content = [SQL_INSTRUCTION, schema, `Question: ${question.question}`, 'Reply with the SQL query only.'].join('\n\n');
+  } else if (arm === 'guide') {
+    content = [
+      SQL_INSTRUCTION,
+      schema,
+      'Use this semantic model when choosing tables, joins and measures:',
+      guide,
+      `Question: ${question.question}`,
+      'Reply with the SQL query only.',
+    ].join('\n\n');
+  } else {
+    content = [
+      'You translate a question into a metric query over a semantic model.',
+      guide,
+      'Answer with one JSON object only: {"metrics": [...], "dimensions": [...], "filters": [{"column": "table.column", "op": "=", "value": "..."}], "limit": 10}. Omit empty keys.',
+      'Use only the metric and dimension names from the guide. A filter column is "table.column".',
+      `Question: ${question.question}`,
+    ].join('\n\n');
+  }
+  return [{ role: 'user', content }];
+}
+
+/** Pull the first statement out of a reply that may carry fences or prose. */
+export function extractSql(text: string): string {
+  const stripped = text.replace(/```[a-z]*/gi, '').replace(/```/g, '');
+  const match = /^[ \t]*(with|select)\b/im.exec(stripped);
+  if (match === null) return '';
+  const tail = stripped.slice(match.index);
+  const semicolon = tail.indexOf(';');
+  return (semicolon === -1 ? tail : tail.slice(0, semicolon)).trim();
+}
+
+/** Parse a compiler-arm reply, returning undefined for anything that is not a metric query. */
+export function extractMetricQuery(text: string): MetricQuery | undefined {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start === -1 || end <= start) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return undefined;
+  }
+  const candidate = parsed as { metrics?: unknown; dimensions?: unknown; filters?: unknown; limit?: unknown };
+  if (!Array.isArray(candidate.metrics) || !candidate.metrics.every((entry) => typeof entry === 'string')) return undefined;
+  if (candidate.dimensions !== undefined && (!Array.isArray(candidate.dimensions) || !candidate.dimensions.every((entry) => typeof entry === 'string'))) {
+    return undefined;
+  }
+  if (candidate.filters !== undefined && !Array.isArray(candidate.filters)) return undefined;
+  if (candidate.limit !== undefined && typeof candidate.limit !== 'number') return undefined;
+  return {
+    metrics: candidate.metrics,
+    ...(candidate.dimensions === undefined ? {} : { dimensions: candidate.dimensions as string[] }),
+    ...(candidate.filters === undefined ? {} : { filters: candidate.filters as MetricQuery['filters'] }),
+    ...(candidate.limit === undefined ? {} : { limit: candidate.limit }),
+  };
+}
+
+export interface BenchCaseResult {
+  readonly id: string;
+  readonly tier: string;
+  readonly passed: boolean;
+  readonly sql?: string;
+  readonly error?: string;
+}
+
+export interface ArmReport {
+  readonly arm: BenchArm;
+  readonly total: number;
+  readonly passed: number;
+  readonly accuracy: number;
+  readonly promptTokens: number;
+  readonly completionTokens: number;
+  readonly byTier: Readonly<Record<string, { readonly total: number; readonly passed: number }>>;
+  readonly cases: readonly BenchCaseResult[];
+}
+
+export interface PairedReport {
+  readonly first: BenchArm;
+  readonly second: BenchArm;
+  readonly onlyFirst: number;
+  readonly onlySecond: number;
+  readonly both: number;
+  readonly neither: number;
+  readonly delta: number;
+  readonly p: number;
+}
+
+export interface SemanticBenchReport {
+  readonly generatedAt: string;
+  readonly dataset: string;
+  readonly model: string;
+  readonly provider: string;
+  readonly arms: readonly ArmReport[];
+  readonly comparisons: readonly PairedReport[];
+}
+
+export interface SemanticBenchOptions {
+  readonly provider: LlmProvider;
+  readonly runner: Runner;
+  readonly model: SemanticModel;
+  readonly questions?: readonly BenchQuestion[];
+  readonly arms?: readonly BenchArm[];
+  readonly log?: (line: string) => void;
+  readonly now?: () => string;
+}
+
+async function execute(runner: Runner, sql: string): Promise<{ result?: SqlResultSet; error?: string }> {
+  try {
+    const result = await runner.sql(sql, { limit: 10_000 });
+    return { result: { columns: result.columns, rows: result.rows } };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function runCase(
+  arm: BenchArm,
+  question: BenchQuestion,
+  options: SemanticBenchOptions,
+  gold: SqlResultSet,
+): Promise<{ caseResult: BenchCaseResult; promptTokens: number; completionTokens: number }> {
+  const response = await options.provider.complete({ messages: promptFor(arm, options.model, question), purpose: 'generate' });
+  const promptTokens = response.usage?.promptTokens ?? 0;
+  const completionTokens = response.usage?.completionTokens ?? 0;
+  let sql = '';
+  let error: string | undefined;
+  if (arm === 'compiler') {
+    const query = extractMetricQuery(response.text);
+    if (query === undefined) {
+      error = 'reply is not a metric query';
+    } else {
+      try {
+        sql = compileQuery(query, options.model).sql;
+      } catch (compileError) {
+        error = String(compileError);
+      }
+    }
+  } else {
+    sql = extractSql(response.text);
+    if (sql.length === 0) error = 'no statement in reply';
+  }
+  if (error !== undefined) {
+    return { caseResult: { id: question.id, tier: question.tier, passed: false, error }, promptTokens, completionTokens };
+  }
+  const executed = await execute(options.runner, sql);
+  if (executed.error !== undefined) {
+    return {
+      caseResult: { id: question.id, tier: question.tier, passed: false, sql, error: executed.error },
+      promptTokens,
+      completionTokens,
+    };
+  }
+  const passed = judgeOfficialResult(gold, executed.result as SqlResultSet) === 'match';
+  return { caseResult: { id: question.id, tier: question.tier, passed, sql }, promptTokens, completionTokens };
+}
+
+export async function runSemanticBench(options: SemanticBenchOptions): Promise<SemanticBenchReport> {
+  const questions = options.questions ?? QUESTIONS;
+  const arms = options.arms ?? BENCH_ARMS;
+  const now = options.now ?? (() => new Date().toISOString());
+  const gold = new Map<string, SqlResultSet>();
+  for (const question of questions) {
+    const executed = await execute(options.runner, question.gold);
+    if (executed.result === undefined) {
+      throw new Error(`gold query for ${question.id} failed: ${executed.error as string}`);
+    }
+    gold.set(question.id, executed.result);
+  }
+  const reports: ArmReport[] = [];
+  const results = new Map<BenchArm, ArmResult>();
+  for (const arm of arms) {
+    const cases: BenchCaseResult[] = [];
+    let promptTokens = 0;
+    let completionTokens = 0;
+    for (const question of questions) {
+      const outcome = await runCase(arm, question, options, gold.get(question.id) as SqlResultSet);
+      cases.push(outcome.caseResult);
+      promptTokens += outcome.promptTokens;
+      completionTokens += outcome.completionTokens;
+    }
+    const armResult = summarise(arm, cases.map((entry) => ({ id: entry.id, passed: entry.passed })));
+    results.set(arm, armResult);
+    const byTier: Record<string, { total: number; passed: number }> = {};
+    for (const entry of cases) {
+      const bucket = byTier[entry.tier] ?? { total: 0, passed: 0 };
+      byTier[entry.tier] = { total: bucket.total + 1, passed: bucket.passed + (entry.passed ? 1 : 0) };
+    }
+    reports.push({
+      arm,
+      total: armResult.total,
+      passed: armResult.passed,
+      accuracy: armResult.accuracy,
+      promptTokens,
+      completionTokens,
+      byTier,
+      cases,
+    });
+    options.log?.(`semantic bench ${arm}: ${String(armResult.passed)}/${String(armResult.total)} (${(armResult.accuracy * 100).toFixed(1)}%)`);
+  }
+  const comparisons: PairedReport[] = [];
+  for (let first = 0; first < arms.length; first += 1) {
+    for (let second = first + 1; second < arms.length; second += 1) {
+      const firstArm = arms[first] as BenchArm;
+      const secondArm = arms[second] as BenchArm;
+      const comparison = compareArms(results.get(firstArm) as ArmResult, results.get(secondArm) as ArmResult);
+      const paired: PairedReport = {
+        first: firstArm,
+        second: secondArm,
+        onlyFirst: comparison.onlyFirst,
+        onlySecond: comparison.onlySecond,
+        both: comparison.both,
+        neither: comparison.neither,
+        delta: comparison.delta,
+        p: mcnemarExact(comparison.onlyFirst, comparison.onlySecond),
+      };
+      comparisons.push(paired);
+      options.log?.(
+        `  ${firstArm} vs ${secondArm}: delta ${(paired.delta * 100).toFixed(1)}pp, only ${String(paired.onlyFirst)}/${String(paired.onlySecond)}, p=${paired.p.toFixed(4)}`,
+      );
+    }
+  }
+  return {
+    generatedAt: now(),
+    dataset: 'eval/fixtures/semantic.sql',
+    model: options.model.name,
+    provider: options.provider.id,
+    arms: reports,
+    comparisons,
+  };
+}
+
+export interface SemanticBenchMainOptions {
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly provider?: LlmProvider;
+  readonly outDir?: string;
+  readonly log?: (line: string) => void;
+  readonly now?: () => string;
+}
+
+/** Build the HTTP provider named by the environment, or refuse before any call is made. */
+export function providerFromEnv(env: Readonly<Record<string, string | undefined>>): LlmProvider {
+  const apiKey = env.DEEPSEEK_API_KEY ?? env.NL2CHARTS_API_KEY;
+  if (apiKey === undefined || apiKey.length === 0) {
+    throw new Error('DEEPSEEK_API_KEY or NL2CHARTS_API_KEY is required');
+  }
+  return createHttpProvider({
+    baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com/v1',
+    apiKey,
+    model: env.LLM_MODEL ?? 'deepseek-chat',
+  });
+}
+
+/** Entry point: builds the fixture database, calls the provider, writes the artifact. */
+export async function main(options: SemanticBenchMainOptions = {}): Promise<SemanticBenchReport> {
+  const env = options.env ?? process.env;
+  const provider = options.provider ?? providerFromEnv(env);
+  const engine = await createDuckDbEngine();
+  const fixture = readFileSync(join(ROOT, 'eval/fixtures/semantic.sql'), 'utf8');
+  for (const statement of fixture.split(';').map((part) => part.trim()).filter((part) => part.length > 0)) {
+    await engine.run(statement);
+  }
+  const runner = createRunner({ engine, maxRows: 10_000 });
+  try {
+    const report = await runSemanticBench({
+      provider,
+      runner,
+      model: benchModel,
+      ...(options.log === undefined ? {} : { log: options.log }),
+      ...(options.now === undefined ? {} : { now: options.now }),
+    });
+    const outDir = options.outDir ?? join(ROOT, 'eval/out');
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(join(outDir, 'semantic-bench.json'), `${JSON.stringify(report, null, 2)}\n`);
+    return report;
+  } finally {
+    await runner.close();
+  }
+}
+
+/** The CLI wrapper: returns an exit code instead of throwing. */
+export async function runCli(deps: SemanticBenchMainOptions = {}): Promise<number> {
+  try {
+    const report = await main({ ...deps, log: (line) => console.log(line) });
+    const lead = report.arms[0] as ArmReport;
+    console.log(`wrote eval/out/semantic-bench.json (${String(lead.passed)}/${String(lead.total)} in ${lead.arm} arm)`);
+    return 0;
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+}
+
+if (process.argv[1] !== undefined && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  process.exitCode = await runCli();
+}

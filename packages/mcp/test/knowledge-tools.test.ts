@@ -73,7 +73,7 @@ describe('a tool is listed only when it can be answered', () => {
   it('lists neither knowledge tool when nothing was injected', async () => {
     const { target, close } = await server(undefined);
     try {
-      expect(target.tools.map((tool) => tool.name)).toEqual(['run_sql', 'engine_info', 'query_metric', 'explain_metric']);
+      expect(target.tools.map((tool) => tool.name)).toEqual(['run_sql', 'engine_info', 'query_metric', 'explain_metric', 'describe_model']);
       // And a client that calls one anyway gets a named refusal rather than `unknown tool`, which
       // would read as "this server never had the capability".
       const { error } = await call(target, 'explain_mark', { mark: 'bar' });
@@ -91,6 +91,7 @@ describe('a tool is listed only when it can be answered', () => {
         'engine_info',
         'query_metric',
         'explain_metric',
+        'describe_model',
         'explain_mark',
         'explain_lint_rule',
       ]);

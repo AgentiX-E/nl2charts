@@ -39,6 +39,7 @@
     "bench:linking": "tsx eval/linking-ablation.ts",
     "bench:zero-llm-recall": "tsx eval/zero-llm-recall.ts",
     "bench:semantic": "tsx eval/semantic-ablation.ts",
+    "bench:semantic-layer": "tsx eval/semantic-bench.ts",
     "bench:live": "tsx eval/live/run.ts",
     "bench:live:dry": "tsx eval/live/run.ts --dry-run",
     "bench:bird": "tsx eval/bird/run.ts",

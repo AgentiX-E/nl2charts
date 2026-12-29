@@ -61,7 +61,7 @@ It speaks the Model Context Protocol over stdio — newline-delimited JSON-RPC i
 any MCP client can launch it. `--db` takes a `.duckdb`/`.ddb` file, a `.sqlite`/`.db` file,
 `:memory:`, a `postgres://` or a `mysql://` URL, and refuses anything else instead of guessing. The
 tools it lists are the ones it can answer for that database: `run_sql`, `engine_info`,
-`query_metric`, `explain_metric`, plus `explain_mark` and `explain_lint_rule` from the knowledge
+`query_metric`, `explain_metric`, `describe_model`, plus `explain_mark` and `explain_lint_rule` from the knowledge
 layer — and `ask_question`, the capability the project is named for, once you name a model:
 
 ```bash
@@ -257,7 +257,7 @@ Every push runs the same gates locally and in CI:
 | Coverage | ≥95% statements, branches, functions and lines **per package** |
 | Layering | 10 packages, no forbidden dependency edge, `devkit` never a production dependency, nothing imports `openui` |
 | Platform | `core`'s browser graph contains no `node:`, driver or `ai` import; declarations leak no driver types (PLT1–PLT7, with 7 mutation tests) |
-| API surface | An export that disappears fails the build (1036 symbols snapshotted) |
+| API surface | An export that disappears fails the build (1040 symbols snapshotted) |
 | Gate parity | `gate:all` runs every check command the quality job runs, expanded through the scripts |
 | Configuration | Seventeen levers in five groups, each read by a named consumer and documented once; a lever no package reads fails, and a path a package reads that the table does not declare fails (`pnpm gate:config`, 9 tampered tables refused) |
 | Knowledge layer | The three closed sets — 22 series types, 15 lint rules, 15 error codes — rendered into `docs/knowledge/` from the tables that own them; a hand edit, a stale row, a count that disagrees or a page no table generates fails (`pnpm gate:knowledge`, 10 tampered renders refused) |

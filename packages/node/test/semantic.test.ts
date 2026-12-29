@@ -57,6 +57,12 @@ const GOLD: Record<string, string> = {
     "select region, sum(amount) filter (where status = 'completed') as revenue, count(order_id) as orders from orders group by region order by region",
   ytd_month:
     "with monthly as (select date_trunc('month', order_date) as month, sum(amount) filter (where status = 'completed') as revenue from orders group by 1) select month, sum(revenue) over (order by month rows between unbounded preceding and current row) as ytd_revenue from monthly order by month",
+  customer_region:
+    "select c.region as customer_region, sum(o.amount) filter (where o.status = 'completed') as revenue from orders o join customers c on o.customer_id = c.customer_id group by c.region order by customer_region",
+  zone_two_hop:
+    "select r.zone as zone, sum(o.amount) filter (where o.status = 'completed') as revenue from orders o join customers c on o.customer_id = c.customer_id join regions r on c.region = r.region_name group by r.zone order by zone",
+  aov_plus_tax:
+    "select region, sum(amount) filter (where status = 'completed') / count(order_id) + sum(tax) filter (where status = 'completed') as aov_plus_tax from orders group by region order by region",
 };
 
 describe('compiled SQL against hand-written gold', () => {
@@ -70,8 +76,15 @@ describe('compiled SQL against hand-written gold', () => {
     ['dimension from a joined table', { metrics: ['revenue'], dimensions: ['segment'] }, 'segment_revenue'],
     ['two metrics at once', { metrics: ['revenue', 'orders'], dimensions: ['region'] }, 'multiple'],
     ['cumulative revenue', { metrics: ['ytd_revenue'], dimensions: ['month'] }, 'ytd_month'],
+    ['remote dimension with a colliding column name', { metrics: ['revenue'], dimensions: ['customer_region'] }, 'customer_region'],
+    ['dimension two relationships away', { metrics: ['revenue'], dimensions: ['zone'] }, 'zone_two_hop'],
+    ['derived metric over a ratio', { metrics: ['aov_plus_tax'], dimensions: ['region'] }, 'aov_plus_tax'],
   ] as const)('%s matches the gold query', async (_name, query, goldKey) => {
-    const compiled = compileQuery(query as MetricQuery, salesModel);
+    const model: SemanticModel = {
+      ...salesModel,
+      metrics: [...salesModel.metrics, { kind: 'derived', name: 'aov_plus_tax', expr: 'aov + tax' }],
+    };
+    const compiled = compileQuery(query as MetricQuery, model);
     expect(same(await rowsOf(compiled.sql), await rowsOf(GOLD[goldKey] as string))).toBe(true);
   });
 
@@ -217,5 +230,98 @@ describe('plan shape', () => {
     const serialized = JSON.stringify(compiled.optimizedPlan);
     expect(serialized).toContain('"kind":"window"');
     expect(serialized).toContain('unbounded preceding');
+  });
+});
+
+describe('semantic models v2 execution equivalence', () => {
+  it('distinguishes a customer column from the identically named fact column', async () => {
+    const compiled = compileQuery({ metrics: ['revenue'], dimensions: ['customer_region'] }, salesModel);
+    const rows = await rowsOf(compiled.sql);
+    const gold = await rowsOf(GOLD.customer_region as string);
+    expect(same(rows, gold)).toBe(true);
+  });
+
+  it('joins a dimension two relationships away through the shared intermediate', async () => {
+    const compiled = compileQuery({ metrics: ['revenue'], dimensions: ['zone'] }, salesModel);
+    expect(same(await rowsOf(compiled.sql), await rowsOf(GOLD.zone_two_hop as string))).toBe(true);
+  });
+
+  it('computes a derived metric whose reference is a ratio', async () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      metrics: [...salesModel.metrics, { kind: 'derived', name: 'aov_plus_tax', expr: 'aov + tax' }],
+    };
+    const compiled = compileQuery({ metrics: ['aov_plus_tax'], dimensions: ['region'] }, model);
+    expect(same(await rowsOf(compiled.sql), await rowsOf(GOLD.aov_plus_tax as string))).toBe(true);
+  });
+
+  it('evaluates a trailing cumulative frame as the last N periods', async () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      metrics: [
+        ...salesModel.metrics,
+        { kind: 'cumulative', name: 'rolling_revenue', input: 'revenue', orderBy: 'month', frame: 'trailing', window: 3 },
+      ],
+    };
+    const gold =
+      "with monthly as (select date_trunc('month', order_date) as month, sum(amount) filter (where status = 'completed') as revenue from orders group by 1) select month, sum(revenue) over (order by month rows between 2 preceding and current row) as rolling_revenue from monthly order by month";
+    const compiled = compileQuery({ metrics: ['rolling_revenue'], dimensions: ['month'] }, model);
+    expect(same(await rowsOf(compiled.sql), await rowsOf(gold))).toBe(true);
+  });
+
+  const balanceModel: SemanticModel = {
+    name: 'balances',
+    tables: [
+      {
+        name: 'balances',
+        columns: [
+          { name: 'account_id', type: 'number' },
+          { name: 'snapshot_date', type: 'date' },
+          { name: 'balance', type: 'number' },
+          { name: 'region', type: 'string' },
+        ],
+      },
+    ],
+    relationships: [],
+    dimensions: [
+      { name: 'month', table: 'balances', column: 'snapshot_date', kind: 'time', grain: 'month' },
+      { name: 'region', table: 'balances', column: 'region', kind: 'categorical' },
+    ],
+    metrics: [
+      {
+        kind: 'simple',
+        name: 'balance',
+        table: 'balances',
+        aggregation: 'sum',
+        column: 'balance',
+        grain: ['account_id', 'snapshot_date'],
+        additivity: 'semi_additive',
+        timeDimension: 'month',
+      },
+    ],
+  };
+
+  it('keeps the last snapshot of each month for a semi-additive metric', async () => {
+    const gold =
+      "with latest as (select date_trunc('month', snapshot_date) as month, max(snapshot_date) as d from balances group by 1) select l.month, sum(b.balance) as balance from latest l join balances b on b.snapshot_date = l.d group by l.month order by l.month";
+    const compiled = compileQuery({ metrics: ['balance'], dimensions: ['month'] }, balanceModel);
+    const rows = await rowsOf(compiled.sql);
+    expect(same(rows, await rowsOf(gold))).toBe(true);
+    expect(rows.map((row) => Number(row.balance)).sort((a, b) => a - b)).toEqual([690, 717]);
+  });
+
+  it('takes the latest snapshot per non-time group for a semi-additive metric', async () => {
+    const gold =
+      'with latest as (select region, max(snapshot_date) as d from balances group by 1) select l.region, sum(b.balance) as balance from latest l join balances b on b.region = l.region and b.snapshot_date = l.d group by l.region order by l.region';
+    const compiled = compileQuery({ metrics: ['balance'], dimensions: ['region'] }, balanceModel);
+    expect(same(await rowsOf(compiled.sql), await rowsOf(gold))).toBe(true);
+  });
+
+  it('takes the latest snapshot overall when no dimension is requested', async () => {
+    const gold = 'select sum(balance) as balance from balances where snapshot_date = (select max(snapshot_date) from balances)';
+    const compiled = compileQuery({ metrics: ['balance'] }, balanceModel);
+    const rows = await rowsOf(compiled.sql);
+    expect(same(rows, await rowsOf(gold))).toBe(true);
+    expect(Number(rows[0]?.balance)).toBe(717);
   });
 });

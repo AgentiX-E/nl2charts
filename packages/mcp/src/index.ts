@@ -1,7 +1,7 @@
 export { attachStreams, createMcpServer, toolsFor } from './server.js';
 export { ASK_TOOL, askQuestion, askToolFor, asSchema } from './ask.js';
 export type { AskContext, AskOptions } from './ask.js';
-export { SEMANTIC_TOOLS, explainMetric, runQueryMetric } from './semantic.js';
+export { SEMANTIC_TOOLS, describeModel, explainMetric, runQueryMetric } from './semantic.js';
 export type { SemanticContext, ToolFailure } from './semantic.js';
 export { ASK_CYPHER_TOOL, ASK_SPARQL_TOOL, askGraph, graphToolsFor } from './graph-tools.js';
 export {
