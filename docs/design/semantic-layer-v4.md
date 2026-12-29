@@ -200,3 +200,45 @@ On the 45-question benchmark (`semantic-bench.yml`, head `a75f5fe`, runs `525702
 is 0/2 on `schema` and 2/2 on `guide`, `compiler` and `compiler-compact` for both models;
 `compiler` answers 45/45 on both. The compact guide saves 6,120 prompt tokens over the full
 guide in both runs (12.6% / 12.3% of the compiler prompt, 136 tokens a question) at 45/45.
+
+## External benchmark landscape and the roadmap from round 447
+
+Three candidate external harnesses were checked on 2026-12-30 before the next round was
+planned; none can be adopted whole, and each changes the plan in a different place.
+
+- **BURR** (`HPI-Information-Systems/burr`, SIGMOD 2026, DOI 10.1145/3769770) is an
+  ontology-learning benchmark: 46 database-to-OWL/R2RML scenarios scored by a
+  mapping-based metric, run through Docker and Postgres. The repository has no licence
+  file, and the artefact is an OWL ontology rather than a metric layer, so it stays
+  related work: the citation and the scenario framing, nothing vendored.
+- **COLSQL** (`niklaswretblad/Synthetic-SQL-Column-Descriptions-for-Text-to-SQL`,
+  arXiv 2408.04691) ships 799 gold column descriptions over 11 BIRD databases with a
+  four-level difficulty taxonomy. The repository states no licence, and the paper
+  reports its LLM-as-judge disagrees with the human ratings. It is usable as a
+  cite-only reference rubric for description quality, not as an execution benchmark.
+- **semlayer** (`semlayer-dev/semlayer`, 0.7.0b2) is the closest thing to a semantic
+  layer benchmark: gold CQ suites (38 `messy_mart`, 12 `tpcds_clean`, 8 `fan_trap`
+  questions) scored by execution, under a condition ladder `schema_only → semantic →
+  semantic+lint → semantic+ontology`. Its engine and CLI are FSL-1.1-ALv2 (a competing
+  hosted use is prohibited; each release becomes Apache-2.0 after two years), while
+  `spec/`, the JSON Schemas and the dbt exporter are Apache-2.0. We therefore adopt
+  the methodology and the CQ-suite schema shape (including `expected_kind` with
+  `refusal`/`clarification`, `wrong_sql` canaries and `trap` labels), and vendor no
+  engine code. Its published readings also set the bar for honest reporting: on a
+  clean schema the semantic condition loses to raw DDL (0.67 → 0.58), `fan_trap`
+  regressed (0.88 → 0.75) and is published anyway, and the lift is recomputed on the
+  30 questions that were not reworded (0.47 → 0.80).
+
+The roadmap below is ordered by cost per evidence: the first two rounds spend no paid
+tokens on new model capabilities, and only the authoring round spends a pre-registered
+amount.
+
+| Round | Scope | Paid run | Gate |
+|---|---|---|---|
+| 447 | `Stage` macro layer (eight metric kinds compile through stage pipelines; IR gains `setOp` and a general `window`), plus a pure `toOssie`/`fromOssie` adapter with `x-nl2charts-*` round-trip | ¥0 | SQL snapshots byte-identical; 45-question/ACME/fan-out readings unchanged; four-dimension coverage ≥95% |
+| 448 | Multi-stage expressions: derived dimensions, inner metric filter and `grain`, `time_shift`, `rank`; new benchmark tier; 3-arm reading (schema, guide, compiler-compact) | ≈¥1 | new tier expressible; compiler arm 100% on both models |
+| 449 | Model-authoring harness in the semlayer CQ shape: 16–20 paired scenarios with `expected_kind`/`wrong_sql` canaries; primary metric execution accuracy of the authored model, plus invariant safety and failure propagation; untouched-control arithmetic and honest negatives reported | ¥2–5 | pre-registered bar; no default-parameter change without evidence |
+| 450 | Deterministic semantic-guide arm on a BIRD dev slice, selected after round 449 by the messy-schema concentration result | ¥1–3 | frozen baseline arm; halts on a negative result |
+
+COLSQL's difficulty taxonomy is used only as an offline rubric for the generated
+descriptions in round 449; no COLSQL file is redistributed.
