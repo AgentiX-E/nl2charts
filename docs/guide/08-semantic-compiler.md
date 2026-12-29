@@ -195,6 +195,41 @@ with `ORDER_FIELD_NOT_SELECTED` / `UNKNOWN_ORDER_FIELD`; a `having` on an unsele
 metric fails with `HAVING_METRIC_NOT_SELECTED`. With no `orderBy` and a `limit`, the
 compiler keeps the deterministic default of ordering by every output column ascending.
 
+## Query-time time grains
+
+A time dimension carries a default grain (`day`, `month`, `quarter` or `year`) and a query may
+override it without redefining the model:
+
+```ts
+compileQuery({ metrics: ['revenue'], dimensions: ['month'], timeGrain: { month: 'quarter' } }, model);
+// ... date_trunc('quarter', "order_date") ... GROUP BY 1
+```
+
+The override applies everywhere the dimension is used — grouping, cumulative partitions and
+semi-additive snapshots. It must name a selected time dimension (`UNKNOWN_DIMENSION`,
+`NOT_TIME_DIMENSION`, `TIME_GRAIN_NOT_SELECTED`) with a supported grain (`BAD_TIME_GRAIN`).
+
+## Named segments
+
+A model may declare `segments: SegmentDef[]` — named, reusable filters. A query selects them by
+name and receives their predicates after its own filters:
+
+```ts
+const model = { ...base, segments: [{ name: 'web', predicates: [{ column: 'orders.channel', op: '=', value: 'web' }] }] };
+compileQuery({ metrics: ['revenue'], dimensions: ['region'], segments: ['web'] }, model);
+// ... FROM "orders" WHERE "channel" = 'web' GROUP BY "region"
+```
+
+An unknown name fails with `UNKNOWN_SEGMENT`. Because a segment is a predicate, a segment on a
+related table pulls that table in through its join path (and joins as inner), and RLS applies as
+usual.
+
+## Filters on related tables
+
+A filter whose column lives on another table joins that table when the path cannot multiply the
+base rows (a chain of `many_to_one`/`one_to_one` steps). If the only path crosses a one-to-many
+side, the query is refused with `FANOUT_FILTER` instead of silently inflating the measure.
+
 ## Row-level security and masking
 
 - `rls` predicates are injected into **every** read of the table, including the
@@ -222,7 +257,11 @@ compileQuery({ metrics: ['revenue'], dimensions: ['email'] }, model);
 | `AMBIGUOUS_JOIN` | more than one relationship connects the tables; candidates are listed |
 | `NO_JOIN_PATH` | no declared relationship connects the tables |
 | `MISSING_WINDOW_ORDER` | a cumulative metric was queried without its order dimension |
-| `UNUSED_FILTER` | a filter targets a table the query never reads |
+| `FANOUT_FILTER` | a filter's only join path would multiply the metric's rows |
+| `UNKNOWN_SEGMENT` | a selected segment is not declared by the model |
+| `BAD_TIME_GRAIN` | a `timeGrain` value is not `day`, `month`, `quarter` or `year` |
+| `NOT_TIME_DIMENSION` | a `timeGrain` override names a categorical dimension |
+| `TIME_GRAIN_NOT_SELECTED` | a `timeGrain` override names a time dimension the query did not select |
 | `NO_METRIC_REFS` | a derived expression references no metric |
 | `METRIC_KIND_MISMATCH` | a cumulative metric's input is not simple |
 | `METRIC_CYCLE` | metric definitions reference each other in a cycle; `details.path` closes it |

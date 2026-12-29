@@ -235,6 +235,36 @@ function prefixOf(table: string): string {
 }
 
 /**
+ * Whether traversing this step can produce more than one row per source row.
+ * A filter on such a table cannot be applied by joining after aggregation without
+ * multiplying the measure, so it is refused instead of silently inflating a number.
+ */
+function stepMultiplies(step: JoinStep): boolean {
+  const relationship = step.relationship;
+  if (relationship.cardinality === 'many_to_one') return step.toTable === relationship.from;
+  if (relationship.cardinality === 'one_to_many') return step.toTable === relationship.to;
+  return false;
+}
+
+/** Remote tables a predicate names, refusing paths that would multiply the base table. */
+function predicateRemoteTables(model: SemanticModel, baseTable: string, predicates: readonly ResolvedPredicate[]): string[] {
+  const tables = new Set<string>();
+  for (const predicate of predicates) {
+    if (predicate.table === baseTable) continue;
+    const path = joinPath(model, baseTable, predicate.table);
+    if (path.some((step) => stepMultiplies(step))) {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `filter on ${predicate.table}.${predicate.column} would multiply the rows of ${baseTable}`, undefined, {
+        code: 'FANOUT_FILTER',
+        table: predicate.table,
+        column: predicate.column,
+      });
+    }
+    tables.add(predicate.table);
+  }
+  return [...tables];
+}
+
+/**
  * Join every remote table needed by `remoteTables` onto `node`, sharing
  * intermediates. The base table is the only table whose columns keep bare
  * names; every joined table exposes `${table}__${column}`.
@@ -281,7 +311,12 @@ function attachDimensions(
   for (const dimension of dimensions.filter((candidate) => candidate.table === table)) {
     sources.set(dimension.name, dimension.column);
   }
-  const remoteTables = [...new Set(dimensions.filter((dimension) => dimension.table !== table).map((dimension) => dimension.table))];
+  const remoteTables = [
+    ...new Set([
+      ...dimensions.filter((dimension) => dimension.table !== table).map((dimension) => dimension.table),
+      ...predicateRemoteTables(ctx.model, table, ctx.predicates),
+    ]),
+  ];
   node = joinRemoteTables(builder, ctx, table, node, remoteTables);
   for (const dimension of dimensions.filter((candidate) => candidate.table !== table)) {
     sources.set(dimension.name, `${prefixOf(dimension.table)}${dimension.column}`);
@@ -360,7 +395,12 @@ function chainForSimple(env: ChainEnv, metric: SimpleMetric, alias: string): Cha
     return { node: builder.project(aggregated, [...dimensionAliases.map((name) => ({ alias: name, source: name })), { alias, source: alias }]), columns: [...dimensionAliases, alias] };
   }
 
-  const remoteTables = [...new Set(dimensions.filter((dimension) => dimension.table !== table).map((dimension) => dimension.table))];
+  const remoteTables = [
+    ...new Set([
+      ...dimensions.filter((dimension) => dimension.table !== table).map((dimension) => dimension.table),
+      ...predicateRemoteTables(ctx.model, table, ctx.predicates),
+    ]),
+  ];
   const local = dimensions.filter((dimension) => dimension.table === table);
   const firstKeys = remoteTables.map((remote) => (joinPath(ctx.model, table, remote)[0] as JoinStep).fromColumn);
   const groupBy = [

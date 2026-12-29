@@ -82,9 +82,9 @@ describe('question set and gold SQL', () => {
   it('covers every metric kind and every question has a unique id', () => {
     expect(new Set(QUESTIONS.map((question) => question.id)).size).toBe(QUESTIONS.length);
     expect(new Set(QUESTIONS.map((question) => question.tier))).toEqual(
-      new Set(['simple', 'ratio', 'derived', 'window', 'join', 'filter', 'complex']),
+      new Set(['simple', 'ratio', 'derived', 'window', 'join', 'filter', 'complex', 'temporal', 'segment', 'snapshot', 'nested']),
     );
-    expect(QUESTIONS.length).toBeGreaterThanOrEqual(15);
+    expect(QUESTIONS.length).toBe(40);
   });
 
   it('executes every gold query to the same result as its metric query', async () => {
@@ -166,6 +166,22 @@ describe('prompts and parsing', () => {
     expect(extractMetricQuery('{"metrics":["revenue"],"orderBy":[{"field":""}]}')).toBeUndefined();
     expect(extractMetricQuery('{"metrics":["revenue"],"orderBy":[7]}')).toBeUndefined();
     expect(extractMetricQuery('{"metrics":["revenue"],"orderBy":[null]}')).toBeUndefined();
+    expect(
+      extractMetricQuery(
+        '{"metrics":["revenue"],"dimensions":["month"],"segments":["web"],"timeGrain":{"month":"quarter"}}',
+      ),
+    ).toEqual({
+      metrics: ['revenue'],
+      dimensions: ['month'],
+      segments: ['web'],
+      timeGrain: { month: 'quarter' },
+    });
+    expect(extractMetricQuery('{"metrics":["revenue"],"segments":"web"}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"segments":[1]}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"timeGrain":"quarter"}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"timeGrain":[]}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"timeGrain":{"month":"week"}}')).toBeUndefined();
+    expect(extractMetricQuery('{"metrics":["revenue"],"timeGrain":{"":"month"}}')).toBeUndefined();
   });
 });
 

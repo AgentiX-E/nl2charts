@@ -103,9 +103,9 @@ Two invariants are enforced by construction rather than by review:
    dimension table is joined, so a one-to-many join cannot inflate it. The
    benchmark reproduces a 3.00x inflation for a hand-written join and 0x for the
    compiler.
-2. **Filters cannot be swallowed.** A query filter on a dimension table turns the
-   dimension join into an inner join, and a filter on a table the query never
-   reads is a compile error (`UNUSED_FILTER`).
+2. **Filters cannot be swallowed.** A query filter on a related table pulls that table
+   in through its join path (inner join when filtered), and a filter whose only path
+   would multiply the metric's rows is refused with `FANOUT_FILTER`.
 
 The optimizer is measured, not asserted: 200 generated queries are executed with
 and without it, and every pair must produce identical result sets. It currently

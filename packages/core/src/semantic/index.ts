@@ -31,9 +31,11 @@ export type {
   ResolvedOrderKey,
   ResolvedPredicate,
   ScalarType,
+  SegmentDef,
   SemanticModel,
   SimpleMetric,
   TableDef,
+  TimeGrain,
 } from './model.js';
 export { compileQuery, explainQuery } from './compile.js';
 export type { CompileOptions, CompiledQuery } from './compile.js';

@@ -386,4 +386,47 @@ describe('semantic models v2 execution equivalence', () => {
     const values = topRows.map((row) => Number(row.aov));
     expect(values[0]).toBeGreaterThanOrEqual(values[1] as number);
   });
+
+  it("re-grains a time dimension per query for revenue and cumulatives", async () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      metrics: [
+        ...salesModel.metrics,
+        { kind: "cumulative", name: "rolling_revenue", input: "revenue", orderBy: "month", frame: "trailing", window: 3 },
+      ],
+    };
+    const quarterly = compileQuery(
+      { metrics: ["revenue"], dimensions: ["month"], timeGrain: { month: "quarter" } },
+      model,
+    );
+    const gold =
+      "select date_trunc('quarter', order_date) as month, sum(amount) filter (where status = 'completed') as revenue from orders group by 1 order by month";
+    expect(same(await rowsOf(quarterly.sql), await rowsOf(gold))).toBe(true);
+    const ytd = compileQuery(
+      { metrics: ["ytd_revenue"], dimensions: ["month"], timeGrain: { month: "quarter" } },
+      model,
+    );
+    const ytdGold =
+      "with q as (select date_trunc('quarter', order_date) as month, sum(amount) filter (where status = 'completed') as revenue from orders group by 1) select month, sum(revenue) over (order by month rows between unbounded preceding and current row) as ytd_revenue from q order by month";
+    expect(same(await rowsOf(ytd.sql), await rowsOf(ytdGold))).toBe(true);
+  });
+
+  it("applies named segments locally and through a remote join", async () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      segments: [
+        { name: "web", predicates: [{ column: "orders.channel", op: "=", value: "web" }] },
+        { name: "enterprise", predicates: [{ column: "customers.segment", op: "=", value: "enterprise" }] },
+      ],
+    };
+    const local = compileQuery({ metrics: ["revenue"], dimensions: ["region"], segments: ["web"] }, model);
+    const localGold =
+      "select region, sum(amount) filter (where status = 'completed') as revenue from orders where channel = 'web' group by region order by region";
+    expect(same(await rowsOf(local.sql), await rowsOf(localGold))).toBe(true);
+    const remote = compileQuery({ metrics: ["revenue"], segments: ["enterprise"] }, model);
+    const remoteGold =
+      "select sum(o.amount) filter (where o.status = 'completed') as revenue from orders o join customers c on o.customer_id = c.customer_id where c.segment = 'enterprise'";
+    expect(remote.sql).toContain("INNER JOIN");
+    expect(same(await rowsOf(remote.sql), await rowsOf(remoteGold))).toBe(true);
+  });
 });

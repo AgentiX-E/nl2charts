@@ -5,7 +5,7 @@
  * a reviewer approved are restated in the words a model can read, deterministically
  * and without touching any data values. Masked columns never appear.
  */
-import type { DimensionDef, MetricDef, Predicate, SemanticModel, SimpleMetric } from './model.js';
+import type { DimensionDef, MetricDef, Predicate, SegmentDef, SemanticModel, SimpleMetric } from './model.js';
 
 function literals(value: string | number | boolean | readonly (string | number)[] | undefined): string {
   if (Array.isArray(value)) return `(${value.map((entry) => literals(entry as string | number)).join(', ')})`;
@@ -59,7 +59,24 @@ const RULES = [
   'A ratio or derived metric is computed from its components; do not recompute it with ad-hoc arithmetic.',
   'A semi-additive or cumulative metric is evaluated only through the compiler: its window is part of the definition.',
   'A filter value is a value: quote strings, keep numbers numeric, and use the declared dimension names.',
+  'Use a declared segment instead of restating its filter.',
+  'A time dimension may be re-grained per query with timeGrain: day, month, quarter or year.',
 ];
+
+function touchesMasked(predicate: Predicate, masked: ReadonlySet<string>): boolean {
+  if (masked.has(predicate.column)) return true;
+  if (predicate.column.includes('.')) return false;
+  for (const column of masked) {
+    if (column.endsWith(`.${predicate.column}`)) return true;
+  }
+  return false;
+}
+
+function visibleSegments(model: SemanticModel, masked: ReadonlySet<string>): readonly SegmentDef[] {
+  return (model.segments ?? []).filter(
+    (segment) => segment.predicates.length > 0 && !segment.predicates.some((predicate) => touchesMasked(predicate, masked)),
+  );
+}
 
 export function renderSemanticGuide(model: SemanticModel): string {
   const lines: string[] = [];
@@ -87,6 +104,14 @@ export function renderSemanticGuide(model: SemanticModel): string {
   lines.push('', 'Dimensions:');
   if (dimensions.length === 0) lines.push('- none');
   for (const dimension of dimensions) lines.push(dimensionText(dimension));
+  const segments = visibleSegments(model, masked);
+  if (segments.length > 0) {
+    lines.push('', 'Segments:');
+    for (const segment of segments) {
+      const description = segment.description !== undefined && segment.description.trim().length > 0 ? ` (${segment.description})` : '';
+      lines.push(`- ${segment.name} = ${segment.predicates.map(predicateText).join(' and ')}${description}`);
+    }
+  }
   lines.push('', 'Metrics:');
   if (model.metrics.length === 0) lines.push('- none');
   for (const metric of model.metrics) lines.push(metricText(metric));

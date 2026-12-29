@@ -255,10 +255,12 @@
     "type ResolvedOrderKey",
     "type ResolvedPredicate",
     "type ScalarType",
+    "type SegmentDef",
     "type SemanticModel",
     "type SimpleMetric",
     "type SqlPlan",
-    "type TableDef"
+    "type TableDef",
+    "type TimeGrain"
   ],
   "ai": [
     "ACTIONS",

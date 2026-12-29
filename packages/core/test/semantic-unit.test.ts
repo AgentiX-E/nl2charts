@@ -244,26 +244,42 @@ describe('compilation stages', () => {
     expect(customers.predicates).toEqual([{ table: 'customers', column: 'segment', op: '=', value: 'smb' }]);
   });
 
-  it('ignores a context predicate for a table the plan never reads instead of failing in the read', () => {
-    // The public entry point can be handed a context whose predicates name an unread table. The
-    // filter in `predicatesFor` drops it before `read` sees it, which is the invariant that makes
-    // the read-side table check unreachable; a regression here would turn an unused predicate into
-    // a contract violation.
+  it('joins a related table named only by a context predicate', () => {
     const base = buildContext({ metrics: ['revenue'] }, salesModel);
     const plan = buildPlan({ metrics: [] }, {
       ...base,
       predicates: [{ table: 'customers', column: 'segment', op: '=', value: 'smb' }],
     });
     const reads = readNodes(plan.root);
-    expect(reads).toHaveLength(1);
-    expect(reads[0]?.table).toBe('orders');
-    expect(reads[0]?.predicates).toEqual([]);
+    expect(reads.map((read) => read.table).sort()).toEqual(['customers', 'orders']);
+    expect(reads.find((read) => read.table === 'customers')?.predicates).toEqual([
+      { table: 'customers', column: 'segment', op: '=', value: 'smb' },
+    ]);
   });
 
-  it('rejects a filter on a table the query never reads', () => {
+  it('filters through a many-to-one relationship and refuses a multiplying one', () => {
+    const compiled = compileQuery(
+      { metrics: ['revenue'], filters: [{ column: 'customers.segment', op: '=', value: 'enterprise' }] },
+      salesModel,
+    );
+    expect(compiled.sql).toContain('INNER JOIN');
+    expect(compiled.sql).toContain(`"segment" = 'enterprise'`);
     expect(
-      codeOf(() => compileQuery({ metrics: ['revenue'], filters: [{ column: 'customers.segment', op: '=', value: 'smb' }] }, salesModel)),
-    ).toBe('UNUSED_FILTER');
+      codeOf(() =>
+        compileQuery({ metrics: ['revenue'], filters: [{ column: 'order_items.quantity', op: '>', value: 1 }] }, salesModel),
+      ),
+    ).toBe('FANOUT_FILTER');
+    const reversed: SemanticModel = {
+      ...salesModel,
+      relationships: salesModel.relationships.map((relationship) =>
+        relationship.from === 'orders' && relationship.to === 'customers'
+          ? { ...relationship, cardinality: 'one_to_many' as const }
+          : relationship,
+      ),
+    };
+    expect(
+      codeOf(() => compileQuery({ metrics: ['revenue'], filters: [{ column: 'customers.segment', op: '=', value: 'enterprise' }] }, reversed)),
+    ).toBe('FANOUT_FILTER');
   });
 
   it('nests a ratio over another ratio and a derived metric over a ratio', () => {
@@ -747,5 +763,118 @@ describe('ordering and post-aggregation having', () => {
     expect(
       codeOf(() => compileQuery({ metrics: ['revenue'], dimensions: ['region'], orderBy: [{ field: 'sales' }] }, ambiguous)),
     ).toBe('AMBIGUOUS_METRIC');
+  });
+});
+
+describe('query-time time grains', () => {
+  it('re-grains a selected time dimension per query', () => {
+    const compiled = compileQuery(
+      { metrics: ['revenue'], dimensions: ['month'], timeGrain: { month: 'quarter' } },
+      salesModel,
+    );
+    expect(compiled.sql).toContain(`date_trunc('quarter', "order_date")`);
+    const ctx = buildContext({ metrics: ['revenue'], dimensions: ['month'], timeGrain: { month: 'quarter' } }, salesModel);
+    expect(ctx.dimensions[0]?.grain).toBe('quarter');
+  });
+
+  it('accepts every supported grain and applies it to cumulative partitions', () => {
+    for (const grain of ['day', 'month', 'quarter', 'year'] as const) {
+      const compiled = compileQuery({ metrics: ['revenue'], dimensions: ['month'], timeGrain: { month: grain } }, salesModel);
+      expect(compiled.sql).toContain(`date_trunc('${grain}', "order_date")`);
+    }
+    const compiled = compileQuery(
+      { metrics: ['ytd_revenue'], dimensions: ['month'], timeGrain: { month: 'quarter' } },
+      salesModel,
+    );
+    expect(compiled.sql).toContain(`date_trunc('quarter', "order_date")`);
+    expect(compiled.sql).toContain('order by "month"');
+  });
+
+  it('rejects malformed, unknown, non-time and unselected grains', () => {
+    expect(
+      codeOf(() =>
+        buildContext(
+          { metrics: ['revenue'], dimensions: ['month'], timeGrain: { month: 'week' as 'day' } },
+          salesModel,
+        ),
+      ),
+    ).toBe('BAD_TIME_GRAIN');
+    expect(
+      codeOf(() => buildContext({ metrics: ['revenue'], dimensions: ['month'], timeGrain: { ghost: 'month' } }, salesModel)),
+    ).toBe('UNKNOWN_DIMENSION');
+    expect(
+      codeOf(() => buildContext({ metrics: ['revenue'], dimensions: ['region'], timeGrain: { region: 'month' } }, salesModel)),
+    ).toBe('NOT_TIME_DIMENSION');
+    expect(
+      codeOf(() => buildContext({ metrics: ['revenue'], dimensions: ['region'], timeGrain: { month: 'quarter' } }, salesModel)),
+    ).toBe('TIME_GRAIN_NOT_SELECTED');
+  });
+});
+
+describe('named segments', () => {
+  const segmented: SemanticModel = {
+    ...salesModel,
+    segments: [
+      { name: 'fulfilled', description: 'completed orders', predicates: [{ column: 'orders.status', op: '=', value: 'completed' }] },
+      { name: 'web', predicates: [{ column: 'channel', op: '=', value: 'web' }] },
+    ],
+  };
+
+  it('appends segment predicates after explicit filters', () => {
+    const ctx = buildContext(
+      {
+        metrics: ['revenue'],
+        dimensions: ['channel'],
+        filters: [{ column: 'orders.region', op: '=', value: 'north' }],
+        segments: ['web'],
+      },
+      segmented,
+    );
+    expect(ctx.segments.map((segment) => segment.name)).toEqual(['web']);
+    expect(ctx.predicates).toEqual([
+      { table: 'orders', column: 'region', op: '=', value: 'north' },
+      { table: 'orders', column: 'channel', op: '=', value: 'web' },
+    ]);
+  });
+
+  it('compiles a segment into the where clause', () => {
+    const compiled = compileQuery({ metrics: ['revenue'], dimensions: ['channel'], segments: ['fulfilled'] }, segmented);
+    expect(compiled.sql).toContain(`"status" = 'completed'`);
+    expect(compiled.sql).toContain(`GROUP BY "channel"`);
+  });
+
+  it('joins a remote table named only by a segment', () => {
+    const remote: SemanticModel = {
+      ...salesModel,
+      segments: [{ name: 'enterprise', predicates: [{ column: 'customers.segment', op: '=', value: 'enterprise' }] }],
+    };
+    const compiled = compileQuery({ metrics: ['revenue'], segments: ['enterprise'] }, remote);
+    expect(compiled.sql).toContain('INNER JOIN');
+    expect(compiled.sql).toContain(`FROM "customers" WHERE "segment" = 'enterprise'`);
+    expect(compiled.sql).toContain(`"segment" = 'enterprise'`);
+  });
+
+  it('refuses an unknown segment and a model without segments', () => {
+    expect(codeOf(() => buildContext({ metrics: ['revenue'], segments: ['ghost'] }, segmented))).toBe('UNKNOWN_SEGMENT');
+    expect(codeOf(() => buildContext({ metrics: ['revenue'], segments: ['web'] }, salesModel))).toBe('UNKNOWN_SEGMENT');
+  });
+
+  it('renders segments in the guide and omits one that touches a masked column', () => {
+    const guide = renderSemanticGuide(segmented);
+    expect(guide).toContain('Segments:');
+    expect(guide).toContain("- fulfilled = orders.status = 'completed' (completed orders)");
+    expect(guide).toContain("- web = channel = 'web'");
+    const leaking: SemanticModel = {
+      ...salesModel,
+      segments: [
+        { name: 'leak', predicates: [{ column: 'customers.email', op: '=', value: 'a@b.c' }] },
+        { name: 'ok', predicates: [{ column: 'orders.region', op: '=', value: 'north' }] },
+      ],
+    };
+    const safe = renderSemanticGuide(leaking);
+    expect(safe).not.toContain('leak');
+    expect(safe).not.toContain('email');
+    expect(safe).toContain('ok');
+    expect(renderSemanticGuide({ ...salesModel }).includes('Segments:')).toBe(false);
   });
 });

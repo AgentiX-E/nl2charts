@@ -276,3 +276,58 @@ describe('guide edge cases', () => {
     expect(renderSemanticGuide(model)).toContain("at = date_trunc('day', events.at) (time)");
   });
 });
+
+describe('segments, grains and join fan-out edges', () => {
+  it('keeps an unoverridden selected dimension at its declared grain', () => {
+    const compiled = compileQuery(
+      { metrics: ['revenue'], dimensions: ['month', 'region'], timeGrain: { month: 'year' } },
+      salesModel,
+    );
+    expect(compiled.sql).toContain(`date_trunc('year', "order_date")`);
+    expect(compiled.sql).toContain('GROUP BY');
+  });
+
+  it('treats one-to-one and safe reverse one-to-many paths as non-multiplying', () => {
+    const oneToOne: SemanticModel = {
+      ...salesModel,
+      relationships: salesModel.relationships.map((relationship) =>
+        relationship.from === 'orders' && relationship.to === 'customers'
+          ? { ...relationship, cardinality: 'one_to_one' as const }
+          : relationship,
+      ),
+    };
+    expect(
+      compileQuery({ metrics: ['revenue'], filters: [{ column: 'customers.segment', op: '=', value: 'smb' }] }, oneToOne).sql,
+    ).toContain('INNER JOIN');
+    const safeReverse: SemanticModel = {
+      ...salesModel,
+      relationships: [
+        ...salesModel.relationships.filter((relationship) => relationship.from !== 'order_items'),
+        { from: 'orders', to: 'order_items', on: { from: 'order_id', to: 'order_id' }, cardinality: 'one_to_many' },
+      ],
+      metrics: [
+        ...salesModel.metrics,
+        { kind: 'simple', name: 'items', table: 'order_items', aggregation: 'count', column: 'item_id', grain: ['item_id'], additivity: 'additive' },
+      ],
+    };
+    expect(
+      compileQuery({ metrics: ['items'], filters: [{ column: 'orders.region', op: '=', value: 'north' }] }, safeReverse).sql,
+    ).toContain('INNER JOIN');
+  });
+
+  it('omits a segment whose bare predicate names a masked column and accepts an empty predicate list', () => {
+    const model: SemanticModel = {
+      ...salesModel,
+      segments: [
+        { name: 'bare-leak', predicates: [{ column: 'email', op: '!=', value: 'x' }] },
+        { name: 'empty', predicates: [] },
+        { name: 'visible', predicates: [{ column: 'orders.region', op: '=', value: 'north' }] },
+      ],
+    };
+    const guide = renderSemanticGuide(model);
+    expect(guide).not.toContain('bare-leak');
+    expect(guide).not.toContain('empty');
+    expect(guide).not.toContain('email');
+    expect(guide).toContain('visible');
+  });
+});

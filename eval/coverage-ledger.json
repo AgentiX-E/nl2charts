@@ -7,7 +7,7 @@
     "lines": 99.72,
     "statements": 99.72,
     "functions": 100,
-    "branches": 98.81
+    "branches": 98.82
   },
   "files": {
     "eval/ablate.ts": {
@@ -1301,10 +1301,10 @@
       "branches": 97.95
     },
     "eval/semantic-bench.ts": {
-      "lines": 99.46,
-      "statements": 99.46,
+      "lines": 99.7,
+      "statements": 99.7,
       "functions": 100,
-      "branches": 99.13
+      "branches": 99.4
     },
     "eval/spider/ask.ts": {
       "lines": 100,

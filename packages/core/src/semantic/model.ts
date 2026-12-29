@@ -37,13 +37,25 @@ export interface RelationshipDef {
   readonly cardinality: 'many_to_one' | 'one_to_many' | 'one_to_one';
 }
 
+export type TimeGrain = 'day' | 'month' | 'quarter' | 'year';
+
 export interface DimensionDef {
   readonly name: string;
   readonly table: string;
   readonly column: string;
   readonly kind: 'categorical' | 'time';
-  /** Time dimensions are truncated to this grain. */
-  readonly grain?: 'day' | 'month' | 'quarter' | 'year';
+  /** Time dimensions are truncated to this grain; a query may override it. */
+  readonly grain?: TimeGrain;
+}
+
+/**
+ * Named, reusable filter. A query selects it by name and receives its predicates
+ * in the same order a filter would have been written.
+ */
+export interface SegmentDef {
+  readonly name: string;
+  readonly description?: string;
+  readonly predicates: readonly Predicate[];
 }
 
 export type Aggregation = 'sum' | 'count' | 'count_distinct' | 'min' | 'max' | 'avg';
@@ -114,6 +126,7 @@ export interface SemanticModel {
   readonly relationships: readonly RelationshipDef[];
   readonly dimensions: readonly DimensionDef[];
   readonly metrics: readonly MetricDef[];
+  readonly segments?: readonly SegmentDef[];
 }
 
 export type HavingOp = '=' | '!=' | '>' | '>=' | '<' | '<=';
@@ -138,6 +151,10 @@ export interface MetricQuery {
   readonly having?: readonly HavingPredicate[];
   readonly orderBy?: readonly OrderKey[];
   readonly limit?: number;
+  /** Named segments whose predicates are added to the filters. */
+  readonly segments?: readonly string[];
+  /** Per-query grain overrides, keyed by a selected time dimension. */
+  readonly timeGrain?: Readonly<Record<string, TimeGrain>>;
 }
 
 export interface ResolvedOrderKey {
@@ -165,6 +182,7 @@ export interface QueryContext {
   readonly predicates: readonly ResolvedPredicate[];
   readonly orderBy: readonly ResolvedOrderKey[];
   readonly having: readonly ResolvedHaving[];
+  readonly segments: readonly SegmentDef[];
 }
 
 export function tableOf(model: SemanticModel, name: string): TableDef {
@@ -456,6 +474,68 @@ function resolveHaving(model: SemanticModel, selectedMetrics: ReadonlySet<string
   return { metric: metric.name, op: predicate.op, value: predicate.value };
 }
 
+const TIME_GRAINS = new Set<TimeGrain>(['day', 'month', 'quarter', 'year']);
+
+function segmentOf(model: SemanticModel, name: string): SegmentDef {
+  const segment = (model.segments ?? []).find((candidate) => candidate.name === name);
+  if (!segment) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `unknown segment "${name}"`, undefined, {
+      code: 'UNKNOWN_SEGMENT',
+      segment: name,
+    });
+  }
+  return segment;
+}
+
+/**
+ * Resolve query-time grain overrides onto the selected time dimensions.
+ *
+ * Every refusal names the offending dimension or value: a grain that silently
+ * changed nothing would leave the caller believing a monthly column was quarterly.
+ */
+function applyTimeGrain(
+  model: SemanticModel,
+  dimensions: readonly DimensionDef[],
+  selected: ReadonlySet<string>,
+  overrides: Readonly<Record<string, TimeGrain>> | undefined,
+): readonly DimensionDef[] {
+  if (overrides === undefined) return dimensions;
+  const resolved = new Map<string, TimeGrain>();
+  for (const [name, grain] of Object.entries(overrides)) {
+    if (!TIME_GRAINS.has(grain)) {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `unknown time grain "${String(grain)}" for dimension "${name}"`, undefined, {
+        code: 'BAD_TIME_GRAIN',
+        dimension: name,
+        grain,
+      });
+    }
+    const dimension = model.dimensions.find((candidate) => candidate.name === name);
+    if (!dimension) {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `unknown dimension "${name}"`, undefined, {
+        code: 'UNKNOWN_DIMENSION',
+        dimension: name,
+      });
+    }
+    if (dimension.kind !== 'time') {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `dimension "${name}" is not a time dimension`, undefined, {
+        code: 'NOT_TIME_DIMENSION',
+        dimension: name,
+      });
+    }
+    if (!selected.has(name)) {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `dimension "${name}" has a time grain but is not selected`, undefined, {
+        code: 'TIME_GRAIN_NOT_SELECTED',
+        dimension: name,
+      });
+    }
+    resolved.set(name, grain);
+  }
+  return dimensions.map((dimension) => {
+    const grain = resolved.get(dimension.name);
+    return grain === undefined ? dimension : { ...dimension, grain };
+  });
+}
+
 export function buildContext(query: MetricQuery, model: SemanticModel): QueryContext {
   if (query.metrics.length === 0) {
     throw toNl2ChartsError('NL2C_E_INVALID_INPUT', 'a query needs at least one metric', undefined, {
@@ -463,11 +543,16 @@ export function buildContext(query: MetricQuery, model: SemanticModel): QueryCon
     });
   }
   const metrics = query.metrics.map((name) => metricOf(model, name));
-  const dimensions = (query.dimensions ?? []).map((name) => dimensionOf(model, name));
-  const predicates = (query.filters ?? []).map((predicate) => resolvePredicate(model, predicate));
+  const baseDimensions = (query.dimensions ?? []).map((name) => dimensionOf(model, name));
+  const selectedDimensions = new Set(baseDimensions.map((dimension) => dimension.name));
+  const dimensions = applyTimeGrain(model, baseDimensions, selectedDimensions, query.timeGrain);
+  const segments = (query.segments ?? []).map((name) => segmentOf(model, name));
+  const predicates = [
+    ...(query.filters ?? []).map((predicate) => resolvePredicate(model, predicate)),
+    ...segments.flatMap((segment) => segment.predicates.map((predicate) => resolvePredicate(model, predicate))),
+  ];
   const selectedMetrics = new Set(metrics.map((metric) => metric.name));
-  const selectedDimensions = new Set(dimensions.map((dimension) => dimension.name));
   const orderBy = (query.orderBy ?? []).map((key) => resolveOrderKey(model, selectedMetrics, selectedDimensions, key));
   const having = (query.having ?? []).map((predicate) => resolveHaving(model, selectedMetrics, predicate));
-  return { model, metrics, dimensions, predicates, orderBy, having };
+  return { model, metrics, dimensions, predicates, orderBy, having, segments };
 }

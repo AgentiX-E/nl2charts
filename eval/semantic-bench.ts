@@ -32,20 +32,55 @@ import { salesModel } from './fixtures/semantic-model.js';
 export type BenchArm = 'schema' | 'guide' | 'compiler';
 export const BENCH_ARMS: readonly BenchArm[] = ['schema', 'guide', 'compiler'];
 
-/** The fixture model plus the v2 metrics the questions exercise. */
+/** The fixture model plus the v2 metrics and segments the questions exercise. */
 export const benchModel: SemanticModel = {
   ...salesModel,
+  tables: [
+    ...salesModel.tables,
+    {
+      name: 'balances',
+      columns: [
+        { name: 'account_id', type: 'number' },
+        { name: 'snapshot_date', type: 'date' },
+        { name: 'balance', type: 'number' },
+        { name: 'region', type: 'string' },
+      ],
+    },
+  ],
+  dimensions: [
+    ...salesModel.dimensions,
+    { name: 'snapshot_month', table: 'balances', column: 'snapshot_date', kind: 'time', grain: 'month' },
+    { name: 'balance_region', table: 'balances', column: 'region', kind: 'categorical' },
+  ],
+  segments: [
+    { name: 'web', description: 'orders placed on the web', predicates: [{ column: 'orders.channel', op: '=', value: 'web' }] },
+    {
+      name: 'enterprise',
+      description: 'orders from enterprise customers',
+      predicates: [{ column: 'customers.segment', op: '=', value: 'enterprise' }],
+    },
+  ],
   metrics: [
     ...salesModel.metrics,
     { kind: 'derived', name: 'aov_plus_tax', expr: 'aov + tax' },
     { kind: 'ratio', name: 'tax_share', numerator: 'tax', denominator: 'revenue' },
     { kind: 'cumulative', name: 'rolling_revenue', input: 'revenue', orderBy: 'month', frame: 'trailing', window: 3 },
+    {
+      kind: 'simple',
+      name: 'balance',
+      table: 'balances',
+      aggregation: 'sum',
+      column: 'balance',
+      grain: ['account_id', 'snapshot_date'],
+      additivity: 'semi_additive',
+      timeDimension: 'snapshot_month',
+    },
   ],
 };
 
 export interface BenchQuestion {
   readonly id: string;
-  readonly tier: 'simple' | 'ratio' | 'derived' | 'window' | 'join' | 'filter' | 'complex';
+  readonly tier: 'simple' | 'ratio' | 'derived' | 'window' | 'join' | 'filter' | 'complex' | 'temporal' | 'segment' | 'snapshot' | 'nested';
   readonly question: string;
   readonly gold: string;
   readonly metricQuery: MetricQuery;
@@ -219,6 +254,182 @@ export const QUESTIONS: readonly BenchQuestion[] = [
       orderBy: [{ field: 'month', direction: 'desc' }],
     },
   },
+  {
+    id: 'quarterly_revenue',
+    tier: 'temporal',
+    question: 'What is revenue by quarter?',
+    gold: `select date_trunc('quarter', order_date) as month, ${REVENUE} as revenue from orders group by 1`,
+    metricQuery: { metrics: ['revenue'], dimensions: ['month'], timeGrain: { month: 'quarter' } },
+  },
+  {
+    id: 'yearly_revenue',
+    tier: 'temporal',
+    question: 'What is revenue by year?',
+    gold: `select date_trunc('year', order_date) as month, ${REVENUE} as revenue from orders group by 1`,
+    metricQuery: { metrics: ['revenue'], dimensions: ['month'], timeGrain: { month: 'year' } },
+  },
+  {
+    id: 'quarterly_revenue_and_orders',
+    tier: 'temporal',
+    question: 'What are revenue and order count by quarter?',
+    gold: `select date_trunc('quarter', order_date) as month, ${REVENUE} as revenue, count(order_id) as orders from orders group by 1`,
+    metricQuery: { metrics: ['revenue', 'orders'], dimensions: ['month'], timeGrain: { month: 'quarter' } },
+  },
+  {
+    id: 'quarterly_ytd_revenue',
+    tier: 'temporal',
+    question: 'What is year-to-date revenue by quarter?',
+    gold: `with q as (select date_trunc('quarter', order_date) as month, ${REVENUE} as revenue from orders group by 1) select month, sum(revenue) over (order by month rows between unbounded preceding and current row) as ytd_revenue from q`,
+    metricQuery: { metrics: ['ytd_revenue'], dimensions: ['month'], timeGrain: { month: 'quarter' } },
+  },
+  {
+    id: 'web_revenue_by_region',
+    tier: 'segment',
+    question: 'What is revenue by order region for web orders?',
+    gold: `select region, ${REVENUE} as revenue from orders where channel = 'web' group by region`,
+    metricQuery: { metrics: ['revenue'], dimensions: ['region'], segments: ['web'] },
+  },
+  {
+    id: 'enterprise_revenue',
+    tier: 'segment',
+    question: 'What is total revenue from enterprise customers?',
+    gold: `select sum(o.amount) filter (where o.status = 'completed') as revenue from orders o join customers c on o.customer_id = c.customer_id where c.segment = 'enterprise'`,
+    metricQuery: { metrics: ['revenue'], segments: ['enterprise'] },
+  },
+  {
+    id: 'web_north_revenue_by_channel',
+    tier: 'segment',
+    question: 'What is revenue by channel for web orders in the north region?',
+    gold: `select channel, ${REVENUE} as revenue from orders where channel = 'web' and region = 'north' group by channel`,
+    metricQuery: {
+      metrics: ['revenue'],
+      dimensions: ['channel'],
+      segments: ['web'],
+      filters: [{ column: 'orders.region', op: '=', value: 'north' }],
+    },
+  },
+  {
+    id: 'enterprise_aov_by_region',
+    tier: 'segment',
+    question: 'What is average order value by order region for enterprise customers?',
+    gold: `select o.region as region, sum(o.amount) filter (where o.status = 'completed') / count(o.order_id) as aov from orders o join customers c on o.customer_id = c.customer_id where c.segment = 'enterprise' group by o.region`,
+    metricQuery: { metrics: ['aov'], dimensions: ['region'], segments: ['enterprise'] },
+  },
+  {
+    id: 'balance_by_month',
+    tier: 'snapshot',
+    question: 'What is the account balance by month?',
+    gold: `with latest as (select date_trunc('month', snapshot_date) as snapshot_month, max(snapshot_date) as d from balances group by 1) select l.snapshot_month, sum(b.balance) as balance from latest l join balances b on b.snapshot_date = l.d group by 1`,
+    metricQuery: { metrics: ['balance'], dimensions: ['snapshot_month'] },
+  },
+  {
+    id: 'balance_by_region',
+    tier: 'snapshot',
+    question: 'What is the latest account balance by region?',
+    gold: `with latest as (select region, max(snapshot_date) as d from balances group by 1) select l.region as balance_region, sum(b.balance) as balance from latest l join balances b on b.region = l.region and b.snapshot_date = l.d group by 1`,
+    metricQuery: { metrics: ['balance'], dimensions: ['balance_region'] },
+  },
+  {
+    id: 'balance_total',
+    tier: 'snapshot',
+    question: 'What is the latest total account balance?',
+    gold: `select sum(balance) as balance from balances where snapshot_date = (select max(snapshot_date) from balances)`,
+    metricQuery: { metrics: ['balance'] },
+  },
+  {
+    id: 'top_balance_region',
+    tier: 'snapshot',
+    question: 'Which region has the highest latest account balance? Return the region and its balance.',
+    gold: `with latest as (select region, max(snapshot_date) as d from balances group by 1) select l.region as balance_region, sum(b.balance) as balance from latest l join balances b on b.region = l.region and b.snapshot_date = l.d group by 1 order by balance desc, balance_region asc limit 1`,
+    metricQuery: {
+      metrics: ['balance'],
+      dimensions: ['balance_region'],
+      orderBy: [{ field: 'balance', direction: 'desc' }, { field: 'balance_region', direction: 'asc' }],
+      limit: 1,
+    },
+  },
+  {
+    id: 'net_revenue_by_month',
+    tier: 'nested',
+    question: 'What is net revenue (revenue minus tax) by month?',
+    gold: `select date_trunc('month', order_date) as month, ${REVENUE} - ${TAX} as net_revenue from orders group by 1`,
+    metricQuery: { metrics: ['net_revenue'], dimensions: ['month'] },
+  },
+  {
+    id: 'quarterly_net_revenue',
+    tier: 'nested',
+    question: 'What is net revenue (revenue minus tax) by quarter?',
+    gold: `select date_trunc('quarter', order_date) as month, ${REVENUE} - ${TAX} as net_revenue from orders group by 1`,
+    metricQuery: { metrics: ['net_revenue'], dimensions: ['month'], timeGrain: { month: 'quarter' } },
+  },
+  {
+    id: 'aov_plus_tax_top_segments',
+    tier: 'nested',
+    question: 'Which two customer segments have the highest average order value plus tax? Return segment and aov plus tax, highest first.',
+    gold: `select c.segment as segment, sum(o.amount) filter (where o.status = 'completed') / count(o.order_id) + sum(o.tax) filter (where o.status = 'completed') as aov_plus_tax from orders o join customers c on o.customer_id = c.customer_id group by c.segment order by aov_plus_tax desc, segment asc limit 2`,
+    metricQuery: {
+      metrics: ['aov_plus_tax'],
+      dimensions: ['segment'],
+      orderBy: [{ field: 'aov_plus_tax', direction: 'desc' }, { field: 'segment', direction: 'asc' }],
+      limit: 2,
+    },
+  },
+  {
+    id: 'revenue_by_zone_and_channel',
+    tier: 'nested',
+    question: 'What is revenue by customer zone and channel?',
+    gold: `select r.zone as zone, o.channel as channel, sum(o.amount) filter (where o.status = 'completed') as revenue from orders o join customers c on o.customer_id = c.customer_id join regions r on c.region = r.region_name group by 1, 2`,
+    metricQuery: { metrics: ['revenue'], dimensions: ['zone', 'channel'] },
+  },
+  {
+    id: 'top_segments_by_revenue',
+    tier: 'complex',
+    question: 'Which three customer segments have the highest revenue? Return segment and revenue, highest first.',
+    gold: `select c.segment as segment, sum(o.amount) filter (where o.status = 'completed') as revenue from orders o join customers c on o.customer_id = c.customer_id group by 1 order by revenue desc, segment asc limit 3`,
+    metricQuery: {
+      metrics: ['revenue'],
+      dimensions: ['segment'],
+      orderBy: [{ field: 'revenue', direction: 'desc' }, { field: 'segment', direction: 'asc' }],
+      limit: 3,
+    },
+  },
+  {
+    id: 'high_net_revenue_regions',
+    tier: 'complex',
+    question: 'Which regions have net revenue (revenue minus tax) above 80? Return region and net revenue, highest first.',
+    gold: `with per_region as (select region, ${REVENUE} - ${TAX} as net_revenue from orders group by region) select region, net_revenue from per_region where net_revenue > 80 order by net_revenue desc, region asc`,
+    metricQuery: {
+      metrics: ['net_revenue'],
+      dimensions: ['region'],
+      having: [{ metric: 'net_revenue', op: '>', value: 80 }],
+      orderBy: [{ field: 'net_revenue', direction: 'desc' }, { field: 'region', direction: 'asc' }],
+    },
+  },
+  {
+    id: 'top_channels_by_aov',
+    tier: 'complex',
+    question: 'Which two channels have the highest average order value? Return channel and aov, highest first.',
+    gold: `select channel, ${REVENUE} / count(order_id) as aov from orders group by channel order by aov desc, channel asc limit 2`,
+    metricQuery: {
+      metrics: ['aov'],
+      dimensions: ['channel'],
+      orderBy: [{ field: 'aov', direction: 'desc' }, { field: 'channel', direction: 'asc' }],
+      limit: 2,
+    },
+  },
+  {
+    id: 'web_top_zone_by_revenue',
+    tier: 'complex',
+    question: 'Which zone has the highest revenue from web orders? Return zone and revenue.',
+    gold: `select r.zone as zone, sum(o.amount) filter (where o.status = 'completed') as revenue from orders o join customers c on o.customer_id = c.customer_id join regions r on c.region = r.region_name where o.channel = 'web' group by r.zone order by revenue desc, zone asc limit 1`,
+    metricQuery: {
+      metrics: ['revenue'],
+      dimensions: ['zone'],
+      segments: ['web'],
+      orderBy: [{ field: 'revenue', direction: 'desc' }, { field: 'zone', direction: 'asc' }],
+      limit: 1,
+    },
+  },
 ];
 
 /** The raw table and column list, the baseline arm's whole context. */
@@ -255,8 +466,8 @@ export function promptFor(arm: BenchArm, model: SemanticModel, question: BenchQu
     content = [
       'You translate a question into a metric query over a semantic model.',
       guide,
-      'Answer with one JSON object only: {"metrics": [...], "dimensions": [...], "filters": [{"column": "table.column", "op": "=", "value": "..."}], "having": [{"metric": "metric", "op": ">", "value": 10}], "orderBy": [{"field": "metric_or_dimension", "direction": "desc"}], "limit": 10}. Omit empty keys.',
-      'Use only the metric and dimension names from the guide. A filter column is "table.column".',
+      'Answer with one JSON object only: {"metrics": [...], "dimensions": [...], "segments": [...], "timeGrain": {"dimension": "quarter"}, "filters": [{"column": "table.column", "op": "=", "value": "..."}], "having": [{"metric": "metric", "op": ">", "value": 10}], "orderBy": [{"field": "metric_or_dimension", "direction": "desc"}], "limit": 10}. Omit empty keys.',
+      'Use only the metric, dimension and segment names from the guide. A filter column is "table.column"; a time grain is day, month, quarter or year.',
       `Question: ${question.question}`,
     ].join('\n\n');
   }
@@ -274,6 +485,14 @@ export function extractSql(text: string): string {
 }
 
 const HAVING_OPS_BENCH = new Set(['=', '!=', '>', '>=', '<', '<=']);
+const TIME_GRAINS_BENCH = new Set(['day', 'month', 'quarter', 'year']);
+
+function isTimeGrainMap(value: unknown): value is Record<string, NonNullable<MetricQuery['timeGrain']>[string]> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  return Object.entries(value as Record<string, unknown>).every(
+    ([key, grain]) => key.length > 0 && typeof grain === 'string' && TIME_GRAINS_BENCH.has(grain),
+  );
+}
 
 function isHavingArray(value: unknown): value is NonNullable<MetricQuery['having']> {
   if (!Array.isArray(value)) return false;
@@ -321,6 +540,8 @@ export function extractMetricQuery(text: string): MetricQuery | undefined {
     having?: unknown;
     orderBy?: unknown;
     limit?: unknown;
+    segments?: unknown;
+    timeGrain?: unknown;
   };
   if (!Array.isArray(candidate.metrics) || !candidate.metrics.every((entry) => typeof entry === 'string')) return undefined;
   if (candidate.dimensions !== undefined && (!Array.isArray(candidate.dimensions) || !candidate.dimensions.every((entry) => typeof entry === 'string'))) {
@@ -330,6 +551,10 @@ export function extractMetricQuery(text: string): MetricQuery | undefined {
   if (candidate.limit !== undefined && typeof candidate.limit !== 'number') return undefined;
   if (candidate.having !== undefined && !isHavingArray(candidate.having)) return undefined;
   if (candidate.orderBy !== undefined && !isOrderArray(candidate.orderBy)) return undefined;
+  if (candidate.segments !== undefined && (!Array.isArray(candidate.segments) || !candidate.segments.every((entry) => typeof entry === 'string'))) {
+    return undefined;
+  }
+  if (candidate.timeGrain !== undefined && !isTimeGrainMap(candidate.timeGrain)) return undefined;
   return {
     metrics: candidate.metrics,
     ...(candidate.dimensions === undefined ? {} : { dimensions: candidate.dimensions as string[] }),
@@ -337,6 +562,8 @@ export function extractMetricQuery(text: string): MetricQuery | undefined {
     ...(candidate.having === undefined ? {} : { having: candidate.having }),
     ...(candidate.orderBy === undefined ? {} : { orderBy: candidate.orderBy }),
     ...(candidate.limit === undefined ? {} : { limit: candidate.limit }),
+    ...(candidate.segments === undefined ? {} : { segments: candidate.segments as string[] }),
+    ...(candidate.timeGrain === undefined ? {} : { timeGrain: candidate.timeGrain }),
   };
 }
 
