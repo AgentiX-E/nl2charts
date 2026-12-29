@@ -466,8 +466,8 @@ export function promptFor(arm: BenchArm, model: SemanticModel, question: BenchQu
     content = [
       'You translate a question into a metric query over a semantic model.',
       guide,
-      'Answer with one JSON object only: {"metrics": [...], "dimensions": [...], "segments": [...], "timeGrain": {"dimension": "quarter"}, "filters": [{"column": "table.column", "op": "=", "value": "..."}], "having": [{"metric": "metric", "op": ">", "value": 10}], "orderBy": [{"field": "metric_or_dimension", "direction": "desc"}], "limit": 10}. Omit empty keys.',
-      'Use only the metric, dimension and segment names from the guide. A filter column is "table.column"; a time grain is day, month, quarter or year.',
+      'Answer with one JSON object only: {"metrics": ["revenue"], "dimensions": ["month"], "segments": ["web"], "timeGrain": {"month": "quarter"}, "filters": [{"column": "orders.region", "op": "=", "value": "north"}], "having": [{"metric": "aov", "op": ">", "value": 10}], "orderBy": [{"field": "revenue", "direction": "desc"}], "limit": 10}. Every key is optional; omit the ones you do not need.',
+      'Use only the metric, dimension and segment names from the guide. "timeGrain" maps one of the time dimensions you selected to day, month, quarter or year, so every key is a time dimension you selected; "filters" name a column as "table.column".',
       `Question: ${question.question}`,
     ].join('\n\n');
   }

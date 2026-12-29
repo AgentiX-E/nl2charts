@@ -124,6 +124,13 @@ describe('prompts and parsing', () => {
     expect(compiler).not.toContain('Tables (DuckDB)');
   });
 
+  it('shows a concrete time grain in the compiler prompt', () => {
+    const compiler = promptFor('compiler', benchModel, question)[0]?.content as string;
+    expect(compiler).toContain('"timeGrain": {"month": "quarter"}');
+    expect(compiler).not.toContain('{"dimension":');
+    expect(compiler).toContain('every key is a time dimension you selected');
+  });
+
   it('extracts a statement from plain, fenced and prose replies', () => {
     expect(extractSql('SELECT 1')).toBe('SELECT 1');
     expect(extractSql('```sql\nselect 1;\n```')).toBe('select 1');
