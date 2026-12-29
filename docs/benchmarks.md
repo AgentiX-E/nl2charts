@@ -32393,3 +32393,72 @@ segments); `test/eval-semantic-bench.test.ts` (40 questions, straight-line gold,
 trips, concrete compiler prompt example). Semantic directory coverage stays at 100% statements,
 branches, functions and lines for model/plan/compile/guide; eval harness 99.7/99.4/100/99.7; core
 budget 52,000 B (measured 51,282 B); exports 1,047 symbols.
+
+## Round 441 — related-table metric filters, the dbt ACME external benchmark, and the strong-model reading
+
+A metric's own `filter` can now name a column on a related table. A predicate on the metric's
+table is still a filtered aggregate (`FILTER (WHERE …)`); a predicate on a related table pulls
+that table in through its join path as an inner join before the aggregate, so a measure can state
+the rows that must exist for it to count (`premiums`: `premium.policy_amount_identifier is not
+null`). A path that would multiply the metric's rows is refused with `FANOUT_FILTER` rather than
+inflating the aggregate, and an unknown or masked column is refused with `UNKNOWN_COLUMN` or
+`MASKED_COLUMN` before the join is emitted. The rule is the same one query filters already
+followed; metric filters now use it too.
+
+**External benchmark (`semantic-dbt.yml`, run `52536213072`, head `8d364d7`, `deepseek-chat`).**
+dbt Labs publishes an eleven-question semantic-layer benchmark over the ACME Insurance warehouse
+(`dbt-labs/dbt-llm-sl-bench`, `dbt-labs/semantic-layer-llm-benchmarking`). `eval/semantic-dbt.ts`
+vendors the 29 CSV tables, translates the published semantic models into a `SemanticModel`, and
+executes every answer against the published gold SQL on DuckDB with the official result-set
+comparison. Ten questions are expressible in the model; `average_time_to_settle` needs a
+`datediff` measure the semantic model has no representation for and stays in the denominator. On
+the same eleven questions and one model:
+
+| arm | passed | accuracy | prompt tokens | completion tokens |
+| --- | ---: | ---: | ---: | ---: |
+| `schema` | 7/11 | 63.6% | 11,288 | 702 |
+| `guide` | 9/11 | 81.8% | 30,879 | 838 |
+| `compiler` | 9/11 | 81.8% | 21,441 | 181 |
+
+Paired exact McNemar: `schema` vs `guide` +18.2pp (onlySecond 2, p=0.5); `schema` vs `compiler`
++18.2pp (onlyFirst 1, onlySecond 3, p=0.625); `guide` vs `compiler` 0.0pp (onlyFirst 1,
+onlySecond 1, p=1). The small published set is underpowered for a resolved delta, and the
+compiler misses two questions for different reasons: `average_time_to_settle` is outside the
+model (`datediff`), and `premiums_by_policy_holder` is phrased "premiums that a policy holder
+has paid", which the model read as one scalar rather than a group per holder (the guide arm read
+it the same way). Supplying the published grouping as a metric query makes the compiler match the
+gold SQL on all ten expressible questions; the eleven-question score is the score of the public
+set, not a tuned subset. Run cost: 63,608 prompt + 1,721 completion tokens = **CNY 0.1410**.
+
+**Strong-model verification (`semantic-bench.yml`, run `52536209217`, head `8d364d7`,
+`deepseek-reasoner`, 40 questions).** The compiler prompt now states that a question's columns
+are the ones it asks for — no unrequested dimension, ordering or limit — and that a semi-additive
+metric already returns the latest snapshot without a dimension. On `deepseek-reasoner`:
+
+| arm | passed | accuracy | prompt tokens | completion tokens |
+| --- | ---: | ---: | ---: | ---: |
+| `schema` | 8/40 | 20.0% | 6,433 | 14,999 |
+| `guide` | 39/40 | 97.5% | 32,713 | 25,901 |
+| `compiler` | 40/40 | 100.0% | 37,113 | 3,901 |
+
+Paired exact McNemar: `schema` vs `guide` **+77.5pp** (onlyFirst 1, onlySecond 32,
+p=7.92e-9); `schema` vs `compiler` **+80.0pp** (onlySecond 32, p=4.66e-10); `guide` vs `compiler`
+**+2.5pp** (onlySecond 1, p=1). `compiler` answers all eleven tiers including `snapshot` 4/4; the
+guide's one miss is `top_balance_region`, where it took the latest month's snapshot instead of
+each account's latest snapshot (schema happened to pass that case, hence one `onlyFirst`). Against
+the weak model's round-440 reading (`deepseek-chat`: guide 34/40, compiler 40/40), the strong
+model raises the guide by **+12.5pp** (85.0% → 97.5%) while the compiler stays at 40/40 on both:
+the prompt-contract arm is model-insensitive, the prose-guide arm is not. Strong-model run cost:
+76,259 prompt + 44,801 completion tokens = **CNY 0.5109**; round total with the dbt run **CNY
+0.6519**.
+
+Evidence: `docs/guide/08-semantic-compiler.md` (filters on related tables); tests in
+`packages/core/test/semantic-unit.test.ts` (inner join, local filter, `FANOUT_FILTER`,
+`UNKNOWN_COLUMN`/`MASKED_COLUMN`), `packages/node/test/semantic.test.ts` (DuckDB result equality
+for a related-table metric filter), `test/eval-semantic-dbt.test.ts` (13 tests: vendored
+warehouse, gold conformance, all arms and failure paths), and `test/eval-semantic-bench.test.ts`
+(compiler prompt assertion). Full suite 494 files, 12,931 passed | 45 skipped; package coverage 99.52% lines,
+99.52% statements, 99.72% functions, 97.95% branches; eval coverage 99.72% lines, 99.72%
+statements, 99.97% functions, 98.82% branches with 285 of 285 files at target;
+`eval/semantic-dbt.ts` 99.45% lines, 99.45% statements, 100% functions, 100% branches;
+workflows 29; exports 1,047; budgets 10/10.
