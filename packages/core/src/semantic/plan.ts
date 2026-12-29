@@ -1,5 +1,5 @@
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
-import type { Aggregation, CumulativeMetric, DimensionDef, HavingOp, MetricDef, Predicate, QueryContext, ResolvedPredicate, SemanticModel, SimpleMetric } from './model.js';
+import type { Aggregation, CumulativeMetric, DimensionDef, DurationUnit, ExpressionMetric, HavingOp, MetricDef, Predicate, QueryContext, ResolvedPredicate, SemanticModel, SimpleMetric } from './model.js';
 import { columnOf, dimensionOf, joinPath, metricOf, resolvePredicate, tableOf } from './model.js';
 import type { JoinStep } from './model.js';
 import { parseMetricExpr, refsOf } from './expr.js';
@@ -10,12 +10,20 @@ export interface GroupExpr {
   readonly expr: string;
 }
 
+/**
+ * The per-row value an aggregate folds: a column of its input, or a date
+ * difference between two of them.
+ */
+export type Measure =
+  | { readonly kind: 'column'; readonly column: string }
+  | { readonly kind: 'date_diff'; readonly unit: DurationUnit; readonly from: string; readonly to: string };
+
 export type AggregateSpec =
   | {
       readonly type: 'agg';
       readonly alias: string;
       readonly fn: Aggregation;
-      readonly column: string;
+      readonly measure: Measure;
       readonly filter?: readonly ResolvedPredicate[];
     }
   | { readonly type: 'sum'; readonly alias: string; readonly source: string };
@@ -158,6 +166,7 @@ function simpleOf(model: SemanticModel, name: string): SimpleMetric {
 export function componentsOf(model: SemanticModel, metric: MetricDef): Component[] {
   switch (metric.kind) {
     case 'simple':
+    case 'expression':
     case 'conversion':
       return [];
     case 'ratio':
@@ -373,11 +382,40 @@ function attachDimensions(
   return { node, sources };
 }
 
+type MeasureMetric = SimpleMetric | ExpressionMetric;
+
+const DURATION_UNITS = new Set<DurationUnit>(['hour', 'day', 'month', 'year']);
+
+/** The per-row value a simple or expression metric folds, validated against the model. */
+function measureOf(model: SemanticModel, metric: MeasureMetric): Measure {
+  if (metric.kind === 'simple') return { kind: 'column', column: metric.column };
+  const { expression } = metric;
+  if (!DURATION_UNITS.has(expression.unit)) {
+    throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `duration unit "${String(expression.unit)}" of metric "${metric.name}" is not supported`, undefined, {
+      code: 'BAD_EXPRESSION',
+      metric: metric.name,
+      unit: expression.unit,
+    });
+  }
+  for (const column of [expression.from, expression.to]) {
+    const definition = columnOf(model, metric.table, column);
+    if (definition.type !== 'date') {
+      throw toNl2ChartsError('NL2C_E_INVALID_INPUT', `duration of metric "${metric.name}" needs date columns; ${metric.table}.${column} is ${definition.type}`, undefined, {
+        code: 'BAD_EXPRESSION',
+        metric: metric.name,
+        column,
+      });
+    }
+  }
+  return { kind: 'date_diff', unit: expression.unit, from: expression.from, to: expression.to };
+}
+
 function chainForSemiAdditive(
   env: ChainEnv,
-  metric: SimpleMetric,
+  metric: MeasureMetric,
   alias: string,
   read: PlanNode,
+  measure: Measure,
   filter: ResolvedPredicate[] | undefined,
 ): Chain {
   const { builder, ctx, dimensions } = env;
@@ -401,7 +439,7 @@ function chainForSemiAdditive(
   const stage = builder.aggregate(
     attached.node,
     [columnGroup(timeAlias, timeDimension.column), ...dimensions.map((dimension) => dimensionGroup(dimension, attached.sources.get(dimension.name) as string))],
-    [{ type: 'agg', alias: periodAlias, fn: metric.aggregation, column: metric.column, ...(filter === undefined ? {} : { filter }) }],
+    [{ type: 'agg', alias: periodAlias, fn: metric.aggregation, measure, ...(filter === undefined ? {} : { filter }) }],
   );
   const partition = dimensions.map((dimension) => `"${dimension.name}"`);
   const over = [
@@ -416,7 +454,7 @@ function chainForSemiAdditive(
   const restored = builder.aggregate(
     windowed,
     dimensions.map((dimension) => columnGroup(dimension.name, dimension.name)),
-    [{ type: 'agg', alias, fn: 'max', column: snapshotAlias }],
+    [{ type: 'agg', alias, fn: 'max', measure: { kind: 'column', column: snapshotAlias } }],
   );
   const dimensionAliases = dimensions.map((dimension) => dimension.name);
   return {
@@ -425,9 +463,10 @@ function chainForSemiAdditive(
   };
 }
 
-function chainForSimple(env: ChainEnv, metric: SimpleMetric, alias: string): Chain {
+function chainForMeasure(env: ChainEnv, metric: MeasureMetric, alias: string): Chain {
   const { builder, ctx, dimensions } = env;
   const table = metric.table;
+  const measure = measureOf(ctx.model, metric);
   const readNode = builder.read(ctx.model, table, predicatesFor(ctx, table));
   const metricFilters = resolveMetricFilters(ctx.model, table, metric.filter);
   const read =
@@ -440,14 +479,14 @@ function chainForSimple(env: ChainEnv, metric: SimpleMetric, alias: string): Cha
   const filter = metricFilters.local.length === 0 ? undefined : metricFilters.local;
   const dimensionAliases = dimensions.map((dimension) => dimension.name);
 
-  if (metric.additivity === 'semi_additive') return chainForSemiAdditive(env, metric, alias, read, filter);
+  if (metric.additivity === 'semi_additive') return chainForSemiAdditive(env, metric, alias, read, measure, filter);
 
   if (metric.additivity === 'non_additive') {
     const attached = attachDimensions(builder, ctx, table, read, dimensions);
     const aggregated = builder.aggregate(
       attached.node,
       dimensions.map((dimension) => dimensionGroup(dimension, attached.sources.get(dimension.name) as string)),
-      [{ type: 'agg', alias, fn: metric.aggregation, column: metric.column, ...(filter === undefined ? {} : { filter }) }],
+      [{ type: 'agg', alias, fn: metric.aggregation, measure, ...(filter === undefined ? {} : { filter }) }],
     );
     return { node: builder.project(aggregated, [...dimensionAliases.map((name) => ({ alias: name, source: name })), { alias, source: alias }]), columns: [...dimensionAliases, alias] };
   }
@@ -465,7 +504,7 @@ function chainForSimple(env: ChainEnv, metric: SimpleMetric, alias: string): Cha
     ...local.map((dimension) => dimensionGroup(dimension, dimension.column)),
   ];
   let node = builder.aggregate(read, groupBy, [
-    { type: 'agg', alias, fn: metric.aggregation, column: metric.column, ...(filter === undefined ? {} : { filter }) },
+    { type: 'agg', alias, fn: metric.aggregation, measure, ...(filter === undefined ? {} : { filter }) },
   ]);
   node = joinRemoteTables(builder, ctx, table, node, remoteTables);
   const sources = new Map<string, string>(local.map((dimension) => [dimension.name, dimension.name]));
@@ -537,7 +576,7 @@ function chainForMetric(
     columns: [...dimensionNames, alias],
   });
 
-  if (metric.kind === 'simple') return chainForSimple(env, metric, alias);
+  if (metric.kind === 'simple' || metric.kind === 'expression') return chainForMeasure(env, metric, alias);
 
   if (metric.kind === 'ratio') {
     const left = chainForMetric(env, metric.numerator, `${alias}__n`, nested, false);
@@ -600,7 +639,7 @@ function chainForMetric(
     const frame = frameOf(metric);
     const input = simpleOf(ctx.model, metric.input);
     const inputAlias = `${alias}__in`;
-    const base = chainForSimple(env, input, inputAlias);
+    const base = chainForMeasure(env, input, inputAlias);
     const partition = dimensionNames.filter((name) => name !== metric.orderBy);
     const over = [
       partition.length > 0 ? `partition by ${partition.map((name) => `"${name}"`).join(', ')}` : '',
@@ -622,8 +661,8 @@ function chainForMetric(
     attached.node,
     dimensions.map((dimension) => dimensionGroup(dimension, attached.sources.get(dimension.name) as string)),
     [
-      { type: 'agg', alias: numerator, fn: 'count', column: '*', filter: aggregateFilter(table, metric.numerator) },
-      { type: 'agg', alias: denominator, fn: 'count', column: '*', filter: aggregateFilter(table, metric.denominator) },
+      { type: 'agg', alias: numerator, fn: 'count', measure: { kind: 'column', column: '*' }, filter: aggregateFilter(table, metric.numerator) },
+      { type: 'agg', alias: denominator, fn: 'count', measure: { kind: 'column', column: '*' }, filter: aggregateFilter(table, metric.denominator) },
     ],
   );
   const computed = builder.compute(aggregated, alias, {

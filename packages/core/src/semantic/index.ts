@@ -17,6 +17,8 @@ export type {
   CumulativeMetric,
   DerivedMetric,
   DimensionDef,
+  DurationUnit,
+  ExpressionMetric,
   HavingOp,
   HavingPredicate,
   JoinStep,
@@ -30,6 +32,7 @@ export type {
   ResolvedHaving,
   ResolvedOrderKey,
   ResolvedPredicate,
+  RowExpression,
   ScalarType,
   SegmentDef,
   SemanticModel,
@@ -40,7 +43,7 @@ export type {
 export { compileQuery, explainQuery } from './compile.js';
 export type { CompileOptions, CompiledQuery } from './compile.js';
 export { buildPlan, componentsOf } from './plan.js';
-export type { AggregateSpec, GroupExpr, Plan, PlanNode, PlanQuery } from './plan.js';
+export type { AggregateSpec, GroupExpr, Measure, Plan, PlanNode, PlanQuery } from './plan.js';
 export { optimizePlan } from './optimize.js';
 export { lowerPlan, renderExpr, renderPredicate, renderSqlPlan } from './render.js';
 export type { Cte, SqlPlan } from './render.js';

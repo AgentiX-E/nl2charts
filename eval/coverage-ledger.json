@@ -1307,8 +1307,8 @@
       "branches": 99.41
     },
     "eval/semantic-dbt.ts": {
-      "lines": 99.45,
-      "statements": 99.45,
+      "lines": 99.47,
+      "statements": 99.47,
       "functions": 100,
       "branches": 100
     },

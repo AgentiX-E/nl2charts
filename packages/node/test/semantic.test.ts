@@ -108,6 +108,54 @@ describe('compiled SQL against hand-written gold', () => {
     expect(rows[0]?.segment).toBe('consumer');
   });
 
+  it('aggregates a row-level date difference', async () => {
+    await engine.run('CREATE OR REPLACE TABLE tickets (ticket_id INTEGER, team_id INTEGER, opened_date DATE, closed_date DATE)');
+    await engine.run(
+      "INSERT INTO tickets VALUES (1, 10, DATE '2026-01-01', DATE '2026-01-04'), (2, 10, DATE '2026-01-02', DATE '2026-01-03'), (3, 20, DATE '2026-01-05', NULL)",
+    );
+    await engine.run('CREATE OR REPLACE TABLE teams (team_id INTEGER, team_name VARCHAR)');
+    await engine.run("INSERT INTO teams VALUES (10, 'billing'), (20, 'support')");
+    const model: SemanticModel = {
+      name: 'support',
+      tables: [
+        {
+          name: 'tickets',
+          columns: [
+            { name: 'ticket_id', type: 'number' },
+            { name: 'team_id', type: 'number' },
+            { name: 'opened_date', type: 'date' },
+            { name: 'closed_date', type: 'date' },
+          ],
+        },
+        { name: 'teams', columns: [{ name: 'team_id', type: 'number' }, { name: 'team_name', type: 'string' }] },
+      ],
+      relationships: [{ from: 'tickets', to: 'teams', on: { from: 'team_id', to: 'team_id' }, cardinality: 'many_to_one' }],
+      dimensions: [{ name: 'team', table: 'teams', column: 'team_name', kind: 'categorical' }],
+      metrics: [
+        {
+          kind: 'expression',
+          name: 'average_resolution_days',
+          table: 'tickets',
+          aggregation: 'avg',
+          expression: { kind: 'date_diff', unit: 'day', from: 'opened_date', to: 'closed_date' },
+          grain: ['ticket_id'],
+          additivity: 'non_additive',
+        },
+      ],
+    };
+    const compiled = compileQuery(
+      {
+        metrics: ['average_resolution_days'],
+        dimensions: ['team'],
+        filters: [{ column: 'tickets.closed_date', op: 'is not null' }],
+      },
+      model,
+    );
+    const gold =
+      "select t.team_name as team, avg(date_diff('day', k.opened_date, k.closed_date)) as average_resolution_days from tickets k join teams t on k.team_id = t.team_id where k.closed_date is not null group by t.team_name order by team";
+    expect(same(await rowsOf(compiled.sql), await rowsOf(gold))).toBe(true);
+  });
+
   it('honours a limit after aggregation', async () => {
     const compiled = compileQuery({ metrics: ['revenue'], dimensions: ['region'], limit: 2 }, salesModel);
     expect(await rowsOf(compiled.sql)).toHaveLength(2);

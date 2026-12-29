@@ -89,11 +89,22 @@ describe('the ACME warehouse and its published question set', () => {
     expect(acmeModel(model.tables).name).toBe('acme_insurance');
   });
 
-  it('publishes eleven unique questions of which ten are expressible as metric queries', () => {
+  it('publishes eleven unique questions, all expressible as metric queries', () => {
     expect(DB_QUESTIONS).toHaveLength(11);
     expect(new Set(DB_QUESTIONS.map((question) => question.id)).size).toBe(11);
-    expect(DB_QUESTIONS.filter((question) => question.metricQuery !== undefined)).toHaveLength(10);
-    expect(DB_QUESTIONS.find((question) => question.id === 'average_time_to_settle')?.metricQuery).toBeUndefined();
+    expect(DB_QUESTIONS.filter((question) => question.metricQuery !== undefined)).toHaveLength(11);
+    expect(DB_QUESTIONS.find((question) => question.id === 'average_time_to_settle')?.metricQuery?.metrics).toEqual([
+      'average_time_to_settle_days',
+    ]);
+  });
+
+  it('compiles the average-duration question to a datediff aggregate and shows it in the guide', () => {
+    const question = DB_QUESTIONS.find((entry) => entry.id === 'average_time_to_settle') as DbtQuestion;
+    expect(compiledSql(question)).toContain(`avg(date_diff('day', "claim_open_date", "claim_close_date"))`);
+    const guide = dbtPromptFor('guide', model, question)[0]?.content as string;
+    expect(guide).toContain(
+      `- average_time_to_settle_days = avg(date_diff('day', claim_open_date, claim_close_date)) on claim; grain claim_identifier; non_additive`,
+    );
   });
 
   it('executes every published gold query against the ACL warehouse', async () => {
@@ -223,9 +234,9 @@ describe('the command entry point', () => {
     const directory = join(outDir, 'main');
     const report = await main({ provider: allCorrect, env: {}, outDir: directory });
     expect(report.arms.map((arm) => [arm.arm, arm.passed, arm.total])).toEqual([
-      ['schema', 10, 11],
-      ['guide', 10, 11],
-      ['compiler', 10, 11],
+      ['schema', 11, 11],
+      ['guide', 11, 11],
+      ['compiler', 11, 11],
     ]);
     expect(existsSync(join(directory, 'semantic-dbt.json'))).toBe(true);
     const artifact = JSON.parse(readFileSync(join(directory, 'semantic-dbt.json'), 'utf8')) as { dataset: string; arms: unknown[] };

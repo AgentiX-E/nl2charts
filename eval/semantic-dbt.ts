@@ -19,9 +19,9 @@
  * `compiler` returns a metric query lowered by `compileQuery`. Every answer is graded by
  * executing it against the gold statement with the official result-set comparison.
  *
- * One question — average time to settle a claim — needs a `datediff` expression as a measure,
- * which the semantic model has no representation for; the compiler arm cannot answer it. It
- * is kept in the denominator so the score is the score of the public question set.
+ * One question — average time to settle a claim — measures a duration between two dates on
+ * each claim row; the model states it as an expression metric over `date_diff`, so all eleven
+ * published questions have a metric query.
  */
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -110,6 +110,11 @@ export const DB_QUESTIONS: readonly DbtQuestion[] = [
     id: 'average_time_to_settle',
     question: 'What is the average time to settle a claim by policy number?',
     gold: "select policy_number, avg(date_diff('day', claim_open_date, claim_close_date)) as avg_time_to_settle from claim inner join claim_coverage on claim.claim_identifier = claim_coverage.claim_identifier inner join policy_coverage_detail on claim_coverage.policy_coverage_detail_identifier = policy_coverage_detail.policy_coverage_detail_identifier inner join policy on policy.policy_identifier = policy_coverage_detail.policy_identifier where claim_close_date IS NOT NULL group by policy_number order by policy_number",
+      metricQuery: {
+      metrics: ['average_time_to_settle_days'],
+      dimensions: ['policy_number'],
+      filters: [{ column: 'claim.claim_close_date', op: 'is not null' }],
+    },
   },
   {
     id: 'premiums_by_policy_number',
@@ -237,6 +242,15 @@ export function acmeModel(tables: readonly TableDef[]): SemanticModel {
         additivity: 'additive',
       },
       { kind: 'ratio', name: 'average_policy_size', numerator: 'premiums', denominator: 'distinct_policies' },
+      {
+        kind: 'expression',
+        name: 'average_time_to_settle_days',
+        table: 'claim',
+        aggregation: 'avg',
+        expression: { kind: 'date_diff', unit: 'day', from: 'claim_open_date', to: 'claim_close_date' },
+        grain: ['claim_identifier'],
+        additivity: 'non_additive',
+      },
     ],
   };
 }

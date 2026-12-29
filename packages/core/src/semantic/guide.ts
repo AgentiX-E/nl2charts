@@ -5,7 +5,7 @@
  * a reviewer approved are restated in the words a model can read, deterministically
  * and without touching any data values. Masked columns never appear.
  */
-import type { DimensionDef, MetricDef, Predicate, SegmentDef, SemanticModel, SimpleMetric } from './model.js';
+import type { DimensionDef, ExpressionMetric, MetricDef, Predicate, SegmentDef, SemanticModel, SimpleMetric } from './model.js';
 
 function literals(value: string | number | boolean | readonly (string | number)[] | undefined): string {
   if (Array.isArray(value)) return `(${value.map((entry) => literals(entry as string | number)).join(', ')})`;
@@ -19,9 +19,13 @@ function predicateText(predicate: Predicate): string {
   return `${predicate.column} ${predicate.op === '!=' ? '<>' : predicate.op} ${literals(predicate.value)}`;
 }
 
-function simpleFormula(metric: SimpleMetric): string {
+function simpleFormula(metric: SimpleMetric | ExpressionMetric): string {
+  const value =
+    metric.kind === 'simple'
+      ? metric.column
+      : `date_diff('${metric.expression.unit}', ${metric.expression.from}, ${metric.expression.to})`;
   const filter = metric.filter && metric.filter.length > 0 ? ` filter ${metric.filter.map(predicateText).join(' and ')}` : '';
-  return `${metric.aggregation}(${metric.column})${filter} on ${metric.table}`;
+  return `${metric.aggregation}(${value})${filter} on ${metric.table}`;
 }
 
 function dimensionText(dimension: DimensionDef): string {
@@ -36,7 +40,8 @@ function metricText(metric: MetricDef): string {
   const head = metric.aliases && metric.aliases.length > 0 ? `${metric.name} (aliases: ${metric.aliases.join(', ')})` : metric.name;
   const rationale = metric.rationale !== undefined && metric.rationale.trim().length > 0 ? `; rationale: ${metric.rationale}` : '';
   switch (metric.kind) {
-    case 'simple': {
+    case 'simple':
+    case 'expression': {
       const details = [`grain ${metric.grain.join(', ')}`, metric.additivity];
       const time = metric.timeDimension === undefined ? '' : ` ordered by ${metric.timeDimension}`;
       return `- ${head} = ${simpleFormula(metric)}; ${details.join('; ')}${time}${rationale}`;

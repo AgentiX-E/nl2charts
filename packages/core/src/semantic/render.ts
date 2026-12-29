@@ -1,5 +1,5 @@
 import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
-import type { AggregateSpec, GroupExpr, PlanNode } from './plan.js';
+import type { AggregateSpec, GroupExpr, Measure, PlanNode } from './plan.js';
 import type { ExprAst } from './expr.js';
 import type { ResolvedPredicate } from './model.js';
 
@@ -55,9 +55,15 @@ export function renderExpr(ast: ExprAst): string {
   return `(${left} ${ast.op} ${right})`;
 }
 
+function measureSql(measure: Measure): string {
+  if (measure.kind === 'column') return measure.column === '*' ? '*' : quote(measure.column);
+  return `date_diff('${measure.unit}', ${quote(measure.from)}, ${quote(measure.to)})`;
+}
+
 function aggregation(spec: Extract<AggregateSpec, { type: 'agg' }>): string {
-  const column = spec.column === '*' ? '*' : quote(spec.column);
-  const call = spec.fn === 'count_distinct' ? `count(distinct ${quote(spec.column)})` : `${spec.fn === 'count' && spec.column === '*' ? 'count' : spec.fn}(${column})`;
+  const value = measureSql(spec.measure);
+  const star = spec.measure.kind === 'column' && spec.measure.column === '*';
+  const call = spec.fn === 'count_distinct' ? `count(distinct ${value})` : spec.fn === 'count' && star ? 'count(*)' : `${spec.fn}(${value})`;
   const filter = spec.filter ? ` FILTER (WHERE ${spec.filter.map(renderPredicate).join(' AND ')})` : '';
   return `${call}${filter}`;
 }

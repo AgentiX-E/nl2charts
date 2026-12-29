@@ -84,6 +84,36 @@ export interface SimpleMetric extends MetricBase {
   readonly timeDimension?: string;
 }
 
+export type DurationUnit = 'hour' | 'day' | 'month' | 'year';
+
+/**
+ * A row-level value computed from columns of the metric's own table.
+ * `date_diff` is `to - from` in `unit`; a row whose `to` is before `from` is negative.
+ */
+export type RowExpression = {
+  readonly kind: 'date_diff';
+  readonly unit: DurationUnit;
+  readonly from: string;
+  readonly to: string;
+};
+
+/**
+ * A simple metric whose measure is a row-level expression rather than a column —
+ * for example the average number of days between two dates on each row.
+ */
+export interface ExpressionMetric extends MetricBase {
+  readonly kind: 'expression';
+  readonly table: string;
+  readonly aggregation: Aggregation;
+  readonly expression: RowExpression;
+  /** Aggregation filter, rendered as `FILTER (WHERE …)`. */
+  readonly filter?: readonly Predicate[];
+  readonly grain: readonly string[];
+  readonly additivity: Additivity;
+  /** Snapshot order dimension for a `semi_additive` expression metric. */
+  readonly timeDimension?: string;
+}
+
 export interface RatioMetric extends MetricBase {
   readonly kind: 'ratio';
   readonly numerator: string;
@@ -118,7 +148,7 @@ export interface ConversionMetric extends MetricBase {
   readonly grain: readonly string[];
 }
 
-export type MetricDef = SimpleMetric | RatioMetric | DerivedMetric | CumulativeMetric | ConversionMetric;
+export type MetricDef = SimpleMetric | ExpressionMetric | RatioMetric | DerivedMetric | CumulativeMetric | ConversionMetric;
 
 export interface SemanticModel {
   readonly name: string;

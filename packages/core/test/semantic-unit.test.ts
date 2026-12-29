@@ -954,3 +954,90 @@ describe('metric filters on related tables', () => {
     expect(codeOf(() => compileQuery({ metrics: ['bad_filter'] }, withBadColumn('customers.email')))).toBe('MASKED_COLUMN');
   });
 });
+
+describe('expression metrics', () => {
+  const ticketModel = (metric: Partial<SemanticModel['metrics'][number] & { kind: 'expression' }> = {}): SemanticModel => ({
+    name: 'support',
+    tables: [
+      {
+        name: 'tickets',
+        columns: [
+          { name: 'ticket_id', type: 'number' },
+          { name: 'team_id', type: 'number' },
+          { name: 'opened_date', type: 'date' },
+          { name: 'closed_date', type: 'date' },
+          { name: 'subject', type: 'string', masked: true },
+        ],
+      },
+      { name: 'teams', columns: [{ name: 'team_id', type: 'number' }, { name: 'team_name', type: 'string' }] },
+    ],
+    relationships: [{ from: 'tickets', to: 'teams', on: { from: 'team_id', to: 'team_id' }, cardinality: 'many_to_one' }],
+    dimensions: [{ name: 'team', table: 'teams', column: 'team_name', kind: 'categorical' }],
+    metrics: [
+      {
+        kind: 'expression',
+        name: 'average_resolution_days',
+        table: 'tickets',
+        aggregation: 'avg',
+        expression: { kind: 'date_diff', unit: 'day', from: 'opened_date', to: 'closed_date' },
+        grain: ['ticket_id'],
+        additivity: 'non_additive',
+        ...metric,
+      },
+    ],
+  });
+
+  it('aggregates a date difference row by row', () => {
+    const compiled = compileQuery({ metrics: ['average_resolution_days'] }, ticketModel());
+    expect(compiled.sql).toContain(`avg(date_diff('day', "opened_date", "closed_date"))`);
+  });
+
+  it('joins a remote dimension for an expression metric', () => {
+    const portable: SemanticModel = {
+      ...ticketModel(),
+      metrics: [
+        {
+          kind: 'expression',
+          name: 'total_resolution_hours',
+          table: 'tickets',
+          aggregation: 'sum',
+          expression: { kind: 'date_diff', unit: 'hour', from: 'opened_date', to: 'closed_date' },
+          grain: ['ticket_id'],
+          additivity: 'additive',
+        },
+      ],
+    };
+    const compiled = compileQuery({ metrics: ['total_resolution_hours'], dimensions: ['team'] }, portable);
+    expect(compiled.sql).toContain(`sum(date_diff('hour', "opened_date", "closed_date"))`);
+    expect(compiled.sql).toContain('LEFT JOIN');
+    expect(compiled.sql).toContain('FROM "teams"');
+  });
+
+  it('keeps an expression metric filter as an aggregate filter', () => {
+    const compiled = compileQuery(
+      { metrics: ['average_resolution_days'] },
+      ticketModel({ filter: [{ column: 'closed_date', op: 'is not null' }] }),
+    );
+    expect(compiled.sql).toContain(`FILTER (WHERE "closed_date" IS NOT NULL)`);
+  });
+
+  it('refuses unknown, masked and non-date expression columns', () => {
+    const withExpression = (expression: { kind: 'date_diff'; unit: 'day'; from: string; to: string }): SemanticModel =>
+      ticketModel({ expression });
+    expect(codeOf(() => compileQuery({ metrics: ['average_resolution_days'] }, withExpression({ kind: 'date_diff', unit: 'day', from: 'opened_at', to: 'closed_date' })))).toBe('UNKNOWN_COLUMN');
+    expect(codeOf(() => compileQuery({ metrics: ['average_resolution_days'] }, withExpression({ kind: 'date_diff', unit: 'day', from: 'subject', to: 'closed_date' })))).toBe('MASKED_COLUMN');
+    expect(codeOf(() => compileQuery({ metrics: ['average_resolution_days'] }, withExpression({ kind: 'date_diff', unit: 'day', from: 'ticket_id', to: 'closed_date' })))).toBe('BAD_EXPRESSION');
+  });
+
+  it('refuses a duration unit it cannot render', () => {
+    const broken: SemanticModel = ticketModel({
+      expression: { kind: 'date_diff', unit: 'fortnight' as never, from: 'opened_date', to: 'closed_date' },
+    });
+    expect(codeOf(() => compileQuery({ metrics: ['average_resolution_days'] }, broken))).toBe('BAD_EXPRESSION');
+  });
+
+  it('renders an expression metric in the guide', () => {
+    const guide = renderSemanticGuide(ticketModel());
+    expect(guide).toContain(`- average_resolution_days = avg(date_diff('day', opened_date, closed_date)) on tickets; grain ticket_id; non_additive`);
+  });
+});

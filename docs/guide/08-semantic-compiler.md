@@ -75,7 +75,7 @@ const model: SemanticModel = {
 };
 ```
 
-## Five metric types
+## Six metric types
 
 | Kind | Compiles to | Trap it avoids |
 | --- | --- | --- |
@@ -84,6 +84,7 @@ const model: SemanticModel = {
 | `derived` | arithmetic over components (`revenue - tax`) | computing on unaggregated rows |
 | `cumulative` | window `sum(...) over (order by month rows between unbounded preceding and current row)` — or `rows between window - 1 preceding and current row` for a trailing frame | a self-join that double counts, or a trailing window that silently becomes year-to-date |
 | `conversion` | two conditional counts, then divided | counting the denominator after filtering the numerator |
+| `expression` | one aggregate over a row-level `date_diff` (`avg(date_diff('day', "a", "b"))`) | computing a duration in prose, or dividing two aggregates |
 
 `ratio` is worth an example. `sum(amount) / count(order_id)` and
 `avg(amount)` are equal only when every group has the same number of rows. The
@@ -163,6 +164,30 @@ dimension. `max` is exact because every row in a partition already carries the l
 value. The fixture's `balances` table is the execution test: a monthly query returns
 the last day's balance of each month, and a regional query returns the latest
 snapshot per region.
+
+## Expression measures
+
+A row-level measure need not be a column. An `expression` metric states a `date_diff`
+over two date columns of its own table and aggregates it row by row:
+
+```ts
+{
+  kind: 'expression',
+  name: 'average_resolution_days',
+  table: 'tickets',
+  aggregation: 'avg',
+  expression: { kind: 'date_diff', unit: 'day', from: 'opened_date', to: 'closed_date' },
+  grain: ['ticket_id'],
+  additivity: 'non_additive',
+}
+// avg(date_diff('day', "opened_date", "closed_date"))
+```
+
+`unit` is `hour`, `day`, `month` or `year`; the value is `to - from`, negative when `to`
+is before `from`. Both columns must exist on the metric's table and be `date`
+(`UNKNOWN_COLUMN`, `MASKED_COLUMN`, `BAD_EXPRESSION`), so a measure cannot smuggle a
+raw SQL string into the plan. Filters, dimensions, segments and grain-first aggregation
+work exactly as they do for a `simple` metric — the row value is the only difference.
 
 ## Ordering and having
 
