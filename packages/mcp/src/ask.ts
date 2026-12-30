@@ -1,6 +1,6 @@
 import { createConversation, createGroundingReader, createPipeline, resolveShipment, shippedEdit } from '@agentix-e/nl2charts-ai';
 import type { LlmProvider, PromptOptions, SchemaColumn, SchemaTable } from '@agentix-e/nl2charts-ai';
-import type { ObservabilityOptions } from '@agentix-e/nl2charts-spec';
+import type { Dimensions, ObservabilityOptions, PipelineCallbacks } from '@agentix-e/nl2charts-spec';
 import type { Runner } from '@agentix-e/nl2charts-core';
 import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { ToolDefinition } from './server.js';
@@ -179,6 +179,10 @@ export interface AskOptions {
    * should be observed too: the runner owns its SQL execution events and trace.
    */
   readonly observability?: ObservabilityOptions;
+  /** Pipeline node callbacks forwarded to each pipeline built for this tool. */
+  readonly callbacks?: PipelineCallbacks;
+  /** Host dimensions forwarded to each pipeline built for this tool. */
+  readonly dimensions?: Dimensions;
   /**
    * The conversation store and follow-up port, when this deployment keeps sessions.
    *
@@ -382,6 +386,8 @@ export async function askQuestion(
           : {}),
         prompt,
         ...(context.ask.observability === undefined ? {} : { observability: context.ask.observability }),
+        ...(context.ask.callbacks === undefined ? {} : { callbacks: context.ask.callbacks }),
+        ...(context.ask.dimensions === undefined ? {} : { dimensions: context.ask.dimensions }),
         // Part of the recipe, not of the call: the hint lives in the user message, so a pipeline
         // that turned it on would send a prompt the arm that chose this recipe never sent.
         linking,

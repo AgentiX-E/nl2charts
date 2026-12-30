@@ -1,3 +1,6 @@
+import { createCallbackRuntime } from '@agentix-e/nl2charts-spec';
+import type { Dimensions, ObservabilityOptions, PipelineCallbacks } from '@agentix-e/nl2charts-spec';
+
 export type Additivity = 'additive' | 'non-additive' | 'semi-additive' | 'unknown';
 
 export interface MdlMetric {
@@ -59,7 +62,25 @@ export function inferAdditivity(expr: string | undefined): Additivity {
  * compiler would otherwise discover at query time: duplicate metrics, alias
  * collisions, missing grain and dangling relationships.
  */
-export function validateModel(model: MdlModel): Diagnostic[] {
+export interface ValidateModelOptions {
+  /** Optional observability for the synchronous model-validation surface. */
+  readonly observability?: ObservabilityOptions;
+  /** Optional observation callbacks (sync only) for the model-validation surface. */
+  readonly callbacks?: PipelineCallbacks;
+  /** Host dimensions attached to this call's events and nodes. */
+  readonly dimensions?: Dimensions;
+}
+
+export function validateModel(model: MdlModel, options: ValidateModelOptions = {}): Diagnostic[] {
+  const runtime = createCallbackRuntime({
+    ...(options.callbacks === undefined ? {} : { callbacks: options.callbacks }),
+    ...(options.observability === undefined ? {} : { observability: options.observability }),
+    ...(options.dimensions === undefined ? {} : { dimensions: options.dimensions }),
+    surface: 'semantic_validate',
+  });
+  const trace = runtime.startTrace('semantic_validate');
+  const lintNode = runtime.startNode('semantic.lint', { metricCount: model.metrics.length });
+  const run = (): Diagnostic[] => {
   const diagnostics: Diagnostic[] = [];
   if (model.metrics.length === 0) {
     diagnostics.push({ severity: 'error', code: 'empty-model', message: 'a model needs at least one metric', path: '/metrics' });
@@ -171,6 +192,40 @@ export function validateModel(model: MdlModel): Diagnostic[] {
   });
 
   return diagnostics;
+  };
+  try {
+    const diagnostics = run();
+    const errors = diagnostics.filter((diagnostic) => diagnostic.severity === 'error').length;
+    const warnings = diagnostics.length - errors;
+    lintNode.end({ payload: { errors, warnings } });
+    const issueList = diagnostics.map((diagnostic) => ({
+      code: diagnostic.code,
+      severity: diagnostic.severity,
+      path: diagnostic.path,
+    }));
+    const validateNode = runtime.startNode('validate', { validator: 'semantic.model', target: 'semantic_model' });
+    runtime.validation({
+      stage: 'validate',
+      validator: 'semantic.model',
+      target: 'semantic_model',
+      ok: errors === 0,
+      ...(errors === 0 ? {} : { reason: String(diagnostics.find((diagnostic) => diagnostic.severity === 'error')?.code ?? 'invalid') }),
+      ...(issueList.length === 0 ? {} : { issues: issueList.slice(0, 10) }),
+    });
+    validateNode.end({
+      payload: {
+        ok: errors === 0,
+        ...(errors === 0 ? {} : { reason: String(diagnostics.find((diagnostic) => diagnostic.severity === 'error')?.code ?? 'invalid') }),
+        issues: issueList.slice(0, 10).map((issue) => issue.code),
+      },
+      status: errors === 0 ? 'ok' : 'skipped',
+    });
+    runtime.finishTrace(trace, { status: errors === 0 ? 'ok' : 'refused' });
+    return diagnostics;
+  } catch (error) {
+    runtime.finishTrace(trace, { status: 'error' });
+    throw error;
+  }
 }
 
 export function hasErrors(diagnostics: readonly Diagnostic[]): boolean {

@@ -1,3 +1,5 @@
+import { createCallbackRuntime, isNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import type { Dimensions, ObservabilityOptions, PipelineCallbacks } from '@agentix-e/nl2charts-spec';
 import type { MetricQuery, SemanticModel } from './model.js';
 import { buildContext } from './model.js';
 import type { Plan, PlanNode } from './plan.js';
@@ -20,6 +22,12 @@ export interface CompileOptions {
   readonly mapping?: GraphMapping;
   /** Shorthand for the derived mapping's IRI base. */
   readonly iriBase?: string;
+  /** Optional observability for the synchronous semantic-compile surface. */
+  readonly observability?: ObservabilityOptions;
+  /** Optional observation callbacks (sync only) for the semantic-compile surface. */
+  readonly callbacks?: PipelineCallbacks;
+  /** Host dimensions attached to this compile's events and nodes. */
+  readonly dimensions?: Dimensions;
 }
 
 export interface CompileSqlOptions extends CompileOptions {
@@ -62,7 +70,33 @@ export function compileQuery(query: MetricQuery, model: SemanticModel, options?:
 export function compileQuery(query: MetricQuery, model: SemanticModel, options: CompileGraphOptions): CompiledGraphQuery;
 export function compileQuery(query: MetricQuery, model: SemanticModel, options?: CompileOptions): CompiledQuery;
 export function compileQuery(query: MetricQuery, model: SemanticModel, options: CompileOptions = {}): CompiledQuery {
+  const runtime = createCallbackRuntime({
+    ...(options.callbacks === undefined ? {} : { callbacks: options.callbacks }),
+    ...(options.observability === undefined ? {} : { observability: options.observability }),
+    ...(options.dimensions === undefined ? {} : { dimensions: options.dimensions }),
+    surface: 'semantic_compile',
+  });
   const target: QueryTarget = options.target ?? 'sql';
+  const trace = runtime.startTrace('semantic_compile', { attrs: { 'nl2charts.target': target } });
+  const compileNode = runtime.startNode('semantic.compile', {
+    target,
+    metricCount: model.metrics.length,
+  });
+  const reportValidation = (ok: boolean, reason?: string): void => {
+    const node = runtime.startNode('validate', { validator: 'semantic.query', target: 'semantic_query' });
+    runtime.validation({
+      stage: 'validate',
+      validator: 'semantic.query',
+      target: 'semantic_query',
+      ok,
+      ...(reason === undefined ? {} : { reason }),
+    });
+    node.end({
+      payload: { ok, ...(reason === undefined ? {} : { reason }) },
+      status: ok ? 'ok' : 'skipped',
+    });
+  };
+  const run = (): CompiledQuery => {
   if (target === 'sql') {
     const context = buildContext(query, model);
     const plan = buildPlan(query, context);
@@ -82,6 +116,24 @@ export function compileQuery(query: MetricQuery, model: SemanticModel, options: 
   }
   const statement = renderCypherPlan(optimizedPlan, plan.columns, model, mapping);
   return { target: 'cypher', statement, columns: plan.columns, plan, optimizedPlan, mapping };
+  };
+  try {
+    const compiled = run();
+    reportValidation(true);
+    compileNode.end({ payload: { ok: true, statementChars: compiled.statement.length } });
+    runtime.finishTrace(trace, { status: 'ok' });
+    return compiled;
+  } catch (error) {
+    const code = isNl2ChartsError(error) ? error.code : undefined;
+    reportValidation(false, code ?? 'compile-failed');
+    compileNode.end({
+      payload: { ok: false },
+      status: 'error',
+      ...(code === undefined ? {} : { errorCode: code }),
+    });
+    runtime.finishTrace(trace, { status: 'refused', ...(code === undefined ? {} : { errorCode: code }) });
+    throw error;
+  }
 }
 
 /** Return the optimized dataflow plan (the "how was this number computed" view). */

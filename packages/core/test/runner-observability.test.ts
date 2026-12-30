@@ -97,8 +97,9 @@ describe('runner observability', () => {
       (error: unknown) => isNl2ChartsError(error) && error.code === 'NL2C_E_GUARD_REJECTED',
     );
     expect(calls).toEqual([]);
-    expect(seen.events).toHaveLength(2);
-    expect(seen.events[1]).toMatchObject({
+    const seenStages = seen.events.filter((event) => event.kind === 'stage');
+    expect(seenStages).toHaveLength(2);
+    expect(seenStages[1]).toMatchObject({
       kind: 'stage',
       stage: 'guard',
       phase: 'end',
@@ -318,7 +319,7 @@ describe('runner observability', () => {
     await runner.sql('select a from t');
     const traces = new Set(events.map((event) => event.traceId));
     expect(traces.size).toBe(2);
-    expect(events.every((event) => event.kind !== 'validation' && event.kind !== 'callback' && event.startMs > 0)).toBe(true);
+    expect(events.every((event) => event.kind === 'validation' || event.kind === 'callback' || event.startMs > 0)).toBe(true);
     expect(
       events
         .filter((event): event is Extract<ObservabilityEvent, { kind: 'stage' }> => event.kind === 'stage' && event.phase === 'end')

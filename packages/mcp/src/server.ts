@@ -1,5 +1,6 @@
 import type { Runner } from '@agentix-e/nl2charts-core';
-import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import { createCallbackRuntime, isNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import type { Dimensions, ObservabilityOptions, PipelineCallbacks } from '@agentix-e/nl2charts-spec';
 import type { JsonRpcRequest, JsonRpcResponse } from './jsonrpc.js';
 import { encodeMessage } from './jsonrpc.js';
 import { askToolFor, askQuestion } from './ask.js';
@@ -62,6 +63,12 @@ export interface McpServerOptions {
    * never silently answered as a standalone question.
    */
   readonly conversation?: SessionOptions;
+  /** Observability options attached to the tool-call surface. */
+  readonly observability?: ObservabilityOptions;
+  /** Callbacks for the tool.call/validate nodes and trace lifecycle of this server. */
+  readonly callbacks?: PipelineCallbacks;
+  /** Host dimensions attached to every tool call's events and nodes. */
+  readonly dimensions?: Dimensions;
 }
 
 const BASE_TOOLS: readonly ToolDefinition[] = [
@@ -126,7 +133,7 @@ export function createMcpServer(options: McpServerOptions): {
   const version = options.version ?? '0.1.0';
   const tools = toolsFor(options);
 
-  const callTool = async (toolName: string, args: Record<string, unknown>, id: JsonRpcResponse['id']): Promise<JsonRpcResponse> => {
+  const dispatch = async (toolName: string, args: Record<string, unknown>, id: JsonRpcResponse['id']): Promise<JsonRpcResponse> => {
     if (toolName === 'ask_question') {
       // Unreachable while the list is built from `options`, and checked anyway: a client
       // may call a tool it never listed, and the alternative to this branch is a call
@@ -208,6 +215,63 @@ export function createMcpServer(options: McpServerOptions): {
       return isNl2ChartsError(error)
         ? errorResponse(id, -32000, `${error.code}: ${error.message}`, error.details)
         : errorResponse(id, -32000, String(error));
+    }
+  };
+
+  const callTool = async (
+    toolName: string,
+    args: Record<string, unknown>,
+    id: JsonRpcResponse['id'],
+  ): Promise<JsonRpcResponse> => {
+    const runtime = createCallbackRuntime({
+      ...(options.callbacks === undefined ? {} : { callbacks: options.callbacks }),
+      ...(options.observability === undefined ? {} : { observability: options.observability }),
+      ...(options.dimensions === undefined ? {} : { dimensions: options.dimensions }),
+      surface: 'mcp_tool',
+    });
+    const trace = runtime.startTrace('mcp_tool', { attrs: { 'nl2charts.tool': toolName } });
+    const callNode = runtime.startNode('tool.call', { tool: toolName });
+    const inputOk = args !== null && typeof args === 'object' && !Array.isArray(args);
+    const validateNode = runtime.startNode('validate', { validator: 'tool.input', target: 'tool_input' });
+    runtime.validation({
+      stage: 'validate',
+      validator: 'tool.input',
+      target: 'tool_input',
+      ok: inputOk,
+      ...(inputOk ? {} : { reason: 'invalid-arguments' }),
+    });
+    validateNode.end({
+      payload: { ok: inputOk, ...(inputOk ? {} : { reason: 'invalid-arguments' }) },
+      status: inputOk ? 'ok' : 'skipped',
+    });
+    try {
+      const response = await dispatch(toolName, args, id);
+      const failed = response.error !== undefined;
+      const errorCode = failed
+        ? ((): string | undefined => {
+            const data = response.error?.data;
+            return typeof data === 'object' && data !== null && 'code' in data && typeof (data as { code?: unknown }).code === 'string'
+              ? (data as { code: string }).code
+              : undefined;
+          })()
+        : undefined;
+      callNode.end({
+        payload: { ok: !failed, ...(errorCode === undefined ? {} : { errorCode }) },
+        status: failed ? 'error' : 'ok',
+      });
+      runtime.finishTrace(trace, { status: failed ? 'error' : 'ok', ...(errorCode === undefined ? {} : { errorCode: errorCode as never }) });
+      return response;
+    } catch (error) {
+      callNode.end({
+        payload: { ok: false },
+        status: 'error',
+        ...(isNl2ChartsError(error) ? { errorCode: error.code } : {}),
+      });
+      runtime.finishTrace(trace, {
+        status: 'error',
+        ...(isNl2ChartsError(error) ? { errorCode: error.code } : {}),
+      });
+      throw error;
     }
   };
 

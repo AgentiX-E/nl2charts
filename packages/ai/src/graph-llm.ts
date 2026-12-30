@@ -16,14 +16,16 @@
  * question the rule table refuses, and the pruned-schema arm is the ablation that says whether
  * the tokens bought anything.
  */
-import { createObserver, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import { createCallbackRuntime, isNl2ChartsError, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import { RESULT_KINDS, quoteCypherIdentifier } from '@agentix-e/nl2charts-spec';
 import type {
+  Dimensions,
   ExecutionStage,
   GraphPlan,
   GraphSchema,
   ObservabilityOptions,
   OntologySchema,
+  PipelineCallbacks,
   RelationshipEnd,
   ResultKind,
   SchemaListElement,
@@ -298,6 +300,10 @@ export interface GraphLlmOptions {
    * `plan`/`execute`/`classify` stages.
    */
   readonly observability?: ObservabilityOptions;
+  /** Pipeline node callbacks for the generate/repair node and the trace lifecycle. */
+  readonly callbacks?: PipelineCallbacks;
+  /** Host dimensions attached to every event and node of this generator. */
+  readonly dimensions?: Dimensions;
 }
 
 /** A plan and what it cost, kept together so a caller cannot report one without the other. */
@@ -1019,9 +1025,30 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         ...(paths === '' ? {} : { paths }),
         ...(dialogue === undefined || dialogue.trim().length === 0 ? {} : { dialogue }),
       });
-      const observer = createObserver(options.observability);
+      const runtime = createCallbackRuntime({
+        ...(options.callbacks === undefined ? {} : { callbacks: options.callbacks }),
+        ...(options.observability === undefined ? {} : { observability: options.observability }),
+        ...(options.dimensions === undefined ? {} : { dimensions: options.dimensions }),
+        surface: 'graph_llm',
+      });
+      const observer = runtime.observer;
+      const trace = runtime.startTrace('graph_llm', { question });
       const turnStage: ExecutionStage = followUp === undefined ? 'generate' : 'repair';
       const turnSpan = observer.start(turnStage, { 'nl2charts.dialect': dialect }, followUp === undefined ? { attempt: 1 } : { attempt: 2 });
+      let endTurnNode: (ok: boolean, errorCode?: 'NL2C_E_LLM_UNAVAILABLE') => void;
+      if (followUp === undefined) {
+        const node = runtime.startNode(
+          'generate',
+          { attempt: 1, provider: options.provider.id, model: options.provider.model, promptChars: prompt.length },
+          { attempt: 1 },
+        );
+        endTurnNode = (ok, errorCode) =>
+          node.end({ status: ok ? 'ok' : 'error', ...(errorCode === undefined ? {} : { errorCode }) });
+      } else {
+        const node = runtime.startNode('repair', { attempt: 2 }, { attempt: 2 });
+        endTurnNode = (ok, errorCode) =>
+          node.end({ payload: { ok }, status: ok ? 'ok' : 'error', ...(errorCode === undefined ? {} : { errorCode }) });
+      }
       let response: LlmResponse;
       try {
         response = await observedComplete(
@@ -1055,6 +1082,8 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         );
       } catch (error) {
         turnSpan.end({ status: 'error', errorCode: 'NL2C_E_LLM_UNAVAILABLE', terminal: true });
+        endTurnNode(false, 'NL2C_E_LLM_UNAVAILABLE');
+        runtime.finishTrace(trace, { status: 'error', errorCode: 'NL2C_E_LLM_UNAVAILABLE' });
         throw toNl2ChartsError('NL2C_E_LLM_UNAVAILABLE', 'the delegated generator could not reach its provider', error, {
           provider: options.provider.id,
         });
@@ -1066,6 +1095,8 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
           ...(response.finishReason === undefined ? {} : { 'nl2charts.reply.finish': response.finishReason }),
         },
       });
+      endTurnNode(true);
+      try {
       const parsed = planFromReply(response.text, dialect);
       // Each rewrite reads the text the previous one finished with, carried in one variable. The
       // alternative — a chain of `a?.query ?? b?.query ?? …` at every call site — is a second place
@@ -1167,6 +1198,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         const rewriteSpan = observer.start('rewrite', { 'nl2charts.dialect': dialect });
         rewriteSpan.end({ status: 'ok', attrs: { 'nl2charts.rewrites': rewrites.join(',') } });
       }
+      runtime.finishTrace(trace, { status: 'ok', stage: turnStage });
       return {
         plan,
         usage: response.usage,
@@ -1188,6 +1220,14 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         ...(normalised === undefined ? {} : { normalised: normalised.rules }),
         ...(rewrites.length === 0 ? {} : { rewrites }),
       };
+      } catch (error) {
+        const code = isNl2ChartsError(error) ? error.code : undefined;
+        runtime.finishTrace(trace, {
+          status: 'error',
+          ...(code === undefined ? {} : { errorCode: code }),
+        });
+        throw error;
+      }
     },
   };
 }

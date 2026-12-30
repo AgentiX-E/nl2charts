@@ -5,7 +5,7 @@
  * classified, so the SQL pipeline, the graph generator and the retry turns cannot disagree about
  * what a token count or an error code means.
  */
-import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import { formatTraceparent, isNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { ErrorCode, FailureClass, ObservationSpan } from '@agentix-e/nl2charts-spec';
 import type { LlmProvider, LlmRequest, LlmResponse } from './provider.js';
 
@@ -64,7 +64,19 @@ export async function observedComplete(
     images += message.images?.length ?? 0;
   }
   try {
-    const response = await provider.complete(request);
+    // Carry the active trace into the provider call so HTTP transports can forward it and any
+    // provider-agnostic implementation can read `request.trace` without importing spec internals.
+    const traced: LlmRequest =
+      span.traceId === ''
+        ? request
+        : {
+            ...request,
+            trace: {
+              traceparent: formatTraceparent(span.traceId, span.spanId),
+              ...(request.trace?.tracestate === undefined ? {} : { tracestate: request.trace.tracestate }),
+            },
+          };
+    const response = await provider.complete(traced);
     const usage = response.usage;
     span.llm({
       purpose: meta.purpose,

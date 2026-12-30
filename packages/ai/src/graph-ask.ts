@@ -22,10 +22,11 @@
  *    injects a renderer. Without one the answer is still complete: the text card is what
  *    every kind gets, and the image is the optional second form.
  */
-import { createObserver, isImageKind, isNl2ChartsError, portShapeProblems } from '@agentix-e/nl2charts-spec';
+import { createCallbackRuntime, isImageKind, isNl2ChartsError, portShapeProblems } from '@agentix-e/nl2charts-spec';
 import type {
   AnswerEvidence,
   Classification,
+  Dimensions,
   ErrorCode,
   EventAttrs,
   ExecutionStage,
@@ -39,6 +40,7 @@ import type {
   Observer,
   OntologyDbPort,
   OntologySchema,
+  PipelineCallbacks,
   ResultEnvelope,
   ResultKind,
 } from '@agentix-e/nl2charts-spec';
@@ -250,6 +252,10 @@ export interface GraphAskOptions {
    * (`GraphLlmOptions.observability`; `GraphToolOptions.observability` wires both).
    */
   readonly observability?: ObservabilityOptions;
+  /** Pipeline node callbacks for the graph asker's nodes and trace lifecycle. */
+  readonly callbacks?: PipelineCallbacks;
+  /** Host dimensions attached to every event and node of this asker. */
+  readonly dimensions?: Dimensions;
 }
 
 export interface GraphAskRequest {
@@ -257,6 +263,10 @@ export interface GraphAskRequest {
   readonly backend?: string;
   /** Bounded dialogue card for a follow-up; empty or absent leaves the prompt unchanged. */
   readonly dialogue?: string;
+  /** Per-request host dimensions. */
+  readonly dimensions?: Dimensions;
+  /** Inbound W3C `traceparent` for this question's trace. */
+  readonly traceparent?: string;
 }
 
 export interface GraphAsk {
@@ -434,7 +444,19 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
   const maxRows = options.maxRows ?? DEFAULT_MAX_ROWS;
   return {
     async ask(question, request = {}) {
-      const observer = createObserver(options.observability);
+      const runtime = createCallbackRuntime({
+        ...(options.callbacks === undefined ? {} : { callbacks: options.callbacks }),
+        ...(options.observability === undefined ? {} : { observability: options.observability }),
+        ...(options.dimensions === undefined && request.dimensions === undefined
+          ? {}
+          : { dimensions: { ...(options.dimensions ?? {}), ...(request.dimensions ?? {}) } }),
+        ...(request.traceparent === undefined ? {} : { traceContext: { traceparent: request.traceparent } }),
+        surface: 'graph_ask',
+      });
+      const observer = runtime.observer;
+      const trace = runtime.startTrace('graph_ask', { question });
+      const requestNode = runtime.startNode('request', { surface: 'graph_ask', question });
+      const runAsk = async (question: string, request: GraphAskRequest): Promise<GraphAnswer> => {
       const validateSpan = observer.start('validate');
       const chosen = selectPort(options.ports, request.backend, question);
       if (isRefused(chosen)) {
@@ -464,6 +486,7 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
 
       const strategy = options.strategy ?? 'llm-first';
       const planSpan = observer.start('plan', { 'nl2charts.strategy': strategy });
+      const planNode = runtime.startNode('plan', { attempt: 1 });
       let chosenPlan: ChosenPlan;
       try {
         chosenPlan = await choosePlan(chosen, question, options.delegate, strategy, request.dialogue);
@@ -474,6 +497,7 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
         const unsupported = isNl2ChartsError(error) && error.code === 'NL2C_E_NOT_SUPPORTED';
         const code: ErrorCode = unsupported ? 'NL2C_E_UNSUPPORTED_QUESTION' : isNl2ChartsError(error) ? error.code : 'NL2C_E_INVALID_INPUT';
         planSpan.end({ status: 'error', errorCode: code, terminal: true });
+        planNode.end({ payload: { ok: false }, status: 'error', errorCode: code });
         return refuse(question, backend, code, messageOf(error));
       }
       planSpan.end({
@@ -483,6 +507,7 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
           'nl2charts.rewrites': chosenPlan.rewrites?.length ?? 0,
         },
       });
+      planNode.end({ payload: { ok: true } });
       /**
        * Run one chosen plan and turn what came back into an answer.
        *
@@ -527,11 +552,22 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
             'nl2charts.mechanism': mechanism,
             ...(retried ? { 'nl2charts.retry': true } : {}),
           });
+          const executeNode = runtime.startNode(
+            'execute',
+            { attempt: retried ? 2 : 1, ...(plan.dialect === undefined ? {} : { dialect: plan.dialect }) },
+            { attempt: retried ? 2 : 1 },
+          );
           try {
             const answer = await execute(query);
             executeSpan.end({ status: 'ok' });
+            executeNode.end({ payload: { ok: true } });
             return answer;
           } catch (error) {
+            executeNode.end({
+              payload: { ok: false },
+              status: 'error',
+              ...(isNl2ChartsError(error) ? { errorCode: error.code } : { errorCode: 'NL2C_E_ENGINE_FAILED' as const }),
+            });
             executeSpan.end({
               status: 'error',
               errorCode: isNl2ChartsError(error) ? error.code : 'NL2C_E_ENGINE_FAILED',
@@ -767,6 +803,27 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
       };
 
       return runTurn(chosenPlan, false);
+      };
+      try {
+        const answer = await runAsk(question, request);
+        const ok = answer.status === 'OK';
+        runtime.finishTrace(trace, { status: ok ? 'ok' : 'refused' });
+        requestNode.end({
+          payload: { status: ok ? 'ok' : 'refused', traceId: runtime.traceId },
+          ...(ok ? {} : { status: 'error' as const }),
+        });
+        return answer;
+      } catch (error) {
+        const code = isNl2ChartsError(error) ? error.code : undefined;
+        const status = code === 'NL2C_E_GUARD_REJECTED' ? 'refused' : code === 'NL2C_E_TIMEOUT' ? 'aborted' : 'error';
+        runtime.finishTrace(trace, { status, ...(code === undefined ? {} : { errorCode: code }) });
+        requestNode.end({
+          payload: { status, traceId: runtime.traceId },
+          status: 'error',
+          ...(code === undefined ? {} : { errorCode: code }),
+        });
+        throw error;
+      }
     },
   };
 }

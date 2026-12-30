@@ -29,8 +29,15 @@ import {
 } from '@agentix-e/nl2charts-chart';
 import type { EChartsOption, LintIssue, RecommendableMark, SupportVerdict } from '@agentix-e/nl2charts-chart';
 import { hashRows } from '@agentix-e/nl2charts-core';
-import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
-import type { ChartIR } from '@agentix-e/nl2charts-spec';
+import { createCallbackRuntime, isNl2ChartsError, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import type {
+  ChartIR,
+  Dimensions,
+  ObservabilityOptions,
+  PipelineCallbacks,
+  ValidationIssue,
+  ValidationValidator,
+} from '@agentix-e/nl2charts-spec';
 
 export interface CompileChartRequest {
   /** The question the chart answers, in the user's words. Read by the recommender's cues. */
@@ -49,6 +56,12 @@ export interface CompileChartRequest {
    * are another reference. `sorted` derives the same reference for the same row multiset.
    */
   readonly queryRefOrder?: 'as-given' | 'sorted';
+  /** Optional observability for the synchronous chart-compile surface. */
+  readonly observability?: ObservabilityOptions;
+  /** Optional observation callbacks (sync only) for the chart-compile surface. */
+  readonly callbacks?: PipelineCallbacks;
+  /** Host dimensions attached to this compile's events and nodes. */
+  readonly dimensions?: Dimensions;
 }
 
 export interface ChartComponentProps {
@@ -93,56 +106,119 @@ export function numericValuesIn(value: unknown): number {
  * draw this" without a reason sends a caller back to the same question.
  */
 export function compileChart(request: CompileChartRequest): CompiledChart {
-  if (request.rows.length === 0) {
-    throw toNl2ChartsError('NL2C_E_EMPTY_RESULT', 'the result set has no rows, so there is nothing to draw', undefined, {
-      question: request.question,
-    });
-  }
-  const profiles = profileRows(request.rows, request.columns);
-  // The row count travels with the profiles because the recommender cannot infer it: twelve
-  // countries and twelve thousand sales profile the same. Three admissions read it — the derived
-  // boxplot, a candlestick's sequence, and the counted measure of a table that has no measure
-  // column — so leaving it out did not make three marks less likely, it made them unreachable. On
-  // nvBench 2.0's 750 dev questions the adapter answered 324 of them "no mark can draw this" and
-  // chose the gold mark for 269; with this one number it chose it for 647 and answered all 750. The
-  // sixty refusals that survived were a second defect, in the counted measure's own condition, and
-  // fixing it in round 297 spoke for them — see `countMeasure` for the argument and the corpus that
-  // made it.
-  const choice = recommendChart(request.question, profiles, { rows: request.rows.length });
-  const best = choice.recommendations[0];
-  if (best === undefined) {
-    throw toNl2ChartsError('NL2C_E_NOT_SUPPORTED', 'no mark can draw this result set', undefined, {
-      refused: choice.refused.map((refusal) => `${refusal.mark}: ${refusal.reason}`),
-      shape: choice.shape,
-    });
-  }
-
-  const ir = toChartIR(request.question, request.rows, {
-    mark: best.mark,
-    ...(request.columns === undefined ? {} : { columns: request.columns }),
-    ...(request.title === undefined ? {} : { title: request.title }),
-    ...(request.alt === undefined ? {} : { alt: request.alt }),
+  const runtime = createCallbackRuntime({
+    ...(request.callbacks === undefined ? {} : { callbacks: request.callbacks }),
+    ...(request.observability === undefined ? {} : { observability: request.observability }),
+    ...(request.dimensions === undefined ? {} : { dimensions: request.dimensions }),
+    surface: 'chart_compile',
   });
-  const issues = lint(ir);
-  const support = supportOf(ir);
-  const props: ChartComponentProps = {
-    queryRef:
-      request.queryRef ??
-      `query:${hashRows(request.rows, request.queryRefOrder === 'sorted' ? { order: 'sorted' } : undefined)}`,
-    alt: request.alt ?? request.question,
+  const trace = runtime.startTrace('chart_compile', { question: request.question });
+  const reportValidation = (
+    validator: ValidationValidator,
+    ok: boolean,
+    issues: readonly ValidationIssue[] = [],
+  ): void => {
+    const node = runtime.startNode('validate', { validator, target: 'chart_ir' });
+    runtime.validation({
+      stage: 'render',
+      validator,
+      target: 'chart_ir',
+      ok,
+      ...(ok ? {} : { reason: issues[0]?.code ?? 'invalid' }),
+      ...(issues.length === 0 ? {} : { issues }),
+    });
+    node.end({
+      payload: { ok, ...(ok ? {} : { reason: issues[0]?.code ?? 'invalid' }), issues: issues.map((issue) => issue.code) },
+      status: ok ? 'ok' : 'skipped',
+    });
   };
+  const run = (): CompiledChart => {
+    if (request.rows.length === 0) {
+      throw toNl2ChartsError('NL2C_E_EMPTY_RESULT', 'the result set has no rows, so there is nothing to draw', undefined, {
+        question: request.question,
+      });
+    }
+    const recommendNode = runtime.startNode('chart.recommend', {
+      rows: request.rows.length,
+      ...(request.columns === undefined ? {} : { columns: request.columns.length }),
+    });
+    const profiles = profileRows(request.rows, request.columns);
+    // The row count travels with the profiles because the recommender cannot infer it: twelve
+    // countries and twelve thousand sales profile the same. Three admissions read it — the derived
+    // boxplot, a candlestick's sequence, and the counted measure of a table that has no measure
+    // column — so leaving it out did not make three marks less likely, it made them unreachable. On
+    // nvBench 2.0's 750 dev questions the adapter answered 324 of them "no mark can draw this" and
+    // chose the gold mark for 269; with this one number it chose it for 647 and answered all 750. The
+    // sixty refusals that survived were a second defect, in the counted measure's own condition, and
+    // fixing it in round 297 spoke for them — see `countMeasure` for the argument and the corpus that
+    // made it.
+    const choice = recommendChart(request.question, profiles, { rows: request.rows.length });
+    const best = choice.recommendations[0];
+    if (best === undefined) {
+      recommendNode.end({ payload: {}, status: 'error', errorCode: 'NL2C_E_NOT_SUPPORTED' });
+      throw toNl2ChartsError('NL2C_E_NOT_SUPPORTED', 'no mark can draw this result set', undefined, {
+        refused: choice.refused.map((refusal) => `${refusal.mark}: ${refusal.reason}`),
+        shape: choice.shape,
+      });
+    }
+    recommendNode.end({ payload: { mark: best.mark } });
 
-  return {
-    mark: best.mark,
-    decidedBy: 'server',
-    ...(request.preferredMark === undefined ? {} : { preferredMark: request.preferredMark }),
-    preferredMarkAdopted: request.preferredMark === best.mark,
-    option: compileToECharts(ir),
-    props,
-    numericProps: numericValuesIn(props),
-    renderable: isRenderable(issues) && support.supported,
-    ir,
-    lint: issues,
-    support,
+    const ir = toChartIR(request.question, request.rows, {
+      mark: best.mark,
+      ...(request.columns === undefined ? {} : { columns: request.columns }),
+      ...(request.title === undefined ? {} : { title: request.title }),
+      ...(request.alt === undefined ? {} : { alt: request.alt }),
+    });
+    const lintNode = runtime.startNode('chart.lint', {
+      rows: request.rows.length,
+      ...(request.columns === undefined ? {} : { columns: request.columns.length }),
+    });
+    const issues = lint(ir);
+    lintNode.end({ payload: { lintCount: issues.length } });
+    const errorIssues = issues.filter((issue) => issue.severity === 'error');
+    reportValidation(
+      'chart.ir',
+      errorIssues.length === 0,
+      issues.map((issue) => ({ code: issue.rule, severity: issue.severity })),
+    );
+    const support = supportOf(ir);
+    const props: ChartComponentProps = {
+      queryRef:
+        request.queryRef ??
+        `query:${hashRows(request.rows, request.queryRefOrder === 'sorted' ? { order: 'sorted' } : undefined)}`,
+      alt: request.alt ?? request.question,
+    };
+    const renderNode = runtime.startNode('chart.render', {
+      rows: request.rows.length,
+      ...(request.columns === undefined ? {} : { columns: request.columns.length }),
+    });
+    const option = compileToECharts(ir);
+    const renderable = isRenderable(issues) && support.supported;
+    renderNode.end({ payload: { mark: best.mark, renderable } });
+    reportValidation('chart.renderable', renderable);
+
+    return {
+      mark: best.mark,
+      decidedBy: 'server',
+      ...(request.preferredMark === undefined ? {} : { preferredMark: request.preferredMark }),
+      preferredMarkAdopted: request.preferredMark === best.mark,
+      option,
+      props,
+      numericProps: numericValuesIn(props),
+      renderable,
+      ir,
+      lint: issues,
+      support,
+    };
   };
+  try {
+    const compiled = run();
+    runtime.finishTrace(trace, { status: 'ok', stage: 'render' });
+    return compiled;
+  } catch (error) {
+    const code = isNl2ChartsError(error) ? error.code : undefined;
+    const status = code === 'NL2C_E_NOT_SUPPORTED' || code === 'NL2C_E_EMPTY_RESULT' ? 'refused' : 'error';
+    runtime.finishTrace(trace, { status, ...(code === undefined ? {} : { errorCode: code }) });
+    throw error;
+  }
 }

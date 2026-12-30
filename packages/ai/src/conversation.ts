@@ -37,7 +37,8 @@ import type {
   ResolvedRequest,
   TurnOutcome,
 } from '@agentix-e/nl2charts-core/conversation';
-import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import { createCallbackRuntime, formatTraceparent, isNl2ChartsError, mergeDimensions, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import type { Dimensions, ObservabilityOptions, PipelineCallbacks } from '@agentix-e/nl2charts-spec';
 import type { SchemaTable } from './linking.js';
 import type { AskRequest, AskResult } from './pipeline.js';
 import type { LlmProvider } from './provider.js';
@@ -100,6 +101,12 @@ export interface ConversationOptions {
    * rule the recall contracts follow: a memory layer that fails changes context, not an answer.
    */
   readonly dialogueContext?: DialogueContextPort;
+  /** Pipeline node callbacks and trace lifecycle hooks for the session surface. */
+  readonly callbacks?: PipelineCallbacks;
+  /** Observability options for the session surface; the pipeline keeps its own. */
+  readonly observability?: ObservabilityOptions;
+  /** Host dimensions forwarded to every turn and to the wrapped pipeline when it accepts them. */
+  readonly dimensions?: Dimensions;
 }
 
 export interface ConversationAskRequest {
@@ -110,6 +117,10 @@ export interface ConversationAskRequest {
   readonly query?: MetricQuery;
   /** Per-call semantic model override. */
   readonly model?: SemanticModel;
+  /** Per-request host dimensions. */
+  readonly dimensions?: Dimensions;
+  /** Inbound W3C `traceparent` for the session trace. */
+  readonly traceparent?: string;
 }
 
 export interface ConversationAskResult extends AskResult {
@@ -407,17 +418,39 @@ export function createConversation(options: ConversationOptions): Conversation {
     request: ConversationAskRequest,
     question: string,
     dialogue: string | undefined,
+    traceparent: string | undefined,
   ): Promise<AskResult> =>
     options.pipeline.ask({
       question,
       schema: request.schema,
       ...(dialogue === undefined ? {} : { dialogue }),
+      ...(options.dimensions === undefined && request.dimensions === undefined
+        ? {}
+        : { dimensions: mergeDimensions(options.dimensions, request.dimensions) }),
+      ...(traceparent === undefined ? {} : { traceparent }),
     });
 
   return {
     async ask(request) {
-      const turns = await store.load(request.sessionId);
       const digest = schemaDigest(request.schema);
+      const runtime = createCallbackRuntime({
+        ...(options.callbacks === undefined ? {} : { callbacks: options.callbacks }),
+        ...(options.observability === undefined ? {} : { observability: options.observability }),
+        ...(options.dimensions === undefined && request.dimensions === undefined
+          ? {}
+          : { dimensions: mergeDimensions(options.dimensions, request.dimensions) }),
+        ...(request.traceparent === undefined ? {} : { traceContext: { traceparent: request.traceparent } }),
+        surface: 'conversation',
+      });
+      const trace = runtime.startTrace('conversation', { question: request.question, schemaDigest: digest });
+      const resolveNode = runtime.startNode('conversation.resolve', {
+        sessionId: request.sessionId,
+        hasQuery: request.query !== undefined,
+      });
+      const childTraceparent =
+        runtime.traceId === '' ? undefined : formatTraceparent(trace.traceId, trace.spanId);
+      const run = async (): Promise<ConversationAskResult> => {
+      const turns = await store.load(request.sessionId);
       const lastTurn = turns[turns.length - 1];
       if (lastTurn !== undefined && lastTurn.schemaDigest !== digest) {
         throw conversationRefusal('SESSION_SCOPE_CHANGED', 'the session was started over a different schema', {
@@ -469,7 +502,7 @@ export function createConversation(options: ConversationOptions): Conversation {
         dialogue: string | undefined,
         resolvedBy: ResolvedBy,
       ): Promise<ConversationAskResult> => {
-        const result = await askPipeline(request, standalone, dialogue);
+        const result = await askPipeline(request, standalone, dialogue, childTraceparent);
         return append(standalone, { language: 'sql', sql: result.sql }, { status: 'ok', columns: [], rows: 0 }, resolvedBy, result);
       };
 
@@ -526,6 +559,34 @@ export function createConversation(options: ConversationOptions): Conversation {
       }
 
       return standaloneTurn(request.question, undefined, 'standalone');
+      };
+      try {
+        const result = await run();
+        runtime.finishTrace(trace, {
+          status: 'ok',
+          sql: result.sql,
+          attempts: result.attempts,
+        });
+        resolveNode.end({
+          payload: {
+            resolvedBy: result.resolvedBy,
+            standaloneQuestion: result.standaloneQuestion,
+          },
+        });
+        return result;
+      } catch (error) {
+        const code = isNl2ChartsError(error) ? error.code : undefined;
+        runtime.finishTrace(trace, {
+          status: code === 'NL2C_E_GUARD_REJECTED' ? 'refused' : 'error',
+          ...(code === undefined ? {} : { errorCode: code }),
+        });
+        resolveNode.end({
+          payload: {},
+          status: 'error',
+          ...(code === undefined ? {} : { errorCode: code }),
+        });
+        throw error;
+      }
     },
 
     async history(sessionId) {

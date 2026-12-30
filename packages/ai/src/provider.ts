@@ -1,5 +1,5 @@
-import { createObserver, isNl2ChartsError, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
-import type { ObservabilityOptions } from '@agentix-e/nl2charts-spec';
+import { createCallbackRuntime, isNl2ChartsError, parseTraceparent, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import type { Dimensions, ObservabilityOptions, PipelineCallbacks, TraceContext } from '@agentix-e/nl2charts-spec';
 import { adaptRequest, capabilitiesOf } from './capability.js';
 import type { ModelCapabilities } from './capability.js';
 
@@ -174,6 +174,14 @@ export interface LlmRequest {
    * instead of being absorbed.
    */
   readonly purpose?: CallPurpose;
+  /**
+   * W3C trace context the caller wants this call associated with.
+   *
+   * The HTTP provider forwards a valid `traceparent` as a header, so the endpoint's own tracing
+   * lands in the same trace as the nl2charts span that made the call. Any provider can read it;
+   * absent leaves the request unchanged.
+   */
+  readonly trace?: TraceContext;
 }
 
 /**
@@ -352,6 +360,13 @@ export interface HttpProviderOptions {
    * created.
    */
   readonly observability?: ObservabilityOptions;
+  /**
+   * Host callbacks for this provider. A `provider.call` node opens around each call, and a
+   * `traceparent` on `request.trace` inherits the caller's trace for the observer.
+   */
+  readonly callbacks?: PipelineCallbacks;
+  /** Host dimensions attached to every event this provider emits. */
+  readonly dimensions?: Dimensions;
 }
 
 /** Statuses that mean "try again", as opposed to "the request is wrong". */
@@ -584,7 +599,22 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
     model: options.model,
     capabilities,
     async complete(request, callOptions) {
-      const observe = createObserver(options.observability);
+      const runtime = createCallbackRuntime({
+        ...(options.callbacks === undefined ? {} : { callbacks: options.callbacks }),
+        ...(options.observability === undefined ? {} : { observability: options.observability }),
+        ...(options.dimensions === undefined ? {} : { dimensions: options.dimensions }),
+        ...(request.trace === undefined ? {} : { traceContext: request.trace }),
+        surface: 'provider',
+      });
+      const observe = runtime.observer;
+      const callNode = runtime.startNode('provider.call', {
+        provider: 'http',
+        model: options.model,
+        purpose: request.purpose ?? 'unlabelled',
+      });
+      const callStartedAt = Date.now();
+      const transportParent = callNode.spanId === '' ? {} : { parentSpanId: callNode.spanId };
+      try {
       const external = callOptions?.signal;
       // One deadline per attempt, not one per call. A timer armed once for the whole call cannot be
       // reset for the next attempt: after it fired, the shared controller stayed aborted and every
@@ -596,6 +626,12 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
       if (external && !external.aborted) external.addEventListener('abort', onAbort, { once: true });
       const headers: Record<string, string> = { 'content-type': 'application/json' };
       if (options.apiKey !== undefined) headers.authorization = `Bearer ${options.apiKey}`;
+      // Forward only a valid W3C trace context: a malformed header would be dropped by the
+      // endpoint anyway, and not sending it keeps the wire clean.
+      if (request.trace?.traceparent !== undefined && parseTraceparent(request.trace.traceparent) !== undefined) {
+        headers.traceparent = request.trace.traceparent;
+        if (request.trace.tracestate !== undefined) headers.tracestate = request.trace.tracestate;
+      }
       // The request as this endpoint will read it. A parameter the endpoint ignores is removed
       // here rather than sent and forgotten: the meter reports what was asked for, and a field
       // that never took effect would make that report false. On a chat model this is a no-op.
@@ -692,6 +728,7 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
             // the guard below turns it into "returned nothing".
             if (response === undefined) {
               observe.transport({
+                  ...transportParent,
                 attempt,
                 maxAttempts: retries,
                 status: 'error',
@@ -721,6 +758,7 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
                 payload = parsed !== null && typeof parsed === 'object' ? (parsed as CompletionBody) : undefined;
               } catch (error) {
                 observe.transport({
+                  ...transportParent,
                   attempt,
                   maxAttempts: retries,
                   status: 'error',
@@ -734,6 +772,7 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
                 throw toNl2ChartsError('NL2C_E_LLM_INVALID_RESPONSE', 'llm response is not JSON', error, { attempts });
               }
               observe.transport({
+                  ...transportParent,
                 attempt,
                 maxAttempts: retries,
                 status: 'ok',
@@ -749,6 +788,7 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
             const refused =
               response.status >= 400 && response.status < 500 && response.status !== 408 && !RETRYABLE.has(response.status);
             observe.transport({
+                  ...transportParent,
               attempt,
               maxAttempts: retries,
               status: 'error',
@@ -775,6 +815,7 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
             const callerStopped = external?.aborted === true;
             const willRetry = !(callerStopped || attempt === retries);
             observe.transport({
+                  ...transportParent,
               attempt,
               maxAttempts: retries,
               status: 'error',
@@ -902,6 +943,7 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
       // statement — arrives with status 200 and content.
       const finishReason = finishReasonOf(choice?.finish_reason);
       const model = typeof payload.model === 'string' ? payload.model : options.model;
+      callNode.end({ payload: { status: 'ok', durationMs: Date.now() - callStartedAt } });
       return {
         text: content,
         model,
@@ -914,6 +956,14 @@ export function createHttpProvider(options: HttpProviderOptions): LlmProvider {
         },
         ...(adapted.ignored.length === 0 ? {} : { ignored: adapted.ignored }),
       };
+      } catch (error) {
+        callNode.end({
+          payload: { status: 'error', durationMs: Date.now() - callStartedAt },
+          status: 'error',
+          ...(isNl2ChartsError(error) ? { errorCode: error.code } : {}),
+        });
+        throw error;
+      }
     },
   };
 }
