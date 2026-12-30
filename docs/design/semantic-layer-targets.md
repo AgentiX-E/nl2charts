@@ -79,7 +79,7 @@ export interface CompiledQuery {
 
 `compileQuery(query, model)` with no `target` behaves exactly as today (`sql`, `statement === sql`).
 
-**Implementation state (round 462).** The capability profiles, `assertTargetSupports`,
+**Implementation state (round 463).** The capability profiles, `assertTargetSupports`,
 `TableDef.key`, `deriveGraphMapping` and the `CompiledQuery` shape landed in round 458; round 460
 added the SPARQL renderer and round 462 the Cypher one. `compileQuery(query, model, {target})`
 builds and optimises one plan and renders it through `renderSparqlPlan` or `renderCypherPlan`;
@@ -97,6 +97,12 @@ the way and is worked around in `packages/node/src/graph-engines.ts`: `lbug` 0.1
 integral `number` parameter into a `DOUBLE` column as an `INT64` bit pattern (20.0 reads back
 as 1e-322), so `canBulkLoad` falls back to the literal `CREATE` path when a `DOUBLE` column
 holds an integral value; a regression test asserts `[20, 10.5, 5]` round-trips.
+
+Round 463 wired those targets through the MCP surface (§8): `query_metric` and `explain_metric`
+take `target` and `query_metric` takes `backend`; graph targets compile through the same plan IR
+and execute through an injected `GraphDbPort`/`OntologyDbPort`; `describe_model` reports
+`targets: {sql, sparql, cypher}` with `available`, `missingKeys` and an optional `refusal`; guide
+80 shows the same model compiled to the three languages and names the refusal codes.
 
 Before the plan is built, `assertTargetSupports(model, query, target)` checks the query against
 the target's capability profile and throws `NL2C_E_NOT_SUPPORTED` with a detail code:
@@ -291,14 +297,21 @@ compiler; it is deferred until the three renderers are proven equivalent.
 
 - Library: `compileQuery(query, model, { target })`, `targetCapabilities`, `deriveGraphMapping`,
   `assertTargetSupports`, `semanticModelDigest` (design in `semantic-conversation.md` §2.5).
-- MCP: `query_metric` and `explain_metric` gain optional `target` (`sql` default). A graph target
-  requires a registered `GraphDbPort`/`OntologyDbPort`; `query_metric` executes through it and
-  returns `{ statement, language, rows }`; `explain_metric` returns the statement and the target's
-  capability data without executing. The `graph` tools (`ask_sparql`, `ask_cypher`) are unchanged
-  — they remain the natural-language path; the semantic target is the metric path.
-- Guide: a new external document (guide 80) shows a model compiled to the three languages and
-  names the refusal codes.
-- `describe_model`: returns each target's capability profile for the model in hand.
+- MCP (round 463): `query_metric` and `explain_metric` take optional `target` (`sql` default) and
+  `query_metric` takes optional `backend`. A graph target compiles through the same plan IR and
+  executes through a registered `GraphDbPort`/`OntologyDbPort`; `query_metric` returns
+  `{target, language, statement, columns, rows, rowCount}`, `explain_metric` returns the
+  optimized statement, `capabilities`, `columns`, `plan` and stages without executing, and a
+  missing port, an ambiguous or unknown backend, or an out-of-profile query is refused with the
+  declared detail code (`TARGET_UNSUPPORTED_*`, `MISSING_GRAPH_KEY`, or the backend-selection
+  message). `describe_model` returns `targets: {sql, sparql, cypher}`, each with `available`,
+  `missingKeys` and, when `deriveGraphMapping` refuses the model, `refusal: {code, message}`.
+  Semantic turns on a graph target record `{language, statement}` in the session, and a model
+  whose structural digest changes between turns is refused with `SESSION_SCOPE_CHANGED`. The
+  `graph` tools (`ask_sparql`, `ask_cypher`) are unchanged — they remain the natural-language
+  path; the semantic target is the metric path.
+- Guide: guide 80 (`docs/guide/80-one-model-three-targets.md`) shows one model compiled to the
+  three languages, the capability table, the refusal codes and the MCP surface.
 
 ## 9. Phasing
 
@@ -313,7 +326,7 @@ already dependencies of `packages/node`.
 | 458 | capability profiles + `assertTargetSupports` + `TableDef.key` + `deriveGraphMapping` + `CompiledQuery` shape | 0 | ¥0 | SQL byte-identical; every capability cell has a refusal test; coverage ≥ 95% |
 | 460 (done) | SPARQL lowerer + renderer; `rowsToTriples`; Oxigraph equivalence on the fixture | 0 | ¥0 | all in-profile questions matched; every out-of-profile question refused by name — 27/27 matched, 9/9 refused |
 | 462 (done) | Cypher lowerer + renderer; `rowsToNodesEdges`; lbug equivalence (kuzu injectable) | 0 | ¥0 | same — 27/27 matched, 9/9 refused; lbug bulk DOUBLE fallback with regression test |
-| 463 | MCP `target`, `describe_model` capabilities, guide 80, eval ledger; `eval/semantic-targets.ts` committed | 0 | ¥0 | `bench:semantic-targets` report: matched, refused, zero mismatches |
+| 463 (done) | MCP `target`/`backend`, `describe_model` capability output, guide 80, eval ledger; `eval/semantic-targets.ts` committed | 0 | ¥0 | 31 MCP semantic-tool tests; `describe_model` targets profile per model; guide 80; `bench:semantic-targets` report 27/27 matched, 9/9 refused, zero mismatches |
 | 466 (optional) | NL → `MetricQuery` arm on graph datasets (pre-registered) | per registration | ≤ ¥10 | ceiling first |
 
 ## 10. Rejected alternatives

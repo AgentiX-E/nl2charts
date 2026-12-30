@@ -5,6 +5,8 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { createSqliteEngine } from '@agentix-e/nl2charts-node';
 import { createRunner } from '@agentix-e/nl2charts-core';
 import type { SemanticModel } from '@agentix-e/nl2charts-core/semantic';
+import { createMemoryConversationStore } from '@agentix-e/nl2charts-core/conversation';
+import type { GraphDbPort, OntologyDbPort, ResultEnvelope } from '@agentix-e/nl2charts-spec';
 import { createMcpServer } from '../src/index.js';
 import type { Runner } from '@agentix-e/nl2charts-core';
 
@@ -285,5 +287,271 @@ describe('tool input validation', () => {
     );
     expect(payload.optimizedPlan).toBeUndefined();
     expect(payload.optimizedSql).toEqual(expect.any(String));
+  });
+});
+
+
+const GRAPH_MODEL: SemanticModel = {
+  ...MODEL,
+  tables: MODEL.tables.map((table) => ({ ...table, key: [table.name === 'orders' ? 'order_id' : 'customer_id'] })),
+};
+
+const NO_KEY_MODEL: SemanticModel = {
+  ...MODEL,
+  relationships: [],
+  tables: MODEL.tables.map((table) => ({ ...table })),
+};
+
+function sparqlPort(
+  name: string,
+  answer: Partial<ResultEnvelope> = {},
+): OntologyDbPort & { readonly queries: string[] } {
+  const queries: string[] = [];
+  return {
+    name,
+    schema: {} as never,
+    queries,
+    async sparql(statement: string): Promise<ResultEnvelope> {
+      queries.push(statement);
+      return { form: 'rows', columns: ['orders'], rows: [[3]], ...answer };
+    },
+  };
+}
+
+function cypherPort(
+  name: string,
+  answer: Partial<ResultEnvelope> = {},
+): GraphDbPort & { readonly queries: string[] } {
+  const queries: string[] = [];
+  return {
+    name,
+    schema: {} as never,
+    queries,
+    async cypher(statement: string): Promise<ResultEnvelope> {
+      queries.push(statement);
+      return { form: 'rows', columns: ['region', 'revenue'], rows: [['north', 30], ['south', 5]], ...answer };
+    },
+  };
+}
+
+describe('semantic targets over MCP', () => {
+  it('compiles and executes a SPARQL target through the registered ontology port', async () => {
+    const port = sparqlPort('oxi');
+    const server = createMcpServer({ runner, graph: { ports: [port] } });
+    const payload = textOf(
+      await call(server, 'query_metric', {
+        model: GRAPH_MODEL,
+        query: { metrics: ['orders'], dimensions: ['region'] },
+        target: 'sparql',
+      }),
+    );
+    expect(payload.target).toBe('sparql');
+    expect(payload.language).toBe('sparql');
+    expect(String(payload.statement)).toContain('SELECT');
+    expect(String(payload.statement)).toBe(port.queries[0]);
+    expect(payload.columns).toEqual(['orders']);
+    expect(payload.rows).toEqual([{ orders: 3 }]);
+    expect(payload.rowCount).toBe(1);
+    expect(payload.sql).toBeUndefined();
+  });
+
+  it('executes a Cypher target through the registered graph port', async () => {
+    const port = cypherPort('lbug');
+    const server = createMcpServer({ runner, graph: { ports: [port] } });
+    const payload = textOf(
+      await call(server, 'query_metric', {
+        model: GRAPH_MODEL,
+        query: { metrics: ['revenue'], dimensions: ['region'] },
+        target: 'cypher',
+      }),
+    );
+    expect(payload.target).toBe('cypher');
+    expect(String(payload.statement)).toContain('MATCH');
+    expect(String(payload.statement)).toBe(port.queries[0]);
+    expect(payload.rows).toEqual([
+      { region: 'north', revenue: 30 },
+      { region: 'south', revenue: 5 },
+    ]);
+    expect(payload.rowCount).toBe(2);
+  });
+
+  it('refuses a graph target when no backend of that language is registered', async () => {
+    const server = createMcpServer({ runner });
+    const sparql = await call(server, 'query_metric', {
+      model: GRAPH_MODEL,
+      query: { metrics: ['orders'] },
+      target: 'sparql',
+    });
+    expect(sparql?.error?.code).toBe(-32602);
+    expect(String(sparql?.error?.message)).toContain('no sparql backend is registered');
+    const cypher = await call(server, 'query_metric', {
+      model: GRAPH_MODEL,
+      query: { metrics: ['orders'] },
+      target: 'cypher',
+    });
+    expect(String(cypher?.error?.message)).toContain('no cypher backend is registered');
+  });
+
+  it('requires a backend name when two speak the target, and honors the named one', async () => {
+    const first = sparqlPort('a');
+    const second = sparqlPort('b');
+    const server = createMcpServer({ runner, graph: { ports: [first, second] } });
+    const ambiguous = await call(server, 'query_metric', {
+      model: GRAPH_MODEL,
+      query: { metrics: ['orders'] },
+      target: 'sparql',
+    });
+    expect(ambiguous?.error?.code).toBe(-32602);
+    expect(String(ambiguous?.error?.message)).toContain('name a backend: this deployment has a, b');
+    const missing = await call(server, 'query_metric', {
+      model: GRAPH_MODEL,
+      query: { metrics: ['orders'] },
+      target: 'sparql',
+      backend: 'c',
+    });
+    expect(String(missing?.error?.message)).toContain('no sparql backend named c; available: a, b');
+    const selected = textOf(
+      await call(server, 'query_metric', {
+        model: GRAPH_MODEL,
+        query: { metrics: ['orders'] },
+        target: 'sparql',
+        backend: 'b',
+      }),
+    );
+    expect(selected.target).toBe('sparql');
+    expect(first.queries).toHaveLength(0);
+    expect(second.queries).toHaveLength(1);
+  });
+
+  it('rejects a malformed backend or target argument', async () => {
+    const server = createMcpServer({ runner, graph: { ports: [sparqlPort('a'), sparqlPort('b')] } });
+    const emptyBackend = await call(server, 'query_metric', {
+      model: GRAPH_MODEL,
+      query: { metrics: ['orders'] },
+      target: 'sparql',
+      backend: '  ',
+    });
+    expect(emptyBackend?.error?.code).toBe(-32602);
+    expect(String(emptyBackend?.error?.message)).toContain('backend must be a non-empty string');
+    const numericBackend = await call(server, 'query_metric', {
+      model: GRAPH_MODEL,
+      query: { metrics: ['orders'] },
+      target: 'sparql',
+      backend: 5,
+    });
+    expect(numericBackend?.error?.code).toBe(-32602);
+    const unknownTarget = await call(server, 'query_metric', {
+      model: GRAPH_MODEL,
+      query: { metrics: ['orders'] },
+      target: 'graphql',
+    });
+    expect(unknownTarget?.error?.code).toBe(-32602);
+    expect(String(unknownTarget?.error?.message)).toContain('target must be one of sql, sparql or cypher');
+  });
+
+  it('explains a graph target without executing it, returning the capability profile', async () => {
+    const server = createMcpServer({ runner });
+    const payload = textOf(
+      await call(server, 'explain_metric', {
+        model: GRAPH_MODEL,
+        query: { metrics: ['revenue'], dimensions: ['region'] },
+        target: 'sparql',
+      }),
+    );
+    expect(payload.target).toBe('sparql');
+    expect(payload.language).toBe('sparql');
+    expect(String(payload.statement)).toContain('SELECT');
+    expect((payload.capabilities as { filteredAggregate: boolean }).filteredAggregate).toBe(false);
+    expect(payload.columns).toEqual(['region', 'revenue']);
+    expect(payload.stages).toEqual(['plan', 'optimize', 'lower', 'render']);
+    expect(payload.optimizedPlan).toBeTruthy();
+    expect(payload.nodeCount).toBeGreaterThan(0);
+    const plain = textOf(
+      await call(server, 'explain_metric', {
+        model: GRAPH_MODEL,
+        query: { metrics: ['revenue'], dimensions: ['region'] },
+        target: 'cypher',
+        optimize: false,
+      }),
+    );
+    expect(plain.target).toBe('cypher');
+    expect(String(plain.statement)).toContain('MATCH');
+    expect(plain.optimizedPlan).toBeUndefined();
+  });
+
+  it('reports a graph capability refusal with its detail code from explain_metric', async () => {
+    const server = createMcpServer({ runner });
+    const response = await call(server, 'explain_metric', {
+      model: {
+        ...GRAPH_MODEL,
+        metrics: [...GRAPH_MODEL.metrics, { name: 'mid', kind: 'simple', table: 'orders', aggregation: 'median', column: 'amount', grain: ['order_id'], additivity: 'non_additive' }],
+      },
+      query: { metrics: ['mid'] },
+      target: 'cypher',
+    });
+    expect(response?.error?.code).toBe(-32000);
+    expect(response?.error?.data).toMatchObject({ code: 'TARGET_UNSUPPORTED_FEATURE', feature: 'medianAggregate' });
+  });
+
+  it('describes a SQL target with the same capability fields and no graph metadata', async () => {
+    const server = createMcpServer({ runner });
+    const payload = textOf(await call(server, 'describe_model', { model: GRAPH_MODEL }));
+    const targets = payload.targets as Record<string, { available: boolean; target: string; filteredAggregate: boolean; missingKeys?: string[]; metricKinds?: string[] }>;
+    expect(Object.keys(targets)).toEqual(['sql', 'sparql', 'cypher']);
+    expect(targets.sql).toMatchObject({ available: true, target: 'sql', filteredAggregate: true });
+    expect(targets.sparql).toMatchObject({ available: true, target: 'sparql', filteredAggregate: false });
+    expect(targets.sparql?.missingKeys).toEqual([]);
+    expect(targets.cypher?.metricKinds).toContain('share');
+  });
+
+  it('lists tables without a graph key in describe_model instead of hiding them', async () => {
+    const server = createMcpServer({ runner });
+    const payload = textOf(await call(server, 'describe_model', { model: NO_KEY_MODEL }));
+    const targets = payload.targets as Record<string, { available: boolean; missingKeys?: string[] }>;
+    expect(targets.sparql).toMatchObject({ available: true, missingKeys: ['orders', 'customers'] });
+  });
+
+  it('marks graph targets unavailable when the model mapping itself is refused', async () => {
+    const ambiguous: SemanticModel = {
+      ...GRAPH_MODEL,
+      relationships: [
+        { from: 'orders', to: 'customers', on: { from: 'customer_id', to: 'customer_id' }, cardinality: 'many_to_one' },
+        { from: 'orders', to: 'customers', on: { from: 'region', to: 'segment' }, cardinality: 'many_to_one' },
+        { from: 'customers', to: 'orders', on: { from: 'customer_id', to: 'customer_id' }, cardinality: 'many_to_one' },
+      ],
+      tables: MODEL.tables.map((table) => ({ ...table })),
+    };
+    const server = createMcpServer({ runner });
+    const payload = textOf(await call(server, 'describe_model', { model: ambiguous }));
+    const targets = payload.targets as Record<string, { available: boolean; refusal?: { code: string } }>;
+    expect(targets.sparql?.available).toBe(false);
+    expect(targets.sparql?.refusal?.code).toBe('MISSING_GRAPH_KEY');
+    expect(targets.cypher?.available).toBe(false);
+    expect(targets.sql?.available).toBe(true);
+  });
+
+  it('records a graph-target turn in a session like a SQL turn', async () => {
+    const store = createMemoryConversationStore();
+    const port = sparqlPort('oxi');
+    const server = createMcpServer({ runner, graph: { ports: [port] }, conversation: { store } });
+    const payload = textOf(
+      await call(server, 'query_metric', {
+        model: GRAPH_MODEL,
+        query: { metrics: ['orders'] },
+        target: 'sparql',
+        sessionId: 's1',
+      }),
+    );
+    expect(payload.turnIndex).toBe(0);
+    const turns = await store.load('s1');
+    expect(turns).toHaveLength(1);
+    expect(turns[0]?.request).toEqual({ language: 'sparql', statement: port.queries[0] });
+    const response = await call(server, 'query_metric', {
+      model: { ...GRAPH_MODEL, tables: GRAPH_MODEL.tables.map((table) => ({ ...table, columns: table.columns.slice(0, 2) })) },
+      query: { metrics: ['orders'] },
+      target: 'sparql',
+      sessionId: 's1',
+    });
+    expect(response?.error?.data).toMatchObject({ code: 'SESSION_SCOPE_CHANGED' });
   });
 });

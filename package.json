@@ -235,7 +235,8 @@
     "bench:bird:card-sweep": "tsx eval/bird/card-sweep.ts",
     "gate:changelog": "node tools/check-changelog.mjs && node tools/check-changelog.mjs --self-test",
     "bench:semantic-targets": "tsx eval/semantic-targets.ts",
-    "bench:semantic-conversation": "tsx eval/semantic-conversation.ts"
+    "bench:semantic-conversation": "tsx eval/semantic-conversation.ts",
+    "bench:multi-turn-ceiling": "tsx eval/multi-turn-ceiling.ts"
   },
   "devDependencies": {
     "@agentix-e/nl2charts-ai": "workspace:*",

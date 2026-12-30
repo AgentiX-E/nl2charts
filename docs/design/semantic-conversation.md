@@ -391,7 +391,9 @@ and is reported, not counted as correct.
 
 ### 6.3 External benchmark (pre-registered; paid only after approval)
 
-SParC (dev: 422 dialogues / 1,203 questions) and CoSQL (dev: 292 dialogues / 1,008 questions) are
+SParC (dev: 422 dialogues / 1,203 questions) and CoSQL (dev: 293 dialogues / 1,007 questions in the
+frozen file; the public card quotes 292 / 1,008, and the digest in `eval/baseline/multi-turn-dev.json`
+fixes exactly what was measured) are
 the standard multi-turn text-to-SQL benchmarks: gradient of interaction execution accuracy (IEX)
 and question-level execution accuracy (QEX). Reference points (different training regimes, quoted
 only as orientation): Track-SQL reports QM-EX 57.81 / IM-EX 50.71 on SParC and 28.67 / 45.05 on
@@ -412,6 +414,17 @@ CNY ≤ 10), and the model (`deepseek-chat`, temperature 0). Nothing is dispatch
 deterministic benchmark and the zero-call ceiling of the card (how many turns in the frozen
 stateless run were refused or wrong in a way the previous turn could have resolved) clear the bar.
 
+**Round 464 froze the protocol** (`eval/prearms/multi-turn.json`,
+`docs/design/multi-turn-preregistration.md`, `eval/multi-turn-ceiling.ts`). The zero-call ceiling,
+from the closed anaphora/ellipsis marker test over the frozen dev files, is SParC 538/1,203
+(44.72%), CoSQL 290/1,007 (28.80%), pooled 828/2,210 (37.47%) — above the +5pp bar, so the axis is
+not closed in writing. The seeded slice (`sha256("465:<dataset>:<index>")`, whole dialogues until
+30 turns per dataset) is 17 dialogues / 63 turns / 23 context-dependent (36.51%). Cost, from the
+measured round-451 `deepseek-chat` token basis: ¥0.0015 per turn per arm plus ¥0.0006 card
+overhead; the slice projects ¥0.2246 (cap ¥1.00), full dev projects ¥7.88 and ¥11.82 at 1.5×
+safety against the ¥10 arm cap, so the full stages are conditional on
+`spent + 1.5 × projected ≤ ¥10`. Nothing was dispatched in round 464.
+
 ## 7. Phasing
 
 Rounds follow the unified schedule in `sota-roadmap.md` (round 456), which renumbered this table
@@ -421,8 +434,8 @@ from round 455's lane-local numbering; the edit algebra runs in parallel with th
 | --- | --- | --- | --- | --- |
 | 457 | core: turn types, store port + memory store, fold, digests, refusal codes; tests + eval ledger | 0 | ¥0 | 4-dim coverage ≥ 95% on new modules; single-turn prompts byte-identical |
 | 459 (done) | semantic edit algebra + classifier + card renderer; `PromptOptions.dialogue`; `createConversation`; `createLlmFollowUpResolver` behind the port | 0 | ¥0 | deterministic benchmark 100% on rule scripts; every non-classifiable utterance refused by name — 19/19 exact, 2/2 refusals |
-| 461 | MCP `sessionId` + `conversation` option across `ask_question`/`ask_sparql`/`ask_cypher`/`query_metric`; CLI `--session` journal | 0 | ¥0 | tool contract tests; `check-exports`, `check-commands`, docs guide 79 |
-| 464 | SParC/CoSQL protocol + pre-registration document (no dispatch) | 0 | ¥0 | ceiling computed from frozen data; if ceiling < bar, close the axis in writing |
+| 461 (done) | MCP `sessionId` + `conversation` option across `ask_question`/`ask_sparql`/`ask_cypher`/`query_metric`; CLI `--session` journal | 0 | ¥0 | tool contract tests; `check-exports`, `check-commands`, docs guide 79 |
+| 464 (done) | SParC/CoSQL protocol + pre-registration document (no dispatch) | 0 | ¥0 | frozen digest + counts; pooled ceiling 37.47% clears +5pp bar; slice 63 turns / 23 dependent (36.51%); staged caps ¥1 / ¥10; nothing dispatched |
 | 465 (optional) | the pre-registered paired dispatch (A vs B) | per pre-registration | ≤ ¥10 | bar and ceiling as fixed in round 464 |
 
 ## 8. Rejected alternatives

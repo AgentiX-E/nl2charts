@@ -33574,3 +33574,72 @@ Verification: new tests 15 (session) + 8 (CLI) + 3 (`DialogueContextPort`) + 7 (
 suite **515 files, 13,364 passed | 45 skipped**, coverage gate 10 packages all dimensions ≥ 95%,
 eval ledger raised to `eval/semantic-targets.ts` 99.12 / 69.09. Cost **¥0**, zero model calls, no
 package published.
+
+
+## Round 463 — MCP semantic targets, `describe_model` capability profiles, and guide 80 (¥0)
+
+Wave 4 lane A, in parallel with round 464. **Zero model calls, ¥0**; SQL output unchanged.
+
+- **MCP multi-target semantic tools** (`packages/mcp/src/semantic.ts`, `server.ts`):
+  `query_metric` and `explain_metric` accept optional `target` (`sql` default, `sparql`, `cypher`)
+  and `query_metric` accepts optional `backend`. A graph target compiles the `MetricQuery`
+  through the same plan IR and runs over the injected `GraphDbPort`/`OntologyDbPort`
+  (`McpServerOptions.graph.ports`), returning `{target, language, statement, columns, rows,
+  rowCount}`; `explain_metric` returns the optimized statement, `capabilities`, `columns`,
+  `plan`, `stages` and `optimizedPlan` without executing. Port selection refuses a missing port
+  (`no sparql backend is registered`), ambiguity (`name a backend: this deployment has a, b`)
+  and an unknown name (`no sparql backend named c; available: a, b`); invalid `target` or
+  `backend` arguments are JSON-RPC `-32602`, and out-of-profile queries keep the declared
+  detail codes (`TARGET_UNSUPPORTED_FEATURE`/`medianAggregate`, ...). Semantic turns on a graph
+  target record `{language, statement}` in the session; a structural model change refuses
+  `SESSION_SCOPE_CHANGED`.
+- **Capability profiles in `describe_model`**: the payload gains `targets: {sql, sparql, cypher}`
+  from `targetCapabilities` and `deriveGraphMapping`. Each profile carries `available`,
+  `missingKeys` (tables without a `TableDef.key`, always an array for an available graph target)
+  and, when the mapping is refused, `refusal: {code, message}` while `sql` stays available.
+- **Guide 80** (`docs/guide/80-one-model-three-targets.md`): one model compiled to SQL, SPARQL
+  and Cypher, a real three-way output excerpt, the capability and refusal tables, the graph
+  mapping and materialisers, and the MCP surface; README, USAGE and guides 07/75 updated.
+- **Tests**: `packages/mcp/test/semantic-tools.test.ts` adds 11 tests (31 in the file; 147 in
+  `packages/mcp/test`), covering SPARQL/Cypher execution, port refusals and selection, backend
+  validation, `explain_metric` without execution, capability refusals with `error.data`,
+  `describe_model` target keys, `missingKeys`, mapping refusals and graph-target session turns.
+
+Verification: `packages/mcp/src` coverage 100 / 96.50 / 100 / 100; merged full suite **516 files,
+13,390 passed | 45 skipped**; global coverage 99.59 / 98.16 / 99.78 / 99.59; exports 1,196
+unchanged; budgets mcp 21,500 → 24,500 B gzip (measured 23,480); `pnpm bench:semantic-targets`
+27/27 matched + 9/9 refused on both graph targets, verdict ok; `gate:commands` 365 commands / 108
+documents; `gate:changelog` 270 entries. Cost **¥0**, zero model calls, no package published.
+
+## Round 464 — multi-turn pre-registration, frozen SParC/CoSQL counts, and the zero-call ceiling (¥0)
+
+Wave 4 lane B, in parallel with round 463. **Zero model calls, ¥0; nothing dispatched.**
+
+- **Frozen dev counts** (`eval/baseline/multi-turn-dev.json`): per-dialogue turn and
+  context-dependent counts derived from the official dev files — SParC 422 dialogues / 1,203
+  turns / 538 dependent (SHA-256 `cef2fd55…`), CoSQL 293 / 1,007 / 290 (`fd93ff85…`; the public
+  card quotes 292 / 1,008 and the digest fixes what was measured). The ten-line classifier is a
+  closed marker set (first turn always standalone).
+- **Zero-call ceiling** (`eval/multi-turn-ceiling.ts`, `pnpm bench:multi-turn-ceiling`): SParC
+  44.72%, CoSQL 28.80%, pooled 828/2,210 = 37.47% against the +5pp bar; verdict
+  `ceiling-clears-bar`, so the axis is not closed in writing.
+- **Seeded slice**: whole dialogues in `sha256("465:<dataset>:<index>")` order until 30 turns per
+  dataset — SParC 10 dialogues / 30 turns / 9 dependent; CoSQL 7 / 33 / 14; total 17 dialogues /
+  63 turns / 23 dependent (36.51%).
+- **Cost projection and staging**: measured round-451 `deepseek-chat` token basis gives ¥0.0015
+  per turn per arm plus ¥0.0006 card overhead; slice ¥0.2246 (cap ¥1.00); full dev ¥4.2894 +
+  ¥3.5906 = ¥7.88, ¥11.82 at 1.5× safety against the ¥10 arm cap, so SParC and CoSQL full stages
+  run only when `spent + 1.5 × projected ≤ ¥10`.
+- **Pre-registration** (`eval/prearms/multi-turn.json`,
+  `docs/design/multi-turn-preregistration.md`): arms A (stateless) vs B (bounded card, 4 turns /
+  1,200 characters) on the same assembled pipeline with `deepseek-chat` at temperature 0, QEX
+  primary, IEX secondary, exact McNemar `p < 0.05`, neither dataset negative; status
+  `registered-not-dispatched`.
+- **Tests**: `test/multi-turn-ceiling.test.ts` 15 tests cover the classifier, artifact
+  derivation and validation, seeded slice, ceiling report and both verdicts, cost projection,
+  drift refusal, argument parsing and the CLI.
+
+Verification: `eval/multi-turn-ceiling.ts` coverage 99.44 / 98.44 / 100 / 100 (eval ledger
+entry); merged full suite **516 files, 13,390 passed | 45 skipped**; global coverage
+99.59 / 98.16 / 99.78 / 99.59; exports 1,196; cost **¥0**, zero model calls, no package
+published.

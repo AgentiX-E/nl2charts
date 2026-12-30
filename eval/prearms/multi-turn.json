@@ -1,0 +1,139 @@
+{
+  "schemaVersion": 1,
+  "kind": "multi-turn-preregistration",
+  "round": 464,
+  "armRound": 465,
+  "status": "registered-not-dispatched",
+  "datasets": {
+    "sparc": {
+      "dialogues": 422,
+      "turns": 1203,
+      "sha256": "cef2fd558edb6a3824fe4528496a1966fd76a75c05a1d277f50ef6781aab07d8",
+      "source": "SParC dev (Yale-LILY; HuggingFace aherntech/sparc dev.json, 422 dialogues)",
+      "contextDependent": 538,
+      "sharePct": 44.72
+    },
+    "cosql": {
+      "dialogues": 293,
+      "turns": 1007,
+      "sha256": "fd93ff8534f1fb4031b1ff52e8520c98aa8d082162599061e753b44ea26ce96d",
+      "source": "CoSQL dev (Yale-LILY; HuggingFace avandar2024/cosql sql_state_tracking/cosql_dev.json)",
+      "contextDependent": 290,
+      "sharePct": 28.8
+    }
+  },
+  "ceiling": {
+    "barPp": 5,
+    "verifier": "eval/multi-turn-ceiling.ts",
+    "artifact": "eval/baseline/multi-turn-dev.json",
+    "definition": "A turn is context-dependent when its utterance contains a closed anaphoric or elliptical marker; a card can only change an answer on such a turn, so their share is an upper bound on the possible QEX delta.",
+    "pooled": {
+      "turns": 2210,
+      "contextDependent": 828,
+      "sharePct": 37.47,
+      "clearsBar": true
+    },
+    "verdict": "ceiling-clears-bar",
+    "slice": {
+      "rule": "whole dialogues sorted by sha256(\"465:<dataset>:<index>\") ascending until the dataset reaches 30 turns",
+      "targetTurnsPerDataset": 30,
+      "sparc": {
+        "dialogueIndices": [
+          241,
+          73,
+          17,
+          74,
+          332,
+          327,
+          206,
+          385,
+          412,
+          401
+        ],
+        "turns": 30,
+        "contextDependent": 9,
+        "sharePct": 30
+      },
+      "cosql": {
+        "dialogueIndices": [
+          124,
+          90,
+          257,
+          288,
+          59,
+          14,
+          273
+        ],
+        "turns": 33,
+        "contextDependent": 14,
+        "sharePct": 42.42
+      },
+      "turns": 63,
+      "contextDependent": 23,
+      "sharePct": 36.51
+    }
+  },
+  "protocol": {
+    "arms": {
+      "A": "Stateless: every turn asked as a standalone question, no dialogue block, one model call per turn.",
+      "B": "Card: the same pipeline with the bounded dialogue card (renderDialogueCard: maxTurns 4, maxChars 1200) in the dialogue slot, one model call per turn."
+    },
+    "pipeline": "Both arms use the assembled SQL recipe (resolveShipment(payload, \"assembled\")) so the dialogue block is the only difference; arm A prompt is byte-identical to arm B with an empty dialogue.",
+    "model": {
+      "provider": "deepseek",
+      "name": "deepseek-chat",
+      "temperature": 0
+    },
+    "scoring": {
+      "primary": "QEX per turn: execution match of the generated SQL against the gold query on the dataset SQLite database",
+      "secondary": "IEX per dialogue: all turns of a dialogue correct",
+      "pooledPrimary": true,
+      "exactTest": "exact McNemar on discordant turns",
+      "bar": "pooled QEX delta B - A >= +5.0pp and exact McNemar p < 0.05, with neither dataset negative on its own delta"
+    },
+    "stages": [
+      {
+        "id": "slice",
+        "turns": 63,
+        "projectedCny": 0.2246,
+        "ceilingCny": 1,
+        "gate": "run first; extend only if the bar is cleared, otherwise close the axis in writing"
+      },
+      {
+        "id": "sparc-full",
+        "turns": 1203,
+        "projectedCny": 4.2894,
+        "safetyProjectedCny": 6.4341,
+        "gate": "run only if slice cleared and spent + safetyProjectedCny <= armCapCny"
+      },
+      {
+        "id": "cosql-full",
+        "turns": 1007,
+        "projectedCny": 3.5906,
+        "safetyProjectedCny": 5.3859,
+        "gate": "run only if slice cleared and spent + safetyProjectedCny <= armCapCny"
+      }
+    ]
+  },
+  "cost": {
+    "basisQuestions": 60,
+    "perTurnPerArmCny": 0.0015,
+    "cardTokenOverheadCny": 0.0006,
+    "sliceProjectedCny": 0.2246,
+    "sliceCeilingCny": 1,
+    "sparcProjectedCny": 4.2894,
+    "cosqlProjectedCny": 3.5906,
+    "pooledProjectedCny": 7.88,
+    "pooledSafetyProjectedCny": 11.82,
+    "armCapCny": 10,
+    "safetyMultiple": 1.5,
+    "tokenBasis": "deepseek-chat schema arm on 60 questions (round 451): 149,723 prompt tokens (118,656 cached) and 2,611 completion tokens; card overhead 320 prompt tokens per turn at the miss price",
+    "dispatchedCny": 0
+  },
+  "exclusions": [
+    "No semantic edit arm (C): SParC and CoSQL have no semantic model; the edit algebra is covered by the deterministic conversation benchmark.",
+    "No training or fine-tuning: the trained-regime reference (MTSQL-R1) is out of scope.",
+    "No automatic default prompt change: the card stays behind the session surface until a pre-registered arm clears the bar."
+  ],
+  "published": false
+}

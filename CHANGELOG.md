@@ -6,6 +6,54 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 464) — multi-turn protocol, frozen SParC/CoSQL counts, zero-call ceiling and pre-registration
+
+`eval/baseline/multi-turn-dev.json` freezes per-dialogue turn and context-dependent counts from
+the official dev files: SParC 422 dialogues / 1,203 turns (SHA-256 `cef2fd55…`) and CoSQL 293 /
+1,007 (`fd93ff85…`; the public card quotes 292 / 1,008, and the digest fixes what was measured).
+`eval/multi-turn-ceiling.ts` (`pnpm bench:multi-turn-ceiling`) applies a closed anaphora/ellipsis
+marker test (first turn always standalone), computes the zero-call ceiling, the seeded slice
+(`sha256("465:<dataset>:<index>")`, whole dialogues until 30 turns per dataset) and the cost
+projection from the measured round-451 `deepseek-chat` token basis. Reported ceiling: SParC
+538/1,203 (44.72%), CoSQL 290/1,007 (28.80%), pooled 828/2,210 (37.47%) — above the +5pp bar,
+verdict `ceiling-clears-bar`; slice 17 dialogues / 63 turns / 23 dependent (36.51%); cost
+¥0.0015 per turn per arm plus ¥0.0006 card overhead, slice ¥0.2246 (cap ¥1.00), pooled full dev
+¥7.88 and ¥11.82 at 1.5× safety against the ¥10 arm cap, so full stages are conditional on
+`spent + 1.5 × projected ≤ ¥10`. `eval/prearms/multi-turn.json` registers the arm as
+`registered-not-dispatched`; `docs/design/multi-turn-preregistration.md` fixes the protocol (arms
+A stateless and B bounded card at 1,200 characters / 4 turns, same assembled pipeline,
+`deepseek-chat` at temperature 0, QEX primary, IEX per dialogue, exact McNemar `p < 0.05` and
+neither dataset negative); `test/multi-turn-ceiling.test.ts` (15 tests) covers the classifier,
+artifact validation, slice, report, drift refusal and CLI. **Nothing was dispatched: zero model
+calls, ¥0.** Budgets mcp 21,500 → 24,500 B gzip (measured 23,480) because of round 463;
+`gate:commands` 365 commands / 108 documents (`bench:multi-turn-ceiling` registers the verifier);
+eval coverage ledger records `eval/multi-turn-ceiling.ts` 99.44 / 98.44 / 100 / 100; merged full
+suite 516 files, 13,390 passed | 45 skipped; global coverage 99.59 / 98.16 / 99.78 / 99.59;
+exports 1,196 unchanged.
+
+### Added (round 463) — MCP semantic targets (`target`, `backend`), `describe_model` capability profiles, and guide 80
+
+`query_metric` and `explain_metric` accept an optional `target` (`sql` default, or `sparql`,
+`cypher`) and `query_metric` accepts an optional `backend` (required when a deployment registers
+several ports for one language). Graph targets compile the same `MetricQuery` through the same
+plan IR and execute through the injected `GraphDbPort`/`OntologyDbPort` (`McpServerOptions.graph.ports`):
+`query_metric` returns `{target, language, statement, columns, rows, rowCount}`, `explain_metric`
+returns the optimized statement, `capabilities`, `columns`, `plan`, `stages` and `optimizedPlan`
+without executing. A missing port, an ambiguous or unknown backend and an out-of-profile feature
+are refused with the declared detail codes (`no sparql backend is registered`,
+`name a backend: this deployment has a, b`, `no sparql backend named c; available: a, b`,
+`TARGET_UNSUPPORTED_FEATURE`/`medianAggregate`, ...). `describe_model` returns
+`targets: {sql, sparql, cypher}`, each profile carrying `available`, `missingKeys` and an optional
+`refusal` when `deriveGraphMapping` refuses the model (`MISSING_GRAPH_KEY`). Semantic turns on a
+graph target record `{language, statement}` in the session and a structural model change between
+turns refuses `SESSION_SCOPE_CHANGED`. New guide 80 (`docs/guide/80-one-model-three-targets.md`)
+shows one model rendered to the three languages, the capability table and the refusal codes.
+`packages/mcp/test/semantic-tools.test.ts` adds 11 tests (31 total, package 147); `packages/mcp/src`
+coverage 100 / 96.50 / 100 / 100; budgets mcp 21,500 → 24,500 B gzip (measured 23,480);
+`gate:commands` 365 commands / 108 documents; merged full suite 516 files, 13,390 passed | 45
+skipped; global coverage 99.59 / 98.16 / 99.78 / 99.59; exports stay 1,196. **Zero model calls,
+¥0.**
+
 ### Added (round 462) — the Cypher lowerer and renderer, `rowsToNodesEdges`, and lbug equivalence
 
 Cypher is now the third target of the semantic plan IR: `compileQuery(query, model, { target: 'cypher' })`

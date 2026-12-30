@@ -148,7 +148,11 @@ export function createMcpServer(options: McpServerOptions): {
     }
     if (toolName === 'query_metric') {
       const payload = await runQueryMetric(
-        { runner: options.runner, ...(options.conversation === undefined ? {} : { conversation: options.conversation }) },
+        {
+          runner: options.runner,
+          ports: options.graph?.ports ?? [],
+          ...(options.conversation === undefined ? {} : { conversation: options.conversation }),
+        },
         args,
       );
       if (isFailure(payload)) return failureResponse(id, payload);

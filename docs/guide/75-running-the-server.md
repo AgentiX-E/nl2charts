@@ -50,9 +50,9 @@ the host was given:
 | --- | --- |
 | `run_sql` | one read-only statement, rows back |
 | `engine_info` | engine id, dialect, row cap |
-| `query_metric` | compile a metric query against a semantic model, then run it |
-| `explain_metric` | the same compilation, with both plans, without running it |
-| `describe_model` | metric and dimension names plus a readable guide to the model |
+| `query_metric` | compile a metric query against a semantic model to SQL, SPARQL or Cypher, then run it |
+| `explain_metric` | the same compilation, with both plans and the target capability profile, without running it |
+| `describe_model` | metric and dimension names, target capability profiles, and a readable guide |
 | `explain_mark` | when a series type is the right picture, what it needs, what it invites |
 | `explain_lint_rule` | what a lint rule caught and what to change |
 
