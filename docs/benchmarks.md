@@ -33558,7 +33558,8 @@ Wave 3 lane A, in parallel with round 462. **Zero model calls, ¥0**; stateless 
   (host JSONL `ConversationStore`, `DialogueContextPort` over cortex's `answer(question, context,
   sessions)` with bounded answer and fallback) with `compat.test.ts` (7 tests; loads the built
   cortex dist if present, otherwise checks the `MemorySystem` declaration in the `../cortex`
-  checkout); `test/fixtures/microglia/recall.ts` (`RecallSource` over microglia's `recall` with the
+  checkout, and where that sibling checkout is absent — as in CI — asserts the fixture accepts a
+  `MemorySystem`-shaped host as-is); `test/fixtures/microglia/recall.ts` (`RecallSource` over microglia's `recall` with the
   `semantic-authoring` and `before-answer` seams, scope/digest forwarding, empty/throwing isolation;
   `recordConversationCorrection` files an `edit`) with `recall.test.ts` (5 tests).
 - **Zero-call ceilings** (`test/fixtures/host-seams-ceiling.ts`, 3 tests): `semantic-authoring` has
