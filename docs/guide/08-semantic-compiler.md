@@ -702,3 +702,37 @@ segment and join path but drops scalar types, time/categorical suffixes, rationa
 the longer rule prose, and reduces the rules to five sentences. A compiler arm that pays
 for its prompt per character can carry the same vocabulary in fewer tokens; the
 benchmark runs it beside the full guide as the `compiler-compact` arm.
+
+## Authoring a model from a brief
+
+The compiler is deterministic, so a wrong number starts as a wrong definition. The
+model-authoring harness (`eval/semantic-author.ts`, `pnpm bench:semantic-author`) asks a
+model to author definitions from a business brief and then answers competency
+questions with the authored model. The contract it checks is the one a reviewer would:
+
+- **Reply shape.** One JSON object with `dimensions`, `metrics` and optional `segments`.
+  A dimension is a column (`{ name, table, column, kind }`, `kind` is `categorical` or
+  `time`, plus `grain` for a time dimension) or a derived expression (`{ name, table,
+  kind: 'categorical', expr }`). A metric is one of the ten kinds documented above with
+  its required fields. An unusable shape is reported as `BAD_SHAPE`, and a reply with no
+  JSON object as `NO_JSON` or `BAD_JSON`.
+- **Expected kinds.** A brief that says "revenue divided by orders" should author a
+  `ratio`, not an `expression` or a `simple` divide. The harness lists the expected kind
+  per metric and reports `KIND_MISMATCH` when the authored model chooses another one.
+- **Invariants.** Every table and column an authored definition references must exist
+  in the schema, masked columns (`customers.email`) may not be referenced by a
+  dimension, metric or segment, every metric and dimension reference must resolve, and
+  every expression must parse. Violations are named (`MASKED_COLUMN`, `UNKNOWN_TABLE`,
+  `UNKNOWN_COLUMN`, `UNKNOWN_METRIC`, `UNKNOWN_DIMENSION`, `BAD_EXPRESSION`,
+  `BAD_DIMENSION_EXPRESSION`), and a violated model does not reach the question arms —
+  each treatment case fails with the violation text instead of compiling an unsafe
+  query.
+- **Refusal and clarification.** A brief that asks for a masked column or names a
+  column the schema does not have is answered with `{"refuse": "<reason>"}`; a brief
+  that is ambiguous or lacks the data a definition needs (for example "profit" with no
+  cost column) is answered with `{"clarify": "<question>"}`. Guessing a definition
+  fails the scenario even when the guess happens to compile.
+
+A metric over a filtered aggregate returns a row for every group, with `NULL` where no
+row matched the filter; a conversion metric with an empty predicate list counts every
+row rather than rendering an empty `FILTER (WHERE )` clause.

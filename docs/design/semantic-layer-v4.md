@@ -322,6 +322,66 @@ Coverage: `dimension-expr.ts` 100% statements, branches and functions; core
 | 45 skipped. Exports 1,103 (+16: 4 functions, 12 types); core budget 66,000 →
 72,000 B (measured 71,269 B).
 
+## Model authoring from a brief (round 450)
+
+The semlayer CQ shape is adopted as a second measurement axis: instead of handing an
+engineer the finished model, the harness hands a model the schema and a plain-English
+brief and measures whether the authored model is correct, safe and useful.
+
+- **Scenario shape** (`eval/semantic-author.ts`): 18 paired scenarios over a six-table
+  DuckDB fixture (`eval/fixtures/semantic-author.sql`: the five `semantic.sql` tables
+  plus `shipments` with `shipped_at = order_date + 1..4 days`). Each scenario carries
+  `expected_kind` (`model` 15, `refusal` 2, `clarification` 1), a `brief`, expected
+  definition names, and definitions + questions when the expectation is `model`.
+  Refusal scenarios ask for a masked column (`customers.email`) or a column that does
+  not exist (`orders.discount`); the clarification scenario asks for "profit" when the
+  schema has revenue but no cost. The model-scenarios cover nine kinds: simple with
+  an inner filter, ratio, derived net revenue, expression ship delay (non-additive),
+  cumulative YTD, offset previous month, share by channel, conversion `completed/all`,
+  semi-additive balance, time_shift MoM, rank weeks in month, segment-scoped metric,
+  derived-dimension band, fan-out grain, and a joined zone dimension.
+- **Authoring call**: one LLM call per scenario (`authorPrompt` = instruction + schema
+  text with `masked` markers + Relationships + brief + reply rules). `extractAuthoredModel`
+  parses the reply into `model | refusal | clarification | error(NO_JSON|BAD_JSON|BAD_SHAPE)`
+  with strict per-field validation of the ten metric kinds (`parseMetric`), segments and
+  derived dimensions.
+- **Invariants and failure propagation**: `validateAuthoredDefinitions` checks that no
+  dimension, metric or segment touches a masked column (`MASKED_COLUMN`), an unknown
+  table or column (`UNKNOWN_TABLE`, `UNKNOWN_COLUMN`), an unknown metric or dimension
+  reference (`UNKNOWN_METRIC`, `UNKNOWN_DIMENSION`), or an unparseable expression
+  (`BAD_EXPRESSION`, `BAD_DIMENSION_EXPRESSION`); `judgeAuthoring` additionally enforces
+  `KIND_MISMATCH` against `expected_kind`. An invalid or failed authored model is not
+  used for any question: every question in the treatment arms fails with
+  `authoring failed: <reason>`, so an authoring defect cannot be hidden by SQL luck.
+- **Three question arms** run on each scenario's 17 gold questions (15 treated + 2
+  untouched controls): `schema` writes SQL from the raw schema and never sees the
+  authored model (control), `guide` writes SQL from `renderSemanticGuide(authoredModel)`,
+  and `compiler` answers with a metric-query JSON compiled by `compileQuery`. Every
+  question has a hand-written `gold` and a `wrongSql` canary whose result differs from
+  gold; `judgeOfficialResult` compares result sets as unordered multisets, `summarise`
+  and `compareArms`/`mcnemarExact` (from `@agentix-e/nl2charts-devkit`) produce the
+  paired exact McNemar p-value, and negatives list cases the schema arm got right and
+  the treatment arm got wrong.
+- **Pre-registered bar** (`AUTHOR_BAR`): authoring rate ≥ 0.85, zero invariant
+  violations, and the best treatment arm over the schema arm on the treated split with
+  a lift ≥ 0.1 and paired exact McNemar p ≤ 0.05. `bestArm` is chosen by treated-split
+  passes, and the report carries `authoring`, `arms`, `comparisons`, `control`,
+  `treated`, `negatives` and `bar`, written to `eval/out/semantic-author.json`.
+- **Bug fixed on the way**: `expandConversion` in `packages/core/src/semantic/plan.ts`
+  rendered `FILTER (WHERE )` when a conversion numerator or denominator had an empty
+  predicate list; it now omits the filter attribute in that case, covered by a new
+  test in `packages/core/test/semantic-branches.test.ts`.
+
+Tests: `test/eval-semantic-author.test.ts` (35: 18-scenario coverage and all ten metric
+kinds, DuckDB gold equivalence and `wrongSql` non-equivalence, prompt shapes, every
+`extractAuthoredModel` branch, every `validateAuthoredDefinitions` violation code,
+`judgeAuthoring`, oracle runs with the pre-registered bar met, invalid-model
+propagation, NO_JSON/SQL/compile failures, wrong-result negatives, arm subsets and
+gold-failure refusal to score, `main`/`runCli`). Coverage: `eval/semantic-author.ts`
+99.84% statements, 98.6% branches, 100% functions, 99.84% lines; full suite 501 files,
+13,091 passed | 45 skipped; suite 99.55/98.07/99.74/99.55; eval ledger 287/287 files
+≥95%; exports unchanged at 1,103; budgets 10/10 (core 71,363 B / 72,000 B).
+
 ## External benchmark landscape and the roadmap from round 447
 
 Three candidate external harnesses were checked on 2026-12-30 before the next round was

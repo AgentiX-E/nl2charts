@@ -74,6 +74,16 @@ describe('dimension attachment across tables', () => {
     expect(compiled.sql).toContain('count(*)');
   });
 
+  it('renders a conversion metric with empty predicate lists as an unfiltered ratio', () => {
+    const model = withMetrics([
+      { kind: 'conversion', name: 'all_rate', table: 'orders', numerator: [], denominator: [], grain: ['order_id'] },
+    ]);
+    const compiled = compileQuery({ metrics: ['all_rate'] }, model);
+    expect(compiled.sql).not.toContain('FILTER (WHERE )');
+    expect(compiled.sql).toContain('count(*) AS "all_rate__n"');
+    expect(compiled.sql).toContain('count(*) AS "all_rate__d"');
+  });
+
   it('supports a metric on the other side of a relationship', () => {
     const model = withMetrics([
       {

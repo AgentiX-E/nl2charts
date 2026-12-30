@@ -1,0 +1,58 @@
+name: semantic-author
+
+# The model-authoring harness, on demand.
+#
+# Eighteen business briefs pair a semantic-model authoring task with competency
+# questions. One call per brief authors dimensions, metrics and segments; the harness
+# checks the invariants (no masked or unknown column reference, every expected metric
+# kind, refusals where a masked or missing column was asked for) before any question
+# runs. Three arms then answer the same questions over one DuckDB fixture: the raw
+# schema only, the authored model rendered as a guide, and the compiler lowering a
+# metric query against the authored model. Every answer is executed against
+# hand-written gold SQL and paired case by case with an exact McNemar p-value; the
+# untouched-control split is reported beside the treated split.
+#
+# The endpoint is the organisation's DeepSeek key; no embedding provider is involved.
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model name (blank = deepseek-chat)
+        required: false
+        default: ''
+
+jobs:
+  bench:
+    name: Model-authoring paired harness (3 arms)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    concurrency:
+      group: semantic-author-DEEPSEEK_API_KEY
+      cancel-in-progress: false
+    env:
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      LLM_BASE_URL: https://api.deepseek.com/v1
+      LLM_MODEL: ${{ inputs.model != '' && inputs.model || 'deepseek-chat' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Run the model-authoring harness
+        run: pnpm bench:semantic-author
+      - name: Upload the artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semantic-author
+          path: eval/out/semantic-author.json
+          if-no-files-found: warn

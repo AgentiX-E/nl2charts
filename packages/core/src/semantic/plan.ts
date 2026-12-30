@@ -898,6 +898,9 @@ function expandConversion(context: MacroContext, metric: ConversionMetric): Pipe
   const attach = attachStages(ctx, table, dimensions);
   const numerator = `${alias}__n`;
   const denominator = `${alias}__d`;
+  // An empty predicate list means "every row", not a `FILTER (WHERE )` with no condition.
+  const numeratorPredicates = aggregateFilter(table, metric.numerator);
+  const denominatorPredicates = aggregateFilter(table, metric.denominator);
   return {
     source: { kind: 'read', table, predicates: readPredicatesFor(ctx, table) },
     stages: [
@@ -906,8 +909,20 @@ function expandConversion(context: MacroContext, metric: ConversionMetric): Pipe
         kind: 'aggregate',
         groupBy: dimensions.map((dimension) => attach.groups.get(dimension.name) as GroupExpr),
         aggregates: [
-          { type: 'agg', alias: numerator, fn: 'count', measure: { kind: 'column', column: '*' }, filter: aggregateFilter(table, metric.numerator) },
-          { type: 'agg', alias: denominator, fn: 'count', measure: { kind: 'column', column: '*' }, filter: aggregateFilter(table, metric.denominator) },
+          {
+            type: 'agg',
+            alias: numerator,
+            fn: 'count',
+            measure: { kind: 'column', column: '*' },
+            ...(numeratorPredicates.length === 0 ? {} : { filter: numeratorPredicates }),
+          },
+          {
+            type: 'agg',
+            alias: denominator,
+            fn: 'count',
+            measure: { kind: 'column', column: '*' },
+            ...(denominatorPredicates.length === 0 ? {} : { filter: denominatorPredicates }),
+          },
         ],
       },
       {

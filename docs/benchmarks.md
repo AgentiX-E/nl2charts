@@ -32889,3 +32889,42 @@ the question 4/4 on both models. No default parameter changed.
 Evidence: `docs/guide/08-semantic-compiler.md` (ten metric types, derived
 dimensions, query-time overrides, time_shift, rank and five new error codes),
 `docs/design/semantic-layer-v4.md` (round 449).
+
+## Round 450 — model authoring from a brief in the semlayer CQ shape (offline)
+
+The next axis is authoring rather than querying: can a model turn a plain-English brief
+and a schema into a semantic model that is correct, safe and useful? The harness
+(`eval/semantic-author.ts`, fixture `eval/fixtures/semantic-author.sql`) pairs **18
+scenarios** over six DuckDB tables with **17 questions each** (15 treated + 2 untouched
+controls), in the semlayer CQ shape: every scenario declares `expected_kind`
+(`model` 15, `refusal` 2, `clarification` 1), a brief, and the expected definition
+names; every question has hand-written `gold` SQL and a `wrongSql` canary that must
+produce a different result.
+
+- **Authoring**: one LLM call per scenario produces `model | refusal | clarification`
+  (or error codes `NO_JSON`/`BAD_JSON`/`BAD_SHAPE`). The reply is validated per field
+  for all ten metric kinds; `validateAuthoredDefinitions` enforces the invariants
+  (`MASKED_COLUMN`, `UNKNOWN_TABLE`, `UNKNOWN_COLUMN`, `UNKNOWN_METRIC`,
+  `UNKNOWN_DIMENSION`, `BAD_EXPRESSION`, `BAD_DIMENSION_EXPRESSION`) and
+  `judgeAuthoring` enforces `KIND_MISMATCH`. Refusal scenarios ask for a masked column
+  or a non-existent column; the clarification scenario asks for a profitability metric
+  the schema cannot support.
+- **Failure propagation**: an invalid or failed authored model is never used for a
+  question — every treatment-arm case fails with `authoring failed: <reason>`.
+- **Three arms**: `schema` writes SQL from raw schema and never sees the authored
+  model (untouched control); `guide` writes SQL from the rendered semantic guide;
+  `compiler` emits a metric-query JSON compiled by `compileQuery`. Set-semantic
+  judging, paired exact McNemar (`mcnemarExact`), negatives and the control split come
+  from `@agentix-e/nl2charts-devkit`.
+- **Pre-registered bar** (`AUTHOR_BAR`): authoring rate ≥ 0.85, zero invariant
+  violations, and best treatment arm over schema on the treated split with lift ≥ 0.1
+  and p ≤ 0.05. Nothing in the default configuration changes without evidence from the
+  reading.
+
+Also fixed on the way: `expandConversion` no longer renders `FILTER (WHERE )` when a
+conversion numerator or denominator has an empty predicate list.
+
+Verification: `test/eval-semantic-author.test.ts` 35 tests plus one new conversion test;
+full suite 501 files, 13,091 passed | 45 skipped; coverage 99.55/98.07/99.74/99.55
+(eval ledger 287/287 files ≥95%, `eval/semantic-author.ts` 99.84/98.6/100/99.84);
+exports 1,103; budgets 10/10 (core 71,363 B / 72,000 B).
