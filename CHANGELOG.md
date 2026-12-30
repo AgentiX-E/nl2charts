@@ -6,6 +6,25 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 469) — outcome integration and release-readiness re-check (¥0)
+
+All outcomes from Wave 5–6 are integrated or closed in writing: the round-465 bounded dialogue
+card remains the shipped session default; round 466 (optional graph arm) stays deferred with no
+ceiling registered; round 468's `evidence-predicate-recovery` slice arm returned +1.67pp at
+p = 1.0 against a +5.0pp bar, so the axis is closed, the conditional full-dev stage was not
+dispatched and the shipped BIRD prompt remains `birdSchemaPrompt`. `CHANGELOG.md` covers every
+round from 245 to 469 with no release-note gap. **Release readiness:** `pnpm gate:npm-publish`
+passes PUB1–PUB11 over 10 packages; a fresh real `pnpm pack` of all 10 packages produced 10
+tarballs / 952,951 bytes with shared version 1.0.0, every `workspace:*` resolved, README, LICENSE
+and `dist/` present, every declared `main`/`module`/`types`/`exports` target present, 0
+credential hits and 0 suspicious paths (source, test or map). API surface 1,196 symbols across
+9 packages with no drift; 10/10 bundle budgets; doc inventory 10 packages; commands 377/109;
+eval coverage ledger 297 files (99.68 / 99.68 / 99.92 / 98.66). Full suite 522 files, 13,494
+passed | 45 skipped; CI and Pages green on the pushed heads. Recorded in
+`readings/469/publish-readiness-469.json` with `publishSignal.state: ready-to-publish`.
+**Publishing is not performed here** — npm publication and the git tag remain with the owner.
+Cost ¥0, 0 model calls.
+
 ### Added (round 468) — deterministic evidence-predicate block and gated BIRD arm harness
 
 `eval/bird/evidence-predicate.ts` implements the round-467 `evidence-predicate-recovery`

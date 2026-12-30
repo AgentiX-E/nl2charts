@@ -33797,3 +33797,31 @@ Evidence-grounded predicates cannot fix an evidence clause that contradicts the 
 most evidence did not render a resolvable predicate at all. Compact evidence:
 `eval/baseline/predicate-outcome.json` (pinned by the test suite); full artifact in
 `readings/468/` of the docs repository. Cumulative paid spend ¥2.7974.
+
+## Round 469 — outcome integration and release-readiness re-check (¥0)
+
+**Outcomes integrated, negatives closed in writing.** The round-465 bounded dialogue card
+(`maxTurns: 4`, `maxChars: 1200`) remains the shipped session default; round 466 (optional graph
+arm) stays deferred with no ceiling registered; round 468's evidence-predicate slice returned
++1.67pp at p = 1.0 against the +5.0pp bar, so the axis closed, the conditional full-dev stage
+was not dispatched and the shipped BIRD prompt remains `birdSchemaPrompt`. `CHANGELOG.md` covers
+every round from 245 to 469 (`gate:changelog` passes; no gap).
+
+**Release readiness (nothing published, 0 model calls, ¥0).**
+
+- `pnpm gate:npm-publish`: 10 packages, 11 rules (PUB1–PUB11) pass; self-test passes both
+  branches of all 11 rules.
+- Fresh `pnpm -r --filter "./packages/*" pack --pack-destination /tmp/nl2charts-packs-469`:
+  10 tarballs, 952,951 bytes, shared version 1.0.0, every `workspace:*` rewritten to 1.0.0,
+  README/LICENSE/`dist/` and every declared `main`/`module`/`types`/`exports` target present in
+  every archive, 0 credential hits, 0 source/test/map entries. Per-package declared targets:
+  ai 12, chart 3, cli 3, core 18, devkit 3, mcp 3, node 18, openui 9, spec 6, studio 3.
+- API surface: 1,196 symbols across 9 packages, no drift (`gate:exports`); bundle budgets 10/10
+  (`gate:budgets`); doc inventory 10 packages agrees (`gate:doc-inventory`); `gate:commands`
+  377 commands in 109 documents, all registered; `gate:secrets` clean.
+- Full suite: 522 files, 13,494 passed | 45 skipped; eval coverage ledger 297 files (group
+  99.68 / 99.68 / 99.92 / 98.66); CI and Pages green on the pushed heads.
+
+The audit is recorded in `readings/469/publish-readiness-469.json` with
+`publishSignal.state: ready-to-publish`. npm publication and the git tag remain with the owner;
+no version was published by this round. Cumulative paid spend across the plan: ¥2.7974.
