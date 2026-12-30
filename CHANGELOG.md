@@ -6,6 +6,38 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 458) — target capability profiles, named refusals, the graph mapping, and the compiled-query shape
+
+The semantic layer gains its target contract without changing SQL: `TableDef.key` (optional row
+identity), `targetCapabilities` (profiles as data: SQL ten kinds and every feature; SPARQL and
+Cypher five kinds, day/month/year grains, `union` only, no window, expressions, filtered
+aggregate or inner grain), `assertTargetSupports` (refuses before any plan with
+`TARGET_UNSUPPORTED_METRIC`, `TARGET_UNSUPPORTED_FEATURE` or `MISSING_GRAPH_KEY`, expanding
+derived and ratio metrics), `deriveGraphMapping` (classes, readable properties, keys from
+`TableDef.key` or relationships, `FROM_TO` edge types with collision disambiguation, relationship
+IRIs, validated overrides), and the `CompiledQuery` union (`target`, `statement`; `sql` kept on
+the SQL variant with overloads so existing callers are unaffected). An in-profile graph query is
+refused with `TARGET_NOT_IMPLEMENTED` until rounds 460 and 462 add the renderers. Tests
+`test/semantic-targets.test.ts` 23; full suite 507 files, 13,218 passed | 45 skipped; new modules
+100 % on all four coverage dimensions; exports 1,147; core budget 85,000 B gzip (measured 83,230,
+note in `budgets.json`). Zero model calls, ¥0, no package published.
+
+### Added (round 457) — session and host contracts: conversation store, fold, digests, and the recall seam
+
+New pure subpath `@agentix-e/nl2charts-core/conversation` (no IO, no Node builtin):
+`ConversationTurn`/`ResolvedRequest`/`TurnOutcome`/`DialogueFocus`/`DialogueState`, the
+`ConversationStore` port and `createMemoryConversationStore` (bounded, index-checked, per-session,
+copy-on-load), `focusOf`/`dialogueStateOf`, `schemaDigest`/`semanticModelDigest` over canonical
+JSON and a dependency-free SHA-256 verified against `node:crypto`, and the five refusal detail
+codes (`SESSION_NOT_CONFIGURED`, `SESSION_SCOPE_CHANGED`, `AMBIGUOUS_FOLLOWUP`,
+`EDIT_NOT_APPLICABLE`, `UNRESOLVED_FOLLOWUP`) with `conversationRefusal`. `spec` gains the
+`RecallSource` seam (`repair-failure`/`semantic-authoring`/`before-answer` requests),
+`renderRecallText` (one quoted block, empty answer → empty string) and `readRecall` (a throwing
+source is swallowed). Tests: `test/conversation-contracts.test.ts` 17 and
+`test/recall-contracts.test.ts` 8; new files 100 % on all four coverage dimensions; package
+coverage core 100/99.27/100/100 and spec 100/98.88/100/100; exports 1,103 → 1,147; README and
+architecture documents list the new subpath. Zero model calls, ¥0, no package published.
+
 ### Added (round 456) — a 2026 literature refresh and one unified remaining-steps roadmap
 
 `docs/design/sota-roadmap.md` re-reads the external literature as of 2026-12-30 and puts every

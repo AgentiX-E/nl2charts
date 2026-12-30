@@ -33329,3 +33329,72 @@ October 2025 and remains injectable), alongside DuckDB (`@duckdb/node-api` 1.5.6
 Oxigraph 0.5.13 — all three already dependencies of `packages/node`. The multi-turn reference
 orientation is MTSQL-R1 (trained), not Track-SQL; neither is comparable to a prompt-only arm, and
 session-level correctness is now a required metric in the round 464 protocol.
+
+## Round 457 — session and host contracts: store, fold, digests, and the recall seam (¥0)
+
+The first of the two parallel lanes of the round-456 schedule. **Zero model calls, ¥0**; the
+SQL path is untouched. New subpath `@agentix-e/nl2charts-core/conversation` (pure, no IO, no
+Node builtin — `core` still ships to browsers):
+
+- **Turn and session values** (`types.ts`): `ConversationTurn` holds the question, the
+  self-contained rewrite, the resolved request (SQL statement / `MetricQuery` + model digest /
+  graph statement), the outcome shape (columns and row count, never rows) and the schema digest;
+  `DialogueFocus`/`DialogueState` are derived values; `MetricQueryEdit`, `FollowUpInput`,
+  `FollowUpResolution`, `FollowUpResolver` are the edit and bounded-rewrite ports.
+- **Store** (`createMemoryConversationStore`): bounded (default 20 turns, oldest dropped, indices
+  never renumbered), index-checked (`TURN_INDEX_MISMATCH`), one copy on load, per-session
+  isolation, empty-id refusal (`EMPTY_SESSION_ID`), negative/zero/fractional bounds refused
+  (`BAD_TURN_BOUND`). `load`/`append`/`clear` are async so validation failures reject.
+- **Fold** (`focusOf`, `dialogueStateOf`): pure and total; no focus for an empty session; the
+  last turn's language, standalone question, statement or query, shape or refusal code; bounded
+  view by `maxTurns`.
+- **Digests** (`schemaDigest`, `semanticModelDigest`, `canonicalJson`, `sha256Hex`): canonical
+  JSON (sorted keys, `undefined` omitted) and a dependency-free SHA-256 checked against
+  `node:crypto` at every padding boundary and on unicode input. Schema digests ignore comments,
+  samples and aliases; model digests ignore key order and change with any definition change.
+- **Refusal codes**: `SESSION_NOT_CONFIGURED`, `SESSION_SCOPE_CHANGED`, `AMBIGUOUS_FOLLOWUP`,
+  `EDIT_NOT_APPLICABLE`, `UNRESOLVED_FOLLOWUP` as `NL2C_E_INVALID_INPUT` details via
+  `conversationRefusal`.
+- **Recall seam in `spec`**: `RecallSource`/`RecallRequest`/`RecallSeam` (three seams),
+  `renderRecallText` (one heading, quoted lines, whitespace or non-string → empty, byte-stable)
+  and `readRecall` (a throwing source — sync or async — is swallowed and treated as empty).
+
+Verification: full suite **507 files, 13,218 passed | 45 skipped**; new files 100 % on all four
+dimensions (566 statements, 203 branches, 36 functions); package coverage core
+100 / 99.27 / 100 / 100, spec 100 / 98.88 / 100 / 100; exports 1,103 → **1,147**;
+core budget 72,000 → **85,000** B gzip (measured 83,230, note in `budgets.json`),
+spec 20,937 / 21,000. Cost **¥0**, zero model calls, no package published.
+
+## Round 458 — target capability layer: profiles, refusals, graph mapping, compiled-query shape (¥0)
+
+The second lane of round 456, in parallel with 457. **Zero model calls, ¥0**; the SQL output is
+byte-identical and `compileQuery(query, model)` still returns the same SQL.
+
+- **`TableDef.key`** (optional) — row identity for graph targets; SQL ignores it.
+- **`targetCapabilities(target)`** — the profile as data. SQL: all ten metric kinds, inner/left/
+  semi joins, filtered aggregate, having, inner grain, five time grains, three set ops, window,
+  expressions. SPARQL and Cypher: `simple`, `ratio`, `derived`, `share`, `conversion`; joins
+  inner/left/semi; having; day/month/year; `union` only; no window, expressions, filtered
+  aggregate or inner grain. An unknown target is refused (`UNKNOWN_TARGET`).
+- **`assertTargetSupports(model, query, target)`** — runs before any plan: expands metrics
+  through derived/ratio parents, then refuses by name: `TARGET_UNSUPPORTED_METRIC` (kind),
+  `TARGET_UNSUPPORTED_FEATURE` (filtered aggregate from `metric.filter` or `metricFilters`,
+  inner grain, derived dimension, time grain), and `MISSING_GRAPH_KEY` for every referenced
+  table (leaf metric tables, dimensions, filter tables, join-path intermediates, aggregate
+  predicate tables) without a key.
+- **`deriveGraphMapping(model, { iriBase })`** — deterministic names: classes = tables, properties
+  = readable columns (masked columns excluded), keys from `TableDef.key` else relationships
+  (many-to-one / one-to-one, ambiguity refused with candidates), edge types `FROM_TO` (source
+  column appended when a table pair collides; a remaining duplicate is refused), relationship
+  IRIs `{base}rel/{id}`; validated overrides for `classOf`, `propertyOf`, `relationshipOf`,
+  `relationshipIriOf`; `DEFAULT_IRI_BASE`.
+- **`CompiledQuery` shape** — `{ target, statement, columns, plan, optimizedPlan }`, with `sql`
+  and `sqlPlan` kept on the SQL variant; overloads keep every existing `.sql` caller typed.
+  For `sparql`/`cypher`, `compileQuery` checks the profile and then refuses with
+  `TARGET_NOT_IMPLEMENTED` until rounds 460 and 462 add the renderers — never an approximate
+  statement.
+
+Verification (`test/semantic-targets.test.ts`, 23 tests): every capability cell that is `false`
+has a refusal test; `MISSING_GRAPH_KEY` is tested for a keyless table, an empty key override, a
+related keyless filter table and ambiguity; SQL byte-identity asserted against the untargeted
+call; 100 % coverage on the new modules. Cost **¥0**, zero model calls, no package published.

@@ -55,6 +55,12 @@ export interface TableDef {
   readonly columns: readonly ColumnDef[];
   /** Row-level security: injected into every read of this table. */
   readonly rls?: readonly ColumnPredicate[];
+  /**
+   * Identity of a row, used by graph targets to address a node (IRI or key property). SQL
+   * ignores it. When absent, a graph target derives the key from relationships; when neither
+   * supplies one, the graph target refuses the query rather than inventing an identity.
+   */
+  readonly key?: readonly string[];
 }
 
 export interface RelationshipDef {

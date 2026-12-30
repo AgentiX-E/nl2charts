@@ -77,6 +77,13 @@ export interface CompiledQuery {
 
 `compileQuery(query, model)` with no `target` behaves exactly as today (`sql`, `statement === sql`).
 
+**Implementation state (round 458).** The capability profiles, `assertTargetSupports`,
+`TableDef.key`, `deriveGraphMapping` and the `CompiledQuery` shape are implemented. For `sparql`
+and `cypher`, `compileQuery` checks the profile and the mapping and then refuses with the detail
+code `TARGET_NOT_IMPLEMENTED` (inside `NL2C_E_NOT_SUPPORTED`) until the round that adds the
+renderer (460 for SPARQL, 462 for Cypher) removes that refusal. Refusing by name is deliberate:
+an in-profile query is never lowered to a statement that means slightly less.
+
 Before the plan is built, `assertTargetSupports(model, query, target)` checks the query against
 the target's capability profile and throws `NL2C_E_NOT_SUPPORTED` with a detail code:
 

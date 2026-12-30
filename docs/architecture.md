@@ -52,6 +52,7 @@ subpaths and a zero-IO root entry:
 @agentix-e/nl2charts-core/normalize        canonical values and row hashing
 @agentix-e/nl2charts-core/negotiate        local / remote / reject routing
 @agentix-e/nl2charts-core/semantic         four-stage metric compiler
+@agentix-e/nl2charts-core/conversation     session turns, fold and content digests
 
 @agentix-e/nl2charts-node                  Node bindings
 @agentix-e/nl2charts-node/duckdb           native DuckDB

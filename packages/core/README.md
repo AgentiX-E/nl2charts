@@ -14,6 +14,7 @@ Subpath exports:
 - `@agentix-e/nl2charts-core/normalize` — statement normalization.
 - `@agentix-e/nl2charts-core/negotiate` — capability negotiation.
 - `@agentix-e/nl2charts-core/semantic` — the semantic-layer metric compiler.
+- `@agentix-e/nl2charts-core/conversation` — session turns, their fold and content digests.
 
 The guard refuses rather than rewrites: a banned statement is `NL2C_E_GUARD_REJECTED`, while a
 reply that was never a statement is a `shape:` failure on `NL2C_E_ENGINE_FAILED` — two failures

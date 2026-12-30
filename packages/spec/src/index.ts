@@ -101,3 +101,5 @@ export type {
   ValueOwners,
 } from './graph.js';
 export { foldValue } from './graph.js';
+export { RECALL_HEADING, readRecall, renderRecallText } from './recall.js';
+export type { RecallRequest, RecallSeam, RecallSource } from './recall.js';

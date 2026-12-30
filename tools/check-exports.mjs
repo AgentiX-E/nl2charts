@@ -32,7 +32,7 @@ const SNAPSHOT = join(ROOT, 'api-surface.json');
 const PACKAGES = ['spec', 'core', 'ai', 'node', 'chart', 'mcp', 'studio', 'devkit', 'openui'];
 const SUBPATHS = {
   spec: { present: 'present.d.ts' },
-  core: { guard: 'guard.d.ts', normalize: 'normalize.d.ts', negotiate: 'negotiate.d.ts', semantic: 'semantic/index.d.ts' },
+  core: { guard: 'guard.d.ts', normalize: 'normalize.d.ts', negotiate: 'negotiate.d.ts', semantic: 'semantic/index.d.ts', conversation: 'conversation/index.d.ts' },
   ai: { linking: 'linking.d.ts', llm: 'provider.d.ts', graph: 'graph.d.ts' },
   node: { duckdb: 'duckdb.d.ts', cache: 'cache.d.ts', graph: 'graph-engines.d.ts', 'graph-remote': 'graph-remote.d.ts' },
   openui: { host: 'host.d.ts', react: 'react.d.ts' },
