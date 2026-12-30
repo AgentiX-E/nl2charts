@@ -33,12 +33,15 @@ export type { ChartSystemConfig, ConfigLever, ConfigTraceEntry, ResolvedSystemCo
 export { chartIrJsonSchema } from './jsonschema.js';
 export type { SpanEvent } from './span.js';
 export {
+  DEFAULT_MAX_GROUPS,
   EXECUTION_STAGES,
   FAILURE_CLASSES,
   createMetricsCollector,
   createObserver,
 } from './observability.js';
 export type {
+  CallbackMetrics,
+  DimensionGroup,
   EventAttrs,
   ExecutionMetrics,
   ExecutionStage,
@@ -50,11 +53,14 @@ export type {
   LlmObservation,
   LlmUsageEvent,
   MetricsCollector,
+  MetricsCollectorOptions,
   ObservabilityEvent,
+  ObservabilityLimits,
   ObservabilityOptions,
   ObservationSpan,
   Observer,
   PurposeMetrics,
+  SpanValidationObservation,
   StageEnd,
   StageEvent,
   StageMetrics,
@@ -62,6 +68,8 @@ export type {
   TransportEvent,
   TransportMetrics,
   TransportObservation,
+  ValidatorMetrics,
+  ValidationMetrics,
 } from './observability.js';
 export {
   ANSWER_STATUSES,
@@ -103,3 +111,96 @@ export type {
 export { foldValue } from './graph.js';
 export { RECALL_HEADING, readRecall, renderRecallText } from './recall.js';
 export type { RecallRequest, RecallSeam, RecallSource } from './recall.js';
+export {
+  DEFAULT_TRACE_FLAGS,
+  DEFAULT_TRACE_ID_GENERATOR,
+  SPAN_ID_HEX_LENGTH,
+  TRACEPARENT_FLAG_SAMPLED,
+  TRACEPARENT_VERSION,
+  TRACE_ID_HEX_LENGTH,
+  createTraceIds,
+  formatTraceparent,
+  isSpanId,
+  isTraceId,
+  parseTraceparent,
+} from './trace.js';
+export type { GeneratedTraceIds, ParsedTraceparent, TraceContext, TraceIdGenerator } from './trace.js';
+export {
+  ABSOLUTE_DIMENSION_LIMITS,
+  DEFAULT_DIMENSION_LIMITS,
+  DEFAULT_LOG_CONTENT,
+  DEFAULT_LOG_LEVEL,
+  DEFAULT_RESERVED_DIMENSION_PREFIXES,
+  LOG_EVENT_CODES,
+  LOG_EVENT_MESSAGES,
+  LOG_LEVELS,
+  LOG_LEVEL_SEVERITY,
+  MAX_VALIDATION_ISSUES,
+  PIPELINE_SURFACES,
+  VALIDATION_TARGETS,
+  VALIDATION_VALIDATORS,
+  dimensionKey,
+  logLevelAllows,
+  mergeDimensions,
+  sanitizeDimensions,
+} from './telemetry.js';
+export type {
+  CallbackErrorEvent,
+  CallbackErrorObservation,
+  DimensionDropReason,
+  DimensionLimits,
+  DimensionPolicy,
+  DimensionValue,
+  Dimensions,
+  DroppedDimension,
+  LogContent,
+  LogEventCode,
+  LogLevel,
+  LogLevelSetting,
+  LogObservation,
+  LogRecord,
+  PipelineSurface,
+  SanitizedDimensions,
+  TraceEvent,
+  TraceObservation,
+  TraceStatus,
+  ValidationEvent,
+  ValidationIssue,
+  ValidationObservation,
+  ValidationTarget,
+  ValidationValidator,
+} from './telemetry.js';
+export { validateResult } from './result.js';
+export type { ValidateResultOptions, ValidationOutcome } from './result.js';
+export {
+  DEFAULT_CALLBACK_TIMEOUT_MS,
+  PIPELINE_NODES,
+  createCallbackRuntime,
+  renderPromptBlock,
+  renderPromptBlocks,
+} from './callbacks.js';
+export type {
+  CallbackRuntime,
+  CallbackRuntimeOptions,
+  ErrorCallbackContext,
+  NodeCallbacks,
+  NodeEndInput,
+  NodeHookContext,
+  NodeHookEndContext,
+  NodeObserver,
+  NodeScope,
+  NodeStatus,
+  PipelineCallbacks,
+  PipelineNode,
+  PipelineNodePayloadMap,
+  PromptAugment,
+  PromptBlock,
+  PromptInterceptContext,
+  RepairHint,
+  ResultCallbackContext,
+  TraceCallbackContext,
+  TraceEndCallbackContext,
+  TraceEndInput,
+  TraceScope,
+  TraceStartInput,
+} from './callbacks.js';

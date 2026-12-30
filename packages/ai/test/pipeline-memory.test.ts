@@ -72,7 +72,7 @@ describe('pipeline memory hooks', () => {
     const result = await pipeline.ask({ question: 'How many orders?', schema });
     expect(result.attempts).toBe(2);
     expect(result.sql).toBe('SELECT COUNT(*) FROM orders');
-    expect(result.traceId).toMatch(/^trace-/);
+    expect(result.traceId).toMatch(/^[0-9a-f]{32}$/);
 
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({

@@ -177,7 +177,7 @@ describe('createMicrogliaBridge against the linked microglia package', () => {
 
     const result = await pipeline.ask({ question: 'How many orders?', schema });
     expect(result.sql).toBe('SELECT COUNT(*) AS total FROM orders');
-    expect(result.traceId).toMatch(/^trace-/);
+    expect(result.traceId).toMatch(/^[0-9a-f]{32}$/);
 
     const traceId = result.traceId as string;
     await bridge.record(traceId, result.sql, { attempts: result.attempts });

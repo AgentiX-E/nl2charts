@@ -55,7 +55,7 @@ describe('createObserver', () => {
       onEvent: (event) => events.push(event),
       onFailure: (failure) => failures.push(failure),
     });
-    expect(observer.traceId).toMatch(/^trace-[0-9a-f]+$/);
+    expect(observer.traceId).toMatch(/^[0-9a-f]{32}$/);
     const prompt = observer.start('prompt', { 'nl2charts.schema.tables': 2 });
     const generate = prompt.start('generate', { 'nl2charts.attempt': 1 }, { attempt: 1 });
     const llmStart = Date.now() - 5;

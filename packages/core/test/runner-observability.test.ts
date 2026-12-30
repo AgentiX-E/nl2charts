@@ -318,7 +318,7 @@ describe('runner observability', () => {
     await runner.sql('select a from t');
     const traces = new Set(events.map((event) => event.traceId));
     expect(traces.size).toBe(2);
-    expect(events.every((event) => event.startMs > 0)).toBe(true);
+    expect(events.every((event) => event.kind !== 'validation' && event.kind !== 'callback' && event.startMs > 0)).toBe(true);
     expect(
       events
         .filter((event): event is Extract<ObservabilityEvent, { kind: 'stage' }> => event.kind === 'stage' && event.phase === 'end')

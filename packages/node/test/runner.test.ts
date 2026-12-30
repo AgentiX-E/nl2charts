@@ -134,7 +134,7 @@ describe('runner against real DuckDB', () => {
       spanId: 'span-execute',
       attrs: { 'nl2charts.rows': 3, 'nl2charts.truncated': false, 'nl2charts.path': 'sql' },
     });
-    expect(spans[0]?.traceId).toMatch(/^trace-[0-9a-f]{6}$/);
+    expect(spans[0]?.traceId).toMatch(/^[0-9a-f]{32}$/);
     expect(spans[0]?.endMs).toBeGreaterThanOrEqual(spans[0]?.startMs ?? 0);
   });
 

@@ -1,4 +1,10 @@
-import { Nl2ChartsError, createObserver, isNl2ChartsError, toNl2ChartsError } from '@agentix-e/nl2charts-spec';
+import {
+  DEFAULT_TRACE_ID_GENERATOR,
+  Nl2ChartsError,
+  createObserver,
+  isNl2ChartsError,
+  toNl2ChartsError,
+} from '@agentix-e/nl2charts-spec';
 import type { ErrorCode, ObservabilityOptions, Provenance, SpanEvent } from '@agentix-e/nl2charts-spec';
 import type { Engine, EngineResult } from './engine.js';
 import { DEFAULT_POLICY, inspectSql, withRowLimit } from './guard.js';
@@ -43,13 +49,6 @@ export interface Runner {
   };
 }
 
-let traceCounter = 0;
-
-function nextTraceId(): string {
-  traceCounter += 1;
-  return `trace-${traceCounter.toString(16).padStart(6, '0')}`;
-}
-
 function emit(
   onSpan: RunnerConfig['onSpan'],
   event: Omit<SpanEvent, 'traceId' | 'spanId' | 'startMs' | 'endMs'> & { startMs: number },
@@ -57,7 +56,7 @@ function emit(
   if (!onSpan) return;
   const span: SpanEvent = {
     ...event,
-    traceId: nextTraceId(),
+    traceId: DEFAULT_TRACE_ID_GENERATOR.traceId(),
     spanId: `span-${event.name}`,
     endMs: Date.now(),
   };
