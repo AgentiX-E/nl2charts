@@ -1128,3 +1128,60 @@ describe('main and runCli with a real SQLite oracle', () => {
 
 });
 
+describe('dispatched slice outcome', () => {
+  it('pins the round-468 slice result, its arithmetic, flips and the closed full-dev gate', () => {
+    const outcome = JSON.parse(readFileSync(join(ROOT, 'eval/baseline/predicate-outcome.json'), 'utf8')) as {
+      status: string;
+      fullDev: { dispatched: boolean; reason: string };
+      dispatch: { runId: number; stage: string; commit: string; artifactSha256: string; model: string };
+      metrics: PredicateMetrics;
+      cost: { baselineCny: number; treatmentCny: number; totalCny: number; cumulativeCny: number };
+      verdict: string;
+      flips: { id: number; blockChars: number; a: { ok: boolean }; b: { ok: boolean } }[];
+      observations: Record<string, number | string>;
+    };
+    expect(outcome.status).toBe('closed-negative-slice');
+    expect(outcome.dispatch).toMatchObject({ runId: 52745522930, stage: 'slice', model: 'deepseek-chat' });
+    expect(outcome.dispatch.commit).toHaveLength(40);
+    expect(outcome.dispatch.artifactSha256).toHaveLength(64);
+    const m = outcome.metrics;
+    expect(m).toMatchObject({
+      questions: 60,
+      judged: 60,
+      unjudgeable: 0,
+      baselinePassed: 39,
+      treatmentPassed: 40,
+      baselineExPct: 65,
+      treatmentExPct: 66.67,
+      deltaPp: 1.67,
+      onlyBaseline: 2,
+      onlyTreatment: 3,
+      bothCorrect: 37,
+      bothWrong: 18,
+      netWins: 1,
+      p: 1,
+      blocks: 35,
+      emptyBlocks: 25,
+    });
+    expect(m.baselinePassed).toBe(m.bothCorrect + m.onlyBaseline);
+    expect(m.treatmentPassed).toBe(m.bothCorrect + m.onlyTreatment);
+    expect(m.judged).toBe(m.onlyBaseline + m.onlyTreatment + m.bothCorrect + m.bothWrong);
+    expect(outcome.verdict).toBe('not-supported');
+    expect(outcome.cost.totalCny).toBe(0.102);
+    expect(outcome.cost.cumulativeCny).toBe(0.102);
+    expect(outcome.cost.totalCny).toBeCloseTo(outcome.cost.baselineCny + outcome.cost.treatmentCny, 4);
+    expect(outcome.flips.map((flip) => flip.id)).toEqual([474, 906, 999, 1001, 1040]);
+    expect(outcome.flips.filter((flip) => flip.blockChars === 0)).toHaveLength(3);
+    expect(outcome.observations).toMatchObject({
+      emptyBlockFlips: 3,
+      emptyBlockWins: 2,
+      emptyBlockLosses: 1,
+      nonEmptyBlockFlips: 2,
+      nonEmptyBlockWins: 1,
+      nonEmptyBlockLosses: 1,
+    });
+    expect(String(outcome.observations['evidenceConflict'])).toContain('baseSetSize < 10');
+    expect(outcome.fullDev.dispatched).toBe(false);
+    expect(outcome.fullDev.reason).toContain('+5.0pp');
+  });
+});

@@ -1,0 +1,173 @@
+{
+  "schemaVersion": 1,
+  "kind": "bird-predicate-arm-outcome",
+  "round": 468,
+  "mechanism": "evidence-predicate-recovery",
+  "note": "Compact outcome of the pre-registered round-468 slice dispatch. Full artifact fields (per-case SQL and execution outcomes) live in readings/468 of the docs repository; artifactSha256 pins the downloaded report.",
+  "status": "closed-negative-slice",
+  "fullDev": {
+    "dispatched": false,
+    "reason": "The slice delta +1.67pp is below the pre-registered +5.0pp bar and exact McNemar p=1 is not below 0.05, so the axis closes in writing and the conditional full-dev stage is not run."
+  },
+  "dispatch": {
+    "workflow": "bird-predicate-arm.yml",
+    "runId": 52745522930,
+    "stage": "slice",
+    "commit": "0afd7a44a3891c0b94f91028573acc46a1383af8",
+    "generatedAt": "2026-12-30T12:02:13.116Z",
+    "artifactSha256": "e620a8a87fb97ce7a88bc3e8fd397d58ead78b89cc9879af34d511a5f5cbb932",
+    "model": "deepseek-chat",
+    "provider": "http"
+  },
+  "slice": {
+    "digest": "2f0843cacf0704c7",
+    "corpusDigest": "db9e8a1aba23ddd9",
+    "sliceN": 60,
+    "fullDevN": 1532
+  },
+  "protocol": {
+    "arms": "baseline schema prompt vs identical prompt plus deterministic evidence-grounded predicate block; one call per arm, temperature 0, no repair",
+    "temperature": 0,
+    "callsPerQuestion": 1,
+    "blockMaxChars": 600,
+    "blockTokensPerQuestion": 150,
+    "sliceMinDeltaPp": 5,
+    "fullMinDeltaPp": 1,
+    "alpha": 0.05,
+    "minDiscordantNetWins": 6
+  },
+  "gate": {
+    "stage": "slice",
+    "questions": 60,
+    "projectedCny": 0.1134,
+    "safetyProjectedCny": 0.1701,
+    "capCny": 1,
+    "spentCny": 0,
+    "allowed": true
+  },
+  "metrics": {
+    "questions": 60,
+    "judged": 60,
+    "unjudgeable": 0,
+    "baselinePassed": 39,
+    "treatmentPassed": 40,
+    "baselineExPct": 65,
+    "treatmentExPct": 66.67,
+    "deltaPp": 1.67,
+    "onlyBaseline": 2,
+    "onlyTreatment": 3,
+    "bothCorrect": 37,
+    "bothWrong": 18,
+    "netWins": 1,
+    "p": 1,
+    "blocks": 35,
+    "emptyBlocks": 25
+  },
+  "tokens": {
+    "baseline": {
+      "promptTokens": 149723,
+      "completionTokens": 2593,
+      "cachedPromptTokens": 139122
+    },
+    "treatment": {
+      "promptTokens": 151238,
+      "completionTokens": 2677,
+      "cachedPromptTokens": 137469
+    }
+  },
+  "cost": {
+    "baselineCny": 0.0475,
+    "treatmentCny": 0.0545,
+    "totalCny": 0.102,
+    "spentCny": 0,
+    "cumulativeCny": 0.102
+  },
+  "verdict": "not-supported",
+  "reasons": [
+    "delta 1.67pp is below +5pp",
+    "exact McNemar p=1 is not below 0.05"
+  ],
+  "flips": [
+    {
+      "id": 474,
+      "db": "card_games",
+      "blockChars": 204,
+      "block": "Evidence-grounded predicates (values as stored in the database):\n- foreign_data.language, set_translations.language = 'Italian'\n- set_translations.translation IS NOT NULL\n- sets.baseSetSize (numeric) < 10",
+      "a": {
+        "ok": true,
+        "reason": "match"
+      },
+      "b": {
+        "ok": false,
+        "reason": "values"
+      }
+    },
+    {
+      "id": 906,
+      "db": "formula_1",
+      "blockChars": 0,
+      "block": "",
+      "a": {
+        "ok": false,
+        "reason": "column-count"
+      },
+      "b": {
+        "ok": true,
+        "reason": "match"
+      }
+    },
+    {
+      "id": 999,
+      "db": "formula_1",
+      "blockChars": 0,
+      "block": "",
+      "a": {
+        "ok": false,
+        "reason": "values"
+      },
+      "b": {
+        "ok": true,
+        "reason": "match"
+      }
+    },
+    {
+      "id": 1001,
+      "db": "formula_1",
+      "blockChars": 0,
+      "block": "",
+      "a": {
+        "ok": true,
+        "reason": "match"
+      },
+      "b": {
+        "ok": false,
+        "reason": "column-count"
+      }
+    },
+    {
+      "id": 1040,
+      "db": "european_football_2",
+      "blockChars": 96,
+      "block": "Evidence-grounded predicates (values as stored in the database):\n- Player.height (numeric) > 180",
+      "a": {
+        "ok": false,
+        "reason": "values"
+      },
+      "b": {
+        "ok": true,
+        "reason": "match"
+      }
+    }
+  ],
+  "observations": {
+    "blocks": 35,
+    "emptyBlocks": 25,
+    "emptyBlockFlips": 3,
+    "emptyBlockWins": 2,
+    "emptyBlockLosses": 1,
+    "nonEmptyBlockFlips": 2,
+    "nonEmptyBlockWins": 1,
+    "nonEmptyBlockLosses": 1,
+    "evidenceConflict": "Question 474 evidence says baseSetSize < 10 while the question and gold say under 100; the block repeated the evidence and the treatment lost (baseline wrote <100 and matched)."
+  }
+}

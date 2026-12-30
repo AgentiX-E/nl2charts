@@ -137,4 +137,39 @@ protocol, both gates, the SQLite lookup, verdict branches and the CLI without a 
 Verification: `eval/bird/evidence-predicate.ts` 100 / 97.08 / 100 / 100 and
 `eval/bird/predicate-arm.ts` 100 / 96.01 / 100 / 100 (eval ledger; `eval/semantic-bird.ts` 99.71 /
 99.69 / 100 / 99.71), 41 new tests, `check-workflows` 35 workflows clean, `check-commands` every
-script registered. Status remains `registered-not-dispatched` until the slice dispatch below.
+script registered. Status remained `registered-not-dispatched` until the slice dispatch recorded in §8.
+
+## 8. Dispatched slice outcome (round 468)
+
+One dispatch only: `bird-predicate-arm.yml` run `52745522930` on commit `0afd7a4` at
+`2026-12-30T12:02:13Z`, `deepseek-chat`, temperature 0, one call per arm per question, 60 frozen
+questions, 60 judged, 0 unjudgeable. The gate passed with `spent 0 + ¥0.170 ≤ ¥1.00`.
+
+| Arm | Passed | EX | Tokens (prompt / cached / completion) | Bill |
+| --- | ---: | ---: | --- | ---: |
+| Baseline schema prompt | 39/60 | 65.00% | 149,723 / 139,122 / 2,593 | ¥0.0475 |
+| Treatment plus block | 40/60 | 66.67% | 151,238 / 137,469 / 2,677 | ¥0.0545 |
+| Paired | — | +1.67pp | — | **¥0.1020** |
+
+Paired table: both correct 37, both wrong 18, baseline-only 2, treatment-only 3, net +1, exact
+two-sided McNemar p = 1.0. The pre-registered slice bar was +5.0pp and p < 0.05, so the verdict
+is `not-supported`: the delta is below +5pp and p is not below 0.05. The mechanism built 35
+non-empty blocks and left 25 empty; the block changed the SQL in practice on the two non-empty
+flips, one win (1040, 96 chars) and one loss (474, 204 chars). The remaining three flips (906,
+999, 1001) had empty blocks, so the two prompts were byte-identical and the difference is model
+sampling noise at temperature 0 — two wins and one loss for the same prompt. Among questions
+whose prompt actually changed the paired result is 1-1, no signal.
+
+The single non-empty loss is diagnostic: question 474's own BIRD evidence says
+`baseSetSize < 10` while the question says "under 100" and the gold says `< 100`; the block
+repeated the evidence faithfully and the treatment wrote `< 10`, while the baseline ignored the
+evidence and matched the gold. Deterministic grounding of evidence cannot repair an evidence
+fact that contradicts the question, and the 25/60 empty blocks show most evidence clauses did
+not resolve into a renderable predicate against the schema.
+
+Per the registration, a negative slice closes the axis in writing: the conditional full-dev
+stage (1,532 questions) was **not** dispatched, no further arm is run on this mechanism, and the
+shipped prompt remains `birdSchemaPrompt`. Total round cost **¥0.1020** (baseline ¥0.0475 +
+treatment ¥0.0545), against the ¥1.00 slice cap; cumulative paid spend ¥2.7974. Compact evidence
+is committed as `eval/baseline/predicate-outcome.json` (pinned by `test/predicate-arm.test.ts`);
+the full artifact is `readings/468/predicate-arm.json` in the docs repository.

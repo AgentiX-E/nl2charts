@@ -29,8 +29,17 @@ default `slice`, `spent`, `slice_cleared`, `concurrency`) on the organisation `D
 caches the dev split and uploads `eval/out/predicate-arm.json`. `test/evidence-predicate.test.ts`
 (18 tests) and `test/predicate-arm.test.ts` (23 tests) cover the preprocessor, prompt byte
 identity, both gates, lookup, verdict branches, real SQLite execution and both CLI entries.
-Coverage 100 / 97.08 / 100 / 100 and 100 / 96.01 / 100 / 100. **Round tests and gates make
-zero model calls; ¥0.** Slice dispatch is capped at ¥1.00, full dev at ¥10.00.
+Coverage 100 / 97.08 / 100 / 100 and 100 / 96.01 / 100 / 100. **Tests and gates make zero
+model calls.** Outcome: the single pre-registered slice dispatch (run `52745522930`, commit
+`0afd7a4`, 60 judged, `deepseek-chat`, temperature 0) scored baseline 39/60 = 65.00% vs treatment
+40/60 = 66.67%, +1.67pp, 2 baseline-only vs 3 treatment-only, paired exact McNemar p = 1.0,
+bill ¥0.0475 + ¥0.0545 = **¥0.1020** (cap ¥1.00). Verdict `not-supported` against the +5.0pp
+bar, so the axis closes in writing and the conditional full-dev stage is not dispatched. The
+block was non-empty on 35/60; three of the five flips had empty blocks (byte-identical prompts
+flipping 2-1 at temperature 0), the two non-empty flips split 1-1, and the one non-empty loss
+(question 474) followed evidence that contradicted the question and gold. Evidence is committed
+as `eval/baseline/predicate-outcome.json` (pinned by `test/predicate-arm.test.ts`); cumulative
+paid spend ¥2.7974.
 
 ### Added (round 467) — BIRD failure re-bucket, frozen slice artifact and one pre-registered mechanism
 

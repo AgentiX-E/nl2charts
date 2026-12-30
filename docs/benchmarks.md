@@ -33738,9 +33738,10 @@ Verification: `eval/bird/slice-freeze.ts` coverage 100 / 100 / 100 / 96.59 and
 `gate:commands` passes with the new `bench:bird:slice-freeze` and `bench:bird:slice-rebucket`
 scripts. Cost **¥0**, zero model calls, no package published.
 
-## Round 468 — deterministic evidence-predicate block and the gated BIRD arm harness (not dispatched)
+## Round 468 — deterministic evidence-predicate block, gated harness and the dispatched slice (¥0.1020)
 
-Wave 5 lane S2. **No model calls in this round's tests or gates, ¥0 so far.**
+Wave 5 lane S2. **Tests and gates make zero model calls; one slice dispatch spent ¥0.1020 of
+the ¥1.00 slice cap; full dev was not released.**
 
 - **Preprocessor** (`eval/bird/evidence-predicate.ts`, zero model calls): splits BIRD evidence
   into clauses on `;` and sentence-final `.` outside quotes, keeps comparison/function/`BETWEEN`/
@@ -33774,4 +33775,25 @@ Wave 5 lane S2. **No model calls in this round's tests or gates, ¥0 so far.**
 Verification: `eval/bird/evidence-predicate.ts` coverage 100 / 97.08 / 100 / 100,
 `eval/bird/predicate-arm.ts` 100 / 96.01 / 100 / 100, `eval/semantic-bird.ts` 99.71 / 99.69 /
 100 / 99.71 (eval ledger); `check-workflows` 35 workflows clean; `check-commands` registered.
-Cost **¥0**; slice dispatch is gated at ¥1.00 and full dev at ¥10.00.
+Cost of implementation **¥0**; slice dispatch is gated at ¥1.00 and full dev at ¥10.00.
+
+**Dispatched slice outcome** (run `52745522930`, commit `0afd7a4`, 60 questions, 60 judged,
+`deepseek-chat`, temperature 0, one call per arm per question, no repair):
+
+| Arm | Passed | EX | Prompt / cached / completion | Bill |
+| --- | ---: | ---: | --- | ---: |
+| Baseline schema prompt | 39/60 | 65.00% | 149,723 / 139,122 / 2,593 | ¥0.0475 |
+| Treatment plus block | 40/60 | 66.67% | 151,238 / 137,469 / 2,677 | ¥0.0545 |
+| Paired | — | +1.67pp | — | **¥0.1020** |
+
+both correct 37, both wrong 18, baseline-only 2, treatment-only 3, net +1, exact McNemar
+p = 1.0 → **`not-supported`** (bar +5.0pp) and the axis closes in writing; the conditional
+full-dev stage was not dispatched. The block was non-empty on 35/60 and empty on 25/60. Of the
+five flips, three (906, 999, 1001) had empty blocks — byte-identical prompts at temperature 0
+still flipped 2-1, which is sampling noise. The two non-empty flips split 1-1: question 1040 won
+with `Player.height (numeric) > 180`; question 474 lost because its BIRD evidence itself says
+`baseSetSize < 10` while the question and gold say `< 100`, and the block repeated the evidence.
+Evidence-grounded predicates cannot fix an evidence clause that contradicts the question, and
+most evidence did not render a resolvable predicate at all. Compact evidence:
+`eval/baseline/predicate-outcome.json` (pinned by the test suite); full artifact in
+`readings/468/` of the docs repository. Cumulative paid spend ¥2.7974.
