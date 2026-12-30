@@ -1,0 +1,69 @@
+name: semantic-rubric
+
+# The offline column-description rubric: no model call, no database call, ¥0.
+#
+# Downloads the `semantic-bird` artifacts of two runs (their authored models), restores the cached
+# BIRD dev split for the schema and the description CSVs, audits each authored model against the
+# COLSQL-aligned four-level column-difficulty rubric (cited only; no COLSQL file is read) and
+# uploads the report. The inputs default to the two round-452 runs, whose artifacts this round
+# audits; pass other run ids to audit another pair.
+
+on:
+  workflow_dispatch:
+    inputs:
+      chat_run:
+        description: Run id whose semantic-bird artifact to audit (weak model)
+        required: true
+        default: '52666358398'
+      reasoner_run:
+        description: Run id whose semantic-bird artifact to audit (strong model)
+        required: true
+        default: '52666361500'
+
+jobs:
+  rubric:
+    name: Column-description rubric (offline, no model call)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    env:
+      BIRD_SPLIT: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Cache the dev split
+        uses: actions/cache@v4
+        with:
+          path: eval/.cache/bird/dev
+          key: bird-dev-20240627-${{ runner.os }}
+      - name: Fetch dev (no-op when the cache is warm)
+        run: pnpm bench:bird:fetch
+      - name: Download the semantic-bird artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/rubric-artifacts/chat /tmp/rubric-artifacts/reasoner
+          gh run download "${{ inputs.chat_run }}" -R "${{ github.repository }}" -n semantic-bird -D /tmp/rubric-artifacts/chat
+          gh run download "${{ inputs.reasoner_run }}" -R "${{ github.repository }}" -n semantic-bird -D /tmp/rubric-artifacts/reasoner
+      - name: Audit the authored models against the rubric
+        run: |
+          pnpm bench:semantic-rubric -- \
+            --artifact /tmp/rubric-artifacts/chat/semantic-bird.json \
+            --artifact /tmp/rubric-artifacts/reasoner/semantic-bird.json
+      - name: Upload the artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semantic-rubric
+          path: eval/out/semantic-rubric.json
+          if-no-files-found: warn

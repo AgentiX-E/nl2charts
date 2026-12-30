@@ -42,6 +42,7 @@
     "bench:semantic-layer": "tsx eval/semantic-bench.ts",
     "bench:semantic-author": "tsx eval/semantic-author.ts",
     "bench:semantic-bird": "tsx eval/semantic-bird.ts",
+    "bench:semantic-rubric": "tsx eval/semantic-rubric.ts",
     "bench:semantic-dbt": "tsx eval/semantic-dbt.ts",
     "bench:semantic-fanout": "tsx eval/semantic-fanout.ts",
     "bench:live": "tsx eval/live/run.ts",

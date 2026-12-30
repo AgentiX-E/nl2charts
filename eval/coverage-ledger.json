@@ -1330,6 +1330,12 @@
       "functions": 100,
       "branches": 96.93
     },
+    "eval/semantic-rubric.ts": {
+      "lines": 99.31,
+      "statements": 99.31,
+      "functions": 100,
+      "branches": 99.4
+    },
     "eval/spider/ask.ts": {
       "lines": 100,
       "statements": 100,
