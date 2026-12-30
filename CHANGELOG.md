@@ -6,6 +6,714 @@ cannot be argued with.
 
 ## Unreleased
 
+### Changed (round 454) — the changelog catches up with the record, and a gate keeps it there
+
+`## Unreleased` stopped at round 357 while ninety-six more rounds were recorded in
+`docs/benchmarks.md` and the design notes, so the release note read as the whole history and was
+not. The section now carries an entry for every round from 245 to 454; reading it to close the gap
+also found round 291 out of order, round 331 without an entry of its own (its work is the
+`rounds 331-332` board reading) and rounds 284 and 285 never written up. `tools/check-changelog.mjs`
+(`pnpm gate:changelog`, a step in `gate:all` and in CI) compares the changelog with the record in
+both directions and refuses a gap, a reversed entry, an entry with no body, or a changelog that
+stops before the newest round the documents name. Zero model calls, ¥0, and no package was
+published: 1.0.0 was published at round 437 and these entries are the release notes for the next
+version.
+
+### Added (round 453) — the column-description rubric, and what the authored models actually describe
+
+Rounds 451-452 found no execution lift from an authored semantic guide in either placement, so this
+round asked the descriptive question with **zero model calls**: what do the authored models actually
+cover? The rubric is the four-level column-difficulty taxonomy of COLSQL (Wretblad et al.,
+arXiv:2408.04691), cited only - the repository states no licence and reads no file of it. Three tiers
+are decided by a structural proxy over schema metadata (`ambiguity-prone` by identifier shape,
+`context-aided` by a shared name, a relationship endpoint or a compound name, `self-evident` as the
+residual); `domain-dependent` cannot be decided from metadata and is reported as not assigned.
+Coverage anchors every definition to the columns it reads exactly as `inlineSchemaText` does, and
+separates an `elaborated` definition from one that only restates the column and table names.
+`eval/semantic-rubric.ts` (`pnpm bench:semantic-rubric`) audited the frozen 408-column slice of
+`card_games`, `european_football_2` and `formula_1` from the round-452 artifacts:
+`deepseek-chat` covered 70/408 (17.2%), `deepseek-reasoner` 63/408 (15.4%); the tier the corpus
+leaves undocumented - ambiguity-prone, half the slice - was the tier almost never touched (6/204
+2.9% and 5/204 2.5%), and about half the covered columns (36/70 and 31/63) restated the names
+rather than adding a word. The audit explains the two null execution readings without making an
+accuracy claim from coverage, and no semantic definition or default parameter changed.
+
+### Measured (round 452) — inline placement of the authored semantic model, negative on both models
+
+Round 451 confounded placement, so a third arm put the same definitions inline at the columns they
+describe (`inlineSchemaText`, wording rendered through `renderSemanticGuide` so only placement
+differs), against `schema` and the separate `guide` block on the same 60-question slice. In one run
+per model: `deepseek-chat` schema 39/60 (65.0%), guide 40/60 (66.7%), inline 38/60 (63.3%);
+`deepseek-reasoner` 39/60, 39/60, 40/60 (66.7%). Both verdicts are `not-supported`, the placement
+axis is closed, and the slice is not expanded; cost ¥1.2543 inside the pre-registered ¥1-3.
+
+### Measured (round 451) — a semantic guide on a frozen BIRD dev slice, and no lift
+
+`eval/semantic-bird.ts` authored a semantic model from the schema alone for the three databases with
+the most columns and twenty stratified questions each (60 total), then compared the bare schema
+prompt with schema plus the rendered guide block. `deepseek-chat` answered 40:39 and
+`deepseek-reasoner` 42:41 - a guide that repeats the schema's own notes does not move execution
+accuracy. Cost ¥0.9434; the slice identity is recorded as a digest of `question_id:db_id:difficulty`.
+
+### Added (round 450) — model authoring from a brief, measured in the semlayer CQ shape
+
+The next axis is authoring rather than querying: can a model turn a plain-English brief and a schema
+into a semantic model that is correct, safe and useful? `eval/semantic-author.ts` pairs 18 scenarios
+over six DuckDB tables with 17 questions each (15 treated, 2 untouched controls), declares the
+expected outcome per scenario (15 `model`, 2 `refusal`, 1 `clarification`) and runs three arms.
+Readings: `deepseek-chat` 17/18, `deepseek-reasoner` 18/18, ¥1.1291.
+
+### Added (round 449) — multi-stage expressions: derived dimensions, query-time overrides, `time_shift` and `rank`
+
+Four constructs that previously needed one metric definition per pattern: derived dimensions,
+query-time overrides on a selected metric, `time_shift` for period comparison and `rank` as a
+windowed ordering. A `multi` tier exercises all four across 49 questions and 14 tiers on both
+models; the design is in `docs/design/semantic-layer-v4.md`. No paid run: the round changes what
+the compiler accepts and proves existing SQL unchanged.
+
+### Added (round 448) — a stage pipeline for every metric kind, and an Apache Ossie 0.1.1 adapter
+
+The planner now expands each of the eight metric kinds into one declarative `Pipeline` folded by
+`runPipeline`, so the macro layer is data rather than one builder per kind, and a new adapter
+exchanges models with the Apache Ossie 0.1.1 schema. SQL for all 49 benchmark questions is
+byte-identical to round 447. 499 files, 13,020 tests.
+
+### Changed (round 447) — structured window specifications and set operations in the plan IR
+
+A `window` node now carries a structured `WindowSpec` (function, optional column and offset,
+partition, order, frame) instead of a pre-rendered SQL string, and `renderWindowSpec` validates and
+renders twelve functions, refusing a malformed spec with `BAD_WINDOW_SPEC`. A `setOp` node combines
+two plans of equal width with `union`, `intersect` or `except`, with an optional `all` flag; the
+renderer refuses a width mismatch with `SET_OP_ARITY`. No model was called; SQL for every existing
+metric kind is byte-identical. 496 files, 12,998 tests.
+
+### Added (round 446) — the week grain and a compact guide priced against accuracy
+
+`TimeGrain` gains `week`, so a time dimension re-grains with `date_trunc('week', …)` and an offset
+metric shifts along a week; the guide rule and the benchmark parser accept it. `renderSemanticGuide`
+gains `{ compact: true }`, keeping every declaration name, formula, relationship, segment and join
+path while dropping scalar types and `(time)`/`(category)` markers. On 45 questions and two models
+the compiler and compact arms both answer 45/45, and compact saves **12.6%** of the prompt tokens.
+
+### Added (round 445) — share metrics and correlated aggregate predicates
+
+A `share` metric is its input divided by that input's total across the selected dimensions, and a
+metric filter may now carry an aggregate predicate correlated to the metric's own rows. Both close
+the last expressibility gaps on the fan-out suite: 8/8 expressible, and guide and compiler arms on
+both models answer 8/8.
+
+### Added (round 444) — existence filters, `median` and the fan-out trap benchmark
+
+A filter whose only path to a related table crosses a one-to-many step is no longer refused: it
+becomes a **semi-join** (a correlated `EXISTS` subquery), so "at least one related row matches" can
+never multiply the measure. `median` joins the aggregates, and a second external benchmark - the
+fan-out trap - carries six expressible questions; guide and compiler answer 6/6 on both models.
+
+### Added (round 443) — offset metrics and the 43-question reading
+
+An `offset` metric states a period-shifted value along a selected time dimension (the period-over-period shape),
+with the window taken from the selected grain. On the widened 43-question benchmark the compiler
+answers 43/43 on both models, and the offset tier moves from 0/3 to 3/3.
+
+### Added (round 442) — expression measures, and the ACME reading on both models
+
+A measure no longer has to be a column: the `expression` metric kind states a row-level `date_diff`
+over two date columns of its own table and aggregates it per row, with the aggregate operand
+generalised from a column to a measure so filters, dimensions, segments and grain-first aggregation
+apply unchanged. It closes the dbt ACME suite at 11/11 expressible; on the external 11 questions the
+compiler answers 10/11 (90.9%) on both models.
+
+### Added (round 441) — related-table metric filters, the dbt ACME benchmark and a strong-model re-read
+
+A metric's own `filter` may name a column on a related table: the table is pulled in through its
+join path as an inner join before the aggregate, and a path that would multiply the metric's rows is
+refused with `FANOUT_FILTER` rather than inflating the measure. A dbt ACME benchmark (11 questions,
+real project schema) reads schema 63.6% → guide 81.8% / compiler 81.8%, and the strong-model re-read
+reaches guide 97.5% / compiler 100%.
+
+### Added (round 440) — semantic layer v3: query-time grains, named segments and related-table filters
+
+`MetricQuery.timeGrain` re-grains a time dimension to `quarter`, `year` or `day` per query with a
+fixed validation order (`BAD_TIME_GRAIN`, `UNKNOWN_DIMENSION`, `NOT_TIME_DIMENSION`,
+`TIME_GRAIN_NOT_SELECTED`); segments can be named in the model and selected per query; and filters
+may reach a related table. The paired benchmark widens to 40 questions over eleven tiers: schema
+20.0% → guide 85.0% → compiler 100%. Cost ¥0.4487 including the first-run correction.
+
+### Added (round 439) — complex semantic queries: `orderBy` and `having`
+
+`MetricQuery` gains `orderBy` (a selected metric or dimension, ascending or descending) and `having`
+(an operator and a finite number over a selected metric), applied after aggregation and before the
+limit. `buildContext` rejects unknown or unselected ordering keys and malformed `having` predicates
+with named codes instead of emitting SQL that fails at the engine. On 20 questions: schema 15.0% →
+guide 95.0% → compiler 100%, ¥0.0744.
+
+### Added (round 438) — semantic layer v2: shortest join paths, qualified join columns, the guide renderer and `describe_model`
+
+Four capabilities the v1 compiler could not express and one silent correctness defect it hid:
+`joinPath` returns the shortest path breadth-first and refuses with `NO_JOIN_PATH` or
+`AMBIGUOUS_JOIN`; join columns are qualified (`table__column`) so a remote table's `region` can no
+longer shadow the base table's - the probe that used to group by `orders.region` now groups by the
+customer's; ratio, derived, cumulative and semi-additive chains resolve through arbitrary metrics
+with `frame` validated (`MISSING_WINDOW_SIZE`); `renderSemanticGuide` renders tables,
+relationships, dimensions, metrics and rules; `describe_model` joins the MCP surface. A new paired
+benchmark (15 questions, six tiers) reads schema 20.0% → guide 93.3% (p=0.00098) → compiler 100%
+(p=0.00049), ¥0.0523.
+### Added (round 437) — the 1.0.0 release: ten packages published by OIDC trusted publishing
+
+With the owner's trusted-publisher configuration in place, a lightweight tag `v1.0.0` triggered
+`release.yml` (run `50613080083`, 11m23s): `quality gates` ran the full `gate:all`, then the
+publish job packed and published all ten `@agentix-e/nl2charts-*` packages with
+`--access public --provenance`, and the post-publish loop resolved `all 10 packages` at 1.0.0.
+The registry confirms `latest = 1.0.0` with attestations for each. The external documents record
+the release and a docs-sync test pins that they do.
+
+### Fixed (round 436) — seven release-workflow defects found by the dry run, and the last two placeholders
+
+The two packages without a `0.0.0` placeholder were given one, and the release workflow was
+audited against a clean runner: the missing pinned microglia clone, `pandas` absent from the
+quality job, `id-token: write` granted to jobs that do not publish, a hard-coded nine-package
+summary that omitted `cli`, no post-publish resolve check, the private root tarball entering the
+dry-run set, and no `tag == v<version>` guard. A dry run is green across all three jobs; nothing
+was published in this round.
+
+### Fixed (round 435) — the external documents against the code: five drift defects and a regression test
+
+A documentation audit found the Node floor, the publication status, the server entry point, a
+stale verification receipt and one subpath spelling disagreeing with the tree. `test/docs-sync.test.ts`
+now pins those claims so they cannot drift again. ¥0.
+
+### Measured (round 434) — host-side semantic feedback (P1): packs delivered on 430 of 478 repairs, net zero
+
+The host fixture gained `recallForReason(traceId, reason, question)` with the same scoped query and
+isolation rules as `recallOnFailure`, and the frozen 512-question semantic-failure stratum ran with
+a host-side oracle verifier. On the paired control the recall arm won 95 and lost 95 (p=1.0,
+below the 20-net bar); cost ¥4.1548. The mechanism is closed.
+
+### Measured (round 433) — the host connector goes live: 10 packs delivered, net wins -2 on the fresh store
+
+`eval/bird/microglia-live.ts` runs the shipped control arm and the memory arm (`maxRepairs: 1` with
+`createMicrogliaBridge`) over the same cases and executes every statement through the real BIRD
+SQLite database. P2 delivered 10 packs; P3 on a fresh store measured net -2 (bar not met); P0 with
+train pre-warming net +13 (p=0.0984, below the 16-net bar). 23 tests, module coverage above 95% on
+every dimension.
+
+### Changed (round 432) — the connector moves to a host-side fixture; the product keeps only generic hooks
+
+The microglia integration was moved out of the product packages into a host-side test fixture; the
+product keeps generic pipeline and observability hooks and the compatibility tests became part of
+the CI gate. Four live pairing targets (stratum, slice, cost ceiling) were pre-registered with zero
+calls.
+
+### Added (round 431) — a connector over observability, and a zero-call replay that prices it
+
+A connector was built over the round-430 observability contract plus two pipeline seams, and a
+zero-call replay over the frozen BIRD dev artifacts measured it: failure callbacks cover 1.5% of
+failing questions, and the semantic rules a host feedback loop would activate are unreachable from
+the frozen data. ¥0; no call made.
+
+### Added (round 430) — one observability contract: stage, failure, LLM and transport events, with a collector
+
+A single observability contract replaced the ad-hoc callbacks: stage transitions, failures, LLM
+calls and transport events share one event shape, and a built-in metrics collector consumes it
+without a dependency on any provider. The contract is what the next round's connector and the
+pipeline seams are written against.
+
+### Added (round 429) — one package inventory and the gate that keeps it honest
+
+User-facing documents advertised eight or nine packages while `packages/*` held ten. The inventory now derives from `packages/*/package.json` and `gate:doc-inventory` checks both
+directions - every inventory document names every package, and every present-tense count matches
+the real count - plus the npm-publication rule table against the readiness gate.
+
+### Measured (round 428) — DeepEye with a real embedding backend: 12/25 against 14/25, P1 stopped
+
+P1 replaced only the lexical value index with Zhipu `embedding-3` (512 dimensions, batches of 64,
+L2-normalised, key from the org secret) over the 1,076,019-value index and the few-shot index; the
+other four deviations were unchanged. On the same frozen 25 ids the arm captured 12/25 against the
+lexical arm's 14/25, below the pre-registered 16/25 line, so P1 stops here.
+
+### Measured (round 427) — the 150-question DeepEye extension: 75/150, pooled 50.9%, ceiling held
+
+The approved ¥97.72 ceiling carried a 150-question extension of the Gate 1 slice (the first 150 of
+the 172 remaining DeepEye-only questions under the frozen stratification, pinned by sha256). The
+run scored 75/150 (50.0%), pooled 89/175 = 50.9%, and spent ¥72.2116 inside the ceiling.
+
+### Measured (round 426) — Gate 1 revalidated at 14/25, and the guard defect the rerun exposed
+
+Under the approved ¥15.96 ceiling the corrected probe reran the same 25 questions (run
+`50434320724`, 15m07s) and reproduced **every one of the 25 verdicts**, 14/25 = 56.0% (Wilson 95%
+CI 37.1-73.3%), spending ¥10.8582 (3,782,910 prompt + 411,543 completion tokens). The run also
+exposed that the guard did not execute on the preliminary-SQL call; it now fails closed.
+
+### Fixed (round 425) — every DeepEye call site accounted, and a guard that fails closed
+
+All eight `LLM(...)` instantiation sites in the pinned upstream were traced to their accounting:
+value retrieval, schema linking, SQL generation, both SQL revises and all three SQL selections add
+their usage to `total_llm_cost`; the preliminary SQL generator did not, and is now counted by the
+probe. The guard rejects malformed usage and truncated snapshots instead of passing them through,
+and the re-test ceiling is pre-registered in advance. Zero calls.
+
+### Added (round 424) — a faithful DeepEye Gate 1 executor, wired and amended before dispatch
+
+Round 423's blocker was that no upstream executor was wired into a workflow. The executor was
+priced and wired before any spend, and the amendment (slice, budget, guard semantics) was recorded
+prior to dispatch. Zero calls.
+
+### Added (round 423) — DeepEye Gate 0 audit and a 25-question fast-fail Gate 1 pre-registration
+
+After the owner rejected quoting a full-split price before a cheap falsification, the released
+DeepEye-SQL code was audited (Gate 0: what actually ships, what a faithful run costs) and a 25-
+question die-or-continue probe was pre-registered with its cost ceiling and stopping rule. Zero
+calls.
+
+### Measured (round 422) — three relaxations priced: no legitimate SOTA inside ¥100
+
+The three relaxations the owner named - reopening measured-closed levers with paid multi-call,
+allowing a gold or semantic verifier, or changing the benchmark protocol - were priced from
+committed token counts at the `eval/price.ts` table. No combination yields a legitimate SOTA path
+within ¥100; the only crossing number is a gold verifier on CypherBench, which is not a product
+result.
+
+### Changed (round 421) — packed tarballs verified, and the publish-ready signal recorded
+
+Every publishable package was packed with real `pnpm pack` into a temporary directory and the
+archives inspected: ten tarballs, shared 1.0.0, README and LICENSE present, every declared target
+present, `workspace:*` resolved, no credential-shaped content. The zero-call optimization state was
+recorded as exhausted and an explicit publish-ready signal was written. No package was published
+in this round.
+### Changed (round 420) — cost ceilings are worst-case projections; the engine-failure turn stays off by default
+
+Four owner questions were answered from the committed ledgers rather than from prose: the DeepEye
+and Agentar figures are ceilings, not bills, and the small slices are correspondingly weak probes;
+the Cypher engine-failure follow-up was wired behind an off-by-default option with a 7-net-win
+ceiling, below the 24-net bar; the SPARQL blocker is not a budget; and the Grafana comparison has
+no receipt, so no claim is made. Zero calls, ¥0.
+
+### Fixed (round 419) — a ledger row that cannot be priced is refused instead of projected as `NaN`
+
+The remaining verdict and audit paths (`spend.ts`, `ship.ts`, `tail.ts`, `card-verdict.ts`) were
+audited against the round-416-418 ledger rules. Three gaps closed: a row whose price cannot be
+resolved now throws instead of casting to `NaN` and slipping the budget check; a shipped decision
+record must name a resolvable arm; and the freshness ledger binds the arm it priced. Frozen ledger
+probes pin all three.
+
+### Fixed (round 418) — the freshness ledger must name the endpoint it priced
+
+Three identity gaps left by rounds 416-417: a ledger row now records the model, the served endpoint
+and the unique run it came from, and a spend row binds to both arm and endpoint, so a price cannot
+be attached to a different endpoint's tokens. Frozen probes cover the refusal paths.
+
+### Added (round 417) — the freshness ledger is read in one order and gated in CI
+
+The ledger is sorted by date, a baseline without a run identity is refused by name, and
+`gate:freshness` joined `gate:all` and CI so a stale baseline cannot reach a verdict unnoticed.
+
+### Fixed (round 416) — a stale baseline is refused by name before a lever is priced
+
+`judgePaired`, `judgeTail` and `judgeCard` now refuse a stale or drifted baseline by name rather
+than pricing a lever against endpoint drift; the closing-cache drop is attributed in the audit and
+the zero-call candidates were re-screened (`no-new-arm`). No frozen verdict JSON was edited.
+
+### Measured (round 415) — the two approved tail ceilings dispatched: both candidates close
+
+The two round-407 tail levers were dispatched alone on the full BIRD dev split under the owner's
+ceilings (two × ¥5.36; spent **¥7.14892480**) and judged against the frozen canonical
+`macsql-prompt` artifact with the pre-registered tail arithmetic. Both returned `close` on accuracy,
+cost and shape, and both levers retired into the closed-lever registry (27/27). The endpoint
+completion drift the audit found is recorded.
+
+### Changed (round 414) — the pre-arm register is grounded in the shipment manifest
+
+`eval/prearms/register.ts` loads `eval/shipment-manifest.json` and rebuilds each domain's winner
+from the manifest's own row: accuracy is `correct / total` (Text2SQL 1,010/1,532 = 65.93,
+Text2Cypher 2,017/2,348 = 85.90, Text2SPARQL 689/1,034 = 66.63, Text2Viz 676/1,470 = 45.99), the
+cost-normalised score is accuracy over the declared cost unit, the denominators are aligned with
+the manifest, and each row pins the SHA-256 of its evidence.
+
+### Added (round 413) — a cross-domain pre-arm register with cost ceilings and a dispatch gate
+
+Every remaining training-free competitor mechanism in all four domains now lives in one
+machine-readable register with its bar, zero-call ceiling, cost ceiling and approval state, so a
+paid arm cannot be opened by prose alone.
+
+### Added (round 412) — one shipment manifest for all four domains, with a byte-level contract
+
+A single manifest names the shipped combination for each of the four domains, derives the
+cost-normalised selection from the evidence rather than restating it, and pins the exact bytes of
+each product declaration and ledger so the experiment side and the product side cannot drift.
+
+### Added (round 411) — a read-only audit of legacy coverage readings, and a pinned custom-provider contract
+
+The pre-format coverage readings were audited read-only and the receipt recorded; the custom
+`LlmProvider` contract was pinned with tests (injected provider, capability adaptation, metering);
+no source code or default changed. ¥0.
+
+### Added (round 410) — coverage-reading provenance, and two provider-contract gaps closed
+
+`coverage-reading` now records which accounting a number came from, enforces the threshold, and
+refuses a mixed-origin reading; the strong/weak model pairwise audit closed two real gaps in the
+provider contract (a parameter adapted in isolation but lost in the pipeline, and a reasoning model
+whose dropped parameters went unmetered).
+
+### Added (round 409) — the conditional combination contract and the last fixed tail section audited
+
+The conditional contract and pre-registration for the two-lever tail combination were written and
+left unregistered (87.05 / 27.46%); the last fixed tail section was audited at 10.56, and the
+coverage-reading mix-up was corrected so a reading states which accounting it uses.
+
+### Added (round 408) — a tail verdict tool on the shared paired-verdict engine
+
+The two pre-registered candidates gained a one-command verdict, and their combination was priced at
+zero call (ceiling 87.05 / 27.46%). Both ceilings stay pending; the UX archive re-run showed no
+drift and the gates stayed green.
+
+### Added (round 407) — two billable-tail levers pre-registered and priced at zero call
+
+The tail audit produced two independent one-lever candidates on `macsql-prompt`, registered with
+their accuracy, cost and shape bars: `tail-user-lead` (11.27%) and `tail-closing-first` (16.19%
+bill ceiling). Both carry a ceiling only and stay undispatched until approved. Zero calls.
+
+### Changed (round 406) — the card billing model corrected and the prompt's billable tail split
+
+The billing model behind the round-401 card-width pre-registration was wrong at both ends; it now
+records floor 0% / ceiling 9.99%, and the shipped prompt's uncached tail is split (53.34% of the
+bill, of which 30.79% is reducible). Archived UX receipts became re-validatable under the protocol
+version they were written for. Zero calls.
+
+### Changed (round 405) — refusal-judge v2 adopted and migrated; `card-lines-160` dispatched and closed
+
+`eval/ux/gold.ts` adds the pre-registered refusal phrases (numeric absence, text label, text label
+column, nothing to aggregate) while keeping `judgeAnswerV1` for historical receipts; the parity
+protocol version moves 1 → 2. Migrated readings: `ux-tickets` three runs 100% ± 0, `ux-orders`
+unchanged at 94.45% ± 3.93, combined 61/63 = 96.83%, one changed verdict. The approved
+`card-lines-160` arm spent ¥3.62550864 and **closed** at -0.59pp (bill 1.03x). Five documentation
+imports were corrected with a machine check.
+
+### Added (round 404) — Agentar-Scale-SQL and Step-NL2VIS audited at zero call
+
+Both leading systems were audited from their published code and tables. Agentar states 74.90 dev /
+81.67 test with about 70 model calls per question, RL training and no public BIRD dev predictions -
+every one of its five ablation axes maps to a measured-closed lever, `no-new-arm`. Step-NL2VIS's
+81.50 F1@3 comes from SFT plus Step-DPO on 6,377 questions; its training-free components are
+already shipped. The refusal-judge v2 adoption was recorded as an owner decision (default:
+keep-v1) and the four-domain competitor snapshot was refreshed.
+
+### Measured (round 403) — refusal-judge v2 replay, the DeepEye grounding ceiling, and two closed reviews
+
+Zero model and zero database calls. The v2 candidate was pre-registered and replayed over six
+frozen UX readings: refusal answers 5 → 6, overall 60/63 → 61/63, **0 regressions**, stored verdict
+agreement 98.41%. The DeepEye overlap puts 160/197 (81.22%) of the DeepEye-only questions in the
+`predicate` and `table-set` buckets, and every candidate mechanism that could reach them maps to a
+closed lever: `no-new-arm`. The repair arm recalls `reviewed-no-dispatch` and the Text2Viz tail
+residual stays `no-new-arm`.
+
+### Measured (round 402) — three-run UX parity reached, and DeepEye scored zero-call
+
+Four live repeats (¥0.11426748) bring the UX protocol's minimum run count: orders 94.45% ± 3.93,
+tickets 96.30% ± 5.24, `claim: none` because the reference arm is absent. DeepEye-SQL's public dev
+predictions scored 74.48% against the frozen shipped arm's 997/1,532: overlap 944 both, 197
+DeepEye-only, 53 ours-only, 338 both wrong. Both non-SQL domains closed at zero call with no arm.
+
+### Added (round 401) — end-to-end UX parity receipts and a ¥5.36 card-width registration
+
+Two live usability readings (11/12 and 9/9, ¥0.05962232) put the UX protocol on a real end-to-end
+path. `card-lines-160` was pre-registered as a single-lever arm and quoted at ¥5.36 for 1,532
+questions, not dispatched. The four-domain competitor baseline snapshot was refreshed and no
+shipped default changed.
+
+### Added (round 400) — a zero-call UX parity protocol and a card-width sweep
+
+The usability questions that had only prose answers gained instruments: a parity protocol with
+recorded verdicts and a card-width sweep measuring how many answers the columns the prompt carries
+can still address. SchemaForge was aligned and marked not comparable (its test split is not
+comparable), and an embedding constructor argument was validated instead of defaulting silently.
+
+### Fixed (round 399) — three residual axes closed and two embedding contract defects fixed
+
+A zero-call failure-shape census closed the Text2SQL residual (522 failures), found no mechanism
+for the Text2Sparql residual (347) and left only non-closed-form classes above bar for post-clause
+Text2Cypher. Two embedding-provider defects were fixed: the index identity now travels with the
+vector, and a provider's declared dimension is checked against the returned vector instead of
+being assumed.
+
+### Measured (round 398) — residual census stays `no-new-arm`; the clause replay completes on Neo4j 5.26
+
+After round 397's repair, all four Text2Viz arms were re-censused at zero call and remain
+`no-new-arm`; the seven-graph Cypher clause replay completed on a real Neo4j 5.26 store and agrees
+graph by graph with round 390; the post-clause residual is 331 failures with open candidate
+ceilings ≤7. A cost-accounting bug in the repair merge was fixed (base + patch ¥14.184804).
+
+### Fixed (round 397) — a scoped re-ask repairs the reasoner-test floor; the clause replay gains `--kg`
+
+The 97 empty rows in `reasoner-test` came from a sparse follow-up: re-asking only the unanswered
+cases (97 calls, ¥2.350268, 0 failures, 1 truncation) turned the floor into a 751/751 measurement
+at F1@3 36.54%. `clause-replay --kg` reproduced 3 of 7 graphs offline, and the corpus mirror fallback
+handles a 403.
+
+### Fixed (round 396) — per-attempt HTTP deadlines, failure codes on frozen arms, and a reliability audit
+
+The 67 missing rows in one arm's answers were caused by a provider deadline that covered a whole
+retry loop rather than one attempt; each attempt now has its own deadline. Frozen arms carry
+`failureCodes`, and the reliability audit classifies `reasoner-test` as a floor [30.51%, 39.43%]
+rather than a measurement. The Cypher sub-census was deferred.
+
+### Measured (round 395) — Text2Viz tail and Spider4SPARQL structure priced, one regex repaired
+
+The Text2Viz tail (`aggregate` / `encoding-option` / `unparseable`) has a ceiling of ≤1.73pp and
+all four candidates are below the bar; 171 of 347 Spider4SPARQL failures share their gold query's
+structure, so no mechanism can reach them (`no-mechanism`). A class-assertion regex was repaired and
+the LLM contract audited.
+
+### Measured (round 394) — `mark`/`filter` and Spider4SPARQL structure censuses, both below bar
+
+Five closed-form candidates over the Text2Viz `mark` and `filter` residuals peak at +0.39pp, below
+the bar; all 347 Spider4SPARQL failures map to closed levers and three syntax candidates have a net
+ceiling ≤0. The December Text2SQL re-scan found no new arm.
+
+### Measured (round 393) — Text2Viz `field`/`channel` ceiling 1-10 questions; CypherBench constant +13
+
+Three closed-form candidates over the Text2Viz `field` and `channel` failures are all below bar;
+the 81 constant failures that survive the clause normaliser price eight literal families to a net
+ceiling of at most +13, below the 24-net bar. The December Text2SQL scan found no new arm.
+### Measured (round 392) — Text2Viz residuals and CypherBench rewrite classes priced, both `no-new-arm`
+
+Two read-only tools bucket what survives the shipped arms: four new closed-form Text2Viz candidates
+on the residual buckets all stay `no-new-arm`, and a scan for new rewrite classes over the
+CypherBench structure failures gives a closed-form ceiling of 5. The Text2SQL review keeps
+`no-new-arm`. Zero calls.
+
+### Measured (round 391) — Text2Viz `count-group-color` confirmed on four arms and shipped
+
+The pre-registered `count-group-color` candidate was confirmed over all four frozen nvBench 2.0
+artifacts with the product implementation (+2.21 to +3.76pp, zero calls) and wired into the chart
+package and the arm's post-reply default. The CypherBench post-clause residual recounts to 331
+failures with no open candidate, and the cost figure is refreshed at the shipped 85.90% point.
+
+### Measured (round 390) — the Cypher clause normaliser replays twice and ships at 85.90%
+
+Seven closed-form rewrites implemented as pure functions in `packages/ai/src/graph-clause.ts` are
+applied to every frozen statement and executed: replaying the frozen 2,348-question run twice both
+pass, **2,017/2,348 = 85.90%** (net +39, p=7.597e-9, ¥0). The product default moves to the
+normaliser.
+
+### Measured (round 389) — clause-level deterministic rewrites priced at zero call
+
+`eval/graph/clause-ceiling.ts` reads the seven frozen shards, the released corpus and the schemas,
+selects the 250 `structure` failures and prices nine closed-form rewrites plus the combination:
+the best single rewrite reaches 11 net wins, the combined `clause-normaliser` ceiling reaches 29
+against the 24-net bar and is pre-registered at a ¥0 budget.
+
+### Measured (round 388) — residual censuses find no candidate above either bar
+
+With 370 CypherBench failures and 535 BIRD dev failures left, the round asked the cheapest question
+first: what ceiling does any remaining candidate have on the frozen failures? Text2Cypher's best is
+8 of the 24 net wins required; nine Text2SQL mechanisms are all inadmissible. Nothing was
+registered or dispatched. Zero calls.
+
+### Measured (round 387) — the two-hop path block dispatched on seven graphs and retired
+
+The pre-registered capped two-hop path block (`llm-link-exemplar-mask-resolve-retry-arrow-paths`,
+the shipped arm plus one prompt block) was dispatched over all seven CypherBench graphs at three
+samples against the frozen 84.24% arm and **retired**: 82.92% against 84.24% (p=0.00705).
+
+### Measured (round 386) — the CypherBench two-hop path block priced on all seven schemas
+
+The five remaining schemas were fetched through the mirror the script already names, the base
+reading recomputed over all 2,348 questions, and a new zero-call headroom tool joined it with the
+frozen 1,978/2,348 = 84.24% shards. The registration followed: a capped six-path directed two-hop
+block, ceiling 39 covered failures against a 24-net bar.
+
+### Measured (round 385) — the next Sparql and Cypher mechanisms priced without a call
+
+One caption per domain - a type-constrained property hint and an empirical multi-hop pattern block
+for Text2Sparql, a schema-constrained property hint for Text2Cypher - was measured against the
+frozen corpora and committed schemas through two new instruments. Neither candidate was
+dispatched; both are priced and registered.
+
+### Measured (round 384) — the join-path-hint arm built, dispatched and retired
+
+`joinPathHint` walks the shared-source foreign-key graph from the tables the question names and
+renders the shortest connecting paths as a compact `【Join paths】` block after `【Evidence】`, with
+no extra call and the prefix in the cached part. The arm was dispatched and retired at its four
+bars.
+
+### Fixed (round 383) — two record defects found by the freshness audit
+
+A canonical token ledger printed one case instead of the total, and the spend basis was stale
+against the artifact it cited; both were fixed, the three dev dispatches of the shipped arm were
+frozen into one same-arm ledger, and `join-path-hint` was pre-registered at zero call.
+
+### Measured (round 382) — the working-note arm dispatched and closed by its four bars
+
+`macsql-prompt-reasoning` (pre-registered in round 370 against `macsql-prompt` on 1,532 dev
+questions: ≥ +1.0pp with exact McNemar p < 0.05, one call a case, no error shape regressing by more
+than 1.0pp) ran in run `49772626932` for ¥6.12 against a ¥7.46 projection and measured **+0.85pp
+(p=0.3531)**: retired. The judgment is now code, and coverage stayed at 100%.
+
+### Fixed (round 381) — the promotion preflight includes the levers prompt bytes cannot show
+
+Two silent identity gaps between a promotion candidate and the arm it was measured as: `repairs`,
+the repair-turn budget, never appears in the rendered messages, and `compareCase` passed the schema
+width as an override, masking a recipe that declared another. Both now participate in the
+preflight, so a lever-only difference turns CI red.
+
+### Fixed (round 380) — the ledger fold survives a promotion, and an unknown arm can no longer pass
+
+Two defects found by auditing the ledger with a hypothetical passing candidate: `adjudicateShipment`
+resolved the current recipe's arm at each step, so once a promotion moved `SHIPPED_SQL.arm` the
+earlier row's challenger no longer resolved and the chain folded back; and a row naming an arm no
+recipe could resolve passed with a warning. The fold is now pinned to each row's own arm, and an
+unknown arm reddens the gate.
+
+### Added (round 379) — the promotion preflight runs inside the recipe instrument
+
+`eval/bird/recipe.ts` resolves recipes through `resolvePrompt` with the recipe as a parameter, so a
+candidate that is not in `SQL_RECIPES` can still be compared, and compares each candidate recipe
+with its pre-registered arm question by question at zero call.
+
+### Added (round 378) — the SQL recipe can state the working-note lever before promotion
+
+`SqlRecipe` and `resolvePrompt` could not express `reasoning: 'sql-like'`, so promoting the
+pre-registered arm would have required editing the experiment-to-product seam at the moment of
+promotion. The recipe now carries the optional lever and the seam resolves it, so the product
+prompt cannot silently diverge from the measured one.
+### Changed (round 377) — the last unreachable planner guard is removed and the predicate-routing invariant is pinned
+
+`Builder.read` threw when a predicate's table differed from the read's table, but every call site
+passes `predicatesFor(ctx, table)`, so no input could reach the branch. The guard is removed under
+the repository rule that an unreachable guard is deleted rather than annotated, and a contract test
+pins the routing invariant. CI statement and line coverage: **100% (0 residual lines)**.
+
+### Added (round 376) — the guard's unexpected-error path is tested; four defensive lines remain
+
+The 6-line CI residual named `guard.ts` (the rethrow of a non-lexer failure in `inspectSql`'s catch)
+and `plan.ts` (the predicate/table invariant inside the private builder). A contract test pins the
+first; the second is addressed next round. CI statements 99.97%.
+
+### Fixed (round 375) — the embedding cache returns `undefined` when one batch exceeds its bound
+
+`withEmbeddingCache` stored a batch and then mapped results back out of the bounded store, so a
+single call with more distinct texts than `maxEntries` evicted the early entries while it was still
+filling and returned `undefined` at those positions. The mapping now reads from the batch's own
+result, the cache is reused by the eval fixtures' vocabulary, and CI coverage is re-checked at
+99.96%.
+
+### Fixed (round 374) — the cost audit finds a repeated embedding bill and closes it with a pipeline cache
+
+Walking every LLM and embedding call site in the product and the eval fixtures found one site
+paying twice for the same answer: `createPipeline` handed the recall provider straight to
+`resolveExtraLinked` on every ask, and `vectorLinkedColumns` re-embedded every schema column each
+time. `withEmbeddingCache` now wraps the provider once at pipeline level.
+
+### Added (round 373) — a weak and a strong endpoint run the same pipeline, and the contract joins the three layers
+
+The capability layer declared what a model family does (`capabilitiesOf`), adapted requests and
+metered dropped parameters, but the three layers were only tested apart: a parameter adapted
+correctly in isolation could be lost travelling through the pipeline and still pass. Cross-layer
+tests now run a weak and a strong endpoint through the same pipeline and assert the adaptation and
+the metering at every layer. 438 files, 11,907 tests.
+
+### Changed (round 372) — the coverage tail is closed at its two real gaps, and the CI service-container coverage is pinned
+
+The CI coverage artifact (run `49612984620`) was read directly: 16,217/16,229 statements (99.93%)
+with 12 uncovered lines in the whole tree. `postgres.ts` is fully covered under the `postgres:16`
+service container and `mysql.ts` except for the driver-missing throw, so the local 86 live-server
+lines are an environment difference rather than a coverage gap.
+
+### Measured (round 371) — the pre-registered BIRD arm built at zero call; the coverage tail moves 99.24% → 99.40%
+
+The arm named in round 370 was implemented at zero call, and the coverage tail closed where it is
+reachable. The reading is recorded with the rest of the round's zero-call work.
+
+### Measured (round 370) — the last two Text2Sparql buckets close without spend; the next BIRD arm is registered
+
+The last two small Text2Sparql buckets close at zero call, the next BIRD mechanism is pre-registered
+rather than dispatched, and the SQL recipe reading is recorded alongside them.
+
+### Measured (round 369) — the Text2Sparql residual axis closes, BIRD has no unclassified failure
+
+The remaining Text2Sparql residual axis closes at zero call, every frozen BIRD failure is now
+classified into a named shape with none left unclassified, and the shipped combination is
+reconciled with the experiment record.
+
+### Fixed (round 368) — the empty-result and error-shape axes close, and two enumerator hangs are fixed
+
+The Text2Sparql `answer-returned-nothing` (49) and `answer-would-not-run:other` (11) buckets and the
+23 engine-refused BIRD failures were priced at zero call and close at the bar. The audit also found
+two latent enumerations of the round-367 family that could hang on a large column set; both are
+fixed.
+
+### Fixed (round 367) — the projection axis and the remaining BIRD shapes close, and a `2^65` enumeration is fixed
+
+The projection buckets of the frozen Text2Sparql answers and the row-count, column-count and empty
+shapes of the 535 BIRD failures close at zero call. On the way the audit found `keeps` enumerating
+every subset of a 65-column set: it now decides the same question in closed form.
+
+### Fixed (round 366) — the host integration contract is pinned, and two zero-call axes close
+
+The host integration contract is now pinned by tests, and the two remaining zero-call axes - the
+Text2SQL `values` axis and the Text2Sparql join-retention axis - close without a purchase.
+
+### Added (round 365) — the promoted recipes reach MCP, the repair budget is stated, and two inventories pre-register the next axes
+
+The round-364 promotion now reaches the MCP graph tools, the SQL repair budget is stated explicitly
+(0 by default, CLI opt-in), the two divergences named by the round-363 audit are closed, and the
+failure shapes of both non-Cypher natural-language tasks are inventoried from frozen artifacts at
+zero call.
+### Measured (round 364) — the arrow probe is promoted to the default arm at 84.24%
+
+`graph-real` run `49479122908` (2,348 questions, three samples, seven shards, `deepseek-chat`)
+scored `llm-link-exemplar-mask-resolve-retry-arrow` at **1,978/2,348 = 84.24% EX** against the
+previous arm's 1,899 = 80.88%: +79 questions, +3.36pp, paired 151:72, exact McNemar p=1.313e-7,
+with every one of the seven graphs higher. The arm became the default. `error-rewrite` retired and
+the Text2SQL consistency audit was recorded.
+
+### Fixed (round 363) — the cast-coercion guard, three graph-loading defects, and two retirements
+
+The `t09` failure had a real root cause: the read-only guard explicitly admitted `CAST(priority AS
+REAL)` and `priority + 0`, which SQLite evaluates over the TEXT column, so an average of a label
+silently succeeded. The guard refuses a numeric coercion of a non-numeric expression. Three bugs in
+graph loading were fixed, M-Schema retired, and the arrow-probe replay passed at zero call.
+
+### Fixed (round 362) — the SQL type guard, a zero-call retirement, and the CypherGuard registration
+
+The product defect the `ux-tickets` reading found is fixed by the SQL type guard; the `schema-
+enumerate` pre-registration was executed as a zero-call replay and retired; the cost criterion
+exposed by round 361's AskData reading was written into the Text2SQL inventory, and a zero-call
+CypherGuard design was registered against the 7.62pp Text2Cypher gap.
+
+### Measured (round 361) — the AskData eight-example arm retired by its paired reading
+
+`macsql-askdata` (eight published retrieval examples plus the fused template order as a system
+arm) ran on the paired dev split and measured **-0.46pp (p=0.636) at 3.2× the bill** of the shipped
+arm: retired. The second usability fixture scored 8/9 and exposed a SQLite type-coercion path
+(`AVG(CAST(priority AS REAL))`) that became round 363's root cause; Text2Cypher's cost-accuracy
+chart was reconciled against the frozen ledger entry by entry.
+
+### Measured (round 360) — twelve questions judged for the first time, and a new Text2SQL arm registered
+
+The live tool reading gained a deterministic judge instead of a second model: 12/12, ¥0.0289. The eight AskData retrieval examples became a
+pre-registered system arm (`macsql-askdata`) at zero call, and Text2Sparql - the one domain without
+an independent accuracy-cost chart - was given one from frozen artifacts alone.
+
+### Measured (round 359) — a live model reading: 12 questions, 12 steps, 88% cache, ¥0.0302
+
+The first live model tool reading (12 questions over the same SQLite fixture) took 12 client steps,
+hit an 88% prompt-cache rate and cost ¥0.0302. The rejected `tokenBudget` lever was turned into a
+contract and documentation rather than being left as a rejected experiment, and the candidate side
+was re-read at zero call before any fifth arm was considered.
+
+### Added (round 358) — the product path's first reading: does the catalog the database reports suffice?
+
+Every evaluation arm had been handed the corpus's own `SchemaTable`; the product path's
+`ask_question` gets the catalog the database reports. A paired arm compared them on the same
+commit, model and row cap: `catalog` 315/496 = 63.51% against `corpus` 320/496 = 64.52%
+(`deepseek-chat`, mini-dev, `maxRows` 10,000, no execution errors), with `schemaSource` asserted to
+be `server` or `caller` and the bar for `catalog-insufficient` fixed in advance at corpus EX >
+catalog with p < 0.05. The same round wired `tokenBudget` end to end and produced the repository's
+first reproducible usability reading: 12 scripted questions against the CLI host as a stdio JSON-RPC
+server, 10 ok / 1 recovered / 1 failed, two failure probes named, and the server-side repair counted
+separately from client steps.
+
 ### Added (round 357) — the seventh tool, and a licence for the rung that ships
 
 **The capability the project is named for is now in the product.** `ask_question` was implemented,
@@ -1004,7 +1712,7 @@ the reading is unchanged everywhere else and corrected in one place: **130 pairs
 their graph does not hold, 68 of them with a blank gold** — `airlines#ref-uid (26)` on `flight_2`,
 which is twenty-six of its eighty questions and not the seventeen this document printed an hour ago.
 
-### Measured (round 332) — the SPARQL board read for the first time, and the 8% that is not 8%
+### Measured (rounds 331–332) — the SPARQL board read for the first time, and the 8% that is not 8%
 
 `sparql-real.yml` reads the benchmark's own 1,034 questions over its own twenty Spider dev graphs and
 produces three readings in one ¥0 dispatch. The numbers, and what each one is a fact about:
@@ -3151,6 +3859,55 @@ Three sentences the prompt was not saying, and what each cost when it was missin
   the full-schema arm twice.
 - **`llm-pruned`** is the fourth bench arm; `--arm llm-pruned` requires `--suite sparql`.
 
+### Measured (round 291) — Text2Sparql, and the three reasons its first number was wrong
+
+The board had one face. `eval/graph/run.ts` takes `--suite cypher|sparql` now, and the SPARQL suite
+is twenty questions in the QALD idiom over a DBpedia-shaped fixture the repository carries — not
+QALD-9, whose gold queries are written against an endpoint holding DBpedia and therefore cannot be
+executed here.
+
+The first dispatch read **rules 1/20 · rules-llm 4/20 · llm 3/20**, and three defects came out of
+the case list rather than out of the score:
+
+- **The prompt carried predicates and no individuals.** Nine of twenty refusals read "the query ran
+  and returned no rows", including all five that name a film: `<http://ex/film_Inception>` was in no
+  prompt, and `film_Inception` does not say "Inception" to a reader either. `OntologySchema` gained
+  `OntologyEntity { iri, label }` (it had documented "classes, predicates and entities" and carried
+  none), `schemaDdl` writes the individuals after the predicates, and `ontologySchemaOf` takes them
+  as a third argument — absent rather than empty when a store declares none, because an empty list
+  is a claim that the store holds no individuals.
+- **A refused case recorded no statement.** `ask()` had been passing `query` on every refusal path;
+  the runner dropped it, so the only way to learn what the model wrote was to buy the run again.
+- **The comparison scored identity as spelling.** Five multi-hop answers returned exactly as many
+  rows as the human query — the same seven films, the same four actors — because the model projected
+  `?film` and the human projected the film's name. The comparison now resolves a cell through the
+  schema's vocabulary, so an individual compares by what it names; a different individual still
+  fails, and with no vocabulary the strict comparison remains.
+
+**Text2Sparql reading** (twenty questions, DeepSeek `deepseek-chat`, same corpus and endpoint
+throughout):
+
+| prompt | rules | rules-llm | llm | prompt + completion (llm) |
+|---|---|---|---|---|
+| predicates only | 1/20 | 4/20 | 3/20 | 4,012 + 1,107 |
+| predicates and individuals | 1/20 | 10/20 | 14/20 | 24,712 + 1,077 |
+| individuals, compared by identity | 1/20 | 13/20 | **19/20** | 24,712 + 1,076 |
+
+The rule arm does not move, and should not: it never reads the delegate's vocabulary. Its one pass
+is a yes/no coincidence a constant "yes" would also have earned, which is the Cypher arm's pathology
+in a language with three rules instead of six. The one remaining `llm` miss is
+*"How many films are in the knowledge base?"* — answered 60 (every named individual) against the
+human's 16, because the ontology has no class assertions and so cannot express "film"; the human
+query reaches for `releaseYear` as a proxy. That is a gap in the fixture, recorded rather than
+smoothed. Run [47703839655](https://github.com/AgentiX-E/nl2charts/actions/runs/47703839655).
+
+**Measured:** **9,389 tests pass with 0 skipped** (322 files, real PostgreSQL 16 and MariaDB 10.11);
+global **99.9 / 98.26 / 99.87 / 99.9** statements / branches / functions / lines over 12,163
+statements; 9/9 packages at or above 95% on all four dimensions; eval coverage 174/174 files at
+target; `gate:all` exit 0. Bundle: `node` 29,727 → **29,967** B gzip (budget 29,800 → 30,100), `ai`
+unchanged at 129,575 (130,000), `spec` unchanged at 10,550 (10,700). API surface 818 → **819**
+(`OntologyEntity`).
+
 ### Added (round 290) — a model behind the rule table, and the first Text2Cypher reading
 
 The deterministic generator is a floor. It answers the questions its nine rules were written for and
@@ -3230,55 +3987,6 @@ gzip (budget 124,600 → 130,000), `node` 29,510 → **29,727** B (budget 29,600
 unchanged at 10,550 (10,700). API surface 809 → **818** symbols. The arm readings above
 are from run [47696379335](https://github.com/AgentiX-E/nl2charts/actions/runs/47696379335).
 
-### Measured (round 291) — Text2Sparql, and the three reasons its first number was wrong
-
-The board had one face. `eval/graph/run.ts` takes `--suite cypher|sparql` now, and the SPARQL suite
-is twenty questions in the QALD idiom over a DBpedia-shaped fixture the repository carries — not
-QALD-9, whose gold queries are written against an endpoint holding DBpedia and therefore cannot be
-executed here.
-
-The first dispatch read **rules 1/20 · rules-llm 4/20 · llm 3/20**, and three defects came out of
-the case list rather than out of the score:
-
-- **The prompt carried predicates and no individuals.** Nine of twenty refusals read "the query ran
-  and returned no rows", including all five that name a film: `<http://ex/film_Inception>` was in no
-  prompt, and `film_Inception` does not say "Inception" to a reader either. `OntologySchema` gained
-  `OntologyEntity { iri, label }` (it had documented "classes, predicates and entities" and carried
-  none), `schemaDdl` writes the individuals after the predicates, and `ontologySchemaOf` takes them
-  as a third argument — absent rather than empty when a store declares none, because an empty list
-  is a claim that the store holds no individuals.
-- **A refused case recorded no statement.** `ask()` had been passing `query` on every refusal path;
-  the runner dropped it, so the only way to learn what the model wrote was to buy the run again.
-- **The comparison scored identity as spelling.** Five multi-hop answers returned exactly as many
-  rows as the human query — the same seven films, the same four actors — because the model projected
-  `?film` and the human projected the film's name. The comparison now resolves a cell through the
-  schema's vocabulary, so an individual compares by what it names; a different individual still
-  fails, and with no vocabulary the strict comparison remains.
-
-**Text2Sparql reading** (twenty questions, DeepSeek `deepseek-chat`, same corpus and endpoint
-throughout):
-
-| prompt | rules | rules-llm | llm | prompt + completion (llm) |
-|---|---|---|---|---|
-| predicates only | 1/20 | 4/20 | 3/20 | 4,012 + 1,107 |
-| predicates and individuals | 1/20 | 10/20 | 14/20 | 24,712 + 1,077 |
-| individuals, compared by identity | 1/20 | 13/20 | **19/20** | 24,712 + 1,076 |
-
-The rule arm does not move, and should not: it never reads the delegate's vocabulary. Its one pass
-is a yes/no coincidence a constant "yes" would also have earned, which is the Cypher arm's pathology
-in a language with three rules instead of six. The one remaining `llm` miss is
-*"How many films are in the knowledge base?"* — answered 60 (every named individual) against the
-human's 16, because the ontology has no class assertions and so cannot express "film"; the human
-query reaches for `releaseYear` as a proxy. That is a gap in the fixture, recorded rather than
-smoothed. Run [47703839655](https://github.com/AgentiX-E/nl2charts/actions/runs/47703839655).
-
-**Measured:** **9,389 tests pass with 0 skipped** (322 files, real PostgreSQL 16 and MariaDB 10.11);
-global **99.9 / 98.26 / 99.87 / 99.9** statements / branches / functions / lines over 12,163
-statements; 9/9 packages at or above 95% on all four dimensions; eval coverage 174/174 files at
-target; `gate:all` exit 0. Bundle: `node` 29,727 → **29,967** B gzip (budget 29,800 → 30,100), `ai`
-unchanged at 129,575 (130,000), `spec` unchanged at 10,550 (10,700). API surface 818 → **819**
-(`OntologyEntity`).
-
 ### Fixed (round 289) — a schema word is data: six ways the fixture and the generator wrote the caller's vocabulary as syntax
 
 One probe produced all six. A fixture node with a property called `order` made Kuzu answer
@@ -3327,6 +4035,30 @@ which other words were being written as syntax.
 - **The invariant is per statement, not per call.** `SELECT …; SELECT …` writes nothing and is accepted; `MATCH …; CREATE …` is refused on its second statement. This is what keeps the multi-result-set release path from round 284 reachable — the path that released every native handle after a `SIGSEGV` at exit — instead of leaving it as dead code behind a "one statement only" rule. `multiple-statements` therefore left the graph verdict vocabulary; `NL2C_E_GUARD_REJECTED` carries `empty-statement`, `banned-keyword` or `unclassified-statement`.
 - **Red-first TDD, no mocks, real engines.** 34 tests in a new `statement-guard.test.ts` and 7 in `graph-engines.test.ts` failed before the change (15 failed on the first run; the rest were added while closing branches) and pass after. The engine-level tests assert the store is *unchanged* — a count read before and after the refused call — not merely that a throw happened. Two existing tests were corrected rather than accommodated: one asserted a SPARQL block comment (SPARQL has none), one ran `CREATE` inside a multi-statement call to exercise result-set release, and now uses two reads for the same purpose.
 - **Measured:** `statement-guard.ts` 100/100/100/100 and `graph-engines.ts` 100/100/100/100; `node` 99.80/98.96/100/99.80 (was 99.76/98.72/100/99.76); 9,227 tests pass with 0 skipped (real PostgreSQL 16 and MariaDB 10.11); global 99.90/98.21/99.86/99.90. Bundle 24,846 → 26,880 B gzip (+2,034 B, budget raised 25,200 → 27,000 with the reasoning recorded in `budgets.json`). API surface 799 → 800 symbols (`describeVerdict` and the `GraphRefusal` type). No LLM call, benchmark number or cost figure changed.
+
+### Added (round 285) — the ninth package, and a Kuzu result set that killed the process at exit
+
+`@agentix-e/nl2charts-openui` arrives as the optional presentation adapter the design document calls
+Extension B: an acorn AST walk (`numeric-guard`) that refuses numeric literals inside data-bearing
+component calls - one dot out, too - statement pruning that visits a diamond once, the host protocol
+(merge, tools, a2ui, specs, prompt, errors), the contract's fingerprint and a both-directions check
+that the mark groups cover exactly what `chart` draws, and `compileChart` that asks `chart` and
+decides nothing. It also fixes a defect the pricing run exposed: a Kuzu `QueryResult` is a native
+handle, and an unclosed one was freed twice at process teardown, so a passing run ended in SIGSEGV.
+`test/graph-engine-exit.test.ts` runs the engine in its own process and asserts the exit code, because
+no assertion inside the run can see a teardown crash.
+
+### Added (round 284) — a five-layer SPARQL/Cypher pipeline with frozen contracts and a golden set
+
+The graph-query capability the design calls CAP-1..CAP-4 arrives without a new top-level package:
+contracts in `spec` (schema, plan, envelope, the two ports and a port-shape guard, with two codes
+joining the closed set), engines as a `node` subpath (Oxigraph for SPARQL 1.1 and Kuzu for embedded
+Cypher behind one `Engine`, a refuse-not-rewrite lexical gate, `BigInt` normalisation and one
+record-to-tuple projection), generation and `ask()` as an `ai` subpath (a schema-driven generator
+with no vocabulary of its own), `ask_sparql`/`ask_cypher` in `mcp` listed only when a port speaks the
+language, and eight goldens with a canonical fingerprint in `devkit`, including the two negative
+controls. Two defects the goldens found were fixed rather than frozen: `TABLE` was declared for
+two-column results the classifier observes as `SERIES`.
 
 ### Fixed (round 283) — a Chinese-named five-number summary drew a boxplot with the whiskers and median in the wrong columns
 

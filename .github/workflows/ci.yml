@@ -231,6 +231,12 @@ jobs:
         # packages/* and refuses a missing package row, a stale count word or an undocumented
         # publication rule.
         run: pnpm gate:doc-inventory
+      - name: Changelog covers every round the record names
+        # `## Unreleased` stopped at round 357 while ninety-five more rounds were recorded in
+        # docs/benchmarks.md and the design documents, so the release note read as the whole
+        # history and was not. The gate compares the two directions and refuses a gap, a
+        # reversed entry or an entry with no body.
+        run: pnpm gate:changelog
       - name: Published tables are derived from the reading ledger
         # Four times a hand-typed number drifted from the artifact it described. The tables are
         # generated from the discordant counts instead, so a cell and the pooled line under it

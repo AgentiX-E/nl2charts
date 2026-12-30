@@ -683,6 +683,7 @@ want for a warehouse contract test.
 - [ ] CI `quality` and `benchmark` jobs green
 - [ ] `api-surface.json` diff reviewed
 - [ ] `budgets.json` diff reviewed
+- [ ] `pnpm gate:changelog` green (`## Unreleased` covers every round the record names)
 - [ ] Benchmark artifacts attached to the release
 - [ ] No new `NL2C_E_*` code without a test that produces it
 

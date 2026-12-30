@@ -33193,3 +33193,38 @@ stops at round 357, so rounds 358-452 are described in `docs/benchmarks.md` and 
 documents but have no changelog entries (95 rounds behind). The tarball evidence says the
 artifact is shippable; the changelog gap is a documentation debt for the release owner before a
 `v1.0.0` tag is cut. Publishing is not executed here.
+
+## Round 454 — the changelog catches up with the record, and a gate keeps it there (¥0)
+
+Round 453's release-readiness check recorded one open gap rather than papering over it: the
+`## Unreleased` section of `CHANGELOG.md` stopped at round 357, so rounds 358-453 were described in
+this document and the design notes but had no release-note entry. Reading the existing section to
+close the gap found three older defects of the same family: **round 291** sat after round 290
+(order violation), **round 331** had no entry of its own (its work spans the `rounds 331-332` board
+reading), and **rounds 284 and 285** - the five-layer graph pipeline and the `openui` package -
+were never written up.
+
+**What changed.** 96 entries for rounds 358-453, the two missing entries for rounds 284 and 285,
+and one entry for this round (99 new entries; the round-332 heading widened to `rounds 331-332`;
+the round-291 block moved into its place). `CHANGELOG.md` grows from 10,160 to 10,892 lines, and
+the section carries **260** round-headed entries covering every round from 245 to 454 with none
+missing.
+Each entry states what changed and the measurement the round recorded - the numbers are the round's
+own reading, quoted from this document and the design notes, not recomputed. No product code,
+default parameter or analysis changed.
+
+**The gate that keeps it there.** `tools/check-changelog.mjs` compares the two documents in both
+directions and fails on five rules: CHG1 no round-headed entries, CHG2 an entry that follows a newer
+one, CHG3 a round between 245 and the top with no entry (a range header covers its whole range),
+CHG4 a changelog that stops before the newest round named by `docs/benchmarks.md` or
+`docs/design/*.md`, CHG5 an entry with no body. It is `pnpm gate:changelog`, a step in `gate:all`
+and in the CI quality job, with its own `--self-test`. `test/changelog-coverage.test.ts` adds 13
+tests (parsing, range headers, reversed ranges, each rule on a synthetic section, the record reader,
+and the live tree).
+
+**Verification.** Full suite 504 files, **13,170 passed | 45 skipped**; `pnpm typecheck` clean;
+`check-workflows` 33 workflows and 24/24 self-checks; gate parity 32 quality-job commands covered by
+`gate:all`; `check-commands` 355 commands in 101 documents; `check-doc-inventory` 10 packages;
+`check-secrets` 1,327 tracked files, 0 hits; `gate:changelog` 260 entries, record at round 454,
+every round from 245 covered. Cost **¥0**, zero model calls, and no package was published: 1.0.0 was
+published at round 437, and these entries are the release notes for the next version.
