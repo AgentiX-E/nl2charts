@@ -33848,7 +33848,7 @@ Round 476 closed the Wave 7 release audit. `gate:coverage` passes all 11 package
 1,304-symbol export snapshot across 10 library packages, 11/11 bundle budgets, 11-package layering
 with 0 forbidden edges, 11 npm-publish rules, doc inventory, 280-entry changelog, 377 commands in
 111 documents, 35 workflows and the secret guard all pass. A real `pnpm pack` audit produces 11
-tarballs totalling 1,030,535 B: shared version 1.0.0, all `workspace:*` references resolved, every
+tarballs totalling 1,030,559 B: shared version 1.0.0, all `workspace:*` references resolved, every
 README/LICENSE and declared target present, zero credential hits, zero source/test-sourcemap
 entries and zero microglia leakage. No model or database calls; no accuracy number moved: BIRD
 Mini-Dev remains 65.93%, multi-turn SParC/CoSQL remain 66.14%/68.67%, and the project is still not

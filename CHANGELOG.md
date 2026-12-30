@@ -18,7 +18,7 @@ with `status: 'error'`. `gate:coverage` passes for all 11 packages (studio 100/9
 layering 0 forbidden edges + 10/10 self-test, npm-publish 11 packages/11 rules, doc-inventory,
 280-entry changelog, 377 commands/111 documents, 35 workflows, secrets, config, knowledge,
 eval-coverage, gate parity and the non-LLM eval gates. A real `pnpm pack` audit produces 11
-tarballs (1,030,535 B) at shared 1.0.0 with every `workspace:*` resolved, every README/LICENSE and
+tarballs (1,030,559 B) at shared 1.0.0 with every `workspace:*` resolved, every README/LICENSE and
 declared target present, and zero credential, source, test-sourcemap or microglia leakage. Zero
 model calls, ¥0.
 
