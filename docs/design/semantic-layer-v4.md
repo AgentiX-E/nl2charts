@@ -474,6 +474,26 @@ negatives, verdict computation, and `main`/`runCli` against a written fixture th
 the real Python oracle. Coverage of `eval/semantic-bird.ts`: 99.6 statements, 99.53
 branches, 100 functions, 99.6 lines.
 
+**Reading (`64fa075`, `semantic-bird.yml`).** Both runs read the same frozen slice:
+`card_games`, `european_football_2`, `formula_1` (slice digest `2f0843cacf0704c7`, corpus
+digest `db9e8a1aba23ddd9`, 60 questions, none unjudgeable). Authoring succeeded for all three
+databases in both runs (chat repaired `european_football_2` once, reasoner `formula_1` once);
+each model wrote 12 dimensions and 12 metrics per database.
+
+| model | schema | guide | delta | pairs | p | verdict | cost |
+|---|---:|---:|---:|---|---:|---|---:|
+| `deepseek-chat` | 40/60 66.7% | 39/60 65.0% | -1.7pp | 1:0 | 1 | not-supported | ¥0.2198 |
+| `deepseek-reasoner` | 42/60 70.0% | 41/60 68.3% | -1.7pp | 2:1 | 1 | not-supported | ¥0.7236 |
+
+The guide added 115,820 prompt tokens per 60 questions and no accuracy; the paired delta is
+negative for both models, and per the criterion the slice is not expanded to the full dev split.
+Tokens: chat 429,524 prompt / 9,344 completion / 364,288 cached; reasoner 430,672 / 73,571 /
+370,560 cached (prefix cache absorbed most of the guide; the guide arm cost 0.0792 of 0.0878 on
+chat and 0.3160 of 0.2473 on reasoner). Both runs together cost ¥0.9434. The strong model read
+higher in both arms. The negative is consistent with the repository's own earlier finding that a
+separate definition block is weaker than definitions inlined at their columns (ADR-170), which is
+the next placement to test for an authored model; no default parameter changed.
+
 ## External benchmark landscape and the roadmap from round 447
 
 Three candidate external harnesses were checked on 2026-12-30 before the next round was

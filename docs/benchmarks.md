@@ -32996,3 +32996,44 @@ Offline verification: `test/eval-semantic-bird.test.ts` 37 tests; `eval/semantic
 coverage 99.6/99.53/100/99.6 (only the module-entry guard uncovered); `pnpm
 bench:semantic-bird` wired in `package.json`; workflow `semantic-bird.yml` dispatched for a
 model name.
+
+**Readings (`semantic-bird.yml`, head `64fa075`, 3 databases x 20 questions = 60, no unjudgeable
+gold).** Both runs read the same frozen slice: `card_games`, `european_football_2`, `formula_1`,
+question ids digest `2f0843cacf0704c7`, questions-file digest `db9e8a1aba23ddd9`. Authoring
+succeeded for all three databases in both runs (chat needed one repair on `european_football_2`,
+reasoner one on `formula_1`; no refusal, no second failure), each model wrote 12 dimensions and
+12 metrics per database (guide 5.8-9.9 KB).
+
+| model | run | schema | guide | delta | pairs (only schema : only guide) | p | verdict | cost |
+|---|---|---:|---:|---:|---|---:|---|---:|
+| `deepseek-chat` | `52658061054` | 40/60 66.7% | 39/60 65.0% | -1.7pp | 1 : 0 | 1 | not-supported | ¥0.2198 |
+| `deepseek-reasoner` | `52658064630` | 42/60 70.0% | 41/60 68.3% | -1.7pp | 2 : 1 | 1 | not-supported | ¥0.7236 |
+
+- By database (schema / guide). chat: `card_games` 13/20 / 13/20, `european_football_2` 17/20 /
+  17/20, `formula_1` 10/20 / 9/20. reasoner: 13/20 / 12/20, 17/20 / 17/20, 12/20 / 12/20.
+  By difficulty, both arms: chat simple 25/36, moderate 13/20, challenging 2/4 (guide 1/4);
+  reasoner simple 26/36 (guide 27/36), moderate 15/20 (guide 13/20), challenging 1/4 both.
+- Negatives (schema right, guide wrong): chat one (`formula_1` 1001, column count); reasoner two
+  (`card_games` 474 values, `european_football_2` 1040 column count). The two models miss nearly
+  the same ~17-20 questions in both arms; the guide changes the answer on very few questions and
+  flips more against than for.
+- Tokens. chat: authoring 14,258 prompt / 3,974 completion (3,840 cached), schema arm 149,723 /
+  2,611 (118,656 cached), guide arm 265,543 / 2,759 (241,792 cached); total ¥0.2198 (authoring
+  0.0528, schema 0.0878, guide 0.0792). reasoner: authoring 12,866 / 17,361 (2,176 cached),
+  schema 151,283 / 22,916 (121,728 cached), guide 266,523 / 33,294 (246,656 cached); total
+  ¥0.7236 (authoring 0.1604, schema 0.2473, guide 0.3160). Both runs together **¥0.9434**, below
+  the pre-registered ¥1-3.
+
+The result is negative under the pre-registered criterion and the slice is not expanded to the
+full dev split. The guide added 115,820 prompt tokens per 60 questions (~1,930 a question, a
+0.6-0.8x increase over the schema arm) and produced no accuracy gain at all: the authored model
+restates columns the schema block already shows and the questions mostly fail for the same
+reasons in both arms (values and column count). DeepSeek's prefix cache absorbed most of the
+added tokens (chat guide arm cost 0.0792 against schema's 0.0878 because the cached share rose
+from 79% to 91%, reasoner guide arm 0.3160 against 0.2473), so the argument against the block is
+the token volume and the zero lift, not the invoice. The strong model scored higher than the
+weak one in both arms (70.0% vs 66.7%, 68.3% vs 65.0%). One design observation follows from the
+repository's own earlier finding (ADR-170: definitions inlined at their column
+definitions beat a separate block by +10.5/+8.4pp on Mini-Dev): the round-451 guide was a
+separate block appended after the schema, and the inline placement it was compared against has
+not yet been tried for an authored model. No default parameter changed.
