@@ -1,0 +1,92 @@
+name: multi-turn-arm
+
+# The round-465 pre-registered SParC/CoSQL conversation arm, on demand.
+#
+# The slice (63 turns across 17 whole dialogues) runs first and is capped at CNY 1.00. The two
+# full-dev stages (1,203 and 1,007 turns) are refused unless the operator passes slice_cleared
+# and spent + 1.5 x projected still fits the CNY 10.00 arm cap; `eval/multi-turn-arm.ts` applies
+# both refusals before its first model call. The endpoint is the organisation's DeepSeek key and
+# no embedding provider is involved.
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: 'Stage to score: the seeded slice, or one full dev split after the slice cleared'
+        required: true
+        type: choice
+        default: slice
+        options:
+          - slice
+          - sparc-full
+          - cosql-full
+      spent:
+        description: 'CNY already spent in this arm before this dispatch'
+        required: false
+        default: '0'
+        type: string
+      slice_cleared:
+        description: 'Record that the slice cleared the registered bar (required for full-dev stages)'
+        required: false
+        default: false
+        type: boolean
+      concurrency:
+        description: 'Dialogues in flight at once'
+        required: false
+        default: '4'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: multi-turn-arm-DEEPSEEK_API_KEY
+  cancel-in-progress: false
+
+jobs:
+  arm:
+    name: Multi-turn paired arm
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      LLM_BASE_URL: https://api.deepseek.com/v1
+      LLM_MODEL: deepseek-chat
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Cache the frozen inputs
+        uses: actions/cache@v4
+        with:
+          path: eval/.cache/multi-turn
+          key: multi-turn-v1-${{ runner.os }}
+      - name: Fetch and verify the frozen inputs
+        run: pnpm bench:multi-turn:fetch
+      - name: Run the pre-registered paired arm
+        env:
+          STAGE: ${{ inputs.stage }}
+          SPENT: ${{ inputs.spent }}
+          SLICE_CLEARED: ${{ inputs.slice_cleared }}
+          CONCURRENCY: ${{ inputs.concurrency }}
+        run: |
+          args=(--stage "$STAGE" --spent "$SPENT" --concurrency "$CONCURRENCY")
+          if [ "$SLICE_CLEARED" = "true" ]; then
+            args+=(--slice-cleared)
+          fi
+          pnpm bench:multi-turn-arm "${args[@]}"
+      - name: Upload the run
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: multi-turn-arm
+          path: eval/out/multi-turn-arm.json
+          if-no-files-found: warn
+          retention-days: 30

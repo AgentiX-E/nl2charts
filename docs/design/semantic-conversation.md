@@ -423,7 +423,9 @@ not closed in writing. The seeded slice (`sha256("465:<dataset>:<index>")`, whol
 measured round-451 `deepseek-chat` token basis: ¥0.0015 per turn per arm plus ¥0.0006 card
 overhead; the slice projects ¥0.2246 (cap ¥1.00), full dev projects ¥7.88 and ¥11.82 at 1.5×
 safety against the ¥10 arm cap, so the full stages are conditional on
-`spent + 1.5 × projected ≤ ¥10`. Nothing was dispatched in round 464.
+`spent + 1.5 × projected ≤ ¥10`. Nothing was dispatched in round 464. Round 465 built the
+harness (`eval/multi-turn-arm.ts`, `eval/multi-turn-fetch.mjs`, workflow `multi-turn-arm.yml`)
+and its tests without dispatching: the paid slice still needs an explicit owner approval.
 
 ## 7. Phasing
 
@@ -436,7 +438,7 @@ from round 455's lane-local numbering; the edit algebra runs in parallel with th
 | 459 (done) | semantic edit algebra + classifier + card renderer; `PromptOptions.dialogue`; `createConversation`; `createLlmFollowUpResolver` behind the port | 0 | ¥0 | deterministic benchmark 100% on rule scripts; every non-classifiable utterance refused by name — 19/19 exact, 2/2 refusals |
 | 461 (done) | MCP `sessionId` + `conversation` option across `ask_question`/`ask_sparql`/`ask_cypher`/`query_metric`; CLI `--session` journal | 0 | ¥0 | tool contract tests; `check-exports`, `check-commands`, docs guide 79 |
 | 464 (done) | SParC/CoSQL protocol + pre-registration document (no dispatch) | 0 | ¥0 | frozen digest + counts; pooled ceiling 37.47% clears +5pp bar; slice 63 turns / 23 dependent (36.51%); staged caps ¥1 / ¥10; nothing dispatched |
-| 465 (optional) | the pre-registered paired dispatch (A vs B) | per pre-registration | ≤ ¥10 | bar and ceiling as fixed in round 464 |
+| 465 (harness ready) | the pre-registered paired dispatch (A vs B) | per pre-registration | ≤ ¥10 | bar and ceiling as fixed in round 464; harness and workflow committed, not dispatched |
 
 ## 8. Rejected alternatives
 

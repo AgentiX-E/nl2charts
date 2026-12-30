@@ -236,7 +236,11 @@
     "gate:changelog": "node tools/check-changelog.mjs && node tools/check-changelog.mjs --self-test",
     "bench:semantic-targets": "tsx eval/semantic-targets.ts",
     "bench:semantic-conversation": "tsx eval/semantic-conversation.ts",
-    "bench:multi-turn-ceiling": "tsx eval/multi-turn-ceiling.ts"
+    "bench:multi-turn-ceiling": "tsx eval/multi-turn-ceiling.ts",
+    "bench:multi-turn:fetch": "node eval/multi-turn-fetch.mjs",
+    "bench:multi-turn-arm": "tsx eval/multi-turn-arm.ts",
+    "bench:bird:slice-freeze": "tsx eval/bird/slice-freeze.ts",
+    "bench:bird:slice-rebucket": "tsx eval/bird/slice-rebucket.ts"
   },
   "devDependencies": {
     "@agentix-e/nl2charts-ai": "workspace:*",

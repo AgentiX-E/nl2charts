@@ -1,0 +1,1236 @@
+{
+  "schemaVersion": 1,
+  "kind": "bird-slice-rebucket",
+  "note": "The frozen round-452 BIRD 60-question slice with gold statements and the six failed arm statements (chat and reasoner, schema/guide/inline), joined by question id. Derived from BIRD dev (nlile/BIRD-bench dev.json, corpus digest db9e8a1aba23ddd9) and the two round-452 semantic-bird artifacts; no model is called.",
+  "slice": {
+    "digest": "2f0843cacf0704c7",
+    "corpusDigest": "db9e8a1aba23ddd9",
+    "databases": [
+      "card_games",
+      "european_football_2",
+      "formula_1"
+    ],
+    "questionIds": [
+      343,
+      393,
+      395,
+      422,
+      439,
+      448,
+      450,
+      454,
+      456,
+      463,
+      468,
+      474,
+      475,
+      478,
+      494,
+      501,
+      503,
+      508,
+      517,
+      519,
+      853,
+      859,
+      878,
+      879,
+      884,
+      904,
+      906,
+      907,
+      913,
+      915,
+      919,
+      920,
+      924,
+      925,
+      930,
+      984,
+      992,
+      995,
+      999,
+      1001,
+      1027,
+      1040,
+      1041,
+      1044,
+      1049,
+      1052,
+      1059,
+      1062,
+      1065,
+      1066,
+      1074,
+      1076,
+      1087,
+      1096,
+      1100,
+      1101,
+      1104,
+      1110,
+      1111,
+      1132
+    ],
+    "perDatabase": 20
+  },
+  "questions": [
+    {
+      "id": 343,
+      "db": "card_games",
+      "difficulty": "simple",
+      "question": "Name all cards with 2015 frame style ranking below 100 on EDHRec.",
+      "evidence": "below 100 on EDHRec refers to EDHRec <100; with 2015 frame style refers to frameVersion = 2015;",
+      "gold": "SELECT id FROM cards WHERE edhrecRank < 100 AND frameVersion = 2015"
+    },
+    {
+      "id": 393,
+      "db": "card_games",
+      "difficulty": "simple",
+      "question": "On how many cards designed by John Avon is its foil non-powerful?",
+      "evidence": "John Avon refer to artist; foil poweful foils refers to cardKingdomId and cardKingdomFoildId is NOT NULL \n",
+      "gold": "SELECT COUNT(id) FROM cards WHERE (cardKingdomId IS NULL OR cardKingdomFoilId IS NULL) AND artist = 'John Avon'"
+    },
+    {
+      "id": 395,
+      "db": "card_games",
+      "difficulty": "simple",
+      "question": "How many cards designed by UDON and available in mtgo print type has a starting maximum hand size of -1?",
+      "evidence": "UDON refer to artist; availabe in mtgo refers to availability = 'mtgo'; starting maximum hand size of -1 refers to hand = -1",
+      "gold": "SELECT COUNT(id) FROM cards WHERE hAND = '-1' AND artist = 'UDON' AND Availability = 'mtgo' "
+    },
+    {
+      "id": 422,
+      "db": "card_games",
+      "difficulty": "simple",
+      "question": "What is the language of the card with the multiverse number 149934?",
+      "evidence": "multiverse number 149934 refers to multiverseid = 149934;",
+      "gold": "SELECT language FROM foreign_data WHERE multiverseid = 149934"
+    },
+    {
+      "id": 439,
+      "db": "card_games",
+      "difficulty": "simple",
+      "question": "List out the set name of the set code \"ALL\".",
+      "evidence": "",
+      "gold": "SELECT name FROM sets WHERE code = 'ALL'"
+    },
+    {
+      "id": 448,
+      "db": "card_games",
+      "difficulty": "simple",
+      "question": "Name the foreign name of the card that has abzan watermark? List out the type of this card.",
+      "evidence": "",
+      "gold": "SELECT DISTINCT T1.name, T1.type FROM cards AS T1 INNER JOIN foreign_data AS T2 ON T2.uuid = T1.uuid WHERE T1.watermark = 'abzan'"
+    },
+    {
+      "id": 450,
+      "db": "card_games",
+      "difficulty": "moderate",
+      "question": "Of all the cards that are designed by Aaron Miller, how many of them are incredibly powerful?",
+      "evidence": "designed by Aaron Miller refers to artist = 'Aaron Miller'; are icredibily powerful refers to cardKingdomFoilId is not null AND cardKingdomId is not null",
+      "gold": "SELECT SUM(CASE WHEN artist = 'Aaron Miller' AND cardKingdomFoilId IS NOT NULL AND cardKingdomId IS NOT NULL THEN 1 ELSE 0 END) FROM cards"
+    },
+    {
+      "id": 454,
+      "db": "card_games",
+      "difficulty": "simple",
+      "question": "Among the cards with a white border color, how many of them have unknown power?",
+      "evidence": "unknown power refers to power = '*' or power is null",
+      "gold": "SELECT SUM(CASE WHEN power LIKE '%*%' OR power IS NULL THEN 1 ELSE 0 END) FROM cards WHERE borderColor = 'white'"
+    },
+    {
+      "id": 456,
+      "db": "card_games",
+      "difficulty": "simple",
+      "question": "What's the list of all types for the card \"Molimo, Maro-Sorcerer\"?",
+      "evidence": "card \"Molimo, Maro-Sorcerer\" refers to name = 'Molimo, Maro-Sorcerer'; list of all types refers to subtypes,supertypes",
+      "gold": "SELECT DISTINCT subtypes, supertypes FROM cards WHERE name = 'Molimo, Maro-Sorcerer'"
+    },
+    {
+      "id": 463,
+      "db": "card_games",
+      "difficulty": "simple",
+      "question": "How many translations are there for the set of cards with \"Angel of Mercy\" in it?",
+      "evidence": "set of cards with \"Angel of Mercy\" in it refers to name = 'Angel of Mercy'",
+      "gold": "SELECT COUNT(DISTINCT translation) FROM set_translations WHERE setCode IN ( SELECT setCode FROM cards WHERE name = 'Angel of Mercy' ) AND translation IS NOT NULL"
+    },
+    {
+      "id": 468,
+      "db": "card_games",
+      "difficulty": "moderate",
+      "question": "What is the Simplified Chinese translation of the name of the set \"Eighth Edition\"?",
+      "evidence": "Eighth Edition is the name of card set which refers to name = 'Eighth Edition'; Simplified Chinese refers to language = 'Chinese Simplified'; translation of the name refers to translation",
+      "gold": "SELECT T2.translation FROM sets AS T1 INNER JOIN set_translations AS T2 ON T2.setCode = T1.code WHERE T1.name = 'Eighth Edition' AND T2.language = 'Chinese Simplified'"
+    },
+    {
+      "id": 474,
+      "db": "card_games",
+      "difficulty": "moderate",
+      "question": "Among the sets of cards that have an Italian translation, how many of them have a base set number of under 100?",
+      "evidence": "Italian translation refers to language = 'Italian'; have a translation means translation is not null; base set number of under 100 refers to baseSetSize < 10",
+      "gold": "SELECT COUNT(T1.id) FROM sets AS T1 INNER JOIN set_translations AS T2 ON T2.setCode = T1.code WHERE T2.translation IS NOT NULL AND T1.baseSetSize < 100 AND T2.language = 'Italian'"
+    },
+    {
+      "id": 475,
+      "db": "card_games",
+      "difficulty": "simple",
+      "question": "How many cards in the set Coldsnap have a black border color?",
+      "evidence": "card set Coldsnap refers to name = 'Coldsnap'; black border color refers to borderColor = 'black'",
+      "gold": "SELECT SUM(CASE WHEN T1.borderColor = 'black' THEN 1 ELSE 0 END) FROM cards AS T1 INNER JOIN sets AS T2 ON T2.code = T1.setCode WHERE T2.name = 'Coldsnap'"
+    },
+    {
+      "id": 478,
+      "db": "card_games",
+      "difficulty": "simple",
+      "question": "What is card number 4 in the set Coldsnap?",
+      "evidence": "card set Coldsnap refers to name = 'Coldsnap'; card number 4 refers to number = 4",
+      "gold": "SELECT T1.name FROM cards AS T1 INNER JOIN sets AS T2 ON T2.code = T1.setCode WHERE T2.name = 'Coldsnap' AND T1.number = 4"
+    },
+    {
+      "id": 494,
+      "db": "card_games",
+      "difficulty": "challenging",
+      "question": "For all cards illustrated by Jim Pavelec. and describe the text of the ruling of these cards. Do these cards have missing or degraded properties and values.",
+      "evidence": "all cards illustrated by Jim Pavelec refers to artist = 'Jim Pavelec'; the text of the ruling refers to text; cards have missing or degraded properties and values if hasContentWarning = 1 else it doesn't have;",
+      "gold": "SELECT T2.text , CASE WHEN T1.hasContentWarning = 1 THEN 'YES' ELSE 'NO' END FROM cards AS T1 INNER JOIN rulings AS T2 ON T2.uuid = T1.uuid WHERE T1.artist = 'Jim Pavelec'"
+    },
+    {
+      "id": 501,
+      "db": "card_games",
+      "difficulty": "moderate",
+      "question": "Which card name in the set 'Journey into Nyx Hero's Path' has the highest converted mana cost.",
+      "evidence": "set 'Journey into Nyx Hero's Path' refers to name = 'Journey into Nyx Hero''s Path'",
+      "gold": "SELECT T1.name FROM cards AS T1 INNER JOIN sets AS T2 ON T2.code = T1.setCode WHERE T2.name = 'Journey into Nyx Hero''s Path' ORDER BY T1.convertedManaCost DESC LIMIT 1"
+    },
+    {
+      "id": 503,
+      "db": "card_games",
+      "difficulty": "simple",
+      "question": "What was the expansion type for the set which card \"Samite Pilgrim\" in it?",
+      "evidence": "expansion type refers to type; card \"Samite Pilgrim\" refers to name = 'Samite Pilgrim'",
+      "gold": "SELECT type FROM sets WHERE code IN ( SELECT setCode FROM cards WHERE name = 'Samite Pilgrim' )"
+    },
+    {
+      "id": 508,
+      "db": "card_games",
+      "difficulty": "moderate",
+      "question": "What are the available printing types of the cards that doesn't have a text box created by Aleksi Briclot?",
+      "evidence": "created by Aleksi Briclot refers to artist = 'Aleksi Briclot'; doesn't have a text box refers to isTextless = 1; available printing types refers to availability",
+      "gold": "SELECT DISTINCT availability FROM cards WHERE artist = 'Aleksi Briclot' AND isTextless = 1"
+    },
+    {
+      "id": 517,
+      "db": "card_games",
+      "difficulty": "moderate",
+      "question": "How many rare enchantment Abundance cards are there whose play format status are all legal?",
+      "evidence": "rare refers to rarity = 'rare'; enchantment card refers to types = 'Enchantment'; Abundance cards refers to name = 'Abundance'; format status are all legal refers to status = 'Legal'",
+      "gold": "SELECT COUNT(T1.id) FROM cards AS T1 INNER JOIN legalities AS T2 ON T2.uuid = T1.uuid WHERE T1.rarity = 'rare' AND T1.types = 'Enchantment' AND T1.name = 'Abundance' AND T2.status = 'Legal'"
+    },
+    {
+      "id": 519,
+      "db": "card_games",
+      "difficulty": "simple",
+      "question": "What is the language of the \"Battlebond\" set?",
+      "evidence": "\"Battlebond\" set refers to name = 'Battlebond'",
+      "gold": "SELECT language FROM set_translations WHERE id IN ( SELECT id FROM sets WHERE name = 'Battlebond' )"
+    },
+    {
+      "id": 853,
+      "db": "formula_1",
+      "difficulty": "simple",
+      "question": "Please give the names of the races held on the circuits in Spain.",
+      "evidence": "Spain is a name of country;",
+      "gold": "SELECT DISTINCT T2.name FROM circuits AS T1 INNER JOIN races AS T2 ON T2.circuitID = T1.circuitId WHERE T1.country = 'Spain'"
+    },
+    {
+      "id": 859,
+      "db": "formula_1",
+      "difficulty": "simple",
+      "question": "What's Bruno Senna's Q1 result in the qualifying race No. 354?",
+      "evidence": "race number refers to raceId; Bruno Senna refers to the full name of the driver; Full name of the driver refers to drivers.forename and drivers.surname;",
+      "gold": "SELECT T1.q1 FROM qualifying AS T1 INNER JOIN drivers AS T2 ON T2.driverId = T1.driverId WHERE T1.raceId = 354 AND T2.forename = 'Bruno' AND T2.surname = 'Senna'"
+    },
+    {
+      "id": 878,
+      "db": "formula_1",
+      "difficulty": "simple",
+      "question": "Who was the driver that got the best lap time in the race No. 348? Give his full name.",
+      "evidence": "race number refers to raceId; the best lap time refers to MIN(time)",
+      "gold": "SELECT T2.forename, T2.surname FROM lapTimes AS T1 INNER JOIN drivers AS T2 ON T2.driverId = T1.driverId WHERE T1.raceId = 348 ORDER BY T1.time ASC LIMIT 1"
+    },
+    {
+      "id": 879,
+      "db": "formula_1",
+      "difficulty": "moderate",
+      "question": "For the driver who set the fastest lap speed, what is his nationality?",
+      "evidence": "the fastest lap speed refers to (MAX) fastestLapSpeed;",
+      "gold": "SELECT T1.nationality FROM drivers AS T1 INNER JOIN results AS T2 ON T2.driverId = T1.driverId ORDER BY T2.fastestLapSpeed DESC LIMIT 1"
+    },
+    {
+      "id": 884,
+      "db": "formula_1",
+      "difficulty": "moderate",
+      "question": "List the names of all races that occurred in the earliest recorded year and month.",
+      "evidence": "earliest recorded year and month refers to year = year(min(date)) and month = month(min(date));",
+      "gold": "SELECT name FROM races WHERE STRFTIME('%Y', date) = ( SELECT STRFTIME('%Y', date) FROM races ORDER BY date ASC LIMIT 1 ) AND STRFTIME('%m', date) = ( SELECT STRFTIME('%m', date) FROM races ORDER BY date ASC LIMIT 1 )"
+    },
+    {
+      "id": 904,
+      "db": "formula_1",
+      "difficulty": "moderate",
+      "question": "State the race and year of race in which Michael Schumacher had his fastest lap.",
+      "evidence": "fastest lap refers to min(milliseconds); Alex Yoong refers to the full name of the driver; Full name of the driver refers to drivers.forename and drivers.surname;",
+      "gold": "SELECT T1.name, T1.year FROM races AS T1 INNER JOIN lapTimes AS T2 ON T2.raceId = T1.raceId INNER JOIN drivers AS T3 ON T3.driverId = T2.driverId WHERE T3.forename = 'Michael' AND T3.surname = 'Schumacher' ORDER BY T2.milliseconds ASC LIMIT 1"
+    },
+    {
+      "id": 906,
+      "db": "formula_1",
+      "difficulty": "moderate",
+      "question": "Which was Lewis Hamilton first race? What was his points recorded for his first race event?",
+      "evidence": "first race refers to min(Year); Lewis Hamiltonrefers to the full name of the driver; Full name of the driver refers to drivers.forename and drivers.surname;",
+      "gold": "SELECT T1.name, T2.points FROM races AS T1 INNER JOIN driverStandings AS T2 ON T2.raceId = T1.raceId INNER JOIN drivers AS T3 ON T3.driverId = T2.driverId WHERE T3.forename = 'Lewis' AND T3.surname = 'Hamilton' ORDER BY T1.year ASC LIMIT 1"
+    },
+    {
+      "id": 907,
+      "db": "formula_1",
+      "difficulty": "simple",
+      "question": "List all races in 2017 and the hosting country order by date of the event.",
+      "evidence": "",
+      "gold": "SELECT DISTINCT T2.name, T1.country FROM circuits AS T1 INNER JOIN races AS T2 ON T2.circuitID = T1.circuitId WHERE T2.year = 2017 ORDER BY T2.date ASC"
+    },
+    {
+      "id": 913,
+      "db": "formula_1",
+      "difficulty": "simple",
+      "question": "In which country can I find the circuit with the highest altitude?",
+      "evidence": "highest altitude refers to max(alt)",
+      "gold": "SELECT country FROM circuits ORDER BY alt DESC LIMIT 1"
+    },
+    {
+      "id": 915,
+      "db": "formula_1",
+      "difficulty": "simple",
+      "question": "Which country is the oldest driver from?",
+      "evidence": "date of birth refers to drivers.dob; The larger the birthday value, the younger the person is, and vice versa;",
+      "gold": "SELECT nationality FROM drivers WHERE dob IS NOT NULL ORDER BY dob ASC LIMIT 1"
+    },
+    {
+      "id": 919,
+      "db": "formula_1",
+      "difficulty": "simple",
+      "question": "Which circuit did the 2009 Spanish Grand Prix use?",
+      "evidence": "",
+      "gold": "SELECT T1.name FROM circuits AS T1 INNER JOIN races AS T2 ON T2.circuitID = T1.circuitId WHERE T2.year = 2009 AND T2.name = 'Spanish Grand Prix'"
+    },
+    {
+      "id": 920,
+      "db": "formula_1",
+      "difficulty": "simple",
+      "question": "Please list all the years that Silverstone Circuit was used in a Formula_1 race.",
+      "evidence": "",
+      "gold": "SELECT DISTINCT T2.year FROM circuits AS T1 INNER JOIN races AS T2 ON T2.circuitID = T1.circuitId WHERE T1.name = 'Silverstone Circuit'"
+    },
+    {
+      "id": 924,
+      "db": "formula_1",
+      "difficulty": "simple",
+      "question": "Please list the exact dates on which a Formula_1 race took place on the Barcelona-Catalunya circuit.",
+      "evidence": "",
+      "gold": "SELECT T2.date FROM circuits AS T1 INNER JOIN races AS T2 ON T2.circuitID = T1.circuitId WHERE T1.name = 'Circuit de Barcelona-Catalunya'"
+    },
+    {
+      "id": 925,
+      "db": "formula_1",
+      "difficulty": "simple",
+      "question": "Please give the link of the website that shows more information about the circuits the Spanish Grand Prix used in 2009.",
+      "evidence": "link of the website refers to url",
+      "gold": "SELECT T1.url FROM circuits AS T1 INNER JOIN races AS T2 ON T2.circuitID = T1.circuitId WHERE T2.year = 2009 AND T2.name = 'Spanish Grand Prix'"
+    },
+    {
+      "id": 930,
+      "db": "formula_1",
+      "difficulty": "simple",
+      "question": "In which Formula_1 race did Lewis Hamilton rank the highest?",
+      "evidence": "rank the highest refers to min(rank); Lewis Hamilton refers to the full name of the driver; Full name of the driver refers to drivers.forename and drivers.surname;",
+      "gold": "SELECT name FROM races WHERE raceId IN ( SELECT raceId FROM results WHERE rank = 1 AND driverId = ( SELECT driverId FROM drivers WHERE forename = 'Lewis' AND surname = 'Hamilton' ) )"
+    },
+    {
+      "id": 984,
+      "db": "formula_1",
+      "difficulty": "simple",
+      "question": "What is the website of the constructor who tallied the most total wins.",
+      "evidence": "introduction website refers to url;",
+      "gold": "SELECT T1.url FROM constructors AS T1 INNER JOIN constructorStandings AS T2 on T1.constructorId = T2.constructorId ORDER BY T2.wins DESC LIMIT 1"
+    },
+    {
+      "id": 992,
+      "db": "formula_1",
+      "difficulty": "moderate",
+      "question": "Find the full name, Wiki Pedia page link, and date of birth of German drivers born between 1971 and 1985. List it in descending order of date of birth.",
+      "evidence": "FFull name refers to forname+surname; Nationality refers to German; Date of birth refers to dob; year(dob) BETWEEN '1971' AND '1985'",
+      "gold": "SELECT forename, surname, url, dob FROM drivers WHERE nationality = 'German' AND STRFTIME('%Y', dob) BETWEEN '1971' AND '1985' ORDER BY dob DESC"
+    },
+    {
+      "id": 995,
+      "db": "formula_1",
+      "difficulty": "moderate",
+      "question": "What is the average score of Lewis Hamilton among all the Turkish Grand Prix?",
+      "evidence": "Average score = AVG(points)",
+      "gold": "SELECT AVG(T2.points) FROM drivers AS T1 INNER JOIN driverStandings AS T2 ON T1.driverId = T2.driverId INNER JOIN races AS T3 ON T3.raceId = T2.raceId WHERE T1.forename = 'Lewis' AND T1.surname = 'Hamilton' AND T3.name = 'Turkish Grand Prix'"
+    },
+    {
+      "id": 999,
+      "db": "formula_1",
+      "difficulty": "simple",
+      "question": "In terms of the fastest lap time, what is the name of the race which recorded the fastest lap speed by a racer?",
+      "evidence": "Fastest lap speed refers to MIN(fastestLapTime)\n\n",
+      "gold": "SELECT T1.name FROM races AS T1 INNER JOIN results AS T2 ON T1.raceId = T2.raceId WHERE T2.fastestLapTime IS NOT NULL ORDER BY T2.fastestLapTime ASC LIMIT 1"
+    },
+    {
+      "id": 1001,
+      "db": "formula_1",
+      "difficulty": "challenging",
+      "question": "What is full name of the racer who ranked 1st in the 3rd qualifying race held in the Marina Bay Street Circuit in 2008?",
+      "evidence": "Ranked 1st in the 3rd qualifying race refer to MIN(q3); 2008 is the year of race; full name of racer = forename, surname",
+      "gold": "SELECT T2.forename, T2.surname FROM qualifying AS T1 INNER JOIN drivers AS T2 on T1.driverId = T2.driverId INNER JOIN races AS T3 ON T1.raceid = T3.raceid WHERE q3 IS NOT NULL AND T3.year = 2008 AND T3.circuitId IN ( SELECT circuitId FROM circuits WHERE name = 'Marina Bay Street Circuit' ) ORDER BY CAST(SUBSTR(q3, 1, INSTR(q3, ':') - 1) AS INTEGER) * 60 + CAST(SUBSTR(q3, INSTR(q3, ':') + 1, INSTR(q3, '.') - INSTR(q3, ':') - 1) AS REAL) + CAST(SUBSTR(q3, INSTR(q3, '.') + 1) AS REAL) / 1000 ASC LIMIT 1"
+    },
+    {
+      "id": 1027,
+      "db": "european_football_2",
+      "difficulty": "simple",
+      "question": "Indicate the full names of the top 10 players with the highest number of penalties.",
+      "evidence": "full name refers to player_name; players with highest number of penalties refers to MAX(penalties);",
+      "gold": "SELECT t2.player_name FROM Player_Attributes AS t1 INNER JOIN Player AS t2 ON t1.id = t2.id ORDER BY t1.penalties DESC LIMIT 10"
+    },
+    {
+      "id": 1040,
+      "db": "european_football_2",
+      "difficulty": "moderate",
+      "question": "List the top 10 players' names whose heights are above 180 in descending order of average heading accuracy.",
+      "evidence": "heights are above 180 refers to Player.height > 180; average heading accuracy = DIVIDE(SUM(heading_accuracy), COUNT(player_fifa_api_id));",
+      "gold": "SELECT t1.player_name FROM Player AS t1 INNER JOIN Player_Attributes AS t2 ON t1.player_api_id = t2.player_api_id WHERE t1.height > 180 GROUP BY t1.id ORDER BY CAST(SUM(t2.heading_accuracy) AS REAL) / COUNT(t2.`player_fifa_api_id`) DESC LIMIT 10"
+    },
+    {
+      "id": 1041,
+      "db": "european_football_2",
+      "difficulty": "challenging",
+      "question": "For the teams with normal build-up play dribbling class in 2014, List the names of the teams with less than average chance creation passing, in descending order of chance creation passing.",
+      "evidence": "normal build-up play dribbling class refers to buildUpPlayDribblingClass = 'Normal'; in 2014 refers to date > = '2014-01-01 00:00:00' AND date < = '2014-01-31 00:00:00'; names of the teams refers to team_long_name; less than average chance creation passing = DIVIDE(SUM(chanceCreationPassing), COUNT(id)) > chanceCreationPassing;",
+      "gold": "SELECT t3.team_long_name FROM Team AS t3 INNER JOIN Team_Attributes AS t4 ON t3.team_api_id = t4.team_api_id WHERE t4.buildUpPlayDribblingClass = 'Normal' AND t4.chanceCreationPassing < ( SELECT CAST(SUM(t2.chanceCreationPassing) AS REAL) / COUNT(t1.id) FROM Team AS t1 INNER JOIN Team_Attributes AS t2 ON t1.team_api_id = t2.team_api_id WHERE t2.buildUpPlayDribblingClass = 'Normal' AND SUBSTR(t2.`date`, 1, 4) = '2014') ORDER BY t4.chanceCreationPassing DESC"
+    },
+    {
+      "id": 1044,
+      "db": "european_football_2",
+      "difficulty": "simple",
+      "question": "List the football players with a birthyear of 1970 and a birthmonth of October.",
+      "evidence": "players with a birthyear of 1970 and a birthmonth of October refers to substr(birthday,1,7) AS 'year-month',WHERE year = '1970' AND month = '10';",
+      "gold": "SELECT player_name FROM Player WHERE SUBSTR(birthday, 1, 7) = '1970-10'"
+    },
+    {
+      "id": 1049,
+      "db": "european_football_2",
+      "difficulty": "simple",
+      "question": "How many matches in the 2015/2016 season were held in Scotland Premier League\n?",
+      "evidence": "Scotland Premier League refers to League.name = 'Scotland Premier League';",
+      "gold": "SELECT COUNT(t2.id) FROM League AS t1 INNER JOIN Match AS t2 ON t1.id = t2.league_id WHERE t2.season = '2015/2016' AND t1.name = 'Scotland Premier League'"
+    },
+    {
+      "id": 1052,
+      "db": "european_football_2",
+      "difficulty": "moderate",
+      "question": "Among all the players whose weight is under 130, how many of them preferred foot in attacking is left?",
+      "evidence": "weight < 130; preferred foot in attacking refers to preferred_foot; preferred_foot = 'left';",
+      "gold": "SELECT COUNT(DISTINCT t1.id) FROM Player AS t1 INNER JOIN Player_Attributes AS t2 ON t1.player_api_id = t2.player_api_id WHERE t1.weight < 130 AND t2.preferred_foot = 'left'"
+    },
+    {
+      "id": 1059,
+      "db": "european_football_2",
+      "difficulty": "simple",
+      "question": "Please list player names which are higher than 180.",
+      "evidence": "height>180;",
+      "gold": "SELECT player_name FROM Player WHERE height > 180"
+    },
+    {
+      "id": 1062,
+      "db": "european_football_2",
+      "difficulty": "moderate",
+      "question": "Which players had an overall rating of over 80 from 2008 to 2010? Please list player names.",
+      "evidence": "overall_rating > 80; from 2008 to 2010 refers to strftime('%Y', date) BETWEEN '2008' AND '2010';",
+      "gold": "SELECT DISTINCT t1.player_name FROM Player AS t1 INNER JOIN Player_Attributes AS t2 ON t1.player_api_id = t2.player_api_id WHERE t2.overall_rating > 80 AND SUBSTR(t2.`date`, 1, 4) BETWEEN '2008' AND '2010'"
+    },
+    {
+      "id": 1065,
+      "db": "european_football_2",
+      "difficulty": "simple",
+      "question": "Please list all team names which the speed class is fast.",
+      "evidence": "team names refers to team_long_name; speed class refers to buildUpPlaySpeedClass; buildUpPlaySpeedClass = 'Fast';",
+      "gold": "SELECT DISTINCT t1.team_long_name FROM Team AS t1 INNER JOIN Team_Attributes AS t2 ON t1.team_api_id = t2.team_api_id WHERE t2.buildUpPlaySpeedClass = 'Fast'"
+    },
+    {
+      "id": 1066,
+      "db": "european_football_2",
+      "difficulty": "simple",
+      "question": "What is the passing class of CLB team?",
+      "evidence": "passing class refers to buildUpPlayPassingClass; CLB refers to team_short_name = 'CLB';",
+      "gold": "SELECT DISTINCT t2.buildUpPlayPassingClass FROM Team AS t1 INNER JOIN Team_Attributes AS t2 ON t1.team_api_id = t2.team_api_id WHERE t1.team_short_name = 'CLB'"
+    },
+    {
+      "id": 1074,
+      "db": "european_football_2",
+      "difficulty": "simple",
+      "question": "List all the short name of the football team that had a home team goal of 10?",
+      "evidence": "short name of the football team refers to team_short_name; home team goal refers to home_team_goal; home_team_goal = 10;",
+      "gold": "SELECT t1.team_short_name FROM Team AS t1 INNER JOIN Match AS t2 ON t1.team_api_id = t2.home_team_api_id WHERE t2.home_team_goal = 10"
+    },
+    {
+      "id": 1076,
+      "db": "european_football_2",
+      "difficulty": "challenging",
+      "question": "What is the difference of the average ball control score between Abdou Diallo and Aaron Appindangoye\n?",
+      "evidence": "difference of the average ball control = SUBTRACT(AVG(ball_control WHERE player_name = 'Abdou Diallo'), AVG(ball_control WHERE player_name = 'Aaron Appindangoye')); AVG(ball_control WHERE player_name = 'XX XX') = SUM(CASE WHEN player_name = 'XX XX' THEN ball_control ELSE 0 END) / COUNT(CASE WHEN player_name = 'XX XX' THEN id ELSE NULL END)",
+      "gold": "SELECT CAST(SUM(CASE WHEN t1.player_name = 'Abdou Diallo' THEN t2.ball_control ELSE 0 END) AS REAL) / COUNT(CASE WHEN t1.player_name = 'Abdou Diallo' THEN t2.id ELSE NULL END) - CAST(SUM(CASE WHEN t1.player_name = 'Aaron Appindangoye' THEN t2.ball_control ELSE 0 END) AS REAL) / COUNT(CASE WHEN t1.player_name = 'Aaron Appindangoye' THEN t2.id ELSE NULL END) FROM Player AS t1 INNER JOIN Player_Attributes AS t2 ON t1.player_api_id = t2.player_api_id"
+    },
+    {
+      "id": 1087,
+      "db": "european_football_2",
+      "difficulty": "simple",
+      "question": "Among the players whose height is over 180, how many of them have a volley score of over 70?",
+      "evidence": "height > 180; volley score refers to volleys; volleys > 70;",
+      "gold": "SELECT COUNT(DISTINCT t1.id) FROM Player AS t1 INNER JOIN Player_Attributes AS t2 ON t1.player_api_id = t2.player_api_id WHERE t1.height > 180 AND t2.volleys > 70"
+    },
+    {
+      "id": 1096,
+      "db": "european_football_2",
+      "difficulty": "moderate",
+      "question": "Calculate the average overall rating of Pietro Marino.",
+      "evidence": "Pietro Marino refers to player_name = 'Pietro Marino'; average overall rating AVG(T1.overall_rating)",
+      "gold": "SELECT CAST(SUM(t2.overall_rating) AS REAL) / COUNT(t2.id) FROM Player AS t1 INNER JOIN Player_Attributes AS t2 ON t1.player_api_id = t2.player_api_id WHERE t1.player_name = 'Pietro Marino'"
+    },
+    {
+      "id": 1100,
+      "db": "european_football_2",
+      "difficulty": "simple",
+      "question": "What is the highest overall rating received by Dorlan Pabon?",
+      "evidence": "Dorlan Pabon refers to T2.player_name = 'Dorlan Pabon'; highest overall rating refers to MAX(overall_rating)",
+      "gold": "SELECT MAX(t2.overall_rating) FROM Player AS t1 INNER JOIN Player_Attributes AS t2 ON t1.player_api_id = t2.player_api_id WHERE t1.player_name = 'Dorlan Pabon'"
+    },
+    {
+      "id": 1101,
+      "db": "european_football_2",
+      "difficulty": "moderate",
+      "question": "What is the average number of goals made by Parma as the away team while playing in Italy?",
+      "evidence": "Parma refers to team_long_name = 'Parma'; average number of goals refers to AVG(away_team_goal)",
+      "gold": "SELECT CAST(SUM(T1.away_team_goal) AS REAL) / COUNT(T1.id) FROM \"Match\" AS T1 INNER JOIN TEAM AS T2 ON T1.away_team_api_id = T2.team_api_id INNER JOIN Country AS T3 ON T1.country_id = T3.id WHERE T2.team_long_name = 'Parma' AND T3.name = 'Italy'"
+    },
+    {
+      "id": 1104,
+      "db": "european_football_2",
+      "difficulty": "moderate",
+      "question": "What was the potiential for Francesco Parravicini on 2010/8/30?",
+      "evidence": "Francesco Parravicini refers to player_name = 'Francesco Parravicini'; on 2010/8/30 refers to date = '2010-08-30 00:00:00'",
+      "gold": "SELECT t2.potential FROM Player AS t1 INNER JOIN Player_Attributes AS t2 ON t1.player_api_id = t2.player_api_id WHERE SUBSTR(t2.`date`, 1, 10) = '2010-08-30' AND t1.player_name = 'Francesco Parravicini'"
+    },
+    {
+      "id": 1110,
+      "db": "european_football_2",
+      "difficulty": "moderate",
+      "question": "Tell the build Up play passing class for \"FC Lorient\" on 2010/2/22.",
+      "evidence": "\"FC Lorient\" refers to team_long_name = 'FC Lorient'; on 2010/2/22 refers to date LIKE '2010-02-22%';",
+      "gold": "SELECT t2.buildUpPlayPassingClass FROM Team AS t1 INNER JOIN Team_Attributes AS t2 ON t1.team_api_id = t2.team_api_id WHERE t1.team_long_name = 'FC Lorient' AND t2.`date` LIKE '2010-02-22%'"
+    },
+    {
+      "id": 1111,
+      "db": "european_football_2",
+      "difficulty": "moderate",
+      "question": "State the chance creation passing class for \"PEC Zwolle\" on 2013/9/20.",
+      "evidence": "\"PEC Zwolle\" refers to team_long_name = 'PEC Zwolle'; on 2013/9/20 refers to date = '2013-09-20 00:00:00'",
+      "gold": "SELECT t2.chanceCreationPassingClass FROM Team AS t1 INNER JOIN Team_Attributes AS t2 ON t1.team_api_id = t2.team_api_id WHERE t1.team_long_name = 'PEC Zwolle' AND SUBSTR(t2.`date`, 1, 10) = '2013-09-20'"
+    },
+    {
+      "id": 1132,
+      "db": "european_football_2",
+      "difficulty": "simple",
+      "question": "Please provide the names of top three football players who are over 180 cm tall in alphabetical order.",
+      "evidence": "over 180 cm tall refers to height > 180; name of football player refers to player_name",
+      "gold": "SELECT player_name FROM Player WHERE height > 180 ORDER BY player_name LIMIT 3"
+    }
+  ],
+  "runs": {
+    "chat": {
+      "model": "deepseek-chat",
+      "run": 52666358398,
+      "artifactSha256": "44c7b574d3763deb76a617488114d91a8704a5ea41f7c4dd4202038582403f71",
+      "arms": {
+        "schema": {
+          "passed": 39,
+          "total": 60,
+          "failures": [
+            {
+              "id": 343,
+              "passed": false,
+              "sql": "SELECT name FROM cards WHERE frameVersion = '2015' AND edhrecRank < 100"
+            },
+            {
+              "id": 448,
+              "passed": false,
+              "sql": "SELECT fd.name, c.type\nFROM cards c\nJOIN foreign_data fd ON fd.uuid = c.uuid\nWHERE c.watermark = 'abzan'"
+            },
+            {
+              "id": 454,
+              "passed": false,
+              "sql": "SELECT COUNT(*) FROM cards WHERE borderColor = 'white' AND (power = '*' OR power IS NULL)"
+            },
+            {
+              "id": 463,
+              "passed": false,
+              "sql": "SELECT COUNT(*) FROM set_translations WHERE setCode IN (SELECT setCode FROM cards WHERE name = 'Angel of Mercy')"
+            },
+            {
+              "id": 478,
+              "passed": false,
+              "sql": "SELECT cards.* FROM cards JOIN sets ON cards.setCode = sets.code WHERE sets.name = 'Coldsnap' AND cards.number = '4'"
+            },
+            {
+              "id": 494,
+              "passed": false,
+              "sql": "SELECT cards.name, rulings.text, cards.hasContentWarning\nFROM cards\nLEFT JOIN rulings ON cards.uuid = rulings.uuid\nWHERE cards.artist = 'Jim Pavelec'"
+            },
+            {
+              "id": 517,
+              "passed": false,
+              "sql": "SELECT COUNT(*) FROM cards c WHERE c.rarity = 'rare' AND c.types = 'Enchantment' AND c.name = 'Abundance' AND NOT EXISTS (SELECT 1 FROM legalities l WHERE l.uuid = c.uuid AND l.status <> 'Legal')"
+            },
+            {
+              "id": 519,
+              "passed": false,
+              "sql": "SELECT st.language FROM set_translations st JOIN sets s ON st.setCode = s.code WHERE s.name = 'Battlebond'"
+            },
+            {
+              "id": 878,
+              "passed": false,
+              "sql": "SELECT d.forename || ' ' || d.surname AS full_name\nFROM lapTimes lt\nJOIN drivers d ON lt.driverId = d.driverId\nWHERE lt.raceId = 348\nORDER BY lt.time ASC\nLIMIT 1"
+            },
+            {
+              "id": 879,
+              "passed": false,
+              "sql": "SELECT d.nationality FROM results r JOIN drivers d ON r.driverId = d.driverId ORDER BY CAST(r.fastestLapSpeed AS REAL) DESC LIMIT 1"
+            },
+            {
+              "id": 904,
+              "passed": false,
+              "sql": "SELECT r.name, r.year\nFROM results res\nJOIN drivers d ON res.driverId = d.driverId\nJOIN races r ON res.raceId = r.raceId\nWHERE d.forename = 'Michael' AND d.surname = 'Schumacher'\n  AND res.milliseconds IS NOT NULL\nORDER BY res.milliseconds ASC\nLIMIT 1"
+            },
+            {
+              "id": 906,
+              "passed": false,
+              "sql": "SELECT r.year, r.name AS race_name, res.points\nFROM results res\nJOIN drivers d ON res.driverId = d.driverId\nJOIN races r ON res.raceId = r.raceId\nWHERE d.forename = 'Lewis' AND d.surname = 'Hamilton'\nORDER BY r.year ASC, r.round ASC\nLIMIT 1"
+            },
+            {
+              "id": 915,
+              "passed": false,
+              "sql": "SELECT nationality FROM drivers ORDER BY dob ASC LIMIT 1"
+            },
+            {
+              "id": 924,
+              "passed": false,
+              "sql": "SELECT r.date FROM races r JOIN circuits c ON r.circuitId = c.circuitId WHERE c.name = 'Barcelona-Catalunya'"
+            },
+            {
+              "id": 930,
+              "passed": false,
+              "sql": "SELECT r.name\nFROM results res\nJOIN drivers d ON res.driverId = d.driverId\nJOIN races r ON res.raceId = r.raceId\nWHERE d.forename = 'Lewis' AND d.surname = 'Hamilton'\nORDER BY res.rank ASC\nLIMIT 1"
+            },
+            {
+              "id": 984,
+              "passed": false,
+              "sql": "SELECT url FROM constructors ORDER BY constructorId IN (SELECT constructorId FROM constructorStandings GROUP BY constructorId ORDER BY SUM(wins) DESC LIMIT 1) DESC LIMIT 1"
+            },
+            {
+              "id": 992,
+              "passed": false,
+              "sql": "SELECT forename || ' ' || surname AS full_name, url, dob\nFROM drivers\nWHERE nationality = 'German'\n  AND strftime('%Y', dob) BETWEEN '1971' AND '1985'\nORDER BY dob DESC"
+            },
+            {
+              "id": 995,
+              "passed": false,
+              "sql": "SELECT AVG(results.points) FROM results JOIN drivers ON results.driverId = drivers.driverId JOIN races ON results.raceId = races.raceId WHERE drivers.forename = 'Lewis' AND drivers.surname = 'Hamilton' AND races.name = 'Turkish Grand Prix'"
+            },
+            {
+              "id": 1001,
+              "passed": false,
+              "sql": "SELECT drivers.forename || ' ' || drivers.surname AS full_name\nFROM qualifying\nJOIN races ON qualifying.raceId = races.raceId\nJOIN circuits ON races.circuitId = circuits.circuitId\nJOIN drivers ON qualifying.driverId = drivers.driverId\nWHERE circuits.name = 'Marina Bay Street Circuit'\n  AND races.year = 2008\n  AND qualifying.q3 IS NOT NULL\nORDER BY qualifying.q3 ASC\nLIMIT 1"
+            },
+            {
+              "id": 1027,
+              "passed": false,
+              "sql": "SELECT p.player_name\nFROM Player p\nJOIN Player_Attributes pa ON p.player_api_id = pa.player_api_id\nORDER BY pa.penalties DESC\nLIMIT 10"
+            },
+            {
+              "id": 1041,
+              "passed": false,
+              "sql": "SELECT t.team_long_name\nFROM Team_Attributes ta\nJOIN Team t ON ta.team_api_id = t.team_api_id\nWHERE ta.buildUpPlayDribblingClass = 'Normal'\n  AND ta.date >= '2014-01-01 00:00:00'\n  AND ta.date <= '2014-01-31 00:00:00'\n  AND ta.chanceCreationPassing < (\n      SELECT AVG(chanceCreationPassing)\n      FROM Team_Attributes\n      WHERE buildUpPlayDribblingClass = 'Normal'\n        AND date >= '2014-01-01 00:00:00'\n        AND date <= '2014-01-31 00:00:00'\n  )\nORDER BY ta.chanceCreationPassing DESC"
+            }
+          ]
+        },
+        "guide": {
+          "passed": 40,
+          "total": 60,
+          "failures": [
+            {
+              "id": 343,
+              "passed": false,
+              "sql": "SELECT name FROM cards WHERE frameVersion = '2015' AND edhrecRank < 100"
+            },
+            {
+              "id": 448,
+              "passed": false,
+              "sql": "SELECT fd.name, c.type\nFROM cards c\nJOIN foreign_data fd ON fd.uuid = c.uuid\nWHERE c.watermark = 'abzan'"
+            },
+            {
+              "id": 454,
+              "passed": false,
+              "sql": "SELECT COUNT(*) AS card_count\nFROM cards\nWHERE borderColor = 'white'\n  AND (power = '*' OR power IS NULL)"
+            },
+            {
+              "id": 463,
+              "passed": false,
+              "sql": "SELECT COUNT(*) AS translation_count\nFROM set_translations\nWHERE setCode IN (\n    SELECT setCode\n    FROM cards\n    WHERE name = 'Angel of Mercy'\n)"
+            },
+            {
+              "id": 494,
+              "passed": false,
+              "sql": "SELECT cards.name, rulings.text, cards.hasContentWarning\nFROM cards\nJOIN rulings ON rulings.uuid = cards.uuid\nWHERE cards.artist = 'Jim Pavelec'"
+            },
+            {
+              "id": 517,
+              "passed": false,
+              "sql": "SELECT COUNT(DISTINCT cards.uuid) AS card_count\nFROM cards\nJOIN legalities ON legalities.uuid = cards.uuid\nWHERE cards.rarity = 'rare'\n  AND cards.types = 'Enchantment'\n  AND cards.name = 'Abundance'\n  AND legalities.status = 'legal'"
+            },
+            {
+              "id": 519,
+              "passed": false,
+              "sql": "SELECT st.language\nFROM sets s\nJOIN set_translations st ON st.setCode = s.code\nWHERE s.name = 'Battlebond'"
+            },
+            {
+              "id": 878,
+              "passed": false,
+              "sql": "SELECT d.forename || ' ' || d.surname AS full_name\nFROM lapTimes lt\nJOIN drivers d ON d.driverId = lt.driverId\nWHERE lt.raceId = 348\nORDER BY lt.milliseconds ASC\nLIMIT 1"
+            },
+            {
+              "id": 904,
+              "passed": false,
+              "sql": "SELECT r.name, r.year\nFROM results res\nJOIN races r ON res.raceId = r.raceId\nJOIN drivers d ON res.driverId = d.driverId\nWHERE d.forename = 'Michael' AND d.surname = 'Schumacher'\n  AND res.milliseconds IS NOT NULL\nORDER BY res.milliseconds ASC\nLIMIT 1"
+            },
+            {
+              "id": 906,
+              "passed": false,
+              "sql": "SELECT r.name AS race_name, r.year, res.points\nFROM results res\nJOIN drivers d ON res.driverId = d.driverId\nJOIN races r ON res.raceId = r.raceId\nWHERE d.forename = 'Lewis' AND d.surname = 'Hamilton'\nORDER BY r.year ASC, r.round ASC\nLIMIT 1"
+            },
+            {
+              "id": 915,
+              "passed": false,
+              "sql": "SELECT nationality FROM drivers ORDER BY dob ASC LIMIT 1"
+            },
+            {
+              "id": 924,
+              "passed": false,
+              "sql": "SELECT races.date FROM races JOIN circuits ON races.circuitId = circuits.circuitId WHERE circuits.name = 'Barcelona-Catalunya' ORDER BY races.date"
+            },
+            {
+              "id": 930,
+              "passed": false,
+              "sql": "SELECT r.name\nFROM results res\nJOIN drivers d ON res.driverId = d.driverId\nJOIN races r ON res.raceId = r.raceId\nWHERE d.forename = 'Lewis' AND d.surname = 'Hamilton'\nORDER BY res.rank ASC\nLIMIT 1"
+            },
+            {
+              "id": 984,
+              "passed": false,
+              "sql": "SELECT constructors.url\nFROM constructors\nJOIN constructorStandings ON constructors.constructorId = constructorStandings.constructorId\nGROUP BY constructors.constructorId, constructors.url\nORDER BY SUM(constructorStandings.wins) DESC\nLIMIT 1"
+            },
+            {
+              "id": 992,
+              "passed": false,
+              "sql": "SELECT forename || ' ' || surname AS full_name, url, dob\nFROM drivers\nWHERE nationality = 'German'\n  AND CAST(strftime('%Y', dob) AS INTEGER) BETWEEN 1971 AND 1985\nORDER BY dob DESC"
+            },
+            {
+              "id": 995,
+              "passed": false,
+              "sql": "SELECT AVG(results.points) FROM results JOIN drivers ON results.driverId = drivers.driverId JOIN races ON results.raceId = races.raceId WHERE drivers.forename = 'Lewis' AND drivers.surname = 'Hamilton' AND races.name = 'Turkish Grand Prix'"
+            },
+            {
+              "id": 1001,
+              "passed": false,
+              "sql": "SELECT d.forename || ' ' || d.surname AS full_name\nFROM qualifying q\nJOIN races r ON q.raceId = r.raceId\nJOIN circuits c ON r.circuitId = c.circuitId\nJOIN drivers d ON q.driverId = d.driverId\nWHERE c.name = 'Marina Bay Street Circuit'\n  AND r.year = 2008\n  AND q.q3 IS NOT NULL\nORDER BY q.q3 ASC\nLIMIT 1"
+            },
+            {
+              "id": 1027,
+              "passed": false,
+              "sql": "SELECT p.player_name\nFROM Player p\nJOIN Player_Attributes pa ON pa.player_api_id = p.player_api_id\nORDER BY pa.penalties DESC\nLIMIT 10"
+            },
+            {
+              "id": 1040,
+              "passed": false,
+              "sql": "SELECT p.player_name, AVG(pa.heading_accuracy) AS avg_heading_accuracy\nFROM Player p\nJOIN Player_Attributes pa ON pa.player_api_id = p.player_api_id\nWHERE p.height > 180\nGROUP BY p.player_name\nORDER BY avg_heading_accuracy DESC\nLIMIT 10"
+            },
+            {
+              "id": 1041,
+              "passed": false,
+              "sql": "SELECT t.team_long_name\nFROM Team_Attributes ta\nJOIN Team t ON ta.team_api_id = t.team_api_id\nWHERE ta.buildUpPlayDribblingClass = 'Normal'\n  AND ta.date >= '2014-01-01 00:00:00'\n  AND ta.date <= '2014-01-31 00:00:00'\n  AND ta.chanceCreationPassing < (\n      SELECT AVG(chanceCreationPassing)\n      FROM Team_Attributes\n      WHERE buildUpPlayDribblingClass = 'Normal'\n        AND date >= '2014-01-01 00:00:00'\n        AND date <= '2014-01-31 00:00:00'\n  )\nORDER BY ta.chanceCreationPassing DESC"
+            }
+          ]
+        },
+        "inline": {
+          "passed": 38,
+          "total": 60,
+          "failures": [
+            {
+              "id": 343,
+              "passed": false,
+              "sql": "SELECT name FROM cards WHERE frameVersion = '2015' AND edhrecRank < 100"
+            },
+            {
+              "id": 393,
+              "passed": false,
+              "sql": "SELECT COUNT(*) AS card_count\nFROM cards\nWHERE artist = 'John Avon'\n  AND cardKingdomId IS NOT NULL\n  AND cardKingdomFoilId IS NOT NULL"
+            },
+            {
+              "id": 448,
+              "passed": false,
+              "sql": "SELECT fd.name, c.type\nFROM cards c\nJOIN foreign_data fd ON fd.uuid = c.uuid\nWHERE c.watermark = 'abzan'"
+            },
+            {
+              "id": 454,
+              "passed": false,
+              "sql": "SELECT COUNT(*) AS card_count\nFROM cards\nWHERE borderColor = 'white'\n  AND (power = '*' OR power IS NULL)"
+            },
+            {
+              "id": 463,
+              "passed": false,
+              "sql": "SELECT COUNT(*) AS translation_count\nFROM set_translations\nWHERE setCode IN (\n    SELECT setCode\n    FROM cards\n    WHERE name = 'Angel of Mercy'\n)"
+            },
+            {
+              "id": 494,
+              "passed": false,
+              "sql": "SELECT cards.name, rulings.text, cards.hasContentWarning\nFROM cards\nJOIN rulings ON rulings.uuid = cards.uuid\nWHERE cards.artist = 'Jim Pavelec'"
+            },
+            {
+              "id": 517,
+              "passed": false,
+              "sql": "SELECT COUNT(DISTINCT cards.uuid) AS card_count\nFROM cards\nJOIN legalities ON legalities.uuid = cards.uuid\nWHERE cards.rarity = 'rare'\n  AND cards.types = 'Enchantment'\n  AND cards.name = 'Abundance'\n  AND legalities.status = 'Legal'"
+            },
+            {
+              "id": 519,
+              "passed": false,
+              "sql": "SELECT st.language\nFROM sets s\nJOIN set_translations st ON st.setCode = s.code\nWHERE s.name = 'Battlebond'"
+            },
+            {
+              "id": 878,
+              "passed": false,
+              "sql": "SELECT d.forename || ' ' || d.surname AS full_name\nFROM lapTimes lt\nJOIN drivers d ON d.driverId = lt.driverId\nWHERE lt.raceId = 348\nORDER BY lt.milliseconds ASC\nLIMIT 1"
+            },
+            {
+              "id": 904,
+              "passed": false,
+              "sql": "SELECT r.name AS race_name, r.year\nFROM results res\nJOIN races r ON res.raceId = r.raceId\nJOIN drivers d ON res.driverId = d.driverId\nWHERE d.forename = 'Michael' AND d.surname = 'Schumacher'\n  AND res.milliseconds IS NOT NULL\nORDER BY res.milliseconds ASC\nLIMIT 1"
+            },
+            {
+              "id": 906,
+              "passed": false,
+              "sql": "SELECT r.name AS race_name, r.year, res.points\nFROM results res\nJOIN drivers d ON res.driverId = d.driverId\nJOIN races r ON res.raceId = r.raceId\nWHERE d.forename = 'Lewis' AND d.surname = 'Hamilton'\nORDER BY r.year ASC, r.round ASC\nLIMIT 1"
+            },
+            {
+              "id": 907,
+              "passed": false,
+              "sql": "SELECT races.name AS race_name, circuits.country AS circuit_country, races.date AS race_date\nFROM races\nJOIN circuits ON races.circuitId = circuits.circuitId\nWHERE races.year = 2017\nORDER BY races.date"
+            },
+            {
+              "id": 915,
+              "passed": false,
+              "sql": "SELECT nationality FROM drivers ORDER BY dob ASC LIMIT 1"
+            },
+            {
+              "id": 924,
+              "passed": false,
+              "sql": "SELECT races.date FROM races JOIN circuits ON races.circuitId = circuits.circuitId WHERE circuits.name = 'Barcelona-Catalunya' ORDER BY races.date"
+            },
+            {
+              "id": 930,
+              "passed": false,
+              "sql": "SELECT r.name AS race_name\nFROM results res\nJOIN drivers d ON res.driverId = d.driverId\nJOIN races r ON res.raceId = r.raceId\nWHERE d.forename = 'Lewis' AND d.surname = 'Hamilton'\nORDER BY res.rank ASC\nLIMIT 1"
+            },
+            {
+              "id": 984,
+              "passed": false,
+              "sql": "SELECT constructors.url\nFROM constructors\nJOIN constructorStandings ON constructorStandings.constructorId = constructors.constructorId\nGROUP BY constructors.constructorId, constructors.url\nORDER BY SUM(constructorStandings.wins) DESC\nLIMIT 1"
+            },
+            {
+              "id": 992,
+              "passed": false,
+              "sql": "SELECT forename || ' ' || surname AS full_name, url, dob\nFROM drivers\nWHERE nationality = 'German'\n  AND CAST(strftime('%Y', dob) AS INTEGER) BETWEEN 1971 AND 1985\nORDER BY dob DESC"
+            },
+            {
+              "id": 995,
+              "passed": false,
+              "sql": "SELECT AVG(results.points) AS average_score\nFROM results\nJOIN drivers ON results.driverId = drivers.driverId\nJOIN races ON results.raceId = races.raceId\nWHERE drivers.driverRef = 'hamilton'\n  AND races.name = 'Turkish Grand Prix'"
+            },
+            {
+              "id": 1001,
+              "passed": false,
+              "sql": "SELECT d.forename || ' ' || d.surname AS full_name\nFROM qualifying q\nJOIN races r ON q.raceId = r.raceId\nJOIN circuits c ON r.circuitId = c.circuitId\nJOIN drivers d ON q.driverId = d.driverId\nWHERE r.year = 2008\n  AND c.name = 'Marina Bay Street Circuit'\n  AND q.q3 IS NOT NULL\nORDER BY q.q3 ASC\nLIMIT 1"
+            },
+            {
+              "id": 1027,
+              "passed": false,
+              "sql": "SELECT p.player_name\nFROM Player p\nJOIN Player_Attributes pa ON pa.player_api_id = p.player_api_id\nORDER BY pa.penalties DESC\nLIMIT 10"
+            },
+            {
+              "id": 1040,
+              "passed": false,
+              "sql": "SELECT p.player_name, AVG(pa.heading_accuracy) AS avg_heading_accuracy\nFROM Player p\nJOIN Player_Attributes pa ON pa.player_api_id = p.player_api_id\nWHERE p.height > 180\nGROUP BY p.player_name\nORDER BY avg_heading_accuracy DESC\nLIMIT 10"
+            },
+            {
+              "id": 1041,
+              "passed": false,
+              "sql": "SELECT t.team_long_name\nFROM Team_Attributes ta\nJOIN Team t ON ta.team_api_id = t.team_api_id\nWHERE ta.buildUpPlayDribblingClass = 'Normal'\n  AND ta.date >= '2014-01-01 00:00:00'\n  AND ta.date <= '2014-01-31 00:00:00'\n  AND ta.chanceCreationPassing < (\n      SELECT AVG(chanceCreationPassing)\n      FROM Team_Attributes\n      WHERE buildUpPlayDribblingClass = 'Normal'\n        AND date >= '2014-01-01 00:00:00'\n        AND date <= '2014-01-31 00:00:00'\n  )\nORDER BY ta.chanceCreationPassing DESC"
+            }
+          ]
+        }
+      }
+    },
+    "reasoner": {
+      "model": "deepseek-reasoner",
+      "run": 52666361500,
+      "artifactSha256": "1ed3bad39909906648969a8735a3cd66d98ef83ff07e2dffc342f8e02311a798",
+      "arms": {
+        "schema": {
+          "passed": 39,
+          "total": 60,
+          "failures": [
+            {
+              "id": 343,
+              "passed": false,
+              "sql": "SELECT name FROM cards WHERE frameVersion = '2015' AND edhrecRank < 100"
+            },
+            {
+              "id": 448,
+              "passed": false,
+              "sql": "SELECT DISTINCT fd.name AS foreign_name, c.type\nFROM cards c\nJOIN foreign_data fd ON fd.uuid = c.uuid\nWHERE LOWER(c.watermark) = 'abzan'"
+            },
+            {
+              "id": 454,
+              "passed": false,
+              "sql": "SELECT COUNT(*)\nFROM cards\nWHERE borderColor = 'white'\n  AND (power = '*' OR power IS NULL)"
+            },
+            {
+              "id": 456,
+              "passed": false,
+              "sql": "SELECT DISTINCT supertypes, subtypes\nFROM cards\nWHERE name = 'Molimo, Maro-Sorcerer'"
+            },
+            {
+              "id": 463,
+              "passed": false,
+              "sql": "SELECT COUNT(*) FROM set_translations WHERE setCode IN (SELECT setCode FROM cards WHERE name = 'Angel of Mercy')"
+            },
+            {
+              "id": 474,
+              "passed": false,
+              "sql": "SELECT COUNT(DISTINCT sets.code)\nFROM sets\nJOIN set_translations ON set_translations.setCode = sets.code\nWHERE set_translations.language = 'Italian'\n  AND set_translations.translation IS NOT NULL\n  AND sets.baseSetSize < 10"
+            },
+            {
+              "id": 494,
+              "passed": false,
+              "sql": "SELECT c.name, c.artist, r.text AS ruling_text, c.hasContentWarning,\n       CASE WHEN c.hasContentWarning = 1 THEN 'Yes' ELSE 'No' END AS has_missing_or_degraded_properties\nFROM cards c\nLEFT JOIN rulings r ON r.uuid = c.uuid\nWHERE c.artist = 'Jim Pavelec'"
+            },
+            {
+              "id": 517,
+              "passed": false,
+              "sql": "SELECT COUNT(DISTINCT c.uuid)\nFROM cards c\nWHERE c.rarity = 'rare'\n  AND c.types = 'Enchantment'\n  AND c.name = 'Abundance'\n  AND EXISTS (\n    SELECT 1\n    FROM legalities l\n    WHERE l.uuid = c.uuid\n      AND l.status = 'Legal'\n  )\n  AND NOT EXISTS (\n    SELECT 1\n    FROM legalities l\n    WHERE l.uuid = c.uuid\n      AND l.status <> 'Legal'\n  )"
+            },
+            {
+              "id": 519,
+              "passed": false,
+              "sql": "SELECT st.language\nFROM sets s\nJOIN set_translations st ON st.setCode = s.code\nWHERE s.name = 'Battlebond'\nLIMIT 1"
+            },
+            {
+              "id": 878,
+              "passed": false,
+              "sql": "SELECT d.forename || ' ' || d.surname AS full_name\nFROM lapTimes lt\nJOIN drivers d ON d.driverId = lt.driverId\nWHERE lt.raceId = 348\n  AND lt.time = (\n      SELECT MIN(time)\n      FROM lapTimes\n      WHERE raceId = 348\n  )"
+            },
+            {
+              "id": 879,
+              "passed": false,
+              "sql": "SELECT d.nationality\nFROM results r\nJOIN drivers d ON r.driverId = d.driverId\nWHERE r.fastestLapSpeed IS NOT NULL\nORDER BY CAST(r.fastestLapSpeed AS REAL) DESC\nLIMIT 1"
+            },
+            {
+              "id": 913,
+              "passed": false,
+              "sql": "SELECT country\nFROM circuits\nWHERE alt IS NOT NULL\nORDER BY alt DESC\nLIMIT 1"
+            },
+            {
+              "id": 930,
+              "passed": false,
+              "sql": "SELECT r.name\nFROM results res\nJOIN drivers d ON d.driverId = res.driverId\nJOIN races r ON r.raceId = res.raceId\nWHERE d.forename = 'Lewis'\n  AND d.surname = 'Hamilton'\n  AND res.rank = (\n      SELECT MIN(res2.rank)\n      FROM results res2\n      JOIN drivers d2 ON d2.driverId = res2.driverId\n      WHERE d2.forename = 'Lewis'\n        AND d2.surname = 'Hamilton'\n  )"
+            },
+            {
+              "id": 984,
+              "passed": false,
+              "sql": "SELECT c.url\nFROM constructors c\nJOIN results r ON r.constructorId = c.constructorId\nWHERE r.positionOrder = 1\nGROUP BY c.constructorId, c.url\nORDER BY COUNT(*) DESC\nLIMIT 1"
+            },
+            {
+              "id": 992,
+              "passed": false,
+              "sql": "SELECT forename || ' ' || surname AS full_name, url AS wikipedia_page_link, dob\nFROM drivers\nWHERE nationality = 'German'\n  AND CAST(strftime('%Y', dob) AS INTEGER) BETWEEN 1971 AND 1985\nORDER BY dob DESC"
+            },
+            {
+              "id": 995,
+              "passed": false,
+              "sql": "SELECT AVG(results.points)\nFROM results\nJOIN drivers ON results.driverId = drivers.driverId\nJOIN races ON results.raceId = races.raceId\nWHERE drivers.forename = 'Lewis'\n  AND drivers.surname = 'Hamilton'\n  AND races.name = 'Turkish Grand Prix'"
+            },
+            {
+              "id": 1001,
+              "passed": false,
+              "sql": "SELECT d.forename || ' ' || d.surname AS full_name\nFROM qualifying q\nJOIN races r ON q.raceId = r.raceId\nJOIN circuits c ON r.circuitId = c.circuitId\nJOIN drivers d ON q.driverId = d.driverId\nWHERE r.year = 2008\n  AND c.name = 'Marina Bay Street Circuit'\n  AND q.q3 IS NOT NULL\n  AND q.q3 = (\n      SELECT MIN(q2.q3)\n      FROM qualifying q2\n      JOIN races r2 ON q2.raceId = r2.raceId\n      JOIN circuits c2 ON r2.circuitId = c2.circuitId\n      WHERE r2.year = 2008\n        AND c2.name = 'Marina Bay Street Circuit'\n        AND q2.q3 IS NOT NULL\n  )\nLIMIT 1"
+            },
+            {
+              "id": 1027,
+              "passed": false,
+              "sql": "SELECT p.player_name\nFROM Player p\nJOIN Player_Attributes pa ON pa.player_api_id = p.player_api_id\nGROUP BY p.player_api_id, p.player_name\nORDER BY MAX(pa.penalties) DESC\nLIMIT 10"
+            },
+            {
+              "id": 1040,
+              "passed": false,
+              "sql": "SELECT p.player_name,\n       SUM(pa.heading_accuracy) * 1.0 / COUNT(pa.player_fifa_api_id) AS avg_heading_accuracy\nFROM Player_Attributes pa\nJOIN Player p ON pa.player_api_id = p.player_api_id\nWHERE p.height > 180\nGROUP BY p.player_api_id, p.player_name\nORDER BY avg_heading_accuracy DESC\nLIMIT 10"
+            },
+            {
+              "id": 1041,
+              "passed": false,
+              "sql": "WITH filtered AS (\n    SELECT t.team_long_name, ta.chanceCreationPassing\n    FROM Team_Attributes AS ta\n    JOIN Team AS t ON t.team_api_id = ta.team_api_id\n    WHERE ta.buildUpPlayDribblingClass = 'Normal'\n      AND ta.date >= '2014-01-01 00:00:00'\n      AND ta.date <= '2014-01-31 00:00:00'\n),\navg_ccp AS (\n    SELECT AVG(chanceCreationPassing) AS avg_value\n    FROM filtered\n)\nSELECT f.team_long_name\nFROM filtered AS f, avg_ccp\nWHERE f.chanceCreationPassing < avg_ccp.avg_value\nGROUP BY f.team_long_name\nORDER BY MAX(f.chanceCreationPassing) DESC"
+            },
+            {
+              "id": 1132,
+              "passed": false,
+              "sql": "WITH best AS (\n    SELECT pa.player_api_id, MAX(pa.overall_rating) AS max_overall_rating\n    FROM Player_Attributes pa\n    GROUP BY pa.player_api_id\n),\ntop3 AS (\n    SELECT p.player_name, b.max_overall_rating\n    FROM Player p\n    JOIN best b ON p.player_api_id = b.player_api_id\n    WHERE p.height > 180\n    ORDER BY b.max_overall_rating DESC, p.player_name ASC\n    LIMIT 3\n)\nSELECT player_name\nFROM top3\nORDER BY player_name ASC"
+            }
+          ]
+        },
+        "guide": {
+          "passed": 39,
+          "total": 60,
+          "failures": [
+            {
+              "id": 343,
+              "passed": false,
+              "sql": "SELECT name\nFROM cards\nWHERE frameVersion = '2015'\n  AND edhrecRank < 100"
+            },
+            {
+              "id": 448,
+              "passed": false,
+              "sql": "SELECT foreign_data.name AS foreign_name, cards.type AS card_type\nFROM cards\nJOIN foreign_data ON foreign_data.uuid = cards.uuid\nWHERE cards.watermark = 'abzan'"
+            },
+            {
+              "id": 454,
+              "passed": false,
+              "sql": "SELECT COUNT(*) AS card_count\nFROM cards\nWHERE borderColor = 'white'\n  AND (power = '*' OR power IS NULL)"
+            },
+            {
+              "id": 463,
+              "passed": false,
+              "sql": "SELECT COUNT(*) AS translation_count\nFROM set_translations\nWHERE setCode IN (\n    SELECT setCode\n    FROM cards\n    WHERE name = 'Angel of Mercy'\n)"
+            },
+            {
+              "id": 474,
+              "passed": false,
+              "sql": "SELECT COUNT(DISTINCT s.code)\nFROM sets AS s\nJOIN set_translations AS st ON st.setCode = s.code\nWHERE st.language = 'Italian'\n  AND st.translation IS NOT NULL\n  AND s.baseSetSize < 10"
+            },
+            {
+              "id": 494,
+              "passed": false,
+              "sql": "SELECT\n  c.name AS card_name,\n  r.text AS ruling_text,\n  CASE\n    WHEN c.hasContentWarning = 1 THEN 'Yes'\n    ELSE 'No'\n  END AS has_missing_or_degraded_properties_and_values\nFROM cards AS c\nLEFT JOIN rulings AS r\n  ON r.uuid = c.uuid\nWHERE c.artist = 'Jim Pavelec'"
+            },
+            {
+              "id": 517,
+              "passed": false,
+              "sql": "SELECT COUNT(DISTINCT c.uuid)\nFROM cards c\nJOIN legalities l ON l.uuid = c.uuid\nWHERE c.rarity = 'rare'\n  AND c.types = 'Enchantment'\n  AND c.name = 'Abundance'\n  AND l.status = 'Legal'"
+            },
+            {
+              "id": 519,
+              "passed": false,
+              "sql": "SELECT DISTINCT st.language\nFROM set_translations AS st\nJOIN sets AS s ON s.code = st.setCode\nWHERE s.name = 'Battlebond'"
+            },
+            {
+              "id": 878,
+              "passed": false,
+              "sql": "SELECT d.forename || ' ' || d.surname AS full_name\nFROM lapTimes lt\nJOIN drivers d ON d.driverId = lt.driverId\nWHERE lt.raceId = 348\n  AND lt.time = (\n    SELECT MIN(time)\n    FROM lapTimes\n    WHERE raceId = 348\n  )\nLIMIT 1"
+            },
+            {
+              "id": 879,
+              "passed": false,
+              "sql": "SELECT d.nationality\nFROM results AS r\nJOIN drivers AS d ON d.driverId = r.driverId\nWHERE r.fastestLapSpeed IS NOT NULL\n  AND r.fastestLapSpeed <> ''\nORDER BY CAST(r.fastestLapSpeed AS REAL) DESC\nLIMIT 1"
+            },
+            {
+              "id": 906,
+              "passed": false,
+              "sql": "SELECT r.name AS race_name, r.year, r.round, res.points\nFROM results AS res\nJOIN drivers AS d ON d.driverId = res.driverId\nJOIN races AS r ON r.raceId = res.raceId\nWHERE d.forename = 'Lewis'\n  AND d.surname = 'Hamilton'\n  AND r.year = (\n      SELECT MIN(r2.year)\n      FROM results AS res2\n      JOIN drivers AS d2 ON d2.driverId = res2.driverId\n      JOIN races AS r2 ON r2.raceId = res2.raceId\n      WHERE d2.forename = 'Lewis'\n        AND d2.surname = 'Hamilton'\n  )\nORDER BY r.date ASC, r.round ASC\nLIMIT 1"
+            },
+            {
+              "id": 907,
+              "passed": false,
+              "sql": "SELECT r.name AS race_name, c.country, r.date\nFROM races r\nJOIN circuits c ON r.circuitId = c.circuitId\nWHERE r.year = 2017\nORDER BY r.date"
+            },
+            {
+              "id": 930,
+              "passed": false,
+              "sql": "SELECT races.name\nFROM results\nJOIN drivers ON results.driverId = drivers.driverId\nJOIN races ON results.raceId = races.raceId\nWHERE drivers.forename = 'Lewis'\n  AND drivers.surname = 'Hamilton'\n  AND results.rank IS NOT NULL\nORDER BY results.rank ASC\nLIMIT 1"
+            },
+            {
+              "id": 984,
+              "passed": false,
+              "sql": "SELECT c.url\nFROM constructors AS c\nJOIN results AS r ON r.constructorId = c.constructorId\nWHERE r.positionOrder = 1\nGROUP BY c.constructorId, c.url\nORDER BY COUNT(*) DESC\nLIMIT 1"
+            },
+            {
+              "id": 992,
+              "passed": false,
+              "sql": "SELECT forename || ' ' || surname AS fullName, url, dob\nFROM drivers\nWHERE nationality = 'German'\n  AND CAST(strftime('%Y', dob) AS INTEGER) BETWEEN 1971 AND 1985\nORDER BY dob DESC"
+            },
+            {
+              "id": 995,
+              "passed": false,
+              "sql": "SELECT AVG(results.points) AS average_score\nFROM results\nJOIN drivers ON results.driverId = drivers.driverId\nJOIN races ON results.raceId = races.raceId\nWHERE drivers.forename = 'Lewis'\n  AND drivers.surname = 'Hamilton'\n  AND races.name = 'Turkish Grand Prix'"
+            },
+            {
+              "id": 1001,
+              "passed": false,
+              "sql": "SELECT d.forename || ' ' || d.surname AS full_name\nFROM qualifying q\nJOIN races r ON q.raceId = r.raceId\nJOIN circuits c ON r.circuitId = c.circuitId\nJOIN drivers d ON q.driverId = d.driverId\nWHERE r.year = 2008\n  AND c.name = 'Marina Bay Street Circuit'\n  AND q.q3 IS NOT NULL\nORDER BY q.q3 ASC\nLIMIT 1"
+            },
+            {
+              "id": 1027,
+              "passed": false,
+              "sql": "SELECT p.player_name\nFROM Player p\nJOIN Player_Attributes pa\n  ON pa.player_api_id = p.player_api_id\nGROUP BY p.player_api_id, p.player_name\nORDER BY MAX(pa.penalties) DESC\nLIMIT 10"
+            },
+            {
+              "id": 1040,
+              "passed": false,
+              "sql": "SELECT\n    p.player_name,\n    SUM(pa.heading_accuracy) * 1.0 / COUNT(pa.player_fifa_api_id) AS average_heading_accuracy\nFROM Player AS p\nJOIN Player_Attributes AS pa\n    ON pa.player_api_id = p.player_api_id\nWHERE p.height > 180\nGROUP BY p.player_api_id, p.player_name\nORDER BY average_heading_accuracy DESC\nLIMIT 10"
+            },
+            {
+              "id": 1041,
+              "passed": false,
+              "sql": "WITH filtered AS (\n    SELECT\n        ta.id,\n        ta.team_api_id,\n        ta.chanceCreationPassing,\n        t.team_long_name\n    FROM Team_Attributes AS ta\n    JOIN Team AS t\n        ON t.team_api_id = ta.team_api_id\n    WHERE ta.buildUpPlayDribblingClass = 'Normal'\n      AND ta.date >= '2014-01-01 00:00:00'\n      AND ta.date <= '2014-01-31 00:00:00'\n),\nteam_stats AS (\n    SELECT\n        team_api_id,\n        team_long_name,\n        SUM(chanceCreationPassing) * 1.0 / COUNT(id) AS chance_creation_passing\n    FROM filtered\n    GROUP BY team_api_id, team_long_name\n),\noverall_avg AS (\n    SELECT\n        SUM(chanceCreationPassing) * 1.0 / COUNT(id) AS avg_chance_creation_passing\n    FROM filtered\n)\nSELECT ts.team_long_name\nFROM team_stats AS ts\nCROSS JOIN overall_avg AS oa\nWHERE ts.chance_creation_passing < oa.avg_chance_creation_passing\nORDER BY ts.chance_creation_passing DESC"
+            },
+            {
+              "id": 1044,
+              "passed": false,
+              "sql": "SELECT player_name, birthday\nFROM Player\nWHERE strftime('%Y', birthday) = '1970'\n  AND strftime('%m', birthday) = '10'"
+            }
+          ]
+        },
+        "inline": {
+          "passed": 40,
+          "total": 60,
+          "failures": [
+            {
+              "id": 343,
+              "passed": false,
+              "sql": "SELECT DISTINCT name\nFROM cards\nWHERE frameVersion = '2015'\n  AND edhrecRank < 100"
+            },
+            {
+              "id": 448,
+              "passed": false,
+              "sql": "SELECT foreign_data.name AS foreign_name, cards.type\nFROM cards\nJOIN foreign_data ON foreign_data.uuid = cards.uuid\nWHERE cards.watermark = 'abzan'"
+            },
+            {
+              "id": 454,
+              "passed": false,
+              "sql": "SELECT COUNT(*) AS \"Card Count\"\nFROM cards\nWHERE borderColor = 'white'\n  AND (power = '*' OR power IS NULL)"
+            },
+            {
+              "id": 463,
+              "passed": false,
+              "sql": "SELECT COUNT(*) AS translation_count\nFROM set_translations\nWHERE setCode IN (\n  SELECT setCode\n  FROM cards\n  WHERE name = 'Angel of Mercy'\n)"
+            },
+            {
+              "id": 474,
+              "passed": false,
+              "sql": "SELECT COUNT(DISTINCT sets.code) AS set_count\nFROM sets\nJOIN set_translations ON set_translations.setCode = sets.code\nWHERE set_translations.language = 'Italian'\n  AND set_translations.translation IS NOT NULL\n  AND sets.baseSetSize < 10"
+            },
+            {
+              "id": 494,
+              "passed": false,
+              "sql": "SELECT\n  c.uuid,\n  c.name,\n  c.artist,\n  c.hasContentWarning,\n  CASE\n    WHEN c.hasContentWarning = 1 THEN 'Has missing or degraded properties and values'\n    ELSE 'Does not have missing or degraded properties and values'\n  END AS missing_or_degraded_status,\n  r.text AS ruling_text\nFROM cards AS c\nLEFT JOIN rulings AS r\n  ON r.uuid = c.uuid\nWHERE c.artist = 'Jim Pavelec'"
+            },
+            {
+              "id": 517,
+              "passed": false,
+              "sql": "SELECT COUNT(*) AS card_count\nFROM cards\nWHERE cards.rarity = 'rare'\n  AND cards.types = 'Enchantment'\n  AND cards.name = 'Abundance'\n  AND EXISTS (\n      SELECT 1\n      FROM legalities\n      WHERE legalities.uuid = cards.uuid\n  )\n  AND NOT EXISTS (\n      SELECT 1\n      FROM legalities\n      WHERE legalities.uuid = cards.uuid\n        AND legalities.status <> 'legal'\n  )"
+            },
+            {
+              "id": 519,
+              "passed": false,
+              "sql": "SELECT set_translations.language\nFROM set_translations\nJOIN sets ON set_translations.setCode = sets.code\nWHERE sets.name = 'Battlebond'"
+            },
+            {
+              "id": 878,
+              "passed": false,
+              "sql": "SELECT d.forename || ' ' || d.surname AS full_name\nFROM lapTimes lt\nJOIN drivers d ON d.driverId = lt.driverId\nWHERE lt.raceId = 348\nGROUP BY d.driverId, d.forename, d.surname\nORDER BY MIN(lt.time) ASC\nLIMIT 1"
+            },
+            {
+              "id": 879,
+              "passed": false,
+              "sql": "SELECT drivers.nationality\nFROM drivers\nJOIN results ON results.driverId = drivers.driverId\nWHERE results.fastestLapSpeed IS NOT NULL\n  AND results.fastestLapSpeed <> ''\nORDER BY CAST(results.fastestLapSpeed AS REAL) DESC\nLIMIT 1"
+            },
+            {
+              "id": 906,
+              "passed": false,
+              "sql": "SELECT races.name AS race_name,\n       races.date AS race_date,\n       SUM(results.points) AS result_points\nFROM results\nJOIN drivers ON results.driverId = drivers.driverId\nJOIN races ON results.raceId = races.raceId\nWHERE drivers.forename = 'Lewis'\n  AND drivers.surname = 'Hamilton'\n  AND races.year = (\n      SELECT MIN(r2.year)\n      FROM results AS res2\n      JOIN drivers AS d2 ON res2.driverId = d2.driverId\n      JOIN races AS r2 ON res2.raceId = r2.raceId\n      WHERE d2.forename = 'Lewis'\n        AND d2.surname = 'Hamilton'\n  )\nGROUP BY races.raceId, races.name, races.date, races.round\nORDER BY races.date ASC, races.round ASC\nLIMIT 1"
+            },
+            {
+              "id": 930,
+              "passed": false,
+              "sql": "SELECT races.name\nFROM results\nJOIN drivers ON drivers.driverId = results.driverId\nJOIN races ON races.raceId = results.raceId\nWHERE drivers.forename = 'Lewis'\n  AND drivers.surname = 'Hamilton'\n  AND results.rank IS NOT NULL\nGROUP BY races.raceId, races.name\nORDER BY MIN(results.rank) ASC\nLIMIT 1"
+            },
+            {
+              "id": 984,
+              "passed": false,
+              "sql": "SELECT constructors.url\nFROM constructors\nJOIN results ON results.constructorId = constructors.constructorId\nWHERE results.positionOrder = 1\nGROUP BY constructors.constructorId, constructors.url\nORDER BY COUNT(*) DESC\nLIMIT 1"
+            },
+            {
+              "id": 992,
+              "passed": false,
+              "sql": "SELECT forename || ' ' || surname AS full_name, url AS wikipedia_page_link, dob AS date_of_birth\nFROM drivers\nWHERE nationality = 'German'\n  AND CAST(strftime('%Y', dob) AS INTEGER) BETWEEN 1971 AND 1985\nORDER BY dob DESC"
+            },
+            {
+              "id": 995,
+              "passed": false,
+              "sql": "SELECT AVG(results.points) AS average_score\nFROM results\nJOIN drivers ON results.driverId = drivers.driverId\nJOIN races ON results.raceId = races.raceId\nWHERE drivers.forename = 'Lewis'\n  AND drivers.surname = 'Hamilton'\n  AND races.name = 'Turkish Grand Prix'"
+            },
+            {
+              "id": 1001,
+              "passed": false,
+              "sql": "SELECT d.forename || ' ' || d.surname AS full_name\nFROM qualifying AS q\nJOIN races AS r ON q.raceId = r.raceId\nJOIN circuits AS c ON r.circuitId = c.circuitId\nJOIN drivers AS d ON q.driverId = d.driverId\nWHERE r.year = 2008\n  AND c.name = 'Marina Bay Street Circuit'\n  AND q.q3 IS NOT NULL\n  AND q.q3 = (\n      SELECT MIN(q2.q3)\n      FROM qualifying AS q2\n      JOIN races AS r2 ON q2.raceId = r2.raceId\n      JOIN circuits AS c2 ON r2.circuitId = c2.circuitId\n      WHERE r2.year = 2008\n        AND c2.name = 'Marina Bay Street Circuit'\n        AND q2.q3 IS NOT NULL\n  )\nLIMIT 1"
+            },
+            {
+              "id": 1027,
+              "passed": false,
+              "sql": "SELECT p.player_name\nFROM Player p\nJOIN Player_Attributes pa ON pa.player_api_id = p.player_api_id\nGROUP BY p.player_api_id, p.player_name\nORDER BY MAX(pa.penalties) DESC\nLIMIT 10"
+            },
+            {
+              "id": 1040,
+              "passed": false,
+              "sql": "SELECT p.player_name,\n       1.0 * SUM(pa.heading_accuracy) / COUNT(pa.player_fifa_api_id) AS average_heading_accuracy\nFROM Player p\nJOIN Player_Attributes pa\n  ON pa.player_api_id = p.player_api_id\nWHERE p.height > 180\nGROUP BY p.player_api_id, p.player_name\nORDER BY average_heading_accuracy DESC\nLIMIT 10"
+            },
+            {
+              "id": 1041,
+              "passed": false,
+              "sql": "SELECT t.team_long_name\nFROM Team_Attributes AS ta\nJOIN Team AS t\n  ON ta.team_api_id = t.team_api_id\nWHERE ta.buildUpPlayDribblingClass = 'Normal'\n  AND ta.date >= '2014-01-01 00:00:00'\n  AND ta.date <= '2014-01-31 00:00:00'\n  AND ta.chanceCreationPassing < (\n      SELECT SUM(ta2.chanceCreationPassing) * 1.0 / COUNT(ta2.id)\n      FROM Team_Attributes AS ta2\n      WHERE ta2.buildUpPlayDribblingClass = 'Normal'\n        AND ta2.date >= '2014-01-01 00:00:00'\n        AND ta2.date <= '2014-01-31 00:00:00'\n  )\nORDER BY ta.chanceCreationPassing DESC"
+            },
+            {
+              "id": 1132,
+              "passed": false,
+              "sql": "SELECT player_name\nFROM (\n    SELECT p.player_name AS player_name,\n           AVG(pa.overall_rating) AS avg_overall_rating\n    FROM Player AS p\n    JOIN Player_Attributes AS pa\n      ON pa.player_api_id = p.player_api_id\n    WHERE p.height > 180\n    GROUP BY p.player_api_id, p.player_name\n    ORDER BY avg_overall_rating DESC, p.player_name ASC\n    LIMIT 3\n)\nORDER BY player_name ASC"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

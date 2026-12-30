@@ -116,3 +116,34 @@ the digests), builds the seeded slice, runs arms A and B with `deepseek-chat`, s
 with the execution grader, writes the per-turn artifact, and applies the bar and the staging
 rule above. Its bill is measured from the provider's token counts, not estimated. If the
 slice fails the bar, the axis closes in writing and no later stage is run.
+
+## 7. Harness (round 465)
+
+The protocol above is implemented in two files and one workflow; nothing was dispatched in
+round 465 and the spend remains ¥0.
+
+- **`eval/multi-turn-fetch.mjs`** (`pnpm bench:multi-turn:fetch`): downloads the two frozen dev
+  JSON files and the Spider SQLite archive, verifies byte lengths and the pinned SHA-256
+  (`sparc` 360,855 B / `cef2fd55…`, `cosql` 3,783,440 B / `fd93ff85…`, `spider.zip` 206,211,357 B
+  / `68fc3350…`), extracts only the 20 databases the dev slice touches plus their `sqlite`
+  files, and records the manifest under `eval/.cache/multi-turn` (`MULTI_TURN_CACHE` overrides).
+  An offline cache that fails the digest is refused; transient download failures retry; a zip
+  missing any expected `spider/database/<db>/<db>.sqlite` is refused with the missing path.
+- **`eval/multi-turn-arm.ts`** (`pnpm bench:multi-turn-arm`): loads the cache, verifies
+  `eval/baseline/multi-turn-dev.json` against the sources' digests and per-dialogue counts,
+  selects the seeded slice or a full stage, builds SQLite schemas from the real databases,
+  runs each dialogue's turns sequentially for gold, arm A (stateless) and arm B (bounded
+  `renderDialogueCard`, `maxTurns: 4`, `maxChars: 1200`) with `deepseek-chat` at temperature 0,
+  and scores QEX through `judgeOfficial` (execution result sets). Its own `stageGate` refuses
+  any stage whose `spent + 1.5 × projected` exceeds the stage cap; a non-slice stage also
+  requires `--slice-cleared`. A stage that fails validation exits 4 before any call. The
+  empty-card prompt is byte-identical to arm A's, asserted by tests.
+- **`.github/workflows/multi-turn-arm.yml`**: a manual `workflow_dispatch` with `stage`
+  (`slice` default, `sparc-full`, `cosql-full`), `spent`, `slice_cleared` and `concurrency`;
+  it uses the org `DEEPSEEK_API_KEY` secret only, runs fetch, arm, and uploads
+  `eval/out/multi-turn-arm.json` as an artifact. The concurrency group serialises dispatches
+  so two stages cannot spend against the same cap.
+- **Tests**: `test/multi-turn-arm.test.ts` (26 tests) covers artifact validation, slice and
+  stage selection, prompt byte-identity, schema reading, stage gates, arm execution and token
+  billing, verdicts, argument parsing and the CLI entry refusals; `test/multi-turn-fetch.test.ts`
+  (10 tests) covers the offline cache, download, verification, retry and extraction refusals.

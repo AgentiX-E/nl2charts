@@ -6,6 +6,62 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 467) — BIRD failure re-bucket, frozen slice artifact and one pre-registered mechanism
+
+`eval/bird/slice-freeze.ts` (`pnpm bench:bird:slice-freeze`) joins the frozen round-452 BIRD
+60-question slice (digest `2f0843cacf0704c7`, corpus `db9e8a1aba23ddd9`) with the two round-452
+semantic-bird runs (`deepseek-chat` run `52666358398`, `deepseek-reasoner` run `52666361500`)
+into `eval/baseline/bird-slice-60.json` (73,607 B, SHA-256 `d8c87062…`), refusing any recomputed
+digest mismatch, missing or repeated arm/case, passed-count disagreement and malformed input.
+`eval/bird/slice-rebucket.ts` (`pnpm bench:bird:slice-rebucket`) buckets every failure of all six
+arms with the clause-level classifier: chat schema 39/60 (table-set 3, predicate 15, projection
+2, window 1), chat guide 40/60 (3, 12, 3, aggregate 2), chat inline 38/60 (3, 14, 4, aggregate
+1), reasoner schema 39/60 (4, 15, 2), reasoner guide 39/60 (4, 13, 3, aggregate 1), reasoner
+inline 40/60 (4, 13, 2, aggregate 1); `predicate` is the largest bucket in every arm.
+`eval/prearms/bird-evidence-predicate.json` pre-registers `evidence-predicate-recovery` — a
+deterministic, single-call preprocessor turning BIRD evidence into a ≤600-character block of
+database-grounded predicate constraints (≤6 clauses, 150 tokens, zero preprocessor calls, no SQL
+rewrite, no repair, no retrieved examples) — with reach 15/60 = 25.00pp against the +5.00pp
+slice bar (`ceiling-clears-bar`, exact McNemar ≥ 6 net discordant wins) and cost baseline ¥0.0477
+/ treatment ¥0.0657 / paired slice ¥0.1134 (safety ¥0.1701 ≤ ¥1.00) / full dev ¥2.8955 (safety
+¥4.3433 ≤ ¥10.00). Decision `preregister`; status `registered-not-dispatched`, all approval flags
+false. `docs/design/bird-predicate-preregistration.md` records the census, mechanism, boundary,
+bar and cost; `test/bird-slice-freeze.test.ts` (12 tests) and `test/bird-slice-rebucket.test.ts`
+(13 tests) cover every refusal, the committed census, closed-lever audit, pricing, decisions and
+the CLI. **Zero model calls, ¥0.**
+
+### Deferred (round 466) — optional graph arm not run
+
+The roadmap marks round 466 as an optional pre-registered graph arm (NL → `MetricQuery` →
+SPARQL/Cypher vs direct generation on one graph dataset) and explicitly skippable. It was not
+run: no graph ceiling has been registered, and the compiled target's claim is deterministic
+equivalence rather than generation accuracy (`docs/design/sota-roadmap.md` §2). Zero model
+calls, ¥0, no code changed; the slot stays open in the roadmap if a graph ceiling is ever
+pre-registered.
+
+### Added (round 465) — multi-turn arm harness, frozen-cache fetcher and dispatch workflow
+
+`eval/multi-turn-fetch.mjs` (`pnpm bench:multi-turn:fetch`) downloads SParC dev (360,855 B,
+SHA-256 `cef2fd55…`), CoSQL dev (3,783,440 B, `fd93ff85…`) and the Spider archive (206,211,357 B,
+`68fc3350…`), verifies lengths and digests, extracts only the 20 databases the dev slice touches
+plus their `sqlite` files into `eval/.cache/multi-turn` (`MULTI_TURN_CACHE` overrides) and writes
+a manifest; a drifted offline cache, a short or corrupt payload or a zip missing an expected
+`spider/database/<db>/<db>.sqlite` is refused, transient failures retry. `eval/multi-turn-arm.ts`
+(`pnpm bench:multi-turn-arm`) verifies `eval/baseline/multi-turn-dev.json` (source digests and
+per-dialogue counts), runs the seeded 63-turn slice or a full stage on the real SQLite databases,
+executes gold and both arms (stateless A; bounded `renderDialogueCard` B at 4 turns / 1,200 chars)
+with `deepseek-chat` at temperature 0, scores QEX via `judgeOfficial` and exact McNemar, and
+bills measured tokens; the empty-card prompt is byte-identical to arm A; `stageGate` refuses any
+stage whose `spent + 1.5 × projected` exceeds its cap (slice ¥1, arm ¥10), a non-slice stage
+requires `--slice-cleared`, and a refused gate exits 4 before any call.
+`.github/workflows/multi-turn-arm.yml` provides a manual `workflow_dispatch` (`stage` default
+`slice`, `spent`, `slice_cleared`, `concurrency`) on the org `DEEPSEEK_API_KEY` secret, serialised
+by a concurrency group, caching the inputs and uploading `eval/out/multi-turn-arm.json`.
+`docs/design/multi-turn-preregistration.md` gains §7 (harness); `test/multi-turn-arm.test.ts`
+(26 tests) and `test/multi-turn-fetch.test.ts` (10 tests) cover the protocol, gates, billing,
+verdicts, fetch/retry/extract/refusal paths and both CLI entries. **Not dispatched: zero model
+calls, ¥0.**
+
 ### Added (round 464) — multi-turn protocol, frozen SParC/CoSQL counts, zero-call ceiling and pre-registration
 
 `eval/baseline/multi-turn-dev.json` freezes per-dialogue turn and context-dependent counts from

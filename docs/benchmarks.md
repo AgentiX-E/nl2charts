@@ -33643,3 +33643,75 @@ Verification: `eval/multi-turn-ceiling.ts` coverage 99.44 / 98.44 / 100 / 100 (e
 entry); merged full suite **516 files, 13,390 passed | 45 skipped**; global coverage
 99.59 / 98.16 / 99.78 / 99.59; exports 1,196; cost **¥0**, zero model calls, no package
 published.
+
+## Round 465 — multi-turn arm harness, frozen-cache fetcher and dispatch workflow (¥0, not dispatched)
+
+Wave 5 lane P1. **No model calls, ¥0; nothing dispatched.** The pre-registered protocol of
+round 464 is now executable end to end.
+
+- **Cache fetcher** (`eval/multi-turn-fetch.mjs`, `pnpm bench:multi-turn:fetch`): downloads
+  SParC dev (360,855 B, SHA-256 `cef2fd55…`), CoSQL dev (3,783,440 B, `fd93ff85…`) and the
+  Spider archive (206,211,357 B, `68fc3350…`), verifies lengths and digests, extracts only the
+  20 databases the dev slice touches plus their `sqlite` files, and writes a manifest under
+  `eval/.cache/multi-turn` (`MULTI_TURN_CACHE` overrides). Offline or drifted caches are
+  refused; a transient HTTP failure retries; a zip missing an expected
+  `spider/database/<db>/<db>.sqlite` is refused with the missing path.
+- **Paired arm harness** (`eval/multi-turn-arm.ts`, `pnpm bench:multi-turn-arm`): verifies
+  `eval/baseline/multi-turn-dev.json` (source digests and per-dialogue turn/dependent counts),
+  runs the seeded 63-turn slice or a full stage over the real SQLite databases, executes gold
+  and both arms (stateless A; bounded `renderDialogueCard` B at 4 turns / 1,200 chars) with
+  `deepseek-chat` at temperature 0, scores QEX with `judgeOfficial` set comparison and IEX per
+  dialogue, and computes exact McNemar with the registered bar. The empty-card prompt is
+  byte-identical to arm A. `stageGate` refuses any stage whose `spent + 1.5 × projected` exceeds
+  its cap (slice ¥1, arm ¥10); a non-slice stage additionally requires `--slice-cleared`, and a
+  refused gate exits 4 before any call. The bill is measured from provider token counts.
+- **Workflow** (`.github/workflows/multi-turn-arm.yml`): manual `workflow_dispatch` with
+  `stage` (`slice` default / `sparc-full` / `cosql-full`), `spent`, `slice_cleared`,
+  `concurrency`; uses the org `DEEPSEEK_API_KEY` secret only, serialised by a concurrency group,
+  caches `eval/.cache/multi-turn`, and uploads `eval/out/multi-turn-arm.json`.
+- **Tests**: `test/multi-turn-arm.test.ts` 26 tests and `test/multi-turn-fetch.test.ts` 10 tests
+  cover digest verification, slice/stage selection, prompt byte identity, real SQLite schema
+  reading, gate refusals, sequential per-dialogue execution, token billing, verdicts, the
+  fetcher's download/retry/extract/refusal paths, and both CLI entries.
+
+Verification: `eval/multi-turn-arm.ts` coverage 100 / 100 / 100 / 96.38 (eval ledger); new
+tests 36; `check-workflows` passes (34 workflows). Cost **¥0**, zero model calls, no package
+published.
+
+## Round 467 — BIRD failure re-bucket, frozen slice artifact and one pre-registered mechanism (¥0)
+
+Wave 5 lane S1, in parallel with round 465. **No model calls, ¥0; zero database execution.**
+
+- **Frozen slice artifact** (`eval/bird/slice-freeze.ts`, `pnpm bench:bird:slice-freeze` →
+  `eval/baseline/bird-slice-60.json`, 73,607 B): joins the round-452 BIRD 60-question dev slice
+  (slice digest `2f0843cacf0704c7`, corpus digest `db9e8a1aba23ddd9`) with the two round-452
+  semantic-bird runs (`deepseek-chat` run `52666358398`, `deepseek-reasoner` run
+  `52666361500`) by question id, carrying gold statements and each arm's failed SQL. Refuses a
+  recomputed digest mismatch, a missing/repeated arm or case, a passed-count disagreement, or a
+  malformed artifact.
+- **Six-arm census** (`eval/bird/slice-rebucket.ts`, `pnpm bench:bird:slice-rebucket`): clause-
+  level buckets on every failure. chat schema 39/60 (table-set 3, predicate 15, projection 2,
+  window 1); chat guide 40/60 (3, 12, 3, aggregate 2); chat inline 38/60 (3, 14, 4, aggregate
+  1); reasoner schema 39/60 (4, 15, 2); reasoner guide 39/60 (4, 13, 3, aggregate 1); reasoner
+  inline 40/60 (4, 13, 2, aggregate 1). `predicate` is the largest bucket in all six arms.
+- **Pre-registered mechanism** (`eval/prearms/bird-evidence-predicate.json`,
+  `docs/design/bird-predicate-preregistration.md`): `evidence-predicate-recovery`, a
+  deterministic single-call preprocessor turning BIRD evidence into a ≤600-character block of
+  database-grounded predicate constraints (at most six clauses, one line each, at most 150
+  tokens, zero calls in the preprocessor, no SQL rewrite, no repair, no retrieved examples).
+  Its name and aliases pass the closed-lever audit and the five related closed levers are
+  present and closed. Reach against chat schema: 15/60 = 25.00pp ≥ +5.00pp bar →
+  `ceiling-clears-bar`; exact McNemar needs ≥ 6 net discordant wins on the slice.
+- **Cost**: from the measured round-452 chat schema basis (149,723 prompt / 139,122 cached /
+  2,615 completion tokens over 60 questions) plus a 150-token block: baseline slice ¥0.0477,
+  treatment ¥0.0657, paired slice ¥0.1134 (safety ¥0.1701 ≤ ¥1.00), full dev ¥2.8955 (safety
+  ¥4.3433 ≤ ¥10.00). Decision `preregister`; approval flags all false and status
+  `registered-not-dispatched`.
+- **Tests**: `test/bird-slice-freeze.test.ts` 12 tests and `test/bird-slice-rebucket.test.ts`
+  13 tests cover the join and its refusals, the committed census, closed-lever audit, pricing,
+  cost projection, all three decision branches, every pre-registration field drift and the CLI.
+
+Verification: `eval/bird/slice-freeze.ts` coverage 100 / 100 / 100 / 96.59 and
+`eval/bird/slice-rebucket.ts` 100 / 100 / 100 / 97.71 (eval ledger); new tests 25;
+`gate:commands` passes with the new `bench:bird:slice-freeze` and `bench:bird:slice-rebucket`
+scripts. Cost **¥0**, zero model calls, no package published.

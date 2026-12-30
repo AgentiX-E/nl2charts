@@ -652,6 +652,18 @@
       "functions": 100,
       "branches": 98.95
     },
+    "eval/bird/slice-freeze.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 96.59
+    },
+    "eval/bird/slice-rebucket.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 97.71
+    },
     "eval/bird/spend.ts": {
       "lines": 99.65,
       "statements": 99.65,
@@ -1095,6 +1107,12 @@
       "statements": 99.4,
       "functions": 100,
       "branches": 99.07
+    },
+    "eval/multi-turn-arm.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 96.38
     },
     "eval/multi-turn-ceiling.ts": {
       "lines": 99.44,
