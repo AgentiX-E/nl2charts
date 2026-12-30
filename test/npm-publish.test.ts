@@ -63,7 +63,7 @@ describe('the release workflow is ready for OIDC publishing', () => {
   it('links the same pinned pre-release microglia package as CI before running the full gate', () => {
     const ciLink = ci.split('\n').map((line) => line.trim()).find((line) => line.startsWith('run: git clone') && line.includes('microglia.git'));
     expect(ciLink).toBeDefined();
-    expect(ciLink).toContain('f6688c22bd46f2ac7729d35ea70dd3a0c2574563');
+    expect(ciLink).toContain('d7b1744d5e20b48e89c5cf6b1cc741a0c3896654');
     expect(live).toContain(ciLink!);
     const quality = jobs.slice(0, jobs.indexOf('  publish-npm:'));
     expect(quality).toContain('run: pnpm gate:all');

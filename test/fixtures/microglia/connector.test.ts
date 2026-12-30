@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createPipeline } from '@agentix-e/nl2charts-ai';
 import type { LlmProvider, LlmRequest } from '@agentix-e/nl2charts-ai';
 import { createMicrogliaBridge } from './bridge.js';
+import { createMicrogliaPromptCallbacks } from './recall.js';
 import type { MicrogliaHost, MicrogliaKnowledgePack } from './bridge.js';
 import type { ErrorCode, FailureClass, FailureEvent } from '@agentix-e/nl2charts-spec';
 
@@ -844,4 +845,144 @@ describe('createMicrogliaBridge against the linked microglia package', () => {
     expect(pack).toBeDefined();
     expect(pack ?? '').toContain('values');
   });
+
+  it('drives the task lifecycle through PipelineCallbacks and archives the accepted result', async () => {
+    const { host } = wrapHost(mg);
+    const bridge = createMicrogliaBridge({ microglia: host, task: 'sql.callback', model: 'scripted-model' });
+    const { provider, requests } = scriptedProvider(['SELECT COUNT(*) AS total FROM orders']);
+    const pipeline = createPipeline({ provider, callbacks: bridge.callbacks });
+    const result = await pipeline.ask({ question: 'How many orders?', schema });
+    expect(requests).toHaveLength(1);
+    const traceId = result.traceId as string;
+    // Feedback can be filed immediately: complete is queued before the edit behind it.
+    await bridge.edit(traceId, 'SELECT COUNT(*) FROM orders', { note: 'filed before flush' });
+    await bridge.flush();
+
+    const events = await store.listEvents({ namespace: 'tenant-a' });
+    expect(events).toHaveLength(2);
+    const accepted = events.find((event) => event.kind === 'outcome');
+    expect(accepted).toMatchObject({
+      kind: 'outcome',
+      taskId: traceId,
+      attempt: 1,
+      signal: { type: 'outcome', ok: true, code: 'accepted' },
+    });
+    const run = await store.getRun(accepted?.runId ?? '');
+    expect(run?.output).toBe(result.sql);
+    expect(run?.provenance.model).toBe('scripted-model');
+    expect(run?.provenance.metadata).toMatchObject({ traceId, attempt: 1 });
+    const edited = events.find((event) => event.kind === 'edit');
+    expect(edited?.signal).toMatchObject({ type: 'edit', after: 'SELECT COUNT(*) FROM orders' });
+  });
+
+  it('closes a failed attempt and opens the repair attempt through PipelineCallbacks', async () => {
+    const { host } = wrapHost(mg);
+    const bridge = createMicrogliaBridge({ microglia: host, task: 'sql.callback' });
+    const { provider, requests } = scriptedProvider(['DELETE FROM orders', 'SELECT COUNT(*) AS total FROM orders']);
+    const pipeline = createPipeline({
+      provider,
+      maxRepairs: 2,
+      callbacks: { ...bridge.callbacks, ...createMicrogliaPromptCallbacks(bridge) },
+    });
+    const result = await pipeline.ask({ question: 'How many orders?', schema });
+    expect(result.attempts).toBe(2);
+    expect(requests).toHaveLength(2);
+    await bridge.flush();
+
+    const events = await store.listEvents({ namespace: 'tenant-a' });
+    expect(events).toHaveLength(2);
+    expect(events.map((event) => event.attempt).sort()).toEqual([1, 2]);
+    expect(events.every((event) => event.kind === 'outcome')).toBe(true);
+    const failed = events.find((event) => event.attempt === 1);
+    expect(failed).toMatchObject({ taskId: result.traceId, signal: { type: 'outcome', ok: false, code: 'guard' } });
+    const run = await store.getRun(failed?.runId ?? '');
+    expect(run?.output).toMatchObject({ failed: true, failureClass: 'guard', stage: 'guard' });
+    const accepted = events.find((event) => event.attempt === 2);
+    expect(accepted?.signal).toMatchObject({ type: 'outcome', ok: true, code: 'accepted' });
+    const finalRun = await store.getRun(accepted?.runId ?? '');
+    expect(finalRun?.output).toBe(result.sql);
+  });
+
+  it('abandons a terminally failing task through PipelineCallbacks with one outcome per attempt', async () => {
+    const { host } = wrapHost(mg);
+    const bridge = createMicrogliaBridge({ microglia: host, task: 'sql.callback' });
+    const { provider } = scriptedProvider(['DELETE FROM orders', 'DELETE FROM orders']);
+    const pipeline = createPipeline({
+      provider,
+      maxRepairs: 1,
+      callbacks: { ...bridge.callbacks, ...createMicrogliaPromptCallbacks(bridge) },
+    });
+    await expect(pipeline.ask({ question: 'How many orders?', schema })).rejects.toThrow();
+    await bridge.flush();
+
+    const events = await store.listEvents({ namespace: 'tenant-a' });
+    expect(events).toHaveLength(2);
+    expect(events.map((event) => event.attempt).sort()).toEqual([1, 2]);
+    for (const event of events) {
+      expect(event.signal).toMatchObject({ type: 'outcome', ok: false, code: 'guard' });
+    }
+    expect(events.some((event) => event.signal['ok'] === true)).toBe(false);
+  });
+
+  it('maps host dimensions into a recall scope only when scopeOf asks for them', async () => {
+    const { host, recalls } = wrapHost(mg);
+    const scopeInputs: Record<string, unknown>[] = [];
+    const bridge = createMicrogliaBridge({
+      microglia: host,
+      task: 'sql.callback',
+      scopeOf: (input) => {
+        scopeInputs.push(input as unknown as Record<string, unknown>);
+        return { field: input.dimensions?.['app.tenant'] === 'acme' ? 'tenant-aware' : 'sql' };
+      },
+    });
+    const { provider } = scriptedProvider(['DELETE FROM orders', 'SELECT COUNT(*) FROM orders']);
+    const pipeline = createPipeline({
+      provider,
+      maxRepairs: 2,
+      dimensions: { 'app.tenant': 'acme', 'request.id': 'r-1' },
+      callbacks: { ...bridge.callbacks, ...createMicrogliaPromptCallbacks(bridge) },
+    });
+    await pipeline.ask({ question: 'How many orders?', schema });
+    await bridge.flush();
+
+    expect(scopeInputs[0]?.dimensions).toEqual({ 'app.tenant': 'acme', 'request.id': 'r-1' });
+    const scope = recalls[0]?.['scope'] as Record<string, unknown>;
+    expect(scope).toMatchObject({ reasonCode: 'guard', field: 'tenant-aware' });
+    expect(scope).not.toHaveProperty('app.tenant');
+    expect(scope).not.toHaveProperty('request.id');
+    expect(JSON.stringify(scope)).not.toContain('r-1');
+  });
+
+  it('stores the same lifecycle through the legacy observability path and PipelineCallbacks', async () => {
+    const { host } = wrapHost(mg);
+    const legacy = createMicrogliaBridge({ microglia: host, task: 'sql.legacy' });
+    const legacyPipeline = createPipeline({
+      provider: scriptedProvider(['SELECT COUNT(*) AS total FROM orders']).provider,
+      observability: legacy.observability,
+      onTraceStart: legacy.onTraceStart,
+    });
+    const legacyResult = await legacyPipeline.ask({ question: 'How many orders?', schema });
+    await legacy.record(legacyResult.traceId as string, legacyResult.sql);
+    await legacy.flush();
+    const legacyEvents = (await store.listEvents({ namespace: 'tenant-a' })).filter(
+      (event) => event.taskId === legacyResult.traceId,
+    );
+
+    const modern = createMicrogliaBridge({ microglia: host, task: 'sql.callback' });
+    const modernPipeline = createPipeline({
+      provider: scriptedProvider(['SELECT COUNT(*) AS total FROM orders']).provider,
+      callbacks: modern.callbacks,
+    });
+    const modernResult = await modernPipeline.ask({ question: 'How many orders?', schema });
+    await modern.flush();
+    const modernEvents = (await store.listEvents({ namespace: 'tenant-a' })).filter(
+      (event) => event.taskId === modernResult.traceId,
+    );
+
+    const summary = (events: Awaited<ReturnType<MgStore['listEvents']>>) =>
+      events.map((event) => ({ kind: event.kind, attempt: event.attempt, signal: event.signal }));
+    expect(summary(modernEvents)).toEqual(summary(legacyEvents));
+    expect(legacyResult.traceId).not.toBe(modernResult.traceId);
+  });
+
 });

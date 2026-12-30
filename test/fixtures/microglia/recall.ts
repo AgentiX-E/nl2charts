@@ -12,8 +12,9 @@
  * or a result), and an empty, suppressed or failing recall resolves to `undefined` so a prompt
  * without memory is byte-identical.
  */
-import type { RecallRequest, RecallSource } from '@agentix-e/nl2charts-spec';
-import type { MicrogliaJson, MicrogliaHost, MicrogliaRecallQuery } from './bridge.js';
+import type { PipelineCallbacks, RecallRequest, RecallSource } from '@agentix-e/nl2charts-spec';
+import type { RepairFailure } from '@agentix-e/nl2charts-ai';
+import type { MicrogliaBridge, MicrogliaJson, MicrogliaHost, MicrogliaRecallQuery } from './bridge.js';
 
 /** The task a seam recalls under, unless the host names another. */
 export const RECALL_TASK_OF = {
@@ -99,4 +100,67 @@ export async function recordConversationCorrection(
     actor: { type: 'user' },
     ...(correction.note === undefined ? {} : { note: correction.note }),
   });
+}
+
+
+/**
+ * The callback-shaped form of the bridge's recall seams.
+ *
+ * `repair.hint` wraps the same `recallOnFailure` the legacy pipeline option uses, so a host that
+ * moves to `PipelineCallbacks` keeps one recall path: an empty, suppressed, throwing or slow pack
+ * resolves to `undefined` and the repair turn stays byte-identical. `prompt.augment` is opt-in
+ * (`promptAugment: true`) because the published reading places a pre-answer pack at a cost, not a
+ * gain; with it off no prompt callback is installed at all.
+ */
+export interface MicrogliaPromptCallbackOptions {
+  /** Install the optional pre-answer recall callback. Defaults to false. */
+  readonly promptAugment?: boolean;
+  /** Scope reason used by the pre-answer recall. Defaults to `before-answer`. */
+  readonly augmentReason?: string;
+  /** Heading of the block a pre-answer recall renders. Defaults to `Recalled context`. */
+  readonly heading?: string;
+  /** Provenance label recorded on the prompt block. Defaults to `host-memory`. */
+  readonly source?: string;
+}
+
+export function createMicrogliaPromptCallbacks(
+  bridge: Pick<MicrogliaBridge, 'recallOnFailure' | 'recallForReason'>,
+  options: MicrogliaPromptCallbackOptions = {},
+): Pick<PipelineCallbacks, 'repair' | 'prompt'> {
+  const heading = options.heading ?? 'Recalled context';
+  const source = options.source ?? 'host-memory';
+  const repairHint = async (
+    ctx: Parameters<NonNullable<NonNullable<PipelineCallbacks['repair']>['hint']>>[0],
+  ): Promise<string | undefined> => {
+    const failure = {
+      traceId: ctx.traceId,
+      question: ctx.question,
+      attempt: ctx.attempt,
+      failureClass: (ctx.failureClass ?? 'unknown') as RepairFailure['failureClass'],
+      ...(ctx.errorCode === undefined ? {} : { errorCode: ctx.errorCode }),
+      diagnosis: ctx.diagnosis ?? '',
+      sql: '',
+    };
+    const recalled = await bridge.recallOnFailure(failure);
+    return typeof recalled === 'string' && recalled.trim().length > 0 ? recalled : undefined;
+  };
+  const callbacks: Pick<PipelineCallbacks, 'repair' | 'prompt'> = { repair: { hint: repairHint } };
+  if (options.promptAugment !== true) return callbacks;
+  return {
+    ...callbacks,
+    prompt: {
+      augment: async (ctx) => {
+        const recalled = await bridge.recallForReason(
+          ctx.traceId,
+          options.augmentReason ?? 'before-answer',
+          ctx.question,
+        );
+        if (typeof recalled !== 'string' || recalled.trim().length === 0) return undefined;
+        return {
+          blocks: [{ heading, text: recalled, placement: 'before-question' as const }],
+          source,
+        };
+      },
+    },
+  };
 }

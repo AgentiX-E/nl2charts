@@ -56,11 +56,17 @@
  * byte-identical to the one without memory.
  */
 import type {
+  Dimensions,
   ErrorCode,
+  ErrorCallbackContext,
   FailureClass,
   FailureEvent,
+  NodeHookContext,
   ObservabilityEvent,
   ObservabilityOptions,
+  PipelineCallbacks,
+  ResultCallbackContext,
+  TraceCallbackContext,
 } from '@agentix-e/nl2charts-spec';
 import type { RepairFailure, SchemaTable, TraceStart } from '@agentix-e/nl2charts-ai';
 
@@ -161,6 +167,11 @@ export interface MicrogliaScopeInput {
   readonly schemaDigest?: string;
   readonly failureClass?: FailureClass;
   readonly errorCode?: ErrorCode;
+  /**
+   * Host dimensions of the request, passed only so an explicit `scopeOf` may map the low-cardinality
+   * keys it wants. The bridge never copies them into a recall scope on its own.
+   */
+  readonly dimensions?: Dimensions;
 }
 
 export interface MicrogliaBridgeOptions {
@@ -190,6 +201,12 @@ export interface MicrogliaBridgeOptions {
 export interface MicrogliaBridge {
   /** Pass to `PipelineOptions.observability` (or any surface's `observability`). */
   readonly observability: ObservabilityOptions;
+  /**
+   * Pass to `PipelineOptions.callbacks` to drive the same task/attempt/result lifecycle from the
+   * v2 callback contract. The legacy observability path stays available; a host uses one or the
+   * other for a given trace.
+   */
+  readonly callbacks: PipelineCallbacks;
   /** Pass to `PipelineOptions.onTraceStart` to bind the request's text and schema to its trace. */
   readonly onTraceStart: (start: TraceStart) => void;
   /** Pass to `PipelineOptions.recallOnFailure`; resolves to the repair block or `undefined`. */
@@ -258,6 +275,7 @@ interface TraceState {
   finalRun?: MicrogliaRunHandle;
   closed: boolean;
   lastFailure?: FailureMark;
+  dimensions?: Dimensions;
   tail: Promise<void>;
 }
 
@@ -473,6 +491,7 @@ export function createMicrogliaBridge(options: MicrogliaBridgeOptions): Microgli
               ...(state?.schemaDigest === undefined ? {} : { schemaDigest: state.schemaDigest }),
               failureClass: failure.failureClass,
               ...(failure.errorCode === undefined ? {} : { errorCode: failure.errorCode }),
+              ...(state?.dimensions === undefined ? {} : { dimensions: state.dimensions }),
             });
       const scope: Omit<MicrogliaKnowledgeScope, 'task'> = {
         ...(extra ?? {}),
@@ -513,6 +532,7 @@ export function createMicrogliaBridge(options: MicrogliaBridgeOptions): Microgli
           : scopeOf({
               question,
               ...(state?.schemaDigest === undefined ? {} : { schemaDigest: state.schemaDigest }),
+              ...(state?.dimensions === undefined ? {} : { dimensions: state.dimensions }),
             });
       const scope: Omit<MicrogliaKnowledgeScope, 'task'> = {
         ...(extra ?? {}),
@@ -596,12 +616,162 @@ export function createMicrogliaBridge(options: MicrogliaBridgeOptions): Microgli
   const outcome: MicrogliaBridge['outcome'] = (traceId, ok, code, detail, feedback) =>
     withFinal(traceId, (run) => run.outcome(ok, code, detail, feedback));
 
+  const rememberDimensions = (state: TraceState, dimensions: Dimensions): void => {
+    if (Object.keys(dimensions).length > 0) state.dimensions = dimensions;
+  };
+
+  const callbackTraceStart = (ctx: TraceCallbackContext): void => {
+    try {
+      if (ctx.traceId === '') return;
+      const state = ensureState(ctx.traceId);
+      if (ctx.question !== undefined) state.question = ctx.question;
+      if (ctx.schemaDigest !== undefined) state.schemaDigest = ctx.schemaDigest;
+      rememberDimensions(state, ctx.dimensions);
+    } catch (error) {
+      report(error, 'start');
+    }
+  };
+
+  const callbackStageNode = (ctx: NodeHookContext): void => {
+    try {
+      if (ctx.traceId === '') return;
+      const state = ensureState(ctx.traceId);
+      rememberDimensions(state, ctx.dimensions);
+      if (state.current !== undefined) state.current.lastStage = ctx.node;
+    } catch (error) {
+      report(error, 'event');
+    }
+  };
+
+  const callbackAttemptNode = (ctx: NodeHookContext, phase: 'start' | 'end'): void => {
+    try {
+      if (ctx.traceId === '') return;
+      const state = ensureState(ctx.traceId);
+      rememberDimensions(state, ctx.dimensions);
+      if (phase === 'start') {
+        if (state.closed) return;
+        const previous = state.current;
+        if (previous !== undefined) {
+          const mark: FailureMark = state.lastFailure ?? {
+            failureClass: 'unknown',
+            stage: previous.lastStage,
+          };
+          void closeFailedAttempt(state, previous, mark, false).catch((error: unknown) => report(error, 'event'));
+        }
+        openAttempt(state, ctx.node);
+        state.lastFailure = undefined;
+        return;
+      }
+      if (state.current !== undefined) state.current.lastStage = ctx.node;
+    } catch (error) {
+      report(error, 'event');
+    }
+  };
+
+  const callbackDiagnoseNode = (ctx: NodeHookContext, phase: 'start' | 'end'): void => {
+    try {
+      if (phase !== 'end' || ctx.traceId === '') return;
+      const state = ensureState(ctx.traceId);
+      rememberDimensions(state, ctx.dimensions);
+      const payload = ctx.payload as {
+        readonly failureClass?: FailureClass;
+        readonly errorCode?: ErrorCode;
+      };
+      const failureClass = payload.failureClass ?? ctx.failureClass;
+      if (failureClass === undefined) return;
+      const errorCode = payload.errorCode ?? ctx.errorCode;
+      state.lastFailure = {
+        failureClass,
+        ...(errorCode === undefined ? {} : { errorCode }),
+        stage: state.current?.lastStage ?? 'generate',
+      };
+    } catch (error) {
+      report(error, 'event');
+    }
+  };
+
+  const callbackResult = (ctx: ResultCallbackContext): void => {
+    try {
+      if (ctx.traceId === '') return;
+      const state = ensureState(ctx.traceId);
+      if (state.closed) return;
+      rememberDimensions(state, ctx.dimensions);
+      const current = state.current ?? openAttempt(state, 'record');
+      const meta: MicrogliaJsonObject = {
+        ...(ctx.attempts === undefined ? {} : { attempts: ctx.attempts }),
+        ...(ctx.rowCount === undefined ? {} : { rowCount: ctx.rowCount }),
+        ...(ctx.columns === undefined ? {} : { columns: [...ctx.columns] }),
+      };
+      state.closed = true;
+      state.finalRun = current.handle;
+      void completeAccepted(state, current, ctx.sql ?? '', meta).catch((error: unknown) => report(error, 'record'));
+    } catch (error) {
+      report(error, 'record');
+    }
+  };
+
+  const callbackError = (ctx: ErrorCallbackContext): void => {
+    try {
+      if (ctx.traceId === '') return;
+      const state = ensureState(ctx.traceId);
+      if (state.closed) return;
+      rememberDimensions(state, ctx.dimensions);
+      const last = state.lastFailure;
+      const mark: FailureMark = last ?? {
+        failureClass: ctx.failureClass ?? 'unknown',
+        ...(ctx.errorCode === undefined ? {} : { errorCode: ctx.errorCode }),
+        stage: ctx.stage ?? state.current?.lastStage ?? 'generate',
+      };
+      if (state.current === undefined) openAttempt(state, mark.stage);
+      state.closed = true;
+      const current = state.current;
+      if (current !== undefined) {
+        void closeFailedAttempt(state, current, mark, true).catch((error: unknown) => report(error, 'event'));
+      }
+    } catch (error) {
+      report(error, 'event');
+    }
+  };
+
+  const completeAccepted = (
+    state: TraceState,
+    current: AttemptState,
+    output: MicrogliaJson,
+    meta?: MicrogliaJsonObject,
+  ): Promise<void> =>
+    enqueue(state, async () => {
+      await current.handle.complete(output, {
+        ...(meta ?? {}),
+        traceId: state.traceId,
+        attempt: current.number,
+      });
+      await state.task.complete({ status: 'accepted' });
+      state.finalRun = current.handle;
+    });
+
+  const callbacks: PipelineCallbacks = {
+    trace: { start: callbackTraceStart },
+    observe: {
+      node: {
+        generate: [callbackAttemptNode],
+        repair: [callbackAttemptNode],
+        diagnose: [callbackDiagnoseNode],
+        guard: [callbackStageNode],
+        execute: [callbackStageNode],
+        retry: [callbackStageNode],
+      },
+      result: callbackResult,
+      error: callbackError,
+    },
+  };
+
   const flush = async (): Promise<void> => {
     await Promise.all([...states.values()].map((state) => state.tail));
   };
 
   return {
     observability: { onEvent, onFailure },
+    callbacks,
     onTraceStart,
     recallOnFailure,
     recallForReason,
