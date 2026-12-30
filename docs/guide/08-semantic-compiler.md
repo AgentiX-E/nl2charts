@@ -712,13 +712,16 @@ questions with the authored model. The contract it checks is the one a reviewer 
 
 - **Reply shape.** One JSON object with `dimensions`, `metrics` and optional `segments`.
   A dimension is a column (`{ name, table, column, kind }`, `kind` is `categorical` or
-  `time`, plus `grain` for a time dimension) or a derived expression (`{ name, table,
-  kind: 'categorical', expr }`). A metric is one of the ten kinds documented above with
-  its required fields. An unusable shape is reported as `BAD_SHAPE`, and a reply with no
-  JSON object as `NO_JSON` or `BAD_JSON`.
+  `time`; a `time` dimension must carry `grain` one of `day`, `week`, `month`, `quarter`
+  or `year`) or a derived expression (`{ name, table, kind: 'categorical', expr }`). A
+  metric is one of the ten kinds documented above with its required fields. An unusable
+  shape (including a `time` dimension without a grain) is reported as `BAD_SHAPE`, and a
+  reply with no JSON object as `NO_JSON` or `BAD_JSON`.
 - **Expected kinds.** A brief that says "revenue divided by orders" should author a
-  `ratio`, not an `expression` or a `simple` divide. The harness lists the expected kind
-  per metric and reports `KIND_MISMATCH` when the authored model chooses another one.
+  `ratio`, not an `expression` or a `simple` divide. The harness lists the accepted kind
+  (or several kinds that mean the same thing, such as `conversion` and `ratio` for a
+  completion rate) per metric and reports `KIND_MISMATCH` when the authored model chooses
+  another one.
 - **Invariants.** Every table and column an authored definition references must exist
   in the schema, masked columns (`customers.email`) may not be referenced by a
   dimension, metric or segment, every metric and dimension reference must resolve, and

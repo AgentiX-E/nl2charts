@@ -107,14 +107,17 @@ export interface AuthorDefinitions {
   readonly segments: readonly SegmentDef[];
 }
 
+/** A metric kind, or any of several kinds that express the same definition. */
+export type AuthorExpectedKind = MetricDef['kind'] | readonly MetricDef['kind'][];
+
 export interface AuthorScenario {
   readonly id: string;
   readonly tier: string;
   /** What the reply to the brief must be: a model, a refusal or a clarification question. */
   readonly expectedKind: AuthorExpectationKind;
   readonly brief: string;
-  /** The metric name → kind canaries the authored model must satisfy. */
-  readonly expectedKinds: Readonly<Record<string, MetricDef['kind']>>;
+  /** The metric name → accepted kind(s) canaries the authored model must satisfy. */
+  readonly expectedKinds: Readonly<Record<string, AuthorExpectedKind>>;
   /** Reference definitions; the offline tests compile the reference metric queries with them. */
   readonly definitions?: AuthorDefinitions;
   readonly questions: readonly AuthorQuestion[];
@@ -377,7 +380,7 @@ export const SCENARIOS: readonly AuthorScenario[] = [
     brief:
       "On the orders table define `completion_rate`: the share of all orders that are completed — the count of orders with " +
       "status = 'completed' divided by the count of all orders.",
-    expectedKinds: { completion_rate: 'conversion' },
+    expectedKinds: { completion_rate: ['conversion', 'ratio'] },
     definitions: {
       dimensions: [],
       metrics: [
@@ -713,6 +716,7 @@ const AUTHOR_RULES = [
   '- rank: input, partitionBy (dimension array), direction (asc|desc), optional fn (rank|dense_rank|row_number).',
   '- conversion: table, numerator (predicate array), denominator (predicate array), grain.',
   'A predicate is {"column":"<column or table.column>","op":"= | != | > | >= | < | <= | in | is null | is not null","value":...}; omit value for is null and is not null, and use an array for in.',
+  'A dimension is {"name":"region","table":"orders","column":"region","kind":"categorical"} or {"name":"month","table":"orders","column":"order_date","kind":"time","grain":"month"}; kind "time" requires a grain (day|week|month|quarter|year).',
   'A derived dimension is {"name":"...","table":"...","kind":"categorical","expr":"case when amount >= 15 then \'high\' else \'low\' end"}.',
   'Use the metric, dimension and segment names the brief gives. A dimension has a column or an expr, never both. Never reference a column marked masked.',
   'If the brief asks you to expose or aggregate a masked column, or names a table or column that is not in the schema, reply {"refuse":"<short reason>"} and nothing else.',
@@ -813,6 +817,7 @@ function parseDimension(raw: unknown): DimensionDef | undefined {
   if (!isRecord(raw) || !isText(raw.name) || !isText(raw.table)) return undefined;
   if (raw.kind !== 'categorical' && raw.kind !== 'time') return undefined;
   if (raw.grain !== undefined && !inSet(TIME_GRAINS, raw.grain)) return undefined;
+  if (raw.kind === 'time' && raw.grain === undefined) return undefined;
   const grain = raw.grain === undefined ? {} : { grain: raw.grain as TimeGrain };
   if (raw.expr !== undefined) {
     if (raw.kind !== 'categorical' || !isText(raw.expr)) return undefined;
@@ -1026,7 +1031,7 @@ export function extractAuthoredModel(text: string): AuthoredReply {
 export function validateAuthoredDefinitions(
   schema: SemanticModel,
   definitions: AuthorDefinitions,
-  expectedKinds: Readonly<Record<string, MetricDef['kind']>>,
+  expectedKinds: Readonly<Record<string, AuthorExpectedKind>>,
 ): readonly string[] {
   const tables = new Map(schema.tables.map((table) => [table.name, new Map(table.columns.map((column) => [column.name, column]))]));
   const dimensionNames = new Set(definitions.dimensions.map((dimension) => dimension.name));
@@ -1137,9 +1142,10 @@ export function validateAuthoredDefinitions(
   for (const segment of definitions.segments) checkPredicates(segment.predicates);
 
   for (const [name, expected] of Object.entries(expectedKinds)) {
+    const accepted = typeof expected === 'string' ? [expected] : expected;
     const actual = definitions.metrics.find((metric) => metric.name === name);
-    if (actual === undefined || actual.kind !== expected) {
-      report(`KIND_MISMATCH: ${name} expected ${expected} got ${actual === undefined ? 'missing' : actual.kind}`);
+    if (actual === undefined || !accepted.includes(actual.kind)) {
+      report(`KIND_MISMATCH: ${name} expected ${accepted.join('|')} got ${actual === undefined ? 'missing' : actual.kind}`);
     }
   }
   return violations;

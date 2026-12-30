@@ -34,7 +34,7 @@ import {
   schemaPrompt,
   validateAuthoredDefinitions,
 } from '../eval/semantic-author.js';
-import type { AuthorDefinitions, AuthorQuestion, AuthorScenario, SemanticAuthorReport } from '../eval/semantic-author.js';
+import type { AuthorDefinitions, AuthorExpectedKind, AuthorQuestion, AuthorScenario, SemanticAuthorReport } from '../eval/semantic-author.js';
 import { schemaText } from '../eval/semantic-bench.js';
 
 let runner: Runner;
@@ -201,7 +201,7 @@ interface DraftDefinitions {
   segments: SegmentDef[];
 }
 
-function violationsOf(mutator: (draft: DraftDefinitions) => void, expectedKinds: Record<string, MetricDef['kind']> = {}): readonly string[] {
+function violationsOf(mutator: (draft: DraftDefinitions) => void, expectedKinds: Record<string, AuthorExpectedKind> = {}): readonly string[] {
   const draft = JSON.parse(JSON.stringify(GOOD_DEFINITIONS)) as DraftDefinitions;
   mutator(draft);
   return validateAuthoredDefinitions(authorSchema, draft, expectedKinds);
@@ -250,9 +250,10 @@ describe('scenario set', () => {
       if (scenario.expectedKind === 'model') {
         const definitions = scenario.definitions as AuthorDefinitions;
         expect(scenario.questions.length, scenario.id).toBeGreaterThan(0);
-        for (const [name, kind] of Object.entries(scenario.expectedKinds)) {
+        for (const [name, expected] of Object.entries(scenario.expectedKinds)) {
           const metric = definitions.metrics.find((candidate) => candidate.name === name);
-          expect(metric?.kind, `${scenario.id}.${name}`).toBe(kind);
+          const accepted = typeof expected === 'string' ? [expected] : expected;
+          expect(accepted, `${scenario.id}.${name}`).toContain(metric?.kind);
         }
       } else {
         expect(scenario.definitions, scenario.id).toBeUndefined();
@@ -314,6 +315,7 @@ describe('prompts', () => {
     expect(content).toContain('email string masked');
     expect(content).toContain('{"refuse":"<short reason>"}');
     expect(content).toContain('{"clarify":"<short question>"}');
+    expect(content).toContain('kind "time" requires a grain');
   });
 
   it('builds three arm prompts that differ in the context they carry', () => {
@@ -420,6 +422,7 @@ describe('extractAuthoredModel', () => {
       ['bad dimension shape', modelReply({ metrics: [], dimensions: [{ name: 'd' }] })],
       ['bad dimension kind', modelReply({ metrics: [], dimensions: [{ name: 'd', table: 'orders', column: 'region', kind: 'latlong' }] })],
       ['bad dimension grain', modelReply({ metrics: [], dimensions: [{ name: 'd', table: 'orders', column: 'order_date', kind: 'time', grain: 'fortnight' }] })],
+      ['time dimension without grain', modelReply({ metrics: [], dimensions: [{ name: 'd', table: 'orders', column: 'order_date', kind: 'time' }] })],
       ['time dimension with expr', modelReply({ metrics: [], dimensions: [{ name: 'd', table: 'orders', kind: 'time', expr: 'amount' }] })],
       ['derived dimension with blank expr', modelReply({ metrics: [], dimensions: [{ name: 'd', table: 'orders', kind: 'categorical', expr: '' }] })],
       ['dimension without column', modelReply({ metrics: [], dimensions: [{ name: 'd', table: 'orders', kind: 'categorical' }] })],
@@ -596,6 +599,13 @@ describe('validateAuthoredDefinitions', () => {
     expect(violations).toContain('KIND_MISMATCH: counted expected ratio got simple');
     expect(violations).toContain('KIND_MISMATCH: missing expected ratio got missing');
     expect(violations.some((entry) => entry.includes('KIND_MISMATCH: revenue'))).toBe(false);
+  });
+
+  it('accepts any of several semantically equivalent kinds and names the whole set on mismatch', () => {
+    expect(validateAuthoredDefinitions(authorSchema, GOOD_DEFINITIONS, { counted: ['ratio', 'simple'] })).toEqual([]);
+    expect(validateAuthoredDefinitions(authorSchema, GOOD_DEFINITIONS, { counted: ['ratio', 'derived'] })).toEqual([
+      'KIND_MISMATCH: counted expected ratio|derived got simple',
+    ]);
   });
 });
 
