@@ -33644,10 +33644,11 @@ entry); merged full suite **516 files, 13,390 passed | 45 skipped**; global cove
 99.59 / 98.16 / 99.78 / 99.59; exports 1,196; cost **¥0**, zero model calls, no package
 published.
 
-## Round 465 — multi-turn arm harness, frozen-cache fetcher and dispatch workflow (¥0, not dispatched)
+## Round 465 — multi-turn arm harness, frozen-cache fetcher, and the dispatched A/B outcome (¥2.6954)
 
-Wave 5 lane P1. **No model calls, ¥0; nothing dispatched.** The pre-registered protocol of
-round 464 is now executable end to end.
+Wave 5 lane P1. The pre-registered protocol of round 464 is implemented and then dispatched:
+the 63-turn slice cleared the registered bar and both full-dev stages followed under the ¥10
+arm cap. Total spend **¥2.6954** (three dispatches: ¥0.0816 + ¥1.4016 + ¥1.2122).
 
 - **Cache fetcher** (`eval/multi-turn-fetch.mjs`, `pnpm bench:multi-turn:fetch`): downloads
   SParC dev (360,855 B, SHA-256 `cef2fd55…`), CoSQL dev (3,783,440 B, `fd93ff85…`) and the
@@ -33675,8 +33676,29 @@ round 464 is now executable end to end.
   fetcher's download/retry/extract/refusal paths, and both CLI entries.
 
 Verification: `eval/multi-turn-arm.ts` coverage 100 / 100 / 100 / 96.38 (eval ledger); new
-tests 36; `check-workflows` passes (34 workflows). Cost **¥0**, zero model calls, no package
-published.
+tests 36; `check-workflows` passes (34 workflows).
+
+**Dispatched outcome** (`deepseek-chat`, temperature 0, one call per turn, no repair; QEX is
+result-set execution match, IEX all-judged-turns-correct per dialogue; exact two-sided McNemar
+on discordant turns):
+
+| Stage | Run | Turns (judged) | A QEX | B QEX | Delta | p | IEX A → B | Bill |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Slice | `52735371433` | 63 (63) | 25/63 = 39.68% | 35/63 = 55.56% | +15.87pp | 0.00635 | 2 → 4 | ¥0.0816 |
+| SParC full | `52735631398` | 1,203 (1,199) | 515/1,199 = 42.95% | 793/1,199 = 66.14% | +23.19pp | 2.23e−62 | 48 → 189 | ¥1.4016 |
+| CoSQL full | `52736860156` | 1,007 (980) | 576/980 = 58.78% | 673/980 = 68.67% | +9.90pp | 3.52e−21 | 76 → 112 | ¥1.2122 |
+| Pooled full dev | three runs | 2,210 (2,179) | 1,091/2,179 = 50.07% | 1,466/2,179 = 67.28% | +17.21pp | 2.91e−82 | 124 → 301 | **¥2.6954** |
+
+4 SParC and 27 CoSQL gold turns could not be judged and are excluded from the denominator.
+The compact evidence is committed as `eval/baseline/multi-turn-outcome.json` (pinned by `test/multi-turn-arm.test.ts`); the full per-turn artifacts are `readings/465/` in the docs repository. Each dispatch passed its own gate (`slice`, then SParC with spent ¥0.0816, then CoSQL with spent
+¥1.4832); the slice bill came in at 36% of its ¥0.2246 projection. Verdict `supported` on all
+three stages: the bounded dialogue card (`maxTurns: 4`, `maxChars: 1200`) lifts the same assembled
+pipeline by +17.21pp pooled and never negatively (SParC +23.19pp, CoSQL +9.90pp). In regime
+terms: prompt-only `deepseek-chat` reaches 66.14% SParC / 68.67% CoSQL versus the prompt-only
+frontier orientation GPT-4.1 60.9 / 61.8; it remains below the trained MTSQL-R1 79.0 / 79.9,
+which is a fine-tuned/RL regime this library does not enter. Absolute numbers are this
+repository's execution grader on official dev, not a submission to an external leaderboard.
+Cost **¥2.6954**, 0 extra calls after the three dispatches, no package published.
 
 ## Round 467 — BIRD failure re-bucket, frozen slice artifact and one pre-registered mechanism (¥0)
 

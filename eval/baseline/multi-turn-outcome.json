@@ -1,0 +1,344 @@
+{
+  "schemaVersion": 1,
+  "kind": "multi-turn-arm-outcome",
+  "round": 465,
+  "note": "Compact outcome of the three pre-registered round-465 dispatches (slice, SParC full, CoSQL full). Full per-turn artifacts live in readings/465 of the docs repository; artifactSha256 pins each downloaded file.",
+  "stages": [
+    {
+      "stage": "slice",
+      "model": "deepseek-chat",
+      "provider": "http",
+      "protocol": {
+        "arms": "A stateless vs B bounded dialogue card, same assembled SQL recipe, one call per turn, temperature 0",
+        "card": {
+          "maxTurns": 4,
+          "maxChars": 1200
+        },
+        "barDeltaPp": 5,
+        "barAlpha": 0.05,
+        "temperature": 0
+      },
+      "gate": {
+        "stage": "slice",
+        "turns": 63,
+        "projectedCny": 0.2246,
+        "safetyProjectedCny": 0.3369,
+        "capCny": 1,
+        "spentCny": 0,
+        "allowed": true
+      },
+      "datasets": {
+        "sparc": {
+          "dataset": "sparc",
+          "turns": 30,
+          "judged": 30,
+          "unjudged": 0,
+          "aCorrect": 10,
+          "bCorrect": 17,
+          "aQexPct": 33.33,
+          "bQexPct": 56.67,
+          "deltaPp": 23.33,
+          "onlyA": 1,
+          "onlyB": 8,
+          "bothCorrect": 9,
+          "bothWrong": 12,
+          "p": 0.03906250000000003,
+          "dialogues": 10,
+          "aIex": 0,
+          "bIex": 2
+        },
+        "cosql": {
+          "dataset": "cosql",
+          "turns": 33,
+          "judged": 33,
+          "unjudged": 0,
+          "aCorrect": 15,
+          "bCorrect": 18,
+          "aQexPct": 45.45,
+          "bQexPct": 54.55,
+          "deltaPp": 9.09,
+          "onlyA": 0,
+          "onlyB": 3,
+          "bothCorrect": 15,
+          "bothWrong": 15,
+          "p": 0.25000000000000006,
+          "dialogues": 7,
+          "aIex": 2,
+          "bIex": 2
+        }
+      },
+      "pooled": {
+        "dataset": "pooled",
+        "turns": 63,
+        "judged": 63,
+        "unjudged": 0,
+        "aCorrect": 25,
+        "bCorrect": 35,
+        "aQexPct": 39.68,
+        "bQexPct": 55.56,
+        "deltaPp": 15.87,
+        "onlyA": 1,
+        "onlyB": 11,
+        "bothCorrect": 24,
+        "bothWrong": 27,
+        "p": 0.006347656250000012,
+        "dialogues": 17,
+        "aIex": 2,
+        "bIex": 4
+      },
+      "verdict": "supported",
+      "reasons": [],
+      "tokens": {
+        "A": {
+          "promptTokens": 17146,
+          "completionTokens": 1672,
+          "cachedPromptTokens": 3963
+        },
+        "B": {
+          "promptTokens": 21586,
+          "completionTokens": 1671,
+          "cachedPromptTokens": 7552
+        }
+      },
+      "cost": {
+        "aCny": 0.0399,
+        "bCny": 0.0417,
+        "totalCny": 0.0816,
+        "spentCny": 0,
+        "cumulativeCny": 0.0816
+      },
+      "run": 52735371433,
+      "artifactSha256": "cc2ace3d272fffad3ec82ac4dd42d6b56288f5515a327a96d59032125d4dc8be"
+    },
+    {
+      "stage": "sparc-full",
+      "model": "deepseek-chat",
+      "provider": "http",
+      "protocol": {
+        "arms": "A stateless vs B bounded dialogue card, same assembled SQL recipe, one call per turn, temperature 0",
+        "card": {
+          "maxTurns": 4,
+          "maxChars": 1200
+        },
+        "barDeltaPp": 5,
+        "barAlpha": 0.05,
+        "temperature": 0
+      },
+      "gate": {
+        "stage": "sparc-full",
+        "turns": 1203,
+        "projectedCny": 4.2894,
+        "safetyProjectedCny": 6.4341,
+        "capCny": 10,
+        "spentCny": 0.0816,
+        "allowed": true
+      },
+      "datasets": {
+        "sparc": {
+          "dataset": "sparc",
+          "turns": 1203,
+          "judged": 1199,
+          "unjudged": 4,
+          "aCorrect": 515,
+          "bCorrect": 793,
+          "aQexPct": 42.95,
+          "bQexPct": 66.14,
+          "deltaPp": 23.19,
+          "onlyA": 24,
+          "onlyB": 302,
+          "bothCorrect": 491,
+          "bothWrong": 382,
+          "p": 2.2315735729485932e-62,
+          "dialogues": 421,
+          "aIex": 48,
+          "bIex": 189
+        },
+        "cosql": {
+          "dataset": "cosql",
+          "turns": 0,
+          "judged": 0,
+          "unjudged": 0,
+          "aCorrect": 0,
+          "bCorrect": 0,
+          "aQexPct": 0,
+          "bQexPct": 0,
+          "deltaPp": 0,
+          "onlyA": 0,
+          "onlyB": 0,
+          "bothCorrect": 0,
+          "bothWrong": 0,
+          "p": 1,
+          "dialogues": 0,
+          "aIex": 0,
+          "bIex": 0
+        }
+      },
+      "pooled": {
+        "dataset": "pooled",
+        "turns": 1203,
+        "judged": 1199,
+        "unjudged": 4,
+        "aCorrect": 515,
+        "bCorrect": 793,
+        "aQexPct": 42.95,
+        "bQexPct": 66.14,
+        "deltaPp": 23.19,
+        "onlyA": 24,
+        "onlyB": 302,
+        "bothCorrect": 491,
+        "bothWrong": 382,
+        "p": 2.2315735729485932e-62,
+        "dialogues": 421,
+        "aIex": 48,
+        "bIex": 189
+      },
+      "verdict": "supported",
+      "reasons": [],
+      "tokens": {
+        "A": {
+          "promptTokens": 275862,
+          "completionTokens": 27411,
+          "cachedPromptTokens": 48616
+        },
+        "B": {
+          "promptTokens": 333193,
+          "completionTokens": 31382,
+          "cachedPromptTokens": 97746
+        }
+      },
+      "cost": {
+        "aCny": 0.6757,
+        "bCny": 0.7259,
+        "totalCny": 1.4016,
+        "spentCny": 0.0816,
+        "cumulativeCny": 1.4832
+      },
+      "run": 52735631398,
+      "artifactSha256": "852da94da0a80cd85743eb42c04a8147c7ff5b39fc7487c2925b128aadf41e00"
+    },
+    {
+      "stage": "cosql-full",
+      "model": "deepseek-chat",
+      "provider": "http",
+      "protocol": {
+        "arms": "A stateless vs B bounded dialogue card, same assembled SQL recipe, one call per turn, temperature 0",
+        "card": {
+          "maxTurns": 4,
+          "maxChars": 1200
+        },
+        "barDeltaPp": 5,
+        "barAlpha": 0.05,
+        "temperature": 0
+      },
+      "gate": {
+        "stage": "cosql-full",
+        "turns": 1007,
+        "projectedCny": 3.5906,
+        "safetyProjectedCny": 5.3859,
+        "capCny": 10,
+        "spentCny": 1.4832,
+        "allowed": true
+      },
+      "datasets": {
+        "sparc": {
+          "dataset": "sparc",
+          "turns": 0,
+          "judged": 0,
+          "unjudged": 0,
+          "aCorrect": 0,
+          "bCorrect": 0,
+          "aQexPct": 0,
+          "bQexPct": 0,
+          "deltaPp": 0,
+          "onlyA": 0,
+          "onlyB": 0,
+          "bothCorrect": 0,
+          "bothWrong": 0,
+          "p": 1,
+          "dialogues": 0,
+          "aIex": 0,
+          "bIex": 0
+        },
+        "cosql": {
+          "dataset": "cosql",
+          "turns": 1007,
+          "judged": 980,
+          "unjudged": 27,
+          "aCorrect": 576,
+          "bCorrect": 673,
+          "aQexPct": 58.78,
+          "bQexPct": 68.67,
+          "deltaPp": 9.9,
+          "onlyA": 11,
+          "onlyB": 108,
+          "bothCorrect": 565,
+          "bothWrong": 296,
+          "p": 3.5244459526876346e-21,
+          "dialogues": 290,
+          "aIex": 76,
+          "bIex": 112
+        }
+      },
+      "pooled": {
+        "dataset": "pooled",
+        "turns": 1007,
+        "judged": 980,
+        "unjudged": 27,
+        "aCorrect": 576,
+        "bCorrect": 673,
+        "aQexPct": 58.78,
+        "bQexPct": 68.67,
+        "deltaPp": 9.9,
+        "onlyA": 11,
+        "onlyB": 108,
+        "bothCorrect": 565,
+        "bothWrong": 296,
+        "p": 3.5244459526876346e-21,
+        "dialogues": 290,
+        "aIex": 76,
+        "bIex": 112
+      },
+      "verdict": "supported",
+      "reasons": [],
+      "tokens": {
+        "A": {
+          "promptTokens": 262247,
+          "completionTokens": 24277,
+          "cachedPromptTokens": 63222
+        },
+        "B": {
+          "promptTokens": 326816,
+          "completionTokens": 25829,
+          "cachedPromptTokens": 123896
+        }
+      },
+      "cost": {
+        "aCny": 0.5948,
+        "bCny": 0.6174,
+        "totalCny": 1.2122,
+        "spentCny": 1.4832,
+        "cumulativeCny": 2.6954
+      },
+      "run": 52736860156,
+      "artifactSha256": "158ee1a22f8d3250da69c9cf2bcf8801815c1c2333fa3ffd1239e7d4a6b501b2"
+    }
+  ],
+  "pooledFullDev": {
+    "turns": 2210,
+    "judged": 2179,
+    "unjudged": 31,
+    "aCorrect": 1091,
+    "bCorrect": 1466,
+    "aQexPct": 50.07,
+    "bQexPct": 67.28,
+    "deltaPp": 17.21,
+    "onlyA": 35,
+    "onlyB": 410,
+    "bothCorrect": 1056,
+    "bothWrong": 678,
+    "dialogues": 711,
+    "aIex": 124,
+    "bIex": 301
+  },
+  "totalCostCny": 2.6954
+}

@@ -59,8 +59,16 @@ requires `--slice-cleared`, and a refused gate exits 4 before any call.
 by a concurrency group, caching the inputs and uploading `eval/out/multi-turn-arm.json`.
 `docs/design/multi-turn-preregistration.md` gains §7 (harness); `test/multi-turn-arm.test.ts`
 (26 tests) and `test/multi-turn-fetch.test.ts` (10 tests) cover the protocol, gates, billing,
-verdicts, fetch/retry/extract/refusal paths and both CLI entries. **Not dispatched: zero model
-calls, ¥0.**
+verdicts, fetch/retry/extract/refusal paths and both CLI entries. **Outcome:** the slice
+(`52735371433`, 63 turns) returned A 25/63 = 39.68% vs B 35/63 = 55.56% (+15.87pp, p = 0.00635,
+SParC +23.33pp, CoSQL +9.09pp, bill ¥0.0816), clearing the bar; SParC full (`52735631398`,
+1,203 turns, 1,199 judged) returned A 515 = 42.95% vs B 793 = 66.14% (+23.19pp, p = 2.23e−62,
+IEX 48 → 189, ¥1.4016); CoSQL full (`52736860156`, 1,007 turns, 980 judged) returned A 576 =
+58.78% vs B 673 = 68.67% (+9.90pp, p = 3.52e−21, IEX 76 → 112, ¥1.2122). Pooled full dev
+2,179 judged: A 1,091 = 50.07% vs B 1,466 = 67.28%, +17.21pp, p = 2.91e−82; total spend
+**¥2.6954** of the ¥10 arm cap, all three verdicts `supported`. Prompt-only `deepseek-chat` thus
+sits above the prompt-only GPT-4.1 orientation (60.9 / 61.8) and below the trained MTSQL-R1
+(79.0 / 79.9), which is out of this library's regime.
 
 ### Added (round 464) — multi-turn protocol, frozen SParC/CoSQL counts, zero-call ceiling and pre-registration
 

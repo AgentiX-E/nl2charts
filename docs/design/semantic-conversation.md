@@ -425,7 +425,11 @@ overhead; the slice projects ¥0.2246 (cap ¥1.00), full dev projects ¥7.88 and
 safety against the ¥10 arm cap, so the full stages are conditional on
 `spent + 1.5 × projected ≤ ¥10`. Nothing was dispatched in round 464. Round 465 built the
 harness (`eval/multi-turn-arm.ts`, `eval/multi-turn-fetch.mjs`, workflow `multi-turn-arm.yml`)
-and its tests without dispatching: the paid slice still needs an explicit owner approval.
+and its tests. The slice was then dispatched (`52735371433`, 63 turns): arm A 25/63 = 39.68% vs
+arm B 35/63 = 55.56% (+15.87pp, p = 0.00635), clearing the bar; full dev followed under the cap:
+SParC 1,199 judged A 42.95% → B 66.14% (+23.19pp, p = 2.23e−62), CoSQL 980 judged A 58.78% →
+B 68.67% (+9.90pp, p = 3.52e−21), pooled 50.07% → 67.28% (+17.21pp, p = 2.91e−82), spend
+¥2.6954 of ¥10. The bounded card is the session default; no further prompt-only arm is planned.
 
 ## 7. Phasing
 
@@ -438,7 +442,7 @@ from round 455's lane-local numbering; the edit algebra runs in parallel with th
 | 459 (done) | semantic edit algebra + classifier + card renderer; `PromptOptions.dialogue`; `createConversation`; `createLlmFollowUpResolver` behind the port | 0 | ¥0 | deterministic benchmark 100% on rule scripts; every non-classifiable utterance refused by name — 19/19 exact, 2/2 refusals |
 | 461 (done) | MCP `sessionId` + `conversation` option across `ask_question`/`ask_sparql`/`ask_cypher`/`query_metric`; CLI `--session` journal | 0 | ¥0 | tool contract tests; `check-exports`, `check-commands`, docs guide 79 |
 | 464 (done) | SParC/CoSQL protocol + pre-registration document (no dispatch) | 0 | ¥0 | frozen digest + counts; pooled ceiling 37.47% clears +5pp bar; slice 63 turns / 23 dependent (36.51%); staged caps ¥1 / ¥10; nothing dispatched |
-| 465 (harness ready) | the pre-registered paired dispatch (A vs B) | per pre-registration | ≤ ¥10 | bar and ceiling as fixed in round 464; harness and workflow committed, not dispatched |
+| 465 (done) | the pre-registered paired dispatch (A vs B) | three dispatches | ¥2.6954 | slice +15.87pp (p=0.00635); SParC full +23.19pp, CoSQL full +9.90pp, pooled +17.21pp (p=2.91e−82); verdict `supported` |
 
 ## 8. Rejected alternatives
 

@@ -876,3 +876,31 @@ describe('main and runCli', () => {
     ).rejects.toThrow(/missing .*eval\/\.cache\/multi-turn\/sparc-dev\.json/);
   });
 });
+
+describe('committed outcome', () => {
+  it('pins the three dispatch readings and their pooled arithmetic', () => {
+    const outcome = JSON.parse(readFileSync(join(ROOT, 'eval/baseline/multi-turn-outcome.json'), 'utf8')) as {
+      stages: { run: number; stage: string; verdict: string; datasets: Record<string, any>; cost: { totalCny: number } }[];
+      pooledFullDev: Record<string, number>;
+      totalCostCny: number;
+    };
+    expect(outcome.stages.map((stage) => [stage.stage, stage.run, stage.verdict])).toEqual([
+      ['slice', 52735371433, 'supported'],
+      ['sparc-full', 52735631398, 'supported'],
+      ['cosql-full', 52736860156, 'supported'],
+    ]);
+    const sparc = outcome.stages[1]!.datasets['sparc'];
+    const cosql = outcome.stages[2]!.datasets['cosql'];
+    const pooled = outcome.pooledFullDev;
+    expect(pooled.judged).toBe(sparc.judged + cosql.judged);
+    expect(pooled.aCorrect).toBe(sparc.aCorrect + cosql.aCorrect);
+    expect(pooled.bCorrect).toBe(sparc.bCorrect + cosql.bCorrect);
+    expect(pooled.onlyA).toBe(sparc.onlyA + cosql.onlyA);
+    expect(pooled.onlyB).toBe(sparc.onlyB + cosql.onlyB);
+    expect(pooled.deltaPp).toBe(17.21);
+    expect(pooled.aQexPct).toBe(50.07);
+    expect(pooled.bQexPct).toBe(67.28);
+    expect(outcome.totalCostCny).toBe(2.6954);
+    expect(outcome.totalCostCny).toBeCloseTo(outcome.stages.reduce((sum, stage) => sum + stage.cost.totalCny, 0), 4);
+  });
+});

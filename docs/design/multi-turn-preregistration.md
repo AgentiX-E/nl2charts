@@ -147,3 +147,28 @@ round 465 and the spend remains ¥0.
   stage selection, prompt byte-identity, schema reading, stage gates, arm execution and token
   billing, verdicts, argument parsing and the CLI entry refusals; `test/multi-turn-fetch.test.ts`
   (10 tests) covers the offline cache, download, verification, retry and extraction refusals.
+
+## 8. Outcome (round 465)
+
+The slice was dispatched first (`52735371433`, 63 turns): arm A 25/63 = 39.68%, arm B
+35/63 = 55.56%, delta +15.87pp, exact McNemar p = 0.00635, both datasets non-negative (SParC
++23.33pp, CoSQL +9.09pp), IEX 2 → 4, bill ¥0.0816 against the ¥0.2246 projection. That cleared
+the +5pp bar with net discordant wins 11 (minimum 6), so the full stages were dispatched under
+the staging rule: SParC full (`52735631398`, spent ¥0.0816) and CoSQL full (`52736860156`,
+spent ¥1.4832), both accepted by `stageGate`.
+
+| Stage | Turns (judged) | A QEX | B QEX | Delta | p | IEX A → B | Bill |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Slice | 63 (63) | 39.68% (25) | 55.56% (35) | +15.87pp | 0.00635 | 2 → 4 | ¥0.0816 |
+| SParC full | 1,203 (1,199) | 42.95% (515) | 66.14% (793) | +23.19pp | 2.23e−62 | 48 → 189 | ¥1.4016 |
+| CoSQL full | 1,007 (980) | 58.78% (576) | 68.67% (673) | +9.90pp | 3.52e−21 | 76 → 112 | ¥1.2122 |
+| Pooled full dev | 2,210 (2,179) | 50.07% (1,091) | 67.28% (1,466) | +17.21pp | 2.91e−82 | 124 → 301 | **¥2.6954** |
+
+The compact evidence is committed as `eval/baseline/multi-turn-outcome.json` (pinned by `test/multi-turn-arm.test.ts`); the full per-turn artifacts are `readings/465/` in the docs repository. 4 SParC and 27 CoSQL gold turns were unjudged and excluded. All three dispatches returned
+`supported`; total spend was **¥2.6954** of the ¥10 arm cap. The result is a paired causal
+statement about this pipeline and model: the bounded card is the only prompt difference and it
+moves prompt-only execution accuracy from 50.07% to 67.28% pooled. It is not a leaderboard
+submission, and it does not narrow the gap to the trained-regime MTSQL-R1 (79.0 / 79.9): that
+requires fine-tuning or RL and remains outside this repository's scope. The card stays the
+default when a session is used (the empty-card prompt is byte-identical to the stateless prompt),
+and no further prompt-only multi-turn arm is planned on this axis.
