@@ -233,7 +233,9 @@
     "bench:ux:parity": "tsx eval/ux/parity.ts",
     "bench:ux:refusal-replay": "tsx eval/ux/refusal-replay.ts",
     "bench:bird:card-sweep": "tsx eval/bird/card-sweep.ts",
-    "gate:changelog": "node tools/check-changelog.mjs && node tools/check-changelog.mjs --self-test"
+    "gate:changelog": "node tools/check-changelog.mjs && node tools/check-changelog.mjs --self-test",
+    "bench:semantic-targets": "tsx eval/semantic-targets.ts",
+    "bench:semantic-conversation": "tsx eval/semantic-conversation.ts"
   },
   "devDependencies": {
     "@agentix-e/nl2charts-ai": "workspace:*",

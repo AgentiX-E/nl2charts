@@ -3,6 +3,7 @@
  * transcript. These are pure values; nothing here reads a clock, touches IO or calls a model.
  */
 import type { MetricQuery, Predicate, SemanticModel, TimeGrain } from '../semantic/model.js';
+import type { SchemaShape } from './digest.js';
 
 export type TurnLanguage = 'sql' | 'semantic' | 'sparql' | 'cypher';
 
@@ -80,7 +81,11 @@ export type MetricQueryEdit =
 export interface FollowUpInput {
   readonly question: string;
   readonly focus?: DialogueFocus;
+  /** Structural schema, for a resolver that wants to reason about tables as well as the model. */
+  readonly schema?: readonly SchemaShape[];
   readonly model?: SemanticModel;
+  /** The bounded dialogue card the prompt may carry; the transcript itself is never passed. */
+  readonly dialogue?: string;
 }
 
 export interface FollowUpResolution {

@@ -1318,6 +1318,12 @@
       "functions": 100,
       "branches": 99.68
     },
+    "eval/semantic-conversation.ts": {
+      "lines": 88.4,
+      "statements": 88.4,
+      "functions": 66.66,
+      "branches": 67.85
+    },
     "eval/semantic-dbt.ts": {
       "lines": 99.47,
       "statements": 99.47,
@@ -1335,6 +1341,12 @@
       "statements": 99.31,
       "functions": 100,
       "branches": 99.4
+    },
+    "eval/semantic-targets.ts": {
+      "lines": 94.58,
+      "statements": 94.58,
+      "functions": 100,
+      "branches": 65.9
     },
     "eval/spider/ask.ts": {
       "lines": 100,

@@ -88,6 +88,15 @@ function assertMetricKinds(
         { code: 'TARGET_UNSUPPORTED_METRIC', target, metric: metric.name, kind },
       );
     }
+    // Median has no exact SPARQL or openCypher aggregate; SQL is the only target that spells it.
+    if (capabilities.target !== 'sql' && (metric.kind === 'simple' || metric.kind === 'expression') && metric.aggregation === 'median') {
+      throw toNl2ChartsError('NL2C_E_NOT_SUPPORTED', `target "${target}" cannot lower the median aggregate of metric "${metric.name}"`, undefined, {
+        code: 'TARGET_UNSUPPORTED_FEATURE',
+        target,
+        feature: 'medianAggregate',
+        metric: metric.name,
+      });
+    }
   }
 }
 
@@ -163,6 +172,30 @@ export function assertTargetSupports(
   assertMetricKinds(target, capabilities, expanded);
   assertFilteredAggregates(target, capabilities, context, expanded);
   assertDimensions(target, capabilities, context.dimensions);
+  if (!capabilities.window) {
+    for (const { metric } of expanded) {
+      if ((metric.kind === 'simple' || metric.kind === 'expression') && metric.additivity === 'semi_additive') {
+        throw toNl2ChartsError('NL2C_E_NOT_SUPPORTED', `target "${target}" cannot express the window a semi-additive metric "${metric.name}" needs`, undefined, {
+          code: 'TARGET_UNSUPPORTED_FEATURE',
+          target,
+          feature: 'window',
+          metric: metric.name,
+        });
+      }
+    }
+  }
+  if (!capabilities.aggregatePredicates) {
+    for (const predicate of context.predicates) {
+      if (predicate.aggregate !== undefined) {
+        throw toNl2ChartsError('NL2C_E_NOT_SUPPORTED', `target "${target}" cannot express a correlated aggregate predicate on ${predicate.table}`, undefined, {
+          code: 'TARGET_UNSUPPORTED_FEATURE',
+          target,
+          feature: 'aggregatePredicate',
+          table: predicate.table,
+        });
+      }
+    }
+  }
   if (!capabilities.innerGrain && context.metricGrain.size > 0) {
     throw toNl2ChartsError('NL2C_E_NOT_SUPPORTED', `target "${target}" cannot express metricGrain overrides`, undefined, {
       code: 'TARGET_UNSUPPORTED_FEATURE',

@@ -106,3 +106,22 @@ export { generateCypherPlan, generateSparqlPlan, graphGeneratorRules } from './g
 export type { GraphGenerationDialect } from './graph-generate.js';
 export { SYSTEM_CONFIG_KEYS, cardOptionsOf, knowledgeSwitchesOf, shipmentPolicyOf } from './config.js';
 export type { KnowledgeSwitchesFromConfig } from './config.js';
+
+export {
+  buildFollowUpPrompt,
+  createConversation,
+  createHeuristicFollowUpResolver,
+  createLlmFollowUpResolver,
+  looksLikeFollowUp,
+  parseFollowUpResolution,
+  parseMetricQueryEdit,
+} from './conversation.js';
+export type {
+  AskPipeline,
+  Conversation,
+  ConversationAskRequest,
+  ConversationAskResult,
+  ConversationOptions,
+  LlmFollowUpResolverOptions,
+  ResolvedBy,
+} from './conversation.js';

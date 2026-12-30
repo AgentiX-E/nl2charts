@@ -391,13 +391,19 @@ describe('assertTargetSupports', () => {
           target,
         ),
       ).not.toThrow();
-      expect(() =>
-        assertTargetSupports(
-          graphModel,
-          { metrics: ['order_count'], filters: [{ kind: 'aggregate', aggregation: 'sum', column: 'payments.amount', against: 'orders.amount', op: '>', value: 0 }] },
-          target,
-        ),
-      ).not.toThrow();
+    }
+    // Round 460 narrowed the profile to what the engines can execute exactly: a correlated
+    // aggregate predicate has no SPARQL 1.1 form that preserves NULL semantics, so it refuses.
+    for (const target of ['sparql', 'cypher'] as const) {
+      expect(
+        errorOf(() =>
+          assertTargetSupports(
+            graphModel,
+            { metrics: ['order_count'], filters: [{ kind: 'aggregate', aggregation: 'sum', column: 'payments.amount', against: 'orders.amount', op: '>', value: 0 }] },
+            target,
+          ),
+        ).details,
+      ).toMatchObject({ code: 'TARGET_UNSUPPORTED_FEATURE', feature: 'aggregatePredicate' });
     }
   });
 
@@ -544,15 +550,17 @@ describe('compileQuery target shape', () => {
     expect(plain.sql).toContain('orders');
   });
 
-  it('refuses an in-profile graph query with TARGET_NOT_IMPLEMENTED until the renderer lands', () => {
-    for (const target of ['sparql', 'cypher'] as const) {
-      const error = errorOf(() => compileQuery({ metrics: ['order_count'] }, graphModel, { target }));
-      expect(error.code).toBe('NL2C_E_NOT_SUPPORTED');
-      expect(error.details).toMatchObject({ code: 'TARGET_NOT_IMPLEMENTED', target });
-    }
-    expect(() => compileQuery({ metrics: ['order_count'] }, graphModel, { target: 'sparql', iriBase: 'https://ex.org/' })).toThrowError(
-      /no renderer yet/,
-    );
+  it('renders SPARQL and refuses Cypher with TARGET_NOT_IMPLEMENTED until its renderer lands', () => {
+    const compiled = compileQuery({ metrics: ['order_count'] }, graphModel, { target: 'sparql', iriBase: 'https://ex.org/' });
+    expect(compiled.target).toBe('sparql');
+    expect(compiled.statement).toContain('SELECT');
+    expect(compiled.statement).toContain('COUNT');
+    expect(compiled.statement).toContain('https://ex.org/orders');
+    expect(compiled.mapping.iriBase).toBe('https://ex.org/');
+    expect(compiled.columns).toEqual(['order_count']);
+    const error = errorOf(() => compileQuery({ metrics: ['order_count'] }, graphModel, { target: 'cypher' }));
+    expect(error.code).toBe('NL2C_E_NOT_SUPPORTED');
+    expect(error.details).toMatchObject({ code: 'TARGET_NOT_IMPLEMENTED', target: 'cypher' });
     const mapping = deriveGraphMapping(graphModel, { iriBase: 'https://ex.org/' });
     expect(() => compileQuery({ metrics: ['order_count'] }, graphModel, { target: 'cypher', mapping })).toThrowError(/no renderer yet/);
   });

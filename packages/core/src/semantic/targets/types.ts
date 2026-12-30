@@ -23,6 +23,8 @@ export interface TargetCapabilities {
   readonly setOps: readonly SetOpKind[];
   /** Window metrics: `cumulative`, `offset`, `rank`, `time_shift`. */
   readonly window: boolean;
+  /** A filter comparing a base column with an aggregate of related rows. SQL only. */
+  readonly aggregatePredicates: boolean;
   /** Row-expression metrics (`date_diff`) and derived dimensions (column expressions). */
   readonly expressions: boolean;
 }

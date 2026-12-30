@@ -48,6 +48,7 @@ export interface TargetCapabilities {
   readonly timeGrains: readonly TimeGrain[];
   readonly setOps: readonly SetOpKind[];
   readonly window: boolean;                         // cumulative / offset / rank / time_shift
+  readonly aggregatePredicates: boolean;            // correlated aggregate predicate (SQL only)
   readonly expressions: boolean;                    // expression metrics (date_diff)
 }
 
@@ -72,17 +73,23 @@ export interface CompiledQuery {
   readonly optimizedPlan: PlanNode;
   readonly sqlPlan?: SqlPlan;         // SQL only
   readonly sql?: string;              // SQL only; kept so every existing caller and snapshot compiles unchanged
+  readonly mapping?: GraphMapping;    // graph targets only: the names the statement was rendered with
 }
 ```
 
 `compileQuery(query, model)` with no `target` behaves exactly as today (`sql`, `statement === sql`).
 
-**Implementation state (round 458).** The capability profiles, `assertTargetSupports`,
-`TableDef.key`, `deriveGraphMapping` and the `CompiledQuery` shape are implemented. For `sparql`
-and `cypher`, `compileQuery` checks the profile and the mapping and then refuses with the detail
-code `TARGET_NOT_IMPLEMENTED` (inside `NL2C_E_NOT_SUPPORTED`) until the round that adds the
-renderer (460 for SPARQL, 462 for Cypher) removes that refusal. Refusing by name is deliberate:
-an in-profile query is never lowered to a statement that means slightly less.
+**Implementation state (round 460).** The capability profiles, `assertTargetSupports`,
+`TableDef.key`, `deriveGraphMapping` and the `CompiledQuery` shape landed in round 458. Round 460
+adds the SPARQL renderer: `compileQuery(query, model, {target: 'sparql'})` builds and optimises the
+same plan and returns `{target, statement, columns, plan, optimizedPlan, mapping}`; when a mapping
+is omitted it is derived from `iriBase` (default `DEFAULT_IRI_BASE`). SQL output is byte-identical.
+`cypher` still checks the profile and the mapping and then refuses with `TARGET_NOT_IMPLEMENTED`
+until round 462 adds that renderer; an in-profile query is never lowered to an approximate
+statement. The profile gained `aggregatePredicates`: a correlated aggregate predicate refuses on
+both graph targets with `TARGET_UNSUPPORTED_FEATURE`/`aggregatePredicate`, a `median` aggregate
+refuses with `medianAggregate`, and a semi-additive metric refuses as `window` on any target
+without window functions.
 
 Before the plan is built, `assertTargetSupports(model, query, target)` checks the query against
 the target's capability profile and throws `NL2C_E_NOT_SUPPORTED` with a detail code:
@@ -159,6 +166,9 @@ number, not a portability win.
 | `intersect` / `except` | yes | no | no |
 | time grains | day/week/month/quarter/year | year, month, day (built with `YEAR()/MONTH()/DAY()` and typed literals) | engine function table; per-grain flag |
 | `count_distinct` | yes | yes | yes |
+| correlated aggregate predicate | yes | no (`aggregatePredicate`) | no (`aggregatePredicate`) |
+| `median` aggregate | yes | no (`medianAggregate`) | no (`medianAggregate`) |
+| semi-additive metric | yes | no (needs `window`) | no (needs `window`) |
 
 Consequences that are named, not hidden:
 
@@ -273,7 +283,7 @@ already dependencies of `packages/node`.
 | Round | Scope | Model calls | Cost | Gate |
 | --- | --- | --- | --- | --- |
 | 458 | capability profiles + `assertTargetSupports` + `TableDef.key` + `deriveGraphMapping` + `CompiledQuery` shape | 0 | ¥0 | SQL byte-identical; every capability cell has a refusal test; coverage ≥ 95% |
-| 460 | SPARQL lowerer + renderer; `rowsToTriples`; Oxigraph equivalence on the fixture | 0 | ¥0 | all in-profile questions matched; every out-of-profile question refused by name |
+| 460 (done) | SPARQL lowerer + renderer; `rowsToTriples`; Oxigraph equivalence on the fixture | 0 | ¥0 | all in-profile questions matched; every out-of-profile question refused by name — 27/27 matched, 9/9 refused |
 | 462 | Cypher lowerer + renderer; `rowsToNodesEdges`; lbug equivalence (kuzu injectable) | 0 | ¥0 | same |
 | 463 | MCP `target`, `describe_model` capabilities, guide 80, eval ledger; `eval/semantic-targets.ts` committed | 0 | ¥0 | `bench:semantic-targets` report: matched, refused, zero mismatches |
 | 466 (optional) | NL → `MetricQuery` arm on graph datasets (pre-registered) | per registration | ≤ ¥10 | ceiling first |

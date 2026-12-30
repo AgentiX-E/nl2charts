@@ -31,6 +31,7 @@ const SQL: TargetCapabilities = {
   timeGrains: ['day', 'week', 'month', 'quarter', 'year'],
   setOps: ['union', 'intersect', 'except'],
   window: true,
+  aggregatePredicates: true,
   expressions: true,
 };
 
@@ -49,6 +50,7 @@ const SPARQL: TargetCapabilities = {
   timeGrains: ['day', 'month', 'year'],
   setOps: ['union'],
   window: false,
+  aggregatePredicates: false,
   expressions: false,
 };
 
@@ -67,6 +69,7 @@ const CYPHER: TargetCapabilities = {
   timeGrains: ['day', 'month', 'year'],
   setOps: ['union'],
   window: false,
+  aggregatePredicates: false,
   expressions: false,
 };
 

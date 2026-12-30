@@ -370,6 +370,7 @@ export interface GraphLlmGenerator {
     question: string,
     schema: GraphSchema | OntologySchema,
     followUp?: DelegatedFollowUp,
+    dialogue?: string,
   ): Promise<DelegatedPlan>;
 }
 
@@ -762,6 +763,8 @@ interface InstructionOptions {
   readonly examples?: string;
   /** The rendered two-hop path block, or absent when the arm is off or the schema has none. */
   readonly paths?: string;
+  /** Bounded dialogue card carried on a follow-up; absent or empty leaves the prompt unchanged. */
+  readonly dialogue?: string;
 }
 
 function instruction(
@@ -919,7 +922,8 @@ function graphPrompt(
   schema: GraphSchema | OntologySchema,
   options: InstructionOptions,
 ): string {
-  return `${instruction(dialect, schema, options)}\nQuestion: ${question}`;
+  const dialogue = options.dialogue === undefined || options.dialogue.trim().length === 0 ? '' : `\nResolved dialogue:\n${options.dialogue.trim()}\n`;
+  return `${instruction(dialect, schema, options)}${dialogue}\nQuestion: ${question}`;
 }
 
 /**
@@ -980,7 +984,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
     return valueOwnersPromise;
   };
   return {
-    async plan(dialect, question, schema, followUp): Promise<DelegatedPlan> {
+    async plan(dialect, question, schema, followUp, dialogue): Promise<DelegatedPlan> {
       // Before the empty check, because this one is a misconfiguration rather than a question: a
       // sentence about relationship tables in a prompt for a triple store would be false, and the
       // prompt's rule is that every sentence in it is true or absent.
@@ -1013,6 +1017,7 @@ export function createGraphLlmGenerator(options: GraphLlmOptions): GraphLlmGener
         listTypes,
         ...(examples === undefined ? {} : { examples }),
         ...(paths === '' ? {} : { paths }),
+        ...(dialogue === undefined || dialogue.trim().length === 0 ? {} : { dialogue }),
       });
       const observer = createObserver(options.observability);
       const turnStage: ExecutionStage = followUp === undefined ? 'generate' : 'repair';

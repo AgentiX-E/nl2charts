@@ -755,7 +755,7 @@ export function renderMacSqlBirdPrompt(input: MacSqlPromptInput): string {
  * `evidence`, `descriptions`, `samples` and `foreignKeys` are absent from this list on purpose:
  * the template has a slot for the first and honours the other three in its card.
  */
-export const TEMPLATE_CONFLICTS: readonly string[] = ['definitions', 'demonstrations', 'values', 'rowSamples', 'plan', 'interpretation', 'decompose', 'reasoning', 'joinPaths', 'notes'];
+export const TEMPLATE_CONFLICTS: readonly string[] = ['definitions', 'demonstrations', 'values', 'rowSamples', 'plan', 'interpretation', 'decompose', 'reasoning', 'joinPaths', 'notes', 'dialogue'];
 
 /** The one template whose skeleton has a slot for retrieved demonstrations. */
 export const RETRIEVED_DEMONSTRATION_TEMPLATE: PromptTemplate = 'macsql-askdata';
@@ -779,6 +779,7 @@ export function assertTemplateCarries(options: {
   readonly reasoning?: 'sql-like';
   readonly joinPaths?: string;
   readonly notes?: readonly string[];
+  readonly dialogue?: string;
   readonly dialect?: string;
   readonly examples?: readonly SyntheticExample[];
 }): void {

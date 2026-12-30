@@ -188,6 +188,7 @@ export interface FollowUpInput {
   readonly focus?: DialogueFocus;
   readonly schema?: readonly SchemaTable[];
   readonly model?: SemanticModel;
+  readonly dialogue?: string;   // the bounded card, or absent when empty
 }
 export interface FollowUpResolution {
   readonly standalone: string;
@@ -200,14 +201,32 @@ export interface FollowUpResolver {
 
 Two implementations:
 
-- `createHeuristicFollowUpResolver()` — deterministic, produces no `standalone` unless rule-based
-  pronouns/ellipsis can be resolved; otherwise returns `undefined` (the caller then treats the
-  utterance as standalone, which is the honest behaviour).
-- `createLlmFollowUpResolver({ provider, model, maxTokens })` — one call. The prompt contains the
-  rendered dialogue card, **not** the transcript; the reply is parsed as JSON and validated:
-  `standalone` must be a non-empty string, `edit` must parse as a `MetricQueryEdit` and apply via
-  `applyEdit` or be dropped with a logged refusal. A malformed reply is `NL2C_E_LLM_INVALID_RESPONSE`
-  and the turn is refused, not retried silently.
+- `createHeuristicFollowUpResolver()` — deterministic, resolves only repeated-question phrases
+  (`same`, `repeat`, `again`, 同样, 一样, 同上, 重复) to the focus's `standalone`; otherwise returns
+  `undefined` so the caller treats an independent utterance as standalone, which is the honest
+  behaviour.
+- `createLlmFollowUpResolver({ provider, model, maxTokens, temperature })` — one call with
+  `purpose: 'resolve'`. The prompt contains the rendered dialogue card (or the focus's last resolved
+  question when the card is empty), the vocabulary and tables, **not** the transcript; the reply is
+  parsed as JSON and validated: `standalone` when present must be a non-empty string and `edit` must
+  parse as a `MetricQueryEdit`. When a known model and focus query are available the edit is applied
+  with `applyEdit`: an edit that cannot be applied is dropped when a standalone remains, and with no
+  standalone left the reply is refused as `NL2C_E_LLM_INVALID_RESPONSE`. Any malformed reply is
+  `NL2C_E_LLM_INVALID_RESPONSE` and the turn is refused, not retried silently.
+
+**Implementation state (round 459).** `applyEdit`/`applyEdits`, `classifyFollowUp`,
+`renderDialogueCard` and `describeMetricQuery` live in the pure core subpath
+`@agentix-e/nl2charts-core/conversation`. The deterministic set covers start over/clear, totals
+only, dimension drops, time grains, share, top/bottom N, dimension phrases and value filters; the
+"last month / this quarter / in <year>" time-predicate row above is **not** part of the round 459
+closed set and falls through to Path 2. `createConversation` composes the single-turn pipeline over
+the memory store: explicit `query` and deterministic edits compile with zero model calls, resolver
+rewrites carry the bounded card, schema scope is digest-bound, and ambiguous, unresolved and
+inapplicable turns are refused by name. `PromptOptions.dialogue` renders `Resolved dialogue:` only
+for a non-empty card (single-turn prompts stay byte-identical); `TEMPLATE_CONFLICTS` refuses
+`dialogue` on templates without the slot; `GraphAskRequest.dialogue` carries the same block into
+the graph prompt. The zero-call benchmark `pnpm bench:semantic-conversation` covers 19 rule turns
+in 9 scripts and 2 adversarial refusals (verdict ok).
 
 When `edit` is returned, the server compiles and executes it against the same `SemanticModel`
 that produced the focus (digest checked, 2.5). When only `standalone` is returned, the ordinary
@@ -374,7 +393,7 @@ from round 455's lane-local numbering; the edit algebra runs in parallel with th
 | Round | Scope | Model calls | Cost | Gate |
 | --- | --- | --- | --- | --- |
 | 457 | core: turn types, store port + memory store, fold, digests, refusal codes; tests + eval ledger | 0 | ¥0 | 4-dim coverage ≥ 95% on new modules; single-turn prompts byte-identical |
-| 459 | semantic edit algebra + classifier + card renderer; `PromptOptions.dialogue`; `createConversation`; `createLlmFollowUpResolver` behind the port | 0 | ¥0 | deterministic benchmark 100% on rule scripts; every non-classifiable utterance refused by name |
+| 459 (done) | semantic edit algebra + classifier + card renderer; `PromptOptions.dialogue`; `createConversation`; `createLlmFollowUpResolver` behind the port | 0 | ¥0 | deterministic benchmark 100% on rule scripts; every non-classifiable utterance refused by name — 19/19 exact, 2/2 refusals |
 | 461 | MCP `sessionId` + `conversation` option across `ask_question`/`ask_sparql`/`ask_cypher`/`query_metric`; CLI `--session` journal | 0 | ¥0 | tool contract tests; `check-exports`, `check-commands`, docs guide 79 |
 | 464 | SParC/CoSQL protocol + pre-registration document (no dispatch) | 0 | ¥0 | ceiling computed from frozen data; if ceiling < bar, close the axis in writing |
 | 465 (optional) | the pre-registered paired dispatch (A vs B) | per pre-registration | ≤ ¥10 | bar and ceiling as fixed in round 464 |

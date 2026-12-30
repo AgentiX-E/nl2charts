@@ -33398,3 +33398,83 @@ Verification (`test/semantic-targets.test.ts`, 23 tests): every capability cell 
 has a refusal test; `MISSING_GRAPH_KEY` is tested for a keyless table, an empty key override, a
 related keyless filter table and ambiguity; SQL byte-identity asserted against the untargeted
 call; 100 % coverage on the new modules. Cost **¥0**, zero model calls, no package published.
+
+## Round 459 — edit algebra, deterministic follow-up classifier, dialogue card, and conversation over the pipeline (¥0)
+
+Wave 2 lane A, in parallel with round 460. **Zero model calls, ¥0**; the single-turn prompt is
+byte-identical when no dialogue is supplied.
+
+- **Edit algebra** (`packages/core/src/conversation/edit.ts`): `applyEdit`/`applyEdits` over eleven
+  edit kinds (`setMetric`, `addMetric`, `removeMetric`, `groupBy`, `addDimension`, `removeDimension`,
+  `filter`, `removeFilter`, `timeGrain`, `orderBy`, `limit`). Names resolve through `metricOf` /
+  `dimensionOf` / `resolvePredicate` / `resolveColumn` so unknown names fail with the compiler's
+  codes (`UNKNOWN_METRIC`, `UNKNOWN_DIMENSION`, `UNKNOWN_COLUMN`; alias ambiguity
+  `AMBIGUOUS_METRIC`). `removeMetric` of the last metric and non-integer/negative limits refuse with
+  `EDIT_NOT_APPLICABLE`; after any metric or dimension change `pruneStale` drops now-invalid `having`,
+  `orderBy`, `timeGrain`, `metricFilters` and `metricGrain` entries.
+- **Deterministic classifier** (`classify.ts`): `classifyFollowUp(question, focus, model)` returns
+  `{kind:'edit', edits}`, `{kind:'ambiguous', candidates}`, `{kind:'standalone', standalone}` or
+  `undefined`. Closed English and Chinese patterns cover start over/clear, totals-only, drop/without
+  dimension, time grains (`per/by`, adverbs, 按/每), share form, top/bottom N (`orderBy`+`limit`),
+  by/break-down dimension phrases (multi-dimension, synonyms such as 地区→region, plural fallback),
+  and value filters against the focus's filter column or single selected dimension. Two matching
+  candidates return `ambiguous` instead of choosing one.
+- **Dialogue card** (`card.ts`): `renderDialogueCard(state, {maxTurns=4, maxChars=1200,
+  includeStatement=true})` renders newest-first lines with the resolved request and shape; the SQL
+  statement appears only on the newest turn, graph statements say `(statement omitted)`, old turns
+  are dropped whole with `(N earlier turn(s) omitted)`, and a newest turn over budget renders empty.
+  `describeMetricQuery` writes every query field in fixed key order.
+- **Pipeline and graph prompts**: `PromptOptions.dialogue` adds a `Resolved dialogue:` block only when
+  non-empty (single-turn output byte-identical otherwise); `AskRequest.dialogue` and
+  `AskMessagesInput.dialogue` override it per call; `TEMPLATE_CONFLICTS` refuses `dialogue` on
+  templates without the slot; `GraphAskRequest.dialogue` threads the same block into the graph prompt.
+- **Conversation** (`packages/ai/src/conversation.ts`): `createConversation({pipeline, store,
+  resolver, depth, maxChars, model})` binds turns to a schema digest (`SESSION_SCOPE_CHANGED` on
+  change), answers explicit `query` and classified edits with zero model calls, calls the resolver
+  with the bounded card otherwise, refuses ambiguous (`AMBIGUOUS_FOLLOWUP`) and unclassified
+  dependent (`UNRESOLVED_FOLLOWUP`) utterances by name, and treats independent questions as
+  standalone. `createHeuristicFollowUpResolver` resolves only repeated-question phrases;
+  `createLlmFollowUpResolver` makes one `purpose:'resolve'` call, validates the JSON reply strictly
+  (`NL2C_E_LLM_INVALID_RESPONSE`), and drops an edit that cannot apply when a standalone remains.
+
+Verification: `test/semantic-conversation.test.ts` 41 tests at first landing (51 after the coverage
+boundary cases); `eval/semantic-conversation.ts` (`pnpm bench:semantic-conversation`) reports
+**19/19 rule turns exact, 19/19 row matches (DuckDB), 2/2 refusals matched, verdict ok** over 9 rule
+scripts and 2 adversarial scripts with zero model calls. New modules 100 % on all four coverage
+dimensions; package coverage core 99.70 / 98.48 / 100 / 99.70 and ai 99.92 / 97.14 / 100 / 99.92 at
+that snapshot; ai budget 195,500 → 204,000 B gzip (measured 203,204, note in `budgets.json`). Cost
+**¥0**, zero model calls, no package published.
+
+## Round 460 — the SPARQL renderer, `rowsToTriples`, and Oxigraph equivalence (¥0)
+
+Wave 2 lane B, in parallel with round 459. **Zero model calls, ¥0**; SQL output is byte-identical and
+`compileQuery(query, model)` keeps the same SQL string.
+
+- **SPARQL renderer** (`packages/core/src/semantic/targets/sparql.ts`):
+  `compileQuery(query, model, {target:'sparql'})` now plans and optimizes through the same pipeline
+  then renders `renderSparqlPlan(root, columns, model, mapping)`; the result carries `mapping`.
+  Rendering covers reads on keyed IRIs with typed literals, joins (`FILTER` equality, `OPTIONAL` for
+  left, `FILTER EXISTS` for semi), aggregates (`SUM`/`AVG`/`MIN`/`MAX`/`COUNT`/`COUNT(DISTINCT)`),
+  `GROUP BY`, subquery `HAVING`, ordering, `LIMIT`, `UNION`, share subqueries with `COALESCE`,
+  `FILTER (...)`, `!BOUND`, and day/month/year grains via `STRDT(CONCAT(...), xsd:date)`. Exports
+  `XSD_NAMESPACE`, `RDF_TYPE_IRI`, `sparqlLiteral` and `escapeLiteral`.
+- **Capability refusals by name**: the profile adds `aggregatePredicates` (true for SQL, false for
+  SPARQL/Cypher); `assertTargetSupports` refuses `median` on graph targets with
+  `TARGET_UNSUPPORTED_FEATURE`/`medianAggregate`, semi-additive metrics on targets without a window
+  as `window`, and correlated aggregate predicates as `aggregatePredicate`.
+- **Materialiser** (`packages/devkit/src/graph-rows.ts`): `rowsToTriples(model, rows, mapping)` emits
+  one `rdf:type` triple and one triple per readable non-null column per row plus one triple per
+  relationship match; masked columns and null values are skipped, BigInt values become numbers, a
+  table with rows but no key is refused (`MISSING_GRAPH_KEY`), and a readable column with no property
+  mapping is refused (`TARGET_UNSUPPORTED_FEATURE`/`maskedColumn`). `rowIriOf` percent-encodes key
+  pairs.
+- **Equivalence suite** (`eval/semantic-targets.ts`, `pnpm bench:semantic-targets`): compiles 27
+  in-profile questions and 9 out-of-profile questions to both DuckDB SQL and Oxigraph SPARQL and
+  compares canonical rows; reports **27/27 matched, 9/9 refused as declared, verdict ok**.
+
+Verification: `test/semantic-targets-sparql.test.ts` 24 tests; `test/semantic-targets.test.ts` 23;
+full suite **509 files, 13,293 passed | 45 skipped**; new modules 100 % on all four coverage
+dimensions; global 99.57 / 98.22 / 99.77 / 99.57; exports 1,147 → **1,180**; budgets core
+85,000 → 111,500 B gzip (measured 111,303) and devkit 15,200 → 16,600 B (measured 16,510), notes in
+`budgets.json`. Cost **¥0**, zero model calls, no package published.
+

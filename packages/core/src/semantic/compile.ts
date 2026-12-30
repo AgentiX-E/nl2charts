@@ -7,6 +7,8 @@ import { optimizePlan } from './optimize.js';
 import { lowerPlan, renderSqlPlan } from './render.js';
 import type { SqlPlan } from './render.js';
 import { assertTargetSupports } from './targets/assert.js';
+import { DEFAULT_IRI_BASE, deriveGraphMapping } from './targets/mapping.js';
+import { renderSparqlPlan } from './targets/sparql.js';
 import type { GraphMapping, QueryTarget } from './targets/types.js';
 
 export interface CompileOptions {
@@ -70,8 +72,16 @@ export function compileQuery(query: MetricQuery, model: SemanticModel, options: 
     return { target: 'sql', statement: sql, sql, columns: plan.columns, plan, optimizedPlan, sqlPlan };
   }
   assertTargetSupports(model, query, target, options);
-  // Rounds 460 and 462 replace this refusal with the SPARQL and Cypher renderers. Until then an
-  // in-profile graph query is refused by name rather than lowered to an approximate statement.
+  const mapping = options.mapping ?? deriveGraphMapping(model, { iriBase: options.iriBase ?? DEFAULT_IRI_BASE });
+  const context = buildContext(query, model);
+  const plan = buildPlan(query, context);
+  const optimizedPlan = options.optimize === false ? plan.root : optimizePlan(plan.root);
+  if (target === 'sparql') {
+    const statement = renderSparqlPlan(optimizedPlan, plan.columns, model, mapping);
+    return { target: 'sparql', statement, columns: plan.columns, plan, optimizedPlan, mapping };
+  }
+  // Round 462 replaces this refusal with the Cypher renderer. Until then an in-profile Cypher
+  // query is refused by name rather than lowered to an approximate statement.
   throw toNl2ChartsError('NL2C_E_NOT_SUPPORTED', `target "${target}" has no renderer yet`, undefined, {
     code: 'TARGET_NOT_IMPLEMENTED',
     target,

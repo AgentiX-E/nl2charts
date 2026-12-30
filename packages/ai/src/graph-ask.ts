@@ -255,6 +255,8 @@ export interface GraphAskOptions {
 export interface GraphAskRequest {
   /** Which port to use. Required only when more than one is registered. */
   readonly backend?: string;
+  /** Bounded dialogue card for a follow-up; empty or absent leaves the prompt unchanged. */
+  readonly dialogue?: string;
 }
 
 export interface GraphAsk {
@@ -377,11 +379,18 @@ async function choosePlan(
   question: string,
   delegate: GraphLlmGenerator | undefined,
   strategy: 'rules-first' | 'llm-first',
+  dialogue?: string,
 ): Promise<ChosenPlan> {
   const delegated = async (): Promise<ChosenPlan> => {
     // `delegate` is proven non-undefined by every call site below, which is the branch that would
     // otherwise be unreachable.
-    const result = await (delegate as GraphLlmGenerator).plan(dialectOf(port), question, port.schema);
+    const result = await (delegate as GraphLlmGenerator).plan(
+      dialectOf(port),
+      question,
+      port.schema,
+      undefined,
+      dialogue,
+    );
     return {
       plan: result.plan,
       ...(result.rewrites === undefined ? {} : { rewrites: result.rewrites }),
@@ -457,7 +466,7 @@ export function createGraphAsk(options: GraphAskOptions): GraphAsk {
       const planSpan = observer.start('plan', { 'nl2charts.strategy': strategy });
       let chosenPlan: ChosenPlan;
       try {
-        chosenPlan = await choosePlan(chosen, question, options.delegate, strategy);
+        chosenPlan = await choosePlan(chosen, question, options.delegate, strategy, request.dialogue);
       } catch (error) {
         // A question the vocabulary cannot place is this capability's normal negative outcome,
         // so it is reported as such rather than as a failure of the deployment. Anything else

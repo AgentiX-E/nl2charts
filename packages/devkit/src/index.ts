@@ -1,4 +1,6 @@
 export { formatReport, recordCase, runContractSuite } from './contract.js';
+export { rowIriOf, rowsToTriples } from './graph-rows.js';
+export type { MaterializedRows, RowTable } from './graph-rows.js';
 export type { CaseResult, ContractCase, ContractExpectation } from './contract.js';
 export { compareArms, pairByOccurrence, sameResult, sameRows, summarise } from './bench.js';
 export type { AlignedPair, ArmResult, CaseOutcome, PairedComparison, Pairing, ResultSet } from './bench.js';

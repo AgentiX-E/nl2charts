@@ -64,6 +64,8 @@ export type CallPurpose =
   | 'columns'
   | 'audit'
   | 'reconcile'
+  /** One bounded rewrite of a follow-up into a standalone question or a semantic edit. */
+  | 'resolve'
   /**
    * A fixed question asked to identify the generator, not to answer anything.
    *

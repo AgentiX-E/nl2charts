@@ -64,6 +64,12 @@ export interface PromptOptions extends SchemaCardOptions {
    */
   readonly knowledge?: string;
   /**
+   * The bounded dialogue card a follow-up prompt may carry, rendered by `renderDialogueCard`.
+   * Resolved values only, never a transcript. An empty or whitespace-only value adds no heading,
+   * so a single-turn prompt stays byte-identical.
+   */
+  readonly dialogue?: string;
+  /**
    * A few stored rows per table, as text.
    *
    * The other data-derived block, and the one that carries something `values` cannot: a value's
@@ -408,6 +414,8 @@ export interface PipelineOptions {
 export interface AskRequest {
   readonly question: string;
   readonly schema: readonly SchemaTable[];
+  /** Per-call bounded dialogue card; absent or empty leaves the prompt byte-identical. */
+  readonly dialogue?: string;
 }
 
 export interface AskResult {
@@ -649,6 +657,11 @@ export function buildSqlPrompt(
     // something observed rather than as an instruction that overrides the question.
     context.push(['Recalled knowledge:', resolved.knowledge.trim()].join('\n'));
   }
+  if (resolved.dialogue !== undefined && resolved.dialogue.trim().length > 0) {
+    // Resolved values only: the card carries the standalone questions, the resolved requests
+    // and the observed shapes. The heading keeps it distinct from recalled knowledge.
+    context.push(['Resolved dialogue:', resolved.dialogue.trim()].join('\n'));
+  }
   return [
     ...rules,
     'Schema:',
@@ -693,6 +706,8 @@ export interface AskMessagesInput {
   readonly question: string;
   readonly schema: readonly SchemaTable[];
   readonly prompt?: PromptOptions;
+  /** Per-call dialogue card; overrides `prompt.dialogue` when both are present. */
+  readonly dialogue?: string;
   readonly linking?: boolean;
   /** Which recallers the linker may use; absent means its default set. */
   readonly recallers?: readonly Recaller[];
@@ -761,6 +776,7 @@ export function buildAskMessages(input: AskMessagesInput): {
         content: buildSqlPrompt(input.question, input.schema, {
           samples: input.samples === true,
           ...input.prompt,
+          ...(input.dialogue === undefined ? {} : { dialogue: input.dialogue }),
           ...(input.interpretation === undefined ? {} : { interpretation: input.interpretation }),
           ...(input.plan === undefined ? {} : { plan: input.plan }),
           // After the spread: a caller that supplies `prompt.decompose` and a pipeline
@@ -884,6 +900,7 @@ export function createPipeline(options: PipelineOptions): {
           question: request.question,
           schema: request.schema,
           ...(options.prompt === undefined ? {} : { prompt: options.prompt }),
+          ...(request.dialogue === undefined ? {} : { dialogue: request.dialogue }),
           ...(options.linking === undefined ? {} : { linking: options.linking }),
           ...(options.recallers === undefined ? {} : { recallers: options.recallers }),
           ...(extraLinked === undefined ? {} : { extraLinked }),

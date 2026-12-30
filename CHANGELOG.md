@@ -6,6 +6,51 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 460) — the SPARQL lowerer and renderer, `rowsToTriples`, and Oxigraph equivalence
+
+SPARQL is now a real target of the semantic plan IR: `compileQuery(query, model, { target: 'sparql' })`
+returns `{ target, statement, columns, plan, optimizedPlan, mapping }` from the same optimized plan
+the SQL compiler renders, and SQL output stays byte-identical. `packages/core/src/semantic/targets/sparql.ts`
+renders projections, joins (`FILTER` equality, `OPTIONAL` for left joins, `FILTER EXISTS` for semi
+joins), aggregates, `GROUP BY`, subquery `HAVING`, ordering, `LIMIT`, `UNION`, share subqueries,
+`FILTER (...)`, and day/month/year grains as typed literals; it exports `XSD_NAMESPACE`,
+`RDF_TYPE_IRI`, `sparqlLiteral` and `escapeLiteral`. The capability profile gains
+`aggregatePredicates` (SQL only) and the assertions refuse `median` aggregates on graph targets
+(`medianAggregate`), semi-additive metrics without a window (`window`), and classified aggregate
+predicates (`aggregatePredicate`), all by name before planning. `packages/devkit/src/graph-rows.ts`
+adds `rowsToTriples` and `rowIriOf`, materialising fixture rows as N-Triples under the same
+`GraphMapping` the renderer reads (masked and null columns skipped, missing key or property refused).
+`eval/semantic-targets.ts` (`pnpm bench:semantic-targets`) executes every compiled SPARQL statement
+on Oxigraph against DuckDB: **27/27 in-profile questions matched, 9/9 out-of-profile questions refused
+as declared, verdict ok**. New modules 100 % on all four coverage dimensions; devkit budget
+15,200 → 16,600 B gzip (measured 16,510), core 85,000 → 111,500 B (measured 111,303, note in
+`budgets.json`). Zero model calls, ¥0, no package published.
+
+### Added (round 459) — the semantic edit algebra, deterministic follow-up classifier, dialogue card and conversation over the pipeline
+
+New pure core modules under `@agentix-e/nl2charts-core/conversation`: `applyEdit`/`applyEdits` over
+eleven `MetricQueryEdit` kinds with name resolution through the model helpers and stale-reference
+pruning; `classifyFollowUp`, a closed English/Chinese pattern set returning an edit, a named
+ambiguity or a start-over standalone; and `renderDialogueCard`, a bounded deterministic card
+(`maxTurns`, `maxChars`, newest-first, newest turn alone over budget renders empty). The AI pipeline
+gains `PromptOptions.dialogue` (rendered as `Resolved dialogue:` only when non-empty, single-turn
+prompt byte-identical, templates without the slot refuse it), `AskRequest.dialogue`,
+`AskMessagesInput.dialogue`, and the graph prompt's optional dialogue block. `createConversation`
+composes the single-turn pipeline into sessions: explicit `query` turns compile with zero model
+calls, classified edits apply with zero model calls, resolver rewrites carry the card, schema
+scope is bound by digest, and ambiguous, unresolved, start-over-empty and non-applicable edits are
+refused by named detail code. `createHeuristicFollowUpResolver` resolves only repeated questions;
+`createLlmFollowUpResolver` makes one `purpose: 'resolve'` call whose JSON reply is strictly
+validated as a `MetricQueryEdit` and dropped when it cannot apply to the focus while a standalone
+remains (`NL2C_E_LLM_INVALID_RESPONSE` when nothing remains). `eval/semantic-conversation.ts`
+(`pnpm bench:semantic-conversation`) runs 9 rule scripts (19 turns) and 2 adversarial scripts with
+**19/19 exact query turns, 19/19 row matches, 2/2 refusals matched, verdict ok**. Tests
+`test/semantic-conversation.test.ts` 51 and `test/semantic-targets-sparql.test.ts` 24; full suite
+509 files, 13,293 passed | 45 skipped; new modules 100 % on all four coverage dimensions; exports
+1,147 → 1,180; ai budget 195,500 → 204,000 B gzip (measured 203,204). Zero model calls, ¥0, no
+package published.
+
+
 ### Added (round 458) — target capability profiles, named refusals, the graph mapping, and the compiled-query shape
 
 The semantic layer gains its target contract without changing SQL: `TableDef.key` (optional row
