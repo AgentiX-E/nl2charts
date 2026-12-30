@@ -33853,3 +33853,52 @@ README/LICENSE and declared target present, zero credential hits, zero source/te
 entries and zero microglia leakage. No model or database calls; no accuracy number moved: BIRD
 Mini-Dev remains 65.93%, multi-turn SParC/CoSQL remain 66.14%/68.67%, and the project is still not
 an accuracy SOTA.
+
+## Round 477 — Conditional single-turn Cypher failure repair arm pre-registered (¥0 before dispatch)
+
+The shipped Text2Cypher arm (`llm-link-exemplar-mask-resolve-retry-arrow-clauses`, frozen run
+`49479122908`) stands at 2,017/2,348 = 85.90% EX after the round-390 clause normaliser. The nearest
+reference, CypherGuard at 88.50% (2,078/2,348), uses a different model and a multi-turn
+database-grounded correction loop; the gap is +2.60pp / 61 net wins. Round 477 registers and wires
+the smallest paid candidate that could close it inside the remaining budget: the
+`cypher-failure-repair-turn` arm makes **one** repair call on each post-clause failure (331
+questions) and **zero** calls on the 2,017 passing questions.
+
+- **Arm**: `llm-link-exemplar-mask-resolve-retry-arrow-clauses-repair`, `deepseek-chat`,
+  temperature 0, max 1,024 tokens. Prompt: shipped schema DDL + question + failed statement
+  actually executed (clause rewrite applied where the replay changed it) + database result preview
+  (3 rows, 80 chars per cell) or engine refusal. Reply: the shipped JSON plan contract, parsed by
+  `planFromReply`, executed on the same store and judged with `rowsAgree`. No gold query or answer
+  enters the prompt.
+- **Deterministic slice**: 120 failures by per-graph `sha256(graph + NUL + qid)` order, quotas
+  movie 17, politics 21, fictional_character 40, geography 19, company 17, nba 4, flight_accident 2.
+  Clears only at 23 fixed (`ceil(120 * 61 / 331)`), all graph caps allowed, pooled cost ≤ CNY 3.00.
+- **Full stage**: all 331 failures (two missing-statement failures are selected but unrepairable),
+  clears only at 2,078/2,348 = 88.50%, pooled cost ≤ CNY 8.00. It refuses unless handed a merged
+  slice report with `stage: slice`, `verdict: cleared`, `selected: 120`, `fixed >= 23`; the
+  workflow re-checks that artifact with `--check-slice` before any graph is fetched.
+- **Cost gates**: stage caps are allocated across the seven graphs proportionally to their
+  question counts (floored to four decimals, sum ≤ cap); the arm prices the rendered prompt before
+  the first call and throws if 1.5x the estimate exceeds the graph allocation; an overrun on the
+  measured provider bill sets `gate.allowed = false` and exits 3; the merge checks the pooled cost.
+- **Why not a closed lever or the 70-call route**: `error-rewrite` covered only the 12 engine-error
+  failures (0.51pp ceiling) deterministically; `two-hop-path-block` was a prompt block; the blocked
+  `cypherguard-db-grounded-repair` candidate is the unbounded multi-call loop with no zero-call
+  ceiling. This is a new, bounded single-turn mechanism. The Agentar-Scale-SQL 70-call route is
+  explicitly not taken.
+- **Instrument**: `eval/graph/repair-arm.ts` (`pnpm bench:graph:repair-arm`), pre-registration
+  `eval/prearms/cypher-repair-turn.json`, design note
+  `docs/design/cypher-repair-preregistration.md`, workflow `.github/workflows/graph-repair-arm.yml`
+  (seven-graph matrix over the frozen baseline run's `graph-real-<graph>` artifacts, slice checked
+  before graph load, merged artifact upload).
+- **Tests / gates**: `test/graph-repair-arm.test.ts` (38 tests) gives 100%
+  statements/branches/functions/lines for the new file; the workflow, command registry, changelog
+  and doc gates are checked before dispatch.
+- **Spend**: zero model calls and ¥0 in this round; cumulative paid spend remains ¥2.7974. The
+  slice dispatch is capped at CNY 3.00 and the full stage at CNY 8.00, both inside the remaining
+  budget. No package was published and no tag was created.
+
+Whether this reaches 88.50% is an empirical question for the dispatch; if it does, the result is
+parity on the same corpus under a different model and cheaper mechanism (a reference comparison,
+not an official leaderboard SOTA claim).
+

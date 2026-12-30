@@ -1036,6 +1036,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/repair-arm.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/replay.ts": {
       "lines": 100,
       "statements": 100,

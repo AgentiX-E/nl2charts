@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "kind": "cypher-mechanism-preregistration",
+  "round": 477,
+  "status": "registered-not-dispatched",
+  "arm": {
+    "id": "cypher-failure-repair-turn",
+    "armName": "llm-link-exemplar-mask-resolve-retry-arrow-clauses-repair",
+    "parentArm": "llm-link-exemplar-mask-resolve-retry-arrow-clauses",
+    "domain": "text2cypher",
+    "frozenRun": 49479122908,
+    "model": "deepseek-chat",
+    "provider": "deepseek",
+    "temperature": 0,
+    "maxTokens": 1024,
+    "callsPerQuestion": "1 call on each post-clause failure only; 0 calls on the 2,017 passing questions",
+    "treatment": "For each post-clause failure, send one repair prompt containing the same schema DDL, the question, the failed statement actually executed by the shipped arm (including the clause normaliser rewrite), and the actual database result preview or engine refusal. The model returns one JSON object with a single read-only Cypher query. The repaired query is executed on the same store and judged with the same rowsAgree rule. Passing questions are never re-asked, so the arm cannot lose a question the baseline passed (lost regressions may be restored).",
+    "promptContract": {
+      "schema": "schemaDdl(graphSchema, 'cypher', 'ddl', false), the same DDL form as the shipped generator",
+      "feedback": "at most 3 preview rows, each cell clipped at 80 characters; empty results say so; engine errors carry the recorded error code or message",
+      "reply": "{\"query\": \"<one read-only Cypher statement>\", \"kind\": \"<TABLE|SCALAR|SERIES|BOOLEAN|GRAPH|EMPTY>\"}",
+      "goldLeakage": "The prompt never contains the gold query, the gold answer, or any reference answer. It contains only schema, question, failed statement and its execution feedback."
+    },
+    "boundary": {
+      "multiTurn": false,
+      "retrievedDemonstrations": false,
+      "promptChangeOnPassingQuestions": false,
+      "deterministicRewritesAdded": false,
+      "goldInPrompt": false,
+      "modelCallsInPreprocessor": 0
+    },
+    "relatedClosedLevers": {
+      "error-rewrite": "Closed deterministic rewrite covering only the 12 engine-error failures (0.51pp ceiling); this arm is a model repair across all 331 post-clause failures and adds no deterministic rewrite.",
+      "two-hop-path-block": "Closed prompt-side path block; this arm does not add a path block.",
+      "cypherguard-db-grounded-repair": "Blocked multi-turn reference candidate with no zero-call ceiling; this round tests the minimal single-call conditional version under an explicit cap rather than the 70-call or unbounded multi-turn loop."
+    }
+  },
+  "baseline": {
+    "denominator": 2348,
+    "passed": 2017,
+    "accuracyPercent": 85.9,
+    "postClauseFailures": 331,
+    "postClauseFailuresByGraph": {
+      "movie": 46,
+      "politics": 57,
+      "fictional_character": 109,
+      "geography": 52,
+      "company": 46,
+      "nba": 10,
+      "flight_accident": 11
+    }
+  },
+  "gate": {
+    "slice": {
+      "kind": "deterministic",
+      "size": 120,
+      "quotaByGraph": {
+        "movie": 17,
+        "politics": 21,
+        "fictional_character": 40,
+        "geography": 19,
+        "company": 17,
+        "nba": 4,
+        "flight_accident": 2
+      },
+      "selection": "sha256(graph + NUL + qid) ascending per graph, taking the registered quota",
+      "minFixes": 23,
+      "minFixRatePercent": 19.2,
+      "bar": "23 of 120 is ceil(120 * 61 / 331), the same rate the full bar requires",
+      "rule": "The full stage is refused unless the merged slice report has stage=slice, verdict=cleared, selected=120 and fixed>=23."
+    },
+    "full": {
+      "failures": 331,
+      "sotaCorrect": 2078,
+      "sotaAccuracyPercent": 88.5,
+      "minFixes": 61,
+      "rule": "Full stage clears only when baselinePassed + fixed >= 2078 over the 2,348-question denominator (88.50%), with every graph report inside its allocated cap."
+    }
+  },
+  "cost": {
+    "sliceCapCny": 3,
+    "fullCapCny": 8,
+    "safetyMultiple": 1.5,
+    "allocation": "The stage cap is allocated per graph proportionally to its question count; allocations are floored to four decimals so their sum never exceeds the stage cap.",
+    "preCallGate": "The arm prices the stage from the schema prompt length before any call and refuses when 1.5 x the estimate exceeds the graph allocation.",
+    "postCallGate": "A measured bill above the graph allocation marks the report gate.allowed=false and exits 3; the merge also checks the pooled cost against the stage cap."
+  },
+  "approval": {
+    "registered": true,
+    "ceilingApproved": true,
+    "dispatched": false,
+    "note": "Approved by the owner's instruction to make the low-cost near-axis Text2Cypher attempt without publishing and without the Agentar-Scale-SQL 70-call route."
+  }
+}

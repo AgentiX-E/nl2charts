@@ -6,6 +6,26 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 477) — Conditional single-turn Cypher failure repair arm, pre-registered (¥0 before dispatch)
+
+Adds `eval/graph/repair-arm.ts` (`pnpm bench:graph:repair-arm`) and
+`eval/prearms/cypher-repair-turn.json` for the registered `cypher-failure-repair-turn` mechanism:
+one database-grounded repair call on each of the 331 post-clause failures of the shipped
+CypherBench arm (2,017/2,348 = 85.90%), zero calls on the 2,017 passing questions, deterministic
+120-failure slice quota (17/21/40/19/17/4/2 across the seven graphs) with a 23-fix gate, full
+stage requiring 2,078/2,348 = 88.50% (61 fixes), and a hard check that the full stage is handed a
+cleared merged slice report. Stage caps are CNY 3.00 (slice) and CNY 8.00 (full), allocated per
+graph proportionally and enforced before the first call (1.5x estimate) and again on the measured
+bill; the merge checks the pooled cap. The prompt carries the shipped schema DDL, the question, the
+failed statement actually executed (after clause normalisation) and the database's own result
+preview or engine refusal, and never carries a gold query or answer; replies use the shipped JSON
+plan contract and are judged with the same `rowsAgree` rule. Adds
+`docs/design/cypher-repair-preregistration.md` and `.github/workflows/graph-repair-arm.yml`
+(seven-graph matrix, slice gate verified before graph load, merged artifact and memo). Tests:
+`test/graph-repair-arm.test.ts` (38 tests) give `eval/graph/repair-arm.ts` 100%
+statements/branches/functions/lines. No model call was made in this round and no package was
+published.
+
 ### Fixed (round 476) — Studio validation branch coverage and final eleven-package release gates (¥0)
 
 `packages/studio/src/validate.ts` now derives the first error code once instead of repeating an
