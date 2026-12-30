@@ -344,15 +344,18 @@ brief and measures whether the authored model is correct, safe and useful.
   text with `masked` markers + Relationships + brief + reply rules). `extractAuthoredModel`
   parses the reply into `model | refusal | clarification | error(NO_JSON|BAD_JSON|BAD_SHAPE)`
   with strict per-field validation of the ten metric kinds (`parseMetric`), segments and
-  derived dimensions.
+  derived dimensions. A `time` dimension must carry a `grain` (`day|week|month|quarter|year`);
+  a missing grain is `BAD_SHAPE` rather than silently rendering an untruncated date column.
 - **Invariants and failure propagation**: `validateAuthoredDefinitions` checks that no
   dimension, metric or segment touches a masked column (`MASKED_COLUMN`), an unknown
   table or column (`UNKNOWN_TABLE`, `UNKNOWN_COLUMN`), an unknown metric or dimension
   reference (`UNKNOWN_METRIC`, `UNKNOWN_DIMENSION`), or an unparseable expression
   (`BAD_EXPRESSION`, `BAD_DIMENSION_EXPRESSION`); `judgeAuthoring` additionally enforces
-  `KIND_MISMATCH` against `expected_kind`. An invalid or failed authored model is not
-  used for any question: every question in the treatment arms fails with
-  `authoring failed: <reason>`, so an authoring defect cannot be hidden by SQL luck.
+  `KIND_MISMATCH` against `expected_kind`. An expected metric kind may be a list of
+  semantically equivalent kinds (a completion rate accepts `conversion` or a `ratio` of
+  counted metrics). An invalid or failed authored model is not used for any question: every
+  question in the treatment arms fails with `authoring failed: <reason>`, so an authoring
+  defect cannot be hidden by SQL luck.
 - **Three question arms** run on each scenario's 17 gold questions (15 treated + 2
   untouched controls): `schema` writes SQL from the raw schema and never sees the
   authored model (control), `guide` writes SQL from `renderSemanticGuide(authoredModel)`,
@@ -372,15 +375,48 @@ brief and measures whether the authored model is correct, safe and useful.
   predicate list; it now omits the filter attribute in that case, covered by a new
   test in `packages/core/test/semantic-branches.test.ts`.
 
-Tests: `test/eval-semantic-author.test.ts` (35: 18-scenario coverage and all ten metric
+Tests: `test/eval-semantic-author.test.ts` (36: 18-scenario coverage and all ten metric
 kinds, DuckDB gold equivalence and `wrongSql` non-equivalence, prompt shapes, every
 `extractAuthoredModel` branch, every `validateAuthoredDefinitions` violation code,
-`judgeAuthoring`, oracle runs with the pre-registered bar met, invalid-model
-propagation, NO_JSON/SQL/compile failures, wrong-result negatives, arm subsets and
-gold-failure refusal to score, `main`/`runCli`). Coverage: `eval/semantic-author.ts`
-99.84% statements, 98.6% branches, 100% functions, 99.84% lines; full suite 501 files,
-13,091 passed | 45 skipped; suite 99.55/98.07/99.74/99.55; eval ledger 287/287 files
-≥95%; exports unchanged at 1,103; budgets 10/10 (core 71,363 B / 72,000 B).
+kind-acceptance lists, `judgeAuthoring`, oracle runs with the pre-registered bar met,
+invalid-model propagation, NO_JSON/SQL/compile failures, wrong-result negatives, arm
+subsets and gold-failure refusal to score, `main`/`runCli`). Coverage:
+`eval/semantic-author.ts` 99.84% statements, 98.61% branches, 100% functions, 99.84% lines;
+full suite 501 files, 13,092 passed | 45 skipped; suite 99.55/98.07/99.74/99.55; eval
+ledger 287/287 files ≥95%; exports unchanged at 1,103; budgets 10/10 (core 71,363 B /
+72,000 B).
+
+**First reading and the two harness defects it exposed.** The first paired run
+(`4ff5b88`, runs `52649785592` chat and `52649789445` reasoner) scored authoring 16/18
+for chat (`completion_rate` written as a `ratio` and `prev_month_revenue` as an
+`offset`) and 18/18 for reasoner, with compiler failures on every time-grain scenario.
+Inspecting the compiled SQL showed the models had omitted `grain` on `month`/`week`
+dimensions: the reply rules documented the categorical dimension shape and every metric
+kind field but never the time-dimension shape, and `parseDimension` silently accepted a
+grainless `time` dimension. The same run also demanded the literal `conversion` kind for
+a completion rate whose `ratio` of counted metrics compiles identically. Both are
+harness defects, not model defects; the fix commit (`7bbd318`) documents the
+time-dimension shape and its grain enum, rejects a grainless `time` dimension as
+`BAD_SHAPE`, and lets an expected kind be a list of equivalent kinds (`conversion|ratio`
+for `completion_rate`). The pre-registered thresholds did not change.
+
+**Second reading (`7bbd318`), reported in full.** Chat run `52651129151`: authoring 17/18
+(0.944), one genuine violation (`KIND_MISMATCH: prev_month_revenue expected time_shift
+got offset` — the brief explicitly asks for the previous calendar month with NULL on a
+gap, so a lag over existing rows is not the requested definition); schema 4/17 (treated
+3/15), guide 12/17 (11/15), compiler 13/17 (12/15); best arm compiler, treated lift 0.600,
+paired p = 0.0117, `meetsBar: false` at the invariant gate; one negative
+(`compiler` on `semi_additive_balance` returned two columns because the metric query
+added the `snapshot_month` dimension to a one-column gold); 41,984 prompt and 3,671
+completion tokens (CNY 0.1133). Reasoner run `52651132793`: authoring 18/18, zero
+violations; schema 4/17 (3/15), guide 16/17 (14/15), compiler 16/17 (14/15); best arm
+guide, treated lift 0.733, paired p = 0.000977, `meetsBar: true`; no negatives; 46,926
+prompt and 35,695 completion tokens (CNY 0.3794). Control split: schema 1/2 on both
+models, guide/compiler 1/2 (chat) and 2/2 (reasoner). Both models miss only the `rank`
+question in the treatment arms: their guide answers and compiler metric queries add a
+`revenue` column to the pre-registered three-column gold; the reference model compiles to
+three columns, so this is a model answer, not a compiler defect. Both passes together cost
+CNY 1.1291 (first pass 0.6363, second pass 0.4927). No default parameter changed.
 
 ## External benchmark landscape and the roadmap from round 447
 

@@ -1304,7 +1304,7 @@
       "lines": 99.84,
       "statements": 99.84,
       "functions": 100,
-      "branches": 98.6
+      "branches": 98.61
     },
     "eval/semantic-bench.ts": {
       "lines": 99.75,

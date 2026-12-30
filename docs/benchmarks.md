@@ -32928,3 +32928,46 @@ Verification: `test/eval-semantic-author.test.ts` 35 tests plus one new conversi
 full suite 501 files, 13,091 passed | 45 skipped; coverage 99.55/98.07/99.74/99.55
 (eval ledger 287/287 files ≥95%, `eval/semantic-author.ts` 99.84/98.6/100/99.84);
 exports 1,103; budgets 10/10 (core 71,363 B / 72,000 B).
+
+**Authoring readings (`semantic-author.yml`, 18 scenarios, 17 questions each, 3 arms).**
+
+The first paired run (`4ff5b88`) exposed two harness defects before it could be read as
+evidence: the reply rules documented every metric kind and the categorical dimension but
+never the `time` dimension's `grain` field, and `parseDimension` accepted a grainless
+`time` dimension, so both models omitted grains and every time-grain compiler case failed
+for a reason unrelated to authoring skill; the other miss was a completion rate written as
+a `ratio` of counted metrics while `expectedKinds` demanded the literal `conversion` kind.
+The repair (`7bbd318`) documents the time-dimension shape and its grain enum
+(`day|week|month|quarter|year`), rejects a grainless `time` dimension as `BAD_SHAPE`, and
+lets `expectedKinds` accept lists of equivalent kinds (`conversion|ratio` for
+`completion_rate`). The pre-registered `AUTHOR_BAR` did not change.
+
+| pass | model | run | authoring | violations | schema | guide | compiler | best lift (p) | bar |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| first (`4ff5b88`) | `deepseek-chat` | `52649785592` | 16/18 88.9% | 2 | 4/17 | 11/17 | 10/17 | guide +0.467 (0.039) | fail |
+| | `deepseek-reasoner` | `52649789445` | 18/18 100.0% | 0 | 4/17 | 15/17 | 13/17 | guide +0.667 (0.00195) | pass |
+| repaired (`7bbd318`) | `deepseek-chat` | `52651129151` | 17/18 94.4% | 1 | 4/17 | 12/17 | 13/17 | compiler +0.600 (0.0117) | fail |
+| | `deepseek-reasoner` | `52651132793` | 18/18 100.0% | 0 | 4/17 | 16/17 | 16/17 | guide +0.733 (0.000977) | pass |
+
+Repaired-pass detail: treated split (15 questions) chat schema 3/15, guide 11/15,
+compiler 12/15; reasoner schema 3/15, guide 14/15, compiler 14/15. Control split (2
+questions) chat schema/guide/compiler all 1/2; reasoner 1/2, 2/2, 2/2. Paired exact
+McNemar (chat): schema→guide +47.1pp (0:8, p=0.0078), schema→compiler +52.9pp (1:10,
+p=0.0117), guide→compiler +5.9pp (1:2, p=1). Reasoner: schema→guide and schema→compiler
++70.6pp each (0:12, p=0.000488), guide→compiler 0.0pp (p=1). Tokens: chat author 16,536
+prompt/1,841 completion, arms 25,448/1,830; reasoner author 17,004/12,689, arms
+29,922/23,006. Cost: first pass CNY 0.6363 (chat 0.1079, reasoner 0.5284), repaired pass
+CNY 0.4927 (chat 0.1133, reasoner 0.3794), both passes together CNY 1.1291.
+
+What the repaired reading says. Chat's single authoring violation is genuine:
+`prev_month_revenue` is written as an `offset` (lag over existing rows) although the brief
+asks for the previous calendar month and says a month with no data yields NULL, not an
+earlier month that happened to exist. It is also the one negative case after repair
+(compiler on `semi_additive_balance` returns two columns because the metric query adds the
+`snapshot_month` dimension to the one-column gold). Both models miss the `rank` question
+in both treatment arms: their answers carry a `revenue` column beside the three-column gold
+(`month`, `week`, `week_rank`); the reference model compiles to three columns, so this is
+a model answer and not a compiler defect. The semantic layer lifts authored-model
+execution from 3/15 (schema-only) to 12/15 (chat, compiler) and 14/15 (reasoner, guide and
+compiler); only the reasoner clears every gate of the pre-registered bar. No default
+parameter changed.
