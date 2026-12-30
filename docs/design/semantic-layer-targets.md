@@ -257,13 +257,19 @@ compiler; it is deferred until the three renderers are proven equivalent.
 
 ## 9. Phasing
 
+Rounds follow the unified schedule in `sota-roadmap.md` (round 456), which renumbered this table
+from round 455's lane-local numbering; SPARQL runs in parallel with the conversation edit algebra.
+The Cypher equivalence engine is `lbug` (LadybugDB, the maintained fork; Kùzu was archived in
+October 2025), with `kuzu` still injectable as a `CypherDriver`; DuckDB, Oxigraph and lbug are all
+already dependencies of `packages/node`.
+
 | Round | Scope | Model calls | Cost | Gate |
 | --- | --- | --- | --- | --- |
-| 456 | capability profiles + `assertTargetSupports` + `TableDef.key` + `deriveGraphMapping` + `CompiledQuery` shape | 0 | ¥0 | SQL byte-identical; every capability cell has a refusal test; coverage ≥ 95% |
-| 457 | SPARQL lowerer + renderer; `rowsToTriples`; Oxigraph equivalence on the fixture | 0 | ¥0 | all in-profile questions matched; every out-of-profile question refused by name |
-| 458 | Cypher lowerer + renderer; `rowsToNodesEdges`; Kuzu equivalence | 0 | ¥0 | same |
-| 459 | MCP `target`, `describe_model` capabilities, guide 80, eval ledger; `eval/semantic-targets.ts` committed | 0 | ¥0 | `bench:semantic-targets` report: matched, refused, zero mismatches |
-| later | optional: NL → `MetricQuery` arm on graph datasets (pre-registered) | per registration | pre-registered | ceiling first |
+| 458 | capability profiles + `assertTargetSupports` + `TableDef.key` + `deriveGraphMapping` + `CompiledQuery` shape | 0 | ¥0 | SQL byte-identical; every capability cell has a refusal test; coverage ≥ 95% |
+| 460 | SPARQL lowerer + renderer; `rowsToTriples`; Oxigraph equivalence on the fixture | 0 | ¥0 | all in-profile questions matched; every out-of-profile question refused by name |
+| 462 | Cypher lowerer + renderer; `rowsToNodesEdges`; lbug equivalence (kuzu injectable) | 0 | ¥0 | same |
+| 463 | MCP `target`, `describe_model` capabilities, guide 80, eval ledger; `eval/semantic-targets.ts` committed | 0 | ¥0 | `bench:semantic-targets` report: matched, refused, zero mismatches |
+| 466 (optional) | NL → `MetricQuery` arm on graph datasets (pre-registered) | per registration | ≤ ¥10 | ceiling first |
 
 ## 10. Rejected alternatives
 

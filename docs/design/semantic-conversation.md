@@ -368,13 +368,16 @@ stateless run were refused or wrong in a way the previous turn could have resolv
 
 ## 7. Phasing
 
+Rounds follow the unified schedule in `sota-roadmap.md` (round 456), which renumbered this table
+from round 455's lane-local numbering; the edit algebra runs in parallel with the SPARQL target.
+
 | Round | Scope | Model calls | Cost | Gate |
 | --- | --- | --- | --- | --- |
-| 456 | core: turn types, store port + memory store, fold, digests, refusal codes; tests + eval ledger | 0 | ¥0 | 4-dim coverage ≥ 95% on new modules; single-turn prompts byte-identical |
-| 457 | semantic edit algebra + classifier + card renderer; `PromptOptions.dialogue`; `createConversation`; `createLlmFollowUpResolver` behind the port | 0 | ¥0 | deterministic benchmark 100% on rule scripts; every non-classifiable utterance refused by name |
-| 458 | MCP `sessionId` + `conversation` option across `ask_question`/`ask_sparql`/`ask_cypher`/`query_metric`; CLI `--session` journal | 0 | ¥0 | tool contract tests; `check-exports`, `check-commands`, docs guide 79 |
-| 459 | SParC/CoSQL protocol + pre-registration document (no dispatch) | 0 | ¥0 | ceiling computed from frozen data; if ceiling < bar, close the axis in writing |
-| optional | the pre-registered paired dispatch (A vs B) | per pre-registration | ≤ ¥10 | bar and ceiling as fixed in round 459 |
+| 457 | core: turn types, store port + memory store, fold, digests, refusal codes; tests + eval ledger | 0 | ¥0 | 4-dim coverage ≥ 95% on new modules; single-turn prompts byte-identical |
+| 459 | semantic edit algebra + classifier + card renderer; `PromptOptions.dialogue`; `createConversation`; `createLlmFollowUpResolver` behind the port | 0 | ¥0 | deterministic benchmark 100% on rule scripts; every non-classifiable utterance refused by name |
+| 461 | MCP `sessionId` + `conversation` option across `ask_question`/`ask_sparql`/`ask_cypher`/`query_metric`; CLI `--session` journal | 0 | ¥0 | tool contract tests; `check-exports`, `check-commands`, docs guide 79 |
+| 464 | SParC/CoSQL protocol + pre-registration document (no dispatch) | 0 | ¥0 | ceiling computed from frozen data; if ceiling < bar, close the axis in writing |
+| 465 (optional) | the pre-registered paired dispatch (A vs B) | per pre-registration | ≤ ¥10 | bar and ceiling as fixed in round 464 |
 
 ## 8. Rejected alternatives
 

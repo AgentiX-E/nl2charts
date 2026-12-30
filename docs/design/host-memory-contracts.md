@@ -194,13 +194,16 @@ a bar and a cost ceiling.
 
 ## 7. Phasing
 
+Rounds follow the unified schedule in `sota-roadmap.md` (round 456), which renumbered this table
+from round 455's lane-local numbering.
+
 | Round | Scope | Model calls | Cost | Gate |
 | --- | --- | --- | --- | --- |
-| 456 | `ConversationStore`/`DialogueContextPort` contracts (shared with the conversation design); `RecallSource` + `renderRecallText`; digests | 0 | ¥0 | conformance suites; empty recall byte-identical; coverage ≥ 95% |
-| 457 | host-side cortex adapter fixture: `ConversationStore` + `DialogueContextPort` over a local cortex checkout; structural types; compatibility test | 0 | ¥0 | fixture compiles and conformance passes against the checkout; product packages unchanged |
-| 458 | host-side microglia adapter fixture extended to `RecallSource` (`semantic-authoring`, conversation feedback); structural types | 0 | ¥0 | same; existing microglia connector tests stay green |
-| 459 | zero-call ceiling: replay frozen failure sets and the semantic-authoring artifacts to price the reachable questions of each new seam | 0 | ¥0 | report per seam: reachable / required bar; any seam below bar closes in writing |
-| optional | pre-registered paid arm(s) for a seam that cleared its ceiling | per registration | pre-registered ceiling | net-win bar from the registration |
+| 457 | `ConversationStore`/`DialogueContextPort` contracts (shared with the conversation design); `RecallSource` + `renderRecallText`; digests | 0 | ¥0 | conformance suites; empty recall byte-identical; coverage ≥ 95% |
+| 461 | host-side cortex adapter fixture: `ConversationStore` + `DialogueContextPort` over a local cortex checkout; structural types; compatibility test (first half of the round) | 0 | ¥0 | fixture compiles and conformance passes against the checkout; product packages unchanged |
+| 461 | host-side microglia adapter fixture extended to `RecallSource` (`semantic-authoring`, conversation feedback); structural types (second half of the round) | 0 | ¥0 | same; existing microglia connector tests stay green |
+| 461 | zero-call ceiling: replay frozen failure sets and the semantic-authoring artifacts to price the reachable questions of each new seam | 0 | ¥0 | report per seam: reachable / required bar; any seam below bar closes in writing |
+| 465 / 466 (optional) | pre-registered paid arm(s) for a seam that cleared its ceiling | per registration | ≤ ¥10 each | net-win bar from the registration |
 
 ## 8. Decision summary
 

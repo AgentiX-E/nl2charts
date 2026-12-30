@@ -33280,3 +33280,52 @@ step is a zero-call ceiling, not a paid dispatch.
 **Next.** Four deterministic rounds (456-459) with zero model calls cover contracts, session
 engine, the two renderers and the surfaces; every gate is byte-identity or cross-engine equality,
 not prose.
+
+## Round 456 — the 2026 literature refresh and the unified remaining-steps roadmap (¥0)
+
+A planning round: **zero model calls, ¥0, no product source changed**. The new English document is
+`docs/design/sota-roadmap.md`; the three round-455 design documents had their phasing tables
+renumbered to the single schedule it defines.
+
+**1. What changed outside (as of 2026-12-30).** Multi-turn SQL SOTA is now trained long-horizon
+agentic RL: MTSQL-R1 (ACL 2026, Qwen3-4B) reports CoSQL EX **79.9** / SParC EX **79.0** (short-horizon
+RL 75.2 / 75.8, base 64.0 / 62.9; prompt-only frontier GPT-4.1 60.9 / 61.8, o3 59.8 / 57.0,
+DeepSeek-R1 671B 58.5 / 57.6), and Rose-SQL (ACL 2026, training-free) reports gpt-oss-20b SParC
+QM-EX 80.25 and Qwen3-8B IM-EX 41.94 → 62.56. CypherTurn (2026) — 721 sessions, 5,927 turns, 7
+graphs — puts the best guided EX at **64.7 %**, session-level exact below **5 %**, and the
+chain-error rate median at **0.77**: session correctness collapses long before turn correctness.
+TEXT2SPARQL 2026 ranks SPARQL-LLM first of eight (up to +59 % over the runner-up) while QRAKEN
+reports strict F1 0.652 (GPT-5.4) on CK25 with an empirical-pattern table worth +0.31 over
+shape-only; Build2SPARQL (30,680 questions) shows 3-shot retrieval at 56–65 % from 0.2–20 %
+zero-shot. CYQUARK reaches 76.21 % with a 4B model (0.8B 73.30 %) against 78.58 % for Claude
+Opus 4.7 and 78.52 % for GPT-5.5 across 4 benchmarks / 19 graphs; KG2Cypher reports 95.2 % EM
+in-domain; PIPE-Cypher shows zero-shot execution accuracy below 20 % rising to 90 %+ with
+few-shot grounding. Apache Ossie was accepted into the **Apache Incubator in July 2026** (we
+already ship the 0.1.1 adapter), and the 2026 semantic-layer benchmarks report a 4 KB semantic
+document adding **17–23 pp** (Cube) and **100 %** in-scope vs 51–63 % text-to-SQL (dbt Labs,
+11 questions × 20 runs).
+
+**2. Where we stand.** Unchanged and restated plainly: **not SOTA** on any accuracy axis. BIRD dev
+frozen slice is **65.93 %** (1,010/1,532) against AskData 83.40 / GrainSQL 82.95 / DataGallery
+82.39 and DeepEye-SQL 74.48; the dominant residual is grounding (predicate 108 + table-set 52 =
+81.2 % of DeepEye-only failures) and the semantic guide/inline arms both measured zero gain. The
+product differentiator is governance (one model, compiled targets, grain/fan-out guarantees,
+named refusals), not free-form generation accuracy.
+
+**3. Unified remaining schedule (rounds 456–469).** 11 deterministic rounds at ¥0 and 3 gated paid
+arms at ≤ ¥10 each: 456 this refresh; Wave 1 457 ∥ 458 (session/host contracts vs target
+capability layer); Wave 2 459 ∥ 460 (edit algebra + dialogue card vs SPARQL lowerer + Oxigraph
+equivalence); Wave 3 461 ∥ 462 (MCP/CLI session + host fixtures + zero-call ceilings vs Cypher
+lowerer + lbug equivalence); Wave 4 463 ∥ 464 (MCP targets + guide 80 + ledger vs SParC/CoSQL
+pre-registration and ceiling); Wave 5–6 465 ∥ 466 ∥ 467 ∥ 468 (conversation arm, optional graph
+arm, BIRD failure re-bucket + pre-registration, BIRD slice arm); Wave 7 469 (outcome integration
+and release-readiness re-check, tag left to the owner). Wall-clock ≈ **12 h** total (≈ 8.25 h to
+product completion at round 464); **¥0** on the product path, **≤ ¥30** if every paid arm runs to
+its cap, ¥0 if none clears its ceiling.
+
+**4. Corrections recorded.** Round numbering shifts by one (456 = this refresh). The Cypher
+equivalence engine is **lbug** (LadybugDB 0.14.3, the default driver; Kùzu was archived in
+October 2025 and remains injectable), alongside DuckDB (`@duckdb/node-api` 1.5.6-r.1) and
+Oxigraph 0.5.13 — all three already dependencies of `packages/node`. The multi-turn reference
+orientation is MTSQL-R1 (trained), not Track-SQL; neither is comparable to a prompt-only arm, and
+session-level correctness is now a required metric in the round 464 protocol.

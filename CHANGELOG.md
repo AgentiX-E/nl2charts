@@ -6,6 +6,20 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 456) — a 2026 literature refresh and one unified remaining-steps roadmap
+
+`docs/design/sota-roadmap.md` re-reads the external literature as of 2026-12-30 and puts every
+remaining step on one schedule: rounds 456–469, 11 deterministic rounds at ¥0 and three gated paid
+arms at ≤ ¥10 each (≤ ¥30 total), with the parallel waves named (457 ∥ 458, 459 ∥ 460, 461 ∥
+462, 463 ∥ 464, 465 ∥ 466 ∥ 467 ∥ 468), wall-clock ≈ 12 h (≈ 8.25 h to product completion at round
+464). It restates plainly that nl2charts is not SOTA on any accuracy axis (BIRD dev frozen slice
+65.93 % against 82–83 % leaders; multi-turn and graph targets not yet shipped), separates product
+completeness from accuracy, and records four corrections: round numbering shifts by one, the
+Cypher equivalence engine is lbug (LadybugDB; Kùzu archived October 2025) with DuckDB and Oxigraph
+already in `packages/node`, the multi-turn orientation is MTSQL-R1 (trained) rather than Track-SQL
+with session-level correctness required, and the three round-455 design phasing tables are
+renumbered to the unified schedule. Zero model calls, ¥0, no product source changed.
+
 ### Added (round 455) — designs for sessions over the semantic layer, SPARQL/Cypher targets, and optional host memory
 
 Three design documents, no product source changed, zero model calls, ¥0. `semantic-conversation.md`
