@@ -6,6 +6,22 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 476) — Studio validation branch coverage and final eleven-package release gates (¥0)
+
+`packages/studio/src/validate.ts` now derives the first error code once instead of repeating an
+unreachable `?? 'invalid'` fallback in the validation event and the `validate` node payload; studio
+tests add a zero-duration trace bar, an unverified trace with no errors, singular issue counts, a
+plain `ObservabilityOptions` event consumer and a throwing metric getter that still closes the trace
+with `status: 'error'`. `gate:coverage` passes for all 11 packages (studio 100/98.84/100/100; global
+99.57/97.97/99.80/99.57 over 541 files, 13,683 passed | 45 skipped). All remaining gates pass:
+`tsc`, forced 11-package build, 1,304 API symbols across 10 library packages, 11/11 budgets,
+layering 0 forbidden edges + 10/10 self-test, npm-publish 11 packages/11 rules, doc-inventory,
+280-entry changelog, 377 commands/111 documents, 35 workflows, secrets, config, knowledge,
+eval-coverage, gate parity and the non-LLM eval gates. A real `pnpm pack` audit produces 11
+tarballs (1,030,535 B) at shared 1.0.0 with every `workspace:*` resolved, every README/LICENSE and
+declared target present, and zero credential, source, test-sourcemap or microglia leakage. Zero
+model calls, ¥0.
+
 ### Added (round 475) — OpenTelemetry and callback guides, eleven-package metadata and documentation sync (¥0)
 
 Adds `docs/guide/81-observability-otel-and-dimensions.md` (the `@agentix-e/nl2charts-otel` adapter,

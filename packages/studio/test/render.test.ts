@@ -71,6 +71,24 @@ describe('trace view', () => {
     expect(wide).toContain('viewBox="0 0 800 200"');
     expect(wide).toContain('data-stage="execute"');
   });
+
+  it('draws a hairline for a zero-duration stage instead of a zero-width bar', () => {
+    const instant = renderTraceSvg({
+      ok: true,
+      durationMs: 0,
+      stages: [{ name: 'skipped', startMs: 0, durationMs: 0, status: 'ok' }],
+      errors: [],
+    });
+    expect(instant).toContain('data-stage="skipped"');
+    expect(instant).toContain('width="1"');
+    expect(instant).not.toContain('NaN');
+  });
+
+  it('still explains an unverified trace that carries no error text', () => {
+    const bare = renderTraceSvg({ ok: false, durationMs: 0, stages: [], errors: [] });
+    expect(bare).toContain('trace does not verify');
+    expect(bare).not.toContain('data-stage=');
+  });
 });
 
 describe('issue list view', () => {
@@ -98,6 +116,15 @@ describe('issue list view', () => {
     expect(renderIssueListText(list).startsWith('BLOCKING')).toBe(true);
     expect(renderIssueListText(buildIssueList([{ severity: 'warn', code: 'x', message: 'y' }])).startsWith('BLOCKING')).toBe(
       false,
+    );
+  });
+
+  it('uses singular counts when there is exactly one error or warning', () => {
+    expect(renderIssueListText(buildIssueList([{ severity: 'error', code: 'x', message: 'y' }])).trim()).toBe(
+      'BLOCKING\nerror x: y\n1 error, 0 warnings',
+    );
+    expect(renderIssueListText(buildIssueList([{ severity: 'warn', code: 'x', message: 'y' }])).trim()).toBe(
+      'warn  x: y\n0 errors, 1 warning',
     );
   });
 });

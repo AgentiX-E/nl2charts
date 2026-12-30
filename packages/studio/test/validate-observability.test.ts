@@ -98,4 +98,36 @@ describe('validateModel observability', () => {
     expect(validateModel(VALID)).toEqual([]);
     expect(validateModel(INVALID).length).toBeGreaterThan(0);
   });
+
+  it('emits validation events to a plain ObservabilityOptions observer', () => {
+    const events: ObservabilityEvent[] = [];
+    const diagnostics = validateModel(VALID, { observability: { onEvent: (event) => events.push(event) } });
+    expect(diagnostics).toEqual([]);
+    const validation = events.find((event) => event.kind === 'validation');
+    expect(validation).toMatchObject({ validator: 'semantic.model', target: 'semantic_model', ok: true });
+  });
+
+  it('finishes the trace with an error status when validation itself throws', () => {
+    const { callbacks, traces } = recorder();
+    const broken = {
+      tables: [],
+      metrics: [
+        {
+          name: 'revenue',
+          expr: 'SUM(orders.amount)',
+          table: 'orders',
+          grain: ['day'],
+          rationale: 'revenue is the sum of order amounts',
+          additivity: 'additive',
+        },
+      ],
+    } as MdlModel;
+    Object.defineProperty(broken.metrics[0] as object, 'name', {
+      get() {
+        throw new Error('name exploded');
+      },
+    });
+    expect(() => validateModel(broken, { callbacks })).toThrow('name exploded');
+    expect(traces.at(-1)).toMatchObject({ phase: 'end', status: 'error' });
+  });
 });

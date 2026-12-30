@@ -198,7 +198,9 @@ export function validateModel(model: MdlModel, options: ValidateModelOptions = {
     const errors = diagnostics.filter((diagnostic) => diagnostic.severity === 'error').length;
     const warnings = diagnostics.length - errors;
     lintNode.end({ payload: { errors, warnings } });
-    const issueList = diagnostics.map((diagnostic) => ({
+    const firstError = diagnostics.find((diagnostic) => diagnostic.severity === 'error');
+    const reason = firstError === undefined ? undefined : firstError.code;
+    const issues = diagnostics.map((diagnostic) => ({
       code: diagnostic.code,
       severity: diagnostic.severity,
       path: diagnostic.path,
@@ -209,14 +211,14 @@ export function validateModel(model: MdlModel, options: ValidateModelOptions = {
       validator: 'semantic.model',
       target: 'semantic_model',
       ok: errors === 0,
-      ...(errors === 0 ? {} : { reason: String(diagnostics.find((diagnostic) => diagnostic.severity === 'error')?.code ?? 'invalid') }),
-      ...(issueList.length === 0 ? {} : { issues: issueList.slice(0, 10) }),
+      ...(reason === undefined ? {} : { reason }),
+      ...(issues.length === 0 ? {} : { issues: issues.slice(0, 10) }),
     });
     validateNode.end({
       payload: {
         ok: errors === 0,
-        ...(errors === 0 ? {} : { reason: String(diagnostics.find((diagnostic) => diagnostic.severity === 'error')?.code ?? 'invalid') }),
-        issues: issueList.slice(0, 10).map((issue) => issue.code),
+        ...(reason === undefined ? {} : { reason }),
+        issues: issues.slice(0, 10).map((issue) => issue.code),
       },
       status: errors === 0 ? 'ok' : 'skipped',
     });
