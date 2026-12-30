@@ -389,6 +389,7 @@ export function parseArgs(argv: readonly string[]): RubricArgs {
   };
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
+    if (flag === '--') continue;
     if (flag === '--artifact') {
       artifacts.push(valueAfter(flag, index));
       index += 1;

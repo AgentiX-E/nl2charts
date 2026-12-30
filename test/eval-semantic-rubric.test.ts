@@ -352,6 +352,8 @@ describe('parseArgs', () => {
       outDir: '/o',
     });
     expect(parseArgs([])).toEqual({ artifacts: [] });
+    // pnpm forwards a bare `--` separator to the script; it is not an argument.
+    expect(parseArgs(['--', '--artifact', 'a.json'])).toEqual({ artifacts: ['a.json'] });
   });
 
   it('refuses an unknown flag or a flag without a value', () => {
