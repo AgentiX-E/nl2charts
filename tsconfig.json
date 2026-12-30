@@ -26,7 +26,8 @@
       "@agentix-e/nl2charts-devkit": ["packages/devkit/src/index.ts"],
       "@agentix-e/nl2charts-openui": ["packages/openui/src/index.ts"],
       "@agentix-e/nl2charts-openui/host": ["packages/openui/src/host.ts"],
-      "@agentix-e/nl2charts-openui/react": ["packages/openui/src/react.ts"]
+      "@agentix-e/nl2charts-openui/react": ["packages/openui/src/react.ts"],
+      "@agentix-e/nl2charts-otel": ["packages/otel/src/index.ts"]
     }
   },
   "include": ["packages/*/src/**/*.ts", "packages/*/test/**/*.ts", "test/**/*.ts", "eval/**/*.ts", "vitest.config.ts"]

@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 /** The packages that must exist, in the order the gate reports them. */
-export const EXPECTED = ['ai', 'chart', 'cli', 'core', 'devkit', 'mcp', 'node', 'openui', 'spec', 'studio'];
+export const EXPECTED = ['ai', 'chart', 'cli', 'core', 'devkit', 'mcp', 'node', 'openui', 'otel', 'spec', 'studio'];
 
 /**
  * What each package may not depend on.
@@ -18,28 +18,32 @@ export const EXPECTED = ['ai', 'chart', 'cli', 'core', 'devkit', 'mcp', 'node', 
  */
 export const FORBIDDEN = {
   spec: ['*'],
-  core: ['chart', 'node', 'ai', 'mcp', 'studio', 'devkit', 'openui'],
-  chart: ['core', 'ai', 'node', 'mcp', 'studio', 'devkit', 'openui'],
-  node: ['chart', 'ai', 'mcp', 'studio', 'devkit', 'openui'],
-  ai: ['chart', 'node', 'mcp', 'studio', 'devkit', 'openui'],
+  core: ['chart', 'node', 'ai', 'mcp', 'studio', 'devkit', 'openui', 'otel'],
+  chart: ['core', 'ai', 'node', 'mcp', 'studio', 'devkit', 'openui', 'otel'],
+  node: ['chart', 'ai', 'mcp', 'studio', 'devkit', 'openui', 'otel'],
+  ai: ['chart', 'node', 'mcp', 'studio', 'devkit', 'openui', 'otel'],
   // `ai` is not listed: the server exposes the question-to-SQL pipeline as a tool, and
   // `ai` depends only on `core` and `spec`, so the runtime graph stays acyclic. `node`
   // stays forbidden — the engine reaches the server as a `Runner` from `core`, which is
   // what keeps a database driver out of the server's bundle.
-  mcp: ['chart', 'node', 'studio', 'devkit', 'openui'],
-  studio: ['core', 'ai', 'node', 'chart', 'mcp', 'devkit', 'openui'],
-  devkit: ['chart', 'node', 'mcp', 'studio', 'openui'],
+  mcp: ['chart', 'node', 'studio', 'devkit', 'openui', 'otel'],
+  studio: ['core', 'ai', 'node', 'chart', 'mcp', 'devkit', 'openui', 'otel'],
+  devkit: ['chart', 'node', 'mcp', 'studio', 'openui', 'otel'],
   // `openui` is the ninth package and a leaf: it translates the frozen contracts into a host
   // protocol, so it may read `spec`, `core` and `chart` and nothing may read it back. A core
   // package that imported the adapter would put a UI host's vocabulary inside the kernel, which
   // is the one edge the whole separation exists to prevent.
-  openui: ['ai', 'node', 'mcp', 'studio', 'devkit'],
+  openui: ['ai', 'node', 'mcp', 'studio', 'devkit', 'otel'],
+  // `otel` is the observability adapter: it may read `spec` and optional OpenTelemetry peer APIs,
+  // and nothing else. A product package that imported it would couple the query path to a host's
+  // telemetry stack; the adapter is installed only by the host that wants it.
+  otel: ['ai', 'core', 'node', 'chart', 'mcp', 'studio', 'devkit', 'openui', 'cli'],
   // `cli` is the host, and it is the only package allowed to see a driver and a server at once — the
   // reason it exists. Its forbidden list is therefore short and of a different kind: not "this edge
   // would break a runtime" but "a binary must not depend on the test toolkit". Everything else it
   // wires is the point, and the edges it takes are the ones every library above is denied, so a
   // library that wants them has to become a host and say so.
-  cli: ['devkit'],
+  cli: ['devkit', 'otel'],
 };
 
 export function checkPackages(packages) {
@@ -97,6 +101,8 @@ function selfTest() {
     ['core depends on openui', base.map((pkg) => (pkg.short === 'core' ? { ...pkg, dependencies: { '@agentix-e/nl2charts-openui': 'workspace:*' } } : pkg)), 'PLT4'],
     ['openui depends on node', base.map((pkg) => (pkg.short === 'openui' ? { ...pkg, dependencies: { '@agentix-e/nl2charts-node': 'workspace:*' } } : pkg)), 'PLT4'],
     ['cli depends on devkit', base.map((pkg) => (pkg.short === 'cli' ? { ...pkg, dependencies: { '@agentix-e/nl2charts-devkit': 'workspace:*' } } : pkg)), 'PKG2'],
+    ['core depends on otel', base.map((pkg) => (pkg.short === 'core' ? { ...pkg, dependencies: { '@agentix-e/nl2charts-otel': 'workspace:*' } } : pkg)), 'PLT4'],
+    ['otel depends on core', base.map((pkg) => (pkg.short === 'otel' ? { ...pkg, dependencies: { '@agentix-e/nl2charts-core': 'workspace:*' } } : pkg)), 'PLT4'],
     ['a package is missing', base.filter((pkg) => pkg.short !== 'studio'), 'PKG1'],
   ];
   let failures = 0;
