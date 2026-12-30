@@ -212,7 +212,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 98.64
+      "branches": 98.65
     },
     "eval/bird/decision.ts": {
       "lines": 100,
@@ -1304,13 +1304,19 @@
       "lines": 99.84,
       "statements": 99.84,
       "functions": 100,
-      "branches": 98.61
+      "branches": 98.62
     },
     "eval/semantic-bench.ts": {
       "lines": 99.75,
       "statements": 99.75,
       "functions": 100,
       "branches": 99.51
+    },
+    "eval/semantic-bird.ts": {
+      "lines": 99.6,
+      "statements": 99.6,
+      "functions": 100,
+      "branches": 99.53
     },
     "eval/semantic-dbt.ts": {
       "lines": 99.47,

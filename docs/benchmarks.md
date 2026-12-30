@@ -32971,3 +32971,28 @@ a model answer and not a compiler defect. The semantic layer lifts authored-mode
 execution from 3/15 (schema-only) to 12/15 (chat, compiler) and 14/15 (reasoner, guide and
 compiler); only the reasoner clears every gate of the pre-registered bar. No default
 parameter changed.
+
+## Round 451 — semantic guide on a BIRD dev slice (offline)
+
+The semantic layer has been measured on hand-written fixtures; this round moves to a real,
+messy schema with real questions. `eval/semantic-bird.ts` pairs a frozen slice of BIRD dev:
+the three databases with the most columns (ties by name) and, per database, twenty
+questions drawn by the repository's own `stratifiedSample` (difficulty mix kept, id-hash
+selection). The slice identity is recorded as a digest of `question_id:db_id:difficulty`
+beside the digest of the whole questions file.
+
+- **Authoring**: one call per database (at most one repair) under the round-450 reply
+  contract, validated against the schema model built from `dev_tables.json` and
+  `database_description/*.csv`. A failed authoring fails every guide-arm question of that
+  database with `authoring failed: <reason>`; refusals and clarifications are final.
+- **Arms**: `schema` (tables, types, notes, relationships) and `guide` (the same block plus
+  `renderSemanticGuide`). Both execute through `eval/bird/oracle.py` and are judged by
+  `judgeOfficial`. Unjudgeable gold statements are excluded and reported.
+- **Pre-registered criterion**: guide EX − schema EX > 0 with exact McNemar p < 0.05 on the
+  judgeable questions is `lift-supported`; anything else is `not-supported` and the slice is
+  not expanded to the full split.
+
+Offline verification: `test/eval-semantic-bird.test.ts` 37 tests; `eval/semantic-bird.ts`
+coverage 99.6/99.53/100/99.6 (only the module-entry guard uncovered); `pnpm
+bench:semantic-bird` wired in `package.json`; workflow `semantic-bird.yml` dispatched for a
+model name.

@@ -418,6 +418,62 @@ question in the treatment arms: their guide answers and compiler metric queries 
 three columns, so this is a model answer, not a compiler defect. Both passes together cost
 CNY 1.1291 (first pass 0.6363, second pass 0.4927). No default parameter changed.
 
+## The semantic guide on a BIRD dev slice (round 451)
+
+Rounds 448-450 measured the semantic layer on hand-written fixtures. This round asks the
+question a fixture cannot: on a messy real schema with real questions, does a semantic
+model authored from the schema's own metadata lift execution accuracy over the schema
+alone? The instrument is `eval/semantic-bird.ts` (fixture: the BIRD dev split, fetched
+into `eval/.cache/bird/dev` by the existing `bench:bird:fetch`).
+
+- **Frozen slice rule** (pure functions of the corpus). The databases are ranked by
+  non-`*` column count (ties by name) and the three widest are taken; per database
+  twenty questions are drawn by the repository's own `stratifiedSample`, which keeps
+  the difficulty mix and selects by an id hash rather than by file order. The result
+  is sorted by question id, and its identity is recorded as a digest of
+  `question_id:db_id:difficulty` beside the digest of the whole questions file, so a
+  rerun against a re-annotated corpus is visible instead of silent.
+- **Schema model** (`modelFromBirdTable`): tables and typed columns from
+  `dev_tables.json` (SQLite type mapped to `number|date|boolean|string`), foreign keys
+  become `many_to_one` relationships, and `database_description/*.csv` notes become
+  column comments. The same schema block — tables, types, notes, relationships — is
+  shown to the author and to both arms, so the guide is the only thing that differs.
+- **Authoring** (one call per database, at most one repair): the prompt uses the
+  round-450 reply contract for all ten metric kinds, an instruction to keep the model
+  compact (at most 12 dimensions and 12 metrics), and the schema block. The reply is
+  parsed by `extractAuthoredModel` and validated by `validateAuthoredDefinitions`
+  against the schema model. A reply that parses but violates invariants, or fails to
+  produce JSON, gets one repair attempt that carries the rejected reply and the
+  violation list; a refusal or clarification is final and is not repaired. When the
+  second attempt fails, the database has no guide and every question of that database
+  in the guide arm fails with `authoring failed: <reason>` — an authoring defect is
+  never hidden by SQL luck.
+- **Arms**: `schema` shows the schema block and the question (plus BIRD's evidence
+  line when present); `guide` shows the identical block plus
+  `renderSemanticGuide(authoredModel)`. Both write one SQLite query, extracted by the
+  shared `extractSql`, executed through `eval/bird/oracle.py`, and judged by
+  `judgeOfficial` (BIRD's set comparison). A gold statement that fails to execute is
+  excluded from the scored pool and reported as unjudgeable.
+- **Criterion** (`SEMANTIC_BIRD_CRITERION`, carried in every artifact): guide minus
+  schema above zero with exact McNemar p below 0.05 on the judgeable questions is
+  `lift-supported`; anything else is `not-supported`, and the pre-registration says
+  what that means — the slice is not expanded to the full dev split. Negatives (schema
+  right, guide wrong) and the token bill are reported beside the rate.
+- **Cost control**: one authoring call per database (a repair adds one), one call per
+  arm and question, concurrency-bounded (default 4). With the schema block as the
+  shared prompt prefix, DeepSeek's prefix cache should carry most prompt tokens at the
+  cached rate; the bill is recorded per arm and in total.
+
+Offline verification: `test/eval-semantic-bird.test.ts` (37 tests) covers the scalar
+type map, the schema model (including malformed foreign keys), notes and schema text,
+all prompt shapes, the slice rule and digest, the pool helper, every authoring path
+(valid, repaired, refused twice, repair disabled, refusal, clarification, malformed
+repair reply), failure propagation, every verdict reason (match, values, column count,
+no-sql, sql-error, silent error, missing rows, authoring failed, unjudgeable gold),
+negatives, verdict computation, and `main`/`runCli` against a written fixture through
+the real Python oracle. Coverage of `eval/semantic-bird.ts`: 99.6 statements, 99.53
+branches, 100 functions, 99.6 lines.
+
 ## External benchmark landscape and the roadmap from round 447
 
 Three candidate external harnesses were checked on 2026-12-30 before the next round was

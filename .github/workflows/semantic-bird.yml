@@ -1,0 +1,65 @@
+name: semantic-bird
+
+# The semantic guide on a real, messy schema: a paired slice of BIRD dev, on demand.
+#
+# The slice is deterministic: the three databases with the most columns, then twenty
+# questions per database drawn by `stratifiedSample` (the repository's own id-hash
+# selection that keeps the difficulty mix). Per database one authoring call (at most
+# one repair when validation refuses the reply) builds a semantic model from the schema
+# and `database_description/*.csv` under the round-450 contract. Two arms answer the
+# same slice with the same schema block: `schema` alone and `guide` with the rendered
+# model. Answers execute through `eval/bird/oracle.py` and are judged by BIRD's set
+# comparison; pairs carry an exact McNemar p-value and negatives are reported.
+#
+# The endpoint is the organisation's DeepSeek key; no embedding provider is involved.
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model name (blank = deepseek-chat)
+        required: false
+        default: ''
+
+jobs:
+  bench:
+    name: Semantic guide on a BIRD dev slice (schema vs guide)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    concurrency:
+      group: semantic-bird-DEEPSEEK_API_KEY
+      cancel-in-progress: false
+    env:
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      LLM_BASE_URL: https://api.deepseek.com/v1
+      LLM_MODEL: ${{ inputs.model != '' && inputs.model || 'deepseek-chat' }}
+      BIRD_SPLIT: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Cache the dev split
+        uses: actions/cache@v4
+        with:
+          path: eval/.cache/bird/dev
+          key: bird-dev-20240627-${{ runner.os }}
+      - name: Fetch dev (no-op when the cache is warm)
+        run: pnpm bench:bird:fetch
+      - name: Run the semantic-guide slice
+        run: pnpm bench:semantic-bird
+      - name: Upload the artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semantic-bird
+          path: eval/out/semantic-bird.json
+          if-no-files-found: warn
