@@ -33065,3 +33065,58 @@ contain spaces (``total qty - item count``).
 
 Offline verification: `test/eval-semantic-bird.test.ts` 44 tests; `eval/semantic-bird.ts`
 coverage 99.7/99.68/100/99.7.
+
+**Readings (`90d6a2c`, `semantic-bird.yml`, 3 databases x 20 questions = 60, no unjudgeable
+gold, three arms in one run).** Both runs read the same frozen slice as round 451
+(`card_games`, `european_football_2`, `formula_1`, slice digest `2f0843cacf0704c7`, corpus digest
+`db9e8a1aba23ddd9`). Authoring succeeded for all three databases in both runs (chat repaired
+`european_football_2` once, reasoner repaired `formula_1` once); each model wrote 12 dimensions
+and 12 metrics per database.
+
+| model | run | schema | guide | inline | schema->guide (pairs, p) | schema->inline (pairs, p) | verdicts guide / inline | cost |
+|---|---|---:|---:|---:|---|---|---|---:|
+| `deepseek-chat` | `52666358398` | 39/60 65.0% | 40/60 66.7% | 38/60 63.3% | +1.7pp (1:2, 1) | -1.7pp (3:2, 1) | not-supported / not-supported | ¥0.2390 |
+| `deepseek-reasoner` | `52666361500` | 39/60 65.0% | 39/60 65.0% | 40/60 66.7% | 0.0pp (3:3, 1) | +1.7pp (1:2, 1) | not-supported / not-supported | ¥1.0152 |
+
+- By database (schema / guide / inline). chat: `card_games` 12/13/12, `european_football_2`
+  18/17/17, `formula_1` 9/10/9. reasoner: `card_games` 11/12/12, `european_football_2` 16/16/16,
+  `formula_1` 12/11/12. By difficulty (simple/moderate/challenging): chat schema 24/14/1, guide
+  25/14/1, inline 23/14/1; reasoner schema 24/14/1, guide 25/13/1, inline 26/13/1.
+- Negatives (schema right, treatment wrong): chat guide 1 (q1040), inline 3 (q393, q907, q1040);
+  reasoner guide 3 (q906, q907, q1044), inline 1 (q906). All column-count.
+- `guide` vs `inline` directly: chat -3.3pp (2:0, p=0.5); reasoner +1.7pp (1:2, p=1).
+- Tokens and cost (prompt / completion / cached). chat: authoring 14,254 / 3,980 / 12,669
+  ¥0.0355; schema 149,723 / 2,615 / 139,122 ¥0.0477; guide 265,423 / 2,783 / 250,240 ¥0.0626;
+  inline 206,883 / 2,830 / 175,104 ¥0.0932; total ¥0.2390. reasoner: authoring 12,504 / 18,245 /
+  11,131 ¥0.1492; schema 151,283 / 21,072 / 141,050 ¥0.1947; guide 265,643 / 28,559 / 250,112
+  ¥0.2695; inline 208,743 / 42,450 / 181,248 ¥0.4018; total ¥1.0152. Both runs together
+  **¥1.2543**, inside the pre-registered ¥1-3.
+
+The placement axis is negative for both models: inline minus schema is +1.7pp on reasoner
+(p=1) and -1.7pp on chat (p=1), so both verdicts are `not-supported` and the axis is closed;
+the slice is not expanded to the full dev split and no default parameter changed. Three
+observations are worth recording:
+
+1. **Run-to-run variance is the same size as the effect.** On the identical frozen slice,
+   schema block and prompts, the schema baseline moved from round 451 (chat 40/60, reasoner
+   42/60) to round 452 (chat 39/60, reasoner 39/60) - up to three questions - so every
+   difference here (+-1-2 questions, p=1) is inside sampling noise. This slice can only detect
+   a large lift; a +5pp effect would need many more questions per arm.
+2. **Inlining breaks the prefix cache and costs 49% more despite 22% fewer prompt tokens.**
+   Inline carries 206.9k prompt tokens against the guide block's 265.4k on chat (208.7k vs
+   265.6k on reasoner) because it does not restate tables and relationships, yet its bill is
+   ¥0.0932 vs ¥0.0626 (reasoner ¥0.4018 vs ¥0.2695). The reason is cache geometry: the
+   appended guide block leaves the schema prefix byte-identical to the baseline, so the cached
+   share is 94% (uncached prompt 15,183 chat / 15,531 reasoner), while rewriting the schema
+   block inline drops the cached share to 85-87% and doubles uncached prompt tokens (31,779
+   chat / 27,495 reasoner). A block appended after the shared prefix is cheaper than edits
+   inside it, independently of accuracy.
+3. **The strong model is not reliably above the weak one on this slice.** reasoner's best arm
+   (inline 40/60) is above chat's (guide 40/60; inline 38/60 is the lowest), but their schema
+   baselines now tie at 39/60 and round 451 had reasoner 42 vs chat 40, so the gap is within
+   run variance.
+
+The semantic layer's guide is therefore not included in default prompts, the placement axis
+(block, inline) is closed, and the remaining gap on BIRD is the base model's SQL ability, not
+the presentation of definitions. The artifact adds a `verdicts` record (one exact-McNemar
+verdict per treatment arm against schema); `verdict` reports the registered primary arm.

@@ -539,6 +539,25 @@ authoring, and failure propagation to both treatment arms. Coverage of
 `eval/semantic-bird.ts`: 99.7 statements, 99.68 branches, 100 functions, 99.7 lines (only the
 module-entry guard uncovered).
 
+**Reading (`90d6a2c`, `semantic-bird.yml`).** Same frozen slice (`card_games`,
+`european_football_2`, `formula_1`; digest `2f0843cacf0704c7`, corpus digest
+`db9e8a1aba23ddd9`, 60 questions, none unjudgeable); authoring 3/3 in both runs (chat repaired
+`european_football_2` once, reasoner `formula_1` once).
+
+| model | schema | guide | inline | schema->guide | schema->inline | verdicts | cost |
+|---|---:|---:|---:|---|---|---|---:|
+| `deepseek-chat` | 39/60 65.0% | 40/60 66.7% | 38/60 63.3% | +1.7pp (1:2, p=1) | -1.7pp (3:2, p=1) | not-supported / not-supported | ¥0.2390 |
+| `deepseek-reasoner` | 39/60 65.0% | 39/60 65.0% | 40/60 66.7% | 0 (3:3, p=1) | +1.7pp (1:2, p=1) | not-supported / not-supported | ¥1.0152 |
+
+Both verdicts are `not-supported`: the placement axis is closed, the slice is not expanded to
+the full dev split, and no default parameter changed. Three observations: (1) the schema
+baseline itself moved 1-3 questions from round 451 on identical inputs, so +-1-2-question
+deltas are within run variance; (2) inline uses 22% fewer prompt tokens than the guide block
+(206.9k vs 265.4k chat) but costs 49% more (¥0.0932 vs ¥0.0626; reasoner ¥0.4018 vs ¥0.2695)
+because rewriting the schema block breaks the shared prefix cache - cached share drops from
+94% to 85-87% and uncached prompt tokens double; (3) the strong/weak gap on this slice is
+within run variance. Both together cost ¥1.2543.
+
 ## External benchmark landscape and the roadmap from round 447
 
 Three candidate external harnesses were checked on 2026-12-30 before the next round was
