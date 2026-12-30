@@ -33037,3 +33037,31 @@ repository's own earlier finding (ADR-170: definitions inlined at their column
 definitions beat a separate block by +10.5/+8.4pp on Mini-Dev): the round-451 guide was a
 separate block appended after the schema, and the inline placement it was compared against has
 not yet been tried for an authored model. No default parameter changed.
+
+## Round 452 — inline placement of the authored semantic model (offline)
+
+Round 451's negative reading confounded placement: the authored model was a separate block
+appended after the schema, while the repository's own ADR-170 found definitions inlined at
+their column definitions stronger than a separate block. This round adds a third arm to
+`eval/semantic-bird.ts` on the same frozen slice, schema model and authored model:
+
+- `schema` (baseline), `guide` (separate `renderSemanticGuide` block, round 451's arm),
+  and `inline` (definitions inlined at the columns they describe, with the guide's rules
+  section kept verbatim through `guideRulesText`).
+- `inlineSchemaText` renders each definition line through `renderSemanticGuide` so wording
+  is byte-identical to the guide block and only placement differs; anchors are resolved per
+  definition (column, derived expression refs, metric column/expression/predicate columns,
+  transitive metric inputs with cycle cut, segments over qualified or resolved-unqualified
+  predicate columns), with a table fallback for star columns and an
+  `Other semantic definitions` list for anything unanchored.
+- The artifact adds `verdicts` (one exact-McNemar verdict per treatment arm against schema)
+  and keeps `verdict` as the registered primary arm (inline when it ran, else guide); all
+  three pairwise comparisons and per-arm negatives are recorded. The pre-registered
+  criterion now registers inline minus schema on the judgeable questions.
+
+Also fixed while building the arm: a derived metric's anchors are resolved by splitting the
+expression on arithmetic operators rather than identifier tokens, because metric names may
+contain spaces (``total qty - item count``).
+
+Offline verification: `test/eval-semantic-bird.test.ts` 44 tests; `eval/semantic-bird.ts`
+coverage 99.7/99.68/100/99.7.

@@ -17,10 +17,13 @@
  * contract (`extractAuthoredModel`, `validateAuthoredDefinitions`): an invalid model is never used,
  * and every question of that database fails in the treatment arm with `authoring failed: <reason>`.
  *
- * Two arms answer the same questions, with the same schema block and the same model:
+ * Three arms answer the same questions, with the same schema block and the same model:
  *
  * - `schema` — the schema block (tables, column types, column notes, relationships) and the question.
- * - `guide` — the identical block plus `renderSemanticGuide(authoredModel)`.
+ * - `guide` — the identical block plus `renderSemanticGuide(authoredModel)` as a separate block.
+ * - `inline` — the definitions inlined at the columns they concern inside the schema block, with the
+ *   guide's rules section kept verbatim. Round 452 tests whether placement, not wording, is what
+ *   matters (the repository's own ADR-170 found inlining stronger than a separate block).
  *
  * Answers are executed through `eval/bird/oracle.py` and judged by `judgeOfficial` (BIRD's own
  * set comparison). Pairs are compared with `compareArms` and `mcnemarExact`; negatives (schema
@@ -33,8 +36,8 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { LlmMessage, LlmProvider, LlmUsage } from '@agentix-e/nl2charts-ai';
-import { renderSemanticGuide } from '@agentix-e/nl2charts-core/semantic';
-import type { ColumnDef, RelationshipDef, ScalarType, SemanticModel } from '@agentix-e/nl2charts-core/semantic';
+import { dimensionExprRefs, parseDimensionExpr, renderSemanticGuide } from '@agentix-e/nl2charts-core/semantic';
+import type { ColumnDef, DimensionDef, RelationshipDef, ScalarType, SegmentDef, SemanticModel } from '@agentix-e/nl2charts-core/semantic';
 import { compareArms, judgeOfficial, mcnemarExact, summarise } from '@agentix-e/nl2charts-devkit';
 import type { ArmResult, MatchReason } from '@agentix-e/nl2charts-devkit';
 import { extractAuthoredModel, validateAuthoredDefinitions } from './semantic-author.js';
@@ -46,9 +49,9 @@ import { createOracle } from './bird/oracle.js';
 import { ROOT } from './run.js';
 import { billOf } from './price.js';
 
-/** The two arms, in reporting order. */
-export type BirdArmName = 'schema' | 'guide';
-export const SEMANTIC_BIRD_ARMS: readonly BirdArmName[] = ['schema', 'guide'];
+/** The three arms, in reporting order. */
+export type BirdArmName = 'schema' | 'guide' | 'inline';
+export const SEMANTIC_BIRD_ARMS: readonly BirdArmName[] = ['schema', 'guide', 'inline'];
 
 /** How many of the widest databases the slice reads. */
 export const SLICE_DATABASES = 3;
@@ -62,21 +65,26 @@ export const SEMANTIC_BIRD_CORPUS = 'bird-dev';
 /**
  * The sentence the round's criterion was registered as, carried in every artifact.
  *
- * A positive reading has to be a difference the test can see: guide minus schema above zero
+ * A positive reading has to be a difference the test can see: inline minus schema above zero
  * with exact McNemar p below 0.05 on the judgeable questions of the frozen slice. Anything
  * else is a negative-or-indistinguishable reading, and the pre-registration says what that
- * means: the slice is not expanded to the full dev split.
+ * means: the placement axis is closed and the slice is not expanded to the full dev split.
  */
 export const SEMANTIC_BIRD_CRITERION =
   'Paired per question on the frozen BIRD dev slice (the three widest databases, twenty stratified questions each), ' +
-  'same model and prompts except the rendered semantic guide. If guide EX - schema EX > 0 and exact McNemar p < 0.05 ' +
-  'on the judgeable questions, the lift is supported; otherwise the reading is negative-or-indistinguishable and the ' +
+  'same model, same schema block and same authored semantic model; arms differ only in how the model is presented: ' +
+  'schema alone (baseline), a separate guide block appended after the schema, or the definitions inlined at the ' +
+  'columns they concern with the guide rules kept verbatim. If inline EX - schema EX > 0 and exact McNemar p < 0.05 ' +
+  'on the judgeable questions, the inline placement is supported; otherwise the placement axis is closed and the ' +
   'harness is not expanded to the full split.';
 
 export type SemanticBirdVerdict = 'lift-supported' | 'not-supported' | 'not-measured';
 
 const SQLITE_INSTRUCTION = 'You answer a question about a SQLite database by writing one read-only SQLite query.';
 const GUIDE_LEAD = 'Use this semantic model when choosing tables, joins and measures:';
+const INLINE_LEAD =
+  'Use this semantic model when choosing tables, joins and measures: definitions appear inline after the columns ' +
+  'they describe, after "| semantic:".';
 const ANSWER_LEAD = 'Reply with the SQL query only.';
 
 export const BIRD_AUTHOR_INSTRUCTION =
@@ -187,6 +195,15 @@ export function noteText(note: ColumnNote | undefined): string | undefined {
 }
 
 /** The schema block: tables with typed, annotated columns, then relationships. */
+function relationshipLines(model: SemanticModel): string[] {
+  const lines = ['Relationships:'];
+  if (model.relationships.length === 0) lines.push('- none');
+  for (const relationship of model.relationships) {
+    lines.push(`- ${relationship.from}.${relationship.on.from} -> ${relationship.to}.${relationship.on.to} (${relationship.cardinality})`);
+  }
+  return lines;
+}
+
 export function birdSchemaText(model: SemanticModel, notes?: ReadonlyMap<string, ReadonlyMap<string, ColumnNote>>): string {
   const lines = ['Tables (SQLite):'];
   for (const table of model.tables) {
@@ -196,10 +213,191 @@ export function birdSchemaText(model: SemanticModel, notes?: ReadonlyMap<string,
     });
     lines.push(`- ${table.name}(${columns.join(', ')})`);
   }
-  lines.push('Relationships:');
-  if (model.relationships.length === 0) lines.push('- none');
-  for (const relationship of model.relationships) {
-    lines.push(`- ${relationship.from}.${relationship.on.from} -> ${relationship.to}.${relationship.on.to} (${relationship.cardinality})`);
+  lines.push(...relationshipLines(model));
+  return lines.join('\n');
+}
+
+const EMPTY_SEMANTIC_MODEL: SemanticModel = {
+  name: 'inline',
+  tables: [],
+  relationships: [],
+  dimensions: [],
+  metrics: [],
+  segments: [],
+};
+
+/**
+ * The guide renderer's line for one dimension, metric or segment, without the leading bullet.
+ *
+ * Rendering one definition at a time through `renderSemanticGuide` keeps the inline wording
+ * byte-identical to the guide block: the placement experiment changes where a definition is
+ * shown, never how it is worded. A dimension or metric always renders one line; a segment
+ * whose predicates are empty is hidden by the guide renderer and yields `undefined`.
+ */
+function definitionLine(
+  section: 'Dimensions' | 'Metrics' | 'Segments',
+  build: (base: SemanticModel) => SemanticModel,
+): string | undefined {
+  const lines = renderSemanticGuide(build(EMPTY_SEMANTIC_MODEL)).split('\n');
+  const line = lines[lines.indexOf(`${section}:`) + 1] as string;
+  if (!line.startsWith('- ') || line === '- none') return undefined;
+  return line.slice(2);
+}
+
+/**
+ * The schema block with the authored definitions inlined at the columns they concern.
+ *
+ * Each definition is anchored to every schema column it reads: a column dimension to its column,
+ * a derived dimension to the columns of its expression, a simple or expression metric to its
+ * column(s), a conversion metric to the columns of its predicates, a segment to its predicate
+ * columns. Metrics defined from other metrics inherit their inputs' anchors transitively (a
+ * cycle is cut by a visited set). Definitions that read no column — `count(*)`, an expression
+ * over literals, a metric on an unknown table — fall back to their table's entry; anything left
+ * with no anchor at all is listed under `Other semantic definitions` rather than dropped.
+ */
+export function inlineSchemaText(
+  model: SemanticModel,
+  definitions: AuthorDefinitions,
+  notes?: ReadonlyMap<string, ReadonlyMap<string, ColumnNote>>,
+): string {
+  const tableNames = new Set(model.tables.map((table) => table.name));
+  const columnKeys = new Set<string>();
+  for (const table of model.tables) {
+    for (const column of table.columns) columnKeys.add(`${table.name}.${column.name}`);
+  }
+  const columnTexts = new Map<string, string[]>();
+  const tableTexts = new Map<string, string[]>();
+  const unplaced: string[] = [];
+
+  const columnAnchor = (table: string, column: string): string => {
+    const key = `${table}.${column}`;
+    if (columnKeys.has(key)) return `column:${key}`;
+    return tableNames.has(table) ? `table:${table}` : 'none';
+  };
+
+  const coalesce = (anchors: readonly string[], table: string): readonly string[] => {
+    const valid = anchors.filter((anchor) => anchor !== 'none');
+    if (valid.length > 0) return valid;
+    return tableNames.has(table) ? [`table:${table}`] : [];
+  };
+
+  const place = (anchors: readonly string[], text: string): void => {
+    let placed = false;
+    for (const anchor of new Set(anchors)) {
+      if (anchor.startsWith('column:')) {
+        const key = anchor.slice('column:'.length);
+        columnTexts.set(key, [...(columnTexts.get(key) ?? []), text]);
+        placed = true;
+      } else if (anchor.startsWith('table:')) {
+        const key = anchor.slice('table:'.length);
+        tableTexts.set(key, [...(tableTexts.get(key) ?? []), text]);
+        placed = true;
+      }
+    }
+    if (!placed) unplaced.push(text);
+  };
+
+  const qualifiedAnchor = (qualified: string): string => (columnKeys.has(qualified) ? `column:${qualified}` : 'none');
+  const metricByName = new Map(definitions.metrics.map((metric) => [metric.name, metric]));
+  const metricAnchors = (name: string, seen: ReadonlySet<string>): readonly string[] => {
+    if (seen.has(name)) return [];
+    const metric = metricByName.get(name);
+    if (metric === undefined) return [];
+    const next = new Set(seen);
+    next.add(name);
+    switch (metric.kind) {
+      case 'simple':
+        return [columnAnchor(metric.table, metric.column)];
+      case 'expression':
+        return coalesce(
+          [columnAnchor(metric.table, metric.expression.from), columnAnchor(metric.table, metric.expression.to)],
+          metric.table,
+        );
+      case 'conversion':
+        return coalesce(
+          metric.numerator
+            .concat(metric.denominator)
+            .map((predicate) => predicate.column.includes('.') ? qualifiedAnchor(predicate.column) : columnAnchor(metric.table, predicate.column)),
+          metric.table,
+        );
+      case 'ratio':
+        return [...metricAnchors(metric.numerator, next), ...metricAnchors(metric.denominator, next)];
+      case 'derived': {
+        // A derived metric is arithmetic over metric names, and a name may contain spaces, so
+        // candidates are the operator-free pieces rather than identifier tokens.
+        const names = metric.expr
+          .split(/[^A-Za-z0-9_ ]+/)
+          .map((part) => part.trim())
+          .filter((part) => part.length > 0);
+        return names.filter((entry) => metricByName.has(entry)).flatMap((entry) => [...metricAnchors(entry, next)]);
+      }
+      case 'cumulative':
+      case 'offset':
+      case 'share':
+      case 'time_shift':
+      case 'rank':
+        return metricAnchors(metric.input, next);
+    }
+  };
+
+
+  const dimensionAnchors = (dimension: DimensionDef): readonly string[] => {
+    if ('expr' in dimension) {
+      const refs = dimensionExprRefs(parseDimensionExpr(dimension.expr));
+      return coalesce(
+        refs.map((column) => columnAnchor(dimension.table, column)),
+        dimension.table,
+      );
+    }
+    return [columnAnchor(dimension.table, dimension.column)];
+  };
+
+  const segmentAnchors = (segment: SegmentDef): readonly string[] => {
+    const anchors: string[] = [];
+    for (const predicate of segment.predicates) {
+      const columns = predicate.kind === 'aggregate' ? [predicate.column, predicate.against] : [predicate.column];
+      for (const column of columns) {
+        if (column.includes('.')) {
+          if (columnKeys.has(column)) anchors.push(`column:${column}`);
+        } else {
+          for (const table of model.tables) {
+            if (columnKeys.has(`${table.name}.${column}`)) anchors.push(`column:${table.name}.${column}`);
+          }
+        }
+      }
+    }
+    return anchors;
+  };
+
+  for (const dimension of definitions.dimensions) {
+    const line = definitionLine('Dimensions', (base) => ({ ...base, dimensions: [dimension] })) as string;
+    place(dimensionAnchors(dimension), `dimension: ${line}`);
+  }
+  for (const metric of definitions.metrics) {
+    const line = definitionLine('Metrics', (base) => ({ ...base, metrics: [metric] })) as string;
+    place(metricAnchors(metric.name, new Set()), `metric: ${line}`);
+  }
+  for (const segment of definitions.segments) {
+    const line = definitionLine('Segments', (base) => ({ ...base, segments: [segment] }));
+    if (line !== undefined) place(segmentAnchors(segment), `segment: ${line}`);
+  }
+
+  const lines = ['Tables (SQLite, with inline semantic definitions):'];
+  for (const table of model.tables) {
+    const columns = table.columns.map((column) => {
+      const note = noteText(notes?.get(table.name)?.get(column.name));
+      const inline = columnTexts.get(`${table.name}.${column.name}`) ?? [];
+      const suffix = inline.length === 0 ? '' : ` | semantic: ${inline.join(' || ')}`;
+      return `${column.name} ${column.type}${note === undefined ? '' : ` -- ${note}`}${suffix}`;
+    });
+    const tableInline = tableTexts.get(table.name) ?? [];
+    const suffix = tableInline.length === 0 ? '' : ` | semantic: ${tableInline.join(' || ')}`;
+    lines.push(`- ${table.name}(${columns.join(', ')})${suffix}`);
+  }
+  lines.push(...relationshipLines(model));
+  if (unplaced.length > 0) {
+    lines.push('Other semantic definitions:');
+    for (const text of unplaced) lines.push(`- ${text}`);
   }
   return lines.join('\n');
 }
@@ -249,6 +447,19 @@ export function birdGuidePrompt(question: BirdQuestion, context: BirdDatabaseCon
     birdQuestionText(question),
     ANSWER_LEAD,
   ].join('\n\n');
+  return [{ role: 'user', content }];
+}
+
+/** The rules section a rendered guide ends with, kept verbatim by the inline arm. */
+export function guideRulesText(guide: string): string {
+  const marker = '\nRules:\n';
+  const at = guide.indexOf(marker);
+  return at === -1 ? '' : guide.slice(at + 1);
+}
+
+/** The inline arm's prompt: the annotated schema block and the guide's rules, no separate block. */
+export function birdInlinePrompt(question: BirdQuestion, inlineSchema: string, rules: string): LlmMessage[] {
+  const content = [SQLITE_INSTRUCTION, INLINE_LEAD, inlineSchema, rules, birdQuestionText(question), ANSWER_LEAD].join('\n\n');
   return [{ role: 'user', content }];
 }
 
@@ -310,6 +521,8 @@ export interface BirdAuthoringEntry {
   readonly detail?: string;
   readonly definitions?: AuthorDefinitions;
   readonly guide?: string;
+  /** The schema block with the definitions inlined at their columns (the inline arm). */
+  readonly inlineSchema?: string;
   readonly tokens: BirdTokens;
 }
 
@@ -373,7 +586,10 @@ export interface SemanticBirdReport {
   readonly generatedAt: string;
   readonly corpus: string;
   readonly criterion: string;
+  /** The registered primary arm's verdict: inline when it ran, otherwise guide. */
   readonly verdict: SemanticBirdVerdict;
+  /** One verdict per treatment arm against the schema baseline (absent arms are omitted). */
+  readonly verdicts: Readonly<Partial<Record<BirdArmName, SemanticBirdVerdict>>>;
   readonly corpusDigest?: string;
   readonly model: string;
   readonly provider: string;
@@ -455,6 +671,7 @@ async function authorDatabase(
           metrics: reply.definitions.metrics,
           segments: reply.definitions.segments,
         });
+        const inlineSchema = inlineSchemaText(context.model, reply.definitions, context.notes);
         log?.(`author ${context.db}: ok (${String(reply.definitions.dimensions.length)} dimensions, ${String(reply.definitions.metrics.length)} metrics, attempt ${String(attempts)})`);
         return {
           db: context.db,
@@ -466,6 +683,7 @@ async function authorDatabase(
             violations: [],
             definitions: reply.definitions,
             guide,
+            inlineSchema,
             tokens,
           },
         };
@@ -552,7 +770,7 @@ export async function runSemanticBird(options: SemanticBirdOptions): Promise<Sem
 
   const authoring = new Map<string, BirdAuthoringEntry>();
   let tokens = NO_TOKENS;
-  if (arms.includes('guide')) {
+  if (arms.includes('guide') || arms.includes('inline')) {
     for (const db of sliceDatabases(scored)) {
       const state = await authorDatabase(contexts.get(db) as BirdDatabaseContext, options.provider, repair, log);
       authoring.set(db, state.entry);
@@ -573,10 +791,13 @@ export async function runSemanticBird(options: SemanticBirdOptions): Promise<Sem
       // Every scored database has an authoring entry: the authoring loop above runs over exactly
       // `sliceDatabases(scored)`, so the cast states a guarantee the loop established.
       const entry = authoring.get(question.db_id) as BirdAuthoringEntry;
-      if (entry.guide === undefined) {
+      if (entry.guide === undefined || entry.inlineSchema === undefined) {
         return baseCase(arm, question, false, 'authoring-failed', '', NO_TOKENS, `authoring failed: ${entry.detail as string}`);
       }
-      messages = birdGuidePrompt(question, context, entry.guide);
+      messages =
+        arm === 'guide'
+          ? birdGuidePrompt(question, context, entry.guide)
+          : birdInlinePrompt(question, entry.inlineSchema, guideRulesText(entry.guide));
     }
     const response = await options.provider.complete({ messages, purpose: 'generate' });
     const caseTokens = tokensOf(response.usage);
@@ -657,15 +878,23 @@ export async function runSemanticBird(options: SemanticBirdOptions): Promise<Sem
     }
   }
 
-  const pair = comparisons.find((entry) => entry.first === 'schema' && entry.second === 'guide');
-  const verdict: SemanticBirdVerdict =
-    pair === undefined ? 'not-measured' : pair.delta > 0 && pair.p < 0.05 ? 'lift-supported' : 'not-supported';
+  const verdicts: Partial<Record<BirdArmName, SemanticBirdVerdict>> = {};
+  for (const arm of arms) {
+    if (arm === 'schema') continue;
+    const pair = comparisons.find((entry) => entry.first === 'schema' && entry.second === arm);
+    verdicts[arm] = pair === undefined ? 'not-measured' : pair.delta > 0 && pair.p < 0.05 ? 'lift-supported' : 'not-supported';
+  }
+  // Round 452 registers the inline placement as the primary arm; a run that did not include it
+  // keeps the guide verdict so the round-451 comparison can still be read.
+  const primary: BirdArmName = arms.includes('inline') ? 'inline' : 'guide';
+  const verdict: SemanticBirdVerdict = verdicts[primary] ?? 'not-measured';
   const cost = billOf(options.provider.model, tokens);
   return {
     generatedAt: (options.now ?? (() => new Date().toISOString()))(),
     corpus: SEMANTIC_BIRD_CORPUS,
     criterion: SEMANTIC_BIRD_CRITERION,
     verdict,
+    verdicts,
     ...(options.corpusDigest === undefined ? {} : { corpusDigest: options.corpusDigest }),
     model: options.provider.model,
     provider: options.provider.id,
@@ -757,12 +986,14 @@ export async function runCli(deps: SemanticBirdMainOptions = {}): Promise<number
   try {
     const report = await main({ ...deps, log: (line) => console.log(line) });
     const schema = report.arms.find((arm) => arm.arm === 'schema');
-    const guide = report.arms.find((arm) => arm.arm === 'guide');
-    const pair =
-      schema === undefined || guide === undefined
-        ? ''
-        : `; guide ${String(guide.passed)}/${String(guide.total)} vs schema ${String(schema.passed)}/${String(schema.total)}`;
-    console.log(`wrote eval/out/semantic-bird.json (${String(report.slice.questionIds.length)} questions${pair})`);
+    const pairs =
+      schema === undefined
+        ? []
+        : report.arms
+            .filter((arm) => arm.arm !== 'schema')
+            .map((arm) => `${arm.arm} ${String(arm.passed)}/${String(arm.total)} vs schema ${String(schema.passed)}/${String(schema.total)}`);
+    const summary = pairs.length === 0 ? '' : `; ${pairs.join(', ')}`;
+    console.log(`wrote eval/out/semantic-bird.json (${String(report.slice.questionIds.length)} questions${summary}; verdict ${report.verdict})`);
     return 0;
   } catch (error) {
     console.error(String(error));

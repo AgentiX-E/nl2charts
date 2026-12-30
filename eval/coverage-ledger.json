@@ -1313,10 +1313,10 @@
       "branches": 99.51
     },
     "eval/semantic-bird.ts": {
-      "lines": 99.6,
-      "statements": 99.6,
+      "lines": 99.7,
+      "statements": 99.7,
       "functions": 100,
-      "branches": 99.53
+      "branches": 99.68
     },
     "eval/semantic-dbt.ts": {
       "lines": 99.47,

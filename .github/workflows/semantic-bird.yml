@@ -6,10 +6,11 @@ name: semantic-bird
 # questions per database drawn by `stratifiedSample` (the repository's own id-hash
 # selection that keeps the difficulty mix). Per database one authoring call (at most
 # one repair when validation refuses the reply) builds a semantic model from the schema
-# and `database_description/*.csv` under the round-450 contract. Two arms answer the
-# same slice with the same schema block: `schema` alone and `guide` with the rendered
-# model. Answers execute through `eval/bird/oracle.py` and are judged by BIRD's set
-# comparison; pairs carry an exact McNemar p-value and negatives are reported.
+# and `database_description/*.csv` under the round-450 contract. Three arms answer the
+# same slice with the same schema block: `schema` alone, `guide` with the rendered model
+# as a separate block, and `inline` with the definitions inlined at their columns.
+# Answers execute through `eval/bird/oracle.py` and are judged by BIRD's set comparison;
+# pairs carry an exact McNemar p-value and negatives are reported.
 #
 # The endpoint is the organisation's DeepSeek key; no embedding provider is involved.
 
@@ -23,7 +24,7 @@ on:
 
 jobs:
   bench:
-    name: Semantic guide on a BIRD dev slice (schema vs guide)
+    name: Semantic guide on a BIRD dev slice (schema vs guide-block vs inline)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:

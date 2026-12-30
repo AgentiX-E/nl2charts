@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { LlmMessage, LlmProvider, LlmRequest } from '@agentix-e/nl2charts-ai';
+import { renderSemanticGuide } from '@agentix-e/nl2charts-core/semantic';
 import {
   BIRD_AUTHOR_INSTRUCTION,
   MAX_AUTHOR_ATTEMPTS,
@@ -19,12 +20,15 @@ import {
   SEMANTIC_BIRD_CRITERION,
   birdAuthorPrompt,
   birdGuidePrompt,
+  birdInlinePrompt,
   birdQuestionText,
   birdRepairPrompt,
   birdSchemaPrompt,
   birdSchemaText,
   columnCount,
   contextsFor,
+  guideRulesText,
+  inlineSchemaText,
   main,
   mapPool,
   modelFromBirdTable,
@@ -37,7 +41,8 @@ import {
   sliceDigest,
   widestDatabases,
 } from '../eval/semantic-bird.js';
-import type { BirdDatabaseContext, BirdExecution, SemanticBirdReport } from '../eval/semantic-bird.js';
+import type { BirdArmName, BirdDatabaseContext, BirdExecution, SemanticBirdReport } from '../eval/semantic-bird.js';
+import type { AuthorDefinitions } from '../eval/semantic-author.js';
 import type { BirdQuestion, BirdTable, ColumnNote } from '../eval/bird/data.js';
 import { writeMiniBirdDataset } from './helpers/bird-dataset.js';
 
@@ -275,6 +280,154 @@ describe('question and prompt shapes', () => {
     expect(guide).toContain('# Semantic model: shop');
     expect(guide).toContain('Question: question 1?');
   });
+
+  it('builds the inline prompt with the annotated schema and the guide rules, not a separate block', () => {
+    const q = question(1);
+    const context = shopContext();
+    const guide = '# Semantic model: shop\n\nTables:\n- items (id: number)\n\nRules:\n- a rule';
+    const rules = guideRulesText(guide);
+    expect(rules).toBe('Rules:\n- a rule');
+    expect(guideRulesText('no rules section here')).toBe('');
+    const inline = promptOf(birdInlinePrompt(q, 'Tables (SQLite, with inline semantic definitions):\n- items(id number)', rules));
+    expect(inline).toContain('SQLite');
+    expect(inline).toContain('definitions appear inline after the columns they describe');
+    expect(inline).toContain('Tables (SQLite, with inline semantic definitions):');
+    expect(inline).toContain('Rules:\n- a rule');
+    expect(inline).toContain('Question: question 1?');
+    expect(inline).not.toContain('# Semantic model:');
+    expect(context.db).toBe('shop');
+  });
+});
+
+describe('inline placement', () => {
+  const inlineModel = modelFromBirdTable('shop', SHOP_TABLE);
+
+  const DEFINITIONS: AuthorDefinitions = {
+    dimensions: [
+      { name: 'item name', table: 'items', column: 'name', kind: 'categorical' },
+      { name: 'order qty band', table: 'orders', kind: 'categorical', expr: "case when qty >= 3 then 'high' else 'low' end" },
+    ],
+    metrics: [
+      { kind: 'simple', name: 'total qty', table: 'orders', aggregation: 'sum', column: 'qty', grain: ['id'], additivity: 'additive' },
+      { kind: 'simple', name: 'item count', table: 'items', aggregation: 'count', column: '*', grain: ['id'], additivity: 'additive' },
+      { kind: 'ratio', name: 'avg qty per item', numerator: 'total qty', denominator: 'item count' },
+      {
+        kind: 'expression',
+        name: 'order lag',
+        table: 'orders',
+        aggregation: 'avg',
+        expression: { kind: 'date_diff', unit: 'day', from: 'id', to: 'item_id' },
+        grain: ['id'],
+        additivity: 'non_additive',
+      },
+      {
+        kind: 'conversion',
+        name: 'pricey share',
+        table: 'items',
+        numerator: [{ column: 'items.price', op: '>', value: 10 }],
+        denominator: [{ column: 'price', op: '>=', value: 0 }],
+        grain: ['id'],
+      },
+      { kind: 'derived', name: 'qty minus count', expr: 'total qty - item count' },
+      { kind: 'cumulative', name: 'running qty', input: 'total qty', orderBy: 'order qty band', frame: 'unbounded' },
+      { kind: 'rank', name: 'qty rank', input: 'total qty', partitionBy: ['item name'], direction: 'desc' },
+    ],
+    segments: [
+      { name: 'expensive items', predicates: [{ column: 'items.price', op: '>', value: 5 }] },
+      { name: 'large orders', predicates: [{ column: 'qty', op: '>', value: 1 }] },
+      {
+        name: 'heavy basket',
+        predicates: [{ kind: 'aggregate', aggregation: 'sum', column: 'orders.qty', against: 'items.price', op: '>', value: 1 }],
+      },
+    ],
+  };
+
+  it('attaches each definition to its column and falls back to the table for star columns', () => {
+    const text = inlineSchemaText(inlineModel, DEFINITIONS, NOTES);
+    expect(text).toContain('Tables (SQLite, with inline semantic definitions):');
+    const lines = text.split('\n');
+    const itemsLine = lines.find((line) => line.startsWith('- items(')) as string;
+    const ordersLine = lines.find((line) => line.startsWith('- orders(')) as string;
+    expect(itemsLine).toContain('name string -- the label the store sells under; pen, cup | semantic: dimension: item name = items.name (categorical)');
+    expect(itemsLine).toContain(
+      'price number -- list price of one unit | semantic: metric: pricey share = conversion on items: count where items.price > 10 / count where price >= 0 || segment: expensive items = items.price > 5 || segment: heavy basket = (sum(orders.qty) - items.price) > 1',
+    );
+    expect(itemsLine).toContain(
+      ') | semantic: metric: item count = count(*) on items; grain id; additive || metric: avg qty per item = total qty / item count || metric: qty minus count = total qty - item count',
+    );
+    expect(ordersLine).toContain('qty number | semantic: dimension: order qty band = ');
+    expect(ordersLine).toContain(' || metric: total qty = sum(qty) on orders; grain id; additive');
+    expect(ordersLine).toContain(`id number | semantic: metric: order lag = avg(date_diff('day', id, item_id)) on orders; grain id; non_additive`);
+    expect(ordersLine).toContain(`, item_id number | semantic: metric: order lag = avg(date_diff('day', id, item_id)) on orders; grain id; non_additive`);
+    expect(ordersLine).toContain(' || metric: running qty = cumulative total qty over order qty band (unbounded)');
+    expect(ordersLine).toContain(' || metric: qty rank = rank() of total qty (desc) over partition by item name: select it and filter with having');
+    expect(ordersLine).toContain(' || segment: large orders = qty > 1');
+    expect(text).toContain('- orders.item_id -> items.id (many_to_one)');
+    expect(text).not.toContain('Other semantic definitions:');
+  });
+
+  it('restates every rendered definition line verbatim in the schema block', () => {
+    const guide = renderSemanticGuide({ ...inlineModel, ...DEFINITIONS });
+    const text = inlineSchemaText(inlineModel, DEFINITIONS, NOTES);
+    const definitions = guide.split('\n').filter((line) => line.startsWith('- ') && line.includes(' = ') && !line.includes(' (id: '));
+    expect(definitions.length).toBeGreaterThanOrEqual(DEFINITIONS.metrics.length + DEFINITIONS.dimensions.length);
+    for (const line of definitions) expect(text).toContain(line.slice(2));
+  });
+
+  it('renders the plain schema block when there are no definitions', () => {
+    const text = inlineSchemaText(inlineModel, { dimensions: [], metrics: [], segments: [] }, NOTES);
+    expect(text).toContain('Tables (SQLite, with inline semantic definitions):');
+    expect(text).not.toContain('semantic:');
+    expect(text).not.toContain('Other semantic definitions:');
+    expect(text).toContain('- items(id number -- primary key');
+  });
+
+  it('collects definitions that anchor to nothing under a named section', () => {
+    const definitions: AuthorDefinitions = {
+      dimensions: [{ name: 'label', table: 'items', kind: 'categorical', expr: "'a' || 'b'" }],
+      metrics: [
+        { kind: 'ratio', name: 'loop a', numerator: 'loop b', denominator: 'loop b' },
+        { kind: 'ratio', name: 'loop b', numerator: 'loop a', denominator: 'loop a' },
+        { kind: 'cumulative', name: 'missing input', input: 'ghost', orderBy: 'd', frame: 'unbounded' },
+        { kind: 'derived', name: 'constant', expr: '1 + 2' },
+        {
+          kind: 'expression',
+          name: 'ghost lag',
+          table: 'ghost',
+          aggregation: 'avg',
+          expression: { kind: 'date_diff', unit: 'day', from: 'a', to: 'b' },
+          grain: ['id'],
+          additivity: 'non_additive',
+        },
+        {
+          kind: 'conversion',
+          name: 'empty conv',
+          table: 'orders',
+          numerator: [],
+          denominator: [],
+          grain: ['id'],
+        },
+        {
+          kind: 'conversion',
+          name: 'ghost column conv',
+          table: 'orders',
+          numerator: [{ column: 'ghost.x', op: '>', value: 1 }],
+          denominator: [],
+          grain: ['id'],
+        },
+      ],
+      segments: [{ name: 'empty', predicates: [] }],
+    };
+    const text = inlineSchemaText(inlineModel, definitions);
+    expect(text).toContain('Other semantic definitions:\n- metric: loop a = loop b / loop b\n- metric: loop b = loop a / loop a\n- metric: missing input = cumulative ghost over d (unbounded)\n- metric: constant = 1 + 2\n- metric: ghost lag = ');
+    // A definition with no column reference falls back to its table.
+    const itemsLine = text.split('\n').find((line) => line.startsWith('- items(')) as string;
+    expect(itemsLine).toContain(') | semantic: dimension: label = ');
+    const ordersLine = text.split('\n').find((line) => line.startsWith('- orders(')) as string;
+    expect(ordersLine).toContain(') | semantic: metric: empty conv = conversion on orders');
+    expect(ordersLine).toContain(' || metric: ghost column conv = conversion on orders: count where ghost.x > 1 / count where ');
+    expect(text).not.toContain('segment: empty');
+  });
 });
 
 describe('slice selection', () => {
@@ -374,7 +527,7 @@ describe('runSemanticBird', () => {
     options: {
       questions?: readonly BirdQuestion[];
       execute?: (db: string, sql: string) => Promise<BirdExecution>;
-      arms?: readonly ('schema' | 'guide')[];
+      arms?: readonly BirdArmName[];
       repair?: boolean;
       model?: string;
       contexts?: readonly BirdDatabaseContext[];
@@ -418,10 +571,11 @@ describe('runSemanticBird', () => {
       },
     );
     expect(logs[0]).toBe('author shop: ok (1 dimensions, 1 metrics, attempt 1)');
-    expect(logs.slice(1)).toEqual(['arm schema: 2/3 (66.7%)', 'arm guide: 2/3 (66.7%)']);
+    expect(logs.slice(1)).toEqual(['arm schema: 2/3 (66.7%)', 'arm guide: 2/3 (66.7%)', 'arm inline: 2/3 (66.7%)']);
     expect(report.corpus).toBe('bird-dev');
     expect(report.criterion).toBe(SEMANTIC_BIRD_CRITERION);
     expect(report.verdict).toBe('not-supported');
+    expect(report.verdicts).toEqual({ guide: 'not-supported', inline: 'not-supported' });
     expect(report.generatedAt).toBe('2026-12-30T00:00:00.000Z');
     expect(report.model).toBe('deepseek-chat');
     expect(report.slice).toEqual({ databases: ['shop'], questionIds: [1, 2, 3], digest: sliceDigest([question(1), question(2), question(3)]) });
@@ -429,12 +583,16 @@ describe('runSemanticBird', () => {
     expect(report.authoring).toHaveLength(1);
     expect(report.authoring[0]).toMatchObject({ db: 'shop', ok: true, attempts: 1, violations: [] });
     expect(report.authoring[0]?.guide).toContain('# Semantic model: shop');
+    expect(report.authoring[0]?.inlineSchema).toContain('Tables (SQLite, with inline semantic definitions):');
     expect(report.authoring[0]?.definitions?.metrics[0]?.name).toBe('item count');
 
     const schema = report.arms[0];
     const guide = report.arms[1];
+    const inline = report.arms[2];
     expect(schema?.arm).toBe('schema');
     expect(guide?.arm).toBe('guide');
+    expect(inline?.arm).toBe('inline');
+    expect(inline).toMatchObject({ total: 3, passed: 2 });
     expect(schema).toMatchObject({ total: 3, passed: 2, accuracy: 2 / 3 });
     expect(guide).toMatchObject({ total: 3, passed: 2 });
     expect(schema?.byDatabase).toEqual({ shop: { total: 3, passed: 2 } });
@@ -446,13 +604,24 @@ describe('runSemanticBird', () => {
     expect(passed?.error).toBeUndefined();
     expect(report.comparisons).toEqual([
       { first: 'schema', second: 'guide', onlyFirst: 0, onlySecond: 0, both: 2, neither: 1, delta: 0, p: 1 },
+      { first: 'schema', second: 'inline', onlyFirst: 0, onlySecond: 0, both: 2, neither: 1, delta: 0, p: 1 },
+      { first: 'guide', second: 'inline', onlyFirst: 0, onlySecond: 0, both: 2, neither: 1, delta: 0, p: 1 },
     ]);
     expect(report.negatives).toEqual([]);
-    expect(report.tokens).toEqual({ promptTokens: 100 + 3 * 50 + 3 * 50, completionTokens: 30 + 3 * 5 + 3 * 5, cachedPromptTokens: 40 });
+    expect(report.tokens).toEqual({ promptTokens: 100 + 9 * 50, completionTokens: 30 + 9 * 5, cachedPromptTokens: 40 });
     expect(report.costYuan).toBeGreaterThan(0);
-    // Author first, then one call per arm/question.
+    // Author first, then one call per arm/question; the inline arm carries the annotated schema.
     expect(calls.filter(isAuthor)).toHaveLength(1);
-    expect(calls.filter(isGuide)).toHaveLength(3);
+    expect(calls.filter(isGuide)).toHaveLength(6);
+    const inlineCalls = calls.filter((request) => contentOf(request).includes('definitions appear inline'));
+    expect(inlineCalls).toHaveLength(3);
+    for (const request of inlineCalls) {
+      expect(contentOf(request)).toContain('| semantic: metric: item count = count(*) on items; grain id; additive');
+      expect(contentOf(request)).not.toContain('# Semantic model:');
+    }
+    const guideCalls = calls.filter((request) => isGuide(request) && !contentOf(request).includes('definitions appear inline'));
+    expect(guideCalls).toHaveLength(3);
+    for (const request of guideCalls) expect(contentOf(request)).toContain('# Semantic model: shop');
   });
 
   it('verdict is lift-supported when the guide lifts execution with a significant paired p', async () => {
@@ -474,8 +643,38 @@ describe('runSemanticBird', () => {
     );
     expect(report.arms[0]?.passed).toBe(0);
     expect(report.arms[1]?.passed).toBe(6);
+    expect(report.arms[2]?.passed).toBe(6);
     expect(report.comparisons[0]).toMatchObject({ onlyFirst: 0, onlySecond: 6 });
     expect(report.verdict).toBe('lift-supported');
+    expect(report.verdicts).toEqual({ guide: 'lift-supported', inline: 'lift-supported' });
+  });
+
+  it('reports verdicts per treatment arm, with the inline placement as the registered primary arm', async () => {
+    const questions = Array.from({ length: 6 }, (_, index) => question(index + 1, { SQL: `select gold_${String(index + 1)}` }));
+    const table: Record<string, BirdExecution> = {};
+    for (let id = 1; id <= 6; id += 1) {
+      table[`select gold_${String(id)}`] = { ok: true, rows: [[id]] };
+      table[`select ${String(id)}`] = { ok: true, rows: [[id]] };
+      table[`select wrong_${String(id)}`] = { ok: true, rows: [[99]] };
+    }
+    const { report } = await run(
+      (request) => {
+        if (isAuthor(request)) return { text: VALID_AUTHOR };
+        const content = contentOf(request);
+        const id = questions.find((entry) => content.includes(entry.question))?.question_id ?? 0;
+        return { text: content.includes('definitions appear inline') ? `select ${String(id)}` : `select wrong_${String(id)}` };
+      },
+      { questions, execute: executor(table) },
+    );
+    expect(report.arms.map((arm) => [arm.arm, arm.passed])).toEqual([
+      ['schema', 0],
+      ['guide', 0],
+      ['inline', 6],
+    ]);
+    expect(report.verdicts).toEqual({ guide: 'not-supported', inline: 'lift-supported' });
+    expect(report.verdict).toBe('lift-supported');
+    const inlinePair = report.comparisons.find((entry) => entry.first === 'schema' && entry.second === 'inline');
+    expect(inlinePair).toMatchObject({ onlyFirst: 0, onlySecond: 6 });
   });
 
   it('records negatives when the schema arm is right and the guide arm is not', async () => {
@@ -498,8 +697,10 @@ describe('runSemanticBird', () => {
     );
     expect(report.arms[0]?.passed).toBe(3);
     expect(report.arms[1]?.passed).toBe(2);
+    expect(report.arms[2]?.passed).toBe(2);
     expect(report.negatives).toEqual([
       { questionId: 1, db: 'shop', arm: 'guide', reason: 'values', detail: 'result mismatch: values' },
+      { questionId: 1, db: 'shop', arm: 'inline', reason: 'values', detail: 'result mismatch: values' },
     ]);
     expect(report.comparisons[0]).toMatchObject({ onlyFirst: 1, onlySecond: 0 });
     expect(report.comparisons[0]?.delta).toBeCloseTo(-1 / 3, 10);
@@ -540,11 +741,13 @@ describe('runSemanticBird', () => {
     expect(MAX_AUTHOR_ATTEMPTS).toBe(2);
     expect(report.authoring[0]).toMatchObject({ ok: false, attempts: 2, violations: ['UNKNOWN_COLUMN: items.nope'], detail: 'UNKNOWN_COLUMN: items.nope' });
     expect(report.authoring[0]?.guide).toBeUndefined();
-    const guide = report.arms[1];
-    expect(guide?.passed).toBe(0);
-    expect(guide?.cases.every((entry) => entry.reason === 'authoring-failed')).toBe(true);
-    expect(guide?.cases[0]?.error).toBe('authoring failed: UNKNOWN_COLUMN: items.nope');
-    expect(guide?.tokens).toEqual({ promptTokens: 0, completionTokens: 0, cachedPromptTokens: 0 });
+    expect(report.authoring[0]?.inlineSchema).toBeUndefined();
+    for (const arm of report.arms.slice(1)) {
+      expect(arm.passed).toBe(0);
+      expect(arm.cases.every((entry) => entry.reason === 'authoring-failed')).toBe(true);
+      expect(arm.cases[0]?.error).toBe('authoring failed: UNKNOWN_COLUMN: items.nope');
+      expect(arm.tokens).toEqual({ promptTokens: 0, completionTokens: 0, cachedPromptTokens: 0 });
+    }
     expect(calls.filter(isGuide)).toHaveLength(0);
   });
 
@@ -593,13 +796,41 @@ describe('runSemanticBird', () => {
       arms: ['schema'],
       execute: executor({ ...OK_GOLD, 'select 1': { ok: true, rows: [[1]] } }),
     });
-    expect(SEMANTIC_BIRD_ARMS).toEqual(['schema', 'guide']);
+    expect(SEMANTIC_BIRD_ARMS).toEqual(['schema', 'guide', 'inline']);
     expect(report.authoring).toEqual([]);
     expect(report.verdict).toBe('not-measured');
+    expect(report.verdicts).toEqual({});
     expect(report.arms).toHaveLength(1);
     expect(report.comparisons).toEqual([]);
     expect(report.negatives).toEqual([]);
     expect(calls.filter(isAuthor)).toHaveLength(0);
+  });
+
+  it('authors when only the inline arm is requested and records a not-measured verdict without a baseline', async () => {
+    const { report, calls } = await run(
+      (request) => {
+        if (isAuthor(request)) return { text: VALID_AUTHOR };
+        const content = contentOf(request);
+        if (content.includes('Question: question 1?')) return { text: 'select 1' };
+        return { text: content.includes('Question: question 2?') ? 'select 2' : 'select 3' };
+      },
+      {
+        arms: ['inline'],
+        execute: executor({
+          ...OK_GOLD,
+          'select 1': { ok: true, rows: [[1]] },
+          'select 2': { ok: true, rows: [[2]] },
+          'select 3': { ok: true, rows: [[3]] },
+        }),
+      },
+    );
+    expect(report.arms.map((entry) => entry.arm)).toEqual(['inline']);
+    expect(report.authoring).toHaveLength(1);
+    expect(report.verdicts).toEqual({ inline: 'not-measured' });
+    expect(report.verdict).toBe('not-measured');
+    expect(report.comparisons).toEqual([]);
+    expect(calls.filter(isAuthor)).toHaveLength(1);
+    expect(report.arms[0]?.cases.every((entry) => entry.passed)).toBe(true);
   });
 
   it('has no negatives and no comparisons with the guide arm alone', async () => {
@@ -610,6 +841,8 @@ describe('runSemanticBird', () => {
     expect(report.arms.map((entry) => entry.arm)).toEqual(['guide']);
     expect(report.comparisons).toEqual([]);
     expect(report.negatives).toEqual([]);
+    expect(report.verdicts).toEqual({ guide: 'not-measured' });
+    expect(report.verdict).toBe('not-measured');
   });
 
   it('classifies no-sql, sql-error, an error without a message, and a missing row list', async () => {
@@ -750,6 +983,8 @@ describe('main and runCli', () => {
       expect(broken?.error).toContain('no such column');
       expect(report.arms[0]?.passed).toBe(6);
       expect(report.arms[1]?.passed).toBe(6);
+      expect(report.arms[2]?.passed).toBe(6);
+      expect(report.verdicts).toEqual({ guide: 'not-supported', inline: 'not-supported' });
       expect(report.negatives).toEqual([]);
       const written = JSON.parse(readFileSync(join(outDir, 'semantic-bird.json'), 'utf8')) as SemanticBirdReport;
       expect(written.slice.questionIds).toEqual([1, 2, 3, 4, 5, 6, 7]);
@@ -760,6 +995,9 @@ describe('main and runCli', () => {
       expect(existsSync(join(outDir, 'semantic-bird.json'))).toBe(true);
       const exitBoth = await runCli({ dataDir: root, outDir, provider, log: () => undefined });
       expect(exitBoth).toBe(0);
+      // A treatment arm without the schema baseline: no pair summary, still a written artifact.
+      const exitTreatmentOnly = await runCli({ dataDir: root, outDir, provider, arms: ['guide'], log: () => undefined });
+      expect(exitTreatmentOnly).toBe(0);
 
       // Default outDir writes eval/out/semantic-bird.json; no log, no repair, explicit concurrency.
       const defaultOut = await main({ dataDir: root, provider, arms: ['schema'], repair: false, concurrency: 1 });

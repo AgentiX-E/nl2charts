@@ -494,6 +494,51 @@ higher in both arms. The negative is consistent with the repository's own earlie
 separate definition block is weaker than definitions inlined at their columns (ADR-170), which is
 the next placement to test for an authored model; no default parameter changed.
 
+## Inline placement of the authored model (round 452)
+
+Round 451's negative reading had one clear confound: the authored model was appended as a
+separate `renderSemanticGuide` block, while the repository's own earlier experiment
+(ADR-170) found definitions inlined at their column definitions stronger than a separate
+block. Round 452 isolates placement. The harness (`eval/semantic-bird.ts`) now runs three
+arms on the same frozen slice, the same schema model and the same authored model:
+
+- `schema` — the schema block and the question (baseline, as before).
+- `guide` — the identical block plus `renderSemanticGuide(authoredModel)` as a separate
+  block (round 451's arm, kept for a same-run comparison).
+- `inline` — the schema block with every authored definition inlined at the columns it
+  describes. The guide's rules section is kept verbatim after the block (extracted by
+  `guideRulesText`) so the only difference is placement, not instruction text.
+
+- **Anchoring** (`inlineSchemaText`): each definition line is rendered one at a time through
+  `renderSemanticGuide`, so its wording is byte-identical to the guide block; only the
+  location differs. A column dimension anchors to its column, a derived dimension to the
+  columns of its expression, a simple or expression metric to its column(s), a conversion
+  metric to its predicate columns, a segment to its predicate columns (qualified or
+  resolved to every table that owns an unqualified column name). Metrics defined from other
+  metrics inherit their inputs' anchors transitively with a visited set that cuts cycles.
+  Definitions that read no column (`count(*)`, a conversion with no predicates, a literal
+  dimension expression, a metric on an unknown table) fall back to the table entry; anything
+  still unanchored is listed under `Other semantic definitions` rather than dropped.
+- **Report**: the artifact carries `verdicts` — one exact-McNemar verdict per treatment arm
+  against schema — and `verdict`, the registered primary arm's verdict (inline when it ran,
+  otherwise guide). All three pairwise comparisons are recorded; negatives are reported for
+  every treatment arm.
+- **Criterion** (`SEMANTIC_BIRD_CRITERION`): inline EX − schema EX > 0 with exact McNemar
+  p < 0.05 on the judgeable questions is `lift-supported`; otherwise the placement axis is
+  closed and the slice is not expanded to the full dev split. Authoring is still one call
+  per database with at most one repair, and an authoring failure fails both treatment arms
+  with `authoring failed: <reason>`; the inline prompt is smaller than the guide block
+  because the tables and relationships are not restated.
+
+Offline verification: `test/eval-semantic-bird.test.ts` (44 tests) adds anchoring coverage
+(column, derived, expression, conversion, transitive ratio/derived/cumulative/rank, segment
+aggregate and unqualified predicates, table fallback, unanchored cycles and literal
+expressions), verbatim-line equality with `renderSemanticGuide`, prompt shapes and rules
+extraction, three-arm logs/comparisons/verdicts, per-arm verdict separation, inline-only
+authoring, and failure propagation to both treatment arms. Coverage of
+`eval/semantic-bird.ts`: 99.7 statements, 99.68 branches, 100 functions, 99.7 lines (only the
+module-entry guard uncovered).
+
 ## External benchmark landscape and the roadmap from round 447
 
 Three candidate external harnesses were checked on 2026-12-30 before the next round was
