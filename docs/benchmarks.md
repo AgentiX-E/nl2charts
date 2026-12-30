@@ -33228,3 +33228,55 @@ and the live tree).
 `check-secrets` 1,327 tracked files, 0 hits; `gate:changelog` 260 entries, record at round 454,
 every round from 245 covered. Cost **¥0**, zero model calls, and no package was published: 1.0.0 was
 published at round 437, and these entries are the release notes for the next version.
+
+## Round 455 — four design answers: sessions, three query targets, and optional host memory (¥0)
+
+The round answers four questions with designs rather than code, so no number moved: **0 model
+calls, ¥0, no product source changed**. The designs are in `docs/design/semantic-conversation.md`,
+`docs/design/semantic-layer-targets.md` and `docs/design/host-memory-contracts.md`.
+
+**1. Multi-turn questions in one session.** Today every entry point is one-shot —
+`pipeline.ask({ question, schema })`, `ask_question`, `query_metric`, `createGraphAsk(...).ask`.
+The design makes a session a fold over resolved turns (question, standalone rewrite, resolved
+request, observed shape) rather than a transcript: a `ConversationStore` port plus a pure
+in-memory default, a derived `DialogueState` (never stored twice), a deterministic semantic
+**edit algebra** over `MetricQuery` (`groupBy`, `filter`, `timeGrain`, `orderBy`, `limit`, …) that
+needs no model, and one optional bounded `FollowUpResolver` call for the rest. Refusals are named
+detail codes inside the existing closed error set (`SESSION_NOT_CONFIGURED`,
+`SESSION_SCOPE_CHANGED`, `AMBIGUOUS_FOLLOWUP`, `EDIT_NOT_APPLICABLE`, `UNRESOLVED_FOLLOWUP`). The
+prompt receives at most a bounded, byte-stable dialogue card (`PromptOptions.dialogue`), never the
+transcript; a session with no card produces byte-identical prompts to today. Validation is a
+zero-call conversation-script benchmark over the existing 49-question fixture, then a
+pre-registered paired arm (stateless vs card) on SParC/CoSQL dev, which are the standard
+multi-turn benchmarks (for orientation only: Track-SQL reports QM-EX 57.81 / IM-EX 50.71 on SParC
+and 28.67 / 45.05 on CoSQL under a fine-tuned regime; our arms are prompt-only and not comparable
+to those numbers).
+
+**2. The semantic layer compiled to SPARQL and Cypher.** The plan IR is already relational and
+dialect-free; the design turns rendering into a target (`sql | sparql | cypher`) and keeps one
+model. A deterministic `GraphMapping` derives class/label and property names and row identity from
+the model (a new optional `TableDef.key`, else relationship-derived; else `MISSING_GRAPH_KEY`), and
+each target carries a **capability profile**: SQL keeps all ten metric kinds; SPARQL 1.1 and
+openCypher refuse windowed metrics (`cumulative`/`offset`/`rank`/`time_shift`), filtered
+aggregates and `intercept`/`except` with `TARGET_UNSUPPORTED_*` rather than approximating
+semantics. The proof is a zero-call **cross-target equivalence** suite: one fixture, materialised
+into DuckDB, Oxigraph and Kuzu, must return the same canonical rows for every in-profile question
+and a named refusal for every out-of-profile one. With the LLM's job reduced to a validated
+`MetricQuery`, the graph path inherits the semantic layer's grain and fan-out guarantees.
+
+**3-4. cortex and microglia as optional host-side memory.** Both repositories were cloned and
+read. `cortex` is a cognitive memory layer (session-aware retrieval, value gates, abstention,
+supersession; LongMemEval-S 93.40% mean at ≈7,346 prompt tokens per question) with a pure ontology
+gate that validates shapes and compiles tiered plans but does not execute queries; `microglia` is
+a feedback flywheel whose connector already exists here as a host-side fixture. The design keeps
+the coupling rule: product exposes only generic ports (`ConversationStore`,
+`DialogueContextPort`, `RecallSource`, digests) and adapters live host-side with structural types.
+cortex fits session memory and host-side model governance, not the semantic compiler; microglia
+fits recalled prompt knowledge (repair, semantic authoring, conversation corrections), never
+authority over a metric definition. Existing microglia readings remain null or below bar
+(P2 10 packs; P3 net −2; P0 +13 at p=0.0984 against a 16-net bar; P1 95/95 at p=1.0), so the next
+step is a zero-call ceiling, not a paid dispatch.
+
+**Next.** Four deterministic rounds (456-459) with zero model calls cover contracts, session
+engine, the two renderers and the surfaces; every gate is byte-identity or cross-engine equality,
+not prose.

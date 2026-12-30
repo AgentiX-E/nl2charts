@@ -6,6 +6,18 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 455) — designs for sessions over the semantic layer, SPARQL/Cypher targets, and optional host memory
+
+Three design documents, no product source changed, zero model calls, ¥0. `semantic-conversation.md`
+makes a session a fold over resolved turns with a deterministic semantic edit algebra, an optional
+bounded rewrite, named refusal detail codes and a bounded dialogue card that is byte-absent when
+empty. `semantic-layer-targets.md` turns rendering into a target of the existing plan IR: one
+semantic model, a deterministic graph mapping, explicit capability profiles with named refusals,
+and a cross-target equivalence suite over DuckDB, Oxigraph and Kuzu. `host-memory-contracts.md`
+records what cortex and microglia are, the generic ports they can attach to (conversation store,
+dialogue context, recall source, digests), what they cannot replace, and the zero-call ceiling that
+must precede any paid arm.
+
 ### Changed (round 454) — the changelog catches up with the record, and a gate keeps it there
 
 `## Unreleased` stopped at round 357 while ninety-six more rounds were recorded in
