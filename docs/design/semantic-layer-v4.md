@@ -599,3 +599,74 @@ amount.
 
 COLSQL's difficulty taxonomy is used only as an offline rubric for the generated
 descriptions in round 449; no COLSQL file is redistributed.
+
+## Column-description rubric (round 453)
+
+Rounds 451-452 measured whether an authored semantic guide changes execution accuracy on a BIRD
+dev slice, in two placements; it did not. Round 453 turns the question around and asks what the
+authored models actually describe. The rubric is the column-difficulty taxonomy of **COLSQL**
+(Wretblad et al., arXiv:2408.04691): self-evident, context-aided, ambiguity-prone and
+domain-dependent, where the tier measures how much information the database itself offers to
+describe a column. The COLSQL repository states no licence, so no file of it is read or
+redistributed: the taxonomy is cited and the rubric is defined from scratch in
+`eval/semantic-rubric.ts`. No model call and no SQL are involved.
+
+**The structural proxy decides three of the four tiers.** From schema metadata alone:
+
+- `ambiguity-prone` - the name looks like a code or abbreviation: a capped identifier word
+  (`cardKingdomId`, `player_api_id`, `uuid`, `code`), any digit token (`q1`, `v4`), or a short
+  token that is not a plain word (`gk`, `mcm`; `PLAIN_SHORT_WORDS` is the rubric's published list
+  of plain short words). A `is X` / `has X` flag drops the flag word first; a column named only
+  `is` has no readable content and lands here too.
+- `context-aided` - the name repeats in more than one table (a homonym needing the table to
+  disambiguate), is an endpoint of a relationship, or is a multi-word compound (`manaCost`,
+  `releaseDate`, `edhrecRank`).
+- `self-evident` - a single plain word, unique in the schema and not identifier-shaped
+  (`rarity`, `format`, `hasFoil`).
+- `domain-dependent` is **not assigned**: whether a column needs knowledge outside the database
+  cannot be decided from schema metadata, and the slice's three databases are domain databases
+  (a card game, a football archive, a racing archive). The report carries that sentence as
+  `omittedTier` rather than guessing a fourth label.
+
+**Coverage mirrors the inline arm's anchoring.** `definitionAnchors` anchors each authored
+definition exactly where `inlineSchemaText` puts it: a column dimension to its column, a derived
+dimension to the columns of its expression, a simple or expression metric to its column(s) and
+filter predicates, a conversion to its numerator and denominator predicates, and a segment to its
+predicate columns with unqualified names resolved to every table that owns the name. Metrics over
+other metrics add no column of their own. Each column is then `covered` (at least one definition),
+`elaborated` (one anchored definition name adds a token beyond the column and table names, after
+a trailing plural `s` is stemmed) and `noted` (the corpus's `database_description` CSV describes
+it).
+
+**Instrument.** `pnpm bench:semantic-rubric -- --artifact <semantic-bird.json> ...` reads the
+cached dev split (schema and description CSVs) plus any number of `semantic-bird` artifacts and
+writes `eval/out/semantic-rubric.json`. `semantic-rubric.yml` runs it with zero model calls: it
+restores the dev cache, downloads the artifacts of the two runs it is given (defaults: the two
+round-452 runs), audits them and uploads the report. Offline: `test/eval-semantic-rubric.test.ts`
+21 tests; `eval/semantic-rubric.ts` coverage 99.31 statements / 99.4 branches / 100 functions /
+99.31 lines (the module-entry guard is the only uncovered branch).
+
+**Reading (`ec15509`, `semantic-rubric.yml` run `52672568426`, ¥0).** The frozen slice is 408
+columns across the three databases: 76 self-evident, 128 context-aided, 204 ambiguity-prone. The
+corpus's own descriptions (`database_description`) cover 305 of 408 columns: 75/76 self-evident,
+128/128 context-aided and 102/204 ambiguity-prone - the hardest half of the schema is the half
+the notes do not describe.
+
+| model | covered | rate | self-evident | context-aided | ambiguity-prone | elaborated / restated | cost |
+|---|---:|---:|---:|---:|---:|---|---:|
+| `deepseek-chat` | 70/408 | 17.2% | 18/76 23.7% | 46/128 35.9% | 6/204 2.9% | 34 / 36 | ¥0 |
+| `deepseek-reasoner` | 63/408 | 15.4% | 18/76 23.7% | 40/128 31.2% | 5/204 2.5% | 32 / 31 | ¥0 |
+
+By database (covered/total): chat `card_games` 24/115 (20.9%), `european_football_2` 21/199
+(10.6%), `formula_1` 25/94 (26.6%); reasoner 20/115 (17.4%), 22/199 (11.1%), 21/94 (22.3%).
+
+The reading explains the null execution results without a new paid run: an authored model from
+this base model represents about one column in six, and the tier where the database provides no
+description - ambiguity-prone, half the schema - is the tier it almost never touches (2.5-2.9%).
+Where the corpus notes already cover the column (98.7% self-evident, 100% context-aided) the
+definitions add little: roughly half of covered columns (36 of 70 chat, 31 of 63 reasoner) are
+restated from the identifier and the table name alone. A guide built from the same schema by the
+same base model therefore repeats what the solver already reads, and leaves undescribed the columns
+whose meaning it lacks. That is a descriptive statement about coverage, not a claim that covering
+more columns would lift execution - round 451/452 could not show that, and this audit does not
+attempt to.

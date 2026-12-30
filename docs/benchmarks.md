@@ -33120,3 +33120,76 @@ The semantic layer's guide is therefore not included in default prompts, the pla
 (block, inline) is closed, and the remaining gap on BIRD is the base model's SQL ability, not
 the presentation of definitions. The artifact adds a `verdicts` record (one exact-McNemar
 verdict per treatment arm against schema); `verdict` reports the registered primary arm.
+
+## Round 453 — column-description rubric audit and release-readiness re-check (¥0)
+
+Rounds 451-452 measured execution accuracy of an authored semantic guide on a BIRD dev slice and
+found no lift in either placement. Round 453 asks the descriptive question those rounds left open
+with **zero model calls**: what do the authored models actually describe? The rubric is the
+four-level column-difficulty taxonomy of COLSQL (Wretblad et al., arXiv:2408.04691), cited only -
+the repository states no licence and no file of it is read or redistributed. The audit
+(`eval/semantic-rubric.ts`, `pnpm bench:semantic-rubric`, workflow `semantic-rubric.yml`) is an
+offline instrument over the schema metadata, the corpus's `database_description` CSVs and the
+definitions already present in `semantic-bird` artifacts.
+
+- **Three tiers by structural proxy, the fourth not assigned.** `ambiguity-prone`: identifier
+  shape (capped `Id`/`Code`/`Ref`/`Number`/`Uuid`/`URL`, bare identifier word, snake `_id`,
+  digit token, or a short token that is not a plain word). `context-aided`: a column name shared
+  by more than one table, a relationship endpoint, or a multi-word compound. `self-evident`: a
+  single plain word, unique and not identifier-shaped. `domain-dependent` cannot be decided from
+  schema metadata and is reported as not assigned (`omittedTier`); all three slice databases are
+  domain databases.
+- **Coverage mirrors the inline arm's anchoring.** Definitions are anchored to the columns they
+  read exactly as `inlineSchemaText` places them (dimension column, derived-dimension expression
+  columns, simple/expression metric columns and filter predicates, conversion predicates,
+  segment predicates with unqualified names resolved to every owning table). A column is
+  `elaborated` when an anchored definition name adds a token beyond the column and table names,
+  `noted` when the corpus description CSV covers it.
+- **Instrument.** `semantic-rubric.yml` (permissions `actions: read`) restores the dev cache,
+  downloads the two `semantic-bird` artifacts named by its inputs (defaults: the two round-452
+  runs), audits them and uploads `semantic-rubric.json`. Offline: `test/eval-semantic-rubric.test.ts`
+  21 tests; `eval/semantic-rubric.ts` coverage 99.31 statements / 99.4 branches / 100 functions /
+  99.31 lines; eval ledger 289/289 files at target on all four dimensions; full suite 503 files
+  **13,157 passed | 45 skipped**.
+
+**Reading (`ec15509`, `semantic-rubric.yml` run `52672568426`, ¥0, 0 model calls).** Slice: 408
+columns over `card_games`, `european_football_2`, `formula_1`; 76 self-evident, 128
+context-aided, 204 ambiguity-prone. The corpus's own column notes cover 305/408 (74.8%):
+75/76 self-evident (98.7%), 128/128 context-aided (100%), 102/204 ambiguity-prone (50.0%) - the
+hardest half of the schema is the half the corpus does not describe.
+
+| model | covered | rate | self-evident | context-aided | ambiguity-prone | elaborated / restated |
+|---|---:|---:|---:|---:|---:|---|
+| `deepseek-chat` | 70/408 | 17.2% | 18/76 23.7% | 46/128 35.9% | 6/204 2.9% | 34 / 36 |
+| `deepseek-reasoner` | 63/408 | 15.4% | 18/76 23.7% | 40/128 31.2% | 5/204 2.5% | 32 / 31 |
+
+By database (covered/total): chat `card_games` 24/115 (20.9%), `european_football_2` 21/199
+(10.6%), `formula_1` 25/94 (26.6%); reasoner 20/115 (17.4%), 22/199 (11.1%), 21/94 (22.3%).
+Tier split per database (self / context / ambiguity, chat): 10/12/2 of 33/47/35,
+4/17/0 of 32/45/122, 4/17/4 of 11/36/47.
+
+The audit gives a description-level account of the null execution results: an authored model from
+this base model represents about one column in six, the tier the corpus leaves undocumented
+(ambiguity-prone, half the slice) is the tier it almost never touches (2.5-2.9%), and about half
+of the covered columns (36/70 chat, 31/63 reasoner) restate the column and table name rather than
+adding a word. The guide repeats what the solver already reads from the schema and notes and
+leaves undescribed where the model lacks evidence. No semantic definition was added or changed,
+no default parameter moved, and no accuracy claim is made from coverage.
+
+### Release-readiness re-check (nothing published)
+
+All ten publishable packages were re-packed after rounds 358-452 and inspected as archives
+(`pnpm -r --filter "./packages/*" pack`, docs repo `readings/453/publish-readiness-453.json`):
+10 tarballs, 866,071 bytes; shared version 1.0.0; every `workspace:*` resolved to 1.0.0; README,
+LICENSE, `dist/` and every declared `main`/`module`/`types`/`exports` target present in each
+archive; no source, test, map or credential-shaped content; 0 credential hits, 0 suspicious paths.
+`pnpm gate:npm-publish` passes PUB1-PUB11 over 10 packages. The release checklist in
+`docs/guide/07-production.md` was walked: `pnpm verify` chain green (typecheck, build, 13,157
+tests, coverage, `gate:all` in CI), CI `quality`/`benchmark` green on the pushed head, API
+surface (1,103 symbols) and budgets (10/10, core 71,363/72,000 B) unchanged this round.
+
+One open gap is recorded rather than papered over: the `## Unreleased` section of `CHANGELOG.md`
+stops at round 357, so rounds 358-452 are described in `docs/benchmarks.md` and the design
+documents but have no changelog entries (95 rounds behind). The tarball evidence says the
+artifact is shippable; the changelog gap is a documentation debt for the release owner before a
+`v1.0.0` tag is cut. Publishing is not executed here.
