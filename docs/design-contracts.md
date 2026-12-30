@@ -52,16 +52,17 @@ T0  contract     spec
 T1  runtime      core      ai        node      chart
 T2  access       mcp       studio
 T3  development  devkit
-T4  leaf         openui
+T4  leaf         openui    otel
 ```
 
-Ten packages share one version. `spec` depends only on `zod`; `core` depends
+Eleven packages share one version. `spec` depends only on `zod`; `core` depends
 only on `spec`; `ai` and `node` depend on `core`; `chart` is a pure function
 library over `spec`; `mcp` and `studio` are entry points; `devkit` is
 test-only; `openui` is a leaf that reads `spec`, `core` and `chart` and is read
-by nothing. The forbidden edges (`spec → anything`, `core → node/ai/chart`,
+by nothing; `otel` is a leaf that reads only `spec` and optional OpenTelemetry peer APIs and is
+read by nothing. The forbidden edges (`spec → anything`, `core → node/ai/chart`,
 `chart → core/ai/node/mcp`, production → `devkit`, `studio → core`,
-anything → `openui`) are enforced by `tools/check-layering.mjs`, and the same
+anything → `openui`, anything → `otel`) are enforced by `tools/check-layering.mjs`, and the same
 script's self-test mutates a manifest to prove each rule still fires. The
 current build has 22 closed `series` types, 22 `MARKS`, 15 `LINT_RULES` and
 contract version `3.0` — all readable from source.
@@ -69,7 +70,7 @@ contract version `3.0` — all readable from source.
 `openui` sits at T4 rather than T2 because it is not an access path into the
 kernel: it is a projection out of it, and a package that imported it would put a
 UI host's vocabulary inside the kernel. The edge is measured, not asserted — the
-layering gate fails the build if any of the nine other manifests gains a
+layering gate fails the build if any of the ten other manifests gains a
 dependency on it, and the adapter's own contract check fails if the marks it
 groups stop matching the marks `chart` can draw.
 
@@ -172,7 +173,7 @@ timeout — never by trusting the guard alone.
 
 ## Extension contract B — optional presentation adapter (shipped, measured here)
 
-`packages/openui` (`@agentix-e/nl2charts-openui`) is the ninth package and this
+`packages/openui` (`@agentix-e/nl2charts-openui`) is a leaf package and this
 adapter: 14 modules, 81 main exports and a `/react` subpath. It is a *driven
 adapter and anti-corruption layer*. It translates the presentation
 port to and from host-protocol component props, tool specs, action specs and
@@ -682,9 +683,9 @@ index, both report "nothing to relink", which reads exactly like a measured nega
 
 ## Current status and gap
 
-Measured in this repository: ten packages; graph query shipped as subpaths of
+Measured in this repository: eleven packages; graph query shipped as subpaths of
 `spec`, `node`, `ai`, `mcp` and `devkit`; the presentation adapter shipped as the
-`openui` leaf. Ten of ten packages pass the four-dimension coverage gate at
+`openui` leaf and the `otel` observability adapter. Eleven of eleven packages pass the four-dimension coverage gate at
 ≥95%, the bundle budget gate, the layering gate, the export-drift gate and the
 credential scan (`pnpm gate:all`).
 

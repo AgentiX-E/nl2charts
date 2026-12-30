@@ -33825,3 +33825,17 @@ every round from 245 to 469 (`gate:changelog` passes; no gap).
 The audit is recorded in `readings/469/publish-readiness-469.json` with
 `publishSignal.state: ready-to-publish`. npm publication and the git tag remain with the owner;
 no version was published by this round. Cumulative paid spend across the plan: ¥2.7974.
+
+
+## Round 475 — Wave 7 observability and host integration (¥0, zero model calls)
+
+Rounds 470–475 shipped the telemetry contract v2 and callback runtime in `spec`, wired the v2 events,
+callbacks, validation and host dimensions through `core`, `ai`, `openui`, `studio` and `mcp`, added
+the eleventh package `@agentix-e/nl2charts-otel` (OpenTelemetry traces/metrics/logs using only the API
+facade, 16 metric instruments, bounded span bridge, real-SDK tests), extended the host-side microglia
+fixture to drive its lifecycle through `PipelineCallbacks` at pinned microglia 1.0.0 (`d7b1744`), and
+documented the adapter and callbacks in guides 81/82 while updating the eleven-package inventory.
+Verification gates remain green: `packages/otel` 62 tests with coverage 100/99.27/100/100, 11
+packages build, 11/11 bundle budgets (otel 19,043 B gzip), 11-package layering (0 forbidden edges),
+1,304 API symbols, 11 npm-publish rules. No model or database call was added and no accuracy number
+changed: the BIRD Mini-Dev 65.93% result and the multi-turn 66.14%/68.67% readings stand unchanged.

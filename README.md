@@ -7,7 +7,7 @@ Two rules shape the whole design:
 1. **The runtime does not need a model.** `core` executes SQL and returns rows. Natural language lives in a separate package (`ai`) that you install only if you want it.
 2. **Every statement passes a lexical guard.** The guard refuses what it cannot classify instead of rewriting it. Read-only is enforced before the engine sees the query. The refusal names what it refused: a statement the guard bans is `NL2C_E_GUARD_REJECTED`, and a reply that was never a statement is a `shape:` failure on `NL2C_E_ENGINE_FAILED` — two failures with opposite fixes, which is why they are not one code (see [concepts](docs/guide/01-concepts.md#unsafe-statement-and-no-statement-are-different-answers)).
 
-> **Status: 1.0.0.** Ten packages, a four-stage metric compiler, four engines with real integration tests (DuckDB, SQLite, PostgreSQL — plus MySQL), SPARQL 1.1 and embedded Cypher behind the same `Engine` shape, 22 chart types with a structural regression baseline, an MCP surface that speaks metrics *and* graph questions, a leaf adapter that projects the contracts onto a generative-UI host, and gates for coverage, layering, API drift, bundle size, credentials and benchmark regression.
+> **Status: 1.0.0.** Eleven packages, a four-stage metric compiler, four engines with real integration tests (DuckDB, SQLite, PostgreSQL — plus MySQL), SPARQL 1.1 and embedded Cypher behind the same `Engine` shape, 22 chart types with a structural regression baseline, an MCP surface that speaks metrics *and* graph questions, a leaf adapter that projects the contracts onto a generative-UI host, and gates for coverage, layering, API drift, bundle size, credentials and benchmark regression.
 >
 > **What is a product number.** Every arm below that reads the dataset's per-question hint is marked
 > `with the dataset's per-question hint`, and no such arm is a deployment number: the hint is
@@ -48,6 +48,7 @@ these numbers do and do not mean.
 | SPARQL 1.1 and Cypher engines | `@agentix-e/nl2charts-node/graph` | `createSparqlEngine({ data })`, `createCypherEngine(fixture)` |
 | Question to graph query, one `ask()` | `@agentix-e/nl2charts-ai/graph` | `createGraphAsk({ ports }).ask('list city name, population and area')` |
 | Generative-UI host projection | `@agentix-e/nl2charts-openui` | `compileChart(ir, question)`, `PRESENT_CONTRACT` |
+| OpenTelemetry traces, metrics and logs | `@agentix-e/nl2charts-otel` | `createOtelTelemetry({ tracer, meter, logger })` |
 
 ## Quick start: run it as a server
 
@@ -224,8 +225,9 @@ pnpm build
 pnpm verify        # typecheck, build, tests with coverage, all gates, benchmark
 ```
 
-Node 20.19+ (Node 22 is what CI uses). All ten packages are published to npm at `1.0.0`
-under `@agentix-e` (Apache-2.0, OIDC trusted publishing with provenance); `npx @agentix-e/nl2charts-cli ...`
+Node 20.19+ (Node 22 is what CI uses). Eleven packages share version `1.0.0` under `@agentix-e`
+(Apache-2.0, OIDC trusted publishing with provenance); the ten-package 1.0.0 release is on npm, and
+`@agentix-e/nl2charts-otel` is ready for the next release; `npx @agentix-e/nl2charts-cli ...`
 runs the published binary, and `pnpm add @agentix-e/nl2charts-core` installs a library without a clone.
 
 ### Running every gate locally
@@ -255,7 +257,7 @@ Every push runs the same gates locally and in CI:
 | Gate | Rule |
 | --- | --- |
 | Coverage | ≥95% statements, branches, functions and lines **per package** |
-| Layering | 10 packages, no forbidden dependency edge, `devkit` never a production dependency, nothing imports `openui` |
+| Layering | 11 packages, no forbidden dependency edge, `devkit` is never a production dependency, nothing imports `openui` or `otel` |
 | Platform | `core`'s browser graph contains no `node:`, driver or `ai` import; declarations leak no driver types (PLT1–PLT7, with 7 mutation tests) |
 | API surface | An export that disappears fails the build (1304 symbols snapshotted) |
 | Gate parity | `gate:all` runs every check command the quality job runs, expanded through the scripts |
@@ -336,7 +338,7 @@ Every push runs the same gates locally and in CI:
 - [Glossary](docs/glossary.md)
 - [Benchmarks and ablations](docs/benchmarks.md)
 - [What a reading costs](docs/cost.md) — the ledger, the store that makes a second reading nearly free, and the rules that keep a bill from arriving as a surprise
-- [Publishing the packages with OIDC](docs/guide/58-oidc-release.md) — the ten packages, the one-time npmjs.com trusted-publisher setup, and the tag/manual-dry-run release path
+- [Publishing the packages with OIDC](docs/guide/58-oidc-release.md) — the eleven packages, the one-time npmjs.com trusted-publisher setup, and the tag/manual-dry-run release path
 - [DPC candidate selection](docs/guide/59-dpc-dual-paradigm.md) — normalize, align rows by optimal matching, and rank SQL candidates by bipartite-set F1 against an independent reference
 - [APEX agentic exploration](docs/guide/60-apex-exploration.md) — the provider-agnostic EXPLORE/REFINE/SQL/CONFIRM Hypothesis-Verification loop and its paired readout
 - [Producing credentialed DPC/APEX artifacts](docs/guide/61-dpc-apex-producer.md) — the dispatched producer that executes real candidates and gold rows, prices the run, and feeds the paired readouts
@@ -360,6 +362,8 @@ Every push runs the same gates locally and in CI:
 - [The host-side memory connector fixture](docs/guide/78-microglia-connector.md) — `test/fixtures/microglia/bridge.ts`, a host-side fixture (not shipped) over the generic `observability`, `onTraceStart`, `recallOnFailure`, `PromptOptions.knowledge` and `AskResult.traceId` hooks: one task per trace and one run per attempt, recall keyed by failure class only after a failed answer, feedback forwarded to the accepted run, scope supplied by the host, structural pre-release linking with zero microglia imports, byte-identical prompts when no pack exists, and the pre-registered live-pairing targets and costs
 - [Sessions over MCP and the CLI, and optional host memory](docs/guide/79-sessions-and-host-memory.md) — `sessionId` on `ask_question`, `ask_sparql`, `ask_cypher` and `query_metric`; `nl2charts ask --session` over the JSONL journal; the `DialogueContextPort` seam; and the host-side `RecallSource` seams with their zero-call ceilings
 - [One model, three targets: SQL, SPARQL and Cypher](docs/guide/80-one-model-three-targets.md) — `compileQuery(..., { target })` on one semantic model, the capability profile and named refusals, `rowsToTriples`/`rowsToNodesEdges`, the MCP `target`/`backend` arguments and `describe_model` capability output, and the 27/27 + 9/9 equivalence run
+- [Observability with OpenTelemetry](docs/guide/81-observability-otel-and-dimensions.md) — the `@agentix-e/nl2charts-otel` adapter, root/stage/LLM/transport spans, 16 metric instruments, structured logs, host dimensions and the trace-id identity rule
+- [Pipeline node callbacks](docs/guide/82-pipeline-node-callbacks.md) — `PipelineCallbacks`, the 24-node vocabulary, observe versus intervention planes, bounded payloads, timeouts and byte-identical prompts
 
 ## License
 

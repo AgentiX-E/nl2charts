@@ -1,10 +1,85 @@
 # Changelog
 
-The ten packages share one version. Each entry records what changed and what was
+The packages share one version. Each entry records what changed and what was
 measured, because a release note that only lists features is a release note that
 cannot be argued with.
 
 ## Unreleased
+
+### Added (round 475) — OpenTelemetry and callback guides, eleven-package metadata and documentation sync (¥0)
+
+Adds `docs/guide/81-observability-otel-and-dimensions.md` (the `@agentix-e/nl2charts-otel` adapter,
+root/stage/LLM/transport spans, validation span events, 16 metric instruments, structured log
+policy, host dimensions and the trace-id identity rule) and
+`docs/guide/82-pipeline-node-callbacks.md` (`PipelineCallbacks`, the 24-node vocabulary, the two
+planes, bounded payloads, `observe.result`/`error`/`validation`, the two prompt seams and error
+isolation). Updates guides 77, 78 and 07 and the learner README, `docs/USAGE.md`, guide 54/58,
+`docs/design-contracts.md`, the rollback runbook and the site package tables to the
+eleven-package inventory with `@agentix-e/nl2charts-otel`. Registry and gates stay green:
+`gate:doc-inventory`, `gate:layerings` (11 packages, 10/10 mutation self-test),
+`gate:exports` (1,304 symbols across 10 library packages), `gate:budgets` (11/11 with otel at
+19,043 B gzip under a 20,000 B ceiling), `gate:npm-publish` (11 packages, 11 rules) and
+`check-secrets`. Zero model calls, ¥0.
+
+### Added (round 474) — microglia fixture driven by PipelineCallbacks, pinned to microglia 1.0.0 (¥0)
+
+`test/fixtures/microglia/bridge.ts` now exposes `callbacks: PipelineCallbacks` beside the legacy
+`observability`/`onTraceStart`/`recallOnFailure` path: `trace.start` opens the task,
+`observe.node` on `generate`/`repair` opens attempts, `diagnose` carries the failure class,
+`guard`/`execute`/`retry` track the failing stage, `observe.result` queues the accepted archive and
+immediate feedback, `observe.error` closes the failed attempt and abandons the task. `recall.ts`
+adds `createMicrogliaPromptCallbacks` (`repair.hint` wraps the same recall; optional
+`prompt.augment` defaults off) and passes sanitised dimensions to `scopeOf` only for explicit
+mapping. CI and release workflows pin microglia 1.0.0 at commit `d7b1744`. New consistency tests
+(`test/fixtures/microglia/callbacks.test.ts` plus five tests in `connector.test.ts`) cover
+trace/task, attempt/run, failed outcomes, accepted archive, immediate feedback ordering, terminal
+abandonment, dimension non-propagation, legacy/callback lifecycle equivalence, byte-identical
+prompts for absent/empty/throwing/timed-out hooks and the product-package import ban. 27 fixture
+tests pass with zero model calls, ¥0.
+
+### Added (round 473) — `@agentix-e/nl2charts-otel` OpenTelemetry adapter package (¥0)
+
+New eleventh package `packages/otel` (`@agentix-e/nl2charts-otel` 1.0.0, Apache-2.0, public,
+`dependencies: { @agentix-e/nl2charts-spec: workspace:* }`, optional peers
+`@opentelemetry/api` and `@opentelemetry/api-logs`, no SDK bundled). Exports
+`createOtelTelemetry`, `combineObservability`, `OTEL_ATTRIBUTE_MAP`, `DEFAULT_HISTOGRAM_BUCKETS`,
+scope/semconv constants and types. Traces map root `nl2charts.<surface>`, stage
+`nl2charts.stage.<stage>`, LLM `nl2charts.llm.<purpose>` and transport `nl2charts.transport`
+spans with absolute timestamps, GenAI/HTTP/DB semantic-convention attributes, validation span
+events and error status; exported trace ids equal the library trace id and the internal span id
+is carried as `nl2charts.span.id` (the OTEL API does not let an adapter choose exported span ids).
+Metrics cover 16 instruments (the v2 contract has no callback-duration event, so
+`nl2charts.callback.duration` is intentionally absent) with configurable histogram buckets and
+metric-dimension allowlists; logs cover the nine event codes with `none`/`redacted`/`full`
+content, truncation and logger-injection/global fallback; the stateful bridge bounds caches at
+512 entries and isolates all failures. 62 tests across six files use real
+`@opentelemetry/sdk-trace-base`/`sdk-metrics` exporters and a real logger, covering no-SDK
+degradation, sampling, host-provider ownership, malformed events, option normalisation and
+registry build/budget gates (`gate:budgets` 19,043 B gzip / 20,000 B ceiling; 11/11 budgets,
+`gate:layering` 11 packages, `gate:exports` updated snapshot). Coverage
+100 / 99.27 / 100 / 100. ¥0, zero model calls.
+
+### Added (round 472) — telemetry contract v2 wired into core, ai, openui, studio and mcp (¥0)
+
+Every surface now builds one `createCallbackRuntime` per request and reports paired nodes,
+`ValidationEvent`s (LLM reply shapes, plans, interpretations, chart choices, SQL guard, semantic
+model/query, chart IR/renderability, tool input), trace lifecycle, dimensions and `traceparent`
+inheritance; `prompt.augment` and `repair.hint` are wired at the two pipeline seams with the
+2,000 ms default timeout and byte-identical empty-result behaviour. Provider transport events
+carry `parentSpanId` and inject `traceparent`/`tracestate`; the runner adds `nl2charts.path`,
+engine, dialect, row count and truncation attributes; legacy `onTraceStart`/`recallOnFailure`/
+`onSpan` hooks stay compatible. New tests cover runner/pipeline/provider/conversation/openui/
+studio/mcp callbacks (24 new tests) with full core/ai suites passing. ¥0.
+
+### Added (rounds 470-471) — spec telemetry contract v2 and the callback runtime (¥0)
+
+`@agentix-e/nl2charts-spec` adds `trace.ts` (W3C trace-context parse/format, `traceparent`
+propagation and id generators), `telemetry.ts` (TraceEvent, ValidationEvent, CallbackErrorEvent,
+LogRecord, closed validator/target/event sets, sanitised dimensions and fixed log templates),
+`observability.ts` v2 observer and grouped `MetricsCollector` (`dimensionKeys`, `maxGroups`,
+bounded overflow) and `callbacks.ts` (`PIPELINE_NODES`, payload map, `PipelineCallbacks`,
+`createCallbackRuntime` with deterministic ids, timeouts, abort handling, strict result validation
+and `renderPromptBlock`). Docs: none shipped yet; guides 81/82 in round 475. ¥0, zero model calls.
 
 ### Added (round 469) — outcome integration and release-readiness re-check (¥0)
 

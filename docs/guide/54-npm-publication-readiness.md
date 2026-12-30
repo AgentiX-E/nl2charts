@@ -1,12 +1,13 @@
 # Guide 54 — What has to be true before these packages can be published
 
-> **Published.** These checks are now a gate: all ten packages were published at `1.0.0` on
-> 20 December 2026 through `.github/workflows/release.yml` with OIDC provenance. The guide stays
-> as the record of what a release must satisfy and as the checklist for the next version.
+> **Published.** These checks are now a gate: the `1.0.0` release on 20 December 2026 published
+> every package of the then-current set through `.github/workflows/release.yml` with OIDC
+> provenance. The guide stays as the record of what a release must satisfy and as the checklist
+> for the next version, which adds `@agentix-e/nl2charts-otel` to the eleven-package tree.
 
 ## The gap this guide closes
 
-The ten packages share one version and pass every build, test and quality gate. That is not the
+The eleven packages share one version and pass every build, test and quality gate. That is not the
 same as being publishable. A workspace can be fully green and still fail at `npm publish`, or
 publish a package a user cannot evaluate:
 
@@ -28,7 +29,7 @@ and `package.json`. No README, no license text.
   and its dependency notes. Every documented subpath (`core/guard`, `ai/llm`, `node/duckdb`, …)
   and every guide link was checked against the tree, so a README cannot promise an import that
   does not exist.
-- `publishConfig.access: public` in all ten scoped packages (three lines each, no format drift).
+- `publishConfig.access: public` in all eleven scoped packages (three lines each, no format drift).
 
 ## The check — PUB1–PUB11
 
@@ -59,15 +60,15 @@ does not run still fails the build.
 
 ## Verifying the tarballs
 
-Publication itself was **not** performed — it stays the last step. The preparation is verified by
-packing into a temporary directory:
+Publication of the new package is **not** performed here — it stays the last step. The preparation
+is verified by packing the current eleven-package tree plus the private root (`private: true`,
+so it cannot be published by accident) into a temporary directory:
 
 ```bash
 pnpm -r pack --pack-destination /tmp/nl2charts-pack-check
 ```
 
-Every workspace tarball was inspected: the ten packages, plus the private root (`private: true`,
-so it cannot be published by accident). Every one carries `README.md`, `LICENSE` and `package.json`, and
+Every workspace tarball carries `README.md`, `LICENSE` and `package.json`, and
 every `@agentix-e/*` dependency that was `workspace:*` in the source is `1.0.0` in the tarball —
 zero leftover protocol ranges. No registry was contacted and no credential was read.
 

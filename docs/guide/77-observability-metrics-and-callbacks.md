@@ -21,6 +21,14 @@ Three questions, one event stream:
 Observability adds **zero model calls and zero database calls**. Every value it reports is measured
 on the path the request was already taking.
 
+> **v2 additions.** The same event stream now also carries `TraceEvent`, `ValidationEvent` and
+> `CallbackErrorEvent` records, W3C `traceparent`/`tracestate` propagation, host `dimensions`,
+> opt-in structured `LogRecord`s and a grouped metrics snapshot. `createMetricsCollector()` accepts
+> `{ dimensionKeys, maxGroups }` and reports validation, callback and overflow counters. For the
+> OpenTelemetry adapter, host dimensions and log policy see
+> [guide 81](81-observability-otel-and-dimensions.md); for `PipelineCallbacks`, the 24 node names
+> and the two prompt seams see [guide 82](82-pipeline-node-callbacks.md).
+
 ## Turning it on
 
 The same `?observability` option exists on every surface that can make a model or engine call:
@@ -57,7 +65,9 @@ await runner.sql('select 1 as answer');
 
 ## The event contract
 
-`onEvent` receives a union of three closed shapes. Every event carries `traceId`, `spanId` and
+`onEvent` receives a closed union of event shapes. The original three — `StageEvent`,
+`LlmCallEvent` and `TransportEvent` — are described here; `TraceEvent`, `ValidationEvent` and
+`CallbackErrorEvent` are documented in guide 81. Every event carries `traceId`, `spanId` and
 epoch-millisecond timing; attributes live under `attrs` and use the `nl2charts.` prefix.
 
 ### `StageEvent` — a stage started or ended
@@ -256,7 +266,9 @@ Failures inside the retried turn stay `terminal: false`; the retry span carries 
 ## Collecting metrics
 
 `createMetricsCollector()` turns the same stream into counters and durations. It is passive: it has
-no timers, no background work and no global state.
+no timers, no background work and no global state. Pass `{ dimensionKeys: ['app.tenant'], maxGroups: 64 }`
+to keep bounded per-dimension groups; overflow is counted rather than allocating new groups, and the
+snapshot adds `validation`, `callbacks`, `groups` and `overflowEvents` beside the fields below.
 
 ```ts
 import { createMetricsCollector } from '@agentix-e/nl2charts-spec';
@@ -503,6 +515,8 @@ returns a shared no-op observer that allocates nothing.
 
 - [Your first query](04-first-query.md) — the `guard`/`execute` path observed by the runner.
 - [Production checklist](07-production.md) — wiring an exporter without failing requests.
+- [Observability with OpenTelemetry](81-observability-otel-and-dimensions.md) — the `@agentix-e/nl2charts-otel` adapter, dimensions and logs.
+- [Pipeline node callbacks](82-pipeline-node-callbacks.md) — node hooks, observe versus intervention and the prompt seams.
 - [What a failure means](74-what-a-failure-means.md) — how `failureClass` relates to `ERROR_CODES`.
 - [The host-side memory connector fixture](78-microglia-connector.md) — how a host turns this
   event stream into a memory flywheel's task/run lifecycle and recalls only after a failed attempt.

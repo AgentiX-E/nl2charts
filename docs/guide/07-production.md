@@ -54,8 +54,11 @@ const runner = createRunner({
 ```
 
 A throwing exporter cannot break a query: the call is wrapped. Attribute names
-use the `nl2charts.` prefix; mapping them to OpenTelemetry is the host's job, so
-the library does not depend on an observability SDK.
+use the `nl2charts.` prefix. The core packages do not depend on an observability SDK;
+when you want OpenTelemetry traces, metrics and logs without writing the mapping yourself,
+install the optional `@agentix-e/nl2charts-otel` adapter and pass
+`createOtelTelemetry().observability` to the surface (see
+[guide 81](81-observability-otel-and-dimensions.md)).
 
 ### Real-time stages, failure callbacks and metrics
 
@@ -92,7 +95,14 @@ const runner = createRunner({
 only `terminal: true` ended the request. `collector.snapshot()` returns stage durations,
 LLM calls/tokens by purpose, transport retries and failures by class/code/stage. Callbacks
 are isolated and throw only into a swallowed handler; they never add a model or database
-call. See [guide 77](77-observability-metrics-and-callbacks.md) for the full contract.
+call. See [guide 77](77-observability-metrics-and-callbacks.md) for the full contract, and
+[guide 82](82-pipeline-node-callbacks.md) for `PipelineCallbacks` (named node hooks, bounded
+payloads, `prompt.augment` and `repair.hint` with a 2000 ms default timeout).
+
+Host dimensions (`dimensions: { 'app.tenant': 'acme' }`) are merged from construction and request
+options, sanitised against configured limits, and forwarded to traces, metrics and logs through
+the OTEL adapter; a dropped dimension or invalid inbound `traceparent` is counted in
+`nl2charts.telemetry.dropped` rather than failing the request.
 
 ## MCP server
 

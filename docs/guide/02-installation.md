@@ -51,8 +51,9 @@ a separate prebuilt package, not a script.
 
 ## From npm
 
-All ten packages are published under `@agentix-e` at `1.0.0` (Apache-2.0, OIDC trusted publishing
-with provenance attached to every version):
+All ten packages in the `1.0.0` release are published under `@agentix-e` (Apache-2.0, OIDC trusted
+publishing with provenance attached to every version), and `@agentix-e/nl2charts-otel` ships in
+the next release from the same tree:
 
 ```bash
 npm install @agentix-e/nl2charts-spec @agentix-e/nl2charts-core @agentix-e/nl2charts-node
@@ -83,10 +84,10 @@ pnpm verify           # everything, including the benchmark
 `pnpm verify` should end with:
 
 ```
-coverage gate: 10 packages, all dimensions >= 95%
-layering: 10 packages, 0 forbidden edges
+coverage gate: 11 packages, all dimensions >= 95%
+layering: 11 packages, 0 forbidden edges
 platform: PLT1-PLT7 clean
-api surface: 1196 symbols across 9 packages, no drift
+api surface: 1304 symbols across 10 packages, no drift
 harness: controls hold (oracle 100%, empty 0%)
 ```
 

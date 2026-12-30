@@ -1,11 +1,11 @@
-# Guide 58 — How the ten packages are published (OIDC, no stored token)
+# Guide 58 — How the eleven packages are published (OIDC, no stored token)
 
 ## The packages
 
-The root workspace is private. Ten packages are published under the `@agentix-e` scope, all at
-the same version (`1.0.0`) with `publishConfig.access: public`. The first release was tagged
-`v1.0.0` on 20 December 2026 and published all ten packages through this workflow with OIDC
-provenance; every package now resolves at `1.0.0` with `latest` pointing at it.
+Eleven packages share the `@agentix-e` scope at the same version (`1.0.0`) with
+`publishConfig.access: public`. The first release was tagged `v1.0.0` on 20 December 2026 and
+published every package in that release through this workflow with OIDC provenance; the packages of the 1.0.0 release now resolve at `1.0.0` with `latest` pointing at them, and
+`@agentix-e/nl2charts-otel` (new in the next release) is prepared for the same path.
 
 | package | npm name |
 |---|---|
@@ -17,6 +17,7 @@ provenance; every package now resolves at `1.0.0` with `latest` pointing at it.
 | `mcp` | `@agentix-e/nl2charts-mcp` |
 | `node` | `@agentix-e/nl2charts-node` |
 | `openui` | `@agentix-e/nl2charts-openui` |
+| `otel` | `@agentix-e/nl2charts-otel` |
 | `spec` | `@agentix-e/nl2charts-spec` |
 | `studio` | `@agentix-e/nl2charts-studio` |
 
@@ -29,15 +30,16 @@ Publishing uses npm's **OIDC trusted publishing**. The release job requests a sh
 
 ## One-time setup on npmjs.com
 
-A placeholder package must exist before its trusted-publisher settings can be configured. All ten
-placeholders were created on 20 December 2026 with `npx setup-npm-trusted-publish
+A placeholder package must exist before its trusted-publisher settings can be configured. The
+initial placeholders were created on 20 December 2026 with `npx setup-npm-trusted-publish
 @agentix-e/nl2charts-<name>`: each package is on npm at `0.0.0` (npm keeps its automatic
 `0.0.0-stage` first-publish placeholder as a second version; `latest` pointed at `0.0.0` until
 the `1.0.0` release). The release version `1.0.0` never collided with the placeholder. For a
-future package the same command creates its placeholder with a token that has publish rights; the
+future package — including `@agentix-e/nl2charts-otel` before the next release — the same command
+creates its placeholder with a token that has publish rights; the
 token is used only for that one publish and is never stored in this repository.
 
-For each of the ten packages, open `https://www.npmjs.com/package/@agentix-e/nl2charts-<name>/access`
+For each of the eleven packages, open `https://www.npmjs.com/package/@agentix-e/nl2charts-<name>/access`
 and configure a **GitHub Actions trusted publisher** with:
 
 | field | value |
@@ -55,7 +57,7 @@ Two details decide whether the first tagged release succeeds:
   be enabled for every package; with only staged publishing allowed the publish job is rejected.
 - **Two-day validation window:** a newly created configuration must complete its first successful
   publish within two days or it expires and cannot be edited — it has to be deleted and recreated.
-  Configure the ten packages immediately before triggering the release.
+  Configure the eleven packages immediately before triggering the release.
 
 `npm publish` also checks that `repository.url` in each manifest matches the GitHub repository
 exactly (`git+https://github.com/AgentiX-E/nl2charts.git`); `pnpm gate:npm-publish` enforces this as
@@ -72,7 +74,7 @@ Two ways, both running `.github/workflows/release.yml`:
    with the same database services, Python packages and pinned pre-release microglia sibling clone
    as `ci.yml` — the microglia connector tests load the real package from `../microglia`, so the
    release job must link it exactly as CI does or every tag run would fail on a fresh runner. On
-   success the `publish-npm` job publishes each of the ten packages whose version is not already on
+   success the `publish-npm` job publishes each of the eleven packages whose version is not already on
    npm, waits for the registry to resolve every package at that version (up to six minutes of
    propagation), and then writes a summary table derived from `packages/*`.
 2. **Manual dry run**: dispatch the workflow with `dry_run: true`. Quality gates still run, and a

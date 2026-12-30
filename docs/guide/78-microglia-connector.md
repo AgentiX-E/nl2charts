@@ -9,9 +9,9 @@ front of the model at the one moment that helps.
 **That connector is host-side, not product-side.** It lives in the repository as
 `test/fixtures/microglia/bridge.ts` — a fixture, imported by no published package — and the
 compatibility test `test/fixtures/microglia/connector.test.ts` runs it against the real linked
-pre-release microglia package inside the CI gate suite. The product side exposes only generic
-host hooks (`PipelineOptions.observability`, `PipelineOptions.onTraceStart`,
-`PipelineOptions.recallOnFailure`, `PromptOptions.knowledge` and `AskResult.traceId`) and
+microglia 1.0.0 package inside the CI gate suite. The product side exposes only generic host
+hooks (`PipelineOptions.observability`, `PipelineOptions.onTraceStart`,
+`PipelineOptions.recallOnFailure`, `PipelineCallbacks` and `PromptOptions.knowledge`) and
 mentions no memory product. A host copies the fixture (or writes its own connector against the
 same hooks) in its own repository; nl2charts ships no microglia vocabulary, no microglia
 import and no dependency on the unpublished package.
@@ -87,9 +87,43 @@ The pipeline seams are small and optional:
 | `PromptOptions.knowledge` | `packages/ai/src/pipeline.ts` | a static `Recalled knowledge:` block placed after the data hints and above the question; empty adds no heading |
 | `RepairFailure` / `TraceStart` | `packages/ai/src/pipeline.ts` | the shapes handed to the two hooks |
 
+## Driving the same lifecycle through `PipelineCallbacks`
+
+The bridge also exposes `bridge.callbacks` for hosts on the v2 callback contract. The task,
+attempt and result lifecycle is the same; `observe.result` archives the accepted answer
+automatically, so `record()` is only needed on the legacy observation path.
+
+```ts
+import { createMicrogliaPromptCallbacks } from './fixtures/microglia/recall.js';
+
+const bridge = createMicrogliaBridge({ microglia, task: 'query' });
+const pipeline = createPipeline({
+  provider,
+  callbacks: {
+    ...bridge.callbacks,
+    // repair.hint wraps the same recallOnFailure; prompt.augment stays off by default.
+    ...createMicrogliaPromptCallbacks(bridge),
+  },
+});
+
+const answer = await pipeline.ask({ question, schema });
+// observe.result queued run.complete + task.complete(accepted); edit/rate may follow at once.
+await bridge.edit(answer.traceId as string, { sql: answer.sql }, { note: 'reviewed' });
+await bridge.flush();
+```
+
+`createMicrogliaPromptCallbacks(bridge, { promptAugment: true })` opts into a `prompt.augment`
+block rendered as `## Recalled context`; with the default `false` no prompt callback is installed.
+Empty, suppressed, throwing or timed-out recalls resolve to `undefined`, leaving the first and
+repair prompts byte-identical. `bridge.callbacks` node hooks drive `generate`/`repair` attempts,
+`diagnose` supplies the failure class, `observe.result` accepts the task and `observe.error`
+abandons it. Host dimensions reach `scopeOf` only so an explicit mapping can choose low-cardinality
+keys; they are never copied into a recall scope automatically. The callback consistency tests live
+in `test/fixtures/microglia/callbacks.test.ts` and `connector.test.ts`.
+
 ## Linking microglia before it is published
 
-Microglia is pre-release: `@agentix-e/microglia` is not on npm yet. The fixture deliberately
+Microglia is version 1.0.0 and not on npm yet: the repository pins commit `d7b1744`. The fixture deliberately
 types the host structurally (`MicrogliaHost` has only `recall` and `openTask`), so the host-side
 connector and its compatibility test can run today and pass the published instance tomorrow
 without a code change.
@@ -104,7 +138,8 @@ Until the release:
   `../microglia`, builds it, and runs the fixture compatibility test against the real package
   as part of the ordinary test gate (`vitest.config.ts` includes the test glob under `test/`).
   After the first npm release the linking step is removed; the test keeps running against the
-  registry package. No product package imports either the fixture or microglia.
+  registry package, and the callback consistency tests link the same checkout. No product package
+  imports either the fixture or microglia.
 - `deepseek` or any other model choice stays on the nl2charts side; microglia receives only the
   `model` provenance string the host passes in options.
 

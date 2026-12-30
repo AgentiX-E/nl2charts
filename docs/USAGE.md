@@ -26,7 +26,7 @@
 
 ## 1. Overview
 
-nl2charts is ten small packages with one rule: **the runtime does not need a model**.
+nl2charts is eleven small packages with one rule: **the runtime does not need a model**.
 `core` executes SQL behind a lexical guard and returns canonical rows; `chart` profiles
 those rows and compiles them to a chart. Only if you want questions answered in natural
 language do you install `ai`, and you bring your own provider — nl2charts names no LLM
@@ -56,9 +56,10 @@ npm install @agentix-e/nl2charts-ai             # optional: natural language
 npm install @agentix-e/nl2charts-studio @agentix-e/nl2charts-mcp @agentix-e/nl2charts-devkit  # optional tools
 ```
 
-Node.js 20.19+ is required (Node 22 is what CI runs). The ten packages are published on npm
-under `@agentix-e`, all at version `1.0.0`, Apache-2.0, with OIDC provenance; `npm install` works
-directly, and building from source is in the [installation guide](guide/02-installation.md).
+Node.js 20.19+ is required (Node 22 is what CI runs). The eleven packages share version `1.0.0`
+under `@agentix-e`, Apache-2.0, with OIDC provenance; the ten-package 1.0.0 release is on npm and
+`@agentix-e/nl2charts-otel` is ready for the next release. `npm install` works directly, and
+building from source is in the [installation guide](guide/02-installation.md).
 
 | Package | Use |
 |---|---|
@@ -72,6 +73,7 @@ directly, and building from source is in the [installation guide](guide/02-insta
 | `@agentix-e/nl2charts-cli` | Host binary: MCP server over stdio (`nl2charts mcp --db ...`) |
 | `@agentix-e/nl2charts-devkit` | Contract suites and golden cases |
 | `@agentix-e/nl2charts-openui` | Optional generative-UI host adapter (see § 10) |
+| `@agentix-e/nl2charts-otel` | Optional OpenTelemetry adapter: traces, metrics, logs and host dimensions (see § 11) |
 
 ## 3. Your first chart
 
@@ -1761,10 +1763,14 @@ Every entry point that can call a model or an engine — `createRunner`, `create
 Both callbacks are isolated: a throwing handler is swallowed and never changes a query's result or
 error. `createMetricsCollector()` from `@agentix-e/nl2charts-spec` folds the same event stream into
 an immutable snapshot of stage counters/durations, LLM calls/tokens by purpose, transport retries
-and failures by class, code and stage. The detailed user guide, with examples and the full event
-and metrics tables, is [guide 77](guide/77-observability-metrics-and-callbacks.md). The older
-`RunnerConfig.onSpan` remains supported and receives its one-event-per-execution `SpanEvent` as
-before.
+and failures by class, code and stage. The v2 telemetry contract adds W3C trace-context
+propagation (`traceparent`/`tracestate`), host `dimensions`, validation and callback-error events,
+grouped metrics and opt-in log records. The detailed user guide, with examples and the full event
+and metrics tables, is [guide 77](guide/77-observability-metrics-and-callbacks.md); OpenTelemetry
+mapping, host dimensions and structured logs are in
+[guide 81](guide/81-observability-otel-and-dimensions.md), and pipeline node callbacks plus the two
+prompt seams are in [guide 82](guide/82-pipeline-node-callbacks.md). The older `RunnerConfig.onSpan`
+remains supported and receives its one-event-per-execution `SpanEvent` as before.
 
 ### Host-side memory connector fixture (not shipped)
 
@@ -1778,17 +1784,17 @@ flywheel's lifecycle and injects recalled knowledge only where it helps:
 ```ts
 // Host-side fixture — copied into the host repository, not exported by any package.
 import { createMicrogliaBridge } from './fixtures/microglia/bridge.js';
+import { createMicrogliaPromptCallbacks } from './fixtures/microglia/recall.js';
 import { createPipeline } from '@agentix-e/nl2charts-ai';
 
 const bridge = createMicrogliaBridge({ microglia, task: 'query', scopeOf: ({ schemaDigest }) => ({ schemaDigest }) });
 const pipeline = createPipeline({
   provider,
-  observability: bridge.observability,
-  onTraceStart: bridge.onTraceStart,
-  recallOnFailure: bridge.recallOnFailure,
+  // Either the legacy hooks or the v2 callbacks drive the same lifecycle.
+  callbacks: { ...bridge.callbacks, ...createMicrogliaPromptCallbacks(bridge) },
 });
 const answer = await pipeline.ask({ question, schema });
-if (answer.traceId !== undefined) await bridge.record(answer.traceId, { sql: answer.sql });
+// With callbacks the accepted result is archived by observe.result; record() remains for the legacy path.
 ```
 
 One `ask` (trace) opens one microglia task; each generation attempt is one run. Failed,
@@ -1799,9 +1805,9 @@ accepted run, serialised per trace and drained by `bridge.flush()`. `recallOnFai
 `microglia.recall()` on the failure class (`scope.reasonCode`), caches the pack for the next
 attempt, and returns `undefined` for an empty pack so the repair prompt stays byte-identical.
 The fixture imports no part of microglia (`MicrogliaHost` is a structural contract), teaches it
-no SQL or chart vocabulary, and isolates every host callback. Its compatibility test
-(`test/fixtures/microglia/connector.test.ts`) runs against the real pre-release package in the
-CI gate suite; microglia is linked from source until its first npm release. No published package
+no SQL or chart vocabulary, and isolates every host callback. Its compatibility and callback
+consistency tests run against the real 1.0.0 package pinned at commit `d7b1744` in the CI gate
+suite; microglia is linked from source until its first npm release. No published package
 imports the fixture or microglia. The full contract, lifecycle table, guarantees and the
 pre-registered live-pairing targets are in [guide 78](guide/78-microglia-connector.md).
 
@@ -1878,6 +1884,8 @@ to a mechanism.
 - [Running the server](guide/75-running-the-server.md) ·
   [Host integration contract](guide/76-host-integration-contract.md) ·
   [Observability: metrics and callbacks](guide/77-observability-metrics-and-callbacks.md) ·
+  [OpenTelemetry, dimensions and logs](guide/81-observability-otel-and-dimensions.md) ·
+  [Pipeline node callbacks](guide/82-pipeline-node-callbacks.md) ·
   [Microglia connector](guide/78-microglia-connector.md) ·
   [Sessions over MCP and the CLI, and optional host memory](guide/79-sessions-and-host-memory.md) ·
   [One model, three targets](guide/80-one-model-three-targets.md)

@@ -140,10 +140,11 @@ describe('runbook: version rollback', () => {
         version: string;
       })
       .map((manifest) => ({ name: manifest.name, version: manifest.version }));
-    // The count is the promise, not an incidental fact: a tenth package is a tenth thing to roll back,
+    // The count is the promise, not an incidental fact: another package is another thing to roll back,
     // and this runbook is where an operator reads how many there are. It went from nine to ten in round
-    // 356, when the host arrived — and the version set below is what makes the count survive the change.
-    expect(packages).toHaveLength(10);
+    // 356, when the host arrived, and from ten to eleven in round 473, when the OpenTelemetry adapter
+    // arrived — and the version set below is what makes the count survive the change.
+    expect(packages).toHaveLength(11);
     const versions = new Set(packages.map((pkg) => pkg.version));
     expect([...versions]).toHaveLength(1);
     // Releasing `1.0.0` is a promise about the A1-A5 rules. A mixed workspace is
