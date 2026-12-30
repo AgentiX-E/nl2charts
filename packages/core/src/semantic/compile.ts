@@ -1,4 +1,3 @@
-import { toNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { MetricQuery, SemanticModel } from './model.js';
 import { buildContext } from './model.js';
 import type { Plan, PlanNode } from './plan.js';
@@ -9,6 +8,7 @@ import type { SqlPlan } from './render.js';
 import { assertTargetSupports } from './targets/assert.js';
 import { DEFAULT_IRI_BASE, deriveGraphMapping } from './targets/mapping.js';
 import { renderSparqlPlan } from './targets/sparql.js';
+import { renderCypherPlan } from './targets/cypher.js';
 import type { GraphMapping, QueryTarget } from './targets/types.js';
 
 export interface CompileOptions {
@@ -80,12 +80,8 @@ export function compileQuery(query: MetricQuery, model: SemanticModel, options: 
     const statement = renderSparqlPlan(optimizedPlan, plan.columns, model, mapping);
     return { target: 'sparql', statement, columns: plan.columns, plan, optimizedPlan, mapping };
   }
-  // Round 462 replaces this refusal with the Cypher renderer. Until then an in-profile Cypher
-  // query is refused by name rather than lowered to an approximate statement.
-  throw toNl2ChartsError('NL2C_E_NOT_SUPPORTED', `target "${target}" has no renderer yet`, undefined, {
-    code: 'TARGET_NOT_IMPLEMENTED',
-    target,
-  });
+  const statement = renderCypherPlan(optimizedPlan, plan.columns, model, mapping);
+  return { target: 'cypher', statement, columns: plan.columns, plan, optimizedPlan, mapping };
 }
 
 /** Return the optimized dataflow plan (the "how was this number computed" view). */

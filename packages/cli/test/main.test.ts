@@ -130,7 +130,7 @@ describe('the command line', () => {
   it('refuses a command it does not have, naming the one it does', async () => {
     const result = await run(['serve']);
     expect(result.code).toBe(2);
-    expect(result.err).toBe('unknown command "serve"; the only command is mcp. Try --help.\n');
+    expect(result.err).toBe('unknown command "serve"; the commands are mcp and ask. Try --help.\n');
   });
 
   it('refuses mcp without a database before it opens anything', async () => {
@@ -179,7 +179,7 @@ describe('the command line', () => {
       expect(await main(['--version'], { env: { npm_package_version: '3.2.1' } })).toBe(0);
       expect(await main(['bogus'])).toBe(2);
       expect(out).toHaveBeenCalledWith('3.2.1\n');
-      expect(err).toHaveBeenCalledWith('unknown command "bogus"; the only command is mcp. Try --help.\n');
+      expect(err).toHaveBeenCalledWith('unknown command "bogus"; the commands are mcp and ask. Try --help.\n');
     } finally {
       out.mockRestore();
       err.mockRestore();

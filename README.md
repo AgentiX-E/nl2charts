@@ -257,7 +257,7 @@ Every push runs the same gates locally and in CI:
 | Coverage | ≥95% statements, branches, functions and lines **per package** |
 | Layering | 10 packages, no forbidden dependency edge, `devkit` never a production dependency, nothing imports `openui` |
 | Platform | `core`'s browser graph contains no `node:`, driver or `ai` import; declarations leak no driver types (PLT1–PLT7, with 7 mutation tests) |
-| API surface | An export that disappears fails the build (1180 symbols snapshotted) |
+| API surface | An export that disappears fails the build (1196 symbols snapshotted) |
 | Gate parity | `gate:all` runs every check command the quality job runs, expanded through the scripts |
 | Configuration | Seventeen levers in five groups, each read by a named consumer and documented once; a lever no package reads fails, and a path a package reads that the table does not declare fails (`pnpm gate:config`, 9 tampered tables refused) |
 | Knowledge layer | The three closed sets — 22 series types, 15 lint rules, 15 error codes — rendered into `docs/knowledge/` from the tables that own them; a hand edit, a stale row, a count that disagrees or a page no table generates fails (`pnpm gate:knowledge`, 10 tampered renders refused) |
@@ -358,6 +358,7 @@ Every push runs the same gates locally and in CI:
 - [The host integration contract](docs/guide/76-host-integration-contract.md) — the surface a foreign repository pins: entry points and exports, `CompiledChart`, the five component signatures, the 18-entry error map, the four contract digests (`hostContractDigest()` covering marks, signatures and codes), registry lifetime with `createHostDataRegistry()`, `queryRef` order semantics, guard/spec synchronisation, and the embed-from-source recipe
 - [Observability: stage callbacks, failure callbacks and metrics](docs/guide/77-observability-metrics-and-callbacks.md) — `ObservabilityOptions` on the runner, pipeline, graph asker/generator, HTTP provider and MCP forwarders; the `StageEvent`/`LlmCallEvent`/`TransportEvent` union, the 15-stage vocabulary, terminal vs repaired failures, and `createMetricsCollector()` for immutable per-host snapshots
 - [The host-side memory connector fixture](docs/guide/78-microglia-connector.md) — `test/fixtures/microglia/bridge.ts`, a host-side fixture (not shipped) over the generic `observability`, `onTraceStart`, `recallOnFailure`, `PromptOptions.knowledge` and `AskResult.traceId` hooks: one task per trace and one run per attempt, recall keyed by failure class only after a failed answer, feedback forwarded to the accepted run, scope supplied by the host, structural pre-release linking with zero microglia imports, byte-identical prompts when no pack exists, and the pre-registered live-pairing targets and costs
+- [Sessions over MCP and the CLI, and optional host memory](docs/guide/79-sessions-and-host-memory.md) — `sessionId` on `ask_question`, `ask_sparql`, `ask_cypher` and `query_metric`; `nl2charts ask --session` over the JSONL journal; the `DialogueContextPort` seam; and the host-side `RecallSource` seams with their zero-call ceilings
 
 ## License
 

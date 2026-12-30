@@ -550,7 +550,7 @@ describe('compileQuery target shape', () => {
     expect(plain.sql).toContain('orders');
   });
 
-  it('renders SPARQL and refuses Cypher with TARGET_NOT_IMPLEMENTED until its renderer lands', () => {
+  it('renders SPARQL and Cypher statements from the same plan', () => {
     const compiled = compileQuery({ metrics: ['order_count'] }, graphModel, { target: 'sparql', iriBase: 'https://ex.org/' });
     expect(compiled.target).toBe('sparql');
     expect(compiled.statement).toContain('SELECT');
@@ -558,11 +558,13 @@ describe('compileQuery target shape', () => {
     expect(compiled.statement).toContain('https://ex.org/orders');
     expect(compiled.mapping.iriBase).toBe('https://ex.org/');
     expect(compiled.columns).toEqual(['order_count']);
-    const error = errorOf(() => compileQuery({ metrics: ['order_count'] }, graphModel, { target: 'cypher' }));
-    expect(error.code).toBe('NL2C_E_NOT_SUPPORTED');
-    expect(error.details).toMatchObject({ code: 'TARGET_NOT_IMPLEMENTED', target: 'cypher' });
+    const cypher = compileQuery({ metrics: ['order_count'] }, graphModel, { target: 'cypher', iriBase: 'https://ex.org/' });
+    expect(cypher.target).toBe('cypher');
+    expect(cypher.statement).toContain('MATCH');
+    expect(cypher.statement).toContain('count(');
+    expect(cypher.columns).toEqual(['order_count']);
     const mapping = deriveGraphMapping(graphModel, { iriBase: 'https://ex.org/' });
-    expect(() => compileQuery({ metrics: ['order_count'] }, graphModel, { target: 'cypher', mapping })).toThrowError(/no renderer yet/);
+    expect(compileQuery({ metrics: ['order_count'] }, graphModel, { target: 'cypher', mapping }).statement).toBe(cypher.statement);
   });
 
   it('refuses an out-of-profile graph query and an unknown target before building a plan', () => {

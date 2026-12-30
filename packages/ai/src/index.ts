@@ -110,6 +110,7 @@ export type { KnowledgeSwitchesFromConfig } from './config.js';
 export {
   buildFollowUpPrompt,
   createConversation,
+  createDialogueContextPort,
   createHeuristicFollowUpResolver,
   createLlmFollowUpResolver,
   looksLikeFollowUp,
@@ -122,6 +123,8 @@ export type {
   ConversationAskRequest,
   ConversationAskResult,
   ConversationOptions,
+  DialogueContextPort,
+  DialogueContextRequest,
   LlmFollowUpResolverOptions,
   ResolvedBy,
 } from './conversation.js';

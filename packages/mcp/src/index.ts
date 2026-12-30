@@ -15,5 +15,7 @@ export {
 export type { KnowledgeTables, MarkKnowledge, RuleKnowledge } from './knowledge.js';
 export type { GraphDialect, GraphToolOptions } from './graph-tools.js';
 export type { McpServerOptions, ToolDefinition } from './server.js';
+export { SESSION_ID_PROPERTY, failureOf, graphScopeDigest, notConfigured, sessionIdOf } from './session.js';
+export type { SessionOptions } from './session.js';
 export { createDecoder, encodeMessage } from './jsonrpc.js';
 export type { JsonRpcError, JsonRpcRequest, JsonRpcResponse } from './jsonrpc.js';

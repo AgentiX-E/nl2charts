@@ -4,8 +4,8 @@
  *
  * The risk with three renderers is that they disagree silently. The instrument is one fixture
  * (`eval/fixtures/semantic.sql`) materialised three ways: SQL on DuckDB, RDF triples built by
- * `rowsToTriples` and executed on Oxigraph, and (once the Cypher renderer lands) nodes and edges
- * on LadybugDB. Every question inside a target's capability profile is executed on each engine
+ * `rowsToTriples` and executed on Oxigraph, and nodes and edges built by `rowsToNodesEdges` and
+ * executed on LadybugDB. Every question inside a target's capability profile is executed on each engine
  * and its canonical row set compared; every question outside it must be refused by a named
  * detail code.
  *
@@ -22,8 +22,9 @@ import { compileQuery, deriveGraphMapping } from '@agentix-e/nl2charts-core/sema
 import type { MetricQuery, SemanticModel } from '@agentix-e/nl2charts-core/semantic';
 import type { Engine } from '@agentix-e/nl2charts-core';
 import { createDuckDbEngine } from '@agentix-e/nl2charts-node';
-import { createSparqlEngine } from '@agentix-e/nl2charts-node/graph';
-import { rowsToTriples } from '@agentix-e/nl2charts-devkit';
+import { createCypherEngine, createSparqlEngine } from '@agentix-e/nl2charts-node/graph';
+import type { GraphEngine } from '@agentix-e/nl2charts-node/graph';
+import { rowsToNodesEdges, rowsToTriples } from '@agentix-e/nl2charts-devkit';
 import type { MaterializedRows } from '@agentix-e/nl2charts-devkit';
 import { ROOT } from './run.js';
 import { salesModel } from './fixtures/semantic-model.js';
@@ -118,17 +119,19 @@ export const OUT_OF_PROFILE_QUESTIONS: readonly { readonly id: string; readonly 
   { id: 'aggregate_predicate', query: { metrics: ['orders'], filters: [{ kind: 'aggregate', aggregation: 'sum', column: 'order_items.quantity', against: 'orders.amount', op: '>', value: 0 }] }, code: 'TARGET_UNSUPPORTED_FEATURE', feature: 'aggregatePredicate' },
 ];
 
+export type TargetName = 'sparql' | 'cypher';
+
 export interface TargetEquivalenceQuestion {
   readonly id: string;
   readonly matched: boolean;
   readonly columns: readonly string[];
   readonly sqlRows: number;
-  readonly sparqlRows: number;
+  readonly targetRows: number;
   readonly detail?: string;
 }
 
 export interface TargetEquivalenceReport {
-  readonly target: 'sparql';
+  readonly target: TargetName;
   readonly dataset: string;
   readonly model: string;
   readonly inProfile: number;
@@ -140,6 +143,15 @@ export interface TargetEquivalenceReport {
   readonly refusedUnexpectedly: readonly { readonly id: string; readonly expected: string; readonly got: string }[];
   readonly ok: boolean;
   readonly questions: readonly TargetEquivalenceQuestion[];
+}
+
+export interface SemanticTargetsReport {
+  readonly dataset: string;
+  readonly model: string;
+  readonly inProfile: number;
+  readonly outOfProfile: number;
+  readonly targets: readonly TargetEquivalenceReport[];
+  readonly ok: boolean;
 }
 
 const ROUND = 1_000_000;
@@ -166,7 +178,7 @@ export function canonicalRows(columns: readonly string[], rows: readonly Readonl
   return rows.map((row) => JSON.stringify(columns.map((column) => canonicalCell(row[column])))).sort();
 }
 
-async function runFixture(): Promise<{ readonly duck: Engine; readonly fixture: string }> {
+async function runFixture(): Promise<{ readonly duck: Engine; readonly rows: MaterializedRows }> {
   const duck = await createDuckDbEngine();
   const fixture = readFileSync(join(ROOT, 'eval/fixtures/semantic.sql'), 'utf8');
   for (const statement of fixture
@@ -175,99 +187,128 @@ async function runFixture(): Promise<{ readonly duck: Engine; readonly fixture: 
     .filter((part) => part.length > 0)) {
     await duck.run(statement);
   }
-  return { duck, fixture };
+  const rows: Record<string, readonly Record<string, unknown>[]> = {};
+  for (const table of targetModel.tables) {
+    rows[table.name] = (await duck.run(`select * from "${table.name}"`)).rows;
+  }
+  return { duck, rows };
 }
 
-async function tableRows(duck: Engine): Promise<MaterializedRows> {
-  const out: Record<string, readonly Record<string, unknown>[]> = {};
-  for (const table of targetModel.tables) {
-    out[table.name] = (await duck.run(`select * from "${table.name}"`)).rows;
-  }
-  return out;
+function graphEngineFor(target: TargetName, rows: MaterializedRows, mapping: ReturnType<typeof deriveGraphMapping>): Promise<GraphEngine> {
+  if (target === 'sparql') return createSparqlEngine({ data: rowsToTriples(targetModel, rows, mapping), format: 'nt' });
+  const graph = rowsToNodesEdges(targetModel, rows, mapping);
+  return createCypherEngine({ nodes: graph.nodes, edges: graph.edges });
 }
 
 /**
- * Run the equivalence suite and return the report. Never throws on a refusal — a refusal is a
- * result; a mismatch is recorded and fails `ok`.
+ * Run the equivalence suite for the requested targets and return one report per target. Never
+ * throws on a refusal — a refusal is a result; a mismatch is recorded and fails `ok`.
  */
-export async function runSemanticTargets(): Promise<TargetEquivalenceReport> {
-  const { duck } = await runFixture();
+export async function runSemanticTargetsFor(targets: readonly TargetName[]): Promise<SemanticTargetsReport> {
+  const { duck, rows } = await runFixture();
   const mapping = deriveGraphMapping(targetModel, { iriBase: 'https://nl2charts.dev/graph/' });
-  const triples = rowsToTriples(targetModel, await tableRows(duck), mapping);
-  const sparql = await createSparqlEngine({ data: triples, format: 'nt' });
-  const questions: TargetEquivalenceQuestion[] = [];
-  const mismatched: TargetEquivalenceQuestion[] = [];
-  let compiled = 0;
-  const refusedByCode: Record<string, number> = {};
-  const refusedUnexpectedly: { id: string; expected: string; got: string }[] = [];
+  const sqlRowsByQuestion = new Map<string, { readonly columns: readonly string[]; readonly rows: readonly Readonly<Record<string, unknown>>[] }>();
+  const reports: TargetEquivalenceReport[] = [];
   try {
     for (const question of IN_PROFILE_QUESTIONS) {
-      compiled += 1;
       const sql = compileQuery(question.query, targetModel);
-      const sparqlCompiled = compileQuery(question.query, targetModel, { target: 'sparql' });
-      const sqlResult = await duck.run(sql.statement);
-      const sparqlResult = await sparql.run(sparqlCompiled.statement);
-      const left = canonicalRows(sql.columns, sqlResult.rows);
-      const right = canonicalRows(sparqlCompiled.columns, sparqlResult.rows);
-      const matched = left.length === right.length && left.join('\n') === right.join('\n');
-      const entry: TargetEquivalenceQuestion = {
-        id: question.id,
-        matched,
-        columns: [...sql.columns],
-        sqlRows: sqlResult.rows.length,
-        sparqlRows: sparqlResult.rows.length,
-        ...(matched ? {} : { detail: `sql=${left.join(' | ')} sparql=${right.join(' | ')}` }),
-      };
-      questions.push(entry);
-      if (!matched) mismatched.push(entry);
+      sqlRowsByQuestion.set(question.id, { columns: sql.columns, rows: (await duck.run(sql.statement)).rows });
     }
-    for (const question of OUT_OF_PROFILE_QUESTIONS) {
-      let code = 'COMPILED';
+    for (const target of targets) {
+      const engine = await graphEngineFor(target, rows, mapping);
+      const questions: TargetEquivalenceQuestion[] = [];
+      const mismatched: TargetEquivalenceQuestion[] = [];
+      const refusedByCode: Record<string, number> = {};
+      const refusedUnexpectedly: { id: string; expected: string; got: string }[] = [];
       try {
-        compileQuery(question.query, targetModel, { target: 'sparql' });
-      } catch (error) {
-        if (!isNl2ChartsError(error)) throw error;
-        const details = error.details as { code?: string; feature?: string } | undefined;
-        code = details?.code ?? error.code;
-        const feature = details?.feature;
-        if (code === question.code && feature === question.feature) {
-          refusedByCode[code] = (refusedByCode[code] ?? 0) + 1;
-          continue;
+        for (const question of IN_PROFILE_QUESTIONS) {
+          const compiled = compileQuery(question.query, targetModel, { target });
+          const result = await engine.run(compiled.statement);
+          const baseline = sqlRowsByQuestion.get(question.id) as { columns: readonly string[]; rows: readonly Readonly<Record<string, unknown>>[] };
+          const left = canonicalRows(baseline.columns, baseline.rows);
+          const right = canonicalRows(compiled.columns, result.rows);
+          const matched = left.length === right.length && left.join('\n') === right.join('\n');
+          const entry: TargetEquivalenceQuestion = {
+            id: question.id,
+            matched,
+            columns: [...compiled.columns],
+            sqlRows: baseline.rows.length,
+            targetRows: result.rows.length,
+            ...(matched ? {} : { detail: `sql=${left.join(' | ')} ${target}=${right.join(' | ')}` }),
+          };
+          questions.push(entry);
+          if (!matched) mismatched.push(entry);
         }
-        code = `${code}${feature === undefined ? '' : `:${feature}`}`;
+        for (const question of OUT_OF_PROFILE_QUESTIONS) {
+          let code = 'COMPILED';
+          try {
+            compileQuery(question.query, targetModel, { target });
+          } catch (error) {
+            if (!isNl2ChartsError(error)) throw error;
+            const details = error.details as { code?: string; feature?: string } | undefined;
+            code = details?.code ?? error.code;
+            const feature = details?.feature;
+            if (code === question.code && feature === question.feature) {
+              refusedByCode[code] = (refusedByCode[code] ?? 0) + 1;
+              continue;
+            }
+            code = `${code}${feature === undefined ? '' : `:${feature}`}`;
+          }
+          refusedUnexpectedly.push({ id: question.id, expected: `${question.code}${question.feature === undefined ? '' : `:${question.feature}`}`, got: code });
+        }
+      } finally {
+        await engine.close();
       }
-      refusedUnexpectedly.push({ id: question.id, expected: `${question.code}${question.feature === undefined ? '' : `:${question.feature}`}`, got: code });
+      reports.push({
+        target,
+        dataset: 'eval/fixtures/semantic.sql',
+        model: targetModel.name,
+        inProfile: IN_PROFILE_QUESTIONS.length,
+        compiled: questions.length,
+        matched: questions.length - mismatched.length,
+        mismatched,
+        outOfProfile: OUT_OF_PROFILE_QUESTIONS.length,
+        refusedByCode,
+        refusedUnexpectedly,
+        ok: mismatched.length === 0 && refusedUnexpectedly.length === 0,
+        questions,
+      });
     }
   } finally {
     await duck.close();
-    await sparql.close();
   }
   return {
-    target: 'sparql',
     dataset: 'eval/fixtures/semantic.sql',
     model: targetModel.name,
     inProfile: IN_PROFILE_QUESTIONS.length,
-    compiled,
-    matched: compiled - mismatched.length,
-    mismatched,
     outOfProfile: OUT_OF_PROFILE_QUESTIONS.length,
-    refusedByCode,
-    refusedUnexpectedly,
-    ok: mismatched.length === 0 && refusedUnexpectedly.length === 0,
-    questions,
+    targets: reports,
+    ok: reports.every((report) => report.ok),
   };
 }
 
-const invokedDirectly = process.argv[1] !== undefined && process.argv[1].endsWith('semantic-targets.ts');
-if (invokedDirectly) {
+/** Run both graph targets against the relational baseline, one shared fixture load. */
+export async function runSemanticTargets(): Promise<SemanticTargetsReport> {
+  return runSemanticTargetsFor(['sparql', 'cypher']);
+}
+
+/** Print the per-target summary, write the report artifact, and return the process exit code. */
+export async function runTargetsCli(): Promise<number> {
   const report = await runSemanticTargets();
   const outDir = join(ROOT, 'eval/out');
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, 'semantic-targets.json'), `${JSON.stringify(report, null, 2)}\n`);
-  console.log(
-    `semantic targets ${report.target}: ${report.matched}/${report.compiled} matched, ` +
-      `${report.outOfProfile - report.refusedUnexpectedly.length}/${report.outOfProfile} refused as declared, ` +
-      `verdict ${report.ok ? 'ok' : 'FAIL'}`,
-  );
-  if (!report.ok) process.exitCode = 1;
+  for (const target of report.targets) {
+    console.log(
+      `semantic targets ${target.target}: ${target.matched}/${target.compiled} matched, ` +
+        `${target.outOfProfile - target.refusedUnexpectedly.length}/${target.outOfProfile} refused as declared, ` +
+        `verdict ${target.ok ? 'ok' : 'FAIL'}`,
+    );
+  }
+  return report.ok ? 0 : 1;
+}
+
+const invokedDirectly = process.argv[1] !== undefined && process.argv[1].endsWith('semantic-targets.ts');
+if (invokedDirectly) {
+  process.exitCode = await runTargetsCli();
 }

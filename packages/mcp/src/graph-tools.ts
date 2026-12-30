@@ -26,7 +26,9 @@
  *    generator switches. A deployment with no provider keeps the rule-table behaviour unchanged,
  *    because the model-free configuration was never measured as that arm.
  */
-import { shippedGraphOptions } from '@agentix-e/nl2charts-ai';
+import { createHeuristicFollowUpResolver, looksLikeFollowUp, shippedGraphOptions } from '@agentix-e/nl2charts-ai';
+import { conversationRefusal, dialogueStateOf } from '@agentix-e/nl2charts-core/conversation';
+import type { ConversationTurn, FollowUpInput } from '@agentix-e/nl2charts-core/conversation';
 import type { LlmProvider } from '@agentix-e/nl2charts-ai';
 import { createGraphAsk, createGraphLlmGenerator } from '@agentix-e/nl2charts-ai/graph';
 import type { GraphAskOptions, GraphLlmOptions, GraphRenderer } from '@agentix-e/nl2charts-ai/graph';
@@ -34,6 +36,16 @@ import type { ObservabilityOptions } from '@agentix-e/nl2charts-spec';
 import type { GraphDbPort, OntologyDbPort } from '@agentix-e/nl2charts-spec';
 import type { ToolDefinition } from './server.js';
 import type { ToolFailure } from './semantic.js';
+import {
+  SESSION_ID_PROPERTY,
+  dialogueCardFor,
+  failureOf,
+  graphScopeDigest,
+  isFailure,
+  notConfigured,
+  sessionIdOf,
+} from './session.js';
+import type { SessionOptions } from './session.js';
 
 export type GraphDialect = 'sparql' | 'cypher';
 
@@ -53,7 +65,7 @@ export const ASK_SPARQL_TOOL: ToolDefinition = {
     'Turn a question into one read-only SPARQL query against the registered ontology, execute it, and return the answer with its query. The query is generated from the ontology schema only, so a question that names nothing in it is refused with a named code instead of being answered against the wrong predicate. When the server is configured with a model, the query is written by that model under the shipped graph recipe (name repair, fitted literals and one diagnosed turn); without one it comes from the rule table.',
   inputSchema: {
     type: 'object',
-    properties: { question: QUESTION_PROPERTY, backend: BACKEND_PROPERTY },
+    properties: { question: QUESTION_PROPERTY, backend: BACKEND_PROPERTY, sessionId: SESSION_ID_PROPERTY },
     required: ['question'],
     additionalProperties: false,
   },
@@ -65,7 +77,7 @@ export const ASK_CYPHER_TOOL: ToolDefinition = {
     'Turn a question into one read-only Cypher query against the registered property graph, execute it, and return the answer with its query. The query is generated from the graph schema only, so a question that names nothing in it is refused with a named code instead of being answered against the wrong label. When the server is configured with a model, the query is written by that model under the shipped graph recipe (deterministic arrow repair, identifier trim, stored-value linking, an empty-result arrow probe and one diagnosed turn); without one it comes from the rule table.',
   inputSchema: {
     type: 'object',
-    properties: { question: QUESTION_PROPERTY, backend: BACKEND_PROPERTY },
+    properties: { question: QUESTION_PROPERTY, backend: BACKEND_PROPERTY, sessionId: SESSION_ID_PROPERTY },
     required: ['question'],
     additionalProperties: false,
   },
@@ -117,6 +129,14 @@ export interface GraphToolOptions {
    * whole graph question. Absent means none are created.
    */
   readonly observability?: ObservabilityOptions;
+  /**
+   * The conversation store and follow-up port, when this deployment keeps sessions.
+   *
+   * Present means a call may carry `sessionId`; the bounded dialogue card of the session's turns is
+   * passed to the graph asker as its `dialogue` slot and the resolved turn is appended. Absent means
+   * a call that carries `sessionId` is refused with `SESSION_NOT_CONFIGURED`.
+   */
+  readonly conversation?: SessionOptions;
 }
 
 /**
@@ -206,8 +226,70 @@ export async function askGraph(
     // a pipeline failure several layers down.
     return { code: -32602, message: `no ${dialect} backend is registered` };
   }
+  const sessionId = sessionIdOf(args, `ask_${dialect}`);
+  if (isFailure(sessionId)) return sessionId;
+  if (sessionId !== undefined && context.conversation === undefined) return notConfigured(`ask_${dialect}`);
   const ask = createGraphAsk(graphAskOptionsFor(context, ports));
   const backend = typeof args.backend === 'string' ? args.backend : undefined;
-  const answer = await ask.ask(question, backend === undefined ? {} : { backend });
-  return { ...answer };
+  if (sessionId === undefined || context.conversation === undefined) {
+    const answer = await ask.ask(question, backend === undefined ? {} : { backend });
+    return { ...answer };
+  }
+
+  const conversation = context.conversation;
+  const selected = backend === undefined ? (ports.length === 1 ? ports[0] : undefined) : ports.find((port) => port.name === backend);
+  const scope = selected === undefined ? ports.map((port) => port.schema) : selected.schema;
+  const scopeDigest = graphScopeDigest(dialect, scope);
+  try {
+    const turns = await conversation.store.load(sessionId);
+    const last = turns[turns.length - 1];
+    if (last !== undefined && last.schemaDigest !== scopeDigest) {
+      throw conversationRefusal('SESSION_SCOPE_CHANGED', 'the session was started over a different graph schema', {
+        expected: last.schemaDigest,
+        got: scopeDigest,
+      });
+    }
+    const card = dialogueCardFor(turns, conversation);
+    const focus = dialogueStateOf(turns).focus;
+    let questionText = question;
+    let dialogue: string | undefined;
+    let resolvedBy: 'rewrite' | 'standalone' = 'standalone';
+    if (focus !== undefined) {
+      const input: FollowUpInput = {
+        question,
+        focus,
+        ...(card.length === 0 ? {} : { dialogue: card }),
+      };
+      const resolution = await (conversation.resolver ?? createHeuristicFollowUpResolver()).resolve(input);
+      if (resolution !== undefined && resolution.edit !== undefined) {
+        throw conversationRefusal('EDIT_NOT_APPLICABLE', 'a graph session has no edit algebra', {});
+      }
+      const standalone = resolution?.standalone.trim() ?? '';
+      if (standalone.length > 0) {
+        questionText = standalone;
+        resolvedBy = 'rewrite';
+        if (card.length > 0) dialogue = card;
+      } else if (looksLikeFollowUp(question)) {
+        throw conversationRefusal('UNRESOLVED_FOLLOWUP', 'the follow-up could not be resolved', {});
+      }
+    }
+    const answer = await ask.ask(questionText, {
+      ...(backend === undefined ? {} : { backend }),
+      ...(dialogue === undefined ? {} : { dialogue }),
+    });
+    const index = last === undefined ? 0 : last.index + 1;
+    const turn: ConversationTurn = {
+      index,
+      question,
+      standalone: questionText,
+      request: { language: dialect, statement: answer.query ?? '' },
+      outcome:
+        answer.status === 'OK' ? { status: 'ok', columns: [], rows: 0 } : { status: 'refused', code: answer.errorCode },
+      schemaDigest: scopeDigest,
+    };
+    await conversation.store.append(sessionId, turn);
+    return { ...answer, turnIndex: index, standaloneQuestion: questionText, resolvedBy };
+  } catch (error) {
+    return failureOf(error);
+  }
 }

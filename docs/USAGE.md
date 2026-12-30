@@ -1878,4 +1878,5 @@ to a mechanism.
 - [Running the server](guide/75-running-the-server.md) ·
   [Host integration contract](guide/76-host-integration-contract.md) ·
   [Observability: metrics and callbacks](guide/77-observability-metrics-and-callbacks.md) ·
-  [Microglia connector](guide/78-microglia-connector.md)
+  [Microglia connector](guide/78-microglia-connector.md) ·
+  [Sessions over MCP and the CLI, and optional host memory](guide/79-sessions-and-host-memory.md)

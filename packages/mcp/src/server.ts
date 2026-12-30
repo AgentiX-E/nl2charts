@@ -10,6 +10,7 @@ import type { GraphToolOptions } from './graph-tools.js';
 import { explainLintRule, explainMark, knowledgeToolsFor } from './knowledge.js';
 import type { KnowledgeTables } from './knowledge.js';
 import type { ToolFailure } from './semantic.js';
+import type { SessionOptions } from './session.js';
 
 export interface ToolDefinition {
   readonly name: string;
@@ -51,6 +52,16 @@ export interface McpServerOptions {
    * `chart` (PLT4): the server's bundle would then carry the renderer. The host injects them.
    */
   readonly knowledge?: KnowledgeTables;
+  /**
+   * The conversation store that turns a `sessionId` argument into a session, when this deployment
+   * keeps sessions.
+   *
+   * One value serves every session-aware tool (`ask_question`, `ask_sparql`, `ask_cypher`,
+   * `query_metric`) so a session's turns are one fold regardless of which tool produced them.
+   * Absent means a call that carries `sessionId` is refused with `SESSION_NOT_CONFIGURED`,
+   * never silently answered as a standalone question.
+   */
+  readonly conversation?: SessionOptions;
 }
 
 const BASE_TOOLS: readonly ToolDefinition[] = [
@@ -121,7 +132,10 @@ export function createMcpServer(options: McpServerOptions): {
       // may call a tool it never listed, and the alternative to this branch is a call
       // that falls through to `unknown tool` and reads like the tool does not exist.
       if (options.ask === undefined) return errorResponse(id, -32602, 'ask_question requires a configured endpoint');
-      const payload = await askQuestion({ runner: options.runner, ask: options.ask }, args);
+      const payload = await askQuestion(
+        { runner: options.runner, ask: options.conversation === undefined ? options.ask : { ...options.ask, conversation: options.conversation } },
+        args,
+      );
       if (isFailure(payload)) return failureResponse(id, payload);
       return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }], isError: false } };
     }
@@ -133,7 +147,10 @@ export function createMcpServer(options: McpServerOptions): {
       };
     }
     if (toolName === 'query_metric') {
-      const payload = await runQueryMetric({ runner: options.runner }, args);
+      const payload = await runQueryMetric(
+        { runner: options.runner, ...(options.conversation === undefined ? {} : { conversation: options.conversation }) },
+        args,
+      );
       if (isFailure(payload)) return failureResponse(id, payload);
       return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }], isError: false } };
     }
@@ -159,7 +176,8 @@ export function createMcpServer(options: McpServerOptions): {
       // Unreachable while the list is built from `options`, and checked anyway: a client may
       // call a tool it never listed, and this reads better than `unknown tool`.
       if (options.graph === undefined) return errorResponse(id, -32602, `${toolName} requires a registered graph backend`);
-      const payload = await askGraph(options.graph, args, toolName === 'ask_sparql' ? 'sparql' : 'cypher');
+      const graph = options.conversation === undefined ? options.graph : { ...options.graph, conversation: options.conversation };
+      const payload = await askGraph(graph, args, toolName === 'ask_sparql' ? 'sparql' : 'cypher');
       if (isFailure(payload)) return failureResponse(id, payload);
       return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }], isError: false } };
     }

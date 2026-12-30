@@ -735,8 +735,14 @@ function isBulkParam(value: unknown): boolean {
 /**
  * Whether the bulk path can represent this fixture: the connection must expose prepare/execute, and
  * edge properties must be scalars because relationship COPY reads a CSV column per property.
+ *
+ * The embedded binding (lbug 0.14.3) encodes an integral JavaScript number as INT64 even when the
+ * parameter struct field is DOUBLE, so a value like 20 in a DOUBLE parameter slot is read back as
+ * the subnormal bit pattern 1e-322 — measured, not inferred. The bulk loader therefore declines a
+ * fixture where a DOUBLE-typed column holds an integral value and the literal-pattern path loads it
+ * instead; a fixture whose doubles are all fractional still uses the bulk path.
  */
-function canBulkLoad(connection: CypherConnection, options: CypherEngineOptions): boolean {
+function canBulkLoad(connection: CypherConnection, options: CypherEngineOptions, plan: CypherPlan): boolean {
   if (typeof connection.prepare !== 'function' || typeof connection.execute !== 'function') return false;
   for (const node of options.nodes) {
     for (const value of Object.values(node.props)) if (!isBulkParam(value)) return false;
@@ -744,6 +750,17 @@ function canBulkLoad(connection: CypherConnection, options: CypherEngineOptions)
   for (const edge of options.edges) {
     for (const value of Object.values(edge.props ?? {})) {
       if (Array.isArray(value) || (value !== null && typeof value === 'object')) return false;
+    }
+  }
+  for (const table of plan.nodes) {
+    const doubles = table.columns.filter((column) => column.type === 'DOUBLE').map((column) => column.name);
+    if (doubles.length === 0) continue;
+    for (const node of options.nodes) {
+      if (!node.labels.includes(table.label)) continue;
+      for (const name of doubles) {
+        const value = node.props[name];
+        if (typeof value === 'number' && Number.isInteger(value)) return false;
+      }
     }
   }
   return true;
@@ -940,7 +957,7 @@ async function materialize(connection: CypherConnection, options: CypherEngineOp
   for (const node of options.nodes) {
     if (!firstLabelOf.has(node.id)) firstLabelOf.set(node.id, node.labels[0]);
   }
-  if (canBulkLoad(connection, options)) {
+  if (canBulkLoad(connection, options, plan)) {
     await materializeBulk(connection, options, plan, firstLabelOf);
     return;
   }

@@ -623,6 +623,26 @@ describe('createCypherEngine — real Kuzu execution', () => {
     }
   });
 
+  it('loads integral values into a DOUBLE column without bit-pattern corruption', async () => {
+    // lbug 0.14.3 encodes an integral JS number as INT64 inside a DOUBLE parameter slot, so the
+    // bulk UNWIND path stored 20 as 1e-322. The loader declines the bulk path for such a fixture
+    // and the literal path stores the values intact.
+    const engine = await createCypherEngine({
+      nodes: [
+        { id: 'a', labels: ['Reading'], props: { amount: 10.5 } },
+        { id: 'b', labels: ['Reading'], props: { amount: 20 } },
+        { id: 'c', labels: ['Reading'], props: { amount: 5 } },
+      ],
+      edges: [],
+    });
+    try {
+      const result = await engine.run('MATCH (r:Reading) RETURN r.amount AS amount ORDER BY amount DESC');
+      expect(result.rows.map((row) => row['amount'])).toEqual([20, 10.5, 5]);
+    } finally {
+      await engine.close();
+    }
+  });
+
   it('runs a relationship traversal', async () => {
     const engine = await createCypherEngine(fixture);
     try {

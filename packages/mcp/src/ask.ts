@@ -1,10 +1,12 @@
-import { createGroundingReader, createPipeline, resolveShipment, shippedEdit } from '@agentix-e/nl2charts-ai';
-import type { LlmProvider, SchemaColumn, SchemaTable } from '@agentix-e/nl2charts-ai';
+import { createConversation, createGroundingReader, createPipeline, resolveShipment, shippedEdit } from '@agentix-e/nl2charts-ai';
+import type { LlmProvider, PromptOptions, SchemaColumn, SchemaTable } from '@agentix-e/nl2charts-ai';
 import type { ObservabilityOptions } from '@agentix-e/nl2charts-spec';
 import type { Runner } from '@agentix-e/nl2charts-core';
 import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { ToolDefinition } from './server.js';
 import type { ToolFailure } from './semantic.js';
+import { SESSION_ID_PROPERTY, isFailure, notConfigured, sessionIdOf } from './session.js';
+import type { SessionOptions } from './session.js';
 
 /**
  * The question-to-SQL pipeline as a tool.
@@ -105,6 +107,7 @@ export function askToolFor(fromCatalog: boolean): ToolDefinition {
           minimum: 1,
           description: 'Rows to return. Clamped to the server\'s cap; the statement is not rewritten.',
         },
+        sessionId: SESSION_ID_PROPERTY,
       },
       required: fromCatalog ? ['question'] : ['question', 'schema'],
       additionalProperties: false,
@@ -176,6 +179,15 @@ export interface AskOptions {
    * should be observed too: the runner owns its SQL execution events and trace.
    */
   readonly observability?: ObservabilityOptions;
+  /**
+   * The conversation store and follow-up port, when this deployment keeps sessions.
+   *
+   * Present means a call may carry `sessionId` and is answered against that session's resolved
+   * turns (a deterministic edit compiles with zero model calls; a rewrite carries the bounded
+   * dialogue card). Absent means a call that carries `sessionId` is refused with
+   * `SESSION_NOT_CONFIGURED` rather than quietly answered as a standalone question.
+   */
+  readonly conversation?: SessionOptions;
 }
 
 export interface AskContext {
@@ -197,10 +209,6 @@ function failure(error: unknown): ToolFailure {
 
 function invalid(message: string): ToolFailure {
   return { code: INVALID, message };
-}
-
-function isFailure(value: unknown): value is ToolFailure {
-  return typeof value === 'object' && value !== null && 'code' in value && 'message' in value;
 }
 
 function asColumns(value: unknown): readonly SchemaColumn[] | undefined {
@@ -329,6 +337,9 @@ export async function askQuestion(
   }
   const preview = typeof args.preview === 'number' ? Math.trunc(args.preview) : undefined;
   if (preview !== undefined && preview < 1) return invalid('preview must be at least 1');
+  const sessionId = sessionIdOf(args, 'ask_question');
+  if (isFailure(sessionId)) return sessionId;
+  if (sessionId !== undefined && context.ask.conversation === undefined) return notConfigured('ask_question');
   const cap = context.runner.capabilities.maxRows;
   const rows = Math.min(preview ?? cap, cap);
   const dialect = typeof args.dialect === 'string' ? args.dialect : (context.ask.dialect ?? context.runner.capabilities.dialect);
@@ -347,42 +358,84 @@ export async function askQuestion(
   const shipped = resolveShipment({ dialect, ...(evidence === undefined ? {} : { evidence }) });
 
   try {
-    const pipeline = createPipeline({
-      provider: context.ask.provider,
-      ...(context.ask.topK === undefined ? {} : { topK: context.ask.topK }),
-      // The recipe's repair budget, not the pipeline's default: the arm `macsql-prompt` was
-      // measured at `repairs: 0`, the repair turn was not adopted (+0.39pp on the 23 changed
-      // prompts, p = 0.0703; a second dispatch +0.98pp, p = 0.0627), and a deployment that wants
-      // the turn overrides `maxRepairs` explicitly (see `SqlRecipe.repairs`).
-      ...(context.ask.maxRepairs === undefined ? { maxRepairs: shipped.repairs } : { maxRepairs: context.ask.maxRepairs }),
-      ...(context.ask.linkEvidence === undefined ? {} : { linkEvidence: context.ask.linkEvidence }),
-      // The rule the data proves, on the caller's own database — see `domainReaderFor` for why the
-      // reader is built per question rather than per deployment.
-      //
-      // Whether the rule runs is not this file's decision. It was, for one round: the default was
-      // the literal `true` here, and a literal in a tool is a decision with no reading attached and
-      // no gate reading it — so the edit could stop being measured and keep running. The ledger in
-      // `packages/ai/src/edits.ts` holds the decision and the number behind it, and
-      // `test/bird-rules-ledger.test.ts` requires it to agree with the pricer's own verdicts.
-      ...(context.ask.readDomains ?? shippedEdit('ground-shipped').enabled
-        ? { readColumnValues: domainReaderFor(context.runner) }
-        : {}),
-      prompt: shipped.options,
-      ...(context.ask.observability === undefined ? {} : { observability: context.ask.observability }),
-      // Part of the recipe, not of the call: the hint lives in the user message, so a pipeline
-      // that turned it on would send a prompt the arm that chose this recipe never sent.
-      linking: shipped.linking,
-      // The repair loop needs the engine's verdict, and the verdict is the only thing
-      // that separates "the statement is wrong" from "the statement is unreadable".
-      // One row is enough to distinguish empty from non-empty and costs a second run of
-      // a statement the caller is about to run anyway.
-      execute: async (sql) => {
-        const probe = await context.runner.sql(sql, { limit: 1 });
-        return { rows: probe.rowCount };
-      },
-    });
-    const asked = await pipeline.ask({ question, schema });
+    // One builder for both prompts: the shipped recipe, and the assembled one a dialogue turn needs.
+    const makePipeline = (prompt: PromptOptions, linking: boolean) =>
+      createPipeline({
+        provider: context.ask.provider,
+        ...(context.ask.topK === undefined ? {} : { topK: context.ask.topK }),
+        // The recipe's repair budget, not the pipeline's default: the arm `macsql-prompt` was
+        // measured at `repairs: 0`, the repair turn was not adopted (+0.39pp on the 23 changed
+        // prompts, p = 0.0703; a second dispatch +0.98pp, p = 0.0627), and a deployment that wants
+        // the turn overrides `maxRepairs` explicitly (see `SqlRecipe.repairs`).
+        ...(context.ask.maxRepairs === undefined ? { maxRepairs: shipped.repairs } : { maxRepairs: context.ask.maxRepairs }),
+        ...(context.ask.linkEvidence === undefined ? {} : { linkEvidence: context.ask.linkEvidence }),
+        // The rule the data proves, on the caller's own database — see `domainReaderFor` for why the
+        // reader is built per question rather than per deployment.
+        //
+        // Whether the rule runs is not this file's decision. It was, for one round: the default was
+        // the literal `true` here, and a literal in a tool is a decision with no reading attached and
+        // no gate reading it — so the edit could stop being measured and keep running. The ledger in
+        // `packages/ai/src/edits.ts` holds the decision and the number behind it, and
+        // `test/bird-rules-ledger.test.ts` requires it to agree with the pricer's own verdicts.
+        ...(context.ask.readDomains ?? shippedEdit('ground-shipped').enabled
+          ? { readColumnValues: domainReaderFor(context.runner) }
+          : {}),
+        prompt,
+        ...(context.ask.observability === undefined ? {} : { observability: context.ask.observability }),
+        // Part of the recipe, not of the call: the hint lives in the user message, so a pipeline
+        // that turned it on would send a prompt the arm that chose this recipe never sent.
+        linking,
+        // The repair loop needs the engine's verdict, and the verdict is the only thing
+        // that separates "the statement is wrong" from "the statement is unreadable".
+        // One row is enough to distinguish empty from non-empty and costs a second run of
+        // a statement the caller is about to run anyway.
+        execute: async (sql) => {
+          const probe = await context.runner.sql(sql, { limit: 1 });
+          return { rows: probe.rowCount };
+        },
+      });
+    const pipeline = makePipeline(shipped.options, shipped.linking);
+    let dialogueRecipe: string | undefined;
+    const conversationResult =
+      sessionId === undefined
+        ? undefined
+        : await createConversation({
+            pipeline: {
+              ask: (request) => {
+                if (request.dialogue === undefined || request.dialogue.trim().length === 0) {
+                  return pipeline.ask({ question: request.question, schema: request.schema });
+                }
+                // The shipped `macsql-bird` template is the whole prompt and has no slot for a
+                // dialogue block (TEMPLATE_CONFLICTS). A rewrite that must carry the bounded card
+                // answers through the assembled recipe, which has the slot, and the payload names
+                // the recipe that actually answered rather than the one a stateless call would use.
+                const assembled = resolveShipment(
+                  { dialect, ...(evidence === undefined ? {} : { evidence }) },
+                  'assembled',
+                );
+                dialogueRecipe = assembled.recipe;
+                return makePipeline(assembled.options, assembled.linking).ask({
+                  question: request.question,
+                  schema: request.schema,
+                  dialogue: request.dialogue,
+                });
+              },
+            },
+            store: (context.ask.conversation as SessionOptions).store,
+            ...(context.ask.conversation?.resolver === undefined ? {} : { resolver: context.ask.conversation.resolver }),
+            ...(context.ask.conversation?.depth === undefined ? {} : { depth: context.ask.conversation.depth }),
+            ...(context.ask.conversation?.maxChars === undefined ? {} : { maxChars: context.ask.conversation.maxChars }),
+          }).ask({ sessionId, question, schema });
+    const asked = conversationResult ?? (await pipeline.ask({ question, schema }));
     const result = await context.runner.sql(asked.sql, { limit: rows });
+    const session =
+      conversationResult === undefined
+        ? {}
+        : {
+            turnIndex: conversationResult.turn.index,
+            standaloneQuestion: conversationResult.standaloneQuestion,
+            resolvedBy: conversationResult.resolvedBy,
+          };
     return {
       sql: asked.sql,
       question,
@@ -399,8 +452,10 @@ export async function askQuestion(
       // Which prompt answered. A caller comparing two deployments on accuracy needs the prompt in
       // the payload rather than in a log line, and a dialect that forced the fallback is a second
       // explanation of one delta — so it is named rather than left to be inferred from the dialect.
-      promptRecipe: shipped.recipe,
-      ...(shipped.fellBackFrom === undefined ? {} : { promptFallback: shipped.fellBackFrom }),
+      promptRecipe: dialogueRecipe ?? shipped.recipe,
+      ...((dialogueRecipe === undefined || dialogueRecipe === shipped.recipe) && shipped.fellBackFrom !== undefined
+        ? { promptFallback: shipped.fellBackFrom }
+        : {}),
       // Which schema answered, and how many tables it held. Two deployments of this tool can answer
       // the same question against different schemas, and the statement alone cannot say which one it
       // was generated from — so the answer names the source rather than leaving it to be inferred
@@ -419,6 +474,7 @@ export async function askQuestion(
       // this line existed the tool reported neither, so a deployment could not tell whether the
       // priced rule was running at all.
       ...(asked.grounding === undefined ? {} : { grounding: asked.grounding }),
+      ...session,
     };
   } catch (error) {
     return failure(error);

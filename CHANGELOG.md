@@ -6,6 +6,44 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 462) — the Cypher lowerer and renderer, `rowsToNodesEdges`, and lbug equivalence
+
+Cypher is now the third target of the semantic plan IR: `compileQuery(query, model, { target: 'cypher' })`
+returns `{ target, statement, columns, plan, optimizedPlan, mapping }` from the same optimized plan,
+and `packages/core/src/semantic/targets/cypher.ts` renders it (`renderCypherPlan`, `cypherLiteral`,
+`escapeCypherString`): `MATCH`/`OPTIONAL MATCH` reads and joins, `EXISTS { MATCH ... WHERE ... }`
+semi-joins (including reversed and multi-step paths), `WITH` aggregation with filtered counts via
+`count(CASE WHEN ... THEN 1 ELSE NULL END)`, month/year truncation via string slicing, share windows
+via `collect`/`UNWIND`, `CAST(... AS DOUBLE)` division, `WITH ... ORDER BY ... SKIP 0 LIMIT n` lifts,
+top-level `UNION`/`UNION ALL`, and `RETURN ... ORDER BY alias LIMIT n`. Out-of-profile shapes refuse
+with the declared detail codes (`maskedColumn`, `UNKNOWN_RELATIONSHIP`, `BAD_PREDICATE`, `BAD_LITERAL`,
+`setOp`, `window`, `filteredAggregate`, `medianAggregate`, `aggregation`, `timeGrain`, `expression`).
+`packages/devkit/src/graph-rows.ts` adds `rowsToNodesEdges` with the `MaterializedNode`/`MaterializedEdge`/
+`MaterializedGraph` shapes, and `packages/node/src/graph-engines.ts` works around an lbug 0.14.3
+bulk-load defect that corrupts integral values in `DOUBLE` columns by falling back to literal
+`CREATE` (regression test included). `eval/semantic-targets.ts` now runs both graph targets on one
+fixture load and reports **sparql 27/27 matched, 9/9 refused by name; cypher 27/27 matched, 9/9 refused
+by name**. Budgets core 111,500 → 118,500 B gzip (measured 117,854) and devkit 16,600 → 17,200 B
+(measured 17,046); exports 1,180 → 1,187. Zero model calls, ¥0, no package published.
+
+### Added (round 461) — sessions over MCP and the CLI, `DialogueContextPort`, and host-memory fixtures
+
+`ask_question`, `ask_sparql`, `ask_cypher` and `query_metric` accept an optional `sessionId` when the
+server is given `conversation: { store, resolver?, depth?, maxChars? }`; without a store the call is
+refused with `NL2C_E_INVALID_INPUT` / `SESSION_NOT_CONFIGURED`, and session responses add
+`turnIndex`, `standaloneQuestion` and `resolvedBy` while stateless calls stay byte-identical.
+Graph sessions and `query_metric` turns join the same store fold. A rewrite turn that carries the
+bounded dialogue card answers through the assembled SQL recipe because the shipped `macsql-bird`
+template has no dialogue slot (`promptRecipe: "assembled"`). `nl2charts ask` is a new CLI command
+with a JSONL session journal (`--session <id>`, `--session` lists, `--clear-session <id>` clears),
+printing the tool payload and exit codes 1 (refusal, with the detail code) / 2 (usage).
+`DialogueContextPort` lets a host memory choose the card that enters a follow-up prompt (default
+bounded card; throwing or non-string renders empty). Host-side fixtures add a cortex adapter
+(structural `ConversationStore` + `DialogueContextPort`, checked against the sibling checkout) and
+extend the microglia connector to the `semantic-authoring` and conversation-feedback `RecallSource`
+seams; zero-call ceilings put both seams at 15 and 2 reachable units against the 16-net bar, so both
+close in writing with no paid dispatch. New guide 79. Zero model calls, ¥0, no package published.
+
 ### Added (round 460) — the SPARQL lowerer and renderer, `rowsToTriples`, and Oxigraph equivalence
 
 SPARQL is now a real target of the semantic plan IR: `compileQuery(query, model, { target: 'sparql' })`

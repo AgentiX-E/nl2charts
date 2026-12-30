@@ -29,6 +29,7 @@ import {
 import type {
   ConversationStore,
   ConversationTurn,
+  DialogueState,
   FollowUpInput,
   FollowUpResolution,
   FollowUpResolver,
@@ -47,6 +48,38 @@ export interface AskPipeline {
 
 export type ResolvedBy = 'edit' | 'rewrite' | 'standalone';
 
+/** What a `DialogueContextPort` is asked for: the folded state and the card bounds. */
+export interface DialogueContextRequest {
+  readonly state: DialogueState;
+  /** Card turns, default 4. */
+  readonly depth?: number;
+  /** Card characters, default 1200. */
+  readonly maxChars?: number;
+}
+
+/**
+ * The optional seam where a host memory chooses which turns enter the prompt.
+ *
+ * The default port is `renderDialogueCard` over the last N turns. A host adapter (for example one
+ * over a session-aware memory system) may override it to select or summarise turns, but the
+ * result is still prompt text only: a card cannot edit the query, bypass the compiler or change a
+ * result, and an empty card leaves the prompt byte-identical to a run without dialogue.
+ */
+export interface DialogueContextPort {
+  render(request: DialogueContextRequest): string;
+}
+
+/** The default port: the bounded card over the last `depth` turns. */
+export function createDialogueContextPort(): DialogueContextPort {
+  return {
+    render: ({ state, depth, maxChars }) =>
+      renderDialogueCard(state, {
+        ...(depth === undefined ? {} : { maxTurns: depth }),
+        ...(maxChars === undefined ? {} : { maxChars }),
+      }),
+  };
+}
+
 export interface ConversationOptions {
   /** The single-turn pipeline this session composes; it is never forked. */
   readonly pipeline: AskPipeline;
@@ -60,6 +93,13 @@ export interface ConversationOptions {
   readonly maxChars?: number;
   /** Semantic model for deterministic edits; may also be passed per ask. */
   readonly model?: SemanticModel;
+  /**
+   * The dialogue-context port; defaults to the bounded card over the last `depth` turns.
+   *
+   * A port that throws or returns a non-string is treated as an empty card, the same isolation
+   * rule the recall contracts follow: a memory layer that fails changes context, not an answer.
+   */
+  readonly dialogueContext?: DialogueContextPort;
 }
 
 export interface ConversationAskRequest {
@@ -349,6 +389,19 @@ export function createConversation(options: ConversationOptions): Conversation {
     ...(depth === undefined ? {} : { maxTurns: depth }),
     ...(maxChars === undefined ? {} : { maxChars }),
   });
+  const dialogueContext = options.dialogueContext ?? createDialogueContextPort();
+  const renderCard = (state: DialogueState): string => {
+    try {
+      const rendered = dialogueContext.render({
+        state,
+        ...(depth === undefined ? {} : { depth }),
+        ...(maxChars === undefined ? {} : { maxChars }),
+      });
+      return typeof rendered === 'string' ? rendered : '';
+    } catch {
+      return '';
+    }
+  };
 
   const askPipeline = async (
     request: ConversationAskRequest,
@@ -375,10 +428,7 @@ export function createConversation(options: ConversationOptions): Conversation {
       const model = request.model ?? options.model;
       const state = dialogueStateOf(turns, depth === undefined ? {} : { maxTurns: depth });
       const focus = state.focus;
-      const card = renderDialogueCard(state, {
-        ...(depth === undefined ? {} : { maxTurns: depth }),
-        ...(maxChars === undefined ? {} : { maxChars }),
-      });
+      const card = renderCard(state);
 
       const append = async (
         standalone: string,

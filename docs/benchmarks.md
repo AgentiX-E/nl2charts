@@ -33478,3 +33478,98 @@ dimensions; global 99.57 / 98.22 / 99.77 / 99.57; exports 1,147 → **1,180**; b
 85,000 → 111,500 B gzip (measured 111,303) and devkit 15,200 → 16,600 B (measured 16,510), notes in
 `budgets.json`. Cost **¥0**, zero model calls, no package published.
 
+
+## Round 462 — the Cypher lowerer, `rowsToNodesEdges`, and lbug equivalence (¥0)
+
+Wave 3 lane B, in parallel with round 461. **Zero model calls, ¥0**; SQL and SPARQL output are
+byte-identical.
+
+- **Cypher renderer** (`packages/core/src/semantic/targets/cypher.ts`):
+  `compileQuery(query, model, {target:'cypher'})` plans and optimizes through the same pipeline then
+  renders `renderCypherPlan(root, columns, model, mapping)`; the result carries `mapping`. Reads are
+  `MATCH (r:\`label\`) WHERE ...` with a `WITH` projection; joins correlate the right branch as a
+  `MATCH` (inner) or `OPTIONAL MATCH` (left) on the join key; semi-joins are
+  `EXISTS { MATCH (r)-[:\`TYPE\`]->(x) WHERE ... }` including reversed and multi-step paths;
+  aggregates group by `WITH`, filtered counts render `count(CASE WHEN ... THEN 1 ELSE NULL END)`,
+  month/year grains truncate with `left(col, 7) + '-01'` / `left(col, 4) + '-01-01'`, share metrics
+  use `collect({...}) + sum(...) + UNWIND`, division casts both sides with `CAST(... AS DOUBLE)`,
+  `sort`/`limit` lift to `WITH ... ORDER BY ... SKIP 0 LIMIT n`, top-level `UNION`/`UNION ALL` joins
+  two `RETURN` blocks, and the final `RETURN` projects `source AS \`column\`` with `ORDER BY`
+  alias/`ASC`/`DESC`/`LIMIT`. Exports `renderCypherPlan`, `cypherLiteral`, `escapeCypherString`;
+  refusals keep the declared codes (`maskedColumn`, `UNKNOWN_RELATIONSHIP`, `BAD_PREDICATE`,
+  `BAD_LITERAL`, `setOp`, `planNode`, `expression`, `timeGrain`, `filteredAggregate`,
+  `medianAggregate`, `aggregation`, `window`). Two engine constraints shaped the lowering: lbug
+  0.14.3 rejects `WITH ... ORDER BY` without `SKIP`/`LIMIT` (so lifts emit `SKIP 0`), and its
+  binder rejects `WITH x AS y, expr(y)` when `x` is aggregate-derived (so `compute` passes variables
+  through under their existing names and adds only the new alias).
+- **Materialiser** (`packages/devkit/src/graph-rows.ts`): `rowsToNodesEdges(model, rows, mapping)`
+  returns `{nodes, edges}` of `MaterializedNode`/`MaterializedEdge` — one node per row with
+  `id = rowIriOf`, its label and readable properties (masked/null skipped, BigInt/Date coerced),
+  and one edge per relationship match using per-row IRIs (the first version keyed endpoints by a
+  map that collapsed duplicate foreign keys and was caught by `filter_semi_join` returning 3
+  instead of 40 rows). Missing key refuses `MISSING_GRAPH_KEY`, unmapped property `maskedColumn`.
+- **lbug bulk-load defect** (`packages/node/src/graph-engines.ts`): lbug 0.14.3 writes an integral
+  `number` parameter into a `DOUBLE` column with an `INT64` bit pattern (20.0 reads back 1e-322),
+  while fractional values round-trip; `CAST`, multiplication and string casting do not help.
+  `canBulkLoad` now inspects the plan and falls back to the literal `CREATE` path when a `DOUBLE`
+  column holds an integral value; a regression test asserts `[20, 10.5, 5]` round-trips in order.
+- **Equivalence suite** (`eval/semantic-targets.ts`, `pnpm bench:semantic-targets`): one fixture
+  load feeds DuckDB SQL and both graph engines. Reports per target:
+  **sparql 27/27 matched, 9/9 refused as declared; cypher 27/27 matched, 9/9 refused as declared;
+  verdict ok**. The script prints per-target verdicts, writes `eval/out/semantic-targets.json`, and
+  exits non-zero on any mismatch; its CLI body is exported as `runTargetsCli` so the eval coverage
+  ratchet covers it.
+
+Verification: `test/semantic-targets-cypher.test.ts` 29 tests; `test/semantic-targets-sparql.test.ts`
+and `test/semantic-targets.test.ts` updated for the two-target report; `packages/node/test/graph-engines.test.ts`
+92 tests including the DOUBLE regression; merged full suite (rounds 461 + 462) **515 files,
+13,364 passed | 45 skipped**; global coverage 99.59 / 98.17 / 99.78 / 99.59; exports 1,180 → **1,187**
+(1,196 after round 461); budgets core
+111,500 → 118,500 B gzip (measured 117,854) and devkit 16,600 → 17,200 B (measured 17,046), notes
+in `budgets.json`. Cost **¥0**, zero model calls, no package published.
+
+## Round 461 — MCP/CLI sessions, `DialogueContextPort`, and host-memory fixtures with zero-call ceilings (¥0)
+
+Wave 3 lane A, in parallel with round 462. **Zero model calls, ¥0**; stateless calls are byte-identical.
+
+- **MCP sessions** (`packages/mcp/src/session.ts`, `ask.ts`, `graph-tools.ts`, `semantic.ts`,
+  `server.ts`): `ask_question`, `ask_sparql`, `ask_cypher` and `query_metric` accept an optional
+  `sessionId`; `McpServerOptions.conversation` (or the per-tool `conversation`) supplies `{store,
+  resolver?, depth?, maxChars?}`. Without a store a `sessionId` is refused as `NL2C_E_INVALID_INPUT`
+  with `data.code = SESSION_NOT_CONFIGURED`; a blank or non-string one is `-32602`. Session calls
+  add `turnIndex`, `standaloneQuestion` and `resolvedBy`; `query_metric` appends a semantic turn
+  bound to the model tables' structural scope digest. Graph sessions mirror the conversation fold:
+  scope check, bounded card, heuristic resolver by default, `EDIT_NOT_APPLICABLE` on a resolver
+  edit, `UNRESOLVED_FOLLOWUP` on a dependent utterance, and refused answers appended with their
+  `errorCode`.
+- **The rewrite prompt rule** (`ask.ts`): the shipped `macsql-bird` template is a whole prompt and
+  refuses `dialogue` (`TEMPLATE_CONFLICTS`), so a stateless question stays byte-identical while a
+  rewrite turn that carries the bounded card answers through the assembled recipe and reports
+  `promptRecipe: "assembled"`.
+- **CLI `nl2charts ask`** (`packages/cli/src/journal.ts`, `main.ts`): `--question` with `--db`,
+  `--llm`, `--model`; `--session <id>` appends turns to `sessions/<id>.jsonl` under
+  `NL2CHARTS_CACHE_DIR` / `XDG_CACHE_HOME` / `~/.cache/nl2charts`; `--session` alone lists ids;
+  `--clear-session <id>` removes one. Tool refusals exit 1 with `[DETAIL_CODE]` on stderr;
+  command-line errors exit 2.
+- **`DialogueContextPort`** (`packages/ai/src/conversation.ts`): `createConversation` accepts a port
+  `render({state, depth, maxChars}) -> string`; default is the bounded card; a throwing port or a
+  non-string result is treated as an empty card.
+- **Host-side fixtures (neither library imported by a package)**: `test/fixtures/cortex/adapter.ts`
+  (host JSONL `ConversationStore`, `DialogueContextPort` over cortex's `answer(question, context,
+  sessions)` with bounded answer and fallback) with `compat.test.ts` (7 tests; loads the built
+  cortex dist if present, otherwise checks the `MemorySystem` declaration in the `../cortex`
+  checkout); `test/fixtures/microglia/recall.ts` (`RecallSource` over microglia's `recall` with the
+  `semantic-authoring` and `before-answer` seams, scope/digest forwarding, empty/throwing isolation;
+  `recordConversationCorrection` files an `edit`) with `recall.test.ts` (5 tests).
+- **Zero-call ceilings** (`test/fixtures/host-seams-ceiling.ts`, 3 tests): `semantic-authoring` has
+  18 frozen scenarios (15 model, 1 clarification, 2 refusal) and 0 frozen authoring failures — a
+  recall could touch at most 15 < the 16-net bar; conversation feedback has 21 frozen turns (19
+  exact rule turns, 2 adversarial refusals) — at most 2 < 16. **Both seams close in writing; no
+  paid arm is dispatched.**
+
+Verification: new tests 15 (session) + 8 (CLI) + 3 (`DialogueContextPort`) + 7 (cortex fixture) + 5
+(microglia fixture) + 3 (ceiling) = 41; docs guide 79; exports 1,187 → **1,196**; budgets mcp
+17,500 → 21,500 B gzip (measured 20,975) and cli 7,000 → 10,000 B (measured 9,852); merged full
+suite **515 files, 13,364 passed | 45 skipped**, coverage gate 10 packages all dimensions ≥ 95%,
+eval ledger raised to `eval/semantic-targets.ts` 99.12 / 69.09. Cost **¥0**, zero model calls, no
+package published.

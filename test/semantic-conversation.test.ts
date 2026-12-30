@@ -20,13 +20,14 @@ import {
   buildFollowUpPrompt,
   buildSqlPrompt,
   createConversation,
+  createDialogueContextPort,
   createHeuristicFollowUpResolver,
   createLlmFollowUpResolver,
   looksLikeFollowUp,
   parseFollowUpResolution,
   parseMetricQueryEdit,
 } from '@agentix-e/nl2charts-ai';
-import type { AskPipeline, AskResult, LlmProvider } from '@agentix-e/nl2charts-ai';
+import type { AskPipeline, AskResult, DialogueContextRequest, LlmProvider } from '@agentix-e/nl2charts-ai';
 import { createGraphLlmGenerator } from '@agentix-e/nl2charts-ai/graph';
 import { salesModel } from '../eval/fixtures/semantic-model.js';
 import { ADVERSARIAL_SCRIPTS, RULE_SCRIPTS, runSemanticConversation } from '../eval/semantic-conversation.js';
@@ -929,6 +930,76 @@ describe('createConversation', () => {
     const history = await conversation.history('s');
     expect(history.map((turn) => turn.index)).toEqual([0, 1]);
     expect(history[1]).toMatchObject({ standalone: 'rewritten', schemaDigest: schemaDigest(schema) });
+  });
+});
+
+describe('DialogueContextPort', () => {
+  const schema = model.tables.map((table) => ({ table: table.name, columns: table.columns }));
+
+  it('defaults to the bounded card over the last turns', () => {
+    const state = {
+      turns: [
+        {
+          index: 0,
+          question: 'total revenue',
+          standalone: 'total revenue',
+          request: { language: 'sql' as const, sql: 'SELECT 1' },
+          outcome: { status: 'ok' as const, columns: ['v'], rows: 1 },
+          schemaDigest: 'sha256-x',
+        },
+      ],
+    };
+    const port = createDialogueContextPort();
+    expect(port.render({ state, depth: 1, maxChars: 200 })).toBe(renderDialogueCard(state, { maxTurns: 1, maxChars: 200 }));
+    expect(createDialogueContextPort().render({ state })).toBe(renderDialogueCard(state, {}));
+    expect(createDialogueContextPort().render({ state: { turns: [] } })).toBe('');
+  });
+
+  it('lets a host port choose the card that enters the prompt and receives the bounds', async () => {
+    const seen: DialogueContextRequest[] = [];
+    const pipeline = okPipeline();
+    const conversation = createConversation({
+      pipeline,
+      depth: 2,
+      maxChars: 300,
+      dialogueContext: {
+        render(request) {
+          seen.push(request);
+          return 'remembered: only paid orders';
+        },
+      },
+    });
+    await conversation.ask({ sessionId: 's', question: 'total revenue', schema });
+    const same = await conversation.ask({ sessionId: 's', question: 'same question', schema });
+    expect(same.resolvedBy).toBe('rewrite');
+    expect((pipeline.calls[1] as { dialogue?: string }).dialogue).toBe('remembered: only paid orders');
+    expect(seen[seen.length - 1]?.depth).toBe(2);
+    expect(seen[seen.length - 1]?.maxChars).toBe(300);
+    expect(seen[seen.length - 1]?.state.turns).toHaveLength(1);
+  });
+
+  it('treats a throwing or non-string port as an empty card', async () => {
+    const throwing = createConversation({
+      pipeline: okPipeline(),
+      dialogueContext: {
+        render() {
+          throw new Error('memory is down');
+        },
+      },
+    });
+    await throwing.ask({ sessionId: 's', question: 'total revenue', schema });
+    const thrownRewrite = await throwing.ask({ sessionId: 's', question: 'same question', schema });
+    expect(thrownRewrite.resolvedBy).toBe('rewrite');
+    expect(thrownRewrite.standaloneQuestion).toBe('total revenue');
+
+    const pipeline = okPipeline();
+    const wrong = createConversation({
+      pipeline,
+      dialogueContext: { render: () => 42 as unknown as string },
+    });
+    await wrong.ask({ sessionId: 's', question: 'total revenue', schema });
+    await wrong.ask({ sessionId: 's', question: 'same question', schema });
+    expect('dialogue' in (pipeline.calls[1] as object)).toBe(false);
   });
 });
 

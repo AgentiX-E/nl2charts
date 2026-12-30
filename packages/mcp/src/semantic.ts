@@ -1,8 +1,11 @@
 import { compileQuery, renderSemanticGuide } from '@agentix-e/nl2charts-core/semantic';
+import { conversationRefusal, describeMetricQuery, schemaDigest, semanticModelDigest } from '@agentix-e/nl2charts-core/conversation';
+import type { ConversationTurn } from '@agentix-e/nl2charts-core/conversation';
 import type { MetricQuery, SemanticModel } from '@agentix-e/nl2charts-core/semantic';
-import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
 import type { Runner } from '@agentix-e/nl2charts-core';
 import type { ToolDefinition } from './server.js';
+import { SESSION_ID_PROPERTY, failureOf, isFailure, notConfigured, sessionIdOf } from './session.js';
+import type { SessionOptions } from './session.js';
 
 /**
  * The semantic layer as tools.
@@ -48,7 +51,7 @@ export const SEMANTIC_TOOLS: readonly ToolDefinition[] = [
       'Compile a metric query against a semantic model, run it read-only, and return rows. Prefer this over run_sql: the metric definition is applied here rather than remembered by the caller.',
     inputSchema: {
       type: 'object',
-      properties: { model: MODEL_SCHEMA, query: QUERY_SCHEMA },
+      properties: { model: MODEL_SCHEMA, query: QUERY_SCHEMA, sessionId: SESSION_ID_PROPERTY },
       required: ['model', 'query'],
       additionalProperties: false,
     },
@@ -118,20 +121,18 @@ function asQuery(value: unknown): MetricQuery | ToolFailure {
   return candidate as MetricQuery;
 }
 
-function isFailure(value: unknown): value is ToolFailure {
-  return typeof value === 'object' && value !== null && 'code' in value && 'message' in value;
-}
-
-function failure(error: unknown): ToolFailure {
-  // A semantic error carries the code the rest of the library uses, so a client
-  // can branch on NL2C_E_UNKNOWN_METRIC instead of parsing prose.
-  return isNl2ChartsError(error)
-    ? { code: -32000, message: `${error.code}: ${error.message}`, ...(error.details === undefined ? {} : { data: error.details }) }
-    : { code: -32000, message: error instanceof Error ? error.message : String(error) };
-}
-
 export interface SemanticContext {
   readonly runner: Runner;
+  /**
+   * The conversation store, when this deployment keeps sessions.
+   *
+   * Present means `query_metric` may carry `sessionId`: the resolved semantic turn is appended to
+   * the session and its index is returned. Absent means a `sessionId` argument is refused with
+   * `SESSION_NOT_CONFIGURED`.
+   */
+  readonly conversation?: SessionOptions;
+  /** The semantic model of the last turn's dialogue card; read for the follow-up card only. */
+  readonly dialogueContext?: never;
 }
 
 /** Compile and run. Returns the payload object the tool encodes as text. */
@@ -143,6 +144,9 @@ export async function runQueryMetric(
   if (isFailure(model)) return model;
   const query = asQuery(args.query);
   if (isFailure(query)) return query;
+  const sessionId = sessionIdOf(args, 'query_metric');
+  if (isFailure(sessionId)) return sessionId;
+  if (sessionId !== undefined && context.conversation === undefined) return notConfigured('query_metric');
   try {
     const compiled = compileQuery(query, model);
     // A client's limit is a request, not a permission. Passing it straight to the
@@ -152,15 +156,47 @@ export async function runQueryMetric(
     const cap = context.runner.capabilities.maxRows;
     const requested = typeof query.limit === 'number' ? Math.trunc(query.limit) : cap;
     const result = await context.runner.sql(compiled.sql, { limit: Math.min(Math.max(1, requested), cap) });
-    return {
+    const payload: Record<string, unknown> = {
       sql: compiled.sql,
       columns: result.columns,
       rows: result.rows,
       rowCount: result.rowCount,
       truncated: result.truncated,
     };
+    if (sessionId !== undefined && context.conversation !== undefined) {
+      const conversation = context.conversation;
+      const scope = schemaDigest(
+        model.tables.map((table) => ({
+          table: table.name,
+          columns: table.columns.map((column) => ({ name: column.name, type: column.type })),
+        })),
+      );
+      const turns = await conversation.store.load(sessionId);
+      const last = turns[turns.length - 1];
+      if (last !== undefined && last.schemaDigest !== scope) {
+        return failureOf(
+          conversationRefusal('SESSION_SCOPE_CHANGED', 'the session was started over a different model scope', {
+            expected: last.schemaDigest,
+            got: scope,
+          }),
+        );
+      }
+      const index = last === undefined ? 0 : last.index + 1;
+      const description = describeMetricQuery(query);
+      const turn: ConversationTurn = {
+        index,
+        question: description,
+        standalone: description,
+        request: { language: 'semantic', query, modelDigest: semanticModelDigest(model) },
+        outcome: { status: 'ok', columns: result.columns, rows: result.rowCount },
+        schemaDigest: scope,
+      };
+      await conversation.store.append(sessionId, turn);
+      return { ...payload, turnIndex: index };
+    }
+    return payload;
   } catch (error) {
-    return failure(error);
+    return failureOf(error);
   }
 }
 
@@ -185,7 +221,7 @@ export function explainMetric(
       stages: ['plan', 'optimize', 'lower', 'render'],
     };
   } catch (error) {
-    return failure(error);
+    return failureOf(error);
   }
 }
 

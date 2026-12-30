@@ -47,12 +47,13 @@ import { pathToFileURL } from 'node:url';
 import { createRunner } from '@agentix-e/nl2charts-core';
 import type { Runner } from '@agentix-e/nl2charts-core';
 import { knowledgeTables } from '@agentix-e/nl2charts-chart';
-import { attachStreams, createMcpServer } from '@agentix-e/nl2charts-mcp';
-import type { AskOptions } from '@agentix-e/nl2charts-mcp';
+import { askQuestion, attachStreams, createMcpServer } from '@agentix-e/nl2charts-mcp';
+import type { AskOptions, ToolFailure } from '@agentix-e/nl2charts-mcp';
 import { createDuckDbEngine, createMysqlEngine, createPostgresEngine, createSqliteEngine } from '@agentix-e/nl2charts-node';
 import { askOptionsFor, endpointOf, providerFor } from './ask.js';
 import type { ProviderFactory } from './ask.js';
 import type { Endpoint } from './ask.js';
+import { cacheDirOf, createJsonlConversationStore, listSessions, sessionsDirOf } from './journal.js';
 import { TARGET_SHAPES, parseTarget } from './target.js';
 import type { Target } from './target.js';
 
@@ -62,6 +63,10 @@ export const USAGE = `nl2charts — natural language to charts and SQL, over MCP
 Usage
   nl2charts mcp --db <target> [--name <server>] [--max-rows <n>]
                 [--max-repairs <n>] [--llm <base-url> --model <name>]
+  nl2charts ask --db <target> --question <text> --llm <base-url> --model <name>
+                [--session <id>] [--max-rows <n>] [--max-repairs <n>]
+  nl2charts ask --session
+  nl2charts ask --clear-session <id>
   nl2charts --help
   nl2charts --version
 
@@ -70,7 +75,14 @@ this deployment can honour: run_sql, engine_info, query_metric, explain_metric, 
 knowledge layer's explain_mark and explain_lint_rule. With --llm it also lists
 ask_question, against the catalog it reads from the database at startup.
 
+The ask subcommand answers one question and prints the JSON payload (the SQL, the columns,
+the rows and the repair record). With --session the turn is appended to a JSONL journal under
+the cache directory (sessions/<id>.jsonl), so a follow-up has the previous turns to resolve.
+
   --db <target>      ${TARGET_SHAPES}
+  --question <text>  The question, in the user's own words.
+  --session <id>     Append this turn to that session's journal; with no value, list session ids.
+  --clear-session <id>  Remove one session journal.
   --name <server>    The name clients see. Defaults to nl2charts.
   --max-rows <n>     Row cap for every statement. Defaults to the runner's 10000.
   --max-repairs <n>  Repair turns after a statement the engine refused. Defaults to the
@@ -83,6 +95,7 @@ ask_question, against the catalog it reads from the database at startup.
 
 The key is read from NL2CHARTS_API_KEY, DEEPSEEK_API_KEY or ZHIPU_API_KEY, the first one
 set. It is never a flag: a command line is visible in ps and in shell history.
+NL2CHARTS_CACHE_DIR (or XDG_CACHE_HOME) moves the session journal.
 
 Reads newline-delimited JSON-RPC on stdin, writes responses on stdout. Nothing is logged
 there, because a log line on that stream is a parse error at the client.
@@ -222,6 +235,128 @@ async function askFor(
   return resolved.ask;
 }
 
+/** How a command line asked for a session: absent, list mode, or an id. */
+type SessionChoice = { readonly kind: 'none' } | { readonly kind: 'list' } | { readonly kind: 'id'; readonly id: string };
+
+/** `--session <id>`; `--session` with no value (or `--session=`) is list mode. */
+function sessionOf(argv: readonly string[]): SessionChoice {
+  const joined = argv.find((arg) => arg.startsWith('--session='));
+  if (joined !== undefined) {
+    const value = joined.slice('--session='.length).trim();
+    return value.length === 0 ? { kind: 'list' } : { kind: 'id', id: value };
+  }
+  const index = argv.indexOf('--session');
+  if (index === -1) return { kind: 'none' };
+  const next = argv[index + 1];
+  if (next === undefined || next.startsWith('--')) return { kind: 'list' };
+  return { kind: 'id', id: next };
+}
+
+function isToolFailure(value: Record<string, unknown> | ToolFailure): value is ToolFailure {
+  return typeof (value as ToolFailure).code === 'number' && typeof (value as ToolFailure).message === 'string';
+}
+
+/** The message plus the named detail code a client branches on, when the failure carries one. */
+function failureText(failed: ToolFailure): string {
+  const detail = (failed.data as { code?: unknown } | undefined)?.code;
+  return typeof detail === 'string' ? `${failed.message} [${detail}]` : failed.message;
+}
+
+/**
+ * `nl2charts ask`: one question in, one JSON payload out.
+ *
+ * The pipeline is the same one `ask_question` answers over MCP, so the two surfaces cannot
+ * disagree about the prompt, the guard or the repair budget. The session journal is the CLI's own
+ * `ConversationStore` over files: a host may read, diff or delete it.
+ */
+async function askCommand(
+  argv: readonly string[],
+  deps: CliDeps,
+  stdout: (chunk: string) => void,
+  stderr: (chunk: string) => void,
+  env: NodeJS.ProcessEnv,
+): Promise<number> {
+  const sessions = sessionsDirOf(cacheDirOf(env));
+  const clear = flagOf(argv, 'clear-session');
+  if (argv.some((arg) => arg === '--clear-session' || arg.startsWith('--clear-session='))) {
+    if (clear === undefined || clear.startsWith('--')) {
+      stderr('--clear-session needs a session id\n');
+      return 2;
+    }
+    try {
+      await createJsonlConversationStore(sessions).clear(clear);
+    } catch (error) {
+      stderr(`${reasonOf(error)}\n`);
+      return 2;
+    }
+    return 0;
+  }
+  const session = sessionOf(argv);
+  if (session.kind === 'list') {
+    for (const id of listSessions(sessions)) stdout(`${id}\n`);
+    return 0;
+  }
+  const question = flagOf(argv, 'question');
+  if (question === undefined || question.trim().length === 0) {
+    stderr('ask needs --question: the question, in the user\'s own words\n');
+    return 2;
+  }
+  const db = flagOf(argv, 'db');
+  if (db === undefined) {
+    stderr(`ask needs --db: ${TARGET_SHAPES}\n`);
+    return 2;
+  }
+  let target: Target;
+  let maxRows: number | undefined;
+  let maxRepairs: number | undefined;
+  try {
+    target = parseTarget(db);
+    maxRows = maxRowsOf(argv);
+    maxRepairs = maxRepairsOf(argv);
+  } catch (error) {
+    stderr(`${reasonOf(error)}\n`);
+    return 2;
+  }
+  const choice = endpointOf({ llm: flagOf(argv, 'llm'), model: flagOf(argv, 'model') }, env as Record<string, string | undefined>);
+  if (choice.kind !== 'ready') {
+    stderr(
+      choice.kind === 'refused'
+        ? `${choice.reason}\n`
+        : 'ask needs --llm and --model: a question is answered by a model, and none is configured\n',
+    );
+    return 2;
+  }
+  const openRunner = deps.openRunner ?? runnerFor;
+  try {
+    const runner = await openRunner(target, maxRows);
+    try {
+      const resolved = await askOptionsFor(runner, choice.endpoint, deps.provider ?? providerFor, maxRepairs);
+      if ('error' in resolved) {
+        stderr(`catalog: ${resolved.error}\n`);
+        return 1;
+      }
+      const payload = await askQuestion(
+        {
+          runner,
+          ask: { ...resolved.ask, conversation: { store: createJsonlConversationStore(sessions) } },
+        },
+        { question, ...(session.kind === 'id' ? { sessionId: session.id } : {}) },
+      );
+      if (isToolFailure(payload)) {
+        stderr(`${failureText(payload)}\n`);
+        return 1;
+      }
+      stdout(`${JSON.stringify(payload)}\n`);
+      return 0;
+    } finally {
+      await runner.close();
+    }
+  } catch (error) {
+    stderr(`${reasonOf(error)}\n`);
+    return 1;
+  }
+}
+
 /**
  * Run one command line and return its exit code.
  *
@@ -243,8 +378,11 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
     stdout(`${env.npm_package_version ?? '0.0.0'}\n`);
     return 0;
   }
+  if (command === 'ask') {
+    return askCommand(argv, deps, stdout, stderr, env);
+  }
   if (command !== 'mcp') {
-    stderr(`unknown command "${command}"; the only command is mcp. Try --help.\n`);
+    stderr(`unknown command "${command}"; the commands are mcp and ask. Try --help.\n`);
     return 2;
   }
   const db = flagOf(argv, 'db');

@@ -79,17 +79,24 @@ export interface CompiledQuery {
 
 `compileQuery(query, model)` with no `target` behaves exactly as today (`sql`, `statement === sql`).
 
-**Implementation state (round 460).** The capability profiles, `assertTargetSupports`,
-`TableDef.key`, `deriveGraphMapping` and the `CompiledQuery` shape landed in round 458. Round 460
-adds the SPARQL renderer: `compileQuery(query, model, {target: 'sparql'})` builds and optimises the
-same plan and returns `{target, statement, columns, plan, optimizedPlan, mapping}`; when a mapping
-is omitted it is derived from `iriBase` (default `DEFAULT_IRI_BASE`). SQL output is byte-identical.
-`cypher` still checks the profile and the mapping and then refuses with `TARGET_NOT_IMPLEMENTED`
-until round 462 adds that renderer; an in-profile query is never lowered to an approximate
-statement. The profile gained `aggregatePredicates`: a correlated aggregate predicate refuses on
-both graph targets with `TARGET_UNSUPPORTED_FEATURE`/`aggregatePredicate`, a `median` aggregate
-refuses with `medianAggregate`, and a semi-additive metric refuses as `window` on any target
-without window functions.
+**Implementation state (round 462).** The capability profiles, `assertTargetSupports`,
+`TableDef.key`, `deriveGraphMapping` and the `CompiledQuery` shape landed in round 458; round 460
+added the SPARQL renderer and round 462 the Cypher one. `compileQuery(query, model, {target})`
+builds and optimises one plan and renders it through `renderSparqlPlan` or `renderCypherPlan`;
+the result is `{target, statement, columns, plan, optimizedPlan, mapping}`, with the mapping
+derived from `iriBase` (default `DEFAULT_IRI_BASE`) when omitted. SQL output is byte-identical and
+`compileQuery(query, model)` still returns the same SQL string. No target refuses with
+`TARGET_NOT_IMPLEMENTED` any more: an in-profile query is lowered deterministically to a
+statement and an out-of-profile one is refused by name before planning. The profile gained
+`aggregatePredicates`: a correlated aggregate predicate refuses on both graph targets with
+`TARGET_UNSUPPORTED_FEATURE`/`aggregatePredicate`, a `median` aggregate refuses with
+`medianAggregate`, and a semi-additive metric refuses as `window` on any target without window
+functions. The Cypher engine is LadybugDB (`lbug` 0.14.3) through `createCypherEngine`; a
+`CypherDriver` is injectable, so `kuzu` remains a drop-in. One engine defect was measured on
+the way and is worked around in `packages/node/src/graph-engines.ts`: `lbug` 0.14.3 encodes an
+integral `number` parameter into a `DOUBLE` column as an `INT64` bit pattern (20.0 reads back
+as 1e-322), so `canBulkLoad` falls back to the literal `CREATE` path when a `DOUBLE` column
+holds an integral value; a regression test asserts `[20, 10.5, 5]` round-trips.
 
 Before the plan is built, `assertTargetSupports(model, query, target)` checks the query against
 the target's capability profile and throws `NL2C_E_NOT_SUPPORTED` with a detail code:
@@ -198,13 +205,34 @@ Consequences that are named, not hidden:
 
 ### 5.2 Cypher
 
-- `MATCH (n:orders)-[:ORDERS_CUSTOMERS]->(m:customers)` for joins; `OPTIONAL MATCH` for a left
-  join; `WHERE` for predicates and or semi-joins `EXISTS { MATCH ... WHERE ... }`.
-- Aggregation groups implicitly on the non-aggregated `RETURN` items; `having` is rendered as
-  `WITH <groups>, <agg> AS a WHERE a > value RETURN ...`.
-- `ORDER BY alias DESC`, `LIMIT n`; `UNION` / `UNION ALL` between two `RETURN` blocks of equal
-  width.
-- `read` is `MATCH (n:orders) WHERE n.amount > 10`.
+- `read` is `MATCH (r:\`label\`) WHERE ...` with one variable per row and one `AS` column per
+  selected property; a correlated read (the right side of a join) is `MATCH` for an inner join
+  and `OPTIONAL MATCH` for a left join, with the join key added as an equality predicate. A
+  semi-join predicate is `EXISTS { MATCH (r)-[:\`TYPE\`]->(x) WHERE ... }` (the path may be
+  several steps and reversed with `<-[:\`TYPE\`]-`).
+- `aggregate` is `WITH <carry>, <group expressions> AS ..., <fn>(<col>) AS ...`; the group
+  expression is the column or `(left(col, 7) + '-01')` / `(left(col, 4) + '-01-01')` for month
+  and year grains (day is the column). A filtered aggregate is emulated with
+  `count(CASE WHEN cond THEN 1 ELSE NULL END)` (count only; other fns are refused). `having`
+  is a `WITH ... WHERE alias <> value` stage.
+- `compute` passes the input variables through under their existing names and adds only the
+  new expression alias; `WITH a AS b, expr` is rejected by lbug's binder when `b` is an
+  aggregate-derived variable, while passing `a` unchanged is accepted. Division renders as
+  `(CAST(l AS DOUBLE) / CAST(r AS DOUBLE))` (lbug returns null on zero). `project` renames
+  through `WITH`.
+- `window` (share) is `collect({c0: v, ...}) AS rows`, `sum(x) AS total`, `UNWIND rows AS r`
+  then a second `WITH` projecting the share `CAST(...) / ...`.
+- `sort`/`limit` lift to `WITH ... ORDER BY ... SKIP 0 LIMIT n`; `SKIP 0` is required because
+  lbug rejects `WITH ... ORDER BY` without `SKIP` or `LIMIT`. The final `RETURN` projects
+  `source AS \`column\`` and applies `ORDER BY` over the output alias with `ASC`/`DESC`, then
+  `LIMIT n`.
+- `UNION`/`UNION ALL` renders two complete `RETURN` blocks of equal width; it is allowed only
+  at the top of the plan (a nested set operation refuses with `setOp`).
+- Literals: strings `'...'` with `\'`/`\\`/newline/tab escaped, booleans `true`/`false`, dates
+  `'YYYY-MM-DD'`; `!=` renders as `<>`, `IS NULL`/`IS NOT NULL` and `IN [...]` map directly.
+  Unmapped columns refuse as `maskedColumn`, an unmapped relationship name as
+  `UNKNOWN_RELATIONSHIP`, a bad `in` value as `BAD_PREDICATE`, a non-finite number or bad date
+  as `BAD_LITERAL`.
 
 ### 5.3 Engine function table
 
@@ -221,7 +249,7 @@ three materialisations, one result set:
 fixture rows (DuckDB, existing eval/fixtures/semantic.sql)
    ├─ SQL     : createDuckDbEngine → compileQuery(target:'sql')    → rows
    ├─ SPARQL  : rowsToTriples(model, rows, mapping) → createSparqlEngine → compileQuery(target:'sparql') → rows
-   └─ Cypher  : rowsToNodesEdges(model, rows, mapping) → kuzu driver  → compileQuery(target:'cypher') → rows
+   └─ Cypher  : rowsToNodesEdges(model, rows, mapping) → lbug (createCypherEngine) → compileQuery(target:'cypher') → rows
 ```
 
 `eval/semantic-targets.ts` (script `bench:semantic-targets`, zero LLM calls) and
@@ -284,7 +312,7 @@ already dependencies of `packages/node`.
 | --- | --- | --- | --- | --- |
 | 458 | capability profiles + `assertTargetSupports` + `TableDef.key` + `deriveGraphMapping` + `CompiledQuery` shape | 0 | ¥0 | SQL byte-identical; every capability cell has a refusal test; coverage ≥ 95% |
 | 460 (done) | SPARQL lowerer + renderer; `rowsToTriples`; Oxigraph equivalence on the fixture | 0 | ¥0 | all in-profile questions matched; every out-of-profile question refused by name — 27/27 matched, 9/9 refused |
-| 462 | Cypher lowerer + renderer; `rowsToNodesEdges`; lbug equivalence (kuzu injectable) | 0 | ¥0 | same |
+| 462 (done) | Cypher lowerer + renderer; `rowsToNodesEdges`; lbug equivalence (kuzu injectable) | 0 | ¥0 | same — 27/27 matched, 9/9 refused; lbug bulk DOUBLE fallback with regression test |
 | 463 | MCP `target`, `describe_model` capabilities, guide 80, eval ledger; `eval/semantic-targets.ts` committed | 0 | ¥0 | `bench:semantic-targets` report: matched, refused, zero mismatches |
 | 466 (optional) | NL → `MetricQuery` arm on graph datasets (pre-registered) | per registration | ≤ ¥10 | ceiling first |
 

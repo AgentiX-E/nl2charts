@@ -57,6 +57,7 @@ export type { CompileGraphOptions, CompileOptions, CompileSqlOptions, CompiledGr
 export { DEFAULT_IRI_BASE, assertTargetSupports, deriveGraphMapping, relationshipId, targetCapabilities } from './targets/index.js';
 export type { DeriveGraphMappingOptions, GraphMapping, MetricKind, QueryTarget, TargetCapabilities, TargetSupportOptions } from './targets/index.js';
 export { RDF_TYPE_IRI, XSD_NAMESPACE, escapeLiteral, renderSparqlPlan, sparqlLiteral } from './targets/index.js';
+export { cypherLiteral, escapeCypherString, renderCypherPlan } from './targets/index.js';
 export { buildPlan, componentsOf, createStageRuntime } from './plan.js';
 export type { AggregateSpec, GroupExpr, Measure, Plan, PlanNode, PlanQuery, SetOpKind, WindowFrame, WindowFrameBound, WindowFunction, WindowOrder, WindowSpec } from './plan.js';
 export { applyStage, runPipeline } from './stage.js';

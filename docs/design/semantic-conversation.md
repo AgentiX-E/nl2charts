@@ -324,6 +324,33 @@ returns. `--session` with no value lists the session ids; `--clear-session <id>`
 journal is read-only for the product: it is the host's file, the same `ConversationStore` contract,
 implemented in `node`/`cli` where the filesystem already lives.
 
+**Implementation state (round 461).** Both surfaces are implemented and tested
+(`packages/mcp/test/session.test.ts`, `packages/cli/test/ask-command.test.ts`).
+
+- **MCP** (`packages/mcp/src/session.ts`): `McpServerOptions.conversation` (one `{store, resolver?,
+  depth?, maxChars?}` for every session-aware tool, with per-tool options still accepted) enables
+  an optional `sessionId` on `ask_question`, `ask_sparql`, `ask_cypher` and `query_metric`. Without
+  a store, a `sessionId` is refused as `NL2C_E_INVALID_INPUT` with `data.code =
+  SESSION_NOT_CONFIGURED`; a blank or non-string one is a `-32602` argument error. Session calls add
+  `turnIndex`, `standaloneQuestion` and `resolvedBy`; without `sessionId` the response is unchanged.
+  `query_metric` appends a semantic turn whose scope digest is the model tables' structural
+  digest. The graph tools mirror the conversation fold: scope check, bounded card via the shared
+  `renderDialogueCard`, heuristic resolver by default (or the configured resolver), `EDIT_NOT_APPLICABLE`
+  when a resolver proposes an edit, `UNRESOLVED_FOLLOWUP` for a dependent utterance, and the
+  resolved turn appended (including refused answers, with their `errorCode`).
+- **The prompt rule a rewrite exposed.** The shipped SQL template (`macsql-bird`) is a whole prompt
+  and `TEMPLATE_CONFLICTS` refuses `dialogue` on it. A stateless question keeps the shipped prompt
+  byte-identical; a rewrite turn that must carry the card answers through the assembled recipe
+  (which has the slot) and the payload names `promptRecipe: "assembled"`.
+- **CLI** (`packages/cli/src/journal.ts`, `main.ts`): `nl2charts ask --db ... --question ... --llm
+  ... --model ... [--session <id>]` prints the JSON payload; `--session <id>` appends to
+  `sessions/<id>.jsonl` under `NL2CHARTS_CACHE_DIR` / `XDG_CACHE_HOME` / `~/.cache`; `--session`
+  (or `--session=`) lists ids; `--clear-session <id>` removes a journal. Tool refusals exit 1 with
+  the detail code in brackets on stderr; command-line errors exit 2.
+- **`DialogueContextPort`** (`packages/ai/src/conversation.ts`): `createConversation` accepts a port
+  whose `render({state, depth, maxChars})` returns the card; the default is the bounded card; a
+  throwing port or a non-string result is treated as empty.
+
 ## 5. Refusals (detail codes, inside the existing closed set)
 
 | Detail code | Raised when |

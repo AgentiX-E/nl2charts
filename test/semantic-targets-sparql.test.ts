@@ -74,13 +74,15 @@ describe('sparqlLiteral and escaping', () => {
 describe('SPARQL cross-engine equivalence', () => {
   it('matches SQL on every in-profile question and refuses every out-of-profile one as declared', async () => {
     const report = await runSemanticTargets();
-    expect(report.mismatched).toEqual([]);
-    expect(report.refusedUnexpectedly).toEqual([]);
-    expect(report.compiled).toBe(IN_PROFILE_QUESTIONS.length);
-    expect(report.matched).toBe(IN_PROFILE_QUESTIONS.length);
-    expect(report.outOfProfile).toBe(OUT_OF_PROFILE_QUESTIONS.length);
+    const sparql = report.targets.find((entry) => entry.target === 'sparql');
+    if (sparql === undefined) throw new Error('expected a sparql report');
+    expect(sparql.mismatched).toEqual([]);
+    expect(sparql.refusedUnexpectedly).toEqual([]);
+    expect(sparql.compiled).toBe(IN_PROFILE_QUESTIONS.length);
+    expect(sparql.matched).toBe(IN_PROFILE_QUESTIONS.length);
+    expect(sparql.outOfProfile).toBe(OUT_OF_PROFILE_QUESTIONS.length);
     expect(report.ok).toBe(true);
-    expect(report.questions.every((question) => question.matched && question.sqlRows === question.sparqlRows)).toBe(true);
+    expect(sparql.questions.every((question) => question.matched && question.sqlRows === question.targetRows)).toBe(true);
   }, 120_000);
 
   it('renders the expected clauses for joins, semi-joins, having and limits', () => {
