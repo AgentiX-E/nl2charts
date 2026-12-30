@@ -6,6 +6,32 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 468) — deterministic evidence-predicate block and gated BIRD arm harness
+
+`eval/bird/evidence-predicate.ts` implements the round-467 `evidence-predicate-recovery`
+preprocessor with zero model calls: clause split on `;` and sentence-final `.` outside quotes,
+comparison/function/`BETWEEN`/`LIKE`/`IN`/`IS [NOT] NULL`/"refers to" filter, case-insensitive
+identifier resolution with optional table qualifier, numeric-column marking, at most six clauses
+and 600 characters (`BLOCK_MAX_CHARS`), one `- ` line per clause, stored-value grounding through
+an async `StoredLookup` (exact case-insensitive match first, then token substrings, at most three
+distinct spellings joined by ` | `), unresolvable clauses dropped and duplicate lines skipped.
+`eval/semantic-bird.ts` adds `birdPredicatePrompt`, which inserts the trimmed block between the
+schema and the question and returns the round-452 prompt byte-identically for an empty block.
+`eval/bird/predicate-arm.ts` (`pnpm bench:bird:predicate-arm`) is the pre-registered paired arm:
+validates every registration field, refuses registration/frozen-artifact digest or per-question
+drift, projects both arms at temperature 0 (baseline schema prompt vs treatment schema prompt
+plus block), reads stored spellings through `eval/bird/oracle.py` (exact then token-substring
+SQLite queries, memoised), judges with the official set comparison, applies exact two-sided
+McNemar and bills measured tokens. `stageGate` refuses `spent + safety projection > cap`;
+`--stage full-dev` additionally requires `--slice-cleared`; both refusals exit 4 before any
+call. `.github/workflows/bird-predicate-arm.yml` exposes a manual `workflow_dispatch` (`stage`
+default `slice`, `spent`, `slice_cleared`, `concurrency`) on the organisation `DEEPSEEK_API_KEY`,
+caches the dev split and uploads `eval/out/predicate-arm.json`. `test/evidence-predicate.test.ts`
+(18 tests) and `test/predicate-arm.test.ts` (23 tests) cover the preprocessor, prompt byte
+identity, both gates, lookup, verdict branches, real SQLite execution and both CLI entries.
+Coverage 100 / 97.08 / 100 / 100 and 100 / 96.01 / 100 / 100. **Round tests and gates make
+zero model calls; ¥0.** Slice dispatch is capped at ¥1.00, full dev at ¥10.00.
+
 ### Added (round 467) — BIRD failure re-bucket, frozen slice artifact and one pre-registered mechanism
 
 `eval/bird/slice-freeze.ts` (`pnpm bench:bird:slice-freeze`) joins the frozen round-452 BIRD

@@ -212,7 +212,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 98.65
+      "branches": 98.66
     },
     "eval/bird/decision.ts": {
       "lines": 100,
@@ -273,6 +273,12 @@
       "statements": 100,
       "functions": 100,
       "branches": 98.36
+    },
+    "eval/bird/evidence-predicate.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 97.08
     },
     "eval/bird/examples.ts": {
       "lines": 100,
@@ -471,6 +477,12 @@
       "statements": 98.82,
       "functions": 100,
       "branches": 98.57
+    },
+    "eval/bird/predicate-arm.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 96.01
     },
     "eval/bird/prereg.ts": {
       "lines": 96.41,
@@ -1337,10 +1349,10 @@
       "branches": 99.51
     },
     "eval/semantic-bird.ts": {
-      "lines": 99.7,
-      "statements": 99.7,
+      "lines": 99.71,
+      "statements": 99.71,
       "functions": 100,
-      "branches": 99.68
+      "branches": 99.69
     },
     "eval/semantic-conversation.ts": {
       "lines": 88.4,

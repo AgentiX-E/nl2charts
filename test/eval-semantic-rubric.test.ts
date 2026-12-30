@@ -435,7 +435,7 @@ describe('main and runCli', () => {
       writeFileSync(artifact, JSON.stringify({ model: 'm', authoring: [] }));
       expect(() => main()).toThrow('no semantic-bird artifact given');
       expect(() => main({ dataDir: root, artifacts: [], outDir: root })).toThrow('no semantic-bird artifact');
-      expect(() => main({ artifacts: [artifact], outDir: root })).toThrow('BIRD dev split not found');
+      expect(() => main({ dataDir: join(root, 'absent'), artifacts: [artifact], outDir: root })).toThrow('BIRD dev split not found');
       expect(() => main({ dataDir: root, artifacts: [artifact], outDir: root })).toThrow('BIRD dev split not found');
       writeFileSync(join(root, 'dev_tables.json'), '[]');
       const unknown = join(root, 'unknown.json');

@@ -433,9 +433,29 @@ export function birdRepairPrompt(context: BirdDatabaseContext, rejected: string,
   return [{ role: 'user', content }];
 }
 
-export function birdSchemaPrompt(question: BirdQuestion, context: BirdDatabaseContext): LlmMessage[] {
-  const content = [SQLITE_INSTRUCTION, birdSchemaText(context.model, context.notes), birdQuestionText(question), ANSWER_LEAD].join('\n\n');
+function schemaPromptMessages(question: BirdQuestion, context: BirdDatabaseContext, blocks: readonly string[]): LlmMessage[] {
+  const content = [
+    SQLITE_INSTRUCTION,
+    birdSchemaText(context.model, context.notes),
+    ...blocks,
+    birdQuestionText(question),
+    ANSWER_LEAD,
+  ].join('\n\n');
   return [{ role: 'user', content }];
+}
+
+export function birdSchemaPrompt(question: BirdQuestion, context: BirdDatabaseContext): LlmMessage[] {
+  return schemaPromptMessages(question, context, []);
+}
+
+/**
+ * The schema prompt with one extra block inserted after the schema and before the question.
+ * A blank block returns the baseline prompt byte-for-byte, so a question whose evidence yields
+ * no predicates is asked exactly the baseline question.
+ */
+export function birdPredicatePrompt(question: BirdQuestion, context: BirdDatabaseContext, block: string): LlmMessage[] {
+  const trimmed = block.trim();
+  return trimmed.length === 0 ? birdSchemaPrompt(question, context) : schemaPromptMessages(question, context, [trimmed]);
 }
 
 export function birdGuidePrompt(question: BirdQuestion, context: BirdDatabaseContext, guide: string): LlmMessage[] {

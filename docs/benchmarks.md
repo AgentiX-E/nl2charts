@@ -33737,3 +33737,41 @@ Verification: `eval/bird/slice-freeze.ts` coverage 100 / 100 / 100 / 96.59 and
 `eval/bird/slice-rebucket.ts` 100 / 100 / 100 / 97.71 (eval ledger); new tests 25;
 `gate:commands` passes with the new `bench:bird:slice-freeze` and `bench:bird:slice-rebucket`
 scripts. Cost **¥0**, zero model calls, no package published.
+
+## Round 468 — deterministic evidence-predicate block and the gated BIRD arm harness (not dispatched)
+
+Wave 5 lane S2. **No model calls in this round's tests or gates, ¥0 so far.**
+
+- **Preprocessor** (`eval/bird/evidence-predicate.ts`, zero model calls): splits BIRD evidence
+  into clauses on `;` and sentence-final `.` outside quotes, keeps comparison/function/`BETWEEN`/
+  `LIKE`/`IN`/`IS [NOT] NULL`/"refers to" clauses, resolves identifiers case-insensitively
+  (optional table qualifier) to owning `table.column`, marks numeric columns, renders at most
+  six clauses and 600 characters (`BLOCK_MAX_CHARS`), one `- ` line each. Numeric literals on
+  numeric columns are emitted bare; other literals are grounded through an async `StoredLookup`
+  (exact case-insensitive match, then token substrings, at most three distinct spellings joined
+  with ` | `), with the literal itself as fallback. Unresolvable clauses are dropped rather than
+  guessed; duplicate lines are skipped; `IS NULL` / `IS NOT NULL` never issue a lookup.
+- **Prompt** (`eval/semantic-bird.ts`): `birdPredicatePrompt` inserts the trimmed block between
+  the schema block and the question; an empty block returns the round-452 `birdSchemaPrompt`
+  messages byte-identically.
+- **Harness** (`eval/bird/predicate-arm.ts`, `pnpm bench:bird:predicate-arm`): implements the
+  round-467 registration only. Validates every registration field, refuses digest drift between
+  the registration and `eval/baseline/bird-slice-60.json`, refuses a dev split whose slice
+  digest, slice ids or per-question fields disagree with the frozen artifact, and runs both arms
+  in one process at temperature 0 through the metered provider: baseline `birdSchemaPrompt` vs
+  treatment `birdPredicatePrompt`, gold executed once per question, official set comparison,
+  exact two-sided McNemar, per-arm tokens and billed CNY. `stageGate` refuses `spent + safety
+  projection > cap`; `full-dev` additionally requires `--slice-cleared`; both refusals exit 4
+  before any model call. `oracleLookup` reads stored spellings through `eval/bird/oracle.py` with
+  exact then token-substring SQLite queries, memoised per database/table/column/literal.
+- **Workflow** (`.github/workflows/bird-predicate-arm.yml`): manual `workflow_dispatch` (`stage`
+  slice/full-dev, `spent`, `slice_cleared`, `concurrency`), org `DEEPSEEK_API_KEY`, cached dev
+  split for the three databases, upload of `eval/out/predicate-arm.json`.
+- **Tests**: `test/evidence-predicate.test.ts` 18 tests and `test/predicate-arm.test.ts` 23
+  tests (41 new) cover clause splitting, literal grounding, lookup caching/failure, prompt byte
+  identity, both stage gates, verdict branches, real SQLite execution and both CLI entries.
+
+Verification: `eval/bird/evidence-predicate.ts` coverage 100 / 97.08 / 100 / 100,
+`eval/bird/predicate-arm.ts` 100 / 96.01 / 100 / 100, `eval/semantic-bird.ts` 99.71 / 99.69 /
+100 / 99.71 (eval ledger); `check-workflows` 35 workflows clean; `check-commands` registered.
+Cost **¥0**; slice dispatch is gated at ¥1.00 and full dev at ¥10.00.
