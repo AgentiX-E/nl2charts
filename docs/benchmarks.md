@@ -34149,5 +34149,26 @@ The pool ceiling is CNY 10.00; the pre-call safety estimate exceeds no graph all
 post-call measured bill and pooled bill are enforced (exit 3 on overrun). Dispatch run
 `52906613901` completed six shards (1,370/1,982 = 69.12%, CNY 1.5729) and aborted `geography` at
 the 120 s statement budget; the Neo4j client now reports that as `NL2C_E_ENGINE_TIMEOUT` (scored
-`engine-error`) instead of `NL2C_E_ENGINE_UNREACHABLE` (broken dispatch). A clean full dispatch
-follows.
+`engine-error`) instead of `NL2C_E_ENGINE_UNREACHABLE` (broken dispatch).
+
+The clean dispatch run `52907874133` on commit `938e200` completed all seven shards and the merge:
+**1,612/2,348 = 68.6542% EX** (690 wrong, 46 engine-error, 0 empty; graph average 69.80%), cost
+**CNY 1.7370** of the CNY 10.00 pool (1,830,322 prompt / 1,436,674 cached / 111,533 completion
+tokens). Per graph:
+
+| graph | passed | total | EX | outcomes (wrong / engine-error / empty) | cost (CNY) | allocation |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| company | 228 | 347 | 65.71% | 105 / 14 / 0 | 0.2707 | 1.4778 |
+| fictional_character | 233 | 385 | 60.52% | 151 / 1 / 0 | 0.3143 | 1.6396 |
+| flight_accident | 163 | 189 | 86.24% | 25 / 1 / 0 | 0.1374 | 0.8049 |
+| geography | 244 | 366 | 66.67% | 115 / 7 / 0 | 0.2518 | 1.5587 |
+| movie | 292 | 401 | 72.82% | 98 / 11 / 0 | 0.2948 | 1.7078 |
+| nba | 182 | 270 | 67.41% | 82 / 6 / 0 | 0.1837 | 1.1499 |
+| politics | 270 | 390 | 69.23% | 114 / 6 / 0 | 0.2843 | 1.6609 |
+| **pooled** | **1,612** | **2,348** | **68.65%** | **690 / 46 / 0** | **1.7370** | **10.00** |
+
+All seven shard gates are allowed and the pooled gate is allowed. Beside the paper's zero-shot
+rows: gpt-4o-mini 31.43%, gpt-4o 60.18%, Claude 3.5 Sonnet 61.58%; above the reading sit
+CypherGuard 88.50% (gpt-5.4-mini with database-grounded correction) and Cheon et al. Cypher-0.8B
+87.95% (question average). Round spend including the failed six-shard attempt is CNY 3.3099;
+cumulative paid spend CNY 7.1759.

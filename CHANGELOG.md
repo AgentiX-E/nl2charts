@@ -41,8 +41,15 @@ Dispatch run `52906613901` completed six shards (1,370/1,982 = 69.12%, CNY 1.572
 into `NL2C_E_ENGINE_UNREACHABLE`, which the arm treats as a broken dispatch. The client now names
 that case `NL2C_E_ENGINE_TIMEOUT` (a failed question, scored `engine-error`) and reserves
 `NL2C_E_ENGINE_UNREACHABLE` for a store that was never asked; both cases are tested in
-`test/graph-neo4j.test.ts` and `test/graph-official-protocol.test.ts`. A clean seven-graph dispatch
-follows.
+`test/graph-neo4j.test.ts` and `test/graph-official-protocol.test.ts`. The clean dispatch run
+`52907874133` on commit `938e200` completed all seven shards and the merge: **1,612/2,348 =
+68.6542% EX** (690 wrong, 46 engine-error including one 120 s statement timeout, 0 empty; graph
+average 69.80%), cost **CNY 1.7370** of the CNY 10.00 pool (1,830,322 prompt / 1,436,674 cached /
+111,533 completion tokens; estimate CNY 4.6545 was conservative). Per graph: company 228/347 =
+65.71%, fictional_character 233/385 = 60.52%, flight_accident 163/189 = 86.24%, geography 244/366
+= 66.67%, movie 292/401 = 72.82%, nba 182/270 = 67.41%, politics 270/390 = 69.23%; every shard
+gate allowed. Round spend including the failed six-shard attempt is CNY 3.3099; cumulative paid
+spend CNY 7.1759.
 
 ### Fixed (round 486) — second repair turn cleared at 91.52%, CLI budget and coverage-scope fixes, and final gates
 
