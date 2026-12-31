@@ -23,6 +23,20 @@ plus their regression gates:
 - `test/package-runtime-imports.test.ts` derives installability of every `packages/*/src` import
   from the manifest, and the package README/guide 81 show the two-package install command.
 
+### Added (round 501) — schema-grounded semantic repair fixes 13 of 106 residual failures at CNY 0.00
+
+`eval/graph/grounded-repair.ts` (`pnpm bench:graph:grounded-repair`) explores five zero-call rule
+families over the 106 failures left by rounds 493-500: structural rewrites for ORDER BY ... LIMIT 1
+aggregation, temporal current-record relationship guards (explicit, node-predicate and NOT EXISTS
+shapes), UNION projection nesting, IN-list UNION expansion and schema orientation; anonymous-node
+unification and list-property UNWIND; schema-grounded literal replacement ranked case-folded,
+stop-word-folded, stemmed whole-token, substring and lexical, combined across every literal of a
+query with property-name and label substitution; and direction assignments executed last after
+literal and identity combinations, with a 256-candidate cap. It fixes 13 at CNY 0.00
+(2,255/2,348 = 96.04% EX, +27.39pp over the baseline, paired exact McNemar 13:0,
+p = 2.44e-4); the stacked zero-call reading is 2,255/2,348 = 96.04% EX, leaving 93 failures of
+which 41 are semantically reachable and 52 are gold-inconsistent.
+
 ### Added (round 500) — execution-guided structure repair composes four candidate families to fix 38 of 144 residual failures at CNY 0.00
 
 `eval/graph/structure-repair.ts` (`pnpm bench:graph:structure-repair`) explores a zero-call

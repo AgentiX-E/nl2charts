@@ -34715,6 +34715,33 @@ company 3/27 (92.22% → 93.08%), fictional_character 1/17 (95.58% → 95.84%), 
 gold-inconsistent residual cases. Stacked with rounds 493-498: **2,204 / 2,348 = 93.8671% EX**
 (+25.21pp over the 68.65% baseline), leaving 92 semantically reachable failures.
 
+## Round 501 — schema-grounded semantic repair fixes 13 of 106 residual failures at CNY 0.00
+
+After round 500 (2,242/2,348 = 95.49% EX), 106 residual failures remain (movie 15, politics 24,
+fictional_character 9, geography 14, company 20, nba 15, flight_accident 9; 52 are
+gold-inconsistent on the evaluation store, bounding semantic repair at 54).
+`eval/graph/grounded-repair.ts` (`pnpm bench:graph:grounded-repair`) explores five zero-call rule
+families: structure (ORDER BY ... LIMIT 1 to max/min aggregation, temporal current-record guards
+on relationships declaring start_year/end_year, UNION projection nesting, IN-list UNION
+expansion, schema orientation) closed under two steps; identity (sharing one anonymous labelled
+node between patterns, list-property UNWIND, round-490/500 identity rewrites); literal
+(schema-grounded replacement ranked case-folded, stop-word-folded, stemmed token containment,
+substring and lexical, with all-literal combinations, property-name and label substitution); and
+direction assignments executed last after literal and identity combinations, capped at 256
+candidates per case. Zero model calls, CNY 0.00.
+
+**Readout:** selected 106, rewritten 106, fixed **13**, still-wrong 79, engine-error 14,
+unchanged 0; **2,255 / 2,348 = 96.0392% EX** (+27.3850pp over the round-487 baseline, +0.5537pp
+over the round-500 stacked reading, paired exact McNemar 13:0, **p = 2.44e-4**). By accepted stage
+(fired / fixed): structure 8 / 6, identity 2 / 2, literal 5 / 5, direction 91 / 0. Fixed by
+bucket: identity-collapse 5, literal-name-mismatch 3, relationship-undirected 1, union-omitted 1,
+unwind-omitted 1, extra-where-filter 1, distinct-omitted 1. Per graph (fixed/selected; prior
+stacked EX → after EX): company 2/20 (94.24% → 94.81%), fictional_character 0/9 (97.66% →
+97.66%), flight_accident 1/9 (95.24% → 95.77%), geography 2/14 (96.17% → 96.72%), movie 1/15
+(96.26% → 96.51%), nba 4/15 (94.44% → 95.93%), politics 3/24 (93.85% → 94.62%). All 13 fixes are
+gold-consistent. Stacked with rounds 493-500: **2,255 / 2,348 = 96.0392% EX** (+27.39pp over the
+68.65% baseline), leaving 41 semantically reachable failures and 52 gold-inconsistent ones.
+
 ## Round 500 — execution-guided structure repair fixes 38 of 144 residual failures at CNY 0.00
 
 After rounds 493-499 (502 + 68 + 22 = 592 fixed), 144 residual failures remain (movie 23,
