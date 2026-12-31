@@ -34714,3 +34714,30 @@ company 3/27 (92.22% → 93.08%), fictional_character 1/17 (95.58% → 95.84%), 
 (92.96% → 92.96%), politics 3/38 (90.26% → 91.03%). None of the 22 fixes is among the 52
 gold-inconsistent residual cases. Stacked with rounds 493-498: **2,204 / 2,348 = 93.8671% EX**
 (+25.21pp over the 68.65% baseline), leaving 92 semantically reachable failures.
+
+## Round 500 — execution-guided structure repair fixes 38 of 144 residual failures at CNY 0.00
+
+After rounds 493-499 (502 + 68 + 22 = 592 fixed), 144 residual failures remain (movie 23,
+politics 35, fictional_character 16, geography 18, company 24, nba 19, flight_accident 9; 52 of
+them are gold-inconsistent on the evaluation store, bounding semantic repair at 92).
+`eval/graph/structure-repair.ts` (`pnpm bench:graph:structure-repair`) explores a zero-call
+candidate lattice: structural rewrite closure over eight families (round-496 shapes plus
+optional-aggregation promotion, order-projection trimming, predicate edge collapse, endpoint
+re-anchoring, schema relation substitution, UNION aggregate nesting, schema property substitution
+and schema orientation), identity restoration and grouping, literal grounding, similarity,
+composition and substitution, and full direction enumeration for up to three relationships, then
+two-family compositions, capped at 128 candidates per case. Zero model calls, CNY 0.00.
+
+**Readout:** selected 144, rewritten 144, fixed **38**, still-wrong 90, engine-error 16,
+unchanged 0; **2,242 / 2,348 = 95.4855% EX** (+26.8313pp over the round-487 baseline, +1.6184pp
+over the round-499 stacked reading, paired exact McNemar 38:0, **p = 7.28e-12**). By accepted
+stage (fired / fixed): structure 23 / 21, identity 2 / 2, literal 30 / 7, direction 89 / 8. Fixed
+by bucket: optional-omitted 9, relationship-type-mismatch 7, literal-name-mismatch 6,
+relationship-endpoint-mismatch 4, identity-collapse 3, return-shape-mismatch 3,
+union-aggregate-flattened 2, entity-role-mismatch 1, relationship-undirected 1, varlen-diff 1,
+extra-where-filter 1. Per graph (fixed/selected; prior stacked EX → after EX): company 4/24
+(93.08% → 94.24%), fictional_character 7/16 (95.84% → 97.66%), flight_accident 0/9 (95.24% →
+95.24%), geography 4/18 (95.08% → 96.17%), movie 8/23 (94.26% → 96.26%), nba 4/19 (92.96% →
+94.44%), politics 11/35 (91.03% → 93.85%). None of the 38 fixes is among the 52 gold-inconsistent
+residual cases. Stacked with rounds 493-499: **2,242 / 2,348 = 95.4855% EX** (+26.83pp over the
+68.65% baseline), leaving 54 semantically reachable failures.

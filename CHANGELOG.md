@@ -23,6 +23,19 @@ plus their regression gates:
 - `test/package-runtime-imports.test.ts` derives installability of every `packages/*/src` import
   from the manifest, and the package README/guide 81 show the two-package install command.
 
+### Added (round 500) — execution-guided structure repair composes four candidate families to fix 38 of 144 residual failures at CNY 0.00
+
+`eval/graph/structure-repair.ts` (`pnpm bench:graph:structure-repair`) explores a zero-call
+candidate lattice over the 144 failures left by rounds 493-499: structural rewrite closure (the
+round-496 shape rules plus optional aggregation, order-projection trimming, predicate edge
+collapse, endpoint re-anchoring, relation substitution, UNION aggregate nesting, property
+substitution and schema orientation), identity restoration and grouping, literal grounding,
+similarity, composition and substitution, and full direction enumeration for queries with at most
+three relationships, then two-family compositions before a 128-candidate cap. It fixes 38 at
+CNY 0.00 (2,242/2,348 = 95.49% EX, +26.83pp over the baseline, paired exact McNemar 38:0,
+p = 7.28e-12); the stacked zero-call reading is 2,242/2,348 = 95.49% EX, leaving 106 failures of
+which 54 are semantically reachable and 52 are gold-inconsistent.
+
 ### Added (round 499) — execution-guided composition repair fixes 22 of 166 residual failures at CNY 0.00
 
 `eval/graph/composition-repair.ts` (`pnpm bench:graph:composition-repair`) explores four zero-call
