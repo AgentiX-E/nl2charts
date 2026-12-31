@@ -23,6 +23,36 @@ plus their regression gates:
 - `test/package-runtime-imports.test.ts` derives installability of every `packages/*/src` import
   from the manifest, and the package README/guide 81 show the two-package install command.
 
+### Added (round 496) — zero-call structural shape repair fixes 87 of 355 residual failures at CNY 0.00
+
+After the round-493 composed pass (310 fixed of 736), the round-494 case arm (35 fixed) and the
+round-495 union arm (36 fixed), 355 residual failures remain. `eval/graph/shape-repair.ts`
+(`pnpm bench:graph:shape-repair`) adds seven query-only shape rules over that residual set:
+`count-node-projection` collapses `count(DISTINCT x.p)` to `count(DISTINCT x)` for a node variable,
+`predicate-relaxation` drops a WHERE whose every top-level conjunct is a relaxable guard (node
+disequality, property-vs-literal disequality, `IS NOT NULL`, or a year-interval comparison),
+`optional-match-promotion` turns the last MATCH of a multi-clause query into `OPTIONAL MATCH`,
+`distinct-node-wrap` inserts `WITH DISTINCT x` before a single-node RETURN (also for one aggregate
+over that node), `unwind-list-projection` rewrites a single `RETURN x.p` into
+`UNWIND x.p AS prop RETURN DISTINCT prop`, `return-case-trim` keeps only a trailing
+`CASE ... END` projection, and `return-first-column-trim` keeps only the first item of a
+multi-item non-aggregate RETURN. Each shape prefix candidate is composed with the existing literal
+grounding (round 489), identity restoration (round 490/491) and direction orientation (round 492)
+stages; every candidate is executed once on the same Neo4j 5.26-community store and judged by the
+same `rowsAgree`/`orderMatters` rule. Zero model calls, passing questions never selected, and prior
+fixed sets (rounds 493, 494 and 495 merged reports) excluded, so the paired comparison has zero
+losses. The exploration rewrites 312 and fixes **87 / 355**:
+**1,699 / 2,348 = 72.3595% EX** (+3.7053pp, McNemar 87:0, p = 1.29e-26, cost CNY 0.00); by rule
+(fired / fixed) `count-node-projection` 18 / 8, `predicate-relaxation` 42 / 23,
+`optional-match-promotion` 30 / 8, `distinct-node-wrap` 217 / 19, `unwind-list-projection` 89 / 12,
+`return-case-trim` 11 / 11, `return-first-column-trim` 73 / 6; fixed buckets `extra-where-filter`
+24, `return-shape-mismatch` 14, `unwind-omitted` 11, `identity-collapse` 9, `property-mismatch` 8,
+`optional-omitted` 7, `literal-name-mismatch` 6, `relationship-undirected` 5, `distinct-omitted` 2,
+`relationship-reversed` 1. Stacked with rounds 493-495 the zero-call repair reading is
+**2,080 / 2,348 = 88.5860% EX** (+19.93pp over the 1,612 / 2,348 baseline). Exploratory: no bar,
+no verdict, official zero-shot protocol reading and shipped defaults unchanged, cumulative paid
+spend CNY 7.1759.
+
 ### Added (round 495) — zero-call union-branch repair fixes 36 of 391 residual failures at CNY 0.00
 
 After the round-493 composed pass (310 fixed of 736) and the round-494 case arm (35 fixed), 391

@@ -1132,6 +1132,12 @@
       "functions": 100,
       "branches": 97.53
     },
+    "eval/graph/shape-repair.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/shard.ts": {
       "lines": 100,
       "statements": 100,

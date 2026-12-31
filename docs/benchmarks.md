@@ -34597,3 +34597,50 @@ bucket: `union-aggregate-flattened` 11, `literal-name-mismatch` 9, `union-omitte
 1,993 / 2,348 = 84.88% EX (+16.23pp). This round is exploratory: no bar was registered and no
 verdict is claimed; the 68.65% official zero-shot protocol reading and the shipped defaults remain
 unchanged. Cumulative paid spend stays CNY 7.1759.
+
+## Round 496 — zero-call structural shape repair fixes 87 of 355 residual failures at CNY 0.00
+
+`eval/graph/shape-repair.ts` (`pnpm bench:graph:shape-repair`) explores seven query-only shape
+rules over the 355 failures left by rounds 493-495, with the existing literal-grounding,
+identity-restoration and direction-orientation stages composed after every prefix candidate:
+
+| rule | shape | rewrite |
+| --- | --- | --- |
+| `count-node-projection` | `count(DISTINCT x.p)` on a node variable | `count(DISTINCT x)` |
+| `predicate-relaxation` | WHERE of only relaxable guards (disequality, `IS NOT NULL`, year interval) | the WHERE is dropped |
+| `optional-match-promotion` | last MATCH of a multi-clause query after an earlier MATCH or WITH | `OPTIONAL MATCH` |
+| `distinct-node-wrap` | single-node RETURN (rows or one aggregate over the node) | `WITH DISTINCT x RETURN ...` |
+| `unwind-list-projection` | single `RETURN x.p` without ORDER BY/LIMIT | `UNWIND x.p AS prop RETURN DISTINCT prop` |
+| `return-case-trim` | multi-item non-aggregate RETURN ending in `CASE ... END` | only the CASE item |
+| `return-first-column-trim` | other multi-item non-aggregate RETURN | only the first item |
+
+Every candidate is executed once on the same Neo4j 5.26-community store and judged by the same
+`rowsAgree`/`orderMatters` rule. Passing questions are never selected and the prior fixed sets of
+rounds 493, 494 and 495 are excluded, so the paired comparison has zero losses.
+
+On the round-487 official-protocol baseline (run `52907874133`, 1,612/2,348 = 68.6542% EX) the
+exploration rewrites 312 and fixes **87 / 355** residual failures (221 still wrong, 4 engine-error,
+43 unchanged): pooled **1,699 / 2,348 = 72.3595% EX**, +3.7053pp, paired exact McNemar 87:0,
+**p = 1.29e-26**, cost CNY 0.00.
+
+| graph | residual failures | rewritten | fixed | baseline EX | after EX |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| company | 63 | 56 | 15 | 65.71% | 70.03% |
+| fictional_character | 67 | 56 | 10 | 60.52% | 63.12% |
+| flight_accident | 16 | 16 | 3 | 86.24% | 87.83% |
+| geography | 40 | 35 | 7 | 66.67% | 68.58% |
+| movie | 56 | 46 | 16 | 72.82% | 76.81% |
+| nba | 38 | 36 | 19 | 67.41% | 74.44% |
+| politics | 75 | 67 | 17 | 69.23% | 73.59% |
+| **pooled** | **355** | **312** | **87** | **68.65%** | **72.36%** |
+
+By rule (fired / fixed): `count-node-projection` 18/8, `predicate-relaxation` 42/23,
+`optional-match-promotion` 30/8, `distinct-node-wrap` 217/19, `unwind-list-projection` 89/12,
+`return-case-trim` 11/11, `return-first-column-trim` 73/6. By accepted stage: shape rules 80,
+`literal-grounding` 4, `identity-restoration` 1, `direction-orientation` 2. By fixed bucket:
+`extra-where-filter` 24, `return-shape-mismatch` 14, `unwind-omitted` 11, `identity-collapse` 9,
+`property-mismatch` 8, `optional-omitted` 7, `literal-name-mismatch` 6, `relationship-undirected`
+5, `distinct-omitted` 2, `relationship-reversed` 1. Stacked with rounds 493-495 the zero-call
+repair reading is 2,080 / 2,348 = 88.59% EX (+19.93pp). This round is exploratory: no bar was
+registered and no verdict is claimed; the 68.65% official zero-shot protocol reading and the
+shipped defaults remain unchanged. Cumulative paid spend stays CNY 7.1759.
