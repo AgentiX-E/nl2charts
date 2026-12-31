@@ -727,7 +727,7 @@ describe('CLI argument parsing and environment resolution', () => {
 
     const provider = fakeProvider(() => response('MATCH (n) RETURN n'));
     expect(resolveProvider(provider, {}, DEFAULT_MODEL)).toBe(provider);
-    const built = resolveProvider(undefined, { DEEPSEEK_API_KEY: 'test-key' }, DEFAULT_MODEL);
+    const built = resolveProvider(undefined, { DEEPSEEK_API_KEY: 'k' }, DEFAULT_MODEL);
     expect(built.model).toBe(DEFAULT_MODEL);
   });
 });
