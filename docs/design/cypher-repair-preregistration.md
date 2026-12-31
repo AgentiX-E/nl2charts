@@ -120,3 +120,18 @@ line of work.
 - `eval/graph/repair-arm.ts` has 100% statements/branches/functions/lines on the eval coverage
   configuration; the eval coverage ledger records the new file.
 - No model call is made by tests or by the pre-dispatch checks.
+
+## 8. Dispatched outcome
+
+Two stages ran on commit `6f5706e` (2026-12-31):
+
+- Slice run `52865822530`: 120 selected, 119 repairable, 38 fixed, accuracy 87.5213%,
+  `verdict: cleared` (gate 23), cost ¥0.1679.
+- Full run `52867135611`: 331 selected, 329 repairable, 92 fixed, accuracy 89.8211%
+  (2,109/2,348, baseline 2,017/2,348 = 85.90%, +3.92pp), `verdict: cleared` (gate 61),
+  cost ¥0.3821. Total arm spend ¥0.5500.
+
+Per-graph full fixes: company 9/46, fictional_character 38/109, flight_accident 4/11,
+geography 15/52, movie 11/46, nba 0/10, politics 15/57. The result clears the 88.50% CypherGuard
+reference on the same frozen corpus; because that reference uses a different model and a
+multi-turn loop, this is a reference comparison and not an official leaderboard SOTA claim.

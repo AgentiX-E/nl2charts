@@ -458,6 +458,16 @@ export function birdPredicatePrompt(question: BirdQuestion, context: BirdDatabas
   return trimmed.length === 0 ? birdSchemaPrompt(question, context) : schemaPromptMessages(question, context, [trimmed]);
 }
 
+/**
+ * The schema prompt with one extra block inserted after the schema and before the question.
+ * A blank block returns the baseline prompt byte-for-byte, the same contract as the predicate
+ * block, so a database whose grain yields nothing is asked the baseline question.
+ */
+export function birdGrainPrompt(question: BirdQuestion, context: BirdDatabaseContext, block: string): LlmMessage[] {
+  const trimmed = block.trim();
+  return trimmed.length === 0 ? birdSchemaPrompt(question, context) : schemaPromptMessages(question, context, [trimmed]);
+}
+
 export function birdGuidePrompt(question: BirdQuestion, context: BirdDatabaseContext, guide: string): LlmMessage[] {
   const content = [
     SQLITE_INSTRUCTION,

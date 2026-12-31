@@ -1,0 +1,96 @@
+name: bird-grain-arm
+
+# The round-478 pre-registered semantic-grain arm on BIRD dev, on demand.
+#
+# The paired arm gives `deepseek-chat` the identical round-452 schema prompt, once alone and
+# once with a deterministic `Semantic grain` block inserted between the schema and the
+# question. The block is built without model calls from the stored SQLite database: per table
+# one aggregate scan yields the row count, the column set that uniquely identifies a row and
+# the nullable columns. The two arms differ by that block only. The slice (60 frozen questions)
+# is capped at CNY 1.00. The full-dev stage (1,534 questions) is refused unless the operator
+# passes slice_cleared and spent + 1.5 x projected still fits the CNY 10.00 arm cap;
+# `eval/bird/grain-arm.ts` applies both refusals before its first model call. The endpoint is
+# the organisation's DeepSeek key and no embedding provider is involved.
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: 'Stage to score: the frozen slice, or full dev after the slice cleared'
+        required: true
+        type: choice
+        default: slice
+        options:
+          - slice
+          - full-dev
+      spent:
+        description: 'CNY already spent in this arm before this dispatch'
+        required: false
+        default: '0'
+        type: string
+      slice_cleared:
+        description: 'Record that the slice cleared the registered bar (required for full-dev)'
+        required: false
+        default: false
+        type: boolean
+      concurrency:
+        description: 'Questions in flight at once'
+        required: false
+        default: '4'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bird-grain-arm-DEEPSEEK_API_KEY
+  cancel-in-progress: false
+
+jobs:
+  arm:
+    name: Semantic grain paired arm
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      LLM_BASE_URL: https://api.deepseek.com/v1
+      LLM_MODEL: deepseek-chat
+      BIRD_SPLIT: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Cache the dev split
+        uses: actions/cache@v4
+        with:
+          path: eval/.cache/bird/dev
+          key: bird-dev-all-20240627-${{ runner.os }}
+      - name: Fetch dev (no-op when the cache is warm)
+        run: pnpm bench:bird:fetch
+      - name: Run the pre-registered paired arm
+        env:
+          STAGE: ${{ inputs.stage }}
+          SPENT: ${{ inputs.spent }}
+          SLICE_CLEARED: ${{ inputs.slice_cleared }}
+          CONCURRENCY: ${{ inputs.concurrency }}
+        run: |
+          args=(--stage "$STAGE" --spent "$SPENT" --concurrency "$CONCURRENCY")
+          if [ "$SLICE_CLEARED" = "true" ]; then
+            args+=(--slice-cleared)
+          fi
+          pnpm bench:bird:grain-arm "${args[@]}"
+      - name: Upload the run
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: grain-arm
+          path: eval/out/grain-arm.json
+          if-no-files-found: warn
+          retention-days: 30

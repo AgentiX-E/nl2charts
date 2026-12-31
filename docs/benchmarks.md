@@ -33902,3 +33902,57 @@ Whether this reaches 88.50% is an empirical question for the dispatch; if it doe
 parity on the same corpus under a different model and cheaper mechanism (a reference comparison,
 not an official leaderboard SOTA claim).
 
+**Dispatched slice and full outcome (2026-12-31, same frozen corpus and arm):**
+
+- **Slice** (run `52865822530`, commit `6f5706e`): 120 selected, 119 repairable, 38 fixed,
+  accuracy 87.5213%, `verdict: cleared` (gate 23), cost **¥0.1679** of the ¥3.00 cap. Per graph:
+  company 5/17, fictional_character 17/40, flight_accident 2/2, geography 4/19, movie 6/17,
+  nba 0/4, politics 4/21.
+- **Full** (run `52867135611`, commit `6f5706e`, handed the merged slice report): 331 selected,
+  329 repairable, **92 fixed**, accuracy **89.8211%** (2,109/2,348, baseline 2,017/2,348 = 85.90%,
+  **+3.92pp**), `verdict: cleared` (gate 61 fixes), cost **¥0.3821** of the ¥8.00 cap. Per graph:
+  company 9/46, fictional_character 38/109, flight_accident 4/11, geography 15/52, movie 11/46,
+  nba 0/10, politics 15/57. `nba` repaired none of its ten failures; `fictional_character`
+  contributed 38 of the 92 fixes.
+- **Total Text2Cypher spend** ¥0.1679 + ¥0.3821 = **¥0.5500**; cumulative paid spend ¥3.3474.
+- The full score clears the 88.50% CypherGuard reference by +1.32pp, but CypherGuard is a
+  different model with a multi-turn correction loop, so this is a reference comparison on the
+  same corpus (frozen 2,348-question CypherBench set) and not an official leaderboard SOTA claim.
+
+## Round 478 — Deterministic semantic-grain card on BIRD, pre-registered (¥0 before dispatch)
+
+The frozen 535 BIRD failures put 288 in `predicate` and 162 in `table-set`; every question- and
+evidence-derived prompt lever that tried to supply those facts is closed in writing (round-468
+`evidence-predicate-recovery` was +1.67pp at p = 1.0). Round 478 adds the one semantic-layer fact
+no schema card states and the dataset's question text cannot supply: the grain of each table,
+derived from the stored SQLite database with zero model calls.
+
+- **Mechanism** (`semantic-grain-card`): per table one aggregate scan yields the row count, per
+  column the NULL count and `COUNT(DISTINCT)`. The grain is the unique single column (identifier-
+  shaped names first), else the smallest 2- then 3-column unique combination over at most six
+  foreign-key/identifier-like candidate columns, else `none`. One line per table reports row
+  count, grain and nullable columns (up to 8, then `(+N more)`); the block is capped at 1,200
+  characters and measured 646 / 772 / 1,046 characters on the three slice databases
+  (`card_games` / `european_football_2` / `formula_1`; 13 tables for `formula_1`, with
+  `lapTimes` grain `(raceId, driverId, lap)` and `pitStops` `(raceId, driverId, stop)`).
+- **Prompt** (`eval/semantic-bird.ts`): `birdGrainPrompt` inserts the trimmed block between the
+  schema card and the question; a blank block returns `birdSchemaPrompt` byte-identically.
+- **Harness** (`eval/bird/grain-arm.ts`, `pnpm bench:bird:grain-arm`): validates every
+  registration field, refuses digest/corpus/slice drift, runs the paired arms in one process at
+  temperature 0 through a metered provider (`deepseek-chat`, one call per arm per question, no
+  repair), executes gold and generated SQL through `eval/bird/oracle.py`, judges with
+  `judgeOfficial`, computes exact two-sided McNemar, and records per-arm tokens and billed CNY.
+  Slice: 60 questions, +5.0pp bar, CNY 1.00 cap; full dev: 1,534 questions, +1.0pp bar, CNY 10.00
+  cap and `--slice-cleared`. Both gates refuse (exit 4) before any call.
+- **Registration**: `eval/prearms/bird-semantic-grain.json`, design note
+  `docs/design/bird-grain-preregistration.md`, workflow `.github/workflows/bird-grain-arm.yml`
+  (manual dispatch, cached eleven-database dev split, org `DEEPSEEK_API_KEY`, artifact upload).
+- **Cost projection**: from the round-452 chat schema arm with 300 uncached block tokens a
+  question, paired slice ¥0.1314 (safety ¥0.1971, cap ¥1.00) and paired full dev ¥3.3588 (safety
+  ¥5.0382, cap ¥10.00).
+- **Tests / gates**: `test/bird-grain-arm.test.ts` (33 tests) gives `eval/bird/grain-arm.ts` 100%
+  statements/branches/functions/lines.
+
+Spend: zero model calls and ¥0 in this round; the slice dispatch is capped at CNY 1.00 and was not
+run in this round. The result is reported separately when dispatched. No package was published and
+no tag was created.

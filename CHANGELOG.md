@@ -6,6 +6,29 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 478) — Deterministic semantic-grain card on BIRD, pre-registered (¥0 before dispatch)
+
+Adds `eval/bird/grain-arm.ts` (`pnpm bench:bird:grain-arm`), `eval/prearms/bird-semantic-grain.json`
+and `docs/design/bird-grain-preregistration.md` for the registered `semantic-grain-card` mechanism:
+one deterministic block, derived from the stored SQLite database with zero model calls, that states
+per table the row count, the grain (the unique single column, preferring identifier-shaped names,
+or the smallest two- then three-column unique combination of foreign-key/identifier-like columns,
+or `none`) and the nullable columns (up to eight, then a count). The treatment prompt is the
+round-452 `birdSchemaPrompt` with the trimmed block inserted between the schema card and the
+question (`birdGrainPrompt` in `eval/semantic-bird.ts`); an empty block returns the baseline
+messages byte-identically. Measured block sizes on the three slice databases are 646 / 772 / 1,046
+characters, capped at 1,200 characters and costed at 300 uncached prompt tokens a question. The
+paired arm (`deepseek-chat`, temperature 0, one call per arm per question, no repair) is gated by
+the registered slice bar (+5.0pp, exact two-sided McNemar p < 0.05, 60 questions, CNY 1.00 cap)
+and conditional full-dev bar (+1.0pp, p < 0.05, 1,534 questions, CNY 10.00 cap, `--slice-cleared`
+required, `spent + 1.5 x projected` gate); both gates refuse before any call. Gold and generated
+SQL execute through `eval/bird/oracle.py` and are judged with `judgeOfficial`. Adds
+`.github/workflows/bird-grain-arm.yml` (manual dispatch, cached eleven-database dev split,
+org `DEEPSEEK_API_KEY`, artifact upload). Tests: `test/bird-grain-arm.test.ts` (33 tests) give
+`eval/bird/grain-arm.ts` 100% statements/branches/functions/lines. The pre-registration is
+committed registered and ceiling-approved but not dispatched; no package was published and no tag
+was created.
+
 ### Added (round 477) — Conditional single-turn Cypher failure repair arm, pre-registered (¥0 before dispatch)
 
 Adds `eval/graph/repair-arm.ts` (`pnpm bench:graph:repair-arm`) and
@@ -25,6 +48,15 @@ plan contract and are judged with the same `rowsAgree` rule. Adds
 `test/graph-repair-arm.test.ts` (38 tests) give `eval/graph/repair-arm.ts` 100%
 statements/branches/functions/lines. No model call was made in this round and no package was
 published.
+
+**Dispatched outcome (2026-12-31, runs `52865822530` and `52867135611`, commit `6f5706e`):**
+slice 120 selected / 119 repairable / 38 fixed / 87.5213% / `cleared`, ¥0.1679; full 331 selected /
+329 repairable / 92 fixed / **89.8211%** (2,109/2,348, baseline 85.90%, +3.92pp) / `cleared`,
+¥0.3821. Per-graph full fixes: company 9/46, fictional_character 38/109, flight_accident 4/11,
+geography 15/52, movie 11/46, nba 0/10, politics 15/57. Total Text2Cypher arm spend ¥0.5500.
+The score clears the 88.50% CypherGuard reference on the same frozen corpus, characterized as a
+reference comparison (different model, multi-turn loop) rather than an official leaderboard SOTA
+claim. No package was published and no tag was created.
 
 ### Fixed (round 476) — Studio validation branch coverage and final eleven-package release gates (¥0)
 

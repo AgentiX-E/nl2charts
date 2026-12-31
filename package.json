@@ -242,7 +242,8 @@
     "bench:multi-turn-arm": "tsx eval/multi-turn-arm.ts",
     "bench:bird:slice-freeze": "tsx eval/bird/slice-freeze.ts",
     "bench:bird:slice-rebucket": "tsx eval/bird/slice-rebucket.ts",
-    "bench:bird:predicate-arm": "tsx eval/bird/predicate-arm.ts"
+    "bench:bird:predicate-arm": "tsx eval/bird/predicate-arm.ts",
+    "bench:bird:grain-arm": "tsx eval/bird/grain-arm.ts"
   },
   "devDependencies": {
     "@agentix-e/nl2charts-ai": "workspace:*",

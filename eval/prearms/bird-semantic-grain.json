@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "kind": "bird-mechanism-preregistration",
+  "round": 478,
+  "status": "registered-not-dispatched",
+  "mechanism": "semantic-grain-card",
+  "arm": "macsql-prompt+grain-card",
+  "baselineArm": "macsql-prompt",
+  "callsPerQuestion": 1,
+  "blockMaxChars": 1200,
+  "blockTokensPerQuestion": 300,
+  "sliceDigest": "2f0843cacf0704c7",
+  "corpusDigest": "db9e8a1aba23ddd9",
+  "sliceN": 60,
+  "sliceMinDeltaPp": 5,
+  "alpha": 0.05,
+  "minDiscordantNetWins": 6,
+  "fullDevN": 1534,
+  "fullMinDeltaPp": 1,
+  "fullAlpha": 0.05,
+  "fullNetWins": 16,
+  "pairedSliceCny": 0.1314,
+  "pairedSliceSafetyCny": 0.1971,
+  "sliceCapCny": 1,
+  "pairedFullDevCny": 3.3588,
+  "pairedFullDevSafetyCny": 5.0382,
+  "fullCapCny": 10,
+  "safetyMultiple": 1.5,
+  "armDetail": {
+    "domain": "text2sql",
+    "aliases": [
+      "grain-card",
+      "semantic-grain-block"
+    ],
+    "baseline": "round-452 frozen 60-question slice, schema prompt (birdSchemaPrompt), deepseek-chat at temperature 0, one call a question, no repair",
+    "treatment": "the identical prompt plus one deterministic Semantic grain block inserted after the schema block and before the question",
+    "boundary": {
+      "rewritesGeneratedSql": false,
+      "repairLoop": false,
+      "retrievedDemonstrations": false,
+      "fullSchemaSampleBlock": false,
+      "modelCallsInPreprocessor": 0
+    },
+    "steps": [
+      "For each database, read the stored SQLite schema and, per table, one aggregate scan: COUNT(*), per-column NULL count and COUNT(DISTINCT).",
+      "Pick the grain: the first identifier-shaped column (id, uuid, code, *Id, *_id) whose distinct count equals the row count, else the first unique column; when no single column is unique, probe two- then three-column combinations of foreign-key and identifier-like columns for the smallest unique key; emit none when no probe is unique.",
+      "Render one line per table with the row count, the grain and the nullable columns (up to eight, then a count); the whole block is capped at 1200 characters.",
+      "Ask the model once with the same schema block, question text and answer lead as the baseline; the grain block is the only prompt difference."
+    ]
+  },
+  "bar": {
+    "metric": "EX",
+    "sliceN": 60,
+    "minDeltaPp": 5,
+    "alpha": 0.05,
+    "test": "two-sided exact McNemar on paired per-question pass/fail",
+    "minDiscordantNetWins": 6,
+    "fullDev": {
+      "n": 1534,
+      "minDeltaPp": 1,
+      "netWins": 16,
+      "alpha": 0.05
+    },
+    "rule": "Slice clears only if pooled treatment minus baseline EX is at least +5.0pp with exact McNemar p < 0.05; the full dev split runs only after the slice clears and only if spent + 1.5 x projected fits the CNY 10 arm cap, and then requires at least +1.0pp with exact McNemar p < 0.05. A negative slice closes the axis in writing."
+  },
+  "cost": {
+    "model": "deepseek-chat",
+    "basis": "round-452 chat schema arm, 60 questions: 149,723 prompt tokens (139,122 cached), 2,615 completion tokens; block measured on the three slice databases at 646, 772 and 1,046 characters and capped at 300 uncached prompt tokens a question",
+    "baselineSliceCny": 0.0477,
+    "treatmentSliceCny": 0.0837,
+    "pairedSliceCny": 0.1314,
+    "pairedSliceSafetyCny": 0.1971,
+    "sliceCapCny": 1,
+    "pairedFullDevCny": 3.3588,
+    "pairedFullDevSafetyCny": 5.0382,
+    "fullCapCny": 10,
+    "safetyMultiple": 1.5
+  },
+  "approval": {
+    "registered": true,
+    "ceilingApproved": true,
+    "dispatched": false
+  }
+}
