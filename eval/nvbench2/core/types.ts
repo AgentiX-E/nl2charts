@@ -56,6 +56,7 @@ export const VERIFY_CODES = [
   'E_UNKNOWN_FIELD',
   'E_TYPE_CHANNEL',
   'E_AGG_ILLEGAL',
+  'E_DUPLICATE_FIELD',
   'W_UNGROUNDED',
   'W_AGG_UNGROUNDED',
   'W_FILTER_UNGROUNDED',
@@ -80,8 +81,11 @@ export interface SchemaView {
   readonly counts?: Readonly<Record<string, unknown>>;
 }
 
-/** How a question names a column: exactly, by its tokens, by a partial overlap, or by a value. */
-export type MentionKind = 'exact-name' | 'token' | 'alias' | 'value';
+/**
+ * How a question names a column: exactly, by its tokens, by a partial overlap, by a value, or by
+ * embedding similarity when a lexical mention is absent.
+ */
+export type MentionKind = 'exact-name' | 'token' | 'alias' | 'value' | 'semantic';
 
 export interface Mention {
   readonly field: string;

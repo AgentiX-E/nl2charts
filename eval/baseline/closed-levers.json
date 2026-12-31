@@ -371,6 +371,18 @@
       "verdict": "closed",
       "evidence": "50316993225; readings/415/bird-tail-closing-first-verdict-415.json; readings/415/bird-tail-closing-first-415.json",
       "reason": "Pre-registered in round 407 (readings/407/bird-tail-closing-first-preregistration-407.json) as non-inferiority against macsql-prompt on dev 1,532 (two-sided 95% lower bound of the paired delta >= -1.0pp, exact McNemar) with mean prompt <= 1.00x + 1 token slack, bill-bearing strictly < 1.00x, cached-share drop <= 0.5pp and no shape regressing more than 1.0pp, and dispatched alone under the owner-approved 5.36 CNY ceiling (run 50316993225, commit a28b87b2). Against the pre-registered frozen macsql-prompt artifact (run 44991167518, 1,010/1,532 = 65.93%, prompt/cached/completion 3,694/3,511/134, bill 317) tail-closing-first scored 987/1,532 = 64.43%: -1.50pp, 58 won and 81 lost, net -23, 95% CI [-3.01, +0.01], exact McNemar p = 0.0616, so the accuracy bar failed (lower bound -3.01pp < -1.0pp). The cost bar failed: calls stayed 1.00; prompt stayed 3,694 (1.00x, within the 1-token slack); but cached fell 3,511 -> 3,474 and completion rose 134 -> 191 so bill-bearing rose 317 -> 411 = 1.30x (limit < 1.00x), and cached share fell 95.0% -> 94.0% (drop 1.00pp > 0.5pp). The shape bar failed (values 418 -> 446 +1.83pp, row-count 0.00pp, column-count 76 -> 77 +0.07pp, empty 0.00pp; values regressed). Counter-intuitive audit: moving the closing into the shared prefix was expected to raise the cached prefix, yet cached tokens fell 37 and cached share fell 1.00pp; the completion ledger also carries the same endpoint drift (canonical 134 vs 228-229 in December on unchanged macsql-prompt). A same-window replay against run 49462063252 (997/1,532, completion 229, bill 412) still returns close: -0.65pp, 42 won / 52 lost, 95% CI [-1.89, +0.59], exact McNemar p = 0.3533 (accuracy lower bound failed), bill 412 -> 411 (1.00x reported, cached-share drop 1.00pp still fails the cost bar), shapes passed (values +0.59pp); both comparisons agree on close. The registration retires the lever with no second arm; the shipped prompt stays macsql-prompt and the conditional two-lever combination is not opened."
+    },
+    {
+      "id": "nvbench2-gvs-default-prior",
+      "aliases": [
+        "gvs-default-weights",
+        "text2viz-gvs-default",
+        "gvs-lexical-prior"
+      ],
+      "domain": "text2viz",
+      "verdict": "closed",
+      "evidence": "readings/504-nvbench/replay-chat-dev.json; readings/504-nvbench/replay-reasoner-dev.json; readings/504-nvbench/replay-chat-test.json",
+      "reason": "Zero-call replay of the Generate-Verify-Select core with the default prior weights (round 503 DEFAULT_WEIGHTS) over three frozen nvBench 2.0 artifacts that carry per-question samples: deepseek-chat dev 31.96->30.88 (-1.08pp, CI [-2.12,-0.07], p=0.856), deepseek-reasoner dev 35.26->33.96 (-1.31pp, CI [-2.48,-0.17], p=1.6e-4), deepseek-chat test 33.02->31.71 (-1.31pp, CI [-2.23,-0.41], p=0.332). The dev bar (>= +2.0pp with separated CI) fails on every arm, so the default-prior selector is not promoted. The pool's oracle hit rate is 62.67%/65.47%/58.32% against baseline hit@3 58.13%/60.27%/53.53%, so the mechanism's headroom is in selection (precision dilution: the selector fills three slots, adding 0.84-2.52 charts per question and dropping precision 1.5-5.9pp), not in the pool. Next candidate: fitted weights plus a calibrated stopping rule, pre-registered before it is read on test."
     }
   ]
 }

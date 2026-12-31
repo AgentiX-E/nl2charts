@@ -32,7 +32,7 @@ describe('core types — the shared vocabulary is pinned', () => {
     expect(POOL_MAX).toBe(24);
     expect(SELECT_K).toBe(3);
     expect(CANDIDATE_SOURCES).toEqual(['model', 'add-channel', 'replace', 'swap', 'mirror', 'aggregate', 'transform', 'filter']);
-    expect(VERIFY_CODES).toHaveLength(8);
+    expect(VERIFY_CODES).toHaveLength(9);
     expect(DEFAULT_WEIGHTS.bias).toBeLessThan(0);
     expect(DEFAULT_WEIGHTS.grounding).toBeGreaterThan(0);
   });

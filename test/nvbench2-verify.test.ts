@@ -44,6 +44,21 @@ describe('verify — structural checks', () => {
     expect(verdict.ok).toBe(true);
     expect(verdict.codes).toEqual([]);
   });
+
+  it('refuses a bare count on x or colour, where the corpus never puts an aggregate', () => {
+    const onX = verifyChart({
+      chart: { mark: 'bar', encoding: { x: { aggregate: 'count' }, y: { field: 'sales' } } },
+      schema: SCHEMA,
+      grounding: GROUNDING,
+    });
+    expect(onX).toEqual({ ok: false, codes: ['E_AGG_ILLEGAL'], fixes: [], needsModel: true });
+    const onColor = verifyChart({
+      chart: { mark: 'bar', encoding: { x: { field: 'region' }, color: { aggregate: 'count' } } },
+      schema: SCHEMA,
+      grounding: GROUNDING,
+    });
+    expect(onColor.codes).toContain('E_AGG_ILLEGAL');
+  });
 });
 
 describe('verify — schema, type and aggregate errors', () => {
@@ -84,6 +99,21 @@ describe('verify — schema, type and aggregate errors', () => {
       grounding: groundingOf('region', { columns: ['region'], types: { region: 'category' } }),
     });
     expect(dropped.fixes).toEqual([{ kind: 'drop-channel', channel: 'theta' }]);
+  });
+
+  it('refuses the same field on two channels without asking the model', () => {
+    const verdict = verifyChart({
+      chart: { mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'region' } } },
+      schema: SCHEMA,
+      grounding: GROUNDING,
+    });
+    expect(verdict).toEqual({ ok: false, codes: ['E_DUPLICATE_FIELD'], fixes: [], needsModel: false });
+    const aggregate = verifyChart({
+      chart: { mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'region', aggregate: 'mean' } } },
+      schema: SCHEMA,
+      grounding: GROUNDING,
+    });
+    expect(aggregate.codes).toEqual(['E_DUPLICATE_FIELD']);
   });
 
   it('refuses unknown aggregates, aggregates on x or color, and a fieldless non-count aggregate', () => {

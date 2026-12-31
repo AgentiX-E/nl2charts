@@ -6,6 +6,20 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 504) — nvBench 2.0 semantic grounding tier and zero-call GVS replay (CNY 0.00)
+
+`eval/nvbench2/core/semantic.ts` (pure embedding grounding tier), `eval/nvbench2/embed-grounding.ts`
+(Zhipu `embedding-3` provider seam with deterministic hash fallback and one batched call) and
+`eval/nvbench2/replay-gvs.ts` (`pnpm bench:nvbench2:replay-gvs`, zero-call replay of pool → verify →
+score → select over an arm artifact with per-question samples, applying the shipped constraints so the
+baseline equals the published reading). Verifier fixes: `E_DUPLICATE_FIELD` (no gold repeats a field
+across channels) and `E_AGG_ILLEGAL` on fieldless aggregates on x/color (no gold x encoding carries an
+aggregate). Replay of three retained frozen artifacts at the default prior reads -1.08pp (chat dev),
+-1.31pp (reasoner dev) and -1.31pp (chat test) while the pool oracle is +4.1 to +5.2pp above baseline
+hit@3; the candidate is recorded closed and `gvs-fitted-policy` is pre-registered. Three new files at
+100/100/100/100; 686 nvbench2 tests pass. The pre-arm register pins the refreshed
+`closed-levers.json` digest and the two lever-count assertions read 28 levers.
+
 ### Added (round 503) — zero-call GVS core and lexical grounding probe for nvBench 2.0 (CNY 0.00)
 
 `eval/nvbench2/core/{types,signature,intent,verify,pool,rank}.ts` implement the pure half of the

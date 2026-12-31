@@ -34819,3 +34819,47 @@ probe's 100% type compatibility justifies the type matrix as a hard verifier fil
 
 No published reading changes; every prior number stays frozen. Spend this round: CNY 0.00; cumulative
 paid CNY 7.1759.
+
+
+## Round 504 — nvBench 2.0 semantic grounding tier and zero-call GVS replay: default prior fails the bar at CNY 0.00
+
+Round 504 built the two remaining zero-call pieces of the Generate-Verify-Select (GVS) design and
+priced the default-prior selector on real frozen predictions.
+
+**What was built.** `eval/nvbench2/core/semantic.ts` is the pure semantic grounding tier (cosine with
+a 0.30 floor and an 0.85 ceiling below `exact-name`, top-4 mentions, a merge that never lowers a
+lexical mention). `eval/nvbench2/embed-grounding.ts` is the provider seam: Zhipu `embedding-3` when
+`ZHIPU_API_KEY` (or `NVBENCH2_EMBEDDING_API_KEY`) is present, the deterministic hash provider
+otherwise, one batched embed call for all questions, vector cache and the provider's own 429 backoff.
+`eval/nvbench2/replay-gvs.ts` (`pnpm bench:nvbench2:replay-gvs`) replays pool → verify → score →
+select over any arm artifact that keeps per-question `samples`, applies the shipped `count-group-color`
+constraint first so its baseline equals the arm's published reading, and reports the paired bootstrap
+interval, exact McNemar p, pool oracle hit rate, fallback count and shape checks. Three new files
+measure 100/100/100/100; 686 nvbench2 tests pass.
+
+**Two verifier defects fixed with census evidence.** `E_DUPLICATE_FIELD` rejects a field repeated
+across channels (0 of 2,321 dev and 0 of 2,260 test golds do it; the pool's replace edits created
+such charts and the selector kept them). `E_AGG_ILLEGAL` now also fires for a fieldless aggregate on
+`x` or `color` (0 of 3,530 gold x encodings carry an aggregate; a bare `count` on x had passed).
+
+**Frozen replay readout (three retained artifacts that carry samples, zero model calls).** Replay
+applies the shipped constraint before baseline and pool. Chat dev reproduces 28.20 → 31.96 and chat
+test 30.50 → 33.02 exactly; the retained reasoner-dev artifact reads 32.57 → 35.26.
+
+| arm | baseline F1@3 | GVS F1@3 | delta | paired 95% CI | McNemar p | hit@3 | precision | pool oracle | fallback |
+| --- | ---: | ---: | ---: | --- | ---: | --- | --- | ---: | ---: |
+| chat dev | 31.96% | 30.88% | -1.08pp | [-2.12, -0.07] | 0.856 | 58.13 → 58.40% | 33.56 → 32.11% | 62.27% | 132 |
+| reasoner dev | 35.26% | 33.96% | -1.31pp | [-2.48, -0.17] | 1.6e-4 | 60.27 → 62.80% | 44.56 → 38.71% | 65.47% | 141 |
+| chat test | 33.02% | 31.71% | -1.31pp | [-2.23, -0.41] | 0.332 | 53.53 → 54.19% | 34.78 → 33.13% | 58.32% | 128 |
+
+The pool's oracle hit rate sits 4.1-5.2pp above the baseline's hit@3 and the reasoner arm's hit@3
+rises 2.53pp, but the selector places edits above model charts and fills three slots (555 displaced
+model charts on chat dev; 612 edits on reasoner dev), and the added charts hit far less often than
+the F1 arithmetic requires (`q > F1/2` under independence). Offline hash embedding grounding was
+also negative on chat dev (30.65%, -1.31pp) and is a harness proof only. The default-prior candidate
+fails the pre-registered dev bar and is recorded in `eval/baseline/closed-levers.json`
+(`nvbench2-gvs-default-prior`, 28/28 closed); the next candidate `gvs-fitted-policy` (dev-fit weights
+with a calibrated `q > F1/2` stopping rule, pre-registered in
+`docs/design/nvbench2-gvs-preregistration.md`) prices zero-call on these same artifacts before any
+paid arm. No prompt byte, constraint or published reading changed. Spend CNY 0.00; cumulative paid
+CNY 7.1759.

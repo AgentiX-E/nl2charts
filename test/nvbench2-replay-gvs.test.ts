@@ -1,0 +1,375 @@
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { createHashEmbeddingProvider } from '@agentix-e/nl2charts-ai';
+import type { SplitRow } from '../eval/nvbench2/check.js';
+import type { FieldTypes } from '../eval/nvbench2/judge.js';
+import {
+  bootstrapCi,
+  stdoutLogger,
+  duplicateFieldCount,
+  errorMessage,
+  main,
+  malformedCount,
+  mcnemarExact,
+  parseArgs,
+  replayGvs,
+  samplesFromArtifact,
+  schemasOf,
+  summaryLine,
+  type FrozenSample,
+} from '../eval/nvbench2/replay-gvs.js';
+
+const TYPES: Readonly<Record<string, FieldTypes>> = {
+  'a.csv': { region: 'category', sales: 'quantitative' },
+  'b.csv': { region: 'category' },
+};
+
+function row(index: number, csv: string, question: string, columns: string[], golds: unknown[]): SplitRow {
+  return { index, csv, question, golds, columns, examples: {}, counts: {} };
+}
+
+const ROWS: SplitRow[] = [
+  row(0, 'a.csv', 'sales by region', ['region', 'sales'], []),
+  row(1, 'a.csv', 'another question over a', ['region', 'sales'], []),
+  row(2, 'b.csv', 'count by region', ['region'], []),
+];
+
+const GOLD = { mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'sales' } } };
+const WRONG = { mark: 'bar', encoding: { x: { field: 'ghost' }, y: { field: 'sales' } } };
+
+const RECOVERABLE: FrozenSample = {
+  csv: 'a.csv',
+  question: 'sales by region',
+  predictions: [WRONG],
+  golds: [GOLD],
+};
+
+describe('samplesFromArtifact', () => {
+  it('reads a well-formed artifact', () => {
+    const samples = samplesFromArtifact({ samples: [RECOVERABLE] });
+    expect(samples).toEqual([RECOVERABLE]);
+  });
+
+  it('refuses an artifact without samples and a malformed sample', () => {
+    expect(() => samplesFromArtifact({})).toThrow('the artifact carries no samples list (dispatch the arm with --samples)');
+    expect(() => samplesFromArtifact(null)).toThrow('the artifact carries no samples list');
+    expect(() => samplesFromArtifact({ samples: ['x'] })).toThrow('sample 0 is not an object');
+    expect(() => samplesFromArtifact({ samples: [{ question: 'q', predictions: [], golds: [] }] })).toThrow('sample 0 has no csv');
+    expect(() => samplesFromArtifact({ samples: [{ csv: 'a', predictions: [], golds: [] }] })).toThrow('sample 0 has no question');
+    expect(() => samplesFromArtifact({ samples: [{ csv: 'a', question: 'q', golds: [] }] })).toThrow('sample 0 has no predictions list');
+    expect(() => samplesFromArtifact({ samples: [{ csv: 'a', question: 'q', predictions: [] }] })).toThrow('sample 0 has no golds list');
+  });
+});
+
+describe('schemasOf', () => {
+  it('builds one schema view per table, skipping repeat csv rows', () => {
+    const schemas = schemasOf(ROWS, TYPES);
+    expect(schemas.size).toBe(2);
+    expect(schemas.get('a.csv')).toEqual({
+      columns: ['region', 'sales'],
+      types: { region: 'category', sales: 'quantitative' },
+      examples: {},
+      counts: {},
+    });
+    expect(schemas.get('b.csv')?.columns).toEqual(['region']);
+  });
+
+  it('falls back to an empty type map for a table the metadata does not name', () => {
+    const schemas = schemasOf([row(0, 'z.csv', 'q', ['x'], [])], {});
+    expect(schemas.get('z.csv')?.types).toEqual({});
+  });
+});
+
+describe('bootstrapCi', () => {
+  it('returns zero for an empty vector', () => {
+    expect(bootstrapCi([])).toEqual({ lower: 0, upper: 0 });
+  });
+
+  it('is deterministic for a seed and brackets the mean', () => {
+    const diffs = [0, 1, 0, 0, 1, 1, 0, 0, 0, 1];
+    const first = bootstrapCi(diffs, 500, 7);
+    const second = bootstrapCi(diffs, 500, 7);
+    expect(first).toEqual(second);
+    expect(first.lower).toBeLessThanOrEqual(first.upper);
+    expect(first.lower).toBeGreaterThanOrEqual(0);
+    expect(first.upper).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('mcnemarExact', () => {
+  it('returns 1 when there is no discordant pair', () => {
+    expect(mcnemarExact(0, 0)).toBe(1);
+  });
+
+  it('matches the two-sided exact binomial tail', () => {
+    expect(mcnemarExact(0, 3)).toBeCloseTo(0.25, 12);
+    expect(mcnemarExact(3, 0)).toBeCloseTo(0.25, 12);
+    expect(mcnemarExact(1, 9)).toBeCloseTo(mcnemarExact(9, 1), 12);
+    expect(mcnemarExact(1, 9)).toBeLessThan(0.05);
+  });
+});
+
+describe('shape helpers', () => {
+  it('counts unreadable drafts and duplicate channel fields', () => {
+    const duplicate = { mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'region' } } };
+    const badMark = { mark: 'bogus', encoding: { x: { field: 'region' } } };
+    const countOnly = { mark: 'bar', encoding: { x: { field: 'region' }, y: { aggregate: 'count' } } };
+    expect(malformedCount([GOLD, 'x', badMark])).toBe(2);
+    expect(duplicateFieldCount([GOLD, duplicate, badMark, countOnly, 'x'])).toBe(1);
+  });
+});
+
+describe('replayGvs', () => {
+  const schemas = schemasOf(ROWS, TYPES);
+
+  it('repairs an unknown field from the pool and reports the paired change', async () => {
+    const report = await replayGvs([RECOVERABLE], schemas, { resamples: 200, seed: 1 });
+    expect(report.questions).toBe(1);
+    expect(report.k).toBe(3);
+    expect(report.baseline.f1[3]).toBe(0);
+    expect(report.gvs.f1[3]).toBe(1);
+    expect(report.delta.f1['3']).toBe(1);
+    expect(report.delta.discordant).toEqual({ baselineOnly: 0, gvsOnly: 1 });
+    expect(report.delta.mcnemarP).toBe(1);
+    expect(report.pool.oracleHits).toBe(1);
+    expect(report.pool.oracleRate).toBe(1);
+    expect(report.selection).toEqual({ chosen: 1, fallback: 0 });
+    expect(report.sources).toEqual({ replace: 1 });
+    expect(report.verification.rejected).toBe(4);
+    expect(report.verification.codes).toEqual({ E_UNKNOWN_FIELD: 3, E_DUPLICATE_FIELD: 1 });
+    expect(report.shape).toEqual({
+      malformedBaseline: 0,
+      malformedGvs: 0,
+      duplicateBaseline: 0,
+      duplicateGvs: 0,
+      chartsBaseline: 1,
+      chartsGvs: 1,
+    });
+    expect(report.embedding).toBe(false);
+    expect(report.constraints).toEqual(['count-group-color']);
+    expect(report.resamples).toBe(200);
+    expect(report.seed).toBe(1);
+  });
+
+  it('falls back to the model reply when no candidate passes verification', async () => {
+    const broken: FrozenSample = {
+      csv: 'a.csv',
+      question: 'sales by region',
+      predictions: [{ mark: 'bogus', encoding: { x: { field: 'region' } } }],
+      golds: [GOLD],
+    };
+    const report = await replayGvs([broken], schemas);
+    expect(report.selection).toEqual({ chosen: 0, fallback: 1 });
+    expect(report.shape.malformedBaseline).toBe(1);
+    expect(report.shape.malformedGvs).toBe(1);
+    expect(report.pool.candidates).toBe(0);
+    expect(report.delta.f1['3']).toBe(0);
+  });
+
+  it('replays a question whose table the cache does not know against the empty schema', async () => {
+    const unknown: FrozenSample = {
+      csv: 'z.csv',
+      question: 'sales by region',
+      predictions: [GOLD],
+      golds: [GOLD],
+    };
+    const report = await replayGvs([unknown], schemas);
+    expect(report.selection.fallback).toBe(1);
+    expect(report.verification.rejected).toBeGreaterThan(0);
+    expect(report.baseline.f1[3]).toBe(1);
+    expect(report.gvs.f1[3]).toBe(1);
+  });
+
+  it('skips a question with no golds from the reading and keeps vectors aligned', async () => {
+    const empty: FrozenSample = { csv: 'a.csv', question: 'sales by region', predictions: [GOLD], golds: [] };
+    const report = await replayGvs([empty, RECOVERABLE], schemas, { resamples: 50 });
+    expect(report.questions).toBe(1);
+    expect(report.delta.discordant).toEqual({ baselineOnly: 0, gvsOnly: 1 });
+    expect(report.pool.oracleRate).toBe(0.5);
+  });
+
+  it('counts duplicate channel fields on the plain model reply', async () => {
+    const duplicate = { mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'region' } } };
+    const sample: FrozenSample = {
+      csv: 'a.csv',
+      question: 'region sales',
+      predictions: [duplicate],
+      golds: [GOLD],
+    };
+    const report = await replayGvs([sample], schemas);
+    expect(report.shape.duplicateBaseline).toBe(1);
+    expect(report.shape.chartsGvs).toBeLessThanOrEqual(3);
+  });
+
+  it('runs the semantic tier when a provider is injected', async () => {
+    const report = await replayGvs([RECOVERABLE], schemas, { provider: createHashEmbeddingProvider() });
+    expect(report.embedding).toBe(true);
+    expect(report.gvs.f1[3]).toBe(1);
+  });
+
+  it('applies the shipped constraint to the reply before selection and can be switched off', async () => {
+    const constrainedTypes: Readonly<Record<string, FieldTypes>> = {
+      'c.csv': { region: 'category', segment: 'category' },
+    };
+    const constrainedSchemas = schemasOf(
+      [row(0, 'c.csv', 'count by region for segment', ['region', 'segment'], [])],
+      constrainedTypes,
+    );
+    const plain = { mark: 'bar', encoding: { x: { field: 'region' }, y: { aggregate: 'count' } } };
+    const grouped = { mark: 'bar', encoding: { x: { field: 'region' }, y: { aggregate: 'count' }, color: { field: 'segment' } } };
+    const sample: FrozenSample = {
+      csv: 'c.csv',
+      question: 'count by region for segment',
+      predictions: [plain],
+      golds: [grouped],
+    };
+    const shipped = await replayGvs([sample], constrainedSchemas);
+    expect(shipped.constraints).toEqual(['count-group-color']);
+    expect(shipped.baseline.f1[3]).toBe(1);
+    const bare = await replayGvs([sample], constrainedSchemas, { constraints: [] });
+    expect(bare.constraints).toEqual([]);
+    expect(bare.baseline.f1[3]).toBe(0);
+    // With the constraint off the pool's add-channel edit recovers the grouping on its own.
+    expect(bare.gvs.f1[3]).toBeCloseTo(0.5, 12);
+    expect(bare.sources['add-channel']).toBe(1);
+  });
+
+  it('records a regression when a grounded paraphrase outranks the model\'s own chart', async () => {
+    const paraphraseTypes: Readonly<Record<string, FieldTypes>> = {
+      'p.csv': { alpha: 'category', beta: 'category', gamma: 'category', delta: 'category' },
+    };
+    const paraphraseSchemas = schemasOf([row(0, 'p.csv', 'gamma delta', ['alpha', 'beta', 'gamma', 'delta'], [])], paraphraseTypes);
+    const gold = { mark: 'bar', encoding: { x: { field: 'alpha' }, y: { field: 'beta' } } };
+    const sample: FrozenSample = { csv: 'p.csv', question: 'gamma delta', predictions: [gold], golds: [gold] };
+    const report = await replayGvs([sample], paraphraseSchemas);
+    expect(report.baseline.f1[3]).toBe(1);
+    expect(report.gvs.f1[3]).toBe(0);
+    expect(report.delta.f1['3']).toBeLessThan(0);
+    expect(report.delta.discordant).toEqual({ baselineOnly: 1, gvsOnly: 0 });
+    expect(report.selection).toEqual({ chosen: 3, fallback: 0 });
+  });
+
+  it('handles an empty sample list', async () => {
+    const report = await replayGvs([], schemas);
+    expect(report.questions).toBe(0);
+    expect(report.pool.oracleRate).toBe(0);
+    expect(report.delta.ci95).toEqual({ lower: 0, upper: 0 });
+  });
+});
+
+describe('replay CLI', () => {
+  it('parses every flag and defaults the rest', () => {
+    expect(parseArgs(['--artifact', 'a.json'])).toEqual({
+      artifact: 'a.json', split: 'dev', embedding: 'off', constraints: ['count-group-color'],
+    });
+    expect(parseArgs([
+      '--artifact', 'a.json', '--split', 'test', '--cache', 'c', '--out', 'o.json', '--label', 'x', '--embedding', 'hash',
+      '--constraints', 'count-group-color',
+    ])).toEqual({
+      artifact: 'a.json', split: 'test', cache: 'c', out: 'o.json', label: 'x', embedding: 'hash', constraints: ['count-group-color'],
+    });
+    expect(parseArgs(['--artifact', 'a.json', '--constraints', 'none']).constraints).toEqual([]);
+  });
+
+  it('refuses unknown flags, a missing value, a bad embedding mode and a missing artifact', () => {
+    expect(() => parseArgs(['--nope', 'x'])).toThrow("nvbench2-replay-gvs: bad argument '--nope'");
+    expect(() => parseArgs(['--artifact'])).toThrow("nvbench2-replay-gvs: bad argument '--artifact'");
+    expect(() => parseArgs(['--artifact', 'a.json', '--embedding', 'openai'])).toThrow(
+      "nvbench2-replay-gvs: --embedding must be off, hash, zhipu or auto; got 'openai'",
+    );
+    expect(() => parseArgs(['--split', 'dev'])).toThrow('nvbench2-replay-gvs: --artifact is required');
+    expect(() => parseArgs(['--artifact', 'a.json', '--constraints', 'ghost-rule'])).toThrow(
+      "nvbench2-replay-gvs: unknown constraint 'ghost-rule' (shipped: count-group-color)",
+    );
+  });
+
+  it('formats the summary line', async () => {
+    const report = await replayGvs([RECOVERABLE], schemasOf(ROWS, TYPES), { resamples: 10 });
+    const line = summaryLine(report, 'chat-dev');
+    expect(line).toContain('nvbench2 replay-gvs [chat-dev]: questions 1');
+    expect(line).toContain('F1@3 0.00% -> 100.00%');
+    expect(line).toContain('delta 100.00pp');
+    expect(line).toContain('embedding off');
+    expect(errorMessage(new Error('boom'))).toBe('boom');
+    expect(errorMessage('plain')).toBe('plain');
+  });
+
+  it('runs the CLI end to end over a temporary cache and artifact', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nvreplay-'));
+    const split = [
+      {
+        csv_file: 'a.csv',
+        nl_query: 'sales by region',
+        gold_answer: JSON.stringify([GOLD]),
+        table_schema: JSON.stringify({
+          table_columns: ['region', 'sales'],
+          column_examples: {},
+          unique_value_counts: {},
+        }),
+      },
+    ];
+    writeFileSync(join(dir, 'metadata.json'), JSON.stringify({ types: TYPES }));
+    writeFileSync(join(dir, 'dev.json'), JSON.stringify(split));
+    const artifact = join(dir, 'arm.json');
+    writeFileSync(artifact, JSON.stringify({ samples: [RECOVERABLE] }));
+    const out = join(dir, 'nested', 'replay.json');
+    const lines: string[] = [];
+    const status = await main(
+      ['--artifact', artifact, '--split', 'dev', '--cache', dir, '--out', out, '--label', 'chat-dev', '--embedding', 'hash'],
+      (line) => lines.push(line),
+    );
+    expect(status).toBe(0);
+    expect(lines[0]).toContain('nvbench2 replay-gvs [chat-dev]');
+    const written = JSON.parse(readFileSync(out, 'utf8')) as {
+      label: string; artifact: string; split: string; embedding: boolean; constraints: string[];
+    };
+    expect(written.label).toBe('chat-dev');
+    expect(written.artifact).toBe(artifact);
+    expect(written.split).toBe('dev');
+    expect(written.embedding).toBe(true);
+    expect(written.constraints).toEqual(['count-group-color']);
+  });
+
+  it('logs through stdoutLogger and defaults the label to the split with embedding off', async () => {
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    stdoutLogger('hello');
+    expect(spy).toHaveBeenCalledWith('hello\n');
+    spy.mockRestore();
+
+    const dir = mkdtempSync(join(tmpdir(), 'nvreplay-off-'));
+    const split = [
+      {
+        csv_file: 'a.csv',
+        nl_query: 'sales by region',
+        gold_answer: JSON.stringify([GOLD]),
+        table_schema: JSON.stringify({ table_columns: ['region', 'sales'], column_examples: {}, unique_value_counts: {} }),
+      },
+    ];
+    writeFileSync(join(dir, 'metadata.json'), JSON.stringify({ types: TYPES }));
+    writeFileSync(join(dir, 'dev.json'), JSON.stringify(split));
+    const artifact = join(dir, 'arm.json');
+    writeFileSync(artifact, JSON.stringify({ samples: [RECOVERABLE] }));
+    const lines: string[] = [];
+    expect(await main(['--artifact', artifact, '--cache', dir], (line) => lines.push(line))).toBe(0);
+    expect(lines[0]).toContain('nvbench2 replay-gvs [dev]');
+    expect(lines[0]).toContain('embedding off');
+  });
+
+  it('reports a cold metadata file, a cold split and bad arguments as exit code 2', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nvreplay-cold-'));
+    const lines: string[] = [];
+    const artifact = join(dir, 'arm.json');
+    writeFileSync(artifact, JSON.stringify({ samples: [RECOVERABLE] }));
+    expect(await main(['--artifact', artifact, '--cache', dir], (line) => lines.push(line))).toBe(2);
+    expect(lines[0]).toContain('metadata is cold');
+    writeFileSync(join(dir, 'metadata.json'), JSON.stringify({ types: TYPES }));
+    const missing: string[] = [];
+    expect(await main(['--artifact', artifact, '--split', 'test', '--cache', dir], (line) => missing.push(line))).toBe(2);
+    expect(missing[0]).toContain('split is cold');
+    const bad: string[] = [];
+    expect(await main(['--bogus'], (line) => bad.push(line))).toBe(2);
+    expect(bad[0]).toContain('nvbench2-replay-gvs: bad argument');
+  });
+});
