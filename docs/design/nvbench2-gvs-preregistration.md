@@ -93,3 +93,108 @@ Pre-registered bars (unchanged from round 502):
   the stopping rule asks for it;
 - discipline: one candidate per round, frozen artifact replay only; weights and thresholds frozen
   before the confirmatory test read; failure records a closed lever and leaves the champion intact.
+
+## 5. Round 505 execution protocol — `gvs-fitted-policy` (written before reading the fit)
+
+The protocol below is fixed before any fitted weight, calibration map or replay reading is
+computed. Anything that changes after a reading is a new candidate, not an edit of this one.
+
+**Data.** Fitting reads only the frozen `deepseek-chat` dev artifact (`15033365825`, 750 questions,
+per-question `samples`). The reasoner dev artifact (`15032607503`) and the chat test artifact
+(`15045171852`) are never touched during fitting. Grounding is the lexical tier; the shipped
+constraints are applied before the pool, exactly as in round 504.
+
+**Rows.** One row per verified candidate of the pool (a candidate with a hard `E_*` code cannot be
+selected, so it is not a training row). Features are the five `Features` fields already implemented
+in `core/rank.ts`. The label is `1` iff the candidate chart equals any gold after
+`preprocess` + `compareCharts` (the judge's own comparison), else `0`.
+
+**Fold assignment.** `fold(question) = questionIndex mod 5` over the 750 artifact rows, so a
+question's candidates never straddle a fold boundary. All hyperparameters are fixed here.
+
+**Model.** Logistic regression over `[1, grounding, typeCompat, rolePrior, cueAgreement,
+modelSupport]`, fitted by iteratively reweighted least squares (IRLS) with ridge `1e-3` on every
+slope, bias unpenalised, at most 50 iterations, stopping at `max |step| < 1e-8`.
+
+**Calibration.** Two maps from raw logit `z` to hit probability `q` are fitted on out-of-fold
+raw logits: Platt scaling `sigmoid(a z + b)` (slope constrained `a >= 0`) and isotonic regression
+(pool-adjacent-violators, non-decreasing). The map with the lower out-of-fold log-loss is frozen;
+a tie chooses Platt.
+
+**Stopping rule.** Given the current chosen set `S`, let `n = |S|`, let `m` be the sum of the
+calibrated `q_j` already chosen (each discounted by its overlap with earlier choices), and let
+`G_hat = 3` be the median number of preprocessed gold charts of the fitting dev arm (dev median is
+3; mean 3.09). The current expected F1 is `2m / (n + G_hat)`. Candidate `i` is added only when
+`q_i * (1 - overlap(i, S)) > m / (n + G_hat)` (equivalently `> F1_current / 2`), and never beyond
+`k = 3`; the selector may therefore return fewer than three charts.
+
+**Roster variants (priced on dev before test).** Three candidates, differing only in the roster:
+`full` (all verified candidates, no order constraint), `preserve` (verified model charts stay, in
+reply order, and are never displaced), `preserve-pruned` (`preserve`, and the `swap` / `transform`
+sources are dropped when the fitted `modelSupport` weight is not positive). The roster is chosen
+by the highest mean F1@3 delta across the chat-dev out-of-fold replay and the reasoner-dev replay;
+ties go to `full`, then `preserve`, then `preserve-pruned`.
+
+**Evaluation.** The chat-dev reading is out-of-fold: each question is selected with the weights of
+the fold that excluded it, calibrated by the frozen map. The decisive dev reading is the untouched
+reasoner-dev replay with the final weights. The chat-test replay is exploratory (the split was
+already read at the default prior). Promotion still requires a fresh confirmatory test artifact
+in round 507.
+
+**Gates (unchanged bars, made concrete).**
+
+- reasoner dev: F1@3 delta >= +2.0pp, paired 10,000-resample bootstrap 95% CI lower bound > 0,
+  exact McNemar p < 0.05 with `gvsOnly > baselineOnly`;
+- chat dev out-of-fold: delta >= 0 (no regression on the fitting arm);
+- chat test (exploratory): delta >= +1.0pp with CI lower bound > 0;
+- shape: 0 malformed GVS slices, duplicate-field charts not increased;
+- cost: 0 model calls; embedding grounding (round 506) stays below CNY 1 per split;
+- failure records `nvbench2-gvs-fitted-policy` as a closed lever and leaves the champion intact.
+
+## 6. Round 505 readout — `gvs-fitted-policy` fails the dev bar (recorded closed)
+
+`eval/nvbench2/fit-gvs.ts` (`pnpm bench:nvbench2:fit-gvs`) runs the protocol of section 5. Fitted on
+the chat-dev artifact: 3,348 verified rows, 865 positives, 5 folds by question; Platt wins
+calibration by out-of-fold log-loss (0.5077 vs isotonic 0.5931); weights are bias +4.115, grounding
+-0.025, typeCompat 0.000, rolePrior -7.041, cueAgreement +0.450, modelSupport +2.514. The gold-count
+prior is 3. Roster pricing on dev before the exploratory test read:
+
+| roster | chat-dev OOF (fit arm) | reasoner dev (confirm arm) | mean dev delta |
+| --- | ---: | ---: | ---: |
+| full | 31.96 -> 28.52 (-3.44pp, CI [-4.65, -2.28]) | 35.26 -> 32.06 (-3.20pp, CI [-4.19, -2.22]) | -3.32pp |
+| preserve | 31.96 -> 32.39 (+0.43pp, CI [0.11, 0.78], discordant 1/1, p=1.0) | 35.26 -> 35.47 (+0.20pp, CI [-0.19, 0.64], discordant 0/2, p=0.5) | +0.32pp |
+| preserve-pruned | same as preserve (modelSupport +2.51 > 0) | same as preserve | +0.32pp |
+
+The chosen roster (preserve) was frozen and read once on the exploratory chat test: 33.02 -> 33.31
+(+0.29pp, CI [-0.03, 0.66], discordant 1/2, p=1.0). Charts fell from 2,132 to 2,057 on chat dev and
+2,124 to 2,057 on test; duplicate-field charts fell 33 -> 10 (dev) and 76 -> 29 (test); 0 malformed.
+
+The dev bar (>= +2.0pp with separated CI and p < 0.05) fails on both dev arms, so the candidate is
+recorded closed in `eval/baseline/closed-levers.json` (`nvbench2-gvs-fitted-policy`, 29/29). The
+diagnosis is feature-side, not selector-side: the five features barely discriminate pool hits
+(grounding -0.03, rolePrior -7.04, typeCompat 0.00), model-support is the only positive signal
+(+2.51), and the stopping rule can only trim charts whose calibrated probability is near the floor.
+The pool oracle (62.27% / 65.47% / 58.32% hit@3) remains unreachable by rescoring these five
+features; more selector tuning on them is closed.
+
+## 7. Pre-registration for the next candidate — `gvs-embedding-refit`
+
+The embedding tier is already implemented (`eval/nvbench2/embed-grounding.ts`, Zhipu `embedding-3`,
+batched, cached, provider-owned 429 backoff) but has only been replayed with the default prior and
+the offline hash fixture; the fitted policy was fitted on lexical grounding. The next candidate
+changes exactly one input and refits:
+
+1. Grounding for both fitting and replay is built with the Zhipu `embedding-3` provider on a GitHub
+   Runner with the Org secret (`NVBENCH2_EMBEDDING=zhipu`); the same questions, tables, shipped
+   constraints and features are used.
+2. Weights and calibrator are refitted inside chat dev by the same section-5 protocol (5 folds by
+   question, IRLS ridge 1e-3, Platt/isotonic by OOF log-loss, gold prior from the fitting arm), and
+   the same three rosters are priced on the two dev arms before any test read.
+3. Gates are unchanged: reasoner dev >= +2.0pp, CI lower > 0, exact McNemar p < 0.05 with
+   `gvsOnly > baselineOnly`; chat-dev OOF delta >= 0; exploratory chat test >= +1.0pp with CI lower
+   > 0; 0 malformed, duplicate fields not increased; embedding spend below CNY 1 per split. Evidence
+   includes the provider name, model, cache size and per-row embedding counts; vectors and
+   credentials are never committed.
+4. A failure records `nvbench2-gvs-embedding-refit` as closed and moves to candidate-side features
+   (per-source calibration, schema-role compatibility and question-to-chart lexical support) rather
+   than further selector tuning. One candidate per round; the champion stays unchanged.

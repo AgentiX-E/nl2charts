@@ -1,0 +1,507 @@
+/**
+ * Fitted selection policy for the Generate-Verify-Select core: logistic weights, probability
+ * calibration and the F1 stopping rule, all fitted inside dev and frozen before any test read.
+ *
+ * Round 504 replayed the default prior and found the headroom was in selection: the pool's oracle
+ * beat the baseline hit rate, but the selector filled all three slots and displaced verified model
+ * charts with edits whose logistic score was never a calibrated hit probability. This module is the
+ * pure half of the fix:
+ *
+ * - an IRLS logistic fit over the five features (with ridge, deterministic from the rows alone);
+ * - two calibrators from raw logit to hit probability (Platt and isotonic), chosen by out-of-fold
+ *   log-loss so the score can be used as `q` in the F1 stopping rule;
+ * - selection that keeps verified model charts when asked and adds a candidate only when
+ *   `q_i * (1 - overlap) > F1_current / 2`, derived from `2(m + q)/(n + 1 + G) > 2m/(n + G)`.
+ *
+ * No gold, no clock and no network: the fitting harness computes labels from the judge and passes
+ * rows in, so every function here is a pure function of its arguments and replayable byte for byte.
+ */
+import {
+  CANDIDATE_SOURCES,
+  type CandidateSource,
+  type Features,
+  type Scored,
+  type Selection,
+  type Weights,
+} from './types.js';
+import { similarityOf } from './signature.js';
+
+/** Fixed fitting constants, declared before any reading (round 505 pre-registration). */
+export const POLICY_RIDGE = 1e-3;
+export const POLICY_ITERATIONS = 50;
+export const POLICY_TOLERANCE = 1e-8;
+export const POLICY_FOLDS = 5;
+export const DEFAULT_GOLD_COUNT_PRIOR = 3;
+
+/** One verified candidate's features and its judge-defined hit label. */
+export interface TrainingRow {
+  readonly question: number;
+  readonly features: Features;
+  readonly hit: boolean;
+}
+
+/** Platt scaling: `q = sigmoid(slope * z + intercept)` with `slope >= 0`. */
+export interface PlattCalibrator {
+  readonly kind: 'platt';
+  readonly slope: number;
+  readonly intercept: number;
+}
+
+/** Isotonic regression: a non-decreasing step map from raw logit to hit probability. */
+export interface IsotonicCalibrator {
+  readonly kind: 'isotonic';
+  readonly xs: readonly number[];
+  readonly ys: readonly number[];
+}
+
+export type Calibrator = PlattCalibrator | IsotonicCalibrator;
+
+/** Weights and calibrator fitted on dev, with the out-of-fold diagnostics that selected them. */
+export interface FittedPolicy {
+  readonly weights: Weights;
+  readonly foldWeights: readonly Weights[];
+  readonly calibrator: Calibrator;
+  readonly folds: number;
+  readonly rows: number;
+  readonly positives: number;
+  readonly oofLogLoss: { readonly platt: number; readonly isotonic: number };
+  readonly chosenCalibrator: 'platt' | 'isotonic';
+}
+
+/** A frozen selection policy: everything a replay needs to score and select without fitting. */
+export interface SelectionPolicy {
+  readonly weights: Weights;
+  readonly calibrator: Calibrator;
+  readonly preserveModelOrder: boolean;
+  readonly dropSources: readonly CandidateSource[];
+  readonly goldCountPrior: number;
+}
+
+/** Optional overrides of the fixed fitting constants, for deterministic unit probes. */
+export interface FitOptions {
+  readonly ridge?: number;
+  readonly iterations?: number;
+  readonly tolerance?: number;
+}
+
+/** The sigmoid, shared by the fit and both readouts of a calibrated score. */
+function sigmoid(value: number): number {
+  return 1 / (1 + Math.exp(-value));
+}
+
+/** The packed weight vector of a feature record, in the order the fit expects. */
+function designOf(features: Features): number[] {
+  return [
+    1,
+    features.grounding,
+    features.typeCompat,
+    features.rolePrior,
+    features.cueAgreement,
+    features.modelSupport,
+  ];
+}
+
+/** Unpack an IRLS parameter vector into the named weights. */
+function weightsOf(beta: readonly number[]): Weights {
+  return {
+    bias: beta[0] as number,
+    grounding: beta[1] as number,
+    typeCompat: beta[2] as number,
+    rolePrior: beta[3] as number,
+    cueAgreement: beta[4] as number,
+    modelSupport: beta[5] as number,
+  };
+}
+
+/**
+ * Solve `matrix * x = vector` by Gauss-Jordan elimination without pivoting.
+ *
+ * The design is a positive-definite Hessian (the ridge keeps it so); a pivot below `1e-12` means
+ * the caller asked for an unregularised fit on dependent columns, which is refused rather than
+ * silently returning a garbage direction.
+ */
+function solveLinear(matrix: readonly (readonly number[])[], vector: readonly number[]): number[] {
+  const size = vector.length;
+  const a = matrix.map((row, index) => [...row, vector[index] as number]);
+  for (let col = 0; col < size; col += 1) {
+    const pivot = a[col]?.[col] as number;
+    if (Math.abs(pivot) < 1e-12) throw new Error('policy: singular system');
+    for (let j = col; j <= size; j += 1) {
+      (a[col] as number[])[j] = (a[col]?.[j] as number) / pivot;
+    }
+    for (let row = 0; row < size; row += 1) {
+      if (row === col) continue;
+      const factor = a[row]?.[col] as number;
+      for (let j = col; j <= size; j += 1) {
+        (a[row] as number[])[j] = (a[row]?.[j] as number) - factor * (a[col]?.[j] as number);
+      }
+    }
+  }
+  return a.map((row) => row[size] as number);
+}
+
+/** Iteratively reweighted least squares with an unpenalised bias and a ridge on the slopes. */
+function irls(
+  design: readonly (readonly number[])[],
+  labels: readonly boolean[],
+  ridge: number,
+  iterations: number,
+  tolerance: number,
+): number[] {
+  const count = design.length;
+  let positives = 0;
+  for (const label of labels) if (label) positives += 1;
+  if (positives === 0 || positives === count) throw new Error('policy: training rows need both classes');
+  const width = (design[0] as readonly number[]).length;
+  const beta = new Array<number>(width).fill(0);
+  beta[0] = Math.log(positives / (count - positives));
+  for (let step = 0; step < iterations; step += 1) {
+    const gradient = new Array<number>(width).fill(0);
+    const hessian: number[][] = Array.from({ length: width }, () => new Array<number>(width).fill(0));
+    for (let row = 0; row < count; row += 1) {
+      const x = design[row] as readonly number[];
+      const y = labels[row] ? 1 : 0;
+      let z = 0;
+      for (let j = 0; j < width; j += 1) z += (x[j] as number) * (beta[j] as number);
+      const p = sigmoid(z);
+      const weight = Math.max(p * (1 - p), 1e-9);
+      for (let a = 0; a < width; a += 1) {
+        gradient[a] = (gradient[a] as number) + (p - y) * (x[a] as number);
+        for (let b = 0; b < width; b += 1) {
+          (hessian[a] as number[])[b] = ((hessian[a] as number[])[b] as number)
+            + weight * (x[a] as number) * (x[b] as number);
+        }
+      }
+    }
+    for (let j = 1; j < width; j += 1) {
+      gradient[j] = (gradient[j] as number) + ridge * (beta[j] as number);
+      (hessian[j] as number[])[j] = ((hessian[j] as number[])[j] as number) + ridge;
+    }
+    const delta = solveLinear(hessian, gradient);
+    let largest = 0;
+    for (let j = 0; j < width; j += 1) {
+      beta[j] = (beta[j] as number) - (delta[j] as number);
+      largest = Math.max(largest, Math.abs(delta[j] as number));
+    }
+    if (largest < tolerance) break;
+  }
+  return beta;
+}
+
+/** The raw logit `z = w . x` of a feature record, the input to a calibrator. */
+export function rawScoreOf(features: Features, weights: Weights): number {
+  const x = designOf(features);
+  return (weights.bias * (x[0] as number))
+    + (weights.grounding * (x[1] as number))
+    + (weights.typeCompat * (x[2] as number))
+    + (weights.rolePrior * (x[3] as number))
+    + (weights.cueAgreement * (x[4] as number))
+    + (weights.modelSupport * (x[5] as number));
+}
+
+/** Fit the logistic weights over the five features, by IRLS with a ridge on the slopes. */
+export function fitLogistic(
+  rows: readonly { readonly features: Features; readonly hit: boolean }[],
+  options: FitOptions = {},
+): Weights {
+  if (rows.length === 0) throw new Error('policy: training rows need both classes');
+  return weightsOf(irls(
+    rows.map((row) => designOf(row.features)),
+    rows.map((row) => row.hit),
+    options.ridge ?? POLICY_RIDGE,
+    options.iterations ?? POLICY_ITERATIONS,
+    options.tolerance ?? POLICY_TOLERANCE,
+  ));
+}
+
+/** Fit Platt scaling on raw logits and labels, clamping a negative slope to the base rate. */
+export function fitPlatt(scores: readonly number[], labels: readonly boolean[]): PlattCalibrator {
+  if (scores.length !== labels.length) throw new Error('policy: scores and labels must align');
+  if (scores.length === 0) throw new Error('policy: training rows need both classes');
+  const beta = irls(
+    scores.map((score) => [1, score]),
+    labels,
+    POLICY_RIDGE,
+    POLICY_ITERATIONS,
+    POLICY_TOLERANCE,
+  );
+  const slope = beta[1] as number;
+  if (slope < 0) {
+    const positives = labels.filter((label) => label).length;
+    return { kind: 'platt', slope: 0, intercept: Math.log(positives / (labels.length - positives)) };
+  }
+  return { kind: 'platt', slope, intercept: beta[0] as number };
+}
+
+/**
+ * Fit isotonic regression by pool-adjacent-violators over the raw logits.
+ *
+ * Equal scores are merged first, then any block whose mean is below the next block's is pooled,
+ * so the returned `xs` are strictly increasing and `ys` non-decreasing.
+ */
+export function fitIsotonic(scores: readonly number[], labels: readonly boolean[]): IsotonicCalibrator {
+  if (scores.length !== labels.length) throw new Error('policy: scores and labels must align');
+  if (scores.length === 0) throw new Error('policy: no calibration rows');
+  const order = scores.map((_, index) => index).sort((left, right) => (scores[left] as number) - (scores[right] as number) || left - right);
+  const blocks: Array<{ score: number; sum: number; count: number }> = [];
+  for (const index of order) {
+    const score = scores[index] as number;
+    const label = labels[index] ? 1 : 0;
+    const last = blocks[blocks.length - 1];
+    if (last !== undefined && last.score === score) {
+      last.sum += label;
+      last.count += 1;
+    } else {
+      blocks.push({ score, sum: label, count: 1 });
+    }
+    while (blocks.length >= 2) {
+      const right = blocks[blocks.length - 1] as { score: number; sum: number; count: number };
+      const left = blocks[blocks.length - 2] as { score: number; sum: number; count: number };
+      if (left.sum / left.count <= right.sum / right.count) break;
+      left.sum += right.sum;
+      left.count += right.count;
+      left.score = right.score;
+      blocks.pop();
+    }
+  }
+  return {
+    kind: 'isotonic',
+    xs: blocks.map((block) => block.score),
+    ys: blocks.map((block) => block.sum / block.count),
+  };
+}
+
+/** Average binary log-loss of calibrated probabilities, with probabilities clamped to [1e-15, 1]. */
+export function logLoss(labels: readonly boolean[], probs: readonly number[]): number {
+  if (labels.length !== probs.length) throw new Error('policy: labels and probabilities must align');
+  if (labels.length === 0) return 0;
+  let total = 0;
+  for (let index = 0; index < labels.length; index += 1) {
+    const p = Math.min(1 - 1e-15, Math.max(1e-15, probs[index] as number));
+    const y = labels[index] ? 1 : 0;
+    total -= y * Math.log(p) + (1 - y) * Math.log(1 - p);
+  }
+  return total / labels.length;
+}
+
+/** Choose the calibrator with the lower out-of-fold log-loss; a tie chooses Platt. */
+export function chooseCalibrator(plattLoss: number, isotonicLoss: number): 'platt' | 'isotonic' {
+  return plattLoss <= isotonicLoss ? 'platt' : 'isotonic';
+}
+
+/** Apply a calibrator to a raw logit. */
+export function calibrate(calibrator: Calibrator, raw: number): number {
+  if (calibrator.kind === 'platt') return sigmoid(calibrator.slope * raw + calibrator.intercept);
+  const xs = calibrator.xs;
+  let value = calibrator.ys[0] as number;
+  for (let index = 0; index < xs.length; index += 1) {
+    if (raw < (xs[index] as number)) break;
+    value = calibrator.ys[index] as number;
+  }
+  return value;
+}
+
+/**
+ * Fit weights and calibrator on dev rows with question-grouped folds, keeping every question's
+ * candidates together. The returned calibrator is fitted on out-of-fold raw logits so its
+ * probability is honest for a question the weights did not see.
+ */
+export function fitPolicy(rows: readonly TrainingRow[], options: { readonly folds?: number } = {}): FittedPolicy {
+  if (rows.length === 0) throw new Error('policy: no training rows');
+  const folds = options.folds ?? POLICY_FOLDS;
+  if (!Number.isInteger(folds) || folds < 2) throw new Error('policy: folds must be an integer of at least two');
+  const oofScores = new Array<number>(rows.length).fill(0);
+  const foldWeights: Weights[] = [];
+  for (let fold = 0; fold < folds; fold += 1) {
+    const train: TrainingRow[] = [];
+    const held: number[] = [];
+    rows.forEach((row, index) => {
+      if (row.question % folds === fold) held.push(index);
+      else train.push(row);
+    });
+    const weights = fitLogistic(train);
+    foldWeights.push(weights);
+    for (const index of held) {
+      oofScores[index] = rawScoreOf((rows[index] as TrainingRow).features, weights);
+    }
+  }
+  const labels = rows.map((row) => row.hit);
+  const platt = fitPlatt(oofScores, labels);
+  const isotonic = fitIsotonic(oofScores, labels);
+  const plattLoss = logLoss(labels, oofScores.map((score) => calibrate(platt, score)));
+  const isotonicLoss = logLoss(labels, oofScores.map((score) => calibrate(isotonic, score)));
+  const chosenCalibrator = chooseCalibrator(plattLoss, isotonicLoss);
+  const calibrators: Readonly<Record<'platt' | 'isotonic', Calibrator>> = { platt, isotonic };
+  return {
+    weights: fitLogistic(rows),
+    foldWeights,
+    calibrator: calibrators[chosenCalibrator],
+    folds,
+    rows: rows.length,
+    positives: labels.filter((label) => label).length,
+    oofLogLoss: { platt: plattLoss, isotonic: isotonicLoss },
+    chosenCalibrator,
+  };
+}
+
+/** Replace every scored candidate's raw logistic `p` with the policy's calibrated hit probability. */
+export function applyPolicy(scored: readonly Scored[], policy: SelectionPolicy): Scored[] {
+  return scored.map((entry) => ({
+    ...entry,
+    p: calibrate(policy.calibrator, rawScoreOf(entry.features, policy.weights)),
+  }));
+}
+
+/** The largest similarity between one candidate and everything already chosen. */
+function maxOverlapOf(chosen: readonly Scored[], entry: Scored): number {
+  let overlap = 0;
+  for (const picked of chosen) {
+    overlap = Math.max(overlap, similarityOf(picked.candidate.chart, entry.candidate.chart));
+  }
+  return overlap;
+}
+
+/** Options of the fitted selector beyond the policy itself. */
+export interface SelectionOptions {
+  readonly preserveModelOrder?: boolean;
+  readonly dropSources?: readonly CandidateSource[];
+  readonly goldCountPrior?: number;
+}
+
+/**
+ * Select at most `k` verified candidates with the calibrated stopping rule.
+ *
+ * With `preserveModelOrder`, verified model charts stay in reply order and are never displaced;
+ * edits only fill remaining slots. Every additional candidate must clear
+ * `q * (1 - overlap) > expected / (chosen + G)`, the exact F1 gain criterion with `G` the dev gold
+ * count prior; the selector may therefore return fewer than three charts.
+ */
+export function selectPolicy(
+  scored: readonly Scored[],
+  k: number,
+  options: SelectionOptions = {},
+): Selection {
+  const drop = options.dropSources ?? [];
+  const cap = Math.max(0, k);
+  const remaining = scored.filter((entry) => entry.verdict.ok && !drop.includes(entry.candidate.source));
+  const chosen: Scored[] = [];
+  const gains: number[] = [];
+  let expected = 0;
+  const gold = options.goldCountPrior ?? DEFAULT_GOLD_COUNT_PRIOR;
+  const threshold = (): number => (chosen.length === 0 ? 0 : expected / (chosen.length + gold));
+  if (options.preserveModelOrder === true) {
+    const models = remaining
+      .filter((entry) => entry.candidate.source === 'model')
+      .sort((left, right) => (left.candidate.originRank ?? 0) - (right.candidate.originRank ?? 0)
+        || left.candidate.id.localeCompare(right.candidate.id));
+    for (const entry of models) {
+      if (chosen.length >= cap) break;
+      const gain = entry.p * (1 - maxOverlapOf(chosen, entry));
+      chosen.push(entry);
+      gains.push(gain);
+      expected += gain;
+    }
+  }
+  const pool = remaining.filter((entry) => !(options.preserveModelOrder === true && entry.candidate.source === 'model'));
+  while (chosen.length < cap && pool.length > 0) {
+    let bestIndex = 0;
+    let bestGain = (pool[0] as Scored).p * (1 - maxOverlapOf(chosen, pool[0] as Scored));
+    for (let index = 1; index < pool.length; index += 1) {
+      const entry = pool[index] as Scored;
+      const gain = entry.p * (1 - maxOverlapOf(chosen, entry));
+      const incumbent = pool[bestIndex] as Scored;
+      if (gain > bestGain || (gain === bestGain && (entry.p > incumbent.p
+        || (entry.p === incumbent.p && entry.candidate.id < incumbent.candidate.id)))) {
+        bestIndex = index;
+        bestGain = gain;
+      }
+    }
+    if (bestGain <= threshold()) break;
+    const picked = pool[bestIndex] as Scored;
+    chosen.push(picked);
+    gains.push(bestGain);
+    expected += bestGain;
+    pool.splice(bestIndex, 1);
+  }
+  return { chosen, gains };
+}
+
+/** Whether a value is a plain JSON object. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Read one finite number field, refusing anything else. */
+function finiteNumber(record: Record<string, unknown>, key: string, at: string): number {
+  const value = record[key];
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`policy: ${at}.${key} must be a finite number`);
+  }
+  return value;
+}
+
+/** Validate a weights object read from JSON. */
+function weightsFromJson(raw: unknown): Weights {
+  if (!isRecord(raw)) throw new Error('policy: weights must be an object');
+  return {
+    bias: finiteNumber(raw, 'bias', 'weights'),
+    grounding: finiteNumber(raw, 'grounding', 'weights'),
+    typeCompat: finiteNumber(raw, 'typeCompat', 'weights'),
+    rolePrior: finiteNumber(raw, 'rolePrior', 'weights'),
+    cueAgreement: finiteNumber(raw, 'cueAgreement', 'weights'),
+    modelSupport: finiteNumber(raw, 'modelSupport', 'weights'),
+  };
+}
+
+/** Validate a calibrator object read from JSON. */
+function calibratorFromJson(raw: unknown): Calibrator {
+  if (!isRecord(raw)) throw new Error('policy: calibrator must be an object');
+  if (raw['kind'] === 'platt') {
+    return {
+      kind: 'platt',
+      slope: finiteNumber(raw, 'slope', 'calibrator'),
+      intercept: finiteNumber(raw, 'intercept', 'calibrator'),
+    };
+  }
+  if (raw['kind'] === 'isotonic') {
+    const xs = raw['xs'];
+    const ys = raw['ys'];
+    const listOf = (value: unknown, key: string): number[] => {
+      if (!Array.isArray(value) || value.length === 0
+        || value.some((entry) => typeof entry !== 'number' || !Number.isFinite(entry))) {
+        throw new Error(`policy: calibrator.${key} must be a non-empty list of finite numbers`);
+      }
+      return value as number[];
+    };
+    const x = listOf(xs, 'xs');
+    const y = listOf(ys, 'ys');
+    if (x.length !== y.length) throw new Error('policy: calibrator.xs and ys must align');
+    return { kind: 'isotonic', xs: x, ys: y };
+  }
+  throw new Error('policy: calibrator.kind must be platt or isotonic');
+}
+
+/** Validate a frozen policy JSON object, so a malformed file is refused before a replay starts. */
+export function policyFromJson(raw: unknown): SelectionPolicy {
+  if (!isRecord(raw)) throw new Error('policy: not an object');
+  const weights = weightsFromJson(raw['weights']);
+  const calibrator = calibratorFromJson(raw['calibrator']);
+  const preserveModelOrder = raw['preserveModelOrder'];
+  if (typeof preserveModelOrder !== 'boolean') throw new Error('policy: preserveModelOrder must be a boolean');
+  const dropSources = raw['dropSources'];
+  if (!Array.isArray(dropSources)
+    || dropSources.some((entry) => typeof entry !== 'string' || !(CANDIDATE_SOURCES as readonly string[]).includes(entry))) {
+    throw new Error('policy: dropSources must list candidate sources');
+  }
+  const goldCountPrior = raw['goldCountPrior'];
+  if (typeof goldCountPrior !== 'number' || !Number.isFinite(goldCountPrior) || goldCountPrior <= 0) {
+    throw new Error('policy: goldCountPrior must be a positive number');
+  }
+  return {
+    weights,
+    calibrator,
+    preserveModelOrder,
+    dropSources: dropSources as CandidateSource[],
+    goldCountPrior,
+  };
+}

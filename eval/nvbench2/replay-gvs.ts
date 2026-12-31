@@ -30,6 +30,7 @@ import { runIfEntry } from '../entry.js';
 import { cacheDir, parseSplit, resolveTypes, type SplitRow } from './check.js';
 import { groundingOf } from './core/intent.js';
 import { enumeratePool } from './core/pool.js';
+import { applyPolicy, policyFromJson, selectPolicy, type SelectionPolicy } from './core/policy.js';
 import { scoreCandidates, selectScored } from './core/rank.js';
 import { draftOf, encodingOf, fieldOfSpec } from './core/signature.js';
 import { CHANNELS, SELECT_K, type ChartDraft, type FieldType, type GroundingMap, type SchemaView } from './core/types.js';
@@ -98,7 +99,7 @@ export function schemasOf(rows: readonly SplitRow[], types: Readonly<Record<stri
 const EMPTY_SCHEMA: SchemaView = { columns: [], types: {} };
 
 /** The schema of a sample's table, or the empty schema when the split has no such table. */
-function schemaOf(schemas: ReadonlyMap<string, SchemaView>, csv: string): SchemaView {
+export function schemaOf(schemas: ReadonlyMap<string, SchemaView>, csv: string): SchemaView {
   return schemas.get(csv) ?? EMPTY_SCHEMA;
 }
 
@@ -202,6 +203,19 @@ export interface ReplayOptions {
   readonly constraints?: readonly ChartConstraintId[];
   /** When supplied, the semantic grounding tier runs before selection. */
   readonly provider?: EmbeddingProvider;
+  /**
+   * A frozen fitted policy, or a resolver from sample index to policy (used for out-of-fold
+   * evaluation where each question is scored by the fold that excluded it).
+   */
+  readonly policy?: SelectionPolicy | ((questionIndex: number) => SelectionPolicy);
+}
+
+/** The policy metadata a replay reports when a fitted selector is active. */
+export interface ReplayPolicyInfo {
+  readonly calibrator: 'platt' | 'isotonic';
+  readonly preserveModelOrder: boolean;
+  readonly dropSources: readonly string[];
+  readonly goldCountPrior: number;
 }
 
 /** What one replay reports. Every number is derived from the frozen samples, no model call. */
@@ -229,6 +243,7 @@ export interface ReplayReport {
     readonly chartsGvs: number;
   };
   readonly embedding: boolean;
+  readonly policy?: ReplayPolicyInfo;
   readonly constraints: readonly string[];
   readonly resamples: number;
   readonly seed: number;
@@ -274,11 +289,15 @@ export async function replayGvs(
   let duplicateGvs = 0;
   let chartsBaseline = 0;
   let chartsGvs = 0;
+  const policyOption = options.policy;
+  let firstPolicy: SelectionPolicy | undefined;
 
   samples.forEach((sample, index) => {
     const schema = schemaOf(schemas, sample.csv);
     const types = schema.types as FieldTypes;
     const grounding = groundings?.[index] ?? groundingOf(sample.question, schema);
+    const policy = typeof policyOption === 'function' ? policyOption(index) : policyOption;
+    if (policy !== undefined && firstPolicy === undefined) firstPolicy = policy;
     // The arm applies the shipped constraints after parsing; replaying their output means applying
     // the same function first, so the baseline of a replay equals the arm's published reading.
     const modelCharts = constraints.length === 0
@@ -286,12 +305,13 @@ export async function replayGvs(
       : sample.predictions.map((chart) =>
         applyChartConstraints(chart as DraftChart, sample.question, types as DraftFieldTypes, constraints).chart);
     const pool = enumeratePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding });
-    const scored = scoreCandidates(pool, schema, grounding);
+    const scored = scoreCandidates(pool, schema, grounding, policy?.weights);
     for (const entry of scored) {
       for (const code of entry.verdict.codes) codes[code] = (codes[code] ?? 0) + 1;
       if (!entry.verdict.ok) rejected += 1;
     }
-    const chosen = selectScored(scored, k).chosen;
+    const selectionInput = policy === undefined ? scored : applyPolicy(scored, policy);
+    const chosen = (policy === undefined ? selectScored(selectionInput, k) : selectPolicy(selectionInput, k, policy)).chosen;
     const gvsCharts: readonly unknown[] = chosen.length === 0
       ? modelCharts
       : chosen.map((entry) => entry.candidate.chart);
@@ -376,6 +396,14 @@ export async function replayGvs(
       chartsGvs,
     },
     embedding: provider !== undefined,
+    ...(firstPolicy === undefined ? {} : {
+      policy: {
+        calibrator: firstPolicy.calibrator.kind,
+        preserveModelOrder: firstPolicy.preserveModelOrder,
+        dropSources: [...firstPolicy.dropSources],
+        goldCountPrior: firstPolicy.goldCountPrior,
+      },
+    }),
     constraints: constraints.map((id) => String(id)),
     resamples,
     seed,
@@ -396,6 +424,7 @@ export interface ReplayArgs {
   readonly label?: string;
   readonly embedding: 'off' | 'hash' | 'zhipu' | 'auto';
   readonly constraints: readonly ChartConstraintId[];
+  readonly policy?: string;
 }
 
 const EMBEDDING_MODES = ['off', 'hash', 'zhipu', 'auto'] as const;
@@ -409,7 +438,8 @@ export function parseArgs(argv: readonly string[]): ReplayArgs {
   let label: string | undefined;
   let embedding: ReplayArgs['embedding'] = 'off';
   let constraints: readonly ChartConstraintId[] = SHIPPED_CHART_CONSTRAINTS;
-  const flags = ['--artifact', '--split', '--cache', '--out', '--label', '--embedding', '--constraints'];
+  let policy: string | undefined;
+  const flags = ['--artifact', '--split', '--cache', '--out', '--label', '--embedding', '--constraints', '--policy'];
   for (let index = 0; index < argv.length; index += 2) {
     const flag = argv[index];
     const value = argv[index + 1];
@@ -423,6 +453,7 @@ export function parseArgs(argv: readonly string[]): ReplayArgs {
     else if (flag === '--cache') cache = value;
     else if (flag === '--out') out = value;
     else if (flag === '--label') label = value;
+    else if (flag === '--policy') policy = value;
     else if (flag === '--constraints') {
       if (value === 'none') {
         constraints = [];
@@ -451,6 +482,7 @@ export function parseArgs(argv: readonly string[]): ReplayArgs {
     ...(label === undefined ? {} : { label }),
     embedding,
     constraints,
+    ...(policy === undefined ? {} : { policy }),
   };
 }
 
@@ -494,9 +526,11 @@ export async function main(
       ...process.env,
       NVBENCH2_EMBEDDING: args.embedding,
     });
+    const policy = args.policy === undefined ? undefined : policyFromJson(JSON.parse(readFileSync(args.policy, 'utf8')));
     const report = await replayGvs(samples, schemas, {
       constraints: args.constraints,
       ...(provider === undefined ? {} : { provider }),
+      ...(policy === undefined ? {} : { policy }),
     });
     const label = args.label ?? args.split;
     log(summaryLine(report, label));

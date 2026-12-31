@@ -1,0 +1,360 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyPolicy,
+  calibrate,
+  chooseCalibrator,
+  DEFAULT_GOLD_COUNT_PRIOR,
+  fitIsotonic,
+  fitLogistic,
+  fitPlatt,
+  fitPolicy,
+  logLoss,
+  policyFromJson,
+  rawScoreOf,
+  selectPolicy,
+  type Calibrator,
+  type SelectionPolicy,
+  type TrainingRow,
+} from '../eval/nvbench2/core/policy.js';
+import type { Features, Scored, Weights } from '../eval/nvbench2/core/types.js';
+
+const BASE_WEIGHTS: Weights = {
+  bias: -0.5,
+  grounding: 2,
+  typeCompat: 1,
+  rolePrior: 0.5,
+  cueAgreement: 0.25,
+  modelSupport: 0.75,
+};
+
+function featuresOf(partial: Partial<Features> = {}): Features {
+  return { grounding: 0, typeCompat: 1, rolePrior: 1, cueAgreement: 0.5, modelSupport: 0, ...partial };
+}
+
+function makeRows(): TrainingRow[] {
+  const rows: TrainingRow[] = [];
+  for (let question = 0; question < 20; question += 1) {
+    const strong = question % 2 === 0;
+    const grounding = (question % 10) / 10;
+    const base: Features = featuresOf({ grounding: strong ? 0.8 : 0.2, modelSupport: strong ? 1 : 0.25 });
+    rows.push({ question, features: base, hit: strong || grounding > 0.7 });
+    rows.push({ question, features: featuresOf({ grounding: 0.1, typeCompat: 0.5, modelSupport: 0.25 }), hit: question % 3 === 0 });
+    rows.push({ question, features: featuresOf({ grounding: 0.4, rolePrior: 0.3, modelSupport: 0.5 }), hit: question % 5 === 0 });
+  }
+  return rows;
+}
+
+function scored(
+  id: string,
+  p: number,
+  options: {
+    readonly field?: string;
+    readonly source?: Scored['candidate']['source'];
+    readonly originRank?: number;
+    readonly ok?: boolean;
+  } = {},
+): Scored {
+  const field = options.field ?? id;
+  return {
+    candidate: {
+      id,
+      source: options.source ?? 'model',
+      chart: { mark: 'bar', encoding: { x: { field }, y: { aggregate: 'count' } } },
+      signature: `${field}|bar`,
+      ...(options.originRank === undefined ? {} : { originRank: options.originRank }),
+    },
+    p,
+    features: featuresOf(),
+    verdict: { ok: options.ok ?? true, codes: [], fixes: [], needsModel: false },
+  };
+}
+
+const POLICY: SelectionPolicy = {
+  weights: BASE_WEIGHTS,
+  calibrator: { kind: 'platt', slope: 1, intercept: 0 },
+  preserveModelOrder: false,
+  dropSources: [],
+  goldCountPrior: 3,
+};
+
+describe('rawScoreOf', () => {
+  it('is the weighted sum of the features plus the bias', () => {
+    const features = featuresOf({ grounding: 1, typeCompat: 0.5, rolePrior: 0.5, cueAgreement: 1, modelSupport: 0.5 });
+    expect(rawScoreOf(features, BASE_WEIGHTS)).toBeCloseTo(
+      -0.5 + 2 * 1 + 1 * 0.5 + 0.5 * 0.5 + 0.25 * 1 + 0.75 * 0.5,
+      12,
+    );
+  });
+});
+
+describe('fitLogistic', () => {
+  it('recovers the sign of a separable feature and is deterministic', () => {
+    const rows: Array<{ features: Features; hit: boolean }> = [];
+    for (let index = 0; index < 12; index += 1) {
+      rows.push({ features: featuresOf({ grounding: index < 6 ? 0.9 : 0.1 }), hit: index < 6 });
+    }
+    const first = fitLogistic(rows);
+    const second = fitLogistic(rows);
+    expect(first).toEqual(second);
+    expect(first.grounding).toBeGreaterThan(0);
+    const positive = rawScoreOf(featuresOf({ grounding: 0.9 }), first);
+    const negative = rawScoreOf(featuresOf({ grounding: 0.1 }), first);
+    expect(positive).toBeGreaterThan(negative);
+  });
+
+  it('stops after the iteration cap when asked to', () => {
+    const rows: Array<{ features: Features; hit: boolean }> = [
+      { features: featuresOf({ grounding: 1 }), hit: true },
+      { features: featuresOf({ grounding: 0 }), hit: false },
+    ];
+    const oneStep = fitLogistic(rows, { iterations: 1 });
+    const converged = fitLogistic(rows);
+    expect(oneStep).not.toEqual(converged);
+    expect(Number.isFinite(oneStep.grounding)).toBe(true);
+  });
+
+  it('refuses empty rows and rows with a single class', () => {
+    expect(() => fitLogistic([])).toThrow('policy: training rows need both classes');
+    expect(() => fitLogistic([{ features: featuresOf(), hit: true }])).toThrow(
+      'policy: training rows need both classes',
+    );
+  });
+
+  it('refuses a singular design when no ridge is applied', () => {
+    const rows: Array<{ features: Features; hit: boolean }> = [
+      { features: featuresOf({ grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0 }), hit: true },
+      { features: featuresOf({ grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0 }), hit: false },
+    ];
+    expect(() => fitLogistic(rows, { ridge: 0 })).toThrow('policy: singular system');
+  });
+});
+
+describe('fitPlatt', () => {
+  it('fits a positive slope when higher scores mean more hits', () => {
+    const scores = [0, 0, 1, 1, 2, 2, 3, 3];
+    const labels = [false, false, false, true, true, true, true, true];
+    const calibrator = fitPlatt(scores, labels);
+    expect(calibrator.kind).toBe('platt');
+    expect(calibrator.slope).toBeGreaterThan(0);
+    expect(calibrate(calibrator, 3)).toBeGreaterThan(calibrate(calibrator, 0));
+  });
+
+  it('clamps a negative slope to a constant base-rate probability', () => {
+    const scores = [0, 0, 1, 1, 2, 2, 3, 3];
+    const labels = [true, true, true, false, false, false, false, false];
+    const calibrator = fitPlatt(scores, labels);
+    expect(calibrator).toEqual({ kind: 'platt', slope: 0, intercept: expect.closeTo(Math.log(3 / 5), 10) });
+    expect(calibrate(calibrator, 100)).toBeCloseTo(3 / 8, 10);
+  });
+
+  it('refuses empty or misaligned calibration rows', () => {
+    expect(() => fitPlatt([], [])).toThrow('policy: training rows need both classes');
+    expect(() => fitPlatt([0.1], [true, false])).toThrow('policy: scores and labels must align');
+  });
+});
+
+describe('fitIsotonic', () => {
+  it('pools adjacent violators into a non-decreasing step map', () => {
+    const calibrator = fitIsotonic([0.1, 0.2, 0.3, 0.4], [true, false, false, true]);
+    expect(calibrator).toEqual({ kind: 'isotonic', xs: [0.3, 0.4], ys: [1 / 3, 1] });
+    expect(calibrate(calibrator, 0.05)).toBeCloseTo(1 / 3, 12);
+    expect(calibrate(calibrator, 0.35)).toBeCloseTo(1 / 3, 12);
+    expect(calibrate(calibrator, 0.4)).toBe(1);
+    expect(calibrate(calibrator, 0.9)).toBe(1);
+  });
+
+  it('merges equal scores before the violation pass and keeps increasing labels apart', () => {
+    const merged = fitIsotonic([0.5, 0.5], [false, true]);
+    expect(merged).toEqual({ kind: 'isotonic', xs: [0.5], ys: [0.5] });
+    const increasing = fitIsotonic([0.1, 0.2], [false, true]);
+    expect(increasing).toEqual({ kind: 'isotonic', xs: [0.1, 0.2], ys: [0, 1] });
+    expect(calibrate(increasing, 0.15)).toBe(0);
+  });
+
+  it('refuses empty or misaligned inputs', () => {
+    expect(() => fitIsotonic([], [])).toThrow('policy: no calibration rows');
+    expect(() => fitIsotonic([0.1], [])).toThrow('policy: scores and labels must align');
+  });
+});
+
+describe('logLoss', () => {
+  it('averages the binary cross-entropy and clamps extreme probabilities', () => {
+    expect(logLoss([true, false], [1, 0])).toBeLessThan(1e-12);
+    expect(logLoss([true, false], [0, 1])).toBeGreaterThan(34);
+    expect(logLoss([true, false], [0, 1])).toBeLessThan(35);
+  });
+
+  it('returns zero for no rows and refuses misaligned inputs', () => {
+    expect(logLoss([], [])).toBe(0);
+    expect(() => logLoss([true], [0.5, 0.5])).toThrow('policy: labels and probabilities must align');
+  });
+});
+
+describe('chooseCalibrator', () => {
+  it('chooses the map with lower out-of-fold log-loss and breaks ties toward Platt', () => {
+    expect(chooseCalibrator(0.4, 0.5)).toBe('platt');
+    expect(chooseCalibrator(0.4, 0.4)).toBe('platt');
+    expect(chooseCalibrator(0.6, 0.5)).toBe('isotonic');
+  });
+});
+
+describe('fitPolicy', () => {
+  it('fits weights and a calibrator with out-of-fold log-loss diagnostics', () => {
+    const rows = makeRows();
+    const policy = fitPolicy(rows, { folds: 5 });
+    expect(policy.folds).toBe(5);
+    expect(policy.rows).toBe(rows.length);
+    expect(policy.positives).toBe(rows.filter((row) => row.hit).length);
+    expect(policy.foldWeights).toHaveLength(5);
+    expect(policy.calibrator.kind).toBe(policy.chosenCalibrator);
+    expect(policy.chosenCalibrator).toBe(
+      chooseCalibrator(policy.oofLogLoss.platt, policy.oofLogLoss.isotonic),
+    );
+    expect(policy.oofLogLoss.platt).toBeGreaterThan(0);
+    expect(policy.oofLogLoss.isotonic).toBeGreaterThan(0);
+    expect(Number.isFinite(policy.weights.grounding)).toBe(true);
+  });
+
+  it('is deterministic and defaults to five folds', () => {
+    const rows = makeRows();
+    const first = fitPolicy(rows);
+    const second = fitPolicy(rows);
+    expect(first).toEqual(second);
+    expect(first.folds).toBe(5);
+  });
+
+  it('refuses empty rows and invalid fold counts', () => {
+    expect(() => fitPolicy([])).toThrow('policy: no training rows');
+    expect(() => fitPolicy(makeRows(), { folds: 1 })).toThrow('policy: folds must be an integer of at least two');
+    expect(() => fitPolicy(makeRows(), { folds: 2.5 })).toThrow('policy: folds must be an integer of at least two');
+  });
+});
+
+describe('applyPolicy', () => {
+  it('replaces each raw score with the calibrated hit probability', () => {
+    const calibrator: Calibrator = { kind: 'platt', slope: 2, intercept: 0 };
+    const policy: SelectionPolicy = { ...POLICY, calibrator };
+    const entry = scored('a', 0.5);
+    const [applied] = applyPolicy([entry], policy);
+    expect(applied?.p).toBeCloseTo(calibrate(calibrator, rawScoreOf(entry.features, policy.weights)), 12);
+    expect(entry.p).toBe(0.5);
+  });
+});
+
+describe('selectPolicy', () => {
+  it('returns nothing for an empty pool, k = 0 or all-rejected candidates', () => {
+    expect(selectPolicy([], 3).chosen).toEqual([]);
+    expect(selectPolicy([scored('a', 0.9)], 0).chosen).toEqual([]);
+    expect(selectPolicy([scored('a', 0.9, { ok: false })], 3).chosen).toEqual([]);
+  });
+
+  it('stops adding candidates once the marginal gain cannot raise F1', () => {
+    const chosen = selectPolicy([scored('a', 0.9, { field: 'alpha' }), scored('b', 0.1, { field: 'beta' })], 3).chosen;
+    expect(chosen.map((entry) => entry.candidate.id)).toEqual(['a']);
+    // Two confident, distinct candidates both clear the threshold and stop before the third.
+    const more = selectPolicy(
+      [scored('a', 0.9, { field: 'alpha' }), scored('b', 0.8, { field: 'beta' }), scored('c', 0.2, { field: 'gamma' })],
+      3,
+    ).chosen;
+    expect(more.map((entry) => entry.candidate.id)).toEqual(['a', 'b']);
+  });
+
+  it('discounts candidates that overlap an already chosen chart', () => {
+    const same = scored('b', 0.8, { field: 'alpha' });
+    const chart = { mark: 'bar', encoding: { x: { field: 'alpha' }, y: { aggregate: 'count' } } };
+    const first = { ...scored('a', 0.9, { field: 'alpha' }), candidate: { ...scored('a', 0.9, { field: 'alpha' }).candidate, chart } };
+    const second = { ...same, candidate: { ...same.candidate, chart } };
+    const chosen = selectPolicy([first, second], 3).chosen;
+    expect(chosen.map((entry) => entry.candidate.id)).toEqual(['a']);
+  });
+
+  it('breaks equal-gain ties by higher p and then lower id', () => {
+    const chosen = selectPolicy([scored('z', 0.7, { field: 'zeta' }), scored('a', 0.7, { field: 'alpha' })], 3).chosen;
+    expect(chosen[0]?.candidate.id).toBe('a');
+    const higher = selectPolicy([scored('z', 0.6, { field: 'zeta' }), scored('a', 0.7, { field: 'alpha' })], 3).chosen;
+    expect(higher[0]?.candidate.id).toBe('a');
+  });
+
+  it('keeps verified model charts first when preserveModelOrder is set', () => {
+    const model = scored('m0', 0.4, { field: 'alpha', originRank: 0 });
+    const model2 = scored('m1', 0.3, { field: 'beta', originRank: 1 });
+    const edit = scored('e1', 0.9, { field: 'gamma', source: 'replace', originRank: 0 });
+    const preserved = selectPolicy([edit, model2, model], 3, { preserveModelOrder: true, goldCountPrior: 3 });
+    expect(preserved.chosen.map((entry) => entry.candidate.id)).toEqual(['m0', 'm1', 'e1']);
+    const full = selectPolicy([edit, model2, model], 3);
+    expect(full.chosen[0]?.candidate.id).toBe('e1');
+  });
+
+  it('truncates the preserved model charts at k and sorts missing ranks as zero', () => {
+    const noRank = scored('m2', 0.9, { field: 'gamma', originRank: undefined });
+    const ranked = scored('m0', 0.9, { field: 'alpha', originRank: 1 });
+    const top = scored('m1', 0.9, { field: 'beta', originRank: 0 });
+    const chosen = selectPolicy([noRank, ranked, top], 2, { preserveModelOrder: true }).chosen;
+    expect(chosen.map((entry) => entry.candidate.id)).toEqual(['m1', 'm2']);
+    const ordered = selectPolicy(
+      [scored('b', 0.9, { field: 'beta', originRank: 0 }), scored('a', 0.9, { field: 'alpha', originRank: undefined })],
+      2,
+      { preserveModelOrder: true },
+    ).chosen;
+    expect(ordered.map((entry) => entry.candidate.id)).toEqual(['a', 'b']);
+  });
+
+  it('drops every listed source from the roster', () => {
+    const swap = scored('s', 0.9, { field: 'alpha', source: 'swap' });
+    const replace = scored('r', 0.8, { field: 'beta', source: 'replace' });
+    const chosen = selectPolicy([swap, replace], 3, { dropSources: ['swap', 'transform'] }).chosen;
+    expect(chosen.map((entry) => entry.candidate.id)).toEqual(['r']);
+  });
+
+  it('uses the default gold-count prior when none is supplied', () => {
+    expect(DEFAULT_GOLD_COUNT_PRIOR).toBe(3);
+    const pool = [scored('a', 0.9, { field: 'alpha' }), scored('b', 0.23, { field: 'beta' })];
+    const defaulted = selectPolicy(pool, 3).chosen.map((entry) => entry.candidate.id);
+    const explicit = selectPolicy(pool, 3, { goldCountPrior: 3 }).chosen.map((entry) => entry.candidate.id);
+    expect(defaulted).toEqual(explicit);
+    expect(defaulted).toEqual(['a']);
+  });
+});
+
+describe('policyFromJson', () => {
+  it('round-trips a frozen policy through JSON', () => {
+    const parsed = policyFromJson(JSON.parse(JSON.stringify(POLICY)));
+    expect(parsed).toEqual(POLICY);
+    const isotonic = policyFromJson({
+      ...POLICY,
+      calibrator: { kind: 'isotonic', xs: [0.2, 0.8], ys: [0.1, 0.9] },
+    });
+    expect(isotonic.calibrator).toEqual({ kind: 'isotonic', xs: [0.2, 0.8], ys: [0.1, 0.9] });
+  });
+
+  it('refuses malformed policies', () => {
+    expect(() => policyFromJson(null)).toThrow('policy: not an object');
+    expect(() => policyFromJson([])).toThrow('policy: not an object');
+    expect(() => policyFromJson({ ...POLICY, weights: 'x' })).toThrow('policy: weights must be an object');
+    expect(() => policyFromJson({ ...POLICY, weights: { ...BASE_WEIGHTS, bias: 'x' } })).toThrow(
+      'policy: weights.bias must be a finite number',
+    );
+    expect(() => policyFromJson({ ...POLICY, calibrator: 'x' })).toThrow('policy: calibrator must be an object');
+    expect(() => policyFromJson({ ...POLICY, calibrator: { kind: 'other' } })).toThrow('policy: calibrator.kind must be platt or isotonic');
+    expect(() => policyFromJson({ ...POLICY, calibrator: { kind: 'platt', slope: 'x', intercept: 0 } })).toThrow(
+      'policy: calibrator.slope must be a finite number',
+    );
+    expect(() => policyFromJson({ ...POLICY, calibrator: { kind: 'platt', slope: 1, intercept: 'x' } })).toThrow(
+      'policy: calibrator.intercept must be a finite number',
+    );
+    expect(() => policyFromJson({ ...POLICY, calibrator: { kind: 'isotonic', xs: [], ys: [] } })).toThrow(
+      'policy: calibrator.xs must be a non-empty list of finite numbers',
+    );
+    expect(() => policyFromJson({ ...POLICY, calibrator: { kind: 'isotonic', xs: [0.1], ys: [0.1, 0.2] } })).toThrow(
+      'policy: calibrator.xs and ys must align',
+    );
+    expect(() => policyFromJson({ ...POLICY, calibrator: { kind: 'isotonic', xs: [0.1], ys: ['x'] } })).toThrow(
+      'policy: calibrator.ys must be a non-empty list of finite numbers',
+    );
+    expect(() => policyFromJson({ ...POLICY, preserveModelOrder: 'yes' })).toThrow('policy: preserveModelOrder must be a boolean');
+    expect(() => policyFromJson({ ...POLICY, dropSources: ['bogus'] })).toThrow('policy: dropSources must list candidate sources');
+    expect(() => policyFromJson({ ...POLICY, dropSources: 'swap' })).toThrow('policy: dropSources must list candidate sources');
+    expect(() => policyFromJson({ ...POLICY, goldCountPrior: 0 })).toThrow('policy: goldCountPrior must be a positive number');
+    expect(() => policyFromJson({ ...POLICY, goldCountPrior: '3' })).toThrow('policy: goldCountPrior must be a positive number');
+  });
+});

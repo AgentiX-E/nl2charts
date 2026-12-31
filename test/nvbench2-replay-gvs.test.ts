@@ -257,6 +257,31 @@ describe('replayGvs', () => {
     expect(report.pool.oracleRate).toBe(0);
     expect(report.delta.ci95).toEqual({ lower: 0, upper: 0 });
   });
+
+  it('selects with a frozen policy and reports its metadata', async () => {
+    const policy = {
+      weights: { bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0 },
+      calibrator: { kind: 'platt' as const, slope: 0, intercept: 2 },
+      preserveModelOrder: false,
+      dropSources: [],
+      goldCountPrior: 3,
+    };
+    const report = await replayGvs([RECOVERABLE], schemas, { policy, resamples: 20, seed: 1 });
+    expect(report.policy).toEqual({
+      calibrator: 'platt',
+      preserveModelOrder: false,
+      dropSources: [],
+      goldCountPrior: 3,
+    });
+    expect(report.gvs.f1[3]).toBe(1);
+    expect(report.selection).toEqual({ chosen: 1, fallback: 0 });
+    const resolved = await replayGvs([RECOVERABLE], schemas, {
+      policy: () => policy,
+      resamples: 20,
+      seed: 1,
+    });
+    expect(resolved.policy).toEqual(report.policy);
+  });
 });
 
 describe('replay CLI', () => {
@@ -266,9 +291,9 @@ describe('replay CLI', () => {
     });
     expect(parseArgs([
       '--artifact', 'a.json', '--split', 'test', '--cache', 'c', '--out', 'o.json', '--label', 'x', '--embedding', 'hash',
-      '--constraints', 'count-group-color',
+      '--constraints', 'count-group-color', '--policy', 'p.json',
     ])).toEqual({
-      artifact: 'a.json', split: 'test', cache: 'c', out: 'o.json', label: 'x', embedding: 'hash', constraints: ['count-group-color'],
+      artifact: 'a.json', split: 'test', cache: 'c', out: 'o.json', label: 'x', embedding: 'hash', constraints: ['count-group-color'], policy: 'p.json',
     });
     expect(parseArgs(['--artifact', 'a.json', '--constraints', 'none']).constraints).toEqual([]);
   });
@@ -315,21 +340,30 @@ describe('replay CLI', () => {
     const artifact = join(dir, 'arm.json');
     writeFileSync(artifact, JSON.stringify({ samples: [RECOVERABLE] }));
     const out = join(dir, 'nested', 'replay.json');
+    const policyPath = join(dir, 'policy.json');
+    writeFileSync(policyPath, JSON.stringify({
+      weights: { bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0 },
+      calibrator: { kind: 'platt', slope: 0, intercept: 2 },
+      preserveModelOrder: false,
+      dropSources: [],
+      goldCountPrior: 3,
+    }));
     const lines: string[] = [];
     const status = await main(
-      ['--artifact', artifact, '--split', 'dev', '--cache', dir, '--out', out, '--label', 'chat-dev', '--embedding', 'hash'],
+      ['--artifact', artifact, '--split', 'dev', '--cache', dir, '--out', out, '--label', 'chat-dev', '--embedding', 'hash', '--policy', policyPath],
       (line) => lines.push(line),
     );
     expect(status).toBe(0);
     expect(lines[0]).toContain('nvbench2 replay-gvs [chat-dev]');
     const written = JSON.parse(readFileSync(out, 'utf8')) as {
-      label: string; artifact: string; split: string; embedding: boolean; constraints: string[];
+      label: string; artifact: string; split: string; embedding: boolean; constraints: string[]; policy: { calibrator: string };
     };
     expect(written.label).toBe('chat-dev');
     expect(written.artifact).toBe(artifact);
     expect(written.split).toBe('dev');
     expect(written.embedding).toBe(true);
     expect(written.constraints).toEqual(['count-group-color']);
+    expect(written.policy.calibrator).toBe('platt');
   });
 
   it('logs through stdoutLogger and defaults the label to the split with embedding off', async () => {
@@ -371,5 +405,11 @@ describe('replay CLI', () => {
     const bad: string[] = [];
     expect(await main(['--bogus'], (line) => bad.push(line))).toBe(2);
     expect(bad[0]).toContain('nvbench2-replay-gvs: bad argument');
+    writeFileSync(join(dir, 'dev.json'), JSON.stringify([]));
+    const badPolicy: string[] = [];
+    const policyPath = join(dir, 'bad-policy.json');
+    writeFileSync(policyPath, JSON.stringify({ weights: 1 }));
+    expect(await main(['--artifact', artifact, '--cache', dir, '--policy', policyPath], (line) => badPolicy.push(line))).toBe(2);
+    expect(badPolicy[0]).toContain('policy: weights must be an object');
   });
 });

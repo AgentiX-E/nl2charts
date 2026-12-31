@@ -34863,3 +34863,33 @@ with a calibrated `q > F1/2` stopping rule, pre-registered in
 `docs/design/nvbench2-gvs-preregistration.md`) prices zero-call on these same artifacts before any
 paid arm. No prompt byte, constraint or published reading changed. Spend CNY 0.00; cumulative paid
 CNY 7.1759.
+
+
+## Round 505 — nvBench 2.0 fitted GVS policy fails the dev bar at CNY 0.00
+
+Round 505 executed the pre-registered `gvs-fitted-policy` on the same three frozen artifacts that
+carry per-question `samples`. `eval/nvbench2/fit-gvs.ts` (`pnpm bench:nvbench2:fit-gvs`) builds one
+row per verified candidate of the chat-dev artifact (3,348 rows, 865 positives), fits logistic
+weights over the five features by IRLS with 5 folds by question, chooses Platt or isotonic
+calibration by out-of-fold log-loss (Platt, 0.5077 vs 0.5931), and prices three rosters with the
+calibrated stopping rule `q * (1 - overlap) > F1_current / 2` (gold-count prior 3). `replay-gvs`
+gained a frozen-policy path (`--policy <json>`), loadable and validated without a key.
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| full | 31.96 → 28.52 (-3.44pp, CI [-4.65, -2.28]) | 35.26 → 32.06 (-3.20pp, CI [-4.19, -2.22]) | -3.32pp |
+| preserve | 31.96 → 32.39 (+0.43pp, CI [0.11, 0.78], p=1.0) | 35.26 → 35.47 (+0.20pp, CI [-0.19, 0.64], p=0.5) | +0.32pp |
+| preserve-pruned | same as preserve | same as preserve | +0.32pp |
+
+The chosen `preserve` roster read once on the exploratory chat test: 33.02 → 33.31 (+0.29pp, CI
+[-0.03, 0.66], discordant 1/2, p=1.0). Shapes improved or stayed clean (duplicate-field charts
+33 → 10 on chat dev, 76 → 29 on test; 0 malformed); charts fell 2,132 → 2,057 on chat dev.
+
+The dev bar (>= +2.0pp, CI lower > 0, p < 0.05) fails on both dev arms. Fitted weights put almost
+all signal on model support (`modelSupport` +2.51, `grounding` -0.03, `rolePrior` -7.04,
+`typeCompat` 0.00): the five features cannot discriminate pool hits well enough to reach the pool
+oracle (62.27% / 65.47% / 58.32% hit@3). The candidate is recorded closed in
+`eval/baseline/closed-levers.json` (`nvbench2-gvs-fitted-policy`, 29/29), and the next candidate
+`gvs-embedding-refit` (same protocol with Zhipu `embedding-3` grounding, on a Runner, < CNY 1 per
+split) is pre-registered in `docs/design/nvbench2-gvs-preregistration.md`. No prompt byte, constraint
+or published reading changed. Spend CNY 0.00; cumulative paid CNY 7.1759.

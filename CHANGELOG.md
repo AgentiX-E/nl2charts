@@ -6,6 +6,20 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 505) — nvBench 2.0 fitted GVS policy with calibrated stopping rule (CNY 0.00)
+
+`eval/nvbench2/core/policy.ts` (IRLS logistic fit, Platt/isotonic calibration chosen by
+out-of-fold log-loss, F1 stopping rule `q * (1 - overlap) > F1_current / 2`, preserve-model-order
+roster and JSON policy validation), `eval/nvbench2/fit-gvs.ts`
+(`pnpm bench:nvbench2:fit-gvs`, fits inside the chat-dev artifact and prices three rosters on both
+dev arms before an exploratory test read) and a frozen-policy path in
+`eval/nvbench2/replay-gvs.ts` (`--policy`). Fitted on 3,348 rows / 865 positives with Platt
+calibration; the full roster loses 3.44pp / 3.20pp, the preserve roster gains +0.43pp / +0.20pp on
+dev and +0.29pp on test, all below the pre-registered dev bar. The candidate is recorded closed
+(`nvbench2-gvs-fitted-policy`, 29/29) and `gvs-embedding-refit` is pre-registered. Two new files at
+100/100/100/100; the pre-arm register pins the refreshed closed-levers digest and the lever-count
+assertions read 29 levers.
+
 ### Added (round 504) — nvBench 2.0 semantic grounding tier and zero-call GVS replay (CNY 0.00)
 
 `eval/nvbench2/core/semantic.ts` (pure embedding grounding tier), `eval/nvbench2/embed-grounding.ts`
