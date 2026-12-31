@@ -6,6 +6,33 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 486) — second repair turn cleared at 91.52%, CLI budget and coverage-scope fixes, and final gates
+
+The round-484 conditional second repair turn ran both stages on commit `979c789`:
+
+- **Slice** (run `52895403797`): 120 selected, **19 fixed**, projected accuracy 90.6303%,
+  `verdict: cleared` (gate 13 fixes), paired exact McNemar p = 3.8e-6, cost **¥0.1526** of the
+  CNY 1.00 cap. Per graph: company 2/19, fictional_character 8/35, flight_accident 1/3,
+  geography 1/19, movie 4/18, nba 0/5, politics 3/21.
+- **Full** (run `52896345731`, handed the merged cleared slice report): 237 selected, **40 fixed**
+  (2,149/2,348 = **91.5247%**, baseline 2,109/2,348 = 89.82%, **+1.70pp**), `verdict: cleared`
+  (gate 24 fixes), paired exact McNemar p = 1.82e-12, cost **¥0.2652** of the CNY 2.00 cap.
+  Per graph: company 7/37, fictional_character 19/70, flight_accident 1/7, geography 2/37,
+  movie 4/35, nba 0/9, politics 7/42. All seven graph reports allowed their allocated caps;
+  total tokens 153,187 prompt (98,163 cached) / 18,918 completion. Outcome reasons on the 237
+  selected: fixed 40, wrong 189, engine-error 8; no provider or parse failures.
+- Total round-484 spend **¥0.4178**; cumulative paid spend **¥3.8660**. The turn-2 result improves
+  the shipped Text2Cypher arm to 91.52% on the frozen 2,348-question CypherBench set; CypherGuard's
+  88.50% reference uses a different model and multi-turn loop and is recorded as a same-corpus
+  reference, not an official leaderboard SOTA claim.
+
+Round 486 also lands the two CI fixes found while running the new commit's quality gates: the CLI
+version is inlined from `package.json` by `packages/cli/tsup.config.js` (`define:
+__PACKAGE_VERSION__`, mirrored in `vitest.config.ts`) instead of importing the manifest as JSON,
+bringing the CLI bundle from 10,674 B to **9,931 B** gzip inside its 10,000 B budget; the config is
+`.js` so the coverage-scope test sees no unmeasured TypeScript source. Local `pnpm gate:all`
+passes; round 485 remains closed without dispatch.
+
 ### Added (rounds 482-485) — Cypher repair residual ceiling, graph target-metric ceiling, and the conditional second repair turn
 
 Round 482 added `eval/graph/repair-residual.ts` (`pnpm bench:graph:repair-residual`) and

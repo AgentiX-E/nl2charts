@@ -34095,3 +34095,28 @@ paid graph target-metric arm under a CNY 1.00 cap. Round 483 closed the round-46
 Spider4SPARQL ceiling of 915/1,034 = 88.49% is +215 over 700 but its schema-lift adapter and
 per-graph semantic models do not exist in the tree). No arm was registered, no workflow was added
 and no money was spent.
+
+## Round 486 — Second repair turn outcome, CLI budget fix and final gates (¥0)
+
+The conditional second repair turn pre-registered in round 484 ran both stages on commit `979c789`:
+
+| Stage | Run | Selected | Fixed | Accuracy | Gate | p (exact McNemar) | Cost |
+| --- | --- | ---: | ---: | ---: | --- | ---: | ---: |
+| slice | 52895403797 | 120 | 19 | 90.6303% projection | 13 (cleared) | 3.8e-6 | ¥0.1526 / ¥1.00 |
+| full | 52896345731 | 237 | 40 | **91.5247%** (2,149/2,348) | 24 (cleared) | 1.82e-12 | ¥0.2652 / ¥2.00 |
+
+Full per graph: company 7/37, fictional_character 19/70, flight_accident 1/7, geography 2/37,
+movie 4/35, nba 0/9, politics 7/42; all graph gates allowed; tokens 153,187 prompt / 98,163 cached
+/ 18,918 completion. Outcome reasons: fixed 40, wrong 189, engine-error 8; zero provider or parse
+failures. The shipped Text2Cypher arm improves from 2,109/2,348 (89.82%) to 2,149/2,348
+(**91.52%**, +1.70pp over round 1, +5.62pp over the 2,017 baseline). Total round-484 spend
+**¥0.4178**; cumulative paid spend **¥3.8660**.
+
+Round 486 also records the CLI budget fix: the version constant is inlined at build time by
+`packages/cli/tsup.config.js` (`define: __PACKAGE_VERSION__`, `vitest.config.ts` mirrors it for
+source tests), replacing the JSON import that measured 10,674 B gzip against the 10,000 B budget;
+the CLI now measures 9,931 B. The config lives in `.js` so the coverage-scope test sees no
+unmeasured TypeScript file. Local `pnpm gate:all` passes (548 test files, 13,812 passed plus 45
+skipped before the final commit; 13,813 in the latest full eval run), and the final CI run on the
+last commit is recorded in the docs repository. Round 485 remains closed without dispatch; no npm
+package was published and no tag was created.
