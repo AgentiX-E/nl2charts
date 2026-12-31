@@ -34120,3 +34120,30 @@ unmeasured TypeScript file. Local `pnpm gate:all` passes (548 test files, 13,812
 skipped before the final commit; 13,813 in the latest full eval run), and the final CI run on the
 last commit is recorded in the docs repository. Round 485 remains closed without dispatch; no npm
 package was published and no tag was created.
+
+## Round 487 — CypherBench official zero-shot protocol reading registered (CNY 10.00 cap)
+
+Round 487 adds `eval/graph/official-protocol.ts` (`pnpm bench:graph:official-protocol`),
+`test/graph-official-protocol.test.ts` (27 tests, 100% statements/branches/functions/lines),
+`eval/prearms/cypher-official-protocol.json`, `docs/design/cypher-official-protocol-preregistration.md`
+and `.github/workflows/graph-official-protocol.yml`. The arm runs the CypherBench official
+zero-shot baseline protocol unchanged on `deepseek-chat`: one user message from
+`NL2CYPHER_PROMPT_DEFAULT`, the released schema string (verified byte for byte against the Python
+serialiser for `flight_accident`, 1,851 bytes, sha256
+`c0926ce58e0ca6ba466007bedb165300a0a281c8faedbf0965ad0751b03c213c`), temperature 0, one sample,
+no exemplars, no retry, no repair, on the released Neo4j 5.26-community stores, over all 2,348
+questions across seven graphs.
+
+| graph | questions | prompt chars | estimate (CNY) | 1.5x safety | allocation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| movie | 401 | 1,204,453 | 0.8075 | 1.2113 | 1.7078 |
+| politics | 390 | 1,362,191 | 0.8808 | 1.3212 | 1.6609 |
+| fictional_character | 385 | 1,089,413 | 0.7418 | 1.1127 | 1.6396 |
+| geography | 366 | 1,225,213 | 0.8000 | 1.2000 | 1.5587 |
+| company | 347 | 762,302 | 0.5588 | 0.8382 | 1.4778 |
+| nba | 270 | 782,141 | 0.5293 | 0.7940 | 1.1499 |
+| flight_accident | 189 | 479,032 | 0.3363 | 0.5044 | 0.8049 |
+| **total** | **2,348** | **6,904,745** | **4.6545** | **6.9818** | **9.9996** |
+
+The pool ceiling is CNY 10.00; the pre-call safety estimate exceeds no graph allocation and the
+post-call measured bill and pooled bill are enforced (exit 3 on overrun). Dispatch is pending.

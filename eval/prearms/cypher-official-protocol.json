@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "kind": "cypher-official-protocol-preregistration",
+  "round": 487,
+  "status": "registered-not-dispatched",
+  "arm": {
+    "id": "cypherbench-official-zero-shot-deepseek-chat-neo4j",
+    "armName": "official-zero-shot-neo4j-deepseek-chat",
+    "domain": "text2cypher",
+    "model": "deepseek-chat",
+    "provider": "deepseek",
+    "temperature": 0,
+    "samples": 1,
+    "maxTokens": null,
+    "exemplars": 0,
+    "retries": 0,
+    "repairs": 0,
+    "engine": "neo4j",
+    "questionCount": 2348,
+    "graphCount": 7,
+    "promptId": "cypherbench-zero-shot-nl2cypher-v1",
+    "promptSource": "megagonlabs/cypherbench cypherbench/baseline/zero_shot_nl2cypher.py: NL2CYPHER_PROMPT_DEFAULT, sent unchanged as a single user message",
+    "schemaFormat": "PropertyGraphSchema.from_json(...).to_sorted().to_str(exclude_description=True): entities sorted by label, relations by (label, subj_label, obj_label), entity properties sorted by key with name injected as str, JSON indented 2 with non-ASCII escaped, relations keep their own fields",
+    "postProcess": "Truncate at the first newline followed by a triple backtick (the released baseline binds stop='\\n```'), drop a ```cypher and the next ``` fence, trim; an empty reply is not executed and is counted as empty",
+    "scoring": "execution accuracy on the released Neo4j 5.26-community store; rowsAgree over the full row set, orderMatters iff the gold query has an ORDER BY",
+    "differenceFromPaperBaseline": "Same backbone comparison only: the official table pairs several models with the same zero-shot template; this run fixes deepseek-chat as the backbone and changes no other variable of the released protocol. No few-shot exemplars, no mask, no retry, no clause normaliser, no arrow probe, no database-grounded repair, no majority vote."
+  },
+  "dataset": {
+    "source": "CypherBench official test split (https://huggingface.co/datasets/megagonlabs/cypherbench, fetched by eval/graph/cypherbench-fetch.mjs --corpus)",
+    "total": 2348,
+    "byGraph": {
+      "company": 347,
+      "fictional_character": 385,
+      "flight_accident": 189,
+      "geography": 366,
+      "movie": 401,
+      "nba": 270,
+      "politics": 390
+    }
+  },
+  "comparison": {
+    "table": "CypherBench paper / zero-shot NL2Cypher baseline, execution accuracy",
+    "sameBackboneReferences": {
+      "deepseek-chat": "no published zero-shot official-protocol row; this run is the first reading"
+    },
+    "otherModelRows": {
+      "gpt-4o-mini-zero-shot": 31.43,
+      "gpt-4o-zero-shot": 60.18,
+      "claude-3.5-sonnet-zero-shot": 61.58,
+      "cypherguard-gpt-5.4-mini-db-grounded": 88.5,
+      "cheong-cypher-0.8b": 87.95
+    },
+    "note": "Reference rows use different model backbones and, for the fine-tuned and repair entries, more than one pass; they are placed beside this reading as context, not subtracted from it."
+  },
+  "estimate": {
+    "tokenBasis": "ceil(prompt characters / 4) input tokens, 64 completion tokens per question, zero cached tokens; deepseek-chat list prices CNY 2/M input, CNY 0.04/M cached input, CNY 8/M output",
+    "promptCharacters": 6904745,
+    "byGraph": {
+      "company": { "questions": 347, "promptCharacters": 762302, "estimateCny": 0.5588, "safetyEstimateCny": 0.8382 },
+      "fictional_character": { "questions": 385, "promptCharacters": 1089413, "estimateCny": 0.7418, "safetyEstimateCny": 1.1127 },
+      "flight_accident": { "questions": 189, "promptCharacters": 479032, "estimateCny": 0.3363, "safetyEstimateCny": 0.5044 },
+      "geography": { "questions": 366, "promptCharacters": 1225213, "estimateCny": 0.8, "safetyEstimateCny": 1.2 },
+      "movie": { "questions": 401, "promptCharacters": 1204453, "estimateCny": 0.8075, "safetyEstimateCny": 1.2113 },
+      "nba": { "questions": 270, "promptCharacters": 782141, "estimateCny": 0.5293, "safetyEstimateCny": 0.794 },
+      "politics": { "questions": 390, "promptCharacters": 1362191, "estimateCny": 0.8808, "safetyEstimateCny": 1.3212 }
+    },
+    "totalEstimateCny": 4.6545,
+    "totalSafetyEstimateCny": 6.9818,
+    "poolCapCny": 10,
+    "safetyMultiple": 1.5
+  },
+  "cost": {
+    "poolCapCny": 10,
+    "safetyMultiple": 1.5,
+    "completionAllowanceTokens": 64,
+    "allocation": "The CNY 10.00 pool is allocated per graph in proportion to its question count, floored to four decimals (company 1.4778, fictional_character 1.6396, flight_accident 0.8049, geography 1.5587, movie 1.7078, nba 1.1499, politics 1.6609; sum 9.9996).",
+    "preCallGate": "Before any call the arm prices all prompts of the graph from the rendered schema and question text plus a 64-token completion allowance; it refuses when 1.5 x the estimate exceeds the graph allocation. Every graph passes: the largest safety estimate is 1.3212 against 1.6609.",
+    "postCallGate": "A measured bill above the graph allocation marks the report gate.allowed=false and exits 3; the merge also checks the pooled cost against the CNY 10.00 pool and every shard gate."
+  },
+  "approval": {
+    "registered": true,
+    "capApproved": true,
+    "dispatched": false,
+    "note": "Approved by the owner's instruction to run the same-backbone official-protocol reading across all 2,348 questions, estimated at CNY 5-6 and capped at CNY 10.00."
+  }
+}

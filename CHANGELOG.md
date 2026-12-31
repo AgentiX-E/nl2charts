@@ -23,6 +23,20 @@ plus their regression gates:
 - `test/package-runtime-imports.test.ts` derives installability of every `packages/*/src` import
   from the manifest, and the package README/guide 81 show the two-package install command.
 
+### Added (round 487) — CypherBench official zero-shot protocol reading registered (CNY 10.00 cap)
+
+Round 487 adds `eval/graph/official-protocol.ts` (`pnpm bench:graph:official-protocol`),
+`test/graph-official-protocol.test.ts` (27 tests, 100% statements/branches/functions/lines),
+`eval/prearms/cypher-official-protocol.json`, `docs/design/cypher-official-protocol-preregistration.md`
+and `.github/workflows/graph-official-protocol.yml` for the released CypherBench zero-shot
+baseline protocol: `deepseek-chat`, `NL2CYPHER_PROMPT_DEFAULT` as one user message, the released
+`PropertyGraphSchema.to_str(exclude_description=True)` schema (verified byte for byte against the
+released Python serialiser), temperature 0, one sample, no exemplars, no retry, no repair, on the
+released Neo4j 5.26-community stores, over all 2,348 questions and seven graphs. The pool ceiling
+is CNY 10.00, allocated by question count and floored to four decimals; the pre-call 1.5x safety
+estimate totals CNY 6.9818 (raw CNY 4.6545) and every graph passes its allocation before any call.
+Dispatch is pending.
+
 ### Fixed (round 486) — second repair turn cleared at 91.52%, CLI budget and coverage-scope fixes, and final gates
 
 The round-484 conditional second repair turn ran both stages on commit `979c789`:
