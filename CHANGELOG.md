@@ -23,6 +23,23 @@ plus their regression gates:
 - `test/package-runtime-imports.test.ts` derives installability of every `packages/*/src` import
   from the manifest, and the package README/guide 81 show the two-package install command.
 
+### Added (round 493) — composed zero-call repair pass fixes 310 of 736 failures at CNY 0.00
+
+Round 489 grounded literals (79 fixed), round 490/491 restored node identity (86 fixed) and round
+492 oriented relationship directions (41 fixed), each on the disjoint bucket it was cut for and
+with zero model calls. Round 493 composes those three stages plus a structural
+`union-aggregate-collapse` rule into `eval/graph/repair-stack.ts` (`pnpm
+bench:graph:repair-stack`), one pass over all 736 round-487 failures (690 wrong, 46 engine-error):
+each fired stage is executed once on the same Neo4j 5.26-community store and judged with the
+benchmark's rule, and a passing question is never selected. The collapse rule turns top-level
+`RETURN count(DISTINCT x) UNION ...` branches into `CALL { ... RETURN DISTINCT x AS n UNION ... }
+RETURN count(n)` with a fresh alias, deduping the entity before counting it. The pass rewrites 595
+of 736 failures and fixes **310** (284 still wrong, 1 engine-error, 141 unchanged): pooled 1,922 /
+2,348 = **81.8569% EX** (+13.2027pp), paired exact McNemar 310:0, p = 9.59e-94, cost CNY 0.00.
+Stage fixes: literal 79, identity 110, direction 75, union collapse 46. This round is exploratory:
+no bar is registered and no verdict is claimed; the 68.65% official zero-shot protocol reading and
+the shipped defaults remain unchanged. Cumulative paid spend stays CNY 7.1759.
+
 ### Added (round 492) — zero-call relationship-direction repair exploration (41 of 80 fixed at CNY 0.00)
 
 Round 489 repaired the 190 `literal-name-mismatch` failures and round 490/491 the 153

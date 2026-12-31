@@ -34464,3 +34464,61 @@ a cleared verdict says the frozen instrument reproduces the exploration and clea
 68.65% official-protocol baseline and the shipped defaults do not change. The arm is dispatched once
 through `.github/workflows/graph-identity-repair.yml` to lock the reading; cost CNY 0.00, cumulative
 paid spend CNY 7.1759.
+
+## Round 493 — composed zero-call repair pass fixes 310 of 736 failures at CNY 0.00
+
+Round 489 repaired the 190 `literal-name-mismatch` failures and round 490/491 the 153
+`identity-collapse` failures, round 492 oriented the 80 direction failures — 79, 86 and 41 fixed,
+each on its own primary bucket. Round 493 asks what the composed pass fixes when those three rules
+plus one structural rule run over **all 736** round-487 failures (690 wrong, 46 engine-error).
+
+### The pass
+
+`eval/graph/repair-stack.ts` (`pnpm bench:graph:repair-stack`) applies four stages in a fixed
+order, feeds each stage's rewrite into the next, executes every fired rewrite once on the same
+Neo4j 5.26-community store and judges it with the benchmark's `rowsAgree`/`orderMatters` rule; the
+first candidate that reproduces the released answer ends the case. The store is read only (distinct
+property values and `EXISTS` probes) and no rule reads gold.
+
+| stage | fired | fixed |
+| --- | ---: | ---: |
+| `literal-grounding` | 135 | 79 |
+| `identity-restoration` | 396 | 110 |
+| `direction-orientation` | 160 | 75 |
+| `union-aggregate-collapse` | 52 | 46 |
+
+`union-aggregate-collapse` is the new structural rule: top-level `RETURN count(DISTINCT x) [AS a]`
+UNION branches become `CALL { <prefix> RETURN DISTINCT x AS n UNION ... } RETURN count(n)`, with a
+fresh `n`/`n1`/`n2` alias chosen against every identifier in the query. UNION inside quoted text,
+backticked identifiers or nested brackets is ignored and `UNION ALL` refuses the rewrite.
+
+### Readout
+
+On the round-487 official-protocol baseline (run `52907874133`, 1,612/2,348 = 68.6542% EX) the pass
+rewrites 595 of 736 failures and fixes **310** (284 still wrong, 1 engine-error, 141 unchanged):
+pooled **1,922 / 2,348 = 81.8569% EX**, **+13.2027pp**, paired exact McNemar 310:0,
+**p = 9.59e-94**, cost CNY 0.00. Passing questions are never selected, so losses are zero by
+construction.
+
+| graph | failures | rewritten | fixed | baseline EX | after EX |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| company | 119 | 102 | 48 | 65.71% | 79.54% |
+| fictional_character | 152 | 129 | 74 | 60.52% | 79.74% |
+| flight_accident | 26 | 14 | 7 | 86.24% | 89.95% |
+| geography | 122 | 96 | 61 | 66.67% | 83.33% |
+| movie | 109 | 80 | 40 | 72.82% | 82.79% |
+| nba | 88 | 68 | 41 | 67.41% | 82.59% |
+| politics | 120 | 106 | 39 | 69.23% | 79.23% |
+| **pooled** | **736** | **595** | **310** | **68.65%** | **81.86%** |
+
+The composed pass also fixes compound failures the per-bucket tools could not: 42 solved by
+`identity-restoration+direction-orientation`, 9 by `direction-orientation+union-aggregate-collapse`,
+6 by `literal-grounding+identity-restoration`, 5 by all of literal+identity+direction, 3 by
+`literal-grounding+union-aggregate-collapse`, 2 by literal+direction+collapse and 1 by
+literal+direction. By primary bucket the largest gains are `literal-name-mismatch` 102/195,
+`identity-collapse` 99/182, `union-aggregate-flattened` 41/54 and `relationship-undirected` 26/61;
+`case-omitted` (0/35), `extra-where-filter` (8/42) and `return-shape-mismatch` (0/21) remain the
+largest untouched groups. This round is exploratory: no bar was registered and no verdict is
+claimed; the 68.65% official zero-shot protocol reading and the shipped defaults remain unchanged.
+Cumulative paid spend stays CNY 7.1759.
+

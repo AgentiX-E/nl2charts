@@ -1084,6 +1084,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/repair-stack.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/repair-turn2.ts": {
       "lines": 100,
       "statements": 100,
