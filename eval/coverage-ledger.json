@@ -862,6 +862,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/case-repair.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/clause-ceiling.ts": {
       "lines": 100,
       "statements": 100,

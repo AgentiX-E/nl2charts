@@ -34522,3 +34522,39 @@ largest untouched groups. This round is exploratory: no bar was registered and n
 claimed; the 68.65% official zero-shot protocol reading and the shipped defaults remain unchanged.
 Cumulative paid spend stays CNY 7.1759.
 
+## Round 494 — zero-call case-projection repair fixes all 35 `case-omitted` failures at CNY 0.00
+
+Round 488 bucket 35 of the 690 wrong answers under `case-omitted`: gold picks the better of two
+named entities with a `CASE` expression, while the prediction selects one row with
+`WHERE x.name IN [a, b] ORDER BY x.p DESC LIMIT 1` (34) or returns the left name of a binary
+comparison (1). Round 493's composed pass left all 35 unchanged.
+
+`eval/graph/case-repair.ts` (`pnpm bench:graph:case-repair`) explores two query-only rules:
+
+| rule | shape | rewrite |
+| --- | --- | --- |
+| `case-from-in-list-selector` | `IN [a, b] [AND x.p IS NOT NULL] ... ORDER BY x.p DESC LIMIT 1` | two-entity `CASE WHEN a.p > b.p THEN a.name ELSE b.name END AS answer` |
+| `case-from-binary-comparison` | `WHERE a.p > b.p RETURN a.name` | the same two-entity `CASE` projection |
+
+On the round-487 official-protocol baseline (run `52907874133`, 1,612/2,348 = 68.6542% EX) the
+exploration rewrites and fixes **35 / 35** (0 still wrong, 0 engine-error, 0 unchanged): pooled
+**1,647 / 2,348 = 70.1448% EX**, +1.4906pp, paired exact McNemar 35:0, **p = 5.82e-11**, cost
+CNY 0.00.
+
+| graph | case failures | fixed | baseline EX | after EX |
+| --- | ---: | ---: | ---: | ---: |
+| company | 4 | 4 | 65.71% | 66.86% |
+| fictional_character | 1 | 1 | 60.52% | 60.78% |
+| flight_accident | 2 | 2 | 86.24% | 87.30% |
+| geography | 15 | 15 | 66.67% | 70.77% |
+| movie | 6 | 6 | 72.82% | 74.31% |
+| nba | 3 | 3 | 67.41% | 68.52% |
+| politics | 4 | 4 | 69.23% | 70.26% |
+| **pooled** | **35** | **35** | **68.65%** | **70.14%** |
+
+By rule: `case-from-in-list-selector` 34/34, `case-from-binary-comparison` 1/1. Stacked with the
+round-493 composed pass the five-stage reading would be 1,957 / 2,348 = 83.35% EX. This round is
+exploratory: no bar was registered and no verdict is claimed; the 68.65% official zero-shot
+protocol reading and the shipped defaults remain unchanged. Cumulative paid spend stays
+CNY 7.1759.
+

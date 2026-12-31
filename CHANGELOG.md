@@ -23,6 +23,22 @@ plus their regression gates:
 - `test/package-runtime-imports.test.ts` derives installability of every `packages/*/src` import
   from the manifest, and the package README/guide 81 show the two-package install command.
 
+### Added (round 494) — zero-call case-projection repair fixes all 35 `case-omitted` failures at CNY 0.00
+
+Round 488 put 35 of the 690 wrong answers in the `case-omitted` bucket: gold picks the better of two
+named entities with a `CASE` expression while the prediction either selects one row with
+`WHERE x.name IN [a, b] [AND x.p IS NOT NULL] RETURN x.name, x.p ORDER BY x.p DESC LIMIT 1` (34) or
+filters with a binary comparison and returns the left name (1). The round-493 composed pass left
+all 35 unchanged. `eval/graph/case-repair.ts` (`pnpm bench:graph:case-repair`) adds two query-only
+rules — `case-from-in-list-selector` and `case-from-binary-comparison` — that rewrite either shape
+into `MATCH (a:L {name: a}), (b:L {name: b}) RETURN CASE WHEN a.p > b.p THEN a.name ELSE b.name END
+AS answer`. Zero model calls, no store access at rewrite time, passing questions never selected.
+The exploration rewrites and fixes **35 / 35**: pooled 1,647 / 2,348 = **70.1448% EX**
+(+1.4906pp), paired exact McNemar 35:0, p = 5.82e-11, cost CNY 0.00. Stacked with the round-493
+composed pass the five-stage reading would be 1,957 / 2,348 = 83.35% EX. This round is exploratory:
+no bar is registered and no verdict is claimed; the 68.65% official zero-shot protocol reading and
+the shipped defaults remain unchanged. Cumulative paid spend stays CNY 7.1759.
+
 ### Added (round 493) — composed zero-call repair pass fixes 310 of 736 failures at CNY 0.00
 
 Round 489 grounded literals (79 fixed), round 490/491 restored node identity (86 fixed) and round
