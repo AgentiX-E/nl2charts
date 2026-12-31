@@ -1180,6 +1180,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/structure-repair.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/union-repair.ts": {
       "lines": 100,
       "statements": 100,
