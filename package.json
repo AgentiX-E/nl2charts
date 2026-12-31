@@ -245,6 +245,7 @@
     "bench:nvbench2:stepnvis": "tsx eval/nvbench2/stepnvis.ts",
     "bench:sparql:semantics": "tsx eval/text2sparql/semantics.ts",
     "bench:nvbench2:reliability": "tsx eval/nvbench2/reliability.ts",
+    "bench:nvbench2:grounding-probe": "tsx eval/nvbench2/grounding-probe.ts",
     "bench:nvbench2:repair": "tsx eval/nvbench2/repair.ts",
     "bench:ux:parity": "tsx eval/ux/parity.ts",
     "bench:ux:refusal-replay": "tsx eval/ux/refusal-replay.ts",

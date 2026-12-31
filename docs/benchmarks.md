@@ -34768,3 +34768,54 @@ extra-where-filter 1. Per graph (fixed/selected; prior stacked EX → after EX):
 94.44%), politics 11/35 (91.03% → 93.85%). None of the 38 fixes is among the 52 gold-inconsistent
 residual cases. Stacked with rounds 493-499: **2,242 / 2,348 = 95.4855% EX** (+26.83pp over the
 68.65% baseline), leaving 54 semantically reachable failures.
+
+
+## Round 503 — zero-call GVS core and lexical grounding probe for nvBench 2.0 (CNY 0.00)
+
+Round 502 measured the largest remaining SOTA gap: nvBench 2.0 dev F1@3 is 34.92 (`deepseek-reasoner`,
+shipped constraints) against the corpus's prompting baseline 58.96 (GPT-4o) and the trained SOTA 81.50
+(Step-Text2Vis). The failure analysis on 1,518 frozen predictions put 465 first divergences on `field`,
+327 of them replaceable or swappable, and `offSchema` at 0. Round 503 builds the zero-call half of the
+Generate-Verify-Select design and measures its precondition before any paid arm is dispatched.
+
+**What was built.** Six pure modules under `eval/nvbench2/core/` (no network, no clock, no gold in the
+import graph): `types.ts` (vocabulary, pool ceiling 24, select width 3, default logistic weights),
+`signature.ts` (canonical signature, atom Jaccard similarity, draft reduction), `intent.ts` (question
+normalisation, four-level column mentions, aggregate/mark/bin/group/filter cues, channel compatibility,
+grounded ranking), `verify.ts` (mark, encoding, schema, type, aggregate and grounding checks with
+deterministic `replace-field` / `drop-channel` repairs), `pool.ts` (model charts plus controlled edits:
+add-channel, replace, swap, mirror, aggregate, bin, filter, deduplicated by signature) and `rank.ts`
+(five evidence features, logistic score, greedy submodular selection over the scored triple).
+`eval/nvbench2/grounding-probe.ts` (`pnpm bench:nvbench2:grounding-probe`) measures the corpus without a
+model call. Five new test files (64 tests) plus the probe suite (9 tests) pass; all eight new files
+measure 100/100/100/100 coverage across lines/statements/functions/branches.
+
+**Probe readout (dev 750 / test 751; 2,321 / 2,260 golds; 4,567 / 4,509 gold field encodings; CNY 0.00).**
+
+| statistic | dev | test |
+| --- | ---: | ---: |
+| unique gold fields mentioned by the question | 1,123 / 2,370 = **47.38%** | 1,110 / 2,461 = **45.10%** |
+| gold field encodings mentioned (exact or value) | 20.39% | 19.52% |
+| gold field encodings mentioned (token or better) | 24.41% | 24.60% |
+| gold field encodings mentioned (any level) | 58.73% | 56.38% |
+| gold field on its channel's grounded rank 1 | 42.46% | 42.54% |
+| gold field on its channel's grounded top 3 | 80.58% | 77.69% |
+| schema columns no gold uses that are mentioned anyway | 379 / 1,788 = **21.20%** | 435 / 2,333 = **18.65%** |
+| gold encodings whose channel accepts the field's type | 4,567 / 4,567 = **100.00%** | 4,509 / 4,509 = **100.00%** |
+
+Cue agreement, dev: aggregate cue stated and matching 1,133 of 1,173 stated (96.6%, 717 gold
+aggregates on questions with no aggregate cue, 40 mismatched); mark cue stated and matching 1,503 of
+1,568 stated (95.9%, 753 with no mark cue, 65 mismatched); group-by cue 222 of 249 use two fields;
+filter cue 31 of 31 gold-filtered; bin cue 39 questions, only 2 matching gold binned charts.
+
+**What the probe changes in the design.** Lexical grounding alone is a weak selector: it misses more
+than half of the unique gold fields, and one in five unused columns is mentioned anyway. Three
+consequences are now binding on round 505's pipeline: (1) `W_UNGROUNDED` stays a ranking signal, not
+an automatic rewrite — only hard `E_*` codes may rewrite a field, because a gold field the question
+paraphrases would otherwise be replaced by the nearest literal column; (2) embedding grounding is
+required rather than optional, since the lexical tier covers 47% of gold fields; (3) `grounding`
+and `rolePrior` weights stay small until dev-internal fitting in round 506 decides them, and the
+probe's 100% type compatibility justifies the type matrix as a hard verifier filter.
+
+No published reading changes; every prior number stays frozen. Spend this round: CNY 0.00; cumulative
+paid CNY 7.1759.

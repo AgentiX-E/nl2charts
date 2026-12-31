@@ -84,15 +84,16 @@ export const MAX_FAILED_SHARE = 0.01;
 /** The widths every reading is reported at, because the leaderboard reports these two. */
 const SCORED_KS = [1, 3, 5] as const;
 
+import {
+  AGGREGATES as SPEC_AGGREGATES,
+  CHANNELS as SPEC_CHANNELS,
+  CHART_MARKS as SPEC_MARKS,
+} from './core/types.js';
+
 /** The marks the corpus uses, which is also the list the model is offered. */
-export const SPEC_MARKS = ['bar', 'line', 'point', 'rect', 'arc', 'boxplot'] as const;
+
+export { SPEC_AGGREGATES, SPEC_CHANNELS, SPEC_MARKS };
 export type SpecMark = (typeof SPEC_MARKS)[number];
-
-/** Channels the judge compares. A channel outside this list is not a channel the reference reads. */
-export const SPEC_CHANNELS = ['x', 'y', 'theta', 'color', 'size'] as const;
-
-/** Aggregates that appear in the corpus. A model may name any of them. */
-export const SPEC_AGGREGATES = ['count', 'sum', 'mean', 'min', 'max'] as const;
 
 /**
  * Instructions that can be switched on independently, so a reading can say which one moved it.

@@ -6,6 +6,31 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 503) — zero-call GVS core and lexical grounding probe for nvBench 2.0 (CNY 0.00)
+
+`eval/nvbench2/core/{types,signature,intent,verify,pool,rank}.ts` implement the pure half of the
+Generate-Verify-Select design: canonical signatures and atom Jaccard similarity, four-level lexical
+column grounding with aggregate/mark/bin/group/filter cues, deterministic schema/type/aggregate/intent
+verifiers with replace/drop repairs, a bounded controlled-edit candidate pool, and a logistic scorer
+with greedy submodular selection of the ordered top-3. `eval/nvbench2/grounding-probe.ts`
+(`pnpm bench:nvbench2:grounding-probe`) measures the corpus without a call: on dev, lexical grounding
+mentions 47.38% of unique gold fields and 58.73% of gold field encodings, ranks the gold field top-1
+on 42.46% and top-3 on 80.58% of encodings, mentions 21.20% of unused columns anyway, and type
+compatibility of gold encodings is 100.00%. The probe finding that lexical grounding misses over half
+of gold fields keeps `W_UNGROUNDED` as a score signal rather than an automatic rewrite and makes the
+embedding grounding tier required before round 505. Eight new files measure 100/100/100/100 coverage;
+five new test files (64 tests) and the probe suite (9 tests) pass.
+
+### Added (round 502) — nvBench 2.0 gap analysis, GVS design and 14-step catch-up plan at CNY 0.00
+
+Research round with no code change in this repository's runtime path: quantified the nvBench 2.0 gap
+(dev F1@3 34.92 reasoner / 31.96 chat against prompting baseline 58.96 and trained SOTA 81.50, with a
+k=3 arithmetic ceiling of 84.96), classified the 465 field-first misses of the frozen predictions
+(327 replaceable or swappable, `offSchema` 0), verified the official prompt/SFT/Step-DPO/evaluation
+sources and eight training-free mechanisms from the literature, and specified the Generate-Verify-Select
+(GVS) design with pre-registered gates and a 14-step budget plan. The full design lives in the
+``AgentiX-E/nl2charts-docs`` repository (`Text2Viz-nvBench2-反超设计与推进计划.md`).
+
 ### Released — 1.1.1 (2026-12-31): all eleven packages
 
 The 1.1.1 patch release publishes all eleven `@agentix-e/nl2charts-*` packages at the shared

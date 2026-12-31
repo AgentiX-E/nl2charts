@@ -7,7 +7,7 @@
     "lines": 99.72,
     "statements": 99.72,
     "functions": 100,
-    "branches": 98.82
+    "branches": 98.85
   },
   "files": {
     "eval/ablate.ts": {
@@ -1282,6 +1282,42 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/nvbench2/core/intent.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/nvbench2/core/pool.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/nvbench2/core/rank.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/nvbench2/core/signature.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/nvbench2/core/types.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/nvbench2/core/verify.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/nvbench2/corpus-prompt.ts": {
       "lines": 100,
       "statements": 100,
@@ -1329,6 +1365,12 @@
       "statements": 100,
       "functions": 100,
       "branches": 97.59
+    },
+    "eval/nvbench2/grounding-probe.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
     },
     "eval/nvbench2/judge.ts": {
       "lines": 100,
