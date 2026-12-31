@@ -34558,3 +34558,42 @@ exploratory: no bar was registered and no verdict is claimed; the 68.65% officia
 protocol reading and the shipped defaults remain unchanged. Cumulative paid spend stays
 CNY 7.1759.
 
+
+## Round 495 — zero-call union-branch repair fixes 36 of 391 residual failures at CNY 0.00
+
+`eval/graph/union-repair.ts` (`pnpm bench:graph:union-repair`) explores two query-only rules over
+the 391 failures left by the round-493 composed pass and the round-494 case arm:
+
+| rule | shape | rewrite |
+| --- | --- | --- |
+| `union-node-collapse` | top-level `RETURN [DISTINCT] x[.p] UNION [ALL]` branches (rows or `count`) | `CALL { <prefix> RETURN DISTINCT x AS n UNION ... } WITH DISTINCT n RETURN <n.p | n | count(n)>` |
+| `union-alternative-split` | `MATCH (a:L1)-[:r1|r2]->(b:L2) WHERE <two-way literal disjunction>` | `CALL { ... RETURN DISTINCT ans AS n UNION ... } WITH DISTINCT n RETURN <n.p | n | count(n)>` |
+
+Literal grounding (round 489) and direction orientation (round 492) are composed after the union
+rewrite; every cumulative candidate is executed once on the same Neo4j 5.26-community store and
+judged by the same `rowsAgree`/`orderMatters` rule. Passing questions are never selected and the
+prior fixed sets of rounds 493 and 494 are excluded, so the paired comparison has zero losses.
+
+On the round-487 official-protocol baseline (run `52907874133`, 1,612/2,348 = 68.6542% EX) the
+exploration rewrites 43 and fixes **36 / 391** residual failures (7 still wrong, 0 engine-error,
+348 unchanged): pooled **1,648 / 2,348 = 70.1874% EX**, +1.5332pp, paired exact McNemar 36:0,
+**p = 2.91e-11**, cost CNY 0.00.
+
+| graph | residual failures | rewritten | fixed | baseline EX | after EX |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| company | 67 | 7 | 4 | 65.71% | 66.86% |
+| fictional_character | 77 | 11 | 10 | 60.52% | 63.12% |
+| flight_accident | 17 | 1 | 1 | 86.24% | 86.77% |
+| geography | 46 | 7 | 6 | 66.67% | 68.31% |
+| movie | 63 | 7 | 7 | 72.82% | 74.56% |
+| nba | 44 | 6 | 6 | 67.41% | 69.63% |
+| politics | 77 | 4 | 2 | 69.23% | 69.74% |
+| **pooled** | **391** | **43** | **36** | **68.65%** | **70.19%** |
+
+By rule: `union-node-collapse` 25/32, `union-alternative-split` 11/11. By stage:
+`union-rewrite` 43/27 fired/fixed, `literal-grounding` 6/6, `direction-orientation` 7/3. By fixed
+bucket: `union-aggregate-flattened` 11, `literal-name-mismatch` 9, `union-omitted` 9,
+`union-rows-flattened` 7. Stacked with rounds 493 and 494 the zero-call repair reading is
+1,993 / 2,348 = 84.88% EX (+16.23pp). This round is exploratory: no bar was registered and no
+verdict is claimed; the 68.65% official zero-shot protocol reading and the shipped defaults remain
+unchanged. Cumulative paid spend stays CNY 7.1759.

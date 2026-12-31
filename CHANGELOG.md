@@ -23,6 +23,28 @@ plus their regression gates:
 - `test/package-runtime-imports.test.ts` derives installability of every `packages/*/src` import
   from the manifest, and the package README/guide 81 show the two-package install command.
 
+### Added (round 495) — zero-call union-branch repair fixes 36 of 391 residual failures at CNY 0.00
+
+After the round-493 composed pass (310 fixed of 736) and the round-494 case arm (35 fixed), 391
+residual failures remain. `eval/graph/union-repair.ts` (`pnpm bench:graph:union-repair`) adds two
+query-only rules over that residual set: `union-node-collapse` rewrites top-level `RETURN [DISTINCT]
+x[.p] UNION [ALL] ...` branches (rows or `count[(DISTINCT)]` aggregates) into `CALL { <prefix>
+RETURN DISTINCT x AS n UNION ... } WITH DISTINCT n RETURN <n.p | n | count(n)>`, and
+`union-alternative-split` rewrites `MATCH (a:L1)-[:r1|r2]->(b:L2) WHERE <two-way literal
+disjunction> RETURN <projection>` into the same CALL union with each branch pinned to one
+relationship type and one literal. Literal grounding (round 489) and direction orientation (round
+492) are composed after the union rewrite; every cumulative candidate is executed once on the same
+Neo4j 5.26-community store and judged by the same `rowsAgree`/`orderMatters` rule. Zero model calls,
+passing questions never selected, and prior fixed sets (rounds 493 and 494 merged reports) excluded,
+so the paired comparison has zero losses. The exploration rewrites 43 and fixes **36 / 391**:
+**1,648 / 2,348 = 70.1874% EX** (+1.5332pp, McNemar 36:0, p = 2.91e-11, cost CNY 0.00); rules
+`union-node-collapse` 25/32 and `union-alternative-split` 11/11; fixed buckets
+`union-aggregate-flattened` 11, `literal-name-mismatch` 9, `union-omitted` 9,
+`union-rows-flattened` 7. Stacked with rounds 493 and 494 the zero-call reading is 1,993 / 2,348 =
+84.88% EX. The round is exploratory: no bar is registered, no verdict is claimed, and the 68.65%
+official zero-shot protocol reading and shipped defaults are unchanged. Cumulative paid spend
+stays CNY 7.1759.
+
 ### Added (round 494) — zero-call case-projection repair fixes all 35 `case-omitted` failures at CNY 0.00
 
 Round 488 put 35 of the 690 wrong answers in the `case-omitted` bucket: gold picks the better of two
