@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "kind": "cypher-mechanism-preregistration",
+  "round": 491,
+  "status": "registered-not-dispatched",
+  "origin": "confirmatory registration of the mechanism explored in round 490. The exploration already measured 86/153 fixed; this registration freezes the instrument, the 24-fix bar and a locked verdict for a CI rerun. It is not a blind pre-registration: the exploration reading precedes the registration, so a cleared verdict claims reproducibility and a locked bar, not independent prospective evidence.",
+  "arm": {
+    "id": "cypher-node-identity-restoration",
+    "armName": "official-zero-shot-node-identity-restoration",
+    "parentArm": "official-zero-shot-neo4j-deepseek-chat",
+    "parentRun": 52907874133,
+    "domain": "text2cypher",
+    "model": null,
+    "provider": null,
+    "temperature": null,
+    "maxTokens": null,
+    "callsPerQuestion": "0 model calls; only executes the rewritten Cypher on the evaluation Neo4j store",
+    "engine": "neo4j",
+    "scope": "the 153 wrong questions whose round-488 primary bucket is identity-collapse; the 1,612 baseline passes and the other 537 wrong questions are never touched",
+    "treatment": "For each of the 153 identity-collapse failures, restore the node identity the prediction collapsed with three query-only rules. `with-distinct-node`: a final `RETURN DISTINCT x.p...` with no aggregate and no WITH becomes `WITH DISTINCT x RETURN x.p...`. `group-by-node`: a final aggregate `RETURN [DISTINCT] x.p..., agg(...) [AS alias]` with no WITH becomes `WITH x, agg(...) AS alias RETURN x.p..., alias`. `with-aggregate-group-by-node`: an aggregate `WITH [DISTINCT] x.p AS alias, agg(...)` gains x as a grouping key. A query is rewritten only when every grouping item is a property of one variable, that variable is bound as a node in a MATCH or OPTIONAL MATCH pattern, and the query has no UNION; any other shape is left unchanged. The rewritten statement is executed once on the same Neo4j 5.26 store and scored with the same rowsAgree rule (order matters iff the gold query has an ORDER BY). No gold query and no reference answer enters the rule.",
+    "rule": {
+      "targetBucket": "identity-collapse",
+      "targetTotal": 153,
+      "targetByGraph": {
+        "movie": 25,
+        "politics": 9,
+        "fictional_character": 60,
+        "geography": 18,
+        "company": 25,
+        "nba": 12,
+        "flight_accident": 4
+      },
+      "rules": [
+        "with-distinct-node: `RETURN DISTINCT x.p...` -> `WITH DISTINCT x RETURN x.p...` when there is no aggregate and no WITH",
+        "group-by-node: `RETURN [DISTINCT] x.p..., agg(...) [AS alias]` -> `WITH x, agg(...) AS alias RETURN x.p..., alias` when there is no WITH",
+        "with-aggregate-group-by-node: an aggregate `WITH [DISTINCT] x.p AS alias, agg(...)` gains x as a grouping key"
+      ],
+      "guard": "every grouping item is `<variable>.<property>` (optionally aliased), all grouping items name the same variable, that variable is bound as a node in a MATCH or OPTIONAL MATCH pattern, and the query contains no UNION; otherwise the query is left unchanged",
+      "scoring": "the rewritten statement runs once on the same Neo4j 5.26 store and is judged by rowsAgree with orderMatters iff the gold query contains ORDER BY"
+    },
+    "instrument": "eval/graph/identity-repair.ts (pnpm bench:graph:identity-repair)",
+    "workflow": ".github/workflows/graph-identity-repair.yml"
+  },
+  "dataset": {
+    "source": "CypherBench official test split (2,348 questions, seven graphs)",
+    "total": 2348,
+    "byGraph": {
+      "company": 347,
+      "fictional_character": 385,
+      "flight_accident": 189,
+      "geography": 366,
+      "movie": 401,
+      "nba": 270,
+      "politics": 390
+    }
+  },
+  "baseline": {
+    "reading": "round 487 official zero-shot protocol on deepseek-chat, Neo4j 5.26-community, temperature 0, one sample, no exemplars, no retry, no repair",
+    "run": 52907874133,
+    "passed": 1612,
+    "total": 2348,
+    "accuracyPercent": 68.6542,
+    "wrong": 690,
+    "engineError": 46,
+    "empty": 0
+  },
+  "diagnosis": {
+    "tool": "eval/graph/wrong-buckets.ts",
+    "identityCollapse": 153,
+    "shareOfWrongPercent": 22.17,
+    "coFeatures": {
+      "identity-only": 94,
+      "with-relationship-role-same-label": 55,
+      "with-property-mismatch": 4
+    }
+  },
+  "exploration": {
+    "round": 490,
+    "run": 52925398421,
+    "commit": "b664005",
+    "fixed": 86,
+    "rewritten": 153,
+    "stillWrong": 67,
+    "engineError": 0,
+    "passAfter": 1698,
+    "accuracyPercent": 72.3169,
+    "deltaPp": 3.6627,
+    "p": 2.58e-26,
+    "byRule": {
+      "with-distinct-node": 44,
+      "group-by-node": 41,
+      "with-aggregate-group-by-node": 1
+    },
+    "note": "measured before this registration; recorded so the confirmatory origin is explicit"
+  },
+  "bar": {
+    "fixed": 24,
+    "passAfter": 1636,
+    "total": 2348,
+    "accuracyPercent": 69.6763,
+    "deltaPp": 1.0221,
+    "paired": "zero losses by construction (only wrong identity-collapse questions are rewritten); exact McNemar with 24 wins and 0 losses gives p = 1.19e-7"
+  },
+  "cost": {
+    "poolCapCny": 0,
+    "safetyMultiple": 1,
+    "note": "zero model calls, zero tokens; the arm reads and executes Cypher on the evaluation store only. A graph report is allowed when its selected count equals the frozen per-graph count."
+  },
+  "approval": {
+    "registered": true,
+    "capApproved": true,
+    "dispatched": false,
+    "note": "Zero-cost deterministic mechanism: the CNY 0.00 cap is approved by construction; no model provider is involved."
+  }
+}

@@ -23,6 +23,26 @@ plus their regression gates:
 - `test/package-runtime-imports.test.ts` derives installability of every `packages/*/src` import
   from the manifest, and the package README/guide 81 show the two-package install command.
 
+### Added (round 491) — confirmatory registration of the node-identity restoration arm (24-fix bar, 86 fixed at CNY 0.00)
+
+Round 490 explored three query-only rules that restore the node identity collapsed in the 153
+`identity-collapse` failures and measured 86 fixed. Round 491 freezes that instrument as a
+confirmatory arm: `eval/graph/identity-repair.ts` now emits `barFixed` (24) and a `verdict`
+(`cleared` when fixed >= 24, else `not-cleared`) in the merged report, the merge CLI logs the
+verdict, and `eval/prearms/cypher-identity-repair.json` +
+`docs/design/cypher-identity-repair-preregistration.md` record the arm, the frozen per-graph counts
+(153), the bar (1,636/2,348 = 69.68%, +1.02pp) and the zero-cost cap.
+
+**Provenance.** The registration follows the round-490 86/153 reading, so it is explicitly a
+confirmatory registration, not a blind pre-registration: a cleared verdict claims that the frozen
+instrument reproduces the exploration and clears a locked bar. The 68.65% official-protocol
+baseline and its shipped defaults are unchanged.
+
+`test/graph-identity-repair.test.ts` grows to 31 tests, adding the 24-fix bar boundary (23 →
+`not-cleared`, 24 → `cleared`), `barFixed` and the verdict in the merge log; the file stays at 100%
+statements/branches/functions/lines. The workflow `graph-identity-repair.yml` is dispatched on the
+frozen instrument to lock the reading. Cost **CNY 0.00**; cumulative paid spend stays CNY 7.1759.
+
 ### Added (round 490) — node-identity restoration exploration fixes 86 of the 153 identity failures at CNY 0.00
 
 Round 490 adds `eval/graph/identity-repair.ts` (`pnpm bench:graph:identity-repair`),

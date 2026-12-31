@@ -34394,3 +34394,20 @@ literal repair (disjoint primary buckets), the two zero-call stages would read *
 75.68% EX** (+7.03pp). This round is exploratory: no bar was registered and no verdict is claimed;
 the 68.65% official zero-shot protocol reading and the shipped defaults remain unchanged. Cumulative
 paid spend stays CNY 7.1759.
+
+## Round 491 — confirmatory registration of the node-identity restoration arm (bar 24, fixed 86, CNY 0.00)
+
+Round 490 explored three query-only rules that restore the node identity collapsed in the 153
+`identity-collapse` failures and measured 86 fixed. Round 491 freezes the instrument as a
+confirmatory arm: the merged report of `eval/graph/identity-repair.ts` now carries `barFixed` (24)
+and `verdict` (`cleared` when fixed >= 24, otherwise `not-cleared`), and the merge CLI prints it.
+The registration lives in `eval/prearms/cypher-identity-repair.json` and
+`docs/design/cypher-identity-repair-preregistration.md`; the frozen per-graph counts, the 24-fix bar
+(1,636 / 2,348 = 69.68%, +1.02pp, exact McNemar p = 1.19e-7 for 24 wins and 0 losses) and the zero
+cost cap are recorded there.
+
+Because the registration follows the round-490 86 / 153 reading it is **confirmatory, not blind**:
+a cleared verdict says the frozen instrument reproduces the exploration and clears a locked bar. The
+68.65% official-protocol baseline and the shipped defaults do not change. The arm is dispatched once
+through `.github/workflows/graph-identity-repair.yml` to lock the reading; cost CNY 0.00, cumulative
+paid spend CNY 7.1759.

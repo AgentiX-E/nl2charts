@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   ARM,
+  BAR_FIXED,
   BASELINE_PASSED,
   DEFAULT_OUT,
   IDENTITY_RULES,
@@ -424,11 +425,25 @@ describe('mergeIdentityReports', () => {
     expect(merged.passAfter).toBe(1698);
     expect(merged.accuracyPercent).toBe(72.3169);
     expect(merged.deltaPp).toBe(3.6627);
+    expect(merged.barFixed).toBe(BAR_FIXED);
+    expect(merged.verdict).toBe('cleared');
     expect(merged.p).toBeCloseTo(2 ** -85, 25);
     expect(merged.costCny).toBe(0);
     expect(merged.kind).toBe(MERGED_KIND);
     expect(merged.cases).toHaveLength(SELECTED_TOTAL);
     expect(merged.cases[0]!.graph).toBe('movie');
+  });
+
+  it('applies the 24-fix bar at the boundary', () => {
+    const exact = mergeIdentityReports(sevenReports({ movie: 24 }));
+    expect(exact.fixed).toBe(BAR_FIXED);
+    expect(exact.verdict).toBe('cleared');
+    expect(exact.barFixed).toBe(24);
+    expect(exact.passAfter).toBe(1636);
+    expect(exact.accuracyPercent).toBe(69.6763);
+    const below = mergeIdentityReports(sevenReports({ movie: 23 }));
+    expect(below.fixed).toBe(23);
+    expect(below.verdict).toBe('not-cleared');
   });
 
   it('rejects empty, malformed, duplicate, missing and inconsistent reports', () => {
@@ -556,9 +571,10 @@ describe('runCli', () => {
     expect(code).toBe(0);
     const merged = JSON.parse(readFileSync(out, 'utf8')) as { fixed: number; verdict?: string };
     expect(merged.fixed).toBe(86);
-    expect(merged.verdict).toBeUndefined();
-    expect(log[0]).toContain('identity repair exploration: fixed 86/153');
+    expect(merged.verdict).toBe('cleared');
+    expect(log[0]).toContain('identity repair: fixed 86/153');
     expect(log[0]).toContain('1698/2348 = 72.32% EX (+3.66pp)');
+    expect(log[0]).toContain('verdict cleared');
   });
 
   it('uses console.log by default and refuses when no store is available', async () => {
@@ -618,6 +634,7 @@ describe('runCli', () => {
 describe('constants', () => {
   it('freezes the identity target counts and the three identity rules', () => {
     expect(SELECTED_TOTAL).toBe(153);
+    expect(BAR_FIXED).toBe(24);
     expect(Object.values(TARGET_BY_GRAPH).reduce((sum, value) => sum + value, 0)).toBe(SELECTED_TOTAL);
     expect(IDENTITY_RULES).toEqual(['with-distinct-node', 'group-by-node', 'with-aggregate-group-by-node']);
   });

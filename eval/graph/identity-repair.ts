@@ -22,8 +22,9 @@
  * in a `MATCH` or `OPTIONAL MATCH` pattern, the grouping items name that same variable, and the
  * shape matches one of the three rules. The rewritten statement is executed once on the same store
  * and judged by the same `rowsAgree` rule and the same `orderMatters` rule (the gold query has an
- * `ORDER BY`) as the benchmark. This round is exploratory: the report states fixed counts,
- * projected accuracy and the paired exact McNemar p, but registers no bar and no verdict.
+ * `ORDER BY`) as the benchmark. Round 490 explored the mechanism without a bar; round 491 registers
+ * it as a confirmatory arm with the same 24-fix bar as the literal arm (1,636/2,348 = 69.68%,
+ * +1.02pp) and reports a locked verdict of `cleared` when at least 24 identity failures are fixed.
  *
  *   pnpm bench:graph:identity-repair --graph movie --merged eval/out/official-protocol-merged.json \
  *     --corpus /tmp/cb/test.json --out eval/out/identity-repair-movie.json
@@ -49,6 +50,7 @@ export const TARGET_BUCKET = 'identity-collapse';
 export const TOTAL = 2348;
 export const BASELINE_PASSED = 1612;
 export const SELECTED_TOTAL = 153;
+export const BAR_FIXED = 24;
 export const DEFAULT_OUT = 'eval/out/identity-repair.json';
 
 export const IDENTITY_RULES = [
@@ -519,6 +521,8 @@ export async function runIdentityRepairGraph(options: IdentityGraphOptions): Pro
   };
 }
 
+export type IdentityVerdict = 'cleared' | 'not-cleared';
+
 export interface MergedIdentityReport {
   readonly schemaVersion: number;
   readonly kind: typeof MERGED_KIND;
@@ -533,7 +537,9 @@ export interface MergedIdentityReport {
   readonly passAfter: number;
   readonly accuracyPercent: number;
   readonly deltaPp: number;
+  readonly barFixed: number;
   readonly p: number;
+  readonly verdict: IdentityVerdict;
   readonly costCny: 0;
   readonly cases: readonly (IdentityRepairCase & { readonly graph: CypherBenchGraph })[];
 }
@@ -542,7 +548,7 @@ function roundFour(value: number): number {
   return Math.round(value * 10000) / 10000;
 }
 
-/** Pool seven graph reports, check every invariant and compute the projected reading. */
+/** Pool seven graph reports, check every invariant and apply the 24-fix bar. */
 export function mergeIdentityReports(reports: readonly IdentityGraphReport[]): MergedIdentityReport {
   if (reports.length === 0) throw new IdentityRepairError('merge needs at least one graph report');
   const byGraph = new Map<CypherBenchGraph, IdentityGraphReport>();
@@ -598,7 +604,9 @@ export function mergeIdentityReports(reports: readonly IdentityGraphReport[]): M
     passAfter,
     accuracyPercent: roundFour((passAfter / TOTAL) * 100),
     deltaPp: roundFour((fixed / TOTAL) * 100),
+    barFixed: BAR_FIXED,
     p: mcnemarExact(fixed, 0),
+    verdict: fixed >= BAR_FIXED ? 'cleared' : 'not-cleared',
     costCny: 0,
     cases,
   };
@@ -694,9 +702,9 @@ export async function runCli(argv: readonly string[], deps: IdentityRepairDeps =
     const merged = mergeIdentityReports(reports);
     writeReport(args.out, merged);
     log(
-      `identity repair exploration: fixed ${String(merged.fixed)}/${String(merged.selected)} identity failures; `
+      `identity repair: fixed ${String(merged.fixed)}/${String(merged.selected)} identity failures; `
       + `${String(merged.passAfter)}/${String(merged.total)} = ${merged.accuracyPercent.toFixed(2)}% EX `
-      + `(+${merged.deltaPp.toFixed(2)}pp), p=${merged.p.toExponential(2)}`,
+      + `(+${merged.deltaPp.toFixed(2)}pp), p=${merged.p.toExponential(2)}, verdict ${merged.verdict}`,
     );
     return 0;
   }

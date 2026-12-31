@@ -1,12 +1,14 @@
 name: graph-identity-repair
 
-# The round-490 node-identity restoration exploration on the round-487 identity-collapse failures.
+# The round-491 confirmatory node-identity restoration arm on the round-487 identity-collapse failures.
 #
 # Round 487 measured the released CypherBench zero-shot protocol at 1,612/2,348 = 68.65% EX with
 # 690 wrong answers; round 488 bucketed 153 of those wrong answers (22.17%) as identity-collapse.
-# This exploration restores node-level grouping or dedup on those 153 wrong questions with three
-# query-only rules and zero model calls (CNY 0.00); it registers no bar and no verdict. Passing
-# questions are never touched, so the paired comparison has zero losses by construction.
+# Round 490 explored three query-only rules restoring node-level grouping or dedup on those 153
+# wrong questions with zero model calls (CNY 0.00) and measured 86 fixed. Round 491 freezes the same
+# instrument and registers the 24-fix bar (1,636/2,348 = 69.68%) with a locked verdict; because the
+# exploration precedes the registration, the verdict is confirmatory rather than blind prospective
+# evidence. Passing questions are never touched, so the paired comparison has zero losses.
 #
 # The baseline merged report is the round-487 artifact `graph-official-protocol-merged` from run
 # 52907874133. Seven graphs run as a matrix because a hosted runner cannot hold seven Neo4j stores,
@@ -31,7 +33,7 @@ env:
 
 jobs:
   measure:
-    name: ${{ matrix.graph }} — identity repair exploration
+    name: ${{ matrix.graph }} — identity repair arm
     runs-on: ubuntu-latest
     timeout-minutes: 150
     strategy:
@@ -126,7 +128,7 @@ jobs:
         run: docker rm -f bench || true
 
   merge:
-    name: merge — pooled identity repair exploration
+    name: merge — pooled identity repair arm
     needs: measure
     if: always()
     runs-on: ubuntu-latest
