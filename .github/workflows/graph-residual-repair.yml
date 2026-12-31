@@ -102,7 +102,7 @@ jobs:
       - name: Download the round-496 merged shape-repair report
         uses: actions/download-artifact@v4
         with:
-          name: graph-residual-repair-merged
+          name: graph-shape-repair-merged
           path: /tmp/prior/shape
           run-id: 52956670722
           github-token: ${{ secrets.GITHUB_TOKEN }}
