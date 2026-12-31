@@ -23,6 +23,60 @@ plus their regression gates:
 - `test/package-runtime-imports.test.ts` derives installability of every `packages/*/src` import
   from the manifest, and the package README/guide 81 show the two-package install command.
 
+### Added (round 488) — zero-call wrong-answer buckets for the 690 official-protocol failures
+
+Round 488 adds `eval/graph/wrong-buckets.ts` (`pnpm bench:graph:wrong-buckets`),
+`test/graph-wrong-buckets.test.ts` (45 tests, 100% statements/branches/functions/lines) and its
+`eval/coverage-ledger.json` row. The tool reads an existing merged protocol report plus the
+CypherBench corpus and buckets every wrong prediction on one primary cause (22 ordered buckets)
+and any number of cross-cutting feature flags (22), with no model call and no database access.
+On the round-487 merged report (`/tmp/official-487b/all/official-protocol-merged.json`, 690
+wrong of 2,348) every case receives a primary bucket (`unclassified` = 0).
+
+| primary bucket | count | share |
+| --- | ---: | ---: |
+| literal-name-mismatch | 190 | 27.54% |
+| identity-collapse | 153 | 22.17% |
+| relationship-undirected | 58 | 8.41% |
+| union-aggregate-flattened | 54 | 7.83% |
+| extra-where-filter | 39 | 5.65% |
+| case-omitted | 35 | 5.07% |
+| optional-omitted | 27 | 3.91% |
+| return-shape-mismatch | 21 | 3.04% |
+| union-omitted | 18 | 2.61% |
+| distinct-omitted | 15 | 2.17% |
+| unwind-omitted | 12 | 1.74% |
+| relationship-type-mismatch | 11 | 1.59% |
+| entity-role-mismatch | 10 | 1.45% |
+| relationship-role-same-label | 10 | 1.45% |
+| union-rows-flattened | 8 | 1.16% |
+| property-mismatch | 8 | 1.16% |
+| relationship-reversed | 7 | 1.01% |
+| varlen-diff | 6 | 0.87% |
+| relationship-endpoint-mismatch | 5 | 0.72% |
+| extra-order-limit | 3 | 0.43% |
+| count-distinct-shape / label-mismatch / unclassified | 0 | 0% |
+
+Literal mismatches split into `partial-or-expanded` 131, `case-or-punctuation-only` 53 and
+`different-entity` 6. Cross-cutting features are multi-label and do not sum to 690: identity
+collapse 470, literal mismatch 190, extra WHERE filter 150, same-label role swap 129, missing
+pre-aggregation DISTINCT 120, `COUNT(DISTINCT ...)` shape 92, property mismatch 90, undirected
+relationship 88, union flattened under an aggregate 62, return shape 62, DISTINCT omitted 62,
+extra ORDER/LIMIT 42, OPTIONAL MATCH omitted 37, CASE omitted 36, UNION omitted 32, relationship
+type mismatch 26, endpoint mismatch 20, label mismatch 20, union rows flattened 17, reversed
+relationship 14, UNWIND omitted 13, entity role mismatch 10, variable-length path difference 8.
+
+Per graph the dominant buckets are movie (98 wrong): literal 32, identity 25, CASE omitted 6;
+politics (114): undirected 37, literal 16, union-aggregate-flattened 15; fictional_character
+(151): identity 60, literal 22, undirected 13, same-label role swap 10; geography (115):
+literal 52, identity 18, CASE omitted 15, entity role mismatch 6; company (105): literal 30,
+identity 25, union-aggregate-flattened 8; nba (82): literal 34, identity 12, extra WHERE 11;
+flight_accident (25): union-aggregate-flattened 5, literal 4, identity 4, return shape 4, distinct omitted 4.
+
+The report is a zero-call diagnosis of the released zero-shot arm: it names the gap mechanisms
+but does not attribute the 91.52% combination-arm margin, and it makes no model call. Spend in
+round 488 is CNY 0.00; cumulative paid spend stays CNY 7.1759.
+
 ### Added (round 487) — CypherBench official zero-shot protocol reading registered (CNY 10.00 cap)
 
 Round 487 adds `eval/graph/official-protocol.ts` (`pnpm bench:graph:official-protocol`),

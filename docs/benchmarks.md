@@ -34172,3 +34172,103 @@ rows: gpt-4o-mini 31.43%, gpt-4o 60.18%, Claude 3.5 Sonnet 61.58%; above the rea
 CypherGuard 88.50% (gpt-5.4-mini with database-grounded correction) and Cheon et al. Cypher-0.8B
 87.95% (question average). Round spend including the failed six-shard attempt is CNY 3.3099;
 cumulative paid spend CNY 7.1759.
+
+## Round 488 — zero-call wrong-answer buckets for the 690 official-protocol failures
+
+Round 488 adds `eval/graph/wrong-buckets.ts` (`pnpm bench:graph:wrong-buckets`),
+`test/graph-wrong-buckets.test.ts` (45 tests, 100% statements/branches/functions/lines) and its
+`eval/coverage-ledger.json` row. The tool takes an already-merged protocol report
+(`--merged`), the CypherBench corpus (`--corpus`) and an output path (`--out`); it makes no model
+call, opens no database and re-scores nothing. For each `outcome: wrong` case it compares the
+predicted query with the gold query and assigns one **primary** bucket from an ordered list of 22
+plus any number of **cross-cutting features** from 22 independent flags; `literal-name-mismatch`
+also gets a subtype. The parser splits top-level clauses (ignoring brackets and string literals),
+parses `MATCH` patterns into relationship edges with direction and labels, and compares literal
+strings, node labels, relationship types, property names, return item counts, grouping keys and
+projected variable roles.
+
+Command over the round-487 merged report of the released zero-shot arm (690 wrong of 2,348,
+`/tmp/official-487b/all/official-protocol-merged.json`):
+
+```
+pnpm bench:graph:wrong-buckets --merged /tmp/official-487b/all/official-protocol-merged.json \
+  --corpus /tmp/cb486/test.json --out /tmp/wrong-buckets-final.json
+# wrong buckets: 690 wrong; top literal-name-mismatch 190; unclassified 0
+```
+
+Every wrong case receives a primary bucket (`unclassified` = 0):
+
+| primary bucket | count | share |
+| --- | ---: | ---: |
+| literal-name-mismatch | 190 | 27.54% |
+| identity-collapse | 153 | 22.17% |
+| relationship-undirected | 58 | 8.41% |
+| union-aggregate-flattened | 54 | 7.83% |
+| extra-where-filter | 39 | 5.65% |
+| case-omitted | 35 | 5.07% |
+| optional-omitted | 27 | 3.91% |
+| return-shape-mismatch | 21 | 3.04% |
+| union-omitted | 18 | 2.61% |
+| distinct-omitted | 15 | 2.17% |
+| unwind-omitted | 12 | 1.74% |
+| relationship-type-mismatch | 11 | 1.59% |
+| entity-role-mismatch | 10 | 1.45% |
+| relationship-role-same-label | 10 | 1.45% |
+| union-rows-flattened | 8 | 1.16% |
+| property-mismatch | 8 | 1.16% |
+| relationship-reversed | 7 | 1.01% |
+| varlen-diff | 6 | 0.87% |
+| relationship-endpoint-mismatch | 5 | 0.72% |
+| extra-order-limit | 3 | 0.43% |
+| count-distinct-shape / label-mismatch / unclassified | 0 | 0% |
+
+Literal mismatches (`literal-name-mismatch`, 190) split into `partial-or-expanded` 131,
+`case-or-punctuation-only` 53 and `different-entity` 6. The two largest buckets together are
+49.71% of the wrong set: the model writes a different string than the stored literal, or it
+collapses entity identity (deduplicates/groups by a property or treats a node as its name)
+where the gold query keeps the node distinct.
+
+| cross-cutting feature | cases | share of 690 |
+| --- | ---: | ---: |
+| identity-collapse | 470 | 68.12% |
+| literal-name-mismatch | 190 | 27.54% |
+| extra-where-filter | 150 | 21.74% |
+| relationship-role-same-label | 129 | 18.70% |
+| preagg-distinct-missing | 120 | 17.39% |
+| count-distinct-shape | 92 | 13.33% |
+| property-mismatch | 90 | 13.04% |
+| relationship-undirected | 88 | 12.75% |
+| union-aggregate-flattened | 62 | 8.99% |
+| return-shape-mismatch | 62 | 8.99% |
+| distinct-omitted | 62 | 8.99% |
+| extra-order-limit | 42 | 6.09% |
+| optional-omitted | 37 | 5.36% |
+| case-omitted | 36 | 5.22% |
+| union-omitted | 32 | 4.64% |
+| relationship-type-mismatch | 26 | 3.77% |
+| relationship-endpoint-mismatch | 20 | 2.90% |
+| label-mismatch | 20 | 2.90% |
+| union-rows-flattened | 17 | 2.46% |
+| relationship-reversed | 14 | 2.03% |
+| unwind-omitted | 13 | 1.88% |
+| entity-role-mismatch | 10 | 1.45% |
+| varlen-diff | 8 | 1.16% |
+
+Features are multi-label and do not sum to 690; a case appears in every feature whose test
+holds, while its primary bucket is the first true bucket in the fixed order above. Per graph:
+
+| graph | wrong | leading primary buckets |
+| --- | ---: | --- |
+| company | 105 | literal-name-mismatch 30, identity-collapse 25, union-aggregate-flattened 8 |
+| fictional_character | 151 | identity-collapse 60, literal-name-mismatch 22, relationship-undirected 13 (same-label role swap 10) |
+| flight_accident | 25 | union-aggregate-flattened 5, literal-name-mismatch 4, identity-collapse 4, return-shape-mismatch 4, distinct-omitted 4 |
+| geography | 115 | literal-name-mismatch 52, identity-collapse 18, case-omitted 15 (entity-role-mismatch 6) |
+| movie | 98 | literal-name-mismatch 32, identity-collapse 25, case-omitted 6 |
+| nba | 82 | literal-name-mismatch 34, identity-collapse 12, extra-where-filter 11 |
+| politics | 114 | relationship-undirected 37, literal-name-mismatch 16, union-aggregate-flattened 15 |
+
+The buckets are diagnostic, not causal: a wrong query can carry several defects at once, the
+ordering decides which one is reported as primary, and the 46 `engine-error` cases of round 487
+are outside this analysis. The report is saved in the docs repository as
+`readings/488/wrong-buckets.json`. Round spend is CNY 0.00 (zero model calls, zero database
+queries); cumulative paid spend stays CNY 7.1759.
