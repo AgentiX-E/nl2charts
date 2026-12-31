@@ -7,10 +7,11 @@
  * rewrite, a retry, a repair — would be a second, undocumented scorer between the measurement and
  * the engine it claims to measure.
  *
- * Two failure modes are kept apart because a reading must not confuse them: `NL2C_E_ENGINE_FAILED`
- * means the store ran the statement and refused it (a wrong query), while
- * `NL2C_E_ENGINE_UNREACHABLE` means there was no store to ask (a broken dispatch). A run that folded
- * the second into the first would report 0% accuracy for an outage.
+ * Three failure modes are kept apart because a reading must not confuse them: `NL2C_E_ENGINE_FAILED`
+ * means the store ran the statement and refused it (a wrong query), `NL2C_E_ENGINE_TIMEOUT` means
+ * the statement's own budget expired on a store that did answer, and `NL2C_E_ENGINE_UNREACHABLE`
+ * means there was no store to ask (a broken dispatch). A run that folded the last into the first
+ * would report 0% accuracy for an outage.
  */
 /** One row, with the columns the statement projected. */
 export interface Neo4jRow {
@@ -79,9 +80,14 @@ export function createNeo4jClient(options: Neo4jClientOptions): Neo4jClient {
           signal: AbortSignal.timeout(timeoutMs),
         });
       } catch (error) {
-        // The transport failed, so the statement was never evaluated. Naming this a syntax error
-        // would turn an outage into an accuracy reading.
-        throw new Neo4jError('NL2C_E_ENGINE_UNREACHABLE', `${base} did not answer: ${(error as Error).message}`);
+        // A timeout is the statement's own 120 s budget expiring on a store that did answer; it is
+        // a failed question, not a missing store. Anything else means the store was never asked,
+        // and naming that a syntax error would turn an outage into an accuracy reading.
+        const timedOut = (error as { readonly name?: string }).name === 'TimeoutError';
+        throw new Neo4jError(
+          timedOut ? 'NL2C_E_ENGINE_TIMEOUT' : 'NL2C_E_ENGINE_UNREACHABLE',
+          `${base} did not answer: ${(error as Error).message}`,
+        );
       }
 
       const text = await response.text();

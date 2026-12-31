@@ -35,7 +35,14 @@ released Python serialiser), temperature 0, one sample, no exemplars, no retry, 
 released Neo4j 5.26-community stores, over all 2,348 questions and seven graphs. The pool ceiling
 is CNY 10.00, allocated by question count and floored to four decimals; the pre-call 1.5x safety
 estimate totals CNY 6.9818 (raw CNY 4.6545) and every graph passes its allocation before any call.
-Dispatch is pending.
+
+Dispatch run `52906613901` completed six shards (1,370/1,982 = 69.12%, CNY 1.5729) and aborted
+`geography` at the 120 s statement budget because the Neo4j HTTP client folded a statement timeout
+into `NL2C_E_ENGINE_UNREACHABLE`, which the arm treats as a broken dispatch. The client now names
+that case `NL2C_E_ENGINE_TIMEOUT` (a failed question, scored `engine-error`) and reserves
+`NL2C_E_ENGINE_UNREACHABLE` for a store that was never asked; both cases are tested in
+`test/graph-neo4j.test.ts` and `test/graph-official-protocol.test.ts`. A clean seven-graph dispatch
+follows.
 
 ### Fixed (round 486) — second repair turn cleared at 91.52%, CLI budget and coverage-scope fixes, and final gates
 

@@ -548,6 +548,30 @@ describe('running one graph under the official protocol', () => {
     ).rejects.toThrow('neo4j is down');
   });
 
+  it('scores a statement timeout as an engine error instead of aborting the graph', async () => {
+    const calls = { count: 0 };
+    const report = await runOfficialGraph({
+      graph: 'flight_accident',
+      corpus: corpusOf(flightCases()),
+      schemaText: SCHEMA_TEXT,
+      model: DEFAULT_MODEL,
+      provider: fakeProvider(() => {
+        calls.count += 1;
+        return response('SLOW_QUERY', { promptTokens: 1, completionTokens: 1 });
+      }),
+      transport: {
+        run: async (cypher: string) => {
+          if (cypher === 'SLOW_QUERY') throw new Neo4jError('NL2C_E_ENGINE_TIMEOUT', 'did not answer: timed out');
+          return rowsOf([[1]]);
+        },
+      },
+    });
+    expect(calls.count).toBe(189);
+    expect(report.passed).toBe(0);
+    expect(report.outcomes).toEqual({ passed: 0, wrong: 0, engineError: 189, empty: 0 });
+    expect(report.cases[0]).toEqual({ qid: 'q0', outcome: 'engine-error', query: 'SLOW_QUERY', error: 'did not answer: timed out' });
+  });
+
   it('rejects a graph name outside the corpus type at runtime through the schema guard', async () => {
     expect(() => officialSchemaString(JSON.stringify({ name: 'x', entities: [{ label: 'A', properties: { p: '' } }], relations: [] }))).toThrow(
       /schema.entities\[0\].properties.p/,

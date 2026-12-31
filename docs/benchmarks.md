@@ -34146,4 +34146,8 @@ questions across seven graphs.
 | **total** | **2,348** | **6,904,745** | **4.6545** | **6.9818** | **9.9996** |
 
 The pool ceiling is CNY 10.00; the pre-call safety estimate exceeds no graph allocation and the
-post-call measured bill and pooled bill are enforced (exit 3 on overrun). Dispatch is pending.
+post-call measured bill and pooled bill are enforced (exit 3 on overrun). Dispatch run
+`52906613901` completed six shards (1,370/1,982 = 69.12%, CNY 1.5729) and aborted `geography` at
+the 120 s statement budget; the Neo4j client now reports that as `NL2C_E_ENGINE_TIMEOUT` (scored
+`engine-error`) instead of `NL2C_E_ENGINE_UNREACHABLE` (broken dispatch). A clean full dispatch
+follows.

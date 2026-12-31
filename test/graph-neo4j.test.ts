@@ -83,6 +83,18 @@ describe('createNeo4jClient — the answer', () => {
     });
   });
 
+  it('reports a statement timeout as an engine timeout rather than a missing store', async () => {
+    const fetch = vi.fn(async () => {
+      throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+    });
+    const client = createNeo4jClient({ ...options, fetch: fetch as unknown as typeof globalThis.fetch });
+    await expect(client.run('MATCH (n)-[*]-(m) RETURN n')).rejects.toSatisfy((error: unknown) => {
+      expect((error as Neo4jError).code).toBe('NL2C_E_ENGINE_TIMEOUT');
+      expect((error as Neo4jError).message).toContain('did not answer');
+      return true;
+    });
+  });
+
   it('refuses a body that is not a result, instead of reading it as zero rows', async () => {
     const fetch = responder({ hello: 'world' });
     const client = createNeo4jClient({ ...options, fetch: fetch as unknown as typeof globalThis.fetch });
