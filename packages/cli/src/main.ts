@@ -45,7 +45,6 @@
  */
 import { realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import packageJson from '../package.json';
 import { createRunner } from '@agentix-e/nl2charts-core';
 import type { Runner } from '@agentix-e/nl2charts-core';
 import { knowledgeTables } from '@agentix-e/nl2charts-chart';
@@ -57,6 +56,8 @@ import type { ProviderFactory } from './ask.js';
 import type { Endpoint } from './ask.js';
 import { cacheDirOf, createJsonlConversationStore, listSessions, sessionsDirOf } from './journal.js';
 import { TARGET_SHAPES, parseTarget } from './target.js';
+
+declare const __PACKAGE_VERSION__: string;
 import type { Target } from './target.js';
 
 /** What the usage text says, and the only place these strings are written. */
@@ -375,11 +376,11 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
     return 0;
   }
   if (command === '--version' || command === '-v') {
-    // Bundled from this package's manifest at build time: one place to bump a version, and the
-    // binary reports the version it was published with. `npm_package_version` cannot answer this —
-    // npm sets it for lifecycle scripts, not for an installed bin, so the 1.1.0 binary printed
-    // `0.0.0` when run through `node_modules/.bin`.
-    stdout(`${packageJson.version}\n`);
+    // Inlined from this package's manifest at build time (`tsup.config.ts`): one place to bump a
+    // version, and the binary reports the version it was published with. `npm_package_version`
+    // cannot answer this — npm sets it for lifecycle scripts, not for an installed bin, so the
+    // 1.1.0 binary printed `0.0.0` when run through `node_modules/.bin`.
+    stdout(`${__PACKAGE_VERSION__}\n`);
     return 0;
   }
   if (command === 'ask') {
