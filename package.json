@@ -207,6 +207,7 @@
     "bench:graph:repair-turn2": "tsx eval/graph/repair-turn2.ts",
     "bench:graph:official-protocol": "tsx eval/graph/official-protocol.ts",
     "bench:graph:wrong-buckets": "tsx eval/graph/wrong-buckets.ts",
+    "bench:graph:literal-repair": "tsx eval/graph/literal-repair.ts",
     "bench:graph:clause-residual": "tsx eval/graph/clause-residual.ts",
     "bench:sparql:real": "tsx eval/text2sparql/run.ts",
     "bench:sparql:census": "tsx eval/text2sparql/empties.ts",

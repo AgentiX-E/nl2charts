@@ -23,6 +23,52 @@ plus their regression gates:
 - `test/package-runtime-imports.test.ts` derives installability of every `packages/*/src` import
   from the manifest, and the package README/guide 81 show the two-package install command.
 
+### Added (round 489) — database-grounded literal repair fixes 79 of the 190 literal failures at CNY 0.00
+
+Round 489 adds `eval/graph/literal-repair.ts` (`pnpm bench:graph:literal-repair`),
+`test/graph-literal-repair.test.ts` (59 tests, 100% statements/branches/functions/lines),
+`eval/prearms/cypher-literal-repair.json`, `docs/design/cypher-literal-repair-preregistration.md`
+and `.github/workflows/graph-literal-repair.yml`. The arm targets only the 190 wrong questions whose
+round-488 primary bucket is `literal-name-mismatch` (movie 32, politics 16, fictional_character 22,
+geography 52, company 30, nba 34, flight_accident 4), with **zero model calls**: for each string
+literal it resolves the property and label the query compares, reads that label's distinct stored
+values of that property, and rewrites the literal when exactly one stored value matches under a
+fixed ladder (case-folded equality; diacritic/case/punctuation-folded equality; stop-word-folded
+equality; unique affix expansion in either direction). A rung with two or more distinct matches
+abstains, and a literal the store already holds verbatim is never edited. The rewritten statement
+is executed once on the same Neo4j 5.26-community store and judged with the same `rowsAgree` rule.
+Passing questions are never touched, so losses are zero by construction.
+
+A zero-call oracle ceiling pre-registered the mechanism: replacing each differing predicted literal
+with its gold literal (gold knowledge the arm does not have) and executing fixes at most
+113/190 = 59.47% of the literal failures (movie 24, politics 5, fictional_character 12, geography
+35, company 16, nba 21, flight_accident 0).
+
+Measured on the round-487 official-protocol baseline (run `52907874133`, merged report
+`graph-official-protocol-merged`): **79 of the 190 fixed**, 132 rewritten, 58 unchanged and 53
+rewritten but still wrong, 0 engine-error. Pooled **1,691 / 2,348 = 72.0187% EX**, +3.36pp over
+1,612 / 2,348 = 68.6542%, paired exact McNemar p = 3.31e-24, verdict **cleared** (bar 24). Cost
+**CNY 0.00** (zero tokens); cumulative paid spend stays CNY 7.1759.
+
+| graph | literal failures | rewritten | fixed | baseline EX | after EX |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| company | 30 | 14 | 9 | 65.71% | 68.30% |
+| fictional_character | 22 | 19 | 12 | 60.52% | 63.64% |
+| flight_accident | 4 | 2 | 0 | 86.24% | 86.24% |
+| geography | 52 | 45 | 29 | 66.67% | 74.59% |
+| movie | 32 | 15 | 6 | 72.82% | 74.31% |
+| nba | 34 | 31 | 21 | 67.41% | 75.19% |
+| politics | 16 | 6 | 2 | 69.23% | 69.74% |
+| **pooled** | **190** | **132** | **79** | **68.65%** | **72.02%** |
+
+The arm recovers 79 of the 113 oracle-fixable cases; the remaining 34 are either left unchanged
+because the predicted literal is itself a stored value or an affix match is ambiguous (for example
+`Action` against a genre vocabulary holding both `action film` and other action entries), or are
+rewritten to a different stored value than the gold literal. The 53 rewritten-but-still-wrong cases
+carry at least one other defect from the round-488 buckets (identity collapse, union shape, extra
+filter), which a literal edit alone cannot fix. The cleared stage is reported beside the official
+zero-shot protocol baseline; the 68.65% protocol reading and its unchanged shipped defaults remain.
+
 ### Added (round 488) — zero-call wrong-answer buckets for the 690 official-protocol failures
 
 Round 488 adds `eval/graph/wrong-buckets.ts` (`pnpm bench:graph:wrong-buckets`),

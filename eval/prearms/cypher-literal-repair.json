@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "kind": "cypher-mechanism-preregistration",
+  "round": 489,
+  "status": "registered-not-dispatched",
+  "arm": {
+    "id": "cypher-literal-grounded-repair",
+    "armName": "official-zero-shot-literal-grounded-repair",
+    "parentArm": "official-zero-shot-neo4j-deepseek-chat",
+    "parentRun": 52907874133,
+    "domain": "text2cypher",
+    "model": null,
+    "provider": null,
+    "temperature": null,
+    "maxTokens": null,
+    "callsPerQuestion": "0 model calls; only reads of the evaluation Neo4j store",
+    "engine": "neo4j",
+    "scope": "the 190 wrong questions whose round-488 primary bucket is literal-name-mismatch; the 1,612 baseline passes and the other 500 wrong questions are never touched",
+    "treatment": "For each of the 190 literal-name-mismatch failures, read the distinct stored values of the property each string literal is compared against, on the label the query binds. Replace the literal when exactly one stored value matches under a fixed ladder: case-folded equality, then diacritic/case/punctuation-folded equality, then stop-word-folded equality, then a unique affix expansion in either direction. A level with two or more distinct matches abstains and the literal is left unchanged; a literal the store already holds verbatim is never edited. The rewritten statement is executed once on the same Neo4j 5.26 store and scored with the same rowsAgree rule (order matters iff the gold query has an ORDER BY). No gold query and no reference answer enters the rule.",
+    "rule": {
+      "targetBucket": "literal-name-mismatch",
+      "targetTotal": 190,
+      "targetByGraph": {
+        "movie": 32,
+        "politics": 16,
+        "fictional_character": 22,
+        "geography": 52,
+        "company": 30,
+        "nba": 34,
+        "flight_accident": 4
+      },
+      "propertyContext": "a literal inside a node pattern reads that pattern's property map or defaults to name, and its label is the pattern's label or the label the same variable carries elsewhere in the query; a literal outside a pattern needs variable.property <op> or variable.property IN [...] in front of it; any other literal stays unlabelled and is never rewritten",
+      "ladder": [
+        "case-folded equality (Center -> center)",
+        "diacritic-, case- and punctuation-folded equality (comedy-drama -> comedy drama)",
+        "stop-word-folded equality with a/an/and/of/the dropped",
+        "unique affix expansion in either direction (Future Diary -> Future Diary universe, Lake Teletskoe -> Teletskoe)"
+      ],
+      "ambiguity": "zero matches falls through to the next rung; two or more distinct matches abstains and leaves the literal unchanged",
+      "verbatim": "a literal that already equals a stored value exactly is never edited"
+    },
+    "instrument": "eval/graph/literal-repair.ts (pnpm bench:graph:literal-repair)",
+    "workflow": ".github/workflows/graph-literal-repair.yml"
+  },
+  "dataset": {
+    "source": "CypherBench official test split (2,348 questions, seven graphs)",
+    "total": 2348,
+    "byGraph": {
+      "company": 347,
+      "fictional_character": 385,
+      "flight_accident": 189,
+      "geography": 366,
+      "movie": 401,
+      "nba": 270,
+      "politics": 390
+    }
+  },
+  "baseline": {
+    "reading": "round 487 official zero-shot protocol on deepseek-chat, Neo4j 5.26-community, temperature 0, one sample, no exemplars, no retry, no repair",
+    "run": 52907874133,
+    "passed": 1612,
+    "total": 2348,
+    "accuracyPercent": 68.6542,
+    "wrong": 690,
+    "engineError": 46,
+    "empty": 0
+  },
+  "diagnosis": {
+    "tool": "eval/graph/wrong-buckets.ts",
+    "literalNameMismatch": 190,
+    "shareOfWrongPercent": 27.54,
+    "literalSubtypes": {
+      "case-or-punctuation-only": 53,
+      "partial-or-expanded": 131,
+      "different-entity": 6
+    }
+  },
+  "headroom": {
+    "oracleLiteralSubstitution": {
+      "note": "upper bound only: replacing each differing predicted literal with its gold literal (one-to-one, at most 4 distinct literals) and executing on the same Neo4j 5.26 store. Uses gold knowledge the arm does not have.",
+      "byGraph": {
+        "movie": 24,
+        "politics": 5,
+        "fictional_character": 12,
+        "geography": 35,
+        "company": 16,
+        "nba": 21,
+        "flight_accident": 0
+      },
+      "total": 113,
+      "shareOfLiteralFailuresPercent": 59.47,
+      "projectedAccuracyPercent": 73.4668
+    }
+  },
+  "bar": {
+    "fixed": 24,
+    "passAfter": 1636,
+    "total": 2348,
+    "accuracyPercent": 69.6763,
+    "deltaPp": 1.0221,
+    "paired": "zero losses by construction (only wrong literal-mismatch questions are rewritten); exact McNemar with 24 wins and 0 losses gives p = 1.19e-7"
+  },
+  "cost": {
+    "poolCapCny": 0,
+    "safetyMultiple": 1,
+    "note": "zero model calls, zero tokens; the arm reads and executes Cypher on the evaluation store only. A graph report is allowed when its selected count equals the frozen per-graph count."
+  },
+  "approval": {
+    "registered": true,
+    "capApproved": true,
+    "dispatched": false,
+    "note": "Zero-cost deterministic mechanism: the CNY 0.00 cap is approved by construction; no model provider is involved."
+  }
+}

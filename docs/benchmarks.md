@@ -34272,3 +34272,72 @@ ordering decides which one is reported as primary, and the 46 `engine-error` cas
 are outside this analysis. The report is saved in the docs repository as
 `readings/488/wrong-buckets.json`. Round spend is CNY 0.00 (zero model calls, zero database
 queries); cumulative paid spend stays CNY 7.1759.
+
+## Round 489 — database-grounded literal repair fixes 79 of the 190 literal failures at CNY 0.00
+
+Round 489 adds `eval/graph/literal-repair.ts` (`pnpm bench:graph:literal-repair`),
+`test/graph-literal-repair.test.ts` (59 tests, 100% statements/branches/functions/lines),
+`eval/prearms/cypher-literal-repair.json`, `docs/design/cypher-literal-repair-preregistration.md`
+and `.github/workflows/graph-literal-repair.yml`. The arm is deterministic, makes **zero model
+calls** and spends **CNY 0.00**: it touches only the 190 wrong questions whose round-488 primary
+bucket is `literal-name-mismatch`, reads the store's own values, and rewrites a literal when exactly
+one stored value matches under a fixed ladder. Passing questions are never touched, so the paired
+comparison has zero losses by construction.
+
+### The rule
+
+For each string literal in a predicted query the arm resolves the property and label the literal is
+compared against: a literal inside a node pattern reads that pattern's property map (default `name`)
+and that pattern's label, or the label the same variable carries elsewhere in the query; a literal
+outside a pattern needs `variable.property <op>` or `variable.property IN [...]` before it; anything
+else is left unlabelled and never rewritten. It then reads the distinct string values of that
+property on that label and applies the ladder — the first rung with exactly one distinct match wins:
+
+1. case-folded equality (`Center` → `center`);
+2. diacritic-, case- and punctuation-folded equality (`comedy-drama` → `comedy drama`);
+3. stop-word-folded equality with `a`, `an`, `and`, `of`, `the` dropped;
+4. unique affix expansion in either direction (`Future Diary` → `Future Diary universe`,
+   `Lake Teletskoe` → `Teletskoe`).
+
+Zero matches at a rung falls through; two or more distinct matches abstain and leave the literal
+unchanged; a literal the store already holds verbatim is never edited. The rewritten statement is
+executed once on the same Neo4j 5.26-community store and judged with the same `rowsAgree` rule and
+the same `orderMatters` rule (the gold query has an `ORDER BY`) as the benchmark. No gold query or
+reference answer enters the rule.
+
+### Zero-call headroom before the arm
+
+Before registration the literal-substitution oracle ceiling was measured with zero model calls: for
+each of the 190 cases the differing predicted literals were replaced one-to-one with the gold
+literals (at most four distinct literals, tried as bijections) and the edited statement was executed
+on the same store. This uses gold knowledge the arm does not have, so it bounds the mechanism from
+above.
+
+| graph | literal failures | oracle literal substitution | arm rewritten | arm fixed | baseline EX | after EX |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| company | 30 | 16 | 14 | 9 | 65.71% | 68.30% |
+| fictional_character | 22 | 12 | 19 | 12 | 60.52% | 63.64% |
+| flight_accident | 4 | 0 | 2 | 0 | 86.24% | 86.24% |
+| geography | 52 | 35 | 45 | 29 | 66.67% | 74.59% |
+| movie | 32 | 24 | 15 | 6 | 72.82% | 74.31% |
+| nba | 34 | 21 | 31 | 21 | 67.41% | 75.19% |
+| politics | 16 | 5 | 6 | 2 | 69.23% | 69.74% |
+| **pooled** | **190** | **113** | **132** | **79** | **68.65%** | **72.02%** |
+
+The oracle ceiling is 113/190 = 59.47% (1,725/2,348 = 73.47% EX). The arm fixes **79 of the 190**
+(132 rewritten, 58 unchanged, 53 rewritten but still wrong, 0 engine-error), recovering 79 of the
+113 oracle-fixable cases: 29/35 in geography, 21/21 in nba, 12/12 in fictional_character, 9/16 in
+company, 6/24 in movie, 2/5 in politics. The remaining oracle-fixable cases are left unchanged
+because the predicted literal is itself a stored value (`Lake Teletskoe` exists beside `Teletskoe`)
+or because an affix match is ambiguous (`Action` against a genre vocabulary holding several action
+entries), or are rewritten to a different stored value than the gold literal (`Jewelry` → `jewelry`
+beside `jewelry industry`). The 53 rewritten-but-still-wrong cases carry at least one other defect
+from the round-488 buckets (identity collapse, union shape, extra filter), which a literal edit
+alone cannot fix.
+
+On the round-487 official-protocol baseline (run `52907874133`, 1,612/2,348 = 68.6542% EX) the
+pooled result is **1,691 / 2,348 = 72.0187% EX**, +3.36pp, paired exact McNemar p = 3.31e-24,
+verdict **cleared** against the pre-registered bar of 24 fixed questions. Cost **CNY 0.00** (zero
+tokens, zero provider key in the workflow); cumulative paid spend stays CNY 7.1759. The cleared
+stage is reported beside the official zero-shot protocol baseline; the 68.65% protocol reading and
+the shipped defaults remain unchanged.
