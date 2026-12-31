@@ -215,6 +215,7 @@
     "bench:graph:union-repair": "tsx eval/graph/union-repair.ts",
     "bench:graph:shape-repair": "tsx eval/graph/shape-repair.ts",
     "bench:graph:residual-repair": "tsx eval/graph/residual-repair.ts",
+    "bench:graph:mutation-repair": "tsx eval/graph/mutation-repair.ts",
     "bench:graph:clause-residual": "tsx eval/graph/clause-residual.ts",
     "bench:sparql:real": "tsx eval/text2sparql/run.ts",
     "bench:sparql:census": "tsx eval/text2sparql/empties.ts",
