@@ -96,7 +96,7 @@ The 68 fixes are additive to the rounds 493-497 fixes, so the stacked zero-call 
 **2,182 / 2,348 = 92.9302% EX** (+24.28pp over the 1,612 / 2,348 baseline). It exceeds the
 repository's registered composite arm at 91.52% and the public reference points of Cypher-0.8B
 87.95%, CypherGuard 88.50%, Opus 4.7 88.58% and GPT-5.5 89.32%. None of the 68 fixed questions
-is among the 52 gold-inconsistent residual cases; 116 of the 182 semantically reachable residual
+is among the 52 gold-inconsistent residual cases; 114 of the 182 semantically reachable residual
 failures remain unfixed.
 
 ## What this round claims
