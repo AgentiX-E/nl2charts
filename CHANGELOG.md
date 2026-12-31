@@ -23,6 +23,18 @@ plus their regression gates:
 - `test/package-runtime-imports.test.ts` derives installability of every `packages/*/src` import
   from the manifest, and the package README/guide 81 show the two-package install command.
 
+### Added (round 498) — execution-guided mutation repair fixes 68 of 234 residual failures at CNY 0.00
+
+`eval/graph/mutation-repair.ts` (`pnpm bench:graph:mutation-repair`) explores four execution-guided
+query mutations over the 234 failures left by rounds 493-497: schema orientation of directed
+edges, label substitution for a pinned name stored under another entity label, literal reordering
+to a stored value with the same content tokens (or one or two extra tokens) and an enumeration of
+every direction assignment of up to two relationships. It fixes 68 at CNY 0.00
+(2,182/2,348 = 92.93% EX, +24.28pp, paired exact McNemar 68:0, p = 6.78e-21); the stacked
+zero-call reading is 2,182/2,348 = 92.93% EX. A gold self-consistency audit records 52 of the 234
+residual failures as gold-answer mismatches on the evaluation store, bounding semantic repair at
+182 questions.
+
 ### Added (round 497) — zero-call composed residual repair fixes 34 of 268 residual failures at CNY 0.00
 
 `eval/graph/residual-repair.ts` (`pnpm bench:graph:residual-repair`) composes the round-496 shape

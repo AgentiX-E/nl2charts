@@ -34665,3 +34665,29 @@ company 3/48 (65.71% → 66.57%), fictional_character 2/57 (60.52% → 61.04%), 
 (86.24% → 86.24%), geography 4/33 (66.67% → 67.76%), movie 5/40 (72.82% → 74.06%), nba 0/19
 (67.41% → 67.41%), politics 20/58 (69.23% → 74.36%). Stacked with rounds 493-496:
 **2,114 / 2,348 = 90.0341% EX** (+21.38pp over the 68.65% baseline).
+
+## Round 498 — execution-guided mutation repair fixes 68 of 234 residual failures at CNY 0.00
+
+After rounds 493-497 (310 + 35 + 36 + 87 + 34 = 502 fixed), 234 residual failures remain (movie 35,
+politics 38, fictional_character 55, geography 29, company 45, nba 19, flight_accident 13).
+`eval/graph/mutation-repair.ts` (`pnpm bench:graph:mutation-repair`) explores four store-guided
+mutations of the original failing query and the round-497 repaired query: schema orientation of
+directed edges, label substitution for a pinned name stored under another entity label, literal
+reordering to a stored value with the same content tokens (or one or two extra tokens) and an
+enumeration of every direction assignment of up to two relationships. Zero model calls, CNY 0.00.
+
+**Readout:** selected 234, rewritten 219, fixed **68**, still-wrong 150, engine-error 1,
+unchanged 15; **2,182 / 2,348 = 92.9302% EX** (+24.2760pp, paired exact McNemar 68:0,
+**p = 6.78e-21**). By accepted stage (fired / fixed): schema-orientation 4 / 0, label-substitution
+5 / 4, literal-reorder 19 / 10, direction-flip-enumeration 191 / 54. Fixed by bucket:
+identity-collapse 40, literal-name-mismatch 11, entity-role-mismatch 4, varlen-diff 4,
+distinct-omitted 3, relationship-undirected 2, relationship-type-mismatch 2,
+relationship-role-same-label 1, union-omitted 1. Per graph (fixed/selected): company 18/45
+(65.71% → 70.89%), fictional_character 38/55 (60.52% → 70.39%), flight_accident 0/13
+(86.24% → 86.24%), geography 6/29 (66.67% → 68.31%), movie 6/35 (72.82% → 74.31%), nba 0/19
+(67.41% → 67.41%), politics 0/38 (69.23% → 69.23%). A gold self-consistency audit found 54/2,348
+gold-answer mismatches on the evaluation store, 52 of them inside the 234 residual failures
+(order/bag-equal 26, multiset/bag-diff 12, error 11, order/bag-diff 3), bounding semantic repair
+at 182 questions; none of the 68 fixed cases is among them. Stacked with rounds 493-497:
+**2,182 / 2,348 = 92.9302% EX** (+24.28pp over the 68.65% baseline), above the repository's
+registered composite arm at 91.52%.
