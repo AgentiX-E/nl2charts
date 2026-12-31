@@ -1,6 +1,6 @@
 {
   "name": "@agentix-e/nl2charts-node",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Node-only bindings: native DuckDB, SQLite, PostgreSQL, MySQL, files and the file cache.",
   "license": "Apache-2.0",
   "repository": {

@@ -317,7 +317,7 @@ describe('real SDK trace export', () => {
       'nl2charts.surface': 'ask',
       'nl2charts.trace.id': TRACE,
       'nl2charts.span.id': ROOT,
-      'nl2charts.version': '1.1.0',
+      'nl2charts.version': '1.1.1',
       'nl2charts.status': 'error',
       'nl2charts.error_code': 'NL2C_E_GUARD_REJECTED',
       'nl2charts.failure_class': 'guard',

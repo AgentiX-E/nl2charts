@@ -1,6 +1,6 @@
 {
   "name": "@agentix-e/nl2charts-openui",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Optional presentation adapter: translates the trusted chart kernel into a generative-UI host protocol without deciding anything.",
   "license": "Apache-2.0",
   "repository": {

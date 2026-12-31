@@ -6,6 +6,23 @@ cannot be argued with.
 
 ## Unreleased
 
+### Released — 1.1.1 (2026-12-31): all eleven packages
+
+The 1.1.1 patch release publishes all eleven `@agentix-e/nl2charts-*` packages at the shared
+version `1.1.1` through `.github/workflows/release.yml` with OIDC trusted publishing and SLSA
+provenance. It carries the three user-level defects found by installing each 1.1.0 package alone,
+plus their regression gates:
+
+- `@agentix-e/nl2charts-cli` now runs when npm starts it through the `node_modules/.bin` symlink
+  (`isEntryPoint` compares `realpathSync` of both sides, with a URL fallback).
+- `--version` is inlined from `packages/cli/package.json` at build time (`tsup.config.js` defines
+  `__PACKAGE_VERSION__`; `vitest.config.ts` mirrors it), so an installed binary reports `1.1.1`
+  instead of `0.0.0`.
+- `@agentix-e/nl2charts-otel` declares `@opentelemetry/api` as a required peer (it is imported at
+  module load); `@opentelemetry/api-logs` stays optional and is never imported at runtime.
+- `test/package-runtime-imports.test.ts` derives installability of every `packages/*/src` import
+  from the manifest, and the package README/guide 81 show the two-package install command.
+
 ### Fixed (round 486) — second repair turn cleared at 91.52%, CLI budget and coverage-scope fixes, and final gates
 
 The round-484 conditional second repair turn ran both stages on commit `979c789`:

@@ -51,7 +51,7 @@ a separate prebuilt package, not a script.
 
 ## From npm
 
-All eleven packages in the `1.1.0` release are published under `@agentix-e` (Apache-2.0, OIDC trusted
+All eleven packages in the `1.1.1` release are published under `@agentix-e` (Apache-2.0, OIDC trusted
 publishing with provenance attached to every version), including `@agentix-e/nl2charts-otel`:
 
 ```bash
