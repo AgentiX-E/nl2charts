@@ -23,6 +23,50 @@ plus their regression gates:
 - `test/package-runtime-imports.test.ts` derives installability of every `packages/*/src` import
   from the manifest, and the package README/guide 81 show the two-package install command.
 
+### Added (round 490) — node-identity restoration exploration fixes 86 of the 153 identity failures at CNY 0.00
+
+Round 490 adds `eval/graph/identity-repair.ts` (`pnpm bench:graph:identity-repair`),
+`test/graph-identity-repair.test.ts` (30 tests, 100% statements/branches/functions/lines),
+`docs/design/cypher-identity-repair-exploration.md` and `.github/workflows/graph-identity-repair.yml`.
+The exploration targets only the 153 wrong questions whose round-488 primary bucket is
+`identity-collapse` (movie 25, politics 9, fictional_character 60, geography 18, company 25, nba 12,
+flight_accident 4), with **zero model calls**: three query-only rules restore the node identity the
+prediction collapsed, each guarded so any other shape is left unchanged. `with-distinct-node`
+rewrites a final `RETURN DISTINCT x.p...` into `WITH DISTINCT x RETURN x.p...`; `group-by-node`
+rewrites a final aggregate `RETURN x.p..., agg(...)` into `WITH x, agg(...) AS alias RETURN x.p...,
+alias`; `with-aggregate-group-by-node` adds the node variable to an aggregate `WITH x.p AS alias,
+agg(...)`. A query is rewritten only when every grouping item is a property of one variable bound
+as a node in a `MATCH` or `OPTIONAL MATCH` pattern. The rewritten statement is executed once on the
+same Neo4j 5.26-community store and judged with the same `rowsAgree` rule. Passing questions are
+never touched, so losses are zero by construction.
+
+Measured on the round-487 official-protocol baseline (run `52907874133`, 1,612/2,348 = 68.6542%
+EX): **86 of the 153 fixed**, 153 rewritten, 67 still wrong, 0 engine-error. Pooled **1,698 / 2,348
+= 72.3169% EX**, +3.66pp over 1,612/2,348, paired exact McNemar 86:0, p = 2.58e-26. Cost **CNY
+0.00** (zero tokens); cumulative paid spend stays CNY 7.1759.
+
+| graph | identity failures | rewritten | fixed | baseline EX | after EX |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| company | 25 | 25 | 12 | 65.71% | 69.16% |
+| fictional_character | 60 | 60 | 17 | 60.52% | 64.94% |
+| flight_accident | 4 | 4 | 2 | 86.24% | 87.30% |
+| geography | 18 | 18 | 16 | 66.67% | 71.04% |
+| movie | 25 | 25 | 25 | 72.82% | 79.05% |
+| nba | 12 | 12 | 7 | 67.41% | 70.00% |
+| politics | 9 | 9 | 7 | 69.23% | 71.03% |
+| **pooled** | **153** | **153** | **86** | **68.65%** | **72.32%** |
+
+By rule: `with-distinct-node` 44/100, `group-by-node` 41/52, `with-aggregate-group-by-node` 1/1.
+By co-feature in the round-488 classifier: the 94 cases whose only feature is identity-collapse
+fix 81; the 55 that also carry `relationship-role-same-label` fix 5; the 4 with `property-mismatch`
+fix 0. The remaining 67 failures are not repaired by identity restoration: 50 carry the same-label
+relationship direction defect, 7 of the 13 clean failures compare a string date property against
+`date(...)` in the simplekg store, and the rest differ in filters, connectivity or direction. Stacked
+with the round-489 literal repair (disjoint primary buckets, zero overlap), the two zero-call stages
+would read **1,777 / 2,348 = 75.68% EX** (+7.03pp). This round is exploratory: no pre-registered bar
+and no verdict are claimed, and the 68.65% official zero-shot protocol baseline and its shipped
+defaults remain unchanged.
+
 ### Added (round 489) — database-grounded literal repair fixes 79 of the 190 literal failures at CNY 0.00
 
 Round 489 adds `eval/graph/literal-repair.ts` (`pnpm bench:graph:literal-repair`),

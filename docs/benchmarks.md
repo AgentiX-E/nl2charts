@@ -34341,3 +34341,56 @@ verdict **cleared** against the pre-registered bar of 24 fixed questions. Cost *
 tokens, zero provider key in the workflow); cumulative paid spend stays CNY 7.1759. The cleared
 stage is reported beside the official zero-shot protocol baseline; the 68.65% protocol reading and
 the shipped defaults remain unchanged.
+
+## Round 490 — node-identity restoration exploration fixes 86 of the 153 identity failures at CNY 0.00
+
+Round 489 repaired the 190 `literal-name-mismatch` failures from the store with zero model calls.
+The second-largest round-488 primary bucket is `identity-collapse` (153 of 690 wrong, 22.17%): the
+gold query dedups or groups by a whole node variable while the prediction does it on a projected
+scalar property. Round 490 explores whether that bucket can also be repaired with zero model calls,
+using three query-only node-identity rules and no gold information.
+
+### The rules
+
+A target query is parsed into top-level clauses and only the final `RETURN` or the last aggregate
+`WITH` is considered. A query is rewritten only when every grouping item is `<variable>.<property>`
+(optionally aliased), all grouping items name one variable, that variable is bound as a node in a
+`MATCH` or `OPTIONAL MATCH` pattern, and there is no `UNION`; any other shape is `unchanged`.
+
+| rule | shape | rewrite |
+| --- | --- | --- |
+| `with-distinct-node` | final `RETURN DISTINCT x.p...`, no aggregate, no `WITH` | `WITH DISTINCT x RETURN x.p...` |
+| `group-by-node` | final aggregate `RETURN [DISTINCT] x.p..., agg(...) [AS alias]`, no `WITH` | `WITH x, agg(...) AS alias RETURN x.p..., alias` |
+| `with-aggregate-group-by-node` | aggregate `WITH [DISTINCT] x.p AS alias, agg(...)` | add `x` as a grouping key beside the existing items |
+
+The rewritten statement is executed once on the same Neo4j 5.26-community store and judged with the
+same `rowsAgree` rule and the same `orderMatters` rule as the benchmark. Passing questions are never
+touched, so losses are zero by construction.
+
+### Readout
+
+On the round-487 official-protocol baseline (run `52907874133`, 1,612/2,348 = 68.6542% EX) the
+exploration fixes **86 of the 153** (all 153 rewritten, 67 still wrong, 0 engine-error): pooled
+**1,698 / 2,348 = 72.3169% EX**, +3.66pp, paired exact McNemar 86:0, p = 2.58e-26, cost CNY 0.00.
+
+| graph | identity failures | rewritten | fixed | baseline EX | after EX |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| company | 25 | 25 | 12 | 65.71% | 69.16% |
+| fictional_character | 60 | 60 | 17 | 60.52% | 64.94% |
+| flight_accident | 4 | 4 | 2 | 86.24% | 87.30% |
+| geography | 18 | 18 | 16 | 66.67% | 71.04% |
+| movie | 25 | 25 | 25 | 72.82% | 79.05% |
+| nba | 12 | 12 | 7 | 67.41% | 70.00% |
+| politics | 9 | 9 | 7 | 69.23% | 71.03% |
+| **pooled** | **153** | **153** | **86** | **68.65%** | **72.32%** |
+
+By rule: `with-distinct-node` 44/100, `group-by-node` 41/52, `with-aggregate-group-by-node` 1/1.
+By co-feature: the 94 queries whose only round-488 feature is identity-collapse fix 81; the 55 that
+also carry `relationship-role-same-label` fix 5; the 4 with `property-mismatch` fix 0. The remaining
+67 failures are not repaired by identity restoration: 50 carry the same-label relationship direction
+defect, 7 of the 13 clean failures compare a string date property against `date(...)` in the
+simplekg store, and the rest differ in filters, connectivity or direction. Stacked with the round-489
+literal repair (disjoint primary buckets), the two zero-call stages would read **1,777 / 2,348 =
+75.68% EX** (+7.03pp). This round is exploratory: no bar was registered and no verdict is claimed;
+the 68.65% official zero-shot protocol reading and the shipped defaults remain unchanged. Cumulative
+paid spend stays CNY 7.1759.

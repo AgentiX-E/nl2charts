@@ -1,0 +1,165 @@
+name: graph-identity-repair
+
+# The round-490 node-identity restoration exploration on the round-487 identity-collapse failures.
+#
+# Round 487 measured the released CypherBench zero-shot protocol at 1,612/2,348 = 68.65% EX with
+# 690 wrong answers; round 488 bucketed 153 of those wrong answers (22.17%) as identity-collapse.
+# This exploration restores node-level grouping or dedup on those 153 wrong questions with three
+# query-only rules and zero model calls (CNY 0.00); it registers no bar and no verdict. Passing
+# questions are never touched, so the paired comparison has zero losses by construction.
+#
+# The baseline merged report is the round-487 artifact `graph-official-protocol-merged` from run
+# 52907874133. Seven graphs run as a matrix because a hosted runner cannot hold seven Neo4j stores,
+# and the merge job pools the seven shard reports.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: graph-identity-repair
+  cancel-in-progress: false
+
+env:
+  NEO4J_USER: neo4j
+  NEO4J_PASSWORD: benchpass
+  NEO4J_URL: http://127.0.0.1:7474
+  HF_ENDPOINT: https://hf-mirror.com
+
+jobs:
+  measure:
+    name: ${{ matrix.graph }} — identity repair exploration
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        graph:
+          - movie
+          - politics
+          - fictional_character
+          - geography
+          - company
+          - nba
+          - flight_accident
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+      - name: Download the round-487 merged protocol report
+        uses: actions/download-artifact@v4
+        with:
+          name: graph-official-protocol-merged
+          path: /tmp/merged
+          run-id: 52907874133
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Fetch the corpus, the schema and the graph
+        run: node eval/graph/cypherbench-fetch.mjs --dir /tmp/cb --graph ${{ matrix.graph }} --corpus
+
+      - uses: actions/cache@v4
+        id: neo4j-image
+        with:
+          path: /tmp/neo4j.tar
+          key: neo4j-image-5.26-community
+
+      - name: Start Neo4j
+        run: |
+          if [ -f /tmp/neo4j.tar ]; then
+            docker load -i /tmp/neo4j.tar
+          else
+            docker pull neo4j:5.26-community
+            docker save neo4j:5.26-community -o /tmp/neo4j.tar
+          fi
+          docker run -d --name bench \
+            -p 7474:7474 -p 7687:7687 \
+            -e NEO4J_AUTH=neo4j/$NEO4J_PASSWORD \
+            -e NEO4J_server_memory_heap_max__size=2G \
+            -e NEO4J_server_memory_pagecache_size=1G \
+            neo4j:5.26-community
+          for attempt in $(seq 1 90); do
+            if curl -fsS -u "neo4j:$NEO4J_PASSWORD" http://127.0.0.1:7474 > /dev/null; then
+              echo "neo4j answered after $attempt attempt(s)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::neo4j did not answer in 180 s"
+          docker logs bench | tail -50
+          exit 1
+
+      - name: Load the graph
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: pnpm tsx eval/graph/load.ts --kg /tmp/cb/${{ matrix.graph }}_simplekg.json
+
+      - name: Repair the identity failures
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          GRAPH: ${{ matrix.graph }}
+        run: |
+          mkdir -p eval/out
+          pnpm tsx eval/graph/identity-repair.ts \
+            --graph "$GRAPH" \
+            --merged /tmp/merged/official-protocol-merged.json \
+            --corpus /tmp/cb/test.json \
+            --out "eval/out/identity-repair-$GRAPH.json"
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: graph-identity-repair-${{ matrix.graph }}
+          path: eval/out/identity-repair-${{ matrix.graph }}.json
+          if-no-files-found: error
+
+      - name: Stop Neo4j
+        if: always()
+        run: docker rm -f bench || true
+
+  merge:
+    name: merge — pooled identity repair exploration
+    needs: measure
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: graph-identity-repair-*
+          merge-multiple: true
+          path: eval/out/shards
+
+      - name: Merge the seven shards
+        run: |
+          mkdir -p eval/out
+          files=$(ls -1 eval/out/shards/identity-repair-*.json | sort | paste -sd, -)
+          if [ -z "$files" ]; then
+            echo "::error::no identity-repair shard reports were produced"
+            exit 1
+          fi
+          pnpm tsx eval/graph/identity-repair.ts --merge "$files" --out eval/out/identity-repair-merged.json
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: graph-identity-repair-merged
+          path: eval/out/identity-repair-merged.json
+          if-no-files-found: error
