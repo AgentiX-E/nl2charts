@@ -7,7 +7,7 @@ import { defineConfig } from 'tsup';
  * constant by esbuild's `define`. Importing the manifest as a module works too, but it carries
  * every other field into the bundle and pushed both formats past the 10,000 B gzip budget.
  */
-const manifest = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
+const manifest = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
 export default defineConfig({
   entry: ['src/main.ts'],
