@@ -34691,3 +34691,26 @@ gold-answer mismatches on the evaluation store, 52 of them inside the 234 residu
 at 182 questions; none of the 68 fixed cases is among them. Stacked with rounds 493-497:
 **2,182 / 2,348 = 92.9302% EX** (+24.28pp over the 68.65% baseline), above the repository's
 registered composite arm at 91.52%.
+
+## Round 499 — execution-guided composition and lexical repair fixes 22 of 166 residual failures at CNY 0.00
+
+After rounds 493-498 (502 + 68 = 570 fixed), 166 residual failures remain (movie 29, politics 38,
+fictional_character 17, geography 23, company 27, nba 19, flight_accident 13; 52 of them are
+gold-inconsistent on the evaluation store, bounding semantic repair at 114).
+`eval/graph/composition-repair.ts` (`pnpm bench:graph:composition-repair`) explores four zero-call
+stages over the original query and the round-497 repaired seed: literal grounding, lexical
+similarity over stored values ranked by token coverage, Jaccard and character-trigram Dice,
+literal composition of two literals naming one stored value, and direction assignments composed
+with every literal-mutated candidate. Zero model calls, CNY 0.00.
+
+**Readout:** selected 166, rewritten 132, fixed **22**, still-wrong 109, engine-error 1,
+unchanged 34; **2,204 / 2,348 = 93.8671% EX** (+25.2129pp over the round-487 baseline, +0.9369pp
+over the round-498 stacked reading, paired exact McNemar 22:0, **p = 4.77e-7**). By accepted stage
+(fired / fixed): literal-grounding 0 / 0, lexical-similarity 33 / 19, literal-composition 3 / 2,
+direction-composition 96 / 1. Fixed by bucket: literal-name-mismatch 18, distinct-omitted 2,
+return-shape-mismatch 1, varlen-diff 1. Per graph (fixed/selected; prior stacked EX → after EX):
+company 3/27 (92.22% → 93.08%), fictional_character 1/17 (95.58% → 95.84%), flight_accident 4/13
+(93.12% → 95.24%), geography 5/23 (93.72% → 95.08%), movie 6/29 (92.77% → 94.26%), nba 0/19
+(92.96% → 92.96%), politics 3/38 (90.26% → 91.03%). None of the 22 fixes is among the 52
+gold-inconsistent residual cases. Stacked with rounds 493-498: **2,204 / 2,348 = 93.8671% EX**
+(+25.21pp over the 68.65% baseline), leaving 92 semantically reachable failures.

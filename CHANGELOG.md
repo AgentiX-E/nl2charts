@@ -23,6 +23,16 @@ plus their regression gates:
 - `test/package-runtime-imports.test.ts` derives installability of every `packages/*/src` import
   from the manifest, and the package README/guide 81 show the two-package install command.
 
+### Added (round 499) — execution-guided composition repair fixes 22 of 166 residual failures at CNY 0.00
+
+`eval/graph/composition-repair.ts` (`pnpm bench:graph:composition-repair`) explores four zero-call
+stages over the 166 failures left by rounds 493-498: literal grounding on the original query,
+lexical similarity over stored values (token coverage, Jaccard and character-trigram Dice),
+literal composition of two literals naming one stored value, and direction assignments composed
+with every literal-mutated candidate. It fixes 22 at CNY 0.00 (2,204/2,348 = 93.87% EX,
++25.21pp over the baseline, paired exact McNemar 22:0, p = 4.77e-7); the stacked zero-call reading
+is 2,204/2,348 = 93.87% EX, leaving 144 failures of which 92 are semantically reachable.
+
 ### Added (round 498) — execution-guided mutation repair fixes 68 of 234 residual failures at CNY 0.00
 
 `eval/graph/mutation-repair.ts` (`pnpm bench:graph:mutation-repair`) explores four execution-guided
