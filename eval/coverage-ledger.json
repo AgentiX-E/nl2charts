@@ -994,6 +994,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/metric-ceiling.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/neo4j.ts": {
       "lines": 100,
       "statements": 100,
@@ -1043,6 +1049,18 @@
       "branches": 100
     },
     "eval/graph/repair-arm.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/graph/repair-residual.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/graph/repair-turn2.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,

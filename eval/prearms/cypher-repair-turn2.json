@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 1,
+  "kind": "cypher-mechanism-preregistration",
+  "round": 484,
+  "status": "registered-not-dispatched",
+  "arm": {
+    "id": "cypher-failure-repair-turn-2",
+    "armName": "llm-link-exemplar-mask-resolve-retry-arrow-clauses-repair-turn2",
+    "parentArm": "llm-link-exemplar-mask-resolve-retry-arrow-clauses",
+    "parentRun": 52867135611,
+    "domain": "text2cypher",
+    "frozenRun": 49479122908,
+    "model": "deepseek-chat",
+    "provider": "deepseek",
+    "temperature": 0,
+    "maxTokens": 1024,
+    "callsPerQuestion": "1 call on each of the 237 actionable residual failures only; 0 calls on the 2,017 questions the shipped arm answers or the 92 questions repair turn 1 fixed",
+    "treatment": "Round 477 fixed 92 of the 331 post-clause failures (2,109/2,348 = 89.82%), leaving 239 residual failures, 237 of them actionable (2 have no recorded statement). For each actionable residual failure, send one second repair prompt in the round-1 shape: the same schema DDL, the question, the statement round 1 produced (`repaired`, or the recorded statement when round 1 produced none), and the actual execution result of that statement read from the database now. The model returns one JSON object with a single read-only Cypher query. The repaired query is executed on the same store and judged with the same rowsAgree rule. Passing and already-fixed questions are never re-asked, so the arm cannot lose a question either arm already passed.",
+    "promptContract": {
+      "schema": "schemaDdl(graphSchema, 'cypher', 'ddl', false), the same DDL form as the shipped generator",
+      "feedback": "the actual execution of the round-1 statement: at most 3 preview rows with each cell clipped at 80 characters, an empty result, or the engine refusal message",
+      "reply": "{\"query\": \"<one read-only Cypher statement>\", \"kind\": \"<TABLE|SCALAR|SERIES|BOOLEAN|GRAPH|EMPTY>\"}",
+      "goldLeakage": "The prompt never contains the gold query, the gold answer, or any reference answer. It contains only schema, question, the round-1 statement and its execution feedback."
+    },
+    "boundary": {
+      "repairTurns": 2,
+      "retrievedDemonstrations": false,
+      "promptChangeOnPassingQuestions": false,
+      "deterministicRewritesAdded": false,
+      "goldInPrompt": false,
+      "modelCallsInPreprocessor": 0
+    },
+    "relatedClosedLevers": {
+      "error-rewrite": "Closed deterministic rewrite covering only the 12 engine-error failures (0.51pp ceiling); this arm adds no deterministic rewrite.",
+      "two-hop-path-block": "Closed prompt-side path block; this arm adds no path block.",
+      "cypherguard-db-grounded-repair": "Blocked multi-turn reference candidate with no zero-call ceiling; this round tests a bounded two-turn repair under an explicit cap rather than the 70-call or unbounded loop."
+    }
+  },
+  "baseline": {
+    "denominator": 2348,
+    "round1Passed": 2109,
+    "accuracyPercent": 89.8211,
+    "round1BaselinePassed": 2017,
+    "round1Fixed": 92,
+    "residualTotal": 239,
+    "residualActionable": 237,
+    "residualUnrepairable": 2,
+    "residualByGraph": {
+      "company": 37,
+      "fictional_character": 70,
+      "flight_accident": 7,
+      "geography": 37,
+      "movie": 35,
+      "nba": 9,
+      "politics": 42
+    },
+    "round1FixedByGraph": {
+      "company": 9,
+      "fictional_character": 38,
+      "flight_accident": 4,
+      "geography": 15,
+      "movie": 11,
+      "nba": 0,
+      "politics": 15
+    },
+    "round1PassedByGraph": {
+      "company": 310,
+      "fictional_character": 314,
+      "flight_accident": 182,
+      "geography": 329,
+      "movie": 366,
+      "nba": 260,
+      "politics": 348
+    },
+    "costBasis": {
+      "round1MeanPromptTokens": 632.7009,
+      "round1MeanCachedPromptTokens": 366.571,
+      "round1MeanCompletionTokens": 75.9305,
+      "round2ProjectedCny": 0.2736,
+      "round2SafetyProjectedCny": 0.4104
+    }
+  },
+  "gate": {
+    "slice": {
+      "kind": "deterministic",
+      "size": 120,
+      "quotaByGraph": {
+        "company": 19,
+        "fictional_character": 35,
+        "flight_accident": 3,
+        "geography": 19,
+        "movie": 18,
+        "nba": 5,
+        "politics": 21
+      },
+      "selection": "sha256(graph + NUL + qid) ascending per graph, taking the registered quota over the actionable residual failures",
+      "minFixes": 13,
+      "minFixRatePercent": 10.83,
+      "bar": "13 of 120 is ceil(120 * 24 / 237), the same rate the full bar requires",
+      "rule": "The full stage is refused unless the merged slice report has stage=slice, verdict=cleared, selected=120 and fixed>=13."
+    },
+    "full": {
+      "failures": 237,
+      "minFixes": 24,
+      "minDeltaPp": 1.0,
+      "minAccuracyPercent": 90.84,
+      "clearingCount": "2,133 / 2,348 = 90.84%",
+      "alpha": 0.05,
+      "rule": "Full stage clears only when at least 24 of the 237 actionable residual failures are fixed over the 2,348-question denominator (2,133/2,348 = 90.84%, +1.02pp over 2,109/2,348), with every graph report inside its allocated cap; with zero losses the paired exact McNemar p for 24 wins against 0 losses is 1.2e-7."
+    }
+  },
+  "cost": {
+    "sliceCapCny": 1,
+    "fullCapCny": 2,
+    "safetyMultiple": 1.5,
+    "allocation": "The stage cap is allocated per graph proportionally to its question count; allocations are floored to four decimals so their sum never exceeds the stage cap.",
+    "preCallGate": "The arm prices the stage from the schema prompt length before any call and refuses when 1.5 x the estimate exceeds the graph allocation.",
+    "postCallGate": "A measured bill above the graph allocation marks the report gate.allowed=false and exits 3; the merge also checks the pooled cost against the stage cap."
+  },
+  "approval": {
+    "registered": true,
+    "ceilingApproved": true,
+    "dispatched": false,
+    "note": "Approved by the owner's instruction to run every planned step in parallel within the stated caps: slice cap CNY 1.00 and, only after the slice clears, full cap CNY 2.00."
+  }
+}

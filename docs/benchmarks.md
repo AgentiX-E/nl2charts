@@ -34014,3 +34014,84 @@ All other packages imported cleanly from a lone install: `ai` 178 exports, `char
 published in this round.
 
 Spend: zero model calls; registry and install traffic only.
+
+## Round 482 — Cypher repair residual re-bucket and second-turn ceiling (¥0, zero model calls)
+
+Round 477's repair arm fixed 92 of 331 failures (2,109/2,348 = 89.8211%) and left 239 residual
+failures in the seven `graph-repair-shard-<graph>-full` artifacts of run `52867135611`. Round 482
+reads those artifacts without any model call (`eval/graph/repair-residual.ts`) and classifies each
+residual by the feedback shape the prompt showed:
+
+| Feedback shape | Selected | Fixed | Residual | Residual reasons |
+| --- | ---: | ---: | ---: | --- |
+| rows | 235 | 63 | 172 | wrong 159, engine-error 13 |
+| no-rows | 85 | 26 | 59 | wrong 56, engine-error 3 |
+| engine-refused | 9 | 3 | 6 | wrong 5, engine-error 1 |
+| other | 2 | 0 | 2 | unrepairable 2 |
+| **Total** | **331** | **92** | **239** | **wrong 220, engine-error 17, unrepairable 2** |
+
+Per-graph actionable residual: company 37, fictional_character 70, flight_accident 7, geography
+37, movie 35, nba 9, politics 42 — **237 actionable** (the 2 unrepairable have no recorded
+statement). The round's mean cost basis was 632.7009 prompt / 366.571 cached / 75.9305 completion
+tokens per question. At the round-1 fix rate (27.79%) a second turn projects 66 fixes (92.63%) and
+at half rate 33 (91.23%); the +1.0pp bar over 89.82% needs **24** fixes (10.13% of the actionable
+residual). Projected second-turn cost ¥0.2736 (safety ¥0.4104). Verdict: `measure`.
+
+Tests: `test/graph-repair-residual.test.ts` (12 tests) gives `eval/graph/repair-residual.ts` 100%
+statements/branches/functions/lines. Spend: zero model calls.
+
+## Round 483 — Graph target-metric structural ceiling and closure of the round-466 slot (¥0, zero model calls)
+
+Round 466 left a deferred slot for a paid graph target-metric arm. Round 483 measures its
+structural ceiling with zero calls (`eval/graph/metric-ceiling.ts`): a gold query is expressible
+only when it uses none of the query-language constructs the planned target-metric query language
+does not implement.
+
+| Dataset | Total | Direct correct | Direct + 1.0pp bar | Expressible | Excluded | Gap to bar |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| CypherBench test | 2,348 | 2,109 (89.82%) | 2,133 | 1,864 (79.39%) | 484 | **−269** |
+| Spider4SPARQL dev | 1,034 | 689 (66.63%) | 700 | 915 (88.49%) | 119 | **+215** |
+
+CypherBench exclusions by rule: CASE 70, entity-to-entity arithmetic or comparison 127, UNWIND 37,
+CALL subquery 310 (484 unique questions; a question may match more than one rule). Spider4SPARQL
+exclusions: MINUS 29, NOT EXISTS anti-join 46, nested SELECT subquery 119. The CypherBench ceiling
+is below the shipped direct arm itself, so that route cannot clear the bar. The Spider4SPARQL
+ceiling clears structurally, which the report records as `decision: candidate`; but the
+`schemaModelFromGraphSchema` lift adapter and the twenty per-graph semantic models it needs are
+not shipped, so the dispatch decision is to **close the round-466 slot in writing** and not
+dispatch round 485.
+
+Tests: `test/graph-metric-ceiling.test.ts` (13 tests) gives `eval/graph/metric-ceiling.ts` 100%
+statements/branches/functions/lines. Spend: zero model calls.
+
+## Round 484 — Conditional second Cypher repair turn, pre-registered (CNY 1.00 slice cap, CNY 2.00 full cap)
+
+Round 484 adds `eval/graph/repair-turn2.ts` (`pnpm bench:graph:repair-turn2`),
+`eval/prearms/cypher-repair-turn2.json`, `docs/design/cypher-repair-turn2-preregistration.md` and
+`.github/workflows/graph-repair-turn2.yml` for the `cypher-failure-repair-turn-2` mechanism. The
+arm re-asks only the 237 actionable residual failures one call each and never re-asks the 2,017
+baseline passes or the 92 round-1 fixes, so it cannot lose a question either arm already passed.
+The prompt is the round-1 shape: schema DDL, question, the round-1 statement (`repaired`, else the
+recorded statement) and its actual database result or engine refusal; no gold query or answer.
+
+Before any model call it validates the seven round-1 shard reports against the frozen per-graph
+invariants (fixed, passed, actionable residual) and refuses drift. Stages: a deterministic
+120-failure slice (company 19, fictional_character 35, flight_accident 3, geography 19, movie 18,
+nba 5, politics 21) clears at 13 fixes within the CNY 1.00 cap; the full 237 clears at **24 fixes**
+(2,133/2,348 = 90.84%, +1.02pp, paired exact McNemar p = 1.2e-7 for 24 wins against 0 losses)
+within the CNY 2.00 cap and requires the merged cleared slice report (`--slice-report` and
+`--check-slice`). Caps are allocated per graph proportionally, floored to four decimals, and the
+pre-call 1.5x safety estimate and post-call measured bill are enforced per graph and at the merge.
+
+Tests: `test/graph-repair-turn2.test.ts` (31 tests) gives `eval/graph/repair-turn2.ts` 100%
+statements/branches/functions/lines. Spend: zero model calls before dispatch; the slice dispatch
+is capped at CNY 1.00 and the conditional full stage at CNY 2.00.
+
+## Round 485 — Paid graph target-metric arm closed without dispatch (¥0)
+
+Conditional on round 483 clearing its ceiling, round 485 would have registered and dispatched a
+paid graph target-metric arm under a CNY 1.00 cap. Round 483 closed the round-466 slot in writing
+(CypherBench structural ceiling 1,864/2,348 = 79.39% is 269 questions below the 2,133 bar; the
+Spider4SPARQL ceiling of 915/1,034 = 88.49% is +215 over 700 but its schema-lift adapter and
+per-graph semantic models do not exist in the tree). No arm was registered, no workflow was added
+and no money was spent.

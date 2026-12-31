@@ -6,6 +6,43 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (rounds 482-485) — Cypher repair residual ceiling, graph target-metric ceiling, and the conditional second repair turn
+
+Round 482 added `eval/graph/repair-residual.ts` (`pnpm bench:graph:repair-residual`) and
+`test/graph-repair-residual.test.ts` (12 tests, 100% on all four eval dimensions). Run against the
+seven real shard reports of round 477 (`52867135611`) with zero model calls, it classifies feedback
+by the shape the prompt showed (`rows` 235 selected / 63 fixed / 172 residual; `no-rows` 85 / 26 /
+59; `engine-refused` 9 / 3 / 6; `other` 2 / 0 / 2 unrepairable), confirming 239 residual failures
+(220 wrong, 17 engine-error, 2 unrepairable) and **237 actionable**. At the round-1 fix rate
+(27.79%) a second turn projects 66 fixes (92.63%) and at half that rate 33 (91.23%); the +1.0pp bar
+needs **24** fixes (10.13% of the actionable residual), with a projected cost of ¥0.2736 (safety
+¥0.4104). Verdict: `measure`.
+
+Round 483 added `eval/graph/metric-ceiling.ts` (`pnpm bench:graph:metric-ceiling`) and
+`test/graph-metric-ceiling.test.ts` (13 tests, 100% on all four dimensions), a zero-call structural
+ceiling for the round-466 deferred graph target-metric slot. On CypherBench test (2,348 questions)
+484 questions contain constructs the planned query language cannot express (CASE 70,
+entity-to-entity arithmetic or comparison 127, UNWIND 37, CALL subquery 310), leaving **1,864 /
+2,348 = 79.39%** expressible against the direct+bar **2,133** (gap −269): the route cannot clear
+the bar. On Spider4SPARQL dev (1,034 questions) excluding MINUS 29, NOT EXISTS 46 and nested
+SELECT 119 leaves **915 / 1,034 = 88.49%** against direct+bar **700** (gap +215), but the
+schema-lift adapter and per-graph semantic models are not shipped. The structural flag is
+`decision: candidate` on the Spider4SPARQL ceiling; the dispatch decision is **close the round-466
+slot in writing** and **do not dispatch round 485**.
+
+Round 484 added the conditional second repair turn `eval/graph/repair-turn2.ts`
+(`pnpm bench:graph:repair-turn2`), `test/graph-repair-turn2.test.ts` (31 tests, 100% on all four
+eval dimensions), `eval/prearms/cypher-repair-turn2.json`,
+`docs/design/cypher-repair-turn2-preregistration.md` and
+`.github/workflows/graph-repair-turn2.yml`. It re-asks only the 237 actionable residual failures
+once each (0 calls on the 2,017 baseline passes and the 92 round-1 fixes), verifies the round-1
+per-graph invariants before any call, allocates a CNY 1.00 slice cap over a deterministic
+120-failure slice (gate 13 fixes) and a CNY 2.00 full cap over all 237 (gate 24 fixes,
+2,133/2,348 = 90.84%, +1.02pp, paired exact McNemar p = 1.2e-7 at 24 wins / 0 losses).
+
+Round 485 was conditional on the round-483 ceiling; since the slot closes in writing, no paid
+graph target-metric arm was registered or dispatched.
+
 ### Fixed (rounds 479-481) — npm 1.1.0 release, devkit import guard, and the three defects the 1.1.0 install sweep found
 
 Round 479 released all eleven `@agentix-e/nl2charts-*` packages at the shared version `1.1.0` through

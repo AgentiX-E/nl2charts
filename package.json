@@ -204,6 +204,7 @@
     "bench:graph:clause": "tsx eval/graph/clause-ceiling.ts",
     "bench:graph:clause-replay": "tsx eval/graph/clause-replay.ts",
     "bench:graph:repair-arm": "tsx eval/graph/repair-arm.ts",
+    "bench:graph:repair-turn2": "tsx eval/graph/repair-turn2.ts",
     "bench:graph:clause-residual": "tsx eval/graph/clause-residual.ts",
     "bench:sparql:real": "tsx eval/text2sparql/run.ts",
     "bench:sparql:census": "tsx eval/text2sparql/empties.ts",
