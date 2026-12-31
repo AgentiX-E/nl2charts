@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { applySelection, buildPairwisePrompt, buildReconcilePrompt, buildSelectionPrompt, chooseCandidate, chooseCandidateByRule, chooseCandidatePairwise, parsePairwise, parseSelection, resultGroups, SELECTION_RULES, toCandidate } from '../src/select.js';
 import type { LlmProvider } from '../src/provider.js';
 import type { Candidate } from '../src/select.js';
-import { judgeOfficial } from '@agentix-e/nl2charts-devkit';
 
 /**
  * The selector is the only part of the harness that decides between complete
@@ -725,40 +724,5 @@ describe('choosing without a call', () => {
     // hex string emitted in two places.
     expect(sameResult([[new Uint8Array([1, 2])]], [[{ $b64: '0102' }]])).toBe(true);
     expect(sameResult([[new Uint8Array([1, 2])]], [[new Uint8Array([1, 3])]])).toBe(false);
-  });
-
-  it('agrees with the judge about which results are the same result', () => {
-    // The mirror in `select.ts` exists because a production package may not depend on the devkit
-    // (PKG2). A mirror that is not held to the original is a second opinion, so the two are asked
-    // the same question here: for every pair, "same key" has to mean "the official judge says
-    // match". Values are the ones a SQLite result set actually carries.
-    const values = [
-      [[1]],
-      [[1.0]],
-      [[1], [2]],
-      [[2], [1]],
-      [[1], [1]],
-      [['1']],
-      [[true]],
-      [[0]],
-      [[-0]],
-      [[null]],
-      [[]],
-      [['a b'], [null]],
-    ] as const;
-    // A pair on its own cannot answer this: with two candidates and no agreement the tie goes to
-    // the first, so `modal` returns index 0 whether or not the two results are equal. A third
-    // candidate that matches neither separates the cases — index 1 exactly when the first two
-    // agree, index 0 exactly when all three are distinct.
-    for (const left of values) {
-      for (const right of values) {
-        const agreed = chooseCandidateByRule('modal', [
-          { sql: 'X', rows: [[Symbol.for('distinct')]] },
-          { sql: 'L', rows: left },
-          { sql: 'R', rows: right },
-        ]).index === 1;
-        expect([left, right, agreed]).toEqual([left, right, judgeOfficial(left as never, right as never) === 'match']);
-      }
-    }
   });
 });

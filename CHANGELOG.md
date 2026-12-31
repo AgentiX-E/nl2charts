@@ -6,6 +6,49 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (rounds 479-481) — npm 1.1.0 release, devkit import guard, and the three defects the 1.1.0 install sweep found
+
+Round 479 released all eleven `@agentix-e/nl2charts-*` packages at the shared version `1.1.0` through
+`.github/workflows/release.yml` with OIDC trusted publishing and SLSA provenance (release run
+`52888482909`), and recorded the publication in `nl2charts-docs`.
+
+Round 480 closes the one undeclared devkit import in the tree and guards the boundary at the
+import site. The selector/judge parity test moved from `packages/ai/test/select.test.ts` to the
+repository root (`test/ai-select-devkit-parity.test.ts`), so `ai` no longer imports the devkit at
+all in either `src` or `test` — it had passed only because the workspace hoists every package into
+one `node_modules`. `tools/check-layering.mjs` gained the DEV1-DEV3 scan over `packages/*/src`,
+`packages/*/test`, `test/` and `eval/` (1,053 files): production source may not import the devkit
+(DEV1), a package test importing it must declare it in `devDependencies` (DEV2), and a root test or
+eval file needs it in the root manifest (DEV3). Its self-test now runs 18 mutations, including a
+comment that names the devkit (allowed) and a dynamic `import()` in production source (refused).
+
+Round 481 verified the 1.1.0 publication and found three defects that a workspace build could not
+see. Every package was checked on the registry at `1.1.0` with an SLSA provenance attestation and
+`latest` pointing at `1.1.0`, then installed alone in a clean directory and imported through both
+the ESM and CJS entries:
+
+- **`@agentix-e/nl2charts-cli` printed nothing through `node_modules/.bin/nl2charts`.** npm installs
+  a `bin` as a symlink, Node keeps `process.argv[1]` as the link path while `import.meta.url` is
+  the real path, and `runCli` compared the two as URLs — so the entry guard failed and the binary
+  exited 0 silently. The guard now compares `realpathSync` of both, with the URL comparison kept
+  for virtual paths; the regression test creates a real symlink and also proves a link to another
+  existing file is refused.
+- **`nl2charts --version` printed `0.0.0`.** It read `npm_package_version`, which npm sets for
+  lifecycle scripts and not for an installed bin. The version is now bundled from the package's own
+  `package.json` at build time (`resolveJsonModule`), so it reports the version it was published
+  with; the test reads the manifest rather than a literal.
+- **`@agentix-e/nl2charts-otel` failed to import after a bare install.** It imports
+  `@opentelemetry/api` at module load but declared it an optional peer, so
+  `npm install @agentix-e/nl2charts-otel` alone failed with `ERR_MODULE_NOT_FOUND`. The peer is now
+  required (`@opentelemetry/api-logs` stays optional and is never imported at runtime); the README
+  and `docs/guide/81-observability-otel-and-dimensions.md` show the two-package install. A new root
+  test (`test/package-runtime-imports.test.ts`) scans every `packages/*/src` file with the
+  TypeScript preprocessor and refuses any external import that is not a runtime dependency, an
+  optional dependency, or a required peer.
+
+All three fixes are in the tree and land in the next patch release; nothing was published in these
+rounds.
+
 ### Released — 1.1.0 (2026-12-31): all eleven packages
 
 `@agentix-e/nl2charts-otel` joins the ten packages already on npm, and all eleven packages in

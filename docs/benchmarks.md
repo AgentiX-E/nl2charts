@@ -33974,3 +33974,43 @@ lost 906, 907 (`match` → `column-count`) and 1040 (`match` → `values`). The 
 scored 41/60 here versus 39/60 in round 452 at the same temperature, so the paired noise band is
 ±1–2 questions; the grain card moved two wins against three losses and no net gain. Cumulative
 paid spend **¥3.4482** (¥2.7974 before R477; +¥0.5500 Cypher repair; +¥0.1008 grain slice).
+
+## Round 480 — Devkit import guard and parity-test relocation (¥0, zero model calls)
+
+`packages/ai/test/select.test.ts` imported `judgeOfficial` from `@agentix-e/nl2charts-devkit` without
+declaring it, which passed only because the workspace hoists every package into one `node_modules`.
+The selector/judge parity test moved to `test/ai-select-devkit-parity.test.ts` (root workspace, root
+`devDependencies` declares the devkit), and `tools/check-layering.mjs` gained the DEV1-DEV3 scan over
+`packages/*/src`, `packages/*/test`, `test/` and `eval/`:
+
+- DEV1 no `packages/*/src` file may import the devkit (static, dynamic, require or type-only);
+- DEV2 a `packages/*/test` file importing the devkit needs the package's `devDependencies`;
+- DEV3 a root `test/` or `eval/` file importing the devkit needs the root manifest.
+
+The self-test runs 18 mutations: the ten manifest mutations (PKG/PLT) plus eight devkit-import cases
+including a comment that names the devkit (allowed), a dynamic `import()` in production source
+(refused) and the devkit's own sources (exempt). The real tree scans 1,053 files with zero
+undeclared devkit imports. `docs/design-contracts.md` records the rule and the parity test's home.
+
+Spend: zero model calls.
+
+## Round 481 — 1.1.0 publication verification and the three defects it found (¥0, zero model calls)
+
+Verified all eleven `@agentix-e/nl2charts-*` packages on the npm registry at `1.1.0`: every package
+carries an SLSA provenance attestation (`predicateType: https://slsa.dev/provenance/v1`) and
+`dist-tags.latest = 1.1.0`. Each package was then installed alone in a clean directory and imported
+through its ESM entry (and `core` through its CJS entry) with `--registry=https://registry.npmjs.org/`.
+The isolated sweep found three defects a workspace build could not see:
+
+| Defect | Symptom | Fix | Regression guard |
+| --- | --- | --- | --- |
+| CLI bin entry guard compared URLs | `node_modules/.bin/nl2charts --help/--version` printed nothing and exited 0, because npm links `bin` as a symlink and `process.argv[1]` keeps the link path while `import.meta.url` is the real path | `runCli` compares `realpathSync` of both paths; URL comparison remains the fallback for virtual paths and the CJS build | `packages/cli/test/main.test.ts` creates a real symlink, asserts the version prints, and asserts a link to another existing file is refused |
+| `--version` read `npm_package_version` | printed `0.0.0` when the installed bin ran outside an npm lifecycle script | version bundled from the package's own `package.json` (`resolveJsonModule`), tested against the manifest rather than a literal | version assertions read `packages/cli/package.json`; `-v` covered |
+| `@opentelemetry/api` was an optional peer | `npm install @agentix-e/nl2charts-otel` alone failed with `ERR_MODULE_NOT_FOUND` on import | required peer; `@opentelemetry/api-logs` stays optional and is never imported at runtime; README and guide 81 show the two-package install | `test/package-runtime-imports.test.ts` scans every `packages/*/src` file with the TypeScript preprocessor and refuses any external import that is not a runtime dependency, an optional dependency, or a required peer |
+
+All other packages imported cleanly from a lone install: `ai` 178 exports, `chart` 52, `cli` 5,
+`core` 16, `devkit` 38, `mcp` 28, `node` 16, `openui` 52, `spec` 79, `studio` 11 (ESM and CJS for
+`core`). The three fixes are in the tree and land in the next patch release (1.1.1); nothing was
+published in this round.
+
+Spend: zero model calls; registry and install traffic only.

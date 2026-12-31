@@ -4,7 +4,14 @@ The telemetry contract in `@agentix-e/nl2charts-spec` describes what happened; t
 `@agentix-e/nl2charts-otel` package translates those events into OpenTelemetry signals for a host
 that already owns an OpenTelemetry pipeline. The package uses only the `@opentelemetry/api`
 facade: it bundles no SDK, installs no global provider, and never shuts down or flushes the
-host's providers. Without an SDK every call degrades to the API's no-op implementation, so the
+host's providers.
+
+```bash
+npm install @agentix-e/nl2charts-otel @opentelemetry/api
+```
+
+`@opentelemetry/api` is a required peer — the adapter imports it at module load — while
+`@opentelemetry/api-logs` is optional and never imported at runtime. Without an SDK every call degrades to the API's no-op implementation, so the
 adapter is safe in a browser bundle and in a process that never configured telemetry.
 
 ## 1. Wiring it in

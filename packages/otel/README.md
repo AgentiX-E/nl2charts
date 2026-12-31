@@ -8,9 +8,12 @@ OpenTelemetry API facade and never importing an SDK into the product runtime.
 npm install @agentix-e/nl2charts-otel @opentelemetry/api
 ```
 
-`@opentelemetry/api` and `@opentelemetry/api-logs` are optional peers. Without a configured host
-SDK every call degrades to the API's no-op implementation, so the adapter never throws and never
-changes query behaviour.
+`@opentelemetry/api` is a required peer: the adapter imports it at module load, so installing the
+package without it fails on the first import — npm installs a required peer automatically, and pnpm
+needs the two-package command above. `@opentelemetry/api-logs` is an optional peer the code never
+imports at runtime; its record shape is matched structurally. Without a configured host SDK every
+call degrades to the API's no-op implementation, so the adapter never throws and never changes
+query behaviour.
 
 ## Usage
 

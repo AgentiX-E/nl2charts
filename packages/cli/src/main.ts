@@ -43,7 +43,9 @@
  * stderr and never opens a connection: a host that opens a database and then rejects its own argument
  * leaves a lock behind for a run that did nothing.
  */
-import { pathToFileURL } from 'node:url';
+import { realpathSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import packageJson from '../package.json';
 import { createRunner } from '@agentix-e/nl2charts-core';
 import type { Runner } from '@agentix-e/nl2charts-core';
 import { knowledgeTables } from '@agentix-e/nl2charts-chart';
@@ -373,9 +375,11 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
     return 0;
   }
   if (command === '--version' || command === '-v') {
-    // Read from the environment the build was made in rather than a constant: two places to bump a
-    // version is one place that goes stale, and this one would go stale silently.
-    stdout(`${env.npm_package_version ?? '0.0.0'}\n`);
+    // Bundled from this package's manifest at build time: one place to bump a version, and the
+    // binary reports the version it was published with. `npm_package_version` cannot answer this —
+    // npm sets it for lifecycle scripts, not for an installed bin, so the 1.1.0 binary printed
+    // `0.0.0` when run through `node_modules/.bin`.
+    stdout(`${packageJson.version}\n`);
     return 0;
   }
   if (command === 'ask') {
@@ -435,6 +439,19 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
  * forever. A guard that *returns* the work keeps both answers to "was this the entry point" a call a
  * test can make.
  */
+function isEntryPoint(argv1: string, moduleUrl: string): boolean {
+  try {
+    // npm installs a `bin` as a symlink under `node_modules/.bin`, and Node keeps `process.argv[1]`
+    // as the link path while `import.meta.url` is the real path of the module. Comparing the two as
+    // URLs therefore never matched through a bin link, and the 1.1.0 binary exited 0 silently.
+    return realpathSync(argv1) === realpathSync(fileURLToPath(moduleUrl));
+  } catch {
+    // A virtual path in a test, or the CJS bundle where `import.meta.url` is empty, has no
+    // realpath; fall back to comparing the URLs so a direct invocation still runs.
+    return pathToFileURL(argv1).href === moduleUrl;
+  }
+}
+
 export function runCli(
   argv1: string | undefined,
   moduleUrl: string,
@@ -442,9 +459,7 @@ export function runCli(
   deps: CliDeps = {},
 ): Promise<number> | undefined {
   if (argv1 === undefined) return undefined;
-  // `pathToFileURL` rather than a template: a path with a space or a `#` is a path, and string
-  // concatenation would turn it into a URL fragment and never match.
-  if (pathToFileURL(argv1).href !== moduleUrl) return undefined;
+  if (!isEntryPoint(argv1, moduleUrl)) return undefined;
   return main(argv, deps).then((code) => {
     process.exitCode = code;
     return code;

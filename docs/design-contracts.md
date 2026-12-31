@@ -63,7 +63,12 @@ by nothing; `otel` is a leaf that reads only `spec` and optional OpenTelemetry p
 read by nothing. The forbidden edges (`spec → anything`, `core → node/ai/chart`,
 `chart → core/ai/node/mcp`, production → `devkit`, `studio → core`,
 anything → `openui`, anything → `otel`) are enforced by `tools/check-layering.mjs`, and the same
-script's self-test mutates a manifest to prove each rule still fires. The
+script's self-test mutates a manifest to prove each rule still fires. The devkit edge is checked at
+the import site as well as in the manifests: no `packages/*/src` file may import the devkit (DEV1),
+a package test that imports it must declare it in `devDependencies` (DEV2), and a root test or eval
+file needs it in the root manifest (DEV3). The selector/judge parity test therefore lives at the
+repository root (`test/ai-select-devkit-parity.test.ts`), not inside `packages/ai/test`, where an
+undeclared import would only work through workspace hoisting. The
 current build has 22 closed `series` types, 22 `MARKS`, 15 `LINT_RULES` and
 contract version `3.0` — all readable from source.
 

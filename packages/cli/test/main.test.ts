@@ -13,9 +13,10 @@
  * cannot, and assert the things a user would notice: which tools are listed, that the answer is the
  * answer, that a refusal is a refusal, and that the store is closed on the way out.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { LlmProvider } from '@agentix-e/nl2charts-ai';
@@ -23,6 +24,13 @@ import { knowledgeTables } from '@agentix-e/nl2charts-chart';
 import type { Runner } from '@agentix-e/nl2charts-core';
 import { USAGE, main, reasonOf, runCli, runnerFor } from '../src/main.js';
 import type { CliDeps } from '../src/main.js';
+
+/**
+ * The version the published binary must report. It is read from the package manifest rather than
+ * typed here, because the manifest is the file the release bumps; a literal in this test would pass
+ * after a bump and pin the binary to a stale number.
+ */
+const VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 
 /** A run whose stdout and stderr were captured, and whose lines are parsed for it. */
 interface Run {
@@ -120,11 +128,14 @@ describe('the command line', () => {
     expect((await run(['help'])).out).toBe(USAGE);
   });
 
-  it('prints a version, from the environment it was built in', async () => {
+  it('prints the version of the package it was built from, not an npm lifecycle variable', async () => {
+    // `npm_package_version` is set for lifecycle scripts and for nothing else. The 1.1.0 binary,
+    // run through `node_modules/.bin/nl2charts --version`, printed `0.0.0` because that variable is
+    // absent there; the version is bundled from this package's manifest at build time instead.
     const result = await run(['--version'], { env: { npm_package_version: '9.9.9' } });
-    expect(result.out).toBe('9.9.9\n');
-    // Absent is `0.0.0` rather than a crash: a tarball run from a directory has no npm environment.
-    expect((await run(['--version'], { env: {} })).out).toBe('0.0.0\n');
+    expect(result.out).toBe(`${VERSION}\n`);
+    expect((await run(['--version'], { env: {} })).out).toBe(`${VERSION}\n`);
+    expect((await run(['-v'])).out).toBe(`${VERSION}\n`);
   });
 
   it('refuses a command it does not have, naming the one it does', async () => {
@@ -176,9 +187,9 @@ describe('the command line', () => {
     const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
-      expect(await main(['--version'], { env: { npm_package_version: '3.2.1' } })).toBe(0);
+      expect(await main(['--version'], { env: {} })).toBe(0);
       expect(await main(['bogus'])).toBe(2);
-      expect(out).toHaveBeenCalledWith('3.2.1\n');
+      expect(out).toHaveBeenCalledWith(`${VERSION}\n`);
       expect(err).toHaveBeenCalledWith('unknown command "bogus"; the commands are mcp and ask. Try --help.\n');
     } finally {
       out.mockRestore();
@@ -411,12 +422,41 @@ describe('the server a client gets', () => {
     expect(runCli('/somewhere/else.js', 'file:///tmp/actual.js', ['--help'])).toBeUndefined();
     let out = '';
     const started = runCli('/tmp/entry.js', 'file:///tmp/entry.js', ['--version'], {
-      env: { npm_package_version: '4.5.6' },
+      env: {},
       stdout: (chunk) => { out += chunk; },
     });
     expect(started).toBeInstanceOf(Promise);
     expect(await started).toBe(0);
-    expect(out).toBe('4.5.6\n');
+    expect(out).toBe(`${VERSION}\n`);
+  });
+
+  it('runs when npm starts it through the bin symlink', async () => {
+    // The 1.1.0 binary exited 0 with no output at all: npm installs a `bin` as a symlink under
+    // `node_modules/.bin`, Node leaves `process.argv[1]` as the link path while `import.meta.url`
+    // is the real path, and the guard compared the two as URLs. The guard follows symlinks now, so
+    // the file the link points at is recognised as the entry point.
+    const dir = mkdtempSync(join(tmpdir(), 'nl2charts-cli-entry-'));
+    try {
+      const real = fileURLToPath(import.meta.url);
+      const link = join(dir, 'nl2charts');
+      symlinkSync(real, link);
+      let out = '';
+      const started = runCli(link, pathToFileURL(real).href, ['--version'], {
+        env: {},
+        stdout: (chunk) => { out += chunk; },
+      });
+      expect(started).toBeInstanceOf(Promise);
+      expect(await started).toBe(0);
+      expect(out).toBe(`${VERSION}\n`);
+
+      // A link to a different existing file is still not this module, even though both paths
+      // resolve: the comparison has to reject, not just accept the symlinked spelling.
+      const other = join(dir, 'other.js');
+      writeFileSync(other, '// a second file\n');
+      expect(runCli(link, pathToFileURL(other).href, ['--help'])).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

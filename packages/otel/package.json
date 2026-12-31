@@ -37,9 +37,6 @@
     "@opentelemetry/api-logs": "^0.223.0"
   },
   "peerDependenciesMeta": {
-    "@opentelemetry/api": {
-      "optional": true
-    },
     "@opentelemetry/api-logs": {
       "optional": true
     }
