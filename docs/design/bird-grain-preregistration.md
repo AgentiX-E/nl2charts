@@ -130,3 +130,23 @@ A slice dispatch (60 questions, CNY 1.00 cap) is the only paid step authorised b
 registration. If it reports `supported` (at least +5.0pp with exact McNemar p < 0.05), the full
 dev stage (1,534 questions, CNY 10.00 cap) is dispatched with `--slice-cleared`. If it reports
 `not-supported`, the axis closes in writing and no full-dev stage runs.
+
+## 8. Dispatched slice outcome
+
+Run `52869673378` on commit `cdbf6e6` (60 questions, all 60 judged, `deepseek-chat`, temperature 0,
+one call per arm per question, no repair) returned:
+
+| Arm | Passed | EX | Prompt / cached / completion | Bill |
+| --- | ---: | ---: | --- | ---: |
+| Baseline schema prompt | 41/60 | 68.33% | 149,723 / 139,122 / 2,599 | ¥0.0476 |
+| Treatment plus grain block | 40/60 | 66.67% | 163,923 / 151,040 / 2,673 | ¥0.0532 |
+| Paired | — | −1.67pp | — | **¥0.1008** |
+
+both correct 38, both wrong 17, baseline-only 3, treatment-only 2, net −1, exact McNemar p = 1.0.
+The registered verdict is `not-supported` (delta below +5.0pp), so the axis closes in writing and
+the conditional full-dev stage was not dispatched. All 60 blocks were non-empty (card_games 646,
+european_football_2 772, formula_1 1,046 characters; average 821). The five flips were 915 and
+1001 won (`values`/`column-count` → `match`), 906 and 907 lost (`match` → `column-count`), and
+1040 lost (`match` → `values`). The baseline arm scored 41/60 here versus 39/60 in round 452 at
+the same temperature, so the paired noise band is ±1–2 questions; the grain card produced two wins
+against three losses and no net gain.

@@ -26,8 +26,14 @@ SQL execute through `eval/bird/oracle.py` and are judged with `judgeOfficial`. A
 `.github/workflows/bird-grain-arm.yml` (manual dispatch, cached eleven-database dev split,
 org `DEEPSEEK_API_KEY`, artifact upload). Tests: `test/bird-grain-arm.test.ts` (33 tests) give
 `eval/bird/grain-arm.ts` 100% statements/branches/functions/lines. The pre-registration is
-committed registered and ceiling-approved but not dispatched; no package was published and no tag
-was created.
+committed registered and ceiling-approved; the slice dispatch below followed before any package
+was published and before any tag was created.
+
+**Dispatched slice outcome (run `52869673378`, commit `cdbf6e6`):** baseline schema 41/60 =
+68.33% (¥0.0476) vs treatment plus grain block 40/60 = 66.67% (¥0.0532), delta −1.67pp, net −1
+(onlyTreatment 2, onlyBaseline 3, bothCorrect 38, bothWrong 17), exact McNemar p = 1.0, total
+¥0.1008. Verdict `not-supported` against the +5.0pp bar; the conditional full-dev stage was not
+dispatched and the axis closes in writing. No package was published and no tag was created.
 
 ### Added (round 477) — Conditional single-turn Cypher failure repair arm, pre-registered (¥0 before dispatch)
 

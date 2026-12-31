@@ -33953,6 +33953,24 @@ derived from the stored SQLite database with zero model calls.
 - **Tests / gates**: `test/bird-grain-arm.test.ts` (33 tests) gives `eval/bird/grain-arm.ts` 100%
   statements/branches/functions/lines.
 
-Spend: zero model calls and ¥0 in this round; the slice dispatch is capped at CNY 1.00 and was not
-run in this round. The result is reported separately when dispatched. No package was published and
-no tag was created.
+Spend: zero model calls in implementation and gates; the slice dispatch below cost **¥0.1008**.
+No package was published and no tag was created.
+
+**Dispatched slice outcome** (run `52869673378`, commit `cdbf6e6`, 60 questions, 60 judged,
+`deepseek-chat`, temperature 0, one call per arm per question, no repair):
+
+| Arm | Passed | EX | Prompt / cached / completion | Bill |
+| --- | ---: | ---: | --- | ---: |
+| Baseline schema prompt | 41/60 | 68.33% | 149,723 / 139,122 / 2,599 | ¥0.0476 |
+| Treatment plus grain block | 40/60 | 66.67% | 163,923 / 151,040 / 2,673 | ¥0.0532 |
+| Paired | — | **−1.67pp** | — | **¥0.1008** |
+
+both correct 38, both wrong 17, baseline-only 3, treatment-only 2, net −1, exact McNemar p = 1.0 →
+**`not-supported`** against the +5.0pp bar, so the axis closes in writing; the conditional full-dev
+stage (1,534 questions) was not dispatched. Measured grain blocks were non-empty on all 60
+questions: card_games 646, european_football_2 772, formula_1 1,046 characters (avg 821). Five
+questions flipped: treatment won 915 and 1001 (baseline `values`/`column-count` → `match`) and
+lost 906, 907 (`match` → `column-count`) and 1040 (`match` → `values`). The baseline arm itself
+scored 41/60 here versus 39/60 in round 452 at the same temperature, so the paired noise band is
+±1–2 questions; the grain card moved two wins against three losses and no net gain. Cumulative
+paid spend **¥3.4482** (¥2.7974 before R477; +¥0.5500 Cypher repair; +¥0.1008 grain slice).
