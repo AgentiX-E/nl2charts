@@ -242,6 +242,14 @@ describe('nodeVariables', () => {
 
 describe('rewriteIdentity', () => {
   it('rewrites a DISTINCT property projection into a node-distinct WITH', () => {
+    expect(rewriteIdentity('MATCH (m:Movie) RETURN DISTINCT m.name ORDER BY m.year DESC LIMIT 5')).toEqual({
+      query: 'MATCH (m:Movie) WITH DISTINCT m RETURN m.name ORDER BY m.year DESC LIMIT 5',
+      rule: 'with-distinct-node',
+    });
+    expect(rewriteIdentity('MATCH (m:Movie)-[:hasActor]->(p:Person) RETURN m.name, count(DISTINCT p) ORDER BY m.name LIMIT 3')).toEqual({
+      query: 'MATCH (m:Movie)-[:hasActor]->(p:Person) WITH m, count(DISTINCT p) AS _agg0 RETURN m.name, _agg0 ORDER BY m.name LIMIT 3',
+      rule: 'group-by-node',
+    });
     expect(rewriteIdentity('MATCH (m:Movie) RETURN DISTINCT m.name')).toEqual({
       query: 'MATCH (m:Movie) WITH DISTINCT m RETURN m.name',
       rule: 'with-distinct-node',

@@ -265,7 +265,11 @@ export function rewriteIdentity(query: string): IdentityRewrite | undefined {
     if (aggregates.length === 0) {
       if (hadDistinct && !hasWith) {
         const prefix = query.slice(0, returnClause.start);
-        return { query: `${prefix}WITH DISTINCT ${variable} RETURN ${stripped}`, rule: 'with-distinct-node' };
+        const tail = query.slice(returnClause.start + returnClause.body.length);
+        return {
+          query: `${prefix}WITH DISTINCT ${variable} RETURN ${stripped}${tail}`,
+          rule: 'with-distinct-node',
+        };
       }
     } else if (!hasWith) {
       const withItems = aggregates.map((item, index) => (
@@ -277,8 +281,9 @@ export function rewriteIdentity(query: string): IdentityRewrite | undefined {
       });
       const returnItems = [...groups, ...aggregateNames].join(', ');
       const prefix = query.slice(0, returnClause.start);
+      const tail = query.slice(returnClause.start + returnClause.body.length);
       return {
-        query: `${prefix}WITH ${variable}, ${withItems.join(', ')} RETURN ${returnItems}`,
+        query: `${prefix}WITH ${variable}, ${withItems.join(', ')} RETURN ${returnItems}${tail}`,
         rule: 'group-by-node',
       };
     }

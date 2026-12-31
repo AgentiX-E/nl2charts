@@ -34644,3 +34644,24 @@ By rule (fired / fixed): `count-node-projection` 18/8, `predicate-relaxation` 42
 repair reading is 2,080 / 2,348 = 88.59% EX (+19.93pp). This round is exploratory: no bar was
 registered and no verdict is claimed; the 68.65% official zero-shot protocol reading and the
 shipped defaults remain unchanged. Cumulative paid spend stays CNY 7.1759.
+
+## Round 497 — zero-call composed residual repair fixes 34 of 268 residual failures at CNY 0.00
+
+After rounds 493-496 (310 + 35 + 36 + 87 = 468 fixed), 268 residual failures remain (movie 40,
+politics 58, fictional_character 57, geography 33, company 48, nba 19, flight_accident 13).
+`eval/graph/residual-repair.ts` (`pnpm bench:graph:residual-repair`) composes the seven round-496
+shape rules with literal grounding, a deterministic minimal-extension literal disambiguation,
+identity restoration (now preserving trailing ORDER BY/LIMIT clauses) and direction enumeration
+(both orientations of each undirected relationship, capped at two) on every shape prefix and on
+the untouched query. Zero model calls, CNY 0.00.
+
+**Readout:** selected 268, rewritten 266, fixed **34**, still-wrong 229, engine-error 3,
+unchanged 2; **1,646 / 2,348 = 70.1022% EX** (+1.4480pp, paired exact McNemar 34:0,
+**p = 1.16e-10**). By accepted stage (fired / fixed): shape-rule 142 / 0, literal-grounding 15 / 0,
+literal-disambiguation 25 / 12, identity-restoration 28 / 1, direction-orientation 14 / 0,
+direction-enumeration 42 / 21. Fixed by bucket: relationship-undirected 14, literal-name-mismatch
+13, optional-omitted 5, union-omitted 1, relationship-type-mismatch 1. Per graph (fixed/selected):
+company 3/48 (65.71% → 66.57%), fictional_character 2/57 (60.52% → 61.04%), flight_accident 0/13
+(86.24% → 86.24%), geography 4/33 (66.67% → 67.76%), movie 5/40 (72.82% → 74.06%), nba 0/19
+(67.41% → 67.41%), politics 20/58 (69.23% → 74.36%). Stacked with rounds 493-496:
+**2,114 / 2,348 = 90.0341% EX** (+21.38pp over the 68.65% baseline).

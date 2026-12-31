@@ -23,6 +23,15 @@ plus their regression gates:
 - `test/package-runtime-imports.test.ts` derives installability of every `packages/*/src` import
   from the manifest, and the package README/guide 81 show the two-package install command.
 
+### Added (round 497) — zero-call composed residual repair fixes 34 of 268 residual failures at CNY 0.00
+
+`eval/graph/residual-repair.ts` (`pnpm bench:graph:residual-repair`) composes the round-496 shape
+rules with literal grounding, minimal-extension disambiguation, identity restoration and direction
+enumeration over the 268 failures not fixed by rounds 493-496, fixing 34 at CNY 0.00
+(1,646/2,348 = 70.10% EX, +1.45pp, paired exact McNemar 34:0, p = 1.16e-10); stacked zero-call
+reading 2,114/2,348 = 90.03% EX. The identity rewrite now preserves trailing `ORDER BY` / `LIMIT`
+clauses.
+
 ### Added (round 496) — zero-call structural shape repair fixes 87 of 355 residual failures at CNY 0.00
 
 After the round-493 composed pass (310 fixed of 736), the round-494 case arm (35 fixed) and the

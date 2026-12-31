@@ -1114,6 +1114,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/graph/residual-repair.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/graph/residual.ts": {
       "lines": 100,
       "statements": 100,
