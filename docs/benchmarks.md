@@ -34395,6 +34395,59 @@ literal repair (disjoint primary buckets), the two zero-call stages would read *
 the 68.65% official zero-shot protocol reading and the shipped defaults remain unchanged. Cumulative
 paid spend stays CNY 7.1759.
 
+## Round 492 — zero-call relationship-direction repair exploration fixes 41 of 80 direction failures at CNY 0.00
+
+Round 489 repaired the 190 `literal-name-mismatch` failures and round 490/491 the 153
+`identity-collapse` failures, both with zero model calls. The four direction buckets are the next
+large round-488 failure family: 80 wrong questions whose primary bucket names a relationship
+direction defect — `relationship-undirected` (58), `relationship-role-same-label` (10),
+`relationship-reversed` (7) and `relationship-endpoint-mismatch` (5).
+
+### The rules
+
+A target query is parsed into node and relationship patterns; labels are resolved through the
+variables bound in any pattern, and the final `RETURN` projects node variables through `WITH`/`UNWIND`
+aliases whose distance to each node is a BFS over the query's own edges.
+
+| rule | shape | rewrite |
+| --- | --- | --- |
+| `orient-undirected-toward-projection` | undirected `-[:T]-` | direct toward the nearer projected endpoint; ties or unknown distances default to right-to-left |
+| `flip-missing-store-direction` | directed labelled edge | flip when a read-only `EXISTS` probe shows the written direction absent and the reverse present |
+| `orient-same-label-toward-projection` | directed same-label edge | when the projection cannot order its endpoints, default to right-to-left; a strictly ordered pair keeps its direction |
+
+The rewritten statement is executed once on the same Neo4j 5.26-community store and judged with the
+same `rowsAgree` rule and the same `orderMatters` rule as the benchmark. Passing questions are never
+touched, so losses are zero by construction.
+
+### Readout
+
+On the round-487 official-protocol baseline (run `52907874133`, 1,612/2,348 = 68.6542% EX) the
+exploration fixes **41 of the 80** (75 rewritten, 34 still wrong, 5 unchanged, 0 engine-error):
+pooled **1,653 / 2,348 = 70.4003% EX**, +1.75pp, paired exact McNemar 41:0, p = 9.09e-13, cost
+CNY 0.00.
+
+| graph | direction failures | rewritten | fixed | baseline EX | after EX |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| company | 11 | 11 | 8 | 65.71% | 68.01% |
+| fictional_character | 24 | 22 | 18 | 60.52% | 65.19% |
+| flight_accident | 0 | 0 | 0 | 86.24% | 86.24% |
+| geography | 1 | 1 | 1 | 66.67% | 66.94% |
+| movie | 3 | 3 | 1 | 72.82% | 73.07% |
+| nba | 0 | 0 | 0 | 67.41% | 67.41% |
+| politics | 41 | 38 | 13 | 69.23% | 72.56% |
+| **pooled** | **80** | **75** | **41** | **68.65%** | **70.40%** |
+
+By rule (fired / fixed): `flip-missing-store-direction` 9/9, `orient-same-label-toward-projection`
+9/10, `orient-undirected-toward-projection` 24/58. By primary bucket: `relationship-undirected`
+24/58, `relationship-role-same-label` 9/10, `relationship-reversed` 7/7,
+`relationship-endpoint-mismatch` 1/5. The 39 remaining failures are 34 still-wrong rewrites (25 of
+them politics undirected pairs whose two store directions both exist) and 5 unchanged queries.
+Stacked with the round-489 literal repair (79 fixed) and the round-490/491 identity restoration
+(86 fixed) — disjoint primary buckets — the three zero-call stages would read **1,818 / 2,348 =
+77.43% EX** (+8.77pp). This round is exploratory: no bar was registered and no verdict is claimed;
+the 68.65% official zero-shot protocol reading and the shipped defaults remain unchanged. Cumulative
+paid spend stays CNY 7.1759.
+
 ## Round 491 — confirmatory registration of the node-identity restoration arm (bar 24, fixed 86, CNY 0.00)
 
 Round 490 explored three query-only rules that restore the node identity collapsed in the 153

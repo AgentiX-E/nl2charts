@@ -209,6 +209,7 @@
     "bench:graph:wrong-buckets": "tsx eval/graph/wrong-buckets.ts",
     "bench:graph:literal-repair": "tsx eval/graph/literal-repair.ts",
     "bench:graph:identity-repair": "tsx eval/graph/identity-repair.ts",
+    "bench:graph:direction-repair": "tsx eval/graph/direction-repair.ts",
     "bench:graph:clause-residual": "tsx eval/graph/clause-residual.ts",
     "bench:sparql:real": "tsx eval/text2sparql/run.ts",
     "bench:sparql:census": "tsx eval/text2sparql/empties.ts",

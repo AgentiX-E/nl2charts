@@ -23,6 +23,24 @@ plus their regression gates:
 - `test/package-runtime-imports.test.ts` derives installability of every `packages/*/src` import
   from the manifest, and the package README/guide 81 show the two-package install command.
 
+### Added (round 492) — zero-call relationship-direction repair exploration (41 of 80 fixed at CNY 0.00)
+
+Round 489 repaired the 190 `literal-name-mismatch` failures and round 490/491 the 153
+`identity-collapse` failures, both with zero model calls. Round 492 explores the third large
+round-488 bucket family: the 80 wrong questions whose primary bucket names a relationship-direction
+defect (`relationship-undirected` 58, `relationship-role-same-label` 10, `relationship-reversed` 7,
+`relationship-endpoint-mismatch` 5). `eval/graph/direction-repair.ts` (`pnpm
+bench:graph:direction-repair`) applies three query-only rules — orient an undirected edge toward
+the nearer `RETURN`-projected node variable, flip a directed edge to the direction the store's
+read-only `EXISTS` probe actually holds, and default a same-label directed edge to right-to-left
+when the projection cannot order its endpoints. The exploration rewrites 75 of 80 targets, fixes
+41, leaves 34 still wrong and 5 unchanged with 0 engine errors: pooled 1,653 / 2,348 = 70.4003% EX
+(+1.75pp over the 68.65% baseline), paired exact McNemar 41:0, p = 9.09e-13, cost CNY 0.00.
+Stacked with the literal and identity repairs the three zero-call stages would read 1,818 / 2,348 =
+77.43% EX (+8.77pp). This round is exploratory: no bar was registered and no verdict is claimed;
+the 68.65% official zero-shot protocol reading and the shipped defaults remain unchanged.
+Cumulative paid spend stays CNY 7.1759.
+
 ### Added (round 491) — confirmatory registration of the node-identity restoration arm (24-fix bar, 86 fixed at CNY 0.00)
 
 Round 490 explored three query-only rules that restore the node identity collapsed in the 153
