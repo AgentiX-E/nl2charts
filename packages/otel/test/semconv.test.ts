@@ -20,7 +20,7 @@ describe('semantic convention table', () => {
   it('pins the semantic convention release and defaults', () => {
     expect(OTEL_SEMCONV_VERSION).toBe('1.45.0');
     expect(OTEL_SCOPE_NAME).toBe('@agentix-e/nl2charts-otel');
-    expect(OTEL_SCOPE_VERSION).toBe('1.0.0');
+    expect(OTEL_SCOPE_VERSION).toBe('1.1.0');
     expect(DEFAULT_ATTRIBUTE_PREFIX).toBe('nl2charts.');
     expect(DEFAULT_MAX_LOG_VALUE_CHARS).toBe(512);
     expect(DEFAULT_LOGS_LEVEL).toBe('error');

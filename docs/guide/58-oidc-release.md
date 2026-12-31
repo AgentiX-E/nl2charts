@@ -2,10 +2,11 @@
 
 ## The packages
 
-Eleven packages share the `@agentix-e` scope at the same version (`1.0.0`) with
+Eleven packages share the `@agentix-e` scope at the same version (`1.1.0`) with
 `publishConfig.access: public`. The first release was tagged `v1.0.0` on 20 December 2026 and
-published every package in that release through this workflow with OIDC provenance; the packages of the 1.0.0 release now resolve at `1.0.0` with `latest` pointing at them, and
-`@agentix-e/nl2charts-otel` (new in the next release) is prepared for the same path.
+published the then-current ten-package set through this workflow with OIDC provenance; the `1.1.0`
+release on 31 December 2026 published all eleven packages — including the new
+`@agentix-e/nl2charts-otel` — at the shared version `1.1.0`.
 
 | package | npm name |
 |---|---|
@@ -34,10 +35,10 @@ A placeholder package must exist before its trusted-publisher settings can be co
 initial placeholders were created on 20 December 2026 with `npx setup-npm-trusted-publish
 @agentix-e/nl2charts-<name>`: each package is on npm at `0.0.0` (npm keeps its automatic
 `0.0.0-stage` first-publish placeholder as a second version; `latest` pointed at `0.0.0` until
-the `1.0.0` release). The release version `1.0.0` never collided with the placeholder. For a
-future package — including `@agentix-e/nl2charts-otel` before the next release — the same command
-creates its placeholder with a token that has publish rights; the
-token is used only for that one publish and is never stored in this repository.
+the `1.0.0` release). The release versions `1.0.0` and `1.1.0` never collided with the placeholder.
+For a future package — `@agentix-e/nl2charts-otel`'s placeholder was created on 31 December 2026
+before the `1.1.0` release — the same command creates its placeholder with a token that has publish
+rights; the token is used only for that one publish and is never stored in this repository.
 
 For each of the eleven packages, open `https://www.npmjs.com/package/@agentix-e/nl2charts-<name>/access`
 and configure a **GitHub Actions trusted publisher** with:
@@ -70,7 +71,7 @@ trusted publisher from a public repository; `--provenance` is passed explicitly 
 
 Two ways, both running `.github/workflows/release.yml`:
 
-1. **Tag**: push a `v*` tag (for example `v1.0.0`). The `quality` job runs the full `pnpm gate:all`
+1. **Tag**: push a `v*` tag (for example `v1.1.0`). The `quality` job runs the full `pnpm gate:all`
    with the same database services, Python packages and pinned pre-release microglia sibling clone
    as `ci.yml` — the microglia connector tests load the real package from `../microglia`, so the
    release job must link it exactly as CI does or every tag run would fail on a fresh runner. On

@@ -35,7 +35,7 @@ await telemetry.shutdown(); // adapter-local; the host's providers stay open
 
 Pass `{ tracer, meter, logger }` to route each signal to a provider you already own. When omitted
 the adapter resolves the global API provider for the configured scope (default
-`@agentix-e/nl2charts-otel`, version `1.0.0`). `scope` overrides that name and version.
+`@agentix-e/nl2charts-otel`, version `1.1.0`). `scope` overrides that name and version.
 
 Combine the adapter with the host's own handlers without losing either side:
 

@@ -6,6 +6,15 @@ cannot be argued with.
 
 ## Unreleased
 
+### Released — 1.1.0 (2026-12-31): all eleven packages
+
+`@agentix-e/nl2charts-otel` joins the ten packages already on npm, and all eleven packages in
+`packages/*` are published at the shared version `1.1.0` through `.github/workflows/release.yml`
+with OIDC trusted publishing and provenance. The 1.1.0 tree carries everything added after the
+1.0.0 release: the telemetry contract v2 and pipeline callbacks, the OpenTelemetry adapter, the
+semantic conversation layer and SPARQL target, MCP/CLI sessions, and the metadata and packaging
+gates for the eleven-package inventory.
+
 ### Added (round 478) — Deterministic semantic-grain card on BIRD, pre-registered (¥0 before dispatch)
 
 Adds `eval/bird/grain-arm.ts` (`pnpm bench:bird:grain-arm`), `eval/prearms/bird-semantic-grain.json`

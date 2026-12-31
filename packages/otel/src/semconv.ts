@@ -13,7 +13,7 @@ export const OTEL_SEMCONV_VERSION = '1.45.0';
 
 /** Default instrumentation scope used when the host does not provide one. */
 export const OTEL_SCOPE_NAME = '@agentix-e/nl2charts-otel';
-export const OTEL_SCOPE_VERSION = '1.0.0';
+export const OTEL_SCOPE_VERSION = '1.1.0';
 
 /** Prefix applied to library-owned span, log and metric attributes. */
 export const DEFAULT_ATTRIBUTE_PREFIX = 'nl2charts.';

@@ -1,9 +1,9 @@
 # Guide 54 — What has to be true before these packages can be published
 
 > **Published.** These checks are now a gate: the `1.0.0` release on 20 December 2026 published
-> every package of the then-current set through `.github/workflows/release.yml` with OIDC
-> provenance. The guide stays as the record of what a release must satisfy and as the checklist
-> for the next version, which adds `@agentix-e/nl2charts-otel` to the eleven-package tree.
+> the then-current ten-package set, and the `1.1.0` release on 31 December 2026 published all
+> eleven packages — adding `@agentix-e/nl2charts-otel` — through `.github/workflows/release.yml`
+> with OIDC provenance. The guide stays as the record of what every release must satisfy.
 
 ## The gap this guide closes
 
@@ -69,7 +69,7 @@ pnpm -r pack --pack-destination /tmp/nl2charts-pack-check
 ```
 
 Every workspace tarball carries `README.md`, `LICENSE` and `package.json`, and
-every `@agentix-e/*` dependency that was `workspace:*` in the source is `1.0.0` in the tarball —
+every `@agentix-e/*` dependency that was `workspace:*` in the source is `1.1.0` in the tarball —
 zero leftover protocol ranges. No registry was contacted and no credential was read.
 
 ```bash

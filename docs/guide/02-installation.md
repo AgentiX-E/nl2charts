@@ -51,15 +51,15 @@ a separate prebuilt package, not a script.
 
 ## From npm
 
-All ten packages in the `1.0.0` release are published under `@agentix-e` (Apache-2.0, OIDC trusted
-publishing with provenance attached to every version), and `@agentix-e/nl2charts-otel` ships in
-the next release from the same tree:
+All eleven packages in the `1.1.0` release are published under `@agentix-e` (Apache-2.0, OIDC trusted
+publishing with provenance attached to every version), including `@agentix-e/nl2charts-otel`:
 
 ```bash
 npm install @agentix-e/nl2charts-spec @agentix-e/nl2charts-core @agentix-e/nl2charts-node
 npm install @agentix-e/nl2charts-chart          # rendering
 npm install @agentix-e/nl2charts-ai             # optional: natural language
 npm install @agentix-e/nl2charts-cli            # the `npx @agentix-e/nl2charts-cli mcp --db ...` host
+npm install @agentix-e/nl2charts-otel           # optional: OpenTelemetry adapter
 ```
 
 ## From source

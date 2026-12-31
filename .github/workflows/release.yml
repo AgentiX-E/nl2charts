@@ -1,6 +1,6 @@
 name: Release
 
-# Publish the ten @agentix-e/nl2charts-* packages to npm with OIDC trusted publishing.
+# Publish the eleven @agentix-e/nl2charts-* packages to npm with OIDC trusted publishing.
 # No token is stored in this repository: `id-token: write` gives the job a short-lived OIDC
 # identity that npm trusts once the package's trusted-publisher is configured on npmjs.com
 # for owner/repo and this workflow file. Mirrors AgentiX-E/timesfm-ts's release job.
@@ -199,7 +199,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - name: Pack all packages
-        # The workspace root is private and packs as `nl2charts-0.0.0.tgz`; only the ten
+        # The workspace root is private and packs as `nl2charts-0.0.0.tgz`; only the eleven
         # publishable packages belong in the dry run.
         run: pnpm -r --filter "./packages/*" pack --pack-destination /tmp/nl2charts-packs
       - name: Confirm every tarball is complete and publishable

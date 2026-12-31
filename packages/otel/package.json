@@ -1,6 +1,6 @@
 {
   "name": "@agentix-e/nl2charts-otel",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "OpenTelemetry adapter for nl2charts telemetry events: traces, metrics and structured logs using the OTEL API only.",
   "license": "Apache-2.0",
   "repository": {
