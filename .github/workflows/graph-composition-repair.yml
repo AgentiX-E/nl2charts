@@ -1,0 +1,180 @@
+name: graph-composition-repair
+
+# The round-498 execution-guided mutation repair exploration on the residual failures left by
+# rounds 493-498.
+#
+# Round 487 measured the released CypherBench zero-shot protocol at 1,612/2,348 = 68.65% EX.
+# Rounds 493-498 repaired 570 of the 736 failures with zero model calls, leaving 166 residual
+# failures (movie 29, politics 38, fictional_character 17, geography 23, company 27, nba 19,
+# flight_accident 13). Round 499 explores four zero-call stages over that residual set: literal
+# grounding on the original query, lexical similarity over stored values, literal composition of
+# two literals naming one stored value, and direction assignments composed with every mutated
+# query - zero model calls (CNY 0.00). Passing questions are never selected, and the residual set
+# excludes every question already fixed by rounds 493-498, so the paired comparison has zero
+# losses.
+#
+# The prior report is the round-498 merged artifact `graph-mutation-repair-merged` from run
+# 52974621282 and the seed report is the round-497 merged artifact `graph-residual-repair-merged`
+# from run 52962201346. Seven graphs run as a matrix because a hosted runner cannot hold seven
+# Neo4j stores, and the merge job pools the seven shard reports.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: graph-composition-repair
+  cancel-in-progress: false
+
+env:
+  NEO4J_USER: neo4j
+  NEO4J_PASSWORD: benchpass
+  NEO4J_URL: http://127.0.0.1:7474
+  HF_ENDPOINT: https://hf-mirror.com
+
+jobs:
+  measure:
+    name: ${{ matrix.graph }} — composition repair arm
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        graph:
+          - movie
+          - politics
+          - fictional_character
+          - geography
+          - company
+          - nba
+          - flight_accident
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+      - name: Download the round-498 merged mutation-repair report
+        uses: actions/download-artifact@v4
+        with:
+          name: graph-mutation-repair-merged
+          path: /tmp/prior/mutation
+          run-id: 52974621282
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download the round-497 merged residual-repair report
+        uses: actions/download-artifact@v4
+        with:
+          name: graph-residual-repair-merged
+          path: /tmp/seed/residual
+          run-id: 52962201346
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Fetch the corpus, the schema and the graph
+        run: node eval/graph/cypherbench-fetch.mjs --dir /tmp/cb --graph ${{ matrix.graph }} --corpus
+
+      - uses: actions/cache@v4
+        id: neo4j-image
+        with:
+          path: /tmp/neo4j.tar
+          key: neo4j-image-5.26-community
+
+      - name: Start Neo4j
+        run: |
+          if [ -f /tmp/neo4j.tar ]; then
+            docker load -i /tmp/neo4j.tar
+          else
+            docker pull neo4j:5.26-community
+            docker save neo4j:5.26-community -o /tmp/neo4j.tar
+          fi
+          docker run -d --name bench \
+            -p 7474:7474 -p 7687:7687 \
+            -e NEO4J_AUTH=neo4j/$NEO4J_PASSWORD \
+            -e NEO4J_server_memory_heap_max__size=2G \
+            -e NEO4J_server_memory_pagecache_size=1G \
+            neo4j:5.26-community
+          for attempt in $(seq 1 90); do
+            if curl -fsS -u "neo4j:$NEO4J_PASSWORD" http://127.0.0.1:7474 > /dev/null; then
+              echo "neo4j answered after $attempt attempt(s)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::neo4j did not answer in 180 s"
+          docker logs bench | tail -50
+          exit 1
+
+      - name: Load the graph
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: pnpm tsx eval/graph/load.ts --kg /tmp/cb/${{ matrix.graph }}_simplekg.json
+
+      - name: Repair the residual failures
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          GRAPH: ${{ matrix.graph }}
+        run: |
+          mkdir -p eval/out
+          pnpm tsx eval/graph/composition-repair.ts \
+            --graph "$GRAPH" \
+            --prior /tmp/prior/mutation/mutation-repair-merged.json \
+            --seed /tmp/seed/residual/residual-repair-merged.json \
+            --corpus /tmp/cb/test.json \
+            --out "eval/out/composition-repair-$GRAPH.json"
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: graph-composition-repair-${{ matrix.graph }}
+          path: eval/out/composition-repair-${{ matrix.graph }}.json
+          if-no-files-found: error
+
+      - name: Stop Neo4j
+        if: always()
+        run: docker rm -f bench || true
+
+  merge:
+    name: merge — pooled composition repair arm
+    needs: measure
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: graph-composition-repair-*
+          merge-multiple: true
+          path: eval/out/shards
+
+      - name: Merge the seven shards
+        run: |
+          mkdir -p eval/out
+          files=$(ls -1 eval/out/shards/composition-repair-*.json | sort | paste -sd, -)
+          if [ -z "$files" ]; then
+            echo "::error::no composition-repair shard reports were produced"
+            exit 1
+          fi
+          pnpm tsx eval/graph/composition-repair.ts --merge "$files" --out eval/out/composition-repair-merged.json
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: graph-composition-repair-merged
+          path: eval/out/composition-repair-merged.json
+          if-no-files-found: error
