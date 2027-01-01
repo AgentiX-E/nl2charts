@@ -1371,3 +1371,41 @@ same commit on three parallel Runner dispatches, one mechanism per arm:
 The three arms are dispatched together from the same commit; none reads chat test before its
 policy and floor are frozen. The registered readings are the three Runner dispatches on the pinned
 arms with the semantic tier.
+
+### Round 527 readout — `nvbench2-gvs-source-calibration-zero` clears every gate and becomes the champion, warn-features closes 0.02pp short
+
+Three parallel Runner dispatches from head `2595112f` (`nvbench2-gvs.yml`, `embedding: zhipu`,
+`pool: composed`, `selector: channel`, `artifacts_ref: main`, folds 5, resamples 10000, seed
+20270101, 600 ms embedding spacing): `53163303904` `template-calibration-zero` (378 s),
+`53163306425` `source-calibration-zero` (380 s), `53163309934` `warn-features-zero` (292 s); each
+spent 18 embedding calls against 19,107 texts / 34,225 prompt tokens and CNY 0.0171 (zero model
+calls), against the CNY 0.05 ceiling. Fit on 55,227 rows / 2,097 positives, Platt chosen each time
+(`template-calibration-zero` 0.0935 vs 0.0970; `source-calibration-zero` 0.0935 vs 0.0970;
+`warn-features-zero` 0.0933 vs 0.0943).
+
+| arm | chat-dev OOF | reasoner dev | mean dev delta | exploratory chat test | verdict |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `template-calibration-zero` | 42.12 (+10.16pp, CI [8.22, 12.09], p 1.6e-7, 21/71) | 45.77 (+10.51pp, CI [8.63, 12.40], p 5.8e-11, 16/78) | +10.33pp | 39.95 (+6.93pp, CI [5.14, 8.67], p 2.5e-10, 22/87) | passes every gate; second by reasoner-dev |
+| `source-calibration-zero` | **42.07** (+10.11pp, CI [8.33, 11.88], p 3.5e-10, 12/66) | **46.38** (+11.12pp, CI [9.27, 12.95], p 2.1e-13, 7/67) | **+10.61pp** | **40.09** (+7.08pp, CI [5.42, 8.72], p 5.4e-12, 13/76) | passes every gate -> champion |
+| `warn-features-zero` | 42.31 (+10.35pp, CI [8.45, 12.25], p 4.6e-8, 20/72) | 45.59 (+10.33pp, CI [8.42, 12.24], p 7.2e-10, 16/73) | +10.34pp | 39.86 (+6.84pp, CI [5.06, 8.55], p 1.0e-9, 22/84) | passes dev and test; fails promotion (45.59% <= 45.61%) -> closed |
+
+`source-calibration-zero` fitted all ten per-source Platt maps (`model`, `add-channel`, `replace`,
+`swap`, `aggregate`, `transform`, `filter`, `coerce`, `axis`, `shape`) on the exponent-0 base
+(`overlapExponent: 0`) and chose floor 0.02; its chat-dev floor grid reads 41.87 / 41.92 / 41.97 /
+**42.07** / 41.94 / 41.74 / 41.65 / 41.61% for 0 / 0.005 / 0.01 / 0.02 / 0.03 / 0.05 / 0.08 / 0.12.
+Fallback 5 / 13 and test 5; 0 malformed; duplicate fields 76 -> 3 (not increased); charts 2,124 ->
+2,211; chosen 2,199 charts on test; test sources: model 1,161 / swap 330 / aggregate 178 / axis 144
+/ add-channel 138 / replace 103 / mirror 70 / shape 46 / coerce 29. `template-calibration-zero`
+fitted all five per-template Platt maps, chose floor 0.02 (grid 41.94 / 42.04 / 42.11 / **42.12** /
+42.09 / 42.01 / 41.86 / 41.54%), fallback 7 / 14 and test 8, duplicate fields 76 -> 3, charts
+2,217, and clears every gate but loses the champion tiebreak to the higher reasoner-dev reading.
+`warn-features-zero` chose floor 0.03 (grid 42.11 / 42.21 / 42.19 / 42.24 / **42.31** / 42.06 /
+41.81 / 41.18%), fitted `warnUngrounded` -0.451, `warnAggUngrounded` -1.299 and
+`warnFilterUngrounded` +0.369, fallback 9 / 13 and test 10, duplicate fields 76 -> 4, charts 2,202,
+and misses promotion by 0.02pp on reasoner-dev, so under the pre-registered close condition it is
+closed as a text2viz lever (closed count 38 -> 39, text2viz 14/39). The champion reading is
+re-derived to **chat-dev 42.07% / chat-test 40.09% / reasoner-dev 46.38% F1@3** (+0.02 / +0.23 /
++0.77pp over round 526; F1@5 takes the same values; reasoner-test has no frozen arm with samples).
+Spend this round CNY 0.0513 across the three arms (0.0171 each); cumulative paid CNY 24.56.
+Composed-pool semantic oracle 82.27% / 79.23% / 82.67% (617/750, 595/751, 620/750), leaving a
+40.20pp / 39.14pp / 36.29pp oracle gap (chat-dev / chat-test / reasoner-dev).

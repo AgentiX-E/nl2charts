@@ -19,6 +19,19 @@ and earlier policy). Pre-registration §27 and guide 93 record the mechanisms, g
 42.05% / 39.87% / 45.61% champion and the <= CNY 0.05 per-arm embedding ceiling with zero model
 calls.
 
+Run `53163303904` `template-calibration-zero` (378 s), `53163306425` `source-calibration-zero`
+(380 s) and `53163309934` `warn-features-zero` (292 s) all succeeded at CNY 0.0171 each (18 calls,
+34,225 prompt tokens, zero model calls). `source-calibration-zero` fitted all ten per-source Platt
+maps and chose overlap exponent 0 with floor 0.02: chat-dev 42.07% (+10.11pp, CI [8.33, 11.88],
+p 3.5e-10, 12/66), reasoner-dev 46.38% (+11.12pp, CI [9.27, 12.95], p 2.1e-13, 7/67), exploratory
+chat test 40.09% (+7.08pp, CI [5.42, 8.72], p 5.4e-12, 13/76), 0 malformed, duplicate fields
+76 -> 3, charts 2,211. `template-calibration-zero` cleared every gate (chat-dev 42.12%,
+reasoner-dev 45.77%, test 39.95%) but lost the champion tiebreak; `warn-features-zero` reached
+chat-dev 42.31% and reasoner-dev 45.59% (0.02pp below the 45.61% promotion bar) and closed as a
+text2viz lever (closed count 38 -> 39, text2viz 14/39). The champion is re-derived to chat-dev
+42.07% / chat-test 40.09% / reasoner-dev 46.38% F1@3 (+0.02 / +0.23 / +0.77pp). Round 527 spend
+CNY 0.0513, cumulative paid CNY 24.56.
+
 ### Added (round 526) — three parallel ranking arms and per-arm embedding backoff
 
 Round 526 splits the remaining ranking gap into three independent arms run from one commit on

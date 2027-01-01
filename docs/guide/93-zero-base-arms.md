@@ -49,3 +49,19 @@ reasoner-dev 45.61% F1@3):
 If several arms pass, the champion is the highest reasoner-dev F1@3 (tie: chat-dev OOF, then chat
 test). A failing arm closes as a text2viz lever and the champion reading stays at 42.05% / 39.87% /
 45.61%. Pre-registration is §27 of `docs/design/nvbench2-gvs-preregistration.md`.
+
+## Registered readings (three parallel Runner dispatches, head `2595112f`)
+
+| arm | run (duration) | chat-dev OOF | reasoner-dev | chat test | outcome |
+| --- | --- | ---: | ---: | ---: | --- |
+| `template-calibration-zero` | `53163303904` (378 s) | 42.12% | 45.77% | 39.95% | passes every gate; second by reasoner-dev -> not champion |
+| `source-calibration-zero` | `53163306425` (380 s) | **42.07%** | **46.38%** | **40.09%** | all gates pass; overlap exponent 0, floor 0.02, ten source calibrators -> champion |
+| `warn-features-zero` | `53163309934` (292 s) | 42.31% | 45.59% | 39.86% | passes dev + test; fails promotion (45.59% <= 45.61%) -> closed as text2viz lever |
+
+Each arm spent CNY 0.0171 embedding (18 calls, 34,225 prompt tokens, zero model calls) on 55,227
+rows / 2,097 positives; Platt chosen in all three fits. `source-calibration-zero` lifts the
+champion to **chat-dev 42.07% / chat-test 40.09% / reasoner-dev 46.38% F1@3** (+0.02 / +0.23 /
++0.77pp over round 526) with 0 malformed, duplicate fields 76 -> 3, charts 2,211, fallback 5 / 13
+(test 5). `warn-features-zero` closed 0.02pp below the promotion bar (closed count 38 -> 39,
+text2viz 14/39). Round spend CNY 0.0513, cumulative paid CNY 24.56; the composed-pool semantic
+oracle stays 82.27% / 79.23% / 82.67%.

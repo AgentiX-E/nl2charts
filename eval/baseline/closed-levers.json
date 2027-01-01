@@ -499,6 +499,16 @@
       "verdict": "closed",
       "evidence": "readings/526-nvbench/origin-rank/fit-report.json; readings/526-nvbench/origin-rank/fitted-policy.json; readings/526-nvbench/outcome.json",
       "reason": "Pre-registered in round 526 (docs/design/nvbench2-gvs-preregistration.md section 26) as the reply-position feature arm (originRankNorm = 1 / (1 + originRank) appended to the channel basis, 167 features / 168 weights, old policies load it at 0) and dispatched on a GitHub Runner with embedding zhipu, pool composed, selector channel, folds 5, resamples 10000, seed 20270101 (run 53157175307, head 8813e659, 336 s, CNY 0.0171, zero model calls). The fit on 55,227 rows / 2,097 positives chose Platt (OOF log-loss 0.0927 vs isotonic 0.0959), fitted originRankNorm +0.975, froze floor 0.02, and priced full at chat-dev OOF 31.96 -> 40.40 (+8.44pp, CI [6.59,10.28], p 1.1e-9, 14/68) and reasoner-dev 35.26 -> 43.96 (+8.70pp, CI [6.82,10.61], p 1.5e-16, 5/73), mean +8.57pp; exploratory chat test 33.02 -> 38.90 (+5.89pp, CI [4.23,7.53], p 5.6e-14, 15/89), 0 malformed, duplicate fields 76 -> 3. The dev gate and test gate passed, but the pre-registered promotion bar required reasoner-dev F1@3 > 43.98% and the arm read 43.96% (0.02pp short), so under the close condition the arm is closed as a text2viz lever and the champion reading is unchanged by this arm; the fitted policy weights and floor remain reproducible from the reading."
+    },
+    {
+      "id": "nvbench2-gvs-warn-features-zero",
+      "aliases": [
+        "warn-features-zero"
+      ],
+      "domain": "text2viz",
+      "verdict": "closed",
+      "evidence": "readings/527-nvbench/warn-features-zero/fit-report.json; readings/527-nvbench/warn-features-zero/fitted-policy.json; readings/527-nvbench/outcome.json",
+      "reason": "Pre-registered in round 527 (docs/design/nvbench2-gvs-preregistration.md section 27) as the verifier-warning arm on the exponent-0 champion base (three warning indicators warnUngrounded, warnAggUngrounded and warnFilterUngrounded appended to the 170-feature channel basis, 171 weights) and dispatched on a GitHub Runner with embedding zhipu, pool composed, selector channel, folds 5, resamples 10000, seed 20270101 (run 53163309934, head 2595112f, 292 s, CNY 0.0171, zero model calls). The fit on 55,227 rows / 2,097 positives chose Platt (OOF log-loss 0.0933 vs isotonic 0.0943), fitted warnUngrounded -0.451, warnAggUngrounded -1.299 and warnFilterUngrounded +0.369, froze overlapExponent 0 and floor 0.03, and priced full at chat-dev OOF 31.96 -> 42.31 (+10.35pp, CI [8.45,12.25], p 4.6e-8, 20/72) and reasoner-dev 35.26 -> 45.59 (+10.33pp, CI [8.42,12.24], p 7.2e-10, 16/73), mean +10.34pp; exploratory chat test 33.02 -> 39.86 (+6.84pp, CI [5.06,8.55], p 1.0e-9, 22/84), 0 malformed, duplicate fields 76 -> 4. The dev gate and test gate passed and chat-dev OOF cleared 41.75%, but the pre-registered promotion bar required reasoner-dev F1@3 > 45.61% and the arm read 45.59% (0.02pp short), so under the close condition the arm is closed as a text2viz lever; the champion was re-derived among the passing arms as source-calibration-zero."
     }
   ]
 }

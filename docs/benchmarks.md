@@ -35815,3 +35815,36 @@ non-SOTA: Step-Text2Vis 81.50 F1@3 stands at -39.45 / -41.63 / -35.89pp, GPT-4o 
 -16.91 / -19.09 / -13.35pp, GPT-4o + `-Step` F1@5 60.78 at -18.73 / -20.91 / -15.17pp (dev / test
 / reasoner-dev), with the composed-pool oracle at 82.27% / 79.23% / 82.67%. Spend this round CNY
 0.0513; cumulative paid CNY 24.51.
+
+## Round 527 — three zero-base arms; per-source calibration becomes the champion (CNY 0.0513)
+
+Round 527 keeps the exponent-0 champion base (`overlapExponent: 0`, floor grid re-fitted) and
+re-tests two mechanisms that closed narrowly in round 526 plus one new one, as three single-mechanism
+arms from one commit on parallel Runner dispatches (`nvbench2-gvs.yml`, `embedding: zhipu`,
+`pool: composed`, `selector: channel`, folds 5, resamples 10000, seed 20270101):
+`template-calibration-zero` (five per-template Platt maps), `source-calibration-zero` (ten
+per-source Platt maps, `SOURCE_CALIBRATION_MIN_ROWS = 200`, optional validated
+`ChannelPolicy.sourceCalibrators`) and `warn-features-zero` (three verifier-warning basis features
+`warnUngrounded`, `warnAggUngrounded`, `warnFilterUngrounded`, 170 features / 171 weights, zero on
+every other policy). Pre-registration §27 and guide 93 record the mechanisms, gates and ceilings.
+
+| arm | run (duration) | chat-dev OOF | reasoner-dev | mean dev delta | exploratory chat test | verdict |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| `template-calibration-zero` | `53163303904` (378 s) | 42.12 (+10.16pp, CI [8.22, 12.09], p 1.6e-7, 21/71) | 45.77 (+10.51pp, CI [8.63, 12.40], p 5.8e-11, 16/78) | +10.33pp | 39.95 (+6.93pp, CI [5.14, 8.67], p 2.5e-10, 22/87) | passes every gate; second by reasoner-dev |
+| `source-calibration-zero` | `53163306425` (380 s) | **42.07** (+10.11pp, CI [8.33, 11.88], p 3.5e-10, 12/66) | **46.38** (+11.12pp, CI [9.27, 12.95], p 2.1e-13, 7/67) | **+10.61pp** | **40.09** (+7.08pp, CI [5.42, 8.72], p 5.4e-12, 13/76) | champion (exp 0, floor 0.02) |
+| `warn-features-zero` | `53163309934` (292 s) | 42.31 (+10.35pp, CI [8.45, 12.25], p 4.6e-8, 20/72) | 45.59 (+10.33pp, CI [8.42, 12.24], p 7.2e-10, 16/73) | +10.34pp | 39.86 (+6.84pp, CI [5.06, 8.55], p 1.0e-9, 22/84) | closed (promotion 45.59% <= 45.61%) |
+
+Each arm spent CNY 0.0171 embedding (18 calls, 34,225 prompt tokens, zero model calls) on 55,227
+rows / 2,097 positives; Platt chosen in all three fits (OOF log-loss 0.0935 / 0.0935 / 0.0933).
+The champion arm fitted all ten per-source Platt maps on the exponent-0 base, floor 0.02 (chat-dev
+grid 41.87 / 41.92 / 41.97 / **42.07** / 41.94 / 41.74 / 41.65 / 41.61%), 0 malformed, duplicate
+fields 76 -> 3, charts 2,211, test fallback 5, test sources model 1,161 / swap 330 / aggregate 178
+/ axis 144 / add-channel 138 / replace 103 / mirror 70 / shape 46 / coerce 29. The champion reading
+is re-derived to **chat-dev 42.07% / chat-test 40.09% / reasoner-dev 46.38% F1@3** (+0.02 / +0.23 /
++0.77pp over round 526). The warn-features arm missed promotion by 0.02pp on reasoner-dev and
+closes as a text2viz lever (closed count 38 -> 39, text2viz 14/39). Product maturity stays 100% /
+ready-to-publish (npm publishing left to the owner and not performed here); nvBench 2.0 remains
+non-SOTA: Step-Text2Vis 81.50 F1@3 stands at -39.43 / -41.41 / -35.12pp, GPT-4o prompting 58.96 at
+-16.89 / -18.87 / -12.58pp, GPT-4o + `-Step` F1@5 60.78 at -18.71 / -20.69 / -14.40pp (chat-dev /
+chat-test / reasoner-dev), with the composed-pool oracle at 82.27% / 79.23% / 82.67%. Spend this
+round CNY 0.0513; cumulative paid CNY 24.56.
