@@ -39,8 +39,30 @@ export function applyExit(code: number | undefined): void {
   if (code !== undefined) process.exitCode = code;
 }
 
+/**
+ * Adopt the exit code of the work a guard ran.
+ *
+ * A refusal that returns 2 and is dropped is a green workflow step with no artifact: the round-517
+ * reasoner dispatch exited zero while its quote refused it, because the caller wrote
+ * `runIfEntry(..., () => main())` and nobody kept the number. The guard adopts what the work returns
+ * — a code, or a promise of one — instead of relying on every caller to remember to.
+ */
+function adoptExit<T>(result: T): void {
+  if (typeof result === 'number') {
+    applyExit(result);
+    return;
+  }
+  if (result instanceof Promise) {
+    void (result as Promise<unknown>).then((code) => {
+      if (typeof code === 'number') applyExit(code);
+    });
+  }
+}
+
 /** The work, when this module is the entry point; nothing at all when it is being imported. */
 export function runIfEntry<T>(argv1: string | undefined, moduleUrl: string, run: () => T): T | undefined {
   if (!isEntry(argv1, moduleUrl)) return undefined;
-  return run();
+  const result = run();
+  adoptExit(result);
+  return result;
 }

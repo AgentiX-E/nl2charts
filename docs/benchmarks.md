@@ -35395,4 +35395,9 @@ a re-dispatch of an unchanged prompt costs nothing; the workflow's `arm` input c
 frozen `chat-dev` and `reasoner-dev` artefacts, both pinned by the SHA-256 of their decompressed
 JSON as constants of the workflow file.
 
+The round also closed a silent-success bug the reasoner dispatch exposed: `eval/entry.ts`'s
+`runIfEntry` returned `main()`'s exit code without adopting it, so a refusal (exit 2) ended as a
+green workflow step with no report; the guard now adopts the code (sync or promise) and both the
+selector and repair workflows upload with `if-no-files-found: error`.
+
 Spend CNY 1.9230; cumulative paid CNY 9.4271.

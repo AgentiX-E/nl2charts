@@ -208,7 +208,7 @@ jobs:
         with:
           name: nvbench2-llm-select-${{ steps.instrument.outputs.slug }}
           path: eval/out/nvbench2-llm-select.json
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 90
 
       - name: Publish the summary

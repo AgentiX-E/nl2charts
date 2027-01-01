@@ -9,8 +9,13 @@
  * The generic parameter is the whole reason one guard serves three tools: `T` is a number for the
  * synchronous ones and a promise of one for `score.ts`, which awaits the model.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { applyExit, isEntry, runIfEntry } from '../eval/entry.js';
+
+afterEach(() => {
+  // A code left behind would fail the run for a reason about this test rather than the code.
+  process.exitCode = undefined;
+});
 
 describe('the entry guard', () => {
   it('matches only the module that is being run, not the module being imported', () => {
@@ -32,10 +37,19 @@ describe('the entry guard', () => {
     };
     expect(runIfEntry(undefined, 'file:///a/tool.ts', run)).toBeUndefined();
     expect(runIfEntry('/a/other.ts', 'file:///a/tool.ts', run)).toBeUndefined();
+    // Imported, the guard leaves the process exit code alone.
+    expect(process.exitCode).toBeUndefined();
     // Not started, rather than started and discarded: importing a tool must not call a model.
     expect(ran).toBe(0);
     expect(runIfEntry('/a/tool.ts', 'file:///a/tool.ts', run)).toBe(7);
     expect(ran).toBe(1);
+  });
+
+  it('adopts the exit code of the work it ran rather than trusting the caller to keep it', () => {
+    // A refusal that returns 2 and is dropped is a green workflow step with no artifact — the
+    // shape that let the round-517 reasoner dispatch exit zero while the quote refused it.
+    expect(runIfEntry('/a/tool.ts', 'file:///a/tool.ts', () => 2)).toBe(2);
+    expect(process.exitCode).toBe(2);
   });
 
   it('carries an asynchronous exit code without awaiting it itself', async () => {
@@ -44,9 +58,23 @@ describe('the entry guard', () => {
     const pending = runIfEntry('/a/tool.ts', 'file:///a/tool.ts', () => Promise.resolve(1));
     expect(pending).toBeInstanceOf(Promise);
     await expect(pending).resolves.toBe(1);
+    await Promise.resolve();
+    expect(process.exitCode).toBe(1);
+    process.exitCode = undefined;
     // Imported, the async tool returns nothing at all rather than a resolved `undefined`: the
     // module's `process.exitCode` is then left unset, which is what "no exit code" means.
     expect(runIfEntry(undefined, 'file:///a/tool.ts', () => Promise.resolve(1))).toBeUndefined();
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('leaves the process alone when the work has no exit code to adopt', async () => {
+    // The `async () => {}` tools resolve to nothing, and the synchronous void tools return nothing.
+    const pending = runIfEntry('/a/tool.ts', 'file:///a/tool.ts', () => Promise.resolve(undefined));
+    expect(pending).toBeInstanceOf(Promise);
+    await Promise.resolve();
+    expect(process.exitCode).toBeUndefined();
+    expect(runIfEntry('/a/tool.ts', 'file:///a/tool.ts', () => undefined)).toBeUndefined();
+    expect(process.exitCode).toBeUndefined();
   });
 });
 

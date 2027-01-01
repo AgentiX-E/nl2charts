@@ -89,6 +89,9 @@ describe('nvbench2-llm-select.yml pins the frozen arm and keeps the key in the e
     const upload = workflow.slice(workflow.indexOf('Upload the select report'));
     expect(upload.slice(0, 120)).toContain('if: always()');
     expect(upload).toContain('eval/out/nvbench2-llm-select.json');
+    // A missing report is a failed measurement: an upload configured to warn would turn a refusal
+    // into a green job with no artifact.
+    expect(upload).toContain('if-no-files-found: error');
     const summary = workflow.slice(workflow.indexOf('Publish the summary'));
     expect(summary).toContain('GITHUB_STEP_SUMMARY');
     expect(summary).toContain('payload.gate.passed');

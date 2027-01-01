@@ -22,7 +22,11 @@ failed/truncated/malformed/skipped, CNY 1.9230, F1@3 31.96% -> 33.99% (+2.03pp, 
 exact McNemar p = 3.85e-5 over discordant 10/39), oracle 506/750, touched changed 382 / kept 171 /
 lost 10 / recovered 39: the gate passes on all four clauses chat-first. The registered decision
 rule requires a reasoner-arm confirmation before any champion changes, so champion readings are
-unchanged. Guide 85 documents the arm.
+unchanged. Guide 85 documents the arm. The reasoner dispatch also exposed a silent-success bug:
+`eval/entry.ts`'s `runIfEntry` returned the work's exit code without adopting it, so a quote refusal
+exited green with no report; the guard now adopts the code (sync or promise), both nvbench2
+selector and repair workflows upload with `if-no-files-found: error`, and `test/eval-entry.test.ts`
+holds 6 tests.
 
 ### Consolidated (round 516) — verification-only close-out of the research rounds (CNY 0.00)
 
