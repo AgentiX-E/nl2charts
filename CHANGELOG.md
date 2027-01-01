@@ -6,6 +6,24 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 517) — the in-context pool selector arm and the nvbench2-llm-pool-selector candidate (CNY 1.9230)
+
+`eval/nvbench2/llm-select.ts` (`pnpm bench:nvbench2:llm-select`, 19 tests, 100% on all four
+dimensions) turns the registered `nvbench2-llm-pool-selector` candidate into a runnable arm: the
+deterministic constrained pool of `replay-gvs.ts` (68 of 750 questions have a pool no wider than k
+and are never asked), one temperature-0 call per eligible question showing the columns, the
+question and the numbered candidates, strict `[i, j, k]` parsing and slot application. Paired
+bootstrap CI and exact McNemar run over the per-question hit vectors; the gate is the registered
+one. `.github/workflows/nvbench2-llm-select.yml` is dispatch-only with an `arm` input choosing
+between the frozen `chat-dev` and `reasoner-dev` artefacts (both digests pinned as constants of the
+file), budget default 4.24, secrets in env only, and an answer cache keyed on the selector request.
+Runner run `53092527786` (head `ac3a9bdd`): 682 eligible, 680 calls + 2 replayed, 0
+failed/truncated/malformed/skipped, CNY 1.9230, F1@3 31.96% -> 33.99% (+2.03pp, CI [0.88, 3.18],
+exact McNemar p = 3.85e-5 over discordant 10/39), oracle 506/750, touched changed 382 / kept 171 /
+lost 10 / recovered 39: the gate passes on all four clauses chat-first. The registered decision
+rule requires a reasoner-arm confirmation before any champion changes, so champion readings are
+unchanged. Guide 85 documents the arm.
+
 ### Consolidated (round 516) — verification-only close-out of the research rounds (CNY 0.00)
 
 No model call was issued and no published reading moved. The prearms register stands at 7

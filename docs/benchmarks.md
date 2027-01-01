@@ -35361,3 +35361,38 @@ Step-Text2Vis 81.50 F1@3 and GPT-4o prompting 58.96 stand against champion chat-
 33.02 and reasoner-dev 34.92 / test 36.54, with the implementable oracle at 53.83 / 55.14.
 
 Spend CNY 0.00; cumulative paid CNY 7.5041.
+
+## Round 517 — the in-context pool selector on a frozen chat-dev reading: F1@3 +2.03pp, gate passed chat-first (CNY 1.9230)
+
+The pre-registered `nvbench2-llm-pool-selector` candidate is now a runnable arm:
+`eval/nvbench2/llm-select.ts` (`pnpm bench:nvbench2:llm-select`, 19 tests, 100% on all four
+dimensions; `test/nvbench2-llm-select-workflow.test.ts`, 7 tests). Over a frozen reading the
+deterministic constrained pool is built exactly as `replay-gvs.ts` builds it, and one temperature-0
+call per eligible question reads the table columns, the question and the numbered candidate charts
+and returns at most three 1-based indices; a pool no wider than k (68 questions on chat-dev) is
+never asked, and malformed, truncated, failed and skipped replies keep the baseline top-3.
+
+**Runner run `53092527786`** (head `ac3a9bdd`, deepseek-chat, k = 3, max_tokens 160, budget 4.24):
+682 eligible / 68 trivial, 680 calls + 2 replayed, 0 failed / 0 truncated / 0 malformed / 0
+skipped, 18,750 candidates shown, CNY 1.9230 (1,066,712 prompt / 4,776 completion tokens) of the
+4.24 ceiling.
+
+| quantity | value |
+| --- | ---: |
+| pool oracle (gold in pool) | 506 / 750 = 67.47% |
+| baseline hit@3 / recall / precision / F1@3 | 58.13% / 32.51% / 33.56% / **31.96%** |
+| after selection hit@3 / recall / precision / F1@3 | 62.00% / 35.16% / 35.04% / **33.99%** |
+| delta F1@3 | **+2.03pp** |
+| paired 95% bootstrap interval (10,000 resamples, seed 20270101) | [0.88, 3.18]pp |
+| exact McNemar p (discordant 10 / 39) | 3.85×10⁻⁵ |
+| touched: changed / kept / lost / recovered | 382 / 171 / 10 / 39 |
+| registered gate (+2.0pp, CI lower > 0, p < 0.05, 0 malformed) | **pass, all four clauses** |
+
+The registered decision rule is full-dev with chat first and a confirmation on the reasoner arm
+before any champion changes, so the champion readings do not move yet: this is a chat-first pass,
+not a promotion. The answer store is content-addressed on the exact selector request, which is why
+a re-dispatch of an unchanged prompt costs nothing; the workflow's `arm` input chooses between the
+frozen `chat-dev` and `reasoner-dev` artefacts, both pinned by the SHA-256 of their decompressed
+JSON as constants of the workflow file.
+
+Spend CNY 1.9230; cumulative paid CNY 9.4271.

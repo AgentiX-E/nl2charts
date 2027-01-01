@@ -76,8 +76,33 @@ The dispatch is `.github/workflows/nvbench2-llm-select.yml`: dispatch-only, chat
 a key that carries every input which changes a selector request. The workflow uploads
 `eval/out/nvbench2-llm-select.json` on both outcomes and prints the reading and gate on the run page.
 
+## First dispatch (round 517)
+
+Runner run `53092527786` (head `ac3a9bdd`, `deepseek-chat`, k = 3, max_tokens 160, budget 4.24)
+passed the registered gate on all four clauses:
+
+| quantity | value |
+| --- | ---: |
+| eligible / trivial | 682 / 68 |
+| calls / replayed / failed / truncated / malformed / skipped | 680 / 2 / 0 / 0 / 0 / 0 |
+| candidates shown | 18,750 |
+| pool oracle (gold in pool) | 506 / 750 = 67.47% |
+| F1@3 baseline → after selection | 31.96% → 33.99% (**+2.03pp**) |
+| hit@3 baseline → after selection | 58.13% → 62.00% |
+| paired 95% bootstrap interval | [0.88, 3.18]pp |
+| exact McNemar p (discordant 10 / 39) | 3.85×10⁻⁵ |
+| touched: changed / kept / lost / recovered | 382 / 171 / 10 / 39 |
+| cost (1,066,712 prompt / 4,776 completion tokens) | CNY 1.9230 of the 4.24 ceiling |
+
+The registered decision rule is chat-first with a confirmation on the reasoner arm before any
+champion changes, so this pass does not move the champion: the reasoner confirmation is a separate
+dispatch (`arm: reasoner-dev`, `model: deepseek-reasoner`). The workflow's `arm` input selects
+between the two frozen artefacts and both digests are constants of the workflow file, not inputs;
+the answer store is content-addressed on the selector request, so an unchanged prompt replays at
+zero.
+
 Testing: `test/nvbench2-llm-select.test.ts` (19 tests: pool construction and constraints, the column
 line, the prompt, reply parsing, slot application, the paired run with a scripted provider, gate
 pass and fail, replay, ceiling stops, unpriced model, missing type map, misaligned rows, and the CLI
-paths) and `test/nvbench2-llm-select-workflow.test.ts` (6 tests: pin, secret placement, cache key,
+paths) and `test/nvbench2-llm-select-workflow.test.ts` (7 tests: pin, secret placement, cache key,
 summary). The module holds 100% line/branch/function/statement coverage in the eval coverage ledger.

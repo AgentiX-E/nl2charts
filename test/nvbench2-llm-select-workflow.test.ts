@@ -19,8 +19,19 @@ describe('nvbench2-llm-select.yml pins the frozen arm and keeps the key in the e
     expect(trigger).not.toContain('\n  push:');
     expect(trigger).not.toContain('\n  pull_request:');
     expect(trigger).not.toContain('\n  schedule:');
-    expect(workflow).toContain('group: nvbench2-llm-select-${{ github.ref }}-${{ inputs.model }}-k${{ inputs.k }}');
+    expect(workflow).toContain('group: nvbench2-llm-select-${{ github.ref }}-${{ inputs.arm }}-${{ inputs.model }}-k${{ inputs.k }}');
     expect(workflow).toMatch(/^\s*cancel-in-progress:\s*false\s*$/mu);
+  });
+
+  it('lets a dispatch name the frozen arm but not the bytes it trusts', () => {
+    const arm = workflow.slice(workflow.indexOf('      arm:'), workflow.indexOf('      model:'));
+    expect(arm).toContain("default: 'chat-dev'");
+    expect(arm).toContain('type: choice');
+    expect(arm).toContain("          - 'chat-dev'");
+    expect(arm).toContain("          - 'reasoner-dev'");
+    // The digests are constants of the file: a digest input would let a dispatch choose its own bytes.
+    expect(workflow).not.toContain('sha256:');
+    expect(lines.filter((line) => line.includes('SHA256: ')).length).toBe(2);
   });
 
   it('defaults to the chat-first ceiling the candidate was priced at', () => {
@@ -30,10 +41,18 @@ describe('nvbench2-llm-select.yml pins the frozen arm and keeps the key in the e
     expect(model).toContain("default: 'deepseek-chat'");
   });
 
-  it('pins the frozen chat-dev digest and verifies it before the selector runs', () => {
+  it('pins both frozen arms by digest and verifies the requested one before the selector runs', () => {
     expect(workflow).toContain('1735f6ab6200583536495fb8b2cc844475a5f1718d1cc0dffe437ccb324505c5');
+    expect(workflow).toContain('e9820c384d205e8270330ab9b6e6bf9ea28894f593031d0f2d7078aa3755ea5d');
     expect(workflow).toContain('readings/506-nvbench/artifacts');
     expect(workflow).toContain('sha256sum -c -');
+    const download = workflow.slice(workflow.indexOf('Download the frozen arm'), workflow.indexOf('Name the instrument'));
+    expect(download).toContain('case "$ARM" in');
+    expect(download).toContain('chat-dev) sha="$CHAT_DEV_SHA256" ;;');
+    expect(download).toContain('reasoner-dev) sha="$REASONER_DEV_SHA256" ;;');
+    expect(download).toContain('unknown frozen arm');
+    expect(download).toContain('"$base/$ARM.json.gz" | gunzip > "eval/out/artifacts/$ARM.json"');
+    expect(download).toContain('echo "$sha  eval/out/artifacts/$ARM.json" | sha256sum -c -');
     const verify = workflow.indexOf('sha256sum -c -');
     const run = workflow.indexOf('bench:nvbench2:llm-select');
     expect(verify).toBeGreaterThan(0);
@@ -63,7 +82,8 @@ describe('nvbench2-llm-select.yml pins the frozen arm and keeps the key in the e
 
   it('runs the selector under the requested ceiling and leaves a reading on the run page', () => {
     expect(workflow).toContain('pnpm bench:nvbench2:llm-select');
-    expect(workflow).toContain('--artifact eval/out/artifacts/chat-dev.json');
+    expect(workflow).toContain('--artifact "eval/out/artifacts/$ARM.json"');
+    expect(workflow).toContain('--arm "$ARM"');
     expect(workflow).toContain('--budget "${{ inputs.budget }}"');
     expect(workflow).toContain('--out eval/out/nvbench2-llm-select.json');
     const upload = workflow.slice(workflow.indexOf('Upload the select report'));

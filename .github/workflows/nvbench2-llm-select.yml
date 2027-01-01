@@ -13,12 +13,24 @@ name: nvbench2-llm-select
 # commit to `eval/nvbench2/**` in exchange for the same number. The answers are content-addressed on
 # the exact selector request, so a second dispatch of an unchanged prompt costs nothing.
 #
-# The frozen artifact is the exact bytes the chat-dev reading was taken from, pinned by the SHA-256
-# of its decompressed JSON below: an artifact that is not these bytes is refused before any spend.
+# The frozen artifact is the exact bytes of the reading named by the `arm` input, pinned by the
+# SHA-256 of its decompressed JSON below: an artifact that is not these bytes is refused before any
+# spend. The digests are constants in this file rather than a dispatch input, so a dispatch cannot
+# choose which bytes it is allowed to trust. `chat-dev` is the chat-first reading of round 517;
+# `reasoner-dev` is the confirmation on the reasoning tier that the registered decision rule
+# requires before any champion changes.
 
 on:
   workflow_dispatch:
     inputs:
+      arm:
+        description: 'Frozen reading to select over: chat-dev (chat-first) or reasoner-dev (confirmation)'
+        required: true
+        default: 'chat-dev'
+        type: choice
+        options:
+          - 'chat-dev'
+          - 'reasoner-dev'
       model:
         description: 'Model that selects (chat-first: the candidate was priced at deepseek-chat)'
         required: true
@@ -43,7 +55,7 @@ on:
         default: '3'
         type: string
       max_tokens:
-        description: 'Answer budget per selection call (a short index array fits well inside 160)'
+        description: 'Answer budget per selection call (a short index array fits inside 160; the reasoning tier needs room for its deliberation)'
         required: false
         default: '160'
         type: string
@@ -77,12 +89,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: nvbench2-llm-select-${{ github.ref }}-${{ inputs.model }}-k${{ inputs.k }}
+  group: nvbench2-llm-select-${{ github.ref }}-${{ inputs.arm }}-${{ inputs.model }}-k${{ inputs.k }}
   cancel-in-progress: false
 
 jobs:
   select:
-    name: price the in-context pool selector on the frozen chat-dev reading
+    name: price the in-context pool selector on the frozen reading
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -92,6 +104,7 @@ jobs:
       NVBENCH2_TIMEOUT_MS: ${{ inputs.timeout_ms }}
       NVBENCH2_RETRIES: ${{ inputs.retries }}
       CHAT_DEV_SHA256: 1735f6ab6200583536495fb8b2cc844475a5f1718d1cc0dffe437ccb324505c5
+      REASONER_DEV_SHA256: e9820c384d205e8270330ab9b6e6bf9ea28894f593031d0f2d7078aa3755ea5d
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -130,11 +143,17 @@ jobs:
       - name: Download the frozen arm
         env:
           ARTIFACTS_REF: ${{ inputs.artifacts_ref }}
+          ARM: ${{ inputs.arm }}
         run: |
           mkdir -p eval/out/artifacts
           base="https://raw.githubusercontent.com/AgentiX-E/nl2charts-docs/${ARTIFACTS_REF}/readings/506-nvbench/artifacts"
-          curl -fsSL "$base/chat-dev.json.gz" | gunzip > eval/out/artifacts/chat-dev.json
-          echo "$CHAT_DEV_SHA256  eval/out/artifacts/chat-dev.json" | sha256sum -c -
+          case "$ARM" in
+            chat-dev) sha="$CHAT_DEV_SHA256" ;;
+            reasoner-dev) sha="$REASONER_DEV_SHA256" ;;
+            *) echo "unknown frozen arm: $ARM" >&2; exit 1 ;;
+          esac
+          curl -fsSL "$base/$ARM.json.gz" | gunzip > "eval/out/artifacts/$ARM.json"
+          echo "$sha  eval/out/artifacts/$ARM.json" | sha256sum -c -
 
       # The model, the scoring width and the answer cap, flattened into a slug: a cache key is not a
       # place for a workflow input, and an input is free text a key would refuse.
@@ -161,14 +180,15 @@ jobs:
 
       - name: Run the selector arm
         env:
+          ARM: ${{ inputs.arm }}
           K: ${{ inputs.k }}
           MAX_TOKENS: ${{ inputs.max_tokens }}
           RESAMPLES: ${{ inputs.resamples }}
           SEED: ${{ inputs.seed }}
         run: |
           pnpm bench:nvbench2:llm-select \
-            --artifact eval/out/artifacts/chat-dev.json \
-            --arm chat-dev \
+            --artifact "eval/out/artifacts/$ARM.json" \
+            --arm "$ARM" \
             --cache eval/.cache/nvbench2 \
             --k "$K" --max-tokens "$MAX_TOKENS" \
             --budget "${{ inputs.budget }}" \
