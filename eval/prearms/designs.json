@@ -286,6 +286,55 @@
         "ceilingApproved": false,
         "dispatched": false
       }
+    },
+    {
+      "id": "nvagent-validator-feedback",
+      "aliases": [
+        "nvagent-feedback-repair",
+        "validator-feedback-repair"
+      ],
+      "domain": "text2viz",
+      "competitor": "nvAgent (geliang0114/nvAgent)",
+      "reference": "nvAgent, arXiv:2502.05036 (Processor -> Composer -> Validator; the Validator executes the translated matplotlib code, checks the captured error and feeds it to a VQL refiner for at most MAX_ROUND = 3 rounds; pinned at commit a37209e675813a25241e83f2fe56a87657a49ef6)",
+      "mechanism": "Run a deterministic verifier over each generated chart; when a prediction carries a hard schema, channel-type, aggregate or duplicate-field error, feed the chart and its error codes back to the model for one repair call and score the repaired chart.",
+      "mappedLevers": [],
+      "evidence": [
+        "eval/nvbench2/feedback-probe.ts",
+        "eval/baseline/closed-levers.json",
+        "docs/guide/83-nvagent-validator-audit.md"
+      ],
+      "evidenceSha256": {
+        "eval/nvbench2/feedback-probe.ts": "95d37b9da413611b0f247154d00037f378590c23f0f3556efdd725caca3c6dda",
+        "eval/baseline/closed-levers.json": "22659cc4da340a202c7d96531d51ea1771a8a743ae8109dca7409007770ac39c",
+        "docs/guide/83-nvagent-validator-audit.md": "637ac19031dd89c8f1781b5d0d3aa39342fe122970128f73ad7116e7619b4e0c"
+      },
+      "status": "ready-for-approval",
+      "benchmark": "nvbench2-dev",
+      "bar": {
+        "metric": "F1@3",
+        "denominator": 750,
+        "minDeltaPp": 2.0,
+        "alpha": 0.05
+      },
+      "zeroCallCeiling": {
+        "kind": "net-wins",
+        "value": 108,
+        "source": "eval/nvbench2/feedback-probe.ts on the frozen chat-dev artifact: the anyHard verifier trigger fires on 108/750 misses (14.40pp; 106 hits fire too); reasoner-dev 74/750 (9.87pp; 103 hits). allHard 59/45 misses, anyCode 302/199; deterministic repair alone recovers only 4/5 questions (0.53/0.67pp); 55/113 misses carry no verifier code at all."
+      },
+      "costBasis": {
+        "kind": "measured",
+        "measuredYuan": 2.826358,
+        "scored": 750,
+        "callsPerCase": 1,
+        "candidateCallsPerCase": 0.285333,
+        "basisNote": "Frozen chat-dev arm bill (CNY 2.826358 for 750 one-call questions) scaled to the 214/750 anyHard trigger share (0.285333); a repair prompt carrying the prior chart and error codes is expected to cost no more per call. The reasoner arm bill (CNY 19.718296 at 177/750) scales to projected CNY 4.65 / ceiling CNY 6.98, so a dispatch is chat-first."
+      },
+      "decisionRule": "F1@3 +2.0pp on nvBench 2.0 dev (15 net wins, paired 95% interval excluding zero, exact McNemar p < 0.05) with one repair call only on triggered questions, no regression on the other dev arm and no malformed charts; the trigger fires on roughly as many hits as misses, so a repair must keep or improve the hits it touches.",
+      "approval": {
+        "registered": false,
+        "ceilingApproved": false,
+        "dispatched": false
+      }
     }
   ]
 }

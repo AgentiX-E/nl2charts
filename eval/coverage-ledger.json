@@ -4,8 +4,8 @@
   "tolerancePp": 0.2,
   "measuredAt": "2027-01-01",
   "totals": {
-    "lines": 99.72,
-    "statements": 99.72,
+    "lines": 99.73,
+    "statements": 99.73,
     "functions": 100,
     "branches": 98.88
   },
@@ -1367,6 +1367,12 @@
       "branches": 100
     },
     "eval/nvbench2/facts.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/nvbench2/feedback-probe.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,

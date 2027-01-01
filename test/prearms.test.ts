@@ -360,7 +360,7 @@ describe('cost projections', () => {
 });
 
 describe('the committed register', () => {
-  it('validates 6 candidates across four domains with every paid arm still unapproved', () => {
+  it('validates 7 candidates across four domains with every paid arm still unapproved', () => {
     const report = buildReport(ROOT, rawRegister());
     expect(report.ok).toBe(true);
     expect(report.refusals).toEqual([]);
@@ -375,6 +375,7 @@ describe('the committed register', () => {
       'schemaforge-counterfactual-verifier',
       'text2viz-execution-repair',
       'stepnvis-step-dpo',
+      'nvagent-validator-feedback',
     ]);
     expect(new Set(report.candidates.map((candidate) => candidate.domain))).toEqual(
       new Set(['text2sql', 'text2cypher', 'text2sparql', 'text2viz']),
@@ -383,8 +384,8 @@ describe('the committed register', () => {
       expect(candidate.dispatchable).toBe(false);
       expect(candidate.approval).toEqual({ registered: false, ceilingApproved: false, dispatched: false });
     }
-    expect(report.decision.action).toBe('no-dispatch');
-    expect(report.decision.awaitingApproval).toEqual([]);
+    expect(report.decision.action).toBe('awaiting-approval');
+    expect(report.decision.awaitingApproval).toEqual(['nvagent-validator-feedback']);
     expect(report.decision.dispatchable).toEqual([]);
     const byId = new Map(report.candidates.map((candidate) => [candidate.id, candidate]));
     expect(byId.get('deepeye-tool-chain-revision')?.cost).toMatchObject({ projectedYuan: 354.9644, ceilingYuan: 532.45 });
@@ -397,9 +398,17 @@ describe('the committed register', () => {
     expect(byId.get('cypherguard-db-grounded-repair')?.requiredNetWins).toBe(24);
     expect(byId.get('schemaforge-counterfactual-verifier')?.requiredNetWins).toBe(11);
     expect(byId.get('text2viz-execution-repair')?.requiredNetWins).toBe(15);
+    expect(byId.get('nvagent-validator-feedback')?.ceilingMeetsBar).toBe(true);
+    expect(byId.get('nvagent-validator-feedback')?.requiredNetWins).toBe(15);
+    expect(byId.get('nvagent-validator-feedback')?.cost).toEqual({
+      kind: 'measured',
+      perCaseYuan: 0.003768,
+      projectedYuan: 0.8065,
+      ceilingYuan: 1.21,
+    });
   });
 
-  it('pins all six committed cost projections to their exact rounding and ceiling', () => {
+  it('pins all seven committed cost projections to their exact rounding and ceiling', () => {
     const report = buildReport(ROOT, rawRegister());
     const byId = new Map(report.candidates.map((candidate) => [candidate.id, candidate]));
     expect(byId.get('deepeye-tool-chain-revision')?.cost).toEqual({
@@ -434,6 +443,12 @@ describe('the committed register', () => {
         ceilingYuan: 0,
       });
     }
+    expect(byId.get('nvagent-validator-feedback')?.cost).toEqual({
+      kind: 'measured',
+      perCaseYuan: 0.003768,
+      projectedYuan: 0.8065,
+      ceilingYuan: 1.21,
+    });
   });
 
   it('pins the evidence digest of every cited file in the report and in the register', () => {
@@ -599,7 +614,7 @@ describe('the committed register', () => {
 describe('a ready candidate still needs both approvals before it dispatches', () => {
   function readyRegister(): MutableRegister {
     const register = rawRegister();
-    const candidate = register.candidates[4]!;
+    const candidate = register.candidates[6]!;
     candidate.status = 'ready-for-approval';
     delete candidate.blocker;
     candidate.zeroCallCeiling = { kind: 'net-wins', value: 20, source: 'unit test ceiling' };
@@ -613,7 +628,7 @@ describe('a ready candidate still needs both approvals before it dispatches', ()
 
   it('marks an approved ready candidate awaiting approval and then dispatchable', () => {
     const register = readyRegister();
-    register.candidates[4]!.costBasis = {
+    register.candidates[6]!.costBasis = {
       kind: 'token',
       model: 'deepseek-chat',
       promptTokensPerCase: 1000,
@@ -624,19 +639,19 @@ describe('a ready candidate still needs both approvals before it dispatches', ()
     const awaiting = buildReport(ROOT, register);
     expect(awaiting.decision).toMatchObject({
       action: 'awaiting-approval',
-      awaitingApproval: ['text2viz-execution-repair'],
+      awaitingApproval: ['nvagent-validator-feedback'],
       dispatchable: [],
     });
-    register.candidates[4]!.approval = { registered: true, ceilingApproved: true, dispatched: true };
+    register.candidates[6]!.approval = { registered: true, ceilingApproved: true, dispatched: true };
     const approved = buildReport(ROOT, register);
     expect(approved.decision.action).toBe('dispatchable');
-    expect(approved.decision.dispatchable).toEqual(['text2viz-execution-repair']);
-    expect(approved.candidates.find((candidate) => candidate.id === 'text2viz-execution-repair')?.dispatchable).toBe(true);
+    expect(approved.decision.dispatchable).toEqual(['nvagent-validator-feedback']);
+    expect(approved.candidates.find((candidate) => candidate.id === 'nvagent-validator-feedback')?.dispatchable).toBe(true);
   });
 
   it('refuses inconsistent ready approvals', () => {
     const register = readyRegister();
-    register.candidates[4]!.costBasis = {
+    register.candidates[6]!.costBasis = {
       kind: 'token',
       model: 'deepseek-chat',
       promptTokensPerCase: 1000,
@@ -644,17 +659,17 @@ describe('a ready candidate still needs both approvals before it dispatches', ()
       completionTokensPerCase: 100,
       callsPerCase: 1,
     };
-    register.candidates[4]!.approval = { registered: false, ceilingApproved: true, dispatched: false };
+    register.candidates[6]!.approval = { registered: false, ceilingApproved: true, dispatched: false };
     expect(validateRegister(ROOT, register).join(' ')).toMatch(/approval/);
-    register.candidates[4]!.approval = { registered: true, ceilingApproved: true, dispatched: false };
+    register.candidates[6]!.approval = { registered: true, ceilingApproved: true, dispatched: false };
     expect(validateRegister(ROOT, register)).toEqual([]);
-    register.candidates[4]!.approval = { registered: true, ceilingApproved: false, dispatched: true };
+    register.candidates[6]!.approval = { registered: true, ceilingApproved: false, dispatched: true };
     expect(validateRegister(ROOT, register).join(' ')).toMatch(/approval/);
   });
 
   it('requires a ready ceiling that clears its bar when one is declared', () => {
     const register = readyRegister();
-    register.candidates[4]!.costBasis = {
+    register.candidates[6]!.costBasis = {
       kind: 'token',
       model: 'deepseek-chat',
       promptTokensPerCase: 1000,
@@ -662,7 +677,7 @@ describe('a ready candidate still needs both approvals before it dispatches', ()
       completionTokensPerCase: 100,
       callsPerCase: 1,
     };
-    register.candidates[4]!.zeroCallCeiling = { kind: 'net-wins', value: 1, source: 'too small' };
+    register.candidates[6]!.zeroCallCeiling = { kind: 'net-wins', value: 1, source: 'too small' };
     expect(validateRegister(ROOT, register).join(' ')).toMatch(/ready-for-approval/);
   });
 });
@@ -687,7 +702,7 @@ describe('the prearm CLI', () => {
     const check = main(['--check'], { log: (line) => logs.push(line), error: (line) => errors.push(line) });
     expect(check).toBe(0);
     expect(errors).toEqual([]);
-    expect(logs.join(' ')).toMatch(/prearm register: 6 candidates across 4 domains/);
+    expect(logs.join(' ')).toMatch(/prearm register: 7 candidates across 4 domains; 1 ready, 0 dispatchable/);
     const wrote: string[] = [];
     const code = main(['--out', out], {
       log: (line) => logs.push(line),
@@ -701,7 +716,7 @@ describe('the prearm CLI', () => {
     expect(wrote).toHaveLength(1);
     const report = JSON.parse(readFileSync(out, 'utf8')) as { ok: boolean; decision: { action: string } };
     expect(report.ok).toBe(true);
-    expect(report.decision.action).toBe('no-dispatch');
+    expect(report.decision.action).toBe('awaiting-approval');
   });
 
   it('uses the console sinks by default when none are injected', () => {

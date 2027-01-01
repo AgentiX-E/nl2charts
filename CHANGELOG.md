@@ -6,6 +6,19 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 514) — nvAgent's validator priced at zero calls; a registered candidate and a readiness re-check (CNY 0.00)
+
+`eval/nvbench2/feedback-probe.ts` (`pnpm bench:nvbench2:feedback-probe`, 15 tests, 100% on all
+four dimensions) runs `verifyChart` over the top-3 predictions of the frozen chat-dev / reasoner-dev
+artifacts. The hard-error trigger fires on 106 hits and 108 misses (chat-dev) and 103 hits / 74
+misses (reasoner-dev); verbatim deterministic repair recovers 4 / 5 questions; 55 / 113 misses carry
+no verifier code. `eval/prearms/designs.json` records `nvagent-validator-feedback` as
+`ready-for-approval` (approval flags false; ceiling 108 net wins; measured cost projection CNY
+0.8065, ceiling 1.21) — 7 candidates, 1 ready, 0 dispatchable. Product/publication gates re-checked
+at the parent head: 11/11 npm-publish rules, PLT1–PLT7 with 7/7 mutations, typecheck, 578 files /
+14,614 passed | 38 skipped, 99.73 / 98.88 / 99.93 / 99.73; all eleven packages are live at 1.1.1
+(published by the owner; nothing published here). Source audit: `docs/guide/83-nvagent-validator-audit.md`.
+
 ### Fixed (round 513) — damped Newton step in the logistic fit; `axis-pool-refit` closed after a valid re-run (CNY 0.0342)
 
 `core/policy.ts`'s IRLS now backtracks each Newton direction along a fixed halving grid (2^-k,

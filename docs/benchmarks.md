@@ -35235,3 +35235,54 @@ rate +3.20pp on both arms), and the lesson is that the candidate-family lever al
 convert: with `sourceAxis` priced negative the pool's larger ceiling is not reachable.
 
 Spend CNY 0.0342; cumulative paid CNY 7.2615.
+
+## Round 514 — nvAgent's validator read at the source and priced at zero calls; product and publication gates re-checked (CNY 0.00)
+
+Two independent tracks ran in one round with zero model calls and zero spend.
+
+**Product and publication readiness, re-checked with the browser/platform axis first.** At the
+parent head (`094fc82c`, CI `quality gates` success) the eleven packages share version 1.1.1 and
+all eleven are live on npm at 1.1.1 (published by the owner; nothing was published in this round —
+npm publication stays withheld). `pnpm gate:npm-publish` passes 11 packages / 11 rules with its
+self-test (11 rules, both branches); `pnpm gate:platform` passes PLT1–PLT7 with 7/7 mutation
+self-tests (root/browser graph imports, public types, core boundary); `pnpm typecheck` passes;
+the full suite is 578 files / 14,614 passed | 38 skipped with 99.73% statements, 98.88% branches,
+99.93% functions and 99.73% lines over the 330-file eval ledger (the new probe below is 100% on
+all four dimensions). The "not 100%" wording rounds 502–513 carried was a per-round scope
+statement — those rounds did not touch the product surface — not a drop in completeness: the
+Round 476 audit closed Wave 7 at 100% and the owner's 1.1.0 / 1.1.1 releases shipped the same
+eleven-package tree, so product maturity is again recorded at 100% with `ready-to-publish` and no
+new publish action.
+
+**nvAgent's execution-feedback mechanism, audited at the source and priced on the frozen dev
+arms.** `geliang0114/nvAgent` (arXiv:2502.05036, pinned at `a37209e6`) runs Processor → Composer
+→ Validator; the Validator translates the planned VQL to matplotlib code, **executes it**, and on
+a non-warning runtime error feeds the error to a VQL refiner for at most three rounds. The corpus
+is VisEval judged by a vision model, so its headline cannot sit on the nvBench 2.0 board; the
+transferable piece is verifier-triggered repair. `eval/nvbench2/feedback-probe.ts`
+(`pnpm bench:nvbench2:feedback-probe`, 15 tests, 100/100/100/100) runs the repository's
+deterministic `verifyChart` over the top-3 predictions of the two frozen dev artifacts:
+
+| quantity | chat-dev | reasoner-dev |
+| --- | ---: | ---: |
+| hits / misses | 391 / 359 | 426 / 324 |
+| hard / warned / clean / unparseable predictions | 497 / 923 / 712 / 0 | 428 / 627 / 557 / 0 |
+| `anyHard` trigger (hits / misses; caught misses) | 106 / 108 (14.40pp) | 103 / 74 (9.87pp) |
+| `allHard` trigger | 80 / 59 (7.87pp) | 91 / 45 (6.00pp) |
+| `anyCode` trigger | 324 / 302 (40.27pp) | 277 / 199 (26.53pp) |
+| deterministic verifier repair (fix → recovered) | 283 → 4 (0.53pp) | 178 → 5 (0.67pp) |
+| misses with no verifier code at all | 55 (7.33pp) | 113 (15.07pp) |
+
+The hard trigger fires on nearly as many correct charts as wrong ones (106 vs 108 chat, 103 vs 74
+reasoner), warnings are dominated by `W_UNGROUNDED` (1,228 / 911) which the GVS rounds already
+priced, verbatim deterministic repair recovers only 4 / 5 questions, and 55 / 113 misses carry no
+code at all. The only ceiling above the +2.0pp bar is the hard-error repair reach:
+`eval/prearms/designs.json` gains `nvagent-validator-feedback` (status `ready-for-approval`,
+approval flags false) with a zero-call ceiling of 108 net wins on chat-dev, a measured cost basis
+from the frozen chat arm bill (CNY 2.826358 × 214/750 → projected CNY 0.8065, ceiling CNY 1.21;
+reasoner scales to 4.65 / 6.98), and a written decision rule; the register now reads 7 candidates
+/ 1 ready / 0 dispatchable → awaiting-approval. The source audit is
+[guide 83](guide/83-nvagent-validator-audit.md). Nothing was dispatched; no default or published
+reading changed.
+
+Spend CNY 0.00; cumulative paid CNY 7.2615.
