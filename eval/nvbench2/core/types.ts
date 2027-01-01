@@ -30,7 +30,7 @@ export const AGGREGATES = ['count', 'sum', 'mean', 'min', 'max'] as const;
 export type Aggregate = (typeof AGGREGATES)[number];
 
 /** Hard ceiling on the candidate pool, so a pathological reply cannot make selection quadratic. */
-export const POOL_MAX = 24;
+export const POOL_MAX = 64;
 
 /** Width of the scored set. `judge.ts` reads `predictions.slice(0, k)`, so order is the answer. */
 export const SELECT_K = 3;
@@ -46,6 +46,7 @@ export const CANDIDATE_SOURCES = [
   'transform',
   'filter',
   'coerce',
+  'axis',
 ] as const;
 
 export type CandidateSource = (typeof CANDIDATE_SOURCES)[number];
@@ -148,7 +149,9 @@ export interface Verdict {
  * category carried by `modelSupport`), the lexical support of the encoded fields in the question,
  * and the schema-role compatibility of each channel with its field's declared type. Round 510
  * adds one more indicator, `sourceCoerce`, for the numeric-filter coercion family — thirteen
- * features and fourteen weights with the bias.
+ * features and fourteen weights with the bias. Round 512 adds `sourceAxis` for the axis family,
+ * which enumerates every channel-compatible field of the schema: fourteen features and fifteen
+ * weights with the bias.
  */
 export interface Features {
   readonly grounding: number;
@@ -162,6 +165,7 @@ export interface Features {
   readonly sourceTransform: number;
   readonly sourceMirror: number;
   readonly sourceCoerce: number;
+  readonly sourceAxis: number;
   readonly questionSupport: number;
   readonly schemaRoleCompat: number;
 }
@@ -180,6 +184,7 @@ export interface Weights {
   readonly sourceTransform: number;
   readonly sourceMirror: number;
   readonly sourceCoerce: number;
+  readonly sourceAxis: number;
   readonly questionSupport: number;
   readonly schemaRoleCompat: number;
 }
@@ -205,6 +210,7 @@ export const DEFAULT_WEIGHTS: Weights = {
   sourceTransform: 0,
   sourceMirror: 0,
   sourceCoerce: 0,
+  sourceAxis: 0,
   questionSupport: 0,
   schemaRoleCompat: 0,
 };

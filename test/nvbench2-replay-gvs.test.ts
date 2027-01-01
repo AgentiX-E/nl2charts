@@ -129,23 +129,25 @@ describe('replayGvs', () => {
     expect(report.questions).toBe(1);
     expect(report.k).toBe(3);
     expect(report.baseline.f1[3]).toBe(0);
-    expect(report.gvs.f1[3]).toBe(1);
-    expect(report.delta.f1['3']).toBe(1);
+    // The repair is found (replace) and one more valid axis chart (sales on x, region on y) fills
+    // the second slot; the third slot stays empty. Two predictions, one gold: P=1/2, R=1 -> F1 2/3.
+    expect(report.gvs.f1[3]).toBeCloseTo(2 / 3, 12);
+    expect(report.delta.f1['3']).toBeCloseTo(2 / 3, 12);
     expect(report.delta.discordant).toEqual({ baselineOnly: 0, gvsOnly: 1 });
     expect(report.delta.mcnemarP).toBe(1);
     expect(report.pool.oracleHits).toBe(1);
     expect(report.pool.oracleRate).toBe(1);
-    expect(report.selection).toEqual({ chosen: 1, fallback: 0 });
-    expect(report.sources).toEqual({ replace: 1 });
-    expect(report.verification.rejected).toBe(4);
-    expect(report.verification.codes).toEqual({ E_UNKNOWN_FIELD: 3, E_DUPLICATE_FIELD: 1 });
+    expect(report.selection).toEqual({ chosen: 2, fallback: 0 });
+    expect(report.sources).toEqual({ replace: 1, axis: 1 });
+    expect(report.verification.rejected).toBe(6);
+    expect(report.verification.codes).toEqual({ E_UNKNOWN_FIELD: 4, E_DUPLICATE_FIELD: 2 });
     expect(report.shape).toEqual({
       malformedBaseline: 0,
       malformedGvs: 0,
       duplicateBaseline: 0,
       duplicateGvs: 0,
       chartsBaseline: 1,
-      chartsGvs: 1,
+      chartsGvs: 2,
     });
     expect(report.embedding).toBe(false);
     expect(report.constraints).toEqual(['count-group-color']);
@@ -206,7 +208,7 @@ describe('replayGvs', () => {
   it('runs the semantic tier when a provider is injected', async () => {
     const report = await replayGvs([RECOVERABLE], schemas, { provider: createHashEmbeddingProvider() });
     expect(report.embedding).toBe(true);
-    expect(report.gvs.f1[3]).toBe(1);
+    expect(report.gvs.f1[3]).toBeCloseTo(2 / 3, 12);
   });
 
   it('applies the shipped constraint to the reply before selection and can be switched off', async () => {
@@ -245,10 +247,39 @@ describe('replayGvs', () => {
     const sample: FrozenSample = { csv: 'p.csv', question: 'gamma delta', predictions: [gold], golds: [gold] };
     const report = await replayGvs([sample], paraphraseSchemas);
     expect(report.baseline.f1[3]).toBe(1);
-    expect(report.gvs.f1[3]).toBe(0);
+    // The axis family hands the paraphrase two more slots to place gamma/delta, so the gold stays
+    // in the set but two wrong charts join it: P=1/3, R=1 -> F1 1/2 (was 0 before round 512).
+    expect(report.gvs.f1[3]).toBe(0.5);
     expect(report.delta.f1['3']).toBeLessThan(0);
-    expect(report.delta.discordant).toEqual({ baselineOnly: 1, gvsOnly: 0 });
+    // The gold stays in the selected set, so the hit discordance is zero and the loss is precision.
+    expect(report.delta.discordant).toEqual({ baselineOnly: 0, gvsOnly: 0 });
     expect(report.selection).toEqual({ chosen: 3, fallback: 0 });
+  });
+
+  it('counts a baseline-only hit when a policy drops the model chart', async () => {
+    // The third column is a second category the question never names, so the axis family still
+    // offers a valid (but wrong) chart after the model's own chart is dropped from selection.
+    const zoneTypes: Readonly<Record<string, FieldTypes>> = {
+      'q.csv': { region: 'category', sales: 'quantitative', zone: 'category' },
+    };
+    const zoneSchemas = schemasOf([row(0, 'q.csv', 'sales by region', ['region', 'sales', 'zone'], [])], zoneTypes);
+    const sample: FrozenSample = { csv: 'q.csv', question: 'sales by region', predictions: [GOLD], golds: [GOLD] };
+    const policy = {
+      weights: {
+        bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0,
+        sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0, sourceAxis: 0,
+        questionSupport: 0, schemaRoleCompat: 0,
+      },
+      calibrator: { kind: 'platt' as const, slope: 0, intercept: 0 },
+      preserveModelOrder: false,
+      dropSources: ['model'],
+      goldCountPrior: 3,
+    };
+    const report = await replayGvs([sample], zoneSchemas, { policy, resamples: 10, seed: 1 });
+    expect(report.baseline.f1[3]).toBe(1);
+    expect(report.gvs.f1[3]).toBe(0);
+    expect(report.delta.discordant).toEqual({ baselineOnly: 1, gvsOnly: 0 });
+    expect(report.selection.fallback).toBe(0);
   });
 
   it('handles an empty sample list', async () => {
@@ -262,7 +293,7 @@ describe('replayGvs', () => {
     const policy = {
       weights: {
         bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0,
-        sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0,
+        sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0, sourceAxis: 0,
         questionSupport: 0, schemaRoleCompat: 0,
       },
       calibrator: { kind: 'platt' as const, slope: 0, intercept: 2 },
@@ -277,8 +308,9 @@ describe('replayGvs', () => {
       dropSources: [],
       goldCountPrior: 3,
     });
-    expect(report.gvs.f1[3]).toBe(1);
-    expect(report.selection).toEqual({ chosen: 1, fallback: 0 });
+    // Equal scores select by pool order: the replace repair and one valid axis chart take the slots.
+    expect(report.gvs.f1[3]).toBeCloseTo(2 / 3, 12);
+    expect(report.selection).toEqual({ chosen: 2, fallback: 0 });
     const resolved = await replayGvs([RECOVERABLE], schemas, {
       policy: () => policy,
       resamples: 20,
@@ -318,8 +350,8 @@ describe('replay CLI', () => {
     const report = await replayGvs([RECOVERABLE], schemasOf(ROWS, TYPES), { resamples: 10 });
     const line = summaryLine(report, 'chat-dev');
     expect(line).toContain('nvbench2 replay-gvs [chat-dev]: questions 1');
-    expect(line).toContain('F1@3 0.00% -> 100.00%');
-    expect(line).toContain('delta 100.00pp');
+    expect(line).toContain('F1@3 0.00% -> 66.67%');
+    expect(line).toContain('delta 66.67pp');
     expect(line).toContain('embedding off');
     expect(errorMessage(new Error('boom'))).toBe('boom');
     expect(errorMessage('plain')).toBe('plain');
@@ -348,7 +380,7 @@ describe('replay CLI', () => {
     writeFileSync(policyPath, JSON.stringify({
       weights: {
         bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0,
-        sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0,
+        sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0, sourceAxis: 0,
         questionSupport: 0, schemaRoleCompat: 0,
       },
       calibrator: { kind: 'platt', slope: 0, intercept: 2 },

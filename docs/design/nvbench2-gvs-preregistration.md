@@ -458,3 +458,53 @@ dev +0.71pp < +2.0pp, p = 0.5; exploratory test +0.32pp < +1.0pp), so `coerce-po
 (`closed-levers.json`, 32/32) and the champion is unchanged. Selector work on the current pool
 ends; the next direction is a roster that admits edited candidates or new candidate generation, to
 be pre-registered before spend. Spend CNY 0.0171; cumulative paid CNY 7.2273.
+
+## 16. Round 512 — the `axis` edit family (zero-call first) and `axis-pool-refit` pre-registered
+
+Round 510 closed the selector work on the old pool and left the next direction to candidate
+generation. A zero-call diagnosis of the pool found that the reported pool oracle is a hit rate,
+not an achievable score: greedy 3-slot selection over the old pool against the golds reaches F1@3
+49.37% (chat-dev) and 49.96% (reasoner-dev) even with perfect foresight. The gap came from the
+edits only proposing columns the question already names.
+
+**1. `axis` edit family (round 512, implemented this round).** For every candidate admitted so far
+— the model's charts, their grounded edits and their coerced twins — every encoded channel offers
+every other schema column the channel accepts (`compatible(channel, schema.types[column])`: x/y open,
+theta/size quantitative only, color category only). The seed snapshot is taken before the axis loop
+starts, so axis edits compose one level with every earlier family and never recurse. Each axis
+candidate also receives its coerced twin like every other family. `CANDIDATE_SOURCES` gains
+`axis`, `Features`/`Weights` gain `sourceAxis` (fourteen features, fifteen weights with the bias;
+a policy frozen before round 512 reads it as zero), and `POOL_MAX` rises from 24 to 64 because the
+measured ceiling is reached at 64 (chat-dev achievable oracle F1@3 by total cap: 24 -> 52.90,
+32 -> 53.17, 48 -> 53.74, 64 -> 53.83, 128 -> 53.83).
+
+| zero-call reading (dev, frozen arms) | chat-dev old pool | chat-dev + axis | reasoner-dev old pool | reasoner-dev + axis |
+| --- | ---: | ---: | ---: | ---: |
+| pool hit rate | 64.27% | 67.47% (+3.20pp) | 66.40% | 69.60% (+3.20pp) |
+| achievable oracle F1@3 (greedy 3 slots) | 49.37% | 53.83% (+4.46pp) | 49.96% | 55.14% (+5.18pp) |
+| gold coverage | 40.50% | 45.33% | 40.50% | 46.27% |
+| mean candidates per question | 8.0 | 29.4 | 6.6 | 25.0 |
+| frozen R510 policy, lexical grounding, `dropSources: ['axis']` | 32.45% | 32.44% (-0.01pp) | 35.97% | 35.85% (-0.12pp) |
+
+The last row is the point of the refit: the frozen policy has no `sourceAxis` weight, and the larger
+pool lets axis candidates (mostly ungrounded fields) take slots the old policy gave to grounded
+edits or the model's own chart, so the unchanged policy reads flat to slightly negative on both
+arms while the achievable ceiling rises 4.5–5.2pp. More candidates also change precision
+arithmetic rather than only recall: `F1@3` scores up to three predictions, so a valid but wrong
+chart in the third slot lowers the reading even when the gold stays in the set (the replay unit
+fixtures moved from 1.0 to 2/3 on one question for exactly this reason).
+
+**2. Pre-registered for round 512: `axis-pool-refit`.**
+
+| item | value |
+| --- | --- |
+| mechanism | fit the fifteen-weight policy (with `sourceAxis`) on the axis pool, `embedding: zhipu`, folds 5, resamples 10000, seed 20270101, on the three SHA-256-pinned frozen arms |
+| cost ceiling | <= CNY 0.05 (embedding only; round-510 basis 8 calls / 8,497 texts / 34,225 tokens / CNY 0.0171) |
+| dev gate | unchanged round-507 bar: reasoner dev >= +2.0pp, paired 95% CI lower > 0, exact McNemar p < 0.05; chat-dev OOF delta >= 0 |
+| test gate | exploratory chat test >= +1.0pp with CI lower > 0, read once |
+| shape gate | 0 malformed; duplicate fields not increased; baseline re-derived only if promoted |
+
+If the refit fails the bar the candidate is recorded closed (`closed-levers.json`, 33rd lever) and
+the axis pool stays as candidate-generation infrastructure only. If it passes, the reasoner test
+arm confirms and the champion moves. Nothing has been dispatched yet; spend this round is CNY 0.00
+and cumulative paid is CNY 7.2273.

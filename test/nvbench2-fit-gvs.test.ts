@@ -55,7 +55,7 @@ function fittedPolicy(): FittedPolicy {
 function weightsOf(modelSupport: number): Weights {
   return {
     bias: 0, grounding: 1, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport,
-    sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0,
+    sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0, sourceAxis: 0,
     questionSupport: 0, schemaRoleCompat: 0,
   };
 }
@@ -64,8 +64,9 @@ describe('trainingSetOf', () => {
   it('labels verified candidates against the judge and computes the gold-count prior', () => {
     const set = trainingSetOf(SAMPLES, SCHEMAS);
     expect(set.goldPrior).toBe(1);
-    expect(set.rows).toHaveLength(16);
-    expect(set.rows.filter((row) => row.hit)).toHaveLength(4);
+    // Six candidates per sample (model, replace, swap, two axis placements and their twins).
+    expect(set.rows).toHaveLength(24);
+    expect(set.rows.filter((row) => row.hit)).toHaveLength(8);
     expect(new Set(set.rows.map((row) => row.question))).toEqual(new Set([0, 1, 2, 3]));
   });
 
@@ -270,7 +271,7 @@ describe('main', () => {
     expect(status).toBe(0);
     const report = JSON.parse(readFileSync(reportOut, 'utf8')) as { test: unknown };
     expect(report.test).toBeNull();
-    expect(lines[0]).toContain('nvbench2 fit-gvs: rows 16 positives 4 gold prior 1 folds 2 calibrator');
+    expect(lines[0]).toContain('nvbench2 fit-gvs: rows 24 positives 8 gold prior 1 folds 2 calibrator');
     expect(lines[1]).toContain('nvbench2 fit-gvs: oof log-loss platt');
     expect(lines[2]).toContain('roster [full]');
     expect(lines[5]).toBe('nvbench2 fit-gvs: chosen roster [full]');
@@ -290,7 +291,7 @@ describe('main', () => {
     expect(lines.some((line) => line.startsWith('nvbench2 replay-gvs [test]:'))).toBe(true);
     const policy = JSON.parse(readFileSync(policyOut, 'utf8')) as SelectionPolicy & { fit: { roster: string; rows: number } };
     expect(policy.goldCountPrior).toBe(1);
-    expect(policy.fit.rows).toBe(16);
+    expect(policy.fit.rows).toBe(24);
     expect(ROSTER_NAMES).toContain(policy.fit.roster as (typeof ROSTER_NAMES)[number]);
     const report = JSON.parse(readFileSync(reportOut, 'utf8')) as {
       chosen: string;

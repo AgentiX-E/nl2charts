@@ -199,3 +199,91 @@ describe('pool — numeric coercion of filter literals', () => {
     ])).toBe(true);
   });
 });
+
+describe('pool — axis field enumeration (round 512)', () => {
+  // PLAIN names only the region: every other column of SCHEMA is unmentioned, so any axis candidate
+  // that places one of them is enumerating by channel type rather than by grounding.
+  const chart: ChartDraft = { mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'sales' } } };
+
+  function axisCharts(charts: readonly ChartDraft[], grounding: GroundingMap = PLAIN): ChartDraft[] {
+    return enumeratePool({ charts, schema: SCHEMA, grounding })
+      .filter((candidate) => candidate.source === 'axis')
+      .map((candidate) => candidate.chart);
+  }
+
+  function channelField(candidate: ChartDraft, channel: string): unknown {
+    return (candidate['encoding'] as Record<string, Record<string, unknown>>)[channel]?.['field'];
+  }
+
+  it('replaces an encoded field with every compatible column, including unmentioned ones', () => {
+    const charts = axisCharts([chart]);
+    const xFields = new Set(charts.map((candidate) => channelField(candidate, 'x')).filter((field) => field !== undefined));
+    const yFields = new Set(charts.map((candidate) => channelField(candidate, 'y')).filter((field) => field !== undefined));
+    // Every column is reachable once axis edits also seed from edited candidates (a swap puts
+    // sales on x, so axis offers region back), and the unmentioned profit / year appear by type.
+    expect(xFields).toEqual(new Set(['region', 'product', 'sales', 'profit', 'year']));
+    expect(yFields).toEqual(new Set(['region', 'product', 'sales', 'profit', 'year']));
+    expect(charts.some((candidate) => channelField(candidate, 'x') === 'profit')).toBe(true);
+    expect(charts.some((candidate) => channelField(candidate, 'y') === 'year')).toBe(true);
+  });
+
+  it('keeps the channel type rules: color only takes categories, theta and size only quantitative', () => {
+    const colored = axisCharts([{ mark: 'bar', encoding: { x: { field: 'region' }, y: { aggregate: 'count' }, color: { field: 'region' } } }]);
+    expect(colored.some((candidate) => channelField(candidate, 'color') === 'product')).toBe(true);
+    for (const candidate of colored) {
+      const field = channelField(candidate, 'color');
+      expect(SCHEMA.types[field as string]).toBe('category');
+    }
+
+    const arc = axisCharts([{ mark: 'arc', encoding: { theta: { field: 'sales' }, color: { field: 'region' } } }]);
+    const thetaFields = new Set(arc.map((candidate) => channelField(candidate, 'theta')).filter((field) => field !== undefined));
+    expect(thetaFields).toEqual(new Set(['sales', 'profit', 'year']));
+    expect(arc.some((candidate) => channelField(candidate, 'theta') === 'profit')).toBe(true);
+
+    const sized = axisCharts([{ mark: 'point', encoding: { x: { field: 'region' }, y: { field: 'sales' }, size: { field: 'sales' } } }]);
+    const sizeFields = new Set(sized.map((candidate) => channelField(candidate, 'size')).filter((field) => field !== undefined));
+    expect(sizeFields.has('profit')).toBe(true);
+    expect(sizeFields.has('year')).toBe(true);
+    expect(sizeFields.has('region')).toBe(false);
+  });
+
+  it('seeds axis edits from the edited candidates too, so an axis swap keeps depth-one edits', () => {
+    const filtered: ChartDraft = {
+      mark: 'bar',
+      encoding: { x: { field: 'region' }, y: { aggregate: 'count' } },
+      transform: [{ filter: { field: 'sales', gt: 10 } }],
+    };
+    const charts = axisCharts([filtered], GROUNDING);
+    expect(charts.some((candidate) => Array.isArray(candidate['transform'])
+      && channelField(candidate, 'x') === 'profit')).toBe(true);
+  });
+
+  it('never displaces the model chart and yields nothing without an encoded field or a compatible column', () => {
+    const capped = enumeratePool({ charts: [chart], schema: SCHEMA, grounding: PLAIN, max: 2 });
+    expect(capped).toHaveLength(2);
+    expect(capped.some((candidate) => candidate.source === 'axis')).toBe(false);
+    expect(axisCharts([{ mark: 'bar', encoding: { y: { aggregate: 'count' } } }])).toEqual([]);
+    expect(sourcesOf([{ mark: 'bar', encoding: { x: 'region' } }])).not.toContain('axis');
+    // A single-column schema offers no other field to swap in.
+    expect(enumeratePool({
+      charts: [{ mark: 'bar', encoding: { x: { field: 'only' } } }],
+      schema: { columns: ['only'], types: { only: 'category' } },
+      grounding: groundingOf('only', { columns: ['only'], types: { only: 'category' } }),
+    }).some((candidate) => candidate.source === 'axis')).toBe(false);
+    // A quantitative channel with no other quantitative column to offer stays empty.
+    const narrow: SchemaView = { columns: ['region', 'sales'], types: { region: 'category', sales: 'quantitative' } };
+    const noSwap = enumeratePool({
+      charts: [{ mark: 'arc', encoding: { theta: { field: 'sales' } } }],
+      schema: narrow,
+      grounding: groundingOf('sales', narrow),
+    }).filter((candidate) => candidate.source === 'axis');
+    expect(noSwap).toEqual([]);
+  });
+
+  it('defaults to the 64-slot ceiling and never truncates an axis pool below it', () => {
+    const pool = enumeratePool({ charts: [chart], schema: SCHEMA, grounding: PLAIN });
+    const full = enumeratePool({ charts: [chart], schema: SCHEMA, grounding: PLAIN, max: 1000 });
+    expect(pool.length).toBe(full.length);
+    expect(pool.length).toBeLessThanOrEqual(64);
+  });
+});

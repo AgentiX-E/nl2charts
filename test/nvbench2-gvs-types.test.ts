@@ -29,9 +29,9 @@ describe('core types — the shared vocabulary is pinned', () => {
     expect(CHART_MARKS).toEqual(['bar', 'line', 'point', 'rect', 'arc', 'boxplot']);
     expect(CHANNELS).toEqual(['x', 'y', 'theta', 'color', 'size']);
     expect(AGGREGATES).toEqual(['count', 'sum', 'mean', 'min', 'max']);
-    expect(POOL_MAX).toBe(24);
+    expect(POOL_MAX).toBe(64);
     expect(SELECT_K).toBe(3);
-    expect(CANDIDATE_SOURCES).toEqual(['model', 'add-channel', 'replace', 'swap', 'mirror', 'aggregate', 'transform', 'filter', 'coerce']);
+    expect(CANDIDATE_SOURCES).toEqual(['model', 'add-channel', 'replace', 'swap', 'mirror', 'aggregate', 'transform', 'filter', 'coerce', 'axis']);
     expect(VERIFY_CODES).toHaveLength(9);
     expect(DEFAULT_WEIGHTS.bias).toBeLessThan(0);
     expect(DEFAULT_WEIGHTS.grounding).toBeGreaterThan(0);

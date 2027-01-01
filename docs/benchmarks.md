@@ -35134,3 +35134,53 @@ The twelve files left in the baseline are not harness arms: `eval/price.ts` and
 document rather than an arm, and each still ratchets one way.
 
 Spend CNY 0.00; cumulative paid CNY 7.2273.
+
+## Round 512 — the `axis` edit family raises the achievable ceiling 4.5–5.2pp and `axis-pool-refit` is pre-registered (CNY 0.00)
+
+Round 511's zero-call diagnosis found the largest remaining candidate-generation lever: for every
+candidate admitted so far, every encoded channel offers every other schema column the channel
+accepts, whether or not the question names it. Round 512 formalised it.
+
+**Implementation.** `eval/nvbench2/core/pool.ts` gains `axisVariants` and the `axis` family, seeded
+from every candidate admitted before it (model charts, grounded edits, coerced twins; the seed
+snapshot is taken before the loop so axis edits compose one level and never recurse). Every axis
+candidate also gets its coerced twin through `pushEdited`, like every other family.
+`CANDIDATE_SOURCES` gains `axis`; `Features`/`Weights` gain `sourceAxis` (fourteen features, fifteen
+weights with the bias; `DEFAULT_WEIGHTS.sourceAxis = 0`, `optionalWeight` in `weightsFromJson` so a
+policy frozen before round 512 reads zero); `scoreOf` adds the term; `POOL_MAX` rises 24 -> 64
+because the measured chat-dev achievable oracle F1@3 saturates there (cap 24 -> 52.90, 32 -> 53.17,
+48 -> 53.74, 64 -> 53.83, 128 -> 53.83).
+
+**Zero-call readings (dev, frozen arms, lexical grounding).**
+
+| reading | chat-dev old pool | chat-dev + axis | reasoner-dev old pool | reasoner-dev + axis |
+| --- | ---: | ---: | ---: | ---: |
+| pool hit rate | 64.27% | 67.47% (+3.20pp) | 66.40% | 69.60% (+3.20pp) |
+| achievable oracle F1@3 (greedy 3 slots) | 49.37% | 53.83% (+4.46pp) | 49.96% | 55.14% (+5.18pp) |
+| gold coverage | 40.50% | 45.33% | 40.50% | 46.27% |
+| mean candidates | 8.0 | 29.4 | 6.6 | 25.0 |
+| frozen R510 policy, `dropSources: ['axis']` | 32.45% | 32.44% (-0.01pp) | 35.97% | 35.85% (-0.12pp) |
+
+The frozen policy reads flat to slightly negative with the larger pool: it has no `sourceAxis`
+weight, and axis candidates (mostly ungrounded fields) take slots the old policy gave to grounded
+edits. That is the refit's job, and it is why the candidate is pre-registered before dispatch. The
+same arithmetic also means more candidates can cost precision: `F1@3` scores up to three
+predictions, so a valid but wrong chart in the third slot lowers the reading while the gold stays
+in the set (two replay unit fixtures moved from 1.0 to 2/3 and from 0 to 0.5 on one-question
+samples for exactly this reason, and are pinned at the new values).
+
+**Tests.** `test/nvbench2-pool.test.ts` adds five axis cases (every column reachable, unmentioned
+`profit`/`year` placed, channel type rules for color/theta/size, seeding from edited candidates,
+model-first order and empty cases, 64-slot ceiling); `test/nvbench2-rank.test.ts` adds `axis` to
+the indicator exclusivity table and a weighted-logit term; `test/nvbench2-policy.test.ts` adds a
+fit-to-positive-weight case and a pre-512 policy read; `test/nvbench2-gvs-types.test.ts` pins
+`POOL_MAX = 64` and the ten candidate sources; `fit-gvs`/`replay-gvs` fixtures follow the larger
+pool (training rows 16 -> 24, positives 4 -> 8; one-question replay readings 2/3 and 1/2 as above).
+
+**Pre-registered `axis-pool-refit` (round 512b).** Fit the fifteen-weight policy on the axis pool,
+`embedding: zhipu`, folds 5, resamples 10000, seed 20270101, on the three SHA-256-pinned arms;
+cost ceiling CNY 0.05 (round-510 basis CNY 0.0171 embedding only); dev gate unchanged (reasoner
+dev >= +2.0pp, paired 95% CI lower > 0, exact McNemar p < 0.05, chat-dev OOF delta >= 0);
+exploratory chat test >= +1.0pp with CI lower > 0 read once; 0 malformed; duplicate fields not up.
+
+Spend CNY 0.00; cumulative paid CNY 7.2273.

@@ -6,6 +6,17 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 512) — the `axis` edit family: fourteen features, fifteen weights, pool ceiling 64 (CNY 0.00)
+
+`core/pool.ts` gained `axisVariants` and the `axis` candidate source: every encoded channel of every
+admitted candidate offers every other schema column the channel accepts, independent of the
+question's mentions, seeded once from the candidates admitted before it. `Features`/`Weights` gained
+`sourceAxis` (fourteen features, fifteen weights with the bias; old policies read zero) and
+`POOL_MAX` rose from 24 to 64. Zero-call on the frozen dev arms: pool hit +3.20pp on both arms,
+achievable oracle F1@3 49.37 -> 53.83% (chat) and 49.96 -> 55.14% (reasoner), gold coverage
++4.83/+5.77pp; the frozen R510 policy reads -0.01pp / -0.12pp with the larger pool, so the
+`axis-pool-refit` candidate is pre-registered (embedding only, <= CNY 0.05) before dispatch.
+
 ### Changed (round 511) — the provider seam takes the eval harnesses: 36 files / 121 literals to 12 files / 48 (CNY 0.00)
 
 `eval/providers.ts` gained `defaultLlmBaseUrl()`, `LlmKeyOrder` (`preferred` / `vendorFirst` /

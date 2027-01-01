@@ -2,8 +2,9 @@
  * Candidate pool enumeration: the model's own charts plus controlled, zero-call edits of them.
  *
  * Every mechanism here is a *rewrite of a draft the model already wrote*, not a generator: a field
- * swapped for the next-best grounded column in the same channel, two channels exchanged, a missing
- * colour added, a filter the question states added as a transform. The pool exists because the
+ * swapped for the next-best grounded column in the same channel, every compatible column of the
+ * schema offered to a channel, two channels exchanged, a missing colour added, a filter the
+ * question states added as a transform. The pool exists because the
  * largest measured failure face is the choice and placement of columns (`field` first divergence in
  * 465 of 1,518 frozen predictions, 327 of them of the replace/swap kind), and because asking the
  * model again costs a call.
@@ -90,6 +91,34 @@ function replaceVariants(chart: ChartDraft, encoding: Record<string, unknown>, s
       .filter((field) => grounding.byField.has(field))
       .slice(0, 2);
     for (const field of candidates) out.push(withSpec(chart, encoding, channel, { ...spec, field }));
+  }
+  return out;
+}
+
+/**
+ * Every other schema column the channel accepts, in schema order.
+ *
+ * The `replace` family only proposes columns the question already mentions, ranked by grounding and
+ * cut at two. The corpus's misses include a whole class this cannot reach: the gold puts a column
+ * on a channel that the question never names — a table's quantitative axis is often "the other
+ * numeric column" and its colour a category the phrasing omitted. The axis family enumerates by
+ * channel type alone, so the candidate exists and the selector (with the `sourceAxis` indicator)
+ * decides whether it replaces the model's field. Measured zero-call on dev it is the largest
+ * candidate-generation lever left: hit rate +3.20pp on both dev arms and the achievable oracle
+ * F1@3 +4.46pp / +5.18pp (chat / reasoner).
+ */
+function axisVariants(chart: ChartDraft, encoding: Record<string, unknown>, schema: SchemaView): ChartDraft[] {
+  const out: ChartDraft[] = [];
+  for (const channel of CHANNELS) {
+    const spec = encoding[channel];
+    if (!isRecordLike(spec)) continue;
+    const current = fieldOfSpec(spec);
+    if (current === undefined) continue;
+    for (const column of schema.columns) {
+      if (column === current) continue;
+      if (!compatible(channel, schema.types[column])) continue;
+      out.push(withSpec(chart, encoding, channel, { ...spec, field: column }));
+    }
   }
   return out;
 }
@@ -200,14 +229,18 @@ function filterVariants(chart: ChartDraft, schema: SchemaView, grounding: Ground
  *
  * Order is the model's own charts first (in reply order), then for each model chart its variants in
  * the fixed order `add-channel`, `replace`, `swap`, `mirror`, `aggregate`, `transform`, `filter`,
- * `coerce`. Unreadable input charts are skipped rather than thrown on: a malformed reply has an
- * empty pool here and the arm already counts it as unparsed.
+ * `coerce`, and finally `axis` variants seeded from every candidate admitted before it — so the
+ * model's charts and the grounded edits always get their slots first. Unreadable input charts are
+ * skipped rather than thrown on: a malformed reply has an empty pool here and the arm already
+ * counts it as unparsed.
  */
 export function enumeratePool(input: PoolInput): ChartCandidate[] {
   const max = input.max ?? POOL_MAX;
   if (max <= 0) return [];
   const out: ChartCandidate[] = [];
   const seen = new Set<string>();
+  /** Every candidate admitted so far with the rank it came from, in admission order. */
+  const admitted: Array<{ readonly chart: ChartDraft; readonly rank: number }> = [];
   const push = (chart: ChartDraft, source: CandidateSource, originRank: number): void => {
     if (out.length >= max) return;
     const signature = signatureOf(chart);
@@ -215,6 +248,7 @@ export function enumeratePool(input: PoolInput): ChartCandidate[] {
     seen.add(signature);
     const id = `c_${createHash('sha1').update(signature).digest('hex').slice(0, 10)}`;
     out.push({ id, source, chart, signature, originRank });
+    admitted.push({ chart, rank: originRank });
   };
   const bases: Array<{ readonly chart: ChartDraft; readonly encoding: Record<string, unknown>; readonly rank: number }> = [];
   input.charts.forEach((chart, rank) => {
@@ -239,6 +273,15 @@ export function enumeratePool(input: PoolInput): ChartCandidate[] {
     for (const next of aggregateVariants(chart, encoding, input.schema, input.grounding)) pushEdited(next, 'aggregate', rank);
     for (const next of binVariants(chart, encoding, input.grounding)) pushEdited(next, 'transform', rank);
     for (const next of filterVariants(chart, input.schema, input.grounding)) pushEdited(next, 'filter', rank);
+  }
+  // Axis edits seed from every candidate admitted so far (the model chart, its grounded edits and
+  // their coerced twins), so a chart that already worked on one channel can still move another.
+  const seeds = admitted.slice();
+  for (const seed of seeds) {
+    const encoding = encodingOf(seed.chart) as Record<string, unknown>;
+    for (const next of axisVariants(seed.chart, encoding, input.schema)) {
+      pushEdited(next, 'axis', seed.rank);
+    }
   }
   return out;
 }
