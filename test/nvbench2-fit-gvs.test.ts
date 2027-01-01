@@ -932,6 +932,9 @@ describe('channel round-526 arms', () => {
         expect(report.sourceTemplateCalibrators).toBeUndefined();
         expect(policy.templateCalibrators).toBeUndefined();
       } else {
+        // Round 528 keeps the round-527 per-source base under the interaction arm as well.
+        expect(policy.sourceCalibrators).toBeTypeOf('object');
+        expect(report.sourceCalibrators).toEqual(Object.keys(policy.sourceCalibrators ?? {}).sort());
         expect(policy.weights.warnUngrounded).toBeTypeOf('number');
         expect(policy.weights.warnAggUngrounded).toBeTypeOf('number');
         expect(policy.weights.warnFilterUngrounded).toBeTypeOf('number');
@@ -939,7 +942,6 @@ describe('channel round-526 arms', () => {
         expect(policy.weights.warnAggUngroundedModel).toBeTypeOf('number');
         expect(policy.weights.warnFilterUngroundedModel).toBeTypeOf('number');
         expect(policy.templateCalibrators).toBeUndefined();
-        expect(policy.sourceCalibrators).toBeUndefined();
         expect(policy.sourceTemplateCalibrators).toBeUndefined();
       }
     },

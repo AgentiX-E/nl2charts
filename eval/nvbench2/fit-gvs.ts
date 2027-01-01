@@ -773,7 +773,9 @@ export async function main(
         ...(args.arm === 'template-calibration' || args.arm === 'template-calibration-zero'
           ? { templateCalibration: true }
           : {}),
-        ...(args.arm === 'source-calibration-zero' || args.arm === 'source-template-calibration-zero'
+        ...(args.arm === 'source-calibration-zero'
+          || args.arm === 'source-template-calibration-zero'
+          || args.arm === 'warn-interaction-zero'
           ? { sourceCalibration: true }
           : {}),
         ...(args.arm === 'source-best-calibration-zero' ? { sourceCalibration: 'best' as const } : {}),
