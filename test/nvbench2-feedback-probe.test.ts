@@ -246,6 +246,12 @@ describe('nvbench2 feedback probe — artifact loading and CLI', () => {
     expect(bad('f.json', { split: 'dev', samples: [1] })).toThrow(/sample 0 is not an object/);
     expect(bad('g.json', { split: 'dev', samples: [{ csv: 1, question: 'q', predictions: [], golds: [] }] })).toThrow(/no csv or question/);
     expect(bad('h.json', { split: 'dev', samples: [{ csv: 'a', question: 'q', predictions: {}, golds: [] }] })).toThrow(/no predictions or golds list/);
+
+    const withRules = join(dir, 'r.json');
+    writeFileSync(withRules, JSON.stringify({ split: 'dev', rules: ['count', 'ranks'], samples: [] }));
+    expect(loadArtifact(withRules)).toEqual({ split: 'dev', rules: ['count', 'ranks'], samples: [] });
+    expect(bad('s.json', { split: 'dev', rules: 'count', samples: [] })).toThrow(/rules field/);
+    expect(bad('t.json', { split: 'dev', rules: [1], samples: [] })).toThrow(/rules field/);
   });
 
   it('parses repeated arms and optional flags, refusing anything else', () => {

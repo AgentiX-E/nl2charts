@@ -364,6 +364,8 @@ Every push runs the same gates locally and in CI:
 - [One model, three targets: SQL, SPARQL and Cypher](docs/guide/80-one-model-three-targets.md) — `compileQuery(..., { target })` on one semantic model, the capability profile and named refusals, `rowsToTriples`/`rowsToNodesEdges`, the MCP `target`/`backend` arguments and `describe_model` capability output, and the 27/27 + 9/9 equivalence run
 - [Observability with OpenTelemetry](docs/guide/81-observability-otel-and-dimensions.md) — the `@agentix-e/nl2charts-otel` adapter, root/stage/LLM/transport spans, 16 metric instruments, structured logs, host dimensions and the trace-id identity rule
 - [Pipeline node callbacks](docs/guide/82-pipeline-node-callbacks.md) — `PipelineCallbacks`, the 24-node vocabulary, observe versus intervention planes, bounded payloads, timeouts and byte-identical prompts
+- [nvAgent's validator read at the source and priced at zero calls](docs/guide/83-nvagent-validator-audit.md) — the Processor/Composer/Validator loop at commit a37209e6, why VisEval and nvBench 2.0 are not one board, and the zero-call `feedback-probe` readings of the `anyHard`/`allHard`/`anyCode`/`allCode` triggers on the frozen chat-dev and reasoner-dev arms
+- [The validator-feedback repair arm on nvBench 2.0](docs/guide/84-validator-feedback-repair.md) — the `anyHard` trigger over the top-3 frozen predictions, one repair call carrying the rejected chart and its verifier codes, the registered +2.0pp gate, and the CNY 1.21 chat-first ceiling
 
 ## License
 

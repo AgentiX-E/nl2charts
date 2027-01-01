@@ -46,6 +46,8 @@ export interface FeedbackSample {
 /** A frozen artifact's split name and samples, after shape validation. */
 export interface FeedbackArtifact {
   readonly split: 'dev' | 'test';
+  /** The instruction the arm answered under, when the artifact names it. */
+  readonly rules?: readonly string[];
   readonly samples: readonly FeedbackSample[];
 }
 
@@ -294,6 +296,11 @@ export function loadArtifact(path: string): FeedbackArtifact {
   if (!isRecord(parsed)) throw new Error('feedback probe: the artifact is not an object');
   const split = parsed['split'];
   if (split !== 'dev' && split !== 'test') throw new Error(`feedback probe: the artifact names an unknown split '${String(split)}'`);
+  const rawRules = parsed['rules'];
+  if (rawRules !== undefined && (!Array.isArray(rawRules) || !rawRules.every((entry) => typeof entry === 'string'))) {
+    throw new Error('feedback probe: the artifact carries a rules field that is not a list of strings');
+  }
+  const rules = rawRules as string[] | undefined;
   const rawSamples = parsed['samples'];
   if (!Array.isArray(rawSamples)) throw new Error('feedback probe: the artifact carries no samples list');
   const samples = rawSamples.map((entry, index): FeedbackSample => {
@@ -310,7 +317,7 @@ export function loadArtifact(path: string): FeedbackArtifact {
     }
     return { csv, question, predictions, golds: golds as Chart[] };
   });
-  return { split, samples };
+  return { split, ...(rules === undefined ? {} : { rules }), samples };
 }
 
 /** Arguments of the probe CLI. */

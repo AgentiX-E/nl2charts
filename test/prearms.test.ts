@@ -649,6 +649,16 @@ describe('a ready candidate still needs both approvals before it dispatches', ()
     expect(approved.candidates.find((candidate) => candidate.id === 'nvagent-validator-feedback')?.dispatchable).toBe(true);
   });
 
+  it('reports no-dispatch when no candidate is ready for approval', () => {
+    const register = rawRegister();
+    register.candidates[6]!.status = 'blocked';
+    register.candidates[6]!.blocker = 'waiting on the owner';
+    const report = buildReport(ROOT, register);
+    expect(report.decision.action).toBe('no-dispatch');
+    expect(report.decision.awaitingApproval).toEqual([]);
+    expect(report.decision.reason).toContain('No candidate is ready for approval');
+  });
+
   it('refuses inconsistent ready approvals', () => {
     const register = readyRegister();
     register.candidates[6]!.costBasis = {
