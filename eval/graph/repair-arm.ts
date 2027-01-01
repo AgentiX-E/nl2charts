@@ -15,6 +15,7 @@
  * itself: 61 fixed questions on the full denominator (2,078/2,348 = 88.50%). The slice gate is a
  * fixed 19.2% fix rate (23 of 120), and the full stage runs only if the slice clears it.
  */
+import { llmTargetFromEnv } from '../providers.js';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -825,7 +826,7 @@ export async function runCli(argv: readonly string[], deps: RepairDeps = {}): Pr
     close = store.close;
   }
   try {
-    const provider = deps.provider ?? providerFromEnv(env, env.LLM_MODEL ?? 'deepseek-chat');
+    const provider = deps.provider ?? providerFromEnv(env, llmTargetFromEnv(env).model);
     const report = await repairGraph({
       graph: args.graph,
       stage: args.stage,

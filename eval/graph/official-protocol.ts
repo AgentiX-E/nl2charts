@@ -41,6 +41,7 @@
  * allocation. The merge re-checks the pooled bill against the pooled cap and refuses a set of
  * shards that does not cover all seven graphs once.
  */
+import { defaultLlmModel } from '../providers.js';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { LlmProvider } from '@agentix-e/nl2charts-ai';
@@ -58,7 +59,7 @@ export const SCHEMA_VERSION = 1;
 export const KIND = 'cypher-official-protocol-reading';
 export const ARM = 'official-zero-shot-neo4j-deepseek-chat';
 export const PROMPT_ID = 'cypherbench-zero-shot-nl2cypher-v1';
-export const DEFAULT_MODEL = 'deepseek-chat';
+export const DEFAULT_MODEL = defaultLlmModel();
 export const TEMPERATURE = 0;
 export const TOTAL = 2348;
 export const DEFAULT_CAP_CNY = 10;

@@ -308,6 +308,46 @@ export function defaultLlmModel(): string {
   return llmProfileOf(DEFAULT_LLM_PROFILE).model;
 }
 
+/** The base url a chat arm uses when its environment names none (`LLM_BASE_URL` still wins). */
+export function defaultLlmBaseUrl(): string {
+  return llmProfileOf(DEFAULT_LLM_PROFILE).baseUrl;
+}
+
+/**
+ * The credential hint a harness prints, e.g. `LLM_API_KEY (preferred) or DEEPSEEK_API_KEY`.
+ *
+ * Every arm that has to name the missing variable names the same ones in the same order: the
+ * profile's list is the single place the order lives, so an arm cannot advertise a variable the
+ * resolver never reads.
+ */
+export function llmKeyHint(keyOrder: LlmKeyOrder = 'preferred'): string {
+  const names = keyOrder === 'preferred'
+    ? llmApiKeyEnvs()
+    : LEGACY_LLM_KEY_ORDERS[keyOrder];
+  return keyOrder === 'preferred' ? names.join(' (preferred) or ') : names.join(' or ');
+}
+
+/**
+ * Which credential variables a call reads, and in what order.
+ *
+ * `preferred` is the profile's own order (`LLM_API_KEY` before the vendor-named variable). The other
+ * two are orders older harnesses already shipped; they are recorded here rather than unified so the
+ * seam migration moves no resolution outcome — a harness that asked `DEEPSEEK_API_KEY` first still
+ * does, and the one that accepted the product's own variable still does. A new arm uses `preferred`.
+ */
+export type LlmKeyOrder = 'preferred' | 'vendorFirst' | 'vendorOrProduct';
+
+/** The recorded legacy orders, by name. */
+const LEGACY_LLM_KEY_ORDERS: Readonly<Record<Exclude<LlmKeyOrder, 'preferred'>, readonly string[]>> = {
+  vendorFirst: ['DEEPSEEK_API_KEY', 'LLM_API_KEY'],
+  vendorOrProduct: ['DEEPSEEK_API_KEY', 'NL2CHARTS_API_KEY'],
+};
+
+/** The credential variables one order reads, tried in sequence. */
+function keyEnvsOf(profile: LlmProfile, order: LlmKeyOrder): readonly string[] {
+  return order === 'preferred' ? profile.apiKeyEnv : LEGACY_LLM_KEY_ORDERS[order];
+}
+
 /** How one call names the chat profile, model and base url it wants. */
 export interface LlmTargetOptions {
   /** A registered profile name; absent means `DEFAULT_LLM_PROFILE`. */
@@ -316,6 +356,8 @@ export interface LlmTargetOptions {
   readonly model?: string;
   /** A per-arm base url, used when `LLM_BASE_URL` is unset. */
   readonly baseUrl?: string;
+  /** Which credential order to resolve; `preferred` (the profile's) when absent. */
+  readonly keyOrder?: LlmKeyOrder;
 }
 
 /**
@@ -335,7 +377,7 @@ export function llmTargetFromEnv(
   const model = options.model ?? env['LLM_MODEL'] ?? profile.model;
   const baseUrl = env['LLM_BASE_URL'] ?? options.baseUrl ?? profile.baseUrl;
   let apiKey = '';
-  for (const variable of profile.apiKeyEnv) {
+  for (const variable of keyEnvsOf(profile, options.keyOrder ?? 'preferred')) {
     const found = env[variable];
     if (found !== undefined) {
       apiKey = found;

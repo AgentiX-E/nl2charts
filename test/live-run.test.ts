@@ -343,7 +343,7 @@ describe('the command line', () => {
 
   it('refuses to run without a key rather than calling an endpoint with an empty one', async () => {
     await expect(run({ env: { LLM_API_KEY: '', DEEPSEEK_API_KEY: '' } })).rejects.toThrow(
-      /DEEPSEEK_API_KEY is required/,
+      /DEEPSEEK_API_KEY or LLM_API_KEY is required/,
     );
   });
 });

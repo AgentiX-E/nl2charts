@@ -32,6 +32,7 @@
  * population travels as 49 indices and the statements they returned nothing with. The job's input is
  * then the size of its effect rather than the size of the board.
  */
+import { llmKeyHint } from '../providers.js';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { withCallCounter, type LlmProvider } from '@agentix-e/nl2charts-ai';
@@ -538,7 +539,7 @@ export async function main(argv: readonly string[], provider?: LlmProvider): Pro
  */
 export function providerFor(env: Record<string, string | undefined>): LlmProvider {
   const target = targetOf(env);
-  if (target.apiKey === '') throw new Error('no API key: set DEEPSEEK_API_KEY or LLM_API_KEY');
+  if (target.apiKey === '') throw new Error(`no API key: set ${llmKeyHint()}`);
   return providerFrom(target);
 }
 

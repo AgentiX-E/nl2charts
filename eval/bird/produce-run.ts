@@ -15,6 +15,7 @@
  * end to end with an in-process oracle and a scripted provider — no mock of our
  * own code, no network, no credential.
  */
+import { llmTargetFromEnv } from '../providers.js';
 import type { LlmProvider } from '@agentix-e/nl2charts-ai';
 import { createHttpProvider } from '@agentix-e/nl2charts-ai';
 import { loadQuestions, loadTables } from './data.js';
@@ -184,14 +185,17 @@ export interface ProductionFactories {
 }
 
 const defaultFactories: ProductionFactories = {
-  provider: (env) => createHttpProvider({
-    baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com/v1',
-    apiKey: env.DEEPSEEK_API_KEY ?? env.LLM_API_KEY ?? '',
-    model: env.LLM_MODEL ?? 'deepseek-chat',
-    retries: 4,
-    retryDelayMs: 1000,
-    timeoutMs: 300000,
-  }),
+  provider: (env) => {
+    const target = llmTargetFromEnv(env, { keyOrder: 'vendorFirst' });
+    return createHttpProvider({
+      baseUrl: target.baseUrl,
+      apiKey: target.apiKey,
+      model: target.model,
+      retries: 4,
+      retryDelayMs: 1000,
+      timeoutMs: 300000,
+    });
+  },
   oracle: (env) => createOracle(
     resolve('eval/bird/oracle.py'),
     env.BIRD_DATABASES ?? 'eval/.cache/bird/minidev/MINIDEV/dev_databases',

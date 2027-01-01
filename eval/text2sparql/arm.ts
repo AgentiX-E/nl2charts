@@ -48,6 +48,7 @@
  * The bill is printed with the run, priced by `billOf` — an unpriced model prints tokens and says so
  * rather than reporting zero.
  */
+import { llmKeyHint, llmTargetFromEnv } from '../providers.js';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createHttpProvider, withCallCounter, type LlmProvider } from '@agentix-e/nl2charts-ai';
@@ -331,11 +332,7 @@ export interface ArmTarget {
  * name of its own so a SPARQL dispatch can pick a model without moving another arm's default.
  */
 export function targetOf(env: Record<string, string | undefined>): ArmTarget {
-  return {
-    model: env.SPARQL_LLM_MODEL ?? env.LLM_MODEL ?? 'deepseek-chat',
-    baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com/v1',
-    apiKey: env.LLM_API_KEY ?? env.DEEPSEEK_API_KEY ?? '',
-  };
+  return llmTargetFromEnv(env, { model: env.SPARQL_LLM_MODEL });
 }
 
 /**
@@ -554,7 +551,7 @@ export async function main(argv: readonly string[], deps: ArmDeps = {}): Promise
   // its graphs are missing will go and look at the wrong thing.
   const target = targetOf(env);
   if (deps.provider === undefined && target.apiKey === '') {
-    throw new Error('sparql arm: no key. Set LLM_API_KEY or DEEPSEEK_API_KEY in the environment, never in the repository');
+    throw new Error(`sparql arm: no key. Set ${llmKeyHint()} in the environment, never in the repository`);
   }
   const archive = graphsOf(args.kgDir, log);
   const schemas = archive.schemas;

@@ -47,6 +47,7 @@
  *   tsx eval/wikisql/ask.ts --out eval/out/wikisql.jsonl
  *   pnpm bench:wikisql --predictions eval/out/wikisql.jsonl
  */
+import { llmKeyHint, llmTargetFromEnv } from '../providers.js';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createHttpProvider, type LlmMessage, type LlmProvider } from '@agentix-e/nl2charts-ai';
@@ -541,14 +542,14 @@ export function unreadable(tally: AskCounts): boolean {
 
 /** The provider this file talks to, or the reason there is none. */
 export function providerFrom(env: NodeJS.ProcessEnv, options: { readonly fetchImpl?: typeof fetch } = {}): LlmProvider {
-  const apiKey = env.LLM_API_KEY ?? env.DEEPSEEK_API_KEY ?? '';
-  if (apiKey === '') {
-    throw new Error('wikisql ask: no key. Set LLM_API_KEY (preferred) or DEEPSEEK_API_KEY in the environment, never in the repository');
+  const target = llmTargetFromEnv(env);
+  if (target.apiKey === '') {
+    throw new Error(`wikisql ask: no key. Set ${llmKeyHint()} in the environment, never in the repository`);
   }
   return createHttpProvider({
-    baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com/v1',
-    apiKey,
-    model: env.LLM_MODEL ?? 'deepseek-chat',
+    baseUrl: target.baseUrl,
+    apiKey: target.apiKey,
+    model: target.model,
     retries: 3,
     timeoutMs: 120_000,
     ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),

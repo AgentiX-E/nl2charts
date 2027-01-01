@@ -41,6 +41,7 @@
  *   pnpm tsx eval/graph/endpoint.ts                       # needs a Neo4j on 127.0.0.1:7474
  *   node --import tsx eval/graph/endpoint.ts --arm=llm-link --out eval/out/endpoint-cypher.json
  */
+import { llmTargetFromEnv } from '../providers.js';
 import { writeFileSync } from 'node:fs';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -449,7 +450,7 @@ export async function main(
   const arm = asEndpointArm(argv.find((arg) => arg.startsWith('--arm='))?.slice('--arm='.length));
   const password = env.NEO4J_PASSWORD;
   if (password === undefined || password === '') throw new Error('NEO4J_PASSWORD is required: this instrument loads a store');
-  const model = env.LLM_MODEL ?? 'deepseek-chat';
+  const model = llmTargetFromEnv(env).model;
   // The arm names its provider; `rules` names none. Building it here rather than inside `measure`
   // is what makes a dispatch without a key fail at minute one with the variable's name, instead of
   // after the graph loaded.

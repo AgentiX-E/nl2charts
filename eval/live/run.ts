@@ -15,6 +15,7 @@
  * model failure both produced a non-zero exit and nothing else. The work is now a function
  * of its settings, and `main` is the thin part that owns the exit code.
  */
+import { llmKeyHint, llmTargetFromEnv } from '../providers.js';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -91,9 +92,10 @@ export function resolveLiveSettings(
     // A subset is a real evaluation on fewer intents, not a different one: the same cases, in
     // the order they are generated. CI uses it to prove the path without spending 1,890 calls.
     limit: nonNegative(env.LIVE_LIMIT, 0, 'LIVE_LIMIT'),
-    model: env.LLM_MODEL ?? 'deepseek-chat',
-    baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com/v1',
-    apiKey: env.DEEPSEEK_API_KEY ?? env.LLM_API_KEY ?? '',
+    ...(() => {
+      const target = llmTargetFromEnv(env, { keyOrder: 'vendorFirst' });
+      return { model: target.model, baseUrl: target.baseUrl, apiKey: target.apiKey };
+    })(),
     floor: 0.5,
     tolerance: 0.05,
   };
@@ -474,7 +476,7 @@ export async function main(
       return 0;
     }
     if (settings.apiKey.length === 0) {
-      throw new Error('DEEPSEEK_API_KEY is required for the live evaluation');
+      throw new Error(`${llmKeyHint('vendorFirst')} is required for the live evaluation`);
     }
     const provider = createHttpProvider({
       baseUrl: settings.baseUrl,

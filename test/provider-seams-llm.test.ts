@@ -15,8 +15,10 @@ import {
   LLM_LEGACY_ROOT_URL,
   LLM_PROFILES,
   SECONDARY_LLM_KEY_ENVS,
+  defaultLlmBaseUrl,
   defaultLlmModel,
   judgeEndpointOf,
+  llmKeyHint,
   llmTargetFromEnv,
   registerJudgeEndpoint,
   registerLlmProfile,
@@ -190,5 +192,34 @@ describe('characterization of the migrated arms', () => {
     buildGenerationProvider({ LLM_API_KEY: 'k', LLM_BASE_URL: 'https://x', LLM_MODEL: 'm' }, factory);
     expect(seen[1]).toEqual({ baseUrl: 'https://x', apiKey: 'k', model: 'm' });
     expect(() => buildGenerationProvider({}, factory)).toThrow(/no key/);
+  });
+});
+
+
+describe('recorded key orders and the default base url (round 511)', () => {
+  it('names the default base url from the profile record rather than a second literal', () => {
+    expect(defaultLlmBaseUrl()).toBe(LLM_PROFILES['deepseek']?.baseUrl);
+    expect(defaultLlmBaseUrl()).toBe('https://api.deepseek.com/v1');
+  });
+
+  it('renders the credential hint for each order from the variable lists themselves', () => {
+    expect(llmKeyHint()).toBe('LLM_API_KEY (preferred) or DEEPSEEK_API_KEY');
+    expect(llmKeyHint('vendorFirst')).toBe('DEEPSEEK_API_KEY or LLM_API_KEY');
+    expect(llmKeyHint('vendorOrProduct')).toBe('DEEPSEEK_API_KEY or NL2CHARTS_API_KEY');
+  });
+
+  it('keeps each legacy harness on the order it shipped', () => {
+    // vendorFirst: the vendor-named variable wins, as the graph/live/adversarial arms always read it.
+    expect(llmTargetFromEnv({ DEEPSEEK_API_KEY: 'vendor', LLM_API_KEY: 'generic' }, { keyOrder: 'vendorFirst' }).apiKey)
+      .toBe('vendor');
+    // vendorOrProduct: the product's own variable is the fallback (eval/semantic-bench).
+    expect(llmTargetFromEnv({ DEEPSEEK_API_KEY: 'vendor', NL2CHARTS_API_KEY: 'product' }, { keyOrder: 'vendorOrProduct' }).apiKey)
+      .toBe('vendor');
+    expect(llmTargetFromEnv({ NL2CHARTS_API_KEY: 'product' }, { keyOrder: 'vendorOrProduct' }).apiKey).toBe('product');
+    expect(llmTargetFromEnv({}, { keyOrder: 'vendorOrProduct' }).apiKey).toBe('');
+    // preferred: the generic variable wins (the profile's own order).
+    expect(llmTargetFromEnv({ DEEPSEEK_API_KEY: 'vendor', LLM_API_KEY: 'generic' }, { keyOrder: 'preferred' }).apiKey)
+      .toBe('generic');
+    expect(llmTargetFromEnv({ DEEPSEEK_API_KEY: 'vendor', LLM_API_KEY: 'generic' }).apiKey).toBe('generic');
   });
 });

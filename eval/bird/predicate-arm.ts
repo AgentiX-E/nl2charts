@@ -20,6 +20,7 @@
  * full dev split (1,532 questions) requires `--slice-cleared` and fits spent + 1.5 x projected
  * inside CNY 10.00. The bill is measured from the provider's own token counts.
  */
+import { llmKeyHint, llmTargetFromEnv } from '../providers.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createHttpProvider } from '@agentix-e/nl2charts-ai';
@@ -764,14 +765,14 @@ export function parseArgs(argv: readonly string[]): PredicateArgs {
 
 /** The provider this file talks to, or a refusal naming the missing environment variable. */
 export function providerFromEnv(env: NodeJS.ProcessEnv, fetchImpl?: typeof fetch): LlmProvider {
-  const apiKey = env.LLM_API_KEY ?? env.DEEPSEEK_API_KEY ?? '';
-  if (apiKey === '') {
-    throw new Error('predicate arm: no key. Set LLM_API_KEY (preferred) or DEEPSEEK_API_KEY in the environment, never in the repository');
+  const target = llmTargetFromEnv(env);
+  if (target.apiKey === '') {
+    throw new Error(`predicate arm: no key. Set ${llmKeyHint()} in the environment, never in the repository`);
   }
   return createHttpProvider({
-    baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com/v1',
-    apiKey,
-    model: env.LLM_MODEL ?? 'deepseek-chat',
+    baseUrl: target.baseUrl,
+    apiKey: target.apiKey,
+    model: target.model,
     retries: 3,
     timeoutMs: 120_000,
     ...(fetchImpl === undefined ? {} : { fetchImpl }),

@@ -79,17 +79,41 @@ list can never grow back.
 ## Migration ledger
 
 | File | Before | After | What moved |
-| --- | --- | --- | --- |
-| `eval/providers.ts` | 8 | seam | the seam itself, now the single allowed location |
-| `eval/nvbench2/arm.ts` | 1 | 0 | default chat model from `defaultLlmModel()` |
-| `eval/text2vis/judge.ts` | 5 | 0 | the judge endpoint table and the default endpoint |
-| `eval/text2vis/llm.ts` | 6 | 0 | primary and secondary targets from `llmTargetFromEnv`, `secondaryLlmKey` |
-| `eval/text2vis/generate.ts` | 4 | 0 | the generation dispatch's older root url via `LLM_LEGACY_ROOT_URL` |
-| `eval/text2vis/repair.ts` | 3 | 0 | the repair target from `llmTargetFromEnv` |
+| --- | ---: | ---: | --- |
+| `eval/adversarial/run.ts` | 3 | 0 | settings target via vendorFirst |
+| `eval/bird/catalog-arm.ts` | 4 | 0 | `read('model', defaultLlmModel())`, target and `llmKeyHint()` |
+| `eval/bird/grain-arm.ts` | 4 | 0 | `llmTargetFromEnv(env)` and `llmKeyHint()` |
+| `eval/bird/predicate-arm.ts` | 4 | 0 | `llmTargetFromEnv(env)` and `llmKeyHint()` |
+| `eval/bird/produce-run.ts` | 3 | 0 | default provider factory via vendorFirst target |
+| `eval/bird/run.ts` | 5 | 0 | settings target via vendorFirst; second key via `SECONDARY_LLM_KEY_ENVS` |
+| `eval/bird/stability.ts` | 3 | 0 | settings target via vendorFirst; `secondaryLlmKey` |
+| `eval/graph/endpoint.ts` | 1 | 0 | model from `llmTargetFromEnv(env)` |
+| `eval/graph/official-protocol.ts` | 1 | 0 | `DEFAULT_MODEL = defaultLlmModel()` |
+| `eval/graph/probe.ts` | 3 | 0 | `vendorFirst` target and `llmKeyHint('vendorFirst')` |
+| `eval/graph/real.ts` | 4 | 0 | default model and provider target from the seam |
+| `eval/graph/repair-arm.ts` | 1 | 0 | `providerFromEnv(env, llmTargetFromEnv(env).model)` |
+| `eval/graph/repair-residual.ts` | 1 | 0 | `DEFAULT_MODEL = defaultLlmModel()` |
+| `eval/graph/repair-turn2.ts` | 1 | 0 | `providerFromEnv(env, llmTargetFromEnv(env).model)` |
+| `eval/graph/run.ts` | 4 | 0 | `DEFAULT_LLM_BASE_URL`, vendorFirst provider target, `llmKeyHint('vendorFirst')` |
+| `eval/live/run.ts` | 4 | 0 | settings target via vendorFirst; message via `llmKeyHint('vendorFirst')` |
+| `eval/multi-turn-arm.ts` | 4 | 0 | `llmTargetFromEnv(env)` and `llmKeyHint()` |
+| `eval/multi-turn-ceiling.ts` | 2 | 0 | `billOf(defaultLlmModel(), ...)` |
+| `eval/preflight.ts` | 7 | 0 | both targets via the seam; role hints from `llmKeyHint()` |
+| `eval/present/run.ts` | 1 | 0 | `tariffOf(PRICES, defaultLlmModel())` |
+| `eval/semantic-bench.ts` | 4 | 0 | `keyOrder: 'vendorOrProduct'` target and hint |
+| `eval/text2sparql/arm.ts` | 4 | 0 | `llmTargetFromEnv(env, { model: env.SPARQL_LLM_MODEL })` |
+| `eval/text2sparql/emptyTurn.ts` | 1 | 0 | `llmKeyHint()` message |
+| `eval/wikisql/ask.ts` | 4 | 0 | `llmTargetFromEnv(env)` and `llmKeyHint()` |
 
-After the migration the baseline stands at 36 files / 121 literals (from 42 / 148). The remaining
-files are listed so the next round can take them; none is a product path, and each fails loudly
-if it grows rather than silently.
+After round 511 the baseline stands at **12 files / 48 literals** (from 36 / 121; the seam itself
+holds 21 literals, from 19). The twelve files left are documents rather than arms: price and
+billing tables (`eval/price.ts`, `eval/bird/spend.ts`), recorded measurements
+(`eval/bird/freshness.ts`, `eval/bird/prereg.ts`, `eval/bird/slice-freeze.ts`,
+`eval/bird/slice-rebucket.ts`, `eval/text2vis/prior.ts`), a placeholder probe
+(`eval/bird/deepeye-probe.ts`), CLI defaults (`eval/bird/microglia-live.ts`) and the product's own
+environment-variable listings (`packages/cli/src/main.ts`, `packages/cli/src/ask.ts`,
+`eval/ux/live.ts`). Each is listed so the next round can take the ones that are truly coupling,
+and each fails loudly if it grows rather than silently.
 
 ## Why a characterization test per migration
 

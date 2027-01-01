@@ -28,6 +28,7 @@
  *   pnpm bench:bird:catalog
  *   pnpm bench:bird:catalog --limit 20 --out eval/out/bird-catalog.json
  */
+import { defaultLlmModel, llmKeyHint, llmTargetFromEnv } from '../providers.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -192,7 +193,7 @@ export function parseArgs(argv: readonly string[]): Options {
     databases: read('databases', join(data, 'dev_databases')),
     oracle: read('oracle', join(ROOT, 'eval/bird/oracle.py')),
     out: read('out', join(ROOT, 'eval/out/bird-catalog.json')),
-    model: read('model', 'deepseek-chat'),
+    model: read('model', defaultLlmModel()),
     maxRows: positiveInt('max-rows', read('max-rows', ''), 10_000),
     concurrency: positiveInt('concurrency', read('concurrency', ''), 8),
     ...(rawLimit.trim() === '' ? {} : { limit: positiveInt('limit', rawLimit, 1) }),
@@ -516,13 +517,12 @@ export async function main(
   const log = deps.log ?? ((line: string) => console.log(line));
   const options = parseArgs(argv);
   const model = env.LLM_MODEL ?? options.model;
-  const apiKey = env.DEEPSEEK_API_KEY ?? env.LLM_API_KEY ?? '';
-  if (apiKey === '' && deps.provider === undefined) {
-    console.error('bench:bird:catalog needs DEEPSEEK_API_KEY or LLM_API_KEY, or an injected provider');
+  const target = llmTargetFromEnv(env, { model });
+  if (target.apiKey === '' && deps.provider === undefined) {
+    console.error(`bench:bird:catalog needs ${llmKeyHint()}, or an injected provider`);
     return 2;
   }
-  const baseUrl = env.LLM_BASE_URL ?? 'https://api.deepseek.com/v1';
-  const provider = deps.provider ?? createHttpProvider({ baseUrl, model, apiKey });
+  const provider = deps.provider ?? createHttpProvider({ baseUrl: target.baseUrl, model, apiKey: target.apiKey });
   let oracle = deps.oracle;
   let ownOracle: Oracle | undefined;
   if (oracle === undefined) {

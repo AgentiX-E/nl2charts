@@ -14,6 +14,7 @@
  * The harness is offline-testable with a scripted provider; the entry point calls the
  * endpoint only when the caller supplies a key through the environment.
  */
+import { llmKeyHint, llmTargetFromEnv } from './providers.js';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -896,14 +897,14 @@ export interface SemanticBenchMainOptions {
  * rather than surfacing as a scored failure. `NL2CHARTS_LLM_*` overrides the defaults.
  */
 export function providerFromEnv(env: Readonly<Record<string, string | undefined>>): LlmProvider {
-  const apiKey = env.DEEPSEEK_API_KEY ?? env.NL2CHARTS_API_KEY;
-  if (apiKey === undefined || apiKey.length === 0) {
-    throw new Error('DEEPSEEK_API_KEY or NL2CHARTS_API_KEY is required');
+  const target = llmTargetFromEnv(env, { keyOrder: 'vendorOrProduct' });
+  if (target.apiKey === '') {
+    throw new Error(`${llmKeyHint('vendorOrProduct')} is required`);
   }
   return createHttpProvider({
-    baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com/v1',
-    apiKey,
-    model: env.LLM_MODEL ?? 'deepseek-chat',
+    baseUrl: target.baseUrl,
+    apiKey: target.apiKey,
+    model: target.model,
     retries: Number(env.NL2CHARTS_LLM_RETRIES ?? 4),
     retryDelayMs: Number(env.NL2CHARTS_LLM_RETRY_DELAY_MS ?? 1000),
     timeoutMs: Number(env.NL2CHARTS_LLM_TIMEOUT_MS ?? 60000),

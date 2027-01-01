@@ -16,6 +16,7 @@
  * `BIRD_STABILITY_ARM` used to fall back to the third arm and still label the artifact with
  * the arm it measured, which is a report that lies about itself.
  */
+import { llmTargetFromEnv } from '../providers.js';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -87,9 +88,10 @@ export function resolveStabilitySettings(
     repeats: count(env.BIRD_STABILITY_REPEATS, 3, 'BIRD_STABILITY_REPEATS'),
     concurrency: count(env.BIRD_CONCURRENCY, 8, 'BIRD_CONCURRENCY'),
     arm: pickArm(env.BIRD_STABILITY_ARM),
-    model: env.LLM_MODEL ?? 'deepseek-chat',
-    baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com/v1',
-    apiKey: env.DEEPSEEK_API_KEY ?? env.LLM_API_KEY ?? '',
+    ...(() => {
+      const target = llmTargetFromEnv(env, { keyOrder: 'vendorFirst' });
+      return { model: target.model, baseUrl: target.baseUrl, apiKey: target.apiKey };
+    })(),
   };
 }
 

@@ -12,6 +12,7 @@
  * raw dev file it was derived from. Passing the raw files recomputes the artifact and
  * refuses a mismatch. No model is called and no database is opened.
  */
+import { defaultLlmModel } from './providers.js';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
@@ -274,12 +275,12 @@ function roundYuan(value: number): number {
 }
 
 function costProjection(artifact: FrozenArtifact, sliceTurns: number): CostProjection {
-  const perTurnPerArm = billOf('deepseek-chat', {
+  const perTurnPerArm = billOf(defaultLlmModel(), {
     promptTokens: BASIS.promptTokens / BASIS.questions,
     cachedPromptTokens: BASIS.cachedPromptTokens / BASIS.questions,
     completionTokens: BASIS.completionTokens / BASIS.questions,
   }) as number;
-  const cardTokenOverhead = billOf('deepseek-chat', {
+  const cardTokenOverhead = billOf(defaultLlmModel(), {
     promptTokens: CARD_TOKENS_PER_TURN,
     completionTokens: 0,
     cachedPromptTokens: 0,

@@ -16,6 +16,7 @@
  * missing one is an error. And the inline arm's definitions were synthesized before the gold
  * statements were checked, which is one model call spent on a case set that may not run.
  */
+import { llmTargetFromEnv } from '../providers.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -122,9 +123,10 @@ export function resolveAdversarialSettings(
     profileCache: env.BIRD_PROFILE_CACHE ?? join(data, '.profiles'),
     dryRun: argv.includes('--dry-run'),
     concurrency: positive(env.BIRD_CONCURRENCY, 6, 'BIRD_CONCURRENCY'),
-    model: env.LLM_MODEL ?? 'deepseek-chat',
-    baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com/v1',
-    apiKey: env.DEEPSEEK_API_KEY ?? env.LLM_API_KEY ?? '',
+    ...(() => {
+      const target = llmTargetFromEnv(env, { keyOrder: 'vendorFirst' });
+      return { model: target.model, baseUrl: target.baseUrl, apiKey: target.apiKey };
+    })(),
   };
 }
 

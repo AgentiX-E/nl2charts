@@ -22,6 +22,7 @@
  *
  *   pnpm tsx eval/graph/repair-residual.ts --shards a.json,b.json --out report.json
  */
+import { defaultLlmModel } from '../providers.js';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { billOf } from '../price.js';
@@ -30,7 +31,7 @@ import { FULL_BASELINE, FULL_TOTAL } from './repair-arm.js';
 
 export const SCHEMA_VERSION = 1;
 export const KIND = 'cypher-repair-residual-ceiling';
-export const DEFAULT_MODEL = 'deepseek-chat';
+export const DEFAULT_MODEL = defaultLlmModel();
 export const DEFAULT_MIN_DELTA_PP = 1.0;
 export const SAFETY_MULTIPLE = 1.5;
 

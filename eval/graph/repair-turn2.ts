@@ -23,6 +23,7 @@
  *   89.82%). With zero losses the paired exact McNemar p for 24 wins against 0 losses is 1.2e-7,
  *   so the +1.0pp count bar implies p < 0.05.
  */
+import { llmTargetFromEnv } from '../providers.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { LlmProvider } from '@agentix-e/nl2charts-ai';
@@ -673,7 +674,7 @@ export async function runCli(argv: readonly string[], deps: Turn2Deps = {}): Pro
     close = store.close;
   }
   try {
-    const provider = deps.provider ?? providerFromEnv(env, env.LLM_MODEL ?? 'deepseek-chat');
+    const provider = deps.provider ?? providerFromEnv(env, llmTargetFromEnv(env).model);
     const report = await round2Graph({
       graph: args.graph,
       stage: args.stage,

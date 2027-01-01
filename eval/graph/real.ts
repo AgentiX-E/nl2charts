@@ -34,6 +34,7 @@
  * `shard.ts` is what puts the seven back together. A single-shard run is a reading; it is not an
  * overall score, and the merge refuses to call it one.
  */
+import { defaultLlmModel, llmTargetFromEnv } from '../providers.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { envelopeOf, valueOwnersOf, VALUE_SCAN_LIMIT } from '@agentix-e/nl2charts-node/graph';
 import type { GraphSchema } from '@agentix-e/nl2charts-spec';
@@ -558,14 +559,14 @@ export async function runReal(options: RealOptions): Promise<RealReading> {
     };
   };
   const totalPasses = shardCases.filter((item) => item.correct).length;
-  const yuan = arm === 'rules' ? undefined : billOf(options.model ?? 'deepseek-chat', { promptTokens, completionTokens });
+  const yuan = arm === 'rules' ? undefined : billOf(options.model ?? defaultLlmModel(), { promptTokens, completionTokens });
   assertSamplesHold(exPerSample, cases.length);
   assertProviderAnswered(unreachable, cases.length, firstUnreachable, options.graph);
 
   return {
     graph: options.graph,
     arm,
-    ...(arm === 'rules' ? {} : { model: options.model ?? 'deepseek-chat' }),
+    ...(arm === 'rules' ? {} : { model: options.model ?? defaultLlmModel() }),
     ...(options.commit === undefined || options.commit === '' ? {} : { commit: options.commit }),
     samples,
     cases: shardCases,
@@ -783,7 +784,7 @@ export async function main(
       password,
     });
   }
-  const provider = deps.provider ?? (args.arm === 'rules' ? undefined : providerOf(args.arm, env, env.LLM_MODEL ?? 'deepseek-chat'));
+  const provider = deps.provider ?? (args.arm === 'rules' ? undefined : providerOf(args.arm, env, llmTargetFromEnv(env).model));
   // Loaded here rather than inside `runReal` so a malformed split fails before a store is queried or
   // a single token is spent: the file is 45.6 MB of somebody else's data, and the only cheap moment
   // to find out it is not the shape this reader expects is before the first question.
@@ -799,7 +800,7 @@ export async function main(
     ...(exemplars === undefined ? {} : { exemplars }),
     ...(args.exemplars === undefined ? {} : { shots: args.exemplars }),
     ...(args.valueLimit === undefined ? {} : { valueLimit: args.valueLimit }),
-    model: env.LLM_MODEL ?? 'deepseek-chat',
+    model: llmTargetFromEnv(env).model,
     ...(env.GITHUB_SHA === undefined || env.GITHUB_SHA === '' ? {} : { commit: env.GITHUB_SHA }),
     log: deps.log ?? ((line: string) => console.log(line)),
   });

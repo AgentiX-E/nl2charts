@@ -35077,3 +35077,60 @@ champion is unchanged. Selector work on the current pool is closed; the next dir
 roster that admits edited candidates or new candidate generation, pre-registered before any spend.
 
 Spend CNY 0.0171; cumulative paid CNY 7.2273.
+
+## Round 511 — the provider seam takes the eval harnesses: legacy literals fall from 36 files / 121 to 12 files / 48 (CNY 0.00)
+
+Round 511 moved every eval harness that still spelled a vendor endpoint, model name or credential
+variable into `eval/providers.ts`, without changing a single request. The seam grew the records that
+made byte-stability possible:
+
+- `defaultLlmBaseUrl()` — the profile's base url, so `eval/graph/run.ts`'s `DEFAULT_LLM_BASE_URL` is
+  the recorded value rather than a literal.
+- `LlmKeyOrder` = `'preferred' | 'vendorFirst' | 'vendorOrProduct'` with `LEGACY_LLM_KEY_ORDERS`:
+  arms that resolved `DEEPSEEK_API_KEY` before `LLM_API_KEY` (or `DEEPSEEK_API_KEY` before
+  `NL2CHARTS_API_KEY`) keep that exact order. The default profile stays the product order
+  (`LLM_API_KEY` preferred, `DEEPSEEK_API_KEY` second).
+- `keyEnvsOf(profile, order)` and `llmTargetFromEnv(env, { profile?, model?, baseUrl?, keyOrder? })`
+  resolving model, base url and api key in the same precedence each arm used (`LLM_BASE_URL` still
+  wins over the option, and a defined-but-empty variable still wins over the next name, matching the
+  `??` chains it replaced).
+- `llmKeyHint(keyOrder)` renders the "set X or Y" message from the same table, so no arm hardcodes
+  the credential wording; `secondaryLlmKey(env)` and `SECONDARY_LLM_KEY_ENVS` cover the second key
+  used by BIRD's stability arm and preflight.
+
+Twenty-four harness files migrated: `eval/graph/*` (eight files: official protocol, repair
+residual, endpoint, repair arm, repair turn 2, probe, real, run), `eval/bird/*`
+(`catalog-arm`, `grain-arm`, `predicate-arm`, `produce-run`, `stability`, `run`), `eval/preflight.ts`,
+`eval/multi-turn-arm.ts`, `eval/wikisql/ask.ts`, `eval/text2sparql/arm.ts`,
+`eval/text2sparql/emptyTurn.ts`, `eval/adversarial/run.ts`,
+`eval/live/run.ts`, `eval/semantic-bench.ts`, `eval/present/run.ts` and `eval/multi-turn-ceiling.ts`.
+
+| gate | before | after |
+| --- | ---: | ---: |
+| legacy files | 36 | **12** |
+| legacy literals | 121 | **48** |
+| seam literals (`eval/providers.ts`) | 19 | **21** |
+
+The baseline tightened through `--update` (a fall is recorded, never absorbed silently) and the
+gate now reads `12 legacy files (48 literals) match the baseline, no new coupling; eval/providers.ts
+holds 21 vendor literals as profile data`.
+
+Tests: `test/provider-seams-llm.test.ts` adds three cases — the default base url equals the recorded
+profile (`https://api.deepseek.com/v1`), `llmKeyHint` renders all three orders, and each key order
+resolves `DEEPSEEK_API_KEY` / `LLM_API_KEY` / `NL2CHARTS_API_KEY` combinations in its recorded
+order. `test/live-run.test.ts` follows the message the seam now renders
+(`DEEPSEEK_API_KEY or LLM_API_KEY is required`). The eval coverage ledger re-ran: 577 files,
+14,589 passed / 38 skipped, coverage 99.72% statements / 98.88% branches / 99.93% functions /
+99.72% lines, and the four harness files touched moved up a tenth of a point each
+(`adversarial/run.ts` 98.70, `bird/produce-run.ts` 98.83, `bird/stability.ts` 98.97,
+`preflight.ts` 98.70).
+
+The twelve files left in the baseline are not harness arms: `eval/price.ts` and
+`eval/bird/spend.ts` are price and billing tables (data, not coupling), `eval/bird/freshness.ts`,
+`eval/bird/prereg.ts`, `eval/bird/slice-freeze.ts`, `eval/bird/slice-rebucket.ts` and
+`eval/text2vis/prior.ts` record past measurements, `eval/bird/deepeye-probe.ts` keeps a placeholder,
+`eval/bird/microglia-live.ts` holds CLI defaults, and `packages/cli/src/{main,ask}.ts` plus
+`eval/ux/live.ts` are the product's own environment-variable listings. Each is a deliberate
+document rather than an arm, and each still ratchets one way.
+
+Spend CNY 0.00; cumulative paid CNY 7.2273.

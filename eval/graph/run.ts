@@ -69,6 +69,7 @@
  * arm — does its query return the human's answer — does not depend on which language it is written
  * in, and a second runner would be a second place for the comparison to differ.
  */
+import { defaultLlmBaseUrl, llmKeyHint, llmTargetFromEnv } from '../providers.js';
 import { pathToFileURL } from 'node:url';
 import {
   createCypherEngine,
@@ -556,7 +557,7 @@ export function armMasksExamples(arm: GraphBenchArm): boolean {
 }
 
 /** The endpoint every model arm calls unless the environment names another. */
-export const DEFAULT_LLM_BASE_URL = 'https://api.deepseek.com/v1';
+export const DEFAULT_LLM_BASE_URL = defaultLlmBaseUrl();
 
 /**
  * The provider built from the environment, named once.
@@ -567,13 +568,13 @@ export const DEFAULT_LLM_BASE_URL = 'https://api.deepseek.com/v1';
  * the one shipped, one layer down.
  */
 export function providerFromEnv(env: NodeJS.ProcessEnv, model: string): LlmProvider {
-  const apiKey = env.DEEPSEEK_API_KEY ?? env.LLM_API_KEY;
-  if (apiKey === undefined || apiKey === '') {
-    throw new Error('DEEPSEEK_API_KEY (or LLM_API_KEY) is empty: a model arm needs a key');
+  const target = llmTargetFromEnv(env, { keyOrder: 'vendorFirst' });
+  if (target.apiKey === '') {
+    throw new Error(`${llmKeyHint('vendorFirst')} is empty: a model arm needs a key`);
   }
   return createHttpProvider({
-    baseUrl: env.LLM_BASE_URL ?? DEFAULT_LLM_BASE_URL,
-    apiKey,
+    baseUrl: target.baseUrl,
+    apiKey: target.apiKey,
     model,
   });
 }
@@ -660,7 +661,7 @@ export async function runArm(
   } = {},
 ): Promise<ArmReading> {
   const env = options.env ?? process.env;
-  const model = options.model ?? env.LLM_MODEL ?? 'deepseek-chat';
+  const model = options.model ?? llmTargetFromEnv(env).model;
   const suite = options.suite ?? 'cypher';
   const open = await openSuite(suite);
   const { engine, port, cases } = open;

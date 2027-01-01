@@ -15,6 +15,7 @@
  *
  *   npx tsx eval/graph/probe.ts
  */
+import { llmKeyHint, llmTargetFromEnv } from '../providers.js';
 import type { LlmProvider } from '@agentix-e/nl2charts-ai';
 import { runIfEntry } from './entry.js';
 import { providerFromEnv } from './run.js';
@@ -117,12 +118,12 @@ export async function main(
   // dispatch is a guard nobody has run.
   injected?: LlmProvider,
 ): Promise<number> {
-  const apiKey = env.DEEPSEEK_API_KEY ?? env.LLM_API_KEY;
-  if (apiKey === undefined || apiKey === '') {
-    log('the probe needs DEEPSEEK_API_KEY (or LLM_API_KEY)');
+  const target = llmTargetFromEnv(env, { keyOrder: 'vendorFirst' });
+  if (target.apiKey === '') {
+    log(`the probe needs ${llmKeyHint('vendorFirst')}`);
     return 1;
   }
-  const model = env.LLM_MODEL ?? 'deepseek-chat';
+  const model = target.model;
   // The arm runner's own builder, not a copy of it: a probe that pointed somewhere else would be a
   // green light for a road nobody drives.
   const provider = injected ?? providerFromEnv(env, model);

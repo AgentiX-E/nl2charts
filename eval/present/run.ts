@@ -40,6 +40,7 @@
  * the token count is recorded as zero rather than estimated, with the tariff printed beside it so the
  * claim "this step is free" is arithmetic on a price list rather than an assertion.
  */
+import { defaultLlmModel } from '../providers.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { profileRows, recommendChart } from '@agentix-e/nl2charts-chart';
@@ -253,7 +254,7 @@ export function runPresent(options: PresentOptions): PresentReading {
     arms[arm] = tallied.reading;
     hits[arm] = tallied.hits;
   }
-  const tariff = tariffOf(PRICES, 'deepseek-chat');
+  const tariff = tariffOf(PRICES, defaultLlmModel());
   return {
     kind: 'present-nvbench2',
     source: 'HKUSTDial/nvBench-2.0: dev/test questions, gold charts and database_csv',

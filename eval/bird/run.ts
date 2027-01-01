@@ -17,6 +17,7 @@
  *   pnpm bench:bird --dry-run     # gold execution, prompts, controls; no model
  *   pnpm bench:bird               # full run against the configured provider
  */
+import { SECONDARY_LLM_KEY_ENVS, llmTargetFromEnv, secondaryLlmKey } from '../providers.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename, join, resolve } from 'node:path';
@@ -6344,9 +6345,10 @@ export function resolveSettings(
     // between the pair is the harness's own noise at this sample size, which no
     // amount of within-run pairing between *different* arms can reveal.
     arms: parseArms(env.BIRD_ARMS, env.BIRD_AA, DEFAULT_ARMS),
-    model: env.LLM_MODEL ?? 'deepseek-chat',
-    baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com/v1',
-    apiKey: env.DEEPSEEK_API_KEY ?? env.LLM_API_KEY ?? '',
+    ...(() => {
+      const target = llmTargetFromEnv(env, { keyOrder: 'vendorFirst' });
+      return { model: target.model, baseUrl: target.baseUrl, apiKey: target.apiKey };
+    })(),
     // The second model exists for one arm (`select-cross`) and is absent otherwise. It is
     // optional on purpose: a run that does not need it must not fail because an unrelated
     // key is missing, and a run that does need it must fail with a sentence rather than
@@ -6354,7 +6356,7 @@ export function resolveSettings(
     second: {
       model: env.BIRD_SECOND_MODEL ?? '',
       baseUrl: env.BIRD_SECOND_BASE_URL ?? '',
-      apiKey: env.BIRD_SECOND_API_KEY ?? env.ZHIPU_API_KEY ?? '',
+      apiKey: env.BIRD_SECOND_API_KEY ?? secondaryLlmKey(env) ?? '',
       ...(() => {
         const declared = parseCapabilityOverrides(env.BIRD_SECOND_CAPABILITIES, 'BIRD_SECOND_CAPABILITIES');
         return declared === undefined ? {} : { capabilities: declared };
@@ -10880,7 +10882,7 @@ export function assertSecondModel(settings: BirdSettings, roles: { draws: boolea
   if (settings.second.model !== '' && settings.second.apiKey !== '') return;
   const missing = [
     settings.second.model === '' ? 'BIRD_SECOND_MODEL' : '',
-    settings.second.apiKey === '' ? 'a second key (BIRD_SECOND_API_KEY or ZHIPU_API_KEY)' : '',
+    settings.second.apiKey === '' ? `a second key (${['BIRD_SECOND_API_KEY', ...SECONDARY_LLM_KEY_ENVS].join(' or ')})` : '',
   ]
     .filter(Boolean)
     .join(' and ');

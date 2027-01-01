@@ -6,6 +6,20 @@ cannot be argued with.
 
 ## Unreleased
 
+### Changed (round 511) — the provider seam takes the eval harnesses: 36 files / 121 literals to 12 files / 48 (CNY 0.00)
+
+`eval/providers.ts` gained `defaultLlmBaseUrl()`, `LlmKeyOrder` (`preferred` / `vendorFirst` /
+`vendorOrProduct`) with `LEGACY_LLM_KEY_ORDERS`, `keyEnvsOf`, `llmKeyHint` and
+`llmTargetFromEnv(env, { profile?, model?, baseUrl?, keyOrder? })`, so twenty-four eval harnesses
+(`eval/graph/*`, `eval/bird/*`, `preflight`, `multi-turn-arm`, `wikisql/ask`, `text2sparql/*`,
+`adversarial/run`, `live/run`, `semantic-bench`, `present/run`, `multi-turn-ceiling`) resolve their
+model, base url and credential through the profile records while keeping their exact previous
+precedence. The guard baseline tightened to 12 files / 48 literals (from 36 / 121; the seam itself
+holds 21). Three new characterization tests pin the recorded base url, the three key-hint orders
+and the three resolution orders; `test/live-run.test.ts` follows the seam-rendered message. Eval
+coverage re-read at 99.72% statements / 98.88% branches / 99.93% functions / 99.72% lines over 577
+files with 14,589 tests passing.
+
 ### Changed (round 510) — `coerce-pool-refit` dispatched and closed; the coerce family lifts the pool oracle but the preserve policy never selects it (CNY 0.0171)
 
 `Features`/`Weights` gained the `sourceCoerce` indicator (thirteen features, fourteen weights with

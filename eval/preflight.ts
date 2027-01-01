@@ -14,6 +14,7 @@
  * endpoint: this module used to be a script that called `process.exit` from inside itself,
  * and a script like that cannot be asked what it measured — only whether it exited.
  */
+import { SECONDARY_LLM_KEY_ENVS, llmKeyHint, llmTargetFromEnv, secondaryLlmKey } from './providers.js';
 import { pathToFileURL } from 'node:url';
 import { createHttpProvider } from '@agentix-e/nl2charts-ai';
 import { isNl2ChartsError } from '@agentix-e/nl2charts-spec';
@@ -182,10 +183,11 @@ export interface PreflightSettings {
 }
 
 export function resolvePreflightSettings(env: NodeJS.ProcessEnv): PreflightSettings {
+  const target = llmTargetFromEnv(env);
   return {
-    baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com/v1',
-    model: env.LLM_MODEL ?? 'deepseek-chat',
-    apiKey: env.LLM_API_KEY ?? env.DEEPSEEK_API_KEY ?? '',
+    baseUrl: target.baseUrl,
+    model: target.model,
+    apiKey: target.apiKey,
     samples: Number(env.BIRD_PREFLIGHT_SAMPLES ?? 3),
     deadlineMs: Number(env.BIRD_LLM_TIMEOUT_MS ?? 60_000),
     // The run's own default, read from the same variable the run reads. Two defaults that drift
@@ -225,7 +227,7 @@ export function resolvePreflightTargets(env: NodeJS.ProcessEnv): PreflightTarget
     role: 'second',
     baseUrl: env.BIRD_SECOND_BASE_URL === undefined || env.BIRD_SECOND_BASE_URL === '' ? settings.baseUrl : env.BIRD_SECOND_BASE_URL,
     model: secondModel,
-    apiKey: env.BIRD_SECOND_API_KEY ?? env.ZHIPU_API_KEY ?? '',
+    apiKey: env.BIRD_SECOND_API_KEY ?? secondaryLlmKey(env) ?? '',
   });
   return targets;
 }
@@ -243,8 +245,8 @@ export function targetProblem(target: PreflightTarget): string | null {
   if (target.apiKey.length > 0) return null;
   const variable =
     target.role === 'second'
-      ? 'BIRD_SECOND_API_KEY or ZHIPU_API_KEY'
-      : 'LLM_API_KEY (preferred) or DEEPSEEK_API_KEY';
+      ? ['BIRD_SECOND_API_KEY', ...SECONDARY_LLM_KEY_ENVS].join(' or ')
+      : llmKeyHint();
   return `no key for ${target.model}. Set ${variable}.`;
 }
 
@@ -270,7 +272,7 @@ export function undetectedFailureRate(samples: number): number {
 export async function main(env: NodeJS.ProcessEnv = process.env): Promise<number> {
   const settings = resolvePreflightSettings(env);
   if (settings.apiKey.length === 0) {
-    console.error('preflight: no key. Set LLM_API_KEY (preferred) or DEEPSEEK_API_KEY.');
+    console.error(`preflight: no key. Set ${llmKeyHint()}.`);
     return 1;
   }
   const targets = resolvePreflightTargets(env);

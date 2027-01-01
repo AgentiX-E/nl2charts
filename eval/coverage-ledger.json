@@ -23,8 +23,8 @@
       "branches": 100
     },
     "eval/adversarial/run.ts": {
-      "lines": 98.69,
-      "statements": 98.69,
+      "lines": 98.7,
+      "statements": 98.7,
       "functions": 100,
       "branches": 96.96
     },
@@ -503,8 +503,8 @@
       "branches": 100
     },
     "eval/bird/produce-run.ts": {
-      "lines": 98.8,
-      "statements": 98.8,
+      "lines": 98.83,
+      "statements": 98.83,
       "functions": 100,
       "branches": 98.18
     },
@@ -695,8 +695,8 @@
       "branches": 100
     },
     "eval/bird/stability.ts": {
-      "lines": 98.96,
-      "statements": 98.96,
+      "lines": 98.97,
+      "statements": 98.97,
       "functions": 100,
       "branches": 98.57
     },
@@ -1451,8 +1451,8 @@
       "branches": 100
     },
     "eval/preflight.ts": {
-      "lines": 98.69,
-      "statements": 98.69,
+      "lines": 98.7,
+      "statements": 98.7,
       "functions": 100,
       "branches": 97.14
     },
