@@ -77,3 +77,29 @@ unchanged (`selector: channel`).
 With the indicator the non-preserving score roster stops collapsing (chat-dev OOF 23.23% ->
 35.44% on the 28-feature basis), which is why the `modelAuthored` term is part of the basis rather
 than a hard preserve rule deciding alone.
+
+## The registered Runner reading
+
+Run `53130213126` (head `0b1f861b`, `embedding: zhipu`, `pool: wide`, `selector: channel`, folds 5,
+resamples 10000, seed 20270101) finished in 75 s with embedding spend 10 calls / 10,619 texts /
+34,225 tokens / CNY 0.0171 against the CNY 0.05 ceiling. The fit read 24,794 rows / 1,735
+positives, chose Platt calibration (OOF log-loss 0.1748 vs isotonic 0.1804), gold prior 3, and
+froze all 53 weights. The largest fitted terms are `binCueSq` -12.88, `rectXBeforeY_xDate` -10.02,
+`fieldCountNormSq` -7.85 and `fieldCountNorm` +7.53, with the linear channel features still
+carrying sensible signs (`rectXBeforeY` +4.92, `markCue` +5.20, `xDate` +4.96, `filterCue` +3.66,
+`topQuantPlaced` +3.16); the correlated quadratic terms are large in magnitude, which is why the
+fit keeps ridge 1e-3 and the frozen file stores every weight.
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| `full` | 31.96 -> 35.30 (+3.34pp, CI [1.88, 4.73], p 0.289, 33/24) | 35.26 -> 37.59 (+2.33pp, CI [0.98, 3.65], p 0.618, 20/16) | +2.83pp |
+| `preserve` | 31.96 -> 32.82 (+0.86pp, CI [0.37, 1.38], p 0.00195, 10/0) | 35.26 -> 35.59 (+0.33pp, CI [-0.21, 0.93], p 0.00391, 9/0) | +0.59pp |
+| `preserve-score` | 31.96 -> 35.82 (+3.86pp, CI [2.86, 4.92], p 0.0963, 13/5) | 35.26 -> 38.71 (+3.45pp, CI [2.39, 4.55], p 0.0490, 13/4) | **+3.66pp** |
+| `model-rerank` | 31.96 -> 35.52 (+3.56pp, CI [2.65, 4.53], p 0.727, 3/5) | 35.26 -> 38.64 (+3.38pp, CI [2.47, 4.35], p 1.0, 4/4) | +3.47pp |
+
+`preserve-score` is the only roster clearing the dev gate, so `chooseChannelRoster` freezes it.
+The promotion gate holds (reasoner-dev 38.71% > 38.18%, chat-dev OOF 35.82% >= 34.91%) and the
+exploratory chat test reads 33.02 -> 34.27 (+1.25pp, CI [0.73, 1.84], p 1.22e-4, discordant 0/14,
+fallback 7), 0 malformed, duplicate fields 76 -> 14, charts 2,124 -> 2,092. The champion reading
+is re-derived to **chat-dev 35.82% / chat-test 34.27% / reasoner-dev 38.71% F1@3**; the wide-pool
+oracle is unchanged at 74.00% / 73.47% / 69.51%.

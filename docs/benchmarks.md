@@ -35585,3 +35585,49 @@ No lever was closed, so the closed-lever count stays 36 (text2viz 11/36). Produc
 remains non-SOTA: Step-Text2Vis 81.50 F1@3 and GPT-4o prompting 58.96 stand against the new
 champion, with the wide-pool oracle at 74.00% / 73.47% / 69.51%. Spend this round CNY 0.0171;
 cumulative paid CNY 24.39.
+
+## Round 522 — channel interaction basis clears every gate (CNY 0.0171)
+
+`eval/nvbench2/core/channel.ts` widens the round-521 channel policy to a 52-feature basis: the 27
+channel features, a `modelAuthored` indicator (1 for the reply's own charts) and 24 frozen
+quadratic interaction terms (`CHANNEL_INTERACTIONS`, products of two channel features, chosen on
+chat-dev before any test read). `channelBasisOf` expands a feature record into the basis; the
+policy carries 53 weights; a round-521 policy file that omits the new keys loads with those weights
+at 0 and scores byte-identically. Fit, calibration, four rosters, gate-aware choice and the
+workflow (`selector: channel`) are unchanged. Pre-registration §22 records the error decomposition
+that motivated the arm: on the champion, 60.0% / 63.3% of questions already hit, 13.7% / 10.1%
+are ranked errors (+4.61pp / +3.54pp F1@3 ceiling by a perfect swap) and 26.3% / 26.5% have no
+gold candidate in the wide pool; a bounded second enumeration step bought +3.33pp / +2.80pp pool
+oracle but only +0.03pp / +0.14pp refit OOF while tripling rows, so pool breadth was not the
+lever.
+
+Run `53130213126` (head `0b1f861b`, `embedding: zhipu`, `pool: wide`, `selector: channel`, folds 5,
+resamples 10000, seed 20270101) finished in 75 s with embedding spend 10 calls / 10,619 texts /
+34,225 tokens / CNY 0.0171 against the 0.05 ceiling. Fit: 24,794 rows / 1,735 positives, 5 question
+folds, Platt chosen (OOF log-loss 0.1748 vs isotonic 0.1804), gold prior 3, 53 weights frozen.
+Largest fitted terms: `binCueSq` -12.88, `rectXBeforeY_xDate` -10.02, `fieldCountNormSq` -7.85,
+`fieldCountNorm` +7.53, `binCue_fieldCountNorm` +5.52, `markCue` +5.20, `xDate` +4.96,
+`rectXBeforeY` +4.92.
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| `full` | 31.96 -> 35.30 (+3.34pp, CI [1.88, 4.73], p 0.289, 33/24) | 35.26 -> 37.59 (+2.33pp, CI [0.98, 3.65], p 0.618, 20/16) | +2.83pp |
+| `preserve` | 31.96 -> 32.82 (+0.86pp, CI [0.37, 1.38], p 0.00195, 10/0) | 35.26 -> 35.59 (+0.33pp, CI [-0.21, 0.93], p 0.00391, 9/0) | +0.59pp |
+| `preserve-score` | 31.96 -> 35.82 (+3.86pp, CI [2.86, 4.92], p 0.0963, 13/5) | 35.26 -> 38.71 (+3.45pp, CI [2.39, 4.55], p 0.0490, 13/4) | **+3.66pp** |
+| `model-rerank` | 31.96 -> 35.52 (+3.56pp, CI [2.65, 4.53], p 0.727, 3/5) | 35.26 -> 38.64 (+3.38pp, CI [2.47, 4.35], p 1.0, 4/4) | +3.47pp |
+
+`preserve-score` is the only roster clearing the registered dev gate (chat-dev OOF delta >= 0;
+reasoner delta +3.45pp >= +2.0pp, CI lower +2.39pp > 0, exact McNemar p 0.0490 < 0.05, 13 wins vs
+4 losses); `full` is no longer negative thanks to `modelAuthored` but fails the p clause (0.289 /
+0.618), `preserve` fails the delta and CI clauses, `model-rerank` fails the p clause. Promotion
+gate: reasoner-dev 38.71% > 38.18% and chat-dev OOF 35.82% >= 34.91%. Exploratory chat test:
+33.02 -> 34.27 (+1.25pp, CI [0.73, 1.84], p 1.22e-4, discordant 0/14, fallback 7), 0 malformed,
+duplicate fields 76 -> 14, charts 2,124 -> 2,092; semantic-tier wide-pool oracle unchanged:
+555/750 (74.00%) chat-dev, 551/750 (73.47%) reasoner-dev, 522/750 (69.51%) chat test. Every
+pre-registered clause passes, so the champion reading is re-derived to **chat-dev 35.82% /
+chat-test 34.27% / reasoner-dev 38.71% F1@3** (F1@5 equal; reasoner-test not re-read because no
+sample-carrying artifact exists). No lever was closed (closed count 36, text2viz 11/36). Product
+maturity stays 100% / ready-to-publish (npm publishing left to the owner and not performed here);
+nvBench 2.0 remains non-SOTA: Step-Text2Vis 81.50 F1@3 and GPT-4o prompting 58.96 stand against
+the new champion, with the wide-pool oracle at 74.00% / 73.47% / 69.51%. Spend this round
+CNY 0.0171; cumulative paid CNY 24.41.

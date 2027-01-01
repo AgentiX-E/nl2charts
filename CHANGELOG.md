@@ -21,6 +21,24 @@ the error decomposition, mechanism, gates and cost ceiling (<= CNY 0.05 embeddin
 documents the basis and design-time numbers. A zero-call lexical design run read `preserve-score`
 36.03% chat-dev OOF / 38.90% reasoner-dev (vs 35.09% / 38.40% for the round-521 basis).
 
+Run `53130213126` (head `0b1f861b`, `embedding: zhipu`, `pool: wide`, `selector: channel`, folds 5,
+resamples 10000, seed 20270101) finished in 75 s with embedding spend 10 calls / 10,619 texts /
+34,225 tokens / CNY 0.0171 against the 0.05 ceiling. The fit read 24,794 rows / 1,735 positives,
+chose Platt calibration (OOF log-loss 0.1748 vs isotonic 0.1804), gold prior 3 and froze 53
+weights. Roster prices: `full` +3.34pp / +2.33pp (mean +2.83pp; the `modelAuthored` indicator
+restores the non-preserving roster from -11.02pp in round 521, but exact McNemar p 0.289 / 0.618
+fails the gate); `preserve` +0.86pp / +0.33pp (mean +0.59pp; fails the +2.0pp and CI-lower
+clauses); `preserve-score` chat-dev 31.96 -> 35.82 (+3.86pp, CI [2.86, 4.92], p 0.0963, 13/5) and
+reasoner-dev 35.26 -> 38.71 (+3.45pp, CI [2.39, 4.55], p 0.0490, 13/4), mean **+3.66pp**, the only
+gate-clearing roster; `model-rerank` +3.56pp / +3.38pp but p 0.727 / 1.0. Promotion gate holds
+(reasoner-dev 38.71% > 38.18%, chat-dev OOF 35.82% >= 34.91%); exploratory chat test 33.02 ->
+34.27 (+1.25pp, CI [0.73, 1.84], p 1.22e-4, discordant 0/14, fallback 7), 0 malformed, duplicate
+fields 76 -> 14, charts 2,124 -> 2,092. The wide-pool semantic oracle is unchanged
+(74.00% / 73.47% / 69.51%), so the gain is selection, not pool coverage. The champion reading is
+re-derived to chat-dev **35.82%** / chat-test **34.27%** / reasoner-dev **38.71%** F1@3; no lever
+is closed (closed count 36, text2viz 11/36). Spend this round CNY 0.0171; cumulative paid
+CNY 24.41.
+
 ### Added (round 521) — the channel-level selection policy (`nvbench2-gvs-channel-policy`) passes its bar on nvBench 2.0 (CNY 0.0171)
 
 `eval/nvbench2/core/channel.ts` adds 27 pure channel-level features computed from `(chart, schema,
