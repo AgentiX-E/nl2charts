@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { groundingOf } from '../eval/nvbench2/core/intent.js';
-import { featuresOf, rolePriorOf, scoreCandidates, scoreOf, selectScored } from '../eval/nvbench2/core/rank.js';
+import { featuresOf, rolePriorOf, schemaRoleOf, scoreCandidates, scoreOf, selectScored } from '../eval/nvbench2/core/rank.js';
 import { similarityOf } from '../eval/nvbench2/core/signature.js';
 import type { ChartCandidate, GroundingMap, SchemaView, Scored, Verdict } from '../eval/nvbench2/core/types.js';
 
@@ -21,7 +21,16 @@ const OK: Verdict = { ok: true, codes: [], fixes: [], needsModel: false };
 
 function scored(id: string, p: number, chart: Record<string, unknown>, verdict: Verdict = OK): Scored {
   const entry = candidate(id, chart);
-  return { candidate: entry, p, features: { grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0 }, verdict };
+  return {
+    candidate: entry,
+    p,
+    features: {
+      grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0,
+      sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+      questionSupport: 0, schemaRoleCompat: 0,
+    },
+    verdict,
+  };
 }
 
 describe('rank — channel role priors', () => {
@@ -49,7 +58,11 @@ describe('rank — channel role priors', () => {
 describe('rank — features', () => {
   it('returns a neutral vector for a chart without encodings', () => {
     const features = featuresOf(candidate('a', { mark: 'bar' }, 'replace'), SCHEMA, GROUNDING);
-    expect(features).toEqual({ grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0.5, modelSupport: 0.25 });
+    expect(features).toEqual({
+      grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0.5, modelSupport: 0.25,
+      sourceSwap: 0, sourceReplace: 1, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+      questionSupport: 0, schemaRoleCompat: 0,
+    });
   });
 
   it('scores grounding, type compatibility and role prior over the encoded channels', () => {
@@ -113,10 +126,23 @@ describe('rank — features', () => {
 
 describe('rank — scores', () => {
   it('is a logistic of the features, with defaults and with supplied weights', () => {
-    const features = { grounding: 1, typeCompat: 1, rolePrior: 1, cueAgreement: 1, modelSupport: 1 };
+    const zero = {
+      sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+      questionSupport: 0, schemaRoleCompat: 0,
+    };
+    const features = { grounding: 1, typeCompat: 1, rolePrior: 1, cueAgreement: 1, modelSupport: 1, ...zero };
     expect(scoreOf(features)).toBeGreaterThan(0.5);
-    expect(scoreOf(features, { bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0 })).toBe(0.5);
+    expect(scoreOf(features, {
+      bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0, ...zero,
+    })).toBe(0.5);
     expect(scoreOf(features)).toBeCloseTo(1 / (1 + Math.exp(-4.3)), 10);
+    const weighted = {
+      bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0,
+      sourceSwap: 1, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: -1,
+      questionSupport: 2, schemaRoleCompat: -2,
+    };
+    expect(scoreOf({ ...features, sourceSwap: 1, sourceMirror: 0, questionSupport: 0.5, schemaRoleCompat: 0.25 }, weighted))
+      .toBeCloseTo(1 / (1 + Math.exp(-(1 + 1 - 0.5))), 10);
   });
 
   it('scores candidates and attaches their verdicts', () => {
@@ -127,7 +153,11 @@ describe('rank — scores', () => {
     expect(result[0]?.verdict.ok).toBe(true);
     expect(result[1]?.verdict.ok).toBe(false);
     expect(result[0]?.p).toBeGreaterThan(result[1]?.p ?? 0);
-    expect(scoreCandidates([good], SCHEMA, GROUNDING, { bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0 })[0]?.p).toBe(0.5);
+    expect(scoreCandidates([good], SCHEMA, GROUNDING, {
+      bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0,
+      sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+      questionSupport: 0, schemaRoleCompat: 0,
+    })[0]?.p).toBe(0.5);
   });
 });
 
@@ -172,5 +202,92 @@ describe('rank — greedy selection', () => {
     expect(tieId.chosen.map((entry) => entry.candidate.id)).toEqual(['a', 'b']);
     const underFull = selectScored([scored('a', 0.5, chartC)], 3);
     expect(underFull.chosen).toHaveLength(1);
+  });
+});
+
+describe('rank — candidate-side features (round 507)', () => {
+  // The schema names a quantitative sales column, a temporal month and a category region, so one
+  // chart can exercise every declared-type preference at once.
+  const TYPED: SchemaView = {
+    columns: ['region', 'sales', 'order_month', 'note'],
+    types: { region: 'category', sales: 'quantitative', order_month: 'temporal' },
+  };
+  const TYPED_GROUNDING: GroundingMap = groundingOf('average sales by region over order month', TYPED);
+  const chart = { mark: 'bar', encoding: { x: { field: 'order_month' }, y: { field: 'sales', aggregate: 'mean' }, color: { field: 'region' } } };
+
+  it('sets exactly one source indicator for each edit family and none for model and add-channel', () => {
+    const sources = ['swap', 'replace', 'aggregate', 'transform', 'mirror'] as const;
+    const keys = ['sourceSwap', 'sourceReplace', 'sourceAggregate', 'sourceTransform', 'sourceMirror'] as const;
+    sources.forEach((source, index) => {
+      const features = featuresOf(candidate('c', chart, source), TYPED, TYPED_GROUNDING, 'sales by region');
+      keys.forEach((key, keyIndex) => expect(features[key]).toBe(keyIndex === index ? 1 : 0));
+    });
+    for (const source of ['model', 'add-channel', 'filter'] as const) {
+      const features = featuresOf(candidate('c', chart, source), TYPED, TYPED_GROUNDING, 'sales by region');
+      for (const key of keys) expect(features[key]).toBe(0);
+    }
+  });
+
+  it('measures question support as the mean share of each encoded field name the question names', () => {
+    // region: 1/1 in the question, sales: 1/1, order_month: order + month both named.
+    const full = featuresOf(candidate('c', chart), TYPED, TYPED_GROUNDING, 'average sales by region over order month');
+    expect(full.questionSupport).toBeCloseTo(1, 12);
+    // Only "sales" is named: one of three fields fully covered, the other two not at all.
+    const partial = featuresOf(candidate('c', chart), TYPED, TYPED_GROUNDING, 'plot sales please');
+    expect(partial.questionSupport).toBeCloseTo(1 / 3, 12);
+    // "order" covers one of order_month's two tokens; region, sales untouched -> (0 + 0 + 0.5) / 3.
+    const half = featuresOf(candidate('c', chart), TYPED, TYPED_GROUNDING, 'order');
+    expect(half.questionSupport).toBeCloseTo(0.5 / 3, 12);
+    // An empty question or a chart with no field yields zero rather than NaN.
+    expect(featuresOf(candidate('c', chart), TYPED, TYPED_GROUNDING).questionSupport).toBe(0);
+    const noField = { mark: 'bar', encoding: { y: { aggregate: 'count' } } };
+    expect(featuresOf(candidate('c', noField), TYPED, TYPED_GROUNDING, 'sales').questionSupport).toBe(0);
+    // A field whose own tokens are all single characters contributes nothing.
+    const single: SchemaView = { columns: ['a'], types: { a: 'category' } };
+    expect(featuresOf(candidate('c', { mark: 'bar', encoding: { x: { field: 'a' } } }), single, groundingOf('a', single), 'a').questionSupport).toBe(0);
+  });
+
+  it('scores schema-role compatibility from the declared type and the channel', () => {
+    // x temporal 1, y quantitative 1, color category 1 -> mean 1.
+    expect(featuresOf(candidate('c', chart), TYPED, TYPED_GROUNDING, 'sales').schemaRoleCompat).toBeCloseTo(1, 12);
+    expect(schemaRoleOf('x', 'quantitative')).toBe(0.5);
+    expect(schemaRoleOf('y', 'quantitative')).toBe(1);
+    expect(schemaRoleOf('theta', 'quantitative')).toBe(1);
+    expect(schemaRoleOf('size', 'quantitative')).toBe(1);
+    expect(schemaRoleOf('color', 'quantitative')).toBe(0);
+    expect(schemaRoleOf('y', 'temporal')).toBe(0);
+    expect(schemaRoleOf('x', 'temporal')).toBe(1);
+    expect(schemaRoleOf('y', 'category')).toBe(0.5);
+    expect(schemaRoleOf('theta', 'category')).toBe(0.5);
+    expect(schemaRoleOf('size', 'category')).toBe(0.5);
+    expect(schemaRoleOf('x', 'category')).toBe(1);
+    expect(schemaRoleOf('color', 'category')).toBe(1);
+    expect(schemaRoleOf('x', undefined)).toBe(0);
+    // Unknown declared type: neutral 0; a fieldless channel contributes nothing to the mean.
+    const untyped: SchemaView = { columns: ['mystery'], types: {} };
+    const mixed = { mark: 'bar', encoding: { x: { field: 'mystery' }, y: { aggregate: 'count' } } };
+    expect(featuresOf(candidate('c', mixed), untyped, groundingOf('mystery', untyped), 'mystery').schemaRoleCompat).toBe(0);
+    // No encoded field at all leaves all seven new features at a defined zero.
+    const fieldless = featuresOf(candidate('c', { mark: 'bar', encoding: { y: { aggregate: 'count' } } }), TYPED, TYPED_GROUNDING, 'sales');
+    expect(fieldless.questionSupport).toBe(0);
+    expect(fieldless.schemaRoleCompat).toBe(0);
+  });
+
+  it('leaves every new feature defined for a chart with no encoding', () => {
+    const features = featuresOf(candidate('c', { mark: 'bar' }, 'swap'), TYPED, TYPED_GROUNDING, 'sales');
+    expect(features).toMatchObject({
+      grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0.5, modelSupport: 0.25,
+      sourceSwap: 1, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+      questionSupport: 0, schemaRoleCompat: 0,
+    });
+  });
+
+  it('passes the question through scoreCandidates so the new features reach the score', () => {
+    const entry = candidate('good', chart, 'model', 0);
+    const withQuestion = scoreCandidates([entry], TYPED, TYPED_GROUNDING, undefined, 'sales by region over order month');
+    const without = scoreCandidates([entry], TYPED, TYPED_GROUNDING);
+    expect(withQuestion[0]?.features.questionSupport).toBeCloseTo(1, 12);
+    expect(without[0]?.features.questionSupport).toBe(0);
+    expect(withQuestion[0]?.features.schemaRoleCompat).toBeGreaterThan(0);
   });
 });

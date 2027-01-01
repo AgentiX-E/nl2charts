@@ -87,7 +87,7 @@ pnpm verify           # everything, including the benchmark
 coverage gate: 11 packages, all dimensions >= 95%
 layering: 11 packages, 0 forbidden edges
 platform: PLT1-PLT7 clean
-api surface: 1304 symbols across 10 packages, no drift
+api surface: 1311 symbols across 10 packages, no drift
 harness: controls hold (oracle 100%, empty 0%)
 ```
 

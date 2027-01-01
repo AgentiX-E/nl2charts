@@ -201,6 +201,11 @@ jobs:
         run: pnpm gate:secrets
       - name: Secret scan self-test
         run: node tools/check-secrets.mjs --self-test
+      - name: Provider seams (vendors are data, not branches)
+        # A vendor name, endpoint or key variable in product or eval code is coupling. The gate
+        # compares against a committed baseline that may only shrink; `eval/providers.ts` is the
+        # one place a built-in profile is allowed to name one.
+        run: pnpm gate:provider-seams
       - name: Benchmark floor self-test
         run: node tools/check-bird-baseline.mjs --self-test
       - name: Summary renderer self-test

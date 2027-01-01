@@ -138,16 +138,31 @@ export interface Verdict {
   readonly needsModel: boolean;
 }
 
-/** The five evidence-backed features of a candidate. All are in [0, 1]. */
+/**
+ * The evidence-backed features of a candidate. All are in [0, 1].
+ *
+ * The first five are the shared evidence of round 505; round 507 (`gvs-candidate-features`)
+ * adds seven candidate-side features: one indicator per edit family so the fit can price each
+ * family independently instead of through one shared edit constant (`model` stays the reference
+ * category carried by `modelSupport`), the lexical support of the encoded fields in the question,
+ * and the schema-role compatibility of each channel with its field's declared type.
+ */
 export interface Features {
   readonly grounding: number;
   readonly typeCompat: number;
   readonly rolePrior: number;
   readonly cueAgreement: number;
   readonly modelSupport: number;
+  readonly sourceSwap: number;
+  readonly sourceReplace: number;
+  readonly sourceAggregate: number;
+  readonly sourceTransform: number;
+  readonly sourceMirror: number;
+  readonly questionSupport: number;
+  readonly schemaRoleCompat: number;
 }
 
-/** Logistic weights over `Features`; fitted inside dev in R506a, frozen before test. */
+/** Logistic weights over `Features`; fitted inside dev, frozen before test. */
 export interface Weights {
   readonly bias: number;
   readonly grounding: number;
@@ -155,6 +170,13 @@ export interface Weights {
   readonly rolePrior: number;
   readonly cueAgreement: number;
   readonly modelSupport: number;
+  readonly sourceSwap: number;
+  readonly sourceReplace: number;
+  readonly sourceAggregate: number;
+  readonly sourceTransform: number;
+  readonly sourceMirror: number;
+  readonly questionSupport: number;
+  readonly schemaRoleCompat: number;
 }
 
 /**
@@ -172,6 +194,13 @@ export const DEFAULT_WEIGHTS: Weights = {
   rolePrior: 0.8,
   cueAgreement: 1.0,
   modelSupport: 1.0,
+  sourceSwap: 0,
+  sourceReplace: 0,
+  sourceAggregate: 0,
+  sourceTransform: 0,
+  sourceMirror: 0,
+  questionSupport: 0,
+  schemaRoleCompat: 0,
 };
 
 /** A candidate with its hit probability, features and verdict. */

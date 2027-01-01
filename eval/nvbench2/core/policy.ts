@@ -98,6 +98,13 @@ function designOf(features: Features): number[] {
     features.rolePrior,
     features.cueAgreement,
     features.modelSupport,
+    features.sourceSwap,
+    features.sourceReplace,
+    features.sourceAggregate,
+    features.sourceTransform,
+    features.sourceMirror,
+    features.questionSupport,
+    features.schemaRoleCompat,
   ];
 }
 
@@ -110,6 +117,13 @@ function weightsOf(beta: readonly number[]): Weights {
     rolePrior: beta[3] as number,
     cueAgreement: beta[4] as number,
     modelSupport: beta[5] as number,
+    sourceSwap: beta[6] as number,
+    sourceReplace: beta[7] as number,
+    sourceAggregate: beta[8] as number,
+    sourceTransform: beta[9] as number,
+    sourceMirror: beta[10] as number,
+    questionSupport: beta[11] as number,
+    schemaRoleCompat: beta[12] as number,
   };
 }
 
@@ -191,15 +205,19 @@ function irls(
 /** The raw logit `z = w . x` of a feature record, the input to a calibrator. */
 export function rawScoreOf(features: Features, weights: Weights): number {
   const x = designOf(features);
-  return (weights.bias * (x[0] as number))
-    + (weights.grounding * (x[1] as number))
-    + (weights.typeCompat * (x[2] as number))
-    + (weights.rolePrior * (x[3] as number))
-    + (weights.cueAgreement * (x[4] as number))
-    + (weights.modelSupport * (x[5] as number));
+  const names: readonly (keyof Weights)[] = [
+    'bias', 'grounding', 'typeCompat', 'rolePrior', 'cueAgreement', 'modelSupport',
+    'sourceSwap', 'sourceReplace', 'sourceAggregate', 'sourceTransform', 'sourceMirror',
+    'questionSupport', 'schemaRoleCompat',
+  ];
+  let z = 0;
+  for (let index = 0; index < names.length; index += 1) {
+    z += (weights[names[index] as keyof Weights]) * (x[index] as number);
+  }
+  return z;
 }
 
-/** Fit the logistic weights over the five features, by IRLS with a ridge on the slopes. */
+/** Fit the logistic weights over the feature vector, by IRLS with a ridge on the slopes. */
 export function fitLogistic(
   rows: readonly { readonly features: Features; readonly hit: boolean }[],
   options: FitOptions = {},
@@ -440,7 +458,18 @@ function finiteNumber(record: Record<string, unknown>, key: string, at: string):
   return value;
 }
 
-/** Validate a weights object read from JSON. */
+/** One weight that older policies may omit: present means a finite number, absent means zero. */
+function optionalWeight(record: Record<string, unknown>, key: string): number {
+  if (record[key] === undefined) return 0;
+  return finiteNumber(record, key, 'weights');
+}
+
+/**
+ * Validate a weights object read from JSON.
+ *
+ * The shared five weights are required; the seven candidate-side weights default to zero when a
+ * policy frozen before round 507 is read, so old frozen files still score exactly as they did.
+ */
 function weightsFromJson(raw: unknown): Weights {
   if (!isRecord(raw)) throw new Error('policy: weights must be an object');
   return {
@@ -450,6 +479,13 @@ function weightsFromJson(raw: unknown): Weights {
     rolePrior: finiteNumber(raw, 'rolePrior', 'weights'),
     cueAgreement: finiteNumber(raw, 'cueAgreement', 'weights'),
     modelSupport: finiteNumber(raw, 'modelSupport', 'weights'),
+    sourceSwap: optionalWeight(raw, 'sourceSwap'),
+    sourceReplace: optionalWeight(raw, 'sourceReplace'),
+    sourceAggregate: optionalWeight(raw, 'sourceAggregate'),
+    sourceTransform: optionalWeight(raw, 'sourceTransform'),
+    sourceMirror: optionalWeight(raw, 'sourceMirror'),
+    questionSupport: optionalWeight(raw, 'questionSupport'),
+    schemaRoleCompat: optionalWeight(raw, 'schemaRoleCompat'),
   };
 }
 

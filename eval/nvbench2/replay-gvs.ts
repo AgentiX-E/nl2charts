@@ -27,6 +27,7 @@ import {
   type DraftFieldTypes,
 } from '@agentix-e/nl2charts-chart';
 import { runIfEntry } from '../entry.js';
+import { embeddingModeNames, isEmbeddingMode } from '../providers.js';
 import { cacheDir, parseSplit, resolveTypes, type SplitRow } from './check.js';
 import { groundingOf } from './core/intent.js';
 import { enumeratePool } from './core/pool.js';
@@ -34,12 +35,7 @@ import { applyPolicy, policyFromJson, selectPolicy, type SelectionPolicy } from 
 import { scoreCandidates, selectScored } from './core/rank.js';
 import { draftOf, encodingOf, fieldOfSpec } from './core/signature.js';
 import { CHANNELS, SELECT_K, type ChartDraft, type FieldType, type GroundingMap, type SchemaView } from './core/types.js';
-import {
-  embeddingGroundings,
-  embeddingProviderFromEnv,
-  isEmbeddingMode,
-  type EmbeddingMode,
-} from './embed-grounding.js';
+import { embeddingGroundings, embeddingProviderFromEnv } from './embed-grounding.js';
 import { compareCharts, isRecord, perQuestionOf, preprocess, readingOf, type Case, type Chart, type FieldTypes, type Reading } from './judge.js';
 
 /** The ks every reading is reported at; 3 is the promotion metric. */
@@ -310,7 +306,7 @@ export async function replayGvs(
       : sample.predictions.map((chart) =>
         applyChartConstraints(chart as DraftChart, sample.question, types as DraftFieldTypes, constraints).chart);
     const pool = enumeratePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding });
-    const scored = scoreCandidates(pool, schema, grounding, policy?.weights);
+    const scored = scoreCandidates(pool, schema, grounding, policy?.weights, sample.question);
     for (const entry of scored) {
       for (const code of entry.verdict.codes) codes[code] = (codes[code] ?? 0) + 1;
       if (!entry.verdict.ok) rejected += 1;
@@ -427,7 +423,7 @@ export interface ReplayArgs {
   readonly cache?: string;
   readonly out?: string;
   readonly label?: string;
-  readonly embedding: EmbeddingMode;
+  readonly embedding: string;
   readonly constraints: readonly ChartConstraintId[];
   readonly policy?: string;
 }
@@ -448,7 +444,7 @@ export function parseArgs(argv: readonly string[]): ReplayArgs {
     const value = argv[index + 1];
     if (flag === undefined || value === undefined || !flags.includes(flag)) {
       throw new Error(
-        `nvbench2-replay-gvs: bad argument '${String(flag)}' (usage: --artifact <path> --split dev|test --cache <dir> --out <path> --label <name> --embedding off|hash|zhipu|auto)`,
+        `nvbench2-replay-gvs: bad argument '${String(flag)}' (usage: --artifact <path> --split dev|test --cache <dir> --out <path> --label <name> --embedding off|auto|config|hash|<profile>)`,
       );
     }
     if (flag === '--artifact') artifact = value;
@@ -471,7 +467,7 @@ export function parseArgs(argv: readonly string[]): ReplayArgs {
       }
     } else {
       if (!isEmbeddingMode(value)) {
-        throw new Error(`nvbench2-replay-gvs: --embedding must be off, hash, zhipu or auto; got '${value}'`);
+        throw new Error(`nvbench2-replay-gvs: --embedding must be one of ${embeddingModeNames().join(', ')}; got '${value}'`);
       }
       embedding = value;
     }

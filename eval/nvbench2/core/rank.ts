@@ -30,6 +30,7 @@ import {
   type Selection,
   type Weights,
 } from './types.js';
+import { columnTokens } from './intent.js';
 import { aggregateOfSpec, encodingOf, fieldOfSpec, isRecordLike, similarityOf } from './signature.js';
 import { verifyChart } from './verify.js';
 
@@ -82,11 +83,59 @@ export function rolePriorOf(channel: Channel, spec: Record<string, unknown> | un
   return type === 'category' ? 0.7 : 0.6;
 }
 
-/** The five features of one candidate, each in [0, 1]. */
-export function featuresOf(candidate: ChartCandidate, schema: SchemaView, grounding: GroundingMap): Features {
+/** The edit families that carry an indicator; `model` is the reference category. */
+function sourceIndicatorsOf(candidate: ChartCandidate): Pick<Features, 'sourceSwap' | 'sourceReplace' | 'sourceAggregate' | 'sourceTransform' | 'sourceMirror'> {
+  return {
+    sourceSwap: candidate.source === 'swap' ? 1 : 0,
+    sourceReplace: candidate.source === 'replace' ? 1 : 0,
+    sourceAggregate: candidate.source === 'aggregate' ? 1 : 0,
+    sourceTransform: candidate.source === 'transform' ? 1 : 0,
+    sourceMirror: candidate.source === 'mirror' ? 1 : 0,
+  };
+}
+
+/**
+ * Tokens of a phrase for the question-support feature: camelCase and snake_case split, normalised,
+ * stemmed, deduplicated and restricted to length >= 2.
+ */
+function supportTokens(text: string): string[] {
+  return columnTokens(text).filter((token) => token.length >= 2);
+}
+
+/**
+ * The channel preference for a declared field type, from the corpus role schema.
+ *
+ * `quantitative` prefers `y`/`theta`/`size` and is neutral on `x`; `temporal` prefers `x`;
+ * `category` prefers `x`/`color` and is neutral elsewhere; any other pairing scores 0.
+ */
+export function schemaRoleOf(channel: Channel, type: string | undefined): number {
+  if (type === 'quantitative') return channel === 'y' || channel === 'theta' || channel === 'size' ? 1 : channel === 'x' ? 0.5 : 0;
+  if (type === 'temporal') return channel === 'x' ? 1 : 0;
+  if (type === 'category') return channel === 'x' || channel === 'color' ? 1 : 0.5;
+  return 0;
+}
+
+/**
+ * The features of one candidate, each in [0, 1].
+ *
+ * `question` feeds `questionSupport`, the mean over encoded fields of the share of a field's
+ * tokens that the question names; an empty question leaves it at 0, which is what the pre-round-507
+ * callers and unit probes of the five shared features see.
+ */
+export function featuresOf(candidate: ChartCandidate, schema: SchemaView, grounding: GroundingMap, question = ''): Features {
   const encoded = encodedOf(candidate.chart);
+  const indicators = sourceIndicatorsOf(candidate);
   if (encoded.length === 0) {
-    return { grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0.5, modelSupport: modelSupportOf(candidate) };
+    return {
+      grounding: 0,
+      typeCompat: 0,
+      rolePrior: 0,
+      cueAgreement: 0.5,
+      modelSupport: modelSupportOf(candidate),
+      ...indicators,
+      questionSupport: 0,
+      schemaRoleCompat: 0,
+    };
   }
   let groundingSum = 0;
   let compatSum = 0;
@@ -118,12 +167,29 @@ export function featuresOf(candidate: ChartCandidate, schema: SchemaView, ground
   if (cues.groupBy) components.push(fields.size >= 2 ? 1 : 0);
   if (cues.filters.length > 0) components.push(hasFilter(candidate.chart) ? 1 : 0);
   const cueAgreement = components.length === 0 ? 0.5 : components.reduce((sum, value) => sum + value, 0) / components.length;
+  const questionTokens = new Set(supportTokens(question));
+  let supportSum = 0;
+  let roleSum = 0;
+  let fielded = 0;
+  for (const entry of encoded) {
+    if (entry.field === undefined) continue;
+    fielded += 1;
+    const fieldTokens = supportTokens(entry.field);
+    if (fieldTokens.length > 0 && questionTokens.size > 0) {
+      const shared = fieldTokens.filter((token) => questionTokens.has(token)).length;
+      supportSum += shared / fieldTokens.length;
+    }
+    roleSum += schemaRoleOf(entry.channel, schema.types[entry.field]);
+  }
   return {
     grounding: groundingSum / encoded.length,
     typeCompat: compatSum / encoded.length,
     rolePrior: priorSum / encoded.length,
     cueAgreement,
     modelSupport: modelSupportOf(candidate),
+    ...indicators,
+    questionSupport: fielded === 0 ? 0 : supportSum / fielded,
+    schemaRoleCompat: fielded === 0 ? 0 : roleSum / fielded,
   };
 }
 
@@ -155,7 +221,14 @@ export function scoreOf(features: Features, weights: Weights = DEFAULT_WEIGHTS):
     + weights.typeCompat * features.typeCompat
     + weights.rolePrior * features.rolePrior
     + weights.cueAgreement * features.cueAgreement
-    + weights.modelSupport * features.modelSupport;
+    + weights.modelSupport * features.modelSupport
+    + weights.sourceSwap * features.sourceSwap
+    + weights.sourceReplace * features.sourceReplace
+    + weights.sourceAggregate * features.sourceAggregate
+    + weights.sourceTransform * features.sourceTransform
+    + weights.sourceMirror * features.sourceMirror
+    + weights.questionSupport * features.questionSupport
+    + weights.schemaRoleCompat * features.schemaRoleCompat;
   return 1 / (1 + Math.exp(-z));
 }
 
@@ -165,9 +238,10 @@ export function scoreCandidates(
   schema: SchemaView,
   grounding: GroundingMap,
   weights: Weights = DEFAULT_WEIGHTS,
+  question = '',
 ): Scored[] {
   return candidates.map((candidate) => {
-    const features = featuresOf(candidate, schema, grounding);
+    const features = featuresOf(candidate, schema, grounding, question);
     return {
       candidate,
       features,

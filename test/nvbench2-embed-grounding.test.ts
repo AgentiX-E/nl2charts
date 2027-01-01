@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { EmbeddingProvider, EmbeddingRequest, EmbeddingResponse } from '@agentix-e/nl2charts-ai';
 import {
+  ZHIPU_EMBEDDING_BASE_URL,
+  ZHIPU_EMBEDDING_MODEL,
+} from '../eval/providers.js';
+import {
   columnTextOf,
   embeddingGroundings,
   embeddingProviderFromEnv,
   meteringEmbeddingProvider,
-  ZHIPU_EMBEDDING_BASE_URL,
-  ZHIPU_EMBEDDING_MODEL,
 } from '../eval/nvbench2/embed-grounding.js';
 import type { SchemaView } from '../eval/nvbench2/core/types.js';
 
@@ -70,7 +72,7 @@ describe('embeddingProviderFromEnv', () => {
       'NVBENCH2_EMBEDDING=zhipu needs ZHIPU_API_KEY (or NVBENCH2_EMBEDDING_API_KEY)',
     );
     expect(() => embeddingProviderFromEnv({ NVBENCH2_EMBEDDING: 'openai' })).toThrow(
-      "NVBENCH2_EMBEDDING must be zhipu, hash or auto; got 'openai'",
+      "NVBENCH2_EMBEDDING must be one of off, auto, config, hash, zhipu; got 'openai'",
     );
   });
 });
@@ -195,5 +197,13 @@ describe('meteringEmbeddingProvider', () => {
     await provider.embed({ texts: ['a'] });
     await provider.embed({ texts: ['a'] });
     expect(meter()).toEqual({ calls: 2, texts: 2, promptTokens: 0, totalTokens: 0, reported: false });
+  });
+});
+
+describe('embeddingProviderFromEnv off mode', () => {
+  it('refuses to build a provider when the tier is switched off', () => {
+    expect(() => embeddingProviderFromEnv({ NVBENCH2_EMBEDDING: 'off' })).toThrow(
+      'embeddingProviderFromEnv: the embedding tier is off (NVBENCH2_EMBEDDING=off)',
+    );
   });
 });

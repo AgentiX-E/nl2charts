@@ -6,6 +6,13 @@ export type {
   EmbeddingCacheOptions, EmbeddingPurpose, EmbeddingRequest, EmbeddingResponse, EmbeddingProvider, EmbeddingUsage,
   HashEmbeddingOptions, HttpEmbeddingOptions, RankedEmbedding,
 } from './embedding.js';
+export {
+  createEmbeddingRegistry,
+  defaultEmbeddingRegistry,
+  registerEmbeddingProvider,
+  resolveEmbeddingProvider,
+} from './embedding-registry.js';
+export type { EmbeddingProviderFactory, EmbeddingProviderSpec, EmbeddingRegistry } from './embedding-registry.js';
 export { renderEvidence } from './evidence.js';
 export type { CallPurpose, HttpProviderOptions, ImageDialect, LlmImage, LlmMessage, LlmProvider, LlmRequest, LlmResponse, LlmUsage, PurposeUsage, Role } from './provider.js';
 export type { ColumnProfile, DatabaseProfile, EvidenceOptions, ProfileKind } from './evidence.js';

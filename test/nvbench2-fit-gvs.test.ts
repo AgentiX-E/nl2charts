@@ -53,7 +53,11 @@ function fittedPolicy(): FittedPolicy {
 }
 
 function weightsOf(modelSupport: number): Weights {
-  return { bias: 0, grounding: 1, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport };
+  return {
+    bias: 0, grounding: 1, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport,
+    sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+    questionSupport: 0, schemaRoleCompat: 0,
+  };
 }
 
 describe('trainingSetOf', () => {
@@ -229,7 +233,7 @@ describe('parseArgs', () => {
     expect(() => parseArgs(['--artifact', 'a.json', '--folds', '1'])).toThrow('nvbench2 fit-gvs: --folds must be an integer >= 2');
     expect(() => parseArgs(['--artifact', 'a.json', '--folds', '2.5'])).toThrow('nvbench2 fit-gvs: --folds must be an integer >= 2');
     expect(() => parseArgs(['--artifact', 'a.json', '--embedding', 'openai'])).toThrow(
-      "nvbench2 fit-gvs: --embedding must be off, hash, zhipu or auto; got 'openai'",
+      "nvbench2 fit-gvs: --embedding must be one of off, auto, config, hash, zhipu; got 'openai'",
     );
     expect(() => parseArgs(['--split', 'dev'])).toThrow('nvbench2 fit-gvs: --artifact is required');
   });

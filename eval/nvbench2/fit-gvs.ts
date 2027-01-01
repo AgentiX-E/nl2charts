@@ -23,19 +23,18 @@ import {
 } from '@agentix-e/nl2charts-chart';
 import { runIfEntry } from '../entry.js';
 import { billOf } from '../price.js';
+import { embeddingModeNames, isEmbeddingMode } from '../providers.js';
 import { cacheDir, parseSplit, resolveTypes } from './check.js';
 import { groundingOf } from './core/intent.js';
 import { enumeratePool } from './core/pool.js';
 import { fitPolicy, type FittedPolicy, type SelectionPolicy, type TrainingRow } from './core/policy.js';
 import { scoreCandidates } from './core/rank.js';
-import type { CandidateSource, ChartDraft, GroundingMap, SchemaView, Weights } from './core/types.js';
+import { DEFAULT_WEIGHTS, type CandidateSource, type ChartDraft, type GroundingMap, type SchemaView, type Weights } from './core/types.js';
 import {
   embeddingGroundings,
   embeddingProviderFromEnv,
-  isEmbeddingMode,
   meteringEmbeddingProvider,
   type EmbeddingMeter,
-  type EmbeddingMode,
   type MeteredEmbeddingProvider,
 } from './embed-grounding.js';
 import { compareCharts, preprocess, type Chart, type FieldTypes } from './judge.js';
@@ -89,7 +88,7 @@ export function trainingSetOf(
       : sample.predictions.map((chart) =>
         applyChartConstraints(chart as DraftChart, sample.question, types as DraftFieldTypes, constraints).chart);
     const pool = enumeratePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding });
-    const scored = scoreCandidates(pool, schema, grounding);
+    const scored = scoreCandidates(pool, schema, grounding, DEFAULT_WEIGHTS, sample.question);
     const goldPre = preprocess(sample.golds, types).filter(isChart);
     goldCounts.push(goldPre.length);
     for (const entry of scored) {
@@ -254,7 +253,7 @@ export interface FitArgs {
   readonly test?: string;
   readonly split: string;
   readonly testSplit: string;
-  readonly embedding: EmbeddingMode;
+  readonly embedding: string;
   readonly cache?: string;
   readonly policyOut?: string;
   readonly reportOut?: string;
@@ -279,7 +278,7 @@ export function parseArgs(argv: readonly string[]): FitArgs {
   let test: string | undefined;
   let split = 'dev';
   let testSplit = 'test';
-  let embedding: EmbeddingMode = 'off';
+  let embedding = 'off';
   let cache: string | undefined;
   let policyOut: string | undefined;
   let reportOut: string | undefined;
@@ -294,7 +293,7 @@ export function parseArgs(argv: readonly string[]): FitArgs {
     const flag = argv[index];
     const value = argv[index + 1];
     if (flag === undefined || value === undefined || !flags.includes(flag)) {
-      throw new Error(`nvbench2 fit-gvs: bad argument '${String(flag)}' (usage: --artifact <path> [--confirm <path>] [--test <path>] --split dev --test-split test --embedding off|hash|zhipu|auto --cache <dir> --policy-out <path> --report-out <path> --resamples <n> --seed <n> --folds <n>)`);
+      throw new Error(`nvbench2 fit-gvs: bad argument '${String(flag)}' (usage: --artifact <path> [--confirm <path>] [--test <path>] --split dev --test-split test --embedding off|auto|config|hash|<profile> --cache <dir> --policy-out <path> --report-out <path> --resamples <n> --seed <n> --folds <n>)`);
     }
     if (flag === '--artifact') artifact = value;
     else if (flag === '--confirm') confirm = value;
@@ -308,7 +307,7 @@ export function parseArgs(argv: readonly string[]): FitArgs {
     else if (flag === '--seed') seed = integerFlag(flag, value, 0);
     else if (flag === '--embedding') {
       if (!isEmbeddingMode(value)) {
-        throw new Error(`nvbench2 fit-gvs: --embedding must be off, hash, zhipu or auto; got '${value}'`);
+        throw new Error(`nvbench2 fit-gvs: --embedding must be one of ${embeddingModeNames().join(', ')}; got '${value}'`);
       }
       embedding = value;
     } else folds = integerFlag(flag, value, 2);

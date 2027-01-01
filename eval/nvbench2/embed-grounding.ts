@@ -3,43 +3,27 @@
  *
  * Round 503 measured the lexical tier at 47.38% of unique gold fields on dev, which made an
  * embedding tier required before the first paid arm rather than optional. This module is the
- * network-facing half: it selects the provider from the environment the way the BIRD harness does
- * (Zhipu `embedding-3` when the Org secret is present, the deterministic hash provider otherwise),
- * caches vectors so a table's columns are paid once per process, and builds the augmented grounding
- * map per question from one batched embed call.
+ * network-facing half: it resolves the provider through `eval/providers.ts` and the
+ * `@agentix-e/nl2charts-ai` embedding registry — which is vendor-neutral, so a deployment selects
+ * a provider by profile name or config without editing this file — caches vectors so a table's
+ * columns are paid once per process, and builds the augmented grounding map per question from one
+ * batched embed call.
  *
  * The provider is injected rather than imported by `core/`: everything above this layer is a pure
  * function of the vectors it receives, so the same replay with the same provider returns the same
  * ranking, and a user-supplied `EmbeddingProvider` replaces the vendor without touching the tier.
- * Zhipu's 429 responses are the provider's own retry path (exponential backoff with jitter), not a
- * second loop here: two retry loops multiply the wait and hide which layer gave up.
+ * A rate-limited response is the http provider's own retry path (exponential backoff with jitter),
+ * not a second loop here: two retry loops multiply the wait and hide which layer gave up.
  */
 import {
-  createHashEmbeddingProvider,
-  createHttpEmbeddingProvider,
+  resolveEmbeddingProvider,
   withEmbeddingCache,
   type EmbeddingProvider,
 } from '@agentix-e/nl2charts-ai';
+import { embeddingSpecFromEnv } from '../providers.js';
 import { columnTokens, groundingOf } from './core/intent.js';
 import { augmentGrounding, semanticMentions } from './core/semantic.js';
 import type { GroundingMap, SchemaView } from './core/types.js';
-
-/** Zhipu's OpenAI-compatible endpoint, the only hosted embedding vendor this harness uses. */
-export const ZHIPU_EMBEDDING_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
-
-/** The embedding model the harness is restricted to: Zhipu `embedding-3`. */
-export const ZHIPU_EMBEDDING_MODEL = 'embedding-3';
-
-/** The grounding modes a CLI accepts: `off` is the lexical tier alone. */
-export const EMBEDDING_MODES = ['off', 'hash', 'zhipu', 'auto'] as const;
-
-/** One grounding mode: the lexical tier, the offline fixture, or a hosted provider. */
-export type EmbeddingMode = (typeof EMBEDDING_MODES)[number];
-
-/** Whether a CLI value names a known embedding mode. */
-export function isEmbeddingMode(value: string): value is EmbeddingMode {
-  return (EMBEDDING_MODES as readonly string[]).includes(value);
-}
 
 /** Vector cache size: 803 tables' columns plus 751 questions fit once, with headroom. */
 export const EMBED_CACHE_ENTRIES = 8192;
@@ -51,28 +35,19 @@ export function columnTextOf(column: string): string {
 }
 
 /**
- * Choose the embedding provider from the environment.
+ * Build the embedding provider selected by the environment.
  *
- * `NVBENCH2_EMBEDDING` is `zhipu`, `hash` or `auto` (the default). `auto` uses Zhipu when a key is
- * present and the offline hash provider when none is, so a keyless run is still a deterministic
- * harness proof rather than a failure. An explicit `zhipu` without a key is refused loudly: a
- * dispatch that asked for a hosted provider and lost its key must not silently price a straw man.
+ * The selection itself lives in `eval/providers.ts` (profiles are data; `zhipu`, `hash`, `auto`,
+ * `config` and any registered profile name are honoured); this function resolves the resulting
+ * spec through the package registry and wraps it in the per-process vector cache. An explicit
+ * `off` has no provider, so asking for one is a caller error rather than an empty result.
  */
 export function embeddingProviderFromEnv(env: Readonly<Record<string, string | undefined>> = process.env): EmbeddingProvider {
-  const mode = env['NVBENCH2_EMBEDDING'];
-  const apiKey = (env['NVBENCH2_EMBEDDING_API_KEY'] ?? env['ZHIPU_API_KEY']) ?? '';
-  if (mode === 'hash') return withEmbeddingCache(createHashEmbeddingProvider(), { maxEntries: EMBED_CACHE_ENTRIES });
-  if (mode === 'zhipu') {
-    if (apiKey === '') {
-      throw new Error('NVBENCH2_EMBEDDING=zhipu needs ZHIPU_API_KEY (or NVBENCH2_EMBEDDING_API_KEY)');
-    }
-    return hostedProvider(env, apiKey);
+  const spec = embeddingSpecFromEnv(env);
+  if (spec === undefined) {
+    throw new Error('embeddingProviderFromEnv: the embedding tier is off (NVBENCH2_EMBEDDING=off)');
   }
-  if (mode !== undefined && mode !== '' && mode !== 'auto') {
-    throw new Error(`NVBENCH2_EMBEDDING must be zhipu, hash or auto; got '${mode}'`);
-  }
-  if (apiKey !== '') return hostedProvider(env, apiKey);
-  return withEmbeddingCache(createHashEmbeddingProvider(), { maxEntries: EMBED_CACHE_ENTRIES });
+  return withEmbeddingCache(resolveEmbeddingProvider(spec), { maxEntries: EMBED_CACHE_ENTRIES });
 }
 
 /** What one metered run asked the provider for and what the endpoint billed. */
@@ -128,13 +103,6 @@ export function meteringEmbeddingProvider(provider: EmbeddingProvider): MeteredE
     provider: metered,
     meter: () => ({ calls, texts, promptTokens, totalTokens, reported }),
   };
-}
-
-/** The hosted provider: Zhipu's endpoint and `embedding-3` unless the environment overrides them. */
-function hostedProvider(env: Readonly<Record<string, string | undefined>>, apiKey: string): EmbeddingProvider {
-  const baseUrl = env['NVBENCH2_EMBEDDING_BASE_URL'] ?? ZHIPU_EMBEDDING_BASE_URL;
-  const model = env['NVBENCH2_EMBEDDING_MODEL'] ?? ZHIPU_EMBEDDING_MODEL;
-  return withEmbeddingCache(createHttpEmbeddingProvider({ baseUrl, model, apiKey }), { maxEntries: EMBED_CACHE_ENTRIES });
 }
 
 /** One question and its table's schema: what the semantic tier grounds. */

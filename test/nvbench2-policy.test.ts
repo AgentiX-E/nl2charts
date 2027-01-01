@@ -25,10 +25,21 @@ const BASE_WEIGHTS: Weights = {
   rolePrior: 0.5,
   cueAgreement: 0.25,
   modelSupport: 0.75,
+  sourceSwap: 0,
+  sourceReplace: 0,
+  sourceAggregate: 0,
+  sourceTransform: 0,
+  sourceMirror: 0,
+  questionSupport: 0.5,
+  schemaRoleCompat: 0.5,
 };
 
 function featuresOf(partial: Partial<Features> = {}): Features {
-  return { grounding: 0, typeCompat: 1, rolePrior: 1, cueAgreement: 0.5, modelSupport: 0, ...partial };
+  return {
+    grounding: 0, typeCompat: 1, rolePrior: 1, cueAgreement: 0.5, modelSupport: 0,
+    sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+    questionSupport: 0, schemaRoleCompat: 0, ...partial,
+  };
 }
 
 function makeRows(): TrainingRow[] {
@@ -356,5 +367,57 @@ describe('policyFromJson', () => {
     expect(() => policyFromJson({ ...POLICY, dropSources: 'swap' })).toThrow('policy: dropSources must list candidate sources');
     expect(() => policyFromJson({ ...POLICY, goldCountPrior: 0 })).toThrow('policy: goldCountPrior must be a positive number');
     expect(() => policyFromJson({ ...POLICY, goldCountPrior: '3' })).toThrow('policy: goldCountPrior must be a positive number');
+  });
+});
+
+describe('policy — candidate-side weights (round 507)', () => {
+  it('fits a positive weight to each edit-family indicator when only that family hits', () => {
+    const rows: Array<{ features: Features; hit: boolean }> = [];
+    for (let index = 0; index < 40; index += 1) {
+      const hit = index % 2 === 0;
+      rows.push({ features: featuresOf({ sourceMirror: hit ? 1 : 0 }), hit });
+    }
+    const weights = fitLogistic(rows);
+    expect(weights.sourceMirror).toBeGreaterThan(0);
+    // Families that never occur in the rows get no signal beyond the ridge and stay near zero.
+    expect(Math.abs(weights.sourceAggregate)).toBeLessThan(0.05);
+    expect(rawScoreOf(featuresOf({ sourceMirror: 1 }), weights))
+      .toBeGreaterThan(rawScoreOf(featuresOf({ sourceMirror: 0 }), weights));
+  });
+
+  it('fits and reads back the question-support and schema-role weights', () => {
+    const rows: Array<{ features: Features; hit: boolean }> = [];
+    for (let index = 0; index < 40; index += 1) {
+      const hit = index % 2 === 0;
+      rows.push({
+        features: featuresOf({ questionSupport: hit ? 1 : 0, schemaRoleCompat: hit ? 1 : 0 }),
+        hit,
+      });
+    }
+    const weights = fitLogistic(rows);
+    expect(weights.questionSupport + weights.schemaRoleCompat).toBeGreaterThan(0);
+    const roundTripped = policyFromJson({
+      ...POLICY,
+      weights: JSON.parse(JSON.stringify(weights)),
+    });
+    expect(roundTripped.weights).toEqual(weights);
+    expect(rawScoreOf(featuresOf({ questionSupport: 1, schemaRoleCompat: 1 }), roundTripped.weights))
+      .toBeCloseTo(rawScoreOf(featuresOf({ questionSupport: 1, schemaRoleCompat: 1 }), weights), 12);
+  });
+
+  it('reads a pre-round-507 policy as zero candidate-side weights and refuses a bad new weight', () => {
+    const legacy = {
+      bias: -0.5, grounding: 2, typeCompat: 1, rolePrior: 0.5, cueAgreement: 0.25, modelSupport: 0.75,
+    };
+    const parsed = policyFromJson({ ...POLICY, weights: legacy });
+    expect(parsed.weights).toEqual({ ...legacy, sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, questionSupport: 0, schemaRoleCompat: 0 });
+    const features = featuresOf({ sourceMirror: 1, questionSupport: 1, schemaRoleCompat: 1 });
+    expect(rawScoreOf(features, parsed.weights)).toBe(rawScoreOf(features, { ...BASE_WEIGHTS, sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, questionSupport: 0, schemaRoleCompat: 0 }));
+    expect(() => policyFromJson({ ...POLICY, weights: { ...BASE_WEIGHTS, questionSupport: 'x' } })).toThrow(
+      'policy: weights.questionSupport must be a finite number',
+    );
+    expect(() => policyFromJson({ ...POLICY, weights: { ...BASE_WEIGHTS, sourceMirror: Number.POSITIVE_INFINITY } })).toThrow(
+      'policy: weights.sourceMirror must be a finite number',
+    );
   });
 });

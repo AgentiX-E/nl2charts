@@ -260,7 +260,11 @@ describe('replayGvs', () => {
 
   it('selects with a frozen policy and reports its metadata', async () => {
     const policy = {
-      weights: { bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0 },
+      weights: {
+        bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0,
+        sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+        questionSupport: 0, schemaRoleCompat: 0,
+      },
       calibrator: { kind: 'platt' as const, slope: 0, intercept: 2 },
       preserveModelOrder: false,
       dropSources: [],
@@ -302,7 +306,7 @@ describe('replay CLI', () => {
     expect(() => parseArgs(['--nope', 'x'])).toThrow("nvbench2-replay-gvs: bad argument '--nope'");
     expect(() => parseArgs(['--artifact'])).toThrow("nvbench2-replay-gvs: bad argument '--artifact'");
     expect(() => parseArgs(['--artifact', 'a.json', '--embedding', 'openai'])).toThrow(
-      "nvbench2-replay-gvs: --embedding must be off, hash, zhipu or auto; got 'openai'",
+      "nvbench2-replay-gvs: --embedding must be one of off, auto, config, hash, zhipu; got 'openai'",
     );
     expect(() => parseArgs(['--split', 'dev'])).toThrow('nvbench2-replay-gvs: --artifact is required');
     expect(() => parseArgs(['--artifact', 'a.json', '--constraints', 'ghost-rule'])).toThrow(
@@ -342,7 +346,11 @@ describe('replay CLI', () => {
     const out = join(dir, 'nested', 'replay.json');
     const policyPath = join(dir, 'policy.json');
     writeFileSync(policyPath, JSON.stringify({
-      weights: { bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0 },
+      weights: {
+        bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0,
+        sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+        questionSupport: 0, schemaRoleCompat: 0,
+      },
       calibrator: { kind: 'platt', slope: 0, intercept: 2 },
       preserveModelOrder: false,
       dropSources: [],
