@@ -96,7 +96,7 @@ jobs:
   select:
     name: price the in-context pool selector on the frozen reading
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 240
     env:
       LLM_API_KEY: ${{ inputs.provider == 'deepseek' && secrets.DEEPSEEK_API_KEY || secrets.ZHIPU_API_KEY }}
       LLM_BASE_URL: ${{ inputs.provider == 'deepseek' && 'https://api.deepseek.com/v1' || 'https://open.bigmodel.cn/api/paas/v4' }}
@@ -195,8 +195,10 @@ jobs:
             --resamples "$RESAMPLES" --seed "$SEED" \
             --out eval/out/nvbench2-llm-select.json
 
+      # An exact restore already holds every answer of this request; saving over it fails with
+      # "cache already exists", which would turn a fully replayed run into a red job.
       - name: Keep what this run paid for
-        if: always()
+        if: always() && steps.answers.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: eval/.cache/nvbench2/answers

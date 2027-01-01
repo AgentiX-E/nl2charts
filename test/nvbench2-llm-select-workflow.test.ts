@@ -21,6 +21,9 @@ describe('nvbench2-llm-select.yml pins the frozen arm and keeps the key in the e
     expect(trigger).not.toContain('\n  schedule:');
     expect(workflow).toContain('group: nvbench2-llm-select-${{ github.ref }}-${{ inputs.arm }}-${{ inputs.model }}-k${{ inputs.k }}');
     expect(workflow).toMatch(/^\s*cancel-in-progress:\s*false\s*$/mu);
+    // The reasoning tier is serial and slow: a 90-minute ceiling cancelled the 665-question
+    // confirmation at question ~450, and the saved answer store is what lets the re-dispatch resume.
+    expect(workflow).toContain('timeout-minutes: 240');
   });
 
   it('lets a dispatch name the frozen arm but not the bytes it trusts', () => {
@@ -77,6 +80,7 @@ describe('nvbench2-llm-select.yml pins the frozen arm and keeps the key in the e
     expect(keyLine).not.toContain('${{ inputs.');
     const save = workflow.slice(workflow.indexOf('Keep what this run paid for'));
     expect(save.slice(0, 140)).toContain('if: always()');
+    expect(save).toContain("steps.answers.outputs.cache-hit != 'true'");
     expect(save).toContain('actions/cache/save@v4');
   });
 
