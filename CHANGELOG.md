@@ -6,6 +6,46 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 524) — the composed candidate pool and chart template grammar (`nvbench2-gvs-composed-pool`)
+
+Round 524 attacks the missing band the round-523 channel basis could not reach (26.3% chat-dev,
+26.5% reasoner-dev): every dev gold fits one of five chart templates, but most missing golds differ
+from the model's drafts on two faces at once. `eval/nvbench2/core/template.ts` encodes the chart
+grammar (`arc`, `rect`, `boxplot`, `point`, `xy`); `eval/nvbench2/core/pool-composed.ts` adds
+`enumerateComposedPool`, a 120-candidate superset of the wide pool: the template-gated wide pool
+first (model charts always kept), then six fixed families (`add-colour`, `aggregate`, `add-size`,
+`mark`, `drop-colour`, `reshape`) applied to every wide candidate, each generated chart passing
+`isTemplateChart`, signatures deduplicated, and slots dealt round-robin across families so none
+starves another. `CandidateSource` gains `shape` (mark, drop-colour and reshape edits); the channel
+basis grows to 166 features / 167 weights (27 channel features, `modelAuthored`, 10 source
+indicators, 128 frozen interactions). `fit-gvs.ts` and `replay-gvs.ts` accept `--pool composed`;
+the dispatch workflow offers `composed` in its pool choice (default stays `legacy`); old policies
+load `sourceShape` at 0 and score byte-identically. Pre-registration §24 records the mechanism,
+gates and cost ceiling (<= CNY 0.05 embedding only); guide 90 documents the pool and grammar.
+Design-time lexical validation (`fit-gvs --embedding off --pool composed --selector channel`):
+54,350 rows / 2,097 positives, Platt OOF log-loss 0.0948 vs isotonic 0.0977, 167 weights;
+`full` 31.96 -> 38.81 (+6.85pp, CI [5.16, 8.59], p 0.0061) and 35.26 -> 42.80 (+7.53pp, CI [5.82,
+9.29], p 1.1e-6), mean +7.19pp; `preserve-score` 36.64% / 41.57% (+4.68 / +6.31pp), mean +5.49pp;
+`preserve` +1.70pp; `model-rerank` +4.20pp; lexical chat test 33.02 -> 38.35 (+5.33pp, CI [3.69,
+6.90], p 3.6e-12, 14/79), 0 malformed, duplicate fields 76 -> 3.
+
+Run `53143305251` (head `147bf891`, `embedding: zhipu`, `pool: composed`, `selector: channel`, folds
+5, resamples 10000, seed 20270101) finished in 288 s with embedding spend 10 calls / 10,619 texts /
+34,225 tokens / CNY 0.0171 against the 0.05 ceiling. The fit read 55,227 rows / 2,097 positives,
+chose Platt calibration (OOF log-loss 0.0935 vs isotonic 0.0971), gold prior 3 and froze 167
+weights (`sourceShape` -1.58, `modelAuthored` +1.19). Roster prices: `full` +6.19pp / +5.71pp
+(mean **+5.95pp**; chat-dev 31.96 -> 38.15, CI [4.40, 7.99], p 0.00731, 34/61; reasoner-dev 35.26
+-> 40.97, CI [4.00, 7.46], p 2.24e-5, 19/56), `preserve` +1.29pp / +2.09pp (mean +1.69pp),
+`preserve-score` +4.87pp / +5.88pp (mean +5.37pp) and `model-rerank` +4.16pp / +4.10pp (p 0.625 /
+0.125). `full` clears every dev-gate clause and `chooseChannelRoster` freezes it; the promotion
+gate holds (reasoner-dev 40.97% > 40.45%, chat-dev OOF 38.15% >= 36.30%) and the exploratory chat
+test reads 33.02 -> 36.75 (+3.73pp, CI [1.99, 5.46], p 2.02e-6, discordant 30/80, fallback 2), 0
+malformed, duplicate fields 76 -> 3, charts 2,124 -> 1,680. The composed-pool semantic oracle rises
+to 617/750 = 82.27% chat-dev, 620/750 = 82.67% reasoner-dev and 595/751 = 79.23% chat test (wide
+pool: 74.00% / 73.47% / 69.51%). The champion reading is re-derived to chat-dev **38.15%** /
+chat-test **36.75%** / reasoner-dev **40.97%** F1@3; no lever is closed (closed count 36, text2viz
+11/36). Spend this round CNY 0.0171; cumulative paid CNY 24.44.
+
 ### Added (round 523) — the expanded channel basis (`nvbench2-gvs-channel-expanded-basis`)
 
 `eval/nvbench2/core/channel.ts` grows the basis from 52 to 165 features (166 weights): 27 channel

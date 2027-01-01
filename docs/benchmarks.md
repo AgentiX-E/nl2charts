@@ -35684,3 +35684,48 @@ and not performed here); nvBench 2.0 remains non-SOTA: Step-Text2Vis 81.50 F1@3 
 prompting 58.96 stand against the new champion (-44.90 / -41.05pp and -22.36 / -18.51pp), with the
 wide-pool oracle at 74.00% / 73.47% / 69.51%. Spend this round CNY 0.0171; cumulative paid
 CNY 24.43.
+
+
+## Round 524 — composed candidate pool clears every gate (CNY 0.0171)
+
+`eval/nvbench2/core/template.ts` encodes the five-template chart grammar (`arc`, `rect`,
+`boxplot`, `point`, `xy`; all 2,321 dev golds fit, 0/2,321 violate) and
+`eval/nvbench2/core/pool-composed.ts` adds `enumerateComposedPool`, a 120-candidate superset of the
+wide pool: the template-gated wide pool first (model charts always kept), then six fixed families
+(`add-colour`, `aggregate`, `add-size`, `mark`, `drop-colour`, `reshape`) applied to every wide
+candidate, each generated chart gated by `isTemplateChart`, signatures deduplicated, slots dealt
+round-robin across families. `CandidateSource` gains `shape`; the channel basis grows to 166
+features / 167 weights (27 channel features, `modelAuthored`, 10 source indicators, 128 frozen
+interactions); `fit-gvs.ts` and `replay-gvs.ts` accept `--pool composed` and the dispatch workflow
+offers it. Pre-registration §24 records the mechanism, gates and CNY 0.05 embedding ceiling.
+
+Run `53143305251` (head `147bf891`, `embedding: zhipu`, `pool: composed`, `selector: channel`, folds
+5, resamples 10000, seed 20270101) finished in 288 s with embedding spend 10 calls / 10,619 texts /
+34,225 tokens / CNY 0.0171. Fit: 55,227 rows / 2,097 positives, 5 question folds, Platt chosen
+(OOF log-loss 0.0935 vs isotonic 0.0971), gold prior 3, 167 weights frozen (`sourceShape` -1.58,
+`modelAuthored` +1.19). Largest fitted terms: `binCueSq` -19.38, `xBeforeY_rectXBeforeY` -13.02,
+`yCat_colorCountOnRect` +12.20, `yQuant_colorCountOnRect` +11.96, `rectXBeforeYSq` -11.51,
+`bothId_binCue` +10.98, `bias` -10.01, `bothId` -9.17, `literalMismatch_colorCountOnRect` -9.04,
+`rectXBeforeY_xDate` -7.77.
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| `full` | 31.96 -> 38.15 (+6.19pp, CI [4.40, 7.99], p 0.00731, 34/61) | 35.26 -> 40.97 (+5.71pp, CI [4.00, 7.46], p 2.24e-5, 19/56) | **+5.95pp** |
+| `preserve` | 31.96 -> 33.25 (+1.29pp, CI [0.66, 1.98], p 1.53e-5, 0/17) | 35.26 -> 37.35 (+2.09pp, CI [1.23, 2.97], p 9.31e-10, 0/31) | +1.69pp |
+| `preserve-score` | 31.96 -> 36.83 (+4.87pp, CI [3.81, 5.98], p 2.10e-5, 1/20) | 35.26 -> 41.14 (+5.88pp, CI [4.65, 7.14], p 1.16e-10, 0/34) | +5.37pp |
+| `model-rerank` | 31.96 -> 36.12 (+4.16pp, CI [3.25, 5.16], p 0.625, 1/3) | 35.26 -> 39.36 (+4.10pp, CI [3.15, 5.08], p 0.125, 0/4) | +4.13pp |
+
+`full` clears every dev-gate clause (chat-dev OOF delta +6.19pp >= 0; reasoner-dev delta +5.71pp
+>= +2.0pp, CI lower +4.00pp > 0, exact McNemar p 2.24e-5 < 0.05, 56 wins vs 19 losses) and
+`chooseChannelRoster` freezes it. Promotion gate: reasoner-dev 40.97% > 40.45% and chat-dev OOF
+38.15% >= 36.30%. Exploratory chat test: 33.02 -> 36.75 (+3.73pp, CI [1.99, 5.46], p 2.02e-6,
+discordant 30/80, fallback 2), 0 malformed, duplicate fields 76 -> 3, charts 2,124 -> 1,680;
+composed-pool semantic oracle: 617/750 (82.27%) chat-dev, 620/750 (82.67%) reasoner-dev, 595/751
+(79.23%) chat test. Every pre-registered clause passes, so the champion reading is re-derived to
+**chat-dev 38.15% / chat-test 36.75% / reasoner-dev 40.97% F1@3** (F1@5 equal; reasoner-test not
+re-read because no sample-carrying artifact exists). No lever was closed (closed count 36,
+text2viz 11/36). Product maturity stays 100% / ready-to-publish (npm publishing left to the owner
+and not performed here); nvBench 2.0 remains non-SOTA: Step-Text2Vis 81.50 F1@3 and GPT-4o
+prompting 58.96 stand against the new champion (-43.35 / -40.53pp and -20.81 / -17.99pp), with the
+composed-pool oracle at 82.27% / 82.67% / 79.23%. Spend this round CNY 0.0171; cumulative paid
+CNY 24.44.

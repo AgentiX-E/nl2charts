@@ -371,7 +371,7 @@ Every push runs the same gates locally and in CI:
 - [Embedding traffic control and rate-limit backoff](docs/guide/87-embedding-traffic-control.md) — what the http embedding provider does with a 429 (pacing, `Retry-After` in both wire forms, shared cooldown, adaptive widening), the hosted profile's traffic settings and the round-520 dispatch that used them
 - [Channel-level selection policy on nvBench 2.0](docs/guide/88-channel-selection-policy.md) — the 27 pure channel features, the 28-weight logistic policy, the `modelOrder: score` reply rerank, the four rosters and the gate-aware roster choice, `--selector channel` and `--channel-policy`
 - [Channel interaction basis on nvBench 2.0](docs/guide/89-channel-interaction-basis.md) — the 52-feature basis (27 channel features + `modelAuthored` + 24 frozen quadratic interactions), the round-522 error decomposition, backward-compatible policy weights and the design-time lexical numbers
-- [Expanded channel basis on nvBench 2.0](docs/guide/90-expanded-channel-basis.md) — the 165-feature basis (27 channel features + `modelAuthored` + 9 source indicators + 128 fixed quadratic interactions), the round-523 basis sweep, backward-compatible policy weights and the design-time lexical numbers
+- [Expanded channel basis and composed candidate pool on nvBench 2.0](docs/guide/90-expanded-channel-basis.md) — the 166-feature basis (27 channel features + `modelAuthored` + 10 source indicators + 128 fixed quadratic interactions), the chart template grammar, the 120-candidate composed pool, backward-compatible policy weights, and the round-523/524 registered readings
 
 ## License
 

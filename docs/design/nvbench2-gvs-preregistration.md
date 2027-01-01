@@ -1103,3 +1103,32 @@ discordant 32/59) and 35.26 -> 42.80 (+7.53pp, CI [5.82, 9.29], p 1.1e-6, 14/54)
 [3.69, 6.90], p 3.6e-12, discordant 14/79), composed-pool oracle 79.63% (598/751), 0 malformed,
 duplicate fields 76 -> 3, charts 2,124 -> 1,727. The registered reading is the Runner dispatch on
 the pinned arms with the semantic tier.
+
+### Round 524 readout — `nvbench2-gvs-composed-pool` clears every gate and re-derives the champion
+
+Run `53143305251` (head `147bf891`, `nvbench2-gvs.yml`, `embedding: zhipu`, `pool: composed`,
+`selector: channel`, `artifacts_ref: main`, folds 5, resamples 10000, seed 20270101) finished in
+288 s with embedding spend 10 calls / 10,619 texts / 34,225 tokens / CNY 0.0171 against the 0.05
+ceiling. Fit: 55,227 rows / 2,097 positives, 5 question folds, Platt chosen (OOF log-loss 0.0935 vs
+isotonic 0.0971), gold prior 3; the frozen policy carries all 167 weights (`sourceShape`
+-1.58, `modelAuthored` +1.19). Roster prices:
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| `full` | 31.96 -> 38.15 (+6.19pp, CI [4.40, 7.99], p 0.00731, 34/61) | 35.26 -> 40.97 (+5.71pp, CI [4.00, 7.46], p 2.24e-5, 19/56) | **+5.95pp** |
+| `preserve` | 31.96 -> 33.25 (+1.29pp, CI [0.66, 1.98], p 1.53e-5, 0/17) | 35.26 -> 37.35 (+2.09pp, CI [1.23, 2.97], p 9.31e-10, 0/31) | +1.69pp |
+| `preserve-score` | 31.96 -> 36.83 (+4.87pp, CI [3.81, 5.98], p 2.10e-5, 1/20) | 35.26 -> 41.14 (+5.88pp, CI [4.65, 7.14], p 1.16e-10, 0/34) | +5.37pp |
+| `model-rerank` | 31.96 -> 36.12 (+4.16pp, CI [3.25, 5.16], p 0.625, 1/3) | 35.26 -> 39.36 (+4.10pp, CI [3.15, 5.08], p 0.125, 0/4) | +4.13pp |
+
+`full` clears every dev-gate clause (chat-dev OOF delta +6.19pp >= 0; reasoner-dev delta +5.71pp
+>= +2.0pp, paired 95% CI lower +4.00pp > 0, exact McNemar p 2.24e-5 < 0.05, 56 wins vs 19 losses),
+so `chooseChannelRoster` freezes `full`, the highest mean delta. Promotion gate: reasoner-dev F1@3
+40.97% > 40.45% and chat-dev OOF 38.15% >= 36.30% both hold. Test gate: exploratory chat test
+33.02 -> 36.75 (+3.73pp, CI [1.99, 5.46], p 2.02e-6, discordant 30/80, fallback 2) is above the
+33.96% non-inferiority floor; 0 malformed; duplicate fields 76 -> 3; charts 2,124 -> 1,680. The
+composed-pool semantic oracle rises to 617/750 = 82.27% chat-dev, 620/750 = 82.67% reasoner-dev and
+595/751 = 79.23% chat test (round 523 wide pool: 74.00% / 73.47% / 69.51%). Chosen test sources:
+model 918 / swap 239 / aggregate 140 / axis 94 / add-channel 82 / replace 76 / shape 75 / mirror
+29 / coerce 24. Every pre-registered clause passes: the champion reading is re-derived to
+**chat-dev 38.15% / chat-test 36.75% / reasoner-dev 40.97% F1@3**; no lever is closed (closed count
+remains 36, text2viz 11/36). Spend this round CNY 0.0171; cumulative paid CNY 24.44.
