@@ -365,8 +365,8 @@ describe('the committed register', () => {
     expect(report.ok).toBe(true);
     expect(report.refusals).toEqual([]);
     expect(report.closedLevers).toEqual({
-      total: 32,
-      byDomain: { text2sql: 18, text2sparql: 5, text2cypher: 2, text2viz: 7 },
+      total: 33,
+      byDomain: { text2sql: 18, text2sparql: 5, text2cypher: 2, text2viz: 8 },
     });
     expect(report.candidates.map((candidate) => candidate.id)).toEqual([
       'deepeye-tool-chain-revision',

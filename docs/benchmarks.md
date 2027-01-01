@@ -35184,3 +35184,54 @@ dev >= +2.0pp, paired 95% CI lower > 0, exact McNemar p < 0.05, chat-dev OOF del
 exploratory chat test >= +1.0pp with CI lower > 0 read once; 0 malformed; duplicate fields not up.
 
 Spend CNY 0.00; cumulative paid CNY 7.2273.
+
+## Round 513 — `axis-pool-refit`: a diverging Newton step invalidated the first fit, the damped step fixed it, the second fit closes the candidate at +0.70pp (CNY 0.0342)
+
+Round 512 pre-registered `axis-pool-refit` and dispatched it on a GitHub Runner (run
+`53081810429`, `embedding: zhipu`, folds 5, resamples 10000, seed 20270101). The run succeeded but
+the reading was not usable: the fitted weights reached 5.2e8 (`bias -358,734,710`,
+`grounding +99,949`, `sourceAxis -523,023`) and the penalised loss at those weights was 5.11e11
+where the optimum is 2.60e3. Diagnosed zero-call the same round: on the axis pool (12,396 rows,
+1,131 positives, near-separable feature combinations) a full Newton step overshoots into the tail
+where the Hessian is nearly singular, and the undamped iteration never comes back — the first run
+is kept as `readings/512-nvbench/fit-report-diverged.json` and marked invalid.
+
+**The fix.** `eval/nvbench2/core/policy.ts` keeps the same objective (unpenalised bias, ridge
+1e-3 on slopes, 50 iterations) and damps the step: each Newton direction is tried at 2^-k for
+k = 0..20, the trial with the lowest penalised loss is kept, and the loop stops when the step
+falls under tolerance. Zero-call on the same frozen arms with lexical grounding, the fit now
+converges in 12 iterations: OOF Platt log-loss 0.3153 -> 0.2246 and preserve mean delta
+-0.52pp -> +0.62pp. Two tests pin it: a deterministic near-separable generator (previously
+returning max |w| ~5e8, now bounded under 100 with finite scores) and a contradictory-label fixture
+that must keep zero slopes.
+
+**The valid reading (run `53082394887`, same pre-registered candidate, same gate).** 12,396 rows
+/ 1,131 positives (axis adds 8,073 rows and 189 positives), Platt chosen (OOF log-loss 0.2159 vs
+isotonic 0.2266), fifteen weights: bias +5.773, grounding -1.932, typeCompat 0.000, rolePrior
+-8.605, cueAgreement +0.057, modelSupport +1.862, sourceSwap +0.634, sourceReplace -1.356,
+sourceAggregate -1.733, sourceTransform -8.009, sourceMirror 0, sourceCoerce -1.274,
+questionSupport +2.419, schemaRoleCompat +0.282, **sourceAxis -2.452**. Embedding spend 8 calls
+/ 8,497 texts / 34,225 tokens / CNY 0.0171 per run; two runs CNY 0.0342.
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | --- | --- | ---: |
+| full | 31.96 -> 30.63 (-1.33pp, CI [-2.55, -0.12], disc 26/2, p<0.001) | 35.26 -> 34.24 (-1.02pp, CI [-2.00, -0.06], disc 9/3, p=0.146) | -1.17pp |
+| preserve | 31.96 -> 32.49 (+0.53pp, CI [0.16, 0.93], disc 1/2, p=1.0) | 35.26 -> 35.96 (+0.70pp, CI [0.20, 1.25], disc 0/3, p=0.25) | +0.62pp |
+| preserve-pruned | same as preserve (modelSupport +1.862 > 0) | same as preserve | +0.62pp |
+
+Exploratory chat test (preserve, read once): 33.02 -> 33.37 (+0.35pp, CI [-0.05, +0.81], disc
+1/2, p=1.0). Shape: duplicate-field charts 33 -> 9 (chat dev) and 76 -> 16 (test); 0 malformed;
+charts 2,062 (dev) / 2,060 (test) against baseline 2,132 / 2,124. Preserve dev sources: model
+1,604, swap 72, axis 6, replace 2 (chat dev); model 1,169, swap 134, axis 14, replace 5 (reasoner
+dev). The fitted `sourceAxis` weight is negative (-2.452), so the selector still takes only 6 / 14
+axis candidates, not the family the pool now carries.
+
+The pre-registered bar fails: reasoner dev needs >= +2.0pp with CI lower > 0 and exact McNemar
+p < 0.05 and reads +0.70pp, p = 0.25; the exploratory test needs >= +1.0pp and reads +0.35pp. The
+candidate is recorded closed (`closed-levers.json`, 33/33, `nvbench2-gvs-axis-refit`); the champion
+is unchanged and no baseline is re-derived. The axis family stays as candidate-generation
+infrastructure (achievable oracle F1@3 49.37 -> 53.83% chat-dev, 49.96 -> 55.14% reasoner-dev, hit
+rate +3.20pp on both arms), and the lesson is that the candidate-family lever alone does not
+convert: with `sourceAxis` priced negative the pool's larger ceiling is not reachable.
+
+Spend CNY 0.0342; cumulative paid CNY 7.2615.

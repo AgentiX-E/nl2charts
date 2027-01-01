@@ -508,3 +508,28 @@ If the refit fails the bar the candidate is recorded closed (`closed-levers.json
 the axis pool stays as candidate-generation infrastructure only. If it passes, the reasoner test
 arm confirms and the champion moves. Nothing has been dispatched yet; spend this round is CNY 0.00
 and cumulative paid is CNY 7.2273.
+
+## 17. Round 513 — `axis-pool-refit` closed after a fitter-divergence fix and a valid re-run
+
+The round-512 dispatch (run `53081810429`) fitted weights of 5.2e8 and a penalised loss of 5.11e11
+— on the 12,396-row axis pool a full Newton step overshoots into the tail where the Hessian is
+nearly singular. That run is kept as invalid evidence (`fit-report-diverged.json`). The fitter
+now damps every Newton step along a fixed halving grid (2^-k, k = 0..20) on the penalised loss,
+with the same objective and ridge; a deterministic near-separable fixture that used to diverge
+pins the fix (max |w| < 100), and a contradictory-label fixture pins the zero-slope case. Local
+lexical check: OOF Platt log-loss 0.3153 -> 0.2246, preserve mean delta -0.52pp -> +0.62pp.
+
+The same pre-registered candidate was re-dispatched unchanged (run `53082394887`, `embedding:
+zhipu`, folds 5, resamples 10000, seed 20270101): 12,396 rows / 1,131 positives, Platt 0.2159 vs
+isotonic 0.2266, `sourceAxis` -2.452. Readings:
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | --- | --- | ---: |
+| full | 31.96 -> 30.63 (-1.33pp, CI [-2.55, -0.12], disc 26/2, p<0.001) | 35.26 -> 34.24 (-1.02pp, CI [-2.00, -0.06], disc 9/3, p=0.146) | -1.17pp |
+| preserve | 31.96 -> 32.49 (+0.53pp, CI [0.16, 0.93], disc 1/2, p=1.0) | 35.26 -> 35.96 (+0.70pp, CI [0.20, 1.25], disc 0/3, p=0.25) | +0.62pp |
+
+Exploratory chat test 33.02 -> 33.37 (+0.35pp, CI [-0.05, 0.81], p=1.0); duplicate
+fields 33 -> 9 (dev) and 76 -> 16 (test); 0 malformed. The gate fails (reasoner dev +0.70pp <
++2.0pp, McNemar p = 0.25; test +0.35pp < +1.0pp), so `axis-pool-refit` is recorded closed
+(`closed-levers.json`, 33/33) and the champion is unchanged. Two runs of embedding: CNY 0.0342;
+cumulative paid CNY 7.2615.

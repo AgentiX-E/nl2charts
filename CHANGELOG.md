@@ -6,6 +6,19 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 513) — damped Newton step in the logistic fit; `axis-pool-refit` closed after a valid re-run (CNY 0.0342)
+
+`core/policy.ts`'s IRLS now backtracks each Newton direction along a fixed halving grid (2^-k,
+k = 0..20) on the penalised negative log-likelihood (unpenalised bias, ridge on slopes); on the
+12,396-row axis pool the undamped step had returned weights of 5e8 and a loss of 5e11. Local
+lexical fit: OOF Platt log-loss 0.3153 -> 0.2246, preserve mean delta -0.52pp -> +0.62pp. First
+Runner run `53081810429` is kept as invalid (`fit-report-diverged.json`); the re-run `53082394887`
+(`embedding: zhipu`, folds 5, resamples 10000, seed 20270101) fitted 15 weights with `sourceAxis`
+-2.452 and read preserve chat-dev 31.96 -> 32.49% (+0.53pp, CI [0.16, 0.93]) and reasoner dev
+35.26 -> 35.96% (+0.70pp, CI [0.20, 1.25], p=0.25); exploratory chat test +0.35pp. The
+pre-registered bar fails, so `nvbench2-gvs-axis-refit` is closed (`closed-levers.json`, 33/33)
+and the champion is unchanged.
+
 ### Added (round 512) — the `axis` edit family: fourteen features, fifteen weights, pool ceiling 64 (CNY 0.00)
 
 `core/pool.ts` gained `axisVariants` and the `axis` candidate source: every encoded channel of every
