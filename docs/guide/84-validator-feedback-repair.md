@@ -107,3 +107,14 @@ Testing: `test/nvbench2-feedback-repair.test.ts` (trigger rules, prompt content,
 replay, ceiling stop, CLI paths) and `test/nvbench2-feedback-repair-workflow.test.ts` (pin, secret
 placement, cache key). The module holds 100% line/branch/function/statement coverage in
 `eval/coverage-ledger.json`.
+
+## First dispatch (round 515)
+
+Runner run `53087919268` (deepseek-chat, k = 3, max_tokens 600, budget 1.21) triggered 214 of 750
+questions (106 hits / 108 misses), issued 214 calls — 206 repaired, 8 malformed, 0 failed, 0
+truncated — and billed CNY 0.2426 of the 1.21 ceiling (264,424 prompt / 10,980 completion tokens;
+the repeated system prompt is served from the provider's prefix cache). F1@3 read 28.20% -> 26.88%
+(-1.32pp, paired 95% interval [-1.94, -0.71], exact McNemar p = 0.185 over discordant 18 / 10):
+88 of the 106 triggered hits were kept, 18 lost, and 10 of the 108 triggered misses recovered. The
+gate fails on every clause and the lever is closed as `nvbench2-validator-feedback` in
+`eval/baseline/closed-levers.json`.

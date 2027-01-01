@@ -6,6 +6,24 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 515) — the validator-feedback repair arm dispatched chat-first on a Runner; the candidate is closed (CNY 0.2426)
+
+`eval/nvbench2/feedback-repair.ts` (`pnpm bench:nvbench2:feedback-repair`, 15 tests, 100% on all
+four dimensions) turns the registered `nvagent-validator-feedback` candidate into a runnable arm:
+`anyHard` over the frozen top-3 (214/750 triggers: 106 hits / 108 misses), one repair call per
+triggered question under the frozen arm's own prompt carrying the rejected chart and the verifier
+codes, slot replacement, paired bootstrap CI and exact McNemar over the hit vectors, and the
+registered +2.0pp gate. The CLI quotes 214 calls at CNY 0.80464 against the measured arm price and
+refuses over its ceiling; the answer store replays at zero. `.github/workflows/nvbench2-feedback-repair.yml`
+(dispatch-only, default budget 1.21, frozen chat-dev digest pinned, inputs kept out of cache keys)
+ran as `53087919268`: 214 calls, 206 repaired, 8 malformed, 0 failed, CNY 0.2426; F1@3 28.20% ->
+26.88% (-1.32pp, CI [-1.94, -0.71], exact McNemar p = 0.185, discordant 18 / 10), touched hits kept
+88 of 106 (18 lost) and 10 of 108 misses recovered; the gate fails on every clause. The candidate is
+closed as the 34th closed lever (`nvbench2-validator-feedback`, `eval/baseline/closed-levers.json`)
+and `eval/prearms/designs.json` now reads 7 candidates / 0 ready / 0 dispatchable -> `no-dispatch`.
+Guide 84 documents the arm, guides 83 and 84 are restored to the README index, and the register's
+evidence digests are re-pinned.
+
 ### Added (round 514) — nvAgent's validator priced at zero calls; a registered candidate and a readiness re-check (CNY 0.00)
 
 `eval/nvbench2/feedback-probe.ts` (`pnpm bench:nvbench2:feedback-probe`, 15 tests, 100% on all

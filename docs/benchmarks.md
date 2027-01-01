@@ -35286,3 +35286,51 @@ reasoner scales to 4.65 / 6.98), and a written decision rule; the register now r
 reading changed.
 
 Spend CNY 0.00; cumulative paid CNY 7.2615.
+
+## Round 515 — the validator-feedback repair arm dispatched chat-first on a Runner; the candidate is closed (CNY 0.2426)
+
+The pre-registered `nvagent-validator-feedback` candidate (round 514) was turned into a runnable
+arm and dispatched chat-first on a GitHub Runner. `eval/nvbench2/feedback-repair.ts`
+(`pnpm bench:nvbench2:feedback-repair`, 15 tests, 100/100/100/100) reads the SHA-256-pinned frozen
+chat-dev artifact (`1735f6ab…`), triggers on `anyHard` over the frozen top-3, asks one repair call
+per triggered question — the frozen arm's own system prompt under the artifact's rules, the
+rejected chart, the verifier codes and one sentence per code — replaces the rejected chart at its
+own slot, and scores both readings with the ported judge, a paired percentile bootstrap (10,000
+resamples, fixed seed) and the exact McNemar test. The workflow
+`.github/workflows/nvbench2-feedback-repair.yml` is dispatch-only, defaults to the chat-first
+ceiling of CNY 1.21, keys its answer store without interpolating an input and pins the frozen
+artifact digest before the first call. Before dispatch the CLI quoted 214 repair calls at CNY
+0.80464 (the measured `deepseek-chat` arm price on the same rules) and passed the ceiling.
+
+**Runner run `53087919268`** (deepseek-chat, k = 3, max_tokens 600, budget 1.21, rules
+`count,ranks,corpus,corpus2,steps`, the artifact's own): 214 triggers out of 750 questions — the
+same 106 hits / 108 misses the zero-call probe priced.
+
+| quantity | value |
+| --- | ---: |
+| triggered (`anyHard`, top-3) | 214 / 750 |
+| calls / replayed / repaired | 214 / 0 / 206 |
+| failed / truncated / malformed / skipped | 0 / 0 / 8 / 0 |
+| trigger codes (question-level) | `E_AGG_ILLEGAL` 158, `W_UNGROUNDED` 126, `E_TYPE_CHANNEL` 45, `E_DUPLICATE_FIELD` 27, `W_FILTER_UNGROUNDED` 9, `W_AGG_UNGROUNDED` 2 |
+| F1@3 baseline → after repair | 28.20% → 26.88% (**−1.32pp**) |
+| paired 95% bootstrap interval | [−1.94, −0.71]pp |
+| exact McNemar p (discordant 18 / 10) | 0.185 |
+| touched hits kept / lost | 88 / 18 of 106 |
+| touched misses recovered | 10 of 108 |
+| cost (264,424 prompt / 10,980 completion tokens) | CNY **0.2426** of the 1.21 ceiling |
+| registered gate (+2.0pp, CI lower > 0, p < 0.05, 0 malformed, hits kept) | **fail on every clause** |
+
+The reading says the hard-schema error is not where a rewrite adds matches: one repair call
+recovers 10 of 108 triggered misses and costs 18 of the 106 triggered hits, for a net −8 hits and
+−1.32pp F1@3, with 8 of 214 replies malformed. The mechanism the candidate was registered for is
+closed rather than promoted: `eval/baseline/closed-levers.json` gains its 34th lever
+`nvbench2-validator-feedback` with the run as evidence, `eval/prearms/designs.json` records the
+candidate as `measured-closed` mapped to it (approval flags still false), and the register now
+reads 7 candidates / **0 ready** / 0 dispatchable → `no-dispatch`. The champion readings do not
+move (GVS replay chat-dev 31.96 / reasoner-dev 34.92, test 33.02 / 36.54; nvBench 2.0 remains
+non-SOTA: Step-Text2Vis 81.50 F1@3, GPT-4o prompting 58.96). The same commit restores guide 83 and
+adds guide 84 to the README index, which the previous round's missing bullet had left as a failing
+`runbooks` test, and re-pins the register's evidence digests after `feedback-probe.ts` gained the
+artifact rule list.
+
+Spend CNY 0.2426; cumulative paid CNY 7.5041.

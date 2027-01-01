@@ -365,8 +365,8 @@ describe('the committed register', () => {
     expect(report.ok).toBe(true);
     expect(report.refusals).toEqual([]);
     expect(report.closedLevers).toEqual({
-      total: 33,
-      byDomain: { text2sql: 18, text2sparql: 5, text2cypher: 2, text2viz: 8 },
+      total: 34,
+      byDomain: { text2sql: 18, text2sparql: 5, text2cypher: 2, text2viz: 9 },
     });
     expect(report.candidates.map((candidate) => candidate.id)).toEqual([
       'deepeye-tool-chain-revision',
@@ -384,8 +384,8 @@ describe('the committed register', () => {
       expect(candidate.dispatchable).toBe(false);
       expect(candidate.approval).toEqual({ registered: false, ceilingApproved: false, dispatched: false });
     }
-    expect(report.decision.action).toBe('awaiting-approval');
-    expect(report.decision.awaitingApproval).toEqual(['nvagent-validator-feedback']);
+    expect(report.decision.action).toBe('no-dispatch');
+    expect(report.decision.awaitingApproval).toEqual([]);
     expect(report.decision.dispatchable).toEqual([]);
     const byId = new Map(report.candidates.map((candidate) => [candidate.id, candidate]));
     expect(byId.get('deepeye-tool-chain-revision')?.cost).toMatchObject({ projectedYuan: 354.9644, ceilingYuan: 532.45 });
@@ -712,7 +712,7 @@ describe('the prearm CLI', () => {
     const check = main(['--check'], { log: (line) => logs.push(line), error: (line) => errors.push(line) });
     expect(check).toBe(0);
     expect(errors).toEqual([]);
-    expect(logs.join(' ')).toMatch(/prearm register: 7 candidates across 4 domains; 1 ready, 0 dispatchable/);
+    expect(logs.join(' ')).toMatch(/prearm register: 7 candidates across 4 domains; 0 ready, 0 dispatchable/);
     const wrote: string[] = [];
     const code = main(['--out', out], {
       log: (line) => logs.push(line),
@@ -726,7 +726,7 @@ describe('the prearm CLI', () => {
     expect(wrote).toHaveLength(1);
     const report = JSON.parse(readFileSync(out, 'utf8')) as { ok: boolean; decision: { action: string } };
     expect(report.ok).toBe(true);
-    expect(report.decision.action).toBe('awaiting-approval');
+    expect(report.decision.action).toBe('no-dispatch');
   });
 
   it('uses the console sinks by default when none are injected', () => {
