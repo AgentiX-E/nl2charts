@@ -56,6 +56,9 @@ describe('nvbench2-gvs.yml pins the frozen arms and keeps the key in the environ
     expect(input).toContain("          - 'template-calibration'");
     expect(input).toContain("          - 'overlap-exponent'");
     expect(input).toContain("          - 'origin-rank'");
+    expect(input).toContain("          - 'template-calibration-zero'");
+    expect(input).toContain("          - 'source-calibration-zero'");
+    expect(input).toContain("          - 'warn-features-zero'");
     expect(workflow).toContain('ARM: ${{ inputs.arm }}');
     expect(workflow).toContain('--arm "$ARM"');
     expect(workflow).toContain("NVBENCH2_EMBEDDING_RETRIES: '10'");

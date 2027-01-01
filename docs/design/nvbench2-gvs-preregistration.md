@@ -1329,3 +1329,45 @@ reasoner-dev) close as text2viz levers under the pre-registered close condition 
 39.87% / reasoner-dev 45.61% F1@3** (+1.81 / +1.29 / +1.63pp over round 525). Spend this round
 CNY 0.0513 across the three arms (0.0171 each); cumulative paid CNY 24.51. Composed-pool semantic
 oracle 82.27% / 79.23% / 82.67% (617/750, 595/751, 620/750).
+
+## 27. Round 527 — three arms on the exponent-0 champion base: template-calibration-zero, source-calibration-zero, warn-features-zero pre-registered
+
+Round 526's `overlap-exponent` arm chose exponent 0 and floor 0.03 and re-derived the champion to
+chat-dev 42.05% / chat-test 39.87% / reasoner-dev 45.61% F1@3: the overlap discount is gone, so
+ranking is driven by the calibrated probability alone. The composed-pool semantic oracle stands at
+82.27% / 79.23% / 82.67%, so the remaining 37–40pp is still which verified candidate the ranker
+puts in the three slots. Round 527 re-tests the three mechanisms — two closed narrowly last round
+and one new — each on the new champion base (`overlapExponent: 0`, floor grid re-fitted), from the
+same commit on three parallel Runner dispatches, one mechanism per arm:
+
+1. **`template-calibration-zero`** — the round-526 per-template Platt calibrators (five templates,
+   `TEMPLATE_CALIBRATION_MIN_ROWS = 100` rows with both classes, global fallback) on top of the
+   exponent-0 base. Last round it reached reasoner-dev 43.93%, 0.05pp short of the old 43.98%
+   promotion bar; it now runs on the stronger base.
+2. **`source-calibration-zero`** — optional per-source Platt calibrators over the ten candidate
+   sources (`add-channel`, `replace`, `swap`, `mirror`, `aggregate`, `transform`, `filter`,
+   `coerce`, `axis`, `shape`): `SOURCE_CALIBRATION_MIN_ROWS = 200` rows with both classes, global
+   fallback otherwise. `ChannelPolicy.sourceCalibrators` is validated (`channel: sourceCalibrators
+   must be an object`, `channel: sourceCalibrators has unknown source '<name>'`) and consulted after
+   a template calibrator, before the global one. The fitting rows record `source` for every
+   candidate.
+3. **`warn-features-zero`** — three verifier-warning indicators appended to the channel basis:
+   `warnUngrounded`, `warnAggUngrounded`, `warnFilterUngrounded`, each 1 exactly when the
+   candidate's verification verdict carries the matching soft `W_*` code (170 features / 171
+   weights). Only this arm feeds the codes into the fit; every other arm and every earlier policy
+   keeps the three weights at zero, so old policies load and score byte for byte.
+
+| item | value |
+| --- | --- |
+| mechanisms | arm 1 per-template Platt maps; arm 2 per-source Platt maps; arm 3 verifier-warning indicators, all on `overlapExponent: 0` |
+| fit inputs | `fit-gvs.ts --selector channel --pool composed --embedding zhipu --arm <arm>`, folds 5, resamples 10000, seed 20270101, the three SHA-256-pinned frozen arms |
+| cost ceiling | <= CNY 0.05 embedding per arm (zero model calls); each arm paces requests at `embedding_interval_ms` 600 ms with 10 attempts, 2000 ms exponential backoff, jitter 0.5, 60 s cap, adaptive widening to 15 s |
+| dev gate | unchanged round-507 bar, same `chooseChannelRoster`: chat-dev OOF delta >= 0; reasoner-dev delta >= +2.0pp, paired 95% CI lower > 0, exact McNemar p < 0.05, `gvsOnly > baselineOnly` |
+| promotion gate | the chosen roster of an arm must beat the round-526 champion: reasoner-dev F1@3 > 45.61% and chat-dev OOF F1@3 >= 42.05% - 0.30pp (= 41.75%) |
+| test gate | exploratory chat test F1@3 >= 39.87% - 0.50pp (= 39.37%); 0 malformed; duplicate-field charts not increased (<= 7) |
+| close condition | an arm that fails the dev, promotion or test gate is closed as a text2viz lever and the champion stays at 42.05% / 39.87% / 45.61%; if several arms pass the champion is the highest reasoner-dev F1@3 (tie: chat-dev OOF, then chat test) |
+| traffic control | three parallel workflow dispatches, each with its own concurrency group (arm included), retries/pacing env above, and an artifact named `nvbench2-gvs-zhipu-composed-channel-<arm>` |
+
+The three arms are dispatched together from the same commit; none reads chat test before its
+policy and floor are frozen. The registered readings are the three Runner dispatches on the pinned
+arms with the semantic tier.

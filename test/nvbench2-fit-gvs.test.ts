@@ -286,7 +286,7 @@ describe('parseArgs', () => {
       "nvbench2 fit-gvs: --selector must be base or channel; got 'huge'",
     );
     expect(() => parseArgs(['--artifact', 'a.json', '--arm', 'huge'])).toThrow(
-      "nvbench2 fit-gvs: --arm must be one of control, template-calibration, overlap-exponent, origin-rank; got 'huge'",
+      "nvbench2 fit-gvs: --arm must be one of control, template-calibration, overlap-exponent, origin-rank, template-calibration-zero, source-calibration-zero, warn-features-zero; got 'huge'",
     );
     expect(() => parseArgs(['--split', 'dev'])).toThrow('nvbench2 fit-gvs: --artifact is required');
   });
@@ -767,8 +767,37 @@ describe('channel round-526 arms', () => {
     return dir;
   }
 
+  it('records the source and writes verifier-warning features only for the warn arm', () => {
+    const plain = channelTrainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'wide');
+    expect(plain.rows.length).toBeGreaterThan(0);
+    expect(plain.rows.every((row) => row.source !== undefined)).toBe(true);
+    expect(plain.rows.every((row) => row.features.warnUngrounded === 0
+      && row.features.warnAggUngrounded === 0 && row.features.warnFilterUngrounded === 0)).toBe(true);
+    const quiet = channelTrainingSetOf(
+      [{ csv: 'a.csv', question: 'show the breakdown', predictions: [GOLD], golds: [GOLD] }],
+      SCHEMAS,
+      SHIPPED_CHART_CONSTRAINTS,
+    );
+    const warned = channelTrainingSetOf(
+      [{ csv: 'a.csv', question: 'show the breakdown', predictions: [GOLD], golds: [GOLD] }],
+      SCHEMAS,
+      SHIPPED_CHART_CONSTRAINTS,
+      undefined,
+      'legacy',
+      false,
+      true,
+    );
+    expect(quiet.rows.length).toBeGreaterThan(0);
+    expect(warned.rows.length).toBe(quiet.rows.length);
+    expect(quiet.rows.every((row) => row.features.warnUngrounded === 0)).toBe(true);
+    expect(warned.rows.some((row) => row.features.warnUngrounded === 1)).toBe(true);
+  });
+
   it('declares the three arms and the exponent grid', () => {
-    expect([...CHANNEL_ARMS]).toEqual(['control', 'template-calibration', 'overlap-exponent', 'origin-rank']);
+    expect([...CHANNEL_ARMS]).toEqual([
+      'control', 'template-calibration', 'overlap-exponent', 'origin-rank',
+      'template-calibration-zero', 'source-calibration-zero', 'warn-features-zero',
+    ]);
     expect([...CHANNEL_OVERLAP_EXPONENTS]).toEqual([0, 0.25, 0.5, 0.75, 1]);
   });
 
@@ -809,6 +838,54 @@ describe('channel round-526 arms', () => {
       if (arm === 'template-calibration') {
         expect(policy.templateCalibrators).toEqual({});
         expect(report.templateCalibrators).toEqual([]);
+      }
+    },
+    120_000,
+  );
+
+  it.each(['template-calibration-zero', 'source-calibration-zero', 'warn-features-zero'] as const)(
+    'prices the %s arm on the zero-exponent champion base',
+    async (arm) => {
+      const dir = fixtureDir();
+      const lines: string[] = [];
+      const policyOut = join(dir, 'policy.json');
+      const reportOut = join(dir, 'report.json');
+      const status = await main([
+        '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
+        '--cache', dir, '--selector', 'channel', '--pool', 'wide', '--arm', arm,
+        '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2',
+      ], (line) => lines.push(line), {});
+      expect(status).toBe(0);
+      expect(lines[0]).toBe(`nvbench2 fit-gvs: selector channel arm ${arm}`);
+      const policy = channelPolicyFromJson(JSON.parse(readFileSync(policyOut, 'utf8')));
+      const report = JSON.parse(readFileSync(reportOut, 'utf8')) as {
+        arm: string;
+        exponent?: number;
+        templateCalibrators?: string[];
+        sourceCalibrators?: string[];
+        test: { channelPolicy: { overlapExponent?: number } } | null;
+      };
+      expect(report.arm).toBe(arm);
+      expect(policy.overlapExponent).toBe(0);
+      expect(report.exponent).toBe(0);
+      expect(report.test?.channelPolicy.overlapExponent).toBe(0);
+      expect(lines.some((line) => line === 'nvbench2 fit-gvs: overlap exponent 0')).toBe(true);
+      if (arm === 'template-calibration-zero') {
+        expect(policy.templateCalibrators).toEqual({});
+        expect(report.templateCalibrators).toEqual([]);
+        expect(policy.sourceCalibrators).toBeUndefined();
+        expect(report.sourceCalibrators).toBeUndefined();
+      } else if (arm === 'source-calibration-zero') {
+        expect(policy.sourceCalibrators).toBeTypeOf('object');
+        expect(report.sourceCalibrators).toEqual(Object.keys(policy.sourceCalibrators ?? {}).sort());
+        expect(policy.templateCalibrators).toBeUndefined();
+        expect(report.templateCalibrators).toBeUndefined();
+      } else {
+        expect(policy.weights.warnUngrounded).toBeTypeOf('number');
+        expect(policy.weights.warnAggUngrounded).toBeTypeOf('number');
+        expect(policy.weights.warnFilterUngrounded).toBeTypeOf('number');
+        expect(policy.templateCalibrators).toBeUndefined();
+        expect(policy.sourceCalibrators).toBeUndefined();
       }
     },
     120_000,

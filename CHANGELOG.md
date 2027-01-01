@@ -6,6 +6,19 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 527) — three arms on the exponent-0 champion base
+
+Round 527 keeps the round-526 arms and adds three arms priced on the champion base
+(`overlapExponent: 0`, floor grid re-fitted), one mechanism per arm and one parallel Runner
+dispatch per arm: `template-calibration-zero` (per-template Platt maps), `source-calibration-zero`
+(optional `ChannelPolicy.sourceCalibrators`, one Platt map per candidate source with
+`SOURCE_CALIBRATION_MIN_ROWS = 200` rows and both classes, validated JSON and `source` on the
+fitting rows) and `warn-features-zero` (three verifier-warning basis features `warnUngrounded`,
+`warnAggUngrounded`, `warnFilterUngrounded`, 170 features / 171 weights, zero on every other arm
+and earlier policy). Pre-registration §27 and guide 93 record the mechanisms, gates against the
+42.05% / 39.87% / 45.61% champion and the <= CNY 0.05 per-arm embedding ceiling with zero model
+calls.
+
 ### Added (round 526) — three parallel ranking arms and per-arm embedding backoff
 
 Round 526 splits the remaining ranking gap into three independent arms run from one commit on

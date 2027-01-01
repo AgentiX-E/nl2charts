@@ -40,7 +40,7 @@ on:
           - 'base'
           - 'channel'
       arm:
-        description: 'Round-526 channel arm: control (one floor fit on full, default), template-calibration (per-template Platt map), overlap-exponent (joint exponent and floor grid) or origin-rank (reply-position feature)'
+        description: 'Channel arm: control (one floor fit on full, default), round-526 arms (template-calibration, overlap-exponent, origin-rank) or round-527 arms on the exponent-0 champion base (template-calibration-zero, source-calibration-zero, warn-features-zero)'
         required: true
         default: 'control'
         type: choice
@@ -49,6 +49,9 @@ on:
           - 'template-calibration'
           - 'overlap-exponent'
           - 'origin-rank'
+          - 'template-calibration-zero'
+          - 'source-calibration-zero'
+          - 'warn-features-zero'
       artifacts_ref:
         description: 'Ref of AgentiX-E/nl2charts-docs holding readings/506-nvbench/artifacts'
         required: true
