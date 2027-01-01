@@ -22,6 +22,17 @@ per-arm retry/pacing env (10 attempts, 2000 ms backoff, jitter 0.5, 60 s cap, 60
 limit. Pre-registration §26 and guide 92 record the mechanisms, gates and cost ceilings (<= CNY
 0.05 embedding per arm, zero model calls).
 
+Run `53157139968` `template-calibration` (309 s), `53157157865` `overlap-exponent` (407 s) and
+`53157175307` `origin-rank` (336 s) all finished success at CNY 0.0171 each (18 / 50 / 18 calls,
+34,225 billed tokens, zero model calls). `template-calibration` read 40.27% / 43.93% dev with
+38.60% test (per-template Platt on all five templates, floor 0.02) and `origin-rank` 40.40% /
+43.96% dev with 38.90% test (originRankNorm weight +0.975, floor 0.02); both clear the dev and
+test gates but miss the promotion bar (43.98%) by 0.05pp and 0.02pp, so both close as text2viz
+levers. `overlap-exponent` chose exponent 0 (probability without the overlap discount) and floor
+0.03, cleared every gate and re-derived the champion to **chat-dev 42.05% / chat-test 39.87% /
+reasoner-dev 45.61% F1@3** (+1.81 / +1.29 / +1.63pp over round 525; 0 malformed, duplicate fields
+76 -> 7, charts 2,124 -> 2,201). Closed count 36 -> 38 (text2viz 13/38); cumulative paid CNY 24.51.
+
 ### Added (round 525) — the variant-aware selection floor (`nvbench2-gvs-probability-floor`)
 
 Round 524's remaining gap is concentrated in near-variant golds: a question's 2–5 golds differ on one

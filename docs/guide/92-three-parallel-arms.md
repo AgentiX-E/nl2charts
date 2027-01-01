@@ -62,3 +62,17 @@ If several arms pass, the champion is the one with the highest reasoner-dev F1@3
 chat-dev OOF, then higher chat test). An arm that fails is closed as a text2viz lever and the
 champion reading stays at 40.24% / 38.58% / 43.98%. The full pre-registration is §26 of
 `docs/design/nvbench2-gvs-preregistration.md`.
+
+## Registered readings (three parallel Runner dispatches, head `8813e659`)
+
+| arm | run (duration) | chat-dev OOF | reasoner-dev | chat test | outcome |
+| --- | --- | ---: | ---: | ---: | --- |
+| `template-calibration` | `53157139968` (309 s) | 40.27% | 43.93% | 38.60% | dev + test pass; fails promotion (43.93% <= 43.98%) -> closed as text2viz lever |
+| `overlap-exponent` | `53157157865` (407 s) | **42.05%** | **45.61%** | **39.87%** | all gates pass; exponent 0, floor 0.03 -> champion |
+| `origin-rank` | `53157175307` (336 s) | 40.40% | 43.96% | 38.90% | dev + test pass; fails promotion (43.96% <= 43.98%) -> closed as text2viz lever |
+
+The chosen `overlap-exponent` arm drops the overlap discount entirely (exponent 0) and keeps floor
+0.03, lifting the champion to chat-dev 42.05% / chat-test 39.87% / reasoner-dev 45.61% F1@3 at
++1.81 / +1.29 / +1.63pp over round 525; fallback 9 / 13 (test 12), 0 malformed, duplicate fields
+76 -> 7, charts 2,201. Each arm spent CNY 0.0171 (zero model calls); round spend CNY 0.0513,
+cumulative CNY 24.51. Closed count rises 36 -> 38 (text2viz 13/38).

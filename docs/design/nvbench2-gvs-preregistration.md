@@ -1295,3 +1295,37 @@ resamples 10000, seed 20270101, same 166-feature fit and four rosters (`full`, `
 The three arms are dispatched together from the same commit; none reads chat test before its
 policy and floor are frozen. The registered readings are the three Runner dispatches on the pinned
 arms with the semantic tier.
+
+### Round 526 readout — `nvbench2-gvs-overlap-exponent` clears every gate, two arms close at the promotion bar
+
+Three parallel Runner dispatches from head `8813e659` (`nvbench2-gvs.yml`, `embedding: zhipu`,
+`pool: composed`, `selector: channel`, `artifacts_ref: main`, folds 5, resamples 10000, seed
+20270101, 600 ms embedding spacing): `53157139968` `template-calibration` (309 s), `53157157865`
+`overlap-exponent` (407 s), `53157175307` `origin-rank` (336 s); each spent 18 / 50 / 18 embedding
+calls against 34,225 prompt tokens and CNY 0.0171 (the 50 calls of `overlap-exponent` are cache-hit
+requests across the exponent x floor replays; billed tokens stay at the single 34,225-token fit),
+against the 0.05 ceiling and zero model calls. Fit on 55,227 rows / 2,097 positives, Platt chosen
+each time (`template-calibration` 0.0935 vs 0.0972; `overlap-exponent` 0.0935 vs 0.0970;
+`origin-rank` 0.0927 vs 0.0959).
+
+| arm | chat-dev OOF | reasoner dev | mean dev delta | exploratory chat test | verdict |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `template-calibration` | 40.27 (+8.31pp, CI [6.45, 10.15], p 2.2e-8, 17/68) | 43.93 (+8.67pp, CI [6.79, 10.56], p 2.4e-13, 11/77) | +8.49pp | 38.60 (+5.58pp, CI [3.87, 7.28], p 2.3e-11, 22/92) | passes dev and test; fails promotion (43.93% <= 43.98%) -> closed |
+| `overlap-exponent` | **42.05** (+10.09pp, CI [8.19, 12.00], p 1.0e-7, 21/72) | **45.61** (+10.35pp, CI [8.46, 12.24], p 7.2e-10, 16/73) | **+10.22pp** | **39.87** (+6.85pp, CI [5.09, 8.58], p 4.0e-10, 22/86) | passes every gate -> champion |
+| `origin-rank` | 40.40 (+8.44pp, CI [6.59, 10.28], p 1.1e-9, 14/68) | 43.96 (+8.70pp, CI [6.82, 10.61], p 1.5e-16, 5/73) | +8.57pp | 38.90 (+5.89pp, CI [4.23, 7.53], p 5.6e-14, 15/89) | passes dev and test; fails promotion (43.96% <= 43.98%) -> closed |
+
+`overlap-exponent` chose exponent **0** (the highest F1@3 over the exponent grid; 0 = calibrated
+probability without the overlap discount) with floor 0.03; its chat-dev floor grid reads 41.84 /
+41.94 / 41.93 / 41.99 / **42.05** / 41.75 / 41.53 / 41.22% for 0 / 0.005 / 0.01 / 0.02 / 0.03 /
+0.05 / 0.08 / 0.12. The frozen policy carries `overlapExponent: 0`, `probabilityFloor: 0.03`;
+fallback 9 / 13 and test 12; 0 malformed; duplicate fields 76 -> 7 (not increased); charts 2,124
+-> 2,201; chosen chat-test sources: model 1,049 / swap 300 / aggregate 194 / axis 171 /
+add-channel 148 / replace 147 / shape 65 / mirror 62 / coerce 27 / filter 5. The other arms used
+floor 0.02 (per-template Platt maps all five templates for `template-calibration`; `originRankNorm`
+weight +0.975 for `origin-rank`), fallback 7 / 14 and 7 / 13, duplicate fields 76 -> 3 on both,
+charts 2,217 and 2,215. Every arm cleared the dev gate; the two near misses (0.05pp and 0.02pp on
+reasoner-dev) close as text2viz levers under the pre-registered close condition (closed count
+36 -> 38, text2viz 13/38). The champion reading is re-derived to **chat-dev 42.05% / chat-test
+39.87% / reasoner-dev 45.61% F1@3** (+1.81 / +1.29 / +1.63pp over round 525). Spend this round
+CNY 0.0513 across the three arms (0.0171 each); cumulative paid CNY 24.51. Composed-pool semantic
+oracle 82.27% / 79.23% / 82.67% (617/750, 595/751, 620/750).

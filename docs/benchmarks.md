@@ -35776,3 +35776,42 @@ and not performed here); nvBench 2.0 remains non-SOTA: Step-Text2Vis 81.50 F1@3 
 58.96 stand against the new champion (-41.26 / -42.92 / -37.52pp and -18.72 / -20.38 / -14.98pp),
 GPT-4o + `-Step` F1@5 60.78 stands at -20.54 / -22.20 / -16.80pp, with the composed-pool oracle at
 82.27% / 82.67% / 79.23%. Spend this round CNY 0.0171; cumulative paid CNY 24.46.
+
+## Round 526 — three parallel ranking arms; `overlap-exponent` re-derives the champion (CNY 0.0513)
+
+Round 525 left 39-42pp between the selector and the composed-pool semantic oracle. Round 526 split
+that ranking gap into three independent single-mechanism arms run from one commit on three
+parallel GitHub Runner dispatches (`nvbench2-gvs.yml`, `embedding: zhipu`, `pool: composed`,
+`selector: channel`, folds 5, resamples 10000, seed 20270101): `template-calibration` (optional
+per-template Platt calibrators, `TEMPLATE_CALIBRATION_MIN_ROWS = 100` with global fallback),
+`overlap-exponent` (selection gain `p * (1 - overlap)^exponent` fitted jointly with the floor over
+`[0, 0.25, 0.5, 0.75, 1]`) and `origin-rank` (new `originRankNorm` basis feature, 167 features /
+168 weights, old policies load it at 0). The same commit added regex-validated embedding retry and
+pacing env overrides (`NVBENCH2_EMBEDDING_RETRIES`, `_RETRY_DELAY_MS`, `_RETRY_JITTER`,
+`_MAX_RETRY_DELAY_MS`, `_MIN_INTERVAL_MS`, `_MAX_INTERVAL_MS`) and per-arm workflow settings (10
+attempts, 2000 ms exponential backoff, jitter 0.5, 60 s cap, 600 ms spacing, adaptive widening to
+15 s) so the three arms could run in parallel without exhausting the endpoint's rate limit.
+Pre-registration §26 and guide 92 record the mechanisms, gates and cost ceilings.
+
+| arm | run (duration) | chat-dev OOF | reasoner-dev | mean dev delta | exploratory chat test | verdict |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| `template-calibration` | `53157139968` (309 s) | 40.27 (+8.31pp, CI [6.45, 10.15], p 2.2e-8, 17/68) | 43.93 (+8.67pp, CI [6.79, 10.56], p 2.4e-13, 11/77) | +8.49pp | 38.60 (+5.58pp, CI [3.87, 7.28], p 2.3e-11, 22/92) | closed (promotion 43.93% <= 43.98%) |
+| `overlap-exponent` | `53157157865` (407 s) | **42.05** (+10.09pp, CI [8.19, 12.00], p 1.0e-7, 21/72) | **45.61** (+10.35pp, CI [8.46, 12.24], p 7.2e-10, 16/73) | **+10.22pp** | **39.87** (+6.85pp, CI [5.09, 8.58], p 4.0e-10, 22/86) | champion (exp 0, floor 0.03) |
+| `origin-rank` | `53157175307` (336 s) | 40.40 (+8.44pp, CI [6.59, 10.28], p 1.1e-9, 14/68) | 43.96 (+8.70pp, CI [6.82, 10.61], p 1.5e-16, 5/73) | +8.57pp | 38.90 (+5.89pp, CI [4.23, 7.53], p 5.6e-14, 15/89) | closed (promotion 43.96% <= 43.98%) |
+
+Each arm spent CNY 0.0171 embedding (18 / 50 / 18 calls; billed tokens 34,225; the overlap arm's
+50 calls include cache-hit requests across the exponent x floor replays), zero model calls, on
+55,227 rows / 2,097 positives with Platt chosen in all three fits (OOF log-loss 0.0935 / 0.0935 /
+0.0927). The `overlap-exponent` arm chose exponent 0 (probability without the overlap discount)
+and floor 0.03 (chat-dev grid 41.84 / 41.94 / 41.93 / 41.99 / **42.05** / 41.75 / 41.53 / 41.22%),
+fallback 9 / 13, test fallback 12, 0 malformed, duplicate fields 76 -> 7, charts 2,124 -> 2,201.
+The two closed arms chose floor 0.02, duplicate fields 76 -> 3, charts 2,217 / 2,215; every arm
+cleared the dev gate. All pre-registered clauses for the winning arm hold, so the champion reading
+is re-derived to **chat-dev 42.05% / chat-test 39.87% / reasoner-dev 45.61% F1@3** (+1.81 / +1.29 /
++1.63pp over round 525). The two near misses (0.05pp and 0.02pp on reasoner-dev) close as text2viz
+levers (closed count 36 -> 38, text2viz 13/38). Product maturity stays 100% /
+ready-to-publish (npm publishing left to the owner and not performed here); nvBench 2.0 remains
+non-SOTA: Step-Text2Vis 81.50 F1@3 stands at -39.45 / -41.63 / -35.89pp, GPT-4o prompting 58.96 at
+-16.91 / -19.09 / -13.35pp, GPT-4o + `-Step` F1@5 60.78 at -18.73 / -20.91 / -15.17pp (dev / test
+/ reasoner-dev), with the composed-pool oracle at 82.27% / 79.23% / 82.67%. Spend this round CNY
+0.0513; cumulative paid CNY 24.51.
