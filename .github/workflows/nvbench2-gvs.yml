@@ -1,0 +1,192 @@
+name: nvbench2-gvs
+
+# Round 506: fit and price the GVS policy with the semantic grounding tier on frozen arms.
+#
+# The model replies are already paid for and frozen, so this dispatch spends embedding tokens only
+# (Zhipu `embedding-3` through the Org secret) and never a chat call. The three frozen artifacts
+# carry per-question `samples`, which GitHub Actions artifacts no longer retain, so they are kept
+# gzipped in the docs repository under `readings/506-nvbench/artifacts/` and pinned by the SHA-256
+# of the decompressed JSON below: an artifact that is not these bytes is refused before any spend.
+#
+# **Dispatch-only.** One reading of the frozen arms is a number, and a push trigger would spend
+# embedding tokens on every commit to `eval/nvbench2/**` in exchange for the same number.
+
+on:
+  workflow_dispatch:
+    inputs:
+      embedding:
+        description: 'Grounding tier: zhipu (embedding-3, the semantic tier) or hash (offline fixture)'
+        required: true
+        default: 'zhipu'
+        type: choice
+        options:
+          - 'zhipu'
+          - 'hash'
+      artifacts_ref:
+        description: 'Ref of AgentiX-E/nl2charts-docs holding readings/506-nvbench/artifacts'
+        required: true
+        default: 'main'
+        type: string
+      folds:
+        description: 'Question-level folds of the out-of-fold fit'
+        required: false
+        default: '5'
+        type: string
+      resamples:
+        description: 'Bootstrap resamples of every replay interval'
+        required: false
+        default: '10000'
+        type: string
+      seed:
+        description: 'Bootstrap seed'
+        required: false
+        default: '20270101'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nvbench2-gvs-${{ github.ref }}-${{ inputs.embedding }}
+  cancel-in-progress: false
+
+jobs:
+  fit:
+    name: fit and price the GVS policy on frozen arms
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CHAT_DEV_SHA256: 1735f6ab6200583536495fb8b2cc844475a5f1718d1cc0dffe437ccb324505c5
+      REASONER_DEV_SHA256: e9820c384d205e8270330ab9b6e6bf9ea28894f593031d0f2d7078aa3755ea5d
+      CHAT_TEST_SHA256: 3af7095a334d91d36c2197145acbccaa6eeb4538b033338e46bf701c33fcc5c7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # `metadata.py` is Python because the reference's type rule is pandas' dtype inference.
+      - name: Install the reference's dependency
+        run: python3 -m pip install --quiet pandas
+      - run: pnpm install --frozen-lockfile
+
+      - name: Cache the corpus
+        uses: actions/cache@v4
+        with:
+          path: |
+            eval/.cache/nvbench2/dev.json
+            eval/.cache/nvbench2/test.json
+            eval/.cache/nvbench2/database_csv
+          key: nvbench2-corpus-v1
+
+      - name: Fetch the corpus
+        run: node eval/nvbench2/fetch.mjs
+
+      - name: Rebuild the type map
+        run: pnpm bench:nvbench2:metadata
+
+      - name: Check the corpus
+        run: pnpm bench:nvbench2:check
+
+      - name: Download the frozen arms
+        env:
+          ARTIFACTS_REF: ${{ inputs.artifacts_ref }}
+        run: |
+          mkdir -p eval/out/artifacts
+          base="https://raw.githubusercontent.com/AgentiX-E/nl2charts-docs/${ARTIFACTS_REF}/readings/506-nvbench/artifacts"
+          curl -fsSL "$base/chat-dev.json.gz" | gunzip > eval/out/artifacts/chat-dev.json
+          curl -fsSL "$base/reasoner-dev.json.gz" | gunzip > eval/out/artifacts/reasoner-dev.json
+          curl -fsSL "$base/chat-test.json.gz" | gunzip > eval/out/artifacts/chat-test.json
+          echo "$CHAT_DEV_SHA256  eval/out/artifacts/chat-dev.json" | sha256sum -c -
+          echo "$REASONER_DEV_SHA256  eval/out/artifacts/reasoner-dev.json" | sha256sum -c -
+          echo "$CHAT_TEST_SHA256  eval/out/artifacts/chat-test.json" | sha256sum -c -
+
+      - name: Fit and price the policy
+        env:
+          EMBEDDING_MODE: ${{ inputs.embedding }}
+          NVBENCH2_EMBEDDING: ${{ inputs.embedding }}
+          NVBENCH2_EMBEDDING_MODEL: embedding-3
+          ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+          FOLDS: ${{ inputs.folds }}
+          RESAMPLES: ${{ inputs.resamples }}
+          SEED: ${{ inputs.seed }}
+        run: |
+          pnpm bench:nvbench2:fit-gvs \
+            --artifact eval/out/artifacts/chat-dev.json \
+            --confirm eval/out/artifacts/reasoner-dev.json \
+            --test eval/out/artifacts/chat-test.json \
+            --split dev --test-split test \
+            --cache eval/.cache/nvbench2 \
+            --embedding "$EMBEDDING_MODE" \
+            --folds "$FOLDS" --resamples "$RESAMPLES" --seed "$SEED" \
+            --policy-out eval/out/nvbench2-fitted-policy.json \
+            --report-out eval/out/nvbench2-fit-report.json
+
+      - name: Upload the policy and report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: nvbench2-gvs-${{ inputs.embedding }}
+          path: |
+            eval/out/nvbench2-fitted-policy.json
+            eval/out/nvbench2-fit-report.json
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Publish the summary
+        if: always()
+        run: |
+          if [ -f eval/out/nvbench2-fit-report.json ]; then
+            node -e "
+              const payload = require('./eval/out/nvbench2-fit-report.json');
+              const pct = (value) => (value * 100).toFixed(2) + '%';
+              const pp = (value) => (value * 100).toFixed(2);
+              const arm = (report) => report === null || report === undefined
+                ? '—'
+                : pct(report.baseline.f1['3']) + ' -> ' + pct(report.gvs.f1['3'])
+                  + ' (' + pp(report.delta.f1['3']) + 'pp, CI [' + pp(report.delta.ci95.lower)
+                  + ', ' + pp(report.delta.ci95.upper) + '], p ' + report.delta.mcnemarP.toPrecision(3) + ')';
+              const embedding = payload.embedding;
+              const test = payload.test;
+              const lines = [
+                '### nvBench 2.0 · GVS fitted policy · embedding ' + (embedding === null ? 'off' : embedding.model),
+                '',
+                '| roster | chat-dev OOF | reasoner dev | mean dev delta |',
+                '| --- | --- | --- | ---: |',
+                ...payload.prices.map((price) =>
+                  '| ' + price.name + ' | ' + arm(price.fitDev) + ' | ' + arm(price.confirmDev)
+                  + ' | ' + price.meanDeltaPp.toFixed(2) + 'pp |'),
+                '',
+                '| reading | value |',
+                '| --- | --- |',
+                '| rows / positives | ' + payload.fitted.rows + ' / ' + payload.fitted.positives + ' |',
+                '| folds | ' + payload.fitted.folds + ' |',
+                '| calibrator | ' + payload.fitted.chosenCalibrator + ' (OOF log-loss platt '
+                  + payload.fitted.oofLogLoss.platt.toFixed(4) + ', isotonic '
+                  + payload.fitted.oofLogLoss.isotonic.toFixed(4) + ') |',
+                '| gold-count prior | ' + payload.goldPrior + ' |',
+                '| chosen roster | ' + payload.chosen + ' |',
+                '| embedding calls / texts | ' + (embedding === null
+                  ? '—'
+                  : embedding.usage.calls + ' / ' + embedding.usage.texts) + ' |',
+                '| embedding tokens | ' + (embedding === null ? '—' : embedding.usage.promptTokens) + ' |',
+                '| embedding cost | ' + (embedding === null || embedding.costCny === null
+                  ? 'unpriced'
+                  : '¥' + embedding.costCny.toFixed(4)) + ' |',
+                '| chat test (exploratory) | ' + arm(test) + ' |',
+                '',
+                'Gates: reasoner dev >= +2.0pp with CI lower > 0 and McNemar p < 0.05; chat-dev OOF',
+                'delta >= 0; exploratory chat test >= +1.0pp with CI lower > 0; 0 malformed; duplicate',
+                'fields not increased; embedding spend below CNY 1 per split.',
+              ];
+              require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+            "
+          else
+            echo 'no report was written, so there is nothing to summarise' >> "$GITHUB_STEP_SUMMARY"
+          fi

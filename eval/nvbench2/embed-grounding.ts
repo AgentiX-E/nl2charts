@@ -30,6 +30,17 @@ export const ZHIPU_EMBEDDING_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
 /** The embedding model the harness is restricted to: Zhipu `embedding-3`. */
 export const ZHIPU_EMBEDDING_MODEL = 'embedding-3';
 
+/** The grounding modes a CLI accepts: `off` is the lexical tier alone. */
+export const EMBEDDING_MODES = ['off', 'hash', 'zhipu', 'auto'] as const;
+
+/** One grounding mode: the lexical tier, the offline fixture, or a hosted provider. */
+export type EmbeddingMode = (typeof EMBEDDING_MODES)[number];
+
+/** Whether a CLI value names a known embedding mode. */
+export function isEmbeddingMode(value: string): value is EmbeddingMode {
+  return (EMBEDDING_MODES as readonly string[]).includes(value);
+}
+
 /** Vector cache size: 803 tables' columns plus 751 questions fit once, with headroom. */
 export const EMBED_CACHE_ENTRIES = 8192;
 
@@ -62,6 +73,61 @@ export function embeddingProviderFromEnv(env: Readonly<Record<string, string | u
   }
   if (apiKey !== '') return hostedProvider(env, apiKey);
   return withEmbeddingCache(createHashEmbeddingProvider(), { maxEntries: EMBED_CACHE_ENTRIES });
+}
+
+/** What one metered run asked the provider for and what the endpoint billed. */
+export interface EmbeddingMeter {
+  /** Embed calls the caller made, cache hits included; a hit spends no tokens. */
+  readonly calls: number;
+  /** Texts sent across those calls, cache hits included. */
+  readonly texts: number;
+  /** Prompt tokens the endpoint reported; zero when it reports no usage. */
+  readonly promptTokens: number;
+  readonly totalTokens: number;
+  /** Whether any response carried usage; the offline hash provider never does. */
+  readonly reported: boolean;
+}
+
+/** A provider wrapped with the counters a runner needs to price and cap one dispatch. */
+export interface MeteredEmbeddingProvider {
+  readonly provider: EmbeddingProvider;
+  readonly meter: () => EmbeddingMeter;
+}
+
+/**
+ * Wrap a provider so a run can report what its embedding tier spent without changing the seam.
+ *
+ * The wrapper counts what crosses it rather than what the vendor served: a cache hit is an embed
+ * call that spends no tokens, and the token counters therefore only move on responses that carry
+ * usage. That keeps the billed number honest — a hash run reports zero tokens and `reported: false`
+ * — while `calls` and `texts` show how much work the tier handed the provider.
+ */
+export function meteringEmbeddingProvider(provider: EmbeddingProvider): MeteredEmbeddingProvider {
+  let calls = 0;
+  let texts = 0;
+  let promptTokens = 0;
+  let totalTokens = 0;
+  let reported = false;
+  const metered: EmbeddingProvider = {
+    id: provider.id,
+    model: provider.model,
+    ...(provider.dimensions === undefined ? {} : { dimensions: provider.dimensions }),
+    async embed(request, options) {
+      const response = await provider.embed(request, options);
+      calls += 1;
+      texts += request.texts.length;
+      if (response.usage !== undefined) {
+        reported = true;
+        promptTokens += response.usage.promptTokens;
+        totalTokens += response.usage.totalTokens;
+      }
+      return response;
+    },
+  };
+  return {
+    provider: metered,
+    meter: () => ({ calls, texts, promptTokens, totalTokens, reported }),
+  };
 }
 
 /** The hosted provider: Zhipu's endpoint and `embedding-3` unless the environment overrides them. */

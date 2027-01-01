@@ -2,13 +2,19 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { EmbeddingProvider } from '@agentix-e/nl2charts-ai';
+import { SHIPPED_CHART_CONSTRAINTS } from '@agentix-e/nl2charts-chart';
 import type { SplitRow } from '../eval/nvbench2/check.js';
+import { groundingOf } from '../eval/nvbench2/core/intent.js';
+import { meteringEmbeddingProvider } from '../eval/nvbench2/embed-grounding.js';
 import { fitPolicy, type FittedPolicy, type SelectionPolicy } from '../eval/nvbench2/core/policy.js';
 import type { Weights } from '../eval/nvbench2/core/types.js';
 import type { FieldTypes } from '../eval/nvbench2/judge.js';
 import {
   ROSTER_NAMES,
   chooseRoster,
+  embeddingInfoOf,
+  embeddingLine,
   foldPolicyResolverOf,
   frozenPolicyOf,
   main,
@@ -76,6 +82,59 @@ describe('trainingSetOf', () => {
     expect(set.rows).toHaveLength(0);
     expect(set.goldPrior).toBe(1);
   });
+
+  it('uses a supplied grounding per sample and falls back to the lexical tier without one', () => {
+    const schema = SCHEMAS.get('a.csv');
+    if (schema === undefined) throw new Error('fixture schema missing');
+    const base = trainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS);
+    const supplied = trainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, [groundingOf('segment', schema)]);
+    const groundingOfQuestion = (set: ReturnType<typeof trainingSetOf>, question: number): number[] =>
+      set.rows.filter((row) => row.question === question).map((row) => row.features.grounding);
+    expect(groundingOfQuestion(supplied, 0).length).toBeGreaterThan(0);
+    expect(groundingOfQuestion(supplied, 0)).not.toEqual(groundingOfQuestion(base, 0));
+    expect(groundingOfQuestion(supplied, 1)).toEqual(groundingOfQuestion(base, 1));
+  });
+});
+
+describe('embeddingInfoOf and embeddingLine', () => {
+  function metered(model: string, withUsage: boolean): ReturnType<typeof meteringEmbeddingProvider> {
+    const provider: EmbeddingProvider = {
+      id: 'http:test',
+      model,
+      dimensions: 2,
+      async embed(request) {
+        return {
+          vectors: request.texts.map(() => [1, 0]),
+          model,
+          dimensions: 2,
+          ...(withUsage ? { usage: { promptTokens: 2_000_000, totalTokens: 2_000_000 } } : {}),
+        };
+      },
+    };
+    return meteringEmbeddingProvider(provider);
+  }
+
+  it('prices reported tokens at the published embedding rate and leaves an unpriced model null', async () => {
+    const priced = metered('embedding-3', true);
+    await priced.provider.embed({ texts: ['a'] });
+    const pricedInfo = embeddingInfoOf(priced);
+    expect(pricedInfo).toEqual({
+      providerId: 'http:test',
+      model: 'embedding-3',
+      usage: { calls: 1, texts: 1, promptTokens: 2_000_000, totalTokens: 2_000_000, reported: true },
+      costCny: 1,
+    });
+    expect(embeddingLine(pricedInfo)).toBe(
+      'nvbench2 fit-gvs: embedding http:test/embedding-3 calls 1 texts 1 tokens 2000000 cost CNY 1.0000',
+    );
+    const unpriced = metered('fnv1a-bag-of-words', false);
+    await unpriced.provider.embed({ texts: ['a'] });
+    const unpricedInfo = embeddingInfoOf(unpriced);
+    expect(unpricedInfo.costCny).toBeNull();
+    expect(embeddingLine(unpricedInfo)).toBe(
+      'nvbench2 fit-gvs: embedding http:test/fnv1a-bag-of-words calls 1 texts 1 tokens 0 cost unpriced',
+    );
+  });
 });
 
 describe('rosterOptionsOf', () => {
@@ -137,14 +196,15 @@ describe('parseArgs', () => {
       artifact: 'a.json',
       split: 'dev',
       testSplit: 'test',
+      embedding: 'off',
       resamples: 10_000,
       seed: 20270101,
       folds: 5,
     });
     expect(parseArgs([
       '--artifact', 'a.json', '--confirm', 'c.json', '--test', 't.json', '--split', 'dev', '--test-split', 'test',
-      '--cache', 'cache', '--policy-out', 'p.json', '--report-out', 'r.json', '--resamples', '20', '--seed', '7',
-      '--folds', '2',
+      '--cache', 'cache', '--policy-out', 'p.json', '--report-out', 'r.json', '--embedding', 'hash',
+      '--resamples', '20', '--seed', '7', '--folds', '2',
     ])).toEqual({
       artifact: 'a.json',
       confirm: 'c.json',
@@ -154,6 +214,7 @@ describe('parseArgs', () => {
       cache: 'cache',
       policyOut: 'p.json',
       reportOut: 'r.json',
+      embedding: 'hash',
       resamples: 20,
       seed: 7,
       folds: 2,
@@ -167,6 +228,9 @@ describe('parseArgs', () => {
     expect(() => parseArgs(['--artifact', 'a.json', '--seed', '-1'])).toThrow('nvbench2 fit-gvs: --seed must be an integer >= 0');
     expect(() => parseArgs(['--artifact', 'a.json', '--folds', '1'])).toThrow('nvbench2 fit-gvs: --folds must be an integer >= 2');
     expect(() => parseArgs(['--artifact', 'a.json', '--folds', '2.5'])).toThrow('nvbench2 fit-gvs: --folds must be an integer >= 2');
+    expect(() => parseArgs(['--artifact', 'a.json', '--embedding', 'openai'])).toThrow(
+      "nvbench2 fit-gvs: --embedding must be off, hash, zhipu or auto; got 'openai'",
+    );
     expect(() => parseArgs(['--split', 'dev'])).toThrow('nvbench2 fit-gvs: --artifact is required');
   });
 });
@@ -232,6 +296,66 @@ describe('main', () => {
     expect(report.chosen).toBe(policy.fit.roster);
     expect(report.prices).toHaveLength(3);
     expect(report.test?.questions).toBe(4);
+  });
+
+  it('grounds both the fit and the replays with the requested embedding tier and reports its spend', async () => {
+    const dir = workspace();
+    const reportOut = join(dir, 'embed-report.json');
+    const policyOut = join(dir, 'embed-policy.json');
+    const lines: string[] = [];
+    const status = await main([
+      '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
+      '--split', 'dev', '--test-split', 'test', '--cache', dir, '--embedding', 'hash',
+      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2',
+    ], (line) => lines.push(line), {});
+    expect(status).toBe(0);
+    const report = JSON.parse(readFileSync(reportOut, 'utf8')) as {
+      embedding: {
+        providerId: string;
+        model: string;
+        usage: { calls: number; texts: number; reported: boolean };
+        costCny: number | null;
+      } | null;
+      prices: { fitDev: { embedding: boolean }; confirmDev: { embedding: boolean } }[];
+      test: { embedding: boolean };
+    };
+    expect(report.embedding?.providerId).toBe('hash-local');
+    expect(report.embedding?.model).toBe('fnv1a-bag-of-words');
+    expect(report.embedding?.usage.calls).toBeGreaterThan(0);
+    expect(report.embedding?.usage.reported).toBe(false);
+    expect(report.embedding?.costCny).toBeNull();
+    expect(report.prices.every((price) => price.fitDev.embedding && price.confirmDev.embedding)).toBe(true);
+    expect(report.test.embedding).toBe(true);
+    const policy = JSON.parse(readFileSync(policyOut, 'utf8')) as {
+      fit: { embedding: { providerId: string; model: string } | null };
+    };
+    expect(policy.fit.embedding).toEqual({ providerId: 'hash-local', model: 'fnv1a-bag-of-words' });
+    expect(lines.some((line) => line.startsWith('nvbench2 fit-gvs: embedding hash-local/fnv1a-bag-of-words'))).toBe(true);
+  });
+
+  it('leaves the embedding tier off and unset in the report when not requested', async () => {
+    const dir = workspace();
+    const reportOut = join(dir, 'plain-report.json');
+    const policyOut = join(dir, 'plain-policy.json');
+    const status = await main([
+      '--artifact', join(dir, 'fit.json'), '--cache', dir, '--policy-out', policyOut, '--report-out', reportOut,
+      '--resamples', '20', '--seed', '1', '--folds', '2',
+    ], () => undefined, {});
+    expect(status).toBe(0);
+    const report = JSON.parse(readFileSync(reportOut, 'utf8')) as { embedding: unknown };
+    expect(report.embedding).toBeNull();
+    const policy = JSON.parse(readFileSync(policyOut, 'utf8')) as { fit: { embedding: unknown } };
+    expect(policy.fit.embedding).toBeNull();
+  });
+
+  it('refuses an explicit zhipu tier without a key as exit code 2', async () => {
+    const dir = workspace();
+    const lines: string[] = [];
+    const status = await main([
+      '--artifact', join(dir, 'fit.json'), '--cache', dir, '--embedding', 'zhipu', '--resamples', '10', '--folds', '2',
+    ], (line) => lines.push(line), {});
+    expect(status).toBe(2);
+    expect(lines[0]).toContain('NVBENCH2_EMBEDDING=zhipu needs ZHIPU_API_KEY');
   });
 
   it('reports a cold metadata file, cold dev and test splits and bad arguments as exit code 2', async () => {

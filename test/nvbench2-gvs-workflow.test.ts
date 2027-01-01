@@ -1,0 +1,79 @@
+/**
+ * The GVS fitting workflow is read here rather than run: its two failures are silent ones.
+ *
+ * A wrong artifact digest refuses every dispatch before any spend, and a key interpolated into a
+ * shell line or an `echo` prints the Org secret into a public log. Both are properties of the file
+ * that no runner result can show — a green run tells a reader neither that the frozen bytes were the
+ * pinned ones (if the check were missing) nor that the key stayed out of the transcript.
+ */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const workflow = readFileSync(resolve(process.cwd(), '.github/workflows/nvbench2-gvs.yml'), 'utf8');
+const lines = workflow.split('\n');
+
+describe('nvbench2-gvs.yml pins the frozen arms and keeps the key in the environment', () => {
+  it('is dispatch-only, so a push never spends embedding tokens on an unchanged reading', () => {
+    const trigger = workflow.slice(workflow.indexOf('\non:'), workflow.indexOf('\npermissions:'));
+    expect(trigger).toContain('\n  workflow_dispatch:');
+    expect(trigger).not.toContain('\n  push:');
+    expect(trigger).not.toContain('\n  pull_request:');
+    expect(trigger).not.toContain('\n  schedule:');
+  });
+
+  it('offers a quoted choice of embedding tiers and defaults to the hosted semantic tier', () => {
+    const input = workflow.slice(workflow.indexOf('      embedding:'), workflow.indexOf('      artifacts_ref:'));
+    expect(input).toContain("default: 'zhipu'");
+    expect(input).toContain('type: choice');
+    expect(input).toContain("          - 'zhipu'");
+    expect(input).toContain("          - 'hash'");
+  });
+
+  it('pins the three frozen artifact digests and verifies them before the fit', () => {
+    for (const digest of [
+      '1735f6ab6200583536495fb8b2cc844475a5f1718d1cc0dffe437ccb324505c5',
+      'e9820c384d205e8270330ab9b6e6bf9ea28894f593031d0f2d7078aa3755ea5d',
+      '3af7095a334d91d36c2197145acbccaa6eeb4538b033338e46bf701c33fcc5c7',
+    ]) {
+      expect(workflow).toContain(digest);
+    }
+    expect(workflow).toContain('readings/506-nvbench/artifacts');
+    expect(workflow).toContain('sha256sum -c -');
+    const download = workflow.slice(workflow.indexOf('Download the frozen arms'));
+    const fit = workflow.slice(workflow.indexOf('Fit and price the policy'));
+    expect(download.indexOf('sha256sum -c -')).toBeGreaterThan(0);
+    expect(workflow.indexOf('sha256sum -c -')).toBeLessThan(workflow.indexOf('bench:nvbench2:fit-gvs'));
+    expect(fit).toContain('--artifact eval/out/artifacts/chat-dev.json');
+    expect(fit).toContain('--confirm eval/out/artifacts/reasoner-dev.json');
+    expect(fit).toContain('--test eval/out/artifacts/chat-test.json');
+  });
+
+  it('interpolates the secret only into an env mapping, never into a shell line', () => {
+    const keyLines = lines.filter((line) => line.includes('ZHIPU_API_KEY'));
+    expect(keyLines).toEqual(['          ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}']);
+    expect(workflow).not.toContain('secrets.ZHIPU_API_KEY }}$');
+    expect(workflow).not.toMatch(/echo.*secrets\./);
+  });
+
+  it('runs the fit with the requested tier, uploads on both outcomes and waits for its slot', () => {
+    expect(workflow).toContain('pnpm bench:nvbench2:fit-gvs');
+    expect(workflow).toContain('--embedding "$EMBEDDING_MODE"');
+    expect(workflow).toContain('EMBEDDING_MODE: ${{ inputs.embedding }}');
+    const upload = workflow.slice(workflow.indexOf('Upload the policy and report'));
+    expect(upload.slice(0, 120)).toContain('if: always()');
+    expect(upload).toContain('name: nvbench2-gvs-${{ inputs.embedding }}');
+    expect(upload).toContain('eval/out/nvbench2-fitted-policy.json');
+    expect(upload).toContain('eval/out/nvbench2-fit-report.json');
+    expect(workflow).toContain('group: nvbench2-gvs-${{ github.ref }}-${{ inputs.embedding }}');
+    expect(workflow).toMatch(/^\s*cancel-in-progress:\s*false\s*$/mu);
+  });
+
+  it('summarises the report the fit writes, so a dispatch leaves a reading on the run page', () => {
+    const summary = workflow.slice(workflow.indexOf('Publish the summary'));
+    expect(summary).toContain('eval/out/nvbench2-fit-report.json');
+    expect(summary).toContain('GITHUB_STEP_SUMMARY');
+    expect(summary).toContain('payload.prices.map');
+    expect(summary).toContain('payload.test');
+  });
+});

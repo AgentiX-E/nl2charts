@@ -198,3 +198,23 @@ changes exactly one input and refits:
 4. A failure records `nvbench2-gvs-embedding-refit` as closed and moves to candidate-side features
    (per-source calibration, schema-role compatibility and question-to-chart lexical support) rather
    than further selector tuning. One candidate per round; the champion stays unchanged.
+
+## 8. Round 506 execution — `gvs-embedding-refit` as dispatched
+
+`fit-gvs` gained `--embedding off|hash|zhipu|auto` (`EmbeddingMode`, shared with `replay-gvs`), the
+training rows take the embedding groundings of the fitting arm, and the report and frozen policy
+record the provider, model, counters and price of the embedding tier (`meteringEmbeddingProvider`,
+priced through `eval/price.ts`; the hash fixture reports no usage and an unpriced model).
+
+`.github/workflows/nvbench2-gvs.yml` is dispatch-only and spends embedding tokens only. Because
+GitHub Actions artifacts no longer retain the three frozen arms, the docs repository keeps them
+gzipped under `readings/506-nvbench/artifacts/`, pinned by the SHA-256 of the decompressed JSON:
+
+| arm | split | file | sha256 (decompressed) |
+| --- | --- | --- | --- |
+| deepseek-chat | dev | `chat-dev.json.gz` | `1735f6ab6200583536495fb8b2cc844475a5f1718d1cc0dffe437ccb324505c5` |
+| deepseek-reasoner | dev | `reasoner-dev.json.gz` | `e9820c384d205e8270330ab9b6e6bf9ea28894f593031d0f2d7078aa3755ea5d` |
+| deepseek-chat | test | `chat-test.json.gz` | `3af7095a334d91d36c2197145acbccaa6eeb4538b033338e46bf701c33fcc5c7` |
+
+The dispatch uses `embedding: zhipu`, `folds: 5`, `resamples: 10000`, `seed: 20270101`; the fit,
+the three dev roster prices and the single exploratory chat-test read follow section 7 unchanged.

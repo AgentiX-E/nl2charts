@@ -34,7 +34,12 @@ import { applyPolicy, policyFromJson, selectPolicy, type SelectionPolicy } from 
 import { scoreCandidates, selectScored } from './core/rank.js';
 import { draftOf, encodingOf, fieldOfSpec } from './core/signature.js';
 import { CHANNELS, SELECT_K, type ChartDraft, type FieldType, type GroundingMap, type SchemaView } from './core/types.js';
-import { embeddingGroundings, embeddingProviderFromEnv } from './embed-grounding.js';
+import {
+  embeddingGroundings,
+  embeddingProviderFromEnv,
+  isEmbeddingMode,
+  type EmbeddingMode,
+} from './embed-grounding.js';
 import { compareCharts, isRecord, perQuestionOf, preprocess, readingOf, type Case, type Chart, type FieldTypes, type Reading } from './judge.js';
 
 /** The ks every reading is reported at; 3 is the promotion metric. */
@@ -422,12 +427,10 @@ export interface ReplayArgs {
   readonly cache?: string;
   readonly out?: string;
   readonly label?: string;
-  readonly embedding: 'off' | 'hash' | 'zhipu' | 'auto';
+  readonly embedding: EmbeddingMode;
   readonly constraints: readonly ChartConstraintId[];
   readonly policy?: string;
 }
-
-const EMBEDDING_MODES = ['off', 'hash', 'zhipu', 'auto'] as const;
 
 /** Parse the replay CLI flags, refusing anything else. */
 export function parseArgs(argv: readonly string[]): ReplayArgs {
@@ -467,10 +470,10 @@ export function parseArgs(argv: readonly string[]): ReplayArgs {
         constraints = ids as readonly ChartConstraintId[];
       }
     } else {
-      if (!(EMBEDDING_MODES as readonly string[]).includes(value)) {
+      if (!isEmbeddingMode(value)) {
         throw new Error(`nvbench2-replay-gvs: --embedding must be off, hash, zhipu or auto; got '${value}'`);
       }
-      embedding = value as ReplayArgs['embedding'];
+      embedding = value;
     }
   }
   if (artifact === undefined) throw new Error('nvbench2-replay-gvs: --artifact is required');

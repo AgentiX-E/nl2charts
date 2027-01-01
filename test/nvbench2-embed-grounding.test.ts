@@ -4,6 +4,7 @@ import {
   columnTextOf,
   embeddingGroundings,
   embeddingProviderFromEnv,
+  meteringEmbeddingProvider,
   ZHIPU_EMBEDDING_BASE_URL,
   ZHIPU_EMBEDDING_MODEL,
 } from '../eval/nvbench2/embed-grounding.js';
@@ -149,5 +150,50 @@ describe('embeddingGroundings', () => {
     await expect(embeddingGroundings([{ question: 'q', schema: SCHEMA }], provider)).rejects.toThrow(
       'embedding: expected 3 vectors, got 1',
     );
+  });
+});
+
+describe('meteringEmbeddingProvider', () => {
+  it('forwards the provider surface and options and counts usage the endpoint reported', async () => {
+    const seen: (AbortSignal | undefined)[] = [];
+    const base: EmbeddingProvider = {
+      id: 'base',
+      model: 'base-model',
+      dimensions: 2,
+      async embed(request, options) {
+        seen.push(options?.signal);
+        return {
+          vectors: request.texts.map(() => [1, 0]),
+          model: 'base-model',
+          dimensions: 2,
+          usage: { promptTokens: request.texts.length * 3, totalTokens: request.texts.length * 3 },
+        };
+      },
+    };
+    const { provider, meter } = meteringEmbeddingProvider(base);
+    expect(provider.id).toBe('base');
+    expect(provider.model).toBe('base-model');
+    expect(provider.dimensions).toBe(2);
+    expect(meter()).toEqual({ calls: 0, texts: 0, promptTokens: 0, totalTokens: 0, reported: false });
+    const controller = new AbortController();
+    const response = await provider.embed({ texts: ['a', 'b'], purpose: 'retrieval-query' }, { signal: controller.signal });
+    expect(response.vectors).toEqual([[1, 0], [1, 0]]);
+    expect(seen).toEqual([controller.signal]);
+    expect(meter()).toEqual({ calls: 1, texts: 2, promptTokens: 6, totalTokens: 6, reported: true });
+  });
+
+  it('keeps an undeclared dimension undeclared and leaves usage unreported when the provider omits it', async () => {
+    const base: EmbeddingProvider = {
+      id: 'plain',
+      model: 'plain',
+      async embed(request) {
+        return { vectors: request.texts.map(() => [1]), model: 'plain', dimensions: 1 };
+      },
+    };
+    const { provider, meter } = meteringEmbeddingProvider(base);
+    expect('dimensions' in provider).toBe(false);
+    await provider.embed({ texts: ['a'] });
+    await provider.embed({ texts: ['a'] });
+    expect(meter()).toEqual({ calls: 2, texts: 2, promptTokens: 0, totalTokens: 0, reported: false });
   });
 });

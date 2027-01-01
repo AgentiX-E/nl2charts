@@ -22,12 +22,22 @@ import {
   type DraftFieldTypes,
 } from '@agentix-e/nl2charts-chart';
 import { runIfEntry } from '../entry.js';
+import { billOf } from '../price.js';
 import { cacheDir, parseSplit, resolveTypes } from './check.js';
 import { groundingOf } from './core/intent.js';
 import { enumeratePool } from './core/pool.js';
 import { fitPolicy, type FittedPolicy, type SelectionPolicy, type TrainingRow } from './core/policy.js';
 import { scoreCandidates } from './core/rank.js';
-import type { CandidateSource, ChartDraft, SchemaView, Weights } from './core/types.js';
+import type { CandidateSource, ChartDraft, GroundingMap, SchemaView, Weights } from './core/types.js';
+import {
+  embeddingGroundings,
+  embeddingProviderFromEnv,
+  isEmbeddingMode,
+  meteringEmbeddingProvider,
+  type EmbeddingMeter,
+  type EmbeddingMode,
+  type MeteredEmbeddingProvider,
+} from './embed-grounding.js';
 import { compareCharts, preprocess, type Chart, type FieldTypes } from './judge.js';
 import {
   DEFAULT_RESAMPLES,
@@ -58,19 +68,22 @@ function isChart(entry: Chart | null): entry is Chart {
 /**
  * Build the training rows from a frozen dev artifact: one row per verified candidate, with the
  * judge's own comparison as the hit label. The gold-count prior is the median number of
- * preprocessed gold charts of the fitting arm (3 on dev, mean 3.09).
+ * preprocessed gold charts of the fitting arm (3 on dev, mean 3.09). A supplied grounding list
+ * (the embedding tier, aligned to `samples`) replaces the lexical grounding per question; a
+ * missing entry falls back to the lexical tier, so the same function serves both modes.
  */
 export function trainingSetOf(
   samples: readonly FrozenSample[],
   schemas: ReadonlyMap<string, SchemaView>,
   constraints: readonly ChartConstraintId[] = SHIPPED_CHART_CONSTRAINTS,
+  groundings?: readonly GroundingMap[],
 ): TrainingSet {
   const rows: TrainingRow[] = [];
   const goldCounts: number[] = [];
   samples.forEach((sample, question) => {
     const schema = schemaOf(schemas, sample.csv);
     const types = schema.types as FieldTypes;
-    const grounding = groundingOf(sample.question, schema);
+    const grounding = groundings?.[question] ?? groundingOf(sample.question, schema);
     const modelCharts = constraints.length === 0
       ? sample.predictions
       : sample.predictions.map((chart) =>
@@ -89,6 +102,35 @@ export function trainingSetOf(
   const sorted = [...goldCounts].sort((left, right) => left - right);
   const goldPrior = sorted.length === 0 ? 0 : (sorted[Math.floor(sorted.length / 2)] as number);
   return { rows, goldPrior };
+}
+
+/** The embedding tier's provenance and spend for one fitting run. */
+export interface FitEmbeddingInfo {
+  readonly providerId: string;
+  readonly model: string;
+  readonly usage: EmbeddingMeter;
+  /** Yuan at the published embedding price, or null when the provider's model is unpriced. */
+  readonly costCny: number | null;
+}
+
+/** Snapshot the embedding tier's counters and price them against `eval/price.ts`. */
+export function embeddingInfoOf(metered: MeteredEmbeddingProvider): FitEmbeddingInfo {
+  const usage = metered.meter();
+  const cost = billOf(metered.provider.model, { promptTokens: usage.promptTokens, completionTokens: 0 });
+  return {
+    providerId: metered.provider.id,
+    model: metered.provider.model,
+    usage,
+    costCny: cost ?? null,
+  };
+}
+
+/** The one-line log of the embedding spend: provider, model, counters and price when known. */
+export function embeddingLine(info: FitEmbeddingInfo): string {
+  const cost = info.costCny === null ? 'unpriced' : `CNY ${info.costCny.toFixed(4)}`;
+  return `nvbench2 fit-gvs: embedding ${info.providerId}/${info.model} `
+    + `calls ${String(info.usage.calls)} texts ${String(info.usage.texts)} `
+    + `tokens ${String(info.usage.promptTokens)} cost ${cost}`;
 }
 
 /** The three pre-registered rosters, in the tie-break order of the protocol. */
@@ -212,6 +254,7 @@ export interface FitArgs {
   readonly test?: string;
   readonly split: string;
   readonly testSplit: string;
+  readonly embedding: EmbeddingMode;
   readonly cache?: string;
   readonly policyOut?: string;
   readonly reportOut?: string;
@@ -236,6 +279,7 @@ export function parseArgs(argv: readonly string[]): FitArgs {
   let test: string | undefined;
   let split = 'dev';
   let testSplit = 'test';
+  let embedding: EmbeddingMode = 'off';
   let cache: string | undefined;
   let policyOut: string | undefined;
   let reportOut: string | undefined;
@@ -243,14 +287,14 @@ export function parseArgs(argv: readonly string[]): FitArgs {
   let seed = DEFAULT_SEED;
   let folds = 5;
   const flags = [
-    '--artifact', '--confirm', '--test', '--split', '--test-split', '--cache',
+    '--artifact', '--confirm', '--test', '--split', '--test-split', '--embedding', '--cache',
     '--policy-out', '--report-out', '--resamples', '--seed', '--folds',
   ];
   for (let index = 0; index < argv.length; index += 2) {
     const flag = argv[index];
     const value = argv[index + 1];
     if (flag === undefined || value === undefined || !flags.includes(flag)) {
-      throw new Error(`nvbench2 fit-gvs: bad argument '${String(flag)}' (usage: --artifact <path> [--confirm <path>] [--test <path>] --split dev --test-split test --cache <dir> --policy-out <path> --report-out <path> --resamples <n> --seed <n> --folds <n>)`);
+      throw new Error(`nvbench2 fit-gvs: bad argument '${String(flag)}' (usage: --artifact <path> [--confirm <path>] [--test <path>] --split dev --test-split test --embedding off|hash|zhipu|auto --cache <dir> --policy-out <path> --report-out <path> --resamples <n> --seed <n> --folds <n>)`);
     }
     if (flag === '--artifact') artifact = value;
     else if (flag === '--confirm') confirm = value;
@@ -262,7 +306,12 @@ export function parseArgs(argv: readonly string[]): FitArgs {
     else if (flag === '--report-out') reportOut = value;
     else if (flag === '--resamples') resamples = integerFlag(flag, value, 1);
     else if (flag === '--seed') seed = integerFlag(flag, value, 0);
-    else folds = integerFlag(flag, value, 2);
+    else if (flag === '--embedding') {
+      if (!isEmbeddingMode(value)) {
+        throw new Error(`nvbench2 fit-gvs: --embedding must be off, hash, zhipu or auto; got '${value}'`);
+      }
+      embedding = value;
+    } else folds = integerFlag(flag, value, 2);
   }
   if (artifact === undefined) throw new Error('nvbench2 fit-gvs: --artifact is required');
   return {
@@ -271,6 +320,7 @@ export function parseArgs(argv: readonly string[]): FitArgs {
     ...(test === undefined ? {} : { test }),
     split,
     testSplit,
+    embedding,
     ...(cache === undefined ? {} : { cache }),
     ...(policyOut === undefined ? {} : { policyOut }),
     ...(reportOut === undefined ? {} : { reportOut }),
@@ -296,6 +346,7 @@ function loadSchemas(cache: string, split: string, types: ReturnType<typeof reso
 export async function main(
   argv: readonly string[] = process.argv.slice(2),
   log: (line: string) => void = stdoutLogger,
+  env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<number> {
   try {
     const args = parseArgs(argv);
@@ -312,7 +363,25 @@ export async function main(
     const testSamples = args.test === undefined
       ? undefined
       : samplesFromArtifact(JSON.parse(readFileSync(args.test, 'utf8')));
-    const set = trainingSetOf(fitSamples, devSchemas, SHIPPED_CHART_CONSTRAINTS);
+    // The embedding tier grounds the training rows and every replay from one provider instance:
+    // the provider's cache wrapper makes the repeats free, so the fit and the six priced replays
+    // pay for each question and column phrase once.
+    const provider = args.embedding === 'off'
+      ? undefined
+      : embeddingProviderFromEnv({ ...env, NVBENCH2_EMBEDDING: args.embedding });
+    const metered = provider === undefined ? undefined : meteringEmbeddingProvider(provider);
+    const fitGroundings = metered === undefined
+      ? undefined
+      : await embeddingGroundings(
+        fitSamples.map((sample) => ({ question: sample.question, schema: schemaOf(devSchemas, sample.csv) })),
+        metered.provider,
+      );
+    const replayOptions = {
+      resamples: args.resamples,
+      seed: args.seed,
+      ...(metered === undefined ? {} : { provider: metered.provider }),
+    };
+    const set = trainingSetOf(fitSamples, devSchemas, SHIPPED_CHART_CONSTRAINTS, fitGroundings);
     const fitted = fitPolicy(set.rows, { folds: args.folds });
     const prices: RosterPrice[] = [];
     for (const name of ROSTER_NAMES) {
@@ -323,15 +392,17 @@ export async function main(
         fitSamples,
         confirmSamples,
         devSchemas,
-        { resamples: args.resamples, seed: args.seed },
+        replayOptions,
       ));
     }
     const chosen = chooseRoster(prices);
     const policy = frozenPolicyOf(fitted, chosen, set.goldPrior);
     const testReport = testSamples === undefined
       ? undefined
-      : await replayGvs(testSamples, testSchemas as Map<string, SchemaView>, { policy, resamples: args.resamples, seed: args.seed });
+      : await replayGvs(testSamples, testSchemas as Map<string, SchemaView>, { ...replayOptions, policy });
+    const embeddingInfo = metered === undefined ? undefined : embeddingInfoOf(metered);
     log(`nvbench2 fit-gvs: rows ${String(fitted.rows)} positives ${String(fitted.positives)} gold prior ${String(set.goldPrior)} folds ${String(fitted.folds)} calibrator ${fitted.chosenCalibrator}`);
+    if (embeddingInfo !== undefined) log(embeddingLine(embeddingInfo));
     log(`nvbench2 fit-gvs: oof log-loss platt ${fitted.oofLogLoss.platt.toFixed(4)} isotonic ${fitted.oofLogLoss.isotonic.toFixed(4)}`);
     for (const price of prices) {
       log(`nvbench2 fit-gvs: roster [${price.name}] mean dev delta ${price.meanDeltaPp.toFixed(2)}pp`);
@@ -350,6 +421,7 @@ export async function main(
           folds: fitted.folds,
           oofLogLoss: fitted.oofLogLoss,
           chosenCalibrator: fitted.chosenCalibrator,
+          embedding: embeddingInfo === undefined ? null : { providerId: embeddingInfo.providerId, model: embeddingInfo.model },
         },
       }, null, 2)}\n`);
     }
@@ -366,6 +438,7 @@ export async function main(
           chosenCalibrator: fitted.chosenCalibrator,
         },
         goldPrior: set.goldPrior,
+        embedding: embeddingInfo ?? null,
         chosen,
         prices,
         test: testReport ?? null,
