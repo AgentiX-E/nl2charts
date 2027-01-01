@@ -4,6 +4,11 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createHashEmbeddingProvider } from '@agentix-e/nl2charts-ai';
 import type { SplitRow } from '../eval/nvbench2/check.js';
+import {
+  CHANNEL_FEATURES,
+  type ChannelPolicy,
+  type ChannelWeights,
+} from '../eval/nvbench2/core/channel.js';
 import type { FieldTypes } from '../eval/nvbench2/judge.js';
 import {
   bootstrapCi,
@@ -341,6 +346,86 @@ describe('replayGvs', () => {
   });
 });
 
+
+function channelWeightsOf(overrides: Partial<ChannelWeights> = {}): ChannelWeights {
+  const zeros = Object.fromEntries(CHANNEL_FEATURES.map((name) => [name, 0])) as unknown as Record<string, number>;
+  return { bias: 0, ...zeros, ...overrides } as unknown as ChannelWeights;
+}
+
+describe('replayGvs — channel policy', () => {
+  const channelTypes: Readonly<Record<string, FieldTypes>> = {
+    'q.csv': { zone: 'category', region: 'category', sales: 'quantitative' },
+  };
+  const channelSchemas = schemasOf([row(0, 'q.csv', 'sales by region', ['zone', 'region', 'sales'], [])], channelTypes);
+  const MORECHART = {
+    csv: 'q.csv',
+    question: 'sales by region',
+    predictions: [
+      { mark: 'bar', encoding: { x: { field: 'zone' }, y: { field: 'sales' } } },
+      { mark: 'bar', encoding: { x: { field: 'sales' }, y: { field: 'zone' } } },
+      { mark: 'bar', encoding: { x: { field: 'zone' }, y: { field: 'region' } } },
+      GOLD,
+    ],
+    golds: [GOLD],
+  };
+  const channelPolicy = (modelOrder: 'origin' | 'score'): ChannelPolicy => ({
+    weights: channelWeightsOf({ namedShare: 4 }),
+    calibrator: { kind: 'platt', slope: 1, intercept: 0 },
+    preserveModelOrder: true,
+    modelOrder,
+    dropSources: [],
+    goldCountPrior: 3,
+  });
+
+  it('reranks the model charts by the channel score and reports the policy', async () => {
+    const report = await replayGvs([MORECHART], channelSchemas, {
+      channelPolicy: channelPolicy('score'),
+      resamples: 20,
+      seed: 1,
+    });
+    expect(report.baseline.f1[3]).toBe(0);
+    expect(report.gvs.f1[3]).toBeCloseTo(0.5, 12);
+    expect(report.delta.f1['3']).toBeCloseTo(0.5, 12);
+    expect(report.sources).toEqual({ model: 3 });
+    expect(report.channelPolicy).toEqual({
+      calibrator: 'platt',
+      preserveModelOrder: true,
+      modelOrder: 'score',
+      dropSources: [],
+      goldCountPrior: 3,
+    });
+    expect(report.policy).toBeUndefined();
+    const byOrigin = await replayGvs([MORECHART], channelSchemas, {
+      channelPolicy: channelPolicy('origin'),
+      resamples: 20,
+      seed: 1,
+    });
+    expect(byOrigin.gvs.f1[3]).toBe(0);
+    const resolved = await replayGvs([MORECHART], channelSchemas, {
+      channelPolicy: () => channelPolicy('score'),
+      resamples: 20,
+      seed: 1,
+    });
+    expect(resolved.channelPolicy).toEqual(report.channelPolicy);
+  });
+
+  it('falls back to the model reply when every candidate fails verification', async () => {
+    const broken: FrozenSample = {
+      csv: 'q.csv',
+      question: 'sales by region',
+      predictions: [{ mark: 'bar', encoding: { x: { field: 'region', aggregate: 'sum' } } }],
+      golds: [GOLD],
+    };
+    const report = await replayGvs([broken], channelSchemas, {
+      channelPolicy: channelPolicy('score'),
+      resamples: 10,
+      seed: 1,
+    });
+    expect(report.selection).toEqual({ chosen: 0, fallback: 1 });
+    expect(report.verification.rejected).toBe(3);
+  });
+});
+
 describe('replay CLI', () => {
   it('parses every flag and defaults the rest', () => {
     expect(parseArgs(['--artifact', 'a.json'])).toEqual({
@@ -475,5 +560,74 @@ describe('replay CLI', () => {
     writeFileSync(policyPath, JSON.stringify({ weights: 1 }));
     expect(await main(['--artifact', artifact, '--cache', dir, '--policy', policyPath], (line) => badPolicy.push(line))).toBe(2);
     expect(badPolicy[0]).toContain('policy: weights must be an object');
+  });
+});
+
+describe('replay CLI — channel policy file', () => {
+  it('parses the channel policy flag and refuses both policy files at once', () => {
+    const parsed = parseArgs(['--artifact', 'a.json', '--channel-policy', 'c.json']);
+    expect(parsed.channelPolicy).toBe('c.json');
+    expect(parsed.policy).toBeUndefined();
+    expect(() => parseArgs(['--artifact', 'a.json', '--policy', 'p.json', '--channel-policy', 'c.json']))
+      .toThrow('nvbench2-replay-gvs: --policy and --channel-policy are mutually exclusive');
+  });
+
+  it('replays with a channel policy file and reports its metadata', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nvreplay-channel-'));
+    const split = [
+      {
+        csv_file: 'q.csv',
+        nl_query: 'sales by region',
+        gold_answer: JSON.stringify([GOLD]),
+        table_schema: JSON.stringify({
+          table_columns: ['zone', 'region', 'sales'],
+          column_examples: {},
+          unique_value_counts: {},
+        }),
+      },
+    ];
+    const types: Readonly<Record<string, FieldTypes>> = {
+      'q.csv': { zone: 'category', region: 'category', sales: 'quantitative' },
+    };
+    writeFileSync(join(dir, 'metadata.json'), JSON.stringify({ types }));
+    writeFileSync(join(dir, 'dev.json'), JSON.stringify(split));
+    const artifact = join(dir, 'arm.json');
+    writeFileSync(artifact, JSON.stringify({
+      samples: [{
+        csv: 'q.csv',
+        question: 'sales by region',
+        predictions: [
+          { mark: 'bar', encoding: { x: { field: 'zone' }, y: { field: 'sales' } } },
+          { mark: 'bar', encoding: { x: { field: 'zone' }, y: { field: 'region' } } },
+          { mark: 'bar', encoding: { x: { field: 'sales' }, y: { field: 'zone' } } },
+          GOLD,
+        ],
+        golds: [GOLD],
+      }],
+    }));
+    const channelPath = join(dir, 'channel.json');
+    const weights = Object.fromEntries(CHANNEL_FEATURES.map((name) => [name, 0]));
+    writeFileSync(channelPath, JSON.stringify({
+      weights: { bias: 0, ...weights, namedShare: 4 },
+      calibrator: { kind: 'platt', slope: 1, intercept: 0 },
+      preserveModelOrder: true,
+      modelOrder: 'score',
+      dropSources: [],
+      goldCountPrior: 3,
+    }));
+    const out = join(dir, 'replay.json');
+    const lines: string[] = [];
+    const status = await main(
+      ['--artifact', artifact, '--split', 'dev', '--cache', dir, '--out', out, '--channel-policy', channelPath],
+      (line) => lines.push(line),
+    );
+    expect(status).toBe(0);
+    const written = JSON.parse(readFileSync(out, 'utf8')) as {
+      gvs: { f1: Record<string, number> };
+      channelPolicy: { modelOrder: string };
+    };
+    expect(written.gvs.f1['3']).toBeCloseTo(0.5, 12);
+    expect(written.channelPolicy.modelOrder).toBe('score');
+    expect(lines[0]).toContain('F1@3 0.00% -> 50.00%');
   });
 });

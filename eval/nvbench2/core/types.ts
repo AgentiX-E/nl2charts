@@ -223,8 +223,15 @@ export interface Scored {
   readonly verdict: Verdict;
 }
 
+/** The minimal shape a selector reads: the candidate, its calibrated hit probability and its verdict. */
+export interface Selectable {
+  readonly candidate: ChartCandidate;
+  readonly p: number;
+  readonly verdict: Verdict;
+}
+
 /** The ordered set selection produced, with the marginal gain each chosen candidate added. */
-export interface Selection {
-  readonly chosen: readonly Scored[];
+export interface Selection<T extends Selectable = Scored> {
+  readonly chosen: readonly T[];
   readonly gains: readonly number[];
 }

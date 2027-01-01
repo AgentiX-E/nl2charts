@@ -1,0 +1,499 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CHANNEL_FEATURES,
+  DEFAULT_CHANNEL_WEIGHTS,
+  applyChannelPolicy,
+  channelDesignOf,
+  channelFeaturesOf,
+  channelPolicyFromJson,
+  channelRawScoreOf,
+  channelWeightsOf,
+  fitChannelPolicy,
+  scoreChannelCandidates,
+  type ChannelFeatures,
+  type ChannelPolicy,
+  type ChannelTrainingRow,
+  type ChannelWeights,
+} from '../eval/nvbench2/core/channel.js';
+import { groundingOf } from '../eval/nvbench2/core/intent.js';
+import { selectPolicy } from '../eval/nvbench2/core/policy.js';
+import type {
+  CandidateSource,
+  ChartCandidate,
+  ChartDraft,
+  GroundingMap,
+  SchemaView,
+  Verdict,
+} from '../eval/nvbench2/core/types.js';
+
+const SCHEMA: SchemaView = {
+  columns: ['id', 'region', 'sales', 'date', 'segment'],
+  types: { id: 'quantitative', region: 'category', sales: 'quantitative', date: 'temporal', segment: 'category' },
+};
+
+const SCHEMA_YEAR: SchemaView = {
+  columns: ['year', 'sales', 'opt_id', 'user_id'],
+  types: { year: 'quantitative', sales: 'quantitative', opt_id: 'quantitative', user_id: 'quantitative' },
+};
+
+const SCHEMA_SMALL: SchemaView = {
+  columns: ['region', 'sales'],
+  types: { region: 'category', sales: 'quantitative' },
+};
+
+function candidateOf(chart: ChartDraft, source: CandidateSource = 'model', originRank = 0): ChartCandidate {
+  return { id: `c-${originRank}`, source, chart, signature: `${String(chart['mark'])}|${originRank}`, originRank };
+}
+
+function featuresOf(overrides: Partial<ChannelFeatures> = {}): ChannelFeatures {
+  const base = Object.fromEntries(CHANNEL_FEATURES.map((name) => [name, 0])) as unknown as Record<string, number>;
+  return { ...base, ...overrides } as unknown as ChannelFeatures;
+}
+
+function weightsOf(overrides: Partial<ChannelWeights> = {}): ChannelWeights {
+  return { ...DEFAULT_CHANNEL_WEIGHTS, ...overrides };
+}
+
+function okVerdict(ok = true): Verdict {
+  return { ok, codes: [], fixes: [], needsModel: false };
+}
+
+describe('channelFeaturesOf — direction, type and cue alignment', () => {
+  const grounding = groundingOf('total sales by region', SCHEMA);
+  const chart: ChartDraft = { mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'sales', aggregate: 'sum' } } };
+
+  it('reads every channel feature off one bar chart', () => {
+    const features = channelFeaturesOf(candidateOf(chart), SCHEMA, grounding, 'total sales by region');
+    expect(features).toEqual({
+      xBeforeY: 1,
+      rectXBeforeY: 0.5,
+      questionOrderAgrees: 0,
+      xDate: 0,
+      yDate: 0,
+      xQuant: 0,
+      yQuant: 1,
+      xCat: 1,
+      yCat: 0,
+      xId: 0,
+      yId: 0,
+      bothId: 0,
+      namedShare: 1,
+      strongShare: 1,
+      unmentionedShare: 0,
+      maxMentionUsed: 1,
+      topQuantPlaced: 1,
+      topCatPlaced: 1,
+      markCue: 0.5,
+      aggMatch: 1,
+      binCue: 0.5,
+      groupCue: 1,
+      filterCue: 0.5,
+      literalMismatch: 0,
+      typeViolation: 0,
+      fieldCountNorm: 2 / 3,
+      colorCountOnRect: 0,
+    });
+  });
+
+  it('scores a rect heat map by column order and the count colour channel', () => {
+    const question = 'heatmap of sales by region';
+    const heatmap: ChartDraft = {
+      mark: 'rect',
+      encoding: { x: { field: 'sales' }, y: { field: 'region' }, color: { aggregate: 'count' } },
+    };
+    const features = channelFeaturesOf(candidateOf(heatmap), SCHEMA, groundingOf(question, SCHEMA), question);
+    // sales (index 2) comes after region (index 1), so the candidate reverses the gold's column order.
+    expect(features.xBeforeY).toBe(0);
+    expect(features.rectXBeforeY).toBe(0);
+    // "sales" occurs before "region" in the question, which is the order the chart puts them in.
+    expect(features.questionOrderAgrees).toBe(1);
+    expect(features.xQuant).toBe(1);
+    expect(features.yCat).toBe(1);
+    expect(features.markCue).toBe(1);
+    expect(features.aggMatch).toBe(0.5);
+    expect(features.topQuantPlaced).toBe(0);
+    expect(features.topCatPlaced).toBe(0);
+    expect(features.colorCountOnRect).toBe(1);
+    expect(features.fieldCountNorm).toBe(2 / 3);
+  });
+
+  it('reads date evidence from the schema type and from a year-like column name', () => {
+    const question = 'average sales by year';
+    const line: ChartDraft = { mark: 'line', encoding: { x: { field: 'year' }, y: { field: 'sales' } } };
+    const features = channelFeaturesOf(candidateOf(line), SCHEMA_YEAR, groundingOf(question, SCHEMA_YEAR), question);
+    expect(features.xDate).toBe(1);
+    expect(features.yDate).toBe(0);
+    expect(features.xBeforeY).toBe(1);
+    expect(features.questionOrderAgrees).toBe(0);
+    expect(features.xQuant).toBe(1);
+    expect(features.yQuant).toBe(1);
+    // "year" is both a bin cue and a date-like name, and the chart does not bin.
+    expect(features.binCue).toBe(0);
+    // "average" asks for a mean but the chart carries no aggregate.
+    expect(features.aggMatch).toBe(0);
+    // "by year" cues a line trend, which the line chart matches.
+    expect(features.markCue).toBe(1);
+    expect(features.groupCue).toBe(1);
+  });
+
+  it('recognises a temporal schema type even when the column name does not say so', () => {
+    const schema: SchemaView = {
+      columns: ['when', 'sales'],
+      types: { when: 'temporal', sales: 'quantitative' },
+    };
+    const chart: ChartDraft = { mark: 'line', encoding: { x: { field: 'when' }, y: { field: 'sales' } } };
+    const features = channelFeaturesOf(candidateOf(chart), schema, groundingOf('sales over time', schema), 'sales over time');
+    expect(features.xDate).toBe(1);
+    expect(features.xBeforeY).toBe(1);
+  });
+
+  it('flags identity fields on both channels and a single identity field on one', () => {
+    const question = 'user id and option id';
+    const chart: ChartDraft = { mark: 'point', encoding: { x: { field: 'user_id' }, y: { field: 'opt_id' } } };
+    const both = channelFeaturesOf(candidateOf(chart), SCHEMA_YEAR, groundingOf(question, SCHEMA_YEAR), question);
+    expect(both.xId).toBe(1);
+    expect(both.yId).toBe(1);
+    expect(both.bothId).toBe(1);
+    const single: ChartDraft = { mark: 'point', encoding: { x: { field: 'opt_id' }, y: { field: 'sales' } } };
+    const one = channelFeaturesOf(candidateOf(single), SCHEMA_YEAR, groundingOf(question, SCHEMA_YEAR), question);
+    expect(one.xId).toBe(1);
+    expect(one.yId).toBe(0);
+    expect(one.bothId).toBe(0);
+  });
+
+  it('matches each cue family separately and flags a numeric-string filter literal', () => {
+    const question = 'sales more than 3 by region';
+    const grounding = groundingOf(question, SCHEMA_SMALL);
+    const stringLiterals: ChartDraft = {
+      mark: 'bar',
+      encoding: { x: { field: 'region' }, y: { field: 'sales' } },
+      transform: [{ filter: { field: 'sales', oneOf: ['3', '5'] } }],
+    };
+    const strings = channelFeaturesOf(candidateOf(stringLiterals), SCHEMA_SMALL, grounding, question);
+    expect(strings.filterCue).toBe(1);
+    expect(strings.literalMismatch).toBe(1);
+    const numberLiterals: ChartDraft = {
+      mark: 'bar',
+      encoding: { x: { field: 'region' }, y: { field: 'sales' } },
+      transform: [{ filter: { field: 'sales', oneOf: [3, 5] } }],
+    };
+    expect(channelFeaturesOf(candidateOf(numberLiterals), SCHEMA_SMALL, grounding, question).literalMismatch).toBe(0);
+    const wordLiterals: ChartDraft = {
+      mark: 'bar',
+      encoding: { x: { field: 'region' }, y: { field: 'sales' } },
+      transform: [{ filter: { field: 'region', oneOf: ['a', 'b'] } }],
+    };
+    expect(channelFeaturesOf(candidateOf(wordLiterals), SCHEMA_SMALL, grounding, question).literalMismatch).toBe(0);
+    // A filter cue is required: a chart with a filter but no cue scores filterCue 0.
+    const noCue = groundingOf('sales by region', SCHEMA_SMALL);
+    expect(channelFeaturesOf(candidateOf(stringLiterals), SCHEMA_SMALL, noCue, 'sales by region').filterCue).toBe(0);
+    // A transform that is not a filter does not satisfy the filter cue.
+    const otherTransform: ChartDraft = {
+      mark: 'bar',
+      encoding: { x: { field: 'region' }, y: { field: 'sales' } },
+      transform: [{ calculate: 'sales' }, 'raw', { filter: 'x' }],
+    };
+    expect(channelFeaturesOf(candidateOf(otherTransform), SCHEMA_SMALL, grounding, question).filterCue).toBe(0);
+    // A filter without a oneOf list has no numeric literals to mismatch.
+    const noList: ChartDraft = {
+      mark: 'bar',
+      encoding: { x: { field: 'region' }, y: { field: 'sales' } },
+      transform: [{ filter: { field: 'sales', gt: 3 } }],
+    };
+    const noListFeatures = channelFeaturesOf(candidateOf(noList), SCHEMA_SMALL, grounding, question);
+    expect(noListFeatures.filterCue).toBe(1);
+    expect(noListFeatures.literalMismatch).toBe(0);
+  });
+
+  it('treats an unreadable encoding and a single-axis rect as neutral for order', () => {
+    const unreadable = channelFeaturesOf(
+      candidateOf({ mark: 'bar', encoding: 'bad' } as unknown as ChartDraft),
+      SCHEMA_SMALL,
+      groundingOf('sales', SCHEMA_SMALL),
+      'sales',
+    );
+    expect(unreadable.xBeforeY).toBe(0.5);
+    expect(unreadable.fieldCountNorm).toBe(0);
+    const rectOneAxis = channelFeaturesOf(
+      candidateOf({ mark: 'rect', encoding: { x: { field: 'region' } } }),
+      SCHEMA_SMALL,
+      groundingOf('sales by region', SCHEMA_SMALL),
+      'sales by region',
+    );
+    expect(rectOneAxis.xBeforeY).toBe(0.5);
+    expect(rectOneAxis.rectXBeforeY).toBe(0.5);
+    const rectOrdered = channelFeaturesOf(
+      candidateOf({ mark: 'rect', encoding: { x: { field: 'region' }, y: { field: 'sales' } } }),
+      SCHEMA_SMALL,
+      groundingOf('sales by region', SCHEMA_SMALL),
+      'sales by region',
+    );
+    expect(rectOrdered.rectXBeforeY).toBe(1);
+  });
+
+  it('rewards a marker cue, a group cue and a bin cue, and penalises a bin without a cue', () => {
+    const grounding = groundingOf('bar chart of sales by region', SCHEMA_SMALL);
+    const bar: ChartDraft = { mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'sales' } } };
+    const line: ChartDraft = { mark: 'line', encoding: { x: { field: 'region' }, y: { field: 'sales' } } };
+    expect(channelFeaturesOf(candidateOf(bar), SCHEMA_SMALL, grounding, 'bar chart of sales by region').markCue).toBe(1);
+    expect(channelFeaturesOf(candidateOf(line), SCHEMA_SMALL, grounding, 'bar chart of sales by region').markCue).toBe(0);
+    // A single field chart misses the group cue.
+    const single: ChartDraft = { mark: 'bar', encoding: { x: { field: 'region' } } };
+    expect(channelFeaturesOf(candidateOf(single), SCHEMA_SMALL, grounding, 'bar chart of sales by region').groupCue).toBe(0);
+    // A bin cue satisfied and a bin present with no cue penalised.
+    const binned: ChartDraft = { mark: 'bar', encoding: { x: { field: 'sales', bin: { maxbins: 10 } }, y: { aggregate: 'count' } } };
+    const binGrounding = groundingOf('sales by month', SCHEMA_SMALL);
+    expect(channelFeaturesOf(candidateOf(binned), SCHEMA_SMALL, binGrounding, 'sales by month').binCue).toBe(1);
+    const plain: ChartDraft = { mark: 'bar', encoding: { x: { field: 'sales' }, y: { aggregate: 'count' } } };
+    expect(channelFeaturesOf(candidateOf(plain), SCHEMA_SMALL, binGrounding, 'sales by month').binCue).toBe(0);
+    const noBinCue = groundingOf('sales by region', SCHEMA_SMALL);
+    expect(channelFeaturesOf(candidateOf(binned), SCHEMA_SMALL, noBinCue, 'sales by region').binCue).toBe(0);
+    expect(channelFeaturesOf(candidateOf(plain), SCHEMA_SMALL, noBinCue, 'sales by region').binCue).toBe(0.5);
+  });
+
+  it('counts type violations across theta, size, colour and an aggregated x', () => {
+    const schema: SchemaView = {
+      columns: ['region', 'sales', 'date'],
+      types: { region: 'category', sales: 'quantitative', date: 'temporal' },
+    };
+    const grounding: GroundingMap = groundingOf('sales by region', schema);
+    const violated: ChartDraft = {
+      mark: 'point',
+      encoding: {
+        x: { field: 'sales', aggregate: 'sum' },
+        theta: { field: 'region' },
+        size: { field: 'date' },
+        color: { field: 'sales' },
+      },
+    };
+    // Four violations over four present channels: x aggregated, theta category, size temporal, colour quantitative.
+    expect(channelFeaturesOf(candidateOf(violated), schema, grounding, 'sales by region').typeViolation).toBe(1);
+    const clean: ChartDraft = {
+      mark: 'point',
+      encoding: { x: { field: 'region' }, y: { field: 'sales' }, color: { field: 'region' } },
+    };
+    expect(channelFeaturesOf(candidateOf(clean), schema, grounding, 'sales by region').typeViolation).toBe(0);
+    const unknownType: SchemaView = { columns: ['region', 'sales', 'extra'], types: {} };
+    const withUnknown: ChartDraft = { mark: 'point', encoding: { x: { field: 'extra' }, color: { field: 'extra' } } };
+    expect(channelFeaturesOf(candidateOf(withUnknown), unknownType, groundingOf('x', unknownType), 'x').typeViolation).toBe(0);
+  });
+
+  it('handles an empty encoding and absent mentions with neutral values', () => {
+    const empty: ChartDraft = { mark: 'bar', encoding: {} };
+    const features = channelFeaturesOf(candidateOf(empty), SCHEMA_SMALL, groundingOf('', SCHEMA_SMALL), '');
+    expect(features.xBeforeY).toBe(0.5);
+    expect(features.rectXBeforeY).toBe(0.5);
+    expect(features.questionOrderAgrees).toBe(0.5);
+    expect(features.namedShare).toBe(0);
+    expect(features.strongShare).toBe(0);
+    expect(features.unmentionedShare).toBe(0);
+    expect(features.maxMentionUsed).toBe(0);
+    expect(features.topQuantPlaced).toBe(0.5);
+    expect(features.topCatPlaced).toBe(0.5);
+    expect(features.fieldCountNorm).toBe(0);
+    expect(features.typeViolation).toBe(0);
+    const bar = channelFeaturesOf(candidateOf(empty), SCHEMA_SMALL, groundingOf('bar chart', SCHEMA_SMALL), 'bar chart');
+    expect(bar.markCue).toBe(1);
+    expect(bar.groupCue).toBe(0);
+    expect(bar.binCue).toBe(0.5);
+  });
+
+  it('treats a field missing from the schema as incomparable for column order', () => {
+    const ghost: ChartDraft = { mark: 'bar', encoding: { x: { field: 'ghost' }, y: { field: 'sales' } } };
+    const features = channelFeaturesOf(candidateOf(ghost), SCHEMA_SMALL, groundingOf('sales', SCHEMA_SMALL), 'sales');
+    expect(features.xBeforeY).toBe(0.5);
+    expect(features.xId).toBe(0);
+    expect(features.questionOrderAgrees).toBe(0.5);
+  });
+
+  it('reads a bare string channel spec and a list-valued field', () => {
+    const chart: ChartDraft = { mark: 'bar', encoding: { x: 'region', y: { field: ['sales'] } } };
+    const features = channelFeaturesOf(candidateOf(chart), SCHEMA_SMALL, groundingOf('sales by region', SCHEMA_SMALL), 'sales by region');
+    expect(features.xBeforeY).toBe(1);
+    expect(features.xCat).toBe(1);
+    expect(features.yQuant).toBe(1);
+  });
+
+  it('marks a count y as satisfying the quantitative placement even without a field', () => {
+    const question = 'count of sales by region';
+    const chart: ChartDraft = { mark: 'bar', encoding: { x: { field: 'region' }, y: { aggregate: 'count' } } };
+    const features = channelFeaturesOf(candidateOf(chart), SCHEMA_SMALL, groundingOf(question, SCHEMA_SMALL), question);
+    expect(features.topQuantPlaced).toBe(1);
+    expect(features.yQuant).toBe(0);
+    expect(features.aggMatch).toBe(1);
+  });
+});
+
+describe('channel feature vector and weights', () => {
+  it('packs and unpacks the design vector with the bias first', () => {
+    const features = featuresOf({ xBeforeY: 1, rectXBeforeY: 0.5, typeViolation: 0.25 });
+    const design = channelDesignOf(features);
+    expect(design).toHaveLength(CHANNEL_FEATURES.length + 1);
+    expect(design[0]).toBe(1);
+    expect(design[1]).toBe(1);
+    expect(design[2]).toBe(0.5);
+    const weights = channelWeightsOf(design.map((value) => value * 2 + 1));
+    expect(weights.bias).toBe(3);
+    expect(weights.xBeforeY).toBe(3);
+    expect(weights.rectXBeforeY).toBe(2);
+  });
+
+  it('refuses a weight vector of the wrong width', () => {
+    expect(() => channelWeightsOf([1, 2, 3])).toThrow(
+      `channel: weight vector must have ${String(CHANNEL_FEATURES.length + 1)} entries`,
+    );
+  });
+
+  it('scores a logistic sum of the channel features', () => {
+    const features = featuresOf({ xBeforeY: 1, namedShare: 0.5 });
+    const weights = weightsOf({ bias: -1, xBeforeY: 2, namedShare: 4 });
+    expect(channelRawScoreOf(features, weights)).toBeCloseTo(-1 + 2 + 2, 12);
+  });
+
+  it('scores candidates with verdicts and recalibrates through a channel policy', () => {
+    const gold: ChartDraft = { mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'sales' } } };
+    const broken: ChartDraft = { mark: 'bar', encoding: { x: { field: 'ghost' }, y: { field: 'sales' } } };
+    const scored = scoreChannelCandidates(
+      [candidateOf(gold), candidateOf(broken), candidateOf(gold, 'model', 1)],
+      SCHEMA_SMALL,
+      groundingOf('sales by region', SCHEMA_SMALL),
+      'sales by region',
+    );
+    expect(scored[0]?.verdict.ok).toBe(true);
+    expect(scored[1]?.verdict.ok).toBe(false);
+    expect(scored[0]?.p).toBeCloseTo(0.5, 12);
+    const weights = weightsOf({ bias: 0, xBeforeY: 2 });
+    const policy: ChannelPolicy = {
+      weights,
+      calibrator: { kind: 'platt', slope: 1, intercept: 0 },
+      preserveModelOrder: true,
+      modelOrder: 'score',
+      dropSources: [],
+      goldCountPrior: 3,
+    };
+    const applied = applyChannelPolicy(scored, policy);
+    expect(applied[0]?.p).toBeCloseTo(1 / (1 + Math.exp(-2)), 12);
+    expect(applied[1]?.p).toBeCloseTo(1 / (1 + Math.exp(-1)), 12);
+    // A zero-slope Platt calibrator maps every candidate to its prior probability.
+    const flat: ChannelPolicy = { ...policy, calibrator: { kind: 'platt', slope: 0, intercept: -1 } };
+    expect(applyChannelPolicy(scored, flat)[0]?.p).toBeCloseTo(1 / (1 + Math.exp(1)), 12);
+  });
+});
+
+describe('fitChannelPolicy', () => {
+  function rows(): ChannelTrainingRow[] {
+    const out: ChannelTrainingRow[] = [];
+    for (let question = 0; question < 30; question += 1) {
+      out.push({ question, features: featuresOf({ xBeforeY: 1, namedShare: 0.5 }), hit: true });
+      out.push({ question, features: featuresOf({ xBeforeY: 0, namedShare: 0.5 }), hit: false });
+      out.push({ question, features: featuresOf({ xBeforeY: 0, namedShare: 0.5 }), hit: false });
+    }
+    return out;
+  }
+
+  it('fits a positive weight to a separable channel feature and freezes the folds', () => {
+    const fitted = fitChannelPolicy(rows(), { folds: 3 });
+    expect(fitted.rows).toBe(90);
+    expect(fitted.positives).toBe(30);
+    expect(fitted.folds).toBe(3);
+    expect(fitted.foldWeights).toHaveLength(3);
+    expect(fitted.foldWeights[0]?.bias).toBeTypeOf('number');
+    expect(fitted.weights.xBeforeY).toBeGreaterThan(0);
+    expect(Math.abs(fitted.weights.namedShare)).toBeLessThan(0.5);
+    expect(fitted.chosenCalibrator).toBe(fitted.oofLogLoss.platt <= fitted.oofLogLoss.isotonic ? 'platt' : 'isotonic');
+    expect(fitted.oofLogLoss.platt).toBeGreaterThan(0);
+    expect(fitted.oofLogLoss.isotonic).toBeGreaterThan(0);
+    expect(fitChannelPolicy(rows()).folds).toBe(5);
+    const tuned = fitChannelPolicy(rows(), { folds: 2, ridge: 0.01, iterations: 40, tolerance: 1e-6 });
+    expect(tuned.folds).toBe(2);
+    expect(tuned.weights.xBeforeY).toBeGreaterThan(0);
+  });
+
+  it('refuses empty rows, a bad fold count and single-class rows', () => {
+    expect(() => fitChannelPolicy([])).toThrow('channel: no training rows');
+    expect(() => fitChannelPolicy(rows(), { folds: 1 })).toThrow('channel: folds must be an integer of at least two');
+    expect(() => fitChannelPolicy(rows(), { folds: 2.5 })).toThrow('channel: folds must be an integer of at least two');
+    expect(() => fitChannelPolicy([{ question: 0, features: featuresOf(), hit: true }]))
+      .toThrow('policy: training rows need both classes');
+  });
+});
+
+describe('channelPolicyFromJson', () => {
+  const policy: ChannelPolicy = {
+    weights: weightsOf({ bias: -0.2, xBeforeY: 1.4 }),
+    calibrator: { kind: 'platt', slope: 0.9, intercept: -0.1 },
+    preserveModelOrder: true,
+    modelOrder: 'score',
+    dropSources: ['swap'],
+    goldCountPrior: 3,
+  };
+
+  it('round-trips a channel policy through JSON', () => {
+    expect(channelPolicyFromJson(JSON.parse(JSON.stringify(policy)))).toEqual(policy);
+    const isotonic = channelPolicyFromJson({
+      ...policy,
+      calibrator: { kind: 'isotonic', xs: [0.1, 0.9], ys: [0.2, 0.8] },
+    });
+    expect(isotonic.calibrator).toEqual({ kind: 'isotonic', xs: [0.1, 0.9], ys: [0.2, 0.8] });
+  });
+
+  it('refuses malformed channel policies', () => {
+    expect(() => channelPolicyFromJson(null)).toThrow('channel: not an object');
+    expect(() => channelPolicyFromJson([])).toThrow('channel: not an object');
+    expect(() => channelPolicyFromJson({ ...policy, weights: 'x' })).toThrow('channel: weights must be an object');
+    expect(() => channelPolicyFromJson({ ...policy, weights: { ...policy.weights, bias: 'x' } }))
+      .toThrow('channel: weights.bias must be a finite number');
+    const withoutFeature: Record<string, unknown> = { ...policy.weights };
+    delete withoutFeature['xBeforeY'];
+    expect(() => channelPolicyFromJson({ ...policy, weights: withoutFeature }))
+      .toThrow('channel: weights.xBeforeY must be a finite number');
+    expect(() => channelPolicyFromJson({ ...policy, calibrator: 'x' })).toThrow('channel: calibrator must be an object');
+    expect(() => channelPolicyFromJson({ ...policy, calibrator: { kind: 'other' } }))
+      .toThrow('channel: calibrator.kind must be platt or isotonic');
+    expect(() => channelPolicyFromJson({ ...policy, preserveModelOrder: 'yes' }))
+      .toThrow('channel: preserveModelOrder must be a boolean');
+    expect(() => channelPolicyFromJson({ ...policy, modelOrder: 'later' }))
+      .toThrow('channel: modelOrder must be origin or score');
+    expect(() => channelPolicyFromJson({ ...policy, dropSources: ['bogus'] }))
+      .toThrow('channel: dropSources must list candidate sources');
+    expect(() => channelPolicyFromJson({ ...policy, dropSources: 'swap' }))
+      .toThrow('channel: dropSources must list candidate sources');
+    expect(() => channelPolicyFromJson({ ...policy, goldCountPrior: 0 }))
+      .toThrow('channel: goldCountPrior must be a positive number');
+    expect(() => channelPolicyFromJson({ ...policy, goldCountPrior: '3' }))
+      .toThrow('channel: goldCountPrior must be a positive number');
+  });
+});
+
+describe('channel policy selection', () => {
+  it('reranks model charts by score when modelOrder is score and preserves reply order otherwise', () => {
+    const chart = (id: string): ChartCandidate => ({
+      id,
+      source: 'model',
+      chart: { mark: 'bar', encoding: { x: { field: id }, y: { aggregate: 'count' } } },
+      signature: id,
+      originRank: Number(id.slice(1)),
+    });
+    const scored = [0.1, 0.9, 0.2, 0.8, 0.3].map((p, index) => ({
+      candidate: chart(`c${String(index)}`),
+      channel: featuresOf(),
+      p,
+      verdict: okVerdict(true),
+    }));
+    const byScore = selectPolicy(scored, 3, {
+      preserveModelOrder: true,
+      modelOrder: 'score',
+      goldCountPrior: 3,
+    });
+    expect(byScore.chosen.map((entry) => entry.candidate.id)).toEqual(['c1', 'c3', 'c4']);
+    const byReply = selectPolicy(scored, 3, {
+      preserveModelOrder: true,
+      goldCountPrior: 3,
+    });
+    expect(byReply.chosen.map((entry) => entry.candidate.id)).toEqual(['c0', 'c1', 'c2']);
+    // A tie on p falls back to the reply rank.
+    const tied = scored.map((entry, index) => ({ ...entry, p: index === 0 || index === 1 ? 0.5 : 0.1 }));
+    const tie = selectPolicy(tied, 3, { preserveModelOrder: true, modelOrder: 'score', goldCountPrior: 3 });
+    expect(tie.chosen.map((entry) => entry.candidate.id).slice(0, 2)).toEqual(['c0', 'c1']);
+  });
+});

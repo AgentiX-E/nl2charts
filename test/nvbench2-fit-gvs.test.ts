@@ -8,11 +8,27 @@ import type { SplitRow } from '../eval/nvbench2/check.js';
 import { groundingOf } from '../eval/nvbench2/core/intent.js';
 import { meteringEmbeddingProvider } from '../eval/nvbench2/embed-grounding.js';
 import { fitPolicy, type FittedPolicy, type SelectionPolicy } from '../eval/nvbench2/core/policy.js';
+import {
+  CHANNEL_FEATURES,
+  channelPolicyFromJson,
+  fitChannelPolicy,
+} from '../eval/nvbench2/core/channel.js';
+import { CANDIDATE_SOURCES } from '../eval/nvbench2/core/types.js';
 import type { Weights } from '../eval/nvbench2/core/types.js';
 import type { FieldTypes } from '../eval/nvbench2/judge.js';
 import {
+  CHANNEL_DEV_ALPHA,
+  CHANNEL_DEV_MIN_DELTA,
+  CHANNEL_ROSTER_NAMES,
   ROSTER_NAMES,
+  channelRosterClearsDevGate,
+  channelRosterOptionsOf,
+  channelTrainingSetOf,
+  chooseChannelRoster,
   chooseRoster,
+  foldChannelPolicyResolverOf,
+  frozenChannelPolicyOf,
+  priceChannelRoster,
   embeddingInfoOf,
   embeddingLine,
   foldPolicyResolverOf,
@@ -207,6 +223,7 @@ describe('parseArgs', () => {
     expect(parseArgs(['--artifact', 'a.json'])).toEqual({
       artifact: 'a.json',
       pool: 'legacy',
+      selector: 'base',
       split: 'dev',
       testSplit: 'test',
       embedding: 'off',
@@ -216,11 +233,12 @@ describe('parseArgs', () => {
     });
     expect(parseArgs([
       '--artifact', 'a.json', '--pool', 'wide', '--confirm', 'c.json', '--test', 't.json', '--split', 'dev', '--test-split', 'test',
-      '--cache', 'cache', '--policy-out', 'p.json', '--report-out', 'r.json', '--embedding', 'hash',
+      '--cache', 'cache', '--policy-out', 'p.json', '--report-out', 'r.json', '--embedding', 'hash', '--selector', 'channel',
       '--resamples', '20', '--seed', '7', '--folds', '2',
     ])).toEqual({
       artifact: 'a.json',
       pool: 'wide',
+      selector: 'channel',
       confirm: 'c.json',
       test: 't.json',
       split: 'dev',
@@ -247,6 +265,9 @@ describe('parseArgs', () => {
     );
     expect(() => parseArgs(['--artifact', 'a.json', '--pool', 'huge'])).toThrow(
       "nvbench2 fit-gvs: --pool must be legacy or wide; got 'huge'",
+    );
+    expect(() => parseArgs(['--artifact', 'a.json', '--selector', 'huge'])).toThrow(
+      "nvbench2 fit-gvs: --selector must be base or channel; got 'huge'",
     );
     expect(() => parseArgs(['--split', 'dev'])).toThrow('nvbench2 fit-gvs: --artifact is required');
   });
@@ -418,5 +439,184 @@ describe('main', () => {
     expect(bad[0]).toContain('nvbench2 fit-gvs: bad argument');
     const undefinedLog = await main(['--bogus'], () => undefined);
     expect(undefinedLog).toBe(2);
+  });
+});
+
+describe('channel selector', () => {
+  it('builds channel training rows with the same labels and gold prior as the base set', () => {
+    const base = trainingSetOf(SAMPLES, SCHEMAS);
+    const channel = channelTrainingSetOf(SAMPLES, SCHEMAS);
+    expect(channel.rows).toHaveLength(base.rows.length);
+    expect(channel.rows.filter((row) => row.hit)).toHaveLength(8);
+    expect(channel.goldPrior).toBe(1);
+    for (const row of channel.rows) {
+      expect(Object.keys(row.features).sort()).toEqual([...CHANNEL_FEATURES].sort());
+      expect(row.features.xBeforeY).toBeGreaterThanOrEqual(0);
+      expect(row.features.xBeforeY).toBeLessThanOrEqual(1);
+    }
+    expect(channelTrainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'wide').rows.length)
+      .toBeGreaterThan(channel.rows.length);
+    expect(channelTrainingSetOf([], SCHEMAS)).toEqual({ rows: [], goldPrior: 0 });
+    expect(channelTrainingSetOf(SAMPLES, SCHEMAS, []).rows).toHaveLength(base.rows.length);
+    const schema = SCHEMAS.get('a.csv');
+    if (schema === undefined) throw new Error('fixture schema missing');
+    const supplied = channelTrainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, [groundingOf('segment', schema)]);
+    expect(supplied.rows.length).toBeGreaterThan(0);
+  });
+
+  it('offers the four channel rosters: full, preserve, preserve-score and model-rerank', () => {
+    expect(CHANNEL_ROSTER_NAMES).toEqual(['full', 'preserve', 'preserve-score', 'model-rerank']);
+    expect(channelRosterOptionsOf('full')).toEqual({ preserveModelOrder: false, modelOrder: 'origin', dropSources: [] });
+    expect(channelRosterOptionsOf('preserve')).toEqual({ preserveModelOrder: true, modelOrder: 'origin', dropSources: [] });
+    expect(channelRosterOptionsOf('preserve-score')).toEqual({ preserveModelOrder: true, modelOrder: 'score', dropSources: [] });
+    const edits = CANDIDATE_SOURCES.filter((source) => source !== 'model');
+    expect(channelRosterOptionsOf('model-rerank')).toEqual({
+      preserveModelOrder: true,
+      modelOrder: 'score',
+      dropSources: edits,
+    });
+  });
+
+  it('freezes a channel policy and cycles fold weights by question index', () => {
+    const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
+    const fitted = fitChannelPolicy(set.rows, { folds: 2 });
+    const frozen = frozenChannelPolicyOf(fitted, 'preserve-score', 3);
+    expect(frozen.weights).toEqual(fitted.weights);
+    expect(frozen.calibrator).toEqual(fitted.calibrator);
+    expect(frozen.preserveModelOrder).toBe(true);
+    expect(frozen.modelOrder).toBe('score');
+    expect(frozen.goldCountPrior).toBe(3);
+    expect(frozen.dropSources).toEqual([]);
+    expect(frozenChannelPolicyOf(fitted, 'model-rerank', 3).dropSources.length).toBe(9);
+    const resolve = foldChannelPolicyResolverOf(fitted, 'full', 3);
+    expect(resolve(0).weights).toEqual(fitted.foldWeights[0]);
+    expect(resolve(1).weights).toEqual(fitted.foldWeights[1]);
+    expect(resolve(2).weights).toEqual(fitted.foldWeights[0]);
+    expect(resolve(0).preserveModelOrder).toBe(false);
+  });
+
+  it('prices a channel roster out-of-fold and on the confirm arm', async () => {
+    const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
+    const fitted = fitChannelPolicy(set.rows, { folds: 2 });
+    const price = await priceChannelRoster('preserve-score', fitted, 1, SAMPLES, SAMPLES, SCHEMAS, {
+      resamples: 20,
+      seed: 1,
+      pool: 'wide',
+    });
+    expect(price.name).toBe('preserve-score');
+    expect(price.fitDev.questions).toBe(4);
+    expect(price.confirmDev?.questions).toBe(4);
+    expect(price.fitDev.channelPolicy?.modelOrder).toBe('score');
+    expect(price.confirmDev?.channelPolicy?.modelOrder).toBe('score');
+    expect(price.meanDeltaPp).toBeCloseTo(
+      (((price.fitDev.delta.f1['3'] as number) + (price.confirmDev?.delta.f1['3'] as number)) * 100) / 2,
+      12,
+    );
+    const single = await priceChannelRoster('full', fitted, 1, SAMPLES, undefined, SCHEMAS, { resamples: 10, seed: 1 });
+    expect(single.confirmDev).toBeUndefined();
+    // On this synthetic fixture the full roster has the higher mean delta; chooseRoster takes it.
+    expect(chooseRoster([price, single])).toBe('full');
+  });
+
+  it('chooses the highest mean delta among rosters that clear the dev gate', () => {
+    const price = (
+      name: (typeof CHANNEL_ROSTER_NAMES)[number],
+      meanDeltaPp: number,
+      options: {
+        fitDelta?: number;
+        delta?: number;
+        lower?: number;
+        p?: number;
+        gvsOnly?: number;
+        baselineOnly?: number;
+        confirm?: boolean;
+      } = {},
+    ): RosterPrice<(typeof CHANNEL_ROSTER_NAMES)[number]> => ({
+      name,
+      meanDeltaPp,
+      fitDev: { delta: { f1: { '3': options.fitDelta ?? 0 } } },
+      confirmDev: options.confirm === false
+        ? undefined
+        : {
+          delta: {
+            f1: { '3': options.delta ?? CHANNEL_DEV_MIN_DELTA },
+            ci95: { lower: options.lower ?? 0.01 },
+            mcnemarP: options.p ?? CHANNEL_DEV_ALPHA / 10,
+            discordant: {
+              baselineOnly: options.baselineOnly ?? 1,
+              gvsOnly: options.gvsOnly ?? 2,
+            },
+          },
+        },
+    }) as unknown as RosterPrice<(typeof CHANNEL_ROSTER_NAMES)[number]>;
+    const passing = price('preserve-score', 3.0);
+    const noisy = price('model-rerank', 3.2, { p: 0.7, gvsOnly: 2, baselineOnly: 1 });
+    expect(channelRosterClearsDevGate(passing)).toBe(true);
+    expect(channelRosterClearsDevGate(noisy)).toBe(false);
+    expect(channelRosterClearsDevGate(price('full', 4, { fitDelta: -0.001 }))).toBe(false);
+    expect(channelRosterClearsDevGate(price('full', 4, { delta: 0.01 }))).toBe(false);
+    expect(channelRosterClearsDevGate(price('full', 4, { lower: 0 }))).toBe(false);
+    expect(channelRosterClearsDevGate(price('full', 4, { p: CHANNEL_DEV_ALPHA }))).toBe(false);
+    expect(channelRosterClearsDevGate(price('full', 4, { gvsOnly: 1, baselineOnly: 1 }))).toBe(false);
+    expect(channelRosterClearsDevGate(price('full', 4, { confirm: false }))).toBe(false);
+    expect(chooseChannelRoster([noisy, passing])).toBe('preserve-score');
+    expect(chooseChannelRoster([noisy, price('full', -1, { p: 0.9 })])).toBe('model-rerank');
+    expect(() => chooseChannelRoster([])).toThrow('fit-gvs: no roster prices to choose from');
+  });
+
+  it('fits, prices and freezes a channel policy through the CLI', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nvfit-channel-'));
+    const split = [
+      {
+        csv_file: 'a.csv',
+        nl_query: 'sales by region',
+        gold_answer: JSON.stringify([GOLD]),
+        table_schema: JSON.stringify({ table_columns: ['region', 'sales', 'segment'], column_examples: {}, unique_value_counts: {} }),
+      },
+    ];
+    writeFileSync(join(dir, 'metadata.json'), JSON.stringify({ types: TYPES }));
+    writeFileSync(join(dir, 'dev.json'), JSON.stringify(split));
+    writeFileSync(join(dir, 'test.json'), JSON.stringify(split));
+    writeFileSync(join(dir, 'fit.json'), JSON.stringify({ samples: SAMPLES }));
+    writeFileSync(join(dir, 'confirm.json'), JSON.stringify({ samples: SAMPLES }));
+    writeFileSync(join(dir, 'test-arm.json'), JSON.stringify({ samples: SAMPLES }));
+    const lines: string[] = [];
+    const policyOut = join(dir, 'channel-policy.json');
+    const reportOut = join(dir, 'channel-report.json');
+    const status = await main([
+      '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
+      '--cache', dir, '--selector', 'channel', '--pool', 'wide',
+      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2',
+    ], (line) => lines.push(line), {});
+    expect(status).toBe(0);
+    expect(lines[0]).toBe('nvbench2 fit-gvs: selector channel');
+    expect(lines[1]).toContain('nvbench2 fit-gvs: rows');
+    expect(lines.some((line) => line.startsWith('nvbench2 fit-gvs: oof log-loss platt'))).toBe(true);
+    expect(lines.some((line) => line.includes('roster [preserve-score]'))).toBe(true);
+    expect(lines.some((line) => line.startsWith('nvbench2 fit-gvs: chosen roster ['))).toBe(true);
+    expect(lines.some((line) => line.startsWith('nvbench2 replay-gvs [test]:'))).toBe(true);
+    const policy = channelPolicyFromJson(JSON.parse(readFileSync(policyOut, 'utf8')));
+    expect(policy.weights.xBeforeY).toBeTypeOf('number');
+    const rawPolicy = JSON.parse(readFileSync(policyOut, 'utf8')) as { fit: { selector: string; pool: string; roster: string } };
+    expect(rawPolicy.fit.selector).toBe('channel');
+    expect(rawPolicy.fit.pool).toBe('wide');
+    expect((CHANNEL_ROSTER_NAMES as readonly string[])).toContain(rawPolicy.fit.roster);
+    const report = JSON.parse(readFileSync(reportOut, 'utf8')) as {
+      selector: string;
+      pool: string;
+      chosen: string;
+      prices: { name: string }[];
+      fitted: { weights: { xBeforeY: number }; rows: number };
+      test: { channelPolicy: { modelOrder: string } } | null;
+    };
+    expect(report.selector).toBe('channel');
+    expect(report.prices).toHaveLength(4);
+    expect(report.prices.map((price) => price.name)).toEqual([...CHANNEL_ROSTER_NAMES]);
+    expect(report.chosen).toBe(rawPolicy.fit.roster);
+    expect(report.fitted.weights.xBeforeY).toBeTypeOf('number');
+    expect(report.fitted.rows).toBeGreaterThan(0);
+    expect(report.test?.channelPolicy.modelOrder).toBe(
+      channelRosterOptionsOf(rawPolicy.fit.roster as (typeof CHANNEL_ROSTER_NAMES)[number]).modelOrder,
+    );
   });
 });

@@ -25,12 +25,34 @@ import { runIfEntry } from '../entry.js';
 import { billOf } from '../price.js';
 import { embeddingModeNames, isEmbeddingMode } from '../providers.js';
 import { cacheDir, parseSplit, resolveTypes } from './check.js';
+import {
+  channelFeaturesOf,
+  fitChannelPolicy,
+  type ChannelPolicy,
+  type ChannelTrainingRow,
+  type ChannelWeights,
+  type FittedChannelPolicy,
+} from './core/channel.js';
 import { groundingOf } from './core/intent.js';
 import { enumeratePool } from './core/pool.js';
 import { enumerateWidePool } from './core/pool-wide.js';
-import { fitPolicy, type FittedPolicy, type SelectionPolicy, type TrainingRow } from './core/policy.js';
+import {
+  fitPolicy,
+  type Calibrator,
+  type FittedPolicy,
+  type SelectionPolicy,
+  type TrainingRow,
+} from './core/policy.js';
 import { scoreCandidates } from './core/rank.js';
-import { DEFAULT_WEIGHTS, type CandidateSource, type ChartDraft, type GroundingMap, type SchemaView, type Weights } from './core/types.js';
+import {
+  CANDIDATE_SOURCES,
+  DEFAULT_WEIGHTS,
+  type CandidateSource,
+  type ChartDraft,
+  type GroundingMap,
+  type SchemaView,
+  type Weights,
+} from './core/types.js';
 import {
   embeddingGroundings,
   embeddingProviderFromEnv,
@@ -201,8 +223,8 @@ export function foldPolicyResolverOf(
 }
 
 /** One roster's price on the dev arms. */
-export interface RosterPrice {
-  readonly name: RosterName;
+export interface RosterPrice<N extends string = RosterName> {
+  readonly name: N;
   readonly fitDev: ReplayReport;
   readonly confirmDev: ReplayReport | undefined;
   readonly meanDeltaPp: number;
@@ -242,19 +264,173 @@ export async function priceRoster(
 }
 
 /** Choose the roster with the highest mean dev delta; ties keep the earlier (simpler) roster. */
-export function chooseRoster(prices: readonly RosterPrice[]): RosterName {
+export function chooseRoster<N extends string>(prices: readonly RosterPrice<N>[]): N {
   if (prices.length === 0) throw new Error('fit-gvs: no roster prices to choose from');
-  let best = prices[0] as RosterPrice;
+  let best = prices[0] as RosterPrice<N>;
   for (const price of prices.slice(1)) {
     if (price.meanDeltaPp > best.meanDeltaPp) best = price;
   }
   return best.name;
 }
 
+/** The four pre-registered channel-policy rosters (round 521). */
+export type ChannelRosterName = 'full' | 'preserve' | 'preserve-score' | 'model-rerank';
+
+export const CHANNEL_ROSTER_NAMES: readonly ChannelRosterName[] = ['full', 'preserve', 'preserve-score', 'model-rerank'];
+
+/** Every non-model candidate source, which the `model-rerank` roster drops. */
+export const CHANNEL_EDIT_SOURCES: readonly CandidateSource[] = CANDIDATE_SOURCES.filter((source) => source !== 'model');
+
+/** The round-507 dev gate the channel policy is held to, pre-registered unchanged in round 521. */
+export const CHANNEL_DEV_MIN_DELTA = 0.02;
+export const CHANNEL_DEV_ALPHA = 0.05;
+
+/**
+ * Whether one priced channel roster clears the pre-registered dev gate.
+ *
+ * The chat-dev out-of-fold delta must be non-negative and the untouched reasoner-dev replay must
+ * clear delta >= +2.0pp with a strictly positive paired bootstrap lower bound, exact McNemar
+ * p < 0.05 and more wins than losses. A roster failing any clause is not promotable; selecting the
+ * highest mean delta among all rosters could otherwise freeze a high-variance reading whose own
+ * gate rejects it.
+ */
+export function channelRosterClearsDevGate(price: RosterPrice<ChannelRosterName>): boolean {
+  const confirm = price.confirmDev;
+  if (confirm === undefined) return false;
+  return (price.fitDev.delta.f1['3'] as number) >= 0
+    && (confirm.delta.f1['3'] as number) >= CHANNEL_DEV_MIN_DELTA
+    && confirm.delta.ci95.lower > 0
+    && confirm.delta.mcnemarP < CHANNEL_DEV_ALPHA
+    && confirm.delta.discordant.gvsOnly > confirm.delta.discordant.baselineOnly;
+}
+
+/**
+ * Choose a channel roster: the highest mean dev delta among the rosters that clear the dev gate,
+ * or the highest mean delta overall when none clears (the gate then fails as written).
+ */
+export function chooseChannelRoster(prices: readonly RosterPrice<ChannelRosterName>[]): ChannelRosterName {
+  if (prices.length === 0) throw new Error('fit-gvs: no roster prices to choose from');
+  const eligible = prices.filter(channelRosterClearsDevGate);
+  return chooseRoster(eligible.length > 0 ? eligible : prices);
+}
+
+/** The roster decisions a channel policy carries beside its weights. */
+export interface ChannelRosterOptions {
+  readonly preserveModelOrder: boolean;
+  readonly modelOrder: 'origin' | 'score';
+  readonly dropSources: readonly CandidateSource[];
+}
+
+/** The decision triple of one channel roster: model order, rerank, and the dropped sources. */
+export function channelRosterOptionsOf(name: ChannelRosterName): ChannelRosterOptions {
+  if (name === 'full') return { preserveModelOrder: false, modelOrder: 'origin', dropSources: [] };
+  if (name === 'preserve') return { preserveModelOrder: true, modelOrder: 'origin', dropSources: [] };
+  if (name === 'preserve-score') return { preserveModelOrder: true, modelOrder: 'score', dropSources: [] };
+  return { preserveModelOrder: true, modelOrder: 'score', dropSources: CHANNEL_EDIT_SOURCES };
+}
+
+/** The channel training rows and gold-count prior from a frozen dev artifact. */
+export function channelTrainingSetOf(
+  samples: readonly FrozenSample[],
+  schemas: ReadonlyMap<string, SchemaView>,
+  constraints: readonly ChartConstraintId[] = SHIPPED_CHART_CONSTRAINTS,
+  groundings?: readonly GroundingMap[],
+  poolMode: PoolMode = 'legacy',
+): { readonly rows: readonly ChannelTrainingRow[]; readonly goldPrior: number } {
+  const rows: ChannelTrainingRow[] = [];
+  const goldCounts: number[] = [];
+  samples.forEach((sample, question) => {
+    const schema = schemaOf(schemas, sample.csv);
+    const types = schema.types as FieldTypes;
+    const grounding = groundings?.[question] ?? groundingOf(sample.question, schema);
+    const modelCharts = constraints.length === 0
+      ? sample.predictions
+      : sample.predictions.map((chart) =>
+        applyChartConstraints(chart as DraftChart, sample.question, types as DraftFieldTypes, constraints).chart);
+    const pool = poolMode === 'wide'
+      ? enumerateWidePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding, question: sample.question })
+      : enumeratePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding });
+    const scored = scoreCandidates(pool, schema, grounding, DEFAULT_WEIGHTS, sample.question);
+    const goldPre = preprocess(sample.golds, types).filter(isChart);
+    goldCounts.push(goldPre.length);
+    for (const entry of scored) {
+      if (!entry.verdict.ok) continue;
+      const pre = preprocess([entry.candidate.chart], types)[0];
+      const hit = pre !== null && goldPre.some((gold) => compareCharts(pre, gold));
+      rows.push({
+        question,
+        features: channelFeaturesOf(entry.candidate, schema, grounding, sample.question),
+        hit,
+      });
+    }
+  });
+  const sorted = [...goldCounts].sort((left, right) => left - right);
+  const goldPrior = sorted.length === 0 ? 0 : (sorted[Math.floor(sorted.length / 2)] as number);
+  return { rows, goldPrior };
+}
+
+/** The frozen channel policy of one roster: fitted weights and the fitted calibrator. */
+export function frozenChannelPolicyOf(fitted: FittedChannelPolicy, name: ChannelRosterName, goldCountPrior: number): ChannelPolicy {
+  const roster = channelRosterOptionsOf(name);
+  return {
+    weights: fitted.weights,
+    calibrator: fitted.calibrator,
+    preserveModelOrder: roster.preserveModelOrder,
+    modelOrder: roster.modelOrder,
+    dropSources: roster.dropSources,
+    goldCountPrior,
+  };
+}
+
+/** A resolver for the honest out-of-fold dev replay: each question is scored by the fold that excluded it. */
+export function foldChannelPolicyResolverOf(
+  fitted: FittedChannelPolicy,
+  name: ChannelRosterName,
+  goldCountPrior: number,
+): (questionIndex: number) => ChannelPolicy {
+  return (questionIndex) => {
+    const roster = channelRosterOptionsOf(name);
+    return {
+      weights: fitted.foldWeights[questionIndex % fitted.folds] as ChannelWeights,
+      calibrator: fitted.calibrator,
+      preserveModelOrder: roster.preserveModelOrder,
+      modelOrder: roster.modelOrder,
+      dropSources: roster.dropSources,
+      goldCountPrior,
+    };
+  };
+}
+
+/** Price one channel roster on the dev arms: OOF on the fit arm, frozen weights on the confirm arm. */
+export async function priceChannelRoster(
+  name: ChannelRosterName,
+  fitted: FittedChannelPolicy,
+  goldCountPrior: number,
+  fitSamples: readonly FrozenSample[],
+  confirmSamples: readonly FrozenSample[] | undefined,
+  schemas: ReadonlyMap<string, SchemaView>,
+  options: Omit<ReplayOptions, 'policy' | 'channelPolicy'> = {},
+): Promise<RosterPrice<ChannelRosterName>> {
+  const oof = await replayGvs(fitSamples, schemas, {
+    ...options,
+    channelPolicy: foldChannelPolicyResolverOf(fitted, name, goldCountPrior),
+  });
+  const confirm = confirmSamples === undefined
+    ? undefined
+    : await replayGvs(confirmSamples, schemas, {
+      ...options,
+      channelPolicy: frozenChannelPolicyOf(fitted, name, goldCountPrior),
+    });
+  const deltas = [deltaPpOf(oof), ...(confirm === undefined ? [] : [deltaPpOf(confirm)])];
+  const meanDeltaPp = deltas.reduce((sum, value) => sum + value, 0) / deltas.length;
+  return { name, fitDev: oof, confirmDev: confirm, meanDeltaPp };
+}
+
 /** Arguments of the fitting CLI. */
 export interface FitArgs {
   readonly artifact: string;
   readonly pool: PoolMode;
+  readonly selector: 'base' | 'channel';
   readonly confirm?: string;
   readonly test?: string;
   readonly split: string;
@@ -281,6 +457,7 @@ function integerFlag(flag: string, value: string, minimum: number): number {
 export function parseArgs(argv: readonly string[]): FitArgs {
   let artifact: string | undefined;
   let pool: PoolMode = 'legacy';
+  let selector: 'base' | 'channel' = 'base';
   let confirm: string | undefined;
   let test: string | undefined;
   let split = 'dev';
@@ -293,7 +470,7 @@ export function parseArgs(argv: readonly string[]): FitArgs {
   let seed = DEFAULT_SEED;
   let folds = 5;
   const flags = [
-    '--artifact', '--pool', '--confirm', '--test', '--split', '--test-split', '--embedding', '--cache',
+    '--artifact', '--pool', '--selector', '--confirm', '--test', '--split', '--test-split', '--embedding', '--cache',
     '--policy-out', '--report-out', '--resamples', '--seed', '--folds',
   ];
   for (let index = 0; index < argv.length; index += 2) {
@@ -308,6 +485,11 @@ export function parseArgs(argv: readonly string[]): FitArgs {
         throw new Error(`nvbench2 fit-gvs: --pool must be legacy or wide; got '${value}'`);
       }
       pool = value;
+    } else if (flag === '--selector') {
+      if (value !== 'base' && value !== 'channel') {
+        throw new Error(`nvbench2 fit-gvs: --selector must be base or channel; got '${value}'`);
+      }
+      selector = value;
     } else if (flag === '--confirm') confirm = value;
     else if (flag === '--test') test = value;
     else if (flag === '--split') split = value;
@@ -328,6 +510,7 @@ export function parseArgs(argv: readonly string[]): FitArgs {
   return {
     artifact,
     pool,
+    selector,
     ...(confirm === undefined ? {} : { confirm }),
     ...(test === undefined ? {} : { test }),
     split,
@@ -394,29 +577,91 @@ export async function main(
       pool: args.pool,
       ...(metered === undefined ? {} : { provider: metered.provider }),
     };
-    const set = trainingSetOf(fitSamples, devSchemas, SHIPPED_CHART_CONSTRAINTS, fitGroundings, args.pool);
-    const fitted = fitPolicy(set.rows, { folds: args.folds });
-    const prices: RosterPrice[] = [];
-    for (const name of ROSTER_NAMES) {
-      prices.push(await priceRoster(
-        name,
-        fitted,
-        set.goldPrior,
-        fitSamples,
-        confirmSamples,
-        devSchemas,
-        replayOptions,
-      ));
+    let fittedSummary: {
+      readonly rows: number;
+      readonly positives: number;
+      readonly folds: number;
+      readonly weights: Weights | ChannelWeights;
+      readonly calibrator: Calibrator;
+      readonly oofLogLoss: { readonly platt: number; readonly isotonic: number };
+      readonly chosenCalibrator: 'platt' | 'isotonic';
+    };
+    let goldPrior: number;
+    let prices: RosterPrice<string>[];
+    let chosen: string;
+    let policyJson: Record<string, unknown>;
+    let testOptions: ReplayOptions;
+    if (args.selector === 'channel') {
+      const set = channelTrainingSetOf(fitSamples, devSchemas, SHIPPED_CHART_CONSTRAINTS, fitGroundings, args.pool);
+      const fitted = fitChannelPolicy(set.rows, { folds: args.folds });
+      const channelPrices: RosterPrice<ChannelRosterName>[] = [];
+      for (const name of CHANNEL_ROSTER_NAMES) {
+        channelPrices.push(await priceChannelRoster(
+          name,
+          fitted,
+          set.goldPrior,
+          fitSamples,
+          confirmSamples,
+          devSchemas,
+          replayOptions,
+        ));
+      }
+      const channelChosen = chooseChannelRoster(channelPrices);
+      const channelPolicy = frozenChannelPolicyOf(fitted, channelChosen, set.goldPrior);
+      fittedSummary = {
+        rows: fitted.rows,
+        positives: fitted.positives,
+        folds: fitted.folds,
+        weights: fitted.weights,
+        calibrator: fitted.calibrator,
+        oofLogLoss: fitted.oofLogLoss,
+        chosenCalibrator: fitted.chosenCalibrator,
+      };
+      goldPrior = set.goldPrior;
+      prices = channelPrices;
+      chosen = channelChosen;
+      policyJson = { ...channelPolicy };
+      testOptions = { ...replayOptions, channelPolicy };
+      log('nvbench2 fit-gvs: selector channel');
+    } else {
+      const set = trainingSetOf(fitSamples, devSchemas, SHIPPED_CHART_CONSTRAINTS, fitGroundings, args.pool);
+      const fitted = fitPolicy(set.rows, { folds: args.folds });
+      const basePrices: RosterPrice<RosterName>[] = [];
+      for (const name of ROSTER_NAMES) {
+        basePrices.push(await priceRoster(
+          name,
+          fitted,
+          set.goldPrior,
+          fitSamples,
+          confirmSamples,
+          devSchemas,
+          replayOptions,
+        ));
+      }
+      const baseChosen = chooseRoster(basePrices);
+      const frozen = frozenPolicyOf(fitted, baseChosen, set.goldPrior);
+      fittedSummary = {
+        rows: fitted.rows,
+        positives: fitted.positives,
+        folds: fitted.folds,
+        weights: fitted.weights,
+        calibrator: fitted.calibrator,
+        oofLogLoss: fitted.oofLogLoss,
+        chosenCalibrator: fitted.chosenCalibrator,
+      };
+      goldPrior = set.goldPrior;
+      prices = basePrices;
+      chosen = baseChosen;
+      policyJson = { ...frozen };
+      testOptions = { ...replayOptions, policy: frozen };
     }
-    const chosen = chooseRoster(prices);
-    const policy = frozenPolicyOf(fitted, chosen, set.goldPrior);
     const testReport = testSamples === undefined
       ? undefined
-      : await replayGvs(testSamples, testSchemas as Map<string, SchemaView>, { ...replayOptions, policy });
+      : await replayGvs(testSamples, testSchemas as Map<string, SchemaView>, testOptions);
     const embeddingInfo = metered === undefined ? undefined : embeddingInfoOf(metered);
-    log(`nvbench2 fit-gvs: rows ${String(fitted.rows)} positives ${String(fitted.positives)} gold prior ${String(set.goldPrior)} folds ${String(fitted.folds)} calibrator ${fitted.chosenCalibrator}`);
+    log(`nvbench2 fit-gvs: rows ${String(fittedSummary.rows)} positives ${String(fittedSummary.positives)} gold prior ${String(goldPrior)} folds ${String(fittedSummary.folds)} calibrator ${fittedSummary.chosenCalibrator}`);
     if (embeddingInfo !== undefined) log(embeddingLine(embeddingInfo));
-    log(`nvbench2 fit-gvs: oof log-loss platt ${fitted.oofLogLoss.platt.toFixed(4)} isotonic ${fitted.oofLogLoss.isotonic.toFixed(4)}`);
+    log(`nvbench2 fit-gvs: oof log-loss platt ${fittedSummary.oofLogLoss.platt.toFixed(4)} isotonic ${fittedSummary.oofLogLoss.isotonic.toFixed(4)}`);
     for (const price of prices) {
       log(`nvbench2 fit-gvs: roster [${price.name}] mean dev delta ${price.meanDeltaPp.toFixed(2)}pp`);
     }
@@ -425,16 +670,17 @@ export async function main(
     if (args.policyOut !== undefined) {
       mkdirSync(dirname(args.policyOut), { recursive: true });
       writeFileSync(args.policyOut, `${JSON.stringify({
-        ...policy,
+        ...policyJson,
         fit: {
           artifact: args.artifact,
           pool: args.pool,
+          selector: args.selector,
           roster: chosen,
-          rows: fitted.rows,
-          positives: fitted.positives,
-          folds: fitted.folds,
-          oofLogLoss: fitted.oofLogLoss,
-          chosenCalibrator: fitted.chosenCalibrator,
+          rows: fittedSummary.rows,
+          positives: fittedSummary.positives,
+          folds: fittedSummary.folds,
+          oofLogLoss: fittedSummary.oofLogLoss,
+          chosenCalibrator: fittedSummary.chosenCalibrator,
           embedding: embeddingInfo === undefined ? null : { providerId: embeddingInfo.providerId, model: embeddingInfo.model },
         },
       }, null, 2)}\n`);
@@ -443,16 +689,17 @@ export async function main(
       mkdirSync(dirname(args.reportOut), { recursive: true });
       writeFileSync(args.reportOut, `${JSON.stringify({
         fitted: {
-          rows: fitted.rows,
-          positives: fitted.positives,
-          folds: fitted.folds,
-          weights: fitted.weights,
-          calibrator: fitted.calibrator,
-          oofLogLoss: fitted.oofLogLoss,
-          chosenCalibrator: fitted.chosenCalibrator,
+          rows: fittedSummary.rows,
+          positives: fittedSummary.positives,
+          folds: fittedSummary.folds,
+          weights: fittedSummary.weights,
+          calibrator: fittedSummary.calibrator,
+          oofLogLoss: fittedSummary.oofLogLoss,
+          chosenCalibrator: fittedSummary.chosenCalibrator,
         },
-        goldPrior: set.goldPrior,
+        goldPrior,
         pool: args.pool,
+        selector: args.selector,
         embedding: embeddingInfo ?? null,
         chosen,
         prices,

@@ -7,7 +7,7 @@
     "lines": 99.73,
     "statements": 99.73,
     "functions": 100,
-    "branches": 98.89
+    "branches": 98.9
   },
   "files": {
     "eval/ablate.ts": {
@@ -1277,6 +1277,12 @@
       "branches": 97
     },
     "eval/nvbench2/constraints.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/nvbench2/core/channel.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,

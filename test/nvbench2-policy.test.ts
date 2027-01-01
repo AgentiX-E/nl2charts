@@ -8,6 +8,7 @@ import {
   fitLogistic,
   fitPlatt,
   fitPolicy,
+  fitWeightVector,
   logLoss,
   policyFromJson,
   rawScoreOf,
@@ -545,5 +546,56 @@ describe('policy — numerical stability on a near-separable fit (round 513)', (
     expect(Object.values(weights).every((value) => Number.isFinite(value))).toBe(true);
     expect(weights.grounding).toBeCloseTo(0, 6);
     expect(weights.bias).toBeCloseTo(0, 6);
+  });
+});
+
+describe('fitWeightVector', () => {
+  it('fits a generic design matrix and refuses mismatched or empty inputs', () => {
+    const design = Array.from({ length: 20 }, (_, index) => [1, index % 2]);
+    const labels = design.map((row) => row[1] === 1);
+    const vector = fitWeightVector(design, labels, { iterations: 30 });
+    expect(vector).toHaveLength(2);
+    expect(vector[1]).toBeGreaterThan(0);
+    expect(fitWeightVector([[1, 0], [1, 1]], [false, true], { iterations: 1 })).toHaveLength(2);
+    expect(() => fitWeightVector([], [])).toThrow('policy: training rows need both classes');
+    expect(() => fitWeightVector([[1, 0]], [])).toThrow('policy: design and labels must align');
+    expect(() => fitWeightVector([[]], [true])).toThrow('policy: design rows must be non-empty and equal width');
+    expect(() => fitWeightVector([[1, 0], [1]], [true, false])).toThrow('policy: design rows must be non-empty and equal width');
+  });
+});
+
+describe('selectPolicy — modelOrder score', () => {
+  it('orders preserved model charts by probability when modelOrder is score', () => {
+    const list = [
+      scored('m0', 0.1, { originRank: 0 }),
+      scored('m1', 0.9, { originRank: 1 }),
+      scored('m2', 0.2, { originRank: 2 }),
+      scored('m3', 0.8, { originRank: 3 }),
+    ];
+    const byScore = selectPolicy(list, 3, { preserveModelOrder: true, modelOrder: 'score', goldCountPrior: 3 });
+    expect(byScore.chosen.map((entry) => entry.candidate.id)).toEqual(['m1', 'm3', 'm2']);
+    const byOrigin = selectPolicy(list, 3, { preserveModelOrder: true, goldCountPrior: 3 });
+    expect(byOrigin.chosen.map((entry) => entry.candidate.id)).toEqual(['m0', 'm1', 'm2']);
+    const tie = [
+      scored('b', 0.5, { originRank: 1 }),
+      scored('a', 0.5, { originRank: 1 }),
+      scored('c', 0.5, { originRank: 0 }),
+    ];
+    expect(selectPolicy(tie, 3, { preserveModelOrder: true, modelOrder: 'score', goldCountPrior: 3 })
+      .chosen.map((entry) => entry.candidate.id)).toEqual(['c', 'a', 'b']);
+  });
+});
+
+describe('policyFromJson — modelOrder', () => {
+  it('reads the optional modelOrder and refuses an unknown value', () => {
+    const parsed = policyFromJson({ ...POLICY, modelOrder: 'score' });
+    expect(parsed.modelOrder).toBe('score');
+    expect(policyFromJson(JSON.parse(JSON.stringify({ ...POLICY, modelOrder: 'score' })))).toEqual({
+      ...POLICY,
+      modelOrder: 'score',
+    });
+    expect(policyFromJson(POLICY).modelOrder).toBeUndefined();
+    expect(() => policyFromJson({ ...POLICY, modelOrder: 'late' })).toThrow('policy: modelOrder must be origin or score');
+    expect(() => policyFromJson({ ...POLICY, modelOrder: 1 })).toThrow('policy: modelOrder must be origin or score');
   });
 });

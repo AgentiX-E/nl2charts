@@ -30,6 +30,14 @@ on:
         options:
           - 'legacy'
           - 'wide'
+      selector:
+        description: 'Selection policy: base (round-505 source features, default) or channel (round-521 channel-level)'
+        required: true
+        default: 'base'
+        type: choice
+        options:
+          - 'base'
+          - 'channel'
       artifacts_ref:
         description: 'Ref of AgentiX-E/nl2charts-docs holding readings/506-nvbench/artifacts'
         required: true
@@ -55,7 +63,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nvbench2-gvs-${{ github.ref }}-${{ inputs.embedding }}-${{ inputs.pool }}
+  group: nvbench2-gvs-${{ github.ref }}-${{ inputs.embedding }}-${{ inputs.pool }}-${{ inputs.selector }}
   cancel-in-progress: false
 
 jobs:
@@ -119,6 +127,7 @@ jobs:
         env:
           EMBEDDING_MODE: ${{ inputs.embedding }}
           POOL: ${{ inputs.pool }}
+          SELECTOR: ${{ inputs.selector }}
           NVBENCH2_EMBEDDING: ${{ inputs.embedding }}
           NVBENCH2_EMBEDDING_MODEL: embedding-3
           ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
@@ -134,6 +143,7 @@ jobs:
             --cache eval/.cache/nvbench2 \
             --embedding "$EMBEDDING_MODE" \
             --pool "$POOL" \
+            --selector "$SELECTOR" \
             --folds "$FOLDS" --resamples "$RESAMPLES" --seed "$SEED" \
             --policy-out eval/out/nvbench2-fitted-policy.json \
             --report-out eval/out/nvbench2-fit-report.json
@@ -142,11 +152,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: nvbench2-gvs-${{ inputs.embedding }}-${{ inputs.pool }}
+          name: nvbench2-gvs-${{ inputs.embedding }}-${{ inputs.pool }}-${{ inputs.selector }}
           path: |
             eval/out/nvbench2-fitted-policy.json
             eval/out/nvbench2-fit-report.json
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 90
 
       - name: Publish the summary
@@ -182,6 +192,7 @@ jobs:
                   + payload.fitted.oofLogLoss.isotonic.toFixed(4) + ') |',
                 '| gold-count prior | ' + payload.goldPrior + ' |',
                 '| candidate pool | ' + payload.pool + ' |',
+                '| selector | ' + payload.selector + ' |',
                 '| chosen roster | ' + payload.chosen + ' |',
                 '| embedding calls / texts | ' + (embedding === null
                   ? '—'
@@ -192,9 +203,9 @@ jobs:
                   : '¥' + embedding.costCny.toFixed(4)) + ' |',
                 '| chat test (exploratory) | ' + arm(test) + ' |',
                 '',
-                'Gates: reasoner dev >= +2.0pp with CI lower > 0 and McNemar p < 0.05; chat-dev OOF',
-                'delta >= 0; exploratory chat test >= +1.0pp with CI lower > 0; 0 malformed; duplicate',
-                'fields not increased; embedding spend below CNY 1 per split.',
+                payload.selector === 'channel'
+                  ? 'Gates: reasoner dev >= +2.0pp with CI lower > 0, McNemar p < 0.05 and more wins than losses; chat-dev OOF delta >= 0; exploratory chat test >= 0pp with CI lower >= 0 (non-degradation); 0 malformed; duplicate fields not increased; embedding spend below CNY 1 per split.'
+                  : 'Gates: reasoner dev >= +2.0pp with CI lower > 0 and McNemar p < 0.05; chat-dev OOF delta >= 0; exploratory chat test >= +1.0pp with CI lower > 0; 0 malformed; duplicate fields not increased; embedding spend below CNY 1 per split.',
               ];
               require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
             "

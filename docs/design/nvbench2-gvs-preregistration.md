@@ -687,3 +687,113 @@ fail the durable +2.0pp bar. Every new candidate family prices negative in the l
 source-level priors, not channel-question alignment. A later candidate needs a selection signal
 that can compare a candidate's channels against what the question asks (listwise or
 channel-level), and must be pre-registered here with its own ceiling before any spend.
+
+## 21. Round 521 — channel-level selection signal (`nvbench2-gvs-channel-policy`) pre-registered
+
+Round 520 closed `wide-pool-refit` and named the bottleneck: the selection signal, not pool
+breadth. Two zero-call diagnoses of the three frozen arms in this round (no model call, no
+embedding call, gold read only in the harness) located three facts the source-level linear scorer
+cannot express:
+
+1. **A gold is a near-variant family, so hit or miss is a channel-alignment question.** Of the
+   2,321 frozen chat-dev gold charts, 95.1% sharing a mark differ from a sibling only on one
+   channel field (color 363, x 294, color+x 287, y 157, theta 146); 117 of the 314 questions the
+   frozen baseline misses have a gold chart inside the wide pool, 103 of them from a single source
+   family, and the hit candidates are not confined to the model's source (model 3, swap 2, replace
+   24, axis 55, coerce 15, transform 12, aggregate 9, add-channel 8, filter 4 questions). Every
+   source indicator therefore prices a whole family instead of the channel question — which is
+   why the round-520 fit gives negative weights to every new family
+   (`sourceAxis -1.26`, `sourceAggregate -0.71`, `sourceTransform -2.08`).
+2. **The schema column order carries channel direction evidence.** Among the 1,142 frozen dev
+   golds that name both x and y, 78.0% put the earlier column of the table on x. On the wide
+   pool's rect heat-map candidates (4,840) an x before y in column order hits 12.1% against 2.0%
+   for the reverse; on the model's own rect charts 53.4% against 10.4%. The judge's `reverseAxes`
+   normalizes bar, line and boxplot axes but not rect charts, so direction is a real face of the
+   gold that no source feature can see. Among all verified chat-dev candidates the per-field
+   mention rate is 12.7% when every encoded field is named by the question against 5.9% otherwise,
+   and a filter whose `oneOf` holds numeric strings (`"9"`) hits 0.6% against 7.8% for the rest.
+3. **The model's own reply carries unspent selection headroom.** On chat-dev 181 of 750 questions
+   receive more than three charts and 75 of them carry a hit beyond the third; on reasoner-dev 151
+   and 70; on chat-test 0. Reranking the reply's own verified charts by the schema-order and
+   date/type signal alone lifts F1@3 from 31.96 to 34.80 (+2.84pp) on chat-dev and 35.26 to 38.23
+   (+2.97pp) on reasoner-dev, and the rerank oracle over the whole reply is 35.73 (+3.77pp) /
+   39.12 (+3.86pp). The `preserve` roster never reaches this surface: with three or more verified
+   model charts it fills the three slots in reply order and stops, regardless of the scores.
+
+### Mechanism (`nvbench2-gvs-channel-policy`)
+
+A new pure module `eval/nvbench2/core/channel.ts` computes 27 channel-level features per verified
+candidate from `(chart, schema, grounding, question)` — never from a gold — and a logistic policy
+fits them on the wide pool. `ChannelFeatures`, each in [0, 1]:
+
+| group | features | definition |
+| --- | --- | --- |
+| direction | `xBeforeY` | both x and y name a field present in `schema.columns` and x's column index is lower; 0.5 when either is absent |
+| direction | `rectXBeforeY` | `xBeforeY` when the mark is `rect`; 0.5 otherwise |
+| direction | `questionOrderAgrees` | the x field's phrase occurs before the y field's phrase in the normalized question; 0.5 when either is absent from the question |
+| date | `xDate`, `yDate` | the channel's field is `temporal` in the schema or its name matches `date|time|year|month|day` |
+| type pairing | `xQuant`, `yQuant`, `xCat`, `yCat` | the x/y field's declared type |
+| identity | `xId`, `yId`, `bothId` | the field name ends in `_id`/`Id`; both channels carry one |
+| mention alignment | `namedShare`, `strongShare`, `unmentionedShare` | share of fielded channels whose field's mention score is >= 0.5 / >= 0.8 / == 0 (0 when there is no fielded channel) |
+| mention alignment | `maxMentionUsed` | the highest-scoring mentioned field is encoded on some channel |
+| mention alignment | `topQuantPlaced`, `topCatPlaced` | the highest-scoring mentioned quantitative field is on y/theta/size, or y is a count aggregate; the highest-scoring mentioned category field is on x or color; 0.5 when no such mention exists |
+| cues | `markCue`, `aggMatch`, `binCue`, `groupCue`, `filterCue` | one feature per cue family (not averaged): agreement when the cue is present (0.5 when absent, and 0 for a bin present without a bin cue) |
+| conflict | `literalMismatch` | a filter `oneOf` holds numeric strings only (`"9"`) and no numeric literal |
+| conflict | `typeViolation` | share of present channels violating type: theta/size non-quantitative, color non-categorical, x with an aggregate |
+| shape | `fieldCountNorm` | `min(1, fielded channels / 3)` |
+| shape | `colorCountOnRect` | a `rect` with `color: {aggregate: "count"}` |
+
+The policy holds 28 weights (a bias plus these 27 features), fitted by the same IRLS as round 505
+(ridge 1e-3, damped Newton steps along the fixed halving grid, question-grouped folds) with Platt
+and isotonic calibration chosen by out-of-fold log-loss. Selection reuses `selectPolicy`'s
+calibrated stopping rule unchanged; the policy adds one pre-registered option, `modelOrder:
+'score'`, which sorts verified model charts by their calibrated probability (ties by reply rank,
+then id) instead of by reply order, so the model's own fourth-and-later charts can enter the top
+three. The legacy `preserve` roster keeps `modelOrder: 'origin'` byte for byte.
+
+Four rosters are priced on the dev arms before the exploratory chat-test read, and
+`chooseRoster` keeps the highest mean dev delta:
+
+| roster | preserveModelOrder | modelOrder | dropSources |
+| --- | --- | --- | --- |
+| `full` | false | origin | none |
+| `preserve` | true | origin | none |
+| `preserve-score` | true | score | none |
+| `model-rerank` | true | score | every non-model source |
+
+`fit-gvs.ts` accepts `--selector base|channel` (default `base`, the round-505–520 path unchanged),
+`replay-gvs.ts` accepts `--channel-policy <path>`, and the workflow gains a `selector` input that
+passes `--selector "$SELECTOR"`.
+
+| item | value |
+| --- | --- |
+| mechanism | 27 channel-level features + fitted logistic policy + `modelOrder: 'score'`; fitted on the frozen chat-dev wide pool, out-of-fold by question |
+| fit inputs | `fit-gvs.ts --selector channel --pool wide --embedding zhipu`, folds 5, resamples 10000, seed 20270101, three SHA-256-pinned frozen arms |
+| cost ceiling | <= CNY 0.05 (embedding only: 8 calls / 8,497 texts / 34,225 tokens / CNY 0.0171 per run); zero model calls |
+| zero-call ceiling | rerank oracle of the model's own reply: chat-dev 35.73% (+3.77pp, 28 net wins), reasoner-dev 39.12% (+3.86pp, 29 net wins) |
+| dev gate | unchanged round-507 bar: reasoner dev >= +2.0pp, paired 95% CI lower > 0, exact McNemar p < 0.05; chat-dev OOF delta >= 0 |
+| test gate | exploratory chat test delta >= 0pp with CI lower >= 0 (non-degradation): the frozen chat-test arm carries 0 questions with more than three model charts, so the rerank surface is absent there and the registered expectation is 0; the reading is recorded once |
+| shape gate | 0 malformed; duplicate-field charts not increased |
+| close condition | if the dev gate fails the candidate is closed as the next text2viz lever (`closed-levers.json`) and the champion is unchanged; if it passes the channel policy becomes the candidate selector and the champion reading is re-derived from the pinned arms |
+
+Zero-call design validation on the frozen dev arms (lexical grounding, wide pool, 5 folds, same
+Platt stopping rule): channel-only `preserve-score` reads chat-dev OOF 34.89% (+2.93pp) and
+reasoner-dev 38.71% (+3.45pp); `model-rerank` reads 35.29% (+3.33pp) / 38.35% (+3.09pp). These are
+design-time numbers, not the registered reading; the registered reading is the Runner dispatch on
+the pinned arms.
+
+### Amendment before dispatch — gate-aware roster choice
+
+The original roster rule above selected the highest mean dev delta. Before any paid dispatch, a
+zero-call implementation validation of the shipped module on the three pinned arms with the
+offline lexical grounding tier (`embedding off`, so this is not the registered reading) showed
+that mean delta alone can freeze a high-variance roster that the registered gate rejects:
+`model-rerank` read +3.33pp / +3.12pp on only 3-vs-2 and 4-vs-2 discordant questions (exact
+McNemar p = 1.0 / 0.69), while `preserve-score` read +3.13pp / +3.14pp on 16-vs-2 and 25-vs-2
+discordant questions (p = 0.0013 / 5.6e-6, reasoner CI lower +1.96pp). `chooseChannelRoster`
+therefore ranks only the rosters that clear the registered dev gate (chat-dev OOF delta >= 0;
+reasoner-dev delta >= +2.0pp, CI lower > 0, exact McNemar p < 0.05, `gvsOnly > baselineOnly`)
+and falls back to the highest mean delta overall when none clears so the gate still fails as
+written. `chooseRoster` for the base selector is unchanged. No embedding or model call was made
+for this amendment; spend this round remains CNY 0.00 and cumulative paid stands at CNY 24.37.
+Nothing has been dispatched yet.

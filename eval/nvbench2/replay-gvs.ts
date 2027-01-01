@@ -32,10 +32,16 @@ import { cacheDir, parseSplit, resolveTypes, type SplitRow } from './check.js';
 import { groundingOf } from './core/intent.js';
 import { enumeratePool } from './core/pool.js';
 import { enumerateWidePool } from './core/pool-wide.js';
+import {
+  applyChannelPolicy,
+  channelPolicyFromJson,
+  scoreChannelCandidates,
+  type ChannelPolicy,
+} from './core/channel.js';
 import { applyPolicy, policyFromJson, selectPolicy, type SelectionPolicy } from './core/policy.js';
 import { scoreCandidates, selectScored } from './core/rank.js';
 import { draftOf, encodingOf, fieldOfSpec } from './core/signature.js';
-import { CHANNELS, SELECT_K, type ChartDraft, type FieldType, type GroundingMap, type SchemaView } from './core/types.js';
+import { CHANNELS, SELECT_K, type ChartDraft, type FieldType, type GroundingMap, type SchemaView, type Selectable } from './core/types.js';
 import { embeddingGroundings, embeddingProviderFromEnv } from './embed-grounding.js';
 import { compareCharts, isRecord, perQuestionOf, preprocess, readingOf, type Case, type Chart, type FieldTypes, type Reading } from './judge.js';
 
@@ -215,12 +221,27 @@ export interface ReplayOptions {
    * evaluation where each question is scored by the fold that excluded it).
    */
   readonly policy?: SelectionPolicy | ((questionIndex: number) => SelectionPolicy);
+  /**
+   * A frozen channel-level policy (round 521), or a resolver from sample index to policy for the
+   * out-of-fold dev replay. When present the channel feature layer scores the pool instead of the
+   * candidate-side feature vector.
+   */
+  readonly channelPolicy?: ChannelPolicy | ((questionIndex: number) => ChannelPolicy);
 }
 
 /** The policy metadata a replay reports when a fitted selector is active. */
 export interface ReplayPolicyInfo {
   readonly calibrator: 'platt' | 'isotonic';
   readonly preserveModelOrder: boolean;
+  readonly dropSources: readonly string[];
+  readonly goldCountPrior: number;
+}
+
+/** The channel policy metadata a replay reports when the round-521 selector is active. */
+export interface ReplayChannelPolicyInfo {
+  readonly calibrator: 'platt' | 'isotonic';
+  readonly preserveModelOrder: boolean;
+  readonly modelOrder: 'origin' | 'score';
   readonly dropSources: readonly string[];
   readonly goldCountPrior: number;
 }
@@ -252,6 +273,7 @@ export interface ReplayReport {
   };
   readonly embedding: boolean;
   readonly policy?: ReplayPolicyInfo;
+  readonly channelPolicy?: ReplayChannelPolicyInfo;
   readonly constraints: readonly string[];
   readonly resamples: number;
   readonly seed: number;
@@ -300,6 +322,8 @@ export async function replayGvs(
   let chartsGvs = 0;
   const policyOption = options.policy;
   let firstPolicy: SelectionPolicy | undefined;
+  const channelOption = options.channelPolicy;
+  let firstChannelPolicy: ChannelPolicy | undefined;
 
   samples.forEach((sample, index) => {
     const schema = schemaOf(schemas, sample.csv);
@@ -307,6 +331,8 @@ export async function replayGvs(
     const grounding = groundings?.[index] ?? groundingOf(sample.question, schema);
     const policy = typeof policyOption === 'function' ? policyOption(index) : policyOption;
     if (policy !== undefined && firstPolicy === undefined) firstPolicy = policy;
+    const channelPolicy = typeof channelOption === 'function' ? channelOption(index) : channelOption;
+    if (channelPolicy !== undefined && firstChannelPolicy === undefined) firstChannelPolicy = channelPolicy;
     // The arm applies the shipped constraints after parsing; replaying their output means applying
     // the same function first, so the baseline of a replay equals the arm's published reading.
     const modelCharts = constraints.length === 0
@@ -316,13 +342,24 @@ export async function replayGvs(
     const pool = poolMode === 'wide'
       ? enumerateWidePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding, question: sample.question })
       : enumeratePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding });
-    const scored = scoreCandidates(pool, schema, grounding, policy?.weights, sample.question);
-    for (const entry of scored) {
-      for (const code of entry.verdict.codes) codes[code] = (codes[code] ?? 0) + 1;
-      if (!entry.verdict.ok) rejected += 1;
+    const countVerdicts = (verdict: { readonly ok: boolean; readonly codes: readonly string[] }): void => {
+      for (const code of verdict.codes) codes[code] = (codes[code] ?? 0) + 1;
+      if (!verdict.ok) rejected += 1;
+    };
+    let chosen: readonly Selectable[];
+    if (channelPolicy !== undefined) {
+      const scored = applyChannelPolicy(
+        scoreChannelCandidates(pool, schema, grounding, sample.question),
+        channelPolicy,
+      );
+      for (const entry of scored) countVerdicts(entry.verdict);
+      chosen = selectPolicy(scored, k, channelPolicy).chosen;
+    } else {
+      const scored = scoreCandidates(pool, schema, grounding, policy?.weights, sample.question);
+      for (const entry of scored) countVerdicts(entry.verdict);
+      const selectionInput = policy === undefined ? scored : applyPolicy(scored, policy);
+      chosen = (policy === undefined ? selectScored(selectionInput, k) : selectPolicy(selectionInput, k, policy)).chosen;
     }
-    const selectionInput = policy === undefined ? scored : applyPolicy(scored, policy);
-    const chosen = (policy === undefined ? selectScored(selectionInput, k) : selectPolicy(selectionInput, k, policy)).chosen;
     const gvsCharts: readonly unknown[] = chosen.length === 0
       ? modelCharts
       : chosen.map((entry) => entry.candidate.chart);
@@ -416,6 +453,15 @@ export async function replayGvs(
         goldCountPrior: firstPolicy.goldCountPrior,
       },
     }),
+    ...(firstChannelPolicy === undefined ? {} : {
+      channelPolicy: {
+        calibrator: firstChannelPolicy.calibrator.kind,
+        preserveModelOrder: firstChannelPolicy.preserveModelOrder,
+        modelOrder: firstChannelPolicy.modelOrder,
+        dropSources: [...firstChannelPolicy.dropSources],
+        goldCountPrior: firstChannelPolicy.goldCountPrior,
+      },
+    }),
     constraints: constraints.map((id) => String(id)),
     resamples,
     seed,
@@ -438,6 +484,7 @@ export interface ReplayArgs {
   readonly embedding: string;
   readonly constraints: readonly ChartConstraintId[];
   readonly policy?: string;
+  readonly channelPolicy?: string;
 }
 
 /** Parse the replay CLI flags, refusing anything else. */
@@ -451,7 +498,8 @@ export function parseArgs(argv: readonly string[]): ReplayArgs {
   let embedding: ReplayArgs['embedding'] = 'off';
   let constraints: readonly ChartConstraintId[] = SHIPPED_CHART_CONSTRAINTS;
   let policy: string | undefined;
-  const flags = ['--artifact', '--split', '--cache', '--out', '--label', '--embedding', '--constraints', '--policy', '--pool'];
+  let channelPolicy: string | undefined;
+  const flags = ['--artifact', '--split', '--cache', '--out', '--label', '--embedding', '--constraints', '--policy', '--channel-policy', '--pool'];
   for (let index = 0; index < argv.length; index += 2) {
     const flag = argv[index];
     const value = argv[index + 1];
@@ -471,6 +519,7 @@ export function parseArgs(argv: readonly string[]): ReplayArgs {
     else if (flag === '--out') out = value;
     else if (flag === '--label') label = value;
     else if (flag === '--policy') policy = value;
+    else if (flag === '--channel-policy') channelPolicy = value;
     else if (flag === '--constraints') {
       if (value === 'none') {
         constraints = [];
@@ -491,6 +540,9 @@ export function parseArgs(argv: readonly string[]): ReplayArgs {
     }
   }
   if (artifact === undefined) throw new Error('nvbench2-replay-gvs: --artifact is required');
+  if (policy !== undefined && channelPolicy !== undefined) {
+    throw new Error('nvbench2-replay-gvs: --policy and --channel-policy are mutually exclusive');
+  }
   return {
     artifact,
     pool,
@@ -501,6 +553,7 @@ export function parseArgs(argv: readonly string[]): ReplayArgs {
     embedding,
     constraints,
     ...(policy === undefined ? {} : { policy }),
+    ...(channelPolicy === undefined ? {} : { channelPolicy }),
   };
 }
 
@@ -545,11 +598,15 @@ export async function main(
       NVBENCH2_EMBEDDING: args.embedding,
     });
     const policy = args.policy === undefined ? undefined : policyFromJson(JSON.parse(readFileSync(args.policy, 'utf8')));
+    const channelPolicy = args.channelPolicy === undefined
+      ? undefined
+      : channelPolicyFromJson(JSON.parse(readFileSync(args.channelPolicy, 'utf8')));
     const report = await replayGvs(samples, schemas, {
       constraints: args.constraints,
       pool: args.pool,
       ...(provider === undefined ? {} : { provider }),
       ...(policy === undefined ? {} : { policy }),
+      ...(channelPolicy === undefined ? {} : { channelPolicy }),
     });
     const label = args.label ?? args.split;
     log(summaryLine(report, label));

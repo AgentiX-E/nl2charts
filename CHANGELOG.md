@@ -6,6 +6,29 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 521) — the channel-level selection policy (`nvbench2-gvs-channel-policy`) on nvBench 2.0 (pre-registered; CNY 0.00)
+
+`eval/nvbench2/core/channel.ts` adds 27 pure channel-level features computed from `(chart, schema,
+grounding, question)` — never a gold — and a 28-weight logistic policy fitted with the shared IRLS
+(question-grouped folds, Platt/isotonic calibration, out-of-fold log-loss), plus
+`--channel-policy <path>` on `replay-gvs.ts` and `--selector base|channel` on `fit-gvs.ts`
+(default `base`, the round-505–520 path unchanged). `policy.ts` exports `fitWeightVector`, adds a
+`modelOrder: 'score'` selection option that reranks the model's own verified charts by calibrated
+probability (ties by reply rank, then id), and keeps legacy policies byte-identical when the field
+is absent. Four rosters are priced (`full`, `preserve`, `preserve-score`, `model-rerank`);
+`chooseChannelRoster` keeps the highest mean dev delta among the rosters that clear the registered
+dev gate and falls back to the highest mean delta otherwise. `nvbench2-gvs.yml` gains a `selector`
+input (`base` default) and names its artifact and concurrency group with the selector; uploads
+fail when no report exists and the summary prints the selector and its gate. Pre-registration §21
+records the mechanism, cost ceiling (<= CNY 0.05 embedding only), zero-call ceiling (chat-dev
+35.73% / reasoner-dev 39.12%) and gates, with an amendment made before dispatch for the
+gate-aware roster choice. Guide 88 documents the features, rosters and CLI. Tests:
+`test/nvbench2-channel.test.ts` (22) plus new sections in policy/replay/fit/workflow tests.
+Local zero-call validation on the pinned arms with the offline lexical tier reads chat-dev OOF
+31.96 -> 35.09 (+3.13pp) and reasoner-dev 35.26 -> 38.40 (+3.14pp, CI [1.96, 4.33], exact
+McNemar p 5.65e-6), chat test 33.02 -> 33.75 (+0.74pp, CI [0.21, 1.30]), 0 malformed, duplicates
+76 -> 14. The registered reading is the Runner dispatch; nothing has been paid yet.
+
 ### Added (round 520) — embedding traffic control, the `pool` input on `nvbench2-gvs.yml`, and `wide-pool-refit` dispatched and closed (CNY 0.0171)
 
 `createHttpEmbeddingProvider` now paces requests (`minIntervalMs`), honours `Retry-After`

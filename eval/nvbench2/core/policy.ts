@@ -21,6 +21,7 @@ import {
   type CandidateSource,
   type Features,
   type Scored,
+  type Selectable,
   type Selection,
   type Weights,
 } from './types.js';
@@ -73,6 +74,12 @@ export interface SelectionPolicy {
   readonly weights: Weights;
   readonly calibrator: Calibrator;
   readonly preserveModelOrder: boolean;
+  /**
+   * Which order the preserved model charts keep: reply order (`origin`, the default) or their
+   * calibrated probability (`score`, the round-521 rerank). Absent in policies frozen before
+   * round 521, so reading an old file scores exactly as before.
+   */
+  readonly modelOrder?: 'origin' | 'score';
   readonly dropSources: readonly CandidateSource[];
   readonly goldCountPrior: number;
 }
@@ -264,18 +271,39 @@ export function rawScoreOf(features: Features, weights: Weights): number {
   return z;
 }
 
+/**
+ * Fit a design matrix by IRLS with the shared ridge and damped Newton grid, returning the raw
+ * parameter vector (bias first). Exposed so a second feature family (round 521's channel
+ * features) shares exactly one optimiser instead of a second copy.
+ */
+export function fitWeightVector(
+  design: readonly (readonly number[])[],
+  labels: readonly boolean[],
+  options: FitOptions = {},
+): number[] {
+  if (design.length !== labels.length) throw new Error('policy: design and labels must align');
+  if (design.length === 0) throw new Error('policy: training rows need both classes');
+  const width = (design[0] as readonly number[]).length;
+  if (width === 0 || design.some((row) => row.length !== width)) throw new Error('policy: design rows must be non-empty and equal width');
+  return irls(
+    design,
+    labels,
+    options.ridge ?? POLICY_RIDGE,
+    options.iterations ?? POLICY_ITERATIONS,
+    options.tolerance ?? POLICY_TOLERANCE,
+  );
+}
+
 /** Fit the logistic weights over the feature vector, by IRLS with a ridge on the slopes. */
 export function fitLogistic(
   rows: readonly { readonly features: Features; readonly hit: boolean }[],
   options: FitOptions = {},
 ): Weights {
   if (rows.length === 0) throw new Error('policy: training rows need both classes');
-  return weightsOf(irls(
+  return weightsOf(fitWeightVector(
     rows.map((row) => designOf(row.features)),
     rows.map((row) => row.hit),
-    options.ridge ?? POLICY_RIDGE,
-    options.iterations ?? POLICY_ITERATIONS,
-    options.tolerance ?? POLICY_TOLERANCE,
+    options,
   ));
 }
 
@@ -418,7 +446,7 @@ export function applyPolicy(scored: readonly Scored[], policy: SelectionPolicy):
 }
 
 /** The largest similarity between one candidate and everything already chosen. */
-function maxOverlapOf(chosen: readonly Scored[], entry: Scored): number {
+function maxOverlapOf(chosen: readonly Selectable[], entry: Selectable): number {
   let overlap = 0;
   for (const picked of chosen) {
     overlap = Math.max(overlap, similarityOf(picked.candidate.chart, entry.candidate.chart));
@@ -429,6 +457,8 @@ function maxOverlapOf(chosen: readonly Scored[], entry: Scored): number {
 /** Options of the fitted selector beyond the policy itself. */
 export interface SelectionOptions {
   readonly preserveModelOrder?: boolean;
+  /** Model-chart order while preserving: reply order (default) or score order. */
+  readonly modelOrder?: 'origin' | 'score';
   readonly dropSources?: readonly CandidateSource[];
   readonly goldCountPrior?: number;
 }
@@ -441,15 +471,15 @@ export interface SelectionOptions {
  * `q * (1 - overlap) > expected / (chosen + G)`, the exact F1 gain criterion with `G` the dev gold
  * count prior; the selector may therefore return fewer than three charts.
  */
-export function selectPolicy(
-  scored: readonly Scored[],
+export function selectPolicy<T extends Selectable = Scored>(
+  scored: readonly T[],
   k: number,
   options: SelectionOptions = {},
-): Selection {
+): Selection<T> {
   const drop = options.dropSources ?? [];
   const cap = Math.max(0, k);
   const remaining = scored.filter((entry) => entry.verdict.ok && !drop.includes(entry.candidate.source));
-  const chosen: Scored[] = [];
+  const chosen: T[] = [];
   const gains: number[] = [];
   let expected = 0;
   const gold = options.goldCountPrior ?? DEFAULT_GOLD_COUNT_PRIOR;
@@ -457,8 +487,14 @@ export function selectPolicy(
   if (options.preserveModelOrder === true) {
     const models = remaining
       .filter((entry) => entry.candidate.source === 'model')
-      .sort((left, right) => (left.candidate.originRank ?? 0) - (right.candidate.originRank ?? 0)
-        || left.candidate.id.localeCompare(right.candidate.id));
+      .sort((left, right) => {
+        if (options.modelOrder === 'score') {
+          const byScore = right.p - left.p;
+          if (byScore !== 0) return byScore;
+        }
+        return (left.candidate.originRank ?? 0) - (right.candidate.originRank ?? 0)
+          || left.candidate.id.localeCompare(right.candidate.id);
+      });
     for (const entry of models) {
       if (chosen.length >= cap) break;
       const gain = entry.p * (1 - maxOverlapOf(chosen, entry));
@@ -470,11 +506,11 @@ export function selectPolicy(
   const pool = remaining.filter((entry) => !(options.preserveModelOrder === true && entry.candidate.source === 'model'));
   while (chosen.length < cap && pool.length > 0) {
     let bestIndex = 0;
-    let bestGain = (pool[0] as Scored).p * (1 - maxOverlapOf(chosen, pool[0] as Scored));
+    let bestGain = (pool[0] as T).p * (1 - maxOverlapOf(chosen, pool[0] as T));
     for (let index = 1; index < pool.length; index += 1) {
-      const entry = pool[index] as Scored;
+      const entry = pool[index] as T;
       const gain = entry.p * (1 - maxOverlapOf(chosen, entry));
-      const incumbent = pool[bestIndex] as Scored;
+      const incumbent = pool[bestIndex] as T;
       if (gain > bestGain || (gain === bestGain && (entry.p > incumbent.p
         || (entry.p === incumbent.p && entry.candidate.id < incumbent.candidate.id)))) {
         bestIndex = index;
@@ -482,7 +518,7 @@ export function selectPolicy(
       }
     }
     if (bestGain <= threshold()) break;
-    const picked = pool[bestIndex] as Scored;
+    const picked = pool[bestIndex] as T;
     chosen.push(picked);
     gains.push(bestGain);
     expected += bestGain;
@@ -497,12 +533,29 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Read one finite number field, refusing anything else. */
-function finiteNumber(record: Record<string, unknown>, key: string, at: string): number {
+export function finiteNumber(record: Record<string, unknown>, key: string, at: string, prefix = 'policy'): number {
   const value = record[key];
   if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new Error(`policy: ${at}.${key} must be a finite number`);
+    throw new Error(`${prefix}: ${at}.${key} must be a finite number`);
   }
   return value;
+}
+
+/** Validate a `dropSources` list, so a typo or a non-list is refused before a replay starts. */
+export function dropSourcesFromJson(raw: unknown, prefix = 'policy'): CandidateSource[] {
+  if (!Array.isArray(raw)
+    || raw.some((entry) => typeof entry !== 'string' || !(CANDIDATE_SOURCES as readonly string[]).includes(entry))) {
+    throw new Error(`${prefix}: dropSources must list candidate sources`);
+  }
+  return raw as CandidateSource[];
+}
+
+/** Validate a positive, finite gold-count prior. */
+export function goldCountPriorFromJson(raw: unknown, prefix = 'policy'): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) {
+    throw new Error(`${prefix}: goldCountPrior must be a positive number`);
+  }
+  return raw;
 }
 
 /** One weight that older policies may omit: present means a finite number, absent means zero. */
@@ -539,14 +592,14 @@ function weightsFromJson(raw: unknown): Weights {
   };
 }
 
-/** Validate a calibrator object read from JSON. */
-function calibratorFromJson(raw: unknown): Calibrator {
-  if (!isRecord(raw)) throw new Error('policy: calibrator must be an object');
+/** Validate a calibrator object read from JSON; `prefix` names the format in the error. */
+export function calibratorFromJson(raw: unknown, prefix = 'policy'): Calibrator {
+  if (!isRecord(raw)) throw new Error(`${prefix}: calibrator must be an object`);
   if (raw['kind'] === 'platt') {
     return {
       kind: 'platt',
-      slope: finiteNumber(raw, 'slope', 'calibrator'),
-      intercept: finiteNumber(raw, 'intercept', 'calibrator'),
+      slope: finiteNumber(raw, 'slope', 'calibrator', prefix),
+      intercept: finiteNumber(raw, 'intercept', 'calibrator', prefix),
     };
   }
   if (raw['kind'] === 'isotonic') {
@@ -555,16 +608,16 @@ function calibratorFromJson(raw: unknown): Calibrator {
     const listOf = (value: unknown, key: string): number[] => {
       if (!Array.isArray(value) || value.length === 0
         || value.some((entry) => typeof entry !== 'number' || !Number.isFinite(entry))) {
-        throw new Error(`policy: calibrator.${key} must be a non-empty list of finite numbers`);
+        throw new Error(`${prefix}: calibrator.${key} must be a non-empty list of finite numbers`);
       }
       return value as number[];
     };
     const x = listOf(xs, 'xs');
     const y = listOf(ys, 'ys');
-    if (x.length !== y.length) throw new Error('policy: calibrator.xs and ys must align');
+    if (x.length !== y.length) throw new Error(`${prefix}: calibrator.xs and ys must align`);
     return { kind: 'isotonic', xs: x, ys: y };
   }
-  throw new Error('policy: calibrator.kind must be platt or isotonic');
+  throw new Error(`${prefix}: calibrator.kind must be platt or isotonic`);
 }
 
 /** Validate a frozen policy JSON object, so a malformed file is refused before a replay starts. */
@@ -574,20 +627,18 @@ export function policyFromJson(raw: unknown): SelectionPolicy {
   const calibrator = calibratorFromJson(raw['calibrator']);
   const preserveModelOrder = raw['preserveModelOrder'];
   if (typeof preserveModelOrder !== 'boolean') throw new Error('policy: preserveModelOrder must be a boolean');
-  const dropSources = raw['dropSources'];
-  if (!Array.isArray(dropSources)
-    || dropSources.some((entry) => typeof entry !== 'string' || !(CANDIDATE_SOURCES as readonly string[]).includes(entry))) {
-    throw new Error('policy: dropSources must list candidate sources');
+  const modelOrderRaw = raw['modelOrder'];
+  if (modelOrderRaw !== undefined && modelOrderRaw !== 'origin' && modelOrderRaw !== 'score') {
+    throw new Error('policy: modelOrder must be origin or score');
   }
-  const goldCountPrior = raw['goldCountPrior'];
-  if (typeof goldCountPrior !== 'number' || !Number.isFinite(goldCountPrior) || goldCountPrior <= 0) {
-    throw new Error('policy: goldCountPrior must be a positive number');
-  }
+  const dropSources = dropSourcesFromJson(raw['dropSources']);
+  const goldCountPrior = goldCountPriorFromJson(raw['goldCountPrior']);
   return {
     weights,
     calibrator,
     preserveModelOrder,
-    dropSources: dropSources as CandidateSource[],
+    ...(modelOrderRaw === undefined ? {} : { modelOrder: modelOrderRaw }),
+    dropSources,
     goldCountPrior,
   };
 }
