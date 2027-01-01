@@ -35037,3 +35037,43 @@ thirteen weights to fourteen, refit with `embedding: zhipu`, spend ceiling CNY 0
 step and is dispatched separately.
 
 Spend CNY 0.00; cumulative paid CNY 7.2102.
+
+## Round 510 — `coerce-pool-refit`: the coerce family lifts the pool oracle but the preserve policy never selects it, so the gate fails and candidate closes (CNY 0.0171)
+
+Round 510 dispatched the second round-508 candidate on a GitHub Runner (`nvbench2-gvs.yml`, run
+`53074911137`, `embedding: zhipu`, folds 5, resamples 10000, seed 20270101): a `sourceCoerce`
+indicator added to the candidate-side features (thirteen features, fourteen weights with the bias),
+refitting inside the frozen chat-dev arm and re-pricing the same three rosters on the two dev arms
+before a single exploratory chat-test read. The three frozen artifacts are the same SHA-256-pinned
+files the earlier rounds used; the only change is the pool, which now carries the `coerce` edit
+family of round 508 and the earlier pool edit that imports the product constraint.
+
+Embedding spend matched the previous refit exactly: 8 calls, 8,497 texts, 34,225 tokens,
+**CNY 0.0171**. The fit saw 4,323 verified rows and 942 positives (the coerce family adds 119 rows
+and 20 positives), 5 question folds, Platt chosen by OOF log-loss (0.4176 vs isotonic 0.4632).
+Fourteen weights: bias +4.949, grounding -2.318, typeCompat 0.000, rolePrior -8.247,
+cueAgreement +0.507, modelSupport +1.882, sourceSwap +0.804, sourceReplace -1.308,
+sourceAggregate -1.735, sourceTransform -8.032, sourceMirror 0.000, **sourceCoerce -0.260**,
+questionSupport +2.374, schemaRoleCompat +0.527.
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| full | 31.96 → 30.67 (-1.29pp, CI [-2.50, -0.09], discordant 25/1, p<0.001) | 35.26 → 34.42 (-0.84pp, CI [-1.80, +0.09], discordant 7/2, p=0.180) | -1.07pp |
+| preserve | 31.96 → 32.43 (+0.47pp, CI [0.11, 0.86], discordant 1/1, p=1.0) | 35.26 → 35.97 (+0.71pp, CI [0.20, 1.26], discordant 0/2, p=0.5) | +0.59pp |
+| preserve-pruned | same as preserve | same as preserve | +0.59pp |
+
+Exploratory chat test (preserve, read once): 33.02 → 33.34 (+0.32pp, CI [-0.08, +0.79],
+discordant 1/1, p=1.0). Duplicate-field charts 33 → 10 (chat dev) and 76 → 20 (test); 0 malformed;
+charts emitted 2,060 (dev) / 2,060 (test) against baseline 2,132 / 2,124.
+
+The coerce family does lift the pool oracle: **66.00% dev** (495 hits / 7,942 candidates) and
+**60.85% test** (457 / 7,474), from 64.00% and 59.52%. But the fitted policy never selects a coerce
+candidate — the preserve roster's dev sources are model 1,604, swap 69, replace 3, and the fitted
+`sourceCoerce` weight is negative (-0.260) — so every preserve reading equals the round-507
+preserve reading exactly. The pre-registered dev bar fails (reasoner dev needs ≥ +2.0pp, CI lower
+> 0 and exact McNemar p < 0.05; it reads +0.71pp, p = 0.5, and the exploratory test needs ≥ +1.0pp
+and reads +0.32pp), so `coerce-pool-refit` is recorded closed (`closed-levers.json`, 32/32) and the
+champion is unchanged. Selector work on the current pool is closed; the next direction is either a
+roster that admits edited candidates or new candidate generation, pre-registered before any spend.
+
+Spend CNY 0.0171; cumulative paid CNY 7.2273.

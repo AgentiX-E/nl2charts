@@ -6,6 +6,19 @@ cannot be argued with.
 
 ## Unreleased
 
+### Changed (round 510) — `coerce-pool-refit` dispatched and closed; the coerce family lifts the pool oracle but the preserve policy never selects it (CNY 0.0171)
+
+`Features`/`Weights` gained the `sourceCoerce` indicator (thirteen features, fourteen weights with
+the bias) with the policy JSON defaulting it to zero for policies frozen before round 510. Runner
+run `53074911137` (`nvbench2-gvs.yml`, `embedding: zhipu`, folds 5, resamples 10000, seed
+20270101) spent 8 calls / 8,497 texts / 34,225 tokens (CNY 0.0171): 4,323 rows / 942 positives,
+Platt 0.4176 vs isotonic 0.4632, `sourceCoerce` fitted at -0.260. Preserve roster: chat-dev
+31.96 -> 32.43% (+0.47pp, CI [0.11, 0.86], p=1.0), reasoner dev 35.26 -> 35.97% (+0.71pp, CI
+[0.20, 1.26], p=0.5); full -1.29pp / -0.84pp; exploratory chat test 33.02 -> 33.34% (+0.32pp, CI
+[-0.08, 0.79]). Pool oracle with the coerce family is 66.00% dev and 60.85% test (from 64.00% /
+59.52%) while the preserve roster selects no coerce candidate. The pre-registered dev bar fails,
+so `coerce-pool-refit` is closed (`closed-levers.json`, 32/32) and the champion is unchanged.
+
 ### Changed (round 509) — `coerce-constraint` priced on the constrained baseline and closed (CNY 0.00)
 
 `eval/nvbench2/constraints.ts` gained `--base` (`none` by default, `shipped` for

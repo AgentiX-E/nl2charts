@@ -433,3 +433,28 @@ re-derived; `filter-literal-coercion` stays registered and callable by id.
 The remaining round-508 candidate, `coerce-pool-refit`, keeps its pre-registered gate (reasoner dev
 >= +2.0pp, CI lower > 0, exact McNemar p < 0.05; spend ceiling CNY 0.05 embedding only) for round
 510. Spend CNY 0.00; cumulative paid CNY 7.2102.
+
+## 15. Round 510 — `coerce-pool-refit` dispatched and closed; the pool oracle rises, the preserve policy does not select it
+
+Run `53074911137` (`nvbench2-gvs.yml`, `embedding: zhipu`, folds 5, resamples 10000, seed
+20270101) fitted the fourteen-weight policy with the `sourceCoerce` indicator inside the frozen
+chat-dev arm: 4,323 rows / 942 positives, Platt 0.4176 vs isotonic 0.4632, embedding 8 calls /
+8,497 texts / 34,225 tokens, **CNY 0.0171**. Weights: sourceCoerce **-0.260**, questionSupport
++2.374, schemaRoleCompat +0.527, sourceSwap +0.804, sourceTransform -8.032, rolePrior -8.247,
+modelSupport +1.882, grounding -2.318, cueAgreement +0.507; sourceMirror 0, typeCompat 0.
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| full | 31.96 → 30.67 (-1.29pp, CI [-2.50, -0.09], disc 25/1, p<0.001) | 35.26 → 34.42 (-0.84pp, CI [-1.80, +0.09], disc 7/2, p=0.180) | -1.07pp |
+| preserve | 31.96 → 32.43 (+0.47pp, CI [0.11, 0.86], disc 1/1, p=1.0) | 35.26 → 35.97 (+0.71pp, CI [0.20, 1.26], disc 0/2, p=0.5) | +0.59pp |
+| preserve-pruned | same as preserve | same as preserve | +0.59pp |
+
+Exploratory chat test (preserve): 33.02 → 33.34 (+0.32pp, CI [-0.08, +0.79], disc 1/1, p=1.0).
+Shape: duplicate fields 33 → 10 (dev), 76 → 20 (test), 0 malformed; charts 2,060 (dev) / 2,060
+(test) vs 2,132 / 2,124. Pool oracle with the coerce family: **66.00% dev** (495 / 7,942) and
+**60.85% test** (457 / 7,474), up from 64.00% / 59.52%, but the preserve roster selects no coerce
+candidate (dev sources: model 1,604, swap 69, replace 3). The pre-registered gate fails (reasoner
+dev +0.71pp < +2.0pp, p = 0.5; exploratory test +0.32pp < +1.0pp), so `coerce-pool-refit` is closed
+(`closed-levers.json`, 32/32) and the champion is unchanged. Selector work on the current pool
+ends; the next direction is a roster that admits edited candidates or new candidate generation, to
+be pre-registered before spend. Spend CNY 0.0171; cumulative paid CNY 7.2273.
