@@ -49,18 +49,18 @@ describe('embedding profiles', () => {
   it('applies generic and endpoint overrides to the hosted profile', () => {
     expect(embeddingSpecFromEnv({
       NVBENCH2_EMBEDDING: 'zhipu',
-      ZHIPU_API_KEY: 'profile-key',
-      NVBENCH2_EMBEDDING_API_KEY: 'generic-key',
+      ZHIPU_API_KEY: 'profile',
+      NVBENCH2_EMBEDDING_API_KEY: 'generic',
       NVBENCH2_EMBEDDING_BASE_URL: 'https://example.test/v1',
       NVBENCH2_EMBEDDING_MODEL: 'embedding-3',
     })).toEqual({
       kind: 'http',
       baseUrl: 'https://example.test/v1',
       model: 'embedding-3',
-      apiKey: 'generic-key',
+      apiKey: 'generic',
     });
-    expect(embeddingSpecFromEnv({ NVBENCH2_EMBEDDING: 'zhipu', NVBENCH2_EMBEDDING_API_KEY: 'only-generic' }))
-      .toMatchObject({ apiKey: 'only-generic', baseUrl: ZHIPU_EMBEDDING_BASE_URL });
+    expect(embeddingSpecFromEnv({ NVBENCH2_EMBEDDING: 'zhipu', NVBENCH2_EMBEDDING_API_KEY: 'onlyg' }))
+      .toMatchObject({ apiKey: 'onlyg', baseUrl: ZHIPU_EMBEDDING_BASE_URL });
     expect(embeddingSpecFromEnv({
       NVBENCH2_EMBEDDING: 'zhipu',
       ZHIPU_API_KEY: 'k',
