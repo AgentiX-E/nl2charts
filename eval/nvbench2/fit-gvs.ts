@@ -319,22 +319,28 @@ export interface ExponentChoice {
 
 /**
  * The channel arms beside the control; each arm is one selectable mechanism. Round 526's four
- * arms were priced on the default selection gain; round 527 adds three arms on the champion base
+ * arms were priced on the default selection gain; round 527 added three arms on the champion base
  * (`ARM_BASE_EXPONENT`: overlap exponent 0 with the floor grid), testing template calibration,
- * per-source calibration and the verifier-warning indicators on top of it.
+ * per-source calibration and the verifier-warning indicators on top of it; round 528 adds three
+ * arms on the per-source champion base: joint source-by-template calibration, per-source choice
+ * between Platt and isotonic, and verifier-warning times model interactions.
  */
 export const CHANNEL_ARMS = [
   'control', 'template-calibration', 'overlap-exponent', 'origin-rank',
   'template-calibration-zero', 'source-calibration-zero', 'warn-features-zero',
+  'source-template-calibration-zero', 'source-best-calibration-zero', 'warn-interaction-zero',
 ] as const;
 
 export type ChannelArmName = (typeof CHANNEL_ARMS)[number];
 
-/** The overlap exponent each round-527 arm prices on: the round-526 champion's zero exponent. */
+/** The overlap exponent each zero-base arm prices on: the champion's zero exponent. */
 export const ARM_BASE_EXPONENT: Partial<Record<ChannelArmName, number>> = {
   'template-calibration-zero': 0,
   'source-calibration-zero': 0,
   'warn-features-zero': 0,
+  'source-template-calibration-zero': 0,
+  'source-best-calibration-zero': 0,
+  'warn-interaction-zero': 0,
 };
 
 /**
@@ -446,6 +452,7 @@ export function channelTrainingSetOf(
   poolMode: PoolMode = 'legacy',
   includeOriginRank = false,
   includeWarnFeatures = false,
+  includeWarnInteractions = false,
 ): { readonly rows: readonly ChannelTrainingRow[]; readonly goldPrior: number } {
   const rows: ChannelTrainingRow[] = [];
   const goldCounts: number[] = [];
@@ -477,7 +484,8 @@ export function channelTrainingSetOf(
           entry.candidate.source === 'model' ? 1 : 0,
           entry.candidate.source,
           includeOriginRank ? entry.candidate.originRank : undefined,
-          includeWarnFeatures ? entry.verdict.codes : undefined,
+          includeWarnFeatures || includeWarnInteractions ? entry.verdict.codes : undefined,
+          includeWarnInteractions,
         ),
         hit,
         source: entry.candidate.source,
@@ -510,6 +518,7 @@ export function frozenChannelPolicyOf(
     ...(overlapExponent === undefined ? {} : { overlapExponent }),
     ...(fitted.templateCalibrators === undefined ? {} : { templateCalibrators: fitted.templateCalibrators }),
     ...(fitted.sourceCalibrators === undefined ? {} : { sourceCalibrators: fitted.sourceCalibrators }),
+    ...(fitted.sourceTemplateCalibrators === undefined ? {} : { sourceTemplateCalibrators: fitted.sourceTemplateCalibrators }),
   };
 }
 
@@ -534,6 +543,7 @@ export function foldChannelPolicyResolverOf(
       ...(overlapExponent === undefined ? {} : { overlapExponent }),
       ...(fitted.templateCalibrators === undefined ? {} : { templateCalibrators: fitted.templateCalibrators }),
       ...(fitted.sourceCalibrators === undefined ? {} : { sourceCalibrators: fitted.sourceCalibrators }),
+      ...(fitted.sourceTemplateCalibrators === undefined ? {} : { sourceTemplateCalibrators: fitted.sourceTemplateCalibrators }),
     };
   };
 }
@@ -742,9 +752,12 @@ export async function main(
     let exponentChoice: ExponentChoice | undefined;
     let fittedTemplateTemplates: readonly ChartTemplateName[] | undefined;
     let fittedSourceSources: readonly CandidateSource[] | undefined;
+    let fittedSourceTemplates: readonly string[] | undefined;
     let baseExponent: number | undefined;
     if (args.selector === 'channel') {
       baseExponent = ARM_BASE_EXPONENT[args.arm];
+      const warnFeatures = args.arm === 'warn-features-zero' || args.arm === 'warn-interaction-zero';
+      const warnInteractions = args.arm === 'warn-interaction-zero';
       const set = channelTrainingSetOf(
         fitSamples,
         devSchemas,
@@ -752,14 +765,19 @@ export async function main(
         fitGroundings,
         args.pool,
         args.arm === 'origin-rank',
-        args.arm === 'warn-features-zero',
+        warnFeatures,
+        warnInteractions,
       );
       const fitted = fitChannelPolicy(set.rows, {
         folds: args.folds,
         ...(args.arm === 'template-calibration' || args.arm === 'template-calibration-zero'
           ? { templateCalibration: true }
           : {}),
-        ...(args.arm === 'source-calibration-zero' ? { sourceCalibration: true } : {}),
+        ...(args.arm === 'source-calibration-zero' || args.arm === 'source-template-calibration-zero'
+          ? { sourceCalibration: true }
+          : {}),
+        ...(args.arm === 'source-best-calibration-zero' ? { sourceCalibration: 'best' as const } : {}),
+        ...(args.arm === 'source-template-calibration-zero' ? { sourceTemplateCalibration: true } : {}),
       });
       if (args.arm === 'overlap-exponent') {
         exponentChoice = await chooseOverlapExponent(fitted, set.goldPrior, fitSamples, devSchemas, replayOptions);
@@ -788,6 +806,11 @@ export async function main(
       fittedSourceSources = fitted.sourceCalibrators === undefined
         ? undefined
         : (Object.keys(fitted.sourceCalibrators) as CandidateSource[]).sort();
+      fittedSourceTemplates = fitted.sourceTemplateCalibrators === undefined
+        ? undefined
+        : Object.entries(fitted.sourceTemplateCalibrators)
+          .flatMap(([source, cells]) => Object.keys(cells ?? {}).map((template) => `${source}/${template}`))
+          .sort();
       const channelChosen = chooseChannelRoster(channelPrices);
       const channelPolicy = frozenChannelPolicyOf(fitted, channelChosen, set.goldPrior, floorChoice.floor, exponent);
       fittedSummary = {
@@ -898,6 +921,7 @@ export async function main(
         ...(reportedExponent === undefined ? {} : { exponent: reportedExponent }),
         ...(fittedTemplateTemplates === undefined ? {} : { templateCalibrators: fittedTemplateTemplates }),
         ...(fittedSourceSources === undefined ? {} : { sourceCalibrators: fittedSourceSources }),
+        ...(fittedSourceTemplates === undefined ? {} : { sourceTemplateCalibrators: fittedSourceTemplates }),
         test: testReport ?? null,
       }, null, 2)}\n`);
     }

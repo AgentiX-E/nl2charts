@@ -249,6 +249,7 @@ export interface ReplayChannelPolicyInfo {
   readonly overlapExponent?: number;
   readonly templateCalibrators?: readonly string[];
   readonly sourceCalibrators?: readonly string[];
+  readonly sourceTemplateCalibrators?: readonly string[];
 }
 
 /** What one replay reports. Every number is derived from the frozen samples, no model call. */
@@ -479,6 +480,13 @@ export async function replayGvs(
         ...(firstChannelPolicy.sourceCalibrators === undefined
           ? {}
           : { sourceCalibrators: Object.keys(firstChannelPolicy.sourceCalibrators).sort() }),
+        ...(firstChannelPolicy.sourceTemplateCalibrators === undefined
+          ? {}
+          : {
+            sourceTemplateCalibrators: Object.entries(firstChannelPolicy.sourceTemplateCalibrators)
+              .flatMap(([source, cells]) => Object.keys(cells ?? {}).map((template) => `${source}/${template}`))
+              .sort(),
+          }),
       },
     }),
     constraints: constraints.map((id) => String(id)),

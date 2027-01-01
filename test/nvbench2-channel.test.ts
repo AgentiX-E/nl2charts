@@ -7,8 +7,10 @@ import {
   DEFAULT_CHANNEL_WEIGHTS,
   ORIGIN_RANK_FEATURE,
   SOURCE_CALIBRATION_MIN_ROWS,
+  SOURCE_TEMPLATE_CALIBRATION_MIN_ROWS,
   TEMPLATE_CALIBRATION_MIN_ROWS,
   VERIFIER_WARN_FEATURES,
+  VERIFIER_WARN_INTERACTION_FEATURES,
   applyChannelPolicy,
   channelBasisOf,
   channelDesignOf,
@@ -341,13 +343,17 @@ describe('channel basis — model indicator, source indicators and quadratic int
   it('lists 10 source indicators and 128 interaction terms after the 28 channel features', () => {
     expect(CHANNEL_SOURCE_INDICATORS).toHaveLength(10);
     expect(CHANNEL_INTERACTIONS).toHaveLength(128);
-    expect(CHANNEL_BASIS_FEATURES).toHaveLength(CHANNEL_FEATURES.length + 1 + 10 + 128 + 1 + VERIFIER_WARN_FEATURES.length);
+    expect(CHANNEL_BASIS_FEATURES).toHaveLength(
+      CHANNEL_FEATURES.length + 1 + 10 + 128 + 1 + VERIFIER_WARN_FEATURES.length + VERIFIER_WARN_INTERACTION_FEATURES.length,
+    );
+    const tail = VERIFIER_WARN_FEATURES.length + VERIFIER_WARN_INTERACTION_FEATURES.length;
     expect(CHANNEL_BASIS_FEATURES.slice(0, CHANNEL_FEATURES.length + 1)).toEqual([...CHANNEL_FEATURES, 'modelAuthored']);
     const sourceNames = CHANNEL_SOURCE_INDICATORS.map((entry) => entry.name);
     expect(CHANNEL_BASIS_FEATURES.slice(CHANNEL_FEATURES.length + 1, CHANNEL_FEATURES.length + 11)).toEqual(sourceNames);
-    expect(CHANNEL_BASIS_FEATURES.slice(CHANNEL_FEATURES.length + 11, -4)).toEqual(CHANNEL_INTERACTIONS.map((term) => term.name));
-    expect(CHANNEL_BASIS_FEATURES.slice(-4, -3)).toEqual([ORIGIN_RANK_FEATURE]);
-    expect(CHANNEL_BASIS_FEATURES.slice(-3)).toEqual([...VERIFIER_WARN_FEATURES]);
+    expect(CHANNEL_BASIS_FEATURES.slice(CHANNEL_FEATURES.length + 11, -(tail + 1))).toEqual(CHANNEL_INTERACTIONS.map((term) => term.name));
+    expect(CHANNEL_BASIS_FEATURES.slice(-(tail + 1), -tail)).toEqual([ORIGIN_RANK_FEATURE]);
+    expect(CHANNEL_BASIS_FEATURES.slice(-tail, -VERIFIER_WARN_INTERACTION_FEATURES.length)).toEqual([...VERIFIER_WARN_FEATURES]);
+    expect(CHANNEL_BASIS_FEATURES.slice(-VERIFIER_WARN_INTERACTION_FEATURES.length)).toEqual([...VERIFIER_WARN_INTERACTION_FEATURES]);
     expect(new Set(CHANNEL_BASIS_FEATURES).size).toBe(CHANNEL_BASIS_FEATURES.length);
     expect(CHANNEL_SOURCE_INDICATORS.map((entry) => entry.source)).toEqual([
       'add-channel', 'replace', 'swap', 'mirror', 'aggregate', 'transform', 'filter', 'coerce', 'axis', 'shape',
@@ -384,17 +390,37 @@ describe('channel basis — model indicator, source indicators and quadratic int
 
   it('encodes the verifier-warning indicators only when warning codes are supplied', () => {
     expect([...VERIFIER_WARN_FEATURES]).toEqual(['warnUngrounded', 'warnAggUngrounded', 'warnFilterUngrounded']);
+    expect([...VERIFIER_WARN_INTERACTION_FEATURES]).toEqual([
+      'warnUngroundedModel', 'warnAggUngroundedModel', 'warnFilterUngroundedModel',
+    ]);
     const plain = channelBasisOf(featuresOf(), 0);
     expect([plain.warnUngrounded, plain.warnAggUngrounded, plain.warnFilterUngrounded]).toEqual([0, 0, 0]);
+    expect([plain.warnUngroundedModel, plain.warnAggUngroundedModel, plain.warnFilterUngroundedModel]).toEqual([0, 0, 0]);
     const warned = channelBasisOf(featuresOf(), 1, 'model', undefined, ['W_UNGROUNDED', 'W_AGG_UNGROUNDED']);
     expect(warned.warnUngrounded).toBe(1);
     expect(warned.warnAggUngrounded).toBe(1);
     expect(warned.warnFilterUngrounded).toBe(0);
+    // Without the interaction flag the basis keeps the warnings only, so earlier arms fit unchanged.
+    expect([warned.warnUngroundedModel, warned.warnAggUngroundedModel, warned.warnFilterUngroundedModel]).toEqual([0, 0, 0]);
+    const interacted = channelBasisOf(
+      featuresOf(),
+      1,
+      'model',
+      undefined,
+      ['W_UNGROUNDED', 'W_AGG_UNGROUNDED', 'W_FILTER_UNGROUNDED'],
+      true,
+    );
+    expect([interacted.warnUngroundedModel, interacted.warnAggUngroundedModel, interacted.warnFilterUngroundedModel])
+      .toEqual([1, 1, 1]);
+    const edited = channelBasisOf(featuresOf(), 0, 'swap', undefined, ['W_FILTER_UNGROUNDED'], true);
+    expect(edited.warnFilterUngrounded).toBe(1);
+    expect([edited.warnUngroundedModel, edited.warnAggUngroundedModel, edited.warnFilterUngroundedModel]).toEqual([0, 0, 0]);
     const filtered = channelBasisOf(featuresOf(), 0, 'model', undefined, ['W_FILTER_UNGROUNDED']);
     expect(filtered.warnFilterUngrounded).toBe(1);
     expect(filtered.warnUngrounded).toBe(0);
     expect(filtered.warnAggUngrounded).toBe(0);
     for (const name of VERIFIER_WARN_FEATURES) expect(CHANNEL_BASIS_FEATURES).toContain(name);
+    for (const name of VERIFIER_WARN_INTERACTION_FEATURES) expect(CHANNEL_BASIS_FEATURES).toContain(name);
     // A verified candidate whose fields the question never mentions carries W_UNGROUNDED.
     const chart: ChartDraft = { mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'sales' } } };
     const grounding = groundingOf('show the breakdown', SCHEMA);
@@ -403,6 +429,17 @@ describe('channel basis — model indicator, source indicators and quadratic int
     expect(scored?.verdict.codes).toContain('W_UNGROUNDED');
     expect(scored?.channel.warnUngrounded).toBe(1);
     expect(scored?.channel.warnFilterUngrounded).toBe(0);
+    // Scoring always carries the warning-by-model interaction, since the fit may weight it.
+    expect(scored?.channel.warnUngroundedModel).toBe(1);
+    expect(scored?.channel.warnAggUngroundedModel).toBe(0);
+    const [editedChannel] = scoreChannelCandidates(
+      [candidateOf(chart, 'swap')],
+      SCHEMA,
+      grounding,
+      'show the breakdown',
+    );
+    expect(editedChannel?.channel.warnUngrounded).toBe(1);
+    expect(editedChannel?.channel.warnUngroundedModel).toBe(0);
   });
 
   it('sets exactly the matching source indicator when a source is supplied', () => {
@@ -519,6 +556,20 @@ describe('channel feature vector and weights', () => {
       templateCalibrators: { xy: { kind: 'platt', slope: 0, intercept: -2 } },
     };
     expect(applyChannelPolicy(scored, both)[0]?.p).toBeCloseTo(1 / (1 + Math.exp(2)), 12);
+    // A joint source-by-template calibrator is the most specific map: it beats a template and a
+    // source calibrator, while an unmatched joint key falls back to the template one.
+    const joint: ChannelPolicy = {
+      ...both,
+      sourceTemplateCalibrators: { model: { xy: { kind: 'platt', slope: 0, intercept: -4 } } },
+    };
+    expect(applyChannelPolicy(scored, joint)[0]?.p).toBeCloseTo(1 / (1 + Math.exp(4)), 12);
+    // The broken candidate has no template, so the joint map does not apply and the source map does.
+    expect(applyChannelPolicy(scored, joint)[1]?.p).toBeCloseTo(1 / (1 + Math.exp(3)), 12);
+    const jointOtherTemplate: ChannelPolicy = {
+      ...both,
+      sourceTemplateCalibrators: { model: { arc: { kind: 'platt', slope: 0, intercept: -4 } } },
+    };
+    expect(applyChannelPolicy(scored, jointOtherTemplate)[0]?.p).toBeCloseTo(1 / (1 + Math.exp(2)), 12);
   });
 });
 
@@ -639,6 +690,57 @@ describe('fitChannelPolicy — template calibration (round 526 arm)', () => {
   }, 180_000);
 });
 
+describe('fitChannelPolicy — source-template calibration (round 528 arm)', () => {
+  function jointRows(): ChannelTrainingRow[] {
+    const rows: ChannelTrainingRow[] = [];
+    for (let index = 0; index < SOURCE_TEMPLATE_CALIBRATION_MIN_ROWS; index += 1) {
+      const hit = index % 2 === 0;
+      const features = basisOf({ xBeforeY: hit ? 1 : 0 });
+      rows.push({ question: Math.floor(index / 2), features, hit, source: 'swap', template: 'xy' });
+      // A second cell of the same source with only one hit cannot fit a two-class calibrator.
+      rows.push({
+        question: 200 + Math.floor(index / 2),
+        features,
+        hit: true,
+        source: 'swap',
+        template: 'arc',
+      });
+    }
+    // A cell of another source below the row floor is skipped as well.
+    rows.push({ question: 999, features: basisOf(), hit: true, source: 'axis', template: 'xy' });
+    return rows;
+  }
+
+  it('fits one Platt map per source-by-template cell with enough rows and two classes', () => {
+    const fitted = fitChannelPolicy(jointRows(), {
+      folds: 2,
+      sourceCalibration: true,
+      sourceTemplateCalibration: true,
+      iterations: 6,
+    });
+    expect(Object.keys(fitted.sourceTemplateCalibrators ?? {})).toEqual(['swap']);
+    expect(Object.keys(fitted.sourceTemplateCalibrators?.['swap'] ?? {})).toEqual(['xy']);
+    expect(fitted.sourceTemplateCalibrators?.['swap']?.['xy']?.kind).toBe('platt');
+    expect(Object.keys(fitted.sourceCalibrators ?? {})).toEqual(['swap']);
+    expect(fitChannelPolicy(jointRows(), { folds: 2, sourceCalibration: true, iterations: 6 }).sourceTemplateCalibrators)
+      .toBeUndefined();
+  }, 240_000);
+
+  it('chooses per source between Platt and isotonic on the source out-of-fold log-loss', () => {
+    const rows: ChannelTrainingRow[] = [];
+    for (let index = 0; index < SOURCE_CALIBRATION_MIN_ROWS; index += 1) {
+      const hit = index % 2 === 0;
+      const features = basisOf({ xBeforeY: hit ? 1 : 0 });
+      rows.push({ question: Math.floor(index / 2), features, hit, source: 'swap' });
+    }
+    const fitted = fitChannelPolicy(rows, { folds: 2, sourceCalibration: 'best', iterations: 6 });
+    expect(Object.keys(fitted.sourceCalibrators ?? {})).toEqual(['swap']);
+    expect(['platt', 'isotonic']).toContain(fitted.sourceCalibrators?.['swap']?.kind);
+    const plattOnly = fitChannelPolicy(rows, { folds: 2, sourceCalibration: true, iterations: 6 });
+    expect(plattOnly.sourceCalibrators?.['swap']?.kind).toBe('platt');
+  }, 240_000);
+});
+
 describe('channelPolicyFromJson', () => {
   const policy: ChannelPolicy = {
     weights: weightsOf({ bias: -0.2, xBeforeY: 1.4 }),
@@ -700,8 +802,35 @@ describe('channelPolicyFromJson', () => {
     expect(() => channelPolicyFromJson({ ...raw, sourceCalibrators: { swap: { kind: 'other' } } })).toThrow(
       'channel: calibrator.kind must be platt or isotonic',
     );
-    // Round-527 warning weights default to zero on a policy frozen before them.
-    expect(channelPolicyFromJson(JSON.parse(JSON.stringify({ ...raw, weights: DEFAULT_CHANNEL_WEIGHTS }))).weights.warnUngrounded).toBe(0);
+    const jointRaw = {
+      ...raw,
+      sourceTemplateCalibrators: { swap: { xy: { kind: 'platt', slope: 2, intercept: -1 } } },
+    };
+    const jointParsed = channelPolicyFromJson(jointRaw);
+    expect(jointParsed.sourceTemplateCalibrators?.['swap']?.['xy']?.kind).toBe('platt');
+    expect(channelPolicyFromJson({ ...raw, sourceTemplateCalibrators: undefined }).sourceTemplateCalibrators).toBeUndefined();
+    expect(() => channelPolicyFromJson({ ...raw, sourceTemplateCalibrators: [] })).toThrow(
+      'channel: sourceTemplateCalibrators must be an object',
+    );
+    expect(() => channelPolicyFromJson({ ...raw, sourceTemplateCalibrators: { bogus: {} } })).toThrow(
+      "channel: sourceTemplateCalibrators has unknown source 'bogus'",
+    );
+    expect(() => channelPolicyFromJson({ ...raw, sourceTemplateCalibrators: { swap: [] } })).toThrow(
+      'channel: sourceTemplateCalibrators.swap must be an object',
+    );
+    expect(() => channelPolicyFromJson({
+      ...raw,
+      sourceTemplateCalibrators: { swap: { pie: { kind: 'platt', slope: 1, intercept: 0 } } },
+    })).toThrow("channel: sourceTemplateCalibrators.swap has unknown template 'pie'");
+    expect(() => channelPolicyFromJson({
+      ...raw,
+      sourceTemplateCalibrators: { swap: { xy: { kind: 'other' } } },
+    })).toThrow('channel: calibrator.kind must be platt or isotonic');
+    // Round-527 warning weights and round-528 interactions default to zero on a policy frozen before them.
+    const legacyWeights = channelPolicyFromJson(JSON.parse(JSON.stringify({ ...raw, weights: DEFAULT_CHANNEL_WEIGHTS }))).weights;
+    expect(legacyWeights.warnUngrounded).toBe(0);
+    expect([legacyWeights.warnUngroundedModel, legacyWeights.warnAggUngroundedModel, legacyWeights.warnFilterUngroundedModel])
+      .toEqual([0, 0, 0]);
   });
 
   it('carries the optional probability floor and refuses a malformed one', () => {

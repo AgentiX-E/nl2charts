@@ -286,7 +286,7 @@ describe('parseArgs', () => {
       "nvbench2 fit-gvs: --selector must be base or channel; got 'huge'",
     );
     expect(() => parseArgs(['--artifact', 'a.json', '--arm', 'huge'])).toThrow(
-      "nvbench2 fit-gvs: --arm must be one of control, template-calibration, overlap-exponent, origin-rank, template-calibration-zero, source-calibration-zero, warn-features-zero; got 'huge'",
+      "nvbench2 fit-gvs: --arm must be one of control, template-calibration, overlap-exponent, origin-rank, template-calibration-zero, source-calibration-zero, warn-features-zero, source-template-calibration-zero, source-best-calibration-zero, warn-interaction-zero; got 'huge'",
     );
     expect(() => parseArgs(['--split', 'dev'])).toThrow('nvbench2 fit-gvs: --artifact is required');
   });
@@ -791,12 +791,29 @@ describe('channel round-526 arms', () => {
     expect(warned.rows.length).toBe(quiet.rows.length);
     expect(quiet.rows.every((row) => row.features.warnUngrounded === 0)).toBe(true);
     expect(warned.rows.some((row) => row.features.warnUngrounded === 1)).toBe(true);
+    // The round-527 warn arm keeps warning-by-model interactions at zero; only the round-528
+    // interaction arm feeds them.
+    expect(warned.rows.every((row) => row.features.warnUngroundedModel === 0
+      && row.features.warnAggUngroundedModel === 0 && row.features.warnFilterUngroundedModel === 0)).toBe(true);
+    const interacted = channelTrainingSetOf(
+      [{ csv: 'a.csv', question: 'show the breakdown', predictions: [GOLD], golds: [GOLD] }],
+      SCHEMAS,
+      SHIPPED_CHART_CONSTRAINTS,
+      undefined,
+      'legacy',
+      false,
+      true,
+      true,
+    );
+    expect(interacted.rows.length).toBe(warned.rows.length);
+    expect(interacted.rows.some((row) => row.features.warnUngroundedModel === 1)).toBe(true);
   });
 
-  it('declares the three arms and the exponent grid', () => {
+  it('declares the arms and the exponent grid', () => {
     expect([...CHANNEL_ARMS]).toEqual([
       'control', 'template-calibration', 'overlap-exponent', 'origin-rank',
       'template-calibration-zero', 'source-calibration-zero', 'warn-features-zero',
+      'source-template-calibration-zero', 'source-best-calibration-zero', 'warn-interaction-zero',
     ]);
     expect([...CHANNEL_OVERLAP_EXPONENTS]).toEqual([0, 0.25, 0.5, 0.75, 1]);
   });
@@ -845,7 +862,10 @@ describe('channel round-526 arms', () => {
     120_000,
   );
 
-  it.each(['template-calibration-zero', 'source-calibration-zero', 'warn-features-zero'] as const)(
+  it.each([
+    'template-calibration-zero', 'source-calibration-zero', 'warn-features-zero',
+    'source-template-calibration-zero', 'source-best-calibration-zero', 'warn-interaction-zero',
+  ] as const)(
     'prices the %s arm on the zero-exponent champion base',
     async (arm) => {
       const dir = fixtureDir();
@@ -867,7 +887,8 @@ describe('channel round-526 arms', () => {
         exponent?: number;
         templateCalibrators?: string[];
         sourceCalibrators?: string[];
-        test: { channelPolicy: { overlapExponent?: number } } | null;
+        sourceTemplateCalibrators?: string[];
+        test: { channelPolicy: { overlapExponent?: number; sourceTemplateCalibrators?: string[] } } | null;
       };
       expect(report.arm).toBe(arm);
       expect(policy.overlapExponent).toBe(0);
@@ -884,12 +905,42 @@ describe('channel round-526 arms', () => {
         expect(report.sourceCalibrators).toEqual(Object.keys(policy.sourceCalibrators ?? {}).sort());
         expect(policy.templateCalibrators).toBeUndefined();
         expect(report.templateCalibrators).toBeUndefined();
-      } else {
+      } else if (arm === 'warn-features-zero') {
         expect(policy.weights.warnUngrounded).toBeTypeOf('number');
         expect(policy.weights.warnAggUngrounded).toBeTypeOf('number');
         expect(policy.weights.warnFilterUngrounded).toBeTypeOf('number');
         expect(policy.templateCalibrators).toBeUndefined();
         expect(policy.sourceCalibrators).toBeUndefined();
+        expect(policy.sourceTemplateCalibrators).toBeUndefined();
+        expect(report.sourceTemplateCalibrators).toBeUndefined();
+      } else if (arm === 'source-template-calibration-zero') {
+        expect(policy.sourceCalibrators).toBeTypeOf('object');
+        expect(policy.sourceTemplateCalibrators).toBeTypeOf('object');
+        expect(report.sourceCalibrators).toEqual(Object.keys(policy.sourceCalibrators ?? {}).sort());
+        expect(report.sourceTemplateCalibrators).toEqual(Object.entries(policy.sourceTemplateCalibrators ?? {})
+          .flatMap(([source, cells]) => Object.keys(cells ?? {}).map((template) => `${source}/${template}`))
+          .sort());
+        expect(report.test?.channelPolicy.sourceTemplateCalibrators).toEqual(report.sourceTemplateCalibrators);
+        expect(policy.templateCalibrators).toBeUndefined();
+      } else if (arm === 'source-best-calibration-zero') {
+        expect(policy.sourceCalibrators).toBeTypeOf('object');
+        expect(report.sourceCalibrators).toEqual(Object.keys(policy.sourceCalibrators ?? {}).sort());
+        for (const calibrator of Object.values(policy.sourceCalibrators ?? {})) {
+          expect(['platt', 'isotonic']).toContain(calibrator?.kind);
+        }
+        expect(policy.sourceTemplateCalibrators).toBeUndefined();
+        expect(report.sourceTemplateCalibrators).toBeUndefined();
+        expect(policy.templateCalibrators).toBeUndefined();
+      } else {
+        expect(policy.weights.warnUngrounded).toBeTypeOf('number');
+        expect(policy.weights.warnAggUngrounded).toBeTypeOf('number');
+        expect(policy.weights.warnFilterUngrounded).toBeTypeOf('number');
+        expect(policy.weights.warnUngroundedModel).toBeTypeOf('number');
+        expect(policy.weights.warnAggUngroundedModel).toBeTypeOf('number');
+        expect(policy.weights.warnFilterUngroundedModel).toBeTypeOf('number');
+        expect(policy.templateCalibrators).toBeUndefined();
+        expect(policy.sourceCalibrators).toBeUndefined();
+        expect(policy.sourceTemplateCalibrators).toBeUndefined();
       }
     },
     120_000,

@@ -1409,3 +1409,46 @@ re-derived to **chat-dev 42.07% / chat-test 40.09% / reasoner-dev 46.38% F1@3** 
 Spend this round CNY 0.0513 across the three arms (0.0171 each); cumulative paid CNY 24.56.
 Composed-pool semantic oracle 82.27% / 79.23% / 82.67% (617/750, 595/751, 620/750), leaving a
 40.20pp / 39.14pp / 36.29pp oracle gap (chat-dev / chat-test / reasoner-dev).
+
+## 28. Round 528 — three arms on the per-source champion base ... pre-registered
+
+Round 527 promoted `source-calibration-zero`: per-source Platt maps on the exponent-0 base chose
+floor 0.02 and lifted the champion to chat-dev 42.07% / chat-test 40.09% / reasoner-dev 46.38%
+F1@3 (composed-pool semantic oracle 82.27% / 79.23% / 82.67%), against a 40.20pp / 39.14pp /
+36.29pp oracle gap. Round 528 keeps that base — composed pool, the frozen five-fold channel fit,
+per-source Platt maps, `overlapExponent: 0`, the floor grid `[0, 0.005, 0.01, 0.02, 0.03, 0.05,
+0.08, 0.12]` fitted on chat-dev out-of-fold `full` — and tests three further mechanisms, one per
+parallel Runner dispatch from the same commit:
+
+1. **`source-template-calibration-zero`** — joint source-by-template Platt maps fitted on the
+   out-of-fold scores of each (source, template) cell with at least
+   `SOURCE_TEMPLATE_CALIBRATION_MIN_ROWS = 100` rows and both classes; cells below the floor or
+   single-class fall back to the source map, then the global map. `ChannelPolicy` gains
+   `sourceTemplateCalibrators`, consulted before `templateCalibrators`, `sourceCalibrators` and
+   `calibrator`. The arm fits both the ten source maps and the joint cells.
+2. **`source-best-calibration-zero`** — per-source choice between Platt and isotonic: for each
+   source with at least `SOURCE_CALIBRATION_MIN_ROWS = 200` rows and both classes, both
+   calibrators are fitted on the source's out-of-fold scores and the one with the lower
+   out-of-fold log-loss is kept (tie keeps Platt, matching the global choice). `sourceCalibration`
+   accepts `true` (Platt only, round 527) or `'best'` (this arm).
+3. **`warn-interaction-zero`** — verifier-warning times model interactions: three features
+   `warnUngroundedModel`, `warnAggUngroundedModel`, `warnFilterUngroundedModel` appended after the
+   round-527 warning indicators (173 features / 174 weights), each equal to the matching warning
+   bit multiplied by `modelAuthored`; only this arm feeds warning codes and asks the fit rows to
+   compute the interactions. Every other arm and every earlier policy keeps the three weights at
+   zero, so old policies load and score byte for byte.
+
+| item | value |
+| --- | --- |
+| mechanisms | arm 1 joint source-by-template Platt maps; arm 2 per-source Platt/isotonic choice; arm 3 warning-by-model interactions, all on the round-527 champion base (`overlapExponent: 0`, per-source Platt) |
+| fit inputs | `fit-gvs.ts --selector channel --pool composed --embedding zhipu --arm <arm>`, folds 5, resamples 10000, seed 20270101, the three SHA-256-pinned frozen arms |
+| cost ceiling | <= CNY 0.05 embedding per arm (zero model calls); each arm paces requests at `embedding_interval_ms` 600 ms with 10 attempts, 2000 ms exponential backoff, jitter 0.5, 60 s cap, adaptive widening to 15 s |
+| dev gate | unchanged round-507 bar, same `chooseChannelRoster`: chat-dev OOF delta >= 0; reasoner-dev delta >= +2.0pp, paired 95% CI lower > 0, exact McNemar p < 0.05, `gvsOnly > baselineOnly` |
+| promotion gate | the chosen roster of an arm must beat the round-527 champion: reasoner-dev F1@3 > 46.38% and chat-dev OOF F1@3 >= 42.07% - 0.30pp (= 41.77%) |
+| test gate | exploratory chat test F1@3 >= 40.09% - 0.50pp (= 39.59%); 0 malformed; duplicate-field charts not increased (<= 7) |
+| close condition | an arm that fails the dev, promotion or test gate is closed as a text2viz lever and the champion stays at 42.07% / 40.09% / 46.38%; if several arms pass the champion is the highest reasoner-dev F1@3 (tie: chat-dev OOF, then chat test) |
+| traffic control | three parallel workflow dispatches, each with its own concurrency group (arm included), retries/pacing env above, and an artifact named `nvbench2-gvs-zhipu-composed-channel-<arm>` |
+
+The three arms are dispatched together from the same commit; none reads chat test before its
+policy and floor are frozen. The registered readings are the three Runner dispatches on the pinned
+arms with the semantic tier.
