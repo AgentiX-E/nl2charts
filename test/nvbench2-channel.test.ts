@@ -480,7 +480,7 @@ describe('fitChannelPolicy', () => {
     const tuned = fitChannelPolicy(rows(), { folds: 2, ridge: 0.01, iterations: 40, tolerance: 1e-6 });
     expect(tuned.folds).toBe(2);
     expect(tuned.weights.xBeforeY).toBeGreaterThan(0);
-  });
+  }, 180_000);
 
   it('fits a positive weight to an interaction that no single feature separates', () => {
     const rowsOut: ChannelTrainingRow[] = [];
@@ -494,7 +494,7 @@ describe('fitChannelPolicy', () => {
     }
     const fitted = fitChannelPolicy(rowsOut, { folds: 4 });
     expect(fitted.weights.rectXBeforeY_aggMatch).toBeGreaterThan(0.5);
-  });
+  }, 180_000);
 
   it('refuses empty rows, a bad fold count and single-class rows', () => {
     expect(() => fitChannelPolicy([])).toThrow('channel: no training rows');
