@@ -797,3 +797,34 @@ and falls back to the highest mean delta overall when none clears so the gate st
 written. `chooseRoster` for the base selector is unchanged. No embedding or model call was made
 for this amendment; spend this round remains CNY 0.00 and cumulative paid stands at CNY 24.37.
 Nothing has been dispatched yet.
+
+
+### Round 521 readout — `nvbench2-gvs-channel-policy` clears every gate
+
+Run `53126167745` (head `d8dc89c5`, `nvbench2-gvs.yml`, `embedding: zhipu`, `pool: wide`,
+`selector: channel`, `artifacts_ref: main`, folds 5, resamples 10000, seed 20270101) finished in
+81 s with embedding spend 10 calls / 10,619 texts / 34,225 tokens / CNY 0.0171 against the 0.05
+ceiling. Fit: 24,794 rows / 1,735 positives, 5 question folds, isotonic chosen (OOF log-loss
+0.2185 vs Platt 0.2208), gold prior 3; 28 weights in the frozen policy (guide 88 lists them).
+Roster prices (mean dev delta order): `full` -11.02pp; `preserve` +0.20pp; `preserve-score`
++3.08pp; `model-rerank` +3.28pp. The four prices on the two dev arms:
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| `full` | 31.96 -> 22.68 (-9.28pp, CI [-11.66, -7.00], p 2.8e-14, 144/42) | 35.26 -> 22.51 (-12.76pp, CI [-15.14, -10.38], p 2.5e-17, 150/37) | -11.02pp |
+| `preserve` | 31.96 -> 32.29 (+0.33pp, CI [-0.19, 0.90], p 2.4e-4, 0/13) | 35.26 -> 35.33 (+0.07pp, CI [-0.77, 0.95], p 7.6e-6, 0/18) | +0.20pp |
+| `preserve-score` | 31.96 -> 35.21 (+3.25pp, CI [2.33, 4.23], p 3.1e-5, 0/16) | 35.26 -> 38.18 (+2.92pp, CI [1.80, 4.07], p 4.8e-7, 0/22) | **+3.08pp** |
+| `model-rerank` | 31.96 -> 35.42 (+3.46pp, CI [2.68, 4.33], p 0.25, 0/3) | 35.26 -> 38.36 (+3.10pp, CI [2.32, 3.91], p 0.125, 0/4) | +3.28pp |
+
+`chooseChannelRoster` selects `preserve-score` (highest mean among the gate-clearing rosters:
+`model-rerank` fails exact McNemar p < 0.05 with 3 and 4 discordant wins, so it is not eligible).
+Exploratory chat test: 33.02 -> 34.08 (+1.06pp, CI [0.48, 1.70], p 7.6e-6, discordant 0/18,
+fallback 7); shape 0 malformed, duplicate fields 33 -> 9 (chat dev) and 76 -> 14 (test), charts
+2,132 -> 2,179 / 1,612 -> 1,996 / 2,124 -> 2,178. Sources selected on `preserve-score`:
+chat-dev model 1,967 / axis 79 / swap 41 / aggregate 39 / replace 24 / transform 16 / coerce 1;
+reasoner-dev model 1,515 / axis 232 / aggregate 82 / swap 70 / replace 65 / transform 26 / coerce
+4 / filter 2; chat test model 1,925 / axis 71 / aggregate 51 / swap 48 / replace 43 / mirror 14 /
+transform 7 / coerce 2. Semantic-tier wide-pool oracle: 555/750 (74.00%), 551/750 (73.47%),
+522/750 (69.51%). Every pre-registered clause passes, so the channel policy becomes the candidate
+selector and the champion reading is re-derived: chat-dev 35.21% / chat-test 34.08% / reasoner-dev
+38.18% F1@3; no lever is closed. Spend this round CNY 0.0171; cumulative paid CNY 24.39.

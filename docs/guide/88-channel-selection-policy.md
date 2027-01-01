@@ -67,3 +67,28 @@ score arithmetic; policy JSON round-trip and malformed refusals; 3-fold and 5-fo
 `test/nvbench2-fit-gvs.test.ts` (training rows, rosters, gate-aware choice, CLI end to end) and
 `test/nvbench2-gvs-workflow.test.ts` (selector input and artifact/concurrency names). Channel and
 fit modules are at 100% lines/statements/functions with branches at the eval target.
+
+
+## The registered Runner reading
+
+Run `53126167745` (head `d8dc89c5`, `embedding: zhipu`, `pool: wide`, `selector: channel`, folds 5,
+resamples 10000, seed 20270101) finished in 81 s with embedding spend 10 calls / 10,619 texts /
+34,225 tokens / CNY 0.0171 against the CNY 0.05 ceiling. The fit read 24,794 rows / 1,735
+positives; isotonic won calibration (OOF log-loss 0.2185 vs Platt 0.2208); gold prior 3. The
+channel weights put their largest positive values on `rectXBeforeY` +2.204, `maxMentionUsed`
++1.543, `filterCue` +1.079 and `namedShare` +0.678, with `literalMismatch` -2.435,
+`fieldCountNorm` -2.033 and `yDate` -1.408 on the negative side.
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| `full` | 31.96 -> 22.68 (-9.28pp, CI [-11.66, -7.00], p 2.8e-14, 144/42) | 35.26 -> 22.51 (-12.76pp, CI [-15.14, -10.38], p 2.5e-17, 150/37) | -11.02pp |
+| `preserve` | 31.96 -> 32.29 (+0.33pp, CI [-0.19, 0.90], p 2.4e-4, 0/13) | 35.26 -> 35.33 (+0.07pp, CI [-0.77, 0.95], p 7.6e-6, 0/18) | +0.20pp |
+| `preserve-score` | 31.96 -> 35.21 (+3.25pp, CI [2.33, 4.23], p 3.1e-5, 0/16) | 35.26 -> 38.18 (+2.92pp, CI [1.80, 4.07], p 4.8e-7, 0/22) | **+3.08pp** |
+| `model-rerank` | 31.96 -> 35.42 (+3.46pp, CI [2.68, 4.33], p 0.25, 0/3) | 35.26 -> 38.36 (+3.10pp, CI [2.32, 3.91], p 0.125, 0/4) | +3.28pp |
+
+`model-rerank` has the highest mean delta but only 3 and 4 discordant wins, so the gate-aware
+`chooseChannelRoster` freezes `preserve-score`. Exploratory chat test: 33.02 -> 34.08 (+1.06pp,
+CI [0.48, 1.70], p 7.6e-6, 0/18), 0 malformed, duplicate fields 33 -> 9 (chat dev) and 76 -> 14
+(test); semantic-tier wide-pool oracle 555/750 (74.00%) / 551/750 (73.47%) / 522/750 (69.51%).
+Every gate clause passes: the channel policy becomes the candidate selector and the champion
+reading is re-derived to chat-dev 35.21% / chat-test 34.08% / reasoner-dev 38.18% F1@3.

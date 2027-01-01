@@ -6,7 +6,7 @@ cannot be argued with.
 
 ## Unreleased
 
-### Added (round 521) — the channel-level selection policy (`nvbench2-gvs-channel-policy`) on nvBench 2.0 (pre-registered; CNY 0.00)
+### Added (round 521) — the channel-level selection policy (`nvbench2-gvs-channel-policy`) passes its bar on nvBench 2.0 (CNY 0.0171)
 
 `eval/nvbench2/core/channel.ts` adds 27 pure channel-level features computed from `(chart, schema,
 grounding, question)` — never a gold — and a 28-weight logistic policy fitted with the shared IRLS
@@ -18,16 +18,33 @@ probability (ties by reply rank, then id), and keeps legacy policies byte-identi
 is absent. Four rosters are priced (`full`, `preserve`, `preserve-score`, `model-rerank`);
 `chooseChannelRoster` keeps the highest mean dev delta among the rosters that clear the registered
 dev gate and falls back to the highest mean delta otherwise. `nvbench2-gvs.yml` gains a `selector`
-input (`base` default) and names its artifact and concurrency group with the selector; uploads
-fail when no report exists and the summary prints the selector and its gate. Pre-registration §21
-records the mechanism, cost ceiling (<= CNY 0.05 embedding only), zero-call ceiling (chat-dev
-35.73% / reasoner-dev 39.12%) and gates, with an amendment made before dispatch for the
-gate-aware roster choice. Guide 88 documents the features, rosters and CLI. Tests:
-`test/nvbench2-channel.test.ts` (22) plus new sections in policy/replay/fit/workflow tests.
-Local zero-call validation on the pinned arms with the offline lexical tier reads chat-dev OOF
-31.96 -> 35.09 (+3.13pp) and reasoner-dev 35.26 -> 38.40 (+3.14pp, CI [1.96, 4.33], exact
-McNemar p 5.65e-6), chat test 33.02 -> 33.75 (+0.74pp, CI [0.21, 1.30]), 0 malformed, duplicates
-76 -> 14. The registered reading is the Runner dispatch; nothing has been paid yet.
+input (`base` default), names its artifact and concurrency group with the selector, fails an upload
+with no report and prints the selector and its gate. Pre-registration §21 records the mechanism,
+cost ceiling (<= CNY 0.05 embedding only), zero-call ceiling (chat-dev 35.73% / reasoner-dev
+39.12%), gates and the gate-aware roster-choice amendment made before dispatch. Guide 88 documents
+the features, rosters and CLI. Tests: `test/nvbench2-channel.test.ts` (22) plus new sections in
+policy/replay/fit/workflow tests.
+
+Run `53126167745` (head `d8dc89c5`, `embedding: zhipu`, `pool: wide`, `selector: channel`, folds 5,
+resamples 10000, seed 20270101) finished in 81 s with embedding spend 10 calls / 10,619 texts /
+34,225 tokens / CNY 0.0171 of the 0.05 ceiling. The fit read 24,794 rows / 1,735 positives, chose
+isotonic calibration (OOF log-loss 0.2185 vs Platt 0.2208) and gold prior 3. Positive weights land
+on the channel-alignment features (`rectXBeforeY` +2.204, `maxMentionUsed` +1.543, `filterCue`
++1.079, `namedShare` +0.678, `yId` +0.553, `questionOrderAgrees` +0.465, `xId` +0.374, `aggMatch`
++0.373, `markCue` +0.364) while `literalMismatch` -2.435, `fieldCountNorm` -2.033, `yDate` -1.408
+and `bothId` -1.274 anchor the negative side. Rosters: `full` mean -11.02pp; `preserve` mean
++0.20pp; `preserve-score` mean +3.08pp (chat-dev OOF 31.96 -> 35.21, +3.25pp, CI [2.33, 4.23],
+p = 3.05e-5, discordant 0/16; reasoner-dev 35.26 -> 38.18, +2.92pp, CI [1.80, 4.07], p = 4.77e-7,
+discordant 0/22); `model-rerank` mean +3.28pp but only 3 and 4 discordant wins (p = 0.25 / 0.125),
+so the gate-aware `chooseChannelRoster` freezes `preserve-score`. Exploratory chat test 33.02 ->
+34.08 (+1.06pp, CI [0.48, 1.70], p = 7.64e-6, discordant 0/18), 0 malformed, duplicate fields 33 ->
+9 (chat dev) and 76 -> 14 (test); semantic-tier wide-pool oracle 555/750 (74.00%) chat-dev (with
+oracle rate 74.00%), 551/750 (73.47%) reasoner-dev, 522/750 (69.51%) chat test. Every pre-registered
+clause passes (reasoner dev >= +2.0pp, CI lower > 0, p < 0.05, more wins than losses; chat-dev OOF
+>= 0; chat test >= 0 with CI lower >= 0; shape), so `nvbench2-gvs-channel-policy` becomes the
+candidate selector and the champion reading is re-derived from the pinned arms: chat-dev 35.21% /
+chat-test 34.08% / reasoner-dev 38.18% F1@3. No lever was closed; the text2viz count stays 11/36.
+Cumulative paid CNY 24.37 + 0.0171 = CNY 24.39 (rounded).
 
 ### Added (round 520) — embedding traffic control, the `pool` input on `nvbench2-gvs.yml`, and `wide-pool-refit` dispatched and closed (CNY 0.0171)
 

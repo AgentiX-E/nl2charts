@@ -35534,3 +35534,54 @@ cancelled run). Product maturity stays 100% / ready-to-publish (eleven packages 
 publishing left to the owner and not performed here). nvBench 2.0 remains non-SOTA: Step-Text2Vis
 81.50 F1@3 and GPT-4o prompting 58.96 against champion chat-dev 31.96 / test 33.02 and reasoner-dev
 34.92 / test 36.54; the wide pool's implementable oracle is 63.86 / 63.73.
+
+## Round 521 — channel-level selection policy clears every gate (CNY 0.0171)
+
+`eval/nvbench2/core/channel.ts` adds 27 pure channel-level features over `(chart, schema,
+grounding, question)` and a 28-weight logistic policy fitted inside the frozen chat-dev wide pool;
+`policy.ts` exports the shared `fitWeightVector` and a `modelOrder: 'score'` option that reranks the
+model's own verified charts by calibrated hit probability; `fit-gvs.ts` accepts `--selector
+base|channel` (default `base`), `replay-gvs.ts` accepts `--channel-policy <path>`, and
+`nvbench2-gvs.yml` gains a `selector` input (`base` default), names its artifact and concurrency
+group with the selector, fails an upload with no report and prints the selector and its gate.
+`chooseChannelRoster` ranks only the rosters that clear the pre-registered dev gate before keeping
+the highest mean delta, an amendment recorded in pre-registration §21 before dispatch.
+
+Run `53126167745` (head `d8dc89c5`, `embedding: zhipu`, `pool: wide`, `selector: channel`, folds 5,
+resamples 10000, seed 20270101) finished in 81 s with embedding spend 10 calls / 10,619 texts /
+34,225 tokens / CNY 0.0171 against the 0.05 ceiling. Fit: 24,794 rows / 1,735 positives, 5 question
+folds, isotonic chosen (OOF log-loss 0.2185 vs Platt 0.2208), gold prior 3. Weight highlights:
+`rectXBeforeY` +2.204, `maxMentionUsed` +1.543, `filterCue` +1.079, `namedShare` +0.678,
+`yId` +0.553, `questionOrderAgrees` +0.465, `xId` +0.374, `aggMatch` +0.373, `markCue` +0.364,
+`binCue` +0.230; `literalMismatch` -2.435, `fieldCountNorm` -2.033, `yDate` -1.408, `bothId`
+-1.274, `xCat` -1.249, `xQuant` -1.040, `unmentionedShare` -0.798, `strongShare` -0.584, `bias`
+-3.362 (all 28 weights are in the run artifact and the frozen policy).
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| `full` | 31.96 -> 22.68 (-9.28pp, CI [-11.66, -7.00], p 2.8e-14, 144/42) | 35.26 -> 22.51 (-12.76pp, CI [-15.14, -10.38], p 2.5e-17, 150/37) | -11.02pp |
+| `preserve` | 31.96 -> 32.29 (+0.33pp, CI [-0.19, 0.90], p 2.4e-4, 0/13) | 35.26 -> 35.33 (+0.07pp, CI [-0.77, 0.95], p 7.6e-6, 0/18) | +0.20pp |
+| `preserve-score` | 31.96 -> 35.21 (+3.25pp, CI [2.33, 4.23], p 3.1e-5, 0/16) | 35.26 -> 38.18 (+2.92pp, CI [1.80, 4.07], p 4.8e-7, 0/22) | **+3.08pp** |
+| `model-rerank` | 31.96 -> 35.42 (+3.46pp, CI [2.68, 4.33], p 0.25, 0/3) | 35.26 -> 38.36 (+3.10pp, CI [2.32, 3.91], p 0.125, 0/4) | +3.28pp |
+
+`chooseChannelRoster` selects `preserve-score`: `model-rerank` has the higher mean but only 3 and 4
+discordant wins, so its exact McNemar p (0.25 / 0.125) fails the registered p < 0.05 clause.
+Exploratory chat test with the frozen `preserve-score` policy: 33.02 -> 34.08 (+1.06pp, CI
+[0.48, 1.70], p 7.64e-6, discordant 0/18, fallback 7), hit@3 53.53 -> 55.93%, F1@5 33.02 -> 34.08,
+0 malformed, duplicate fields 33 -> 9 (chat dev), 0 -> 0 (reasoner dev) and 76 -> 14 (test);
+selected sources chat-dev model 1,967 / axis 79 / swap 41 / aggregate 39 / replace 24 / transform
+16 / coerce 1, reasoner-dev model 1,515 / axis 232 / aggregate 82 / swap 70 / replace 65 /
+transform 26 / coerce 4 / filter 2, chat test model 1,925 / axis 71 / aggregate 51 / swap 48 /
+replace 43 / mirror 14 / transform 7 / coerce 2. Semantic-tier wide-pool oracle: 555/750 (74.00%)
+chat-dev, 551/750 (73.47%) reasoner-dev, 522/750 (69.51%) chat test.
+
+Every pre-registered clause passes (reasoner dev >= +2.0pp with CI lower > 0, exact McNemar
+p < 0.05, more wins than losses; chat-dev OOF >= 0; exploratory chat test >= 0 with CI lower >= 0;
+shape); `nvbench2-gvs-channel-policy` becomes the candidate selector and the champion reading is
+re-derived to **chat-dev 35.21% / chat-test 34.08% / reasoner-dev 38.18% F1@3** (F1@5 equal to
+F1@3 for the frozen policy; reasoner-test not re-read because no sample-carrying artifact exists).
+No lever was closed, so the closed-lever count stays 36 (text2viz 11/36). Product maturity stays
+100% / ready-to-publish (npm publishing left to the owner and not performed here); nvBench 2.0
+remains non-SOTA: Step-Text2Vis 81.50 F1@3 and GPT-4o prompting 58.96 stand against the new
+champion, with the wide-pool oracle at 74.00% / 73.47% / 69.51%. Spend this round CNY 0.0171;
+cumulative paid CNY 24.39.
