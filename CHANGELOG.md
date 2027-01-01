@@ -6,6 +6,42 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 525) — the variant-aware selection floor (`nvbench2-gvs-probability-floor`)
+
+Round 524's remaining gap is concentrated in near-variant golds: a question's 2–5 golds differ on one
+channel 95.1% of the time, while the round-504 stopping rule discounts a near-variant of an already
+chosen chart by `(1 - overlap)` to almost nothing. `core/policy.ts` adds optional
+`SelectionOptions.probabilityFloor`: when set, each remaining slot takes the verified candidate with
+the largest overlap-discounted gain `p * (1 - overlap)` among those whose calibrated `p >= floor` and
+selection stops when none reaches the floor or the best gain is not positive (ties keep the round-504
+order; absent, the old rule runs byte for byte). `core/channel.ts` adds optional
+`ChannelPolicy.probabilityFloor` (absent or non-negative finite number; old policies load unchanged);
+`fit-gvs.ts` adds `CHANNEL_PROBABILITY_FLOORS = [0, 0.005, 0.01, 0.02, 0.03, 0.05, 0.08, 0.12]` and
+`chooseProbabilityFloor`, which replays the chat-dev out-of-fold `full` roster at each grid point and
+freezes the highest F1@3 floor (exact tie keeps the larger floor) into the policy, all four roster
+prices, the log, the report (`floor: { floor, prices }`) and the workflow summary; `replay-gvs.ts`
+reports `channelPolicy.probabilityFloor` when set. Pre-registration §25 and guide 91 document the
+mechanism, gates and CNY 0.05 embedding ceiling.
+
+Design-time lexical validation (`--embedding off --pool composed --selector channel`): floor grid
+0.4105 / 0.4118 / 0.4123 / 0.4116 / 0.4109 / 0.4105 / 0.4091 / 0.4050, 0.01 chosen; `full` 31.96 ->
+41.23 (+9.27pp, p 1.95e-9) and 35.26 -> 44.22 (+8.96pp, p 1.02e-12), mean +9.11pp; the same local
+pipeline without the floor read 38.81 / 42.80, so the floor alone adds +2.42 / +1.42pp.
+
+Run `53153009548` (head `a5c4509c`, `embedding: zhipu`, `pool: composed`, `selector: channel`, folds
+5, resamples 10000, seed 20270101) finished in 308 s with 18 embedding calls / 19,107 texts / 34,225
+tokens / CNY 0.0171 and zero model calls. Fit: 55,227 rows / 2,097 positives, Platt chosen (OOF
+log-loss 0.0935 vs isotonic 0.0970), gold prior 3, 167 weights, `probabilityFloor: 0.03` (floor grid
+40.03 / 40.13 / 40.11 / 40.18 / 40.24 / 40.06 / 40.07 / 39.97%). `full` moves chat-dev 31.96 -> 40.24
+(+8.28pp, CI [6.41, 10.11], p 8.4e-8, 18/67) and reasoner-dev 35.26 -> 43.98 (+8.72pp, CI [6.78,
+10.61], p 1.8e-12, 10/71), mean **+8.50pp**; `preserve` +2.27pp, `preserve-score` +6.01pp,
+`model-rerank` +4.13pp. `full` clears the dev gate and is frozen. Promotion gate holds (43.98% >
+40.97%, 40.24% >= 37.85%); exploratory chat test 33.02 -> 38.58 (+5.56pp, CI [3.88, 7.26], p 3.8e-11,
+discordant 21/89), 0 malformed, duplicate fields 76 -> 7, charts 2,124 -> 2,201. The champion reading
+is re-derived to **chat-dev 40.24% / chat-test 38.58% / reasoner-dev 43.98% F1@3** (+2.09 / +1.83 /
++3.01pp over round 524 at the same pool, basis and semantic tier). No lever closed (36); cumulative
+paid CNY 24.46.
+
 ### Added (round 524) — the composed candidate pool and chart template grammar (`nvbench2-gvs-composed-pool`)
 
 Round 524 attacks the missing band the round-523 channel basis could not reach (26.3% chat-dev,

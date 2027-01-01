@@ -35729,3 +35729,50 @@ and not performed here); nvBench 2.0 remains non-SOTA: Step-Text2Vis 81.50 F1@3 
 prompting 58.96 stand against the new champion (-43.35 / -40.53pp and -20.81 / -17.99pp), with the
 composed-pool oracle at 82.27% / 82.67% / 79.23%. Spend this round CNY 0.0171; cumulative paid
 CNY 24.44.
+
+## Round 525 — variant-aware selection floor clears every gate (CNY 0.0171)
+
+Round 524's residual error is concentrated in ranked golds: a zero-call decomposition of the
+champion (lexical grounding, composed pool) bands each frozen arm into always-hit / gained /
+regressed / ranked / unreachable and reads chat-dev 402 / 62 / 34 / 119 / 133 and reasoner-dev
+428 / 51 / 24 / 117 / 130 against a perfect-ranker ceiling of 66.37% / 66.08% on the same verified
+pool. The corpus golds are near-variants (95.1% of same-mark golds differ on one channel), so the
+round-504 stopping rule's `(1 - overlap)` discount prices the second guess at almost nothing. The
+mechanism adds optional `SelectionOptions.probabilityFloor` and `ChannelPolicy.probabilityFloor`
+(non-negative finite; absent runs the round-504 rule byte for byte) and fits one scalar over the
+pre-registered grid `[0, 0.005, 0.01, 0.02, 0.03, 0.05, 0.08, 0.12]` by replaying the chat-dev
+out-of-fold `full` roster and keeping the highest F1@3 (exact tie keeps the larger floor). No change
+to the composed pool, the 166-feature basis, the 167 weights, the calibrator or the rosters.
+Pre-registration §25 and guide 91 document the mechanism, gates and CNY 0.05 embedding ceiling.
+
+Run `53153009548` (head `a5c4509c`, `nvbench2-gvs.yml`, `embedding: zhipu`, `pool: composed`,
+`selector: channel`, `artifacts_ref: main`, folds 5, resamples 10000, seed 20270101) finished in
+308 s with embedding spend 18 calls / 19,107 texts / 34,225 tokens / CNY 0.0171 and zero model calls.
+Fit: 55,227 rows / 2,097 positives, 5 question folds, Platt chosen (OOF log-loss 0.0935 vs isotonic
+0.0970), gold prior 3, 167 weights, frozen `probabilityFloor` 0.03; the floor grid on the chat-dev
+out-of-fold `full` replay reads 40.03 / 40.13 / 40.11 / 40.18 / **40.24** / 40.06 / 40.07 / 39.97%
+for floors 0 / 0.005 / 0.01 / 0.02 / 0.03 / 0.05 / 0.08 / 0.12 (a flatter plateau than the lexical
+fit, which chose 0.01 on a 41.23% OOF peak).
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| `full` | 31.96 -> 40.24 (+8.28pp, CI [6.41, 10.11], p 8.4e-8, 18/67) | 35.26 -> 43.98 (+8.72pp, CI [6.78, 10.61], p 1.8e-12, 10/71) | **+8.50pp** |
+| `preserve` | 31.96 -> 33.10 (+1.14pp, CI [0.41, 1.93], p 3.8e-6, 0/19) | 35.26 -> 38.67 (+3.41pp, CI [2.26, 4.60], p 4.5e-13, 0/42) | +2.27pp |
+| `preserve-score` | 31.96 -> 36.71 (+4.75pp, CI [3.61, 5.92], p 5.7e-6, 1/22) | 35.26 -> 42.53 (+7.27pp, CI [5.81, 8.73], p 2.8e-14, 0/46) | +6.01pp |
+| `model-rerank` | 31.96 -> 36.12 (+4.16pp, CI [3.25, 5.16], p 0.625, 1/3) | 35.26 -> 39.36 (+4.10pp, CI [3.15, 5.08], p 0.125, 0/4) | +4.13pp |
+
+`full` clears every dev-gate clause (fallback 9 / 13) and `chooseChannelRoster` freezes it.
+Promotion gate: reasoner-dev 43.98% > 40.97% and chat-dev OOF 40.24% >= 37.85%. Exploratory chat
+test 33.02 -> 38.58 (+5.56pp, CI [3.88, 7.26], p 3.8e-11, discordant 21/89, fallback 12), 0
+malformed, duplicate fields 76 -> 7, charts 2,124 -> 2,201; composed-pool semantic oracle 617/750
+(82.27%) chat-dev, 620/750 (82.67%) reasoner-dev, 595/751 (79.23%) chat test. Chosen chat-dev
+sources: model 1,192 / swap 246 / add-channel 187 / aggregate 168 / axis 141 / replace 118 /
+shape 86 / coerce 53 / filter 2. Every pre-registered clause passes, so the champion reading is
+re-derived to **chat-dev 40.24% / chat-test 38.58% / reasoner-dev 43.98% F1@3** (F1@5 equal;
++2.09 / +1.83 / +3.01pp over round 524 at the same pool, basis and semantic tier; reasoner-test is
+not re-read because no sample-carrying artifact exists). No lever was closed (closed count 36,
+text2viz 11/36). Product maturity stays 100% / ready-to-publish (npm publishing left to the owner
+and not performed here); nvBench 2.0 remains non-SOTA: Step-Text2Vis 81.50 F1@3 and GPT-4o prompting
+58.96 stand against the new champion (-41.26 / -42.92 / -37.52pp and -18.72 / -20.38 / -14.98pp),
+GPT-4o + `-Step` F1@5 60.78 stands at -20.54 / -22.20 / -16.80pp, with the composed-pool oracle at
+82.27% / 82.67% / 79.23%. Spend this round CNY 0.0171; cumulative paid CNY 24.46.

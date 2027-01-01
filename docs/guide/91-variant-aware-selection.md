@@ -72,3 +72,25 @@ is within 0.15pp. Roster prices:
 `full` clears every dev-gate clause and is frozen. 0 malformed, duplicate fields 33 -> 6 (chat-dev)
 and 0 -> 0 (reasoner-dev), fallback 5 / 12. The same pipeline without the floor read 38.81 / 42.80
 (round 524), so the floor alone adds +2.42 / +1.42pp at zero extra spend.
+
+## Registered reading (Runner run 53153009548, semantic embeddings, composed pool)
+
+The pinned arms were read on GitHub Runner with `embedding: zhipu`, `pool: composed`,
+`selector: channel`, folds 5, resamples 10000, seed 20270101 in 308 s: 55,227 rows / 2,097 positives,
+Platt calibration (OOF log-loss 0.0935 vs isotonic 0.0970), gold prior 3, 167 weights, embedding
+spend CNY 0.0171 (18 calls / 19,107 texts / 34,225 tokens) and zero model calls. The fitted floor is
+`0.03`; the chat-dev out-of-fold `full` grid reads 40.03 / 40.13 / 40.11 / 40.18 / **40.24** / 40.06 /
+40.07 / 39.97% over `[0, 0.005, 0.01, 0.02, 0.03, 0.05, 0.08, 0.12]`.
+
+| roster | chat-dev OOF | reasoner-dev | mean delta |
+| --- | ---: | ---: | ---: |
+| `full` (frozen) | 31.96 -> 40.24 (+8.28pp, CI [6.41, 10.11], p 8.4e-8, 18/67) | 35.26 -> 43.98 (+8.72pp, CI [6.78, 10.61], p 1.8e-12, 10/71) | **+8.50pp** |
+| `preserve` | +1.14pp | +3.41pp | +2.27pp |
+| `preserve-score` | +4.75pp | +7.27pp | +6.01pp |
+| `model-rerank` | +4.16pp (p 0.625) | +4.10pp (p 0.125) | +4.13pp |
+
+Exploratory chat test: 33.02 -> 38.58 (+5.56pp, CI [3.88, 7.26], p 3.8e-11, discordant 21/89), 0
+malformed, duplicate fields 76 -> 7, charts 2,124 -> 2,201. Every pre-registered clause in §25 of
+the pre-registration passes, so the champion reading is re-derived to **chat-dev 40.24% / chat-test
+38.58% / reasoner-dev 43.98% F1@3**. Against the round-524 champion at the same pool, basis and
+semantic tier that is +2.09 / +1.83 / +3.01pp, so the variant-aware floor is a confirmed lever.
