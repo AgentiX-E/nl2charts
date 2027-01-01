@@ -17,7 +17,7 @@ full 406-term quadratic basis on chat-dev before any test read. `channelBasisOf(
 modelAuthored, source?)` expands a feature record (the source argument is optional, so every
 two-argument call keeps its meaning); `channelDesignOf`, `channelWeightsOf` (166-wide) and
 `channelRawScoreOf` pack and sum the basis; `scoreChannelCandidates` and `channelTrainingSetOf`
-pass `candidate.source`. A round-521 or round-522 policy omitted the new keys and loads with those
+pass `candidate.source`. A round-521 or round-522 policy omits the new keys and loads with those
 weights at 0 and scores byte-identically. Fit, calibration, four rosters, gate-aware choice and
 workflow are unchanged (`--selector channel`). Pre-registration §23 records the round-523 error
 decomposition, the basis sweep, gates and cost ceiling (<= CNY 0.05 embedding only); guide 90

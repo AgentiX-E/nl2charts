@@ -35641,7 +35641,7 @@ weights): the 27 channel features, `modelAuthored`, 9 source indicators (`source
 interactions — the round-522 24 keep their names and order, 104 more are appended in the
 |standardized coefficient| order of the full 406-term quadratic basis on chat-dev before any test
 read. `channelBasisOf(features, modelAuthored, source?)` expands a record; a round-521 or
-round-522 policy omitted the new keys and loads with those weights at 0 and scores
+round-522 policy omits the new keys and loads with those weights at 0 and scores
 byte-identically. Fit, calibration, four rosters, gate-aware choice and the workflow
 (`selector: channel`) are unchanged. Pre-registration §23 records the round-523 error decomposition
 (chat-dev OOF hit 59.5% / ranked 14.3% / missing 26.3%; reasoner-dev 61.5% / 12.0% / 26.5%; chat
