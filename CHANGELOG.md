@@ -6,6 +6,22 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 526) — three parallel ranking arms and per-arm embedding backoff
+
+Round 526 splits the remaining ranking gap into three independent arms run from one commit on
+three parallel Runner dispatches: `template-calibration` (optional per-template Platt calibrators
+on the out-of-fold scores, `TEMPLATE_CALIBRATION_MIN_ROWS = 100` rows with both classes and global
+fallback), `overlap-exponent` (optional selection gain `p * (1 - overlap)^exponent` fitted jointly
+with the probability floor over `[0, 0.25, 0.5, 0.75, 1]`) and `origin-rank` (new `originRankNorm =
+1 / (1 + originRank)` basis feature, 167 features / 168 weights, old policies load it at 0). The
+same commit adds environment overrides for embedding retries and pacing
+(`NVBENCH2_EMBEDDING_RETRIES`, `_RETRY_DELAY_MS`, `_RETRY_JITTER`, `_MAX_RETRY_DELAY_MS`,
+`_MIN_INTERVAL_MS`, `_MAX_INTERVAL_MS`), workflow inputs `arm` and `embedding_interval_ms`, and
+per-arm retry/pacing env (10 attempts, 2000 ms backoff, jitter 0.5, 60 s cap, 600 ms spacing,
+15 s adaptive ceiling) so three arms can run in parallel without exhausting the endpoint's rate
+limit. Pre-registration §26 and guide 92 record the mechanisms, gates and cost ceilings (<= CNY
+0.05 embedding per arm, zero model calls).
+
 ### Added (round 525) — the variant-aware selection floor (`nvbench2-gvs-probability-floor`)
 
 Round 524's remaining gap is concentrated in near-variant golds: a question's 2–5 golds differ on one

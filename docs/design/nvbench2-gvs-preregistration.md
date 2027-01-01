@@ -1245,3 +1245,53 @@ chat-test 38.58% / reasoner-dev 43.98% F1@3**, +2.09 / +1.83 / +3.01pp over the 
 champion at the same pool, basis and semantic tier (the local `--embedding off` delta of +2.42 /
 +1.42pp attributes the gain to the floor itself). No lever is closed (closed count stays 36,
 text2viz 11/36). Spend this round CNY 0.0171; cumulative paid CNY 24.46.
+
+## 26. Round 526 — three parallel ranking arms: `template-calibration`, `overlap-exponent`, `origin-rank` pre-registered
+
+**Where the loss still is.** Round 525's probability floor re-derived the champion to chat-dev
+40.24% / chat-test 38.58% / reasoner-dev 43.98% F1@3 at composed-pool oracle 82.27% / 79.23% /
+82.67%, leaving 42.03 / 40.65 / 38.69pp between the selector and the verified pool. The corpus
+golds are near-variants (mean 3.09 per question; 95.1% of same-mark golds differ on one channel),
+the calibration curve is close to diagonal, and the selector still ranks verified candidates with a
+single calibrator and a single `(1 - overlap)` discount. Round 526 tests three independent ranking
+mechanisms on the same commit, one mechanism per arm, three parallel Runner dispatches.
+
+**Arm 1 — `template-calibration`.** The five chart templates (`arc`, `rect`, `boxplot`, `point`,
+`xy`) may have different calibration slopes: the single Platt map is replaced by one Platt map per
+template fitted on the chat-dev out-of-fold raw scores of that template's rows
+(`TEMPLATE_CALIBRATION_MIN_ROWS = 100` rows, both classes present; rarer or single-class templates
+keep the global calibrator). `ChannelPolicy.templateCalibrators` is an optional validated map;
+absent runs the single calibrator byte for byte.
+
+**Arm 2 — `overlap-exponent`.** The selection gain becomes `p * (1 - overlap)^exponent` over the
+pre-registered exponent grid `[0, 0.25, 0.5, 0.75, 1]`. For every exponent the probability-floor
+grid is re-fitted on the chat-dev out-of-fold `full` replay; the pair `(exponent, floor)` with the
+highest F1@3 is frozen (exact tie keeps the larger exponent, then the larger floor). `exponent = 0`
+ranks by calibrated probability alone; `1` reproduces the round-504 factor. `SelectionOptions.
+overlapExponent` and `ChannelPolicy.overlapExponent` are optional; absent keeps the previous
+gain byte for byte.
+
+**Arm 3 — `origin-rank`.** The channel basis gains one feature, `originRankNorm = 1 / (1 +
+originRank)`, the position of the model reply the candidate descends from (basis 167 features /
+168 weights; `originRankNorm` appended after the 128 interactions, default 0 in old policies so
+those load and score byte for byte). Only this arm lets the feature enter the fit; the control and
+the other two arms train with the feature at zero and therefore freeze its weight at zero.
+
+**Shared protocol and gates.** Same composed 120-candidate pool, `--embedding zhipu`, folds 5,
+resamples 10000, seed 20270101, same 166-feature fit and four rosters (`full`, `preserve`,
+`preserve-score`, `model-rerank`), floor grid and calibration protocol; one mechanism per arm.
+
+| item | value |
+| --- | --- |
+| mechanisms | arm 1 per-template Platt calibrators; arm 2 fitted overlap-discount exponent × floor grid; arm 3 reply-position feature |
+| fit inputs | `fit-gvs.ts --selector channel --pool composed --embedding zhipu --arm <arm>`, folds 5, resamples 10000, seed 20270101, the three SHA-256-pinned frozen arms |
+| cost ceiling | <= CNY 0.05 embedding per arm (zero model calls); each arm paces requests at `embedding_interval_ms` 600 ms with 10 attempts, 2000 ms exponential backoff, jitter 0.5, 60 s cap, adaptive widening to 15 s |
+| dev gate | unchanged round-507 bar, same `chooseChannelRoster`: chat-dev OOF delta >= 0; reasoner-dev delta >= +2.0pp, paired 95% CI lower > 0, exact McNemar p < 0.05, `gvsOnly > baselineOnly` |
+| promotion gate | the chosen roster of an arm must beat the round-525 champion reading: reasoner-dev F1@3 > 43.98% and chat-dev OOF F1@3 >= 40.24% - 0.30pp (= 39.94%) |
+| test gate | exploratory chat test F1@3 >= 38.58% - 0.50pp (= 38.08%); 0 malformed; duplicate-field charts not increased (<= 7) |
+| close condition | an arm that fails the dev, promotion or test gate is closed as a text2viz lever and the champion stays at 40.24% / 38.58% / 43.98%; if several arms pass the champion is the highest reasoner-dev F1@3 (tie: chat-dev OOF, then chat test) |
+| traffic control | three parallel workflow dispatches, each with its own concurrency group (arm included), retries/pacing env above, and an artifact named `nvbench2-gvs-zhipu-composed-channel-<arm>` |
+
+The three arms are dispatched together from the same commit; none reads chat test before its
+policy and floor are frozen. The registered readings are the three Runner dispatches on the pinned
+arms with the semantic tier.

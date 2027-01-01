@@ -5,6 +5,8 @@ import {
   CHANNEL_INTERACTIONS,
   CHANNEL_SOURCE_INDICATORS,
   DEFAULT_CHANNEL_WEIGHTS,
+  ORIGIN_RANK_FEATURE,
+  TEMPLATE_CALIBRATION_MIN_ROWS,
   applyChannelPolicy,
   channelBasisOf,
   channelDesignOf,
@@ -337,11 +339,12 @@ describe('channel basis — model indicator, source indicators and quadratic int
   it('lists 10 source indicators and 128 interaction terms after the 28 channel features', () => {
     expect(CHANNEL_SOURCE_INDICATORS).toHaveLength(10);
     expect(CHANNEL_INTERACTIONS).toHaveLength(128);
-    expect(CHANNEL_BASIS_FEATURES).toHaveLength(CHANNEL_FEATURES.length + 1 + 10 + 128);
+    expect(CHANNEL_BASIS_FEATURES).toHaveLength(CHANNEL_FEATURES.length + 1 + 10 + 128 + 1);
     expect(CHANNEL_BASIS_FEATURES.slice(0, CHANNEL_FEATURES.length + 1)).toEqual([...CHANNEL_FEATURES, 'modelAuthored']);
     const sourceNames = CHANNEL_SOURCE_INDICATORS.map((entry) => entry.name);
     expect(CHANNEL_BASIS_FEATURES.slice(CHANNEL_FEATURES.length + 1, CHANNEL_FEATURES.length + 11)).toEqual(sourceNames);
-    expect(CHANNEL_BASIS_FEATURES.slice(CHANNEL_FEATURES.length + 11)).toEqual(CHANNEL_INTERACTIONS.map((term) => term.name));
+    expect(CHANNEL_BASIS_FEATURES.slice(CHANNEL_FEATURES.length + 11, -1)).toEqual(CHANNEL_INTERACTIONS.map((term) => term.name));
+    expect(CHANNEL_BASIS_FEATURES.at(-1)).toBe(ORIGIN_RANK_FEATURE);
     expect(new Set(CHANNEL_BASIS_FEATURES).size).toBe(CHANNEL_BASIS_FEATURES.length);
     expect(CHANNEL_SOURCE_INDICATORS.map((entry) => entry.source)).toEqual([
       'add-channel', 'replace', 'swap', 'mirror', 'aggregate', 'transform', 'filter', 'coerce', 'axis', 'shape',
@@ -370,7 +373,10 @@ describe('channel basis — model indicator, source indicators and quadratic int
     expect(Object.keys(basis).sort()).toEqual([...CHANNEL_BASIS_FEATURES].sort());
     const plain = channelBasisOf(featuresOf(), 0);
     expect(plain.modelAuthored).toBe(0);
+    expect(plain.originRankNorm).toBe(0);
     for (const indicator of CHANNEL_SOURCE_INDICATORS) expect(plain[indicator.name]).toBe(0);
+    expect(channelBasisOf(featuresOf(), 0, 'model', 0).originRankNorm).toBe(1);
+    expect(channelBasisOf(featuresOf(), 0, 'model', 3).originRankNorm).toBe(0.25);
   });
 
   it('sets exactly the matching source indicator when a source is supplied', () => {
@@ -453,12 +459,28 @@ describe('channel feature vector and weights', () => {
       dropSources: [],
       goldCountPrior: 3,
     };
+    expect(scored[0]?.template).toBe('xy');
+    expect(scored[0]?.channel.originRankNorm).toBe(1);
+    expect(scored[1]?.template).toBeUndefined();
     const applied = applyChannelPolicy(scored, policy);
     expect(applied[0]?.p).toBeCloseTo(1 / (1 + Math.exp(-2)), 12);
     expect(applied[1]?.p).toBeCloseTo(1 / (1 + Math.exp(-1)), 12);
     // A zero-slope Platt calibrator maps every candidate to its prior probability.
     const flat: ChannelPolicy = { ...policy, calibrator: { kind: 'platt', slope: 0, intercept: -1 } };
     expect(applyChannelPolicy(scored, flat)[0]?.p).toBeCloseTo(1 / (1 + Math.exp(1)), 12);
+    // A per-template calibrator replaces the global one only for the template it names.
+    const perTemplate: ChannelPolicy = {
+      ...policy,
+      templateCalibrators: { xy: { kind: 'platt', slope: 0, intercept: -2 } },
+    };
+    const calibrated = applyChannelPolicy(scored, perTemplate);
+    expect(calibrated[0]?.p).toBeCloseTo(1 / (1 + Math.exp(2)), 12);
+    expect(calibrated[1]?.p).toBeCloseTo(1 / (1 + Math.exp(-1)), 12);
+    const untemplated: ChannelPolicy = {
+      ...policy,
+      templateCalibrators: { arc: { kind: 'platt', slope: 0, intercept: -2 } },
+    };
+    expect(applyChannelPolicy(scored, untemplated)[0]?.p).toBeCloseTo(1 / (1 + Math.exp(-2)), 12);
   });
 });
 
@@ -514,6 +536,42 @@ describe('fitChannelPolicy', () => {
   });
 });
 
+describe('fitChannelPolicy — template calibration (round 526 arm)', () => {
+  function templateRows(): ChannelTrainingRow[] {
+    const rows: ChannelTrainingRow[] = [];
+    for (let index = 0; index < TEMPLATE_CALIBRATION_MIN_ROWS; index += 1) {
+      const hit = index % 2 === 0;
+      rows.push({
+        question: Math.floor(index / 2),
+        features: basisOf({ xBeforeY: hit ? 1 : 0 }),
+        hit,
+        template: 'xy',
+      });
+    }
+    rows.push({ question: 999, features: basisOf(), hit: true, template: 'arc' });
+    return rows;
+  }
+
+  it('fits one Platt map per template with enough rows and skips rare or single-class templates', () => {
+    const fitted = fitChannelPolicy(templateRows(), { folds: 2, templateCalibration: true });
+    expect(Object.keys(fitted.templateCalibrators ?? {})).toEqual(['xy']);
+    expect(fitted.templateCalibrators?.['xy']?.kind).toBe('platt');
+    const singleClass = [
+      ...templateRows().map((row) => ({ ...row, hit: row.template === 'xy' ? true : row.hit })),
+      ...Array.from({ length: TEMPLATE_CALIBRATION_MIN_ROWS }, (_, index) => ({
+        question: 1000 + Math.floor(index / 2),
+        features: basisOf({ xBeforeY: index % 2 === 0 ? 1 : 0 }),
+        hit: index % 2 === 0,
+        template: 'arc' as const,
+      })),
+    ];
+    const skipped = fitChannelPolicy(singleClass, { folds: 2, templateCalibration: true });
+    expect(Object.keys(skipped.templateCalibrators ?? {})).toEqual(['arc']);
+    const off = fitChannelPolicy(templateRows(), { folds: 2 });
+    expect(off.templateCalibrators).toBeUndefined();
+  });
+});
+
 describe('channelPolicyFromJson', () => {
   const policy: ChannelPolicy = {
     weights: weightsOf({ bias: -0.2, xBeforeY: 1.4 }),
@@ -531,6 +589,38 @@ describe('channelPolicyFromJson', () => {
       calibrator: { kind: 'isotonic', xs: [0.1, 0.9], ys: [0.2, 0.8] },
     });
     expect(isotonic.calibrator).toEqual({ kind: 'isotonic', xs: [0.1, 0.9], ys: [0.2, 0.8] });
+  });
+
+  it('carries the optional overlap exponent and per-template calibrators and refuses malformed ones', () => {
+    const raw = JSON.parse(JSON.stringify({
+      weights: DEFAULT_CHANNEL_WEIGHTS,
+      calibrator: { kind: 'platt', slope: 1, intercept: 0 },
+      preserveModelOrder: false,
+      modelOrder: 'origin',
+      dropSources: [],
+      goldCountPrior: 3,
+      overlapExponent: 0.5,
+      templateCalibrators: { xy: { kind: 'platt', slope: 2, intercept: -1 } },
+    })) as Record<string, unknown>;
+    const parsed = channelPolicyFromJson(raw);
+    expect(parsed.overlapExponent).toBe(0.5);
+    expect(parsed.templateCalibrators?.['xy']?.kind).toBe('platt');
+    expect(channelPolicyFromJson({ ...raw, overlapExponent: undefined }).overlapExponent).toBeUndefined();
+    expect(channelPolicyFromJson({ ...raw, templateCalibrators: undefined }).templateCalibrators).toBeUndefined();
+    for (const bad of [-1, 'fast', null]) {
+      expect(() => channelPolicyFromJson({ ...raw, overlapExponent: bad })).toThrow(
+        'channel: overlapExponent must be a non-negative finite number',
+      );
+    }
+    expect(() => channelPolicyFromJson({ ...raw, templateCalibrators: [] })).toThrow(
+      'channel: templateCalibrators must be an object',
+    );
+    expect(() => channelPolicyFromJson({ ...raw, templateCalibrators: { pie: { kind: 'platt', slope: 1, intercept: 0 } } })).toThrow(
+      "channel: templateCalibrators has unknown template 'pie'",
+    );
+    expect(() => channelPolicyFromJson({ ...raw, templateCalibrators: { xy: { kind: 'other' } } })).toThrow(
+      'channel: calibrator.kind must be platt or isotonic',
+    );
   });
 
   it('carries the optional probability floor and refuses a malformed one', () => {

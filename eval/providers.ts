@@ -95,16 +95,61 @@ interface EnvOverrides {
   readonly apiKey?: string;
   readonly baseUrl?: string;
   readonly model?: string;
+  readonly retries?: number;
+  readonly retryDelayMs?: number;
+  readonly retryJitter?: number;
+  readonly maxRetryDelayMs?: number;
+  readonly minIntervalMs?: number;
+  readonly maxIntervalMs?: number;
+}
+
+/** Read one optional integer override, refusing anything the provider factory would refuse. */
+function envInteger(
+  env: Readonly<Record<string, string | undefined>>,
+  key: string,
+  minimum: number,
+): number | undefined {
+  const raw = env[key];
+  if (raw === undefined || raw === '') return undefined;
+  if (!/^\d+$/.test(raw)) throw new Error(`providers: ${key} must be an integer >= ${String(minimum)}`);
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < minimum) {
+    throw new Error(`providers: ${key} must be an integer >= ${String(minimum)}`);
+  }
+  return value;
+}
+
+/** Read one optional fraction override in [0, 1], refusing anything else. */
+function envFraction(env: Readonly<Record<string, string | undefined>>, key: string): number | undefined {
+  const raw = env[key];
+  if (raw === undefined || raw === '') return undefined;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    throw new Error(`providers: ${key} must be a number in [0, 1]`);
+  }
+  return value;
 }
 
 function overridesOf(env: Readonly<Record<string, string | undefined>>): EnvOverrides {
   const apiKey = env['NVBENCH2_EMBEDDING_API_KEY'];
   const baseUrl = env['NVBENCH2_EMBEDDING_BASE_URL'];
   const model = env['NVBENCH2_EMBEDDING_MODEL'];
+  const retries = envInteger(env, 'NVBENCH2_EMBEDDING_RETRIES', 1);
+  const retryDelayMs = envInteger(env, 'NVBENCH2_EMBEDDING_RETRY_DELAY_MS', 0);
+  const retryJitter = envFraction(env, 'NVBENCH2_EMBEDDING_RETRY_JITTER');
+  const maxRetryDelayMs = envInteger(env, 'NVBENCH2_EMBEDDING_MAX_RETRY_DELAY_MS', 1);
+  const minIntervalMs = envInteger(env, 'NVBENCH2_EMBEDDING_MIN_INTERVAL_MS', 0);
+  const maxIntervalMs = envInteger(env, 'NVBENCH2_EMBEDDING_MAX_INTERVAL_MS', 0);
   return {
     ...(apiKey === undefined || apiKey === '' ? {} : { apiKey }),
     ...(baseUrl === undefined || baseUrl === '' ? {} : { baseUrl }),
     ...(model === undefined || model === '' ? {} : { model }),
+    ...(retries === undefined ? {} : { retries }),
+    ...(retryDelayMs === undefined ? {} : { retryDelayMs }),
+    ...(retryJitter === undefined ? {} : { retryJitter }),
+    ...(maxRetryDelayMs === undefined ? {} : { maxRetryDelayMs }),
+    ...(minIntervalMs === undefined ? {} : { minIntervalMs }),
+    ...(maxIntervalMs === undefined ? {} : { maxIntervalMs }),
   };
 }
 
@@ -131,12 +176,12 @@ function specOf(profile: EmbeddingProfile, overrides: EnvOverrides, apiKey: stri
     ...(profile.dimensions === undefined ? {} : { dimensions: profile.dimensions }),
     ...(profile.batchSize === undefined ? {} : { batchSize: profile.batchSize }),
     ...(profile.timeoutMs === undefined ? {} : { timeoutMs: profile.timeoutMs }),
-    ...(profile.retries === undefined ? {} : { retries: profile.retries }),
-    ...(profile.retryDelayMs === undefined ? {} : { retryDelayMs: profile.retryDelayMs }),
-    ...(profile.retryJitter === undefined ? {} : { retryJitter: profile.retryJitter }),
-    ...(profile.maxRetryDelayMs === undefined ? {} : { maxRetryDelayMs: profile.maxRetryDelayMs }),
-    ...(profile.minIntervalMs === undefined ? {} : { minIntervalMs: profile.minIntervalMs }),
-    ...(profile.maxIntervalMs === undefined ? {} : { maxIntervalMs: profile.maxIntervalMs }),
+    ...(overrides.retries ?? profile.retries) === undefined ? {} : { retries: (overrides.retries ?? profile.retries) as number },
+    ...(overrides.retryDelayMs ?? profile.retryDelayMs) === undefined ? {} : { retryDelayMs: (overrides.retryDelayMs ?? profile.retryDelayMs) as number },
+    ...(overrides.retryJitter ?? profile.retryJitter) === undefined ? {} : { retryJitter: (overrides.retryJitter ?? profile.retryJitter) as number },
+    ...(overrides.maxRetryDelayMs ?? profile.maxRetryDelayMs) === undefined ? {} : { maxRetryDelayMs: (overrides.maxRetryDelayMs ?? profile.maxRetryDelayMs) as number },
+    ...(overrides.minIntervalMs ?? profile.minIntervalMs) === undefined ? {} : { minIntervalMs: (overrides.minIntervalMs ?? profile.minIntervalMs) as number },
+    ...(overrides.maxIntervalMs ?? profile.maxIntervalMs) === undefined ? {} : { maxIntervalMs: (overrides.maxIntervalMs ?? profile.maxIntervalMs) as number },
   };
 }
 

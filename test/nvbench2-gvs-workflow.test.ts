@@ -49,6 +49,22 @@ describe('nvbench2-gvs.yml pins the frozen arms and keeps the key in the environ
     expect(input).toContain("          - 'composed'");
   });
 
+  it('offers the three round-526 arms with per-arm backoff and pacing env', () => {
+    const input = workflow.slice(workflow.indexOf('      arm:'), workflow.indexOf('      artifacts_ref:'));
+    expect(input).toContain("default: 'control'");
+    expect(input).toContain("          - 'control'");
+    expect(input).toContain("          - 'template-calibration'");
+    expect(input).toContain("          - 'overlap-exponent'");
+    expect(input).toContain("          - 'origin-rank'");
+    expect(workflow).toContain('ARM: ${{ inputs.arm }}');
+    expect(workflow).toContain('--arm "$ARM"');
+    expect(workflow).toContain("NVBENCH2_EMBEDDING_RETRIES: '10'");
+    expect(workflow).toContain("NVBENCH2_EMBEDDING_RETRY_DELAY_MS: '2000'");
+    expect(workflow).toContain("NVBENCH2_EMBEDDING_MAX_RETRY_DELAY_MS: '60000'");
+    expect(workflow).toContain('NVBENCH2_EMBEDDING_MIN_INTERVAL_MS: ${{ inputs.embedding_interval_ms }}');
+    expect(workflow).toContain('-${{ inputs.arm }}');
+  });
+
   it('pins the three frozen artifact digests and verifies them before the fit', () => {
     for (const digest of [
       '1735f6ab6200583536495fb8b2cc844475a5f1718d1cc0dffe437ccb324505c5',

@@ -130,6 +130,42 @@ describe('embedding profiles', () => {
     expect(embeddingSpecFromEnv({ NVBENCH2_EMBEDDING_CONFIG: '{"kind":"hash"}' })).toEqual({ kind: 'hash' });
   });
 
+  it('lets the environment override retry and pacing options and refuses ill-typed values', () => {
+    expect(embeddingSpecFromEnv({
+      NVBENCH2_EMBEDDING: 'zhipu',
+      ZHIPU_API_KEY: 'k',
+      NVBENCH2_EMBEDDING_RETRIES: '10',
+      NVBENCH2_EMBEDDING_RETRY_DELAY_MS: '2000',
+      NVBENCH2_EMBEDDING_RETRY_JITTER: '0.25',
+      NVBENCH2_EMBEDDING_MAX_RETRY_DELAY_MS: '60000',
+      NVBENCH2_EMBEDDING_MIN_INTERVAL_MS: '600',
+      NVBENCH2_EMBEDDING_MAX_INTERVAL_MS: '15000',
+    })).toMatchObject({
+      retries: 10,
+      retryDelayMs: 2000,
+      retryJitter: 0.25,
+      maxRetryDelayMs: 60000,
+      minIntervalMs: 600,
+      maxIntervalMs: 15000,
+    });
+    expect(embeddingSpecFromEnv({
+      NVBENCH2_EMBEDDING: 'zhipu',
+      ZHIPU_API_KEY: 'k',
+      NVBENCH2_EMBEDDING_RETRIES: '',
+      NVBENCH2_EMBEDDING_MIN_INTERVAL_MS: '0',
+    })).toMatchObject({ retries: 8, minIntervalMs: 0 });
+    for (const [key, value, message] of [
+      ['NVBENCH2_EMBEDDING_RETRIES', '0', 'providers: NVBENCH2_EMBEDDING_RETRIES must be an integer >= 1'],
+      ['NVBENCH2_EMBEDDING_RETRY_DELAY_MS', '-1', 'providers: NVBENCH2_EMBEDDING_RETRY_DELAY_MS must be an integer >= 0'],
+      ['NVBENCH2_EMBEDDING_RETRY_JITTER', '1.5', 'providers: NVBENCH2_EMBEDDING_RETRY_JITTER must be a number in [0, 1]'],
+      ['NVBENCH2_EMBEDDING_MAX_RETRY_DELAY_MS', '0', 'providers: NVBENCH2_EMBEDDING_MAX_RETRY_DELAY_MS must be an integer >= 1'],
+      ['NVBENCH2_EMBEDDING_MIN_INTERVAL_MS', 'x', 'providers: NVBENCH2_EMBEDDING_MIN_INTERVAL_MS must be an integer >= 0'],
+      ['NVBENCH2_EMBEDDING_MAX_INTERVAL_MS', '1.5', 'providers: NVBENCH2_EMBEDDING_MAX_INTERVAL_MS must be an integer >= 0'],
+    ] as const) {
+      expect(() => embeddingSpecFromEnv({ NVBENCH2_EMBEDDING: 'zhipu', ZHIPU_API_KEY: 'k', [key]: value })).toThrow(message);
+    }
+  });
+
   it('lets a config profile set the retry and pacing options and refuses ill-typed ones', () => {
     const config = {
       kind: 'http', baseUrl: 'https://host.test/v1', model: 'm', apiKey: 'k',

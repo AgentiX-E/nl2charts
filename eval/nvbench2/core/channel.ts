@@ -29,6 +29,7 @@ import {
 } from './types.js';
 import { aggregateOfSpec, encodingOf, fieldOfSpec, isRecordLike } from './signature.js';
 import { normalizeText } from './intent.js';
+import { CHART_TEMPLATE_NAMES, chartTemplateOf, type ChartTemplateName } from './template.js';
 import { verifyChart } from './verify.js';
 import {
   POLICY_FOLDS,
@@ -84,6 +85,13 @@ export type ChannelFeatures = Readonly<Record<ChannelFeatureName, number>>;
 
 /** The model-authored indicator that round 522 adds after the 27 channel features. */
 export const MODEL_AUTHORED_FEATURE = 'modelAuthored' as const;
+
+/**
+ * Position of the model reply the candidate descends from: `1 / (1 + originRank)`. Round 526's
+ * origin-rank arm fits this single feature; every other arm leaves its weight at zero, and an old
+ * policy without the key loads it at zero, so earlier policies score byte for byte.
+ */
+export const ORIGIN_RANK_FEATURE = 'originRankNorm' as const;
 
 /**
  * The 128 fixed quadratic interaction terms of the channel basis, in design-vector order: the
@@ -255,17 +263,18 @@ export const CHANNEL_SOURCE_INDICATORS = [
 /** One of the 10 channel source indicator names. */
 export type ChannelSourceFeatureName = (typeof CHANNEL_SOURCE_INDICATORS)[number]['name'];
 
-/** The 166-feature linear basis: 27 channel features, the model indicator, 10 source indicators and 128 interactions. */
+/** The 167-feature linear basis: 27 channel features, the model indicator, 10 source indicators, 128 interactions and the origin-rank feature. */
 export const CHANNEL_BASIS_FEATURES = [
   ...CHANNEL_FEATURES,
   MODEL_AUTHORED_FEATURE,
   ...CHANNEL_SOURCE_INDICATORS.map((entry) => entry.name),
   ...CHANNEL_INTERACTIONS.map((term) => term.name),
+  ORIGIN_RANK_FEATURE,
 ] as const;
 
 export type ChannelBasisFeatureName = (typeof CHANNEL_BASIS_FEATURES)[number];
 
-/** The full feature basis of one candidate: 27 channel features, the model indicator, 10 source indicators and 128 products. */
+/** The full feature basis of one candidate: 27 channel features, the model indicator, 10 source indicators, 128 products and the origin-rank feature. */
 export type ChannelBasis = Readonly<Record<ChannelBasisFeatureName, number>>;
 
 /** Logistic weights over `ChannelBasis`; fitted inside dev, frozen before any test read. */
@@ -442,6 +451,7 @@ export const DEFAULT_CHANNEL_WEIGHTS: ChannelWeights = {
   bothId_markCue: 0,
   yId_groupCue: 0,
   rectXBeforeY_yDate: 0,
+  originRankNorm: 0,
 };
 
 /** One encoded channel of a draft, flattened for feature extraction. */
@@ -654,10 +664,12 @@ export function channelBasisOf(
   features: ChannelFeatures,
   modelAuthored: number,
   source?: CandidateSource,
+  originRank?: number,
 ): ChannelBasis {
   const out: Record<string, number> = { ...features, modelAuthored };
   for (const indicator of CHANNEL_SOURCE_INDICATORS) out[indicator.name] = source === indicator.source ? 1 : 0;
   for (const term of CHANNEL_INTERACTIONS) out[term.name] = (out[term.left] as number) * (out[term.right] as number);
+  out[ORIGIN_RANK_FEATURE] = originRank === undefined ? 0 : 1 / (1 + originRank);
   return out as unknown as ChannelBasis;
 }
 /** The design vector of a basis record: bias first, then the 166 basis features in `CHANNEL_BASIS_FEATURES` order. */
@@ -690,6 +702,7 @@ export interface ChannelScored {
   readonly channel: ChannelBasis;
   readonly p: number;
   readonly verdict: Verdict;
+  readonly template?: ChartTemplateName;
 }
 
 /** The sigmoid, so an unfitted zero-weight model scores the neutral 0.5. */
@@ -710,12 +723,15 @@ export function scoreChannelCandidates(
       channelFeaturesOf(candidate, schema, grounding, question),
       candidate.source === 'model' ? 1 : 0,
       candidate.source,
+      candidate.originRank,
     );
+    const template = chartTemplateOf(candidate.chart, schema);
     return {
       candidate,
       channel,
       p: logistic(channelRawScoreOf(channel, weights)),
       verdict: verifyChart({ chart: candidate.chart, schema, grounding }),
+      ...(template === undefined ? {} : { template }),
     };
   });
 }
@@ -734,14 +750,27 @@ export interface ChannelPolicy {
    * frozen policy keeps the earlier rule byte for byte.
    */
   readonly probabilityFloor?: number;
+  /**
+   * Optional per-template calibrators (round 526 template-calibration arm): a candidate whose
+   * template has a fitted calibrator uses it, every other candidate keeps `calibrator`. Absent
+   * produces the single-calibrator reading byte for byte.
+   */
+  readonly templateCalibrators?: Partial<Record<ChartTemplateName, Calibrator>>;
+  /** Optional overlap-discount exponent of the selection gain (round 526 overlap-exponent arm). */
+  readonly overlapExponent?: number;
 }
 
 /** Replace every channel-scored candidate's probability with its calibrated hit probability. */
 export function applyChannelPolicy(scored: readonly ChannelScored[], policy: ChannelPolicy): ChannelScored[] {
-  return scored.map((entry) => ({
-    ...entry,
-    p: calibrate(policy.calibrator, channelRawScoreOf(entry.channel, policy.weights)),
-  }));
+  return scored.map((entry) => {
+    const calibrator = entry.template === undefined
+      ? undefined
+      : policy.templateCalibrators?.[entry.template];
+    return {
+      ...entry,
+      p: calibrate(calibrator ?? policy.calibrator, channelRawScoreOf(entry.channel, policy.weights)),
+    };
+  });
 }
 
 /** One verified candidate's channel features and its judge-defined hit label. */
@@ -749,11 +778,17 @@ export interface ChannelTrainingRow {
   readonly question: number;
   readonly features: ChannelBasis;
   readonly hit: boolean;
+  readonly template?: ChartTemplateName;
 }
+
+/** Minimum rows in one template before the template-calibration arm fits its own Platt map. */
+export const TEMPLATE_CALIBRATION_MIN_ROWS = 100;
 
 /** Optional overrides of the fixed fitting constants, for deterministic unit probes. */
 export interface ChannelFitOptions extends FitOptions {
   readonly folds?: number;
+  /** Fit a Platt calibrator per chart template (round 526 template-calibration arm). */
+  readonly templateCalibration?: boolean;
 }
 
 /** Channel weights and calibrator fitted on dev, with the out-of-fold diagnostics that chose them. */
@@ -766,6 +801,32 @@ export interface FittedChannelPolicy {
   readonly positives: number;
   readonly oofLogLoss: { readonly platt: number; readonly isotonic: number };
   readonly chosenCalibrator: 'platt' | 'isotonic';
+  readonly templateCalibrators?: Partial<Record<ChartTemplateName, Calibrator>>;
+}
+
+/**
+ * Fit one Platt calibrator per chart template on the out-of-fold scores of that template's rows.
+ * Templates with fewer than `TEMPLATE_CALIBRATION_MIN_ROWS` rows are left to the global calibrator,
+ * so a rare template cannot fit a degenerate map from a handful of examples.
+ */
+function fitTemplateCalibrators(
+  rows: readonly ChannelTrainingRow[],
+  scores: readonly number[],
+): Partial<Record<ChartTemplateName, Calibrator>> {
+  const out: Partial<Record<ChartTemplateName, Calibrator>> = {};
+  for (const template of CHART_TEMPLATE_NAMES) {
+    const groupScores: number[] = [];
+    const groupLabels: boolean[] = [];
+    rows.forEach((row, index) => {
+      if (row.template !== template) return;
+      groupScores.push(scores[index] as number);
+      groupLabels.push(row.hit);
+    });
+    if (groupScores.length < TEMPLATE_CALIBRATION_MIN_ROWS) continue;
+    if (!groupLabels.some((label) => label) || groupLabels.every((label) => label)) continue;
+    out[template] = fitPlatt(groupScores, groupLabels);
+  }
+  return out;
 }
 
 /** Fit the channel policy on dev rows with question-grouped folds, mirroring `fitPolicy`. */
@@ -803,6 +864,9 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
   const isotonicLoss = logLoss(hitLabels, oofScores.map((score) => calibrate(isotonic, score)));
   const chosenCalibrator = chooseCalibrator(plattLoss, isotonicLoss);
   const calibrators: Readonly<Record<'platt' | 'isotonic', Calibrator>> = { platt, isotonic };
+  const templateCalibrators = options.templateCalibration === true
+    ? fitTemplateCalibrators(rows, oofScores)
+    : undefined;
   return {
     weights: channelWeightsOf(fitWeightVector(rows.map((row) => channelDesignOf(row.features)), hitLabels, fitOptions)),
     foldWeights,
@@ -812,6 +876,7 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
     positives: hitLabels.filter((label) => label).length,
     oofLogLoss: { platt: plattLoss, isotonic: isotonicLoss },
     chosenCalibrator,
+    ...(templateCalibrators === undefined ? {} : { templateCalibrators }),
   };
 }
 
@@ -834,6 +899,20 @@ function channelWeightsFromJson(raw: unknown): ChannelWeights {
   return weights as unknown as ChannelWeights;
 }
 
+/** Validate an optional per-template calibrator map; keys must be known templates and values calibrators. */
+function templateCalibratorsFromJson(raw: unknown): Partial<Record<ChartTemplateName, Calibrator>> | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecordLike(raw)) throw new Error('channel: templateCalibrators must be an object');
+  const out: Partial<Record<ChartTemplateName, Calibrator>> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!(CHART_TEMPLATE_NAMES as readonly string[]).includes(key)) {
+      throw new Error(`channel: templateCalibrators has unknown template '${key}'`);
+    }
+    out[key as ChartTemplateName] = calibratorFromJson(value, 'channel');
+  }
+  return out;
+}
+
 /** Validate a frozen channel policy JSON object, so a malformed file is refused before a replay. */
 export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
   if (!isRecordLike(raw)) throw new Error('channel: not an object');
@@ -848,6 +927,12 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
     || !Number.isFinite(probabilityFloor) || probabilityFloor < 0)) {
     throw new Error('channel: probabilityFloor must be a non-negative finite number');
   }
+  const overlapExponent = raw['overlapExponent'];
+  if (overlapExponent !== undefined && (typeof overlapExponent !== 'number'
+    || !Number.isFinite(overlapExponent) || overlapExponent < 0)) {
+    throw new Error('channel: overlapExponent must be a non-negative finite number');
+  }
+  const templateCalibrators = templateCalibratorsFromJson(raw['templateCalibrators']);
   return {
     weights,
     calibrator,
@@ -856,5 +941,7 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
     dropSources: dropSourcesFromJson(raw['dropSources'], 'channel'),
     goldCountPrior: goldCountPriorFromJson(raw['goldCountPrior'], 'channel'),
     ...(probabilityFloor === undefined ? {} : { probabilityFloor }),
+    ...(overlapExponent === undefined ? {} : { overlapExponent }),
+    ...(templateCalibrators === undefined ? {} : { templateCalibrators }),
   };
 }

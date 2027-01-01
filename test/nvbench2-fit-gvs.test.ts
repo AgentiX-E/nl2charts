@@ -17,8 +17,10 @@ import { CANDIDATE_SOURCES } from '../eval/nvbench2/core/types.js';
 import type { Weights } from '../eval/nvbench2/core/types.js';
 import type { FieldTypes } from '../eval/nvbench2/judge.js';
 import {
+  CHANNEL_ARMS,
   CHANNEL_DEV_ALPHA,
   CHANNEL_DEV_MIN_DELTA,
+  CHANNEL_OVERLAP_EXPONENTS,
   CHANNEL_PROBABILITY_FLOORS,
   CHANNEL_ROSTER_NAMES,
   ROSTER_NAMES,
@@ -26,6 +28,7 @@ import {
   channelRosterOptionsOf,
   channelTrainingSetOf,
   chooseChannelRoster,
+  chooseOverlapExponent,
   chooseProbabilityFloor,
   chooseRoster,
   foldChannelPolicyResolverOf,
@@ -233,6 +236,7 @@ describe('parseArgs', () => {
       artifact: 'a.json',
       pool: 'legacy',
       selector: 'base',
+      arm: 'control',
       split: 'dev',
       testSplit: 'test',
       embedding: 'off',
@@ -244,11 +248,13 @@ describe('parseArgs', () => {
     expect(parseArgs([
       '--artifact', 'a.json', '--pool', 'wide', '--confirm', 'c.json', '--test', 't.json', '--split', 'dev', '--test-split', 'test',
       '--cache', 'cache', '--policy-out', 'p.json', '--report-out', 'r.json', '--embedding', 'hash', '--selector', 'channel',
+      '--arm', 'origin-rank',
       '--resamples', '20', '--seed', '7', '--folds', '2',
     ])).toEqual({
       artifact: 'a.json',
       pool: 'wide',
       selector: 'channel',
+      arm: 'origin-rank',
       confirm: 'c.json',
       test: 't.json',
       split: 'dev',
@@ -278,6 +284,9 @@ describe('parseArgs', () => {
     );
     expect(() => parseArgs(['--artifact', 'a.json', '--selector', 'huge'])).toThrow(
       "nvbench2 fit-gvs: --selector must be base or channel; got 'huge'",
+    );
+    expect(() => parseArgs(['--artifact', 'a.json', '--arm', 'huge'])).toThrow(
+      "nvbench2 fit-gvs: --arm must be one of control, template-calibration, overlap-exponent, origin-rank; got 'huge'",
     );
     expect(() => parseArgs(['--split', 'dev'])).toThrow('nvbench2 fit-gvs: --artifact is required');
   });
@@ -648,7 +657,7 @@ describe('channel selector', () => {
       '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2',
     ], (line) => lines.push(line), {});
     expect(status).toBe(0);
-    expect(lines[0]).toBe('nvbench2 fit-gvs: selector channel');
+    expect(lines[0]).toBe('nvbench2 fit-gvs: selector channel arm control');
     expect(lines[1]).toContain('nvbench2 fit-gvs: rows');
     expect(lines.some((line) => line.startsWith('nvbench2 fit-gvs: oof log-loss platt'))).toBe(true);
     expect(lines.some((line) => line.includes('roster [preserve-score]'))).toBe(true);
@@ -684,5 +693,119 @@ describe('channel selector', () => {
     expect(report.floor.floor).toBe(policy.probabilityFloor);
     expect(report.floor.prices.map((price) => price.floor)).toEqual([...CHANNEL_PROBABILITY_FLOORS]);
     expect(report.test?.channelPolicy.probabilityFloor).toBe(policy.probabilityFloor);
+  });
+});
+
+
+describe('channel — origin rank feature and overlap exponent choices', () => {
+  it('records template rows and leaves a verified chart outside every template untagged', () => {
+    const outside: FrozenSample = {
+      csv: 'a.csv',
+      question: 'sales by region',
+      predictions: [{ mark: 'bar', encoding: { x: { field: 'region' } } }],
+      golds: [GOLD],
+    };
+    const set = channelTrainingSetOf([outside], SCHEMAS);
+    expect(set.rows.length).toBeGreaterThan(0);
+    expect(set.rows.some((row) => row.template === undefined)).toBe(true);
+  });
+
+  it('adds the origin-rank feature only when asked and records the template of each row', () => {
+    const plain = channelTrainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'wide');
+    const ranked = channelTrainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'wide', true);
+    const plainZero = plain.rows.every((row) => row.features.originRankNorm === 0);
+    const rankedAny = ranked.rows.some((row) => row.features.originRankNorm > 0);
+    expect(plainZero).toBe(true);
+    expect(rankedAny).toBe(true);
+    expect(plain.rows.some((row) => row.template !== undefined)).toBe(true);
+    expect(plain.rows.length).toBe(ranked.rows.length);
+  });
+
+  it('carries overlap exponent and template calibrators through the frozen and fold policies', () => {
+    const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
+    const fitted = fitChannelPolicy(set.rows, { folds: 2, templateCalibration: true });
+    expect(frozenChannelPolicyOf(fitted, 'full', 3, 0.02, 0.5).overlapExponent).toBe(0.5);
+    expect(frozenChannelPolicyOf(fitted, 'full', 3).overlapExponent).toBeUndefined();
+    expect(frozenChannelPolicyOf(fitted, 'full', 3, 0.02).templateCalibrators).toEqual(fitted.templateCalibrators);
+    const resolve = foldChannelPolicyResolverOf(fitted, 'full', 3, 0.02, 0.25);
+    expect(resolve(0).overlapExponent).toBe(0.25);
+    expect(resolve(0).templateCalibrators).toEqual(fitted.templateCalibrators);
+    expect(foldChannelPolicyResolverOf(fitted, 'full', 3)(0).overlapExponent).toBeUndefined();
+  });
+
+  it('picks the overlap exponent whose floor-fitted chat-dev F1 is highest, ties to the larger exponent', async () => {
+    const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
+    const fitted = fitChannelPolicy(set.rows, { folds: 2 });
+    const choice = await chooseOverlapExponent(fitted, set.goldPrior, SAMPLES, SCHEMAS, {
+      resamples: 20,
+      seed: 1,
+      pool: 'wide',
+    });
+    expect((CHANNEL_OVERLAP_EXPONENTS as readonly number[])).toContain(choice.exponent);
+    expect(choice.floor.prices.map((price) => price.floor)).toEqual([...CHANNEL_PROBABILITY_FLOORS]);
+    expect(choice.floor.floor).toBeTypeOf('number');
+  });
+});
+
+describe('channel round-526 arms', () => {
+  function fixtureDir(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'nvfit-arms-'));
+    const split = [
+      {
+        csv_file: 'a.csv',
+        nl_query: 'sales by region',
+        gold_answer: JSON.stringify([GOLD]),
+        table_schema: JSON.stringify({ table_columns: ['region', 'sales', 'segment'], column_examples: {}, unique_value_counts: {} }),
+      },
+    ];
+    writeFileSync(join(dir, 'metadata.json'), JSON.stringify({ types: TYPES }));
+    writeFileSync(join(dir, 'dev.json'), JSON.stringify(split));
+    writeFileSync(join(dir, 'test.json'), JSON.stringify(split));
+    writeFileSync(join(dir, 'fit.json'), JSON.stringify({ samples: SAMPLES }));
+    writeFileSync(join(dir, 'confirm.json'), JSON.stringify({ samples: SAMPLES }));
+    writeFileSync(join(dir, 'test-arm.json'), JSON.stringify({ samples: SAMPLES }));
+    return dir;
+  }
+
+  it('declares the three arms and the exponent grid and prices each arm through the CLI', async () => {
+    expect([...CHANNEL_ARMS]).toEqual(['control', 'template-calibration', 'overlap-exponent', 'origin-rank']);
+    expect([...CHANNEL_OVERLAP_EXPONENTS]).toEqual([0, 0.25, 0.5, 0.75, 1]);
+    for (const arm of ['template-calibration', 'overlap-exponent', 'origin-rank'] as const) {
+      const dir = fixtureDir();
+      const lines: string[] = [];
+      const policyOut = join(dir, 'policy.json');
+      const reportOut = join(dir, 'report.json');
+      const status = await main([
+        '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
+        '--cache', dir, '--selector', 'channel', '--pool', 'wide', '--arm', arm,
+        '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2',
+      ], (line) => lines.push(line), {});
+      expect(status).toBe(0);
+      expect(lines[0]).toBe(`nvbench2 fit-gvs: selector channel arm ${arm}`);
+      const policy = channelPolicyFromJson(JSON.parse(readFileSync(policyOut, 'utf8')));
+      const report = JSON.parse(readFileSync(reportOut, 'utf8')) as {
+        arm: string;
+        exponent?: number;
+        templateCalibrators?: string[];
+        test: { channelPolicy: { overlapExponent?: number; templateCalibrators?: string[] } } | null;
+      };
+      expect(report.arm).toBe(arm);
+      if (arm === 'overlap-exponent') {
+        expect(policy.overlapExponent).toBeTypeOf('number');
+        expect((CHANNEL_OVERLAP_EXPONENTS as readonly number[])).toContain(policy.overlapExponent);
+        expect(report.exponent).toBe(policy.overlapExponent);
+        expect(report.test?.channelPolicy.overlapExponent).toBe(policy.overlapExponent);
+        expect(lines.some((line) => line.startsWith('nvbench2 fit-gvs: overlap exponent '))).toBe(true);
+      } else {
+        expect(policy.overlapExponent).toBeUndefined();
+      }
+      if (arm === 'origin-rank') {
+        expect(policy.weights.originRankNorm).toBeTypeOf('number');
+      }
+      if (arm === 'template-calibration') {
+        expect(policy.templateCalibrators).toEqual({});
+        expect(report.templateCalibrators).toEqual([]);
+      }
+    }
   });
 });

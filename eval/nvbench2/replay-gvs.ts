@@ -246,6 +246,8 @@ export interface ReplayChannelPolicyInfo {
   readonly dropSources: readonly string[];
   readonly goldCountPrior: number;
   readonly probabilityFloor?: number;
+  readonly overlapExponent?: number;
+  readonly templateCalibrators?: readonly string[];
 }
 
 /** What one replay reports. Every number is derived from the frozen samples, no model call. */
@@ -467,6 +469,12 @@ export async function replayGvs(
         ...(firstChannelPolicy.probabilityFloor === undefined
           ? {}
           : { probabilityFloor: firstChannelPolicy.probabilityFloor }),
+        ...(firstChannelPolicy.overlapExponent === undefined
+          ? {}
+          : { overlapExponent: firstChannelPolicy.overlapExponent }),
+        ...(firstChannelPolicy.templateCalibrators === undefined
+          ? {}
+          : { templateCalibrators: Object.keys(firstChannelPolicy.templateCalibrators).sort() }),
       },
     }),
     constraints: constraints.map((id) => String(id)),

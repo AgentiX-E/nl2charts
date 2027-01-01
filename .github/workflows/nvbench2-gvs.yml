@@ -39,6 +39,16 @@ on:
         options:
           - 'base'
           - 'channel'
+      arm:
+        description: 'Round-526 channel arm: control (one floor fit on full, default), template-calibration (per-template Platt map), overlap-exponent (joint exponent and floor grid) or origin-rank (reply-position feature)'
+        required: true
+        default: 'control'
+        type: choice
+        options:
+          - 'control'
+          - 'template-calibration'
+          - 'overlap-exponent'
+          - 'origin-rank'
       artifacts_ref:
         description: 'Ref of AgentiX-E/nl2charts-docs holding readings/506-nvbench/artifacts'
         required: true
@@ -59,12 +69,17 @@ on:
         required: false
         default: '20270101'
         type: string
+      embedding_interval_ms:
+        description: 'Minimum spacing between embedding requests of one arm (traffic control for parallel dispatches)'
+        required: false
+        default: '600'
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: nvbench2-gvs-${{ github.ref }}-${{ inputs.embedding }}-${{ inputs.pool }}-${{ inputs.selector }}
+  group: nvbench2-gvs-${{ github.ref }}-${{ inputs.embedding }}-${{ inputs.pool }}-${{ inputs.selector }}-${{ inputs.arm }}
   cancel-in-progress: false
 
 jobs:
@@ -129,9 +144,19 @@ jobs:
           EMBEDDING_MODE: ${{ inputs.embedding }}
           POOL: ${{ inputs.pool }}
           SELECTOR: ${{ inputs.selector }}
+          ARM: ${{ inputs.arm }}
           NVBENCH2_EMBEDDING: ${{ inputs.embedding }}
           NVBENCH2_EMBEDDING_MODEL: embedding-3
           ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+          # Per-arm traffic control and backoff: three arms can run in parallel, so each arm paces
+          # its own requests and retries 429/5xx with exponential backoff, Retry-After honoured and
+          # adaptive widening up to 15 s.
+          NVBENCH2_EMBEDDING_RETRIES: '10'
+          NVBENCH2_EMBEDDING_RETRY_DELAY_MS: '2000'
+          NVBENCH2_EMBEDDING_RETRY_JITTER: '0.5'
+          NVBENCH2_EMBEDDING_MAX_RETRY_DELAY_MS: '60000'
+          NVBENCH2_EMBEDDING_MIN_INTERVAL_MS: ${{ inputs.embedding_interval_ms }}
+          NVBENCH2_EMBEDDING_MAX_INTERVAL_MS: '15000'
           FOLDS: ${{ inputs.folds }}
           RESAMPLES: ${{ inputs.resamples }}
           SEED: ${{ inputs.seed }}
@@ -145,6 +170,7 @@ jobs:
             --embedding "$EMBEDDING_MODE" \
             --pool "$POOL" \
             --selector "$SELECTOR" \
+            --arm "$ARM" \
             --folds "$FOLDS" --resamples "$RESAMPLES" --seed "$SEED" \
             --policy-out eval/out/nvbench2-fitted-policy.json \
             --report-out eval/out/nvbench2-fit-report.json
@@ -153,7 +179,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: nvbench2-gvs-${{ inputs.embedding }}-${{ inputs.pool }}-${{ inputs.selector }}
+          name: nvbench2-gvs-${{ inputs.embedding }}-${{ inputs.pool }}-${{ inputs.selector }}-${{ inputs.arm }}
           path: |
             eval/out/nvbench2-fitted-policy.json
             eval/out/nvbench2-fit-report.json
@@ -194,8 +220,13 @@ jobs:
                 '| gold-count prior | ' + payload.goldPrior + ' |',
                 '| candidate pool | ' + payload.pool + ' |',
                 '| selector | ' + payload.selector + ' |',
+                '| arm | ' + (payload.arm === undefined ? 'control' : payload.arm) + ' |',
                 '| chosen roster | ' + payload.chosen + ' |',
                 ...(payload.floor === undefined ? [] : ['| probability floor | ' + payload.floor.floor + ' |']),
+                ...(payload.exponent === undefined ? [] : ['| overlap exponent | ' + payload.exponent + ' |']),
+                ...(payload.templateCalibrators === undefined
+                  ? []
+                  : ['| template calibrators | ' + payload.templateCalibrators.join(', ') + ' |']),
                 '| embedding calls / texts | ' + (embedding === null
                   ? '—'
                   : embedding.usage.calls + ' / ' + embedding.usage.texts) + ' |',

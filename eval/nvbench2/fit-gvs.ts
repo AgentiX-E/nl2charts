@@ -38,6 +38,7 @@ import { groundingOf } from './core/intent.js';
 import { enumeratePool } from './core/pool.js';
 import { enumerateWidePool } from './core/pool-wide.js';
 import { enumerateComposedPool } from './core/pool-composed.js';
+import { chartTemplateOf, type ChartTemplateName } from './core/template.js';
 import {
   fitPolicy,
   type Calibrator,
@@ -305,6 +306,23 @@ export interface FloorChoice {
 }
 
 /**
+ * The pre-registered overlap-discount exponent grid of round 526: the selection gain is
+ * `p * (1 - overlap)^exponent`; 1 is the round-504 factor and 0 ranks by calibrated probability.
+ */
+export const CHANNEL_OVERLAP_EXPONENTS = [0, 0.25, 0.5, 0.75, 1] as const;
+
+/** The chosen exponent together with the floor choice fitted at that exponent. */
+export interface ExponentChoice {
+  readonly exponent: number;
+  readonly floor: FloorChoice;
+}
+
+/** The three round-526 arms beside the control; each arm is one selectable mechanism. */
+export const CHANNEL_ARMS = ['control', 'template-calibration', 'overlap-exponent', 'origin-rank'] as const;
+
+export type ChannelArmName = (typeof CHANNEL_ARMS)[number];
+
+/**
  * Price every grid floor on the chat-dev out-of-fold replay of the `full` roster and choose the
  * highest F1@3; an exact tie keeps the larger floor, which selects fewer charts.
  */
@@ -314,12 +332,13 @@ export async function chooseProbabilityFloor(
   fitSamples: readonly FrozenSample[],
   schemas: ReadonlyMap<string, SchemaView>,
   options: Omit<ReplayOptions, 'policy' | 'channelPolicy'> = {},
+  overlapExponent?: number,
 ): Promise<FloorChoice> {
   const prices: FloorPrice[] = [];
   for (const floor of CHANNEL_PROBABILITY_FLOORS) {
     const report = await replayGvs(fitSamples, schemas, {
       ...options,
-      channelPolicy: foldChannelPolicyResolverOf(fitted, 'full', goldCountPrior, floor),
+      channelPolicy: foldChannelPolicyResolverOf(fitted, 'full', goldCountPrior, floor, overlapExponent),
     });
     prices.push({ floor, f1: report.gvs.f1['3'] as number });
   }
@@ -328,6 +347,31 @@ export async function chooseProbabilityFloor(
     if (price.f1 > chosen.f1 || (price.f1 === chosen.f1 && price.floor > chosen.floor)) chosen = price;
   }
   return { floor: chosen.floor, prices };
+}
+
+/**
+ * Price the pre-registered exponent grid: for each exponent fit its floor out-of-fold on chat-dev
+ * and keep the highest F1@3; an exact tie keeps the larger exponent, then the larger floor.
+ */
+export async function chooseOverlapExponent(
+  fitted: FittedChannelPolicy,
+  goldCountPrior: number,
+  fitSamples: readonly FrozenSample[],
+  schemas: ReadonlyMap<string, SchemaView>,
+  options: Omit<ReplayOptions, 'policy' | 'channelPolicy'> = {},
+): Promise<ExponentChoice> {
+  let best: ExponentChoice | undefined;
+  for (const exponent of CHANNEL_OVERLAP_EXPONENTS) {
+    const floor = await chooseProbabilityFloor(fitted, goldCountPrior, fitSamples, schemas, options, exponent);
+    const bestF1 = floor.prices.find((price) => price.floor === floor.floor)?.f1 as number;
+    if (best === undefined) {
+      best = { exponent, floor };
+      continue;
+    }
+    const incumbentF1 = best.floor.prices.find((price) => price.floor === best?.floor.floor)?.f1 as number;
+    if (bestF1 > incumbentF1 || (bestF1 === incumbentF1 && exponent > best.exponent)) best = { exponent, floor };
+  }
+  return best as ExponentChoice;
 }
 
 /** The round-507 dev gate the channel policy is held to, pre-registered unchanged in round 521. */
@@ -385,6 +429,7 @@ export function channelTrainingSetOf(
   constraints: readonly ChartConstraintId[] = SHIPPED_CHART_CONSTRAINTS,
   groundings?: readonly GroundingMap[],
   poolMode: PoolMode = 'legacy',
+  includeOriginRank = false,
 ): { readonly rows: readonly ChannelTrainingRow[]; readonly goldPrior: number } {
   const rows: ChannelTrainingRow[] = [];
   const goldCounts: number[] = [];
@@ -408,14 +453,17 @@ export function channelTrainingSetOf(
       if (!entry.verdict.ok) continue;
       const pre = preprocess([entry.candidate.chart], types)[0];
       const hit = pre !== null && goldPre.some((gold) => compareCharts(pre, gold));
+      const template = chartTemplateOf(entry.candidate.chart, schema);
       rows.push({
         question,
         features: channelBasisOf(
           channelFeaturesOf(entry.candidate, schema, grounding, sample.question),
           entry.candidate.source === 'model' ? 1 : 0,
           entry.candidate.source,
+          includeOriginRank ? entry.candidate.originRank : undefined,
         ),
         hit,
+        ...(template === undefined ? {} : { template }),
       });
     }
   });
@@ -430,6 +478,7 @@ export function frozenChannelPolicyOf(
   name: ChannelRosterName,
   goldCountPrior: number,
   probabilityFloor?: number,
+  overlapExponent?: number,
 ): ChannelPolicy {
   const roster = channelRosterOptionsOf(name);
   return {
@@ -440,6 +489,8 @@ export function frozenChannelPolicyOf(
     dropSources: roster.dropSources,
     goldCountPrior,
     ...(probabilityFloor === undefined ? {} : { probabilityFloor }),
+    ...(overlapExponent === undefined ? {} : { overlapExponent }),
+    ...(fitted.templateCalibrators === undefined ? {} : { templateCalibrators: fitted.templateCalibrators }),
   };
 }
 
@@ -449,6 +500,7 @@ export function foldChannelPolicyResolverOf(
   name: ChannelRosterName,
   goldCountPrior: number,
   probabilityFloor?: number,
+  overlapExponent?: number,
 ): (questionIndex: number) => ChannelPolicy {
   return (questionIndex) => {
     const roster = channelRosterOptionsOf(name);
@@ -460,6 +512,8 @@ export function foldChannelPolicyResolverOf(
       dropSources: roster.dropSources,
       goldCountPrior,
       ...(probabilityFloor === undefined ? {} : { probabilityFloor }),
+      ...(overlapExponent === undefined ? {} : { overlapExponent }),
+      ...(fitted.templateCalibrators === undefined ? {} : { templateCalibrators: fitted.templateCalibrators }),
     };
   };
 }
@@ -474,16 +528,17 @@ export async function priceChannelRoster(
   schemas: ReadonlyMap<string, SchemaView>,
   options: Omit<ReplayOptions, 'policy' | 'channelPolicy'> = {},
   probabilityFloor?: number,
+  overlapExponent?: number,
 ): Promise<RosterPrice<ChannelRosterName>> {
   const oof = await replayGvs(fitSamples, schemas, {
     ...options,
-    channelPolicy: foldChannelPolicyResolverOf(fitted, name, goldCountPrior, probabilityFloor),
+    channelPolicy: foldChannelPolicyResolverOf(fitted, name, goldCountPrior, probabilityFloor, overlapExponent),
   });
   const confirm = confirmSamples === undefined
     ? undefined
     : await replayGvs(confirmSamples, schemas, {
       ...options,
-      channelPolicy: frozenChannelPolicyOf(fitted, name, goldCountPrior, probabilityFloor),
+      channelPolicy: frozenChannelPolicyOf(fitted, name, goldCountPrior, probabilityFloor, overlapExponent),
     });
   const deltas = [deltaPpOf(oof), ...(confirm === undefined ? [] : [deltaPpOf(confirm)])];
   const meanDeltaPp = deltas.reduce((sum, value) => sum + value, 0) / deltas.length;
@@ -495,6 +550,7 @@ export interface FitArgs {
   readonly artifact: string;
   readonly pool: PoolMode;
   readonly selector: 'base' | 'channel';
+  readonly arm: ChannelArmName;
   readonly confirm?: string;
   readonly test?: string;
   readonly split: string;
@@ -522,6 +578,7 @@ export function parseArgs(argv: readonly string[]): FitArgs {
   let artifact: string | undefined;
   let pool: PoolMode = 'legacy';
   let selector: 'base' | 'channel' = 'base';
+  let arm: ChannelArmName = 'control';
   let confirm: string | undefined;
   let test: string | undefined;
   let split = 'dev';
@@ -534,7 +591,7 @@ export function parseArgs(argv: readonly string[]): FitArgs {
   let seed = DEFAULT_SEED;
   let folds = 5;
   const flags = [
-    '--artifact', '--pool', '--selector', '--confirm', '--test', '--split', '--test-split', '--embedding', '--cache',
+    '--artifact', '--pool', '--selector', '--arm', '--confirm', '--test', '--split', '--test-split', '--embedding', '--cache',
     '--policy-out', '--report-out', '--resamples', '--seed', '--folds',
   ];
   for (let index = 0; index < argv.length; index += 2) {
@@ -554,6 +611,11 @@ export function parseArgs(argv: readonly string[]): FitArgs {
         throw new Error(`nvbench2 fit-gvs: --selector must be base or channel; got '${value}'`);
       }
       selector = value;
+    } else if (flag === '--arm') {
+      if (!(CHANNEL_ARMS as readonly string[]).includes(value)) {
+        throw new Error(`nvbench2 fit-gvs: --arm must be one of ${CHANNEL_ARMS.join(', ')}; got '${value}'`);
+      }
+      arm = value as ChannelArmName;
     } else if (flag === '--confirm') confirm = value;
     else if (flag === '--test') test = value;
     else if (flag === '--split') split = value;
@@ -575,6 +637,7 @@ export function parseArgs(argv: readonly string[]): FitArgs {
     artifact,
     pool,
     selector,
+    arm,
     ...(confirm === undefined ? {} : { confirm }),
     ...(test === undefined ? {} : { test }),
     split,
@@ -656,11 +719,28 @@ export async function main(
     let policyJson: Record<string, unknown>;
     let testOptions: ReplayOptions;
     let floorChoice: FloorChoice | undefined;
+    let exponentChoice: ExponentChoice | undefined;
+    let fittedTemplateTemplates: readonly ChartTemplateName[] | undefined;
     if (args.selector === 'channel') {
-      const set = channelTrainingSetOf(fitSamples, devSchemas, SHIPPED_CHART_CONSTRAINTS, fitGroundings, args.pool);
-      const fitted = fitChannelPolicy(set.rows, { folds: args.folds });
-      const choice = await chooseProbabilityFloor(fitted, set.goldPrior, fitSamples, devSchemas, replayOptions);
-      floorChoice = choice;
+      const set = channelTrainingSetOf(
+        fitSamples,
+        devSchemas,
+        SHIPPED_CHART_CONSTRAINTS,
+        fitGroundings,
+        args.pool,
+        args.arm === 'origin-rank',
+      );
+      const fitted = fitChannelPolicy(set.rows, {
+        folds: args.folds,
+        ...(args.arm === 'template-calibration' ? { templateCalibration: true } : {}),
+      });
+      if (args.arm === 'overlap-exponent') {
+        exponentChoice = await chooseOverlapExponent(fitted, set.goldPrior, fitSamples, devSchemas, replayOptions);
+        floorChoice = exponentChoice.floor;
+      } else {
+        floorChoice = await chooseProbabilityFloor(fitted, set.goldPrior, fitSamples, devSchemas, replayOptions);
+      }
+      const exponent = exponentChoice === undefined ? undefined : exponentChoice.exponent;
       const channelPrices: RosterPrice<ChannelRosterName>[] = [];
       for (const name of CHANNEL_ROSTER_NAMES) {
         channelPrices.push(await priceChannelRoster(
@@ -671,11 +751,15 @@ export async function main(
           confirmSamples,
           devSchemas,
           replayOptions,
-          choice.floor,
+          floorChoice.floor,
+          exponent,
         ));
       }
+      fittedTemplateTemplates = fitted.templateCalibrators === undefined
+        ? undefined
+        : (Object.keys(fitted.templateCalibrators) as ChartTemplateName[]).sort();
       const channelChosen = chooseChannelRoster(channelPrices);
-      const channelPolicy = frozenChannelPolicyOf(fitted, channelChosen, set.goldPrior, choice.floor);
+      const channelPolicy = frozenChannelPolicyOf(fitted, channelChosen, set.goldPrior, floorChoice.floor, exponent);
       fittedSummary = {
         rows: fitted.rows,
         positives: fitted.positives,
@@ -690,7 +774,7 @@ export async function main(
       chosen = channelChosen;
       policyJson = { ...channelPolicy };
       testOptions = { ...replayOptions, channelPolicy };
-      log('nvbench2 fit-gvs: selector channel');
+      log(`nvbench2 fit-gvs: selector channel arm ${args.arm}`);
     } else {
       const set = trainingSetOf(fitSamples, devSchemas, SHIPPED_CHART_CONSTRAINTS, fitGroundings, args.pool);
       const fitted = fitPolicy(set.rows, { folds: args.folds });
@@ -730,6 +814,9 @@ export async function main(
     log(`nvbench2 fit-gvs: rows ${String(fittedSummary.rows)} positives ${String(fittedSummary.positives)} gold prior ${String(goldPrior)} folds ${String(fittedSummary.folds)} calibrator ${fittedSummary.chosenCalibrator}`);
     if (embeddingInfo !== undefined) log(embeddingLine(embeddingInfo));
     log(`nvbench2 fit-gvs: oof log-loss platt ${fittedSummary.oofLogLoss.platt.toFixed(4)} isotonic ${fittedSummary.oofLogLoss.isotonic.toFixed(4)}`);
+    if (exponentChoice !== undefined) {
+      log(`nvbench2 fit-gvs: overlap exponent ${String(exponentChoice.exponent)}`);
+    }
     if (floorChoice !== undefined) {
       log(`nvbench2 fit-gvs: probability floor ${String(floorChoice.floor)} (OOF chat-dev F1@3 ${(floorChoice.prices.find((price) => price.floor === floorChoice.floor) as FloorPrice).f1.toFixed(4)})`);
     }
@@ -746,6 +833,7 @@ export async function main(
           artifact: args.artifact,
           pool: args.pool,
           selector: args.selector,
+          arm: args.arm,
           roster: chosen,
           rows: fittedSummary.rows,
           positives: fittedSummary.positives,
@@ -771,10 +859,13 @@ export async function main(
         goldPrior,
         pool: args.pool,
         selector: args.selector,
+        arm: args.arm,
         embedding: embeddingInfo ?? null,
         chosen,
         prices,
         ...(floorChoice === undefined ? {} : { floor: floorChoice }),
+        ...(exponentChoice === undefined ? {} : { exponent: exponentChoice.exponent }),
+        ...(fittedTemplateTemplates === undefined ? {} : { templateCalibrators: fittedTemplateTemplates }),
         test: testReport ?? null,
       }, null, 2)}\n`);
     }

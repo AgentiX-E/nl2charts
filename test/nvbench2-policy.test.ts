@@ -385,6 +385,49 @@ describe('selectPolicy — probability floor', () => {
   });
 });
 
+describe('selectPolicy — overlap exponent (round 526 arm)', () => {
+  function nearVariant(): Scored[] {
+    const base = scored('a', 0.9, { field: 'alpha' });
+    const variant: Scored = {
+      ...scored('b', 0.4, { field: 'alpha' }),
+      candidate: {
+        id: 'b',
+        source: 'model',
+        chart: { mark: 'bar', encoding: { x: { field: 'alpha' }, y: { aggregate: 'count' }, color: { field: 'beta' } } },
+        signature: 'variant',
+      },
+    };
+    const distant = scored('c', 0.2, { field: 'gamma' });
+    const distantChart: Scored = {
+      ...distant,
+      candidate: {
+        id: 'c',
+        source: 'model',
+        chart: { mark: 'point', encoding: { x: { field: 'gamma' }, y: { field: 'beta' } } },
+        signature: 'distant',
+      },
+    };
+    return [base, variant, distantChart];
+  }
+
+  it('ranks by probability at exponent zero and discounts near-variants at exponent one', () => {
+    const pool = nearVariant();
+    expect(selectPolicy(pool, 2, { probabilityFloor: 0.01 }).chosen.map((entry) => entry.candidate.id))
+      .toEqual(['a', 'c']);
+    expect(selectPolicy(pool, 2, { probabilityFloor: 0.01, overlapExponent: 0 }).chosen.map((entry) => entry.candidate.id))
+      .toEqual(['a', 'b']);
+    expect(selectPolicy(pool, 2, { probabilityFloor: 0.01, overlapExponent: 2 }).chosen.map((entry) => entry.candidate.id))
+      .toEqual(['a', 'c']);
+    // The exponent also shapes the preserve step's expected gain.
+    const preserved = selectPolicy(
+      [pool[0] as Scored, { ...(pool[1] as Scored), candidate: { ...(pool[1] as Scored).candidate, source: 'replace' } }],
+      1,
+      { preserveModelOrder: true, probabilityFloor: 0.01, overlapExponent: 0 },
+    );
+    expect(preserved.chosen.map((entry) => entry.candidate.id)).toEqual(['a']);
+  });
+});
+
 describe('policyFromJson', () => {
   it('round-trips a frozen policy through JSON', () => {
     const parsed = policyFromJson(JSON.parse(JSON.stringify(POLICY)));

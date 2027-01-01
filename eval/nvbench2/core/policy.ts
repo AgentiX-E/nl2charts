@@ -467,6 +467,12 @@ export interface SelectionOptions {
    * F1 stopping threshold is not consulted. Absent keeps the round-504 rule byte for byte.
    */
   readonly probabilityFloor?: number;
+  /**
+   * Optional exponent of the overlap discount in the selection gain `p * (1 - overlap)^exponent`.
+   * Absent keeps the round-504 factor `1 - overlap` byte for byte; `0` ranks by calibrated
+   * probability alone and larger values discount near-variants more strongly (round 526 arms).
+   */
+  readonly overlapExponent?: number;
 }
 
 /**
@@ -498,6 +504,9 @@ export function selectPolicy<T extends Selectable = Scored>(
   let expected = 0;
   const gold = options.goldCountPrior ?? DEFAULT_GOLD_COUNT_PRIOR;
   const threshold = (): number => (chosen.length === 0 ? 0 : expected / (chosen.length + gold));
+  const gainOf = (p: number, overlap: number): number => options.overlapExponent === undefined
+    ? p * (1 - overlap)
+    : p * (1 - overlap) ** options.overlapExponent;
   if (options.preserveModelOrder === true) {
     const models = remaining
       .filter((entry) => entry.candidate.source === 'model')
@@ -511,7 +520,7 @@ export function selectPolicy<T extends Selectable = Scored>(
       });
     for (const entry of models) {
       if (chosen.length >= cap) break;
-      const gain = entry.p * (1 - maxOverlapOf(chosen, entry));
+      const gain = gainOf(entry.p, maxOverlapOf(chosen, entry));
       chosen.push(entry);
       gains.push(gain);
       expected += gain;
@@ -525,7 +534,7 @@ export function selectPolicy<T extends Selectable = Scored>(
     for (let index = 0; index < pool.length; index += 1) {
       const entry = pool[index] as T;
       if (floor !== undefined && entry.p < floor) continue;
-      const gain = entry.p * (1 - maxOverlapOf(chosen, entry));
+      const gain = gainOf(entry.p, maxOverlapOf(chosen, entry));
       if (bestIndex === -1 || gain > bestGain) {
         bestIndex = index;
         bestGain = gain;
