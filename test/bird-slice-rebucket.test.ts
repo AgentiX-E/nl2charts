@@ -128,7 +128,7 @@ describe('committed artifact, census and closed-lever audit', () => {
 
   it('indexes lever ids and aliases and refuses a malformed registry', () => {
     const { registry, known } = loadedRegistry();
-    expect(registry.levers).toHaveLength(31);
+    expect(registry.levers).toHaveLength(32);
     expect(known.get(normalizeName('bird-error-rewrite'))).toBe('bird-error-rewrite');
     expect(known.get(normalizeName('cross_vendor'))).toBe('cross-vendor');
     expect(known.get(normalizeName('BACKBONE-WIDE'))).toBe('backbone-wide');
