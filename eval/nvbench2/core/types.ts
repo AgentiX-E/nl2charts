@@ -146,7 +146,9 @@ export interface Verdict {
  * adds seven candidate-side features: one indicator per edit family so the fit can price each
  * family independently instead of through one shared edit constant (`model` stays the reference
  * category carried by `modelSupport`), the lexical support of the encoded fields in the question,
- * and the schema-role compatibility of each channel with its field's declared type.
+ * and the schema-role compatibility of each channel with its field's declared type. Round 510
+ * adds one more indicator, `sourceCoerce`, for the numeric-filter coercion family — thirteen
+ * features and fourteen weights with the bias.
  */
 export interface Features {
   readonly grounding: number;
@@ -159,6 +161,7 @@ export interface Features {
   readonly sourceAggregate: number;
   readonly sourceTransform: number;
   readonly sourceMirror: number;
+  readonly sourceCoerce: number;
   readonly questionSupport: number;
   readonly schemaRoleCompat: number;
 }
@@ -176,6 +179,7 @@ export interface Weights {
   readonly sourceAggregate: number;
   readonly sourceTransform: number;
   readonly sourceMirror: number;
+  readonly sourceCoerce: number;
   readonly questionSupport: number;
   readonly schemaRoleCompat: number;
 }
@@ -200,6 +204,7 @@ export const DEFAULT_WEIGHTS: Weights = {
   sourceAggregate: 0,
   sourceTransform: 0,
   sourceMirror: 0,
+  sourceCoerce: 0,
   questionSupport: 0,
   schemaRoleCompat: 0,
 };

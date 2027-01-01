@@ -262,7 +262,7 @@ describe('replayGvs', () => {
     const policy = {
       weights: {
         bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0,
-        sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+        sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0,
         questionSupport: 0, schemaRoleCompat: 0,
       },
       calibrator: { kind: 'platt' as const, slope: 0, intercept: 2 },
@@ -348,7 +348,7 @@ describe('replay CLI', () => {
     writeFileSync(policyPath, JSON.stringify({
       weights: {
         bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0,
-        sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+        sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0,
         questionSupport: 0, schemaRoleCompat: 0,
       },
       calibrator: { kind: 'platt', slope: 0, intercept: 2 },

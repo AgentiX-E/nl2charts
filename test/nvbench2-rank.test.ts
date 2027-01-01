@@ -26,7 +26,7 @@ function scored(id: string, p: number, chart: Record<string, unknown>, verdict: 
     p,
     features: {
       grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0,
-      sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+      sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0,
       questionSupport: 0, schemaRoleCompat: 0,
     },
     verdict,
@@ -60,7 +60,7 @@ describe('rank — features', () => {
     const features = featuresOf(candidate('a', { mark: 'bar' }, 'replace'), SCHEMA, GROUNDING);
     expect(features).toEqual({
       grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0.5, modelSupport: 0.25,
-      sourceSwap: 0, sourceReplace: 1, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+      sourceSwap: 0, sourceReplace: 1, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0,
       questionSupport: 0, schemaRoleCompat: 0,
     });
   });
@@ -127,7 +127,7 @@ describe('rank — features', () => {
 describe('rank — scores', () => {
   it('is a logistic of the features, with defaults and with supplied weights', () => {
     const zero = {
-      sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+      sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0,
       questionSupport: 0, schemaRoleCompat: 0,
     };
     const features = { grounding: 1, typeCompat: 1, rolePrior: 1, cueAgreement: 1, modelSupport: 1, ...zero };
@@ -138,11 +138,14 @@ describe('rank — scores', () => {
     expect(scoreOf(features)).toBeCloseTo(1 / (1 + Math.exp(-4.3)), 10);
     const weighted = {
       bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0,
-      sourceSwap: 1, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: -1,
+      sourceSwap: 1, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: -1, sourceCoerce: 0,
       questionSupport: 2, schemaRoleCompat: -2,
     };
     expect(scoreOf({ ...features, sourceSwap: 1, sourceMirror: 0, questionSupport: 0.5, schemaRoleCompat: 0.25 }, weighted))
       .toBeCloseTo(1 / (1 + Math.exp(-(1 + 1 - 0.5))), 10);
+    // The coerce indicator is one more weight in the logit: 14 weights, not 13.
+    expect(scoreOf({ ...features, sourceCoerce: 1 }, { ...weighted, sourceCoerce: 2 }))
+      .toBeCloseTo(1 / (1 + Math.exp(-2)), 10);
   });
 
   it('scores candidates and attaches their verdicts', () => {
@@ -155,7 +158,7 @@ describe('rank — scores', () => {
     expect(result[0]?.p).toBeGreaterThan(result[1]?.p ?? 0);
     expect(scoreCandidates([good], SCHEMA, GROUNDING, {
       bias: 0, grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport: 0,
-      sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+      sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0,
       questionSupport: 0, schemaRoleCompat: 0,
     })[0]?.p).toBe(0.5);
   });
@@ -216,8 +219,8 @@ describe('rank — candidate-side features (round 507)', () => {
   const chart = { mark: 'bar', encoding: { x: { field: 'order_month' }, y: { field: 'sales', aggregate: 'mean' }, color: { field: 'region' } } };
 
   it('sets exactly one source indicator for each edit family and none for model and add-channel', () => {
-    const sources = ['swap', 'replace', 'aggregate', 'transform', 'mirror'] as const;
-    const keys = ['sourceSwap', 'sourceReplace', 'sourceAggregate', 'sourceTransform', 'sourceMirror'] as const;
+    const sources = ['swap', 'replace', 'aggregate', 'transform', 'mirror', 'coerce'] as const;
+    const keys = ['sourceSwap', 'sourceReplace', 'sourceAggregate', 'sourceTransform', 'sourceMirror', 'sourceCoerce'] as const;
     sources.forEach((source, index) => {
       const features = featuresOf(candidate('c', chart, source), TYPED, TYPED_GROUNDING, 'sales by region');
       keys.forEach((key, keyIndex) => expect(features[key]).toBe(keyIndex === index ? 1 : 0));
@@ -277,7 +280,7 @@ describe('rank — candidate-side features (round 507)', () => {
     const features = featuresOf(candidate('c', { mark: 'bar' }, 'swap'), TYPED, TYPED_GROUNDING, 'sales');
     expect(features).toMatchObject({
       grounding: 0, typeCompat: 0, rolePrior: 0, cueAgreement: 0.5, modelSupport: 0.25,
-      sourceSwap: 1, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+      sourceSwap: 1, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0,
       questionSupport: 0, schemaRoleCompat: 0,
     });
   });

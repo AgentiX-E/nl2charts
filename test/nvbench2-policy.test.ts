@@ -30,6 +30,7 @@ const BASE_WEIGHTS: Weights = {
   sourceAggregate: 0,
   sourceTransform: 0,
   sourceMirror: 0,
+  sourceCoerce: 0,
   questionSupport: 0.5,
   schemaRoleCompat: 0.5,
 };
@@ -38,7 +39,7 @@ function featuresOf(partial: Partial<Features> = {}): Features {
   return {
     grounding: 0, typeCompat: 1, rolePrior: 1, cueAgreement: 0.5, modelSupport: 0,
     sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
-    questionSupport: 0, schemaRoleCompat: 0, ...partial,
+    sourceCoerce: 0, questionSupport: 0, schemaRoleCompat: 0, ...partial,
   };
 }
 
@@ -410,14 +411,40 @@ describe('policy — candidate-side weights (round 507)', () => {
       bias: -0.5, grounding: 2, typeCompat: 1, rolePrior: 0.5, cueAgreement: 0.25, modelSupport: 0.75,
     };
     const parsed = policyFromJson({ ...POLICY, weights: legacy });
-    expect(parsed.weights).toEqual({ ...legacy, sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, questionSupport: 0, schemaRoleCompat: 0 });
-    const features = featuresOf({ sourceMirror: 1, questionSupport: 1, schemaRoleCompat: 1 });
-    expect(rawScoreOf(features, parsed.weights)).toBe(rawScoreOf(features, { ...BASE_WEIGHTS, sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, questionSupport: 0, schemaRoleCompat: 0 }));
+    expect(parsed.weights).toEqual({ ...legacy, sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0, questionSupport: 0, schemaRoleCompat: 0 });
+    const features = featuresOf({ sourceMirror: 1, sourceCoerce: 1, questionSupport: 1, schemaRoleCompat: 1 });
+    expect(rawScoreOf(features, parsed.weights)).toBe(rawScoreOf(features, { ...BASE_WEIGHTS, sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0, questionSupport: 0, schemaRoleCompat: 0 }));
     expect(() => policyFromJson({ ...POLICY, weights: { ...BASE_WEIGHTS, questionSupport: 'x' } })).toThrow(
       'policy: weights.questionSupport must be a finite number',
     );
     expect(() => policyFromJson({ ...POLICY, weights: { ...BASE_WEIGHTS, sourceMirror: Number.POSITIVE_INFINITY } })).toThrow(
       'policy: weights.sourceMirror must be a finite number',
+    );
+  });
+});
+
+describe('policy — coerce indicator (round 510)', () => {
+  it('fits a positive weight to the coerce indicator when only coerced candidates hit', () => {
+    const rows: Array<{ features: Features; hit: boolean }> = [];
+    for (let index = 0; index < 40; index += 1) {
+      const hit = index % 2 === 0;
+      rows.push({ features: featuresOf({ sourceCoerce: hit ? 1 : 0 }), hit });
+    }
+    const weights = fitLogistic(rows);
+    expect(weights.sourceCoerce).toBeGreaterThan(0);
+    expect(rawScoreOf(featuresOf({ sourceCoerce: 1 }), weights))
+      .toBeGreaterThan(rawScoreOf(featuresOf({ sourceCoerce: 0 }), weights));
+    const roundTripped = policyFromJson({ ...POLICY, weights: JSON.parse(JSON.stringify(weights)) });
+    expect(roundTripped.weights.sourceCoerce).toBe(weights.sourceCoerce);
+  });
+
+  it('reads a policy frozen before round 510 with the coerce weight at zero and refuses a bad one', () => {
+    const frozen = { ...BASE_WEIGHTS } as Record<string, unknown>;
+    delete frozen['sourceCoerce'];
+    const parsed = policyFromJson({ ...POLICY, weights: frozen });
+    expect(parsed.weights.sourceCoerce).toBe(0);
+    expect(() => policyFromJson({ ...POLICY, weights: { ...BASE_WEIGHTS, sourceCoerce: 'x' } })).toThrow(
+      'policy: weights.sourceCoerce must be a finite number',
     );
   });
 });

@@ -103,6 +103,7 @@ function designOf(features: Features): number[] {
     features.sourceAggregate,
     features.sourceTransform,
     features.sourceMirror,
+    features.sourceCoerce,
     features.questionSupport,
     features.schemaRoleCompat,
   ];
@@ -122,8 +123,9 @@ function weightsOf(beta: readonly number[]): Weights {
     sourceAggregate: beta[8] as number,
     sourceTransform: beta[9] as number,
     sourceMirror: beta[10] as number,
-    questionSupport: beta[11] as number,
-    schemaRoleCompat: beta[12] as number,
+    sourceCoerce: beta[11] as number,
+    questionSupport: beta[12] as number,
+    schemaRoleCompat: beta[13] as number,
   };
 }
 
@@ -208,7 +210,7 @@ export function rawScoreOf(features: Features, weights: Weights): number {
   const names: readonly (keyof Weights)[] = [
     'bias', 'grounding', 'typeCompat', 'rolePrior', 'cueAgreement', 'modelSupport',
     'sourceSwap', 'sourceReplace', 'sourceAggregate', 'sourceTransform', 'sourceMirror',
-    'questionSupport', 'schemaRoleCompat',
+    'sourceCoerce', 'questionSupport', 'schemaRoleCompat',
   ];
   let z = 0;
   for (let index = 0; index < names.length; index += 1) {
@@ -467,8 +469,9 @@ function optionalWeight(record: Record<string, unknown>, key: string): number {
 /**
  * Validate a weights object read from JSON.
  *
- * The shared five weights are required; the seven candidate-side weights default to zero when a
- * policy frozen before round 507 is read, so old frozen files still score exactly as they did.
+ * The shared five weights are required; the candidate-side weights default to zero when a policy
+ * frozen before their round is read (round 507 for the first seven, round 510 for `sourceCoerce`),
+ * so old frozen files still score exactly as they did.
  */
 function weightsFromJson(raw: unknown): Weights {
   if (!isRecord(raw)) throw new Error('policy: weights must be an object');
@@ -484,6 +487,7 @@ function weightsFromJson(raw: unknown): Weights {
     sourceAggregate: optionalWeight(raw, 'sourceAggregate'),
     sourceTransform: optionalWeight(raw, 'sourceTransform'),
     sourceMirror: optionalWeight(raw, 'sourceMirror'),
+    sourceCoerce: optionalWeight(raw, 'sourceCoerce'),
     questionSupport: optionalWeight(raw, 'questionSupport'),
     schemaRoleCompat: optionalWeight(raw, 'schemaRoleCompat'),
   };

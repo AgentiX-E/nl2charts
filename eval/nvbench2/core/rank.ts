@@ -84,13 +84,14 @@ export function rolePriorOf(channel: Channel, spec: Record<string, unknown> | un
 }
 
 /** The edit families that carry an indicator; `model` is the reference category. */
-function sourceIndicatorsOf(candidate: ChartCandidate): Pick<Features, 'sourceSwap' | 'sourceReplace' | 'sourceAggregate' | 'sourceTransform' | 'sourceMirror'> {
+function sourceIndicatorsOf(candidate: ChartCandidate): Pick<Features, 'sourceSwap' | 'sourceReplace' | 'sourceAggregate' | 'sourceTransform' | 'sourceMirror' | 'sourceCoerce'> {
   return {
     sourceSwap: candidate.source === 'swap' ? 1 : 0,
     sourceReplace: candidate.source === 'replace' ? 1 : 0,
     sourceAggregate: candidate.source === 'aggregate' ? 1 : 0,
     sourceTransform: candidate.source === 'transform' ? 1 : 0,
     sourceMirror: candidate.source === 'mirror' ? 1 : 0,
+    sourceCoerce: candidate.source === 'coerce' ? 1 : 0,
   };
 }
 
@@ -227,6 +228,7 @@ export function scoreOf(features: Features, weights: Weights = DEFAULT_WEIGHTS):
     + weights.sourceAggregate * features.sourceAggregate
     + weights.sourceTransform * features.sourceTransform
     + weights.sourceMirror * features.sourceMirror
+    + weights.sourceCoerce * features.sourceCoerce
     + weights.questionSupport * features.questionSupport
     + weights.schemaRoleCompat * features.schemaRoleCompat;
   return 1 / (1 + Math.exp(-z));

@@ -55,7 +55,7 @@ function fittedPolicy(): FittedPolicy {
 function weightsOf(modelSupport: number): Weights {
   return {
     bias: 0, grounding: 1, typeCompat: 0, rolePrior: 0, cueAgreement: 0, modelSupport,
-    sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0,
+    sourceSwap: 0, sourceReplace: 0, sourceAggregate: 0, sourceTransform: 0, sourceMirror: 0, sourceCoerce: 0,
     questionSupport: 0, schemaRoleCompat: 0,
   };
 }
