@@ -13,7 +13,8 @@
  * This module computes 27 channel-level features per candidate from `(chart, schema, grounding,
  * question)` — never from a gold — and a logistic policy over them. Round 523 widens the basis
  * with nine source indicators and 128 fixed quadratic interactions (round 522 added the model
- * indicator and 24 terms). It is the zero-call half: `fit-gvs.ts` fits the weights inside dev
+ * indicator and 24 terms); round 524 adds the `shape` source indicator for the composed pool's
+ * structural edits. It is the zero-call half: `fit-gvs.ts` fits the weights inside dev
  * (out-of-fold by question) and `replay-gvs.ts` replays them on a frozen artifact. Every function
  * is pure and deterministic.
  */
@@ -232,8 +233,8 @@ export type ChannelInteractionName = (typeof CHANNEL_INTERACTIONS)[number]['name
 
 
 /**
- * The 9 source indicators of round 523, one per non-model candidate source. The model source is
- * carried by `modelAuthored`, so a model candidate has all nine indicators at 0.
+ * The 10 source indicators of rounds 523-524, one per non-model candidate source. The model source
+ * is carried by `modelAuthored`, so a model candidate has all ten indicators at 0.
  */
 export const CHANNEL_SOURCE_INDICATORS = [
   { name: 'sourceAddChannel', source: 'add-channel' },
@@ -245,15 +246,16 @@ export const CHANNEL_SOURCE_INDICATORS = [
   { name: 'sourceFilter', source: 'filter' },
   { name: 'sourceCoerce', source: 'coerce' },
   { name: 'sourceAxis', source: 'axis' },
+  { name: 'sourceShape', source: 'shape' },
 ] as const satisfies readonly {
   readonly name: string;
   readonly source: CandidateSource;
 }[];
 
-/** One of the 9 round-523 channel source indicator names. */
+/** One of the 10 channel source indicator names. */
 export type ChannelSourceFeatureName = (typeof CHANNEL_SOURCE_INDICATORS)[number]['name'];
 
-/** The 165-feature linear basis: 27 channel features, the model indicator, 9 source indicators and 128 interactions. */
+/** The 166-feature linear basis: 27 channel features, the model indicator, 10 source indicators and 128 interactions. */
 export const CHANNEL_BASIS_FEATURES = [
   ...CHANNEL_FEATURES,
   MODEL_AUTHORED_FEATURE,
@@ -263,7 +265,7 @@ export const CHANNEL_BASIS_FEATURES = [
 
 export type ChannelBasisFeatureName = (typeof CHANNEL_BASIS_FEATURES)[number];
 
-/** The full feature basis of one candidate: 27 channel features, the model indicator, 9 source indicators and 128 products. */
+/** The full feature basis of one candidate: 27 channel features, the model indicator, 10 source indicators and 128 products. */
 export type ChannelBasis = Readonly<Record<ChannelBasisFeatureName, number>>;
 
 /** Logistic weights over `ChannelBasis`; fitted inside dev, frozen before any test read. */
@@ -311,6 +313,7 @@ export const DEFAULT_CHANNEL_WEIGHTS: ChannelWeights = {
   sourceFilter: 0,
   sourceCoerce: 0,
   sourceAxis: 0,
+  sourceShape: 0,
   topQuantPlacedSq: 0,
   rectXBeforeY_xDate: 0,
   fieldCountNormSq: 0,
@@ -643,8 +646,8 @@ export function channelFeaturesOf(
 }
 
 /**
- * Expand the 27 channel features into the 165-feature basis: the supplied `modelAuthored`
- * indicator, the nine source indicators (only the supplied `source` indicator is 1) and the
+ * Expand the 27 channel features into the 166-feature basis: the supplied `modelAuthored`
+ * indicator, the ten source indicators (only the supplied `source` indicator is 1) and the
  * 128 fixed interaction products, all read off the 27 values.
  */
 export function channelBasisOf(
@@ -657,7 +660,7 @@ export function channelBasisOf(
   for (const term of CHANNEL_INTERACTIONS) out[term.name] = (out[term.left] as number) * (out[term.right] as number);
   return out as unknown as ChannelBasis;
 }
-/** The design vector of a basis record: bias first, then the 165 basis features in `CHANNEL_BASIS_FEATURES` order. */
+/** The design vector of a basis record: bias first, then the 166 basis features in `CHANNEL_BASIS_FEATURES` order. */
 export function channelDesignOf(features: ChannelBasis): number[] {
   return [1, ...CHANNEL_BASIS_FEATURES.map((name) => features[name])];
 }

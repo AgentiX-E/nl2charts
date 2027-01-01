@@ -23,13 +23,14 @@ on:
           - 'zhipu'
           - 'hash'
       pool:
-        description: 'Candidate pool: legacy (round-512 pool, default) or wide (round-519 edit families)'
+        description: 'Candidate pool: legacy (round-512 pool, default), wide (round-519 edit families) or composed (round-524 template-gated composition)'
         required: true
         default: 'legacy'
         type: choice
         options:
           - 'legacy'
           - 'wide'
+          - 'composed'
       selector:
         description: 'Selection policy: base (round-505 source features, default) or channel (round-521 channel-level)'
         required: true

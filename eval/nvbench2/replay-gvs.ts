@@ -32,6 +32,7 @@ import { cacheDir, parseSplit, resolveTypes, type SplitRow } from './check.js';
 import { groundingOf } from './core/intent.js';
 import { enumeratePool } from './core/pool.js';
 import { enumerateWidePool } from './core/pool-wide.js';
+import { enumerateComposedPool } from './core/pool-composed.js';
 import {
   applyChannelPolicy,
   channelPolicyFromJson,
@@ -202,7 +203,7 @@ export function duplicateFieldCount(charts: readonly unknown[]): number {
 }
 
 /** Which candidate pool the replay enumerates: the round-512 legacy pool or the round-519 wide one. */
-export type PoolMode = 'legacy' | 'wide';
+export type PoolMode = 'legacy' | 'wide' | 'composed';
 
 /** Options of one replay. */
 export interface ReplayOptions {
@@ -339,9 +340,11 @@ export async function replayGvs(
       ? sample.predictions
       : sample.predictions.map((chart) =>
         applyChartConstraints(chart as DraftChart, sample.question, types as DraftFieldTypes, constraints).chart);
-    const pool = poolMode === 'wide'
-      ? enumerateWidePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding, question: sample.question })
-      : enumeratePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding });
+    const pool = poolMode === 'composed'
+      ? enumerateComposedPool({ charts: modelCharts as readonly ChartDraft[], schema, grounding, question: sample.question })
+      : poolMode === 'wide'
+        ? enumerateWidePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding, question: sample.question })
+        : enumeratePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding });
     const countVerdicts = (verdict: { readonly ok: boolean; readonly codes: readonly string[] }): void => {
       for (const code of verdict.codes) codes[code] = (codes[code] ?? 0) + 1;
       if (!verdict.ok) rejected += 1;
@@ -510,8 +513,8 @@ export function parseArgs(argv: readonly string[]): ReplayArgs {
     }
     if (flag === '--artifact') artifact = value;
     else if (flag === '--pool') {
-      if (value !== 'legacy' && value !== 'wide') {
-        throw new Error(`nvbench2-replay-gvs: --pool must be legacy or wide; got '${value}'`);
+      if (value !== 'legacy' && value !== 'wide' && value !== 'composed') {
+        throw new Error(`nvbench2-replay-gvs: --pool must be legacy, wide or composed; got '${value}'`);
       }
       pool = value;
     } else if (flag === '--split') split = value;

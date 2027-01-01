@@ -31,7 +31,7 @@ describe('core types — the shared vocabulary is pinned', () => {
     expect(AGGREGATES).toEqual(['count', 'sum', 'mean', 'min', 'max']);
     expect(POOL_MAX).toBe(64);
     expect(SELECT_K).toBe(3);
-    expect(CANDIDATE_SOURCES).toEqual(['model', 'add-channel', 'replace', 'swap', 'mirror', 'aggregate', 'transform', 'filter', 'coerce', 'axis']);
+    expect(CANDIDATE_SOURCES).toEqual(['model', 'add-channel', 'replace', 'swap', 'mirror', 'aggregate', 'transform', 'filter', 'coerce', 'axis', 'shape']);
     expect(VERIFY_CODES).toHaveLength(9);
     expect(DEFAULT_WEIGHTS.bias).toBeLessThan(0);
     expect(DEFAULT_WEIGHTS.grounding).toBeGreaterThan(0);

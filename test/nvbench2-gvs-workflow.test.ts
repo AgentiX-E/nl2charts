@@ -40,12 +40,13 @@ describe('nvbench2-gvs.yml pins the frozen arms and keeps the key in the environ
     expect(workflow).toContain('--selector "$SELECTOR"');
   });
 
-  it('offers the legacy and wide candidate pools and defaults to the round-512 legacy pool', () => {
+  it('offers the legacy, wide and composed candidate pools and defaults to the round-512 legacy pool', () => {
     const input = workflow.slice(workflow.indexOf('      pool:'), workflow.indexOf('      artifacts_ref:'));
     expect(input).toContain("default: 'legacy'");
     expect(input).toContain('type: choice');
     expect(input).toContain("          - 'legacy'");
     expect(input).toContain("          - 'wide'");
+    expect(input).toContain("          - 'composed'");
   });
 
   it('pins the three frozen artifact digests and verifies them before the fit', () => {

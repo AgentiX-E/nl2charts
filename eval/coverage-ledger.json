@@ -7,7 +7,7 @@
     "lines": 99.73,
     "statements": 99.73,
     "functions": 100,
-    "branches": 98.9
+    "branches": 98.91
   },
   "files": {
     "eval/ablate.ts": {
@@ -1300,6 +1300,12 @@
       "functions": 100,
       "branches": 100
     },
+    "eval/nvbench2/core/pool-composed.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/nvbench2/core/pool-wide.ts": {
       "lines": 100,
       "statements": 100,
@@ -1325,6 +1331,12 @@
       "branches": 100
     },
     "eval/nvbench2/core/signature.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "eval/nvbench2/core/template.ts": {
       "lines": 100,
       "statements": 100,
       "functions": 100,

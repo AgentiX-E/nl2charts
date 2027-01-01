@@ -47,6 +47,7 @@ export const CANDIDATE_SOURCES = [
   'filter',
   'coerce',
   'axis',
+  'shape',
 ] as const;
 
 export type CandidateSource = (typeof CANDIDATE_SOURCES)[number];

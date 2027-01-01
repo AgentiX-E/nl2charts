@@ -93,6 +93,13 @@ describe('trainingSetOf', () => {
     expect(wide.goldPrior).toBe(legacy.goldPrior);
   });
 
+  it('adds the composed template-gated families when asked for the composed pool', () => {
+    const wide = trainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'wide');
+    const composed = trainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'composed');
+    expect(composed.rows.length).toBeGreaterThan(wide.rows.length);
+    expect(composed.goldPrior).toBe(wide.goldPrior);
+  });
+
   it('applies the shipped constraints and honours an empty constraint list', () => {
     const withConstraints = trainingSetOf(SAMPLES, SCHEMAS);
     const without = trainingSetOf(SAMPLES, SCHEMAS, []);
@@ -231,6 +238,7 @@ describe('parseArgs', () => {
       seed: 20270101,
       folds: 5,
     });
+    expect(parseArgs(['--artifact', 'a.json', '--pool', 'composed']).pool).toBe('composed');
     expect(parseArgs([
       '--artifact', 'a.json', '--pool', 'wide', '--confirm', 'c.json', '--test', 't.json', '--split', 'dev', '--test-split', 'test',
       '--cache', 'cache', '--policy-out', 'p.json', '--report-out', 'r.json', '--embedding', 'hash', '--selector', 'channel',
@@ -264,7 +272,7 @@ describe('parseArgs', () => {
       "nvbench2 fit-gvs: --embedding must be one of off, auto, config, hash, zhipu; got 'openai'",
     );
     expect(() => parseArgs(['--artifact', 'a.json', '--pool', 'huge'])).toThrow(
-      "nvbench2 fit-gvs: --pool must be legacy or wide; got 'huge'",
+      "nvbench2 fit-gvs: --pool must be legacy, wide or composed; got 'huge'",
     );
     expect(() => parseArgs(['--artifact', 'a.json', '--selector', 'huge'])).toThrow(
       "nvbench2 fit-gvs: --selector must be base or channel; got 'huge'",
@@ -390,6 +398,22 @@ describe('main', () => {
     expect(policy.fit.pool).toBe('wide');
   });
 
+  it('fits and prices on the composed pool when --pool composed is passed', async () => {
+    const dir = workspace();
+    const reportOut = join(dir, 'composed-report.json');
+    const policyOut = join(dir, 'composed-policy.json');
+    const status = await main([
+      '--artifact', join(dir, 'fit.json'), '--pool', 'composed', '--cache', dir,
+      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2',
+    ], () => undefined, {});
+    expect(status).toBe(0);
+    const report = JSON.parse(readFileSync(reportOut, 'utf8')) as { pool: string; fitted: { rows: number } };
+    expect(report.pool).toBe('composed');
+    expect(report.fitted.rows).toBeGreaterThan(44);
+    const policy = JSON.parse(readFileSync(policyOut, 'utf8')) as { fit: { pool: string } };
+    expect(policy.fit.pool).toBe('composed');
+  });
+
   it('leaves the embedding tier off and unset in the report when not requested', async () => {
     const dir = workspace();
     const reportOut = join(dir, 'plain-report.json');
@@ -456,6 +480,8 @@ describe('channel selector', () => {
     }
     expect(channelTrainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'wide').rows.length)
       .toBeGreaterThan(channel.rows.length);
+    expect(channelTrainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'composed').rows.length)
+      .toBeGreaterThan(channelTrainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'wide').rows.length);
     expect(channelTrainingSetOf([], SCHEMAS)).toEqual({ rows: [], goldPrior: 0 });
     expect(channelTrainingSetOf(SAMPLES, SCHEMAS, []).rows).toHaveLength(base.rows.length);
     const schema = SCHEMAS.get('a.csv');
@@ -487,7 +513,7 @@ describe('channel selector', () => {
     expect(frozen.modelOrder).toBe('score');
     expect(frozen.goldCountPrior).toBe(3);
     expect(frozen.dropSources).toEqual([]);
-    expect(frozenChannelPolicyOf(fitted, 'model-rerank', 3).dropSources.length).toBe(9);
+    expect(frozenChannelPolicyOf(fitted, 'model-rerank', 3).dropSources.length).toBe(10);
     const resolve = foldChannelPolicyResolverOf(fitted, 'full', 3);
     expect(resolve(0).weights).toEqual(fitted.foldWeights[0]);
     expect(resolve(1).weights).toEqual(fitted.foldWeights[1]);

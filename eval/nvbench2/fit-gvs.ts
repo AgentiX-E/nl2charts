@@ -37,6 +37,7 @@ import {
 import { groundingOf } from './core/intent.js';
 import { enumeratePool } from './core/pool.js';
 import { enumerateWidePool } from './core/pool-wide.js';
+import { enumerateComposedPool } from './core/pool-composed.js';
 import {
   fitPolicy,
   type Calibrator,
@@ -113,9 +114,11 @@ export function trainingSetOf(
       ? sample.predictions
       : sample.predictions.map((chart) =>
         applyChartConstraints(chart as DraftChart, sample.question, types as DraftFieldTypes, constraints).chart);
-    const pool = poolMode === 'wide'
-      ? enumerateWidePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding, question: sample.question })
-      : enumeratePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding });
+    const pool = poolMode === 'composed'
+      ? enumerateComposedPool({ charts: modelCharts as readonly ChartDraft[], schema, grounding, question: sample.question })
+      : poolMode === 'wide'
+        ? enumerateWidePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding, question: sample.question })
+        : enumeratePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding });
     const scored = scoreCandidates(pool, schema, grounding, DEFAULT_WEIGHTS, sample.question);
     const goldPre = preprocess(sample.golds, types).filter(isChart);
     goldCounts.push(goldPre.length);
@@ -348,9 +351,11 @@ export function channelTrainingSetOf(
       ? sample.predictions
       : sample.predictions.map((chart) =>
         applyChartConstraints(chart as DraftChart, sample.question, types as DraftFieldTypes, constraints).chart);
-    const pool = poolMode === 'wide'
-      ? enumerateWidePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding, question: sample.question })
-      : enumeratePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding });
+    const pool = poolMode === 'composed'
+      ? enumerateComposedPool({ charts: modelCharts as readonly ChartDraft[], schema, grounding, question: sample.question })
+      : poolMode === 'wide'
+        ? enumerateWidePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding, question: sample.question })
+        : enumeratePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding });
     const scored = scoreCandidates(pool, schema, grounding, DEFAULT_WEIGHTS, sample.question);
     const goldPre = preprocess(sample.golds, types).filter(isChart);
     goldCounts.push(goldPre.length);
@@ -486,8 +491,8 @@ export function parseArgs(argv: readonly string[]): FitArgs {
     }
     if (flag === '--artifact') artifact = value;
     else if (flag === '--pool') {
-      if (value !== 'legacy' && value !== 'wide') {
-        throw new Error(`nvbench2 fit-gvs: --pool must be legacy or wide; got '${value}'`);
+      if (value !== 'legacy' && value !== 'wide' && value !== 'composed') {
+        throw new Error(`nvbench2 fit-gvs: --pool must be legacy, wide or composed; got '${value}'`);
       }
       pool = value;
     } else if (flag === '--selector') {

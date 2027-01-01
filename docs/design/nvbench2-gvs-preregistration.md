@@ -1036,3 +1036,70 @@ gain is selection, not pool coverage. Every pre-registered clause passes: the ch
 re-derived to **chat-dev 36.60% / chat-test 34.46% / reasoner-dev 40.45% F1@3**; no lever is
 closed (closed count remains 36, text2viz 11/36). Spend this round CNY 0.0171; cumulative paid
 CNY 24.43.
+
+## 24. Round 524 — the composed candidate pool (`nvbench2-gvs-composed-pool`) pre-registered
+
+**Error decomposition after round 523 (zero-call, lexical grounding, wide pool).** Round 523 closed
+the channel-basis lever: the 165-feature policy lifted the dev champions to 36.60 / 40.45 F1@3, but
+the missing band stayed at 197/750 chat-dev (26.3%) and 199/750 reasoner-dev (26.5%). The golds
+those questions ask for are not exotic: every one of the 2,321 dev gold charts fits one of five
+chart-grammar templates (`arc`, `rect`, `boxplot`, `point`, `xy`), and 0/2,321 violates the
+template rules. What the wide pool misses is *composed* edits — a mark change together with a
+channel or aggregate edit, a template change such as bar to heat map, or a colour/size completion
+on a chart that the model left plain. The wide families seed only from the model's own drafts and
+change one face at a time, so a gold two faces away is absent from the pool. A zero-call closure
+check over the missing questions found that 108/197 chat-dev and 102/199 reasoner-dev missing
+questions become oracle-reachable once the pool is allowed to apply a second edit wave; with the
+grammar templates as a candidate prior the same wave reaches 600/750 (80.0%) chat-dev and 599/750
+(79.9%) reasoner-dev at 120 candidates per question.
+
+**Mechanism (`nvbench2-gvs-composed-pool`).** Two new pure modules and one new source indicator:
+
+1. `core/template.ts` — the five-template chart grammar (`arc`, `rect`, `boxplot`, `point`, `xy`)
+   as a deterministic predicate over `(chart, schema)`. A template requires the exact channel set,
+   raw/aggregated field types and colour/size legality the corpus uses; a model-written chart is
+   never judged by it.
+2. `core/pool-composed.ts` — `enumerateComposedPool`, a superset of the round-519 wide pool.
+   The template-gated wide pool (model charts always kept) comes first in its original order. A
+   second wave then applies six fixed edit families to every wide candidate, in the fixed order
+   `add-colour`, `aggregate`, `add-size`, `mark`, `drop-colour`, `reshape`: missing category
+   colours and the rect count colour; count/sum/mean/raw rewrites of `y`/`theta`, an aggregated
+   `x`, the rect colour and raw category `y`; the count/sum/mean `size` forms on a point chart;
+   the other five marks on the same encoding; colour removal on marks that do not need it; and
+   the canonical rect, arc, boxplot and point templates from the fields already on the chart.
+   Every generated candidate must pass `isTemplateChart` before it takes a slot; slots are dealt
+   round-robin across the six families (each family serves its wide candidates in rank order) so
+   a productive family cannot starve the structural families on rich schemas. Signatures are
+   deduplicated (a candidate equal to an existing one costs no slot) and the ceiling is 120.
+3. `CandidateSource` gains `shape`, carried by every `mark`, `drop-colour` and `reshape` edit;
+   colour and size additions keep `add-channel`, aggregate rewrites keep `aggregate`. The channel
+   basis grows from 165 to 166 features and 167 weights: the 27 channel features, `modelAuthored`,
+   10 source indicators (the round-523 nine plus `sourceShape`) and the 128 frozen interactions.
+   `channelWeightsFromJson` still requires only the bias and the 27 channel features, so every
+   round-521–523 policy loads byte-identically with `sourceShape` at 0.
+4. `fit-gvs.ts` and `replay-gvs.ts` accept `--pool composed`; `nvbench2-gvs.yml` offers it in the
+   dispatch input (default stays `legacy`). Training rows, replay and the pool oracle all use the
+   composed pool when the flag is set.
+
+| item | value |
+| --- | --- |
+| mechanism | 166-feature channel basis (27 channel features + `modelAuthored` + 10 source indicators + 128 fixed quadratic interactions) over the 120-candidate template-gated composed pool, logistic policy fitted on the frozen chat-dev pool out-of-fold by question |
+| fit inputs | `fit-gvs.ts --selector channel --pool composed --embedding zhipu`, folds 5, resamples 10000, seed 20270101, the same three SHA-256-pinned frozen arms |
+| cost ceiling | <= CNY 0.05 embedding only (expected same 10 calls / 10,619 texts / 34,225 tokens / CNY 0.0171); zero model calls |
+| dev gate | unchanged round-507 bar, same `chooseChannelRoster`: chat-dev OOF delta >= 0; reasoner-dev delta >= +2.0pp, paired 95% CI lower > 0, exact McNemar p < 0.05, `gvsOnly > baselineOnly` |
+| promotion gate | the chosen roster must beat the round-523 champion reading: reasoner-dev F1@3 > 40.45% and chat-dev OOF F1@3 >= 36.60% - 0.30pp (= 36.30%) |
+| test gate | exploratory chat test F1@3 >= 33.96% (round-523 champion 34.46% - 0.50pp non-inferiority); 0 malformed; duplicate-field charts not increased |
+| close condition | if the dev gate or the promotion gate fails, the arm is closed as the next text2viz lever (`closed-levers.json`) and the champion reading stays at 36.60% / 34.46% / 40.45%; if both pass the champion is re-derived from the pinned arms |
+
+**Zero-call design validation (offline lexical grounding, not the registered reading).** The
+template rules reject 0 of the 2,321 dev golds. The shipped `fit-gvs.ts` CLI with
+`--embedding off --pool composed --selector channel` fits 54,350 rows / 2,097 positives, chooses
+Platt (OOF log-loss 0.0948 vs isotonic 0.0977), gold prior 3, and 167 weights; roster prices
+(chat-dev OOF / reasoner-dev): `full` 31.96 -> 38.81 (+6.85pp, CI [5.16, 8.59], p 0.0061,
+discordant 32/59) and 35.26 -> 42.80 (+7.53pp, CI [5.82, 9.29], p 1.1e-6, 14/54), mean +7.19pp;
+`preserve` +1.70pp; `preserve-score` 36.64% / 41.57% (+4.68 / +6.31pp), mean +5.49pp;
+`model-rerank` +4.20pp. Unlike round 523, `full` now clears every dev-gate clause, so
+`chooseChannelRoster` freezes `full`. Exploratory chat test: 33.02 -> 38.35 (+5.33pp, CI
+[3.69, 6.90], p 3.6e-12, discordant 14/79), composed-pool oracle 79.63% (598/751), 0 malformed,
+duplicate fields 76 -> 3, charts 2,124 -> 1,727. The registered reading is the Runner dispatch on
+the pinned arms with the semantic tier.
