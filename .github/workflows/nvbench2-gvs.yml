@@ -22,6 +22,14 @@ on:
         options:
           - 'zhipu'
           - 'hash'
+      pool:
+        description: 'Candidate pool: legacy (round-512 pool, default) or wide (round-519 edit families)'
+        required: true
+        default: 'legacy'
+        type: choice
+        options:
+          - 'legacy'
+          - 'wide'
       artifacts_ref:
         description: 'Ref of AgentiX-E/nl2charts-docs holding readings/506-nvbench/artifacts'
         required: true
@@ -47,7 +55,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nvbench2-gvs-${{ github.ref }}-${{ inputs.embedding }}
+  group: nvbench2-gvs-${{ github.ref }}-${{ inputs.embedding }}-${{ inputs.pool }}
   cancel-in-progress: false
 
 jobs:
@@ -110,6 +118,7 @@ jobs:
       - name: Fit and price the policy
         env:
           EMBEDDING_MODE: ${{ inputs.embedding }}
+          POOL: ${{ inputs.pool }}
           NVBENCH2_EMBEDDING: ${{ inputs.embedding }}
           NVBENCH2_EMBEDDING_MODEL: embedding-3
           ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
@@ -124,6 +133,7 @@ jobs:
             --split dev --test-split test \
             --cache eval/.cache/nvbench2 \
             --embedding "$EMBEDDING_MODE" \
+            --pool "$POOL" \
             --folds "$FOLDS" --resamples "$RESAMPLES" --seed "$SEED" \
             --policy-out eval/out/nvbench2-fitted-policy.json \
             --report-out eval/out/nvbench2-fit-report.json
@@ -132,7 +142,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: nvbench2-gvs-${{ inputs.embedding }}
+          name: nvbench2-gvs-${{ inputs.embedding }}-${{ inputs.pool }}
           path: |
             eval/out/nvbench2-fitted-policy.json
             eval/out/nvbench2-fit-report.json
@@ -171,6 +181,7 @@ jobs:
                   + payload.fitted.oofLogLoss.platt.toFixed(4) + ', isotonic '
                   + payload.fitted.oofLogLoss.isotonic.toFixed(4) + ') |',
                 '| gold-count prior | ' + payload.goldPrior + ' |',
+                '| candidate pool | ' + payload.pool + ' |',
                 '| chosen roster | ' + payload.chosen + ' |',
                 '| embedding calls / texts | ' + (embedding === null
                   ? '—'

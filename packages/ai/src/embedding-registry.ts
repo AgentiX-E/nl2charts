@@ -33,6 +33,11 @@ export interface EmbeddingProviderSpec {
   readonly timeoutMs?: number;
   readonly batchSize?: number;
   readonly retries?: number;
+  readonly retryDelayMs?: number;
+  readonly retryJitter?: number;
+  readonly maxRetryDelayMs?: number;
+  readonly minIntervalMs?: number;
+  readonly maxIntervalMs?: number;
 }
 
 /** Build one provider from its spec; a factory validates whatever its kind requires. */
@@ -65,6 +70,11 @@ function httpOptionsOf(spec: EmbeddingProviderSpec): Parameters<typeof createHtt
     ...(spec.timeoutMs === undefined ? {} : { timeoutMs: spec.timeoutMs }),
     ...(spec.batchSize === undefined ? {} : { batchSize: spec.batchSize }),
     ...(spec.retries === undefined ? {} : { retries: spec.retries }),
+    ...(spec.retryDelayMs === undefined ? {} : { retryDelayMs: spec.retryDelayMs }),
+    ...(spec.retryJitter === undefined ? {} : { retryJitter: spec.retryJitter }),
+    ...(spec.maxRetryDelayMs === undefined ? {} : { maxRetryDelayMs: spec.maxRetryDelayMs }),
+    ...(spec.minIntervalMs === undefined ? {} : { minIntervalMs: spec.minIntervalMs }),
+    ...(spec.maxIntervalMs === undefined ? {} : { maxIntervalMs: spec.maxIntervalMs }),
   };
 }
 

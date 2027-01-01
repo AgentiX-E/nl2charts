@@ -27,6 +27,12 @@ describe('embedding profiles', () => {
       baseUrl: ZHIPU_EMBEDDING_BASE_URL,
       model: ZHIPU_EMBEDDING_MODEL,
       apiKeyEnv: 'ZHIPU_API_KEY',
+      retries: 8,
+      retryDelayMs: 1500,
+      retryJitter: 0.5,
+      maxRetryDelayMs: 30000,
+      minIntervalMs: 200,
+      maxIntervalMs: 5000,
     });
     expect(BUILTIN_EMBEDDING_PROFILES['hash']).toEqual({ kind: 'hash' });
   });
@@ -43,6 +49,12 @@ describe('embedding profiles', () => {
       baseUrl: ZHIPU_EMBEDDING_BASE_URL,
       model: ZHIPU_EMBEDDING_MODEL,
       apiKey: 'k',
+      retries: 8,
+      retryDelayMs: 1500,
+      retryJitter: 0.5,
+      maxRetryDelayMs: 30000,
+      minIntervalMs: 200,
+      maxIntervalMs: 5000,
     });
   });
 
@@ -58,6 +70,12 @@ describe('embedding profiles', () => {
       baseUrl: 'https://example.test/v1',
       model: 'embedding-3',
       apiKey: 'generic',
+      retries: 8,
+      retryDelayMs: 1500,
+      retryJitter: 0.5,
+      maxRetryDelayMs: 30000,
+      minIntervalMs: 200,
+      maxIntervalMs: 5000,
     });
     expect(embeddingSpecFromEnv({ NVBENCH2_EMBEDDING: 'zhipu', NVBENCH2_EMBEDDING_API_KEY: 'onlyg' }))
       .toMatchObject({ apiKey: 'onlyg', baseUrl: ZHIPU_EMBEDDING_BASE_URL });
@@ -110,6 +128,35 @@ describe('embedding profiles', () => {
     expect(embeddingSpecFromEnv({ NVBENCH2_EMBEDDING: 'auto', NVBENCH2_EMBEDDING_CONFIG: config, MY_EMBED_KEY: 'k' }))
       .toMatchObject({ baseUrl: 'https://host.test/v1', apiKey: 'k' });
     expect(embeddingSpecFromEnv({ NVBENCH2_EMBEDDING_CONFIG: '{"kind":"hash"}' })).toEqual({ kind: 'hash' });
+  });
+
+  it('lets a config profile set the retry and pacing options and refuses ill-typed ones', () => {
+    const config = {
+      kind: 'http', baseUrl: 'https://host.test/v1', model: 'm', apiKey: 'k',
+      retries: 5, retryDelayMs: 250, retryJitter: 0.25, maxRetryDelayMs: 4000, minIntervalMs: 100, maxIntervalMs: 900,
+    };
+    expect(embeddingProfileFromConfig(JSON.stringify(config), {})).toEqual({
+      kind: 'http', baseUrl: 'https://host.test/v1', model: 'm', apiKey: 'k',
+      retries: 5, retryDelayMs: 250, retryJitter: 0.25, maxRetryDelayMs: 4000, minIntervalMs: 100, maxIntervalMs: 900,
+    });
+    for (const field of ['retries', 'maxRetryDelayMs']) {
+      expect(() => embeddingProfileFromConfig(JSON.stringify({ kind: 'http', [field]: 0 }), {})).toThrow(
+        `providers: embedding config.${field} must be a positive integer`,
+      );
+    }
+    for (const field of ['retryDelayMs', 'minIntervalMs', 'maxIntervalMs']) {
+      expect(() => embeddingProfileFromConfig(JSON.stringify({ kind: 'http', [field]: -1 }), {})).toThrow(
+        `providers: embedding config.${field} must be a non-negative integer`,
+      );
+    }
+    for (const bad of [1.5, -0.1]) {
+      expect(() => embeddingProfileFromConfig(JSON.stringify({ kind: 'http', retryJitter: bad }), {})).toThrow(
+        'providers: embedding config.retryJitter must be a number in [0, 1]',
+      );
+    }
+    expect(() => embeddingProfileFromConfig(JSON.stringify({ kind: 'http', retryJitter: 'x' }), {})).toThrow(
+      'providers: embedding config.retryJitter must be a number in [0, 1]',
+    );
   });
 
   it('refuses a missing or malformed config and every ill-typed field', () => {

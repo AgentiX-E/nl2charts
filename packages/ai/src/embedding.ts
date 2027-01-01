@@ -80,10 +80,19 @@ export interface HttpEmbeddingOptions {
   readonly batchSize?: number;
   /** Attempts for a 429 or 5xx; one means no retry. */
   readonly retries?: number;
+  /** Base wait after a retryable failure; doubled per attempt and jittered. Defaults to 500 ms. */
   readonly retryDelayMs?: number;
   readonly retryJitter?: number;
+  /** Ceiling of any single wait, an endpoint's Retry-After included. Defaults to 30 s. */
+  readonly maxRetryDelayMs?: number;
+  /** Floor of the spacing between two HTTP requests this provider sends. Defaults to no floor. */
+  readonly minIntervalMs?: number;
+  /** Ceiling of the adaptive spacing the provider grows to after a 429. Defaults to 5 s. */
+  readonly maxIntervalMs?: number;
   readonly random?: () => number;
   readonly sleep?: (ms: number) => Promise<void>;
+  /** Clock in milliseconds; injectable so pacing tests are deterministic. */
+  readonly now?: () => number;
 }
 
 const RETRYABLE = new Set([429, 500, 502, 503, 504]);
@@ -93,6 +102,37 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_RETRIES = 2;
 const DEFAULT_RETRY_DELAY_MS = 500;
 const DEFAULT_JITTER = 0.5;
+const DEFAULT_MAX_RETRY_DELAY_MS = 30_000;
+const DEFAULT_MIN_INTERVAL_MS = 0;
+const DEFAULT_MAX_INTERVAL_MS = 5_000;
+/** Smallest spacing one 429 raises the floor to, so a provider with no pacing floor still slows. */
+const MIN_GROWN_SPACING_MS = 250;
+
+/**
+ * Milliseconds an endpoint asked us to wait, or undefined when the header is absent or unusable.
+ *
+ * `Retry-After` is either delta-seconds or an HTTP-date, and both forms appear in the wild. A
+ * value that cannot be parsed, and a date already in the past, are ignored rather than trusted:
+ * a garbage header must not become a zero wait or an unbounded one, and the caller's own backoff
+ * is the better estimate in both cases.
+ */
+function retryAfterMs(header: string | null, now: number): number | undefined {
+  if (header === null) return undefined;
+  const trimmed = header.trim();
+  if (trimmed === '') return undefined;
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
+  const at = Date.parse(trimmed);
+  if (!Number.isFinite(at)) return undefined;
+  const wait = at - now;
+  return wait > 0 ? wait : undefined;
+}
+
+/** Refuse a negative or fractional pacing/ceiling option at construction, not on the wire. */
+function refuseBadPacing(name: string, value: number): void {
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`embedding: ${name} must be a non-negative integer, got ${String(value)}`);
+  }
+}
 
 /** Smallest positive spread, so jitter=0 means no wait at all rather than a random fraction. */
 function delayFor(base: number, attempt: number, jitter: number, random: () => number): number {
@@ -157,14 +197,29 @@ export function parseEmbeddingBody(raw: string, expectedCount: number): { vector
  * Retries cover 429 and 5xx only; a 400 is a wrong request and retrying it is how a run
  * quietly burns its budget. The response body of a retryable status is read and put in the
  * error so the caller can tell a rate limit from an outage.
+ *
+ * Traffic control is shared by every request this provider makes, batches included:
+ *
+ * - **Pacing.** Consecutive requests leave at least `minIntervalMs` apart.
+ * - **Backoff.** A retryable failure waits the jittered exponential backoff
+ *   `retryDelayMs * 2^attempt`, raised to a `Retry-After` the endpoint sent and capped at
+ *   `maxRetryDelayMs`. The wait is recorded as a shared cooldown, so the next request — of this
+ *   batch or a later one — does not leave before it has passed.
+ * - **Adaptive widening.** A 429 doubles the pacing interval (up to `maxIntervalMs`) until the
+ *   provider is at or above the floor that drew the limit, so a burst settles instead of being
+ *   retried at the same rate that was just refused.
  */
 export function createHttpEmbeddingProvider(options: HttpEmbeddingOptions): EmbeddingProvider {
   const fetchImpl = options.fetchImpl ?? fetch;
   const retries = options.retries ?? DEFAULT_RETRIES;
   const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
   const retryJitter = options.retryJitter ?? DEFAULT_JITTER;
+  const maxRetryDelayMs = options.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS;
+  const minIntervalMs = options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS;
+  const maxIntervalMs = options.maxIntervalMs ?? DEFAULT_MAX_INTERVAL_MS;
   const random = options.random ?? Math.random;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const now = options.now ?? (() => Date.now());
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
   if (!Number.isInteger(batchSize) || batchSize <= 0) {
@@ -181,7 +236,21 @@ export function createHttpEmbeddingProvider(options: HttpEmbeddingOptions): Embe
   if (options.dimensions !== undefined && (!Number.isInteger(options.dimensions) || options.dimensions <= 0)) {
     throw new Error(`embedding: dimensions must be a positive integer, got ${String(options.dimensions)}`);
   }
+  refuseBadPacing('maxRetryDelayMs', maxRetryDelayMs);
+  refuseBadPacing('minIntervalMs', minIntervalMs);
+  refuseBadPacing('maxIntervalMs', maxIntervalMs);
   const path = `${options.baseUrl.replace(/\/+$/, '')}/embeddings`;
+  // Shared traffic state: the earliest instant the next request may leave, and the current
+  // spacing floor. A cooldown set by one failure therefore holds later batches too.
+  let spacingMs = minIntervalMs;
+  let nextSlotAt = 0;
+  let cooldownUntil = 0;
+  const waitForSlot = async (): Promise<void> => {
+    const target = Math.max(nextSlotAt, cooldownUntil);
+    const current = now();
+    if (target > current) await sleep(target - current);
+    nextSlotAt = Math.max(now(), target) + spacingMs;
+  };
   /** One HTTP request with retries; the caller concatenates the batches. */
   const embedBatch = async (texts: readonly string[], callOptions?: { signal?: AbortSignal }) => {
     const body: Record<string, unknown> = { model: options.model, input: texts };
@@ -191,7 +260,8 @@ export function createHttpEmbeddingProvider(options: HttpEmbeddingOptions): Embe
     let lastStatus = 0;
     let lastBody = '';
     for (let attempt = 0; attempt < retries; attempt += 1) {
-      if (attempt > 0) await sleep(delayFor(retryDelayMs, attempt - 1, retryJitter, random));
+      if (callOptions?.signal?.aborted) throw new Error('embedding: aborted before send');
+      await waitForSlot();
       const controller = new AbortController();
       const onAbort = () => controller.abort();
       callOptions?.signal?.addEventListener('abort', onAbort, { once: true });
@@ -206,6 +276,8 @@ export function createHttpEmbeddingProvider(options: HttpEmbeddingOptions): Embe
         callOptions?.signal?.removeEventListener('abort', onAbort);
         if (callOptions?.signal?.aborted) throw error;
         if (attempt === retries - 1) throw error;
+        const wait = Math.min(delayFor(retryDelayMs, attempt, retryJitter, random), maxRetryDelayMs);
+        cooldownUntil = Math.max(cooldownUntil, now() + wait);
         continue;
       }
       clearTimeout(timer);
@@ -221,6 +293,15 @@ export function createHttpEmbeddingProvider(options: HttpEmbeddingOptions): Embe
         return parsed;
       }
       if (!RETRYABLE.has(response.status) || attempt === retries - 1) break;
+      const hinted = retryAfterMs(response.headers.get('retry-after'), now());
+      const wait = Math.min(Math.max(delayFor(retryDelayMs, attempt, retryJitter, random), hinted ?? 0), maxRetryDelayMs);
+      cooldownUntil = Math.max(cooldownUntil, now() + wait);
+      if (response.status === 429) {
+        spacingMs = Math.min(
+          Math.max(spacingMs * 2, minIntervalMs, MIN_GROWN_SPACING_MS),
+          Math.max(maxIntervalMs, minIntervalMs),
+        );
+      }
     }
     throw new Error(`embedding: endpoint returned ${String(lastStatus)}: ${lastBody.slice(0, 200)}`);
   };

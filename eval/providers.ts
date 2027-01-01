@@ -28,6 +28,13 @@ export interface EmbeddingProfile {
   readonly dimensions?: number;
   readonly batchSize?: number;
   readonly timeoutMs?: number;
+  /** Retry and pacing options of the http kind; see `HttpEmbeddingOptions` in `packages/ai`. */
+  readonly retries?: number;
+  readonly retryDelayMs?: number;
+  readonly retryJitter?: number;
+  readonly maxRetryDelayMs?: number;
+  readonly minIntervalMs?: number;
+  readonly maxIntervalMs?: number;
 }
 
 /** Zhipu's OpenAI-compatible endpoint, as data. */
@@ -42,11 +49,20 @@ export const DEFAULT_HOSTED_EMBEDDING_PROFILE = 'zhipu';
 /** Built-in profiles. A profile name is the value a CLI's `--embedding` flag accepts. */
 export const BUILTIN_EMBEDDING_PROFILES: Readonly<Record<string, EmbeddingProfile>> = {
   hash: { kind: 'hash' },
+  // The hosted tier answers 429 when requests arrive faster than the account's quota, and a
+  // fit sends a hundred-odd batches: pace them, back off on the limit with Retry-After honoured,
+  // and let the pacing widen after a 429 instead of retrying at the rate that was just refused.
   zhipu: {
     kind: 'http',
     baseUrl: ZHIPU_EMBEDDING_BASE_URL,
     model: ZHIPU_EMBEDDING_MODEL,
     apiKeyEnv: 'ZHIPU_API_KEY',
+    retries: 8,
+    retryDelayMs: 1500,
+    retryJitter: 0.5,
+    maxRetryDelayMs: 30000,
+    minIntervalMs: 200,
+    maxIntervalMs: 5000,
   },
 };
 
@@ -115,6 +131,12 @@ function specOf(profile: EmbeddingProfile, overrides: EnvOverrides, apiKey: stri
     ...(profile.dimensions === undefined ? {} : { dimensions: profile.dimensions }),
     ...(profile.batchSize === undefined ? {} : { batchSize: profile.batchSize }),
     ...(profile.timeoutMs === undefined ? {} : { timeoutMs: profile.timeoutMs }),
+    ...(profile.retries === undefined ? {} : { retries: profile.retries }),
+    ...(profile.retryDelayMs === undefined ? {} : { retryDelayMs: profile.retryDelayMs }),
+    ...(profile.retryJitter === undefined ? {} : { retryJitter: profile.retryJitter }),
+    ...(profile.maxRetryDelayMs === undefined ? {} : { maxRetryDelayMs: profile.maxRetryDelayMs }),
+    ...(profile.minIntervalMs === undefined ? {} : { minIntervalMs: profile.minIntervalMs }),
+    ...(profile.maxIntervalMs === undefined ? {} : { maxIntervalMs: profile.maxIntervalMs }),
   };
 }
 
@@ -132,6 +154,26 @@ function optionalInteger(record: Record<string, unknown>, key: string): number |
   if (value === undefined) return undefined;
   if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
     throw new Error(`providers: embedding config.${key} must be a positive integer`);
+  }
+  return value;
+}
+
+/** Read one optional non-negative-integer field of a config record. */
+function optionalNonNegativeInteger(record: Record<string, unknown>, key: string): number | undefined {
+  const value = record[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw new Error(`providers: embedding config.${key} must be a non-negative integer`);
+  }
+  return value;
+}
+
+/** Read one optional fraction field of a config record. */
+function optionalFraction(record: Record<string, unknown>, key: string): number | undefined {
+  const value = record[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+    throw new Error(`providers: embedding config.${key} must be a number in [0, 1]`);
   }
   return value;
 }
@@ -165,6 +207,12 @@ export function embeddingProfileFromConfig(
   const dimensions = optionalInteger(record, 'dimensions');
   const batchSize = optionalInteger(record, 'batchSize');
   const timeoutMs = optionalInteger(record, 'timeoutMs');
+  const retries = optionalInteger(record, 'retries');
+  const retryDelayMs = optionalNonNegativeInteger(record, 'retryDelayMs');
+  const retryJitter = optionalFraction(record, 'retryJitter');
+  const maxRetryDelayMs = optionalInteger(record, 'maxRetryDelayMs');
+  const minIntervalMs = optionalNonNegativeInteger(record, 'minIntervalMs');
+  const maxIntervalMs = optionalNonNegativeInteger(record, 'maxIntervalMs');
   const fromEnv = apiKeyEnv === undefined ? undefined : env[apiKeyEnv];
   const resolvedKey = apiKey ?? (fromEnv === undefined || fromEnv === '' ? undefined : fromEnv);
   return {
@@ -175,6 +223,12 @@ export function embeddingProfileFromConfig(
     ...(dimensions === undefined ? {} : { dimensions }),
     ...(batchSize === undefined ? {} : { batchSize }),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(retries === undefined ? {} : { retries }),
+    ...(retryDelayMs === undefined ? {} : { retryDelayMs }),
+    ...(retryJitter === undefined ? {} : { retryJitter }),
+    ...(maxRetryDelayMs === undefined ? {} : { maxRetryDelayMs }),
+    ...(minIntervalMs === undefined ? {} : { minIntervalMs }),
+    ...(maxIntervalMs === undefined ? {} : { maxIntervalMs }),
   };
 }
 

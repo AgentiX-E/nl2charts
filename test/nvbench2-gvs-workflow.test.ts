@@ -30,6 +30,14 @@ describe('nvbench2-gvs.yml pins the frozen arms and keeps the key in the environ
     expect(input).toContain("          - 'hash'");
   });
 
+  it('offers the legacy and wide candidate pools and defaults to the round-512 legacy pool', () => {
+    const input = workflow.slice(workflow.indexOf('      pool:'), workflow.indexOf('      artifacts_ref:'));
+    expect(input).toContain("default: 'legacy'");
+    expect(input).toContain('type: choice');
+    expect(input).toContain("          - 'legacy'");
+    expect(input).toContain("          - 'wide'");
+  });
+
   it('pins the three frozen artifact digests and verifies them before the fit', () => {
     for (const digest of [
       '1735f6ab6200583536495fb8b2cc844475a5f1718d1cc0dffe437ccb324505c5',
@@ -59,13 +67,15 @@ describe('nvbench2-gvs.yml pins the frozen arms and keeps the key in the environ
   it('runs the fit with the requested tier, uploads on both outcomes and waits for its slot', () => {
     expect(workflow).toContain('pnpm bench:nvbench2:fit-gvs');
     expect(workflow).toContain('--embedding "$EMBEDDING_MODE"');
+    expect(workflow).toContain('--pool "$POOL"');
     expect(workflow).toContain('EMBEDDING_MODE: ${{ inputs.embedding }}');
+    expect(workflow).toContain('POOL: ${{ inputs.pool }}');
     const upload = workflow.slice(workflow.indexOf('Upload the policy and report'));
     expect(upload.slice(0, 120)).toContain('if: always()');
-    expect(upload).toContain('name: nvbench2-gvs-${{ inputs.embedding }}');
+    expect(upload).toContain('name: nvbench2-gvs-${{ inputs.embedding }}-${{ inputs.pool }}');
     expect(upload).toContain('eval/out/nvbench2-fitted-policy.json');
     expect(upload).toContain('eval/out/nvbench2-fit-report.json');
-    expect(workflow).toContain('group: nvbench2-gvs-${{ github.ref }}-${{ inputs.embedding }}');
+    expect(workflow).toContain('group: nvbench2-gvs-${{ github.ref }}-${{ inputs.embedding }}-${{ inputs.pool }}');
     expect(workflow).toMatch(/^\s*cancel-in-progress:\s*false\s*$/mu);
   });
 
@@ -75,5 +85,6 @@ describe('nvbench2-gvs.yml pins the frozen arms and keeps the key in the environ
     expect(summary).toContain('GITHUB_STEP_SUMMARY');
     expect(summary).toContain('payload.prices.map');
     expect(summary).toContain('payload.test');
+    expect(summary).toContain('payload.pool');
   });
 });

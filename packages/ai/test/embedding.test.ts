@@ -22,6 +22,7 @@ import {
 interface EmbeddingServerReply {
   readonly status?: number;
   readonly raw?: string;
+  readonly headers?: Record<string, string>;
 }
 
 interface SeenRequest {
@@ -43,7 +44,7 @@ async function embeddingEndpoint(reply: (request: SeenRequest, index: number) =>
       const seen: SeenRequest = { path: request.url ?? '', authorization: request.headers.authorization, body };
       requests.push(seen);
       const answer = reply(seen, requests.length - 1);
-      response.writeHead(answer.status ?? 200, { 'content-type': 'application/json' });
+      response.writeHead(answer.status ?? 200, { 'content-type': 'application/json', ...(answer.headers ?? {}) });
       response.end(answer.raw ?? JSON.stringify({ data: [], model: body.model ?? 'm' }));
     });
   });
@@ -196,6 +197,103 @@ describe('createHttpEmbeddingProvider', () => {
     const response = await provider.embed({ texts: ['a'] });
     expect(response.vectors).toEqual([[1]]);
     expect(endpoint.requests).toHaveLength(2);
+  });
+
+  it('honours a Retry-After header before retrying a rate-limited request', async () => {
+    const endpoint = await embeddingEndpoint((_request, index) => index === 0
+      ? { status: 429, headers: { 'retry-after': '3' } }
+      : { raw: embeddingBody([[1]]) });
+    const sleeps: number[] = [];
+    let clock = 0;
+    const provider = createHttpEmbeddingProvider({
+      baseUrl: endpoint.url, model: 'emb-1', retries: 2, retryDelayMs: 10,
+      random: () => 0, sleep: async (ms) => { sleeps.push(ms); clock += ms; }, now: () => clock,
+    });
+    const response = await provider.embed({ texts: ['a'] });
+    expect(response.vectors).toEqual([[1]]);
+    // The header asks for three seconds; the 10 ms exponential backoff is overridden by it.
+    expect(sleeps).toEqual([3000]);
+  });
+
+  it('honours an HTTP-date Retry-After and caps every wait at maxRetryDelayMs', async () => {
+    const endpoint = await embeddingEndpoint((_request, index) => index === 0
+      ? { status: 429, headers: { 'retry-after': new Date(5_000).toUTCString() } }
+      : { raw: embeddingBody([[1]]) });
+    const sleeps: number[] = [];
+    let clock = 0;
+    const provider = createHttpEmbeddingProvider({
+      baseUrl: endpoint.url, model: 'emb-1', retries: 2, retryDelayMs: 10, maxRetryDelayMs: 2000,
+      random: () => 0, sleep: async (ms) => { sleeps.push(ms); clock += ms; }, now: () => clock,
+    });
+    const response = await provider.embed({ texts: ['a'] });
+    expect(response.vectors).toEqual([[1]]);
+    // The date is five seconds ahead of the clock, and the cap trims the wait to two.
+    expect(sleeps).toEqual([2000]);
+  });
+
+  it('falls back to exponential backoff on an unusable Retry-After header', async () => {
+    const endpoint = await embeddingEndpoint((_request, index) => index === 0
+      ? { status: 503, headers: { 'retry-after': 'soon' } }
+      : { raw: embeddingBody([[1]]) });
+    const sleeps: number[] = [];
+    let clock = 0;
+    const provider = createHttpEmbeddingProvider({
+      baseUrl: endpoint.url, model: 'emb-1', retries: 3, retryDelayMs: 100, retryJitter: 0,
+      random: () => 0, sleep: async (ms) => { sleeps.push(ms); clock += ms; }, now: () => clock,
+    });
+    const response = await provider.embed({ texts: ['a'] });
+    expect(response.vectors).toEqual([[1]]);
+    expect(sleeps).toEqual([100]);
+  });
+
+  it('paces consecutive batch requests by minIntervalMs', async () => {
+    const endpoint = await embeddingEndpoint((request) => ({
+      raw: embeddingBody((request.body.input as string[]).map(() => [1])),
+    }));
+    const sleeps: number[] = [];
+    let clock = 0;
+    const provider = createHttpEmbeddingProvider({
+      baseUrl: endpoint.url, model: 'emb-1', batchSize: 1, minIntervalMs: 150,
+      sleep: async (ms) => { sleeps.push(ms); clock += ms; }, now: () => clock,
+    });
+    await provider.embed({ texts: ['a', 'b', 'c'] });
+    expect(endpoint.requests).toHaveLength(3);
+    // The first request goes out immediately; the next two wait one spacing each.
+    expect(sleeps).toEqual([150, 150]);
+  });
+
+  it('widens the pacing after a 429 so later requests stop hammering the rate limit', async () => {
+    const seen: number[] = [];
+    let clock = 0;
+    const provider = createHttpEmbeddingProvider({
+      baseUrl: 'http://127.0.0.1:1/v1', model: 'emb-1', batchSize: 1, minIntervalMs: 100, maxIntervalMs: 600,
+      retries: 2, retryDelayMs: 10, retryJitter: 0, random: () => 0,
+      sleep: async (ms) => { clock += ms; }, now: () => clock,
+      fetchImpl: async () => {
+        seen.push(clock);
+        if (seen.length === 1) return new Response('{}', { status: 429 });
+        return new Response(embeddingBody([[1]]), { status: 200 });
+      },
+    });
+    await provider.embed({ texts: ['a', 'b', 'c'] });
+    // Request 1 at 0 ms gets 429: the spacing widens from 100 ms to 250 ms (double the floor, and
+    // at least the 250 ms grown floor) and the retry waits out its backoff. The remaining requests
+    // are spaced by the widened interval, not the original floor.
+    expect(seen[0]).toBe(0);
+    expect(seen[1]! - seen[0]!).toBeGreaterThanOrEqual(10);
+    expect(seen[2]! - seen[1]!).toBeGreaterThanOrEqual(250);
+  });
+
+  it('refuses a negative or fractional pacing option and a non-positive cap', () => {
+    for (const minIntervalMs of [-1, 1.5]) {
+      expect(() => createHttpEmbeddingProvider({ baseUrl: 'http://127.0.0.1:1/v1', model: 'm', minIntervalMs })).toThrow(/minIntervalMs/);
+    }
+    for (const maxIntervalMs of [-1, 0.5]) {
+      expect(() => createHttpEmbeddingProvider({ baseUrl: 'http://127.0.0.1:1/v1', model: 'm', maxIntervalMs })).toThrow(/maxIntervalMs/);
+    }
+    for (const maxRetryDelayMs of [-1, 0.5]) {
+      expect(() => createHttpEmbeddingProvider({ baseUrl: 'http://127.0.0.1:1/v1', model: 'm', maxRetryDelayMs })).toThrow(/maxRetryDelayMs/);
+    }
   });
 
   it('stops after the configured retries are exhausted', async () => {

@@ -102,6 +102,19 @@ describe('embedding registry', () => {
     expect(provider.dimensions).toBeUndefined();
   });
 
+  it('forwards the retry and pacing options of an http spec to the provider it builds', () => {
+    const registry = createEmbeddingRegistry();
+    // A negative pacing option is refused at construction inside createHttpEmbeddingProvider, so
+    // the refusal proves the spec field reached the provider rather than being dropped on the way.
+    expect(() => registry.resolve({ kind: 'http', baseUrl: 'https://example.test/v1', model: 'm', maxRetryDelayMs: -1 }))
+      .toThrow(/maxRetryDelayMs/);
+    const provider = registry.resolve({
+      kind: 'http', baseUrl: 'https://example.test/v1', model: 'm',
+      retries: 1, retryDelayMs: 0, retryJitter: 0, maxRetryDelayMs: 10, minIntervalMs: 0, maxIntervalMs: 10,
+    });
+    expect(provider.model).toBe('m');
+  });
+
   it('accepts a user-supplied factory, replaces a duplicate kind and resolves through it', async () => {
     const registry = createEmbeddingRegistry();
     const calls: string[] = [];
