@@ -80,8 +80,11 @@ describe('nvbench2-llm-select.yml pins the frozen arm and keeps the key in the e
     expect(keyLine).not.toContain('${{ inputs.');
     const save = workflow.slice(workflow.indexOf('Keep what this run paid for'));
     expect(save.slice(0, 140)).toContain('if: always()');
-    expect(save).toContain("steps.answers.outputs.cache-hit != 'true'");
     expect(save).toContain('actions/cache/save@v4');
+    // A run's own key carries its run id, so a save can neither collide with an existing key nor
+    // shadow the answers a later run adds; old answers come back through the restore prefix.
+    expect(restore).toContain("-r${{ github.run_id }}");
+    expect(restore.slice(restore.indexOf('restore-keys'))).not.toContain('run_id');
   });
 
   it('runs the selector under the requested ceiling and leaves a reading on the run page', () => {

@@ -168,13 +168,16 @@ jobs:
           echo "mt=$MT" >> "$GITHUB_OUTPUT"
 
       # The selection answers already paid for, keyed by the request: model, k, the output cap and
-      # the code that builds the selector prompt and the pool.
+      # the code that builds the selector prompt and the pool. A run's own key carries its run id:
+      # an exact restore of a previous key would otherwise either be overwritten (a save conflict
+      # on the existing key) or shadow every answer a later run adds, so old answers come back
+      # through the prefix and this run saves the union under its own key.
       - name: Keep the answers already paid for
         id: answers
         uses: actions/cache/restore@v4
         with:
           path: eval/.cache/nvbench2/answers
-          key: nvbench2-llm-select-answers-${{ steps.instrument.outputs.slug }}-mt${{ steps.instrument.outputs.mt }}-${{ hashFiles('eval/nvbench2/llm-select.ts', 'eval/nvbench2/core/pool.ts', 'eval/nvbench2/core/intent.ts', 'eval/nvbench2/core/types.ts') }}
+          key: nvbench2-llm-select-answers-${{ steps.instrument.outputs.slug }}-mt${{ steps.instrument.outputs.mt }}-${{ hashFiles('eval/nvbench2/llm-select.ts', 'eval/nvbench2/core/pool.ts', 'eval/nvbench2/core/intent.ts', 'eval/nvbench2/core/types.ts') }}-r${{ github.run_id }}
           restore-keys: |
             nvbench2-llm-select-answers-${{ steps.instrument.outputs.slug }}-mt${{ steps.instrument.outputs.mt }}-
 
@@ -195,10 +198,10 @@ jobs:
             --resamples "$RESAMPLES" --seed "$SEED" \
             --out eval/out/nvbench2-llm-select.json
 
-      # An exact restore already holds every answer of this request; saving over it fails with
-      # "cache already exists", which would turn a fully replayed run into a red job.
+      # The run's key is unique to this run id, so the save never collides with the key it
+      # restored and never drops the answers the run added.
       - name: Keep what this run paid for
-        if: always() && steps.answers.outputs.cache-hit != 'true'
+        if: always()
         uses: actions/cache/save@v4
         with:
           path: eval/.cache/nvbench2/answers
