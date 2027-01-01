@@ -34953,3 +34953,42 @@ Duplicate-field charts 33 → 10 (chat dev) and 76 → 20 (test); 0 malformed. P
 The dev bar fails (reasoner dev +0.71pp < +2.0pp, p = 0.5), so `nvbench2-gvs-candidate-features` is
 recorded closed (`closed-levers.json`, 31/31) and selector work on the current pool ends. Spend CNY
 0.0171; cumulative paid CNY 7.2102.
+
+## Round 508 — provider seam reaches the chat and judge harnesses; `coerce` edit family lifts pool oracle (CNY 0.00)
+
+Round 508 is zero-call. Two things landed.
+
+**1. The seam covers every harness entry point.** `eval/providers.ts` now holds three families of
+data records — embedding profiles, chat profiles (`LlmProfile`: base url, model, ordered credential
+variables; `deepseek` built in) and vision judge endpoints (`JudgeEndpoint`, `zhipu` built in) — and
+the seam file is exempt from the vendor-literal gate by name rather than by a baseline entry, since
+it is the one place a vendor fact belongs. `eval/text2vis/judge.ts` (5 literals), `llm.ts` (6),
+`generate.ts` (4), `repair.ts` (3) and `eval/nvbench2/arm.ts` (1) now resolve through the seam, with
+characterization tests pinning every target byte for byte. `registerLlmProfile` and
+`registerJudgeEndpoint` let a runner add a provider the repository never shipped. The baseline
+falls from 42 files / 148 literals to 36 / 121.
+
+**2. The `coerce` edit family.** A zero-call diagnosis of the 285 dev questions the pool misses on
+chat-dev found 44 whose gold differs from a model prediction only in the filter: 42 of them carry
+`oneOf`, and where the gold writes numbers the model wrote numeric strings (`{"oneOf":["9","15","5"]}`
+against `{"oneOf":[9,15,5]}`). `coerce` parses numeric filter literals — `oneOf` members and the
+`equal`/`lt`/`lte`/`gt`/`gte` thresholds — and is composed onto every candidate.
+
+| reading (lexical grounding, frozen arms) | chat-dev | reasoner-dev |
+| --- | ---: | ---: |
+| pool oracle before `coerce` | 62.27% | 65.47% |
+| pool oracle after `coerce` | 64.27% | 66.40% |
+| frozen preserve policy: F1@3 before | 32.45% | 35.97% |
+| frozen preserve policy: F1@3 after | 32.45% | 35.97% |
+| deterministic post-processing (after shipped constraints): F1@3 before | 31.96% | 35.26% |
+| deterministic post-processing (after shipped constraints): F1@3 after | 32.35% (+0.39pp) | 35.50% (+0.23pp) |
+
+Under the frozen `preserveModelOrder` policy the new candidates are never selected: verified model
+charts fill the three slots first, so a coerced twin of a model chart has no room to enter. Applied
+instead as a deterministic normalisation of the model's own output (the position `withConstraints`
+occupies), the same rule reads **+0.39pp chat-dev and +0.23pp reasoner-dev** with no model call and
+no selector change. Both paths are pre-registered for round 509 (see the GVS pre-registration §13);
+the edit family stays in the pool, the policy is unchanged, and no reading is claimed as a champion
+change.
+
+Spend CNY 0.00; cumulative paid CNY 7.2102.

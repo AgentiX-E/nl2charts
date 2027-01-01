@@ -7,7 +7,7 @@
     "lines": 99.72,
     "statements": 99.72,
     "functions": 100,
-    "branches": 98.87
+    "branches": 98.88
   },
   "files": {
     "eval/ablate.ts": {
@@ -1856,7 +1856,7 @@
       "lines": 100,
       "statements": 100,
       "functions": 100,
-      "branches": 96.73
+      "branches": 97
     },
     "eval/text2vis/prior.ts": {
       "lines": 100,

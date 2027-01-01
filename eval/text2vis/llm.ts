@@ -50,6 +50,7 @@
  */
 import { createHash } from 'node:crypto';
 import { capabilitiesOf, createHttpProvider, withCallCounter, type LlmProvider } from '@agentix-e/nl2charts-ai';
+import { llmApiKeyEnvs, llmTargetFromEnv, secondaryLlmKey } from '../providers.js';
 import { RECOMMENDABLE_MARKS, type RecommendableMark } from '@agentix-e/nl2charts-chart';
 import { applyExitCode, isEntry, loadText2Vis, type LoadOptions, type Text2VisCorpus } from './dataset.js';
 import { billOf, formatYuan, type TokenCounts } from '../price.js';
@@ -932,9 +933,6 @@ export interface ModelTarget {
   readonly apiKey: string;
 }
 
-const PRIMARY_DEFAULT = 'deepseek-chat';
-const PRIMARY_BASE = 'https://api.deepseek.com/v1';
-
 /**
  * The endpoints this run will ask, primary first.
  *
@@ -943,17 +941,15 @@ const PRIMARY_BASE = 'https://api.deepseek.com/v1';
  * for the primary and `BIRD_SECOND_*` / `ZHIPU_API_KEY` for the second. This arm adds one name of its
  * own (`TEXT2VIS_LLM_MODELS`) so a single dispatch can ask several models over one corpus rather than
  * a matrix job paying for the download twice.
+ *
+ * The endpoint facts come from the profile seam (`eval/providers.ts`), so this arm names no vendor.
  */
 export function resolveTargets(env: Record<string, string | undefined>): readonly ModelTarget[] {
   const listed = (env.TEXT2VIS_LLM_MODELS ?? '')
     .split(',')
     .map((name) => name.trim())
     .filter(Boolean);
-  const primary: ModelTarget = {
-    model: listed[0] ?? env.LLM_MODEL ?? PRIMARY_DEFAULT,
-    baseUrl: env.LLM_BASE_URL ?? PRIMARY_BASE,
-    apiKey: env.LLM_API_KEY ?? env.DEEPSEEK_API_KEY ?? '',
-  };
+  const primary: ModelTarget = llmTargetFromEnv(env, listed[0] === undefined ? {} : { model: listed[0] });
   const targets: ModelTarget[] = [primary];
   for (const model of listed.slice(1)) {
     targets.push({
@@ -961,7 +957,7 @@ export function resolveTargets(env: Record<string, string | undefined>): readonl
       // A second model on the same base is the same endpoint under another name — a provider serving a
       // strong and a weak alias — so the primary's URL is the default rather than a second variable.
       baseUrl: env.TEXT2VIS_SECOND_BASE_URL ?? env.BIRD_SECOND_BASE_URL ?? primary.baseUrl,
-      apiKey: env.TEXT2VIS_SECOND_API_KEY ?? env.BIRD_SECOND_API_KEY ?? env.ZHIPU_API_KEY ?? primary.apiKey,
+      apiKey: env.TEXT2VIS_SECOND_API_KEY ?? env.BIRD_SECOND_API_KEY ?? secondaryLlmKey(env) ?? primary.apiKey,
     });
   }
   const second = env.BIRD_SECOND_MODEL ?? '';
@@ -969,7 +965,7 @@ export function resolveTargets(env: Record<string, string | undefined>): readonl
     targets.push({
       model: second,
       baseUrl: env.BIRD_SECOND_BASE_URL ?? primary.baseUrl,
-      apiKey: env.BIRD_SECOND_API_KEY ?? env.ZHIPU_API_KEY ?? primary.apiKey,
+      apiKey: env.BIRD_SECOND_API_KEY ?? secondaryLlmKey(env) ?? primary.apiKey,
     });
   }
   return targets;
@@ -1108,7 +1104,7 @@ export async function entryLlm(
     const targets = resolveTargets(env);
     if (options.providers === undefined && targets.some((target) => target.apiKey === '')) {
       throw new Error(
-        'text2vis llm: no key. Set LLM_API_KEY (preferred) or DEEPSEEK_API_KEY in the environment, never in the repository',
+        `text2vis llm: no key. Set ${llmApiKeyEnvs().join(' (preferred) or ')} in the environment, never in the repository`,
       );
     }
     const providers =

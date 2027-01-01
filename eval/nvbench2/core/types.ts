@@ -45,6 +45,7 @@ export const CANDIDATE_SOURCES = [
   'aggregate',
   'transform',
   'filter',
+  'coerce',
 ] as const;
 
 export type CandidateSource = (typeof CANDIDATE_SOURCES)[number];

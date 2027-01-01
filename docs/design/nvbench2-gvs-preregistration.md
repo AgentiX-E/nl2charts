@@ -361,3 +361,50 @@ only choose among pool candidates and the pool oracle is 64.0% dev / 66.8% reaso
 while most gold charts never enter the pool. Selector work on the current pool ends here. The next
 direction is candidate generation — new edit families or execution feedback — pre-registered
 before any spend.
+
+## 13. Round 508 — provider seam migration and the `coerce` edit family (zero-call); `coerce-constraint` pre-registered
+
+**1. Provider seam, second half (round 508a).** `eval/providers.ts` is now the one place a vendor
+is a data record: embedding profiles, chat profiles (`LlmProfile`: base url, model, ordered
+credential variables; `deepseek` built in; `registerLlmProfile`/`llmTargetFromEnv`) and vision
+judge endpoints (`JudgeEndpoint` now lives here; `judge.ts` re-exports it, `registerJudgeEndpoint`
+lets a run grade with a model the repository never shipped). Five harness files migrated —
+`eval/text2vis/judge.ts` (5 literals), `llm.ts` (6), `generate.ts` (4), `repair.ts` (3),
+`eval/nvbench2/arm.ts` (1) — and `tools/check-provider-seams.mjs` exempts the seam file by name
+(`SEAM_FILES`) instead of giving it a baseline entry: a baseline can grow, a seam file is supposed
+to hold every vendor record the repository ships. The gate prints the seam's own count (19) beside
+the legacy total; the baseline falls from 42 files / 148 literals to 36 / 121. Every migration is
+pinned by `test/provider-seams-llm.test.ts` byte for byte; `generate.ts` keeps its older root url
+(`LLM_LEGACY_ROOT_URL`) rather than being "fixed", so no request changed. Design:
+`docs/design/provider-seam.md`.
+
+**2. `coerce` edit family (round 508b).** Zero-call diagnosis of the 285 chat-dev questions the
+pool misses: 44 have a gold that differs from a model prediction only in the filter, 42 of those
+carry `oneOf`, and where the gold writes numbers the model wrote numeric strings
+(`{"oneOf":["9","15","5"]}` against `{"oneOf":[9,15,5]}`). `core/pool.ts` gained `coerce`, which
+parses numeric literals in `oneOf`, `equal`, `lt`, `lte`, `gt`, `gte` and is composed onto every
+candidate (model charts and every edit family — four of the fourteen newly reachable questions need
+the composition). `CANDIDATE_SOURCES` gains `coerce`; no feature vector changed.
+
+| reading (lexical grounding, frozen arms, no paid call) | chat-dev | reasoner-dev |
+| --- | ---: | ---: |
+| pool oracle before / after | 62.27% / 64.27% | 65.47% / 66.40% |
+| frozen preserve policy F1@3 before / after | 32.45% / 32.45% | 35.97% / 35.97% |
+| post-processing after shipped constraints, before / after | 31.96% / 32.35% (+0.39pp) | 35.26% / 35.50% (+0.23pp) |
+
+The frozen `preserveModelOrder` policy never selects a coerced twin: verified model charts fill the
+three slots first. The same rule applied as a deterministic normalisation of the model's own reply
+— the position `withConstraints` occupies — reads +0.39pp / +0.23pp with no model call. The pool
+edit stays; the selector is not changed this round.
+
+**3. Pre-registered for round 509 (zero-call first).**
+
+| candidate | mechanism | cost | gate |
+| --- | --- | ---: | --- |
+| `coerce-constraint` | promote the coerce rule to a shipped chart constraint (applied beside `count-group-color`), zero model calls | CNY 0.00 | both dev arms F1@3 strictly above the constrained baseline with paired CI lower bound > 0, no arm regresses, 0 malformed, duplicate fields not up |
+| `coerce-pool-refit` | add a `sourceCoerce` indicator (13 -> 14 weights), refit on the same arms with `embedding: zhipu`, re-price the preserve roster | <= CNY 0.05 (embedding only) | unchanged round-507 dev bar: reasoner dev >= +2.0pp, CI lower > 0, exact McNemar p < 0.05 |
+
+`coerce-constraint` is the cheaper and is tried first. If it passes, the constraint becomes part of
+`SHIPPED_CHART_CONSTRAINTS` and every recorded baseline is re-derived; if the second candidate is
+dispatched and fails the bar it is recorded closed like the four before it. Nothing is dispatched
+this round; spend CNY 0.00, cumulative paid CNY 7.2102.

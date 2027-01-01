@@ -39,6 +39,7 @@
 import { createHttpProvider, withCallCounter, type LlmProvider } from '@agentix-e/nl2charts-ai';
 import { applyExitCode, isEntry, loadText2Vis, type LoadOptions } from './dataset.js';
 import { billOf, formatYuan } from '../price.js';
+import { llmApiKeyEnvs, llmTargetFromEnv } from '../providers.js';
 import { openStore, type ContentStore } from './content-store.js';
 import {
   PROMPT_VERSION,
@@ -333,14 +334,14 @@ export interface RepairTarget {
 
 /** The variable names `eval/bird/run.ts` already uses, so one set of secrets serves both. */
 export function repairTarget(env: Record<string, string | undefined>, model: string): RepairTarget {
-  const apiKey = env.LLM_API_KEY ?? env.DEEPSEEK_API_KEY ?? '';
-  if (apiKey === '') {
-    throw new Error('LLM_API_KEY or DEEPSEEK_API_KEY must be set: the second question is a call, and a repair that asks nothing is a repair nobody made');
+  const target = llmTargetFromEnv(env);
+  if (target.apiKey === '') {
+    throw new Error(`${llmApiKeyEnvs().join(' or ')} must be set: the second question is a call, and a repair that asks nothing is a repair nobody made`);
   }
   return {
     model,
-    baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com/v1',
-    apiKey,
+    baseUrl: target.baseUrl,
+    apiKey: target.apiKey,
     // The arm's own store, because a repair answer is an answer to a *request* — the key is the option
     // list — and two stores would make the same question cost twice.
     cacheDir: env.TEXT2VIS_LLM_CACHE ?? 'eval/.cache/text2vis/llm-choices',

@@ -52,6 +52,7 @@ import {
   type ChartConstraintId,
 } from '@agentix-e/nl2charts-chart';
 import { billOf, formatYuan, type TokenCounts } from '../price.js';
+import { defaultLlmModel } from '../providers.js';
 import { cacheKey, openStore, type CacheIdentity, type ContentStore } from '../text2vis/content-store.js';
 import { runIfEntry } from '../entry.js';
 import { parseSplit, resolveTypes, type SplitRow } from './check.js';
@@ -1087,7 +1088,7 @@ export function retriesOf(raw: string | undefined): number {
 export function providerFromEnv(env: Readonly<Record<string, string | undefined>>): LlmProvider {
   const baseUrl = env['LLM_BASE_URL'];
   const apiKey = env['LLM_API_KEY'];
-  const model = env['NVBENCH2_MODEL'] ?? 'deepseek-chat';
+  const model = env['NVBENCH2_MODEL'] ?? defaultLlmModel();
   if (baseUrl === undefined || baseUrl === '') throw new Error('LLM_BASE_URL is not set');
   if (apiKey === undefined || apiKey === '') throw new Error('LLM_API_KEY is not set');
   return createHttpProvider({

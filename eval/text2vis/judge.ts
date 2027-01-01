@@ -37,6 +37,11 @@ import { familyOfLabel } from './rule.js';
 import { chartJobs, chartJobsWithAdvisor, choicesAdvisor } from './render.js';
 import type { ChartJobs } from './render.js';
 import { cacheKey, openCache, type CacheIdentity, type JudgeCache } from './judge-cache.js';
+import {
+  DEFAULT_JUDGE_ENDPOINT,
+  JUDGE_ENDPOINTS,
+  type JudgeEndpoint,
+} from '../providers.js';
 import { billOf, describeBill } from '../price.js';
 
 /**
@@ -61,6 +66,9 @@ export function cacheDirectoryOf(cache: string | false | undefined): string | un
   if (cache === false) return undefined;
   return cache ?? DEFAULT_CACHE;
 }
+
+/** Re-exported from the seam so a caller that imported the table from this module keeps reading it. */
+export { JUDGE_ENDPOINTS, type JudgeEndpoint };
 
 /** The two things a grader is asked, in the order the prompt names them. */
 export const JUDGE_DIMENSIONS = ['chart_correctness', 'readability'] as const;
@@ -1642,97 +1650,6 @@ export async function readRender(path: string): Promise<{ readonly failed: reado
   return { failed, rendered: parsed.rendered };
 }
 
-/**
- * An endpoint that can see, as a declaration a person made and one call will check.
- *
- * The previous draft of this file had a `defaultJudgeProvider` that named DeepSeek's base url,
- * DeepSeek's model and `vision: true`. Two of those three were wrong in the same way: DeepSeek's
- * chat models are text-only, so the declaration was a claim about an endpoint that could not keep
- * it, and the only thing standing between that claim and 1,286 means about captions was the probe.
- * A default is the wrong shape for this decision. What an endpoint *is* — its url, its model, how it
- * spells an image, what it does with a temperature — is a fact about a vendor, and facts belong in a
- * table a reader can check rather than in a fallback nobody reads.
- *
- * So each row is one endpoint, every field is one fact that differs between vendors, and adding a
- * vendor is one row. `zhipu` is the only row with evidence behind it, which is why it is the only
- * row: a second row that guessed would be the same defect one line down.
- */
-export interface JudgeEndpoint {
-  /** The name `--endpoint` selects. */
-  readonly name: string;
-  /** The chat-completions base url, without `/chat/completions`. */
-  readonly baseUrl: string;
-  readonly model: string;
-  /**
-   * The environment variables that may hold this endpoint's key, tried in order.
-   *
-   * More than one because the same endpoint is reached two ways in this repository: the workflow
-   * passes the org secret by its vendor name, and a developer's shell exports the conventional
-   * `LLM_API_KEY` that every other job reads. Both are the same key, and requiring the caller to
-   * spell it one way is the kind of rule that gets worked around by pasting the key into a file.
-   */
-  readonly apiKeyEnv: readonly string[];
-  /** How this vendor spells an image in a request body. */
-  readonly imageDialect: ImageDialect;
-  /** The temperature to name, or `null` for "name none and let the endpoint decide". */
-  readonly temperature: number | null;
-  /** The answer budget the first request carries. */
-  readonly maxOutputTokens: number;
-  /** The largest budget an escalation may name. */
-  readonly answerBudgetCeiling: number;
-  /**
-   * How long one grading call may take before it is a failed row.
-   *
-   * A fact about the model, like the temperature. The first reading of this instrument ran on the
-   * provider's 60-second default and lost **2 of 8 rows to `llm call timed out`** while the six that
-   * answered averaged 49 seconds each: a default chosen for a chat turn is shorter than a vision
-   * model that reasons about a figure before writing two integers. Named here rather than raised
-   * everywhere, because the text jobs' 60 seconds is correct for them.
-   */
-  readonly timeoutMs: number;
-}
-
-/**
- * The endpoints this instrument knows how to talk to.
- *
- * `zhipu` and its reasons, field by field — the model is `glm-4.5v`, the current vision model on
- * `open.bigmodel.cn` with a documented 16,384-token answer cap, not `glm-4v-plus`, whose name points
- * at a 2024 release. The image is sent as bare base64 because that is what the vendor's own sample
- * sends: `{"url": img_base}` with no `data:` prefix, while this repository's default spelling is
- * OpenAI's `data:image/png;base64,…`. One of the two is refused by any given endpoint and neither
- * failure says which spelling was wrong, so the spelling is declared rather than assumed.
- *
- * `temperature: null` is a statement about evidence, not about taste. The endpoint documents a
- * default of 0.8 and a range this repository has not verified includes 0, and a value outside the
- * range is a 400 on every row. `null` is the one answer that cannot be refused; if a probe run
- * shows the endpoint accepts 0, the row changes in one place and the readings say so.
- *
- * The budget is 1,024 rather than the model's 16,384 because the reply is one JSON object with two
- * integers: a ceiling that large is not a decision anyone made, and `max_tokens` is a limit the
- * escalation can still raise to 16,384 if a reply is ever cut.
- */
-export const JUDGE_ENDPOINTS: readonly JudgeEndpoint[] = [
-  {
-    name: 'zhipu',
-    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-    model: 'glm-4.5v',
-    apiKeyEnv: ['ZHIPU_API_KEY', 'LLM_API_KEY'],
-    imageDialect: 'bare-base64',
-    temperature: null,
-    // 4,096 and not 1,024, which is what the first full run was given. On this model the chain of
-    // thought is billed inside `max_tokens`, so a cap sized for two integers is a cap on the
-    // deliberation that precedes them: run 43979969822 lost 24 of 1,286 rows to replies that ended
-    // mid-object at `{"chart_correctness": 2, "readability":`. A cap is a limit and not a
-    // reservation — the endpoint bills what it writes, not what it may write — so raising it costs
-    // nothing on the rows that never needed it and buys back the 1.9% that did.
-    maxOutputTokens: 4096,
-    answerBudgetCeiling: 16384,
-    // Measured, not guessed: the six rows that answered took 49 s on average and two crossed 60 s.
-    // Three minutes leaves room for the tail without making a stuck row cost a quarter of an hour.
-    timeoutMs: 180_000,
-  },
-];
-
 /** What a run needs to know about its grader: the provider, who it is, and how it is sampled. */
 export interface JudgeResolved {
   readonly provider: LlmProvider;
@@ -1764,7 +1681,7 @@ export interface JudgeResolved {
  * saying so is better than a row that pretends.
  */
 export function resolveJudge(env: Record<string, string | undefined>, name?: string, thinking?: boolean): JudgeResolved {
-  const chosen = name ?? env.JUDGE_ENDPOINT ?? 'zhipu';
+  const chosen = name ?? env.JUDGE_ENDPOINT ?? DEFAULT_JUDGE_ENDPOINT;
   const row = JUDGE_ENDPOINTS.find((endpoint) => endpoint.name === chosen);
   if (row === undefined) {
     throw new Error(

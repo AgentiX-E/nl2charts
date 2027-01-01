@@ -27,6 +27,7 @@
  * them be tested without a key, and lets the default zero-model path stay byte-for-byte unchanged.
  */
 import { applyExitCode } from './dataset.js';
+import { LLM_LEGACY_ROOT_URL, llmApiKeyEnvs, llmTargetFromEnv } from '../providers.js';
 
 /** The two messages sent for one row, in the shape every provider in this repository takes. */
 export interface GenerationPrompt {
@@ -492,15 +493,11 @@ export function buildGenerationProvider(
   env: Record<string, string | undefined>,
   createHttpProvider: (options: { baseUrl: string; apiKey: string; model: string }) => Parameters<typeof generateArm>[0],
 ): Parameters<typeof generateArm>[0] {
-  const key = env.LLM_API_KEY ?? env.DEEPSEEK_API_KEY;
-  if (key === undefined || key === '') {
-    throw new Error('text2vis generate: no key. Set LLM_API_KEY or DEEPSEEK_API_KEY in the environment, never in the repository');
+  const target = llmTargetFromEnv(env, { baseUrl: LLM_LEGACY_ROOT_URL });
+  if (target.apiKey === '') {
+    throw new Error(`text2vis generate: no key. Set ${llmApiKeyEnvs().join(' or ')} in the environment, never in the repository`);
   }
-  return createHttpProvider({
-    baseUrl: env.LLM_BASE_URL ?? 'https://api.deepseek.com',
-    apiKey: key,
-    model: env.LLM_MODEL ?? 'deepseek-chat',
-  });
+  return createHttpProvider(target);
 }
 
 /**

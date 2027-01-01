@@ -6,6 +6,24 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 508) — provider seam reaches chat and judge harnesses; `coerce` edit family lifts pool oracle (CNY 0.00)
+
+`eval/providers.ts` gained the chat and vision-judge halves of the seam: `LlmProfile` /
+`LLM_PROFILES` (`deepseek`), `llmTargetFromEnv`, `llmApiKeyEnvs`, `defaultLlmModel`,
+`secondaryLlmKey`, `registerLlmProfile`, and `JudgeEndpoint` / `JUDGE_ENDPOINTS` (`zhipu`) with
+`DEFAULT_JUDGE_ENDPOINT`, `judgeEndpointOf` and `registerJudgeEndpoint`. `eval/text2vis/judge.ts`
+keeps its exported table and type, `llm.ts` resolves its targets through the seam, `generate.ts`
+keeps its older root url as `LLM_LEGACY_ROOT_URL`, `repair.ts` and `eval/nvbench2/arm.ts` resolve
+through it; characterization tests pin every target byte for byte. `tools/check-provider-seams.mjs`
+now exempts the seam file by name (`SEAM_FILES`) and prints its literal count; the legacy baseline
+falls from 42 files / 148 literals to 36 / 121. `core/pool.ts` gained the `coerce` edit family
+(numeric filter literals written as text -> numbers, composed over every candidate) with
+`CANDIDATE_SOURCES` extended to `coerce`; pool oracle on frozen dev arms rises 62.27 -> 64.27%
+(chat-dev) and 65.47 -> 66.40% (reasoner-dev, lexical grounding); as a deterministic post-processing
+of the model reply it reads +0.39pp chat-dev and +0.23pp reasoner-dev. Registered in
+`docs/design/provider-seam.md` and §13 of the GVS pre-registration; new/changed source files at
+100/100/100/100 in all four dimensions.
+
 ### Added (round 507) — vendor-neutral provider seam and nvBench 2.0 candidate-side GVS features; candidate closed (CNY 0.0171)
 
 `packages/ai` gained `embedding-registry.ts` (`createEmbeddingRegistry`, `defaultEmbeddingRegistry`,

@@ -152,3 +152,50 @@ describe('pool — controlled edits', () => {
     }])).not.toContain('filter');
   });
 });
+
+describe('pool — numeric coercion of filter literals', () => {
+  // A model writes a numeric filter as text ("9") about one time in twenty, and the corpus's gold
+  // writes it as a number (9). The chart is the same chart; a literal that never matched is the
+  // only thing between the pool and a hit.
+  const base: ChartDraft = { mark: 'rect', encoding: { x: { field: 'region' }, y: { field: 'product' } } };
+
+  function filterVariantsOf(transform: unknown): ChartDraft[] {
+    return enumeratePool({
+      charts: [{ ...base, transform } as unknown as ChartDraft],
+      schema: SCHEMA,
+      grounding: PLAIN,
+    }).filter((candidate) => candidate.source === 'coerce').map((candidate) => candidate.chart);
+  }
+
+  function hasCoerced(variants: readonly ChartDraft[], transform: unknown): boolean {
+    return variants.some((candidate) => JSON.stringify(candidate) === JSON.stringify({ ...base, transform }));
+  }
+
+  it('coerces numeric strings in oneOf and in comparison thresholds', () => {
+    expect(hasCoerced(filterVariantsOf([{ filter: { field: 'region', oneOf: ['9', '15', '5'] } }]),
+      [{ filter: { field: 'region', oneOf: [9, 15, 5] } }])).toBe(true);
+    expect(hasCoerced(filterVariantsOf([{ filter: { field: 'sales', gt: '10', lte: ' 20 ' } }]),
+      [{ filter: { field: 'sales', gt: 10, lte: 20 } }])).toBe(true);
+    expect(hasCoerced(filterVariantsOf([{ filter: { field: 'year', equal: '2020' } }]),
+      [{ filter: { field: 'year', equal: 2020 } }])).toBe(true);
+  });
+
+  it('leaves numbers, non-numeric strings and malformed filters alone', () => {
+    expect(filterVariantsOf([{ filter: { field: 'sales', gt: 10 } }])).toEqual([]);
+    expect(filterVariantsOf([{ filter: { field: 'region', oneOf: [1, 2] } }])).toEqual([]);
+    expect(filterVariantsOf([{ filter: { field: 'region', oneOf: ['East', 'West'] } }])).toEqual([]);
+    expect(filterVariantsOf([{ filter: { field: 'sales', gt: '' } }])).toEqual([]);
+    expect(filterVariantsOf([{ filter: { field: 'sales', gt: 'many' } }])).toEqual([]);
+    expect(filterVariantsOf([{ filter: 'skip' }, 'entry', { other: 1 }])).toEqual([]);
+    expect(filterVariantsOf('not-an-array')).toEqual([]);
+    expect(filterVariantsOf(undefined)).toEqual([]);
+  });
+
+  it('coerces the numeric members of a mixed oneOf and keeps the rest', () => {
+    const mixed = filterVariantsOf([{ filter: { field: 'region', oneOf: ['2', 'East', '3'] } }, { filter: { field: 'sales', lt: '4' } }]);
+    expect(hasCoerced(mixed, [
+      { filter: { field: 'region', oneOf: [2, 'East', 3] } },
+      { filter: { field: 'sales', lt: 4 } },
+    ])).toBe(true);
+  });
+});

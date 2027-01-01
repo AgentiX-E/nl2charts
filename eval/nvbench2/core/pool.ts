@@ -161,6 +161,63 @@ function binVariants(chart: ChartDraft, encoding: Record<string, unknown>, groun
   return [withSpec(chart, encoding, 'x', { ...x, bin: { maxbins: 10 } })];
 }
 
+/** A numeric string, and only a numeric string: `' 9 '` is 9, `''` and `'many'` are not. */
+function numericString(value: unknown): number | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (trimmed === '') return undefined;
+  const number = Number(trimmed);
+  return Number.isFinite(number) ? number : undefined;
+}
+
+/** The comparisons whose literal may arrive as text. */
+const COMPARISON_KEYS = ['equal', 'lt', 'lte', 'gt', 'gte'] as const;
+
+/**
+ * A filter with every numeric literal parsed, or `undefined` when nothing changed.
+ *
+ * A model writes a numeric filter as text often enough to matter — `{"oneOf":["9","15","5"]}` for a
+ * column whose values are numbers — and the corpus's gold writes the same filter as numbers. The
+ * chart is the same chart; the literal's type is the only difference, and it is the difference
+ * between a hit and a miss for 14 of the 285 dev questions the pool misses (measured zero-call).
+ */
+function coercedFilter(filter: unknown): Record<string, unknown> | undefined {
+  if (!isRecordLike(filter)) return undefined;
+  let changed = false;
+  const next: Record<string, unknown> = { ...filter };
+  const oneOf = filter['oneOf'];
+  if (Array.isArray(oneOf)) {
+    const coerced = oneOf.map((value) => numericString(value) ?? value);
+    if (coerced.some((value, index) => value !== oneOf[index])) {
+      next['oneOf'] = coerced;
+      changed = true;
+    }
+  }
+  for (const key of COMPARISON_KEYS) {
+    const value = numericString(filter[key]);
+    if (value !== undefined) {
+      next[key] = value;
+      changed = true;
+    }
+  }
+  return changed ? next : undefined;
+}
+
+/** The same chart with every numeric filter literal parsed, or an empty list when nothing changed. */
+function coerceVariants(chart: ChartDraft): ChartDraft[] {
+  const transform = chart['transform'];
+  if (!Array.isArray(transform)) return [];
+  let changed = false;
+  const next = transform.map((entry) => {
+    if (!isRecordLike(entry)) return entry;
+    const filter = coercedFilter(entry['filter']);
+    if (filter === undefined) return entry;
+    changed = true;
+    return { ...entry, filter };
+  });
+  return changed ? [{ ...chart, transform: next }] : [];
+}
+
 /** Add a numeric filter the question states, on the best grounded quantitative column. */
 function filterVariants(chart: ChartDraft, schema: SchemaView, grounding: GroundingMap): ChartDraft[] {
   const cue = grounding.cues.filters[0];
@@ -182,9 +239,9 @@ function filterVariants(chart: ChartDraft, schema: SchemaView, grounding: Ground
  * Enumerate the pool for one question.
  *
  * Order is the model's own charts first (in reply order), then for each model chart its variants in
- * the fixed order `add-channel`, `replace`, `swap`, `mirror`, `aggregate`, `transform`, `filter`.
- * Unreadable input charts are skipped rather than thrown on: a malformed reply has an empty pool
- * here and the arm already counts it as unparsed.
+ * the fixed order `add-channel`, `replace`, `swap`, `mirror`, `aggregate`, `transform`, `filter`,
+ * `coerce`. Unreadable input charts are skipped rather than thrown on: a malformed reply has an
+ * empty pool here and the arm already counts it as unparsed.
  */
 export function enumeratePool(input: PoolInput): ChartCandidate[] {
   const max = input.max ?? POOL_MAX;
@@ -205,16 +262,23 @@ export function enumeratePool(input: PoolInput): ChartCandidate[] {
     if (draft === undefined) return;
     bases.push({ chart: draft, encoding: encodingOf(draft) as Record<string, unknown>, rank });
   });
-  for (const base of bases) push(base.chart, 'model', base.rank);
+  // Every candidate also gets its coerced twin: a numeric literal written as text is the one
+  // difference between a miss and a hit for ten dev questions, and the edit composes with every
+  // other family (the four remaining hits carry an added colour channel beside the filter).
+  const pushEdited = (chart: ChartDraft, source: CandidateSource, originRank: number): void => {
+    push(chart, source, originRank);
+    for (const coerced of coerceVariants(chart)) push(coerced, 'coerce', originRank);
+  };
+  for (const base of bases) pushEdited(base.chart, 'model', base.rank);
   for (const base of bases) {
     const { chart, encoding, rank } = base;
-    for (const next of addChannelVariants(chart, encoding, input.schema, input.grounding)) push(next, 'add-channel', rank);
-    for (const next of replaceVariants(chart, encoding, input.schema, input.grounding)) push(next, 'replace', rank);
-    for (const next of swapVariants(chart, encoding, input.schema)) push(next, 'swap', rank);
-    for (const next of mirrorVariants(chart, encoding)) push(next, 'mirror', rank);
-    for (const next of aggregateVariants(chart, encoding, input.schema, input.grounding)) push(next, 'aggregate', rank);
-    for (const next of binVariants(chart, encoding, input.grounding)) push(next, 'transform', rank);
-    for (const next of filterVariants(chart, input.schema, input.grounding)) push(next, 'filter', rank);
+    for (const next of addChannelVariants(chart, encoding, input.schema, input.grounding)) pushEdited(next, 'add-channel', rank);
+    for (const next of replaceVariants(chart, encoding, input.schema, input.grounding)) pushEdited(next, 'replace', rank);
+    for (const next of swapVariants(chart, encoding, input.schema)) pushEdited(next, 'swap', rank);
+    for (const next of mirrorVariants(chart, encoding)) pushEdited(next, 'mirror', rank);
+    for (const next of aggregateVariants(chart, encoding, input.schema, input.grounding)) pushEdited(next, 'aggregate', rank);
+    for (const next of binVariants(chart, encoding, input.grounding)) pushEdited(next, 'transform', rank);
+    for (const next of filterVariants(chart, input.schema, input.grounding)) pushEdited(next, 'filter', rank);
   }
   return out;
 }

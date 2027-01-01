@@ -14,6 +14,11 @@
  * - a count below the baseline fails until `--update` records the tightening (the ratchet only
  *   turns one way, so the legacy list shrinks and can never quietly grow back).
  *
+ * One file is exempt by design: `eval/providers.ts` is the seam itself, the single place where a
+ * vendor's endpoint, model name and credential variable are data. It is named here rather than
+ * being given a baseline entry because a baseline could grow; a seam file is allowed to hold as
+ * many vendor records as the repository ships providers, and that is the whole point of it.
+ *
  *   node tools/check-provider-seams.mjs            # compare against the baseline
  *   node tools/check-provider-seams.mjs --update   # record the measured counts
  *   node tools/check-provider-seams.mjs --self-test
@@ -24,6 +29,14 @@ import { pathToFileURL } from 'node:url';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
 const BASELINE = join(ROOT, 'tools/provider-seams-baseline.json');
+
+/** The one file allowed to hold vendor literals: it is the seam, and its literals are profile data. */
+export const SEAM_FILES = ['eval/providers.ts'];
+
+/** Whether a repo-relative path is the seam itself and therefore outside the legacy ratchet. */
+export function isSeamFile(relativePath) {
+  return SEAM_FILES.includes(relativePath);
+}
 
 /** Literal shapes that name a vendor rather than describe a provider contract. */
 export const VENDOR_PATTERNS = [
@@ -141,8 +154,10 @@ function scannedFiles(root) {
 export function measure(root) {
   const counts = {};
   for (const file of scannedFiles(root)) {
+    const path = relative(root, file).split('\\').join('/');
+    if (isSeamFile(path)) continue;
     const hits = scanText(readFileSync(file, 'utf8'));
-    if (hits.length > 0) counts[relative(root, file).split('\\').join('/')] = hits.length;
+    if (hits.length > 0) counts[path] = hits.length;
   }
   return counts;
 }
@@ -180,6 +195,9 @@ function selfTest() {
   if (dropped.length !== 1 || !dropped[0].startsWith('P3:')) throw new Error('self-test: stale baseline entry kept');
   const stable = compareCounts({ 'eval/a.ts': 2 }, { 'eval/a.ts': 2 });
   if (stable.length !== 0) throw new Error('self-test: unchanged tree flagged');
+  if (!isSeamFile('eval/providers.ts')) throw new Error('self-test: the seam file is not exempt');
+  if (isSeamFile('eval/other.ts')) throw new Error('self-test: a non-seam file was exempted');
+  if (SEAM_FILES.length !== 1) throw new Error('self-test: the seam allowlist is not a single file');
   console.log('provider-seams: self-test ok');
 }
 
@@ -208,7 +226,11 @@ function main() {
     process.exit(1);
   }
   const total = Object.values(current).reduce((sum, count) => sum + count, 0);
-  console.log(`provider-seams: ${Object.keys(current).length} legacy files (${total} literals) match the baseline, no new coupling`);
+  const seam = SEAM_FILES.map((file) => {
+    const full = join(ROOT, file);
+    return existsSync(full) ? scanText(readFileSync(full, 'utf8')).length : 0;
+  }).reduce((sum, count) => sum + count, 0);
+  console.log(`provider-seams: ${Object.keys(current).length} legacy files (${total} literals) match the baseline, no new coupling; ${SEAM_FILES.join(', ')} holds ${seam} vendor literals as profile data`);
 }
 
 if (process.argv[1] !== undefined && pathToFileURL(process.argv[1]).href === import.meta.url) {
