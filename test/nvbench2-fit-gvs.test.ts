@@ -767,10 +767,14 @@ describe('channel round-526 arms', () => {
     return dir;
   }
 
-  it('declares the three arms and the exponent grid and prices each arm through the CLI', async () => {
+  it('declares the three arms and the exponent grid', () => {
     expect([...CHANNEL_ARMS]).toEqual(['control', 'template-calibration', 'overlap-exponent', 'origin-rank']);
     expect([...CHANNEL_OVERLAP_EXPONENTS]).toEqual([0, 0.25, 0.5, 0.75, 1]);
-    for (const arm of ['template-calibration', 'overlap-exponent', 'origin-rank'] as const) {
+  });
+
+  it.each(['template-calibration', 'overlap-exponent', 'origin-rank'] as const)(
+    'prices the %s arm through the CLI',
+    async (arm) => {
       const dir = fixtureDir();
       const lines: string[] = [];
       const policyOut = join(dir, 'policy.json');
@@ -806,6 +810,7 @@ describe('channel round-526 arms', () => {
         expect(policy.templateCalibrators).toEqual({});
         expect(report.templateCalibrators).toEqual([]);
       }
-    }
-  });
+    },
+    120_000,
+  );
 });

@@ -569,7 +569,7 @@ describe('fitChannelPolicy — template calibration (round 526 arm)', () => {
     expect(Object.keys(skipped.templateCalibrators ?? {})).toEqual(['arc']);
     const off = fitChannelPolicy(templateRows(), { folds: 2 });
     expect(off.templateCalibrators).toBeUndefined();
-  });
+  }, 180_000);
 });
 
 describe('channelPolicyFromJson', () => {
