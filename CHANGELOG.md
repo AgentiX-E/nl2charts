@@ -6,6 +6,21 @@ cannot be argued with.
 
 ## Unreleased
 
+### Changed (round 509) — `coerce-constraint` priced on the constrained baseline and closed (CNY 0.00)
+
+`eval/nvbench2/constraints.ts` gained `--base` (`none` by default, `shipped` for
+`SHIPPED_CHART_CONSTRAINTS`, or a comma list of registered ids): the base constraints are applied
+to every prediction first and the candidate second, and `CandidateSurvey` records the
+`baseConstraints` it was read on. `core/pool.ts`'s `coerce` edit family now imports
+`filterLiteralCoercion` from the product module instead of keeping a second copy of the numeric
+filter rewrite (identical charts on the three frozen arms: 90 / 43 / 43 rewritten, zero
+differences). The registered `filter-literal-coercion` constraint, priced on the constrained
+baseline over the three frozen arms, reads chat dev 31.96 -> 32.35% (+0.39pp, paired 95% CI
+[-0.02, 0.79], q+ 12 / q- 1), reasoner dev 35.26 -> 35.50% (+0.23pp, [-0.18, 0.63], 6 / 1) and
+exploratory chat test 33.02 -> 33.37% (+0.36pp, [0.10, 0.69], 6 / 0); both dev intervals include
+zero (stable across seeds 1-5 and 100,000 resamples), so the pre-registered gate fails and the
+constraint stays unshipped, `SHIPPED_CHART_CONSTRAINTS` unchanged and no baseline re-derived.
+
 ### Added (round 508) — provider seam reaches chat and judge harnesses; `coerce` edit family lifts pool oracle (CNY 0.00)
 
 `eval/providers.ts` gained the chat and vision-judge halves of the seam: `LlmProfile` /

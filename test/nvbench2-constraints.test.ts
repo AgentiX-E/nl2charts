@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -182,6 +182,85 @@ describe('draftShapeOf — the shape and renderability bar', () => {
       arm: { charts: 1, malformed: 0, duplicateFields: 0 },
       noRegression: true,
     });
+  });
+});
+
+describe('surveyCandidate on top of constraints a caller already ships', () => {
+  // The constrained baseline a product arm already reads is `SHIPPED_CHART_CONSTRAINTS`; a new
+  // candidate has to be priced against that baseline, not against the raw model reply, because a
+  // question that needs both edits is miss for the base and hit for the arm only when the base is
+  // applied first. The fixture below is such a question: a bar count over `cat` without colour and
+  // a filter whose `oneOf` is written as numeric strings.
+  const artifact = {
+    split: 'dev',
+    model: 'fixture',
+    samples: [{
+      csv: 't',
+      question: 'count per grp',
+      predictions: [{
+        mark: 'bar',
+        encoding: { x: { field: 'cat' }, y: { aggregate: 'count' } },
+        transform: [{ filter: { field: 'num', oneOf: ['1', '2'] } }],
+      }],
+      golds: [{
+        mark: 'bar',
+        encoding: { x: { field: 'cat' }, y: { aggregate: 'count' }, color: { field: 'grp' } },
+        transform: [{ filter: { field: 'num', oneOf: [1, 2] } }],
+      }],
+    }],
+  };
+
+  it('applies the base constraints to every prediction before surveying the candidate', () => {
+    const plain = surveyCandidate(candidate('filter-literal-coercion'), artifact, { t: TYPES });
+    expect(plain.baseConstraints).toEqual([]);
+    expect(plain.base.f1[3]).toBe(0);
+    expect(plain.arm.f1[3]).toBe(0);
+    expect(plain.deltaPp).toBe(0);
+    expect(plain.changed).toBe(1);
+
+    const based = surveyCandidate(candidate('filter-literal-coercion'), artifact, { t: TYPES }, {
+      baseConstraints: ['count-group-color'],
+    });
+    expect(based.baseConstraints).toEqual(['count-group-color']);
+    expect(based.base.f1[3]).toBe(0);
+    expect(based.arm.f1[3]).toBe(1);
+    expect(based.deltaPp).toBe(100);
+    expect(based.wins).toBe(1);
+    expect(based.changed).toBe(1);
+    expect(based.shape.noRegression).toBe(true);
+  });
+
+  it('forwards the base constraints through the artifact survey and the CLI flags', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nvconstraints-base-'));
+    const artifactPath = join(dir, 'arm.json');
+    const metadataPath = join(dir, 'metadata.json');
+    const out = join(dir, 'out.json');
+    writeFileSync(artifactPath, JSON.stringify(artifact));
+    writeFileSync(metadataPath, JSON.stringify({ types: { t: TYPES } }));
+    const survey = surveyArtifact(artifactPath, JSON.parse(readFileSync(metadataPath, 'utf8')), 'filter-literal-coercion', {
+      baseConstraints: ['count-group-color'],
+    });
+    expect(survey.candidates[0]!.baseConstraints).toEqual(['count-group-color']);
+    expect(survey.candidates[0]!.deltaPp).toBeGreaterThan(0);
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(main([
+        '--artifact', artifactPath, '--metadata', metadataPath, '--out', out,
+        '--candidate', 'filter-literal-coercion', '--base', 'shipped',
+      ])).toBe(0);
+      expect(main(['--artifact', artifactPath, '--metadata', metadataPath, '--base', 'none'])).toBe(0);
+      expect(main([
+        '--artifact', artifactPath, '--metadata', metadataPath, '--base', 'count-group-color, mark-from-encoding',
+      ])).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+    const written = JSON.parse(readFileSync(out, 'utf8')) as { candidates: { baseConstraints: string[] }[] };
+    expect(written.candidates[0]!.baseConstraints).toEqual(['count-group-color']);
+    expect(() => main(['--artifact', artifactPath, '--metadata', metadataPath, '--base', 'nope']))
+      .toThrow(/--base/);
+    expect(() => main(['--artifact', artifactPath, '--metadata', metadataPath, '--base', '']))
+      .toThrow(/--base/);
   });
 });
 

@@ -16,6 +16,7 @@
  *   slot of `POOL_MAX`. Insertion order is deterministic, which makes `id` and ordering replayable.
  */
 import { createHash } from 'node:crypto';
+import { filterLiteralCoercion } from '@agentix-e/nl2charts-chart';
 import {
   CHANNELS,
   POOL_MAX,
@@ -161,61 +162,20 @@ function binVariants(chart: ChartDraft, encoding: Record<string, unknown>, groun
   return [withSpec(chart, encoding, 'x', { ...x, bin: { maxbins: 10 } })];
 }
 
-/** A numeric string, and only a numeric string: `' 9 '` is 9, `''` and `'many'` are not. */
-function numericString(value: unknown): number | undefined {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
-  if (trimmed === '') return undefined;
-  const number = Number(trimmed);
-  return Number.isFinite(number) ? number : undefined;
-}
-
-/** The comparisons whose literal may arrive as text. */
-const COMPARISON_KEYS = ['equal', 'lt', 'lte', 'gt', 'gte'] as const;
-
 /**
- * A filter with every numeric literal parsed, or `undefined` when nothing changed.
+ * The same chart with every numeric filter literal parsed, or an empty list when nothing changed.
  *
- * A model writes a numeric filter as text often enough to matter — `{"oneOf":["9","15","5"]}` for a
- * column whose values are numbers — and the corpus's gold writes the same filter as numbers. The
- * chart is the same chart; the literal's type is the only difference, and it is the difference
- * between a hit and a miss for 14 of the 285 dev questions the pool misses (measured zero-call).
+ * The rewrite is the registered `filter-literal-coercion` chart constraint itself, imported rather
+ * than re-spelled: a model writes a numeric filter as text often enough to matter —
+ * `{"oneOf":["9","15","5"]}` for a column whose values are numbers — and the corpus's gold writes
+ * the same filter as numbers. The chart is the same chart; the literal's type is the only
+ * difference, and it is the difference between a hit and a miss for 14 of the 285 dev questions the
+ * pool misses (measured zero-call). One rule, one implementation: the pool's `coerce` edit and the
+ * constraint a product arm can apply are the same bytes.
  */
-function coercedFilter(filter: unknown): Record<string, unknown> | undefined {
-  if (!isRecordLike(filter)) return undefined;
-  let changed = false;
-  const next: Record<string, unknown> = { ...filter };
-  const oneOf = filter['oneOf'];
-  if (Array.isArray(oneOf)) {
-    const coerced = oneOf.map((value) => numericString(value) ?? value);
-    if (coerced.some((value, index) => value !== oneOf[index])) {
-      next['oneOf'] = coerced;
-      changed = true;
-    }
-  }
-  for (const key of COMPARISON_KEYS) {
-    const value = numericString(filter[key]);
-    if (value !== undefined) {
-      next[key] = value;
-      changed = true;
-    }
-  }
-  return changed ? next : undefined;
-}
-
-/** The same chart with every numeric filter literal parsed, or an empty list when nothing changed. */
 function coerceVariants(chart: ChartDraft): ChartDraft[] {
-  const transform = chart['transform'];
-  if (!Array.isArray(transform)) return [];
-  let changed = false;
-  const next = transform.map((entry) => {
-    if (!isRecordLike(entry)) return entry;
-    const filter = coercedFilter(entry['filter']);
-    if (filter === undefined) return entry;
-    changed = true;
-    return { ...entry, filter };
-  });
-  return changed ? [{ ...chart, transform: next }] : [];
+  const coerced = filterLiteralCoercion(chart);
+  return coerced === undefined ? [] : [coerced];
 }
 
 /** Add a numeric filter the question states, on the best grounded quantitative column. */

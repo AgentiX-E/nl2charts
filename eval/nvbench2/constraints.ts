@@ -22,13 +22,22 @@
  * The bar for a candidate is the one `schema-enumerate` was held to: dev F1@3 ≥ +2.0pp with a
  * paired 95% bootstrap interval above zero. A candidate that misses it is recorded with its delta
  * and not proposed; the survey is what makes `no-new-arm` a measurement rather than an opinion.
+ *
+ * A candidate is priced against the raw reply by default. `--base shipped` prices it against the
+ * constrained baseline instead: the shipped constraints are applied to every prediction first and
+ * then the candidate, which is the comparison a product arm actually changes — a question that
+ * needs both edits is miss for the base and hit for the arm only under this order.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import {
   CHART_CONSTRAINTS,
   CHART_CONSTRAINT_IDS,
+  SHIPPED_CHART_CONSTRAINTS,
+  applyChartConstraints,
   questionColumn,
   type ChartConstraintId,
+  type DraftChart,
+  type DraftFieldTypes,
 } from '@agentix-e/nl2charts-chart';
 import { runIfEntry } from '../entry.js';
 import { resolveTypes } from './check.js';
@@ -116,6 +125,8 @@ export function draftShapeOf(answers: readonly (readonly unknown[])[]): DraftSha
 export interface CandidateSurvey {
   readonly candidate: string;
   readonly mechanism: string;
+  /** The constraints applied to every prediction before the candidate, in order. */
+  readonly baseConstraints: readonly ChartConstraintId[];
   readonly questions: number;
   readonly changed: number;
   readonly wins: number;
@@ -128,13 +139,27 @@ export interface CandidateSurvey {
   readonly clearsBar: boolean;
 }
 
+/** The options a survey takes: the baseline the candidate is priced on top of. */
+export interface SurveyOptions {
+  /** Constraints applied to every prediction before the candidate rewrite. */
+  readonly baseConstraints?: readonly ChartConstraintId[];
+}
+
+/** Apply a constraint list to one prediction, leaving a non-record reply as it came. */
+function applyBase(prediction: unknown, question: string, types: FieldTypes, base: readonly ChartConstraintId[]): unknown {
+  if (base.length === 0 || !isRecord(prediction)) return prediction;
+  return applyChartConstraints(prediction as DraftChart, question, types as DraftFieldTypes, base).chart;
+}
+
 /** Apply one candidate to a frozen artifact's samples and score both sides with the same judge. */
 export function surveyCandidate(
   candidate: Candidate,
   artifact: { readonly samples?: unknown },
   types: Readonly<Record<string, FieldTypes>>,
+  options: SurveyOptions = {},
 ): CandidateSurvey {
   if (!Array.isArray(artifact.samples)) throw new Error('the artifact carries no samples list');
+  const baseConstraints = options.baseConstraints ?? [];
   const samples = artifact.samples as readonly {
     readonly csv?: unknown;
     readonly question?: unknown;
@@ -152,16 +177,17 @@ export function surveyCandidate(
     const question = String(sample.question ?? '');
     const golds = Array.isArray(sample.golds) ? sample.golds : [];
     const predictions = Array.isArray(sample.predictions) ? sample.predictions : [];
-    const rewritten = predictions.map((prediction) => {
+    const basePredictions = predictions.map((prediction) => applyBase(prediction, question, map, baseConstraints));
+    const rewritten = basePredictions.map((prediction) => {
       if (!isRecord(prediction)) return prediction;
       const next = candidate.rewrite(prediction, question, map);
       if (next === undefined) return prediction;
       changed += 1;
       return next;
     });
-    baseAnswers.push([...predictions]);
+    baseAnswers.push([...basePredictions]);
     armAnswers.push([...rewritten]);
-    baseCases.push({ predictions, golds, types: map });
+    baseCases.push({ predictions: basePredictions, golds, types: map });
     armCases.push({ predictions: rewritten, golds, types: map });
   }
   const base = readingOf(baseCases, [SCORED_K]);
@@ -188,6 +214,7 @@ export function surveyCandidate(
   return {
     candidate: candidate.id,
     mechanism: candidate.mechanism,
+    baseConstraints: [...baseConstraints],
     questions: samples.length,
     changed,
     wins,
@@ -214,6 +241,7 @@ export function surveyArtifact(
   artifactPath: string,
   metadata: unknown,
   only?: CandidateId,
+  options: SurveyOptions = {},
 ): ConstraintSurvey {
   const raw = JSON.parse(readFileSync(artifactPath, 'utf8')) as {
     readonly split?: unknown;
@@ -223,7 +251,7 @@ export function surveyArtifact(
   const types = resolveTypes(metadata);
   const chosen = only === undefined ? CANDIDATES : CANDIDATES.filter((candidate) => candidate.id === only);
   if (chosen.length === 0) throw new Error(`unknown candidate ${String(only)}; known: ${CANDIDATE_IDS.join(', ')}`);
-  const results = chosen.map((candidate) => surveyCandidate(candidate, raw, types));
+  const results = chosen.map((candidate) => surveyCandidate(candidate, raw, types, options));
   const passing = results
     .filter((result) => result.clearsBar && result.shape.noRegression)
     .sort((left, right) => right.deltaPp - left.deltaPp);
@@ -234,6 +262,21 @@ export function surveyArtifact(
     candidates: results,
     proposed: passing[0]?.candidate,
   };
+}
+
+/**
+ * The base constraints a `--base` flag names: `none` (or no flag) for the raw reply, `shipped` for
+ * the list a product arm already applies, or a comma list of registered ids.
+ */
+export function baseConstraintsOf(value: string | undefined): readonly ChartConstraintId[] {
+  if (value === undefined || value === 'none') return [];
+  if (value === 'shipped') return SHIPPED_CHART_CONSTRAINTS;
+  const ids = value.split(',').map((id) => id.trim()).filter((id) => id !== '');
+  const unknown = ids.find((id) => !(CHART_CONSTRAINT_IDS as readonly string[]).includes(id));
+  if (unknown !== undefined || ids.length === 0) {
+    throw new Error(`--base must be 'none', 'shipped' or a comma list of ${CHART_CONSTRAINT_IDS.join(', ')}; got ${value}`);
+  }
+  return ids as ChartConstraintId[];
 }
 
 export function main(argv: readonly string[] = process.argv.slice(2)): number {
@@ -250,16 +293,19 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
   if (candidate !== undefined && !(CANDIDATE_IDS as readonly string[]).includes(candidate)) {
     throw new Error(`--candidate must be one of ${CANDIDATE_IDS.join(', ')}; got ${candidate}`);
   }
+  const baseConstraints = baseConstraintsOf(valueOf('--base'));
   const survey = surveyArtifact(
     artifact,
     JSON.parse(readFileSync(metadata, 'utf8')) as unknown,
     candidate as CandidateId | undefined,
+    { baseConstraints },
   );
   const out = valueOf('--out');
   if (out !== undefined) writeFileSync(out, `${JSON.stringify(survey, null, 2)}\n`);
   for (const result of survey.candidates) {
+    const base = result.baseConstraints.length === 0 ? 'raw' : result.baseConstraints.join(',');
     console.log(
-      `${result.candidate}: changed ${String(result.changed)}, q+ ${String(result.wins)}, q- ${String(result.losses)}, `
+      `${result.candidate} (base ${base}): changed ${String(result.changed)}, q+ ${String(result.wins)}, q- ${String(result.losses)}, `
       + `delta ${result.deltaPp.toFixed(2)}pp [${(result.comparison.low * 100).toFixed(2)}, `
       + `${(result.comparison.high * 100).toFixed(2)}], clears ${String(result.clearsBar)}`,
     );

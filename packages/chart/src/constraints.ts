@@ -37,7 +37,13 @@ export interface ChartConstraint {
  *
  * Only `count-group-color` was promoted: it cleared the pre-registered +2.0pp dev bar with a
  * separated paired interval on both dev arms and reproduced on both test arms. The other two stay
- * priced and below bar, callable by id but not applied by default.
+ * priced and below bar, callable by id but not applied by default. `filter-literal-coercion` was
+ * priced in round 390 (+0.28pp / +0.14pp dev, +0.29pp / +0.10pp test) and re-priced in round 509
+ * against the constrained baseline: chat dev +0.39pp with paired 95% CI [-0.02, 0.79], reasoner
+ * dev +0.23pp [-0.18, 0.63], exploratory chat test +0.36pp [0.10, 0.69]. Both dev intervals
+ * include zero, which is the side of the pre-registered gate that failed, so it stays unshipped.
+ * `mark-from-encoding` sits at zero. The pool's `coerce` edit family in `core/pool.ts` imports
+ * this module's rewrite rather than keeping a second copy.
  */
 export const SHIPPED_CHART_CONSTRAINTS: readonly ChartConstraintId[] = ['count-group-color'];
 

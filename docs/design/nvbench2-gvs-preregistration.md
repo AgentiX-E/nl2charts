@@ -408,3 +408,28 @@ edit stays; the selector is not changed this round.
 `SHIPPED_CHART_CONSTRAINTS` and every recorded baseline is re-derived; if the second candidate is
 dispatched and fails the bar it is recorded closed like the four before it. Nothing is dispatched
 this round; spend CNY 0.00, cumulative paid CNY 7.2102.
+
+## 14. Round 509 — `coerce-constraint` priced on the constrained baseline and closed (zero-call)
+
+The round-508 candidate `coerce-constraint` was the already-registered `filter-literal-coercion`
+constraint, priced this time on the baseline an arm actually reads. `eval/nvbench2/constraints.ts`
+gained `--base` (`none` by default, `shipped`, or a comma list of ids) and applies the base
+constraints before the candidate; `core/pool.ts`'s `coerce` edit family now imports
+`filterLiteralCoercion` from the product module so one rule has one implementation.
+
+| frozen arm | n | base F1@3 (shipped) | arm F1@3 | delta | paired 95% CI | q+ / q− | changed |
+| --- | ---: | ---: | ---: | ---: | --- | --- | ---: |
+| `deepseek-chat` dev | 750 | 31.96% | 32.35% | +0.39pp | [-0.02, 0.79] | 12 / 1 | 90 |
+| `deepseek-reasoner` dev | 750 | 35.26% | 35.50% | +0.23pp | [-0.18, 0.63] | 6 / 1 | 43 |
+| `deepseek-chat` test (exploratory) | 751 | 33.02% | 33.37% | +0.36pp | [0.10, 0.69] | 6 / 0 | 43 |
+
+The pre-registered gate (both dev arms strictly above the constrained baseline, paired CI lower
+bound > 0, no arm regresses, 0 malformed, duplicate fields not up) fails on the interval: the lower
+bound is −0.02 on chat dev and −0.18 on reasoner dev, stable across seeds 1–5 (−0.03..−0.01 and
+−0.20..−0.17) and 100,000 resamples (−0.03 / −0.18). Shape holds on all three arms. The candidate is
+closed, not promoted: `SHIPPED_CHART_CONSTRAINTS` is unchanged and no recorded baseline is
+re-derived; `filter-literal-coercion` stays registered and callable by id.
+
+The remaining round-508 candidate, `coerce-pool-refit`, keeps its pre-registered gate (reasoner dev
+>= +2.0pp, CI lower > 0, exact McNemar p < 0.05; spend ceiling CNY 0.05 embedding only) for round
+510. Spend CNY 0.00; cumulative paid CNY 7.2102.

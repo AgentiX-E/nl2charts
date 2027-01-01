@@ -34992,3 +34992,48 @@ the edit family stays in the pool, the policy is unchanged, and no reading is cl
 change.
 
 Spend CNY 0.00; cumulative paid CNY 7.2102.
+
+## Round 509 — `coerce-constraint` priced against the constrained baseline and closed (CNY 0.00)
+
+Round 509 is zero-call. It settles the first pre-registered candidate of round 508 and makes the
+constraint it names the pool's own rule.
+
+**1. The candidate already had an implementation, priced once before.** `packages/chart/src/constraints.ts`
+shipped `filter-literal-coercion` as a registered constraint in round 391 (priced +0.28pp / +0.14pp
+dev, +0.29pp / +0.10pp test against the raw reply; below the +2.0pp bar, not applied by default).
+Round 508's `coerce` edit family in `eval/nvbench2/core/pool.ts` re-derived the same rewrite with a
+numeric parser of its own. Round 509 measured the registered constraint rather than adding a second
+rule, and `core/pool.ts` now imports `filterLiteralCoercion` from the product module: the pool edit
+family and the constraint a product arm can apply are one implementation, producing identical
+charts on all three frozen arms (90 / 43 / 43 rewritten charts, zero differences).
+
+**2. The survey prices a candidate on the baseline an arm reads.** `eval/nvbench2/constraints.ts`
+gained a `--base` flag (`none` by default, `shipped` for `SHIPPED_CHART_CONSTRAINTS`, or a comma
+list of registered ids): the base constraints are applied to every prediction first and the
+candidate second, so a question that needs both edits is a miss for the base and a hit for the arm
+only under that order. `CandidateSurvey` records the `baseConstraints` it was read on.
+
+**3. The pre-registered `coerce-constraint` gate fails on the paired interval.** Running the tool
+over the three frozen artifacts (`--candidate filter-literal-coercion --base shipped`, 10,000 paired
+resamples, seed 20261124):
+
+| frozen arm | n | base F1@3 (shipped) | arm F1@3 | delta | paired 95% CI | q+ / q− | changed | shape |
+| --- | ---: | ---: | ---: | ---: | --- | --- | ---: | --- |
+| `deepseek-chat` dev | 750 | 31.96% | 32.35% | +0.39pp | [-0.02, 0.79] | 12 / 1 | 90 | 2,613 charts, 0 malformed, 47 duplicate fields (unchanged) |
+| `deepseek-reasoner` dev | 750 | 35.26% | 35.50% | +0.23pp | [-0.18, 0.63] | 6 / 1 | 43 | 1,961 charts, 0 malformed, 0 duplicate fields (unchanged) |
+| `deepseek-chat` test (exploratory) | 751 | 33.02% | 33.37% | +0.36pp | [0.10, 0.69] | 6 / 0 | 43 | 2,124 charts, 0 malformed, 76 duplicate fields (unchanged) |
+
+Both dev arms move strictly upward and the shape bar holds (no chart added or lost, no malformed
+draft, duplicate fields unchanged), but the paired 95% interval includes zero on both dev arms
+(−0.02 and −0.18 at the 2.5th percentile), which is the pre-registered gate that failed. The lower
+bound is not a seed artifact: seeds 1–5 keep chat dev between −0.03 and −0.01 and reasoner dev
+between −0.20 and −0.17, and 100,000 resamples read −0.03 / −0.18. The exploratory chat-test arm is
+separated (+0.36pp), which does not override a failed dev gate. `coerce-constraint` is therefore not
+promoted: `SHIPPED_CHART_CONSTRAINTS` stays `['count-group-color']`, `filter-literal-coercion`
+remains registered and callable by id, and every recorded baseline is unchanged.
+
+**4. What is left.** The second round-508 candidate (`coerce-pool-refit`: a `sourceCoerce` indicator,
+thirteen weights to fourteen, refit with `embedding: zhipu`, spend ceiling CNY 0.05) is the next
+step and is dispatched separately.
+
+Spend CNY 0.00; cumulative paid CNY 7.2102.
