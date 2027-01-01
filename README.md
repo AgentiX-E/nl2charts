@@ -372,6 +372,7 @@ Every push runs the same gates locally and in CI:
 - [Channel-level selection policy on nvBench 2.0](docs/guide/88-channel-selection-policy.md) — the 27 pure channel features, the 28-weight logistic policy, the `modelOrder: score` reply rerank, the four rosters and the gate-aware roster choice, `--selector channel` and `--channel-policy`
 - [Channel interaction basis on nvBench 2.0](docs/guide/89-channel-interaction-basis.md) — the 52-feature basis (27 channel features + `modelAuthored` + 24 frozen quadratic interactions), the round-522 error decomposition, backward-compatible policy weights and the design-time lexical numbers
 - [Expanded channel basis and composed candidate pool on nvBench 2.0](docs/guide/90-expanded-channel-basis.md) — the 166-feature basis (27 channel features + `modelAuthored` + 10 source indicators + 128 fixed quadratic interactions), the chart template grammar, the 120-candidate composed pool, backward-compatible policy weights, and the round-523/524 registered readings
+- [Variant-aware selection floor on nvBench 2.0](docs/guide/91-variant-aware-selection.md) — why the round-504 F1 stopping threshold discounts near-variant golds, the optional `probabilityFloor` on `selectPolicy` and `ChannelPolicy`, the pre-registered floor grid fitted out-of-fold on chat-dev, and the round-525 design-time numbers
 
 ## License
 

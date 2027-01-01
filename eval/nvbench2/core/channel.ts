@@ -728,6 +728,12 @@ export interface ChannelPolicy {
   readonly modelOrder: 'origin' | 'score';
   readonly dropSources: readonly CandidateSource[];
   readonly goldCountPrior: number;
+  /**
+   * Optional calibrated probability floor (round 525): when present, selection admits candidates
+   * down to this probability instead of the round-504 F1 stopping threshold. Absent means the
+   * frozen policy keeps the earlier rule byte for byte.
+   */
+  readonly probabilityFloor?: number;
 }
 
 /** Replace every channel-scored candidate's probability with its calibrated hit probability. */
@@ -837,6 +843,11 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
   if (typeof preserveModelOrder !== 'boolean') throw new Error('channel: preserveModelOrder must be a boolean');
   const modelOrder = raw['modelOrder'];
   if (modelOrder !== 'origin' && modelOrder !== 'score') throw new Error('channel: modelOrder must be origin or score');
+  const probabilityFloor = raw['probabilityFloor'];
+  if (probabilityFloor !== undefined && (typeof probabilityFloor !== 'number'
+    || !Number.isFinite(probabilityFloor) || probabilityFloor < 0)) {
+    throw new Error('channel: probabilityFloor must be a non-negative finite number');
+  }
   return {
     weights,
     calibrator,
@@ -844,5 +855,6 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
     modelOrder,
     dropSources: dropSourcesFromJson(raw['dropSources'], 'channel'),
     goldCountPrior: goldCountPriorFromJson(raw['goldCountPrior'], 'channel'),
+    ...(probabilityFloor === undefined ? {} : { probabilityFloor }),
   };
 }

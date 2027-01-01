@@ -412,6 +412,23 @@ describe('replayGvs — channel policy', () => {
     expect(resolved.channelPolicy).toEqual(report.channelPolicy);
   });
 
+  it('reports the probability floor of the channel policy when one is set', async () => {
+    const floored: ChannelPolicy = { ...channelPolicy('score'), probabilityFloor: 0.02 };
+    const report = await replayGvs([MORECHART], channelSchemas, {
+      channelPolicy: floored,
+      resamples: 20,
+      seed: 1,
+    });
+    expect(report.channelPolicy).toEqual({
+      calibrator: 'platt',
+      preserveModelOrder: true,
+      modelOrder: 'score',
+      dropSources: [],
+      goldCountPrior: 3,
+      probabilityFloor: 0.02,
+    });
+  });
+
   it('falls back to the model reply when every candidate fails verification', async () => {
     const broken: FrozenSample = {
       csv: 'q.csv',

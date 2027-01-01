@@ -330,6 +330,61 @@ describe('selectPolicy', () => {
   });
 });
 
+describe('selectPolicy — probability floor', () => {
+  it('admits near-variants down to the floor and stops when no candidate reaches it', () => {
+    const pool = [
+      scored('a', 0.9, { field: 'alpha' }),
+      scored('b', 0.4, { field: 'beta' }),
+      scored('c', 0.05, { field: 'gamma' }),
+      scored('d', 0.01, { field: 'delta' }),
+    ];
+    // The round-504 F1 threshold stops after one chart: its overlap-discounted gain is too small.
+    expect(selectPolicy(pool, 3).chosen.map((entry) => entry.candidate.id)).toEqual(['a']);
+    // A floor of 0.02 keeps the 0.05 near-variant and still refuses the 0.01 chart.
+    expect(selectPolicy(pool, 3, { probabilityFloor: 0.02 }).chosen.map((entry) => entry.candidate.id))
+      .toEqual(['a', 'b', 'c']);
+    // The comparison is inclusive: a candidate exactly at the floor is admitted.
+    expect(selectPolicy(pool, 3, { probabilityFloor: 0.05 }).chosen.map((entry) => entry.candidate.id))
+      .toEqual(['a', 'b', 'c']);
+    // A floor above every probability leaves the pool empty rather than falling back to the reply.
+    expect(selectPolicy(pool, 3, { probabilityFloor: 0.95 }).chosen).toEqual([]);
+    // A floor of zero fills k whenever k verified candidates exist.
+    expect(selectPolicy(pool, 3, { probabilityFloor: 0 }).chosen.map((entry) => entry.candidate.id))
+      .toEqual(['a', 'b', 'c']);
+  });
+
+  it('still refuses an exact duplicate of a chosen chart and respects k and the drop list', () => {
+    const chart = { mark: 'bar', encoding: { x: { field: 'alpha' }, y: { aggregate: 'count' } } };
+    const first = scored('a', 0.9, { field: 'alpha' });
+    const duplicate = scored('b', 0.8, { field: 'alpha' });
+    const withChart = (entry: Scored): Scored => ({ ...entry, candidate: { ...entry.candidate, chart } });
+    expect(selectPolicy([withChart(first), withChart(duplicate)], 3, { probabilityFloor: 0.01 }).chosen
+      .map((entry) => entry.candidate.id)).toEqual(['a']);
+    const three = [
+      scored('a', 0.9, { field: 'alpha' }),
+      scored('b', 0.8, { field: 'beta' }),
+      scored('c', 0.7, { field: 'gamma' }),
+    ];
+    expect(selectPolicy(three, 2, { probabilityFloor: 0.01 }).chosen.map((entry) => entry.candidate.id))
+      .toEqual(['a', 'b']);
+    expect(selectPolicy([...three, scored('s', 0.6, { field: 'delta', source: 'swap' })], 3, {
+      probabilityFloor: 0.01,
+      dropSources: ['swap'],
+    }).chosen.map((entry) => entry.candidate.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('keeps the preserve step independent of the floor and keeps the same tie order', () => {
+    const model = scored('m0', 0.001, { field: 'alpha', originRank: 0 });
+    const edit = scored('e1', 0.5, { field: 'beta', source: 'replace' });
+    const chosen = selectPolicy([edit, model], 3, { preserveModelOrder: true, probabilityFloor: 0.4 }).chosen;
+    expect(chosen.map((entry) => entry.candidate.id)).toEqual(['m0', 'e1']);
+    const tied = selectPolicy([scored('z', 0.5, { field: 'zeta' }), scored('a', 0.5, { field: 'alpha' })], 3, {
+      probabilityFloor: 0.01,
+    }).chosen;
+    expect(tied.map((entry) => entry.candidate.id)).toEqual(['a', 'z']);
+  });
+});
+
 describe('policyFromJson', () => {
   it('round-trips a frozen policy through JSON', () => {
     const parsed = policyFromJson(JSON.parse(JSON.stringify(POLICY)));

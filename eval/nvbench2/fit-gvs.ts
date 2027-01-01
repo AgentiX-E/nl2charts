@@ -285,6 +285,51 @@ export const CHANNEL_ROSTER_NAMES: readonly ChannelRosterName[] = ['full', 'pres
 /** Every non-model candidate source, which the `model-rerank` roster drops. */
 export const CHANNEL_EDIT_SOURCES: readonly CandidateSource[] = CANDIDATE_SOURCES.filter((source) => source !== 'model');
 
+/**
+ * The pre-registered probability-floor grid of round 525: the calibrated hit probability below
+ * which a verified candidate is refused as a slot filler. The floor is chosen by the chat-dev
+ * out-of-fold replay alone (`full` roster) and then frozen for every roster price.
+ */
+export const CHANNEL_PROBABILITY_FLOORS = [0, 0.005, 0.01, 0.02, 0.03, 0.05, 0.08, 0.12] as const;
+
+/** One floor's out-of-fold reading on the fitting arm. */
+export interface FloorPrice {
+  readonly floor: number;
+  readonly f1: number;
+}
+
+/** The chosen floor and every grid point's reading. */
+export interface FloorChoice {
+  readonly floor: number;
+  readonly prices: readonly FloorPrice[];
+}
+
+/**
+ * Price every grid floor on the chat-dev out-of-fold replay of the `full` roster and choose the
+ * highest F1@3; an exact tie keeps the larger floor, which selects fewer charts.
+ */
+export async function chooseProbabilityFloor(
+  fitted: FittedChannelPolicy,
+  goldCountPrior: number,
+  fitSamples: readonly FrozenSample[],
+  schemas: ReadonlyMap<string, SchemaView>,
+  options: Omit<ReplayOptions, 'policy' | 'channelPolicy'> = {},
+): Promise<FloorChoice> {
+  const prices: FloorPrice[] = [];
+  for (const floor of CHANNEL_PROBABILITY_FLOORS) {
+    const report = await replayGvs(fitSamples, schemas, {
+      ...options,
+      channelPolicy: foldChannelPolicyResolverOf(fitted, 'full', goldCountPrior, floor),
+    });
+    prices.push({ floor, f1: report.gvs.f1['3'] as number });
+  }
+  let chosen = prices[0] as FloorPrice;
+  for (const price of prices.slice(1)) {
+    if (price.f1 > chosen.f1 || (price.f1 === chosen.f1 && price.floor > chosen.floor)) chosen = price;
+  }
+  return { floor: chosen.floor, prices };
+}
+
 /** The round-507 dev gate the channel policy is held to, pre-registered unchanged in round 521. */
 export const CHANNEL_DEV_MIN_DELTA = 0.02;
 export const CHANNEL_DEV_ALPHA = 0.05;
@@ -379,8 +424,13 @@ export function channelTrainingSetOf(
   return { rows, goldPrior };
 }
 
-/** The frozen channel policy of one roster: fitted weights and the fitted calibrator. */
-export function frozenChannelPolicyOf(fitted: FittedChannelPolicy, name: ChannelRosterName, goldCountPrior: number): ChannelPolicy {
+/** The frozen channel policy of one roster: fitted weights, the fitted calibrator and an optional floor. */
+export function frozenChannelPolicyOf(
+  fitted: FittedChannelPolicy,
+  name: ChannelRosterName,
+  goldCountPrior: number,
+  probabilityFloor?: number,
+): ChannelPolicy {
   const roster = channelRosterOptionsOf(name);
   return {
     weights: fitted.weights,
@@ -389,6 +439,7 @@ export function frozenChannelPolicyOf(fitted: FittedChannelPolicy, name: Channel
     modelOrder: roster.modelOrder,
     dropSources: roster.dropSources,
     goldCountPrior,
+    ...(probabilityFloor === undefined ? {} : { probabilityFloor }),
   };
 }
 
@@ -397,6 +448,7 @@ export function foldChannelPolicyResolverOf(
   fitted: FittedChannelPolicy,
   name: ChannelRosterName,
   goldCountPrior: number,
+  probabilityFloor?: number,
 ): (questionIndex: number) => ChannelPolicy {
   return (questionIndex) => {
     const roster = channelRosterOptionsOf(name);
@@ -407,6 +459,7 @@ export function foldChannelPolicyResolverOf(
       modelOrder: roster.modelOrder,
       dropSources: roster.dropSources,
       goldCountPrior,
+      ...(probabilityFloor === undefined ? {} : { probabilityFloor }),
     };
   };
 }
@@ -420,16 +473,17 @@ export async function priceChannelRoster(
   confirmSamples: readonly FrozenSample[] | undefined,
   schemas: ReadonlyMap<string, SchemaView>,
   options: Omit<ReplayOptions, 'policy' | 'channelPolicy'> = {},
+  probabilityFloor?: number,
 ): Promise<RosterPrice<ChannelRosterName>> {
   const oof = await replayGvs(fitSamples, schemas, {
     ...options,
-    channelPolicy: foldChannelPolicyResolverOf(fitted, name, goldCountPrior),
+    channelPolicy: foldChannelPolicyResolverOf(fitted, name, goldCountPrior, probabilityFloor),
   });
   const confirm = confirmSamples === undefined
     ? undefined
     : await replayGvs(confirmSamples, schemas, {
       ...options,
-      channelPolicy: frozenChannelPolicyOf(fitted, name, goldCountPrior),
+      channelPolicy: frozenChannelPolicyOf(fitted, name, goldCountPrior, probabilityFloor),
     });
   const deltas = [deltaPpOf(oof), ...(confirm === undefined ? [] : [deltaPpOf(confirm)])];
   const meanDeltaPp = deltas.reduce((sum, value) => sum + value, 0) / deltas.length;
@@ -601,9 +655,12 @@ export async function main(
     let chosen: string;
     let policyJson: Record<string, unknown>;
     let testOptions: ReplayOptions;
+    let floorChoice: FloorChoice | undefined;
     if (args.selector === 'channel') {
       const set = channelTrainingSetOf(fitSamples, devSchemas, SHIPPED_CHART_CONSTRAINTS, fitGroundings, args.pool);
       const fitted = fitChannelPolicy(set.rows, { folds: args.folds });
+      const choice = await chooseProbabilityFloor(fitted, set.goldPrior, fitSamples, devSchemas, replayOptions);
+      floorChoice = choice;
       const channelPrices: RosterPrice<ChannelRosterName>[] = [];
       for (const name of CHANNEL_ROSTER_NAMES) {
         channelPrices.push(await priceChannelRoster(
@@ -614,10 +671,11 @@ export async function main(
           confirmSamples,
           devSchemas,
           replayOptions,
+          choice.floor,
         ));
       }
       const channelChosen = chooseChannelRoster(channelPrices);
-      const channelPolicy = frozenChannelPolicyOf(fitted, channelChosen, set.goldPrior);
+      const channelPolicy = frozenChannelPolicyOf(fitted, channelChosen, set.goldPrior, choice.floor);
       fittedSummary = {
         rows: fitted.rows,
         positives: fitted.positives,
@@ -672,6 +730,9 @@ export async function main(
     log(`nvbench2 fit-gvs: rows ${String(fittedSummary.rows)} positives ${String(fittedSummary.positives)} gold prior ${String(goldPrior)} folds ${String(fittedSummary.folds)} calibrator ${fittedSummary.chosenCalibrator}`);
     if (embeddingInfo !== undefined) log(embeddingLine(embeddingInfo));
     log(`nvbench2 fit-gvs: oof log-loss platt ${fittedSummary.oofLogLoss.platt.toFixed(4)} isotonic ${fittedSummary.oofLogLoss.isotonic.toFixed(4)}`);
+    if (floorChoice !== undefined) {
+      log(`nvbench2 fit-gvs: probability floor ${String(floorChoice.floor)} (OOF chat-dev F1@3 ${(floorChoice.prices.find((price) => price.floor === floorChoice.floor) as FloorPrice).f1.toFixed(4)})`);
+    }
     for (const price of prices) {
       log(`nvbench2 fit-gvs: roster [${price.name}] mean dev delta ${price.meanDeltaPp.toFixed(2)}pp`);
     }
@@ -713,6 +774,7 @@ export async function main(
         embedding: embeddingInfo ?? null,
         chosen,
         prices,
+        ...(floorChoice === undefined ? {} : { floor: floorChoice }),
         test: testReport ?? null,
       }, null, 2)}\n`);
     }

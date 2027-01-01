@@ -195,6 +195,7 @@ jobs:
                 '| candidate pool | ' + payload.pool + ' |',
                 '| selector | ' + payload.selector + ' |',
                 '| chosen roster | ' + payload.chosen + ' |',
+                ...(payload.floor === undefined ? [] : ['| probability floor | ' + payload.floor.floor + ' |']),
                 '| embedding calls / texts | ' + (embedding === null
                   ? '—'
                   : embedding.usage.calls + ' / ' + embedding.usage.texts) + ' |',

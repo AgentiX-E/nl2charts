@@ -533,6 +533,20 @@ describe('channelPolicyFromJson', () => {
     expect(isotonic.calibrator).toEqual({ kind: 'isotonic', xs: [0.1, 0.9], ys: [0.2, 0.8] });
   });
 
+  it('carries the optional probability floor and refuses a malformed one', () => {
+    expect(channelPolicyFromJson(JSON.parse(JSON.stringify(policy))).probabilityFloor).toBeUndefined();
+    const floored = channelPolicyFromJson(JSON.parse(JSON.stringify({ ...policy, probabilityFloor: 0.02 })));
+    expect(floored.probabilityFloor).toBe(0.02);
+    expect(floored.goldCountPrior).toBe(3);
+    expect(channelPolicyFromJson({ ...policy, probabilityFloor: 0 }).probabilityFloor).toBe(0);
+    expect(() => channelPolicyFromJson({ ...policy, probabilityFloor: -0.01 }))
+      .toThrow('channel: probabilityFloor must be a non-negative finite number');
+    expect(() => channelPolicyFromJson({ ...policy, probabilityFloor: 'tiny' }))
+      .toThrow('channel: probabilityFloor must be a non-negative finite number');
+    expect(() => channelPolicyFromJson({ ...policy, probabilityFloor: null }))
+      .toThrow('channel: probabilityFloor must be a non-negative finite number');
+  });
+
   it('reads a round-521 policy that omits the new basis keys with those weights at zero', () => {
     const legacyWeights: Record<string, unknown> = { bias: -0.2 };
     for (const name of CHANNEL_FEATURES) legacyWeights[name] = name === 'xBeforeY' ? 1.4 : 0;

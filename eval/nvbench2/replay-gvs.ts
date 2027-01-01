@@ -245,6 +245,7 @@ export interface ReplayChannelPolicyInfo {
   readonly modelOrder: 'origin' | 'score';
   readonly dropSources: readonly string[];
   readonly goldCountPrior: number;
+  readonly probabilityFloor?: number;
 }
 
 /** What one replay reports. Every number is derived from the frozen samples, no model call. */
@@ -463,6 +464,9 @@ export async function replayGvs(
         modelOrder: firstChannelPolicy.modelOrder,
         dropSources: [...firstChannelPolicy.dropSources],
         goldCountPrior: firstChannelPolicy.goldCountPrior,
+        ...(firstChannelPolicy.probabilityFloor === undefined
+          ? {}
+          : { probabilityFloor: firstChannelPolicy.probabilityFloor }),
       },
     }),
     constraints: constraints.map((id) => String(id)),

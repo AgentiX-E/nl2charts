@@ -1132,3 +1132,85 @@ model 918 / swap 239 / aggregate 140 / axis 94 / add-channel 82 / replace 76 / s
 29 / coerce 24. Every pre-registered clause passes: the champion reading is re-derived to
 **chat-dev 38.15% / chat-test 36.75% / reasoner-dev 40.97% F1@3**; no lever is closed (closed count
 remains 36, text2viz 11/36). Spend this round CNY 0.0171; cumulative paid CNY 24.44.
+
+## 25. Round 525 — variant-aware selection floor (`nvbench2-gvs-probability-floor`) pre-registered
+
+**Error decomposition after round 524 (zero-call, lexical grounding, composed pool).** The champion
+reads chat-dev 38.15 / chat-test 36.75 / reasoner-dev 40.97 F1@3 at pooled oracle 82.27 / 79.23 /
+82.67%. Decomposing the champion's 750 questions of each frozen arm into four exclusive bands —
+always-hit (the reply already hit and the selector kept a hit), gained (the reply missed and the
+selector hit), regressed (the reply hit and the selector lost the hit), ranked (a verified gold is in
+the composed pool but was not selected), unreachable (no verified pool candidate matches a gold) —
+reads chat-dev 402 / 62 / 34 / 119 / 133 and reasoner-dev 428 / 51 / 24 / 117 / 130. Ranking over the
+already verified pool is the largest open surface: a perfect ranker on the same candidates would read
+66.37% chat-dev and 66.08% reasoner-dev, against the selector's 38.16 / 40.15.
+
+**Why the stopping rule leaves those hits behind.** The corpus gold count per question is 2, 3, 4 or 5
+(311 / 169 / 158 / 112 dev questions, mean 3.09) and 95.1% of golds sharing a mark differ from a
+sibling on one channel — a question's golds are near-variants of each other. Round 504's stopping
+rule admits a candidate only when `q · (1 − overlap) > expected / (chosen + G)`: the `(1 − overlap)`
+factor discounts a near-variant of an already chosen chart to almost nothing, although hitting the
+*second* gold is exactly what that near-variant is for. Three zero-call readings of the frozen
+round-524 policy (same composed pool, same 167 weights) locate the loss:
+
+1. **Stopping prior sweep (`G`).** With `G` held at the pre-registered 3 the selector returns 1, 2 or
+   3 charts on 154 / 291 / 302 chat-dev questions; 429 questions keep a free slot that a lower
+   threshold fills; filling them changes F1 on 295 of the 429 (159 up, 136 down). Chat-dev F1@3 by
+   `G`: 3 → 38.16, 4 → 39.93, 6 → 40.39, 10 → 40.96, 30 → 41.07, 1000 (always fill three) → 40.90;
+   reasoner-dev: 40.15, 42.24, 42.97, 43.51, 43.95, 43.63.
+2. **Absolute probability floor (`tau`).** Admitting the greedy best candidate whenever its calibrated
+   `p ≥ tau` (same overlap-discounted ordering) reads chat-dev 41.29 at 0, 41.47 at 0.01, 41.54 at
+   0.02, 41.50 at 0.03, 41.48 at 0.05; reasoner-dev 44.17, 44.40, 44.53, 44.51, 44.33. The calibrated
+   curve is close to the diagonal in the range the floor acts on (p 0.05–0.10 → 6.9% hits, 0.10–0.15
+   → 13.9%, 0.20–0.30 → 32.3%, 0.40–0.50 → 54.8%, 0.70+ → 83.4%).
+3. **A floor is not a fill-everything rule.** `tau = 0` fills three charts whenever the pool holds
+   three verified candidates (41.29 / 44.17), but the optimum sits at `tau` 0.01–0.02 (41.47–41.54 /
+   44.40–44.53) and drops again by `tau` 0.08 (41.10 / 43.98): the weakest candidates are still
+   refused, so the rule keeps the precision half of the round-504 criterion while dropping only its
+   near-variant discount.
+
+**Mechanism (`nvbench2-gvs-probability-floor`).** No change to the candidate pool, the 166-feature
+channel basis, the 167 weights, the calibrator or the rosters; one optional, fitted selection control:
+
+1. `core/policy.ts` — `SelectionOptions` gains an optional `probabilityFloor`. When set, every
+   additional slot (after the optional preserve-model-order step) takes the remaining verified
+   candidate with the largest overlap-discounted gain `p·(1 − overlap)`, among candidates whose
+   calibrated probability is at least the floor, and stops when no candidate reaches the floor or the
+   best gain is not positive. Ties keep the round-504 order (higher `p`, then lower id). When absent
+   the round-504 threshold rule runs byte for byte.
+2. `core/channel.ts` — `ChannelPolicy` gains an optional `probabilityFloor`. `channelPolicyFromJson`
+   accepts an absent key (every round-521–524 policy loads and scores unchanged), a non-negative
+   finite number, and refuses anything else.
+3. `fit-gvs.ts` — the pre-registered grid is `CHANNEL_PROBABILITY_FLOORS = [0, 0.005, 0.01, 0.02,
+   0.03, 0.05, 0.08, 0.12]`. `chooseProbabilityFloor` prices every grid point on the chat-dev
+   out-of-fold replay of the `full` roster (fold weights, composed pool, the same fitting options as
+   the fit) and keeps the highest OOF F1@3; an exact tie keeps the larger floor (fewer charts). The
+   chosen floor is frozen into the policy JSON, applied identically to all four roster prices and
+   reported as `floor: { floor, prices }`; the workflow summary prints it. `replay-gvs.ts` reports
+   `channelPolicy.probabilityFloor` when set.
+4. The floor is one scalar fitted on the fitting arm only; the confirmatory reasoner-dev arm and the
+   exploratory chat-test arm are read once, after the freeze.
+
+| item | value |
+| --- | --- |
+| mechanism | composed 120-candidate pool, 166-feature channel basis (167 weights), calibrated hit probability, greedy selection by overlap-discounted gain with a probability floor fitted out-of-fold on chat-dev over the pre-registered grid |
+| fit inputs | `fit-gvs.ts --selector channel --pool composed --embedding zhipu`, folds 5, resamples 10000, seed 20270101, the same three SHA-256-pinned frozen arms |
+| cost ceiling | <= CNY 0.05 embedding only (expected 10 calls / 10,619 texts / 34,225 tokens / CNY 0.0171); zero model calls |
+| dev gate | unchanged round-507 bar, same `chooseChannelRoster`: chat-dev OOF delta >= 0; reasoner-dev delta >= +2.0pp, paired 95% CI lower > 0, exact McNemar p < 0.05, `gvsOnly > baselineOnly` |
+| promotion gate | the chosen roster must beat the round-524 champion reading: reasoner-dev F1@3 > 40.97% and chat-dev OOF F1@3 >= 38.15% - 0.30pp (= 37.85%) |
+| test gate | exploratory chat test F1@3 >= 36.25% (round-524 champion 36.75% - 0.50pp non-inferiority); 0 malformed; duplicate-field charts not increased |
+| close condition | if the dev gate or the promotion gate fails, the arm is closed as the next text2viz lever (`closed-levers.json`) and the champion reading stays at 38.15% / 36.75% / 40.97%; if both pass the champion is re-derived from the pinned arms |
+
+**Zero-call design validation (offline lexical grounding, not the registered reading).** The shipped
+`fit-gvs.ts` CLI with `--embedding off --pool composed --selector channel` fits 54,350 rows / 2,097
+positives, chooses Platt (OOF log-loss 0.0948 vs isotonic 0.0977), gold prior 3, and the floor grid
+reads 0.4105 / 0.4118 / 0.4123 / 0.4116 / 0.4109 / 0.4105 / 0.4091 / 0.4050 for floors 0 / 0.005 /
+0.01 / 0.02 / 0.03 / 0.05 / 0.08 / 0.12, so 0.01 is chosen (the plateau 0–0.03 is within 0.15pp).
+Roster prices: `full` 31.96 -> 41.23 (+9.27pp, CI [7.45, 11.12], p 1.95e-9, discordant 17/73) and
+35.26 -> 44.22 (+8.96pp, CI [7.07, 10.82], p 1.02e-12, 10/72), mean +9.11pp; `preserve` +1.01 /
++3.30 (+2.16); `preserve-score` +4.76 / +7.16 (+5.96); `model-rerank` +4.30 / +4.09 (+4.20, p 0.25 /
+0.375). `full` clears every dev-gate clause and is frozen. 0 malformed; duplicate fields 33 -> 6
+(chat-dev) and 0 -> 0 (reasoner-dev); fallback 5 / 12; charts 2,223 / 2,196. The round-524 local
+reading on the same pool and basis was 38.81 / 42.80 (mean +7.19pp), so the floor alone adds
++2.42 / +1.42pp. The registered reading is the Runner dispatch on the pinned arms with the semantic
+tier.

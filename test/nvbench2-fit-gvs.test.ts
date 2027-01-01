@@ -19,12 +19,14 @@ import type { FieldTypes } from '../eval/nvbench2/judge.js';
 import {
   CHANNEL_DEV_ALPHA,
   CHANNEL_DEV_MIN_DELTA,
+  CHANNEL_PROBABILITY_FLOORS,
   CHANNEL_ROSTER_NAMES,
   ROSTER_NAMES,
   channelRosterClearsDevGate,
   channelRosterOptionsOf,
   channelTrainingSetOf,
   chooseChannelRoster,
+  chooseProbabilityFloor,
   chooseRoster,
   foldChannelPolicyResolverOf,
   frozenChannelPolicyOf,
@@ -590,6 +592,37 @@ describe('channel selector', () => {
     expect(() => chooseChannelRoster([])).toThrow('fit-gvs: no roster prices to choose from');
   });
 
+  it('declares the pre-registered probability-floor grid', () => {
+    expect(CHANNEL_PROBABILITY_FLOORS).toEqual([0, 0.005, 0.01, 0.02, 0.03, 0.05, 0.08, 0.12]);
+  });
+
+  it('carries a probability floor through the frozen and fold channel policies', () => {
+    const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
+    const fitted = fitChannelPolicy(set.rows, { folds: 2 });
+    expect(frozenChannelPolicyOf(fitted, 'full', 3).probabilityFloor).toBeUndefined();
+    expect(frozenChannelPolicyOf(fitted, 'full', 3, 0.02).probabilityFloor).toBe(0.02);
+    expect(frozenChannelPolicyOf(fitted, 'full', 3, 0).probabilityFloor).toBe(0);
+    const resolve = foldChannelPolicyResolverOf(fitted, 'full', 3, 0.05);
+    expect(resolve(0).probabilityFloor).toBe(0.05);
+    expect(foldChannelPolicyResolverOf(fitted, 'full', 3)(0).probabilityFloor).toBeUndefined();
+    expect(resolve(0).weights).toEqual(fitted.foldWeights[0]);
+  });
+
+  it('picks the out-of-fold floor with the highest chat-dev F1, ties to the larger floor', async () => {
+    const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
+    const fitted = fitChannelPolicy(set.rows, { folds: 2 });
+    const choice = await chooseProbabilityFloor(fitted, set.goldPrior, SAMPLES, SCHEMAS, {
+      resamples: 20,
+      seed: 1,
+      pool: 'wide',
+    });
+    expect(choice.prices.map((price) => price.floor)).toEqual([...CHANNEL_PROBABILITY_FLOORS]);
+    const best = Math.max(...choice.prices.map((price) => price.f1));
+    for (const price of choice.prices) expect(price.f1).toBeLessThanOrEqual(best + 1e-12);
+    const top = choice.prices.filter((price) => price.f1 === best);
+    expect(choice.floor).toBe(Math.max(...top.map((price) => price.floor)));
+  });
+
   it('fits, prices and freezes a channel policy through the CLI', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nvfit-channel-'));
     const split = [
@@ -623,6 +656,9 @@ describe('channel selector', () => {
     expect(lines.some((line) => line.startsWith('nvbench2 replay-gvs [test]:'))).toBe(true);
     const policy = channelPolicyFromJson(JSON.parse(readFileSync(policyOut, 'utf8')));
     expect(policy.weights.xBeforeY).toBeTypeOf('number');
+    expect(policy.probabilityFloor).toBeTypeOf('number');
+    expect((CHANNEL_PROBABILITY_FLOORS as readonly number[])).toContain(policy.probabilityFloor);
+    expect(lines.some((line) => line.startsWith('nvbench2 fit-gvs: probability floor '))).toBe(true);
     const rawPolicy = JSON.parse(readFileSync(policyOut, 'utf8')) as { fit: { selector: string; pool: string; roster: string } };
     expect(rawPolicy.fit.selector).toBe('channel');
     expect(rawPolicy.fit.pool).toBe('wide');
@@ -633,7 +669,8 @@ describe('channel selector', () => {
       chosen: string;
       prices: { name: string }[];
       fitted: { weights: { xBeforeY: number }; rows: number };
-      test: { channelPolicy: { modelOrder: string } } | null;
+      floor: { floor: number; prices: { floor: number; f1: number }[] };
+      test: { channelPolicy: { modelOrder: string; probabilityFloor?: number } } | null;
     };
     expect(report.selector).toBe('channel');
     expect(report.prices).toHaveLength(4);
@@ -644,5 +681,8 @@ describe('channel selector', () => {
     expect(report.test?.channelPolicy.modelOrder).toBe(
       channelRosterOptionsOf(rawPolicy.fit.roster as (typeof CHANNEL_ROSTER_NAMES)[number]).modelOrder,
     );
+    expect(report.floor.floor).toBe(policy.probabilityFloor);
+    expect(report.floor.prices.map((price) => price.floor)).toEqual([...CHANNEL_PROBABILITY_FLOORS]);
+    expect(report.test?.channelPolicy.probabilityFloor).toBe(policy.probabilityFloor);
   });
 });

@@ -461,15 +461,29 @@ export interface SelectionOptions {
   readonly modelOrder?: 'origin' | 'score';
   readonly dropSources?: readonly CandidateSource[];
   readonly goldCountPrior?: number;
+  /**
+   * When set, every additional candidate (after the optional preserve step) is admitted iff its
+   * calibrated probability is at least this floor and its overlap-discounted gain is positive; the
+   * F1 stopping threshold is not consulted. Absent keeps the round-504 rule byte for byte.
+   */
+  readonly probabilityFloor?: number;
 }
 
 /**
- * Select at most `k` verified candidates with the calibrated stopping rule.
+ * Select at most `k` verified candidates: the calibrated stopping rule, or a calibrated
+ * probability floor.
  *
  * With `preserveModelOrder`, verified model charts stay in reply order and are never displaced;
  * edits only fill remaining slots. Every additional candidate must clear
  * `q * (1 - overlap) > expected / (chosen + G)`, the exact F1 gain criterion with `G` the dev gold
  * count prior; the selector may therefore return fewer than three charts.
+ *
+ * When `probabilityFloor` is set (round 525), that threshold is replaced by `q >= probabilityFloor`:
+ * a candidate is admitted whenever its calibrated hit probability reaches the floor and its gain
+ * over the chosen set is positive. The floor exists because the corpus's golds are near-variants
+ * (mean 3.09 golds per question; 95.1% of golds sharing a mark differ from a sibling on one
+ * channel), so the `(1 - overlap)` discount of the F1 criterion suppresses exactly the near-variants
+ * that reach the golds a question's first choice missed.
  */
 export function selectPolicy<T extends Selectable = Scored>(
   scored: readonly T[],
@@ -504,20 +518,28 @@ export function selectPolicy<T extends Selectable = Scored>(
     }
   }
   const pool = remaining.filter((entry) => !(options.preserveModelOrder === true && entry.candidate.source === 'model'));
+  const floor = options.probabilityFloor;
   while (chosen.length < cap && pool.length > 0) {
-    let bestIndex = 0;
-    let bestGain = (pool[0] as T).p * (1 - maxOverlapOf(chosen, pool[0] as T));
-    for (let index = 1; index < pool.length; index += 1) {
+    let bestIndex = -1;
+    let bestGain = 0;
+    for (let index = 0; index < pool.length; index += 1) {
       const entry = pool[index] as T;
+      if (floor !== undefined && entry.p < floor) continue;
       const gain = entry.p * (1 - maxOverlapOf(chosen, entry));
-      const incumbent = pool[bestIndex] as T;
-      if (gain > bestGain || (gain === bestGain && (entry.p > incumbent.p
-        || (entry.p === incumbent.p && entry.candidate.id < incumbent.candidate.id)))) {
+      if (bestIndex === -1 || gain > bestGain) {
         bestIndex = index;
         bestGain = gain;
+        continue;
+      }
+      if (gain === bestGain) {
+        const incumbent = pool[bestIndex] as T;
+        if (entry.p > incumbent.p || (entry.p === incumbent.p && entry.candidate.id < incumbent.candidate.id)) {
+          bestIndex = index;
+        }
       }
     }
-    if (bestGain <= threshold()) break;
+    if (bestIndex === -1) break;
+    if (floor === undefined ? bestGain <= threshold() : bestGain <= 0) break;
     const picked = pool[bestIndex] as T;
     chosen.push(picked);
     gains.push(bestGain);
