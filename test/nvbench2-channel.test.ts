@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CHANNEL_BASIS_FEATURES,
   CHANNEL_FEATURES,
+  CHANNEL_INTERACTIONS,
   DEFAULT_CHANNEL_WEIGHTS,
   applyChannelPolicy,
+  channelBasisOf,
   channelDesignOf,
   channelFeaturesOf,
   channelPolicyFromJson,
@@ -10,6 +13,7 @@ import {
   channelWeightsOf,
   fitChannelPolicy,
   scoreChannelCandidates,
+  type ChannelBasis,
   type ChannelFeatures,
   type ChannelPolicy,
   type ChannelTrainingRow,
@@ -52,6 +56,10 @@ function featuresOf(overrides: Partial<ChannelFeatures> = {}): ChannelFeatures {
 
 function weightsOf(overrides: Partial<ChannelWeights> = {}): ChannelWeights {
   return { ...DEFAULT_CHANNEL_WEIGHTS, ...overrides };
+}
+
+function basisOf(overrides: Partial<ChannelFeatures> = {}, modelAuthored = 0): ChannelBasis {
+  return channelBasisOf(featuresOf(overrides), modelAuthored);
 }
 
 function okVerdict(ok = true): Verdict {
@@ -324,11 +332,39 @@ describe('channelFeaturesOf — direction, type and cue alignment', () => {
   });
 });
 
+describe('channel basis — model indicator and quadratic interactions', () => {
+  it('lists 24 fixed interaction terms that are part of the basis after the 28 channel features', () => {
+    expect(CHANNEL_INTERACTIONS).toHaveLength(24);
+    expect(CHANNEL_BASIS_FEATURES).toHaveLength(CHANNEL_FEATURES.length + 1 + 24);
+    expect(CHANNEL_BASIS_FEATURES.slice(0, CHANNEL_FEATURES.length + 1)).toEqual([...CHANNEL_FEATURES, 'modelAuthored']);
+    expect(CHANNEL_BASIS_FEATURES.slice(CHANNEL_FEATURES.length + 1)).toEqual(CHANNEL_INTERACTIONS.map((term) => term.name));
+    expect(new Set(CHANNEL_BASIS_FEATURES).size).toBe(CHANNEL_BASIS_FEATURES.length);
+  });
+
+  it('expands a feature record with the model-authored indicator and the interaction products', () => {
+    const basis = channelBasisOf(
+      featuresOf({ rectXBeforeY: 1, xDate: 0.5, topQuantPlaced: 0.5, aggMatch: 1, colorCountOnRect: 1 }),
+      1,
+    );
+    expect(basis.modelAuthored).toBe(1);
+    expect(basis.xBeforeY).toBe(0);
+    expect(basis.rectXBeforeY_xDate).toBe(0.5);
+    expect(basis.rectXBeforeYSq).toBe(1);
+    expect(basis.topQuantPlacedSq).toBe(0.25);
+    expect(basis.rectXBeforeY_aggMatch).toBe(1);
+    expect(basis.colorCountOnRectSq).toBe(1);
+    expect(basis.yCat_colorCountOnRect).toBe(0);
+    expect(Object.keys(basis).sort()).toEqual([...CHANNEL_BASIS_FEATURES].sort());
+    const plain = channelBasisOf(featuresOf(), 0);
+    expect(plain.modelAuthored).toBe(0);
+  });
+});
+
 describe('channel feature vector and weights', () => {
   it('packs and unpacks the design vector with the bias first', () => {
-    const features = featuresOf({ xBeforeY: 1, rectXBeforeY: 0.5, typeViolation: 0.25 });
+    const features = basisOf({ xBeforeY: 1, rectXBeforeY: 0.5, typeViolation: 0.25 });
     const design = channelDesignOf(features);
-    expect(design).toHaveLength(CHANNEL_FEATURES.length + 1);
+    expect(design).toHaveLength(CHANNEL_BASIS_FEATURES.length + 1);
     expect(design[0]).toBe(1);
     expect(design[1]).toBe(1);
     expect(design[2]).toBe(0.5);
@@ -336,18 +372,19 @@ describe('channel feature vector and weights', () => {
     expect(weights.bias).toBe(3);
     expect(weights.xBeforeY).toBe(3);
     expect(weights.rectXBeforeY).toBe(2);
+    expect(weights.rectXBeforeYSq).toBeCloseTo(0.25 * 2 + 1, 12);
   });
 
   it('refuses a weight vector of the wrong width', () => {
     expect(() => channelWeightsOf([1, 2, 3])).toThrow(
-      `channel: weight vector must have ${String(CHANNEL_FEATURES.length + 1)} entries`,
+      `channel: weight vector must have ${String(CHANNEL_BASIS_FEATURES.length + 1)} entries`,
     );
   });
 
-  it('scores a logistic sum of the channel features', () => {
-    const features = featuresOf({ xBeforeY: 1, namedShare: 0.5 });
-    const weights = weightsOf({ bias: -1, xBeforeY: 2, namedShare: 4 });
-    expect(channelRawScoreOf(features, weights)).toBeCloseTo(-1 + 2 + 2, 12);
+  it('scores a logistic sum of the channel features and their interactions', () => {
+    const features = basisOf({ xBeforeY: 1, namedShare: 0.5, rectXBeforeY: 1, xDate: 1 });
+    const weights = weightsOf({ bias: -1, xBeforeY: 2, namedShare: 4, rectXBeforeY_xDate: 3 });
+    expect(channelRawScoreOf(features, weights)).toBeCloseTo(-1 + 2 + 2 + 3, 12);
   });
 
   it('scores candidates with verdicts and recalibrates through a channel policy', () => {
@@ -362,6 +399,15 @@ describe('channel feature vector and weights', () => {
     expect(scored[0]?.verdict.ok).toBe(true);
     expect(scored[1]?.verdict.ok).toBe(false);
     expect(scored[0]?.p).toBeCloseTo(0.5, 12);
+    // candidateOf defaults to the model source, so both gold candidates carry the indicator.
+    expect(scored[0]?.channel.modelAuthored).toBe(1);
+    const edited = scoreChannelCandidates(
+      [candidateOf(gold, 'axis')],
+      SCHEMA_SMALL,
+      groundingOf('sales by region', SCHEMA_SMALL),
+      'sales by region',
+    );
+    expect(edited[0]?.channel.modelAuthored).toBe(0);
     const weights = weightsOf({ bias: 0, xBeforeY: 2 });
     const policy: ChannelPolicy = {
       weights,
@@ -384,9 +430,9 @@ describe('fitChannelPolicy', () => {
   function rows(): ChannelTrainingRow[] {
     const out: ChannelTrainingRow[] = [];
     for (let question = 0; question < 30; question += 1) {
-      out.push({ question, features: featuresOf({ xBeforeY: 1, namedShare: 0.5 }), hit: true });
-      out.push({ question, features: featuresOf({ xBeforeY: 0, namedShare: 0.5 }), hit: false });
-      out.push({ question, features: featuresOf({ xBeforeY: 0, namedShare: 0.5 }), hit: false });
+      out.push({ question, features: basisOf({ xBeforeY: 1, namedShare: 0.5 }), hit: true });
+      out.push({ question, features: basisOf({ xBeforeY: 0, namedShare: 0.5 }), hit: false });
+      out.push({ question, features: basisOf({ xBeforeY: 0, namedShare: 0.5 }), hit: false });
     }
     return out;
   }
@@ -409,11 +455,25 @@ describe('fitChannelPolicy', () => {
     expect(tuned.weights.xBeforeY).toBeGreaterThan(0);
   });
 
+  it('fits a positive weight to an interaction that no single feature separates', () => {
+    const rowsOut: ChannelTrainingRow[] = [];
+    for (let question = 0; question < 40; question += 1) {
+      const hit = question % 2 === 0;
+      // Hit only when both rectXBeforeY and aggMatch are 1: neither feature separates the labels.
+      rowsOut.push({ question, features: basisOf({ rectXBeforeY: 1, aggMatch: 1 }), hit });
+      rowsOut.push({ question, features: basisOf({ rectXBeforeY: 1, aggMatch: 0 }), hit: false });
+      rowsOut.push({ question, features: basisOf({ rectXBeforeY: 0, aggMatch: 1 }), hit: false });
+      rowsOut.push({ question, features: basisOf({ rectXBeforeY: 0, aggMatch: 0 }), hit: false });
+    }
+    const fitted = fitChannelPolicy(rowsOut, { folds: 4 });
+    expect(fitted.weights.rectXBeforeY_aggMatch).toBeGreaterThan(0.5);
+  });
+
   it('refuses empty rows, a bad fold count and single-class rows', () => {
     expect(() => fitChannelPolicy([])).toThrow('channel: no training rows');
     expect(() => fitChannelPolicy(rows(), { folds: 1 })).toThrow('channel: folds must be an integer of at least two');
     expect(() => fitChannelPolicy(rows(), { folds: 2.5 })).toThrow('channel: folds must be an integer of at least two');
-    expect(() => fitChannelPolicy([{ question: 0, features: featuresOf(), hit: true }]))
+    expect(() => fitChannelPolicy([{ question: 0, features: basisOf(), hit: true }]))
       .toThrow('policy: training rows need both classes');
   });
 });
@@ -435,6 +495,23 @@ describe('channelPolicyFromJson', () => {
       calibrator: { kind: 'isotonic', xs: [0.1, 0.9], ys: [0.2, 0.8] },
     });
     expect(isotonic.calibrator).toEqual({ kind: 'isotonic', xs: [0.1, 0.9], ys: [0.2, 0.8] });
+  });
+
+  it('reads a round-521 policy that omits the new basis keys with those weights at zero', () => {
+    const legacyWeights: Record<string, unknown> = { bias: -0.2 };
+    for (const name of CHANNEL_FEATURES) legacyWeights[name] = name === 'xBeforeY' ? 1.4 : 0;
+    const legacy = channelPolicyFromJson({
+      weights: legacyWeights,
+      calibrator: { kind: 'platt', slope: 0.9, intercept: -0.1 },
+      preserveModelOrder: true,
+      modelOrder: 'score',
+      dropSources: ['swap'],
+      goldCountPrior: 3,
+    });
+    expect(legacy.weights.modelAuthored).toBe(0);
+    for (const term of CHANNEL_INTERACTIONS) expect(legacy.weights[term.name]).toBe(0);
+    expect(legacy.weights.xBeforeY).toBe(1.4);
+    expect(channelRawScoreOf(basisOf({ xBeforeY: 1 }, 1), legacy.weights)).toBeCloseTo(-0.2 + 1.4, 12);
   });
 
   it('refuses malformed channel policies', () => {
@@ -462,6 +539,10 @@ describe('channelPolicyFromJson', () => {
       .toThrow('channel: goldCountPrior must be a positive number');
     expect(() => channelPolicyFromJson({ ...policy, goldCountPrior: '3' }))
       .toThrow('channel: goldCountPrior must be a positive number');
+    expect(() => channelPolicyFromJson({ ...policy, weights: { ...policy.weights, modelAuthored: 'x' } }))
+      .toThrow('channel: weights.modelAuthored must be a finite number');
+    expect(() => channelPolicyFromJson({ ...policy, weights: { ...policy.weights, topQuantPlacedSq: null } }))
+      .toThrow('channel: weights.topQuantPlacedSq must be a finite number');
   });
 });
 
@@ -476,7 +557,7 @@ describe('channel policy selection', () => {
     });
     const scored = [0.1, 0.9, 0.2, 0.8, 0.3].map((p, index) => ({
       candidate: chart(`c${String(index)}`),
-      channel: featuresOf(),
+      channel: basisOf(),
       p,
       verdict: okVerdict(true),
     }));

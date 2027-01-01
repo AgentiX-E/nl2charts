@@ -6,6 +6,7 @@ import { createHashEmbeddingProvider } from '@agentix-e/nl2charts-ai';
 import type { SplitRow } from '../eval/nvbench2/check.js';
 import {
   CHANNEL_FEATURES,
+  DEFAULT_CHANNEL_WEIGHTS,
   type ChannelPolicy,
   type ChannelWeights,
 } from '../eval/nvbench2/core/channel.js';
@@ -348,8 +349,7 @@ describe('replayGvs', () => {
 
 
 function channelWeightsOf(overrides: Partial<ChannelWeights> = {}): ChannelWeights {
-  const zeros = Object.fromEntries(CHANNEL_FEATURES.map((name) => [name, 0])) as unknown as Record<string, number>;
-  return { bias: 0, ...zeros, ...overrides } as unknown as ChannelWeights;
+  return { ...DEFAULT_CHANNEL_WEIGHTS, ...overrides };
 }
 
 describe('replayGvs — channel policy', () => {

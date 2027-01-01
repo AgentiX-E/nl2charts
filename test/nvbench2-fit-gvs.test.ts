@@ -9,7 +9,7 @@ import { groundingOf } from '../eval/nvbench2/core/intent.js';
 import { meteringEmbeddingProvider } from '../eval/nvbench2/embed-grounding.js';
 import { fitPolicy, type FittedPolicy, type SelectionPolicy } from '../eval/nvbench2/core/policy.js';
 import {
-  CHANNEL_FEATURES,
+  CHANNEL_BASIS_FEATURES,
   channelPolicyFromJson,
   fitChannelPolicy,
 } from '../eval/nvbench2/core/channel.js';
@@ -450,7 +450,7 @@ describe('channel selector', () => {
     expect(channel.rows.filter((row) => row.hit)).toHaveLength(8);
     expect(channel.goldPrior).toBe(1);
     for (const row of channel.rows) {
-      expect(Object.keys(row.features).sort()).toEqual([...CHANNEL_FEATURES].sort());
+      expect(Object.keys(row.features).sort()).toEqual([...CHANNEL_BASIS_FEATURES].sort());
       expect(row.features.xBeforeY).toBeGreaterThanOrEqual(0);
       expect(row.features.xBeforeY).toBeLessThanOrEqual(1);
     }

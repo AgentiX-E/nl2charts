@@ -6,6 +6,21 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 522) — the channel interaction basis (`nvbench2-gvs-channel-interactions`)
+
+`eval/nvbench2/core/channel.ts` grows a 52-feature basis behind the round-521 27 channel features:
+`modelAuthored` (1 for the reply's own charts) plus 24 frozen quadratic interaction terms
+(`CHANNEL_INTERACTIONS`, products of two channel features, chosen on chat-dev by the |standardized
+coefficient| ranking of the full quadratic basis before any test read). `channelBasisOf` expands a
+feature record into `CHANNEL_BASIS_FEATURES`; `channelDesignOf`, `channelWeightsOf` and
+`channelRawScoreOf` pack the 53-weight vector (bias + 52); `scoreChannelCandidates` scores the
+basis; `channelTrainingSetOf` feeds it. A stored round-521 policy whose weights omit the new keys
+loads with those weights at 0 and scores byte-identically. The fit, calibration, four rosters,
+gate-aware choice and workflow are unchanged (`--selector channel`). Pre-registration §22 records
+the error decomposition, mechanism, gates and cost ceiling (<= CNY 0.05 embedding only); guide 89
+documents the basis and design-time numbers. A zero-call lexical design run read `preserve-score`
+36.03% chat-dev OOF / 38.90% reasoner-dev (vs 35.09% / 38.40% for the round-521 basis).
+
 ### Added (round 521) — the channel-level selection policy (`nvbench2-gvs-channel-policy`) passes its bar on nvBench 2.0 (CNY 0.0171)
 
 `eval/nvbench2/core/channel.ts` adds 27 pure channel-level features computed from `(chart, schema,

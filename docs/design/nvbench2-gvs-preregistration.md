@@ -828,3 +828,84 @@ transform 7 / coerce 2. Semantic-tier wide-pool oracle: 555/750 (74.00%), 551/75
 522/750 (69.51%). Every pre-registered clause passes, so the channel policy becomes the candidate
 selector and the champion reading is re-derived: chat-dev 35.21% / chat-test 34.08% / reasoner-dev
 38.18% F1@3; no lever is closed. Spend this round CNY 0.0171; cumulative paid CNY 24.39.
+
+## 22. Round 522 — channel interaction basis (`nvbench2-gvs-channel-interactions`) pre-registered
+
+Round 521 moved the champion to the channel-level policy: chat-dev 35.21% / chat-test 34.08% /
+reasoner-dev 38.18% F1@3. A zero-call decomposition of the champion's error on the two dev arms
+(lexical grounding, wide pool, 5 folds, gold read only in the harness) splits the 553-that-can-hit
+and 197-that-cannot into three disjoint bands:
+
+- **hit** 450 chat-dev / 475 reasoner-dev (60.0% / 63.3%): a verified candidate that matches a gold
+  is in the top three; those questions already score F1@3 58.5% / 60.6% per question, so the
+  remaining error is mostly which of the golds were picked, not whether any was.
+- **ranked** 103 / 76 (13.7% / 10.1%): a verified gold candidate is in the pool but the selection
+  missed it; replacing the weakest chosen chart with the best-scoring gold would add +4.61pp /
+  +3.54pp F1@3 (the ranking ceiling of the current pool). 38 / 24 of these keep the gold candidate
+  in the top three by probability yet the preserved model slots displace it; 65 / 52 rank it below
+  the top three.
+- **missing** 197 / 199 (26.3% / 26.5%): the wide pool holds no candidate that matches a gold. A
+  bounded second enumeration step (each pool candidate edited once more, cap 40) buys +3.33pp /
+  +2.80pp oracle but, refit and replayed, moves chat-dev OOF by +0.03pp and reasoner-dev by
+  +0.14pp while tripling rows (23,486 -> 35,951): the new candidates are indistinguishable from
+  their siblings under the linear channel basis and mostly add false positives. Expanding the pool
+  is therefore not the lever; the ranking function is.
+
+The residual ranking error is a bias/variance problem of the additive model: the 27 channel
+features are read independently, while a channel cue only means something in a configuration (a
+mark cue and a rect heat map, a quantitative y with a categorical colour, a bin cue on the date
+axis). Adding the pairwise products of the same 27 features lets the same linear fit express those
+conjunctions, and an explicit `modelAuthored` indicator lets calibration price the reply's own
+charts against edits without the hard preserve rule deciding it (with the indicator the
+non-preserving score roster stops collapsing: chat-dev OOF 23.23% -> 35.44% on the no-preserve
+roster, lexical probe).
+
+### Mechanism (`nvbench2-gvs-channel-interactions`)
+
+Same `core/channel.ts` module, same IRLS fit, same Platt/isotonic choice, same four rosters and
+same `--selector channel` workflow input; what changes is the feature basis:
+
+1. **`modelAuthored`** — 1 when `candidate.source === 'model'`, else 0. One indicator, fitted
+   weight, no hard rule.
+2. **24 fixed quadratic terms** over the 27 round-521 channel features, each the product
+   `left * right` in [0, 1] (a square when `left === right`). The list is chosen on the dev split
+   only (the |standardized logistic coefficient| ranking of the full 406-term quadratic basis on
+   chat-dev; the top 24 terms, before any test read):
+
+| # | interaction | # | interaction |
+| --- | --- | --- | --- |
+| 1 | `topQuantPlacedSq` = topQuantPlaced^2 | 13 | `rectXBeforeYSq` = rectXBeforeY^2 |
+| 2 | `rectXBeforeY_xDate` | 14 | `binCueSq` = binCue^2 |
+| 3 | `fieldCountNormSq` = fieldCountNorm^2 | 15 | `rectXBeforeY_yCat` |
+| 4 | `xQuant_yCat` | 16 | `markCueSq` = markCue^2 |
+| 5 | `yCat_colorCountOnRect` | 17 | `yDate_binCue` |
+| 6 | `xCat_aggMatch` | 18 | `binCue_fieldCountNorm` |
+| 7 | `aggMatchSq` = aggMatch^2 | 19 | `binCue_colorCountOnRect` |
+| 8 | `rectXBeforeY_aggMatch` | 20 | `topCatPlaced_fieldCountNorm` |
+| 9 | `topCatPlacedSq` = topCatPlaced^2 | 21 | `yCat_aggMatch` |
+| 10 | `yCat_fieldCountNorm` | 22 | `unmentionedShare_fieldCountNorm` |
+| 11 | `yCat_markCue` | 23 | `colorCountOnRectSq` = colorCountOnRect^2 |
+| 12 | `filterCueSq` = filterCue^2 | 24 | `rectXBeforeY_xQuant` |
+
+The full basis is 52 features (`CHANNEL_BASIS_FEATURES` = 27 channel features + `modelAuthored` +
+24 interactions), the policy carries 53 weights (bias + basis). `channelFeaturesOf` keeps its
+27-key output; a new pure `channelBasisOf(features, modelAuthored)` expands a feature record into
+the basis, so the replay path and the scoring rule stay unchanged. A stored policy whose weights
+omit the new keys (every round-521 file) loads with those weights at 0 and scores byte-identically.
+
+| item | value |
+| --- | --- |
+| mechanism | 27 channel features + `modelAuthored` + 24 fixed quadratic interactions, logistic policy fitted on the frozen chat-dev wide pool out-of-fold by question |
+| fit inputs | `fit-gvs.ts --selector channel --pool wide --embedding zhipu`, folds 5, resamples 10000, seed 20270101, the same three SHA-256-pinned frozen arms |
+| cost ceiling | <= CNY 0.05 embedding only (expected same 10 calls / 10,619 texts / 34,225 tokens / CNY 0.0171); zero model calls |
+| dev gate | unchanged round-507 bar, same `chooseChannelRoster`: chat-dev OOF delta >= 0; reasoner-dev delta >= +2.0pp, paired 95% CI lower > 0, exact McNemar p < 0.05, `gvsOnly > baselineOnly` |
+| promotion gate | the chosen roster must beat the round-521 champion reading: reasoner-dev F1@3 > 38.18% and chat-dev OOF F1@3 >= 35.21% - 0.30pp (= 34.91%) |
+| test gate | exploratory chat test F1@3 >= 33.58% (round-521 champion 34.08% - 0.50pp non-inferiority); 0 malformed; duplicate-field charts not increased |
+| close condition | if the dev gate or the promotion gate fails, the arm is closed as the next text2viz lever (`closed-levers.json`) and the champion reading stays at 35.21% / 34.08% / 38.18%; if both pass the champion is re-derived from the pinned arms |
+
+Zero-call design validation on the frozen dev arms (lexical grounding, wide pool, 5 folds, the
+shipped IRLS at ridge 1e-3, real `selectPolicy`): `preserve-score` with the 28-feature basis
+(27 + `modelAuthored`) reads chat-dev OOF 35.39% / reasoner-dev 38.52%; with the full 52-feature
+basis it reads 36.03% / 38.90%; the non-preserving score roster reads 36.22% / 38.05%. These are
+design-time numbers under the offline lexical tier, not the registered reading; the registered
+reading is the Runner dispatch on the pinned arms with the semantic tier.

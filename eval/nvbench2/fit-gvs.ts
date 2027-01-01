@@ -26,6 +26,7 @@ import { billOf } from '../price.js';
 import { embeddingModeNames, isEmbeddingMode } from '../providers.js';
 import { cacheDir, parseSplit, resolveTypes } from './check.js';
 import {
+  channelBasisOf,
   channelFeaturesOf,
   fitChannelPolicy,
   type ChannelPolicy,
@@ -359,7 +360,10 @@ export function channelTrainingSetOf(
       const hit = pre !== null && goldPre.some((gold) => compareCharts(pre, gold));
       rows.push({
         question,
-        features: channelFeaturesOf(entry.candidate, schema, grounding, sample.question),
+        features: channelBasisOf(
+          channelFeaturesOf(entry.candidate, schema, grounding, sample.question),
+          entry.candidate.source === 'model' ? 1 : 0,
+        ),
         hit,
       });
     }

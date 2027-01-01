@@ -79,8 +79,63 @@ export type ChannelFeatureName = (typeof CHANNEL_FEATURES)[number];
 /** The 27 channel features of one candidate, each in [0, 1]. */
 export type ChannelFeatures = Readonly<Record<ChannelFeatureName, number>>;
 
-/** Logistic weights over `ChannelFeatures`; fitted inside dev, frozen before any test read. */
-export interface ChannelWeights extends ChannelFeatures {
+/**
+ * The 24 fixed quadratic interaction terms of round 522, in design-vector order: the product
+ * `left * right` over the 27 channel features (a square when `left === right`). The list was
+ * chosen on the dev split only (the 24 largest |standardized coefficient| terms of the full
+ * quadratic basis on chat-dev) before any test read, and is frozen here.
+ */
+export const CHANNEL_INTERACTIONS = [
+  { name: 'topQuantPlacedSq', left: 'topQuantPlaced', right: 'topQuantPlaced' },
+  { name: 'rectXBeforeY_xDate', left: 'rectXBeforeY', right: 'xDate' },
+  { name: 'fieldCountNormSq', left: 'fieldCountNorm', right: 'fieldCountNorm' },
+  { name: 'xQuant_yCat', left: 'xQuant', right: 'yCat' },
+  { name: 'yCat_colorCountOnRect', left: 'yCat', right: 'colorCountOnRect' },
+  { name: 'xCat_aggMatch', left: 'xCat', right: 'aggMatch' },
+  { name: 'aggMatchSq', left: 'aggMatch', right: 'aggMatch' },
+  { name: 'rectXBeforeY_aggMatch', left: 'rectXBeforeY', right: 'aggMatch' },
+  { name: 'topCatPlacedSq', left: 'topCatPlaced', right: 'topCatPlaced' },
+  { name: 'yCat_fieldCountNorm', left: 'yCat', right: 'fieldCountNorm' },
+  { name: 'yCat_markCue', left: 'yCat', right: 'markCue' },
+  { name: 'filterCueSq', left: 'filterCue', right: 'filterCue' },
+  { name: 'rectXBeforeYSq', left: 'rectXBeforeY', right: 'rectXBeforeY' },
+  { name: 'binCueSq', left: 'binCue', right: 'binCue' },
+  { name: 'rectXBeforeY_yCat', left: 'rectXBeforeY', right: 'yCat' },
+  { name: 'markCueSq', left: 'markCue', right: 'markCue' },
+  { name: 'yDate_binCue', left: 'yDate', right: 'binCue' },
+  { name: 'binCue_fieldCountNorm', left: 'binCue', right: 'fieldCountNorm' },
+  { name: 'binCue_colorCountOnRect', left: 'binCue', right: 'colorCountOnRect' },
+  { name: 'topCatPlaced_fieldCountNorm', left: 'topCatPlaced', right: 'fieldCountNorm' },
+  { name: 'yCat_aggMatch', left: 'yCat', right: 'aggMatch' },
+  { name: 'unmentionedShare_fieldCountNorm', left: 'unmentionedShare', right: 'fieldCountNorm' },
+  { name: 'colorCountOnRectSq', left: 'colorCountOnRect', right: 'colorCountOnRect' },
+  { name: 'rectXBeforeY_xQuant', left: 'rectXBeforeY', right: 'xQuant' },
+] as const satisfies readonly {
+  readonly name: string;
+  readonly left: ChannelFeatureName;
+  readonly right: ChannelFeatureName;
+}[];
+
+/** One of the 24 round-522 channel interaction names. */
+export type ChannelInteractionName = (typeof CHANNEL_INTERACTIONS)[number]['name'];
+
+/** The model-authored indicator that round 522 adds after the 27 channel features. */
+export const MODEL_AUTHORED_FEATURE = 'modelAuthored' as const;
+
+/** The 52-feature linear basis: the 27 channel features, the indicator and the 24 interactions. */
+export const CHANNEL_BASIS_FEATURES = [
+  ...CHANNEL_FEATURES,
+  MODEL_AUTHORED_FEATURE,
+  ...CHANNEL_INTERACTIONS.map((term) => term.name),
+] as const;
+
+export type ChannelBasisFeatureName = (typeof CHANNEL_BASIS_FEATURES)[number];
+
+/** The full feature basis of one candidate: the 27 channel features, the indicator and the 24 products. */
+export type ChannelBasis = Readonly<Record<ChannelBasisFeatureName, number>>;
+
+/** Logistic weights over `ChannelBasis`; fitted inside dev, frozen before any test read. */
+export interface ChannelWeights extends ChannelBasis {
   readonly bias: number;
 }
 
@@ -114,6 +169,31 @@ export const DEFAULT_CHANNEL_WEIGHTS: ChannelWeights = {
   typeViolation: 0,
   fieldCountNorm: 0,
   colorCountOnRect: 0,
+  modelAuthored: 0,
+  topQuantPlacedSq: 0,
+  rectXBeforeY_xDate: 0,
+  fieldCountNormSq: 0,
+  xQuant_yCat: 0,
+  yCat_colorCountOnRect: 0,
+  xCat_aggMatch: 0,
+  aggMatchSq: 0,
+  rectXBeforeY_aggMatch: 0,
+  topCatPlacedSq: 0,
+  yCat_fieldCountNorm: 0,
+  yCat_markCue: 0,
+  filterCueSq: 0,
+  rectXBeforeYSq: 0,
+  binCueSq: 0,
+  rectXBeforeY_yCat: 0,
+  markCueSq: 0,
+  yDate_binCue: 0,
+  binCue_fieldCountNorm: 0,
+  binCue_colorCountOnRect: 0,
+  topCatPlaced_fieldCountNorm: 0,
+  yCat_aggMatch: 0,
+  unmentionedShare_fieldCountNorm: 0,
+  colorCountOnRectSq: 0,
+  rectXBeforeY_xQuant: 0,
 };
 
 /** One encoded channel of a draft, flattened for feature extraction. */
@@ -317,34 +397,44 @@ export function channelFeaturesOf(
   };
 }
 
-/** The design vector of a feature record: bias first, then the 27 features in `CHANNEL_FEATURES` order. */
-export function channelDesignOf(features: ChannelFeatures): number[] {
-  return [1, ...CHANNEL_FEATURES.map((name) => features[name])];
+/**
+ * Expand the 27 channel features into the 52-feature basis of round 522: the supplied
+ * `modelAuthored` indicator plus the 24 fixed interaction products, all read off the 27 values.
+ */
+export function channelBasisOf(features: ChannelFeatures, modelAuthored: number): ChannelBasis {
+  const out: Record<string, number> = { ...features, modelAuthored };
+  for (const term of CHANNEL_INTERACTIONS) out[term.name] = features[term.left] * features[term.right];
+  return out as unknown as ChannelBasis;
+}
+
+/** The design vector of a basis record: bias first, then the 52 basis features in `CHANNEL_BASIS_FEATURES` order. */
+export function channelDesignOf(features: ChannelBasis): number[] {
+  return [1, ...CHANNEL_BASIS_FEATURES.map((name) => features[name])];
 }
 
 /** Unpack a fitted parameter vector into named channel weights. */
 export function channelWeightsOf(vector: readonly number[]): ChannelWeights {
-  if (vector.length !== CHANNEL_FEATURES.length + 1) {
-    throw new Error(`channel: weight vector must have ${String(CHANNEL_FEATURES.length + 1)} entries`);
+  if (vector.length !== CHANNEL_BASIS_FEATURES.length + 1) {
+    throw new Error(`channel: weight vector must have ${String(CHANNEL_BASIS_FEATURES.length + 1)} entries`);
   }
   const weights: Record<string, number> = { bias: vector[0] as number };
-  CHANNEL_FEATURES.forEach((name, index) => {
+  CHANNEL_BASIS_FEATURES.forEach((name, index) => {
     weights[name] = vector[index + 1] as number;
   });
   return weights as unknown as ChannelWeights;
 }
 
-/** The raw channel logit `w . x` of a feature record. */
-export function channelRawScoreOf(features: ChannelFeatures, weights: ChannelWeights): number {
+/** The raw channel logit `w . x` of a basis record. */
+export function channelRawScoreOf(features: ChannelBasis, weights: ChannelWeights): number {
   let z = weights.bias;
-  for (const name of CHANNEL_FEATURES) z += weights[name] * features[name];
+  for (const name of CHANNEL_BASIS_FEATURES) z += weights[name] * features[name];
   return z;
 }
 
 /** A candidate with its channel features, hit probability and verification verdict. */
 export interface ChannelScored {
   readonly candidate: ChartCandidate;
-  readonly channel: ChannelFeatures;
+  readonly channel: ChannelBasis;
   readonly p: number;
   readonly verdict: Verdict;
 }
@@ -363,7 +453,10 @@ export function scoreChannelCandidates(
   weights: ChannelWeights = DEFAULT_CHANNEL_WEIGHTS,
 ): ChannelScored[] {
   return candidates.map((candidate) => {
-    const channel = channelFeaturesOf(candidate, schema, grounding, question);
+    const channel = channelBasisOf(
+      channelFeaturesOf(candidate, schema, grounding, question),
+      candidate.source === 'model' ? 1 : 0,
+    );
     return {
       candidate,
       channel,
@@ -394,7 +487,7 @@ export function applyChannelPolicy(scored: readonly ChannelScored[], policy: Cha
 /** One verified candidate's channel features and its judge-defined hit label. */
 export interface ChannelTrainingRow {
   readonly question: number;
-  readonly features: ChannelFeatures;
+  readonly features: ChannelBasis;
   readonly hit: boolean;
 }
 
@@ -462,11 +555,21 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
   };
 }
 
-/** Read and validate a weights object from JSON; every channel weight is required. */
+/**
+ * Read and validate a weights object from JSON.
+ *
+ * The bias and the 27 round-521 channel features are required; the round-522 `modelAuthored`
+ * indicator and the 24 interactions default to zero when absent, so a policy frozen in round 521
+ * loads and scores byte-identically.
+ */
 function channelWeightsFromJson(raw: unknown): ChannelWeights {
   if (!isRecordLike(raw)) throw new Error('channel: weights must be an object');
   const weights: Record<string, number> = { bias: finiteNumber(raw, 'bias', 'weights', 'channel') };
   for (const name of CHANNEL_FEATURES) weights[name] = finiteNumber(raw, name, 'weights', 'channel');
+  for (let index = CHANNEL_FEATURES.length; index < CHANNEL_BASIS_FEATURES.length; index += 1) {
+    const name = CHANNEL_BASIS_FEATURES[index] as ChannelBasisFeatureName;
+    weights[name] = raw[name] === undefined ? 0 : finiteNumber(raw, name, 'weights', 'channel');
+  }
   return weights as unknown as ChannelWeights;
 }
 
