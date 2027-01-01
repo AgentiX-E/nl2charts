@@ -18,9 +18,12 @@ export default defineConfig({
     // Bound worker parallelism. The suite spawns real Python renderer processes in a few files;
     // with the default (one worker per CPU) the main thread's `onTaskUpdate` RPC queue can exceed
     // vitest's internal timeout under load, which surfaced as intermittent "Unhandled Error" even
-    // when every test passed. Four workers still run the suite concurrently but keeps the RPC
-    // queue — and the number of simultaneous matplotlib imports — within a stable bound.
-    maxWorkers: 4,
+    // when every test passed. Four workers on the four-vCPU runner left no slack for the main
+    // thread: two consecutive coverage runs (round 527 readback, 585 files / 14,807 tests passed,
+    // zero failing tests) failed with `Timeout calling "onTaskUpdate"`. Two workers keep two vCPUs
+    // free for the main process and the Python renderers while every test file stays in the same
+    // process, so the RPC queue has a stable bound under coverage instrumentation.
+    maxWorkers: 2,
     minWorkers: 2,
     coverage: {
       provider: 'v8',

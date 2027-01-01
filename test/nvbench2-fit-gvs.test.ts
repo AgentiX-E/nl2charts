@@ -808,9 +808,11 @@ describe('channel round-526 arms', () => {
       const lines: string[] = [];
       const policyOut = join(dir, 'policy.json');
       const reportOut = join(dir, 'report.json');
+      // The legacy pool keeps the 170-weight IRLS fit cheap under coverage; the assertions cover
+      // the arm wiring (roster prices, calibrators, weights), not the pool size.
       const status = await main([
         '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
-        '--cache', dir, '--selector', 'channel', '--pool', 'wide', '--arm', arm,
+        '--cache', dir, '--selector', 'channel', '--pool', 'legacy', '--arm', arm,
         '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2',
       ], (line) => lines.push(line), {});
       expect(status).toBe(0);
@@ -850,9 +852,11 @@ describe('channel round-526 arms', () => {
       const lines: string[] = [];
       const policyOut = join(dir, 'policy.json');
       const reportOut = join(dir, 'report.json');
+      // The legacy pool keeps the 170-weight IRLS fit cheap under coverage; the assertions cover
+      // the arm wiring (exponent, calibrator maps, warnings), not the pool size.
       const status = await main([
         '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
-        '--cache', dir, '--selector', 'channel', '--pool', 'wide', '--arm', arm,
+        '--cache', dir, '--selector', 'channel', '--pool', 'legacy', '--arm', arm,
         '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2',
       ], (line) => lines.push(line), {});
       expect(status).toBe(0);
