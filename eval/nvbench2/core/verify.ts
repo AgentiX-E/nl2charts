@@ -11,7 +11,7 @@
  * | encoding | a draft with no recognised channel | `E_NO_ENCODING` |
  * | schema | a field no column of the table names, or a filter on one | `E_UNKNOWN_FIELD` |
  * | type | a column on a channel whose corpus role it violates | `E_TYPE_CHANNEL` |
- * | aggregate | an aggregate outside the five, or one on x/color | `E_AGG_ILLEGAL` |
+ * | aggregate | an aggregate outside the five, or one on x | `E_AGG_ILLEGAL` |
  * | duplicate | the same field placed on two channels | `E_DUPLICATE_FIELD` |
  * | grounding | a field / aggregate / filter the question never mentions | `W_UNGROUNDED`, ... |
  *
@@ -99,9 +99,11 @@ export function verifyChart(input: VerifyInput): Verdict {
     const aggregate = aggregateOfSpec(spec);
     if (field === undefined) {
       if (aggregate === undefined) continue;
-      // A bare count belongs on y, theta or size; x and colour never carry an aggregate in the
-      // corpus (0 of 3,530 x encodings do), so a count there cannot equal a gold.
-      if (aggregate === 'count' && channel !== 'x' && channel !== 'color') continue;
+      // A bare count belongs on y, theta, size or colour, never on x (0 of 3,530 raw gold x
+      // encodings carry one). Colour is the heat map's cell measure: 459 of 2,321 raw dev golds
+      // write `color: {aggregate: "count"}`, so refusing a bare colour count rejected every rect
+      // gold candidate (94 of 506 chat-dev oracle hits in round 518).
+      if (aggregate === 'count' && channel !== 'x') continue;
       add('E_AGG_ILLEGAL');
       continue;
     }

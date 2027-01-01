@@ -308,7 +308,7 @@
       "evidenceSha256": {
         "eval/nvbench2/feedback-probe.ts": "ad4f9fe74ae501b0e408ec759f48bb97e7a0fad709ba9ce79fdf883a1b37a824",
         "eval/baseline/closed-levers.json": "b7c410c0467b4e767d9a49f61e4b6ccc9eabfc68c2230d771d92f13e2c8ee22d",
-        "docs/guide/83-nvagent-validator-audit.md": "637ac19031dd89c8f1781b5d0d3aa39342fe122970128f73ad7116e7619b4e0c"
+        "docs/guide/83-nvagent-validator-audit.md": "6378ec3c49cb4eefd2da07f317a38cf142f64751c9d990fc4fbe984627ef6e58"
       },
       "status": "measured-closed",
       "benchmark": "nvbench2-dev",

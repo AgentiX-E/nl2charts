@@ -121,3 +121,23 @@ flag false, so the decision stays `awaiting-approval` and nothing is dispatchabl
 
 The guide, the probe and the register entry are the whole round. No model call, CNY 0, no shipped
 default or published reading changed.
+
+## Round 519 update — the probe after the heat-map colour-count fix
+
+The table above is the round-514 reading under the verifier of that time. Round 519 fixed
+`verifyChart`, which had refused a heat map's `color: {aggregate: "count"}` as `E_AGG_ILLEGAL`
+(459 of 2,321 dev golds); re-running the same probe on the same frozen arms now reads:
+
+| quantity | chat-dev | reasoner-dev |
+|---|---:|---:|
+| hard-error / warning-only / clean / unparseable | 139 / 1,157 / 836 / 0 | 73 / 881 / 658 / 0 |
+| trigger `anyHard` (hits / misses, misses pp) | 27 / 77 — 10.27pp | 12 / 44 — 5.87pp |
+| trigger `allHard` | 0 / 15 — 2.00pp | 0 / 15 — 2.00pp |
+| trigger `anyCode` | 307 / 293 — 39.07pp | 257 / 194 — 25.87pp |
+| trigger `allCode` | 151 / 129 — 17.20pp | 175 / 132 — 17.60pp |
+| deterministic repair (questions with a fix to recovered) | 283 -> 4 (0.53pp) | 178 -> 5 (0.67pp) |
+| validator-invisible misses | 64 (8.53pp) | 118 (15.73pp) |
+
+`E_AGG_ILLEGAL` falls from 426 / 395 to 68 / 40; the registered `nvagent-validator-feedback`
+candidate was already closed in round 515 on its repair arm's measured failure, so the corrected
+probe does not reopen it. Guide 86 records the full fix and its replay effect.

@@ -70,6 +70,13 @@ describe('trainingSetOf', () => {
     expect(new Set(set.rows.map((row) => row.question))).toEqual(new Set([0, 1, 2, 3]));
   });
 
+  it('adds the wider edit families to the training rows when asked for the wide pool', () => {
+    const legacy = trainingSetOf(SAMPLES, SCHEMAS);
+    const wide = trainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'wide');
+    expect(wide.rows.length).toBeGreaterThan(legacy.rows.length);
+    expect(wide.goldPrior).toBe(legacy.goldPrior);
+  });
+
   it('applies the shipped constraints and honours an empty constraint list', () => {
     const withConstraints = trainingSetOf(SAMPLES, SCHEMAS);
     const without = trainingSetOf(SAMPLES, SCHEMAS, []);
@@ -199,6 +206,7 @@ describe('parseArgs', () => {
   it('parses defaults and every flag', () => {
     expect(parseArgs(['--artifact', 'a.json'])).toEqual({
       artifact: 'a.json',
+      pool: 'legacy',
       split: 'dev',
       testSplit: 'test',
       embedding: 'off',
@@ -207,11 +215,12 @@ describe('parseArgs', () => {
       folds: 5,
     });
     expect(parseArgs([
-      '--artifact', 'a.json', '--confirm', 'c.json', '--test', 't.json', '--split', 'dev', '--test-split', 'test',
+      '--artifact', 'a.json', '--pool', 'wide', '--confirm', 'c.json', '--test', 't.json', '--split', 'dev', '--test-split', 'test',
       '--cache', 'cache', '--policy-out', 'p.json', '--report-out', 'r.json', '--embedding', 'hash',
       '--resamples', '20', '--seed', '7', '--folds', '2',
     ])).toEqual({
       artifact: 'a.json',
+      pool: 'wide',
       confirm: 'c.json',
       test: 't.json',
       split: 'dev',
@@ -235,6 +244,9 @@ describe('parseArgs', () => {
     expect(() => parseArgs(['--artifact', 'a.json', '--folds', '2.5'])).toThrow('nvbench2 fit-gvs: --folds must be an integer >= 2');
     expect(() => parseArgs(['--artifact', 'a.json', '--embedding', 'openai'])).toThrow(
       "nvbench2 fit-gvs: --embedding must be one of off, auto, config, hash, zhipu; got 'openai'",
+    );
+    expect(() => parseArgs(['--artifact', 'a.json', '--pool', 'huge'])).toThrow(
+      "nvbench2 fit-gvs: --pool must be legacy or wide; got 'huge'",
     );
     expect(() => parseArgs(['--split', 'dev'])).toThrow('nvbench2 fit-gvs: --artifact is required');
   });
@@ -289,9 +301,10 @@ describe('main', () => {
     ], (line) => lines.push(line));
     expect(status).toBe(0);
     expect(lines.some((line) => line.startsWith('nvbench2 replay-gvs [test]:'))).toBe(true);
-    const policy = JSON.parse(readFileSync(policyOut, 'utf8')) as SelectionPolicy & { fit: { roster: string; rows: number } };
+    const policy = JSON.parse(readFileSync(policyOut, 'utf8')) as SelectionPolicy & { fit: { roster: string; rows: number; pool: string } };
     expect(policy.goldCountPrior).toBe(1);
     expect(policy.fit.rows).toBe(24);
+    expect(policy.fit.pool).toBe('legacy');
     expect(ROSTER_NAMES).toContain(policy.fit.roster as (typeof ROSTER_NAMES)[number]);
     const report = JSON.parse(readFileSync(reportOut, 'utf8')) as {
       chosen: string;
@@ -336,6 +349,24 @@ describe('main', () => {
     };
     expect(policy.fit.embedding).toEqual({ providerId: 'hash-local', model: 'fnv1a-bag-of-words' });
     expect(lines.some((line) => line.startsWith('nvbench2 fit-gvs: embedding hash-local/fnv1a-bag-of-words'))).toBe(true);
+  });
+
+  it('fits and prices on the wide pool when --pool wide is passed', async () => {
+    const dir = workspace();
+    const reportOut = join(dir, 'wide-report.json');
+    const policyOut = join(dir, 'wide-policy.json');
+    const lines: string[] = [];
+    const status = await main([
+      '--artifact', join(dir, 'fit.json'), '--pool', 'wide', '--cache', dir,
+      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2',
+    ], (line) => lines.push(line), {});
+    expect(status).toBe(0);
+    expect(lines[0]).toContain('rows 44 positives');
+    const report = JSON.parse(readFileSync(reportOut, 'utf8')) as { pool: string; fitted: { rows: number } };
+    expect(report.pool).toBe('wide');
+    expect(report.fitted.rows).toBe(44);
+    const policy = JSON.parse(readFileSync(policyOut, 'utf8')) as { fit: { pool: string } };
+    expect(policy.fit.pool).toBe('wide');
   });
 
   it('leaves the embedding tier off and unset in the report when not requested', async () => {

@@ -289,6 +289,27 @@ describe('replayGvs', () => {
     expect(report.delta.ci95).toEqual({ lower: 0, upper: 0 });
   });
 
+  it('widens the pool when asked and recovers a heat-map colour count the legacy pool cannot reach', async () => {
+    const heatTypes: Readonly<Record<string, FieldTypes>> = {
+      'h.csv': { region: 'category', sales: 'quantitative' },
+    };
+    const heatSchemas = schemasOf([row(0, 'h.csv', 'sales by region', ['region', 'sales'], [])], heatTypes);
+    const gold = { mark: 'rect', encoding: { x: { field: 'region' }, y: { field: 'sales' }, color: { aggregate: 'count' } } };
+    const sample: FrozenSample = {
+      csv: 'h.csv',
+      question: 'sales by region',
+      predictions: [{ mark: 'rect', encoding: { x: { field: 'region' }, y: { field: 'sales' } } }],
+      golds: [gold],
+    };
+    const legacy = await replayGvs([sample], heatSchemas, { resamples: 10 });
+    expect(legacy.poolMode).toBe('legacy');
+    expect(legacy.pool.oracleHits).toBe(0);
+    const wide = await replayGvs([sample], heatSchemas, { pool: 'wide', resamples: 10 });
+    expect(wide.poolMode).toBe('wide');
+    expect(wide.pool.candidates).toBeGreaterThan(legacy.pool.candidates);
+    expect(wide.pool.oracleHits).toBe(1);
+  });
+
   it('selects with a frozen policy and reports its metadata', async () => {
     const policy = {
       weights: {
@@ -323,13 +344,13 @@ describe('replayGvs', () => {
 describe('replay CLI', () => {
   it('parses every flag and defaults the rest', () => {
     expect(parseArgs(['--artifact', 'a.json'])).toEqual({
-      artifact: 'a.json', split: 'dev', embedding: 'off', constraints: ['count-group-color'],
+      artifact: 'a.json', pool: 'legacy', split: 'dev', embedding: 'off', constraints: ['count-group-color'],
     });
     expect(parseArgs([
       '--artifact', 'a.json', '--split', 'test', '--cache', 'c', '--out', 'o.json', '--label', 'x', '--embedding', 'hash',
-      '--constraints', 'count-group-color', '--policy', 'p.json',
+      '--constraints', 'count-group-color', '--policy', 'p.json', '--pool', 'wide',
     ])).toEqual({
-      artifact: 'a.json', split: 'test', cache: 'c', out: 'o.json', label: 'x', embedding: 'hash', constraints: ['count-group-color'], policy: 'p.json',
+      artifact: 'a.json', pool: 'wide', split: 'test', cache: 'c', out: 'o.json', label: 'x', embedding: 'hash', constraints: ['count-group-color'], policy: 'p.json',
     });
     expect(parseArgs(['--artifact', 'a.json', '--constraints', 'none']).constraints).toEqual([]);
   });
@@ -343,6 +364,9 @@ describe('replay CLI', () => {
     expect(() => parseArgs(['--split', 'dev'])).toThrow('nvbench2-replay-gvs: --artifact is required');
     expect(() => parseArgs(['--artifact', 'a.json', '--constraints', 'ghost-rule'])).toThrow(
       "nvbench2-replay-gvs: unknown constraint 'ghost-rule' (shipped: count-group-color)",
+    );
+    expect(() => parseArgs(['--artifact', 'a.json', '--pool', 'huge'])).toThrow(
+      "nvbench2-replay-gvs: --pool must be legacy or wide; got 'huge'",
     );
   });
 

@@ -35442,3 +35442,57 @@ measured CNY 0.02244 a question (the cancelled run's own usage is in no report, 
 estimate): round 518 about CNY 14.93, cumulative paid about CNY 24.35. nvBench 2.0 remains non-SOTA:
 Step-Text2Vis 81.50 F1@3 and GPT-4o prompting 58.96 stand against champion chat-dev 31.96 / test
 33.02 and reasoner-dev 34.92 / test 36.54, with the implementable oracle at 53.83 / 55.14.
+
+
+## Round 519 — the wide candidate pool (seven edit families) and the heat-map colour-count verifier fix; zero calls (CNY 0.00)
+
+Round 519 expands the deterministic candidate pool instead of the selector. A zero-call diagnosis
+of the dev gold shapes found seven classes the round-512 pool cannot reach and a verifier defect:
+`verifyChart` refused a rect heat map's `color: {aggregate: "count"}` as `E_AGG_ILLEGAL`, while 459
+of 2,321 raw dev golds (19.8%) carry that encoding. Before the fix 94 of 506 chat-dev and 105 of
+522 reasoner-dev oracle-hit questions had every gold-matching candidate rejected, and the
+frozen-policy legacy replay fell back to the model on 128 / 133 questions.
+
+`eval/nvbench2/core/pool-wide.ts` (`WIDE_POOL_MAX = 80`, 20 tests, all four dimensions 100%)
+keeps the legacy pool first (unchanged, cap 64) and appends the wide families in the fixed order
+`add-colour` (heat-map colour count plus unused grounded category columns), `aggregate` (cue-free
+`y`/`theta` counts and `sum`/`mean`), `bin` (quantitative/temporal `x`/`y` without a cue), `timeUnit`
+(`year` on a year or temporal `x`), `sort` (`y`/`-y` on a bar's `x`, `theta`/`-theta` on an arc's
+colour), `oneOf` (numeric lists and named example values) and `axis` (fieldless count channels and
+field × aggregate combinations). Every family seeds from the model's own drafts, is deterministic
+and blind to gold, deduplicates by signature and reuses the existing source vocabulary.
+`replay-gvs.ts` and `fit-gvs.ts` gain `--pool legacy|wide` (default `legacy`). `verifyChart` now
+accepts a bare count on `y`/`theta`/`size`/`color` and still refuses a bare count on `x` and any
+fielded colour aggregate.
+
+Zero-call readings on the frozen dev arms (750 questions each):
+
+| quantity | chat-dev legacy | chat-dev wide | reasoner-dev legacy | reasoner-dev wide |
+| --- | ---: | ---: | ---: | ---: |
+| pool oracle hit rate | 506/750 = 67.47% | **553/750 = 73.73%** (+6.27pp) | 522/750 = 69.60% | **551/750 = 73.47%** (+3.87pp) |
+| achievable oracle F1@3 (greedy top-3, same judge) | 53.83% | **63.86%** (+10.03pp) | 55.14% | **63.73%** (+8.59pp) |
+| total / mean candidates | 18,926 / 25.23 | 30,086 / 40.11 | 17,201 / 22.93 | 25,415 / 33.89 |
+| frozen R512 preserve policy F1@3 | 31.96 -> 32.49 (+0.54pp) | 31.96 -> 32.49 (0.00pp) | 35.26 -> 35.86 (+0.60pp) | 35.26 -> 35.86 (0.00pp) |
+
+The wide pool saturates at cap 80 (hit counts at caps 64 / 80 / 96 / 128: chat-dev 550 / 553 / 553 /
+553, reasoner-dev 549 / 551 / 551 / 551). The frozen R512 policy selects the same charts from both
+pools and rejects more candidates (4,598 -> 6,600 and 3,670 -> 4,856): the wider pool is a higher
+ceiling, not a selector gain. The verifier fix changes the legacy frozen-policy replay's fallback
+128 / 133 -> 6 / 12 and delta +0.57 -> +0.54pp (CI [0.11, 0.99], p = 0.5) / +0.70 -> +0.60pp
+(CI [0.07, 1.17], p = 0.25); published champion readings (chat dev 31.96 / test 33.02, reasoner
+dev 34.92 / test 36.54) do not move.
+
+The verifier fix also changes the round-514 feedback probe on the same frozen arms: chat-dev
+hard predictions 497 -> 139, `anyHard` 106h/108m -> 27h/77m (10.27pp), `allHard` 80h/59m -> 0h/15m;
+reasoner-dev hard 428 -> 73, `anyHard` 103h/74m -> 12h/44m (5.87pp), `allHard` 91h/45m -> 0h/15m;
+invisible misses 55 -> 64 and 113 -> 118. `nvagent-validator-feedback` was already closed in round
+515; guides 83/84 note the corrected numbers and guide 86 documents the families.
+`wide-pool-refit` is pre-registered for round 520 (`fit-gvs --pool wide`, `embedding: zhipu`,
+<= CNY 0.05, unchanged +2.0pp/CI/McNemar dev gate, chat OOF >= 0, exploratory chat test >= +1.0pp);
+dispatch waits for Zhipu embedding quota. No model or embedding call was made in round 519.
+
+Spend CNY 0.00; cumulative paid CNY 24.35 (including the estimate for round 518's cancelled run).
+Product maturity stays 100% / ready-to-publish (eleven packages 1.1.1 live on npm, publishing left
+to the owner and not performed here). nvBench 2.0 remains non-SOTA: Step-Text2Vis 81.50 F1@3 and
+GPT-4o prompting 58.96 stand against champion chat-dev 31.96 / test 33.02 and reasoner-dev 34.92 /
+test 36.54, with the implementable oracle raised to 63.86 / 63.73 by the wide pool.

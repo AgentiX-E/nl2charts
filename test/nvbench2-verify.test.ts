@@ -45,19 +45,27 @@ describe('verify — structural checks', () => {
     expect(verdict.codes).toEqual([]);
   });
 
-  it('refuses a bare count on x or colour, where the corpus never puts an aggregate', () => {
+  it('refuses a bare count on x while accepting the heat-map colour count', () => {
     const onX = verifyChart({
       chart: { mark: 'bar', encoding: { x: { aggregate: 'count' }, y: { field: 'sales' } } },
       schema: SCHEMA,
       grounding: GROUNDING,
     });
     expect(onX).toEqual({ ok: false, codes: ['E_AGG_ILLEGAL'], fixes: [], needsModel: true });
-    const onColor = verifyChart({
-      chart: { mark: 'bar', encoding: { x: { field: 'region' }, color: { aggregate: 'count' } } },
+    // 459 of 2,321 raw dev golds carry exactly this encoding: a rect heat map counts cells on
+    // colour. Refusing it rejected every rect gold before round 519.
+    const heat = verifyChart({
+      chart: { mark: 'rect', encoding: { x: { field: 'region' }, y: { field: 'sales' }, color: { aggregate: 'count' } } },
       schema: SCHEMA,
       grounding: GROUNDING,
     });
-    expect(onColor.codes).toContain('E_AGG_ILLEGAL');
+    expect(heat).toEqual({ ok: true, codes: [], fixes: [], needsModel: false });
+    const meanColor = verifyChart({
+      chart: { mark: 'rect', encoding: { x: { field: 'region' }, color: { aggregate: 'mean' } } },
+      schema: SCHEMA,
+      grounding: GROUNDING,
+    });
+    expect(meanColor.codes).toEqual(['E_AGG_ILLEGAL']);
   });
 });
 

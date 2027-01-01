@@ -31,6 +31,7 @@ import { embeddingModeNames, isEmbeddingMode } from '../providers.js';
 import { cacheDir, parseSplit, resolveTypes, type SplitRow } from './check.js';
 import { groundingOf } from './core/intent.js';
 import { enumeratePool } from './core/pool.js';
+import { enumerateWidePool } from './core/pool-wide.js';
 import { applyPolicy, policyFromJson, selectPolicy, type SelectionPolicy } from './core/policy.js';
 import { scoreCandidates, selectScored } from './core/rank.js';
 import { draftOf, encodingOf, fieldOfSpec } from './core/signature.js';
@@ -194,10 +195,15 @@ export function duplicateFieldCount(charts: readonly unknown[]): number {
   return total;
 }
 
+/** Which candidate pool the replay enumerates: the round-512 legacy pool or the round-519 wide one. */
+export type PoolMode = 'legacy' | 'wide';
+
 /** Options of one replay. */
 export interface ReplayOptions {
   /** Scoring width, 3 by default. */
   readonly k?: number;
+  /** Candidate pool mode, `legacy` by default so a replay of an older artifact stays comparable. */
+  readonly pool?: PoolMode;
   readonly resamples?: number;
   readonly seed?: number;
   /** Closed-form constraints applied to the reply before selection; the shipped set by default. */
@@ -231,6 +237,7 @@ export interface ReplayReport {
     readonly mcnemarP: number;
     readonly discordant: { readonly baselineOnly: number; readonly gvsOnly: number };
   };
+  readonly poolMode: PoolMode;
   readonly pool: { readonly candidates: number; readonly oracleHits: number; readonly oracleRate: number };
   readonly selection: { readonly chosen: number; readonly fallback: number };
   readonly sources: Readonly<Record<string, number>>;
@@ -265,6 +272,7 @@ export async function replayGvs(
   options: ReplayOptions = {},
 ): Promise<ReplayReport> {
   const k = options.k ?? SELECT_K;
+  const poolMode = options.pool ?? 'legacy';
   const resamples = options.resamples ?? DEFAULT_RESAMPLES;
   const seed = options.seed ?? DEFAULT_SEED;
   const constraints = options.constraints ?? SHIPPED_CHART_CONSTRAINTS;
@@ -305,7 +313,9 @@ export async function replayGvs(
       ? sample.predictions
       : sample.predictions.map((chart) =>
         applyChartConstraints(chart as DraftChart, sample.question, types as DraftFieldTypes, constraints).chart);
-    const pool = enumeratePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding });
+    const pool = poolMode === 'wide'
+      ? enumerateWidePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding, question: sample.question })
+      : enumeratePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding });
     const scored = scoreCandidates(pool, schema, grounding, policy?.weights, sample.question);
     for (const entry of scored) {
       for (const code of entry.verdict.codes) codes[code] = (codes[code] ?? 0) + 1;
@@ -377,6 +387,7 @@ export async function replayGvs(
       mcnemarP: mcnemarExact(baselineOnly, gvsOnly),
       discordant: { baselineOnly, gvsOnly },
     },
+    poolMode,
     pool: {
       candidates,
       oracleHits,
@@ -419,6 +430,7 @@ function isChart(entry: Chart | null): entry is Chart {
 /** Arguments of the replay CLI. */
 export interface ReplayArgs {
   readonly artifact: string;
+  readonly pool: PoolMode;
   readonly split: string;
   readonly cache?: string;
   readonly out?: string;
@@ -431,6 +443,7 @@ export interface ReplayArgs {
 /** Parse the replay CLI flags, refusing anything else. */
 export function parseArgs(argv: readonly string[]): ReplayArgs {
   let artifact: string | undefined;
+  let pool: PoolMode = 'legacy';
   let split = 'dev';
   let cache: string | undefined;
   let out: string | undefined;
@@ -438,7 +451,7 @@ export function parseArgs(argv: readonly string[]): ReplayArgs {
   let embedding: ReplayArgs['embedding'] = 'off';
   let constraints: readonly ChartConstraintId[] = SHIPPED_CHART_CONSTRAINTS;
   let policy: string | undefined;
-  const flags = ['--artifact', '--split', '--cache', '--out', '--label', '--embedding', '--constraints', '--policy'];
+  const flags = ['--artifact', '--split', '--cache', '--out', '--label', '--embedding', '--constraints', '--policy', '--pool'];
   for (let index = 0; index < argv.length; index += 2) {
     const flag = argv[index];
     const value = argv[index + 1];
@@ -448,7 +461,12 @@ export function parseArgs(argv: readonly string[]): ReplayArgs {
       );
     }
     if (flag === '--artifact') artifact = value;
-    else if (flag === '--split') split = value;
+    else if (flag === '--pool') {
+      if (value !== 'legacy' && value !== 'wide') {
+        throw new Error(`nvbench2-replay-gvs: --pool must be legacy or wide; got '${value}'`);
+      }
+      pool = value;
+    } else if (flag === '--split') split = value;
     else if (flag === '--cache') cache = value;
     else if (flag === '--out') out = value;
     else if (flag === '--label') label = value;
@@ -475,6 +493,7 @@ export function parseArgs(argv: readonly string[]): ReplayArgs {
   if (artifact === undefined) throw new Error('nvbench2-replay-gvs: --artifact is required');
   return {
     artifact,
+    pool,
     split,
     ...(cache === undefined ? {} : { cache }),
     ...(out === undefined ? {} : { out }),
@@ -493,7 +512,7 @@ export function summaryLine(report: ReplayReport, label: string): string {
     + `delta ${((report.delta.f1['3'] as number) * 100).toFixed(2)}pp `
     + `CI [${((report.delta.ci95.lower) * 100).toFixed(2)}, ${((report.delta.ci95.upper) * 100).toFixed(2)}]pp `
     + `p ${report.delta.mcnemarP.toPrecision(4)} `
-    + `pool oracle ${pct(report.pool.oracleRate)} fallback ${String(report.selection.fallback)} `
+    + `pool ${report.poolMode} oracle ${pct(report.pool.oracleRate)} fallback ${String(report.selection.fallback)} `
     + `embedding ${report.embedding ? 'on' : 'off'}`;
 }
 
@@ -528,6 +547,7 @@ export async function main(
     const policy = args.policy === undefined ? undefined : policyFromJson(JSON.parse(readFileSync(args.policy, 'utf8')));
     const report = await replayGvs(samples, schemas, {
       constraints: args.constraints,
+      pool: args.pool,
       ...(provider === undefined ? {} : { provider }),
       ...(policy === undefined ? {} : { policy }),
     });

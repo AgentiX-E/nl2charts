@@ -6,6 +6,31 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 519) — the wide candidate pool (seven edit families), the heat-map colour-count verifier fix, and `wide-pool-refit` pre-registered (CNY 0.00)
+
+`eval/nvbench2/core/pool-wide.ts` (`WIDE_POOL_MAX = 80`, 20 tests, 100% on all four dimensions)
+widens the round-512 pool with the gold shapes it could not reach: heat-map `color: {aggregate:
+"count"}` and colour on any mark, cue-free `y`/`theta` aggregates, `bin` on `x`/`y` without a cue,
+`timeUnit: "year"`, `sort` on a bar's `x` or an arc's colour, category `oneOf` filters from stated
+numeric lists or named examples, and axis edits on fieldless count channels plus field × aggregate
+combinations. Sources reuse the existing vocabulary, so features and frozen policies read the pool
+unchanged; `replay-gvs.ts` and `fit-gvs.ts` gain `--pool legacy|wide` (default `legacy`).
+`verifyChart` no longer refuses a heat map's `color: {aggregate: "count"}` (459 of 2,321 dev golds;
+`x` bare counts and fielded colour aggregates stay refused). Zero-call on the frozen dev arms: hit
+rate 506/750 -> 553/750 (67.47 -> 73.73%) chat-dev and 522/750 -> 551/750 (69.60 -> 73.47%)
+reasoner-dev; achievable oracle F1@3 53.83 -> 63.86% and 55.14 -> 63.73%; cap 80 saturates.
+The frozen R512 preserve policy is unchanged by the wider pool (32.49 / 35.86%) while the verifier
+fix lifts the legacy replay fallback 128/133 -> 6/12 and moves its delta +0.57 -> +0.54pp /
++0.70 -> +0.60pp; champion readings do not change. The corrected feedback probe reads `anyHard`
+27h/77m (was 106h/108m) on chat-dev and 12h/44m (was 103h/74m) on reasoner-dev; the closed
+`nvagent-validator-feedback` lever stays closed. `wide-pool-refit` is pre-registered for round 520
+(`fit-gvs --pool wide`, `embedding: zhipu`, <= CNY 0.05; reasoner dev >= +2.0pp, CI lower > 0,
+exact McNemar p < 0.05; chat-dev OOF >= 0; exploratory chat test >= +1.0pp); dispatch waits for
+Zhipu embedding quota. Guide 86 documents the families and guides 83/84 carry the updated probe
+numbers. Spend CNY 0.00; cumulative paid CNY 24.35.
+
+
+
 ### Closed (round 518) — the reasoner confirmation of the pool selector misses the +2.0pp bar (+1.78pp); the lever is closed (CNY 5.3857 + ~9.54)
 
 The registered confirmation of `nvbench2-llm-pool-selector` ran on the frozen reasoner-dev reading

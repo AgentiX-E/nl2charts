@@ -557,3 +557,82 @@ trivial, 240 calls + 425 replayed, 0 malformed; oracle 522/750 (69.60%); F1@3 35
 dispatch (`53094193839`) was cancelled by the 90-minute ceiling after 425 of 665 questions; its
 answers were saved and replayed at zero by the resumed run, and the workflow now uses
 `timeout-minutes: 240` with per-run cache keys restored through the prefix.
+
+## 19. Round 519 — the wide candidate pool (zero-call first) and `wide-pool-refit` pre-registered
+
+Round 518 closed the in-context pool selector and left candidate generation as the direction. A
+zero-call diagnosis of the dev gold shapes (750 questions / 2,321 golds per arm; the two arms share
+the golds) found seven shape classes the round-512 pool cannot reach, plus a verifier defect that
+rejected 19.8% of the golds:
+
+- **heat-map colour count.** `color: {aggregate: "count"}` appears on 459 of 2,321 raw dev golds
+  (every one on a `rect`), and `verifyChart` refused it as `E_AGG_ILLEGAL`. Before the fix only
+  412 of 506 chat-dev raw oracle hits and 417 of 522 reasoner-dev hits passed verification: 94 and
+  105 questions had every gold-matching candidate rejected, and the frozen-policy replay fell back
+  to the model on 128 / 133 questions. The verifier now accepts a bare count on `y`, `theta`,
+  `size` and `color` and still refuses it on `x` (0 of 3,530 raw gold `x` specs carry one) and any
+  fielded aggregate on `color` (0 raw gold colour fields carry one). Tests:
+  `test/nvbench2-verify.test.ts`, 15 tests, all four dimensions 100%.
+- **cue-free aggregates.** 1,890 dev gold aggregates (mean 191, count 1,477, sum 222) exist without
+  an aggregate cue; the legacy family needs a cue and takes only its first two entries.
+- **bins without a time cue and on `y`.** 96 dev gold bins (rect 33, bar 24, line 39), all
+  `{maxbins: 10}`; the legacy family only bins a cued `x`.
+- **`timeUnit: "year"`.** 27 dev gold timeUnits, all `"year"`, never combined with an aggregate
+  (27 + 48 `x.aggregate` golds do not overlap).
+- **sorts.** 19 dev gold sorts (`theta` 2, `-y` 4, `y` 7, `-theta` 6), on a bar's `x` or an arc's
+  `color` (9 x, 8 color, 2 y).
+- **category `oneOf` filters.** 683 dev gold oneOf filters, 434 on a category column; 581 values
+  are stated in the question and 101 are reconstructible from examples.
+- **axis edits beyond field swaps.** The legacy axis family skips a fieldless count channel and
+  never combines a swapped field with an aggregate.
+
+**1. Wide pool (round 519, implemented this round).** `eval/nvbench2/core/pool-wide.ts`
+(`WIDE_POOL_MAX = 80`, 20 tests, all four dimensions 100%) keeps the legacy pool first (unchanged,
+cap `POOL_MAX = 64`) and appends, from the model's own drafts only (never from another edit), the
+families in the fixed order `add-colour`, `aggregate`, `bin`, `timeUnit`, `sort`, `oneOf`, `axis`.
+Deduplication is by semantic signature; sources reuse the existing ten-value vocabulary, so the
+feature vector and frozen policies read the wider pool without a new indicator. `replay-gvs.ts`
+and `fit-gvs.ts` both accept `--pool legacy|wide` (default `legacy`) in their CLI and exported
+options; the legacy path is unchanged.
+
+Zero-call readings on the frozen dev arms (750 questions each):
+
+| quantity | chat-dev legacy | chat-dev wide | reasoner-dev legacy | reasoner-dev wide |
+| --- | ---: | ---: | ---: | ---: |
+| pool oracle hit rate | 506/750 = 67.47% | **553/750 = 73.73%** (+6.27pp) | 522/750 = 69.60% | **551/750 = 73.47%** (+3.87pp) |
+| achievable oracle F1@3 (greedy top-3, same judge) | 53.83% | **63.86%** (+10.03pp) | 55.14% | **63.73%** (+8.59pp) |
+| total / mean candidates | 18,926 / 25.23 | 30,086 / 40.11 | 17,201 / 22.93 | 25,415 / 33.89 |
+| frozen R512 preserve policy F1@3 | 31.96 -> 32.49 (+0.54pp) | 31.96 -> 32.49 (0.00pp) | 35.26 -> 35.86 (+0.60pp) | 35.26 -> 35.86 (0.00pp) |
+
+Cap saturation (hit counts at total caps 64 / 80 / 96 / 128): chat-dev 550 / 553 / 553 / 553
+(73.33 / 73.73 / 73.73 / 73.73%), reasoner-dev 549 / 551 / 551 / 551 (73.20 / 73.47 / 73.47 /
+73.47%); `WIDE_POOL_MAX = 80`. The frozen policy selects the same charts from both pools (sources
+chat-dev model 1,967 / swap 68 / axis 12; reasoner-dev model 1,515 / swap 134 / axis 23 /
+replace 1) while rejected candidates rise 4,598 -> 6,600 and 3,670 -> 4,856: the wider pool is a
+ceiling, not a selector gain.
+
+The verifier fix also changes the legacy replay of the frozen policy: fallback 128 -> 6 (chat-dev)
+and 133 -> 12 (reasoner-dev), with the paired delta moving +0.57 -> +0.54pp (CI [0.11, 0.99],
+p = 0.5) and +0.70 -> +0.60pp (CI [0.07, 1.17], p = 0.25). The published champion readings (chat
+dev 31.96 / test 33.02, reasoner dev 34.92 / test 36.54) are unchanged because the raw baseline
+and the oracle hit rate are unchanged. Re-running `feedback-probe.ts` on the same frozen arms with
+the fixed verifier moves the round-514 trigger counts: chat-dev `anyHard` 106h/108m -> 27h/77m,
+`allHard` 80h/59m -> 0h/15m, hard predictions 497 -> 139, invisible misses 55 -> 64;
+reasoner-dev `anyHard` 103h/74m -> 12h/44m, `allHard` 91h/45m -> 0h/15m, hard 428 -> 73, invisible
+misses 113 -> 118. `nvagent-validator-feedback` was already closed in round 515; guides 83 and 84
+carry notes pointing to the corrected numbers and guide 86 documents the families.
+
+**2. Pre-registered for round 520: `wide-pool-refit`.**
+
+| item | value |
+| --- | --- |
+| mechanism | fit the fifteen-weight policy (same 14 features / 15 weights, no new feature) on the wide pool: `fit-gvs.ts --pool wide`, `embedding: zhipu`, folds 5, resamples 10000, seed 20270101, on the three SHA-256-pinned frozen arms; training rows and every replay use the wide pool |
+| cost ceiling | <= CNY 0.05 (embedding only; round-512 basis 8 calls / 8,497 texts / 34,225 tokens / CNY 0.0171 per fit, two runs CNY 0.0342); no model call |
+| dev gate | unchanged round-507 bar: reasoner dev >= +2.0pp, paired 95% CI lower > 0, exact McNemar p < 0.05; chat-dev OOF delta >= 0 |
+| test gate | exploratory chat test >= +1.0pp with CI lower > 0, read once |
+| shape gate | 0 malformed; duplicate fields not increased; baseline re-derived only if promoted |
+| dispatch note | no call this round; dispatch waits for the Zhipu embedding quota (round 518's 429) to be restored, or an owner decision on the offline fallback |
+
+If the refit fails the bar the candidate is recorded closed and the wide pool stays as
+candidate-generation infrastructure only. Nothing has been dispatched; spend this round is
+CNY 0.00 and cumulative paid stands at CNY 24.35.

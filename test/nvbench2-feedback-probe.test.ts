@@ -110,24 +110,24 @@ describe('nvbench2 feedback probe — the validator-feedback price on frozen pre
   it('classifies every top-k prediction into hard, warned, clean or unparseable', () => {
     expect(REPORT.predictions).toBe(14);
     expect(REPORT.unparseable).toBe(1);
-    expect(REPORT.hardPredictions).toBe(6);
+    expect(REPORT.hardPredictions).toBe(5);
     expect(REPORT.warnedPredictions).toBe(1);
-    expect(REPORT.cleanPredictions).toBe(6);
+    expect(REPORT.cleanPredictions).toBe(7);
     expect(REPORT.hardPredictions + REPORT.warnedPredictions + REPORT.cleanPredictions + REPORT.unparseable).toBe(14);
     expect(REPORT.codes).toEqual({
       E_TYPE_CHANNEL: 3,
       E_DUPLICATE_FIELD: 2,
       E_UNKNOWN_FIELD: 1,
       W_AGG_UNGROUNDED: 1,
-      E_AGG_ILLEGAL: 2,
+      E_AGG_ILLEGAL: 1,
     });
   });
 
   it('fires each trigger on both hits and misses where the rule applies', () => {
     expect(REPORT.triggers.anyHard).toEqual({ hits: 1, misses: 3, missesPp: 60 });
-    expect(REPORT.triggers.allHard).toEqual({ hits: 0, misses: 1, missesPp: 20 });
+    expect(REPORT.triggers.allHard).toEqual({ hits: 0, misses: 0, missesPp: 0 });
     expect(REPORT.triggers.anyCode).toEqual({ hits: 1, misses: 2, missesPp: 40 });
-    expect(REPORT.triggers.allCode).toEqual({ hits: 0, misses: 2, missesPp: 40 });
+    expect(REPORT.triggers.allCode).toEqual({ hits: 0, misses: 1, missesPp: 20 });
   });
 
   it('prices the deterministic repair and the misses no validator can see', () => {

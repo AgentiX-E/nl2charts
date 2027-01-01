@@ -27,6 +27,7 @@ import { embeddingModeNames, isEmbeddingMode } from '../providers.js';
 import { cacheDir, parseSplit, resolveTypes } from './check.js';
 import { groundingOf } from './core/intent.js';
 import { enumeratePool } from './core/pool.js';
+import { enumerateWidePool } from './core/pool-wide.js';
 import { fitPolicy, type FittedPolicy, type SelectionPolicy, type TrainingRow } from './core/policy.js';
 import { scoreCandidates } from './core/rank.js';
 import { DEFAULT_WEIGHTS, type CandidateSource, type ChartDraft, type GroundingMap, type SchemaView, type Weights } from './core/types.js';
@@ -49,6 +50,7 @@ import {
   stdoutLogger,
   summaryLine,
   type FrozenSample,
+  type PoolMode,
   type ReplayOptions,
   type ReplayReport,
 } from './replay-gvs.js';
@@ -76,6 +78,7 @@ export function trainingSetOf(
   schemas: ReadonlyMap<string, SchemaView>,
   constraints: readonly ChartConstraintId[] = SHIPPED_CHART_CONSTRAINTS,
   groundings?: readonly GroundingMap[],
+  poolMode: PoolMode = 'legacy',
 ): TrainingSet {
   const rows: TrainingRow[] = [];
   const goldCounts: number[] = [];
@@ -87,7 +90,9 @@ export function trainingSetOf(
       ? sample.predictions
       : sample.predictions.map((chart) =>
         applyChartConstraints(chart as DraftChart, sample.question, types as DraftFieldTypes, constraints).chart);
-    const pool = enumeratePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding });
+    const pool = poolMode === 'wide'
+      ? enumerateWidePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding, question: sample.question })
+      : enumeratePool({ charts: modelCharts as readonly ChartDraft[], schema, grounding });
     const scored = scoreCandidates(pool, schema, grounding, DEFAULT_WEIGHTS, sample.question);
     const goldPre = preprocess(sample.golds, types).filter(isChart);
     goldCounts.push(goldPre.length);
@@ -249,6 +254,7 @@ export function chooseRoster(prices: readonly RosterPrice[]): RosterName {
 /** Arguments of the fitting CLI. */
 export interface FitArgs {
   readonly artifact: string;
+  readonly pool: PoolMode;
   readonly confirm?: string;
   readonly test?: string;
   readonly split: string;
@@ -274,6 +280,7 @@ function integerFlag(flag: string, value: string, minimum: number): number {
 /** Parse the fitting CLI flags, refusing anything else. */
 export function parseArgs(argv: readonly string[]): FitArgs {
   let artifact: string | undefined;
+  let pool: PoolMode = 'legacy';
   let confirm: string | undefined;
   let test: string | undefined;
   let split = 'dev';
@@ -286,7 +293,7 @@ export function parseArgs(argv: readonly string[]): FitArgs {
   let seed = DEFAULT_SEED;
   let folds = 5;
   const flags = [
-    '--artifact', '--confirm', '--test', '--split', '--test-split', '--embedding', '--cache',
+    '--artifact', '--pool', '--confirm', '--test', '--split', '--test-split', '--embedding', '--cache',
     '--policy-out', '--report-out', '--resamples', '--seed', '--folds',
   ];
   for (let index = 0; index < argv.length; index += 2) {
@@ -296,7 +303,12 @@ export function parseArgs(argv: readonly string[]): FitArgs {
       throw new Error(`nvbench2 fit-gvs: bad argument '${String(flag)}' (usage: --artifact <path> [--confirm <path>] [--test <path>] --split dev --test-split test --embedding off|auto|config|hash|<profile> --cache <dir> --policy-out <path> --report-out <path> --resamples <n> --seed <n> --folds <n>)`);
     }
     if (flag === '--artifact') artifact = value;
-    else if (flag === '--confirm') confirm = value;
+    else if (flag === '--pool') {
+      if (value !== 'legacy' && value !== 'wide') {
+        throw new Error(`nvbench2 fit-gvs: --pool must be legacy or wide; got '${value}'`);
+      }
+      pool = value;
+    } else if (flag === '--confirm') confirm = value;
     else if (flag === '--test') test = value;
     else if (flag === '--split') split = value;
     else if (flag === '--test-split') testSplit = value;
@@ -315,6 +327,7 @@ export function parseArgs(argv: readonly string[]): FitArgs {
   if (artifact === undefined) throw new Error('nvbench2 fit-gvs: --artifact is required');
   return {
     artifact,
+    pool,
     ...(confirm === undefined ? {} : { confirm }),
     ...(test === undefined ? {} : { test }),
     split,
@@ -378,9 +391,10 @@ export async function main(
     const replayOptions = {
       resamples: args.resamples,
       seed: args.seed,
+      pool: args.pool,
       ...(metered === undefined ? {} : { provider: metered.provider }),
     };
-    const set = trainingSetOf(fitSamples, devSchemas, SHIPPED_CHART_CONSTRAINTS, fitGroundings);
+    const set = trainingSetOf(fitSamples, devSchemas, SHIPPED_CHART_CONSTRAINTS, fitGroundings, args.pool);
     const fitted = fitPolicy(set.rows, { folds: args.folds });
     const prices: RosterPrice[] = [];
     for (const name of ROSTER_NAMES) {
@@ -414,6 +428,7 @@ export async function main(
         ...policy,
         fit: {
           artifact: args.artifact,
+          pool: args.pool,
           roster: chosen,
           rows: fitted.rows,
           positives: fitted.positives,
@@ -437,6 +452,7 @@ export async function main(
           chosenCalibrator: fitted.chosenCalibrator,
         },
         goldPrior: set.goldPrior,
+        pool: args.pool,
         embedding: embeddingInfo ?? null,
         chosen,
         prices,

@@ -18,6 +18,12 @@ and fails (`E_MARK_UNSUPPORTED`, `E_NO_ENCODING`, `E_UNKNOWN_FIELD`, `E_TYPE_CHA
 | `anyHard` over top-3 | at least one prediction fails `verifyChart` | 214 of 750 questions, 108 misses and 106 hits |
 | `allHard` / `anyCode` / `allCode` | not used by this arm | priced in `docs/guide/83-nvagent-validator-audit.md` |
 
+> Round 519 note: after `verifyChart` began accepting a heat map's `color: {aggregate: "count"}`,
+> re-running the probe on the same frozen arms reads `anyHard` 27 hits / 77 misses on chat-dev
+> (was 106 / 108) and 12 / 44 on reasoner-dev (was 103 / 74). The arm's 214-trigger round-515
+> reading and its closed lever are the historical measurement under the pre-round-519 verifier;
+> the fixed verifier does not reopen the candidate (guide 86).
+
 A chart that carries only `W_*` warnings does **not** trigger: the warning tier is already ranked
 by the GVS selector and pricing it here would spend a call on a chart the corpus considers legal.
 A prediction that is not a chart object is skipped rather than triggered on — there is no chart to
