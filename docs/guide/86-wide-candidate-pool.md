@@ -63,9 +63,23 @@ The wider pool saturates at cap 80: chat-dev hit counts at caps 64 / 80 / 96 / 1
 (73.20 / 73.47 / 73.47 / 73.47%). The frozen R512 policy selects the same charts from both pools
 (model 1,967 / swap 68 / axis 12 on chat-dev; model 1,515 / swap 134 / axis 23 / replace 1 on
 reasoner-dev) and rejects more candidates (4,598 -> 6,600 and 3,670 -> 4,856): the widened pool is
-a higher ceiling, not a selector gain. Round 520 pre-registers `wide-pool-refit` to fit the
-fifteen-weight policy on the wide pool and price whether a selector can cash that ceiling (see
-`docs/design/nvbench2-gvs-preregistration.md` section 19). No model call was bought in round 519.
+a higher ceiling, not a selector gain. No model call was bought in round 519.
+
+## Round 520: `wide-pool-refit` dispatched and closed
+
+Round 520 dispatched the pre-registered `wide-pool-refit` on a GitHub Runner (run `53118652660`,
+`embedding: zhipu`, the new `pool: wide` workflow input, folds 5, resamples 10000, seed
+20270101; embedding spend CNY 0.0171): 24,794 rows / 1,735 positives, Platt chosen (OOF log-loss
+0.2067 vs isotonic 0.2574), gold prior 3, roster `preserve` chosen over `full` (-5.02pp mean).
+The fitted weights price every new family negative (`sourceAxis` -1.26, `sourceAggregate` -0.71,
+`sourceTransform` -2.08, `sourceReplace` -0.39). Reading: chat-dev 31.96 -> 32.48 (+0.52pp, CI
+[0.11, 0.95], p 0.5), reasoner-dev 35.26 -> 35.96 (+0.70pp, CI [0.15, 1.27], p 0.25), exploratory
+chat test 33.02 -> 33.67 (+0.65pp, CI [0.19, 1.19], p 0.125); 0 malformed, duplicate fields 33 -> 9
+and 76 -> 14. With the semantic grounding tier the wide pool oracle reads 555/750 (74.00%) chat-dev
+and 551/750 (73.47%) reasoner-dev. The pre-registered bar fails (reasoner dev +0.70pp < +2.0pp,
+p = 0.25; test +0.65pp < +1.0pp), so `nvbench2-gvs-wide-pool-refit` is closed as the 36th lever
+(text2viz 11/36) and the champion is unchanged; the wide pool stays as candidate-generation
+infrastructure only.
 
 ## What the verifier fix does to the round-514 feedback probe
 

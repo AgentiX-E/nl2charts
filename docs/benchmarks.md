@@ -35496,3 +35496,41 @@ Product maturity stays 100% / ready-to-publish (eleven packages 1.1.1 live on np
 to the owner and not performed here). nvBench 2.0 remains non-SOTA: Step-Text2Vis 81.50 F1@3 and
 GPT-4o prompting 58.96 stand against champion chat-dev 31.96 / test 33.02 and reasoner-dev 34.92 /
 test 36.54, with the implementable oracle raised to 63.86 / 63.73 by the wide pool.
+
+
+## Round 520 — embedding traffic control and `wide-pool-refit` dispatched and closed (CNY 0.0171)
+
+The hosted embedding endpoint's 429 is a rate limit (the account holds balance), so round 520
+hardened `createHttpEmbeddingProvider` before the pre-registered refit: requests are paced by
+`minIntervalMs`, `Retry-After` (delta-seconds and HTTP-date) is honoured up to `maxRetryDelayMs`,
+the cooldown is shared across batches and the spacing widens after a 429 up to `maxIntervalMs`;
+the `zhipu` profile sets `retries 8 / retryDelayMs 1500 / jitter 0.5 / maxRetryDelayMs 30000 /
+minIntervalMs 200 / maxIntervalMs 5000` and the registry/config profile forwards the fields.
+`nvbench2-gvs.yml` gained a `pool` input (`legacy`/`wide`) and passes `--pool "$POOL"`.
+
+Run `53118652660` (head `85d26791`, `nvbench2-gvs.yml`, `embedding: zhipu`, `pool: wide`, folds 5,
+resamples 10000, seed 20270101) finished in 70 s with embedding spend 8 calls / 8,497 texts /
+34,225 tokens / CNY 0.0171 of the 0.05 ceiling. Fit: 24,794 rows / 1,735 positives, Platt chosen
+(OOF log-loss 0.2067 vs 0.2574), gold prior 3; weights keep every new family negative
+(`sourceAxis` -1.260, `sourceAggregate` -0.715, `sourceTransform` -2.075) with modelSupport +3.231
+and sourceSwap +1.859. Rosters: full mean -5.02pp (chat-dev 31.96 -> 27.22; reasoner-dev 35.26 ->
+29.96); preserve mean +0.61pp (chat-dev 31.96 -> 32.48, +0.52pp, CI [0.11, 0.95], p 0.5, fallback
+6; reasoner-dev 35.26 -> 35.96, +0.70pp, CI [0.15, 1.27], p 0.25, fallback 12); preserve-pruned
+identical. Chosen roster preserve; exploratory chat test 33.02 -> 33.67 (+0.65pp, CI [0.19, 1.19],
+p 0.125, fallback 7); 0 malformed; duplicate fields 33 -> 9 (chat dev) and 76 -> 14 (test). With
+the semantic grounding tier the wide pool oracle is 555/750 (74.00%) chat-dev, 551/750 (73.47%)
+reasoner-dev, 522/750 (69.51%) chat test.
+
+The pre-registered bar fails (reasoner dev +0.70pp < +2.0pp, p = 0.25; test +0.65pp < +1.0pp), so
+`nvbench2-gvs-wide-pool-refit` is recorded closed as the 36th lever (text2viz 11/36) and the
+champion readings are unchanged (chat dev 31.96 / test 33.02, reasoner dev 34.92 / test 36.54).
+The wide pool stays candidate-generation infrastructure: both selectors (the 14-feature logistic
+policy and the in-context LLM selector at +2.03pp / +1.78pp) fail the durable bar, so the next
+lever has to change the selection signal itself rather than widen the pool further. Guide 86
+carries the result table and guide 87 documents the traffic control.
+
+Spend this round CNY 0.0171; cumulative paid CNY 24.37 (including the estimate for round 518's
+cancelled run). Product maturity stays 100% / ready-to-publish (eleven packages 1.1.1 live on npm,
+publishing left to the owner and not performed here). nvBench 2.0 remains non-SOTA: Step-Text2Vis
+81.50 F1@3 and GPT-4o prompting 58.96 against champion chat-dev 31.96 / test 33.02 and reasoner-dev
+34.92 / test 36.54; the wide pool's implementable oracle is 63.86 / 63.73.

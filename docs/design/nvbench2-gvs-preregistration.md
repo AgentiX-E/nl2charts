@@ -636,3 +636,54 @@ carry notes pointing to the corrected numbers and guide 86 documents the familie
 If the refit fails the bar the candidate is recorded closed and the wide pool stays as
 candidate-generation infrastructure only. Nothing has been dispatched; spend this round is
 CNY 0.00 and cumulative paid stands at CNY 24.35.
+
+## 20. Round 520 — `wide-pool-refit` dispatched with embedding traffic control and closed; champion unchanged
+
+Before the dispatch the embedding path was hardened against the hosted endpoint's `429` rate
+limit (the account holds balance; the status is a request-rate limit): `createHttpEmbeddingProvider`
+now paces requests by `minIntervalMs`, honours `Retry-After` in both wire forms up to
+`maxRetryDelayMs`, shares the resulting cooldown across batches and widens its spacing after a
+429 up to `maxIntervalMs`; the `zhipu` profile carries `retries 8 / retryDelayMs 1500 /
+retryJitter 0.5 / maxRetryDelayMs 30000 / minIntervalMs 200 / maxIntervalMs 5000`, forwarded by the
+registry and the config profile. `nvbench2-gvs.yml` gained a `pool` input (`legacy` default,
+`wide` for the round-519 families), passes `--pool "$POOL"`, names its artifact and concurrency
+group with the pool and prints the pool in its summary.
+
+**Dispatch.** Run `53118652660` (head `85d26791`, `nvbench2-gvs.yml`, `embedding: zhipu`,
+`pool: wide`, folds 5, resamples 10000, seed 20270101, three SHA-256-pinned frozen arms). Duration
+70 s; embedding spend 8 calls / 8,497 texts / 34,225 tokens / CNY 0.0171 against the 0.05 ceiling.
+The fit read 24,794 rows / 1,735 positives, Platt chosen (OOF log-loss 0.2067 vs isotonic 0.2574),
+gold prior 3, 15 weights: bias -2.009, grounding +0.165, typeCompat 0.000, rolePrior -1.704,
+cueAgreement +0.063, modelSupport +3.231, sourceSwap +1.859, sourceReplace -0.386, sourceAggregate
+-0.715, sourceTransform -2.075, sourceMirror 0, sourceCoerce -0.093, questionSupport +0.792,
+schemaRoleCompat +0.037, sourceAxis -1.260.
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| full | 31.96 -> 27.22 (-4.74pp, CI [-6.20,-3.30], p 8.4e-12) | 35.26 -> 29.96 (-5.30pp, CI [-6.67,-3.94], p 4.2e-7) | -5.02pp |
+| preserve | 31.96 -> 32.48 (+0.52pp, CI [0.11,0.95], p 0.5, fallback 6) | 35.26 -> 35.96 (+0.70pp, CI [0.15,1.27], p 0.25, fallback 12) | +0.61pp |
+| preserve-pruned | identical to preserve | identical to preserve | +0.61pp |
+
+Chosen roster `preserve`; exploratory chat test 33.02 -> 33.67 (+0.65pp, CI [0.19,1.19],
+p 0.125, fallback 7). Shape gate: 0 malformed; duplicate fields 33 -> 9 (chat dev), 76 -> 14
+(test); charts 2,063 / 2,060 vs baseline 2,132 / 2,124. With the semantic grounding tier the wide
+pool oracle is 555/750 (74.00%) chat-dev, 551/750 (73.47%) reasoner-dev and 522/750 (69.51%) chat
+test; chosen sources chat-dev model 1,967 / swap 72 / replace 3 / aggregate 2 / axis 7, reasoner-dev
+model 1,515 / swap 138 / axis 16 / replace 6, chat test model 1,925 / swap 91 / replace 10 /
+aggregate 9 / axis 8; rejected 6,753 / 5,001 / 6,899.
+
+**Verdict.** The pre-registered bar fails on every clause: reasoner dev +0.70pp < +2.0pp with
+exact McNemar p = 0.25, exploratory test +0.65pp < +1.0pp. `nvbench2-gvs-wide-pool-refit` is
+recorded closed (`closed-levers.json`, 36th lever, text2viz 11/36); the champion readings (chat
+dev 31.96 / test 33.02, reasoner dev 34.92 / test 36.54) are unchanged. The wide pool stays as
+candidate-generation infrastructure.
+
+**What this round settles for the next one.** The bottleneck is the selection signal, not pool
+breadth: the wide pool raises the achievable oracle by 10.03pp (chat-dev) and 8.59pp
+(reasoner-dev) over the legacy pool, yet both fitted selectors — the 14-feature pointwise logistic
+policy here and the in-context LLM selector in rounds 517–518 (+2.03pp chat / +1.78pp reasoner) —
+fail the durable +2.0pp bar. Every new candidate family prices negative in the linear scorer
+(sourceAxis -1.26, sourceAggregate -0.71, sourceTransform -2.08) because its features are
+source-level priors, not channel-question alignment. A later candidate needs a selection signal
+that can compare a candidate's channels against what the question asks (listwise or
+channel-level), and must be pre-registered here with its own ceiling before any spend.

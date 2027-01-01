@@ -368,6 +368,7 @@ Every push runs the same gates locally and in CI:
 - [The validator-feedback repair arm on nvBench 2.0](docs/guide/84-validator-feedback-repair.md) — the `anyHard` trigger over the top-3 frozen predictions, one repair call carrying the rejected chart and its verifier codes, the registered +2.0pp gate, and the CNY 1.21 chat-first ceiling
 - [The in-context pool selector on nvBench 2.0](docs/guide/85-llm-pool-selector.md) — the `llm-select` arm over the frozen chat-dev artifact, why every fitted selector closed, what one selector call reads and how its reply becomes the top-3
 - [The wide candidate pool on nvBench 2.0](docs/guide/86-wide-candidate-pool.md) — the seven edit families of `pool-wide.ts` (heat-map colour count, cue-free aggregates, `y` bin, `timeUnit: year`, `sort`, `oneOf`, fieldless/axis combinations), the `verifyChart` heat-map colour-count fix, the `--pool wide` flag on `replay-gvs`/`fit-gvs`, the zero-call dev readings (67.47 -> 73.73% / 69.60 -> 73.47% oracle hit rate) and the pre-registered `wide-pool-refit`
+- [Embedding traffic control and rate-limit backoff](docs/guide/87-embedding-traffic-control.md) — what the http embedding provider does with a 429 (pacing, `Retry-After` in both wire forms, shared cooldown, adaptive widening), the hosted profile's traffic settings and the round-520 dispatch that used them
 
 ## License
 

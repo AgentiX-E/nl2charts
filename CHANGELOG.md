@@ -6,6 +6,25 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 520) — embedding traffic control, the `pool` input on `nvbench2-gvs.yml`, and `wide-pool-refit` dispatched and closed (CNY 0.0171)
+
+`createHttpEmbeddingProvider` now paces requests (`minIntervalMs`), honours `Retry-After`
+(delta-seconds and HTTP-date) up to `maxRetryDelayMs`, shares a cooldown across batches and widens
+its spacing after a 429 up to `maxIntervalMs`; the `zhipu` profile sets `retries 8 /
+retryDelayMs 1500 / retryJitter 0.5 / maxRetryDelayMs 30000 / minIntervalMs 200 / maxIntervalMs
+5000`, and `EmbeddingProviderSpec`, the registry and `NVBENCH2_EMBEDDING_CONFIG` forward the
+fields. `nvbench2-gvs.yml` gains a `pool` input (`legacy`/`wide`), passes `--pool "$POOL"`, names
+the artifact and concurrency group with the pool and prints the pool in its summary. Guide 87
+documents the traffic control.
+
+Run `53118652660` (embedding zhipu, pool wide, folds 5, resamples 10000, seed 20270101) fit 24,794
+rows / 1,735 positives, chose Platt (OOF log-loss 0.2067) and roster `preserve`; preserve read
+chat-dev 31.96 -> 32.48 (+0.52pp) and reasoner-dev 35.26 -> 35.96 (+0.70pp, CI [0.15, 1.27],
+p 0.25), exploratory chat test 33.02 -> 33.67 (+0.65pp, CI [0.19, 1.19]), 0 malformed, duplicates
+33 -> 9 / 76 -> 14; embedding spend CNY 0.0171 of the 0.05 ceiling. The +2.0pp dev bar fails, so
+`nvbench2-gvs-wide-pool-refit` is closed as the 36th lever (text2viz 11/36) and the champion is
+unchanged. Guide 86 records the reading. Cumulative paid CNY 24.37.
+
 ### Added (round 519) — the wide candidate pool (seven edit families), the heat-map colour-count verifier fix, and `wide-pool-refit` pre-registered (CNY 0.00)
 
 `eval/nvbench2/core/pool-wide.ts` (`WIDE_POOL_MAX = 80`, 20 tests, 100% on all four dimensions)
