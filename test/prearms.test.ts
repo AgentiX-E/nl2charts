@@ -360,7 +360,7 @@ describe('cost projections', () => {
 });
 
 describe('the committed register', () => {
-  it('validates 7 candidates across four domains with every paid arm still unapproved', () => {
+  it('validates 8 candidates across four domains with every paid arm still unapproved', () => {
     const report = buildReport(ROOT, rawRegister());
     expect(report.ok).toBe(true);
     expect(report.refusals).toEqual([]);
@@ -376,6 +376,7 @@ describe('the committed register', () => {
       'text2viz-execution-repair',
       'stepnvis-step-dpo',
       'nvagent-validator-feedback',
+      'nvbench2-llm-pool-selector',
     ]);
     expect(new Set(report.candidates.map((candidate) => candidate.domain))).toEqual(
       new Set(['text2sql', 'text2cypher', 'text2sparql', 'text2viz']),
@@ -384,8 +385,8 @@ describe('the committed register', () => {
       expect(candidate.dispatchable).toBe(false);
       expect(candidate.approval).toEqual({ registered: false, ceilingApproved: false, dispatched: false });
     }
-    expect(report.decision.action).toBe('no-dispatch');
-    expect(report.decision.awaitingApproval).toEqual([]);
+    expect(report.decision.action).toBe('awaiting-approval');
+    expect(report.decision.awaitingApproval).toEqual(['nvbench2-llm-pool-selector']);
     expect(report.decision.dispatchable).toEqual([]);
     const byId = new Map(report.candidates.map((candidate) => [candidate.id, candidate]));
     expect(byId.get('deepeye-tool-chain-revision')?.cost).toMatchObject({ projectedYuan: 354.9644, ceilingYuan: 532.45 });
@@ -406,9 +407,17 @@ describe('the committed register', () => {
       projectedYuan: 0.8065,
       ceilingYuan: 1.21,
     });
+    expect(byId.get('nvbench2-llm-pool-selector')?.ceilingMeetsBar).toBe(true);
+    expect(byId.get('nvbench2-llm-pool-selector')?.requiredNetWins).toBe(15);
+    expect(byId.get('nvbench2-llm-pool-selector')?.cost).toEqual({
+      kind: 'measured',
+      perCaseYuan: 0.003768,
+      projectedYuan: 2.8264,
+      ceilingYuan: 4.24,
+    });
   });
 
-  it('pins all seven committed cost projections to their exact rounding and ceiling', () => {
+  it('pins all eight committed cost projections to their exact rounding and ceiling', () => {
     const report = buildReport(ROOT, rawRegister());
     const byId = new Map(report.candidates.map((candidate) => [candidate.id, candidate]));
     expect(byId.get('deepeye-tool-chain-revision')?.cost).toEqual({
@@ -448,6 +457,12 @@ describe('the committed register', () => {
       perCaseYuan: 0.003768,
       projectedYuan: 0.8065,
       ceilingYuan: 1.21,
+    });
+    expect(byId.get('nvbench2-llm-pool-selector')?.cost).toEqual({
+      kind: 'measured',
+      perCaseYuan: 0.003768,
+      projectedYuan: 2.8264,
+      ceilingYuan: 4.24,
     });
   });
 
@@ -614,6 +629,9 @@ describe('the committed register', () => {
 describe('a ready candidate still needs both approvals before it dispatches', () => {
   function readyRegister(): MutableRegister {
     const register = rawRegister();
+    // Park the committed ready candidate so these tests act on one ready arm, the nvAgent one.
+    register.candidates[7]!.status = 'blocked';
+    register.candidates[7]!.blocker = 'parked by the unit test';
     const candidate = register.candidates[6]!;
     candidate.status = 'ready-for-approval';
     delete candidate.blocker;
@@ -653,6 +671,8 @@ describe('a ready candidate still needs both approvals before it dispatches', ()
     const register = rawRegister();
     register.candidates[6]!.status = 'blocked';
     register.candidates[6]!.blocker = 'waiting on the owner';
+    register.candidates[7]!.status = 'blocked';
+    register.candidates[7]!.blocker = 'waiting on the owner';
     const report = buildReport(ROOT, register);
     expect(report.decision.action).toBe('no-dispatch');
     expect(report.decision.awaitingApproval).toEqual([]);
@@ -712,7 +732,7 @@ describe('the prearm CLI', () => {
     const check = main(['--check'], { log: (line) => logs.push(line), error: (line) => errors.push(line) });
     expect(check).toBe(0);
     expect(errors).toEqual([]);
-    expect(logs.join(' ')).toMatch(/prearm register: 7 candidates across 4 domains; 0 ready, 0 dispatchable/);
+    expect(logs.join(' ')).toMatch(/prearm register: 8 candidates across 4 domains; 1 ready, 0 dispatchable/);
     const wrote: string[] = [];
     const code = main(['--out', out], {
       log: (line) => logs.push(line),
@@ -726,7 +746,7 @@ describe('the prearm CLI', () => {
     expect(wrote).toHaveLength(1);
     const report = JSON.parse(readFileSync(out, 'utf8')) as { ok: boolean; decision: { action: string } };
     expect(report.ok).toBe(true);
-    expect(report.decision.action).toBe('no-dispatch');
+    expect(report.decision.action).toBe('awaiting-approval');
   });
 
   it('uses the console sinks by default when none are injected', () => {

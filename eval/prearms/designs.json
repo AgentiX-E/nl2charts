@@ -337,6 +337,51 @@
         "ceilingApproved": false,
         "dispatched": false
       }
+    },
+    {
+      "id": "nvbench2-llm-pool-selector",
+      "aliases": [
+        "llm-pool-selector",
+        "in-context-pool-selector"
+      ],
+      "domain": "text2viz",
+      "competitor": "Step-Text2Vis (Step-NL2VIS, arXiv:2503.12880) selection step / Step-DPO",
+      "reference": "nvBench 2.0 (Huang et al., NeurIPS 2025 D&B, arXiv:2503.12880); Step-Text2Vis trains a preference selector over candidate charts (Step-DPO on 750 dev preferences, Qwen2.5-7B-Instruct, 81.50 F1@3); this arm is the training-free in-context analogue of that selection step",
+      "mechanism": "Run Generate-Verify-Select's selection step with one in-context call: show the frozen question, the table columns (kind, distinct count, example values) and the numbered deterministic candidate pool (constrained model charts plus zero-call edits), and take the ordered top-3 indices the model returns; a pool no wider than k is left as written and malformed replies are counted.",
+      "mappedLevers": [],
+      "evidence": [
+        "eval/nvbench2/llm-select.ts"
+      ],
+      "evidenceSha256": {
+        "eval/nvbench2/llm-select.ts": "7ec7bfacb17e7d525d6bb8dc37e3ed21b0bcc9d9d04ca689ad9f823c503dcb7e"
+      },
+      "status": "ready-for-approval",
+      "benchmark": "nvbench2-dev",
+      "bar": {
+        "metric": "F1@3",
+        "denominator": 750,
+        "minDeltaPp": 2.0,
+        "alpha": 0.05
+      },
+      "zeroCallCeiling": {
+        "kind": "net-wins",
+        "value": 70,
+        "source": "eval/nvbench2/llm-select.ts pool oracle on the frozen chat-dev artifact: the constrained GVS candidate pool contains a gold-bearing chart for 506 of 750 questions (67.47%) against the champion baseline hit@3 of 436 of 750 (58.13%), so 70 baseline misses are recoverable as net wins before any regression, against the 15 required for +2.0pp."
+      },
+      "costBasis": {
+        "kind": "measured",
+        "measuredYuan": 2.826358,
+        "scored": 750,
+        "callsPerCase": 1,
+        "candidateCallsPerCase": 1,
+        "basisNote": "Frozen chat-dev arm bill (CNY 2.826358 for 750 one-call questions) charged at one selector call per question as an upper bound; 68 of the 750 questions have a pool no wider than k and are never asked. The selector prompt is smaller than the generation prompt it is priced against (a 1.2 KB fixed system half plus the columns and the numbered candidates, about 4.3 KB of candidates on average), so the measured basis bounds the real bill; the quote reads the dearest measured arm for deepseek-chat (CNY 0.0041067 a question, CNY 2.8007 for 682 eligible questions)."
+      },
+      "decisionRule": "F1@3 +2.0pp on nvBench 2.0 dev (15 net wins, paired 95% bootstrap interval excluding zero, exact McNemar p < 0.05, zero malformed reply) with one selection call per eligible question; chat-first, and a pass is confirmed on the reasoner arm before any champion changes.",
+      "approval": {
+        "registered": false,
+        "ceilingApproved": false,
+        "dispatched": false
+      }
     }
   ]
 }

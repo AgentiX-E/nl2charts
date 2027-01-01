@@ -366,6 +366,7 @@ Every push runs the same gates locally and in CI:
 - [Pipeline node callbacks](docs/guide/82-pipeline-node-callbacks.md) — `PipelineCallbacks`, the 24-node vocabulary, observe versus intervention planes, bounded payloads, timeouts and byte-identical prompts
 - [nvAgent's validator read at the source and priced at zero calls](docs/guide/83-nvagent-validator-audit.md) — the Processor/Composer/Validator loop at commit a37209e6, why VisEval and nvBench 2.0 are not one board, and the zero-call `feedback-probe` readings of the `anyHard`/`allHard`/`anyCode`/`allCode` triggers on the frozen chat-dev and reasoner-dev arms
 - [The validator-feedback repair arm on nvBench 2.0](docs/guide/84-validator-feedback-repair.md) — the `anyHard` trigger over the top-3 frozen predictions, one repair call carrying the rejected chart and its verifier codes, the registered +2.0pp gate, and the CNY 1.21 chat-first ceiling
+- [The in-context pool selector on nvBench 2.0](docs/guide/85-llm-pool-selector.md) — the `llm-select` arm over the frozen chat-dev artifact, why every fitted selector closed, what one selector call reads and how its reply becomes the top-3
 
 ## License
 

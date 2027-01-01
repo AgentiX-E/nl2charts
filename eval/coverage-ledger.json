@@ -1414,6 +1414,12 @@
       "functions": 100,
       "branches": 98.47
     },
+    "eval/nvbench2/llm-select.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
     "eval/nvbench2/mark-filter.ts": {
       "lines": 100,
       "statements": 100,

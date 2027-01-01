@@ -1,0 +1,229 @@
+name: nvbench2-llm-select
+
+# Round 517: the pre-registered `nvbench2-llm-pool-selector` arm on a frozen chat-dev reading.
+#
+# The Generate-Verify-Select pool is deterministic and its oracle (53.83% F1@3 chat-dev) is far above
+# every fitted selector this repository has tried (best +0.62pp). This arm asks the model to make
+# that selection in context: one call per question with a pool wider than k, carrying the question,
+# the table columns and the numbered candidate charts, returning the ordered top-3 indices. The gate
+# is the registered one (+2.0pp F1@3, paired bootstrap interval excluding zero, exact McNemar
+# p < 0.05, zero malformed reply); the baseline is the champion's constrained top-3.
+#
+# **Dispatch-only.** 682 eligible questions is money, and a push trigger would spend it on every
+# commit to `eval/nvbench2/**` in exchange for the same number. The answers are content-addressed on
+# the exact selector request, so a second dispatch of an unchanged prompt costs nothing.
+#
+# The frozen artifact is the exact bytes the chat-dev reading was taken from, pinned by the SHA-256
+# of its decompressed JSON below: an artifact that is not these bytes is refused before any spend.
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: 'Model that selects (chat-first: the candidate was priced at deepseek-chat)'
+        required: true
+        default: 'deepseek-chat'
+        type: string
+      provider:
+        description: 'Vendor, which decides the host and the key together'
+        required: true
+        default: 'deepseek'
+        type: choice
+        options:
+          - 'deepseek'
+          - 'zhipu'
+      artifacts_ref:
+        description: 'Ref of AgentiX-E/nl2charts-docs holding readings/506-nvbench/artifacts'
+        required: true
+        default: 'main'
+        type: string
+      k:
+        description: 'Scoring width the selection is taken at (the frozen reading is at 3)'
+        required: true
+        default: '3'
+        type: string
+      max_tokens:
+        description: 'Answer budget per selection call (a short index array fits well inside 160)'
+        required: false
+        default: '160'
+        type: string
+      budget:
+        description: 'Ceiling in yuan for this dispatch; the run refuses to start if the quote is over it'
+        required: true
+        default: '4.24'
+        type: string
+      resamples:
+        description: 'Bootstrap resamples of the paired interval'
+        required: false
+        default: '10000'
+        type: string
+      seed:
+        description: 'Bootstrap seed'
+        required: false
+        default: '20270101'
+        type: string
+      timeout_ms:
+        description: 'Per-call deadline in milliseconds'
+        required: false
+        default: '90000'
+        type: string
+      retries:
+        description: 'Attempts per call; a reset connection produced no answer and no bill'
+        required: false
+        default: '3'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nvbench2-llm-select-${{ github.ref }}-${{ inputs.model }}-k${{ inputs.k }}
+  cancel-in-progress: false
+
+jobs:
+  select:
+    name: price the in-context pool selector on the frozen chat-dev reading
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      LLM_API_KEY: ${{ inputs.provider == 'deepseek' && secrets.DEEPSEEK_API_KEY || secrets.ZHIPU_API_KEY }}
+      LLM_BASE_URL: ${{ inputs.provider == 'deepseek' && 'https://api.deepseek.com/v1' || 'https://open.bigmodel.cn/api/paas/v4' }}
+      NVBENCH2_MODEL: ${{ inputs.model }}
+      NVBENCH2_TIMEOUT_MS: ${{ inputs.timeout_ms }}
+      NVBENCH2_RETRIES: ${{ inputs.retries }}
+      CHAT_DEV_SHA256: 1735f6ab6200583536495fb8b2cc844475a5f1718d1cc0dffe437ccb324505c5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # `metadata.py` is Python because the reference's type rule is pandas' dtype inference.
+      - name: Install the reference's dependency
+        run: python3 -m pip install --quiet pandas
+      - run: pnpm install --frozen-lockfile
+
+      - name: Cache the corpus
+        uses: actions/cache@v4
+        with:
+          path: |
+            eval/.cache/nvbench2/dev.json
+            eval/.cache/nvbench2/test.json
+            eval/.cache/nvbench2/database_csv
+          key: nvbench2-corpus-v1
+
+      - name: Fetch the corpus
+        run: node eval/nvbench2/fetch.mjs
+
+      - name: Rebuild the type map
+        run: pnpm bench:nvbench2:metadata
+
+      - name: Check the corpus
+        run: pnpm bench:nvbench2:check
+
+      - name: Download the frozen arm
+        env:
+          ARTIFACTS_REF: ${{ inputs.artifacts_ref }}
+        run: |
+          mkdir -p eval/out/artifacts
+          base="https://raw.githubusercontent.com/AgentiX-E/nl2charts-docs/${ARTIFACTS_REF}/readings/506-nvbench/artifacts"
+          curl -fsSL "$base/chat-dev.json.gz" | gunzip > eval/out/artifacts/chat-dev.json
+          echo "$CHAT_DEV_SHA256  eval/out/artifacts/chat-dev.json" | sha256sum -c -
+
+      # The model, the scoring width and the answer cap, flattened into a slug: a cache key is not a
+      # place for a workflow input, and an input is free text a key would refuse.
+      - name: Name the instrument this run asks with
+        id: instrument
+        env:
+          MODEL: ${{ inputs.model }}
+          K: ${{ inputs.k }}
+          MT: ${{ inputs.max_tokens }}
+        run: |
+          echo "slug=$(printf '%s-k%s' "$MODEL" "$K" | tr -c 'A-Za-z0-9._-' _)" >> "$GITHUB_OUTPUT"
+          echo "mt=$MT" >> "$GITHUB_OUTPUT"
+
+      # The selection answers already paid for, keyed by the request: model, k, the output cap and
+      # the code that builds the selector prompt and the pool.
+      - name: Keep the answers already paid for
+        id: answers
+        uses: actions/cache/restore@v4
+        with:
+          path: eval/.cache/nvbench2/answers
+          key: nvbench2-llm-select-answers-${{ steps.instrument.outputs.slug }}-mt${{ steps.instrument.outputs.mt }}-${{ hashFiles('eval/nvbench2/llm-select.ts', 'eval/nvbench2/core/pool.ts', 'eval/nvbench2/core/intent.ts', 'eval/nvbench2/core/types.ts') }}
+          restore-keys: |
+            nvbench2-llm-select-answers-${{ steps.instrument.outputs.slug }}-mt${{ steps.instrument.outputs.mt }}-
+
+      - name: Run the selector arm
+        env:
+          K: ${{ inputs.k }}
+          MAX_TOKENS: ${{ inputs.max_tokens }}
+          RESAMPLES: ${{ inputs.resamples }}
+          SEED: ${{ inputs.seed }}
+        run: |
+          pnpm bench:nvbench2:llm-select \
+            --artifact eval/out/artifacts/chat-dev.json \
+            --arm chat-dev \
+            --cache eval/.cache/nvbench2 \
+            --k "$K" --max-tokens "$MAX_TOKENS" \
+            --budget "${{ inputs.budget }}" \
+            --resamples "$RESAMPLES" --seed "$SEED" \
+            --out eval/out/nvbench2-llm-select.json
+
+      - name: Keep what this run paid for
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: eval/.cache/nvbench2/answers
+          key: ${{ steps.answers.outputs.cache-primary-key }}
+
+      - name: Upload the select report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: nvbench2-llm-select-${{ steps.instrument.outputs.slug }}
+          path: eval/out/nvbench2-llm-select.json
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Publish the summary
+        if: always()
+        run: |
+          if [ -f eval/out/nvbench2-llm-select.json ]; then
+            node -e "
+              const payload = require('./eval/out/nvbench2-llm-select.json');
+              const pct = (value) => (value * 100).toFixed(2) + '%';
+              const pp = (value) => value.toFixed(2);
+              const delta = payload.delta;
+              const cost = payload.cost.yuan === undefined ? 'unpriced' : '¥' + payload.cost.yuan.toFixed(4);
+              const lines = [
+                '### nvBench 2.0 · in-context pool selector · ' + payload.split + ' · ' + payload.model,
+                '',
+                '| reading | value |',
+                '| --- | --- |',
+                '| questions | ' + payload.questions + ' |',
+                '| eligible / trivial | ' + payload.eligible + ' / ' + payload.trivial + ' |',
+                '| calls / replayed | ' + payload.calls + ' / ' + payload.replayed + ' |',
+                '| failed / truncated / malformed / skipped | ' + payload.failed + ' / ' + payload.truncated + ' / ' + payload.malformed + ' / ' + payload.skipped + ' |',
+                '| pool oracle hit rate | ' + pct(payload.oracle.rate) + ' |',
+                '| F1@3 baseline | ' + pct(payload.baseline.f1['3']) + ' |',
+                '| F1@3 after selection | ' + pct(payload.after.f1['3']) + ' |',
+                '| delta | ' + pp(delta.f1Pp) + 'pp, CI [' + pp(delta.ci95Pp.lower) + ', ' + pp(delta.ci95Pp.upper) + '] |',
+                '| exact McNemar p | ' + delta.mcnemarP.toPrecision(3) + ' (discordant ' + delta.discordant.baselineOnly + ' / ' + delta.discordant.selectOnly + ') |',
+                '| changed / kept / lost / recovered | ' + payload.touched.changed + ' / ' + payload.touched.kept + ' / ' + payload.touched.lost + ' / ' + payload.touched.recovered + ' |',
+                '| gate | ' + (payload.gate.passed ? 'PASS' : 'fail') + ' |',
+                '| cost | ' + cost + ' of ceiling ' + payload.budget.ceiling + ' |',
+                '',
+                'Gate: F1@3 >= +2.0pp on dev, paired 95% interval lower > 0, exact McNemar p < 0.05,',
+                '0 malformed replies; the other dev arm is a separate confirmation dispatch.',
+              ];
+              require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+            "
+          else
+            echo 'no report was written, so there is nothing to summarise' >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -249,6 +249,7 @@
     "bench:nvbench2:grounding-probe": "tsx eval/nvbench2/grounding-probe.ts",
     "bench:nvbench2:feedback-probe": "tsx eval/nvbench2/feedback-probe.ts",
     "bench:nvbench2:feedback-repair": "tsx eval/nvbench2/feedback-repair.ts",
+    "bench:nvbench2:llm-select": "tsx eval/nvbench2/llm-select.ts",
     "bench:nvbench2:replay-gvs": "tsx eval/nvbench2/replay-gvs.ts",
     "bench:nvbench2:fit-gvs": "tsx eval/nvbench2/fit-gvs.ts",
     "bench:nvbench2:repair": "tsx eval/nvbench2/repair.ts",

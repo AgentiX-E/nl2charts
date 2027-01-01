@@ -1,0 +1,83 @@
+# The in-context pool selector on nvBench 2.0
+
+`pnpm bench:nvbench2:llm-select` asks the model to choose from the Generate-Verify-Select candidate
+pool. The pool is a deterministic function of the frozen reply and the schema — the model's own
+charts plus zero-call edits of them — and every fitted selector this repository tried cannot convert
+its ceiling into a reading. This arm replaces the fitted weights with one in-context call per
+question: the model reads the question, the table columns and the numbered candidates, and returns
+the ordered indices of the three charts that answer it. It is the training-free analogue of the
+selection step Step-Text2Vis trains with Step-DPO.
+
+## Why the selection step is the bottleneck
+
+The frozen chat-dev arm reads 31.96% F1@3 (hit@3 58.13%) after the shipped constraints, and its GVS
+pool carries a gold-bearing chart for **506 of 750 questions (67.47%)**; perfect selection over that
+pool is the 53.83% F1@3 oracle. Every attempt to close that gap with a score failed the registered
+bar: the default five-feature prior reads 23.81%, the fitted policy reads +0.62pp at best, and each
+refit on a single edit family closed with its family priced negative (`nvbench2-gvs-default-prior`,
+`-fitted-policy`, `-embedding-refit`, `-candidate-features`, `-coerce-refit`, `-axis-refit`). The
+pool is wide enough; the selector is what the model has not yet been asked to do.
+
+## What one selector call sees
+
+- **system** — a byte-identical instruction (1,182 characters) that describes the task, the chart
+  grammar the candidates use, the channel conventions and the strict answer format (`[1, 4, 7]`).
+  It is the same on every question so the provider's prefix cache is a discount rather than a hope.
+- **user** — four lines: the table columns as `name (kind) [n distinct]: examples`, the question
+  verbatim, the word `Candidates:`, and the pool numbered from one in pool order. Candidates are
+  charts only: no provenance label, no feature score, no gold. A preference for "the model's own
+  chart" cannot be read off the list; only the chart content is evidence.
+- **reply** — a JSON array of 1-based integers. `parseSelection` reads the first bracket pair,
+  requires integers inside `1..pool.length`, keeps the first occurrence of each and refuses anything
+  else (non-integers, out-of-range indices, empty arrays, unparseable JSON) as malformed.
+
+## What the arm does with the reply
+
+- The pool is built exactly as `replay-gvs` builds it: the shipped chart constraints applied to the
+  frozen predictions, lexical grounding, `enumeratePool` with `POOL_MAX` 64, dedupe by signature.
+- A question is **eligible** when its pool is wider than `k`; the picks become the leading charts in
+  reply order and unfilled slots are padded from the baseline's own order, duplicates dropped, the
+  result sliced to `k`. A question whose pool is no wider than `k` is **trivial**: a set that small
+  is already the whole answer, so it is left exactly as the model wrote it and no call is spent.
+- A malformed reply, a truncated reply, a failed call or a budget stop leaves the baseline top-3 in
+  place; each is counted separately in the report. The baseline is the champion reading (the
+  constrained top-3), and both readings are taken by the ported judge question by question, with the
+  paired bootstrap interval (10,000 resamples, seed 20270101) and exact McNemar over discordant hits.
+
+## The registered gate
+
++2.0pp F1@3 on dev (15 net wins), paired 95% interval lower bound above zero, exact McNemar
+p < 0.05, and zero malformed replies. A pass is a chat-first reading; the other dev arm is a
+separate confirmation dispatch, so no champion changes on this evidence alone.
+
+## Cost and where it is bounded
+
+The candidate is registered with a measured cost basis: the frozen chat-dev bill (CNY 2.826358 for
+750 one-call questions) charged at one selector call per question gives a projected CNY 2.8264 and a
+ceiling of CNY 4.24. Before the first call the dispatch is quoted at the dearest measured arm for
+`deepseek-chat` (CNY 0.0041067 a question, 682 eligible questions, CNY 2.8007) and refused above the
+ceiling; during the run a running bill stops issuing calls once the ceiling is reached. Answers live
+in the shared content-addressed store (`.cache/nvbench2/answers`), so a second dispatch of an
+unchanged prompt costs nothing.
+
+## Running it
+
+```bash
+# local dry pricing and a full run need the cached corpus and the frozen artifact
+pnpm bench:nvbench2:llm-select \
+  --artifact readings/506-nvbench/artifacts/chat-dev.json \
+  --arm chat-dev --cache eval/.cache/nvbench2 --budget 4.24 \
+  --out eval/out/nvbench2-llm-select.json
+```
+
+The dispatch is `.github/workflows/nvbench2-llm-select.yml`: dispatch-only, chat-first default,
+`budget` default `4.24`, frozen `chat-dev` gzip pinned by the SHA-256 of its decompressed JSON
+(`1735f6ab…`), secrets interpolated only into the job `env:` map, and the answer store cached under
+a key that carries every input which changes a selector request. The workflow uploads
+`eval/out/nvbench2-llm-select.json` on both outcomes and prints the reading and gate on the run page.
+
+Testing: `test/nvbench2-llm-select.test.ts` (19 tests: pool construction and constraints, the column
+line, the prompt, reply parsing, slot application, the paired run with a scripted provider, gate
+pass and fail, replay, ceiling stops, unpriced model, missing type map, misaligned rows, and the CLI
+paths) and `test/nvbench2-llm-select-workflow.test.ts` (6 tests: pin, secret placement, cache key,
+summary). The module holds 100% line/branch/function/statement coverage in the eval coverage ledger.
