@@ -218,3 +218,71 @@ gzipped under `readings/506-nvbench/artifacts/`, pinned by the SHA-256 of the de
 
 The dispatch uses `embedding: zhipu`, `folds: 5`, `resamples: 10000`, `seed: 20270101`; the fit,
 the three dev roster prices and the single exploratory chat-test read follow section 7 unchanged.
+
+## 9. Round 506 readout — `gvs-embedding-refit` fails the dev bar (recorded closed)
+
+Run `53061930303` (`nvbench2-gvs.yml`, `embedding: zhipu`, frozen arms pinned by the digests of
+section 8) completed green. The embedding tier made 8 embed calls over 8,497 texts; the endpoint
+reported 34,225 prompt tokens for **CNY 0.0171** (well under the CNY 1 per split bar). Fitted on
+the chat-dev arm: 4,203 verified rows, 922 positives, 5 folds by question; Platt chosen by
+out-of-fold log-loss (0.4657 vs isotonic 0.4689); weights bias +2.200, grounding +0.605, typeCompat
+0.000, rolePrior -5.429, cueAgreement +0.364, modelSupport +2.766. The semantic tier lifted the
+pool oracle to 64.00% (chat dev), 66.80% (reasoner dev) and 59.52% (chat test), from
+62.27% / 65.47% / 58.32% under lexical grounding.
+
+| roster | chat-dev OOF (fit arm) | reasoner dev (confirm arm) | mean dev delta |
+| --- | ---: | ---: | ---: |
+| full | 31.96 -> 28.68 (-3.28pp, CI [-4.51, -2.11]) | 35.26 -> 31.80 (-3.46pp, CI [-4.47, -2.47], p=0.039) | -3.37pp |
+| preserve | 31.96 -> 32.60 (+0.64pp, CI [0.33, 0.99], discordant 1/1, p=1.0) | 35.26 -> 35.71 (+0.45pp, CI [0.12, 0.83], discordant 0/2, p=0.5) | +0.55pp |
+| preserve-pruned | same as preserve (modelSupport +2.766 > 0) | same as preserve | +0.55pp |
+
+The chosen `preserve` roster read once on the exploratory chat test: 33.02 -> 33.37 (+0.35pp, CI
+[0.09, 0.63], discordant 1/2, p=1.0). Shapes improved: duplicate-field charts fell 33 -> 10 on chat
+dev and 76 -> 20 on test; 0 malformed anywhere.
+
+The pre-registered bar fails. Reasoner dev needs >= +2.0pp, a CI lower bound above zero and exact
+McNemar p < 0.05; it reads +0.45pp with p = 0.5. Chat-dev out-of-fold is non-negative (+0.64pp),
+and the exploratory test is positive (+0.35pp) but below its +1.0pp bar. The candidate is recorded
+closed in `eval/baseline/closed-levers.json` (`nvbench2-gvs-embedding-refit`, 30/30), evidence in
+`readings/506-nvbench/`, and the champion is unchanged.
+
+Diagnosis: grounding is no longer the missing signal — its weight turned positive (+0.61) and the
+pool oracle rose ~1.7pp — but the five features still cannot separate hits from near misses
+(`rolePrior` carries -5.43 and `typeCompat` ~0, so every edit family is priced through one shared
+constant `modelSupport = 0.25`). Re-scoring the same five features again is closed. The next
+candidate adds candidate-side features, not selector knobs.
+
+## 10. Pre-registration for the next candidate — `gvs-candidate-features`
+
+One candidate, pre-registered before any fit or read. Same data, folds, calibration choice,
+roster set (full / preserve / preserve-pruned), stopping rule, gates and cost ceiling as section 7;
+only the feature vector grows. The fit stays inside the chat-dev artifact (out-of-fold by
+question), the frozen arms are the same pinned artifacts, and the embedding tier is Zhipu
+`embedding-3` via the same workflow.
+
+The feature vector becomes twelve entries: the five existing features unchanged, plus seven
+candidate-side features, each a pure function of the candidate, its schema, the grounding map and
+the question:
+
+1. **Per-source calibration (five binary indicators):** `sourceSwap`, `sourceReplace`,
+   `sourceAggregate`, `sourceTransform`, `sourceMirror`, each 1 iff the candidate's `source` is
+   that edit family and 0 otherwise. `model` candidates stay the reference category carried by
+   `modelSupport`. The fit therefore prices each edit family independently instead of one shared
+   edit constant.
+2. **`questionSupport` (question-to-chart lexical support):** over the encoded channels that carry
+   a field, the mean of `|tokens(field) ∩ tokens(question)| / |tokens(field)|`, where `tokens(text)`
+   are lowercase alphanumeric words of length >= 2 with camelCase and snake_case split (the same
+   tokenisation `columnTokens` uses). Zero when the chart encodes no field.
+3. **`schemaRoleCompat` (schema-role compatibility):** the mean over encoded channels with a field
+   of the channel preference for the field's declared schema type: `quantitative` prefers
+   `y`/`theta`/`size` (1.0) and is neutral on `x` (0.5), `temporal` prefers `x` (1.0), `category`
+   prefers `x`/`color`/`detail` (1.0) and is neutral elsewhere (0.5); any other pairing scores 0.
+
+The logistic fit, the Platt/isotonic choice by out-of-fold log-loss, the `q * (1 - overlap) >
+F1_current / 2` stopping rule and the roster tie-break are unchanged; the frozen policy and the
+report record the twelve weights. Gates are unchanged from section 7: reasoner dev >= +2.0pp with
+CI lower bound > 0 and exact McNemar p < 0.05, chat-dev out-of-fold delta >= 0, exploratory chat
+test >= +1.0pp with CI lower bound > 0, 0 malformed charts, duplicate-field charts not increased,
+embedding spend below CNY 1 per split. A failure records `nvbench2-gvs-candidate-features` as
+closed and ends selector work on the current pool: the next move is candidate generation (new edit
+families or execution feedback), not further rescoring.

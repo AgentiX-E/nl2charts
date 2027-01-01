@@ -34893,3 +34893,31 @@ oracle (62.27% / 65.47% / 58.32% hit@3). The candidate is recorded closed in
 `gvs-embedding-refit` (same protocol with Zhipu `embedding-3` grounding, on a Runner, < CNY 1 per
 split) is pre-registered in `docs/design/nvbench2-gvs-preregistration.md`. No prompt byte, constraint
 or published reading changed. Spend CNY 0.00; cumulative paid CNY 7.1759.
+
+
+## Round 506 — nvBench 2.0 embedding-grounded refit fails the dev bar for CNY 0.0171
+
+`nvbench2-gvs.yml` (dispatch-only) ran the pre-registered `gvs-embedding-refit` on a GitHub Runner
+against the three frozen arms pinned by SHA-256 in `docs/design/nvbench2-gvs-preregistration.md`.
+`fit-gvs` gained `--embedding off|hash|zhipu|auto`, grounds its training rows and replays from one
+metered provider instance, and reports the provider, model, counters and price. The Zhipu
+`embedding-3` tier made 8 calls over 8,497 texts, 34,225 prompt tokens, **CNY 0.0171**.
+
+Fitted inside the chat-dev arm: 4,203 verified rows, 922 positives, 5 folds, Platt chosen (0.4657
+vs isotonic 0.4689), weights grounding +0.605, modelSupport +2.766, rolePrior -5.429. Semantic
+grounding lifted the pool oracle to 64.00% / 66.80% / 59.52% (chat dev / reasoner dev / chat test),
+from 62.27% / 65.47% / 58.32% lexical.
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| full | 31.96 → 28.68 (-3.28pp, CI [-4.51, -2.11]) | 35.26 → 31.80 (-3.46pp, CI [-4.47, -2.47], p=0.039) | -3.37pp |
+| preserve | 31.96 → 32.60 (+0.64pp, CI [0.33, 0.99], p=1.0) | 35.26 → 35.71 (+0.45pp, CI [0.12, 0.83], p=0.5) | +0.55pp |
+| preserve-pruned | same as preserve | same as preserve | +0.55pp |
+
+Exploratory chat test (chosen preserve roster, read once): 33.02 → 33.37 (+0.35pp, CI [0.09, 0.63],
+p=1.0). Duplicate-field charts fell 33 → 10 (chat dev) and 76 → 20 (test); 0 malformed.
+
+The dev bar (reasoner dev >= +2.0pp, CI lower > 0, p < 0.05) fails, so the candidate is recorded
+closed (`nvbench2-gvs-embedding-refit`, 30/30) and `gvs-candidate-features` — per-source
+indicators, `questionSupport`, `schemaRoleCompat` — is pre-registered. Spend CNY 0.0171; cumulative
+paid CNY 7.1930.

@@ -6,6 +6,20 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 506) — nvBench 2.0 embedding-grounded GVS refit on frozen arms (CNY 0.0171)
+
+`fit-gvs` gained `--embedding off|hash|zhipu|auto`, grounding its training rows and both replays
+from one provider instance; `embed-grounding` gained `EMBEDDING_MODES`/`EmbeddingMode` (shared with
+`replay-gvs`) and `meteringEmbeddingProvider`; the fit report and frozen policy record the provider,
+model, counters and price (priced through `eval/price.ts`). `.github/workflows/nvbench2-gvs.yml` is
+dispatch-only, downloads the three frozen arms from the docs repository pinned by decompressed
+SHA-256, and spends embedding tokens only (Zhipu `embedding-3`: 34,225 tokens, CNY 0.0171).
+Fitted on 4,203 rows / 922 positives with Platt (0.4657); preserve roster +0.64pp chat-dev OOF,
++0.45pp reasoner dev (p=0.5), +0.35pp exploratory test; dev bar fails, so
+`nvbench2-gvs-embedding-refit` is recorded closed (30/30) and `gvs-candidate-features` is
+pre-registered. New/changed files at 100/100/100/100; the pre-arm register pins the refreshed
+closed-levers digest and the lever-count assertions read 30 levers.
+
 ### Added (round 505) — nvBench 2.0 fitted GVS policy with calibrated stopping rule (CNY 0.00)
 
 `eval/nvbench2/core/policy.ts` (IRLS logistic fit, Platt/isotonic calibration chosen by
