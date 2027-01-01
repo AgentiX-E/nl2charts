@@ -6,6 +6,21 @@ cannot be argued with.
 
 ## Unreleased
 
+### Consolidated (round 516) — verification-only close-out of the research rounds (CNY 0.00)
+
+No model call was issued and no published reading moved. The prearms register stands at 7
+candidates / 0 ready / 0 dispatchable (`no-dispatch`), so no paid arm is warranted; the 34 closed
+levers each carry evidence and a reason. The full gate sweep passed on the tree of `4aa6e5b`:
+workflows 53, secrets 1,555 tracked files with 0 hits, commands 424 across 132 documents,
+layering 11 packages / 1,122 files with 0 forbidden edges, closed levers 34/34, changelog 316
+entries, doc inventory 11 packages, provider seams 12 files / 48 literals, npm publish 11 packages /
+11 rules, eval coverage at or above every recorded target, and the register reporting 0 ready / 0
+dispatchable. Remote CI is green on `c43231ad` (main, quality gates) and `9a12762e` (docs, all
+jobs). Product maturity stays at 100% / ready-to-publish with the eleven packages live at 1.1.1 on
+npm; publishing remains with the owner and is not performed here. nvBench 2.0 is not SOTA:
+Step-Text2Vis 81.50 F1@3, GPT-4o prompting 58.96, champion chat-dev 31.96 / test 33.02,
+reasoner-dev 34.92 / test 36.54, implementable oracle 53.83 / 55.14.
+
 ### Added (round 515) — the validator-feedback repair arm dispatched chat-first on a Runner; the candidate is closed (CNY 0.2426)
 
 `eval/nvbench2/feedback-repair.ts` (`pnpm bench:nvbench2:feedback-repair`, 15 tests, 100% on all

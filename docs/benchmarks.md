@@ -35334,3 +35334,30 @@ adds guide 84 to the README index, which the previous round's missing bullet had
 artifact rule list.
 
 Spend CNY 0.2426; cumulative paid CNY 7.5041.
+
+## Round 516 — verification-only close-out: every gate re-run locally, no call, no movement (CNY 0.00)
+
+The prearms register reads 7 candidates across 4 domains, **0 ready, 0 dispatchable** → `no-dispatch`,
+so the research rounds close without another paid arm. The full gate sweep passed on the tree of
+`4aa6e5b` and remote CI is green on `c43231ad` (main, quality gates) and `9a12762e` (docs, every job).
+
+| gate | reading |
+| --- | ---: |
+| workflows | 53 (self-check 24/24) |
+| secrets | 1,555 tracked files / 0 hits |
+| commands | 424 commands / 132 documents |
+| layering | 11 packages / 1,122 files / 0 forbidden edges |
+| closed levers | 34/34 with evidence and a reason |
+| changelog | 316 entries (to round 516) |
+| doc inventory | 11 packages agree |
+| provider seams | 12 files / 48 literals |
+| npm publish | 11 packages / 11 rules (nothing published) |
+| eval coverage | every file at or above its recorded target |
+| prearms register | 7 candidates / 0 ready / 0 dispatchable / no-dispatch |
+
+Product maturity is 100% / ready-to-publish with the eleven packages live at 1.1.1 on npm; npm
+publication stays with the owner and is not performed in this round. nvBench 2.0 is not SOTA:
+Step-Text2Vis 81.50 F1@3 and GPT-4o prompting 58.96 stand against champion chat-dev 31.96 / test
+33.02 and reasoner-dev 34.92 / test 36.54, with the implementable oracle at 53.83 / 55.14.
+
+Spend CNY 0.00; cumulative paid CNY 7.5041.
