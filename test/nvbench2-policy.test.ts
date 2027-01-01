@@ -477,3 +477,73 @@ describe('policy — axis indicator (round 512)', () => {
     );
   });
 });
+
+describe('policy — numerical stability on a near-separable fit (round 513)', () => {
+  // A deterministic generator that mirrors the axis pool's class balance (about 6% positives, most
+  // rows edits with modelSupport 0.25). Before the damped Newton step the fit diverged on this
+  // shape — the penalised objective at the returned weights was ~5e11 and weights reached 5e8 —
+  // while the ridge-regularised optimum exists and every weight is a small number.
+  function nearSeparableRows(): Array<{ features: Features; hit: boolean }> {
+    let seed = 12345;
+    const next = (): number => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    };
+    const rows: Array<{ features: Features; hit: boolean }> = [];
+    for (let question = 0; question < 750; question += 1) {
+      for (let rank = 0; rank < 3; rank += 1) {
+        const grounding = next() < 0.5 ? 0 : next();
+        const support = next() < 0.4 ? 1 - (rank === 0 ? 0 : next() * 0.5) : next() * 0.3;
+        rows.push({
+          features: featuresOf({
+            grounding,
+            modelSupport: 1 / (1 + rank),
+            questionSupport: support,
+            schemaRoleCompat: next() < 0.7 ? 1 : 0.5,
+            cueAgreement: 0.5 + next() * 0.5,
+          }),
+          hit: next() < 0.08 + 0.1 * grounding + (rank === 0 ? 0.25 : 0),
+        });
+      }
+      for (let edit = 0; edit < 10; edit += 1) {
+        const source = ['sourceAxis', 'sourceSwap', 'sourceReplace'][Math.floor(next() * 3)] as 'sourceAxis' | 'sourceSwap' | 'sourceReplace';
+        rows.push({
+          features: featuresOf({
+            modelSupport: 0.25,
+            grounding: next() < 0.6 ? 0 : next() * 0.4,
+            questionSupport: next() * 0.3,
+            schemaRoleCompat: next() < 0.5 ? 1 : 0.5,
+            [source]: 1,
+          }),
+          hit: next() < 0.015,
+        });
+      }
+    }
+    return rows;
+  }
+
+  it('converges to finite moderate weights instead of the diverging Newton step', () => {
+    const rows = nearSeparableRows();
+    const weights = fitLogistic(rows);
+    const values = Object.values(weights) as number[];
+    expect(values.every((value) => Number.isFinite(value))).toBe(true);
+    expect(Math.max(...values.map((value) => Math.abs(value)))).toBeLessThan(100);
+    const scores = rows.map((row) => rawScoreOf(row.features, weights));
+    expect(Math.min(...scores)).toBeGreaterThan(-50);
+    expect(Math.max(...scores)).toBeLessThan(50);
+  });
+
+  it('keeps the weights it had when every trial step is worse than no move', () => {
+    // Two rows that agree on every feature but disagree on the label make the penalised optimum
+    // the zero-slope model; no trial step can improve the objective, so the fit must stay finite
+    // rather than follow the Newton direction into the labels' noise.
+    const contradictory: Array<{ features: Features; hit: boolean }> = [
+      { features: featuresOf({ grounding: 1 }), hit: true },
+      { features: featuresOf({ grounding: 1 }), hit: false },
+    ];
+    const weights = fitLogistic(contradictory);
+    expect(Object.values(weights).every((value) => Number.isFinite(value))).toBe(true);
+    expect(weights.grounding).toBeCloseTo(0, 6);
+    expect(weights.bias).toBeCloseTo(0, 6);
+  });
+});

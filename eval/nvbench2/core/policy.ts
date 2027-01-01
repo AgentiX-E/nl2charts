@@ -158,6 +158,39 @@ function solveLinear(matrix: readonly (readonly number[])[], vector: readonly nu
   return a.map((row) => row[size] as number);
 }
 
+/**
+ * The penalised negative log-likelihood the Newton step has to decrease: the sum of
+ * `softplus(z) - y z` over rows plus `ridge / 2` times the squared slopes (the bias is
+ * unpenalised). Written with `max(z, 0) + log1p(exp(-|z|))` so a large logit cannot overflow.
+ */
+function penalisedLossOf(
+  design: readonly (readonly number[])[],
+  labels: readonly boolean[],
+  beta: readonly number[],
+  ridge: number,
+): number {
+  let total = 0;
+  for (let row = 0; row < design.length; row += 1) {
+    const x = design[row] as readonly number[];
+    let z = 0;
+    for (let j = 0; j < x.length; j += 1) z += (x[j] as number) * (beta[j] as number);
+    total += Math.max(z, 0) + Math.log1p(Math.exp(-Math.abs(z))) - (labels[row] ? z : 0);
+  }
+  for (let j = 1; j < beta.length; j += 1) total += 0.5 * ridge * (beta[j] as number) * (beta[j] as number);
+  return total;
+}
+
+/**
+ * Step lengths tried along the Newton direction, halving from a full step to 2^-20.
+ *
+ * A full Newton step is only safe near the optimum: on a near-separable design with a small ridge
+ * the first step overshoots far into the tail, where the Hessian is nearly singular, and the
+ * iteration diverges (measured on the round-512 axis pool: weights of 5e8 and a penalised loss of
+ * 5e11 instead of the optimum at 2.6e3). Backtracking along the fixed grid keeps every step a
+ * descent step without an unbounded loop.
+ */
+const STEP_SCALES = Array.from({ length: 21 }, (_, index) => 2 ** -index);
+
 /** Iteratively reweighted least squares with an unpenalised bias and a ridge on the slopes. */
 function irls(
   design: readonly (readonly number[])[],
@@ -196,10 +229,20 @@ function irls(
       (hessian[j] as number[])[j] = ((hessian[j] as number[])[j] as number) + ridge;
     }
     const delta = solveLinear(hessian, gradient);
+    let best = beta;
+    let bestLoss = penalisedLossOf(design, labels, beta, ridge);
+    for (const scale of STEP_SCALES) {
+      const trial = beta.map((value, j) => value - scale * (delta[j] as number));
+      const trialLoss = penalisedLossOf(design, labels, trial, ridge);
+      if (trialLoss < bestLoss) {
+        best = trial;
+        bestLoss = trialLoss;
+      }
+    }
     let largest = 0;
     for (let j = 0; j < width; j += 1) {
-      beta[j] = (beta[j] as number) - (delta[j] as number);
-      largest = Math.max(largest, Math.abs(delta[j] as number));
+      largest = Math.max(largest, Math.abs((best[j] as number) - (beta[j] as number)));
+      beta[j] = best[j] as number;
     }
     if (largest < tolerance) break;
   }

@@ -272,7 +272,7 @@ describe('replayGvs', () => {
       },
       calibrator: { kind: 'platt' as const, slope: 0, intercept: 0 },
       preserveModelOrder: false,
-      dropSources: ['model'],
+      dropSources: ['model'] as const,
       goldCountPrior: 3,
     };
     const report = await replayGvs([sample], zoneSchemas, { policy, resamples: 10, seed: 1 });
