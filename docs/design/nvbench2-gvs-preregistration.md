@@ -286,3 +286,78 @@ test >= +1.0pp with CI lower bound > 0, 0 malformed charts, duplicate-field char
 embedding spend below CNY 1 per split. A failure records `nvbench2-gvs-candidate-features` as
 closed and ends selector work on the current pool: the next move is candidate generation (new edit
 families or execution feedback), not further rescoring.
+
+## 11. Round 507 execution — `gvs-candidate-features` as dispatched, and the provider seam
+
+Two zero-call changes landed before the dispatch, then one paid dispatch ran the pre-registered
+candidate:
+
+1. **Provider seam (round 507a).** The audit that followed round 506 found the same coupling shape
+   outside `nvbench2` as well: vendor endpoints, credential variables and default model names
+   inside harness code. `packages/ai` now owns a vendor-neutral embedding registry
+   (`createEmbeddingRegistry`, `registerEmbeddingProvider`, `resolveEmbeddingProvider`; built-in
+   kinds `hash` and `http` only). `eval/providers.ts` carries the built-in profiles as data
+   (`zhipu` embedding-3 and `hash`), the generic `NVBENCH2_EMBEDDING_API_KEY` /
+   `NVBENCH2_EMBEDDING_BASE_URL` / `NVBENCH2_EMBEDDING_MODEL` overrides, and
+   `NVBENCH2_EMBEDDING=config` with `NVBENCH2_EMBEDDING_CONFIG` (a JSON provider profile) so a
+   runner can reach a provider the repository has never heard of without editing code; a registered
+   profile name is also a valid `--embedding` value. Legacy `off|auto|hash|zhipu` resolve to the
+   same bytes as before. `tools/check-provider-seams.mjs` is the gate: it scans product and eval
+   TypeScript outside comments for vendor endpoints, credential variables, model names and quoted
+   vendor ids, and compares against `tools/provider-seams-baseline.json` (42 legacy files, 148
+   literals) with a shrink-only ratchet (new coupling P1, growth P2, an unrecorded fall P3);
+   dependency-free and wired into `gate:all` and CI.
+2. **Candidate-side features (round 507b).** `Features` and `Weights` grew from five to twelve
+   features and thirteen weights: the five shared features unchanged, the five edit-family
+   indicators (`sourceSwap`, `sourceReplace`, `sourceAggregate`, `sourceTransform`, `sourceMirror`;
+   `model` remains the reference category), `questionSupport` (mean over encoded fields of the share
+   of the field's tokens the question names; camelCase/snake_case split, stemmed, tokens of length
+   >= 2), and `schemaRoleCompat` (quantitative prefers `y`/`theta`/`size` = 1, `x` = 0.5;
+   temporal prefers `x` = 1; category prefers `x`/`color` = 1 and is neutral elsewhere; any other
+   pairing 0). `scoreCandidates` takes the question as an optional fifth argument, `fit-gvs` and
+   `replay-gvs` pass it, `policy.ts` fits thirteen parameters and reads a pre-round-507 policy JSON
+   with the seven new weights defaulted to zero. All four coverage dimensions of every changed
+   source file are at 100%.
+3. **Dispatch.** Workflow run `53068339216` (`nvbench2-gvs.yml`, `embedding: zhipu`,
+   `artifacts_ref: main`, `folds: 5`, `resamples: 10000`, `seed: 20270101`) completed green on the
+   same three SHA-256-pinned arms.
+
+## 12. Round 507 readout — `gvs-candidate-features` fails the dev bar (recorded closed)
+
+The embedding tier repeated its round-506 spend exactly: 8 embed calls, 8,497 texts, 34,225 prompt
+tokens, **CNY 0.0171**. Fitted inside the chat-dev arm: 4,204 verified rows, 922 positives, 5 folds
+by question; Platt wins calibration (OOF log-loss 0.4177 vs isotonic 0.4518). The thirteen
+weights: bias +4.978, grounding -2.221, typeCompat 0.000, rolePrior -8.251, cueAgreement +0.509,
+modelSupport +1.900, sourceSwap +0.794, sourceReplace -1.314, sourceAggregate -1.738,
+sourceTransform -8.014, sourceMirror 0.000, questionSupport +2.267, schemaRoleCompat +0.501. The
+question-support and schema-role features earn positive weight, and the edit families separate
+(`swap` positive, `replace`/`aggregate`/`transform` negative), but `rolePrior` (-8.25) and
+`transform` (-8.01) still dominate.
+
+| roster | chat-dev OOF (fit arm) | reasoner dev (confirm arm) | mean dev delta |
+| --- | ---: | ---: | ---: |
+| full | 31.96 -> 30.66 (-1.30pp, CI [-2.52, -0.10], p<0.001) | 35.26 -> 34.46 (-0.81pp, CI [-1.76, +0.12], p=0.180) | -1.05pp |
+| preserve | 31.96 -> 32.43 (+0.47pp, CI [0.11, 0.86], discordant 1/1, p=1.0) | 35.26 -> 35.97 (+0.71pp, CI [0.20, 1.26], discordant 0/2, p=0.5) | +0.59pp |
+| preserve-pruned | same as preserve (modelSupport +1.900 > 0) | same as preserve | +0.59pp |
+
+The chosen `preserve` roster read once on the exploratory chat test: 33.02 -> 33.34 (+0.32pp, CI
+[-0.08, +0.79], discordant 1/1, p=1.0). Shapes: duplicate-field charts 33 -> 10 on chat dev and
+76 -> 20 on test, 0 malformed; charts emitted 1,531 (dev) and 2,061 (test) against baseline 2,132
+and 2,124. Pool oracle is unchanged at 64.00% / 66.80% / 59.52% (oracle hits 480 / 447). Pool size
+moved by one candidate between the two rounds (7,767 vs 7,766 on dev, 7,360 vs 7,359 on test) with
+identical oracle hits: a borderline semantic-grounding mention sits near the tier's floor and the
+hosted embedding service's float values are not bit-stable across runs, which is recorded as a
+reproducibility caveat rather than hidden.
+
+The pre-registered bar fails: reasoner dev needs >= +2.0pp, a CI lower bound above zero and exact
+McNemar p < 0.05, and reads +0.71pp with p = 0.5; the exploratory test needs >= +1.0pp and reads
++0.32pp with a CI that crosses zero. The candidate is recorded closed in
+`eval/baseline/closed-levers.json` (`nvbench2-gvs-candidate-features`, 31/31), evidence in
+`readings/507-nvbench/`, and the champion is unchanged.
+
+Diagnosis: the twelve features add a real but small dev gain (+0.47pp chat-dev OOF, +0.71pp
+reasoner dev, both with positive CI lower bounds) yet cannot close a 2pp gap, because selection can
+only choose among pool candidates and the pool oracle is 64.0% dev / 66.8% reasoner / 59.5% test
+while most gold charts never enter the pool. Selector work on the current pool ends here. The next
+direction is candidate generation — new edit families or execution feedback — pre-registered
+before any spend.

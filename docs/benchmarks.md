@@ -34921,3 +34921,35 @@ The dev bar (reasoner dev >= +2.0pp, CI lower > 0, p < 0.05) fails, so the candi
 closed (`nvbench2-gvs-embedding-refit`, 30/30) and `gvs-candidate-features` — per-source
 indicators, `questionSupport`, `schemaRoleCompat` — is pre-registered. Spend CNY 0.0171; cumulative
 paid CNY 7.1930.
+
+
+## Round 507 — nvBench 2.0 candidate-side GVS features fail the dev bar; provider seam landed (CNY 0.0171)
+
+Zero-call work first: `packages/ai` gained a vendor-neutral embedding registry
+(`createEmbeddingRegistry`, `registerEmbeddingProvider`, `resolveEmbeddingProvider`; built-ins
+`hash`/`http` only), `eval/providers.ts` became the single profile/env seam (`zhipu` and `hash`
+records as data, `NVBENCH2_EMBEDDING=config` with a JSON profile for any other provider, legacy
+aliases preserved), and `tools/check-provider-seams.mjs` added a shrink-only baseline gate (42
+legacy files, 148 literals) to `gate:all` and CI. The GVS feature vector grew to twelve entries
+(five source indicators, `questionSupport`, `schemaRoleCompat`) with thirteen logistic weights;
+pre-round-507 policy JSON still loads with the new weights at zero.
+
+Workflow run `53068339216` (`nvbench2-gvs.yml`, `embedding: zhipu`, folds 5, resamples 10000, seed
+20270101) repeated the embedding spend of round 506: 8 calls, 8,497 texts, 34,225 tokens,
+**CNY 0.0171**. Fitted on 4,204 rows / 922 positives: Platt chosen (0.4177 vs isotonic 0.4518);
+weights questionSupport +2.267, schemaRoleCompat +0.501, sourceSwap +0.794, sourceReplace -1.314,
+sourceAggregate -1.738, sourceTransform -8.014, modelSupport +1.900, rolePrior -8.251.
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| full | 31.96 → 30.66 (-1.30pp, CI [-2.52, -0.10]) | 35.26 → 34.46 (-0.81pp, CI [-1.76, +0.12], p=0.180) | -1.05pp |
+| preserve | 31.96 → 32.43 (+0.47pp, CI [0.11, 0.86], p=1.0) | 35.26 → 35.97 (+0.71pp, CI [0.20, 1.26], p=0.5) | +0.59pp |
+| preserve-pruned | same as preserve | same as preserve | +0.59pp |
+
+Exploratory chat test (preserve, read once): 33.02 → 33.34 (+0.32pp, CI [-0.08, +0.79], p=1.0).
+Duplicate-field charts 33 → 10 (chat dev) and 76 → 20 (test); 0 malformed. Pool oracle unchanged at
+64.00% / 66.80% / 59.52%.
+
+The dev bar fails (reasoner dev +0.71pp < +2.0pp, p = 0.5), so `nvbench2-gvs-candidate-features` is
+recorded closed (`closed-levers.json`, 31/31) and selector work on the current pool ends. Spend CNY
+0.0171; cumulative paid CNY 7.2102.

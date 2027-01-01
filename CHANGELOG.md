@@ -6,6 +6,24 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 507) — vendor-neutral provider seam and nvBench 2.0 candidate-side GVS features; candidate closed (CNY 0.0171)
+
+`packages/ai` gained `embedding-registry.ts` (`createEmbeddingRegistry`, `defaultEmbeddingRegistry`,
+`registerEmbeddingProvider`, `resolveEmbeddingProvider`; built-in kinds `hash` and `http` only, no
+vendor constants), exported and snapshotted (1,311 symbols). `eval/providers.ts` is the single eval
+profile/env seam: built-in profiles as data (`zhipu` embedding-3, `hash`), `NVBENCH2_EMBEDDING=config`
+with `NVBENCH2_EMBEDDING_CONFIG` JSON for user-supplied providers, registered profile names accepted
+by `--embedding`, legacy modes unchanged. `embed-grounding`, `fit-gvs` and `replay-gvs` resolve
+through the seam. `tools/check-provider-seams.mjs` enforces it with a shrink-only baseline (42
+legacy files, 148 literals) and runs in `gate:all` and CI. `Features`/`Weights` grew to twelve
+features and thirteen weights (five source indicators, `questionSupport`, `schemaRoleCompat`);
+pre-round-507 policy JSON loads with the new weights at zero. Workflow run `53068339216`: 34,225
+embedding tokens, CNY 0.0171; fitted 4,204 rows / 922 positives (Platt 0.4177 vs isotonic 0.4518);
+preserve roster +0.47pp chat-dev OOF, +0.71pp reasoner dev (p=0.5), +0.32pp exploratory test; dev
+bar fails, so `nvbench2-gvs-candidate-features` is recorded closed (31/31) and selector work on the
+current pool ends. New/changed source files at 100/100/100/100; the pre-arm register pins the
+refreshed closed-levers digest and the lever-count assertions read 31 levers.
+
 ### Added (round 506) — nvBench 2.0 embedding-grounded GVS refit on frozen arms (CNY 0.0171)
 
 `fit-gvs` gained `--embedding off|hash|zhipu|auto`, grounding its training rows and both replays
