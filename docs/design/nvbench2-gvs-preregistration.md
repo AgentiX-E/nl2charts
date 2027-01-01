@@ -1006,3 +1006,33 @@ under the real `selectPolicy` (chat-dev OOF / reasoner-dev frozen, `preserve-sco
 p 4.88e-4, 0/12), 0 malformed, duplicate fields 76 -> 14, charts 2,124 -> 2,108; lexical-tier
 wide-pool oracle 69.24%. The registered reading is the Runner dispatch on the pinned arms with the
 semantic tier.
+
+### Round 523 readout — `nvbench2-gvs-channel-expanded-basis` clears every gate and re-derives the champion
+
+Run `53135784348` (head `04ff4692`, `nvbench2-gvs.yml`, `embedding: zhipu`, `pool: wide`,
+`selector: channel`, `artifacts_ref: main`, folds 5, resamples 10000, seed 20270101) finished in
+178 s with embedding spend 10 calls / 10,619 texts / 34,225 tokens / CNY 0.0171 against the 0.05
+ceiling. Fit: 24,793 rows / 1,735 positives, 5 question folds, Platt chosen (OOF log-loss 0.1485 vs
+isotonic 0.1516), gold prior 3; the frozen policy carries all 166 weights. Roster prices:
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| `full` | 31.96 -> 38.18 (+6.22pp, CI [4.43, 8.01], p 0.820, 40/37) | 35.26 -> 40.31 (+5.05pp, CI [3.33, 6.81], p 0.504, 31/25) | +5.64pp |
+| `preserve` | 31.96 -> 32.99 (+1.03pp, CI [0.50, 1.58], p 0.00391, 9/0) | 35.26 -> 36.61 (+1.35pp, CI [0.56, 2.15], p 4.88e-4, 12/0) | +1.19pp |
+| `preserve-score` | 31.96 -> 36.60 (+4.64pp, CI [3.60, 5.72], p 0.0225, 11/2) | 35.26 -> 40.45 (+5.19pp, CI [3.98, 6.42], p 3.05e-5, 16/0) | **+4.91pp** |
+| `model-rerank` | 31.96 -> 36.16 (+4.20pp, CI [3.27, 5.21], p 1.0, 3/2) | 35.26 -> 39.36 (+4.10pp, CI [3.15, 5.08], p 0.125, 4/0) | +4.15pp |
+
+`full` has the highest mean delta (+5.64pp) but its exact McNemar p (0.820 / 0.504) fails the dev
+gate; `preserve` fails the +2.0pp clause (1.03 / 1.35pp); `model-rerank` fails the p clause
+(1.0 / 0.125). `preserve-score` is the only roster that clears every clause: chat-dev OOF delta
++4.64pp >= 0, reasoner-dev delta +5.19pp >= +2.0pp, paired 95% CI lower +3.98pp > 0, exact McNemar
+p = 3.05e-5 < 0.05 and 16 wins vs 0 losses. `chooseChannelRoster` therefore freezes
+`preserve-score`. Promotion gate: reasoner-dev F1@3 40.45% > 38.71% and chat-dev OOF 36.60% >=
+35.52% both hold. Test gate: exploratory chat test 33.02 -> 34.46 (+1.45pp, CI [0.84, 2.08],
+p 1.22e-4, discordant 0/14, fallback 7) is above the 33.77% non-inferiority floor; 0 malformed;
+duplicate fields 76 -> 14; charts 2,124 -> 2,117. The wide-pool semantic oracle is unchanged
+(555/750 = 74.00% chat-dev, 551/750 = 73.47% reasoner-dev, 522/750 = 69.51% chat test), so the
+gain is selection, not pool coverage. Every pre-registered clause passes: the champion reading is
+re-derived to **chat-dev 36.60% / chat-test 34.46% / reasoner-dev 40.45% F1@3**; no lever is
+closed (closed count remains 36, text2viz 11/36). Spend this round CNY 0.0171; cumulative paid
+CNY 24.43.

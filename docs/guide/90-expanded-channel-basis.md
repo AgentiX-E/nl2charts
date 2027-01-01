@@ -68,3 +68,31 @@ four rosters (chat-dev OOF / reasoner-dev): `full` +6.93 / +6.36pp (mean +6.65pp
 p 2.44e-4 / 1.45e-4), `model-rerank` +4.30 / +4.05pp (mean +4.18pp, p 0.25 / 0.375); only
 `preserve-score` clears the dev gate, and the lexical exploratory chat test reads 33.02 -> 34.51
 (+1.50pp, CI [0.92, 2.13], p 4.88e-4, 0/12), 0 malformed, duplicate fields 76 -> 14.
+
+## The registered Runner reading
+
+Run `53135784348` (head `04ff4692`, `embedding: zhipu`, `pool: wide`, `selector: channel`, folds 5,
+resamples 10000, seed 20270101) finished in 178 s with embedding spend 10 calls / 10,619 texts /
+34,225 tokens / CNY 0.0171 against the CNY 0.05 ceiling. The fit read 24,793 rows / 1,735
+positives, chose Platt calibration (OOF log-loss 0.1485 vs isotonic 0.1516), gold prior 3, and
+froze all 166 weights. The largest fitted terms are `binCueSq` -23.39,
+`xBeforeY_rectXBeforeY` -18.46, `rectXBeforeYSq` -15.75, `rectXBeforeY_xDate` -14.62,
+`bothId_binCue` +13.92, `yCat_colorCountOnRect` +13.25, `yQuant_colorCountOnRect` +13.22,
+`questionOrderAgrees_bothId` -12.45, `binCue_fieldCountNorm` +11.92,
+`literalMismatch_colorCountOnRect` -11.43, `rectXBeforeY` +10.54, `fieldCountNormSq` -9.84.
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| `full` | 31.96 -> 38.18 (+6.22pp, CI [4.43, 8.01], p 0.820, 40/37) | 35.26 -> 40.31 (+5.05pp, CI [3.33, 6.81], p 0.504, 31/25) | +5.64pp |
+| `preserve` | 31.96 -> 32.99 (+1.03pp, CI [0.50, 1.58], p 0.00391, 9/0) | 35.26 -> 36.61 (+1.35pp, CI [0.56, 2.15], p 4.88e-4, 12/0) | +1.19pp |
+| `preserve-score` | 31.96 -> 36.60 (+4.64pp, CI [3.60, 5.72], p 0.0225, 11/2) | 35.26 -> 40.45 (+5.19pp, CI [3.98, 6.42], p 3.05e-5, 16/0) | **+4.91pp** |
+| `model-rerank` | 31.96 -> 36.16 (+4.20pp, CI [3.27, 5.21], p 1.0, 3/2) | 35.26 -> 39.36 (+4.10pp, CI [3.15, 5.08], p 0.125, 4/0) | +4.15pp |
+
+`preserve-score` is the only roster clearing the dev gate (chat OOF +4.64pp >= 0; reasoner
++5.19pp >= +2.0pp, CI lower +3.98pp > 0, p 3.05e-5 < 0.05, 16 wins vs 0 losses), so
+`chooseChannelRoster` freezes it. The promotion gate holds (reasoner-dev 40.45% > 38.71%, chat-dev
+OOF 36.60% >= 35.52%) and the exploratory chat test reads 33.02 -> 34.46 (+1.45pp, CI [0.84,
+2.08], p 1.22e-4, discordant 0/14, fallback 7), 0 malformed, duplicate fields 76 -> 14, charts
+2,124 -> 2,117. The champion reading is re-derived to **chat-dev 36.60% / chat-test 34.46% /
+reasoner-dev 40.45% F1@3**; the wide-pool semantic oracle is unchanged at 74.00% / 73.47% /
+69.51%.

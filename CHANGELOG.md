@@ -27,6 +27,23 @@ documents the basis. A zero-call lexical design run (`fit-gvs --embedding off --
 40.64% reasoner-dev (+5.38pp, CI [4.16, 6.59], p 1.45e-4, 17/1), mean +5.12pp; lexical test 33.02
 -> 34.51 (+1.50pp, CI [0.92, 2.13]), 0 malformed, duplicate fields 76 -> 14.
 
+Run `53135784348` (head `04ff4692`, `embedding: zhipu`, `pool: wide`, `selector: channel`, folds 5,
+resamples 10000, seed 20270101) finished in 178 s with embedding spend 10 calls / 10,619 texts /
+34,225 tokens / CNY 0.0171 against the 0.05 ceiling. The fit read 24,793 rows / 1,735 positives,
+chose Platt calibration (OOF log-loss 0.1485 vs isotonic 0.1516), gold prior 3 and froze 166
+weights. Roster prices: `full` +6.22pp / +5.05pp (mean +5.64pp; fails the exact McNemar p clause,
+0.820 / 0.504), `preserve` +1.03pp / +1.35pp (mean +1.19pp; fails the +2.0pp clause),
+`preserve-score` +4.64pp / +5.19pp (mean **+4.91pp**; chat-dev 31.96 -> 36.60, CI [3.60, 5.72],
+p 0.0225, 11/2; reasoner-dev 35.26 -> 40.45, CI [3.98, 6.42], p 3.05e-5, 16/0) and `model-rerank`
++4.20pp / +4.10pp (p 1.0 / 0.125). Only `preserve-score` clears the dev gate, so
+`chooseChannelRoster` freezes it; the promotion gate holds (reasoner-dev 40.45% > 38.71%,
+chat-dev OOF 36.60% >= 35.52%) and the exploratory chat test reads 33.02 -> 34.46 (+1.45pp,
+CI [0.84, 2.08], p 1.22e-4, discordant 0/14, fallback 7), 0 malformed, duplicate fields 76 -> 14,
+charts 2,124 -> 2,117. The wide-pool semantic oracle is unchanged (74.00% / 73.47% / 69.51%).
+The champion reading is re-derived to chat-dev **36.60%** / chat-test **34.46%** / reasoner-dev
+**40.45%** F1@3; no lever is closed (closed count 36, text2viz 11/36). Spend this round
+CNY 0.0171; cumulative paid CNY 24.43.
+
 ### Added (round 522) — the channel interaction basis (`nvbench2-gvs-channel-interactions`)
 
 `eval/nvbench2/core/channel.ts` grows a 52-feature basis behind the round-521 27 channel features:

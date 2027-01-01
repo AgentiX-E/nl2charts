@@ -35631,3 +35631,56 @@ maturity stays 100% / ready-to-publish (npm publishing left to the owner and not
 nvBench 2.0 remains non-SOTA: Step-Text2Vis 81.50 F1@3 and GPT-4o prompting 58.96 stand against
 the new champion, with the wide-pool oracle at 74.00% / 73.47% / 69.51%. Spend this round
 CNY 0.0171; cumulative paid CNY 24.41.
+
+## Round 523 — expanded channel basis clears every gate (CNY 0.0171)
+
+`eval/nvbench2/core/channel.ts` widens the round-522 52-feature channel basis to 165 features (166
+weights): the 27 channel features, `modelAuthored`, 9 source indicators (`sourceAddChannel`,
+`sourceReplace`, `sourceSwap`, `sourceMirror`, `sourceAggregate`, `sourceTransform`,
+`sourceFilter`, `sourceCoerce`, `sourceAxis`; all 0 for the model source) and 128 fixed quadratic
+interactions — the round-522 24 keep their names and order, 104 more are appended in the
+|standardized coefficient| order of the full 406-term quadratic basis on chat-dev before any test
+read. `channelBasisOf(features, modelAuthored, source?)` expands a record; a round-521 or
+round-522 policy omitted the new keys and loads with those weights at 0 and scores
+byte-identically. Fit, calibration, four rosters, gate-aware choice and the workflow
+(`selector: channel`) are unchanged. Pre-registration §23 records the round-523 error decomposition
+(chat-dev OOF hit 59.5% / ranked 14.3% / missing 26.3%; reasoner-dev 61.5% / 12.0% / 26.5%; chat
+test 55.1% / 14.1% / 30.8%; `axis` is the largest ranked gold source) and the basis sweep: 28
+features 35.39 / 38.52, +9 source indicators 35.43 / 38.87, +24 interactions 36.03 / 38.93, +24
+and source 36.31 / 39.73, +64 and source 36.71 / 40.27, +128 and source 36.82 / 40.64, +256 and
+source 36.76 / 40.83, +128 without source 36.73 / 39.95; standardization and ridge 1e-2 leave the
+reading unchanged.
+
+Run `53135784348` (head `04ff4692`, `embedding: zhipu`, `pool: wide`, `selector: channel`, folds 5,
+resamples 10000, seed 20270101) finished in 178 s with embedding spend 10 calls / 10,619 texts /
+34,225 tokens / CNY 0.0171 against the 0.05 ceiling. Fit: 24,793 rows / 1,735 positives, 5 question
+folds, Platt chosen (OOF log-loss 0.1485 vs isotonic 0.1516), gold prior 3, 166 weights frozen.
+Largest fitted terms: `binCueSq` -23.39, `xBeforeY_rectXBeforeY` -18.46, `rectXBeforeYSq` -15.75,
+`rectXBeforeY_xDate` -14.62, `bothId_binCue` +13.92, `yCat_colorCountOnRect` +13.25,
+`yQuant_colorCountOnRect` +13.22, `questionOrderAgrees_bothId` -12.45, `binCue_fieldCountNorm`
++11.92, `literalMismatch_colorCountOnRect` -11.43, `rectXBeforeY` +10.54, `fieldCountNormSq`
+-9.84.
+
+| roster | chat-dev OOF | reasoner dev | mean dev delta |
+| --- | ---: | ---: | ---: |
+| `full` | 31.96 -> 38.18 (+6.22pp, CI [4.43, 8.01], p 0.820, 40/37) | 35.26 -> 40.31 (+5.05pp, CI [3.33, 6.81], p 0.504, 31/25) | +5.64pp |
+| `preserve` | 31.96 -> 32.99 (+1.03pp, CI [0.50, 1.58], p 0.00391, 9/0) | 35.26 -> 36.61 (+1.35pp, CI [0.56, 2.15], p 4.88e-4, 12/0) | +1.19pp |
+| `preserve-score` | 31.96 -> 36.60 (+4.64pp, CI [3.60, 5.72], p 0.0225, 11/2) | 35.26 -> 40.45 (+5.19pp, CI [3.98, 6.42], p 3.05e-5, 16/0) | **+4.91pp** |
+| `model-rerank` | 31.96 -> 36.16 (+4.20pp, CI [3.27, 5.21], p 1.0, 3/2) | 35.26 -> 39.36 (+4.10pp, CI [3.15, 5.08], p 0.125, 4/0) | +4.15pp |
+
+`full` has the highest mean delta but fails the exact McNemar p clause (0.820 / 0.504); `preserve`
+fails the +2.0pp clause (1.03 / 1.35pp); `model-rerank` fails the p clause (1.0 / 0.125).
+`preserve-score` is the only roster clearing every dev-gate clause (chat-dev OOF delta +4.64pp >=
+0; reasoner-dev delta +5.19pp >= +2.0pp, CI lower +3.98pp > 0, exact McNemar p 3.05e-5 < 0.05,
+16 wins vs 0 losses). Promotion gate: reasoner-dev 40.45% > 38.71% and chat-dev OOF 36.60% >=
+35.52%. Exploratory chat test: 33.02 -> 34.46 (+1.45pp, CI [0.84, 2.08], p 1.22e-4, discordant
+0/14, fallback 7), 0 malformed, duplicate fields 76 -> 14, charts 2,124 -> 2,117; semantic-tier
+wide-pool oracle unchanged: 555/750 (74.00%) chat-dev, 551/750 (73.47%) reasoner-dev, 522/750
+(69.51%) chat test. Every pre-registered clause passes, so the champion reading is re-derived to
+**chat-dev 36.60% / chat-test 34.46% / reasoner-dev 40.45% F1@3** (F1@5 equal; reasoner-test not
+re-read because no sample-carrying artifact exists). No lever was closed (closed count 36,
+text2viz 11/36). Product maturity stays 100% / ready-to-publish (npm publishing left to the owner
+and not performed here); nvBench 2.0 remains non-SOTA: Step-Text2Vis 81.50 F1@3 and GPT-4o
+prompting 58.96 stand against the new champion (-44.90 / -41.05pp and -22.36 / -18.51pp), with the
+wide-pool oracle at 74.00% / 73.47% / 69.51%. Spend this round CNY 0.0171; cumulative paid
+CNY 24.43.
