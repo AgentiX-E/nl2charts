@@ -6,6 +6,21 @@ cannot be argued with.
 
 ## Unreleased
 
+### Closed (round 518) — the reasoner confirmation of the pool selector misses the +2.0pp bar (+1.78pp); the lever is closed (CNY 5.3857 + ~9.54)
+
+The registered confirmation of `nvbench2-llm-pool-selector` ran on the frozen reasoner-dev reading
+(run `53103926034`, head `2821e55b`): 665 eligible / 85 trivial, 240 calls + 425 replayed, 0
+failed/truncated/malformed/skipped, oracle 522/750 (69.60%), F1@3 35.26% -> 37.04% (+1.78pp, paired
+95% CI [0.81, 2.81], exact McNemar p = 0.00256 over discordant 9/28), touched changed 299 / kept
+151 / lost 9 / recovered 28, CNY 5.3857 of the 44.60 ceiling. The registered gate needs +2.0pp;
++1.78pp misses it, so `nvbench2-llm-select` is the 35th closed lever (text2viz 10/35), the
+candidate is `measured-closed` mapped to it, the register reads 8 candidates / 0 ready / 0
+dispatchable -> `no-dispatch`, and the champion is unchanged. The first confirmation dispatch
+(run `53094193839`) was cancelled by the 90-minute job ceiling after answering 425 of 665 questions;
+its answers were saved and replayed at zero by the resumed run. The selector workflow now sets
+`timeout-minutes: 240` and gives each run its own answer-cache key (`...-<hash>-r<run_id>`) restored
+through the prefix, so a re-dispatch resumes and appends instead of colliding or shadowing.
+
 ### Added (round 517) — the in-context pool selector arm and the nvbench2-llm-pool-selector candidate (CNY 1.9230)
 
 `eval/nvbench2/llm-select.ts` (`pnpm bench:nvbench2:llm-select`, 19 tests, 100% on all four

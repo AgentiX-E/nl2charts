@@ -457,6 +457,16 @@
       "verdict": "closed",
       "evidence": "readings/515-nvbench/nvbench2-feedback-repair.json; readings/515-nvbench/outcome.json",
       "reason": "Pre-registered in round 514 as candidate nvagent-validator-feedback (eval/prearms/designs.json, chat-first ceiling CNY 1.21) and dispatched chat-first in round 515 on a GitHub Runner (run 53087919268: deepseek-chat, k=3, max_tokens 600, budget 1.21, against the SHA-256-pinned frozen chat-dev artifact 1735f6ab). Trigger: anyHard over the frozen top-3 fires on 214/750 questions (106 hits / 108 misses). Cost: 214 repair calls, 264,424 prompt / 10,980 completion tokens, CNY 0.2426 against the 1.21 ceiling, 0 replayed, 0 failed, 0 truncated, 206 repaired, 8 malformed replies. Reading: F1@3 28.20 -> 26.88 (-1.32pp, paired 95% CI [-1.94, -0.71], exact McNemar p = 0.185, discordant 18 baseline-only vs 10 repair-only); touched hits kept 88 of 106 (18 lost), touched misses recovered 10 of 108. The registered gate (+2.0pp, CI lower > 0, p < 0.05, 0 malformed, hits kept) fails on every clause: one repair call breaks 18 hits to gain 10 misses, so the hard-schema errors are not the part a rewrite recovers. Closed; the champion reading is unchanged."
+    },
+    {
+      "id": "nvbench2-llm-select",
+      "aliases": [
+        "nvbench2-llm-selection-arm"
+      ],
+      "domain": "text2viz",
+      "verdict": "closed",
+      "evidence": "readings/517-nvbench/nvbench2-llm-select.json; readings/517-nvbench/outcome.json; readings/518-nvbench/nvbench2-llm-select-reasoner.json; readings/518-nvbench/outcome.json",
+      "reason": "Pre-registered in round 517 as candidate nvbench2-llm-pool-selector (eval/prearms/designs.json: one selection call per eligible question, chat-first, and a pass is confirmed on the reasoner arm before any champion changes). The chat-first arm on the frozen chat-dev reading (run 53092527786, head ac3a9bdd; 682 eligible / 68 trivial, 680 calls + 2 replayed, 0 malformed) passed: pool oracle 506/750 (67.47%), F1@3 31.96 -> 33.99 (+2.03pp, paired 95% CI [0.88, 3.18], exact McNemar p = 3.85e-5, discordant 10 baseline-only vs 39 select-only), touched changed 382 / kept 171 / lost 10 / recovered 39, CNY 1.9230 of the 4.24 ceiling. The registered confirmation on reasoner-dev (run 53103926034, head 2821e55b; the first attempt 53094193839 was cancelled by its 90-minute ceiling after 425 of 665 questions, which the answer cache replayed at zero; 665 eligible / 85 trivial, 240 calls + 425 replayed, 0 malformed) reads pool oracle 522/750 (69.60%), F1@3 35.26 -> 37.04 (+1.78pp, paired 95% CI [0.81, 2.81], exact McNemar p = 0.00256, discordant 9 / 28), touched changed 299 / kept 151 / lost 9 / recovered 28, CNY 5.3857 of the 44.60 ceiling. The confirmation misses the registered +2.0pp bar (+1.78pp, net +19 hits against the 15 required), so the gate fails and the champion reading is unchanged. The selector stays an arm over the frozen readings, not a product default."
     }
   ]
 }

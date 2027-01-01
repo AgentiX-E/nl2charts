@@ -365,8 +365,8 @@ describe('the committed register', () => {
     expect(report.ok).toBe(true);
     expect(report.refusals).toEqual([]);
     expect(report.closedLevers).toEqual({
-      total: 34,
-      byDomain: { text2sql: 18, text2sparql: 5, text2cypher: 2, text2viz: 9 },
+      total: 35,
+      byDomain: { text2sql: 18, text2sparql: 5, text2cypher: 2, text2viz: 10 },
     });
     expect(report.candidates.map((candidate) => candidate.id)).toEqual([
       'deepeye-tool-chain-revision',
@@ -385,8 +385,10 @@ describe('the committed register', () => {
       expect(candidate.dispatchable).toBe(false);
       expect(candidate.approval).toEqual({ registered: false, ceilingApproved: false, dispatched: false });
     }
-    expect(report.decision.action).toBe('awaiting-approval');
-    expect(report.decision.awaitingApproval).toEqual(['nvbench2-llm-pool-selector']);
+    // The eighth candidate was closed in round 518 after its reasoner confirmation missed the
+    // registered +2.0pp bar (+1.78pp), so the register stands at 0 ready / 0 dispatchable.
+    expect(report.decision.action).toBe('no-dispatch');
+    expect(report.decision.awaitingApproval).toEqual([]);
     expect(report.decision.dispatchable).toEqual([]);
     const byId = new Map(report.candidates.map((candidate) => [candidate.id, candidate]));
     expect(byId.get('deepeye-tool-chain-revision')?.cost).toMatchObject({ projectedYuan: 354.9644, ceilingYuan: 532.45 });
@@ -732,7 +734,7 @@ describe('the prearm CLI', () => {
     const check = main(['--check'], { log: (line) => logs.push(line), error: (line) => errors.push(line) });
     expect(check).toBe(0);
     expect(errors).toEqual([]);
-    expect(logs.join(' ')).toMatch(/prearm register: 8 candidates across 4 domains; 1 ready, 0 dispatchable/);
+    expect(logs.join(' ')).toMatch(/prearm register: 8 candidates across 4 domains; 0 ready, 0 dispatchable/);
     const wrote: string[] = [];
     const code = main(['--out', out], {
       log: (line) => logs.push(line),
@@ -746,7 +748,7 @@ describe('the prearm CLI', () => {
     expect(wrote).toHaveLength(1);
     const report = JSON.parse(readFileSync(out, 'utf8')) as { ok: boolean; decision: { action: string } };
     expect(report.ok).toBe(true);
-    expect(report.decision.action).toBe('awaiting-approval');
+    expect(report.decision.action).toBe('no-dispatch');
   });
 
   it('uses the console sinks by default when none are injected', () => {

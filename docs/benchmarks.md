@@ -35401,3 +35401,44 @@ green workflow step with no report; the guard now adopts the code (sync or promi
 selector and repair workflows upload with `if-no-files-found: error`.
 
 Spend CNY 1.9230; cumulative paid CNY 9.4271.
+
+
+## Round 518 — the reasoner confirmation of the pool selector misses the +2.0pp bar (+1.78pp): nvbench2-llm-select closed, champion unchanged (CNY 5.3857 + ~9.54)
+
+The registered decision rule for `nvbench2-llm-pool-selector` is chat-first with a confirmation on
+the reasoner arm before any champion change. The confirmation ran on the frozen `reasoner-dev`
+reading (665 eligible / 85 trivial questions; 240 calls + 425 replayed; 0 failed / 0 truncated / 0
+malformed / 0 skipped; 17,016 candidates shown; CNY 5.3857 of the 44.60 ceiling; 454,816 prompt /
+592,902 completion tokens):
+
+| quantity | value |
+| --- | ---: |
+| pool oracle (gold in pool) | 522 / 750 = 69.60% |
+| baseline hit@3 / recall / precision / F1@3 | 60.27% / 32.73% / 44.56% / **35.26%** |
+| after selection hit@3 / recall / precision / F1@3 | 62.80% / 35.37% / 44.69% / **37.04%** |
+| delta F1@3 | **+1.78pp** |
+| paired 95% bootstrap interval | [0.81, 2.81]pp |
+| exact McNemar p (discordant 9 / 28) | 0.00256 |
+| touched: changed / kept / lost / recovered | 299 / 151 / 9 / 28 |
+| registered gate (+2.0pp, CI lower > 0, p < 0.05, 0 malformed) | **fail: +1.78pp < +2.0pp** |
+
+The first confirmation dispatch (run `53094193839`, head `04ec9275`) was cancelled by the workflow's
+90-minute job ceiling after 425 of 665 questions; the answer cache saved what had been bought. The
+workflow now runs with `timeout-minutes: 240` and a per-run cache key (`…-<hash>-r<run_id>`) so a
+re-dispatch restores the old answers through the prefix and saves the union under its own key
+without a save collision. The resumed dispatch (run `53103926034`, head `2821e55b`, the same
+`reasoner-dev` bytes pinned by `e9820c38…`) replayed those 425 answers at zero and bought 240.
+
+The confirmation is a miss: +1.78pp against the +2.0pp bar, with the interval and the McNemar test
+separated from zero on the positive side — the selector is a real but sub-bar gain on the reasoning
+tier, and the registered rule therefore closes the lever. `eval/baseline/closed-levers.json` gains
+its 35th entry `nvbench2-llm-select` (text2viz 10/35), the candidate is `measured-closed` mapped to
+it (`eval/prearms/designs.json`), the six candidates that cite the registry have their digest
+refreshed, and the register reads 8 candidates / **0 ready / 0 dispatchable → `no-dispatch`**. The
+champion readings do not move.
+
+Spend CNY 5.3857 on the confirmation, plus about CNY 9.54 bought in the cancelled run at this run's
+measured CNY 0.02244 a question (the cancelled run's own usage is in no report, so that part is an
+estimate): round 518 about CNY 14.93, cumulative paid about CNY 24.35. nvBench 2.0 remains non-SOTA:
+Step-Text2Vis 81.50 F1@3 and GPT-4o prompting 58.96 stand against champion chat-dev 31.96 / test
+33.02 and reasoner-dev 34.92 / test 36.54, with the implementable oracle at 53.83 / 55.14.

@@ -533,3 +533,27 @@ fields 33 -> 9 (dev) and 76 -> 16 (test); 0 malformed. The gate fails (reasoner 
 +2.0pp, McNemar p = 0.25; test +0.35pp < +1.0pp), so `axis-pool-refit` is recorded closed
 (`closed-levers.json`, 33/33) and the champion is unchanged. Two runs of embedding: CNY 0.0342;
 cumulative paid CNY 7.2615.
+
+
+## 18. Rounds 517–518 — `nvbench2-llm-pool-selector`: chat-first pass, reasoner confirmation misses the bar
+
+Pre-registered before spend in round 517 as `nvbench2-llm-pool-selector` (`eval/prearms/designs.json`):
+one temperature-0 call per eligible question showing the table columns, the question and the
+numbered deterministic constrained pool (`replay-gvs.ts`'s pool, cap 64), reply parsed as at most
+three 1-based indices; gate `F1@3 +2.0pp`, paired 95% CI lower > 0, exact McNemar p < 0.05, zero
+malformed; decision rule chat-first, and a pass is confirmed on the reasoner arm before any
+champion changes. Zero-call ceiling 70 net wins; cost projection CNY 2.8264 with a 4.24 ceiling.
+
+Round 517 chat-first (run `53092527786`, head `ac3a9bdd`, frozen chat-dev): 682 eligible / 68
+trivial, 680 calls + 2 replayed, 0 malformed, 18,750 candidates; oracle 506/750 (67.47%); F1@3
+31.96 -> 33.99 (+2.03pp, paired CI [0.88, 3.18], exact McNemar p = 3.85e-5, discordant 10/39);
+touched 382/171/10/39; CNY 1.9230 of 4.24. Pass.
+
+Round 518 confirmation (run `53103926034`, head `2821e55b`, frozen reasoner-dev): 665 eligible / 85
+trivial, 240 calls + 425 replayed, 0 malformed; oracle 522/750 (69.60%); F1@3 35.26 -> 37.04
+(+1.78pp, paired CI [0.81, 2.81], exact McNemar p = 0.00256, discordant 9/28); touched
+299/151/9/28; CNY 5.3857 of 44.60. Below the +2.0pp bar, so the lever is closed
+(`nvbench2-llm-select`, 35th closed lever) and the champion is unchanged. The first confirmation
+dispatch (`53094193839`) was cancelled by the 90-minute ceiling after 425 of 665 questions; its
+answers were saved and replayed at zero by the resumed run, and the workflow now uses
+`timeout-minutes: 240` with per-run cache keys restored through the prefix.

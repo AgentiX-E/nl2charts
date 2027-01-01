@@ -106,3 +106,33 @@ line, the prompt, reply parsing, slot application, the paired run with a scripte
 pass and fail, replay, ceiling stops, unpriced model, missing type map, misaligned rows, and the CLI
 paths) and `test/nvbench2-llm-select-workflow.test.ts` (7 tests: pin, secret placement, cache key,
 summary). The module holds 100% line/branch/function/statement coverage in the eval coverage ledger.
+
+
+## Confirmation dispatch (round 518)
+
+The registered confirmation on the frozen `reasoner-dev` reading (run `53103926034`, head
+`2821e55b`, deepseek-reasoner, k = 3, max_tokens 4096, budget 44.60) read:
+
+| quantity | value |
+| --- | ---: |
+| eligible / trivial | 665 / 85 |
+| calls / replayed / failed / truncated / malformed / skipped | 240 / 425 / 0 / 0 / 0 / 0 |
+| candidates shown | 17,016 |
+| pool oracle (gold in pool) | 522 / 750 = 69.60% |
+| F1@3 baseline → after selection | 35.26% → 37.04% (**+1.78pp**) |
+| hit@3 baseline → after selection | 60.27% → 62.80% |
+| paired 95% bootstrap interval | [0.81, 2.81]pp |
+| exact McNemar p (discordant 9 / 28) | 0.00256 |
+| touched: changed / kept / lost / recovered | 299 / 151 / 9 / 28 |
+| cost (454,816 prompt / 592,902 completion tokens) | CNY 5.3857 of the 44.60 ceiling |
+
+The confirmation misses the +2.0pp bar: +1.78pp is below it, so the registered rule closes the
+lever (`nvbench2-llm-select`, the 35th closed lever) and the champion is unchanged. The selector
+remains an arm over the frozen readings rather than a product default.
+
+Operational note: the first confirmation dispatch (run `53094193839`, head `04ec9275`) was
+cancelled by the 90-minute job ceiling after 425 of 665 questions. The answer store held those
+answers, so the resumed run replayed them at zero. The workflow now sets `timeout-minutes: 240` and
+keys each run's save with its run id (`…-<hash>-r${{ github.run_id }}`) restored through the
+prefix, so a re-dispatch resumes and appends instead of colliding with an existing key or dropping
+the answers it adds.
