@@ -3,6 +3,7 @@ import {
   CHANNEL_BASIS_FEATURES,
   CHANNEL_FEATURES,
   CHANNEL_INTERACTIONS,
+  CHANNEL_SOURCE_INDICATORS,
   DEFAULT_CHANNEL_WEIGHTS,
   applyChannelPolicy,
   channelBasisOf,
@@ -332,21 +333,30 @@ describe('channelFeaturesOf — direction, type and cue alignment', () => {
   });
 });
 
-describe('channel basis — model indicator and quadratic interactions', () => {
-  it('lists 24 fixed interaction terms that are part of the basis after the 28 channel features', () => {
-    expect(CHANNEL_INTERACTIONS).toHaveLength(24);
-    expect(CHANNEL_BASIS_FEATURES).toHaveLength(CHANNEL_FEATURES.length + 1 + 24);
+describe('channel basis — model indicator, source indicators and quadratic interactions', () => {
+  it('lists 9 source indicators and 128 interaction terms after the 28 channel features', () => {
+    expect(CHANNEL_SOURCE_INDICATORS).toHaveLength(9);
+    expect(CHANNEL_INTERACTIONS).toHaveLength(128);
+    expect(CHANNEL_BASIS_FEATURES).toHaveLength(CHANNEL_FEATURES.length + 1 + 9 + 128);
     expect(CHANNEL_BASIS_FEATURES.slice(0, CHANNEL_FEATURES.length + 1)).toEqual([...CHANNEL_FEATURES, 'modelAuthored']);
-    expect(CHANNEL_BASIS_FEATURES.slice(CHANNEL_FEATURES.length + 1)).toEqual(CHANNEL_INTERACTIONS.map((term) => term.name));
+    const sourceNames = CHANNEL_SOURCE_INDICATORS.map((entry) => entry.name);
+    expect(CHANNEL_BASIS_FEATURES.slice(CHANNEL_FEATURES.length + 1, CHANNEL_FEATURES.length + 10)).toEqual(sourceNames);
+    expect(CHANNEL_BASIS_FEATURES.slice(CHANNEL_FEATURES.length + 10)).toEqual(CHANNEL_INTERACTIONS.map((term) => term.name));
     expect(new Set(CHANNEL_BASIS_FEATURES).size).toBe(CHANNEL_BASIS_FEATURES.length);
+    expect(CHANNEL_SOURCE_INDICATORS.map((entry) => entry.source)).toEqual([
+      'add-channel', 'replace', 'swap', 'mirror', 'aggregate', 'transform', 'filter', 'coerce', 'axis',
+    ]);
   });
 
-  it('expands a feature record with the model-authored indicator and the interaction products', () => {
+  it('expands a feature record with the model indicator, source indicator and interaction products', () => {
     const basis = channelBasisOf(
-      featuresOf({ rectXBeforeY: 1, xDate: 0.5, topQuantPlaced: 0.5, aggMatch: 1, colorCountOnRect: 1 }),
+      featuresOf({ rectXBeforeY: 1, xDate: 0.5, topQuantPlaced: 0.5, aggMatch: 1, colorCountOnRect: 1, markCue: 0.5, fieldCountNorm: 0.5 }),
       1,
+      'axis',
     );
     expect(basis.modelAuthored).toBe(1);
+    expect(basis.sourceAxis).toBe(1);
+    expect(basis.sourceSwap).toBe(0);
     expect(basis.xBeforeY).toBe(0);
     expect(basis.rectXBeforeY_xDate).toBe(0.5);
     expect(basis.rectXBeforeYSq).toBe(1);
@@ -354,9 +364,24 @@ describe('channel basis — model indicator and quadratic interactions', () => {
     expect(basis.rectXBeforeY_aggMatch).toBe(1);
     expect(basis.colorCountOnRectSq).toBe(1);
     expect(basis.yCat_colorCountOnRect).toBe(0);
+    expect(basis.markCue_fieldCountNorm).toBe(0.25);
+    expect(basis.modelAuthoredSq).toBe(1);
     expect(Object.keys(basis).sort()).toEqual([...CHANNEL_BASIS_FEATURES].sort());
     const plain = channelBasisOf(featuresOf(), 0);
     expect(plain.modelAuthored).toBe(0);
+    for (const indicator of CHANNEL_SOURCE_INDICATORS) expect(plain[indicator.name]).toBe(0);
+  });
+
+  it('sets exactly the matching source indicator when a source is supplied', () => {
+    for (const indicator of CHANNEL_SOURCE_INDICATORS) {
+      const basis = channelBasisOf(featuresOf(), 0, indicator.source);
+      for (const other of CHANNEL_SOURCE_INDICATORS) {
+        expect(basis[other.name]).toBe(other.source === indicator.source ? 1 : 0);
+      }
+    }
+    const model = channelBasisOf(featuresOf(), 1, 'model');
+    expect(model.modelAuthored).toBe(1);
+    for (const indicator of CHANNEL_SOURCE_INDICATORS) expect(model[indicator.name]).toBe(0);
   });
 });
 
@@ -408,6 +433,8 @@ describe('channel feature vector and weights', () => {
       'sales by region',
     );
     expect(edited[0]?.channel.modelAuthored).toBe(0);
+    expect(edited[0]?.channel.sourceAxis).toBe(1);
+    expect(scored[0]?.channel.sourceAxis).toBe(0);
     const weights = weightsOf({ bias: 0, xBeforeY: 2 });
     const policy: ChannelPolicy = {
       weights,
@@ -509,6 +536,7 @@ describe('channelPolicyFromJson', () => {
       goldCountPrior: 3,
     });
     expect(legacy.weights.modelAuthored).toBe(0);
+    for (const indicator of CHANNEL_SOURCE_INDICATORS) expect(legacy.weights[indicator.name]).toBe(0);
     for (const term of CHANNEL_INTERACTIONS) expect(legacy.weights[term.name]).toBe(0);
     expect(legacy.weights.xBeforeY).toBe(1.4);
     expect(channelRawScoreOf(basisOf({ xBeforeY: 1 }, 1), legacy.weights)).toBeCloseTo(-0.2 + 1.4, 12);
@@ -520,6 +548,10 @@ describe('channelPolicyFromJson', () => {
     expect(() => channelPolicyFromJson({ ...policy, weights: 'x' })).toThrow('channel: weights must be an object');
     expect(() => channelPolicyFromJson({ ...policy, weights: { ...policy.weights, bias: 'x' } }))
       .toThrow('channel: weights.bias must be a finite number');
+    expect(() => channelPolicyFromJson({ ...policy, weights: { ...policy.weights, sourceAxis: 'x' } }))
+      .toThrow('channel: weights.sourceAxis must be a finite number');
+    expect(() => channelPolicyFromJson({ ...policy, weights: { ...policy.weights, modelAuthoredSq: 'x' } }))
+      .toThrow('channel: weights.modelAuthoredSq must be a finite number');
     const withoutFeature: Record<string, unknown> = { ...policy.weights };
     delete withoutFeature['xBeforeY'];
     expect(() => channelPolicyFromJson({ ...policy, weights: withoutFeature }))

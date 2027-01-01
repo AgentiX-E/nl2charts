@@ -940,3 +940,69 @@ gain is selection, not pool coverage. Every pre-registered clause passes: the ch
 re-derived to **chat-dev 35.82% / chat-test 34.27% / reasoner-dev 38.71% F1@3**; no lever is
 closed (closed count remains 36, text2viz 11/36). Spend this round CNY 0.0171; cumulative paid
 CNY 24.41.
+
+### Round 523 pre-registration — `nvbench2-gvs-channel-expanded-basis`
+
+**Error decomposition after round 522 (zero-call, lexical grounding, wide pool, 5 folds).** With the
+round-522 52-feature policy (`preserve-score`), the champions still miss on three bands:
+
+| band | chat-dev | reasoner-dev | chat test |
+| --- | ---: | ---: | ---: |
+| hit | 446 (59.5%) | 461 (61.5%) | 414 (55.1%) |
+| ranked (gold in pool, not selected) | 107 (14.3%; ceiling +4.80pp) | 90 (12.0%; +4.40pp) | 106 (14.1%; +4.93pp) |
+| rejected (gold in pool, refused by verification) | 0 | 0 | 0 |
+| missing (gold absent from pool) | 197 (26.3%) | 199 (26.5%) | 231 (30.8%) |
+
+The ranked golds are overwhelmingly edits, and `axis` is the single largest source (44/107 chat-dev,
+32/90 reasoner-dev, 45/106 chat test) while the `preserve-score` roster selects almost only model
+charts (chat-dev chosen sources: model 1,967 / axis 54 / swap 30 / aggregate 9 / replace 9 /
+coerce 1). The additive basis prices each feature independently, so the fit cannot say "an axis
+edit whose aggregate matches the question and whose mark cue is absent" without an explicit
+conjunction. Round 522's 24 interactions proved the direction; the question this round is how far
+the same IRLS fit scales when the basis carries the source identity and a wider frozen interaction
+set.
+
+**Mechanism (`nvbench2-gvs-channel-expanded-basis`).** Same `core/channel.ts`, same IRLS, same
+Platt/isotonic choice, same four rosters, same gate-aware `chooseChannelRoster`, same
+`--selector channel` workflow. The basis grows from 52 to 165 features (weights 166):
+
+1. the 27 round-521 channel features, unchanged;
+2. `modelAuthored` (round 522), unchanged;
+3. 9 source indicators, one per non-model candidate source, each 1 when `candidate.source` equals
+   it: `sourceAddChannel`, `sourceReplace`, `sourceSwap`, `sourceMirror`, `sourceAggregate`,
+   `sourceTransform`, `sourceFilter`, `sourceCoerce`, `sourceAxis`. A model candidate has all nine
+   at 0 (`modelAuthored` already marks it);
+4. 128 fixed quadratic interaction terms: the round-522 24 terms keep their names and order, and
+   104 further products over the 27 channel features and `modelAuthored` are appended in the
+   |standardized coefficient| order of the full 406-term quadratic basis fitted on chat-dev wide
+   pool (before any test read). `channelBasisOf(features, modelAuthored, source?)` expands a
+   record; the third argument is optional so every existing two-argument call keeps its meaning.
+
+A stored round-521 or round-522 policy whose weights omit the new keys loads with those weights at
+0 and scores byte-identically (`channelWeightsFromJson` still requires only the bias and the 27
+channel features; every later basis key defaults to 0 and must be finite when present).
+
+| item | value |
+| --- | --- |
+| mechanism | 165-feature channel basis (27 channel features + `modelAuthored` + 9 source indicators + 128 fixed quadratic interactions), logistic policy fitted on the frozen chat-dev wide pool out-of-fold by question |
+| fit inputs | `fit-gvs.ts --selector channel --pool wide --embedding zhipu`, folds 5, resamples 10000, seed 20270101, the same three SHA-256-pinned frozen arms |
+| cost ceiling | <= CNY 0.05 embedding only (expected same 10 calls / 10,619 texts / 34,225 tokens / CNY 0.0171); zero model calls |
+| dev gate | unchanged round-507 bar, same `chooseChannelRoster`: chat-dev OOF delta >= 0; reasoner-dev delta >= +2.0pp, paired 95% CI lower > 0, exact McNemar p < 0.05, `gvsOnly > baselineOnly` |
+| promotion gate | the chosen roster must beat the round-522 champion reading: reasoner-dev F1@3 > 38.71% and chat-dev OOF F1@3 >= 35.82% - 0.30pp (= 35.52%) |
+| test gate | exploratory chat test F1@3 >= 33.77% (round-522 champion 34.27% - 0.50pp non-inferiority); 0 malformed; duplicate-field charts not increased |
+| close condition | if the dev gate or the promotion gate fails, the arm is closed as the next text2viz lever (`closed-levers.json`) and the champion reading stays at 35.82% / 34.27% / 38.71%; if both pass the champion is re-derived from the pinned arms |
+
+**Zero-call design validation (offline lexical grounding, not the registered reading).** Basis sweep
+under the real `selectPolicy` (chat-dev OOF / reasoner-dev frozen, `preserve-score`): 28 features
+35.39 / 38.52; + source indicators 35.43 / 38.87; + 24 interactions 36.03 / 38.93; + 24 and source
+36.31 / 39.73; + 64 and source 36.71 / 40.27; + 128 and source 36.82 / 40.64; + 256 and source
+36.76 / 40.83; + 128 without source 36.73 / 39.95; standardized and unstandardized identical
+(36.82 / 40.64); ridge 1e-2 equals 1e-3 (36.81 / 40.65). The shipped `fit-gvs` CLI with
+`--embedding off --pool wide --selector channel` reads 23,486 rows / 1,731 positives, Platt chosen
+(OOF log-loss 0.1555 vs isotonic 0.1683), gold prior 3; `preserve-score` 36.82% chat-dev OOF
+(+4.86pp, CI [3.81, 5.97], p 2.44e-4, discordant 13/0) and 40.64% reasoner-dev (+5.38pp, CI
+[4.16, 6.59], p 1.45e-4, 17/1), mean +5.12pp; `full` +6.65pp, `preserve` +1.36pp,
+`model-rerank` +4.18pp; exploratory chat test 33.02 -> 34.51 (+1.50pp, CI [0.92, 2.13],
+p 4.88e-4, 0/12), 0 malformed, duplicate fields 76 -> 14, charts 2,124 -> 2,108; lexical-tier
+wide-pool oracle 69.24%. The registered reading is the Runner dispatch on the pinned arms with the
+semantic tier.

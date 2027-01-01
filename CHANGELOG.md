@@ -6,6 +6,27 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 523) — the expanded channel basis (`nvbench2-gvs-channel-expanded-basis`)
+
+`eval/nvbench2/core/channel.ts` grows the basis from 52 to 165 features (166 weights): 27 channel
+features, `modelAuthored`, 9 source indicators (`sourceAddChannel`, `sourceReplace`, `sourceSwap`,
+`sourceMirror`, `sourceAggregate`, `sourceTransform`, `sourceFilter`, `sourceCoerce`, `sourceAxis`;
+all 0 for the model source) and 128 fixed quadratic interactions — the round-522 24 keep their
+names and order, and 104 more terms are appended in the |standardized coefficient| order of the
+full 406-term quadratic basis on chat-dev before any test read. `channelBasisOf(features,
+modelAuthored, source?)` expands a feature record (the source argument is optional, so every
+two-argument call keeps its meaning); `channelDesignOf`, `channelWeightsOf` (166-wide) and
+`channelRawScoreOf` pack and sum the basis; `scoreChannelCandidates` and `channelTrainingSetOf`
+pass `candidate.source`. A round-521 or round-522 policy omitted the new keys and loads with those
+weights at 0 and scores byte-identically. Fit, calibration, four rosters, gate-aware choice and
+workflow are unchanged (`--selector channel`). Pre-registration §23 records the round-523 error
+decomposition, the basis sweep, gates and cost ceiling (<= CNY 0.05 embedding only); guide 90
+documents the basis. A zero-call lexical design run (`fit-gvs --embedding off --pool wide
+--selector channel`) read 23,486 rows / 1,731 positives, Platt OOF log-loss 0.1555 vs isotonic
+0.1683, `preserve-score` 36.82% chat-dev OOF (+4.86pp, CI [3.81, 5.97], p 2.44e-4, 13/0) and
+40.64% reasoner-dev (+5.38pp, CI [4.16, 6.59], p 1.45e-4, 17/1), mean +5.12pp; lexical test 33.02
+-> 34.51 (+1.50pp, CI [0.92, 2.13]), 0 malformed, duplicate fields 76 -> 14.
+
 ### Added (round 522) — the channel interaction basis (`nvbench2-gvs-channel-interactions`)
 
 `eval/nvbench2/core/channel.ts` grows a 52-feature basis behind the round-521 27 channel features:

@@ -363,6 +363,7 @@ export function channelTrainingSetOf(
         features: channelBasisOf(
           channelFeaturesOf(entry.candidate, schema, grounding, sample.question),
           entry.candidate.source === 'model' ? 1 : 0,
+          entry.candidate.source,
         ),
         hit,
       });

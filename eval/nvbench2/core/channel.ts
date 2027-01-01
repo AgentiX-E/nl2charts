@@ -11,9 +11,11 @@
  * unread while the `preserve` roster fills the three slots in reply order.
  *
  * This module computes 27 channel-level features per candidate from `(chart, schema, grounding,
- * question)` — never from a gold — and a logistic policy over them. It is the zero-call half:
- * `fit-gvs.ts` fits the weights inside dev (out-of-fold by question) and `replay-gvs.ts` replays
- * them on a frozen artifact. Every function is pure and deterministic.
+ * question)` — never from a gold — and a logistic policy over them. Round 523 widens the basis
+ * with nine source indicators and 128 fixed quadratic interactions (round 522 added the model
+ * indicator and 24 terms). It is the zero-call half: `fit-gvs.ts` fits the weights inside dev
+ * (out-of-fold by question) and `replay-gvs.ts` replays them on a frozen artifact. Every function
+ * is pure and deterministic.
  */
 import {
   CHANNELS,
@@ -79,11 +81,16 @@ export type ChannelFeatureName = (typeof CHANNEL_FEATURES)[number];
 /** The 27 channel features of one candidate, each in [0, 1]. */
 export type ChannelFeatures = Readonly<Record<ChannelFeatureName, number>>;
 
+/** The model-authored indicator that round 522 adds after the 27 channel features. */
+export const MODEL_AUTHORED_FEATURE = 'modelAuthored' as const;
+
 /**
- * The 24 fixed quadratic interaction terms of round 522, in design-vector order: the product
- * `left * right` over the 27 channel features (a square when `left === right`). The list was
- * chosen on the dev split only (the 24 largest |standardized coefficient| terms of the full
- * quadratic basis on chat-dev) before any test read, and is frozen here.
+ * The 128 fixed quadratic interaction terms of the channel basis, in design-vector order: the
+ * product `left * right` over the 27 channel features and `modelAuthored` (a square when
+ * `left === right`). The first 24 terms are the round-522 list (same names and order, so a
+ * round-522 policy loads unchanged); the remaining 104 were appended in round 523 from the
+ * |standardized coefficient| ranking of the full 406-term quadratic basis on chat-dev, before
+ * any test read, and are frozen here.
  */
 export const CHANNEL_INTERACTIONS = [
   { name: 'topQuantPlacedSq', left: 'topQuantPlaced', right: 'topQuantPlaced' },
@@ -110,28 +117,153 @@ export const CHANNEL_INTERACTIONS = [
   { name: 'unmentionedShare_fieldCountNorm', left: 'unmentionedShare', right: 'fieldCountNorm' },
   { name: 'colorCountOnRectSq', left: 'colorCountOnRect', right: 'colorCountOnRect' },
   { name: 'rectXBeforeY_xQuant', left: 'rectXBeforeY', right: 'xQuant' },
+  { name: 'modelAuthoredSq', left: 'modelAuthored', right: 'modelAuthored' },
+  { name: 'xCat_colorCountOnRect', left: 'xCat', right: 'colorCountOnRect' },
+  { name: 'markCue_fieldCountNorm', left: 'markCue', right: 'fieldCountNorm' },
+  { name: 'markCue_literalMismatch', left: 'markCue', right: 'literalMismatch' },
+  { name: 'questionOrderAgrees_colorCountOnRect', left: 'questionOrderAgrees', right: 'colorCountOnRect' },
+  { name: 'rectXBeforeY_yQuant', left: 'rectXBeforeY', right: 'yQuant' },
+  { name: 'xDate_binCue', left: 'xDate', right: 'binCue' },
+  { name: 'xQuant_aggMatch', left: 'xQuant', right: 'aggMatch' },
+  { name: 'xBeforeY_rectXBeforeY', left: 'xBeforeY', right: 'rectXBeforeY' },
+  { name: 'yId_fieldCountNorm', left: 'yId', right: 'fieldCountNorm' },
+  { name: 'rectXBeforeY_topQuantPlaced', left: 'rectXBeforeY', right: 'topQuantPlaced' },
+  { name: 'markCue_aggMatch', left: 'markCue', right: 'aggMatch' },
+  { name: 'yQuant_colorCountOnRect', left: 'yQuant', right: 'colorCountOnRect' },
+  { name: 'yQuant_topCatPlaced', left: 'yQuant', right: 'topCatPlaced' },
+  { name: 'xCat_topCatPlaced', left: 'xCat', right: 'topCatPlaced' },
+  { name: 'xDate_filterCue', left: 'xDate', right: 'filterCue' },
+  { name: 'xCat_yCat', left: 'xCat', right: 'yCat' },
+  { name: 'fieldCountNorm_modelAuthored', left: 'fieldCountNorm', right: 'modelAuthored' },
+  { name: 'bothId_colorCountOnRect', left: 'bothId', right: 'colorCountOnRect' },
+  { name: 'yQuant_aggMatch', left: 'yQuant', right: 'aggMatch' },
+  { name: 'xDate_colorCountOnRect', left: 'xDate', right: 'colorCountOnRect' },
+  { name: 'xId_colorCountOnRect', left: 'xId', right: 'colorCountOnRect' },
+  { name: 'questionOrderAgrees_filterCue', left: 'questionOrderAgrees', right: 'filterCue' },
+  { name: 'rectXBeforeY_colorCountOnRect', left: 'rectXBeforeY', right: 'colorCountOnRect' },
+  { name: 'xBeforeY_colorCountOnRect', left: 'xBeforeY', right: 'colorCountOnRect' },
+  { name: 'xDate_yCat', left: 'xDate', right: 'yCat' },
+  { name: 'rectXBeforeY_xCat', left: 'rectXBeforeY', right: 'xCat' },
+  { name: 'xDate_aggMatch', left: 'xDate', right: 'aggMatch' },
+  { name: 'markCue_filterCue', left: 'markCue', right: 'filterCue' },
+  { name: 'groupCue_fieldCountNorm', left: 'groupCue', right: 'fieldCountNorm' },
+  { name: 'xQuant_unmentionedShare', left: 'xQuant', right: 'unmentionedShare' },
+  { name: 'yQuant_topQuantPlaced', left: 'yQuant', right: 'topQuantPlaced' },
+  { name: 'yCat_topCatPlaced', left: 'yCat', right: 'topCatPlaced' },
+  { name: 'yDate_yId', left: 'yDate', right: 'yId' },
+  { name: 'maxMentionUsed_literalMismatch', left: 'maxMentionUsed', right: 'literalMismatch' },
+  { name: 'xCat_binCue', left: 'xCat', right: 'binCue' },
+  { name: 'rectXBeforeY_groupCue', left: 'rectXBeforeY', right: 'groupCue' },
+  { name: 'xId_literalMismatch', left: 'xId', right: 'literalMismatch' },
+  { name: 'yDate_xId', left: 'yDate', right: 'xId' },
+  { name: 'unmentionedShare_aggMatch', left: 'unmentionedShare', right: 'aggMatch' },
+  { name: 'xQuant_markCue', left: 'xQuant', right: 'markCue' },
+  { name: 'bothId_aggMatch', left: 'bothId', right: 'aggMatch' },
+  { name: 'rectXBeforeY_topCatPlaced', left: 'rectXBeforeY', right: 'topCatPlaced' },
+  { name: 'yCat_topQuantPlaced', left: 'yCat', right: 'topQuantPlaced' },
+  { name: 'literalMismatch_colorCountOnRect', left: 'literalMismatch', right: 'colorCountOnRect' },
+  { name: 'rectXBeforeY_filterCue', left: 'rectXBeforeY', right: 'filterCue' },
+  { name: 'maxMentionUsed_topQuantPlaced', left: 'maxMentionUsed', right: 'topQuantPlaced' },
+  { name: 'xCat_groupCue', left: 'xCat', right: 'groupCue' },
+  { name: 'topQuantPlaced_literalMismatch', left: 'topQuantPlaced', right: 'literalMismatch' },
+  { name: 'yCat_literalMismatch', left: 'yCat', right: 'literalMismatch' },
+  { name: 'rectXBeforeY_xId', left: 'rectXBeforeY', right: 'xId' },
+  { name: 'yQuant_unmentionedShare', left: 'yQuant', right: 'unmentionedShare' },
+  { name: 'xBeforeY_markCue', left: 'xBeforeY', right: 'markCue' },
+  { name: 'xId_aggMatch', left: 'xId', right: 'aggMatch' },
+  { name: 'yCat_unmentionedShare', left: 'yCat', right: 'unmentionedShare' },
+  { name: 'questionOrderAgrees_aggMatch', left: 'questionOrderAgrees', right: 'aggMatch' },
+  { name: 'questionOrderAgrees_bothId', left: 'questionOrderAgrees', right: 'bothId' },
+  { name: 'xCat_filterCue', left: 'xCat', right: 'filterCue' },
+  { name: 'xQuant_topCatPlaced', left: 'xQuant', right: 'topCatPlaced' },
+  { name: 'markCue_groupCue', left: 'markCue', right: 'groupCue' },
+  { name: 'topCatPlaced_aggMatch', left: 'topCatPlaced', right: 'aggMatch' },
+  { name: 'questionOrderAgrees_topCatPlaced', left: 'questionOrderAgrees', right: 'topCatPlaced' },
+  { name: 'yId_topQuantPlaced', left: 'yId', right: 'topQuantPlaced' },
+  { name: 'questionOrderAgrees_xQuant', left: 'questionOrderAgrees', right: 'xQuant' },
+  { name: 'colorCountOnRect_modelAuthored', left: 'colorCountOnRect', right: 'modelAuthored' },
+  { name: 'unmentionedShare_colorCountOnRect', left: 'unmentionedShare', right: 'colorCountOnRect' },
+  { name: 'binCue_modelAuthored', left: 'binCue', right: 'modelAuthored' },
+  { name: 'unmentionedShare_binCue', left: 'unmentionedShare', right: 'binCue' },
+  { name: 'yQuant_modelAuthored', left: 'yQuant', right: 'modelAuthored' },
+  { name: 'xCat_literalMismatch', left: 'xCat', right: 'literalMismatch' },
+  { name: 'unmentionedShare_maxMentionUsed', left: 'unmentionedShare', right: 'maxMentionUsed' },
+  { name: 'aggMatch_groupCue', left: 'aggMatch', right: 'groupCue' },
+  { name: 'yQuant_filterCue', left: 'yQuant', right: 'filterCue' },
+  { name: 'yQuant_fieldCountNorm', left: 'yQuant', right: 'fieldCountNorm' },
+  { name: 'rectXBeforeY_literalMismatch', left: 'rectXBeforeY', right: 'literalMismatch' },
+  { name: 'rectXBeforeY_maxMentionUsed', left: 'rectXBeforeY', right: 'maxMentionUsed' },
+  { name: 'topQuantPlaced_aggMatch', left: 'topQuantPlaced', right: 'aggMatch' },
+  { name: 'topQuantPlaced_topCatPlaced', left: 'topQuantPlaced', right: 'topCatPlaced' },
+  { name: 'xId_binCue', left: 'xId', right: 'binCue' },
+  { name: 'strongShare_literalMismatch', left: 'strongShare', right: 'literalMismatch' },
+  { name: 'namedShare_literalMismatch', left: 'namedShare', right: 'literalMismatch' },
+  { name: 'xQuant_colorCountOnRect', left: 'xQuant', right: 'colorCountOnRect' },
+  { name: 'groupCue_filterCue', left: 'groupCue', right: 'filterCue' },
+  { name: 'maxMentionUsed_fieldCountNorm', left: 'maxMentionUsed', right: 'fieldCountNorm' },
+  { name: 'xBeforeYSq', left: 'xBeforeY', right: 'xBeforeY' },
+  { name: 'xDate_yId', left: 'xDate', right: 'yId' },
+  { name: 'questionOrderAgrees_topQuantPlaced', left: 'questionOrderAgrees', right: 'topQuantPlaced' },
+  { name: 'unmentionedShare_markCue', left: 'unmentionedShare', right: 'markCue' },
+  { name: 'bothId_filterCue', left: 'bothId', right: 'filterCue' },
+  { name: 'topQuantPlaced_markCue', left: 'topQuantPlaced', right: 'markCue' },
+  { name: 'topCatPlaced_markCue', left: 'topCatPlaced', right: 'markCue' },
+  { name: 'questionOrderAgrees_unmentionedShare', left: 'questionOrderAgrees', right: 'unmentionedShare' },
+  { name: 'bothId_groupCue', left: 'bothId', right: 'groupCue' },
+  { name: 'xBeforeY_yId', left: 'xBeforeY', right: 'yId' },
+  { name: 'xDate_fieldCountNorm', left: 'xDate', right: 'fieldCountNorm' },
+  { name: 'markCue_modelAuthored', left: 'markCue', right: 'modelAuthored' },
+  { name: 'bothId_binCue', left: 'bothId', right: 'binCue' },
+  { name: 'literalMismatchSq', left: 'literalMismatch', right: 'literalMismatch' },
+  { name: 'questionOrderAgrees_literalMismatch', left: 'questionOrderAgrees', right: 'literalMismatch' },
+  { name: 'xBeforeY_yCat', left: 'xBeforeY', right: 'yCat' },
+  { name: 'groupCue_colorCountOnRect', left: 'groupCue', right: 'colorCountOnRect' },
+  { name: 'bothId_markCue', left: 'bothId', right: 'markCue' },
+  { name: 'yId_groupCue', left: 'yId', right: 'groupCue' },
+  { name: 'rectXBeforeY_yDate', left: 'rectXBeforeY', right: 'yDate' },
 ] as const satisfies readonly {
   readonly name: string;
-  readonly left: ChannelFeatureName;
-  readonly right: ChannelFeatureName;
+  readonly left: ChannelFeatureName | typeof MODEL_AUTHORED_FEATURE;
+  readonly right: ChannelFeatureName | typeof MODEL_AUTHORED_FEATURE;
 }[];
 
 /** One of the 24 round-522 channel interaction names. */
 export type ChannelInteractionName = (typeof CHANNEL_INTERACTIONS)[number]['name'];
 
-/** The model-authored indicator that round 522 adds after the 27 channel features. */
-export const MODEL_AUTHORED_FEATURE = 'modelAuthored' as const;
 
-/** The 52-feature linear basis: the 27 channel features, the indicator and the 24 interactions. */
+/**
+ * The 9 source indicators of round 523, one per non-model candidate source. The model source is
+ * carried by `modelAuthored`, so a model candidate has all nine indicators at 0.
+ */
+export const CHANNEL_SOURCE_INDICATORS = [
+  { name: 'sourceAddChannel', source: 'add-channel' },
+  { name: 'sourceReplace', source: 'replace' },
+  { name: 'sourceSwap', source: 'swap' },
+  { name: 'sourceMirror', source: 'mirror' },
+  { name: 'sourceAggregate', source: 'aggregate' },
+  { name: 'sourceTransform', source: 'transform' },
+  { name: 'sourceFilter', source: 'filter' },
+  { name: 'sourceCoerce', source: 'coerce' },
+  { name: 'sourceAxis', source: 'axis' },
+] as const satisfies readonly {
+  readonly name: string;
+  readonly source: CandidateSource;
+}[];
+
+/** One of the 9 round-523 channel source indicator names. */
+export type ChannelSourceFeatureName = (typeof CHANNEL_SOURCE_INDICATORS)[number]['name'];
+
+/** The 165-feature linear basis: 27 channel features, the model indicator, 9 source indicators and 128 interactions. */
 export const CHANNEL_BASIS_FEATURES = [
   ...CHANNEL_FEATURES,
   MODEL_AUTHORED_FEATURE,
+  ...CHANNEL_SOURCE_INDICATORS.map((entry) => entry.name),
   ...CHANNEL_INTERACTIONS.map((term) => term.name),
 ] as const;
 
 export type ChannelBasisFeatureName = (typeof CHANNEL_BASIS_FEATURES)[number];
 
-/** The full feature basis of one candidate: the 27 channel features, the indicator and the 24 products. */
+/** The full feature basis of one candidate: 27 channel features, the model indicator, 9 source indicators and 128 products. */
 export type ChannelBasis = Readonly<Record<ChannelBasisFeatureName, number>>;
 
 /** Logistic weights over `ChannelBasis`; fitted inside dev, frozen before any test read. */
@@ -170,6 +302,15 @@ export const DEFAULT_CHANNEL_WEIGHTS: ChannelWeights = {
   fieldCountNorm: 0,
   colorCountOnRect: 0,
   modelAuthored: 0,
+  sourceAddChannel: 0,
+  sourceReplace: 0,
+  sourceSwap: 0,
+  sourceMirror: 0,
+  sourceAggregate: 0,
+  sourceTransform: 0,
+  sourceFilter: 0,
+  sourceCoerce: 0,
+  sourceAxis: 0,
   topQuantPlacedSq: 0,
   rectXBeforeY_xDate: 0,
   fieldCountNormSq: 0,
@@ -194,6 +335,110 @@ export const DEFAULT_CHANNEL_WEIGHTS: ChannelWeights = {
   unmentionedShare_fieldCountNorm: 0,
   colorCountOnRectSq: 0,
   rectXBeforeY_xQuant: 0,
+  modelAuthoredSq: 0,
+  xCat_colorCountOnRect: 0,
+  markCue_fieldCountNorm: 0,
+  markCue_literalMismatch: 0,
+  questionOrderAgrees_colorCountOnRect: 0,
+  rectXBeforeY_yQuant: 0,
+  xDate_binCue: 0,
+  xQuant_aggMatch: 0,
+  xBeforeY_rectXBeforeY: 0,
+  yId_fieldCountNorm: 0,
+  rectXBeforeY_topQuantPlaced: 0,
+  markCue_aggMatch: 0,
+  yQuant_colorCountOnRect: 0,
+  yQuant_topCatPlaced: 0,
+  xCat_topCatPlaced: 0,
+  xDate_filterCue: 0,
+  xCat_yCat: 0,
+  fieldCountNorm_modelAuthored: 0,
+  bothId_colorCountOnRect: 0,
+  yQuant_aggMatch: 0,
+  xDate_colorCountOnRect: 0,
+  xId_colorCountOnRect: 0,
+  questionOrderAgrees_filterCue: 0,
+  rectXBeforeY_colorCountOnRect: 0,
+  xBeforeY_colorCountOnRect: 0,
+  xDate_yCat: 0,
+  rectXBeforeY_xCat: 0,
+  xDate_aggMatch: 0,
+  markCue_filterCue: 0,
+  groupCue_fieldCountNorm: 0,
+  xQuant_unmentionedShare: 0,
+  yQuant_topQuantPlaced: 0,
+  yCat_topCatPlaced: 0,
+  yDate_yId: 0,
+  maxMentionUsed_literalMismatch: 0,
+  xCat_binCue: 0,
+  rectXBeforeY_groupCue: 0,
+  xId_literalMismatch: 0,
+  yDate_xId: 0,
+  unmentionedShare_aggMatch: 0,
+  xQuant_markCue: 0,
+  bothId_aggMatch: 0,
+  rectXBeforeY_topCatPlaced: 0,
+  yCat_topQuantPlaced: 0,
+  literalMismatch_colorCountOnRect: 0,
+  rectXBeforeY_filterCue: 0,
+  maxMentionUsed_topQuantPlaced: 0,
+  xCat_groupCue: 0,
+  topQuantPlaced_literalMismatch: 0,
+  yCat_literalMismatch: 0,
+  rectXBeforeY_xId: 0,
+  yQuant_unmentionedShare: 0,
+  xBeforeY_markCue: 0,
+  xId_aggMatch: 0,
+  yCat_unmentionedShare: 0,
+  questionOrderAgrees_aggMatch: 0,
+  questionOrderAgrees_bothId: 0,
+  xCat_filterCue: 0,
+  xQuant_topCatPlaced: 0,
+  markCue_groupCue: 0,
+  topCatPlaced_aggMatch: 0,
+  questionOrderAgrees_topCatPlaced: 0,
+  yId_topQuantPlaced: 0,
+  questionOrderAgrees_xQuant: 0,
+  colorCountOnRect_modelAuthored: 0,
+  unmentionedShare_colorCountOnRect: 0,
+  binCue_modelAuthored: 0,
+  unmentionedShare_binCue: 0,
+  yQuant_modelAuthored: 0,
+  xCat_literalMismatch: 0,
+  unmentionedShare_maxMentionUsed: 0,
+  aggMatch_groupCue: 0,
+  yQuant_filterCue: 0,
+  yQuant_fieldCountNorm: 0,
+  rectXBeforeY_literalMismatch: 0,
+  rectXBeforeY_maxMentionUsed: 0,
+  topQuantPlaced_aggMatch: 0,
+  topQuantPlaced_topCatPlaced: 0,
+  xId_binCue: 0,
+  strongShare_literalMismatch: 0,
+  namedShare_literalMismatch: 0,
+  xQuant_colorCountOnRect: 0,
+  groupCue_filterCue: 0,
+  maxMentionUsed_fieldCountNorm: 0,
+  xBeforeYSq: 0,
+  xDate_yId: 0,
+  questionOrderAgrees_topQuantPlaced: 0,
+  unmentionedShare_markCue: 0,
+  bothId_filterCue: 0,
+  topQuantPlaced_markCue: 0,
+  topCatPlaced_markCue: 0,
+  questionOrderAgrees_unmentionedShare: 0,
+  bothId_groupCue: 0,
+  xBeforeY_yId: 0,
+  xDate_fieldCountNorm: 0,
+  markCue_modelAuthored: 0,
+  bothId_binCue: 0,
+  literalMismatchSq: 0,
+  questionOrderAgrees_literalMismatch: 0,
+  xBeforeY_yCat: 0,
+  groupCue_colorCountOnRect: 0,
+  bothId_markCue: 0,
+  yId_groupCue: 0,
+  rectXBeforeY_yDate: 0,
 };
 
 /** One encoded channel of a draft, flattened for feature extraction. */
@@ -398,16 +643,21 @@ export function channelFeaturesOf(
 }
 
 /**
- * Expand the 27 channel features into the 52-feature basis of round 522: the supplied
- * `modelAuthored` indicator plus the 24 fixed interaction products, all read off the 27 values.
+ * Expand the 27 channel features into the 165-feature basis: the supplied `modelAuthored`
+ * indicator, the nine source indicators (only the supplied `source` indicator is 1) and the
+ * 128 fixed interaction products, all read off the 27 values.
  */
-export function channelBasisOf(features: ChannelFeatures, modelAuthored: number): ChannelBasis {
+export function channelBasisOf(
+  features: ChannelFeatures,
+  modelAuthored: number,
+  source?: CandidateSource,
+): ChannelBasis {
   const out: Record<string, number> = { ...features, modelAuthored };
-  for (const term of CHANNEL_INTERACTIONS) out[term.name] = features[term.left] * features[term.right];
+  for (const indicator of CHANNEL_SOURCE_INDICATORS) out[indicator.name] = source === indicator.source ? 1 : 0;
+  for (const term of CHANNEL_INTERACTIONS) out[term.name] = (out[term.left] as number) * (out[term.right] as number);
   return out as unknown as ChannelBasis;
 }
-
-/** The design vector of a basis record: bias first, then the 52 basis features in `CHANNEL_BASIS_FEATURES` order. */
+/** The design vector of a basis record: bias first, then the 165 basis features in `CHANNEL_BASIS_FEATURES` order. */
 export function channelDesignOf(features: ChannelBasis): number[] {
   return [1, ...CHANNEL_BASIS_FEATURES.map((name) => features[name])];
 }
@@ -456,6 +706,7 @@ export function scoreChannelCandidates(
     const channel = channelBasisOf(
       channelFeaturesOf(candidate, schema, grounding, question),
       candidate.source === 'model' ? 1 : 0,
+      candidate.source,
     );
     return {
       candidate,
@@ -558,8 +809,9 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
 /**
  * Read and validate a weights object from JSON.
  *
- * The bias and the 27 round-521 channel features are required; the round-522 `modelAuthored`
- * indicator and the 24 interactions default to zero when absent, so a policy frozen in round 521
+ * The bias and the 27 round-521 channel features are required; every later basis key (the
+ * round-522 `modelAuthored` indicator and 24 interactions, the round-523 source indicators and
+ * 104 further interactions) defaults to zero when absent, so a policy frozen in an earlier round
  * loads and scores byte-identically.
  */
 function channelWeightsFromJson(raw: unknown): ChannelWeights {
