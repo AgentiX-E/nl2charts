@@ -35871,3 +35871,32 @@ spend CNY 0.0684 including the invalidated dispatch (registered arms CNY 0.0513)
 CNY 24.63. Composed-pool semantic oracle 82.27% / 79.23% / 82.67% (oracle gap 39.93 / 38.62 /
 35.96pp).
 
+## Round 529 — beta, shrinkage and rank-band calibration; beta calibration becomes the champion (CNY 0.0513)
+
+Round 529 keeps the round-528 per-source champion base (`overlapExponent: 0`, per-source
+`'best'`, floor grid re-fitted) and prices three calibration-to-selection mechanisms from the
+ranking literature on parallel Runner dispatches from head `b70ac703`:
+`source-beta-calibration-zero` (beta calibration `sigmoid(a * ln s - b * ln(1 - s) + c)` as a
+third per-source candidate beside Platt and isotonic, monotone fallback to the source Platt map),
+`source-shrink-calibration-zero` (per-source Platt maps shrunk toward the global Platt map on
+`SOURCE_SHRINK_LAMBDAS = [0, 50, 200, 800]` chosen by out-of-fold log-loss) and
+`rank-band-calibration-zero` (`top1` / `top2` / `top3` / `rest` rank-band Platt maps consulted
+before the joint, template and source maps). Each arm spent CNY 0.0171 (18 calls / 19,107 texts /
+34,225 tokens, zero model calls), round spend CNY 0.0513, cumulative paid CNY 24.68.
+`source-beta-calibration-zero` (run `53225707991`, 333 s) chose floor 0.02 (grid 42.29 / 42.34 /
+42.40 / **42.48** / 42.36 / 42.25 / 42.14 / 42.01%), beta for seven sources (`model`,
+`add-channel`, `replace`, `aggregate`, `filter`, `coerce`, `axis`), isotonic for `swap` and Platt
+for `transform` and `shape`, and read chat-dev 42.48% (+10.52pp, CI [8.74, 12.29], p 2.05e-10,
+12/67), reasoner-dev 46.80% (+11.54pp, CI [9.70, 13.37], p 3.16e-12, 10/70) and exploratory chat
+test 40.49% (+7.47pp, CI [5.82, 9.11], p 2.38e-12, 15/82), with 0 malformed, duplicate fields
+76 -> 3, charts 2,213, chosen 2,201 and fallback 5. `source-shrink-calibration-zero` (run
+`53225725731`, 380 s) chose `lambda = 0` (all ten sources Platt) and read 42.07% / 46.35% /
+40.09%; `rank-band-calibration-zero` (run `53225735573`, 291 s) chose floor 0.03 (0.02 and 0.03
+tied, the tie keeps the larger floor) with four band Platt maps and read 41.98% / 45.52% / 39.97%;
+both miss promotion (46.35% and 45.52% <= 46.71%) and rank-band also misses the test floor, so both
+close as text2viz levers (closed 41 -> 43, text2viz 18/43). The champion is re-derived to
+**chat-dev 42.48% / chat-test 40.49% / reasoner-dev 46.80% F1@3** (+0.14 / -0.12 / +0.09pp over
+round 528). Composed-pool semantic oracle 82.27% / 79.23% / 82.67% (oracle gap 39.79 / 38.74 /
+35.87pp). Non-SOTA: Step-Text2Vis 81.50 F1@3 stands at -39.02 / -41.01 / -34.70pp, GPT-4o
+prompting 58.96 at -16.48 / -18.47 / -12.16pp, GPT-4o + `-Step` F1@5 60.78 at -18.30 / -20.29 /
+-13.98pp (chat-dev / chat-test / reasoner-dev).

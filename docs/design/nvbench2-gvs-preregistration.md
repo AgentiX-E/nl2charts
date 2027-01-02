@@ -1562,3 +1562,56 @@ The three arms are dispatched together from the same commit; none reads chat tes
 policy and floor are frozen. The registered readings are the three Runner dispatches on the pinned
 arms with the semantic tier.
 
+### Round 529 readout — `source-beta-calibration-zero` clears every gate and becomes the champion; `source-shrink-calibration-zero` and `rank-band-calibration-zero` close
+
+Three parallel Runner dispatches from head `b70ac703` (commit `23ca46d3`, workflow `nvbench2-gvs.yml`,
+`embedding: zhipu`, `pool: composed`, `selector: channel`, folds 5, resamples 10000, seed 20270101,
+600 ms pacing with the registered backoff envelope) all succeeded; each spent CNY 0.0171 embedding
+(18 calls / 19,107 texts / 34,225 tokens, zero model calls), so round 529 spend is CNY 0.0513 and
+cumulative paid CNY 24.6836.
+
+| arm | run (duration) | fit | floor | chat-dev OOF | reasoner-dev | chat test | outcome |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| `source-beta-calibration-zero` | `53225707991` (333 s) | 55,229 rows / 2,097 positives; per-source kind: beta for `model`, `add-channel`, `replace`, `aggregate`, `filter`, `coerce`, `axis`; isotonic for `swap`; Platt for `transform`, `shape` | 0.02 | **42.48%** | **46.80%** | **40.49%** | clears dev, promotion (46.80% > 46.71%, chat-dev 42.48% >= 42.04%) and test (40.49% >= 40.11%, 0 malformed, duplicate fields 3 <= 3) -> champion |
+| `source-shrink-calibration-zero` | `53225725731` (380 s) | 55,227 rows / 2,097 positives; `sourceShrinkLambda = 0`, all ten sources Platt | 0.02 | 42.07% | 46.35% | 40.09% | fails promotion (46.35% <= 46.71%) -> closed as a text2viz lever |
+| `rank-band-calibration-zero` | `53225735573` (291 s) | 55,227 rows / 2,097 positives; four rank-band Platt maps (`top1`, `top2`, `top3`, `rest`), `swap` isotonic and the other nine sources Platt | 0.03 | 41.98% | 45.52% | 39.97% | fails promotion (45.52% <= 46.71%) and test (39.97% < 40.11%) -> closed as a text2viz lever |
+
+- **`source-beta-calibration-zero`**: floor grid 0 -> 42.29, 0.005 -> 42.34, 0.01 -> 42.40,
+  0.02 -> **42.48**, 0.03 -> 42.36, 0.05 -> 42.25, 0.08 -> 42.14, 0.12 -> 42.01%; global Platt OOF
+  log-loss 0.09347 vs isotonic 0.09724. `full` roster: chat-dev 31.96 -> 42.48 (+10.52pp, CI
+  [8.74, 12.29], p 2.05e-10, 12/67) and reasoner-dev 35.26 -> 46.80 (+11.54pp, CI [9.70, 13.37],
+  p 3.16e-12, 10/70); `preserve` 33.89 / 40.19, `preserve-score` 37.49 / 44.06, `model-rerank`
+  36.12 / 39.36 (p 0.625 / 0.125, no channel gain over baseline as before). Exploratory chat test
+  33.02 -> 40.49 (+7.47pp, CI [5.82, 9.11], p 2.38e-12, 15/82), 0 malformed, duplicate fields
+  76 -> 3, charts 2,213, chosen 2,201, fallback 5; test sources model 1,253 / swap 207 /
+  aggregate 192 / axis 146 / add-channel 137 / replace 123 / mirror 68 / shape 47 / coerce 28.
+- **`source-shrink-calibration-zero`**: floor grid 41.87 / 41.92 / 41.97 / **42.07** / 41.94 / 41.74
+  / 41.65 / 41.61%; `sourceShrinkLambda = 0` means out-of-fold log-loss preferred the unshrunk
+  per-source maps at every lambda, so shrinkage toward the global map bought nothing on this
+  corpus. chat-dev 42.07% (+10.11pp, CI [8.33, 11.88], p 3.49e-10, 12/66), reasoner-dev 46.35%
+  (+11.09pp, CI [9.23, 12.91], p 1.01e-12, 8/67), chat test 40.09% (+7.08pp, CI [5.42, 8.72],
+  p 5.45e-12, 13/76), duplicate fields 3, charts 2,211, fallback 5. With `lambda = 0` the policy is
+  the independent per-source Platt mechanism again; against round 527 the fitted weights and
+  calibrators differ only at ~1e-3 and ~1e-2 (173 features / 174 weights today versus 171 weights
+  then, including the three zero-weight warning interactions), which moves the reading by at most
+  0.03pp — a first-order numerical drift of the current base, not a wiring difference.
+- **`rank-band-calibration-zero`**: floor grid 41.80 / 41.86 / 41.90 / 41.98 / 41.98 / 41.79 /
+  41.51 / 41.31%; 0.02 and 0.03 tie and the pre-registered tie keeps the larger floor 0.03. chat-dev
+  41.98% (+10.02pp, CI [8.12, 11.94], p 1.04e-7, 21/72), reasoner-dev 45.52% (+10.26pp, CI
+  [8.36, 12.15], p 7.24e-10, 16/73), chat test 39.97% (+6.95pp, CI [5.19, 8.68], p 9.63e-11,
+  22/89), duplicate fields 3, charts 2,211, fallback 4. Rank-band platt maps all fit (four bands);
+  reading the head of the raw ranking through its own map did not beat the champion.
+
+Champion re-derived to `source-beta-calibration-zero`: **chat-dev 42.48% / chat-test 40.49% /
+reasoner-dev 46.80% F1@3** (previous 42.34% / 40.61% / 46.71%; +0.14 / -0.12 / +0.09pp), with the
+composed-pool semantic oracle at 82.27% / 79.23% / 82.67% (oracle gap 39.79 / 38.74 / 35.87pp).
+Closed levers 41 -> 43 (text2viz 18/43).
+
+A readback audit found one provenance gap: the shrink arm's log and fit report carried
+`sourceShrinkLambda`, but the frozen channel policy and the replay report dropped it, because
+`ChannelPolicy` did not declare the field. The readback commit adds `sourceShrinkLambda` to
+`ChannelPolicy`, `frozenChannelPolicyOf`, `foldChannelPolicyResolverOf`, `channelPolicyFromJson`
+(validated as a non-negative finite number) and `ReplayChannelPolicyInfo`, with tests for the
+round trip, the malformed-value refusal, the frozen and fold policy propagation and the replay
+report. The archived round-529 shrink `fitted-policy.json` predates the fix and records lambda 0
+in its `fit-report.json`; no reading changes, as the field is provenance only.

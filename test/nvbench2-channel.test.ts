@@ -1002,6 +1002,17 @@ describe('channelPolicyFromJson', () => {
       .toEqual([0, 0, 0]);
   });
 
+  it('carries the optional shrinkage lambda and refuses a malformed one', () => {
+    expect(channelPolicyFromJson(JSON.parse(JSON.stringify({ ...policy, sourceShrinkLambda: 50 }))).sourceShrinkLambda).toBe(50);
+    expect(channelPolicyFromJson({ ...policy, sourceShrinkLambda: 0 }).sourceShrinkLambda).toBe(0);
+    expect(channelPolicyFromJson(JSON.parse(JSON.stringify(policy))).sourceShrinkLambda).toBeUndefined();
+    for (const bad of [-1, 'slow', null]) {
+      expect(() => channelPolicyFromJson({ ...policy, sourceShrinkLambda: bad })).toThrow(
+        'channel: sourceShrinkLambda must be a non-negative finite number',
+      );
+    }
+  });
+
   it('carries the optional probability floor and refuses a malformed one', () => {
     expect(channelPolicyFromJson(JSON.parse(JSON.stringify(policy))).probabilityFloor).toBeUndefined();
     const floored = channelPolicyFromJson(JSON.parse(JSON.stringify({ ...policy, probabilityFloor: 0.02 })));

@@ -257,6 +257,7 @@ export interface ReplayChannelPolicyInfo {
   readonly sourceCalibrators?: readonly string[];
   readonly sourceTemplateCalibrators?: readonly string[];
   readonly rankBandCalibrators?: readonly string[];
+  readonly sourceShrinkLambda?: number;
 }
 
 /** What one replay reports. Every number is derived from the frozen samples, no model call. */
@@ -497,6 +498,9 @@ export async function replayGvs(
         ...(firstChannelPolicy.rankBandCalibrators === undefined
           ? {}
           : { rankBandCalibrators: Object.keys(firstChannelPolicy.rankBandCalibrators).sort() }),
+        ...(firstChannelPolicy.sourceShrinkLambda === undefined
+          ? {}
+          : { sourceShrinkLambda: firstChannelPolicy.sourceShrinkLambda }),
       },
     }),
     constraints: constraints.map((id) => String(id)),

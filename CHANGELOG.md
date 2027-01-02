@@ -23,6 +23,26 @@ joint, template and source maps). Pre-registration §29 and guide 95 record the 
 the mechanisms, the gates against the 42.34% / 40.61% / 46.71% champion and the <= CNY 0.05
 per-arm embedding ceiling with zero model calls.
 
+Run `53225707991` `source-beta-calibration-zero` (333 s), `53225725731`
+`source-shrink-calibration-zero` (380 s) and `53225735573` `rank-band-calibration-zero` (291 s)
+all succeeded at CNY 0.0171 each (18 calls, 34,225 prompt tokens, zero model calls). The beta arm
+chose floor 0.02 (beta for `model`, `add-channel`, `replace`, `aggregate`, `filter`, `coerce`,
+`axis`; isotonic for `swap`; Platt for `transform`, `shape`) and read chat-dev 42.48% (+10.52pp,
+CI [8.74, 12.29], p 2.05e-10, 12/67), reasoner-dev 46.80% (+11.54pp, CI [9.70, 13.37],
+p 3.16e-12, 10/70), exploratory chat test 40.49% (+7.47pp, CI [5.82, 9.11], p 2.38e-12, 15/82),
+0 malformed, duplicate fields 76 -> 3, charts 2,213, fallback 5; it clears every gate and
+becomes the champion. The shrinkage arm chose `sourceShrinkLambda = 0` (all ten sources Platt) and
+read 42.07% / 46.35% / 40.09%; the rank-band arm chose floor 0.03 (0.02 and 0.03 tied, the larger
+floor wins) with four band Platt maps and read 41.98% / 45.52% / 39.97%; both miss promotion
+(46.35% and 45.52% <= 46.71%) and rank-band also misses the test floor, so both close as text2viz
+levers (closed count 41 -> 43, text2viz 18/43). The champion is re-derived to chat-dev 42.48% /
+chat-test 40.49% / reasoner-dev 46.80% F1@3 (+0.14 / -0.12 / +0.09pp over round 528). Round 529
+spend CNY 0.0513, cumulative paid CNY 24.68. A readback audit fixed the shrink arm's provenance
+field: `sourceShrinkLambda` now travels through `ChannelPolicy`, `frozenChannelPolicyOf`,
+`foldChannelPolicyResolverOf`, `channelPolicyFromJson` (non-negative finite validation) and
+`ReplayChannelPolicyInfo`, so future frozen policies and replay reports carry it; the archived
+round-529 shrink `fitted-policy.json` predates the fix and its `fit-report.json` records lambda 0.
+
 ### Added (round 528) — three per-source arms on the per-source champion base
 
 Round 528 keeps the round-527 per-source champion base (`overlapExponent: 0`, ten per-source

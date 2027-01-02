@@ -526,11 +526,15 @@ describe('channel selector', () => {
     expect(frozen.goldCountPrior).toBe(3);
     expect(frozen.dropSources).toEqual([]);
     expect(frozenChannelPolicyOf(fitted, 'model-rerank', 3).dropSources.length).toBe(10);
+    expect(frozen.sourceShrinkLambda).toBeUndefined();
+    const shrunkFitted = { ...fitted, sourceShrinkLambda: 50 };
+    expect(frozenChannelPolicyOf(shrunkFitted, 'full', 3).sourceShrinkLambda).toBe(50);
     const resolve = foldChannelPolicyResolverOf(fitted, 'full', 3);
     expect(resolve(0).weights).toEqual(fitted.foldWeights[0]);
     expect(resolve(1).weights).toEqual(fitted.foldWeights[1]);
     expect(resolve(2).weights).toEqual(fitted.foldWeights[0]);
     expect(resolve(0).preserveModelOrder).toBe(false);
+    expect(foldChannelPolicyResolverOf(shrunkFitted, 'full', 3)(1).sourceShrinkLambda).toBe(50);
   });
 
   it('prices a channel roster out-of-fold and on the confirm arm', async () => {
@@ -933,11 +937,13 @@ describe('channel round-526 arms', () => {
         sourceCalibrators?: string[];
         sourceTemplateCalibrators?: string[];
         rankBandCalibrators?: string[];
+        sourceShrinkLambda?: number;
         test: {
           channelPolicy: {
             overlapExponent?: number;
             sourceTemplateCalibrators?: string[];
             rankBandCalibrators?: string[];
+            sourceShrinkLambda?: number;
           };
         } | null;
       };
@@ -971,6 +977,9 @@ describe('channel round-526 arms', () => {
           expect(calibrator?.kind).toBe('platt');
         }
         expect(lines.some((line) => line.startsWith('nvbench2 fit-gvs: source shrink lambda '))).toBe(true);
+        expect(policy.sourceShrinkLambda).toBeTypeOf('number');
+        expect(report.sourceShrinkLambda).toBe(policy.sourceShrinkLambda);
+        expect(report.test?.channelPolicy.sourceShrinkLambda).toBe(policy.sourceShrinkLambda);
         expect(policy.sourceTemplateCalibrators).toBeUndefined();
         expect(policy.rankBandCalibrators).toBeUndefined();
       } else {

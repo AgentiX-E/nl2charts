@@ -436,6 +436,7 @@ describe('replayGvs — channel policy', () => {
       sourceCalibrators: { model: { kind: 'beta', scoreSlope: 1, complementSlope: 0.5, intercept: -0.2 } },
       sourceTemplateCalibrators: { model: { xy: { kind: 'platt', slope: 2, intercept: -1 } } },
       rankBandCalibrators: { top1: { kind: 'platt', slope: 1, intercept: 1 } },
+      sourceShrinkLambda: 50,
     };
     const report = await replayGvs([MORECHART], channelSchemas, {
       channelPolicy: mapped,
@@ -446,6 +447,7 @@ describe('replayGvs — channel policy', () => {
     expect(report.channelPolicy?.sourceCalibrators).toEqual(['model']);
     expect(report.channelPolicy?.sourceTemplateCalibrators).toEqual(['model/xy']);
     expect(report.channelPolicy?.rankBandCalibrators).toEqual(['top1']);
+    expect(report.channelPolicy?.sourceShrinkLambda).toBe(50);
     // A source key without cells contributes no joint entry instead of failing the report.
     const sparse: ChannelPolicy = { ...mapped, sourceTemplateCalibrators: { model: undefined } };
     const sparseReport = await replayGvs([MORECHART], channelSchemas, {

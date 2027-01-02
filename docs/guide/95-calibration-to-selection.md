@@ -87,7 +87,24 @@ If several arms pass, the champion is the highest reasoner-dev F1@3 (tie: chat-d
 test). A failing arm closes as a text2viz lever and the champion reading stays at 42.34% / 40.61%
 / 46.71%. Pre-registration is §29 of `docs/design/nvbench2-gvs-preregistration.md`.
 
-## Registered readings
+## Registered readings (three parallel Runner dispatches, head `b70ac703`)
 
-Three parallel Runner dispatches from the same head; the table is filled in after the readback
-and the pre-registered close condition is applied.
+| arm | run (duration) | chat-dev OOF | reasoner-dev | chat test | outcome |
+| --- | --- | ---: | ---: | ---: | --- |
+| `source-beta-calibration-zero` | `53225707991` (333 s) | **42.48%** | **46.80%** | **40.49%** | all gates pass; floor 0.02, beta for seven sources (`model`, `add-channel`, `replace`, `aggregate`, `filter`, `coerce`, `axis`), isotonic for `swap`, Platt for `transform` and `shape` -> champion |
+| `source-shrink-calibration-zero` | `53225725731` (380 s) | 42.07% | 46.35% | 40.09% | fails promotion (46.35% <= 46.71%) -> closed as a text2viz lever |
+| `rank-band-calibration-zero` | `53225735573` (291 s) | 41.98% | 45.52% | 39.97% | fails promotion (45.52% <= 46.71%) and test (39.97% < 40.11%) -> closed as a text2viz lever |
+
+Each arm spent CNY 0.0171 embedding (18 calls / 19,107 texts / 34,225 prompt tokens, zero model
+calls); round spend CNY 0.0513, cumulative paid CNY 24.6836. The champion is re-derived to
+**chat-dev 42.48% / chat-test 40.49% / reasoner-dev 46.80% F1@3** (+0.14 / -0.12 / +0.09pp over
+round 528) with 0 malformed, duplicate fields 76 -> 3, charts 2,213 and fallback 5 (dev `full`
+fallback 5 / 10, test 5). The composed-pool semantic oracle stays 82.27% / 79.23% / 82.67%
+(oracle gap 39.79 / 38.74 / 35.87pp). `source-beta-calibration-zero` is the first arm where a beta
+calibrator won seven of the ten per-source choices; the shrinkage grid chose `lambda = 0` (no
+shrinkage bought out-of-fold log-loss), and the rank-band maps did not beat the champion. A readback audit found that the shrink arm's
+`sourceShrinkLambda` was logged and reported in the fit report but missing from the frozen channel
+policy and the replay report; the readback commit carries it in `ChannelPolicy`,
+`frozenChannelPolicyOf`, `foldChannelPolicyResolverOf`, `channelPolicyFromJson` and
+`ReplayChannelPolicyInfo` (the archived round-529 shrink `fitted-policy.json` predates the fix and
+its `fit-report.json` records lambda 0).

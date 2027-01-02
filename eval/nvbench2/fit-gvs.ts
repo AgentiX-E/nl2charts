@@ -568,6 +568,7 @@ export function frozenChannelPolicyOf(
     ...(fitted.sourceCalibrators === undefined ? {} : { sourceCalibrators: fitted.sourceCalibrators }),
     ...(fitted.sourceTemplateCalibrators === undefined ? {} : { sourceTemplateCalibrators: fitted.sourceTemplateCalibrators }),
     ...(fitted.rankBandCalibrators === undefined ? {} : { rankBandCalibrators: fitted.rankBandCalibrators }),
+    ...(fitted.sourceShrinkLambda === undefined ? {} : { sourceShrinkLambda: fitted.sourceShrinkLambda }),
   };
 }
 
@@ -594,6 +595,7 @@ export function foldChannelPolicyResolverOf(
       ...(fitted.sourceCalibrators === undefined ? {} : { sourceCalibrators: fitted.sourceCalibrators }),
       ...(fitted.sourceTemplateCalibrators === undefined ? {} : { sourceTemplateCalibrators: fitted.sourceTemplateCalibrators }),
       ...(fitted.rankBandCalibrators === undefined ? {} : { rankBandCalibrators: fitted.rankBandCalibrators }),
+      ...(fitted.sourceShrinkLambda === undefined ? {} : { sourceShrinkLambda: fitted.sourceShrinkLambda }),
     };
   };
 }

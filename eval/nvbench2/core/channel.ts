@@ -843,6 +843,11 @@ export interface ChannelPolicy {
   readonly rankBandCalibrators?: Partial<Record<RankBandName, Calibrator>>;
   /** Optional overlap-discount exponent of the selection gain (round 526 overlap-exponent arm). */
   readonly overlapExponent?: number;
+  /**
+   * Optional shrinkage lambda recorded by the round-529 source-shrink arm: provenance only, the
+   * calibrated maps it produced are already carried by `sourceCalibrators`.
+   */
+  readonly sourceShrinkLambda?: number;
 }
 
 /** Map a one-based raw-score rank inside a question onto its top-N band (round 529). */
@@ -1375,6 +1380,11 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
     || !Number.isFinite(overlapExponent) || overlapExponent < 0)) {
     throw new Error('channel: overlapExponent must be a non-negative finite number');
   }
+  const sourceShrinkLambda = raw['sourceShrinkLambda'];
+  if (sourceShrinkLambda !== undefined && (typeof sourceShrinkLambda !== 'number'
+    || !Number.isFinite(sourceShrinkLambda) || sourceShrinkLambda < 0)) {
+    throw new Error('channel: sourceShrinkLambda must be a non-negative finite number');
+  }
   const templateCalibrators = templateCalibratorsFromJson(raw['templateCalibrators']);
   const sourceCalibrators = sourceCalibratorsFromJson(raw['sourceCalibrators']);
   const sourceTemplateCalibrators = sourceTemplateCalibratorsFromJson(raw['sourceTemplateCalibrators']);
@@ -1388,6 +1398,7 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
     goldCountPrior: goldCountPriorFromJson(raw['goldCountPrior'], 'channel'),
     ...(probabilityFloor === undefined ? {} : { probabilityFloor }),
     ...(overlapExponent === undefined ? {} : { overlapExponent }),
+    ...(sourceShrinkLambda === undefined ? {} : { sourceShrinkLambda }),
     ...(templateCalibrators === undefined ? {} : { templateCalibrators }),
     ...(sourceCalibrators === undefined ? {} : { sourceCalibrators }),
     ...(sourceTemplateCalibrators === undefined ? {} : { sourceTemplateCalibrators }),
