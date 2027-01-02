@@ -2151,4 +2151,4 @@ chat-dev, reasoner-dev and chat-test reads so far (+1.65 / +0.90 / +2.52pp over 
 but the duplicate-field test gate (<= 3) fails on both arms (7 and 11) and the reasoner gate
 fails on `support-basis-zero` (47.25%); per the close rule both close as text2viz levers, the
 champion stays `veto-ensemble-aware-zero` (42.47% / 40.56% / 46.91%) and closed levers move
-52 -> 54 (text2viz 29/54). Round spend CNY 0.034225 (cumulative CNY 24.90595).
+52 -> 54 (text2viz 29/54). Round spend CNY 0.034225 (cumulative CNY 24.90595). CI: pre-registration head `70ce8e12` run `53277254145` failed the unit-test job on a vitest worker timeout while all 586 files / 14,886 tests passed; fix commit `e38474ae` (remote `975bff14`) bounded the fit-gvs CLI iterations (suite 77 s -> 29 s) and readback commit `95b19992` (remote `13063f8c`) passes CI run `53279920117` (09:42:25Z -> 10:01:45Z) with Pages run `53279920158` and docs POC reproduction run `53279932176` green.

@@ -14,8 +14,10 @@ unit-test job with `[vitest-worker]: Timeout calling "onTaskUpdate"` (1 unhandle
 v8 coverage and crossed vitest's 60 s worker RPC timeout. The `fit-gvs` CLI tests now run one IRLS
 iteration (parseArgs still checks 6), the unit `fitChannelPolicy` fixture runs two, and the default
 channel CLI test uses the legacy pool; the file runs 29.0 s at 100/100/100/100 coverage. The fix
-commit `e38474ae` (remote `975bff14`) carries it into the readback; CI run `53279311033` was in
-progress at readback write-up.
+commit `e38474ae` (remote `975bff14`) carries it into the readback commit `95b19992` (remote
+`13063f8c`), whose CI run `53279920117` is green (09:42:25Z -> 10:01:45Z, quality gates 15m19s:
+unit suite 6m32s, eval coverage ratchet 6m29s) with Pages run `53279920158` and docs POC
+reproduction run `53279932176` green.
 
 ### Added (round 534) — support and query-relative feature blocks on the channel basis — pre-registered
 
