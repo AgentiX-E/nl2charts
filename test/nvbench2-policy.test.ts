@@ -558,6 +558,47 @@ describe('selectPolicy — veto warnings (round 530 arm)', () => {
   });
 });
 
+describe('selectPolicy — graded veto penalties (round 532 arm)', () => {
+  const flagged = (id: string, p: number, field: string, codes: ('W_AGG_UNGROUNDED' | 'W_UNGROUNDED' | 'W_FILTER_UNGROUNDED')[]): Scored => ({
+    ...scored(id, p, { field }),
+    verdict: { ok: true, codes, fixes: [], needsModel: false },
+  });
+
+  it('scales the selection probability of penalized carriers and keeps the smallest factor', () => {
+    const pool = [
+      flagged('a', 0.9, 'alpha', ['W_UNGROUNDED']),
+      scored('b', 0.6, { field: 'beta' }),
+      flagged('c', 0.8, 'gamma', ['W_UNGROUNDED', 'W_FILTER_UNGROUNDED']),
+      flagged('d', 0.7, 'delta', ['W_AGG_UNGROUNDED']),
+    ];
+    // 0.9 * 0.5 = 0.45; c takes min(0.5, 0.25) = 0.25 so 0.8 * 0.25 = 0.2; d carries an
+    // unpenalized code and keeps 0.7; order becomes d (0.7), b (0.6), a (0.45), c (0.2).
+    const chosen = selectPolicy(pool, 4, {
+      probabilityFloor: 0.01,
+      vetoPenalties: { W_UNGROUNDED: 0.5, W_FILTER_UNGROUNDED: 0.25 },
+    }).chosen;
+    expect(chosen.map((entry) => entry.candidate.id)).toEqual(['d', 'b', 'a', 'c']);
+    expect(chosen.map((entry) => entry.p)).toEqual([0.7, 0.6, 0.45, 0.2]);
+    // The penalty moves the floor: a falls out at 0.45 < 0.5, d stays.
+    expect(selectPolicy(pool, 4, {
+      probabilityFloor: 0.5,
+      vetoPenalties: { W_UNGROUNDED: 0.5, W_FILTER_UNGROUNDED: 0.25 },
+    }).chosen.map((entry) => entry.candidate.id)).toEqual(['d', 'b']);
+    // An unlisted code leaves its carrier untouched, so only c drops to 0.4; an empty map keeps
+    // every probability and the order returns to a (0.9), c (0.8), d (0.7), b (0.6).
+    expect(selectPolicy(pool, 4, { probabilityFloor: 0.01, vetoPenalties: { W_FILTER_UNGROUNDED: 0.5 } })
+      .chosen.map((entry) => entry.candidate.id)).toEqual(['a', 'd', 'b', 'c']);
+    expect(selectPolicy(pool, 4, { probabilityFloor: 0.01, vetoPenalties: {} })
+      .chosen.map((entry) => entry.candidate.id)).toEqual(['a', 'c', 'd', 'b']);
+    // A hard veto still drops the carrier even when a graded penalty is also listed.
+    expect(selectPolicy(pool, 4, {
+      probabilityFloor: 0.01,
+      vetoWarnings: ['W_UNGROUNDED'],
+      vetoPenalties: { W_UNGROUNDED: 0.5 },
+    }).chosen.map((entry) => entry.candidate.id)).toEqual(['d', 'b']);
+  });
+});
+
 describe('selectPolicy — overlap exponent (round 526 arm)', () => {
   function nearVariant(): Scored[] {
     const base = scored('a', 0.9, { field: 'alpha' });

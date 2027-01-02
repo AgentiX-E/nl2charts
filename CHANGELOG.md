@@ -6,6 +6,32 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 532) — graded veto, veto-ensemble-aware combination and a fitted ensemble margin ... pre-registered
+
+Three parallel Runner arms on the round-530 veto champion base (`veto-agg-ungrounded-zero`,
+chat-dev 42.67% / chat-test 40.54% / reasoner-dev 46.90% F1@3, floor 0.02):
+
+- `veto-graded-zero` — `vetoWarnings: ['W_AGG_UNGROUNDED']` stays a hard gate while
+  `vetoPenalties: { W_UNGROUNDED: 0.5, W_FILTER_UNGROUNDED: 0.5 }` scales the selection
+  probability of the other ungrounded carriers (the smallest factor wins when a candidate carries
+  several); `selectPolicy` applies the factor before filtering, ranking and floor checks, and
+  `ChannelPolicy.vetoPenalties` is validated (known warning codes, factors strictly in (0, 1))
+  and carried through fit, frozen policies, fold resolvers and replay reports.
+- `veto-ensemble-aware-zero` — `sourceCalibration: 'best-ensemble'` plus
+  `vetoWarnings: ['W_AGG_UNGROUNDED']` plus `vetoAwareCalibration: true`: the two round-531
+  near-misses composed behind the same gate.
+- `veto-ensemble-margin-zero` — `sourceCalibration: 'best-ensemble'` plus
+  `vetoWarnings: ['W_AGG_UNGROUNDED']` plus `ensembleMargin: 'fit'`: the hedge width is priced on
+  `ENSEMBLE_MARGIN_GRID = [0.002, 0.005, 0.01, 0.02]` by row-weighted out-of-fold log-loss
+  (`chooseEnsembleMargin`, a tie keeps the smaller margin) instead of the hard-coded 0.005 nats,
+  and the chosen margin is recorded in the fitted policy, fit report, policy JSON and replay
+  report (`ChannelPolicy.ensembleMargin`, validated as a positive finite number when read back).
+
+Gates rebased on the round-530 champion: promotion reasoner-dev > 46.90% and chat-dev OOF >=
+42.37%; test chat >= 40.04%, 0 malformed, duplicate fields <= 3; per-arm embedding <= CNY 0.05,
+zero model calls. Closed levers stay at 48 (text2viz 23/48) until the readback. Guide
+`docs/guide/98-graded-veto-and-fitted-ensemble-margin.md` records the literature scan.
+
 ### Added (round 531) — veto scope, hedged veto-ensemble and veto-aware calibration arms ... pre-registered
 
 Three parallel Runner arms on the round-530 veto champion base (`veto-agg-ungrounded-zero`,

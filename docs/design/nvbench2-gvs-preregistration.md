@@ -1818,3 +1818,43 @@ run `53244143771`. The CI-note commit `ee8fca92` failed the same way (run `53245
 (commit `dd3b5410`, remote `5db824bd`; CI run `53247008161` passed in 20m21s, touching the old
 twenty-minute job limit) and the quality-gate timeout was raised to forty minutes (remote
 `783e3743`; CI run `53249281616` passed).
+
+## 32. Round 532 — graded veto, veto-ensemble-aware combination and a fitted ensemble margin on the veto champion base — pre-registered
+
+Round 531 closed all three arms (`veto-all-ungrounded-zero` 42.55% reasoner-dev / 33 duplicates,
+`veto-ensemble-zero` 46.86% / 40.56% chat test, `veto-aware-calibration-zero` 46.80% / 40.59%
+chat test), each within 0.10pp of the 46.90% promotion bar or far below it. Round 532 keeps the
+round-530 veto champion base (`sourceCalibration` per arm, `overlapExponent: 0`, floor grid
+re-fitted) and prices three arms from one commit on parallel Runner dispatches of
+`nvbench2-gvs.yml` (`embedding: zhipu`, `pool: composed`, `selector: channel`, folds 5,
+resamples 10000, seed 20270101, 600 ms pacing, per-arm backoff 10 retries / 2000 ms exponential /
+jitter 0.5 / cap 60 s / 15 s after 429):
+
+1. **`veto-graded-zero`** — `sourceCalibration: 'best-beta'`, `vetoWarnings: AGG_UNGROUNDED_VETO`
+   (`W_AGG_UNGROUNDED` stays a hard gate) plus
+   `vetoPenalties: { W_UNGROUNDED: 0.5, W_FILTER_UNGROUNDED: 0.5 }`. A penalized candidate keeps
+   its pool slot but its selection probability is multiplied by the smallest factor of the codes
+   it carries, so it must clear `floor / factor` to be admitted (a second-stage threshold between
+   the champion's no-penalty and round 531's hard veto-all gate). The round-532 literature scan
+   grounds the soft gate in weighted calibration for abstention (arXiv:2605.19369), margin-aware
+   recalibration (SMART, arXiv:2506.23492, ICML 2026) and the abstention audit showing gate scores
+   track local label variance rather than novelty (arXiv:2611.01512).
+2. **`veto-ensemble-aware-zero`** — `sourceCalibration: 'best-ensemble'` (deduplicated by
+   `sameCalibrator`), `vetoWarnings: AGG_UNGROUNDED_VETO`, `vetoAwareCalibration: true`. Combines
+   the two round-531 near-misses whose gains landed on different readings (ensemble best reasoner
+   and chat test, veto-aware best chat-dev) and asks whether they add.
+3. **`veto-ensemble-margin-zero`** — `sourceCalibration: 'best-ensemble'`,
+   `vetoWarnings: AGG_UNGROUNDED_VETO`, `ensembleMargin: 'fit'`. The hedge width is no longer the
+   hard-coded 0.005 nats of `ENSEMBLE_LOSS_MARGIN`: the fit prices the pre-registered grid
+   `ENSEMBLE_MARGIN_GRID = [0.002, 0.005, 0.01, 0.02]` on the row-weighted out-of-fold log-loss of
+   the chosen source ensembles and keeps the argmin (a tie keeps the smaller margin, the narrower
+   hedge), recording `ensembleMargin` in the fitted policy, the replay report and the policy JSON.
+
+Gates rebased on the round-530 champion (`veto-agg-ungrounded-zero` 42.67% / 40.54% / 46.90%):
+promotion requires reasoner-dev F1@3 > 46.90% and chat-dev OOF >= 42.37% (champion - 0.30pp);
+test requires chat test >= 40.04% (champion - 0.50pp), 0 malformed and duplicate fields <= 3;
+every arm stays within CNY 0.05 of embedding spend and zero model calls. An arm that misses either
+gate closes as a text2viz lever; if several arms pass, the promotion order is reasoner-dev, then
+chat-dev OOF, then chat test. Validation before dispatch: the four-file coverage run must stay at
+100% on lines, branches, functions and statements, and the CLI arm table keeps six arms so the
+single-worker suite stays inside the quality-gate budget.

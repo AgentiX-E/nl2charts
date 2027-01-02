@@ -589,6 +589,13 @@ export interface SelectionOptions {
    * Absent or empty keeps every verified candidate, byte for byte.
    */
   readonly vetoWarnings?: readonly VerifyCode[];
+  /**
+   * Graded veto (round 532 veto-graded arm): verifier warning code -> factor in (0, 1) by which
+   * the selection probability of its carriers is multiplied before filtering, ranking and floor
+   * checks. A candidate carrying several penalized codes takes the smallest factor. Absent or
+   * empty leaves every probability unchanged.
+   */
+  readonly vetoPenalties?: Partial<Record<VerifyCode, number>>;
 }
 
 /**
@@ -614,8 +621,19 @@ export function selectPolicy<T extends Selectable = Scored>(
 ): Selection<T> {
   const drop = options.dropSources ?? [];
   const vetoes = options.vetoWarnings ?? [];
+  const penalties = options.vetoPenalties;
+  const penalized = penalties === undefined
+    ? scored
+    : scored.map((entry) => {
+      let factor = 1;
+      for (const code of entry.verdict.codes) {
+        const listed = penalties[code];
+        if (listed !== undefined && listed < factor) factor = listed;
+      }
+      return factor === 1 ? entry : ({ ...entry, p: entry.p * factor } as T);
+    });
   const cap = Math.max(0, k);
-  const remaining = scored.filter((entry) => entry.verdict.ok
+  const remaining = penalized.filter((entry) => entry.verdict.ok
     && !drop.includes(entry.candidate.source)
     && !entry.verdict.codes.some((code) => vetoes.includes(code)));
   const chosen: T[] = [];

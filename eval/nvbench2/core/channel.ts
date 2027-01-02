@@ -833,6 +833,12 @@ export interface ChannelPolicy {
    */
   readonly vetoWarnings?: readonly VerifyCode[];
   /**
+   * Graded veto (round 532 veto-graded arm): verifier warning code -> factor in (0, 1) applied to
+   * the selection probability of its carriers; a candidate carrying several penalized codes takes
+   * the smallest factor. Absent leaves every probability unchanged.
+   */
+  readonly vetoPenalties?: Partial<Record<VerifyCode, number>>;
+  /**
    * Veto-aware calibration (round 531 veto-aware-calibration arm): when true every calibrator was
    * fitted on the out-of-fold scores of rows whose verdict carries no vetoed warning, so the
    * calibrated probability matches the post-gate candidate distribution. Requires `vetoWarnings`;
@@ -868,6 +874,11 @@ export interface ChannelPolicy {
    * calibrated maps it produced are already carried by `sourceCalibrators`.
    */
   readonly sourceShrinkLambda?: number;
+  /**
+   * Ensemble loss margin fitted by the round-532 ensemble-margin arm: provenance only, the
+   * per-source maps it produced are already carried by `sourceCalibrators`.
+   */
+  readonly ensembleMargin?: number;
 }
 
 /** Map a one-based raw-score rank inside a question onto its top-N band (round 529). */
@@ -977,6 +988,14 @@ export interface ChannelFitOptions extends FitOptions {
    * veto-aware-calibration arm); the channel weights keep every row. Requires `vetoWarnings`.
    */
   readonly vetoAwareCalibration?: boolean;
+  /** Freeze graded veto factors into the policy (round 532 veto-graded arm). */
+  readonly vetoPenalties?: Partial<Record<VerifyCode, number>>;
+  /**
+   * Hedge width of the per-source ensemble (round 532 ensemble-margin arm): a positive number in
+   * nats, or `'fit'` to price `ENSEMBLE_MARGIN_GRID` on the out-of-fold log-loss. Defaults to
+   * `ENSEMBLE_LOSS_MARGIN` for `sourceCalibration: 'best-ensemble'`.
+   */
+  readonly ensembleMargin?: number | 'fit';
 }
 
 /** Channel weights and calibrator fitted on dev, with the out-of-fold diagnostics that chose them. */
@@ -1004,6 +1023,10 @@ export interface FittedChannelPolicy {
   readonly vetoAwareCalibration?: boolean;
   /** Rows that survived the veto gate and fed the calibrator fit (round 531). */
   readonly vetoCalibrationRows?: number;
+  /** The graded veto factors the policy carries (round 532 veto-graded arm). */
+  readonly vetoPenalties?: Partial<Record<VerifyCode, number>>;
+  /** The ensemble loss margin the `'best-ensemble'` path used (round 532). */
+  readonly ensembleMargin?: number;
 }
 
 /**
@@ -1036,6 +1059,18 @@ function fitTemplateCalibrators(
  * calibrator within this distance of the best loss becomes a member of the source's ensemble.
  */
 export const ENSEMBLE_LOSS_MARGIN = 0.005;
+
+/**
+ * Round-532 pre-registered hedge-width grid (nats) from which the fitted ensemble margin is
+ * chosen by out-of-fold log-loss; a tie keeps the smaller margin, the narrower hedge.
+ */
+export const ENSEMBLE_MARGIN_GRID = [0.002, 0.005, 0.01, 0.02] as const;
+
+/** Round-532 pre-registered graded-veto factors for the two non-selective ungrounded warnings. */
+export const GRADED_VETO_PENALTIES: Partial<Record<VerifyCode, number>> = {
+  W_UNGROUNDED: 0.5,
+  W_FILTER_UNGROUNDED: 0.5,
+};
 
 /** The pre-registered round-530 veto set of the veto-agg-ungrounded arm. */
 export const AGG_UNGROUNDED_VETO: readonly VerifyCode[] = ['W_AGG_UNGROUNDED'];
@@ -1074,6 +1109,50 @@ export function chooseSourceEnsemble(
   return members.length === 1 ? (members[0] as Calibrator) : { kind: 'ensemble', members };
 }
 
+/** One pre-registered ensemble margin with the out-of-fold log-loss it scored. */
+export interface EnsembleMarginLoss {
+  readonly margin: number;
+  readonly logLoss: number;
+}
+
+/** Choose the ensemble margin with the lowest out-of-fold log-loss; a tie keeps the smaller margin. */
+export function chooseEnsembleMargin(losses: readonly EnsembleMarginLoss[]): number {
+  let best = losses[0] as EnsembleMarginLoss;
+  for (const candidate of losses.slice(1)) {
+    if (candidate.logLoss < best.logLoss
+      || (candidate.logLoss === best.logLoss && candidate.margin < best.margin)) {
+      best = candidate;
+    }
+  }
+  return best.margin;
+}
+
+/** One source's ensemble candidates with the rows they were scored on (round 532). */
+interface EnsembleFit {
+  readonly source: CandidateSource;
+  readonly candidates: readonly SourceCalibratorCandidate[];
+  readonly labels: readonly boolean[];
+  readonly scores: readonly number[];
+}
+
+/** A per-source fit together with the ensemble margin it priced (round 532). */
+interface SourceCalibratorFit {
+  readonly calibrators: Partial<Record<CandidateSource, Calibrator>>;
+  readonly ensembleMargin?: number;
+}
+
+/** Row-weighted out-of-fold log-loss of the source ensembles at one hedge width. */
+function ensembleLossOf(ensembles: readonly EnsembleFit[], margin: number): number {
+  let total = 0;
+  let rowsUsed = 0;
+  for (const fit of ensembles) {
+    const map = chooseSourceEnsemble(fit.candidates, margin);
+    total += logLoss(fit.labels, fit.scores.map((score) => calibrate(map, score))) * fit.labels.length;
+    rowsUsed += fit.labels.length;
+  }
+  return rowsUsed === 0 ? 0 : total / rowsUsed;
+}
+
 /**
  * Fit one calibrator per candidate source on the out-of-fold scores of that source's rows.
  * Sources with fewer than `SOURCE_CALIBRATION_MIN_ROWS` rows, or only one class, keep the global
@@ -1086,8 +1165,10 @@ function fitSourceCalibrators(
   rows: readonly ChannelTrainingRow[],
   scores: readonly number[],
   mode: 'platt' | 'best' | 'best-beta' | 'best-ensemble' = 'platt',
-): Partial<Record<CandidateSource, Calibrator>> {
+  ensembleMargin: number | 'fit' = ENSEMBLE_LOSS_MARGIN,
+): SourceCalibratorFit {
   const out: Partial<Record<CandidateSource, Calibrator>> = {};
+  const ensembles: EnsembleFit[] = [];
   for (const source of CANDIDATE_SOURCES) {
     const groupScores: number[] = [];
     const groupLabels: boolean[] = [];
@@ -1114,17 +1195,30 @@ function fitSourceCalibrators(
     const beta = fitBeta(groupScores, groupLabels);
     const betaLoss = logLoss(groupLabels, groupScores.map((score) => calibrate(beta, score)));
     if (mode === 'best-ensemble') {
-      out[source] = chooseSourceEnsemble([
-        { calibrator: platt, loss: plattLoss },
-        { calibrator: isotonic, loss: isotonicLoss },
-        { calibrator: beta, loss: betaLoss },
-      ]);
+      ensembles.push({
+        source,
+        candidates: [
+          { calibrator: platt, loss: plattLoss },
+          { calibrator: isotonic, loss: isotonicLoss },
+          { calibrator: beta, loss: betaLoss },
+        ],
+        labels: groupLabels,
+        scores: groupScores,
+      });
       continue;
     }
     const triple: Readonly<Record<'platt' | 'isotonic' | 'beta', Calibrator>> = { platt, isotonic, beta };
     out[source] = triple[chooseSourceCalibrator(plattLoss, isotonicLoss, betaLoss)];
   }
-  return out;
+  if (mode !== 'best-ensemble') return { calibrators: out };
+  const margin = ensembleMargin === 'fit'
+    ? chooseEnsembleMargin(ENSEMBLE_MARGIN_GRID.map((candidate) => ({
+      margin: candidate,
+      logLoss: ensembleLossOf(ensembles, candidate),
+    })))
+    : ensembleMargin;
+  for (const fit of ensembles) out[fit.source] = chooseSourceEnsemble(fit.candidates, margin);
+  return { calibrators: out, ensembleMargin: margin };
 }
 
 /**
@@ -1219,11 +1313,12 @@ function fitSourceCalibratorsFor(
   rows: readonly ChannelTrainingRow[],
   scores: readonly number[],
   option: ChannelFitOptions['sourceCalibration'],
-): Partial<Record<CandidateSource, Calibrator>> | undefined {
+  ensembleMargin: number | 'fit',
+): SourceCalibratorFit | undefined {
   if (option === true) return fitSourceCalibrators(rows, scores, 'platt');
   if (option === 'best') return fitSourceCalibrators(rows, scores, 'best');
   if (option === 'best-beta') return fitSourceCalibrators(rows, scores, 'best-beta');
-  if (option === 'best-ensemble') return fitSourceCalibrators(rows, scores, 'best-ensemble');
+  if (option === 'best-ensemble') return fitSourceCalibrators(rows, scores, 'best-ensemble', ensembleMargin);
   return undefined;
 }
 
@@ -1342,6 +1437,14 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
     calScores.push(oofScores[index] as number);
   });
   if (calRows.length === 0) throw new Error('channel: vetoAwareCalibration left no rows');
+  const vetoPenalties = options.vetoPenalties === undefined
+    ? undefined
+    : vetoPenaltiesFromJson(options.vetoPenalties);
+  const ensembleMarginOption = options.ensembleMargin;
+  if (typeof ensembleMarginOption === 'number'
+    && (!Number.isFinite(ensembleMarginOption) || ensembleMarginOption <= 0)) {
+    throw new Error('channel: ensembleMargin must be a positive finite number');
+  }
   const calLabels = calRows.map((row) => row.hit);
   const platt = fitPlatt(calScores, calLabels);
   const isotonic = fitIsotonic(calScores, calLabels);
@@ -1355,9 +1458,10 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
   const sourceShrink = options.sourceCalibration === 'shrunk'
     ? fitShrunkSourceCalibrators(calRows, calScores, platt)
     : undefined;
-  const sourceCalibrators = sourceShrink === undefined
-    ? fitSourceCalibratorsFor(calRows, calScores, options.sourceCalibration)
-    : sourceShrink.calibrators;
+  const sourceFit = sourceShrink === undefined
+    ? fitSourceCalibratorsFor(calRows, calScores, options.sourceCalibration, ensembleMarginOption ?? ENSEMBLE_LOSS_MARGIN)
+    : undefined;
+  const sourceCalibrators = sourceShrink === undefined ? sourceFit?.calibrators : sourceShrink.calibrators;
   const sourceTemplateCalibrators = options.sourceTemplateCalibration === true
     ? fitSourceTemplateCalibrators(calRows, calScores)
     : undefined;
@@ -1381,6 +1485,8 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
     ...(options.expectedF1Cutoff === true ? { expectedF1Cutoff: true } : {}),
     ...(options.vetoWarnings === undefined ? {} : { vetoWarnings: options.vetoWarnings }),
     ...(vetoAware ? { vetoAwareCalibration: true, vetoCalibrationRows: calRows.length } : {}),
+    ...(vetoPenalties === undefined ? {} : { vetoPenalties }),
+    ...(sourceFit?.ensembleMargin === undefined ? {} : { ensembleMargin: sourceFit.ensembleMargin }),
   };
 }
 
@@ -1479,6 +1585,23 @@ function vetoWarningsFromJson(raw: unknown): readonly VerifyCode[] | undefined {
   return raw as VerifyCode[];
 }
 
+/** Validate an optional graded-veto map; only known warning codes with factors in (0, 1) pass. */
+function vetoPenaltiesFromJson(raw: unknown): Partial<Record<VerifyCode, number>> | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecordLike(raw)) throw new Error('channel: vetoPenalties must be an object');
+  const out: Partial<Record<VerifyCode, number>> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!(VETOABLE_WARNING_CODES as readonly string[]).includes(key)) {
+      throw new Error(`channel: vetoPenalties has unknown warning code '${key}'`);
+    }
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value >= 1) {
+      throw new Error('channel: vetoPenalties factors must lie strictly between 0 and 1');
+    }
+    out[key as VerifyCode] = value;
+  }
+  return out;
+}
+
 /** Validate a frozen channel policy JSON object, so a malformed file is refused before a replay. */
 export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
   if (!isRecordLike(raw)) throw new Error('channel: not an object');
@@ -1518,6 +1641,12 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
     || !Number.isFinite(sourceShrinkLambda) || sourceShrinkLambda < 0)) {
     throw new Error('channel: sourceShrinkLambda must be a non-negative finite number');
   }
+  const vetoPenalties = vetoPenaltiesFromJson(raw['vetoPenalties']);
+  const ensembleMargin = raw['ensembleMargin'];
+  if (ensembleMargin !== undefined && (typeof ensembleMargin !== 'number'
+    || !Number.isFinite(ensembleMargin) || ensembleMargin <= 0)) {
+    throw new Error('channel: ensembleMargin must be a positive finite number');
+  }
   const templateCalibrators = templateCalibratorsFromJson(raw['templateCalibrators']);
   const sourceCalibrators = sourceCalibratorsFromJson(raw['sourceCalibrators']);
   const sourceTemplateCalibrators = sourceTemplateCalibratorsFromJson(raw['sourceTemplateCalibrators']);
@@ -1532,9 +1661,11 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
     ...(probabilityFloor === undefined ? {} : { probabilityFloor }),
     ...(expectedF1Cutoff === undefined ? {} : { expectedF1Cutoff }),
     ...(vetoWarnings === undefined ? {} : { vetoWarnings }),
+    ...(vetoPenalties === undefined ? {} : { vetoPenalties }),
     ...(vetoAwareCalibration === undefined ? {} : { vetoAwareCalibration }),
     ...(overlapExponent === undefined ? {} : { overlapExponent }),
     ...(sourceShrinkLambda === undefined ? {} : { sourceShrinkLambda }),
+    ...(ensembleMargin === undefined ? {} : { ensembleMargin }),
     ...(templateCalibrators === undefined ? {} : { templateCalibrators }),
     ...(sourceCalibrators === undefined ? {} : { sourceCalibrators }),
     ...(sourceTemplateCalibrators === undefined ? {} : { sourceTemplateCalibrators }),

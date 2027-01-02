@@ -7,6 +7,7 @@ import {
   CHANNEL_SOURCE_INDICATORS,
   DEFAULT_CHANNEL_WEIGHTS,
   ENSEMBLE_LOSS_MARGIN,
+  ENSEMBLE_MARGIN_GRID,
   ORIGIN_RANK_FEATURE,
   RANK_BAND_CALIBRATION_MIN_ROWS,
   RANK_BAND_NAMES,
@@ -24,6 +25,7 @@ import {
   channelPolicyFromJson,
   channelRawScoreOf,
   channelWeightsOf,
+  chooseEnsembleMargin,
   chooseShrinkLambda,
   chooseSourceEnsemble,
   fitChannelPolicy,
@@ -1082,6 +1084,102 @@ describe('round 531 — ungrounded veto scope, ensemble dedupe and veto-aware ca
   }, 120_000);
 });
 
+describe('round 532 — graded veto penalties and a fitted ensemble margin', () => {
+  function marginRows(): ChannelTrainingRow[] {
+    const rows: ChannelTrainingRow[] = [];
+    for (let index = 0; index < SOURCE_CALIBRATION_MIN_ROWS; index += 1) {
+      const hit = index % 2 === 0;
+      rows.push({ question: Math.floor(index / 2), features: basisOf({ xBeforeY: hit ? 1 : 0 }), hit, source: 'swap' });
+    }
+    // A few extra rows so the out-of-fold split keeps both classes on each side.
+    for (let index = 0; index < 40; index += 1) {
+      rows.push({
+        question: 200 + Math.floor(index / 2),
+        features: basisOf({ xBeforeY: index % 2 }),
+        hit: index % 2 === 0,
+        source: 'axis',
+      });
+    }
+    return rows;
+  }
+
+  it('carries validated graded veto penalties into the fitted policy', () => {
+    const rows = marginRows();
+    const penalties = { W_UNGROUNDED: 0.5, W_FILTER_UNGROUNDED: 0.25 } as const;
+    const fitted = fitChannelPolicy(rows, {
+      folds: 2,
+      vetoWarnings: AGG_UNGROUNDED_VETO,
+      vetoPenalties: penalties,
+      iterations: 1,
+    });
+    expect(fitted.vetoWarnings).toEqual(['W_AGG_UNGROUNDED']);
+    expect(fitted.vetoPenalties).toEqual(penalties);
+    expect(() => fitChannelPolicy(rows, { folds: 2, vetoPenalties: { W_AGG_UNGROUNDED: 1 }, iterations: 1 }))
+      .toThrow('channel: vetoPenalties factors must lie strictly between 0 and 1');
+    expect(() => fitChannelPolicy(rows, {
+      folds: 2,
+      vetoPenalties: { W_UNGROUNDED: 0.5, W_FILTER_UNGROUNDED: 0 } as never,
+      iterations: 1,
+    })).toThrow('channel: vetoPenalties factors must lie strictly between 0 and 1');
+    expect(() => fitChannelPolicy(rows, { folds: 2, vetoPenalties: { W_OTHER: 0.5 } as never, iterations: 1 }))
+      .toThrow("channel: vetoPenalties has unknown warning code 'W_OTHER'");
+    expect(() => fitChannelPolicy(rows, { folds: 2, vetoPenalties: [] as never, iterations: 1 }))
+      .toThrow('channel: vetoPenalties must be an object');
+  }, 60_000);
+
+  it('fits the ensemble margin on the pre-registered grid and records it', () => {
+    const rows = marginRows();
+    const fitted = fitChannelPolicy(rows, {
+      folds: 2,
+      sourceCalibration: 'best-ensemble',
+      ensembleMargin: 'fit',
+      iterations: 1,
+    });
+    expect(ENSEMBLE_MARGIN_GRID).toContain(fitted.ensembleMargin);
+    expect(fitted.sourceCalibrators?.['swap']).toBeDefined();
+    const same = fitChannelPolicy(rows, {
+      folds: 2,
+      sourceCalibration: 'best-ensemble',
+      ensembleMargin: fitted.ensembleMargin,
+      iterations: 1,
+    });
+    expect(same.ensembleMargin).toBe(fitted.ensembleMargin);
+    expect(same.sourceCalibrators).toEqual(fitted.sourceCalibrators);
+    const legacy = fitChannelPolicy(rows, { folds: 2, sourceCalibration: 'best-ensemble', iterations: 1 });
+    expect(legacy.ensembleMargin).toBe(0.005);
+    expect(fitChannelPolicy(rows, { folds: 2, vetoWarnings: AGG_UNGROUNDED_VETO, iterations: 1 }).ensembleMargin)
+      .toBeUndefined();
+    for (const bad of [0, -0.01, Number.NaN]) {
+      expect(() => fitChannelPolicy(rows, {
+        folds: 2,
+        sourceCalibration: 'best-ensemble',
+        ensembleMargin: bad,
+        iterations: 1,
+      })).toThrow('channel: ensembleMargin must be a positive finite number');
+    }
+  }, 60_000);
+
+  it('breaks ensemble margin ties toward the smaller margin and survives an empty source set', () => {
+    expect(chooseEnsembleMargin([{ margin: 0.02, logLoss: 0.5 }, { margin: 0.002, logLoss: 0.5 }])).toBe(0.002);
+    expect(chooseEnsembleMargin([{ margin: 0.02, logLoss: 0.4 }, { margin: 0.002, logLoss: 0.5 }])).toBe(0.02);
+    expect([...ENSEMBLE_MARGIN_GRID]).toEqual([0.002, 0.005, 0.01, 0.02]);
+    const tiny: ChannelTrainingRow[] = Array.from({ length: 20 }, (_, index) => ({
+      question: Math.floor(index / 2),
+      features: basisOf({ xBeforeY: index % 2 }),
+      hit: index % 2 === 0,
+      source: 'swap' as const,
+    }));
+    const empty = fitChannelPolicy(tiny, {
+      folds: 2,
+      sourceCalibration: 'best-ensemble',
+      ensembleMargin: 'fit',
+      iterations: 1,
+    });
+    expect(empty.sourceCalibrators).toEqual({});
+    expect(empty.ensembleMargin).toBe(ENSEMBLE_MARGIN_GRID[0]);
+  }, 60_000);
+});
+
 describe('channelPolicyFromJson', () => {
   const policy: ChannelPolicy = {
     weights: weightsOf({ bias: -0.2, xBeforeY: 1.4 }),
@@ -1219,6 +1317,37 @@ describe('channelPolicyFromJson', () => {
     );
     expect(() => channelPolicyFromJson({ ...raw, calibrator: { kind: 'ensemble', members: [{ kind: 'other' }] } }))
       .toThrow('channel: calibrator.kind must be platt, isotonic, beta or ensemble');
+  });
+
+  it('carries graded veto penalties and the ensemble margin with strict validation', () => {
+    const raw = JSON.parse(JSON.stringify(policy)) as Record<string, unknown>;
+    expect(channelPolicyFromJson(raw).vetoPenalties).toBeUndefined();
+    expect(channelPolicyFromJson(raw).ensembleMargin).toBeUndefined();
+    const parsed = channelPolicyFromJson({
+      ...raw,
+      vetoPenalties: { W_UNGROUNDED: 0.5, W_FILTER_UNGROUNDED: 0.25 },
+      ensembleMargin: 0.01,
+    });
+    expect(parsed.vetoPenalties).toEqual({ W_UNGROUNDED: 0.5, W_FILTER_UNGROUNDED: 0.25 });
+    expect(parsed.ensembleMargin).toBe(0.01);
+    for (const bad of [['W_UNGROUNDED'], 'W_UNGROUNDED', null, 1]) {
+      expect(() => channelPolicyFromJson({ ...raw, vetoPenalties: bad })).toThrow(
+        'channel: vetoPenalties must be an object',
+      );
+    }
+    expect(() => channelPolicyFromJson({ ...raw, vetoPenalties: { W_OTHER: 0.5 } })).toThrow(
+      "channel: vetoPenalties has unknown warning code 'W_OTHER'",
+    );
+    for (const bad of [0, 1, -0.5, 2, Number.NaN, '0.5']) {
+      expect(() => channelPolicyFromJson({ ...raw, vetoPenalties: { W_UNGROUNDED: bad } })).toThrow(
+        'channel: vetoPenalties factors must lie strictly between 0 and 1',
+      );
+    }
+    for (const bad of [0, -0.01, Number.NaN, '0.01']) {
+      expect(() => channelPolicyFromJson({ ...raw, ensembleMargin: bad })).toThrow(
+        'channel: ensembleMargin must be a positive finite number',
+      );
+    }
   });
 
   it('carries vetoAwareCalibration and requires veto warnings when it is on', () => {
