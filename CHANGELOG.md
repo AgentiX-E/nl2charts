@@ -17,7 +17,9 @@ timeout while the worker stayed inside synchronous IRLS work. `fit-gvs` now acce
 `fitChannelPolicy` and `fitPolicy`, so the channel-arm CLI tests bound the IRLS loop instead of
 fitting 50 steps under v8 coverage; the channel tests shrink their geometry fixtures and IRLS
 caps while asserting the same signs and wiring. Four files stay at 195 tests with
-100/100/100/100 coverage.
+100/100/100/100 coverage. Fix commit `523a4b07` (remote `bd72d9a7`) turns CI run `53258426785`
+green (14m18s; channel 17.9 s, fit-gvs 27.5 s, full suite 301.67 s, 585 files / 14,851 tests,
+0 errors).
 
 ### Added (round 532) — graded veto, veto-ensemble-aware combination and a fitted ensemble margin ... pre-registered
 

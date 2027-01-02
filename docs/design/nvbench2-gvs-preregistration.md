@@ -1907,5 +1907,11 @@ reasoner-dev and two on chat test, with chat-dev 0.20pp lower; the promotion is 
 pre-registered gate defines, and the next round should treat the new champion as a near-tie
 baseline. Pre-registration head CI run `53254729940` failed the `quality gates` unit-test job with two
 `[vitest-worker]: Timeout calling "onTaskUpdate"` errors while all 585 files / 14,851 tests passed
-(571 s; channel 75.6 s, fit-gvs 79.2 s) even with the single-worker setting; the readback CI run is
-recorded below.
+(571 s; channel 75.6 s, fit-gvs 79.2 s) even with the single-worker setting. The readback commit `7b6bc4b1` (remote `0df702c6`) hit the
+same failure in CI run `53256152103` (585 files / 14,851 tests passed, 566.11 s; channel 75.7 s,
+fit-gvs 80.8 s): with one worker each of those two files ran longer than vitest's 60 s worker RPC
+timeout while the worker was inside synchronous IRLS work. Fix commit `523a4b07` (remote
+`bd72d9a7`) adds `--iterations <n>` to `fit-gvs` (forwarded to `fitChannelPolicy` and `fitPolicy`;
+the default stays `POLICY_ITERATIONS = 50`) and trims the two heavy geometry fixtures; the tests
+stay at 195 across the four files with 100/100/100/100 coverage. CI run `53258426785` is green
+(14m18s; channel 17.9 s, fit-gvs 27.5 s, full suite 301.67 s, 585 files / 14,851 tests, 0 errors).
