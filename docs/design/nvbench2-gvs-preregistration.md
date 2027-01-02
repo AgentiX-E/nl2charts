@@ -2269,3 +2269,88 @@ upper-triangle Hessian, Cholesky factorisation, and a single design pass for the
 grid) brings the four fitted suites to 11.5 s under v8 coverage with unchanged coverage, carried
 into the readback commit whose CI is recorded in the CHANGELOG.
 
+## 36. Round 536 — pairwise (RankNet) and hybrid (BCE + RankNet) weight objectives on the query-basis rescue champion — pre-registered
+
+**Zero-call diagnosis after round 535.** Round 535 promoted `query-basis-rescue` (chat-dev 44.26% /
+reasoner-dev 47.74% / chat test 43.07%, 0 duplicates, 2 fallbacks) and left the ranking pipeline's
+one remaining untested degree of freedom at the weight-fitting objective. Every channel arm since
+round 521 fits the 242-column basis with the same pointwise logistic loss: each candidate row is
+scored against its own hit label, `sum(log(1 + exp(z)) - y z) + ridge/2 * ||slopes||^2`, and the
+fitted raw score is then calibrated globally (Platt / isotonic / ensemble per source) and cut by a
+global probability floor (0.03). The fit therefore optimises per-candidate probability accuracy,
+not the within-question order that decides which three of the ~126 verified candidates per
+question enter the top-3. The round-535 test read still shows the gap: pool semantic oracle 82.83%
+against a champion F1@3 of 43.07%, i.e. the gold candidate exists and is verified in the pool on
+most questions and loses the slot on ordering. Round 534 added the 48 query-relative features
+*to be comparable inside a question*, but the pointwise loss never sees a candidate pair.
+
+**Literature.** BandRank (Qin, Chen, Yu, Cheng, Luo and Wei, Tencent PCG / HKU / Tencent CSIG,
+arXiv:2612.36574, Dec 2026, ICLR 2027) isolates exactly this tension: a listwise objective (ListMLE)
+sharpens within-query order but is shift-invariant, so it leaves the absolute score origin free and
+global threshold transfer collapses, while pointwise BCE anchors the absolute scale but compresses
+hard negatives into a narrow band (36% of MultiVENT 2.0 judged samples inside 0.13 +- 0.05, Grade 0
+and Grade 2 medians 0.08 apart); a dual objective that keeps a pointwise-family anchor beside the
+ranking term beats BCE by +5.4 nDCG@5 on the same base and by +6.1pp on unjudged-pool threshold
+transfer (+6.1 over BCE on unjudged tr. BA 85.6% vs 79.5%), and inference-time per-query mean
+centering is shown to be a scenario plugin, not a substitute (TREC DL tr. BA drops 12.4pp). The
+Scaling Laws for Reranking study (2026) compares pointwise BCE, pairwise RankNet and listwise
+ListNet over 17M-1B cross-encoders and places RankNet best for deep reranking; the neural LTR loss
+survey (PLOS One, 2025/2026) writes the same family in closed form (RankNet pairwise logistic,
+ListOne / ListAll softmax, LambdaRank Delta-NDCG weights, LambdaLoss). Our pipeline already carries
+the BandRank lesson's second half: after the weight fit, per-source calibrated maps re-anchor the
+absolute probability scale and the constant global floor 0.03 is fitted out-of-fold, so a ranking
+objective can be priced without losing threshold transferability.
+
+**Mechanism.** One optional objective selector on the weight fit (no new feature column, no new
+call, default byte-for-byte unchanged):
+
+1. `weightObjective: 'pointwise' | 'pairwise' | 'hybrid'` on `ChannelFitOptions`,
+   `FittedChannelPolicy` and `ChannelPolicy` (validated by `channelPolicyFromJson`, recorded by
+   `fitChannelPolicy`, passed by the frozen and fold policy builders, reported by `replay-gvs.ts`).
+2. `pairwise` fits the RankNet logistic loss over within-question positive-negative pairs:
+   for every question group (row `question`), every sampled pair (positive row `x_pos`, negative
+   row `x_neg`) contributes `log(1 + exp(s_neg - s_pos))`, which is the pointwise logistic loss of
+   the difference row `d = x_neg - x_pos` with label 0 (`softplus(d . w)`), so the sparse Newton
+   IRLS of round 535 solves it unchanged: rows compressed to non-zero entries, upper-triangle
+   Hessian, Cholesky solve, 21-step backtracking. The bias column of a difference row is 0 and the
+   ridge now covers every slope (index 0 is the zero column, kept 0 with a ridge diagonal). Pairs
+   are enumerated in row order over each group's positive x negative cross product and capped
+   deterministically at `PAIRWISE_PAIRS_PER_GROUP = 128` by evenly spaced indices, so the fit is
+   identical across folds and reruns. The loss is shift-invariant per question; the fitted scores
+   are re-anchored by the existing out-of-fold calibrators and the refit floor, exactly the
+   absolute-scale path BandRank argues a ranking objective needs.
+3. `hybrid` concatenates the pointwise rows `(x, y)` and the pairwise difference rows `(d, 0)`
+   into one convex objective with equal unit weight per row: the pointwise rows anchor the
+   absolute scale the floor cuts on, the pairwise rows sharpen the within-question order, which is
+   the dual-objective arrangement BandRank uses (interval anchor + ListMLE) instantiated with
+   BCE + RankNet.
+4. `fitPairwiseVector` / `fitWeightVectorFor` live in `eval/nvbench2/core/policy.ts` next to
+   `fitWeightVector`; `fitChannelPolicy` fits every fold and the full model with the selected
+   objective and records `weightObjective` only when it is not `pointwise`.
+
+**Pre-registered arms (same commit, zero model calls, Zhipu Embedding-3 only, pool
+`complete-filter`, 5 folds, 10,000 resamples, seed 20270101, 600 ms pacing, per-arm backoff 10
+retries / 2000 ms / jitter 0.5 / cap 60 s):**
+
+1. `query-basis-pairwise` — the round-535 champion base (`query-basis-rescue`: support 21 +
+   query-relative 48 features, best-ensemble per-source calibration, `vetoWarnings:
+   ['W_AGG_UNGROUNDED']`, veto-aware calibration, `overlapExponent: 0`, `dedupeFallback`,
+   `rescueVerified`, floor refit out-of-fold) with `weightObjective: 'pairwise'`;
+2. `query-basis-hybrid` — the same base with `weightObjective: 'hybrid'`.
+
+| item | value |
+| --- | --- |
+| arms | `query-basis-pairwise`, `query-basis-hybrid` |
+| candidate pool | round-533 `complete-filter` (composed prefix + wave 3 colour-any/size-any to 200; + wave 4 filter synthesis to 260) |
+| cost ceiling | <= CNY 0.05 embedding per arm, zero model calls |
+| promotion gate | reasoner-dev F1@3 > 48.24% (champion 47.74% + 0.50pp) and chat-dev OOF F1@3 >= 44.76% (champion 44.26% + 0.50pp) |
+| test gate | exploratory chat test F1@3 >= 43.57% (champion 43.07% + 0.50pp), 0 malformed, duplicate fields <= 3 |
+| ranking | passing arms ordered by reasoner-dev, then chat-dev OOF, then chat test |
+| close rule | an arm missing either gate closes as a text2viz lever |
+
+**Prediction.** The objective changes only the relative ordering of verified candidates inside a
+question; `pairwise` should sharpen that order and may give up some absolute calibration (which the
+refit per-source calibrators and floor absorb), while `hybrid` keeps the pointwise anchor and adds
+the pairwise term, so it is expected to be the more stable of the two. The direction is open and
+both arms are priced on the same gates; a pair-free group (a question whose rows hold a single
+class) is skipped, so no split can fail for lack of pairs.

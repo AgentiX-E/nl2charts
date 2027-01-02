@@ -6,6 +6,27 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 536) — pairwise and hybrid weight objectives on the query-basis rescue base — pre-registered
+
+Round 535 promoted `query-basis-rescue` (chat-dev 44.26% / reasoner-dev 47.74% / chat test 43.07%,
+0 duplicate fields) and left the weight-fitting objective untested: every channel arm fits the
+242-column basis with the pointwise logistic loss on (candidate, hit) rows, while the remaining gap
+to the pool semantic oracle (82.83%) is a within-question ordering problem. An optional
+`weightObjective: 'pointwise' | 'pairwise' | 'hybrid'` is added to the weight fit: `pairwise` fits
+the RankNet logistic loss over within-question positive-negative pairs (difference rows
+`x_neg - x_pos` with label 0, solved by the round-535 sparse Newton IRLS; pairs enumerated in row
+order and capped deterministically at `PAIRWISE_PAIRS_PER_GROUP = 128` per question), `hybrid`
+concatenates the pointwise rows and the pairwise difference rows into one convex objective
+(BCE + RankNet, the dual-objective arrangement BandRank argues for, with the existing out-of-fold
+calibrators and floor refitting the absolute scale). `ChannelPolicy`, `ChannelFitOptions` and
+`FittedChannelPolicy` carry the selector (`channelPolicyFromJson` validates it, `fitChannelPolicy`
+records it when not `pointwise`, the frozen and fold policy builders pass it, `replay-gvs.ts`
+reports it, `fit-gvs.ts` adds the `query-basis-pairwise` and `query-basis-hybrid` arms on the
+champion base over pool `complete-filter`). Pre-registered gates: reasoner-dev > 48.24% and
+chat-dev OOF >= 44.76%, test chat test >= 43.57% with 0 malformed and <= 3 duplicate fields,
+<= CNY 0.05 embedding per arm and zero model calls; guide 102 documents the literature (BandRank
+arXiv:2612.36574, reranking scaling laws, LTR loss survey) and the mechanism.
+
 ### Added (round 535) — valid fallback and verified rescue on the selection path — pre-registered
 
 Round 535 repairs the two exits of the verified selection path that round 534 exposed. Round 534's
