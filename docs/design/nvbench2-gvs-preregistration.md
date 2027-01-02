@@ -1813,4 +1813,8 @@ The pre-registration head CI run `53241037695` failed the `quality gates` unit-t
 veto-aware fixture to 400 rows) in commit `296245b0` (remote `19752c5d`), whose CI run `53242714270`
 passed every job; the readback commit `25057664` (remote `472bf8cd`) passed CI run `53244159722`
 (Pages `53244159650`), and the docs readback `b9886e4` (remote `c099d084`) passed POC reproduction
-run `53244143771`.
+run `53244143771`. The CI-note commit `ee8fca92` failed the same way (run `53245536153`: 585 files
+/ 14,844 tests passed, two `onTaskUpdate` timeouts), so `vitest.config.ts` was cut to one worker
+(commit `dd3b5410`, remote `5db824bd`; CI run `53247008161` passed in 20m21s, touching the old
+twenty-minute job limit) and the quality-gate timeout was raised to forty minutes (remote
+`783e3743`; CI run `53249281616` passed).
