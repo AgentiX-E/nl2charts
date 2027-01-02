@@ -343,6 +343,43 @@ export const ARM_BASE_EXPONENT: Partial<Record<ChannelArmName, number>> = {
   'warn-interaction-zero': 0,
 };
 
+/** What one channel arm turns on beside the shared composed-pool channel fit. */
+export interface ChannelArmSetup {
+  /** Overlap exponent of the arm; undefined lets the selection keep the round-504 factor. */
+  readonly baseExponent?: number;
+  readonly includeOriginRank: boolean;
+  readonly includeWarnFeatures: boolean;
+  readonly includeWarnInteractions: boolean;
+  readonly fitOptions: {
+    readonly templateCalibration?: boolean;
+    readonly sourceCalibration?: boolean | 'best';
+    readonly sourceTemplateCalibration?: boolean;
+  };
+}
+
+/** The single place that maps an arm name onto its training flags, fit options and base exponent. */
+export function channelArmSetup(arm: ChannelArmName): ChannelArmSetup {
+  const baseExponent = ARM_BASE_EXPONENT[arm];
+  return {
+    ...(baseExponent === undefined ? {} : { baseExponent }),
+    includeOriginRank: arm === 'origin-rank',
+    includeWarnFeatures: arm === 'warn-features-zero' || arm === 'warn-interaction-zero',
+    includeWarnInteractions: arm === 'warn-interaction-zero',
+    fitOptions: {
+      ...(arm === 'template-calibration' || arm === 'template-calibration-zero'
+        ? { templateCalibration: true }
+        : {}),
+      ...(arm === 'source-calibration-zero'
+        || arm === 'source-template-calibration-zero'
+        || arm === 'warn-interaction-zero'
+        ? { sourceCalibration: true }
+        : {}),
+      ...(arm === 'source-best-calibration-zero' ? { sourceCalibration: 'best' as const } : {}),
+      ...(arm === 'source-template-calibration-zero' ? { sourceTemplateCalibration: true } : {}),
+    },
+  };
+}
+
 /**
  * Price every grid floor on the chat-dev out-of-fold replay of the `full` roster and choose the
  * highest F1@3; an exact tie keeps the larger floor, which selects fewer charts.
@@ -755,32 +792,19 @@ export async function main(
     let fittedSourceTemplates: readonly string[] | undefined;
     let baseExponent: number | undefined;
     if (args.selector === 'channel') {
-      baseExponent = ARM_BASE_EXPONENT[args.arm];
-      const warnFeatures = args.arm === 'warn-features-zero' || args.arm === 'warn-interaction-zero';
-      const warnInteractions = args.arm === 'warn-interaction-zero';
+      const setup = channelArmSetup(args.arm);
+      baseExponent = setup.baseExponent;
       const set = channelTrainingSetOf(
         fitSamples,
         devSchemas,
         SHIPPED_CHART_CONSTRAINTS,
         fitGroundings,
         args.pool,
-        args.arm === 'origin-rank',
-        warnFeatures,
-        warnInteractions,
+        setup.includeOriginRank,
+        setup.includeWarnFeatures,
+        setup.includeWarnInteractions,
       );
-      const fitted = fitChannelPolicy(set.rows, {
-        folds: args.folds,
-        ...(args.arm === 'template-calibration' || args.arm === 'template-calibration-zero'
-          ? { templateCalibration: true }
-          : {}),
-        ...(args.arm === 'source-calibration-zero'
-          || args.arm === 'source-template-calibration-zero'
-          || args.arm === 'warn-interaction-zero'
-          ? { sourceCalibration: true }
-          : {}),
-        ...(args.arm === 'source-best-calibration-zero' ? { sourceCalibration: 'best' as const } : {}),
-        ...(args.arm === 'source-template-calibration-zero' ? { sourceTemplateCalibration: true } : {}),
-      });
+      const fitted = fitChannelPolicy(set.rows, { folds: args.folds, ...setup.fitOptions });
       if (args.arm === 'overlap-exponent') {
         exponentChoice = await chooseOverlapExponent(fitted, set.goldPrior, fitSamples, devSchemas, replayOptions);
         floorChoice = exponentChoice.floor;

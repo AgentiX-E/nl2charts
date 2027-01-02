@@ -712,17 +712,19 @@ describe('fitChannelPolicy — source-template calibration (round 528 arm)', () 
   }
 
   it('fits one Platt map per source-by-template cell with enough rows and two classes', () => {
+    // Grouping and fallback are under test, not convergence: one IRLS step over the 174-weight
+    // vector keeps these two fixtures cheap under coverage instrumentation.
     const fitted = fitChannelPolicy(jointRows(), {
       folds: 2,
       sourceCalibration: true,
       sourceTemplateCalibration: true,
-      iterations: 6,
+      iterations: 1,
     });
     expect(Object.keys(fitted.sourceTemplateCalibrators ?? {})).toEqual(['swap']);
     expect(Object.keys(fitted.sourceTemplateCalibrators?.['swap'] ?? {})).toEqual(['xy']);
     expect(fitted.sourceTemplateCalibrators?.['swap']?.['xy']?.kind).toBe('platt');
     expect(Object.keys(fitted.sourceCalibrators ?? {})).toEqual(['swap']);
-    expect(fitChannelPolicy(jointRows(), { folds: 2, sourceCalibration: true, iterations: 6 }).sourceTemplateCalibrators)
+    expect(fitChannelPolicy(jointRows(), { folds: 2, sourceCalibration: true, iterations: 1 }).sourceTemplateCalibrators)
       .toBeUndefined();
   }, 240_000);
 
@@ -733,10 +735,10 @@ describe('fitChannelPolicy — source-template calibration (round 528 arm)', () 
       const features = basisOf({ xBeforeY: hit ? 1 : 0 });
       rows.push({ question: Math.floor(index / 2), features, hit, source: 'swap' });
     }
-    const fitted = fitChannelPolicy(rows, { folds: 2, sourceCalibration: 'best', iterations: 6 });
+    const fitted = fitChannelPolicy(rows, { folds: 2, sourceCalibration: 'best', iterations: 1 });
     expect(Object.keys(fitted.sourceCalibrators ?? {})).toEqual(['swap']);
     expect(['platt', 'isotonic']).toContain(fitted.sourceCalibrators?.['swap']?.kind);
-    const plattOnly = fitChannelPolicy(rows, { folds: 2, sourceCalibration: true, iterations: 6 });
+    const plattOnly = fitChannelPolicy(rows, { folds: 2, sourceCalibration: true, iterations: 1 });
     expect(plattOnly.sourceCalibrators?.['swap']?.kind).toBe('platt');
   }, 240_000);
 });

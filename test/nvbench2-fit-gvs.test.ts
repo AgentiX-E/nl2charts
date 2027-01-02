@@ -18,6 +18,7 @@ import type { Weights } from '../eval/nvbench2/core/types.js';
 import type { FieldTypes } from '../eval/nvbench2/judge.js';
 import {
   CHANNEL_ARMS,
+  channelArmSetup,
   CHANNEL_DEV_ALPHA,
   CHANNEL_DEV_MIN_DELTA,
   CHANNEL_OVERLAP_EXPONENTS,
@@ -516,7 +517,7 @@ describe('channel selector', () => {
 
   it('freezes a channel policy and cycles fold weights by question index', () => {
     const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
-    const fitted = fitChannelPolicy(set.rows, { folds: 2 });
+    const fitted = fitChannelPolicy(set.rows, { folds: 2, iterations: 6 });
     const frozen = frozenChannelPolicyOf(fitted, 'preserve-score', 3);
     expect(frozen.weights).toEqual(fitted.weights);
     expect(frozen.calibrator).toEqual(fitted.calibrator);
@@ -534,7 +535,7 @@ describe('channel selector', () => {
 
   it('prices a channel roster out-of-fold and on the confirm arm', async () => {
     const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
-    const fitted = fitChannelPolicy(set.rows, { folds: 2 });
+    const fitted = fitChannelPolicy(set.rows, { folds: 2, iterations: 6 });
     const price = await priceChannelRoster('preserve-score', fitted, 1, SAMPLES, SAMPLES, SCHEMAS, {
       resamples: 20,
       seed: 1,
@@ -607,7 +608,7 @@ describe('channel selector', () => {
 
   it('carries a probability floor through the frozen and fold channel policies', () => {
     const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
-    const fitted = fitChannelPolicy(set.rows, { folds: 2 });
+    const fitted = fitChannelPolicy(set.rows, { folds: 2, iterations: 6 });
     expect(frozenChannelPolicyOf(fitted, 'full', 3).probabilityFloor).toBeUndefined();
     expect(frozenChannelPolicyOf(fitted, 'full', 3, 0.02).probabilityFloor).toBe(0.02);
     expect(frozenChannelPolicyOf(fitted, 'full', 3, 0).probabilityFloor).toBe(0);
@@ -619,7 +620,7 @@ describe('channel selector', () => {
 
   it('picks the out-of-fold floor with the highest chat-dev F1, ties to the larger floor', async () => {
     const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
-    const fitted = fitChannelPolicy(set.rows, { folds: 2 });
+    const fitted = fitChannelPolicy(set.rows, { folds: 2, iterations: 6 });
     const choice = await chooseProbabilityFloor(fitted, set.goldPrior, SAMPLES, SCHEMAS, {
       resamples: 20,
       seed: 1,
@@ -723,7 +724,7 @@ describe('channel — origin rank feature and overlap exponent choices', () => {
 
   it('carries overlap exponent and template calibrators through the frozen and fold policies', () => {
     const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
-    const fitted = fitChannelPolicy(set.rows, { folds: 2, templateCalibration: true });
+    const fitted = fitChannelPolicy(set.rows, { folds: 2, templateCalibration: true, iterations: 6 });
     expect(frozenChannelPolicyOf(fitted, 'full', 3, 0.02, 0.5).overlapExponent).toBe(0.5);
     expect(frozenChannelPolicyOf(fitted, 'full', 3).overlapExponent).toBeUndefined();
     expect(frozenChannelPolicyOf(fitted, 'full', 3, 0.02).templateCalibrators).toEqual(fitted.templateCalibrators);
@@ -735,7 +736,7 @@ describe('channel — origin rank feature and overlap exponent choices', () => {
 
   it('picks the overlap exponent whose floor-fitted chat-dev F1 is highest, ties to the larger exponent', async () => {
     const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
-    const fitted = fitChannelPolicy(set.rows, { folds: 2 });
+    const fitted = fitChannelPolicy(set.rows, { folds: 2, iterations: 6 });
     const choice = await chooseOverlapExponent(fitted, set.goldPrior, SAMPLES, SCHEMAS, {
       resamples: 20,
       seed: 1,
@@ -818,6 +819,39 @@ describe('channel round-526 arms', () => {
     expect([...CHANNEL_OVERLAP_EXPONENTS]).toEqual([0, 0.25, 0.5, 0.75, 1]);
   });
 
+  it('maps every arm onto its base exponent, training flags and fit options', () => {
+    const plain = { includeOriginRank: false, includeWarnFeatures: false, includeWarnInteractions: false, fitOptions: {} };
+    expect(channelArmSetup('control')).toEqual(plain);
+    expect(channelArmSetup('template-calibration')).toEqual({
+      ...plain, fitOptions: { templateCalibration: true },
+    });
+    expect(channelArmSetup('overlap-exponent')).toEqual(plain);
+    expect(channelArmSetup('origin-rank')).toEqual({ ...plain, includeOriginRank: true });
+    expect(channelArmSetup('template-calibration-zero')).toEqual({
+      baseExponent: 0, ...plain, fitOptions: { templateCalibration: true },
+    });
+    expect(channelArmSetup('source-calibration-zero')).toEqual({
+      baseExponent: 0, ...plain, fitOptions: { sourceCalibration: true },
+    });
+    expect(channelArmSetup('warn-features-zero')).toEqual({
+      baseExponent: 0, ...plain, includeWarnFeatures: true,
+    });
+    expect(channelArmSetup('source-template-calibration-zero')).toEqual({
+      baseExponent: 0, ...plain, fitOptions: { sourceCalibration: true, sourceTemplateCalibration: true },
+    });
+    expect(channelArmSetup('source-best-calibration-zero')).toEqual({
+      baseExponent: 0, ...plain, fitOptions: { sourceCalibration: 'best' },
+    });
+    // Round 528 keeps the per-source base under the interaction arm as well.
+    expect(channelArmSetup('warn-interaction-zero')).toEqual({
+      baseExponent: 0,
+      includeOriginRank: false,
+      includeWarnFeatures: true,
+      includeWarnInteractions: true,
+      fitOptions: { sourceCalibration: true },
+    });
+  });
+
   it.each(['template-calibration', 'overlap-exponent', 'origin-rank'] as const)(
     'prices the %s arm through the CLI',
     async (arm) => {
@@ -863,7 +897,6 @@ describe('channel round-526 arms', () => {
   );
 
   it.each([
-    'template-calibration-zero', 'source-calibration-zero', 'warn-features-zero',
     'source-template-calibration-zero', 'source-best-calibration-zero', 'warn-interaction-zero',
   ] as const)(
     'prices the %s arm on the zero-exponent champion base',
@@ -895,25 +928,7 @@ describe('channel round-526 arms', () => {
       expect(report.exponent).toBe(0);
       expect(report.test?.channelPolicy.overlapExponent).toBe(0);
       expect(lines.some((line) => line === 'nvbench2 fit-gvs: overlap exponent 0')).toBe(true);
-      if (arm === 'template-calibration-zero') {
-        expect(policy.templateCalibrators).toEqual({});
-        expect(report.templateCalibrators).toEqual([]);
-        expect(policy.sourceCalibrators).toBeUndefined();
-        expect(report.sourceCalibrators).toBeUndefined();
-      } else if (arm === 'source-calibration-zero') {
-        expect(policy.sourceCalibrators).toBeTypeOf('object');
-        expect(report.sourceCalibrators).toEqual(Object.keys(policy.sourceCalibrators ?? {}).sort());
-        expect(policy.templateCalibrators).toBeUndefined();
-        expect(report.templateCalibrators).toBeUndefined();
-      } else if (arm === 'warn-features-zero') {
-        expect(policy.weights.warnUngrounded).toBeTypeOf('number');
-        expect(policy.weights.warnAggUngrounded).toBeTypeOf('number');
-        expect(policy.weights.warnFilterUngrounded).toBeTypeOf('number');
-        expect(policy.templateCalibrators).toBeUndefined();
-        expect(policy.sourceCalibrators).toBeUndefined();
-        expect(policy.sourceTemplateCalibrators).toBeUndefined();
-        expect(report.sourceTemplateCalibrators).toBeUndefined();
-      } else if (arm === 'source-template-calibration-zero') {
+      if (arm === 'source-template-calibration-zero') {
         expect(policy.sourceCalibrators).toBeTypeOf('object');
         expect(policy.sourceTemplateCalibrators).toBeTypeOf('object');
         expect(report.sourceCalibrators).toEqual(Object.keys(policy.sourceCalibrators ?? {}).sort());
