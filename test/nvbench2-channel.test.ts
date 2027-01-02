@@ -6,7 +6,10 @@ import {
   CHANNEL_SOURCE_INDICATORS,
   DEFAULT_CHANNEL_WEIGHTS,
   ORIGIN_RANK_FEATURE,
+  RANK_BAND_CALIBRATION_MIN_ROWS,
+  RANK_BAND_NAMES,
   SOURCE_CALIBRATION_MIN_ROWS,
+  SOURCE_SHRINK_LAMBDAS,
   SOURCE_TEMPLATE_CALIBRATION_MIN_ROWS,
   TEMPLATE_CALIBRATION_MIN_ROWS,
   VERIFIER_WARN_FEATURES,
@@ -18,11 +21,15 @@ import {
   channelPolicyFromJson,
   channelRawScoreOf,
   channelWeightsOf,
+  chooseShrinkLambda,
   fitChannelPolicy,
+  rankBandOf,
   scoreChannelCandidates,
+  shrinkPlattToward,
   type ChannelBasis,
   type ChannelFeatures,
   type ChannelPolicy,
+  type ChannelScored,
   type ChannelTrainingRow,
   type ChannelWeights,
 } from '../eval/nvbench2/core/channel.js';
@@ -571,6 +578,50 @@ describe('channel feature vector and weights', () => {
     };
     expect(applyChannelPolicy(scored, jointOtherTemplate)[0]?.p).toBeCloseTo(1 / (1 + Math.exp(2)), 12);
   });
+
+  it('calibrates by rank band first and falls back to the source chain when a band has no map', () => {
+    const gold: ChartDraft = { mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'sales' } } };
+    const entry = (id: string, originRank: number, xBeforeY: number, source: CandidateSource = 'model'): ChannelScored => ({
+      candidate: { ...candidateOf(gold, source, originRank), id },
+      channel: basisOf({ xBeforeY }),
+      p: 0,
+      verdict: okVerdict(),
+      template: 'xy',
+    });
+    const scored: ChannelScored[] = [
+      entry('a', 0, 0),
+      entry('b', 1, 0, 'swap'),
+      entry('c', 2, 2),
+      entry('d', 3, 5),
+      entry('e', 4, 3),
+      entry('f', 5, 3),
+    ];
+    const policy: ChannelPolicy = {
+      weights: weightsOf({ bias: 0, xBeforeY: 1 }),
+      calibrator: { kind: 'platt', slope: 0, intercept: -1 },
+      preserveModelOrder: false,
+      modelOrder: 'origin',
+      dropSources: [],
+      goldCountPrior: 3,
+      sourceCalibrators: { swap: { kind: 'platt', slope: 0, intercept: -5 } },
+      rankBandCalibrators: {
+        top1: { kind: 'platt', slope: 0, intercept: -2 },
+        top2: { kind: 'platt', slope: 0, intercept: -3 },
+        rest: { kind: 'platt', slope: 0, intercept: -4 },
+      },
+    };
+    const applied = applyChannelPolicy(scored, policy);
+    // Raw order: d (top1), e then f (equal raw, id tie-break), c (rest), a then b (rest).
+    expect(applied[3]?.p).toBeCloseTo(1 / (1 + Math.exp(2)), 12);
+    expect(applied[4]?.p).toBeCloseTo(1 / (1 + Math.exp(3)), 12);
+    // The smaller id holds rank two; f lands on rank three, where no band map exists, so the
+    // model candidate falls back to the global map rather than to a band.
+    expect(applied[5]?.p).toBeCloseTo(1 / (1 + Math.exp(1)), 12);
+    // The rest band beats the swap source map on b, and the global map on a.
+    expect(applied[2]?.p).toBeCloseTo(1 / (1 + Math.exp(4)), 12);
+    expect(applied[1]?.p).toBeCloseTo(1 / (1 + Math.exp(4)), 12);
+    expect(applied[0]?.p).toBeCloseTo(1 / (1 + Math.exp(4)), 12);
+  });
 });
 
 describe('fitChannelPolicy', () => {
@@ -743,6 +794,122 @@ describe('fitChannelPolicy — source-template calibration (round 528 arm)', () 
   }, 240_000);
 });
 
+describe('rank bands and shrinkage helpers (round 529 arms)', () => {
+  it('maps raw-score ranks onto the four bands', () => {
+    expect([...RANK_BAND_NAMES]).toEqual(['top1', 'top2', 'top3', 'rest']);
+    expect([1, 2, 3, 4, 17].map(rankBandOf)).toEqual(['top1', 'top2', 'top3', 'rest', 'rest']);
+  });
+
+  it('shrinks a Platt map toward the global map by rows over rows plus lambda', () => {
+    const source = { kind: 'platt', slope: 2, intercept: -1 } as const;
+    const global = { kind: 'platt', slope: 1, intercept: 0.5 } as const;
+    expect(shrinkPlattToward(source, global, 200, 0)).toEqual(source);
+    expect(shrinkPlattToward(source, global, 200, 200)).toEqual({ kind: 'platt', slope: 1.5, intercept: -0.25 });
+    expect(shrinkPlattToward(source, global, 600, 200)).toEqual({ kind: 'platt', slope: 1.75, intercept: -0.625 });
+  });
+
+  it('chooses the lambda with the lowest log-loss and breaks ties toward the larger lambda', () => {
+    expect(chooseShrinkLambda([
+      { lambda: 0, logLoss: 0.5 },
+      { lambda: 50, logLoss: 0.4 },
+      { lambda: 200, logLoss: 0.4 },
+    ])).toBe(200);
+    expect(chooseShrinkLambda([
+      { lambda: 0, logLoss: 0.6 },
+      { lambda: 50, logLoss: 0.3 },
+      { lambda: 200, logLoss: 0.35 },
+    ])).toBe(50);
+    expect(chooseShrinkLambda([{ lambda: 800, logLoss: 0 }])).toBe(800);
+  });
+});
+
+describe('fitChannelPolicy — calibration-to-selection arms (round 529)', () => {
+  function sourceRows(): ChannelTrainingRow[] {
+    const rows: ChannelTrainingRow[] = [];
+    for (let index = 0; index < SOURCE_CALIBRATION_MIN_ROWS; index += 1) {
+      const hit = index % 2 === 0;
+      const features = basisOf({ xBeforeY: hit ? 1 : 0 });
+      rows.push({ question: Math.floor(index / 2), features, hit, source: 'swap' });
+      // Every axis row hits, so the source is skipped as single-class.
+      rows.push({ question: 300 + Math.floor(index / 2), features, hit: true, source: 'axis' });
+    }
+    rows.push({ question: 900, features: basisOf(), hit: true, source: 'model' });
+    return rows;
+  }
+
+  it('offers beta calibration as a third candidate in the per-source choice', () => {
+    const rows = sourceRows();
+    const three = fitChannelPolicy(rows, { folds: 2, sourceCalibration: 'best-beta', iterations: 1 });
+    expect(Object.keys(three.sourceCalibrators ?? {})).toEqual(['swap']);
+    expect(['platt', 'isotonic', 'beta']).toContain(three.sourceCalibrators?.['swap']?.kind);
+    expect(three.sourceShrinkLambda).toBeUndefined();
+    expect(three.rankBandCalibrators).toBeUndefined();
+    const two = fitChannelPolicy(rows, { folds: 2, sourceCalibration: 'best', iterations: 1 });
+    expect(['platt', 'isotonic']).toContain(two.sourceCalibrators?.['swap']?.kind);
+  }, 120_000);
+
+  it('shrinks per-source Platt maps on the pre-registered lambda grid', () => {
+    const rows = sourceRows();
+    const shrunk = fitChannelPolicy(rows, { folds: 2, sourceCalibration: 'shrunk', iterations: 1 });
+    expect([...SOURCE_SHRINK_LAMBDAS]).toEqual([0, 50, 200, 800]);
+    expect(Object.keys(shrunk.sourceCalibrators ?? {})).toEqual(['swap']);
+    expect(shrunk.sourceCalibrators?.['swap']?.kind).toBe('platt');
+    expect(SOURCE_SHRINK_LAMBDAS).toContain(shrunk.sourceShrinkLambda);
+    expect(shrunk.rankBandCalibrators).toBeUndefined();
+    // No source clears the row floor: the grid still resolves deterministically and no map exists.
+    const tiny = fitChannelPolicy(
+      [
+        { question: 0, features: basisOf({ xBeforeY: 1 }), hit: true, source: 'swap' },
+        { question: 1, features: basisOf({ xBeforeY: 0 }), hit: false, source: 'swap' },
+        { question: 2, features: basisOf({ xBeforeY: 0 }), hit: false, source: 'swap' },
+        { question: 3, features: basisOf({ xBeforeY: 1 }), hit: true, source: 'swap' },
+      ],
+      { folds: 2, sourceCalibration: 'shrunk', iterations: 1 },
+    );
+    expect(tiny.sourceCalibrators).toEqual({});
+    expect(tiny.sourceShrinkLambda).toBe(800);
+  }, 120_000);
+
+  it('fits top-N rank-band Platt maps on the per-question raw-score ranking', () => {
+    const rows: ChannelTrainingRow[] = [];
+    for (let question = 0; question < RANK_BAND_CALIBRATION_MIN_ROWS; question += 1) {
+      for (let position = 1; position <= 4; position += 1) {
+        rows.push({ question, features: basisOf(), hit: (question + position) % 2 === 0, source: 'swap' });
+      }
+    }
+    const fitted = fitChannelPolicy(rows, {
+      folds: 2,
+      sourceCalibration: 'best',
+      rankBandCalibration: true,
+      iterations: 1,
+    });
+    expect(Object.keys(fitted.rankBandCalibrators ?? {})).toEqual(['top1', 'top2', 'top3', 'rest']);
+    expect(fitted.rankBandCalibrators?.['rest']?.kind).toBe('platt');
+    expect(Object.keys(fitted.sourceCalibrators ?? {})).toEqual(['swap']);
+    const off = fitChannelPolicy(rows, { folds: 2, sourceCalibration: 'best', iterations: 1 });
+    expect(off.rankBandCalibrators).toBeUndefined();
+  }, 240_000);
+
+  it('skips a rank band below the row floor or with one class', () => {
+    const rows: ChannelTrainingRow[] = [];
+    for (let question = 0; question < RANK_BAND_CALIBRATION_MIN_ROWS; question += 1) {
+      for (let position = 1; position <= 3; position += 1) {
+        rows.push({
+          question,
+          features: basisOf(),
+          // The top band never misses and no fourth candidate exists: top1 is skipped as
+          // single-class and rest never reaches the row floor.
+          hit: position === 1 || (question + position) % 2 === 0,
+          source: 'swap',
+        });
+      }
+    }
+    const fitted = fitChannelPolicy(rows, { folds: 2, rankBandCalibration: true, iterations: 1 });
+    expect(Object.keys(fitted.rankBandCalibrators ?? {})).toEqual(['top2', 'top3']);
+    expect(fitted.sourceCalibrators).toBeUndefined();
+  }, 240_000);
+});
+
 describe('channelPolicyFromJson', () => {
   const policy: ChannelPolicy = {
     weights: weightsOf({ bias: -0.2, xBeforeY: 1.4 }),
@@ -790,7 +957,7 @@ describe('channelPolicyFromJson', () => {
       "channel: templateCalibrators has unknown template 'pie'",
     );
     expect(() => channelPolicyFromJson({ ...raw, templateCalibrators: { xy: { kind: 'other' } } })).toThrow(
-      'channel: calibrator.kind must be platt or isotonic',
+      'channel: calibrator.kind must be platt, isotonic or beta',
     );
     const sourcedRaw = { ...raw, sourceCalibrators: { swap: { kind: 'platt', slope: 2, intercept: -1 } } };
     expect(channelPolicyFromJson(sourcedRaw).sourceCalibrators?.['swap']?.kind).toBe('platt');
@@ -802,7 +969,7 @@ describe('channelPolicyFromJson', () => {
       "channel: sourceCalibrators has unknown source 'bogus'",
     );
     expect(() => channelPolicyFromJson({ ...raw, sourceCalibrators: { swap: { kind: 'other' } } })).toThrow(
-      'channel: calibrator.kind must be platt or isotonic',
+      'channel: calibrator.kind must be platt, isotonic or beta',
     );
     const jointRaw = {
       ...raw,
@@ -827,7 +994,7 @@ describe('channelPolicyFromJson', () => {
     expect(() => channelPolicyFromJson({
       ...raw,
       sourceTemplateCalibrators: { swap: { xy: { kind: 'other' } } },
-    })).toThrow('channel: calibrator.kind must be platt or isotonic');
+    })).toThrow('channel: calibrator.kind must be platt, isotonic or beta');
     // Round-527 warning weights and round-528 interactions default to zero on a policy frozen before them.
     const legacyWeights = channelPolicyFromJson(JSON.parse(JSON.stringify({ ...raw, weights: DEFAULT_CHANNEL_WEIGHTS }))).weights;
     expect(legacyWeights.warnUngrounded).toBe(0);
@@ -883,7 +1050,7 @@ describe('channelPolicyFromJson', () => {
       .toThrow('channel: weights.xBeforeY must be a finite number');
     expect(() => channelPolicyFromJson({ ...policy, calibrator: 'x' })).toThrow('channel: calibrator must be an object');
     expect(() => channelPolicyFromJson({ ...policy, calibrator: { kind: 'other' } }))
-      .toThrow('channel: calibrator.kind must be platt or isotonic');
+      .toThrow('channel: calibrator.kind must be platt, isotonic or beta');
     expect(() => channelPolicyFromJson({ ...policy, preserveModelOrder: 'yes' }))
       .toThrow('channel: preserveModelOrder must be a boolean');
     expect(() => channelPolicyFromJson({ ...policy, modelOrder: 'later' }))
@@ -900,6 +1067,31 @@ describe('channelPolicyFromJson', () => {
       .toThrow('channel: weights.modelAuthored must be a finite number');
     expect(() => channelPolicyFromJson({ ...policy, weights: { ...policy.weights, topQuantPlacedSq: null } }))
       .toThrow('channel: weights.topQuantPlacedSq must be a finite number');
+  });
+
+  it('carries rank-band calibrators and beta maps and refuses malformed ones', () => {
+    const rankBanded = channelPolicyFromJson({
+      ...policy,
+      rankBandCalibrators: {
+        top1: { kind: 'platt', slope: 1, intercept: 0 },
+        rest: { kind: 'beta', scoreSlope: 1, complementSlope: 0.5, intercept: -0.2 },
+      },
+      sourceCalibrators: { swap: { kind: 'beta', scoreSlope: 2, complementSlope: 1, intercept: 0.1 } },
+    });
+    expect(rankBanded.rankBandCalibrators).toEqual({
+      top1: { kind: 'platt', slope: 1, intercept: 0 },
+      rest: { kind: 'beta', scoreSlope: 1, complementSlope: 0.5, intercept: -0.2 },
+    });
+    expect(rankBanded.sourceCalibrators?.['swap']).toEqual({
+      kind: 'beta', scoreSlope: 2, complementSlope: 1, intercept: 0.1,
+    });
+    expect(channelPolicyFromJson(JSON.parse(JSON.stringify(rankBanded)))).toEqual(rankBanded);
+    expect(() => channelPolicyFromJson({ ...policy, rankBandCalibrators: [] }))
+      .toThrow('channel: rankBandCalibrators must be an object');
+    expect(() => channelPolicyFromJson({ ...policy, rankBandCalibrators: { top4: { kind: 'platt', slope: 1, intercept: 0 } } }))
+      .toThrow("channel: rankBandCalibrators has unknown band 'top4'");
+    expect(() => channelPolicyFromJson({ ...policy, rankBandCalibrators: { top1: { kind: 'beta', scoreSlope: 'x' } } }))
+      .toThrow('channel: calibrator.scoreSlope must be a finite number');
   });
 });
 

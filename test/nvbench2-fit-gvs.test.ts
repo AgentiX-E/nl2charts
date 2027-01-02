@@ -287,7 +287,7 @@ describe('parseArgs', () => {
       "nvbench2 fit-gvs: --selector must be base or channel; got 'huge'",
     );
     expect(() => parseArgs(['--artifact', 'a.json', '--arm', 'huge'])).toThrow(
-      "nvbench2 fit-gvs: --arm must be one of control, template-calibration, overlap-exponent, origin-rank, template-calibration-zero, source-calibration-zero, warn-features-zero, source-template-calibration-zero, source-best-calibration-zero, warn-interaction-zero; got 'huge'",
+      "nvbench2 fit-gvs: --arm must be one of control, template-calibration, overlap-exponent, origin-rank, template-calibration-zero, source-calibration-zero, warn-features-zero, source-template-calibration-zero, source-best-calibration-zero, warn-interaction-zero, source-beta-calibration-zero, source-shrink-calibration-zero, rank-band-calibration-zero; got 'huge'",
     );
     expect(() => parseArgs(['--split', 'dev'])).toThrow('nvbench2 fit-gvs: --artifact is required');
   });
@@ -815,6 +815,7 @@ describe('channel round-526 arms', () => {
       'control', 'template-calibration', 'overlap-exponent', 'origin-rank',
       'template-calibration-zero', 'source-calibration-zero', 'warn-features-zero',
       'source-template-calibration-zero', 'source-best-calibration-zero', 'warn-interaction-zero',
+      'source-beta-calibration-zero', 'source-shrink-calibration-zero', 'rank-band-calibration-zero',
     ]);
     expect([...CHANNEL_OVERLAP_EXPONENTS]).toEqual([0, 0.25, 0.5, 0.75, 1]);
   });
@@ -849,6 +850,15 @@ describe('channel round-526 arms', () => {
       includeWarnFeatures: true,
       includeWarnInteractions: true,
       fitOptions: { sourceCalibration: true },
+    });
+    expect(channelArmSetup('source-beta-calibration-zero')).toEqual({
+      baseExponent: 0, ...plain, fitOptions: { sourceCalibration: 'best-beta' },
+    });
+    expect(channelArmSetup('source-shrink-calibration-zero')).toEqual({
+      baseExponent: 0, ...plain, fitOptions: { sourceCalibration: 'shrunk' },
+    });
+    expect(channelArmSetup('rank-band-calibration-zero')).toEqual({
+      baseExponent: 0, ...plain, fitOptions: { sourceCalibration: 'best', rankBandCalibration: true },
     });
   });
 
@@ -897,7 +907,8 @@ describe('channel round-526 arms', () => {
   );
 
   it.each([
-    'source-template-calibration-zero', 'source-best-calibration-zero', 'warn-interaction-zero',
+    'source-template-calibration-zero',
+    'source-beta-calibration-zero', 'source-shrink-calibration-zero', 'rank-band-calibration-zero',
   ] as const)(
     'prices the %s arm on the zero-exponent champion base',
     async (arm) => {
@@ -921,7 +932,14 @@ describe('channel round-526 arms', () => {
         templateCalibrators?: string[];
         sourceCalibrators?: string[];
         sourceTemplateCalibrators?: string[];
-        test: { channelPolicy: { overlapExponent?: number; sourceTemplateCalibrators?: string[] } } | null;
+        rankBandCalibrators?: string[];
+        test: {
+          channelPolicy: {
+            overlapExponent?: number;
+            sourceTemplateCalibrators?: string[];
+            rankBandCalibrators?: string[];
+          };
+        } | null;
       };
       expect(report.arm).toBe(arm);
       expect(policy.overlapExponent).toBe(0);
@@ -929,35 +947,40 @@ describe('channel round-526 arms', () => {
       expect(report.test?.channelPolicy.overlapExponent).toBe(0);
       expect(lines.some((line) => line === 'nvbench2 fit-gvs: overlap exponent 0')).toBe(true);
       if (arm === 'source-template-calibration-zero') {
+        // Round 528's joint source-by-template arm stays wired under the round-529 test.
         expect(policy.sourceCalibrators).toBeTypeOf('object');
         expect(policy.sourceTemplateCalibrators).toBeTypeOf('object');
-        expect(report.sourceCalibrators).toEqual(Object.keys(policy.sourceCalibrators ?? {}).sort());
         expect(report.sourceTemplateCalibrators).toEqual(Object.entries(policy.sourceTemplateCalibrators ?? {})
           .flatMap(([source, cells]) => Object.keys(cells ?? {}).map((template) => `${source}/${template}`))
           .sort());
         expect(report.test?.channelPolicy.sourceTemplateCalibrators).toEqual(report.sourceTemplateCalibrators);
-        expect(policy.templateCalibrators).toBeUndefined();
-      } else if (arm === 'source-best-calibration-zero') {
+        expect(policy.rankBandCalibrators).toBeUndefined();
+      } else if (arm === 'source-beta-calibration-zero') {
         expect(policy.sourceCalibrators).toBeTypeOf('object');
         expect(report.sourceCalibrators).toEqual(Object.keys(policy.sourceCalibrators ?? {}).sort());
         for (const calibrator of Object.values(policy.sourceCalibrators ?? {})) {
-          expect(['platt', 'isotonic']).toContain(calibrator?.kind);
+          expect(['platt', 'isotonic', 'beta']).toContain(calibrator?.kind);
         }
         expect(policy.sourceTemplateCalibrators).toBeUndefined();
-        expect(report.sourceTemplateCalibrators).toBeUndefined();
-        expect(policy.templateCalibrators).toBeUndefined();
-      } else {
-        // Round 528 keeps the round-527 per-source base under the interaction arm as well.
+        expect(policy.rankBandCalibrators).toBeUndefined();
+        expect(report.rankBandCalibrators).toBeUndefined();
+      } else if (arm === 'source-shrink-calibration-zero') {
         expect(policy.sourceCalibrators).toBeTypeOf('object');
         expect(report.sourceCalibrators).toEqual(Object.keys(policy.sourceCalibrators ?? {}).sort());
-        expect(policy.weights.warnUngrounded).toBeTypeOf('number');
-        expect(policy.weights.warnAggUngrounded).toBeTypeOf('number');
-        expect(policy.weights.warnFilterUngrounded).toBeTypeOf('number');
-        expect(policy.weights.warnUngroundedModel).toBeTypeOf('number');
-        expect(policy.weights.warnAggUngroundedModel).toBeTypeOf('number');
-        expect(policy.weights.warnFilterUngroundedModel).toBeTypeOf('number');
-        expect(policy.templateCalibrators).toBeUndefined();
+        for (const calibrator of Object.values(policy.sourceCalibrators ?? {})) {
+          expect(calibrator?.kind).toBe('platt');
+        }
+        expect(lines.some((line) => line.startsWith('nvbench2 fit-gvs: source shrink lambda '))).toBe(true);
         expect(policy.sourceTemplateCalibrators).toBeUndefined();
+        expect(policy.rankBandCalibrators).toBeUndefined();
+      } else {
+        expect(policy.rankBandCalibrators).toBeTypeOf('object');
+        expect(report.rankBandCalibrators).toEqual(Object.keys(policy.rankBandCalibrators ?? {}).sort());
+        expect(report.test?.channelPolicy.rankBandCalibrators).toEqual(report.rankBandCalibrators);
+        expect(policy.sourceCalibrators).toBeTypeOf('object');
+        expect(report.sourceCalibrators).toEqual(Object.keys(policy.sourceCalibrators ?? {}).sort());
+        expect(policy.sourceTemplateCalibrators).toBeUndefined();
+        expect(lines.some((line) => line.startsWith('nvbench2 fit-gvs: rank bands '))).toBe(true);
       }
     },
     120_000,

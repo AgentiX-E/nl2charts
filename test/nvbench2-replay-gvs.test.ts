@@ -429,6 +429,33 @@ describe('replayGvs — channel policy', () => {
     });
   });
 
+  it('reports every calibrator map the channel policy carries', async () => {
+    const mapped: ChannelPolicy = {
+      ...channelPolicy('score'),
+      templateCalibrators: { xy: { kind: 'platt', slope: 1, intercept: 0 } },
+      sourceCalibrators: { model: { kind: 'beta', scoreSlope: 1, complementSlope: 0.5, intercept: -0.2 } },
+      sourceTemplateCalibrators: { model: { xy: { kind: 'platt', slope: 2, intercept: -1 } } },
+      rankBandCalibrators: { top1: { kind: 'platt', slope: 1, intercept: 1 } },
+    };
+    const report = await replayGvs([MORECHART], channelSchemas, {
+      channelPolicy: mapped,
+      resamples: 20,
+      seed: 1,
+    });
+    expect(report.channelPolicy?.templateCalibrators).toEqual(['xy']);
+    expect(report.channelPolicy?.sourceCalibrators).toEqual(['model']);
+    expect(report.channelPolicy?.sourceTemplateCalibrators).toEqual(['model/xy']);
+    expect(report.channelPolicy?.rankBandCalibrators).toEqual(['top1']);
+    // A source key without cells contributes no joint entry instead of failing the report.
+    const sparse: ChannelPolicy = { ...mapped, sourceTemplateCalibrators: { model: undefined } };
+    const sparseReport = await replayGvs([MORECHART], channelSchemas, {
+      channelPolicy: sparse,
+      resamples: 10,
+      seed: 1,
+    });
+    expect(sparseReport.channelPolicy?.sourceTemplateCalibrators).toEqual([]);
+  });
+
   it('falls back to the model reply when every candidate fails verification', async () => {
     const broken: FrozenSample = {
       csv: 'q.csv',

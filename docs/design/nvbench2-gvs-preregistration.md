@@ -1500,3 +1500,65 @@ invalidated dispatch (registered three arms CNY 0.0513; 0.0171 each); cumulative
 Composed-pool semantic oracle 82.27% / 79.23% / 82.67% (617/750, 595/751, 620/750), leaving a
 39.93pp / 38.62pp / 35.96pp oracle gap (chat-dev / chat-test / reasoner-dev).
 
+## 29. Round 529 — three calibration-to-selection arms on the per-source champion base ... pre-registered
+
+Round 528 promoted `source-best-calibration-zero`: per-source Platt/isotonic choice on the
+exponent-0 base chose floor 0.02 and lifted the champion to chat-dev 42.34% / chat-test 40.61% /
+reasoner-dev 46.71% F1@3 (composed-pool semantic oracle 82.27% / 79.23% / 82.67%), leaving a
+39.93pp / 38.62pp / 35.96pp oracle gap. The selection rule reads the calibrated probability twice
+— once as the floor and once inside the overlap-discounted F1 gain — so the map that converts a
+channel logit into a hit probability is a direct lever on which candidates the selector admits:
+calibration has to cash out as the ranking the picker realises, not only as a lower average
+log-loss. Round 529 keeps the round-528 base — composed pool, frozen five-fold channel fit,
+`overlapExponent: 0`, the floor grid `[0, 0.005, 0.01, 0.02, 0.03, 0.05, 0.08, 0.12]` fitted on
+chat-dev out-of-fold `full` — and takes three mechanisms from the calibration-for-ranking
+literature, one per parallel Runner dispatch from the same commit:
+
+1. **`source-beta-calibration-zero`** — beta calibration (Kull, Silva Filho and Flach, AISTATS
+   2017) as a third candidate beside Platt and isotonic in the per-source choice. On a source's
+   out-of-fold scores the arm fits Platt, isotonic and beta — `q = sigmoid(a * ln(s) - b *
+   ln(1 - s) + c)` with `s = sigmoid(raw)` and non-negative `a`, `b` — and keeps the lowest
+   out-of-fold log-loss (ties keep Platt, then isotonic). A three-parameter beta fit whose
+   unconstrained slope on either side is negative is not monotone in the score, so it falls back
+   to the source's Platt map. The family contains Platt at `a = b` and the identity at `a = b = 1,
+   c = 0`; Classifier Calibration at Scale (Manokhin and Grønhaug, arXiv:2601.19944) reports beta
+   improves log-loss most often across 21 classifiers while Platt and isotonic can degrade strong
+   models, and CalArena (Berta, Holzmüller, Bach and Jordan, arXiv:2605.30188) benchmarks beta
+   beside isotonic, Platt and Venn-Abers at scale. `sourceCalibration: 'best-beta'` selects this
+   path.
+2. **`source-shrink-calibration-zero`** — hierarchical shrinkage of each source's Platt map
+   toward the global Platt map: `theta_s = w_s * theta_source + (1 - w_s) * theta_global` on both
+   slope and intercept with `w_s = n_s / (n_s + lambda)`, and `lambda` chosen from the
+   pre-registered grid `SOURCE_SHRINK_LAMBDAS = [0, 50, 200, 800]` by out-of-fold log-loss over
+   the rows whose source has a map (ties keep the larger `lambda`, the stronger prior). The arm
+   replaces the independent per-source fit with partial pooling: Partially Pooled Beta Calibration
+   shrinks each group's shape and intercept toward a pooled map without losing overall log-loss,
+   Clustered Calibration shrinks cluster maps toward a global map with the shrinkage tuned on the
+   calibration set, and Hierarchical Calibration via Graph Regularization (arXiv:2612.17083)
+   shows sparse groups borrowing strength from related groups. `sourceCalibration: 'shrunk'`
+   selects this path and the fitted policy records the chosen `sourceShrinkLambda`.
+3. **`rank-band-calibration-zero`** — top-N rank-band calibration (Sato, RecSys 2024): candidates
+   are grouped by their rank in the question's raw-score ordering — bands `top1`, `top2`, `top3`
+   and `rest` — and every band with at least `RANK_BAND_CALIBRATION_MIN_ROWS = 200` rows and both
+   classes gets its own Platt map, consulted before the joint, template and source maps (the
+   source map stays the fallback, so the arm keeps `sourceCalibration: 'best'`). Sato shows a
+   global map can be calibrated overall while the top of the ranking is miscalibrated in the
+   opposite direction, and that rank-grouped calibrators fix the head without touching the
+   ranking order. `rankBandCalibration: true` fits the band maps; `ChannelPolicy.rankBandCalibrators`
+   ranks the candidates of the question it is applied to and consults the band map first.
+
+| item | value |
+| --- | --- |
+| mechanisms | arm 1 beta calibration inside the per-source choice; arm 2 hierarchical shrinkage of per-source Platt maps toward the global map; arm 3 top-N rank-band Platt maps, all on the round-528 champion base (`overlapExponent: 0`, per-source `'best'`, floor grid) |
+| fit inputs | `fit-gvs.ts --selector channel --pool composed --embedding zhipu --arm <arm>`, folds 5, resamples 10000, seed 20270101, the three SHA-256-pinned frozen arms |
+| cost ceiling | <= CNY 0.05 embedding per arm (zero model calls); each arm paces requests at `embedding_interval_ms` 600 ms with 10 attempts, 2000 ms exponential backoff, jitter 0.5, 60 s cap, adaptive widening to 15 s |
+| dev gate | unchanged round-507 bar, same `chooseChannelRoster`: chat-dev OOF delta >= 0; reasoner-dev delta >= +2.0pp, paired 95% CI lower > 0, exact McNemar p < 0.05, `gvsOnly > baselineOnly` |
+| promotion gate | the chosen roster of an arm must beat the round-528 champion: reasoner-dev F1@3 > 46.71% and chat-dev OOF F1@3 >= 42.34% - 0.30pp (= 42.04%) |
+| test gate | exploratory chat test F1@3 >= 40.61% - 0.50pp (= 40.11%); 0 malformed; duplicate-field charts not increased (<= 3) |
+| close condition | an arm that fails the dev, promotion or test gate is closed as a text2viz lever and the champion stays at 42.34% / 40.61% / 46.71%; if several arms pass the champion is the highest reasoner-dev F1@3 (tie: chat-dev OOF, then chat test) |
+| traffic control | three parallel workflow dispatches, each with its own concurrency group (arm included), retries/pacing env above, and an artifact named `nvbench2-gvs-zhipu-composed-channel-<arm>` |
+
+The three arms are dispatched together from the same commit; none reads chat test before its
+policy and floor are frozen. The registered readings are the three Runner dispatches on the pinned
+arms with the semantic tier.
+

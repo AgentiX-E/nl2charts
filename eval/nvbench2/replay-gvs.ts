@@ -39,7 +39,13 @@ import {
   scoreChannelCandidates,
   type ChannelPolicy,
 } from './core/channel.js';
-import { applyPolicy, policyFromJson, selectPolicy, type SelectionPolicy } from './core/policy.js';
+import {
+  applyPolicy,
+  policyFromJson,
+  selectPolicy,
+  type Calibrator,
+  type SelectionPolicy,
+} from './core/policy.js';
 import { scoreCandidates, selectScored } from './core/rank.js';
 import { draftOf, encodingOf, fieldOfSpec } from './core/signature.js';
 import { CHANNELS, SELECT_K, type ChartDraft, type FieldType, type GroundingMap, type SchemaView, type Selectable } from './core/types.js';
@@ -232,7 +238,7 @@ export interface ReplayOptions {
 
 /** The policy metadata a replay reports when a fitted selector is active. */
 export interface ReplayPolicyInfo {
-  readonly calibrator: 'platt' | 'isotonic';
+  readonly calibrator: Calibrator['kind'];
   readonly preserveModelOrder: boolean;
   readonly dropSources: readonly string[];
   readonly goldCountPrior: number;
@@ -240,7 +246,7 @@ export interface ReplayPolicyInfo {
 
 /** The channel policy metadata a replay reports when the round-521 selector is active. */
 export interface ReplayChannelPolicyInfo {
-  readonly calibrator: 'platt' | 'isotonic';
+  readonly calibrator: Calibrator['kind'];
   readonly preserveModelOrder: boolean;
   readonly modelOrder: 'origin' | 'score';
   readonly dropSources: readonly string[];
@@ -250,6 +256,7 @@ export interface ReplayChannelPolicyInfo {
   readonly templateCalibrators?: readonly string[];
   readonly sourceCalibrators?: readonly string[];
   readonly sourceTemplateCalibrators?: readonly string[];
+  readonly rankBandCalibrators?: readonly string[];
 }
 
 /** What one replay reports. Every number is derived from the frozen samples, no model call. */
@@ -487,6 +494,9 @@ export async function replayGvs(
               .flatMap(([source, cells]) => Object.keys(cells ?? {}).map((template) => `${source}/${template}`))
               .sort(),
           }),
+        ...(firstChannelPolicy.rankBandCalibrators === undefined
+          ? {}
+          : { rankBandCalibrators: Object.keys(firstChannelPolicy.rankBandCalibrators).sort() }),
       },
     }),
     constraints: constraints.map((id) => String(id)),

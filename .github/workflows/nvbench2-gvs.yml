@@ -40,7 +40,7 @@ on:
           - 'base'
           - 'channel'
       arm:
-        description: 'Channel arm: control (one floor fit on full, default), round-526 arms (template-calibration, overlap-exponent, origin-rank), round-527 exponent-0 arms (template-calibration-zero, source-calibration-zero, warn-features-zero) or round-528 per-source arms (source-template-calibration-zero, source-best-calibration-zero, warn-interaction-zero)'
+        description: 'Channel arm: control (one floor fit on full, default), round-526 arms (template-calibration, overlap-exponent, origin-rank), round-527 exponent-0 arms (template-calibration-zero, source-calibration-zero, warn-features-zero), round-528 per-source arms (source-template-calibration-zero, source-best-calibration-zero, warn-interaction-zero) or round-529 calibration-to-selection arms (source-beta-calibration-zero, source-shrink-calibration-zero, rank-band-calibration-zero)'
         required: true
         default: 'control'
         type: choice
@@ -55,6 +55,9 @@ on:
           - 'source-template-calibration-zero'
           - 'source-best-calibration-zero'
           - 'warn-interaction-zero'
+          - 'source-beta-calibration-zero'
+          - 'source-shrink-calibration-zero'
+          - 'rank-band-calibration-zero'
       artifacts_ref:
         description: 'Ref of AgentiX-E/nl2charts-docs holding readings/506-nvbench/artifacts'
         required: true

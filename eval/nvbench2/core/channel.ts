@@ -38,8 +38,10 @@ import {
   calibrate,
   calibratorFromJson,
   chooseCalibrator,
+  chooseSourceCalibrator,
   dropSourcesFromJson,
   finiteNumber,
+  fitBeta,
   fitIsotonic,
   fitPlatt,
   fitWeightVector,
@@ -47,6 +49,7 @@ import {
   logLoss,
   type Calibrator,
   type FitOptions,
+  type PlattCalibrator,
 } from './policy.js';
 
 /** The channel-level feature vocabulary, in the order the design vector packs them. */
@@ -832,13 +835,43 @@ export interface ChannelPolicy {
    * first, before a template calibrator, a source calibrator and the global `calibrator`.
    */
   readonly sourceTemplateCalibrators?: Partial<Record<CandidateSource, Partial<Record<ChartTemplateName, Calibrator>>>>;
+  /**
+   * Optional rank-band calibrators (round 529 rank-band arm): a candidate's raw-score rank inside
+   * the scored cohort it is applied to selects the band, and the band map is consulted before the
+   * joint source-by-template, template and source maps. Absent keeps the earlier chain byte for byte.
+   */
+  readonly rankBandCalibrators?: Partial<Record<RankBandName, Calibrator>>;
   /** Optional overlap-discount exponent of the selection gain (round 526 overlap-exponent arm). */
   readonly overlapExponent?: number;
 }
 
+/** Map a one-based raw-score rank inside a question onto its top-N band (round 529). */
+export function rankBandOf(rank: number): RankBandName {
+  if (rank <= 1) return 'top1';
+  if (rank === 2) return 'top2';
+  if (rank === 3) return 'top3';
+  return 'rest';
+}
+
+/**
+ * Rank bands of one question's scored cohort: the highest raw channel score holds rank one,
+ * equal scores are ordered by candidate id so the band of every candidate is deterministic.
+ */
+function rankBandsOfScored(scored: readonly ChannelScored[], rawScores: readonly number[]): RankBandName[] {
+  const order = scored.map((_, index) => index).sort(
+    (left, right) => (rawScores[right] as number) - (rawScores[left] as number)
+      || (scored[left] as ChannelScored).candidate.id.localeCompare((scored[right] as ChannelScored).candidate.id),
+  );
+  const bands = new Array<RankBandName>(scored.length);
+  order.forEach((index, position) => { bands[index] = rankBandOf(position + 1); });
+  return bands;
+}
+
 /** Replace every channel-scored candidate's probability with its calibrated hit probability. */
 export function applyChannelPolicy(scored: readonly ChannelScored[], policy: ChannelPolicy): ChannelScored[] {
-  return scored.map((entry) => {
+  const rawScores = scored.map((entry) => channelRawScoreOf(entry.channel, policy.weights));
+  const bands = policy.rankBandCalibrators === undefined ? undefined : rankBandsOfScored(scored, rawScores);
+  return scored.map((entry, index) => {
     const source = entry.candidate.source;
     const template = entry.template === undefined
       ? undefined
@@ -846,10 +879,11 @@ export function applyChannelPolicy(scored: readonly ChannelScored[], policy: Cha
     const joint = entry.template === undefined
       ? undefined
       : policy.sourceTemplateCalibrators?.[source]?.[entry.template];
-    const calibrator = joint ?? template ?? policy.sourceCalibrators?.[source];
+    const band = bands === undefined ? undefined : policy.rankBandCalibrators?.[bands[index] as RankBandName];
+    const calibrator = band ?? joint ?? template ?? policy.sourceCalibrators?.[source];
     return {
       ...entry,
-      p: calibrate(calibrator ?? policy.calibrator, channelRawScoreOf(entry.channel, policy.weights)),
+      p: calibrate(calibrator ?? policy.calibrator, rawScores[index] as number),
     };
   });
 }
@@ -875,6 +909,21 @@ export const SOURCE_CALIBRATION_MIN_ROWS = 200;
  */
 export const SOURCE_TEMPLATE_CALIBRATION_MIN_ROWS = 100;
 
+/**
+ * Pre-registered shrinkage strengths of the round-529 shrinkage arm: a source's Platt map is
+ * blended toward the global map with weight `n / (n + lambda)`, so `0` keeps the independent
+ * per-source fit and larger values borrow more strength from the pooled map.
+ */
+export const SOURCE_SHRINK_LAMBDAS = [0, 50, 200, 800] as const;
+
+/** Minimum rows in one rank band before the round-529 rank-band arm fits its Platt map. */
+export const RANK_BAND_CALIBRATION_MIN_ROWS = 200;
+
+/** The four top-N rank bands of the round-529 rank-band arm, in band order. */
+export const RANK_BAND_NAMES = ['top1', 'top2', 'top3', 'rest'] as const;
+
+export type RankBandName = (typeof RANK_BAND_NAMES)[number];
+
 /** Optional overrides of the fixed fitting constants, for deterministic unit probes. */
 export interface ChannelFitOptions extends FitOptions {
   readonly folds?: number;
@@ -883,11 +932,15 @@ export interface ChannelFitOptions extends FitOptions {
   /**
    * Fit a calibrator per candidate source: `true` fits Platt (round 527 arm), `'best'` fits both
    * Platt and isotonic on the source's out-of-fold scores and keeps the lower log-loss (round 528
-   * source-best-calibration arm; a tie keeps Platt, as for the global calibrator).
+   * source-best-calibration arm; a tie keeps Platt, as for the global calibrator), `'best-beta'`
+   * offers beta calibration as a third candidate (round 529) and `'shrunk'` shrinks each source's
+   * Platt map toward the global Platt map on the `SOURCE_SHRINK_LAMBDAS` grid (round 529).
    */
-  readonly sourceCalibration?: boolean | 'best';
+  readonly sourceCalibration?: boolean | 'best' | 'best-beta' | 'shrunk';
   /** Fit a Platt calibrator per source-by-template cell (round 528 source-template arm). */
   readonly sourceTemplateCalibration?: boolean;
+  /** Fit a Platt calibrator per raw-score rank band (round 529 rank-band arm). */
+  readonly rankBandCalibration?: boolean;
 }
 
 /** Channel weights and calibrator fitted on dev, with the out-of-fold diagnostics that chose them. */
@@ -903,6 +956,10 @@ export interface FittedChannelPolicy {
   readonly templateCalibrators?: Partial<Record<ChartTemplateName, Calibrator>>;
   readonly sourceCalibrators?: Partial<Record<CandidateSource, Calibrator>>;
   readonly sourceTemplateCalibrators?: Partial<Record<CandidateSource, Partial<Record<ChartTemplateName, Calibrator>>>>;
+  /** The shrinkage strength the `'shrunk'` path chose on out-of-fold log-loss (round 529). */
+  readonly sourceShrinkLambda?: number;
+  /** The rank-band maps fitted by `rankBandCalibration` (round 529). */
+  readonly rankBandCalibrators?: Partial<Record<RankBandName, Calibrator>>;
 }
 
 /**
@@ -935,12 +992,13 @@ function fitTemplateCalibrators(
  * Sources with fewer than `SOURCE_CALIBRATION_MIN_ROWS` rows, or only one class, keep the global
  * calibrator, so a rare edit family cannot fit a degenerate map from a handful of examples. With
  * `mode` `'best'`, both Platt and isotonic are fitted on the source's rows and the lower
- * out-of-fold log-loss wins, mirroring the global calibrator choice.
+ * out-of-fold log-loss wins, mirroring the global calibrator choice; `'best-beta'` offers beta
+ * calibration as a third candidate (round 529).
  */
 function fitSourceCalibrators(
   rows: readonly ChannelTrainingRow[],
   scores: readonly number[],
-  mode: 'platt' | 'best' = 'platt',
+  mode: 'platt' | 'best' | 'best-beta' = 'platt',
 ): Partial<Record<CandidateSource, Calibrator>> {
   const out: Partial<Record<CandidateSource, Calibrator>> = {};
   for (const source of CANDIDATE_SOURCES) {
@@ -961,8 +1019,158 @@ function fitSourceCalibrators(
     const isotonic = fitIsotonic(groupScores, groupLabels);
     const plattLoss = logLoss(groupLabels, groupScores.map((score) => calibrate(platt, score)));
     const isotonicLoss = logLoss(groupLabels, groupScores.map((score) => calibrate(isotonic, score)));
-    const calibrators: Readonly<Record<'platt' | 'isotonic', Calibrator>> = { platt, isotonic };
-    out[source] = calibrators[chooseCalibrator(plattLoss, isotonicLoss)];
+    if (mode === 'best') {
+      const pair: Readonly<Record<'platt' | 'isotonic', Calibrator>> = { platt, isotonic };
+      out[source] = pair[chooseCalibrator(plattLoss, isotonicLoss)];
+      continue;
+    }
+    const beta = fitBeta(groupScores, groupLabels);
+    const betaLoss = logLoss(groupLabels, groupScores.map((score) => calibrate(beta, score)));
+    const triple: Readonly<Record<'platt' | 'isotonic' | 'beta', Calibrator>> = { platt, isotonic, beta };
+    out[source] = triple[chooseSourceCalibrator(plattLoss, isotonicLoss, betaLoss)];
+  }
+  return out;
+}
+
+/**
+ * Shrink one source's Platt map toward the global Platt map with weight `rows / (rows + lambda)`,
+ * so a source with few rows borrows strength from the pooled map while a source with many rows
+ * keeps its own fit; `lambda = 0` returns the source map unchanged (round 529 shrinkage arm).
+ */
+export function shrinkPlattToward(
+  source: PlattCalibrator,
+  global: PlattCalibrator,
+  rows: number,
+  lambda: number,
+): PlattCalibrator {
+  const weight = rows / (rows + lambda);
+  return {
+    kind: 'platt',
+    slope: weight * source.slope + (1 - weight) * global.slope,
+    intercept: weight * source.intercept + (1 - weight) * global.intercept,
+  };
+}
+
+/** One pre-registered shrinkage strength with the out-of-fold log-loss it scored. */
+export interface ShrinkLambdaLoss {
+  readonly lambda: number;
+  readonly logLoss: number;
+}
+
+/**
+ * Choose the shrinkage strength with the lowest out-of-fold log-loss; a tie keeps the larger
+ * lambda, the stronger prior, matching the floor grid's tie toward the simpler selector.
+ */
+export function chooseShrinkLambda(losses: readonly ShrinkLambdaLoss[]): number {
+  let best = losses[0] as ShrinkLambdaLoss;
+  for (const candidate of losses.slice(1)) {
+    if (candidate.logLoss < best.logLoss
+      || (candidate.logLoss === best.logLoss && candidate.lambda > best.lambda)) {
+      best = candidate;
+    }
+  }
+  return best.lambda;
+}
+
+/**
+ * Fit one Platt map per qualifying source and shrink every map toward the global Platt map on
+ * the pre-registered `SOURCE_SHRINK_LAMBDAS` grid, keeping the lambda with the lowest out-of-fold
+ * log-loss over the rows whose source has a map. Sources below `SOURCE_CALIBRATION_MIN_ROWS` rows
+ * or with one class keep the global map, exactly as the independent per-source arm.
+ */
+function fitShrunkSourceCalibrators(
+  rows: readonly ChannelTrainingRow[],
+  scores: readonly number[],
+  global: PlattCalibrator,
+): { readonly lambda: number; readonly calibrators: Partial<Record<CandidateSource, Calibrator>> } {
+  const fits: Array<{
+    readonly source: CandidateSource;
+    readonly platt: PlattCalibrator;
+    readonly labels: readonly boolean[];
+    readonly scores: readonly number[];
+  }> = [];
+  for (const source of CANDIDATE_SOURCES) {
+    const groupScores: number[] = [];
+    const groupLabels: boolean[] = [];
+    rows.forEach((row, index) => {
+      if (row.source !== source) return;
+      groupScores.push(scores[index] as number);
+      groupLabels.push(row.hit);
+    });
+    if (groupScores.length < SOURCE_CALIBRATION_MIN_ROWS) continue;
+    if (!groupLabels.some((label) => label) || groupLabels.every((label) => label)) continue;
+    fits.push({ source, platt: fitPlatt(groupScores, groupLabels), labels: groupLabels, scores: groupScores });
+  }
+  const losses: ShrinkLambdaLoss[] = SOURCE_SHRINK_LAMBDAS.map((lambda) => {
+    let loss = 0;
+    let rowsUsed = 0;
+    for (const fit of fits) {
+      const shrunk = shrinkPlattToward(fit.platt, global, fit.labels.length, lambda);
+      loss += logLoss(fit.labels, fit.scores.map((score) => calibrate(shrunk, score))) * fit.labels.length;
+      rowsUsed += fit.labels.length;
+    }
+    return { lambda, logLoss: rowsUsed === 0 ? 0 : loss / rowsUsed };
+  });
+  const lambda = chooseShrinkLambda(losses);
+  const calibrators: Partial<Record<CandidateSource, Calibrator>> = {};
+  for (const fit of fits) {
+    calibrators[fit.source] = shrinkPlattToward(fit.platt, global, fit.labels.length, lambda);
+  }
+  return { lambda, calibrators };
+}
+
+/** Fit the per-source maps an option asks for, or nothing when per-source calibration is off. */
+function fitSourceCalibratorsFor(
+  rows: readonly ChannelTrainingRow[],
+  scores: readonly number[],
+  option: ChannelFitOptions['sourceCalibration'],
+): Partial<Record<CandidateSource, Calibrator>> | undefined {
+  if (option === true) return fitSourceCalibrators(rows, scores, 'platt');
+  if (option === 'best') return fitSourceCalibrators(rows, scores, 'best');
+  if (option === 'best-beta') return fitSourceCalibrators(rows, scores, 'best-beta');
+  return undefined;
+}
+
+/** Rank bands of the training rows: inside each question by out-of-fold score, ties by row order. */
+function rankBandsOfRows(rows: readonly ChannelTrainingRow[], scores: readonly number[]): RankBandName[] {
+  const byQuestion = new Map<number, number[]>();
+  rows.forEach((row, index) => {
+    const list = byQuestion.get(row.question);
+    if (list === undefined) byQuestion.set(row.question, [index]);
+    else list.push(index);
+  });
+  const bands = new Array<RankBandName>(rows.length);
+  for (const indexes of byQuestion.values()) {
+    const ordered = [...indexes].sort(
+      (left, right) => (scores[right] as number) - (scores[left] as number) || left - right,
+    );
+    ordered.forEach((index, position) => { bands[index] = rankBandOf(position + 1); });
+  }
+  return bands;
+}
+
+/**
+ * Fit one Platt calibrator per rank band of the per-question raw-score ordering (round 529
+ * rank-band arm). Bands below `RANK_BAND_CALIBRATION_MIN_ROWS` rows or with one class fit no map
+ * and keep the shorter fallback chain, so a band cannot learn a degenerate map from few rows.
+ */
+function fitRankBandCalibrators(
+  rows: readonly ChannelTrainingRow[],
+  scores: readonly number[],
+): Partial<Record<RankBandName, Calibrator>> {
+  const bands = rankBandsOfRows(rows, scores);
+  const out: Partial<Record<RankBandName, Calibrator>> = {};
+  for (const band of RANK_BAND_NAMES) {
+    const bandScores: number[] = [];
+    const bandLabels: boolean[] = [];
+    rows.forEach((row, index) => {
+      if (bands[index] !== band) return;
+      bandScores.push(scores[index] as number);
+      bandLabels.push(row.hit);
+    });
+    if (bandScores.length < RANK_BAND_CALIBRATION_MIN_ROWS) continue;
+    if (!bandLabels.some((label) => label) || bandLabels.every((label) => label)) continue;
+    out[band] = fitPlatt(bandScores, bandLabels);
   }
   return out;
 }
@@ -1034,11 +1242,17 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
   const templateCalibrators = options.templateCalibration === true
     ? fitTemplateCalibrators(rows, oofScores)
     : undefined;
-  const sourceCalibrators = options.sourceCalibration === true || options.sourceCalibration === 'best'
-    ? fitSourceCalibrators(rows, oofScores, options.sourceCalibration === 'best' ? 'best' : 'platt')
+  const sourceShrink = options.sourceCalibration === 'shrunk'
+    ? fitShrunkSourceCalibrators(rows, oofScores, platt)
     : undefined;
+  const sourceCalibrators = sourceShrink === undefined
+    ? fitSourceCalibratorsFor(rows, oofScores, options.sourceCalibration)
+    : sourceShrink.calibrators;
   const sourceTemplateCalibrators = options.sourceTemplateCalibration === true
     ? fitSourceTemplateCalibrators(rows, oofScores)
+    : undefined;
+  const rankBandCalibrators = options.rankBandCalibration === true
+    ? fitRankBandCalibrators(rows, oofScores)
     : undefined;
   return {
     weights: channelWeightsOf(fitWeightVector(rows.map((row) => channelDesignOf(row.features)), hitLabels, fitOptions)),
@@ -1052,6 +1266,8 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
     ...(templateCalibrators === undefined ? {} : { templateCalibrators }),
     ...(sourceCalibrators === undefined ? {} : { sourceCalibrators }),
     ...(sourceTemplateCalibrators === undefined ? {} : { sourceTemplateCalibrators }),
+    ...(sourceShrink === undefined ? {} : { sourceShrinkLambda: sourceShrink.lambda }),
+    ...(rankBandCalibrators === undefined ? {} : { rankBandCalibrators }),
   };
 }
 
@@ -1126,6 +1342,20 @@ function sourceTemplateCalibratorsFromJson(
   return out;
 }
 
+/** Validate an optional rank-band calibrator map; keys must be known bands and values calibrators. */
+function rankBandCalibratorsFromJson(raw: unknown): Partial<Record<RankBandName, Calibrator>> | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecordLike(raw)) throw new Error('channel: rankBandCalibrators must be an object');
+  const out: Partial<Record<RankBandName, Calibrator>> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!(RANK_BAND_NAMES as readonly string[]).includes(key)) {
+      throw new Error(`channel: rankBandCalibrators has unknown band '${key}'`);
+    }
+    out[key as RankBandName] = calibratorFromJson(value, 'channel');
+  }
+  return out;
+}
+
 /** Validate a frozen channel policy JSON object, so a malformed file is refused before a replay. */
 export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
   if (!isRecordLike(raw)) throw new Error('channel: not an object');
@@ -1148,6 +1378,7 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
   const templateCalibrators = templateCalibratorsFromJson(raw['templateCalibrators']);
   const sourceCalibrators = sourceCalibratorsFromJson(raw['sourceCalibrators']);
   const sourceTemplateCalibrators = sourceTemplateCalibratorsFromJson(raw['sourceTemplateCalibrators']);
+  const rankBandCalibrators = rankBandCalibratorsFromJson(raw['rankBandCalibrators']);
   return {
     weights,
     calibrator,
@@ -1160,5 +1391,6 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
     ...(templateCalibrators === undefined ? {} : { templateCalibrators }),
     ...(sourceCalibrators === undefined ? {} : { sourceCalibrators }),
     ...(sourceTemplateCalibrators === undefined ? {} : { sourceTemplateCalibrators }),
+    ...(rankBandCalibrators === undefined ? {} : { rankBandCalibrators }),
   };
 }

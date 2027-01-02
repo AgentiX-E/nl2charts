@@ -6,6 +6,23 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 529) — three calibration-to-selection arms on the per-source champion base
+
+Round 529 keeps the round-528 per-source champion base (`overlapExponent: 0`, per-source
+Platt/isotonic choice, floor grid re-fitted) and adds three calibration mechanisms from the
+ranking literature, one parallel Runner dispatch each: `source-beta-calibration-zero`
+(`sourceCalibration: 'best-beta'`: beta calibration `sigmoid(a * ln s - b * ln(1 - s) + c)` as a
+third candidate beside Platt and isotonic, monotone fallback to the source Platt map, `beta`
+calibrator kind with JSON validation), `source-shrink-calibration-zero` (`sourceCalibration:
+'shrunk'`: per-source Platt maps shrunk toward the global Platt map with weight `n_s / (n_s +
+lambda)`, `SOURCE_SHRINK_LAMBDAS = [0, 50, 200, 800]` chosen by out-of-fold log-loss, fitted
+policy records `sourceShrinkLambda`) and `rank-band-calibration-zero` (`rankBandCalibration:
+true`: `top1` / `top2` / `top3` / `rest` rank-band Platt maps with
+`RANK_BAND_CALIBRATION_MIN_ROWS = 200`, `ChannelPolicy.rankBandCalibrators` consulted before the
+joint, template and source maps). Pre-registration §29 and guide 95 record the literature basis,
+the mechanisms, the gates against the 42.34% / 40.61% / 46.71% champion and the <= CNY 0.05
+per-arm embedding ceiling with zero model calls.
+
 ### Added (round 528) — three per-source arms on the per-source champion base
 
 Round 528 keeps the round-527 per-source champion base (`overlapExponent: 0`, ten per-source

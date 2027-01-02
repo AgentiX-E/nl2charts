@@ -33,6 +33,7 @@ import {
   type ChannelTrainingRow,
   type ChannelWeights,
   type FittedChannelPolicy,
+  type RankBandName,
 } from './core/channel.js';
 import { groundingOf } from './core/intent.js';
 import { enumeratePool } from './core/pool.js';
@@ -329,6 +330,7 @@ export const CHANNEL_ARMS = [
   'control', 'template-calibration', 'overlap-exponent', 'origin-rank',
   'template-calibration-zero', 'source-calibration-zero', 'warn-features-zero',
   'source-template-calibration-zero', 'source-best-calibration-zero', 'warn-interaction-zero',
+  'source-beta-calibration-zero', 'source-shrink-calibration-zero', 'rank-band-calibration-zero',
 ] as const;
 
 export type ChannelArmName = (typeof CHANNEL_ARMS)[number];
@@ -341,6 +343,9 @@ export const ARM_BASE_EXPONENT: Partial<Record<ChannelArmName, number>> = {
   'source-template-calibration-zero': 0,
   'source-best-calibration-zero': 0,
   'warn-interaction-zero': 0,
+  'source-beta-calibration-zero': 0,
+  'source-shrink-calibration-zero': 0,
+  'rank-band-calibration-zero': 0,
 };
 
 /** What one channel arm turns on beside the shared composed-pool channel fit. */
@@ -352,8 +357,9 @@ export interface ChannelArmSetup {
   readonly includeWarnInteractions: boolean;
   readonly fitOptions: {
     readonly templateCalibration?: boolean;
-    readonly sourceCalibration?: boolean | 'best';
+    readonly sourceCalibration?: boolean | 'best' | 'best-beta' | 'shrunk';
     readonly sourceTemplateCalibration?: boolean;
+    readonly rankBandCalibration?: boolean;
   };
 }
 
@@ -376,6 +382,11 @@ export function channelArmSetup(arm: ChannelArmName): ChannelArmSetup {
         : {}),
       ...(arm === 'source-best-calibration-zero' ? { sourceCalibration: 'best' as const } : {}),
       ...(arm === 'source-template-calibration-zero' ? { sourceTemplateCalibration: true } : {}),
+      ...(arm === 'source-beta-calibration-zero' ? { sourceCalibration: 'best-beta' as const } : {}),
+      ...(arm === 'source-shrink-calibration-zero' ? { sourceCalibration: 'shrunk' as const } : {}),
+      ...(arm === 'rank-band-calibration-zero'
+        ? { sourceCalibration: 'best' as const, rankBandCalibration: true }
+        : {}),
     },
   };
 }
@@ -556,6 +567,7 @@ export function frozenChannelPolicyOf(
     ...(fitted.templateCalibrators === undefined ? {} : { templateCalibrators: fitted.templateCalibrators }),
     ...(fitted.sourceCalibrators === undefined ? {} : { sourceCalibrators: fitted.sourceCalibrators }),
     ...(fitted.sourceTemplateCalibrators === undefined ? {} : { sourceTemplateCalibrators: fitted.sourceTemplateCalibrators }),
+    ...(fitted.rankBandCalibrators === undefined ? {} : { rankBandCalibrators: fitted.rankBandCalibrators }),
   };
 }
 
@@ -581,6 +593,7 @@ export function foldChannelPolicyResolverOf(
       ...(fitted.templateCalibrators === undefined ? {} : { templateCalibrators: fitted.templateCalibrators }),
       ...(fitted.sourceCalibrators === undefined ? {} : { sourceCalibrators: fitted.sourceCalibrators }),
       ...(fitted.sourceTemplateCalibrators === undefined ? {} : { sourceTemplateCalibrators: fitted.sourceTemplateCalibrators }),
+      ...(fitted.rankBandCalibrators === undefined ? {} : { rankBandCalibrators: fitted.rankBandCalibrators }),
     };
   };
 }
@@ -790,6 +803,8 @@ export async function main(
     let fittedTemplateTemplates: readonly ChartTemplateName[] | undefined;
     let fittedSourceSources: readonly CandidateSource[] | undefined;
     let fittedSourceTemplates: readonly string[] | undefined;
+    let fittedRankBands: readonly string[] | undefined;
+    let fittedShrinkLambda: number | undefined;
     let baseExponent: number | undefined;
     if (args.selector === 'channel') {
       const setup = channelArmSetup(args.arm);
@@ -837,6 +852,10 @@ export async function main(
         : Object.entries(fitted.sourceTemplateCalibrators)
           .flatMap(([source, cells]) => Object.keys(cells ?? {}).map((template) => `${source}/${template}`))
           .sort();
+      fittedRankBands = fitted.rankBandCalibrators === undefined
+        ? undefined
+        : (Object.keys(fitted.rankBandCalibrators) as RankBandName[]).sort();
+      fittedShrinkLambda = fitted.sourceShrinkLambda;
       const channelChosen = chooseChannelRoster(channelPrices);
       const channelPolicy = frozenChannelPolicyOf(fitted, channelChosen, set.goldPrior, floorChoice.floor, exponent);
       fittedSummary = {
@@ -900,6 +919,12 @@ export async function main(
     if (floorChoice !== undefined) {
       log(`nvbench2 fit-gvs: probability floor ${String(floorChoice.floor)} (OOF chat-dev F1@3 ${(floorChoice.prices.find((price) => price.floor === floorChoice.floor) as FloorPrice).f1.toFixed(4)})`);
     }
+    if (fittedShrinkLambda !== undefined) {
+      log(`nvbench2 fit-gvs: source shrink lambda ${String(fittedShrinkLambda)}`);
+    }
+    if (fittedRankBands !== undefined) {
+      log(`nvbench2 fit-gvs: rank bands ${fittedRankBands.join(', ')}`);
+    }
     for (const price of prices) {
       log(`nvbench2 fit-gvs: roster [${price.name}] mean dev delta ${price.meanDeltaPp.toFixed(2)}pp`);
     }
@@ -948,6 +973,8 @@ export async function main(
         ...(fittedTemplateTemplates === undefined ? {} : { templateCalibrators: fittedTemplateTemplates }),
         ...(fittedSourceSources === undefined ? {} : { sourceCalibrators: fittedSourceSources }),
         ...(fittedSourceTemplates === undefined ? {} : { sourceTemplateCalibrators: fittedSourceTemplates }),
+        ...(fittedRankBands === undefined ? {} : { rankBandCalibrators: fittedRankBands }),
+        ...(fittedShrinkLambda === undefined ? {} : { sourceShrinkLambda: fittedShrinkLambda }),
         test: testReport ?? null,
       }, null, 2)}\n`);
     }

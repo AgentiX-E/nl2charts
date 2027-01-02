@@ -3,7 +3,9 @@ import {
   applyPolicy,
   calibrate,
   chooseCalibrator,
+  chooseSourceCalibrator,
   DEFAULT_GOLD_COUNT_PRIOR,
+  fitBeta,
   fitIsotonic,
   fitLogistic,
   fitPlatt,
@@ -167,6 +169,40 @@ describe('fitPlatt', () => {
   });
 });
 
+describe('fitBeta', () => {
+  it('fits positive slopes on the log-score and log-complement features', () => {
+    const scores = [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6];
+    const labels = [false, false, false, false, false, false, true, true, true, true, true, true];
+    const calibrator = fitBeta(scores, labels);
+    expect(calibrator.kind).toBe('beta');
+    if (calibrator.kind !== 'beta') throw new Error('expected a beta calibrator');
+    expect(calibrator.scoreSlope).toBeGreaterThan(0);
+    expect(calibrator.complementSlope).toBeGreaterThan(0);
+    expect(calibrate(calibrator, 4)).toBeGreaterThan(calibrate(calibrator, -4));
+  });
+
+  it('evaluates the beta map in log space so extreme logits stay finite', () => {
+    // q = sigmoid(a * ln s - b * ln(1 - s) + c) with s = sigmoid(raw); at raw = ln 3, s = 3/4.
+    expect(calibrate({ kind: 'beta', scoreSlope: 1, complementSlope: 0, intercept: 0 }, Math.log(3))).toBeCloseTo(3 / 7, 12);
+    expect(calibrate({ kind: 'beta', scoreSlope: 0, complementSlope: 1, intercept: 0 }, 0)).toBeCloseTo(2 / 3, 12);
+    const wide: Calibrator = { kind: 'beta', scoreSlope: 1, complementSlope: 1, intercept: 1 };
+    expect(Number.isFinite(calibrate(wide, 1e6))).toBe(true);
+    expect(Number.isFinite(calibrate(wide, -1e6))).toBe(true);
+  });
+
+  it('falls back to the source-side Platt map when a fitted slope is negative', () => {
+    const decreasing = fitBeta([0, 1, 2, 3, 4, 5, 6, 7], [true, true, true, true, false, false, false, false]);
+    expect(decreasing.kind).toBe('platt');
+    expect(calibrate(decreasing, 100)).toBeCloseTo(0.5, 12);
+  });
+
+  it('refuses empty, misaligned or single-class rows', () => {
+    expect(() => fitBeta([], [])).toThrow('policy: training rows need both classes');
+    expect(() => fitBeta([0.1], [true, false])).toThrow('policy: scores and labels must align');
+    expect(() => fitBeta([0.1, 0.2], [true, true])).toThrow('policy: training rows need both classes');
+  });
+});
+
 describe('fitIsotonic', () => {
   it('pools adjacent violators into a non-decreasing step map', () => {
     const calibrator = fitIsotonic([0.1, 0.2, 0.3, 0.4], [true, false, false, true]);
@@ -209,6 +245,16 @@ describe('chooseCalibrator', () => {
     expect(chooseCalibrator(0.4, 0.5)).toBe('platt');
     expect(chooseCalibrator(0.4, 0.4)).toBe('platt');
     expect(chooseCalibrator(0.6, 0.5)).toBe('isotonic');
+  });
+});
+
+describe('chooseSourceCalibrator', () => {
+  it('chooses the lowest loss of three and breaks ties toward Platt, then isotonic', () => {
+    expect(chooseSourceCalibrator(0.4, 0.5, 0.5)).toBe('platt');
+    expect(chooseSourceCalibrator(0.4, 0.4, 0.4)).toBe('platt');
+    expect(chooseSourceCalibrator(0.4, 0.3, 0.3)).toBe('isotonic');
+    expect(chooseSourceCalibrator(0.5, 0.3, 0.4)).toBe('isotonic');
+    expect(chooseSourceCalibrator(0.4, 0.5, 0.3)).toBe('beta');
   });
 });
 
@@ -437,6 +483,11 @@ describe('policyFromJson', () => {
       calibrator: { kind: 'isotonic', xs: [0.2, 0.8], ys: [0.1, 0.9] },
     });
     expect(isotonic.calibrator).toEqual({ kind: 'isotonic', xs: [0.2, 0.8], ys: [0.1, 0.9] });
+    const beta = policyFromJson({
+      ...POLICY,
+      calibrator: { kind: 'beta', scoreSlope: 1, complementSlope: 0.5, intercept: -0.2 },
+    });
+    expect(beta.calibrator).toEqual({ kind: 'beta', scoreSlope: 1, complementSlope: 0.5, intercept: -0.2 });
   });
 
   it('refuses malformed policies', () => {
@@ -447,7 +498,7 @@ describe('policyFromJson', () => {
       'policy: weights.bias must be a finite number',
     );
     expect(() => policyFromJson({ ...POLICY, calibrator: 'x' })).toThrow('policy: calibrator must be an object');
-    expect(() => policyFromJson({ ...POLICY, calibrator: { kind: 'other' } })).toThrow('policy: calibrator.kind must be platt or isotonic');
+    expect(() => policyFromJson({ ...POLICY, calibrator: { kind: 'other' } })).toThrow('policy: calibrator.kind must be platt, isotonic or beta');
     expect(() => policyFromJson({ ...POLICY, calibrator: { kind: 'platt', slope: 'x', intercept: 0 } })).toThrow(
       'policy: calibrator.slope must be a finite number',
     );
@@ -463,6 +514,18 @@ describe('policyFromJson', () => {
     expect(() => policyFromJson({ ...POLICY, calibrator: { kind: 'isotonic', xs: [0.1], ys: ['x'] } })).toThrow(
       'policy: calibrator.ys must be a non-empty list of finite numbers',
     );
+    expect(() => policyFromJson({
+      ...POLICY,
+      calibrator: { kind: 'beta', scoreSlope: 'x', complementSlope: 1, intercept: 0 },
+    })).toThrow('policy: calibrator.scoreSlope must be a finite number');
+    expect(() => policyFromJson({
+      ...POLICY,
+      calibrator: { kind: 'beta', scoreSlope: 1, complementSlope: 'x', intercept: 0 },
+    })).toThrow('policy: calibrator.complementSlope must be a finite number');
+    expect(() => policyFromJson({
+      ...POLICY,
+      calibrator: { kind: 'beta', scoreSlope: 1, complementSlope: 1, intercept: 'x' },
+    })).toThrow('policy: calibrator.intercept must be a finite number');
     expect(() => policyFromJson({ ...POLICY, preserveModelOrder: 'yes' })).toThrow('policy: preserveModelOrder must be a boolean');
     expect(() => policyFromJson({ ...POLICY, dropSources: ['bogus'] })).toThrow('policy: dropSources must list candidate sources');
     expect(() => policyFromJson({ ...POLICY, dropSources: 'swap' })).toThrow('policy: dropSources must list candidate sources');

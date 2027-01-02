@@ -55,7 +55,21 @@ export interface IsotonicCalibrator {
   readonly ys: readonly number[];
 }
 
-export type Calibrator = PlattCalibrator | IsotonicCalibrator;
+/**
+ * Beta calibration (Kull, Silva Filho and Flach, AISTATS 2017): a monotone logistic map on the
+ * score and its complement, `q = sigmoid(a * ln(s) - b * ln(1 - s) + c)` with `s = sigmoid(raw)`.
+ * The family contains Platt scaling on the logit at `a = b` and the identity at `a = b = 1, c = 0`.
+ */
+export interface BetaCalibrator {
+  readonly kind: 'beta';
+  /** Slope `a` on `ln(s)`, fitted non-negative. */
+  readonly scoreSlope: number;
+  /** Slope `b` on `-ln(1 - s)`, fitted non-negative. */
+  readonly complementSlope: number;
+  readonly intercept: number;
+}
+
+export type Calibrator = PlattCalibrator | IsotonicCalibrator | BetaCalibrator;
 
 /** Weights and calibrator fitted on dev, with the out-of-fold diagnostics that selected them. */
 export interface FittedPolicy {
@@ -364,6 +378,30 @@ export function fitIsotonic(scores: readonly number[], labels: readonly boolean[
   };
 }
 
+/** `ln(1 + exp(value))` evaluated stably for any finite value. */
+function softplus(value: number): number {
+  return Math.max(value, 0) + Math.log1p(Math.exp(-Math.abs(value)));
+}
+
+/**
+ * Fit beta calibration (Kull, Silva Filho and Flach, AISTATS 2017) on raw logits and labels:
+ * `q = sigmoid(a * ln(s) - b * ln(1 - s) + c)` with `s = sigmoid(raw)`.
+ *
+ * The three-parameter logistic is fitted on the log-score and log-complement features; a map
+ * whose fitted slope on either side is negative is not monotone in the score, so it falls back
+ * to the Platt map on the same rows instead of inverting the ranking.
+ */
+export function fitBeta(scores: readonly number[], labels: readonly boolean[]): Calibrator {
+  if (scores.length !== labels.length) throw new Error('policy: scores and labels must align');
+  if (scores.length === 0) throw new Error('policy: training rows need both classes');
+  const design = scores.map((raw) => [1, -softplus(-raw), softplus(raw)]);
+  const beta = irls(design, labels, POLICY_RIDGE, POLICY_ITERATIONS, POLICY_TOLERANCE);
+  const scoreSlope = beta[1] as number;
+  const complementSlope = beta[2] as number;
+  if (scoreSlope < 0 || complementSlope < 0) return fitPlatt(scores, labels);
+  return { kind: 'beta', scoreSlope, complementSlope, intercept: beta[0] as number };
+}
+
 /** Average binary log-loss of calibrated probabilities, with probabilities clamped to [1e-15, 1]. */
 export function logLoss(labels: readonly boolean[], probs: readonly number[]): number {
   if (labels.length !== probs.length) throw new Error('policy: labels and probabilities must align');
@@ -382,9 +420,31 @@ export function chooseCalibrator(plattLoss: number, isotonicLoss: number): 'plat
   return plattLoss <= isotonicLoss ? 'platt' : 'isotonic';
 }
 
+/**
+ * Choose among Platt, isotonic and beta calibration by out-of-fold log-loss; a tie prefers Platt,
+ * then isotonic, so a more expressive map has to earn its place on the source's own rows.
+ */
+export function chooseSourceCalibrator(
+  plattLoss: number,
+  isotonicLoss: number,
+  betaLoss: number,
+): 'platt' | 'isotonic' | 'beta' {
+  if (betaLoss < plattLoss && betaLoss < isotonicLoss) return 'beta';
+  if (isotonicLoss < plattLoss) return 'isotonic';
+  return 'platt';
+}
+
 /** Apply a calibrator to a raw logit. */
 export function calibrate(calibrator: Calibrator, raw: number): number {
   if (calibrator.kind === 'platt') return sigmoid(calibrator.slope * raw + calibrator.intercept);
+  if (calibrator.kind === 'beta') {
+    // ln(s) = -softplus(-raw) and ln(1 - s) = -softplus(raw): both stay finite at any logit.
+    return sigmoid(
+      calibrator.scoreSlope * -softplus(-raw)
+      + calibrator.complementSlope * softplus(raw)
+      + calibrator.intercept,
+    );
+  }
   const xs = calibrator.xs;
   let value = calibrator.ys[0] as number;
   for (let index = 0; index < xs.length; index += 1) {
@@ -648,7 +708,15 @@ export function calibratorFromJson(raw: unknown, prefix = 'policy'): Calibrator 
     if (x.length !== y.length) throw new Error(`${prefix}: calibrator.xs and ys must align`);
     return { kind: 'isotonic', xs: x, ys: y };
   }
-  throw new Error(`${prefix}: calibrator.kind must be platt or isotonic`);
+  if (raw['kind'] === 'beta') {
+    return {
+      kind: 'beta',
+      scoreSlope: finiteNumber(raw, 'scoreSlope', 'calibrator', prefix),
+      complementSlope: finiteNumber(raw, 'complementSlope', 'calibrator', prefix),
+      intercept: finiteNumber(raw, 'intercept', 'calibrator', prefix),
+    };
+  }
+  throw new Error(`${prefix}: calibrator.kind must be platt, isotonic or beta`);
 }
 
 /** Validate a frozen policy JSON object, so a malformed file is refused before a replay starts. */
