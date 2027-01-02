@@ -6,6 +6,22 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 530) — expected-F1 cutoff, per-source calibrated ensemble and aggregate-ungrounded veto arms ... pre-registered
+
+Three parallel Runner arms on the round-529 beta champion base, with the round-507 dev gate, the
+promotion bar (reasoner-dev > 46.80%, chat-dev OOF >= 42.18%), the test gate (chat test >= 39.99%,
+0 malformed, duplicate fields <= 3) and the per-arm embedding ceiling of CNY 0.05 with zero model
+calls:
+
+- `expected-f1-cutoff-zero` — per-question expected-F1 plug-in truncation (Zhuang et al. 2026;
+  Lipton et al. 2014) replacing the fixed floor grid: admit the next candidate iff
+  `p * (chosen.length + S_total) > S`, `ChannelPolicy.expectedF1Cutoff`.
+- `source-ensemble-calibration-zero` — per-source ensemble `{ kind: 'ensemble', members }` of every
+  qualified calibrator within `ENSEMBLE_LOSS_MARGIN = 0.005` nats of the best out-of-fold
+  log-loss, probability = mean of members.
+- `veto-agg-ungrounded-zero` — `ChannelPolicy.vetoWarnings: ['W_AGG_UNGROUNDED']` drops
+  aggregate-ungrounded candidates before selection.
+
 ### Added (round 529) — three calibration-to-selection arms on the per-source champion base
 
 Round 529 keeps the round-528 per-source champion base (`overlapExponent: 0`, per-source

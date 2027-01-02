@@ -23,6 +23,7 @@ import {
   type Scored,
   type Selectable,
   type Selection,
+  type VerifyCode,
   type Weights,
 } from './types.js';
 import { similarityOf } from './signature.js';
@@ -69,7 +70,17 @@ export interface BetaCalibrator {
   readonly intercept: number;
 }
 
-export type Calibrator = PlattCalibrator | IsotonicCalibrator | BetaCalibrator;
+/**
+ * Calibrated ensemble (round 530): the arithmetic mean of member-calibrator probabilities. Every
+ * member is itself a calibrator fitted on the same raw scores, so a per-source choice can hedge
+ * the out-of-fold-tied candidates instead of taking one winner.
+ */
+export interface EnsembleCalibrator {
+  readonly kind: 'ensemble';
+  readonly members: readonly Calibrator[];
+}
+
+export type Calibrator = PlattCalibrator | IsotonicCalibrator | BetaCalibrator | EnsembleCalibrator;
 
 /** Weights and calibrator fitted on dev, with the out-of-fold diagnostics that selected them. */
 export interface FittedPolicy {
@@ -445,6 +456,11 @@ export function calibrate(calibrator: Calibrator, raw: number): number {
       + calibrator.intercept,
     );
   }
+  if (calibrator.kind === 'ensemble') {
+    let total = 0;
+    for (const member of calibrator.members) total += calibrate(member, raw);
+    return total / calibrator.members.length;
+  }
   const xs = calibrator.xs;
   let value = calibrator.ys[0] as number;
   for (let index = 0; index < xs.length; index += 1) {
@@ -533,6 +549,18 @@ export interface SelectionOptions {
    * probability alone and larger values discount near-variants more strongly (round 526 arms).
    */
   readonly overlapExponent?: number;
+  /**
+   * When true (round 530), the selector truncates each candidate list by the expected-F1 plug-in
+   * rule: rank the eligible candidates by calibrated `p` and admit the next one only while its
+   * probability exceeds `S / (chosen + S_total)`, where `S` sums `p` over the chosen candidates
+   * and `S_total` over all eligible ones. No probability floor is consulted.
+   */
+  readonly expectedF1Cutoff?: boolean;
+  /**
+   * Verifier warning codes whose carriers are dropped before selection (round 530 veto arm).
+   * Absent or empty keeps every verified candidate, byte for byte.
+   */
+  readonly vetoWarnings?: readonly VerifyCode[];
 }
 
 /**
@@ -557,8 +585,11 @@ export function selectPolicy<T extends Selectable = Scored>(
   options: SelectionOptions = {},
 ): Selection<T> {
   const drop = options.dropSources ?? [];
+  const vetoes = options.vetoWarnings ?? [];
   const cap = Math.max(0, k);
-  const remaining = scored.filter((entry) => entry.verdict.ok && !drop.includes(entry.candidate.source));
+  const remaining = scored.filter((entry) => entry.verdict.ok
+    && !drop.includes(entry.candidate.source)
+    && !entry.verdict.codes.some((code) => vetoes.includes(code)));
   const chosen: T[] = [];
   const gains: number[] = [];
   let expected = 0;
@@ -587,6 +618,27 @@ export function selectPolicy<T extends Selectable = Scored>(
     }
   }
   const pool = remaining.filter((entry) => !(options.preserveModelOrder === true && entry.candidate.source === 'model'));
+  if (options.expectedF1Cutoff === true) {
+    // Expected-F1 plug-in truncation (Zhuang et al. 2026): with S_total the sum of calibrated
+    // probabilities over the eligible list and S the sum over the chosen prefix, adding the next
+    // ranked candidate raises `2 S_k / (k + S_total)` iff `p > S / (k + S_total)`. The ranked
+    // order is descending, so the first rejection ends the list.
+    let total = 0;
+    for (const entry of remaining) total += entry.p;
+    const ranked = [...pool].sort(
+      (left, right) => right.p - left.p || left.candidate.id.localeCompare(right.candidate.id),
+    );
+    let selectedP = 0;
+    for (const entry of chosen) selectedP += entry.p;
+    for (const entry of ranked) {
+      if (chosen.length >= cap) break;
+      if (entry.p <= 0 || entry.p * (chosen.length + total) <= selectedP) break;
+      chosen.push(entry);
+      gains.push(gainOf(entry.p, maxOverlapOf(chosen, entry)));
+      selectedP += entry.p;
+    }
+    return { chosen, gains };
+  }
   const floor = options.probabilityFloor;
   while (chosen.length < cap && pool.length > 0) {
     let bestIndex = -1;
@@ -693,6 +745,13 @@ export function calibratorFromJson(raw: unknown, prefix = 'policy'): Calibrator 
       intercept: finiteNumber(raw, 'intercept', 'calibrator', prefix),
     };
   }
+  if (raw['kind'] === 'ensemble') {
+    const members = raw['members'];
+    if (!Array.isArray(members) || members.length === 0) {
+      throw new Error(`${prefix}: calibrator.members must be a non-empty array`);
+    }
+    return { kind: 'ensemble', members: members.map((member) => calibratorFromJson(member, prefix)) };
+  }
   if (raw['kind'] === 'isotonic') {
     const xs = raw['xs'];
     const ys = raw['ys'];
@@ -716,7 +775,7 @@ export function calibratorFromJson(raw: unknown, prefix = 'policy'): Calibrator 
       intercept: finiteNumber(raw, 'intercept', 'calibrator', prefix),
     };
   }
-  throw new Error(`${prefix}: calibrator.kind must be platt, isotonic or beta`);
+  throw new Error(`${prefix}: calibrator.kind must be platt, isotonic, beta or ensemble`);
 }
 
 /** Validate a frozen policy JSON object, so a malformed file is refused before a replay starts. */

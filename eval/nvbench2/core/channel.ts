@@ -820,6 +820,18 @@ export interface ChannelPolicy {
    */
   readonly probabilityFloor?: number;
   /**
+   * Expected-F1 plug-in truncation (round 530 expected-f1-cutoff arm): when true the selector
+   * ranks by calibrated `p` and admits the next candidate only while `p * (chosen + S_total) > S`,
+   * without consulting `probabilityFloor`; the two fields are mutually exclusive. Absent keeps the
+   * floor rule byte for byte.
+   */
+  readonly expectedF1Cutoff?: boolean;
+  /**
+   * Verifier warning codes vetoed before selection (round 530 veto arm): a candidate whose verdict
+   * carries any listed code is dropped, exactly like a `dropSources` entry. Absent drops nothing.
+   */
+  readonly vetoWarnings?: readonly VerifyCode[];
+  /**
    * Optional per-template calibrators (round 526 template-calibration arm): a candidate whose
    * template has a fitted calibrator uses it, every other candidate keeps `calibrator`. Absent
    * produces the single-calibrator reading byte for byte.
@@ -941,11 +953,15 @@ export interface ChannelFitOptions extends FitOptions {
    * offers beta calibration as a third candidate (round 529) and `'shrunk'` shrinks each source's
    * Platt map toward the global Platt map on the `SOURCE_SHRINK_LAMBDAS` grid (round 529).
    */
-  readonly sourceCalibration?: boolean | 'best' | 'best-beta' | 'shrunk';
+  readonly sourceCalibration?: boolean | 'best' | 'best-beta' | 'shrunk' | 'best-ensemble';
   /** Fit a Platt calibrator per source-by-template cell (round 528 source-template arm). */
   readonly sourceTemplateCalibration?: boolean;
   /** Fit a Platt calibrator per raw-score rank band (round 529 rank-band arm). */
   readonly rankBandCalibration?: boolean;
+  /** Freeze the expected-F1 truncation rule into the policy (round 530 expected-f1-cutoff arm). */
+  readonly expectedF1Cutoff?: boolean;
+  /** Freeze selection-time warning vetoes into the policy (round 530 veto arm). */
+  readonly vetoWarnings?: readonly VerifyCode[];
 }
 
 /** Channel weights and calibrator fitted on dev, with the out-of-fold diagnostics that chose them. */
@@ -965,6 +981,10 @@ export interface FittedChannelPolicy {
   readonly sourceShrinkLambda?: number;
   /** The rank-band maps fitted by `rankBandCalibration` (round 529). */
   readonly rankBandCalibrators?: Partial<Record<RankBandName, Calibrator>>;
+  /** The expected-F1 truncation rule the policy carries (round 530 expected-f1-cutoff arm). */
+  readonly expectedF1Cutoff?: boolean;
+  /** The warning vetoes the policy carries (round 530 veto arm). */
+  readonly vetoWarnings?: readonly VerifyCode[];
 }
 
 /**
@@ -993,6 +1013,42 @@ function fitTemplateCalibrators(
 }
 
 /**
+ * The round-530 per-source ensemble margin in nats of out-of-fold log-loss: every qualified
+ * calibrator within this distance of the best loss becomes a member of the source's ensemble.
+ */
+export const ENSEMBLE_LOSS_MARGIN = 0.005;
+
+/** The pre-registered round-530 veto set of the veto-agg-ungrounded arm. */
+export const AGG_UNGROUNDED_VETO: readonly VerifyCode[] = ['W_AGG_UNGROUNDED'];
+
+/** Verifier warning codes a frozen policy may veto (`W_*` only; hard `E_*` codes already reject). */
+const VETOABLE_WARNING_CODES: readonly VerifyCode[] = ['W_UNGROUNDED', 'W_AGG_UNGROUNDED', 'W_FILTER_UNGROUNDED'];
+
+/** One qualified calibrator with its out-of-fold log-loss, the input of the ensemble choice. */
+export interface SourceCalibratorCandidate {
+  readonly calibrator: Calibrator;
+  readonly loss: number;
+}
+
+/**
+ * Choose the hedged per-source map of the round-530 ensemble arm: keep every candidate whose
+ * out-of-fold log-loss is within `margin` nats of the best one; a single survivor stays unwrapped
+ * and two or more freeze as an arithmetic-mean `ensemble` in input order.
+ */
+export function chooseSourceEnsemble(
+  candidates: readonly SourceCalibratorCandidate[],
+  margin = ENSEMBLE_LOSS_MARGIN,
+): Calibrator {
+  if (candidates.length === 0) throw new Error('channel: ensemble needs at least one calibrator');
+  let best = candidates[0] as SourceCalibratorCandidate;
+  for (const candidate of candidates.slice(1)) if (candidate.loss < best.loss) best = candidate;
+  const members = candidates
+    .filter((candidate) => candidate.loss <= best.loss + margin)
+    .map((candidate) => candidate.calibrator);
+  return members.length === 1 ? (members[0] as Calibrator) : { kind: 'ensemble', members };
+}
+
+/**
  * Fit one calibrator per candidate source on the out-of-fold scores of that source's rows.
  * Sources with fewer than `SOURCE_CALIBRATION_MIN_ROWS` rows, or only one class, keep the global
  * calibrator, so a rare edit family cannot fit a degenerate map from a handful of examples. With
@@ -1003,7 +1059,7 @@ function fitTemplateCalibrators(
 function fitSourceCalibrators(
   rows: readonly ChannelTrainingRow[],
   scores: readonly number[],
-  mode: 'platt' | 'best' | 'best-beta' = 'platt',
+  mode: 'platt' | 'best' | 'best-beta' | 'best-ensemble' = 'platt',
 ): Partial<Record<CandidateSource, Calibrator>> {
   const out: Partial<Record<CandidateSource, Calibrator>> = {};
   for (const source of CANDIDATE_SOURCES) {
@@ -1031,6 +1087,14 @@ function fitSourceCalibrators(
     }
     const beta = fitBeta(groupScores, groupLabels);
     const betaLoss = logLoss(groupLabels, groupScores.map((score) => calibrate(beta, score)));
+    if (mode === 'best-ensemble') {
+      out[source] = chooseSourceEnsemble([
+        { calibrator: platt, loss: plattLoss },
+        { calibrator: isotonic, loss: isotonicLoss },
+        { calibrator: beta, loss: betaLoss },
+      ]);
+      continue;
+    }
     const triple: Readonly<Record<'platt' | 'isotonic' | 'beta', Calibrator>> = { platt, isotonic, beta };
     out[source] = triple[chooseSourceCalibrator(plattLoss, isotonicLoss, betaLoss)];
   }
@@ -1133,6 +1197,7 @@ function fitSourceCalibratorsFor(
   if (option === true) return fitSourceCalibrators(rows, scores, 'platt');
   if (option === 'best') return fitSourceCalibrators(rows, scores, 'best');
   if (option === 'best-beta') return fitSourceCalibrators(rows, scores, 'best-beta');
+  if (option === 'best-ensemble') return fitSourceCalibrators(rows, scores, 'best-ensemble');
   return undefined;
 }
 
@@ -1273,6 +1338,8 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
     ...(sourceTemplateCalibrators === undefined ? {} : { sourceTemplateCalibrators }),
     ...(sourceShrink === undefined ? {} : { sourceShrinkLambda: sourceShrink.lambda }),
     ...(rankBandCalibrators === undefined ? {} : { rankBandCalibrators }),
+    ...(options.expectedF1Cutoff === true ? { expectedF1Cutoff: true } : {}),
+    ...(options.vetoWarnings === undefined ? {} : { vetoWarnings: options.vetoWarnings }),
   };
 }
 
@@ -1361,6 +1428,16 @@ function rankBandCalibratorsFromJson(raw: unknown): Partial<Record<RankBandName,
   return out;
 }
 
+/** Validate an optional selection-time veto list; only verifier warning codes are accepted. */
+function vetoWarningsFromJson(raw: unknown): readonly VerifyCode[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)
+    || raw.some((code) => typeof code !== 'string' || !(VETOABLE_WARNING_CODES as readonly string[]).includes(code))) {
+    throw new Error('channel: vetoWarnings must list verifier warning codes');
+  }
+  return raw as VerifyCode[];
+}
+
 /** Validate a frozen channel policy JSON object, so a malformed file is refused before a replay. */
 export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
   if (!isRecordLike(raw)) throw new Error('channel: not an object');
@@ -1375,6 +1452,14 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
     || !Number.isFinite(probabilityFloor) || probabilityFloor < 0)) {
     throw new Error('channel: probabilityFloor must be a non-negative finite number');
   }
+  const expectedF1Cutoff = raw['expectedF1Cutoff'];
+  if (expectedF1Cutoff !== undefined && typeof expectedF1Cutoff !== 'boolean') {
+    throw new Error('channel: expectedF1Cutoff must be a boolean');
+  }
+  if (expectedF1Cutoff === true && probabilityFloor !== undefined) {
+    throw new Error('channel: expectedF1Cutoff cannot be combined with probabilityFloor');
+  }
+  const vetoWarnings = vetoWarningsFromJson(raw['vetoWarnings']);
   const overlapExponent = raw['overlapExponent'];
   if (overlapExponent !== undefined && (typeof overlapExponent !== 'number'
     || !Number.isFinite(overlapExponent) || overlapExponent < 0)) {
@@ -1397,6 +1482,8 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
     dropSources: dropSourcesFromJson(raw['dropSources'], 'channel'),
     goldCountPrior: goldCountPriorFromJson(raw['goldCountPrior'], 'channel'),
     ...(probabilityFloor === undefined ? {} : { probabilityFloor }),
+    ...(expectedF1Cutoff === undefined ? {} : { expectedF1Cutoff }),
+    ...(vetoWarnings === undefined ? {} : { vetoWarnings }),
     ...(overlapExponent === undefined ? {} : { overlapExponent }),
     ...(sourceShrinkLambda === undefined ? {} : { sourceShrinkLambda }),
     ...(templateCalibrators === undefined ? {} : { templateCalibrators }),

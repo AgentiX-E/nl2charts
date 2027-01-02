@@ -258,6 +258,21 @@ describe('chooseSourceCalibrator', () => {
   });
 });
 
+describe('calibrate — ensemble calibrator (round 530)', () => {
+  it('averages member probabilities and accepts a single member', () => {
+    const ensemble: Calibrator = {
+      kind: 'ensemble',
+      members: [
+        { kind: 'platt', slope: 1, intercept: 0 },
+        { kind: 'platt', slope: 0, intercept: 0 },
+      ],
+    };
+    expect(calibrate(ensemble, 0.8)).toBeCloseTo((1 / (1 + Math.exp(-0.8)) + 0.5) / 2, 12);
+    const single: Calibrator = { kind: 'ensemble', members: [{ kind: 'platt', slope: 2, intercept: -1 }] };
+    expect(calibrate(single, 0.5)).toBeCloseTo(calibrate({ kind: 'platt', slope: 2, intercept: -1 }, 0.5), 12);
+  });
+});
+
 describe('fitPolicy', () => {
   it('fits weights and a calibrator with out-of-fold log-loss diagnostics', () => {
     const rows = makeRows();
@@ -431,6 +446,88 @@ describe('selectPolicy — probability floor', () => {
   });
 });
 
+describe('selectPolicy — expected-F1 cutoff (round 530 arm)', () => {
+  it('picks the expected-F1 optimal depth per question without a floor', () => {
+    // The paper's worked example: 0.9, 0.8, 0.4, 0.1 give S_total 2.2 and depth 2
+    // (F1(1) 0.5625, F1(2) 0.8095, F1(3) 0.8077, F1(4) 0.7097).
+    const pool = [
+      scored('a', 0.9, { field: 'alpha' }),
+      scored('b', 0.8, { field: 'beta' }),
+      scored('c', 0.4, { field: 'gamma' }),
+      scored('d', 0.1, { field: 'delta' }),
+    ];
+    const chosen = selectPolicy(pool, 3, { expectedF1Cutoff: true });
+    expect(chosen.chosen.map((entry) => entry.candidate.id)).toEqual(['a', 'b']);
+    expect(chosen.gains).toHaveLength(2);
+    // A second question with flatter probabilities keeps the third chart: with S_total 1.5 the
+    // thresholds are 0.5/2.5 = 0.2 and 1.0/3.5 = 0.2857, both below the next probability.
+    const flat = [
+      scored('a', 0.5, { field: 'alpha' }),
+      scored('b', 0.5, { field: 'beta' }),
+      scored('c', 0.4, { field: 'gamma' }),
+      scored('d', 0.1, { field: 'delta' }),
+    ];
+    expect(selectPolicy(flat, 3, { expectedF1Cutoff: true }).chosen.map((entry) => entry.candidate.id))
+      .toEqual(['a', 'b', 'c']);
+  });
+
+  it('caps at k, orders ties by id, refuses zero probabilities and handles an empty pool', () => {
+    const tied = [
+      scored('b', 0.6, { field: 'beta' }),
+      scored('a', 0.6, { field: 'alpha' }),
+      scored('c', 0.6, { field: 'gamma' }),
+    ];
+    expect(selectPolicy(tied, 2, { expectedF1Cutoff: true }).chosen.map((entry) => entry.candidate.id))
+      .toEqual(['a', 'b']);
+    expect(selectPolicy([scored('a', 0, { field: 'alpha' })], 3, { expectedF1Cutoff: true }).chosen).toEqual([]);
+    expect(selectPolicy([], 3, { expectedF1Cutoff: true }).chosen).toEqual([]);
+    const rejected = { ...scored('x', 0.9, { field: 'x' }), verdict: { ok: false, codes: [], fixes: [], needsModel: false } };
+    expect(selectPolicy([rejected], 3, { expectedF1Cutoff: true }).chosen).toEqual([]);
+  });
+
+  it('applies the cutoff after the preserved model charts and ignores the floor', () => {
+    const model = scored('m0', 0.001, { field: 'alpha', originRank: 0 });
+    const edit = scored('e1', 0.5, { field: 'beta', source: 'replace' });
+    const chosen = selectPolicy([edit, model], 3, {
+      preserveModelOrder: true,
+      probabilityFloor: 0.9,
+      expectedF1Cutoff: true,
+    }).chosen;
+    // The floor is not consulted under the cutoff rule; the preserved model chart is kept and the
+    // edit clears S / (chosen + S_total) = 0.001 / 1.501.
+    expect(chosen.map((entry) => entry.candidate.id)).toEqual(['m0', 'e1']);
+  });
+});
+
+describe('selectPolicy — veto warnings (round 530 arm)', () => {
+  const flagged = (id: string, p: number, field: string, code: 'W_AGG_UNGROUNDED' | 'W_UNGROUNDED' = 'W_AGG_UNGROUNDED'): Scored => ({
+    ...scored(id, p, { field }),
+    verdict: { ok: true, codes: [code], fixes: [], needsModel: false },
+  });
+
+  it('drops candidates carrying a vetoed warning before ranking', () => {
+    const pool = [
+      flagged('a', 0.95, 'alpha'),
+      scored('b', 0.4, { field: 'beta' }),
+      flagged('c', 0.3, 'gamma', 'W_UNGROUNDED'),
+    ];
+    expect(selectPolicy(pool, 3, { probabilityFloor: 0.01, vetoWarnings: ['W_AGG_UNGROUNDED'] }).chosen
+      .map((entry) => entry.candidate.id)).toEqual(['b', 'c']);
+    expect(selectPolicy(pool, 3, { probabilityFloor: 0.01 }).chosen.map((entry) => entry.candidate.id))
+      .toEqual(['a', 'b', 'c']);
+    // A warning that is not listed as a veto is kept; an empty veto list changes nothing.
+    expect(selectPolicy(pool, 3, { probabilityFloor: 0.01, vetoWarnings: ['W_FILTER_UNGROUNDED'] }).chosen
+      .map((entry) => entry.candidate.id)).toEqual(['a', 'b', 'c']);
+    expect(selectPolicy(pool, 3, { expectedF1Cutoff: true, vetoWarnings: ['W_AGG_UNGROUNDED'] }).chosen
+      .map((entry) => entry.candidate.id)).toEqual(['b', 'c']);
+    // Every candidate vetoed: the selector returns nothing rather than falling back.
+    expect(selectPolicy([flagged('a', 0.95, 'alpha')], 3, {
+      probabilityFloor: 0.01,
+      vetoWarnings: ['W_AGG_UNGROUNDED'],
+    }).chosen).toEqual([]);
+  });
+});
+
 describe('selectPolicy — overlap exponent (round 526 arm)', () => {
   function nearVariant(): Scored[] {
     const base = scored('a', 0.9, { field: 'alpha' });
@@ -474,6 +571,28 @@ describe('selectPolicy — overlap exponent (round 526 arm)', () => {
   });
 });
 
+describe('policyFromJson — ensemble calibrator (round 530)', () => {
+  it('round-trips an ensemble calibrator and refuses malformed members', () => {
+    const ensemble = {
+      kind: 'ensemble',
+      members: [
+        { kind: 'platt', slope: 1, intercept: 0 },
+        { kind: 'beta', scoreSlope: 1, complementSlope: 2, intercept: 0.5 },
+      ],
+    };
+    expect(policyFromJson(JSON.parse(JSON.stringify({ ...POLICY, calibrator: ensemble }))).calibrator)
+      .toEqual(ensemble);
+    expect(() => policyFromJson({ ...POLICY, calibrator: { kind: 'ensemble' } })).toThrow(
+      'policy: calibrator.members must be a non-empty array',
+    );
+    expect(() => policyFromJson({ ...POLICY, calibrator: { kind: 'ensemble', members: [] } })).toThrow(
+      'policy: calibrator.members must be a non-empty array',
+    );
+    expect(() => policyFromJson({ ...POLICY, calibrator: { kind: 'ensemble', members: [{ kind: 'other' }] } }))
+      .toThrow('policy: calibrator.kind must be platt, isotonic, beta or ensemble');
+  });
+});
+
 describe('policyFromJson', () => {
   it('round-trips a frozen policy through JSON', () => {
     const parsed = policyFromJson(JSON.parse(JSON.stringify(POLICY)));
@@ -498,7 +617,7 @@ describe('policyFromJson', () => {
       'policy: weights.bias must be a finite number',
     );
     expect(() => policyFromJson({ ...POLICY, calibrator: 'x' })).toThrow('policy: calibrator must be an object');
-    expect(() => policyFromJson({ ...POLICY, calibrator: { kind: 'other' } })).toThrow('policy: calibrator.kind must be platt, isotonic or beta');
+    expect(() => policyFromJson({ ...POLICY, calibrator: { kind: 'other' } })).toThrow('policy: calibrator.kind must be platt, isotonic, beta or ensemble');
     expect(() => policyFromJson({ ...POLICY, calibrator: { kind: 'platt', slope: 'x', intercept: 0 } })).toThrow(
       'policy: calibrator.slope must be a finite number',
     );

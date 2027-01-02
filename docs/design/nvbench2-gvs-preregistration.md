@@ -1615,3 +1615,61 @@ A readback audit found one provenance gap: the shrink arm's log and fit report c
 round trip, the malformed-value refusal, the frozen and fold policy propagation and the replay
 report. The archived round-529 shrink `fitted-policy.json` predates the fix and records lambda 0
 in its `fit-report.json`; no reading changes, as the field is provenance only.
+
+## 30. Round 530 — expected-F1 cutoff, per-source calibrated ensemble and aggregate-ungrounded veto on the beta champion base ... pre-registered
+
+Round 529 promoted `source-beta-calibration-zero` (per-source Platt/isotonic/beta choice, overlap
+exponent 0, floor 0.02): chat-dev 42.48% / chat-test 40.49% / reasoner-dev 46.80% F1@3 against a
+composed-pool semantic oracle of 82.27% / 79.23% / 82.67%. Round 530 keeps that per-source beta
+base and prices three mechanisms from the decision-rule and calibration literature, each on its
+own parallel Runner dispatch from the same commit:
+
+1. **`expected-f1-cutoff-zero`** — replaces the fixed probability floor grid with the per-question
+   expected-F1 plug-in truncation rule (Zhuang, Ma, Petri and Lin, arXiv:2611.11480; the F1-optimal
+   threshold is half the attained F1, Lipton, Elkan and Naryanaswamy 2014). Eligible candidates
+   (verified, not dropped, not vetoed) are ranked by calibrated `p` descending with ties by
+   candidate id; with `S_total = sum(p)` over all eligible candidates and `S = sum(p)` over the
+   chosen ones, the next candidate is admitted iff `p * (chosen.length + S_total) > S` and
+   `p > 0`; the loop stops at the first rejected candidate because the ranking is descending.
+   `ChannelPolicy.expectedF1Cutoff: true` switches the selector to this rule and is refused
+   together with `probabilityFloor`; the floor grid is not consulted and the fit report carries
+   `expectedF1Cutoff: true` instead of a `floor` block.
+2. **`source-ensemble-calibration-zero`** — replaces the winner-take-all per-source choice with a
+   per-source hedged ensemble (Manokhin, PMLR v329 2026 finds no post-hoc calibrator dominates and
+   Platt/isotonic can hurt strong models; calibrated soft voting on member probabilities). For
+   each source with at least `SOURCE_CALIBRATION_MIN_ROWS = 200` rows and both classes, fit
+   Platt, isotonic and beta on the source's out-of-fold scores, keep every candidate whose
+   out-of-fold log-loss is within `ENSEMBLE_LOSS_MARGIN = 0.005` nats of the best, and either keep
+   that single calibrator or freeze `{ kind: 'ensemble', members }` whose `calibrate` is the
+   arithmetic mean of the member probabilities. `channelPolicyFromJson` validates a non-empty
+   `members` list recursively.
+3. **`veto-agg-ungrounded-zero`** — turns the strongest verifier-warning signal of rounds 527-528
+   (`warnAggUngrounded` -1.299 and its model interaction -5.54 in the round-528 fits) from a soft
+   logit feature into a selection-time veto on the beta champion base: `ChannelPolicy.vetoWarnings`
+   lists verifier warning codes, and `selectPolicy` drops candidates whose `verdict.codes` carry
+   any of them before ranking (the same pre-filter as `dropSources`). The arm vets
+   `W_AGG_UNGROUNDED`; `channelPolicyFromJson` accepts only `W_UNGROUNDED`, `W_AGG_UNGROUNDED` and
+   `W_FILTER_UNGROUNDED` and refuses anything else.
+
+All arms keep the composed 120-candidate pool, embedding zhipu, selector channel, 5 folds, 10000
+resamples, seed 20270101, the 600 ms embedding spacing with the round-527 backoff envelope (10
+attempts on 429/5xx, 2000 ms exponential backoff, jitter 0.5, 60 s per-wait cap, 15 s adaptive
+ceiling after a 429) and the per-arm embedding ceiling of CNY 0.05 with zero model calls. Arm 1
+uses the champion base (`sourceCalibration: 'best-beta'`, `overlapExponent: 0`); arm 2 uses
+`sourceCalibration: 'best-ensemble'` with the floor grid; arm 3 uses the champion base with the
+floor grid and `vetoWarnings: ['W_AGG_UNGROUNDED']`.
+
+Every arm is judged against the round-529 champion (chat-dev 42.48% / chat-test 40.49% /
+reasoner-dev 46.80% F1@3):
+
+- dev gate: the round-507 bar unchanged (chat-dev OOF delta >= 0; reasoner-dev delta >= +2.0pp,
+  paired 95% CI lower > 0, exact McNemar p < 0.05, more wins than losses);
+- promotion bar: reasoner-dev F1@3 > 46.80% and chat-dev OOF >= 42.18% (champion - 0.30pp);
+- test gate: chat test >= 39.99% (champion - 0.50pp), 0 malformed, duplicate fields <= 3;
+- cost: embedding <= CNY 0.05 per arm, zero model calls.
+
+An arm missing the promotion bar or the test gate is closed as a text2viz lever. Passing arms are
+ranked by reasoner-dev F1@3, then chat-dev OOF, then chat test; the top one is the champion. The
+three arms are dispatched together from the same commit; none reads chat test before its policy
+and floor are frozen. The registered readings are the three Runner dispatches on the pinned arms
+with the semantic tier.

@@ -26,6 +26,7 @@ import { billOf } from '../price.js';
 import { embeddingModeNames, isEmbeddingMode } from '../providers.js';
 import { cacheDir, parseSplit, resolveTypes } from './check.js';
 import {
+  AGG_UNGROUNDED_VETO,
   channelBasisOf,
   channelFeaturesOf,
   fitChannelPolicy,
@@ -55,6 +56,7 @@ import {
   type ChartDraft,
   type GroundingMap,
   type SchemaView,
+  type VerifyCode,
   type Weights,
 } from './core/types.js';
 import {
@@ -331,6 +333,7 @@ export const CHANNEL_ARMS = [
   'template-calibration-zero', 'source-calibration-zero', 'warn-features-zero',
   'source-template-calibration-zero', 'source-best-calibration-zero', 'warn-interaction-zero',
   'source-beta-calibration-zero', 'source-shrink-calibration-zero', 'rank-band-calibration-zero',
+  'expected-f1-cutoff-zero', 'source-ensemble-calibration-zero', 'veto-agg-ungrounded-zero',
 ] as const;
 
 export type ChannelArmName = (typeof CHANNEL_ARMS)[number];
@@ -346,6 +349,9 @@ export const ARM_BASE_EXPONENT: Partial<Record<ChannelArmName, number>> = {
   'source-beta-calibration-zero': 0,
   'source-shrink-calibration-zero': 0,
   'rank-band-calibration-zero': 0,
+  'expected-f1-cutoff-zero': 0,
+  'source-ensemble-calibration-zero': 0,
+  'veto-agg-ungrounded-zero': 0,
 };
 
 /** What one channel arm turns on beside the shared composed-pool channel fit. */
@@ -357,9 +363,11 @@ export interface ChannelArmSetup {
   readonly includeWarnInteractions: boolean;
   readonly fitOptions: {
     readonly templateCalibration?: boolean;
-    readonly sourceCalibration?: boolean | 'best' | 'best-beta' | 'shrunk';
+    readonly sourceCalibration?: boolean | 'best' | 'best-beta' | 'shrunk' | 'best-ensemble';
     readonly sourceTemplateCalibration?: boolean;
     readonly rankBandCalibration?: boolean;
+    readonly expectedF1Cutoff?: boolean;
+    readonly vetoWarnings?: readonly VerifyCode[];
   };
 }
 
@@ -386,6 +394,15 @@ export function channelArmSetup(arm: ChannelArmName): ChannelArmSetup {
       ...(arm === 'source-shrink-calibration-zero' ? { sourceCalibration: 'shrunk' as const } : {}),
       ...(arm === 'rank-band-calibration-zero'
         ? { sourceCalibration: 'best' as const, rankBandCalibration: true }
+        : {}),
+      ...(arm === 'expected-f1-cutoff-zero'
+        ? { sourceCalibration: 'best-beta' as const, expectedF1Cutoff: true }
+        : {}),
+      ...(arm === 'source-ensemble-calibration-zero'
+        ? { sourceCalibration: 'best-ensemble' as const }
+        : {}),
+      ...(arm === 'veto-agg-ungrounded-zero'
+        ? { sourceCalibration: 'best-beta' as const, vetoWarnings: AGG_UNGROUNDED_VETO }
         : {}),
     },
   };
@@ -569,6 +586,8 @@ export function frozenChannelPolicyOf(
     ...(fitted.sourceTemplateCalibrators === undefined ? {} : { sourceTemplateCalibrators: fitted.sourceTemplateCalibrators }),
     ...(fitted.rankBandCalibrators === undefined ? {} : { rankBandCalibrators: fitted.rankBandCalibrators }),
     ...(fitted.sourceShrinkLambda === undefined ? {} : { sourceShrinkLambda: fitted.sourceShrinkLambda }),
+    ...(fitted.expectedF1Cutoff === undefined ? {} : { expectedF1Cutoff: fitted.expectedF1Cutoff }),
+    ...(fitted.vetoWarnings === undefined ? {} : { vetoWarnings: fitted.vetoWarnings }),
   };
 }
 
@@ -596,6 +615,8 @@ export function foldChannelPolicyResolverOf(
       ...(fitted.sourceTemplateCalibrators === undefined ? {} : { sourceTemplateCalibrators: fitted.sourceTemplateCalibrators }),
       ...(fitted.rankBandCalibrators === undefined ? {} : { rankBandCalibrators: fitted.rankBandCalibrators }),
       ...(fitted.sourceShrinkLambda === undefined ? {} : { sourceShrinkLambda: fitted.sourceShrinkLambda }),
+      ...(fitted.expectedF1Cutoff === undefined ? {} : { expectedF1Cutoff: fitted.expectedF1Cutoff }),
+      ...(fitted.vetoWarnings === undefined ? {} : { vetoWarnings: fitted.vetoWarnings }),
     };
   };
 }
@@ -807,6 +828,8 @@ export async function main(
     let fittedSourceTemplates: readonly string[] | undefined;
     let fittedRankBands: readonly string[] | undefined;
     let fittedShrinkLambda: number | undefined;
+    let channelCutoff: boolean | undefined;
+    let channelVetoes: readonly VerifyCode[] | undefined;
     let baseExponent: number | undefined;
     if (args.selector === 'channel') {
       const setup = channelArmSetup(args.arm);
@@ -825,7 +848,7 @@ export async function main(
       if (args.arm === 'overlap-exponent') {
         exponentChoice = await chooseOverlapExponent(fitted, set.goldPrior, fitSamples, devSchemas, replayOptions);
         floorChoice = exponentChoice.floor;
-      } else {
+      } else if (fitted.expectedF1Cutoff !== true) {
         floorChoice = await chooseProbabilityFloor(fitted, set.goldPrior, fitSamples, devSchemas, replayOptions, baseExponent);
       }
       const exponent = exponentChoice === undefined ? baseExponent : exponentChoice.exponent;
@@ -839,7 +862,7 @@ export async function main(
           confirmSamples,
           devSchemas,
           replayOptions,
-          floorChoice.floor,
+          floorChoice === undefined ? undefined : floorChoice.floor,
           exponent,
         ));
       }
@@ -858,8 +881,16 @@ export async function main(
         ? undefined
         : (Object.keys(fitted.rankBandCalibrators) as RankBandName[]).sort();
       fittedShrinkLambda = fitted.sourceShrinkLambda;
+      channelCutoff = fitted.expectedF1Cutoff;
+      channelVetoes = fitted.vetoWarnings;
       const channelChosen = chooseChannelRoster(channelPrices);
-      const channelPolicy = frozenChannelPolicyOf(fitted, channelChosen, set.goldPrior, floorChoice.floor, exponent);
+      const channelPolicy = frozenChannelPolicyOf(
+        fitted,
+        channelChosen,
+        set.goldPrior,
+        floorChoice === undefined ? undefined : floorChoice.floor,
+        exponent,
+      );
       fittedSummary = {
         rows: fitted.rows,
         positives: fitted.positives,
@@ -924,6 +955,15 @@ export async function main(
     if (fittedShrinkLambda !== undefined) {
       log(`nvbench2 fit-gvs: source shrink lambda ${String(fittedShrinkLambda)}`);
     }
+    if (args.selector === 'channel') {
+      const cutoffSetup = channelArmSetup(args.arm);
+      if (cutoffSetup.fitOptions.expectedF1Cutoff === true) {
+        log('nvbench2 fit-gvs: selection rule expected-f1');
+      }
+      if (cutoffSetup.fitOptions.vetoWarnings !== undefined) {
+        log(`nvbench2 fit-gvs: veto warnings ${cutoffSetup.fitOptions.vetoWarnings.join(', ')}`);
+      }
+    }
     if (fittedRankBands !== undefined) {
       log(`nvbench2 fit-gvs: rank bands ${fittedRankBands.join(', ')}`);
     }
@@ -977,6 +1017,8 @@ export async function main(
         ...(fittedSourceTemplates === undefined ? {} : { sourceTemplateCalibrators: fittedSourceTemplates }),
         ...(fittedRankBands === undefined ? {} : { rankBandCalibrators: fittedRankBands }),
         ...(fittedShrinkLambda === undefined ? {} : { sourceShrinkLambda: fittedShrinkLambda }),
+        ...(channelCutoff === undefined ? {} : { expectedF1Cutoff: channelCutoff }),
+        ...(channelVetoes === undefined ? {} : { vetoWarnings: channelVetoes }),
         test: testReport ?? null,
       }, null, 2)}\n`);
     }

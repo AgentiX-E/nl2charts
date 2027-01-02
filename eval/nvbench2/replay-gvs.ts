@@ -252,6 +252,8 @@ export interface ReplayChannelPolicyInfo {
   readonly dropSources: readonly string[];
   readonly goldCountPrior: number;
   readonly probabilityFloor?: number;
+  readonly expectedF1Cutoff?: boolean;
+  readonly vetoWarnings?: readonly string[];
   readonly overlapExponent?: number;
   readonly templateCalibrators?: readonly string[];
   readonly sourceCalibrators?: readonly string[];
@@ -479,6 +481,12 @@ export async function replayGvs(
         ...(firstChannelPolicy.probabilityFloor === undefined
           ? {}
           : { probabilityFloor: firstChannelPolicy.probabilityFloor }),
+        ...(firstChannelPolicy.expectedF1Cutoff === undefined
+          ? {}
+          : { expectedF1Cutoff: firstChannelPolicy.expectedF1Cutoff }),
+        ...(firstChannelPolicy.vetoWarnings === undefined
+          ? {}
+          : { vetoWarnings: [...firstChannelPolicy.vetoWarnings] }),
         ...(firstChannelPolicy.overlapExponent === undefined
           ? {}
           : { overlapExponent: firstChannelPolicy.overlapExponent }),

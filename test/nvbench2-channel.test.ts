@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AGG_UNGROUNDED_VETO,
   CHANNEL_BASIS_FEATURES,
   CHANNEL_FEATURES,
   CHANNEL_INTERACTIONS,
   CHANNEL_SOURCE_INDICATORS,
   DEFAULT_CHANNEL_WEIGHTS,
+  ENSEMBLE_LOSS_MARGIN,
   ORIGIN_RANK_FEATURE,
   RANK_BAND_CALIBRATION_MIN_ROWS,
   RANK_BAND_NAMES,
@@ -22,6 +24,7 @@ import {
   channelRawScoreOf,
   channelWeightsOf,
   chooseShrinkLambda,
+  chooseSourceEnsemble,
   fitChannelPolicy,
   rankBandOf,
   scoreChannelCandidates,
@@ -910,6 +913,77 @@ describe('fitChannelPolicy — calibration-to-selection arms (round 529)', () =>
   }, 240_000);
 });
 
+describe('calibrated ensemble helpers (round 530 arms)', () => {
+  const platt = { kind: 'platt' as const, slope: 1, intercept: 0 };
+  const isotonic = { kind: 'isotonic' as const, xs: [0, 1], ys: [0, 1] };
+  const beta = { kind: 'beta' as const, scoreSlope: 1, complementSlope: 1, intercept: 0 };
+
+  it('keeps a clear winner unwrapped and averages every tied calibrator within the margin', () => {
+    expect(ENSEMBLE_LOSS_MARGIN).toBe(0.005);
+    expect(AGG_UNGROUNDED_VETO).toEqual(['W_AGG_UNGROUNDED']);
+    expect(chooseSourceEnsemble([
+      { calibrator: platt, loss: 0.10 },
+      { calibrator: isotonic, loss: 0.20 },
+      { calibrator: beta, loss: 0.15 },
+    ])).toEqual(platt);
+    expect(chooseSourceEnsemble([
+      { calibrator: platt, loss: 0.10 },
+      { calibrator: isotonic, loss: 0.103 },
+      { calibrator: beta, loss: 0.104 },
+    ])).toEqual({ kind: 'ensemble', members: [platt, isotonic, beta] });
+    expect(chooseSourceEnsemble([
+      { calibrator: platt, loss: 0.10 },
+      { calibrator: isotonic, loss: 0.102 },
+      { calibrator: beta, loss: 0.12 },
+    ])).toEqual({ kind: 'ensemble', members: [platt, isotonic] });
+    // A later candidate setting the best loss still keeps every member in input order.
+    expect(chooseSourceEnsemble([
+      { calibrator: platt, loss: 0.20 },
+      { calibrator: isotonic, loss: 0.104 },
+      { calibrator: beta, loss: 0.10 },
+    ])).toEqual({ kind: 'ensemble', members: [isotonic, beta] });
+    expect(() => chooseSourceEnsemble([])).toThrow('channel: ensemble needs at least one calibrator');
+  });
+});
+
+describe('fitChannelPolicy — decision-rule, ensemble and veto arms (round 530)', () => {
+  function sourceRows(): ChannelTrainingRow[] {
+    const rows: ChannelTrainingRow[] = [];
+    for (let index = 0; index < SOURCE_CALIBRATION_MIN_ROWS; index += 1) {
+      const hit = index % 2 === 0;
+      const features = basisOf({ xBeforeY: hit ? 1 : 0 });
+      rows.push({ question: Math.floor(index / 2), features, hit, source: 'swap' });
+      rows.push({ question: 300 + Math.floor(index / 2), features, hit: true, source: 'axis' });
+    }
+    rows.push({ question: 900, features: basisOf(), hit: true, source: 'model' });
+    return rows;
+  }
+
+  it('hedges tied per-source calibrators into an ensemble and records the cutoff and veto options', () => {
+    const rows = sourceRows();
+    const fitted = fitChannelPolicy(rows, {
+      folds: 2,
+      sourceCalibration: 'best-ensemble',
+      expectedF1Cutoff: true,
+      vetoWarnings: AGG_UNGROUNDED_VETO,
+      iterations: 1,
+    });
+    expect(Object.keys(fitted.sourceCalibrators ?? {})).toEqual(['swap']);
+    const kind = fitted.sourceCalibrators?.['swap']?.kind;
+    expect(['platt', 'isotonic', 'beta', 'ensemble']).toContain(kind);
+    if (kind === 'ensemble') {
+      expect((fitted.sourceCalibrators?.['swap'] as { members: readonly unknown[] }).members.length).toBeGreaterThan(1);
+    }
+    expect(fitted.expectedF1Cutoff).toBe(true);
+    expect(fitted.vetoWarnings).toEqual(['W_AGG_UNGROUNDED']);
+    expect(fitted.sourceShrinkLambda).toBeUndefined();
+    expect(fitted.rankBandCalibrators).toBeUndefined();
+    const plain = fitChannelPolicy(rows, { folds: 2, iterations: 1 });
+    expect(plain.expectedF1Cutoff).toBeUndefined();
+    expect(plain.vetoWarnings).toBeUndefined();
+  }, 120_000);
+});
+
 describe('channelPolicyFromJson', () => {
   const policy: ChannelPolicy = {
     weights: weightsOf({ bias: -0.2, xBeforeY: 1.4 }),
@@ -957,7 +1031,7 @@ describe('channelPolicyFromJson', () => {
       "channel: templateCalibrators has unknown template 'pie'",
     );
     expect(() => channelPolicyFromJson({ ...raw, templateCalibrators: { xy: { kind: 'other' } } })).toThrow(
-      'channel: calibrator.kind must be platt, isotonic or beta',
+      'channel: calibrator.kind must be platt, isotonic, beta or ensemble',
     );
     const sourcedRaw = { ...raw, sourceCalibrators: { swap: { kind: 'platt', slope: 2, intercept: -1 } } };
     expect(channelPolicyFromJson(sourcedRaw).sourceCalibrators?.['swap']?.kind).toBe('platt');
@@ -969,7 +1043,7 @@ describe('channelPolicyFromJson', () => {
       "channel: sourceCalibrators has unknown source 'bogus'",
     );
     expect(() => channelPolicyFromJson({ ...raw, sourceCalibrators: { swap: { kind: 'other' } } })).toThrow(
-      'channel: calibrator.kind must be platt, isotonic or beta',
+      'channel: calibrator.kind must be platt, isotonic, beta or ensemble',
     );
     const jointRaw = {
       ...raw,
@@ -994,12 +1068,59 @@ describe('channelPolicyFromJson', () => {
     expect(() => channelPolicyFromJson({
       ...raw,
       sourceTemplateCalibrators: { swap: { xy: { kind: 'other' } } },
-    })).toThrow('channel: calibrator.kind must be platt, isotonic or beta');
+    })).toThrow('channel: calibrator.kind must be platt, isotonic, beta or ensemble');
     // Round-527 warning weights and round-528 interactions default to zero on a policy frozen before them.
     const legacyWeights = channelPolicyFromJson(JSON.parse(JSON.stringify({ ...raw, weights: DEFAULT_CHANNEL_WEIGHTS }))).weights;
     expect(legacyWeights.warnUngrounded).toBe(0);
     expect([legacyWeights.warnUngroundedModel, legacyWeights.warnAggUngroundedModel, legacyWeights.warnFilterUngroundedModel])
       .toEqual([0, 0, 0]);
+  });
+
+  it('carries the expected-F1 cutoff, veto warnings and ensemble calibrators with strict validation', () => {
+    const ensemble = {
+      kind: 'ensemble',
+      members: [
+        { kind: 'platt', slope: 1, intercept: 0 },
+        { kind: 'beta', scoreSlope: 1, complementSlope: 2, intercept: 0.5 },
+      ],
+    };
+    const raw = JSON.parse(JSON.stringify({
+      weights: DEFAULT_CHANNEL_WEIGHTS,
+      calibrator: ensemble,
+      preserveModelOrder: false,
+      modelOrder: 'origin',
+      dropSources: [],
+      goldCountPrior: 3,
+    })) as Record<string, unknown>;
+    expect(channelPolicyFromJson(raw).calibrator).toEqual(ensemble);
+    expect(channelPolicyFromJson(raw).expectedF1Cutoff).toBeUndefined();
+    expect(channelPolicyFromJson(raw).vetoWarnings).toBeUndefined();
+    const options = channelPolicyFromJson({ ...raw, expectedF1Cutoff: true, vetoWarnings: ['W_AGG_UNGROUNDED'] });
+    expect(options.expectedF1Cutoff).toBe(true);
+    expect(options.vetoWarnings).toEqual(['W_AGG_UNGROUNDED']);
+    expect(channelPolicyFromJson({ ...raw, expectedF1Cutoff: false }).expectedF1Cutoff).toBe(false);
+    expect(channelPolicyFromJson({ ...raw, vetoWarnings: [] }).vetoWarnings).toEqual([]);
+    for (const bad of ['yes', 1, null]) {
+      expect(() => channelPolicyFromJson({ ...raw, expectedF1Cutoff: bad })).toThrow(
+        'channel: expectedF1Cutoff must be a boolean',
+      );
+    }
+    expect(() => channelPolicyFromJson({ ...raw, probabilityFloor: 0.02, expectedF1Cutoff: true })).toThrow(
+      'channel: expectedF1Cutoff cannot be combined with probabilityFloor',
+    );
+    for (const bad of [['W_OTHER'], 'W_AGG_UNGROUNDED', [1]]) {
+      expect(() => channelPolicyFromJson({ ...raw, vetoWarnings: bad })).toThrow(
+        'channel: vetoWarnings must list verifier warning codes',
+      );
+    }
+    expect(() => channelPolicyFromJson({ ...raw, calibrator: { kind: 'ensemble' } })).toThrow(
+      'channel: calibrator.members must be a non-empty array',
+    );
+    expect(() => channelPolicyFromJson({ ...raw, calibrator: { kind: 'ensemble', members: [] } })).toThrow(
+      'channel: calibrator.members must be a non-empty array',
+    );
+    expect(() => channelPolicyFromJson({ ...raw, calibrator: { kind: 'ensemble', members: [{ kind: 'other' }] } }))
+      .toThrow('channel: calibrator.kind must be platt, isotonic, beta or ensemble');
   });
 
   it('carries the optional shrinkage lambda and refuses a malformed one', () => {
@@ -1061,7 +1182,7 @@ describe('channelPolicyFromJson', () => {
       .toThrow('channel: weights.xBeforeY must be a finite number');
     expect(() => channelPolicyFromJson({ ...policy, calibrator: 'x' })).toThrow('channel: calibrator must be an object');
     expect(() => channelPolicyFromJson({ ...policy, calibrator: { kind: 'other' } }))
-      .toThrow('channel: calibrator.kind must be platt, isotonic or beta');
+      .toThrow('channel: calibrator.kind must be platt, isotonic, beta or ensemble');
     expect(() => channelPolicyFromJson({ ...policy, preserveModelOrder: 'yes' }))
       .toThrow('channel: preserveModelOrder must be a boolean');
     expect(() => channelPolicyFromJson({ ...policy, modelOrder: 'later' }))

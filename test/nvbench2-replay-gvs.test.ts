@@ -437,6 +437,8 @@ describe('replayGvs — channel policy', () => {
       sourceTemplateCalibrators: { model: { xy: { kind: 'platt', slope: 2, intercept: -1 } } },
       rankBandCalibrators: { top1: { kind: 'platt', slope: 1, intercept: 1 } },
       sourceShrinkLambda: 50,
+      expectedF1Cutoff: true,
+      vetoWarnings: ['W_AGG_UNGROUNDED'],
     };
     const report = await replayGvs([MORECHART], channelSchemas, {
       channelPolicy: mapped,
@@ -448,6 +450,8 @@ describe('replayGvs — channel policy', () => {
     expect(report.channelPolicy?.sourceTemplateCalibrators).toEqual(['model/xy']);
     expect(report.channelPolicy?.rankBandCalibrators).toEqual(['top1']);
     expect(report.channelPolicy?.sourceShrinkLambda).toBe(50);
+    expect(report.channelPolicy?.expectedF1Cutoff).toBe(true);
+    expect(report.channelPolicy?.vetoWarnings).toEqual(['W_AGG_UNGROUNDED']);
     // A source key without cells contributes no joint entry instead of failing the report.
     const sparse: ChannelPolicy = { ...mapped, sourceTemplateCalibrators: { model: undefined } };
     const sparseReport = await replayGvs([MORECHART], channelSchemas, {
@@ -456,6 +460,13 @@ describe('replayGvs — channel policy', () => {
       seed: 1,
     });
     expect(sparseReport.channelPolicy?.sourceTemplateCalibrators).toEqual([]);
+    const plainReport = await replayGvs([MORECHART], channelSchemas, {
+      channelPolicy: channelPolicy('score'),
+      resamples: 10,
+      seed: 1,
+    });
+    expect(plainReport.channelPolicy?.expectedF1Cutoff).toBeUndefined();
+    expect(plainReport.channelPolicy?.vetoWarnings).toBeUndefined();
   });
 
   it('falls back to the model reply when every candidate fails verification', async () => {
