@@ -22,6 +22,18 @@ calls:
 - `veto-agg-ungrounded-zero` — `ChannelPolicy.vetoWarnings: ['W_AGG_UNGROUNDED']` drops
   aggregate-ungrounded candidates before selection.
 
+Run `53232651239` `veto-agg-ungrounded-zero` (376 s) chose floor 0.02 (grid 42.48 / 42.53 / 42.58
+/ **42.67** / 42.54 / 42.41 / 42.25 / 42.11%) and read chat-dev 42.67% (+10.71pp, CI [8.94, 12.48],
+p 1.2e-10, 12/68), reasoner-dev 46.90% (+11.64pp, CI [9.79, 13.52], p 3.16e-12, 10/70), exploratory
+chat test 40.54% (+7.52pp, CI [5.85, 9.15], p 8.22e-13, 15/84), 0 malformed, duplicate fields
+76 -> 3, charts 2,210, fallback 5; it clears every gate and becomes the champion. Run
+`53232588966` `source-ensemble-calibration-zero` (387 s) froze nine ensemble maps, chose floor 0.02
+and read 42.27% / 46.66% / 40.35% (dev and test pass, promotion misses 46.66% <= 46.80%); run
+`53232578228` `expected-f1-cutoff-zero` (362 s) skipped the floor grid and read 41.98% / 45.79% /
+39.31% (promotion and test miss). Both close as text2viz levers (closed 43 -> 45, text2viz 20/45).
+The champion is re-derived to chat-dev 42.67% / chat-test 40.54% / reasoner-dev 46.90% F1@3 (+0.19
+/ +0.05 / +0.10pp). Round 530 spend CNY 0.0513, cumulative paid CNY 24.73.
+
 ### Added (round 529) — three calibration-to-selection arms on the per-source champion base
 
 Round 529 keeps the round-528 per-source champion base (`overlapExponent: 0`, per-source

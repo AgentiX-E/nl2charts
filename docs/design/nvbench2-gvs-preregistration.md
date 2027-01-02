@@ -1673,3 +1673,47 @@ ranked by reasoner-dev F1@3, then chat-dev OOF, then chat test; the top one is t
 three arms are dispatched together from the same commit; none reads chat test before its policy
 and floor are frozen. The registered readings are the three Runner dispatches on the pinned arms
 with the semantic tier.
+
+### Round 530 readout — `veto-agg-ungrounded-zero` clears every gate and becomes the champion; `expected-f1-cutoff-zero` and `source-ensemble-calibration-zero` close
+
+Three parallel Runner dispatches from head `71166130` (commit `c0e67f0b`, workflow `nvbench2-gvs.yml`,
+`embedding: zhipu`, `pool: composed`, `selector: channel`, folds 5, resamples 10000, seed 20270101,
+600 ms pacing with the registered backoff envelope) all succeeded; the ensemble and veto arms each
+spent CNY 0.0171 embedding (18 calls / 19,107 texts / 34,225 tokens, zero model calls), the
+expected-F1 arm metered CNY 0.0171 too (10 calls / 10,619 texts / 34,225 tokens, the smaller call
+count coming from the skipped floor grid), so round 530 spend is CNY 0.0513 and cumulative paid CNY
+24.7349.
+
+| arm | run (duration) | fit | floor / rule | chat-dev OOF | reasoner-dev | chat test | outcome |
+| --- | --- | --- | --- | ---: | ---: | ---: | --- |
+| `veto-agg-ungrounded-zero` | `53232651239` (376 s) | 55,229 rows / 2,097 positives; global Platt OOF 0.09347 vs isotonic 0.09707; per-source beta for seven sources, isotonic for `swap`, Platt for `transform` and `shape` | floor 0.02 | **42.67%** | **46.90%** | **40.54%** | clears dev, promotion (46.90% > 46.80%, chat-dev 42.67% >= 42.18%) and test (40.54% >= 39.99%, 0 malformed, duplicate fields 3 <= 3) -> champion |
+| `source-ensemble-calibration-zero` | `53232588966` (387 s) | 55,227 rows / 2,097 positives; global Platt OOF 0.09351 vs isotonic 0.09699; nine sources freeze `{ kind: 'ensemble', members }` (model, add-channel, replace, aggregate, filter, coerce: Platt + beta; axis: Platt + isotonic + beta; transform: Platt + Platt because its beta fit fell back; shape: Platt + isotonic + Platt), `swap` keeps isotonic | floor 0.02 | 42.27% | 46.66% | 40.35% | dev and test gates pass, promotion fails (46.66% <= 46.80%, 0.14pp short) -> closed as a text2viz lever |
+| `expected-f1-cutoff-zero` | `53232578228` (362 s) | 55,227 rows / 2,097 positives; global Platt OOF 0.09351 vs isotonic 0.09699; per-source maps as the champion | expected-F1 cutoff (no floor grid) | 41.98% | 45.79% | 39.31% | promotion fails (45.79% <= 46.80%, chat-dev 41.98% < 42.18%) and test fails (39.31% < 39.99%) -> closed as a text2viz lever |
+
+- **`veto-agg-ungrounded-zero`**: floor grid 0 -> 42.48, 0.005 -> 42.53, 0.01 -> 42.58, 0.02 ->
+  **42.67**, 0.03 -> 42.54, 0.05 -> 42.41, 0.08 -> 42.25, 0.12 -> 42.11%. `full` roster: chat-dev
+  31.96 -> 42.67 (+10.71pp, CI [8.94, 12.48], p 1.2e-10, 12/68) and reasoner-dev 35.26 -> 46.90
+  (+11.64pp, CI [9.79, 13.52], p 3.16e-12, 10/70); `preserve` 34.02 / 40.34, `preserve-score` 37.62
+  / 44.21, `model-rerank` 36.12 / 39.36 (p 0.625 / 0.125, fallback 33/42). Exploratory chat test
+  33.02 -> 40.54 (+7.52pp, CI [5.85, 9.15], p 8.22e-13, 15/84), 0 malformed, duplicate fields
+  76 -> 3, charts 2,210, chosen 2,198, fallback 5; test sources model 1,254 / swap 196 /
+  aggregate 193 / axis 147 / add-channel 139 / replace 123 / mirror 68 / shape 50 / coerce 28.
+  The hard veto of `W_AGG_UNGROUNDED` turns the strongest round-527/528 warning weight into a
+  selection gate and lifts the beta champion on all three readings.
+- **`source-ensemble-calibration-zero`**: floor grid 42.08 / 42.13 / 42.18 / **42.27** / 42.18 /
+  42.01 / 41.96 / 41.86%. Hedge averaging improved chat-dev (+0.53pp over the log-loss-harness
+  floor candidate at the same base) but did not clear the promotion bar: chat-dev 42.27% (+10.31pp,
+  CI [8.50, 12.10], p 3.49e-10, 12/66), reasoner-dev 46.66% (+11.40pp, CI [9.55, 13.24], p 5.54e-12,
+  10/69, 0.14pp short of 46.80%), chat test 40.35% (+7.34pp, CI [5.70, 8.97], p 7.24e-13, 14/82),
+  duplicate fields 3, charts 2,210, fallback 5.
+- **`expected-f1-cutoff-zero`**: with the floor grid replaced by the per-question plug-in rule the
+  selector truncates more aggressively (test charts 1,938 vs 2,210, chosen 1,935, fallback 2):
+  chat-dev 41.98% (+10.02pp, CI [8.31, 11.73], p 8.06e-9, 12/60), reasoner-dev 45.79% (+10.53pp,
+  CI [8.79, 12.26], p 1.18e-8, 10/55), chat test 39.31% (+6.30pp, CI [4.75, 7.86], p 5.15e-9,
+  17/71), 0 malformed, duplicate fields 3. The constant floor 0.02 remains the stronger decision
+  rule on this corpus.
+
+Champion re-derived to `veto-agg-ungrounded-zero`: **chat-dev 42.67% / chat-test 40.54% /
+reasoner-dev 46.90% F1@3** (previous 42.48% / 40.49% / 46.80%; +0.19 / +0.05 / +0.10pp), with the
+composed-pool semantic oracle at 82.27% / 79.23% / 82.67% (oracle gap 39.60 / 38.69 / 35.77pp).
+Closed levers 43 -> 45 (text2viz 20/45).

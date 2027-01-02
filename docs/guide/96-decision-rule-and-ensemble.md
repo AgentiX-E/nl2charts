@@ -68,7 +68,22 @@ reasoner-dev 46.80% F1@3):
 An arm missing a gate closes as a text2viz lever; passing arms are ranked by reasoner-dev F1@3,
 then chat-dev OOF, then chat test.
 
-## Registered readings
+## Registered readings (three parallel Runner dispatches, head `71166130`)
 
-Three parallel Runner dispatches from the same head; the table is filled in after the readback
-and the pre-registered close condition is applied.
+| arm | run (duration) | chat-dev OOF | reasoner-dev | chat test | outcome |
+| --- | --- | ---: | ---: | ---: | --- |
+| `veto-agg-ungrounded-zero` | `53232651239` (376 s) | **42.67%** | **46.90%** | **40.54%** | clears every gate; floor 0.02, vetoing `W_AGG_UNGROUNDED` lifts the beta champion on all three readings -> champion |
+| `source-ensemble-calibration-zero` | `53232588966` (387 s) | 42.27% | 46.66% | 40.35% | dev and test gates pass; promotion fails (46.66% <= 46.80%, 0.14pp short) -> closed as a text2viz lever |
+| `expected-f1-cutoff-zero` | `53232578228` (362 s) | 41.98% | 45.79% | 39.31% | promotion and test fail -> closed as a text2viz lever |
+
+Each arm metered CNY 0.0171 embedding (ensemble and veto: 18 calls / 19,107 texts / 34,225 tokens;
+expected-F1: 10 calls / 10,619 texts / 34,225 tokens, the smaller call count from the skipped floor
+grid; zero model calls); round spend CNY 0.0513, cumulative paid CNY 24.7349. The champion is
+re-derived to **chat-dev 42.67% / chat-test 40.54% / reasoner-dev 46.90% F1@3** (+0.19 / +0.05 /
++0.10pp over round 529) with 0 malformed, duplicate fields 76 -> 3, charts 2,210, chosen 2,198 and
+fallback 5. The composed-pool semantic oracle stays 82.27% / 79.23% / 82.67% (oracle gap 39.60 /
+38.69 / 35.77pp). The per-source ensemble hedged nine sources (the beta fit fell back to Platt for
+`transform`, so its members are Platt + Platt) and improved chat-dev to 42.27% but stopped 0.14pp
+short of the promotion bar on reasoner-dev; the expected-F1 rule truncated the test list to 1,938
+charts from 2,210 and lost on every reading, so the constant floor remains the stronger rule on
+this corpus.

@@ -35900,3 +35900,32 @@ round 528). Composed-pool semantic oracle 82.27% / 79.23% / 82.67% (oracle gap 3
 35.87pp). Non-SOTA: Step-Text2Vis 81.50 F1@3 stands at -39.02 / -41.01 / -34.70pp, GPT-4o
 prompting 58.96 at -16.48 / -18.47 / -12.16pp, GPT-4o + `-Step` F1@5 60.78 at -18.30 / -20.29 /
 -13.98pp (chat-dev / chat-test / reasoner-dev).
+
+## Round 530 — expected-F1 cutoff, calibrated ensemble and warning veto; the veto becomes the champion (CNY 0.0513)
+
+Round 530 keeps the round-529 beta champion base (`sourceCalibration: 'best-beta'`,
+`overlapExponent: 0`, floor grid re-fitted) and prices three decision-rule mechanisms from the
+literature on parallel Runner dispatches from head `71166130`:
+`expected-f1-cutoff-zero` (per-question expected-F1 plug-in truncation replacing the fixed floor
+grid: admit the next ranked candidate iff `p * (chosen + S_total) > S`, Zhuang et al. 2026; Lipton
+et al. 2014), `source-ensemble-calibration-zero` (per-source arithmetic mean of every qualified
+Platt/isotonic/beta calibrator within `ENSEMBLE_LOSS_MARGIN = 0.005` nats of the best out-of-fold
+log-loss) and `veto-agg-ungrounded-zero` (`ChannelPolicy.vetoWarnings = ['W_AGG_UNGROUNDED']`
+drops aggregate-ungrounded candidates before selection). Round spend CNY 0.0513 (each arm CNY
+0.0171, zero model calls), cumulative paid CNY 24.73. `veto-agg-ungrounded-zero` (run
+`53232651239`, 376 s) chose floor 0.02 (grid 42.48 / 42.53 / 42.58 / **42.67** / 42.54 / 42.41 /
+42.25 / 42.11%) and read chat-dev 42.67% (+10.71pp, CI [8.94, 12.48], p 1.2e-10, 12/68),
+reasoner-dev 46.90% (+11.64pp, CI [9.79, 13.52], p 3.16e-12, 10/70) and exploratory chat test
+40.54% (+7.52pp, CI [5.85, 9.15], p 8.22e-13, 15/84), with 0 malformed, duplicate fields 76 -> 3,
+charts 2,210, chosen 2,198, fallback 5; it clears every gate and becomes the champion.
+`source-ensemble-calibration-zero` (run `53232588966`, 387 s) froze nine `{ kind: 'ensemble' }`
+maps (the beta fit of `transform` fell back to Platt), chose floor 0.02 and read 42.27% / 46.66% /
+40.35%: dev and test pass, promotion misses (46.66% <= 46.80%), so it closes.
+`expected-f1-cutoff-zero` (run `53232578228`, 362 s) skipped the floor grid and read 41.98% /
+45.79% / 39.31% while truncating test charts to 1,938; it misses promotion and test (chat-dev
+41.98% < 42.18%, test 39.31% < 39.99%) and closes. Closed levers 43 -> 45 (text2viz 20/45). The
+champion is re-derived to **chat-dev 42.67% / chat-test 40.54% / reasoner-dev 46.90% F1@3** (+0.19
+/ +0.05 / +0.10pp). Composed-pool semantic oracle 82.27% / 79.23% / 82.67% (oracle gap 39.60 /
+38.69 / 35.77pp). Non-SOTA: Step-Text2Vis 81.50 F1@3 stands at -38.83 / -40.96 / -34.60pp, GPT-4o
+prompting 58.96 at -16.29 / -18.42 / -12.06pp, GPT-4o + `-Step` F1@5 60.78 at -18.11 / -20.24 /
+-13.88pp (chat-dev / chat-test / reasoner-dev).
