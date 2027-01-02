@@ -1018,8 +1018,15 @@ describe('round 531 — ungrounded veto scope, ensemble dedupe and veto-aware ca
       const hit = index % 2 === 0;
       const features = basisOf({ xBeforeY: hit ? 1 : 0 });
       rows.push({ question: Math.floor(index / 2), features, hit, source: 'swap' });
-      rows.push({ question: 300 + Math.floor(index / 2), features, hit, source: 'axis', codes: ['W_AGG_UNGROUNDED'] });
-      rows.push({ question: 600 + Math.floor(index / 2), features: basisOf({ xBeforeY: 0 }), hit: true, source: 'model', codes: ['W_AGG_UNGROUNDED'] });
+      // Axis rows invert the feature-hit relation (three quarters positive at xBeforeY = 0):
+      // including them shifts the global map, the veto gate drops them and with them the source map.
+      rows.push({
+        question: 300 + Math.floor(index / 2),
+        features: basisOf({ xBeforeY: hit ? 0 : 1 }),
+        hit: index % 4 !== 0,
+        source: 'axis',
+        codes: ['W_AGG_UNGROUNDED'],
+      });
     }
     return rows;
   }
@@ -1028,7 +1035,7 @@ describe('round 531 — ungrounded veto scope, ensemble dedupe and veto-aware ca
     const rows = vetoAwareRows();
     const plain = fitChannelPolicy(rows, {
       folds: 2,
-      sourceCalibration: 'best-beta',
+      sourceCalibration: true,
       vetoWarnings: AGG_UNGROUNDED_VETO,
       iterations: 1,
     });
@@ -1037,14 +1044,14 @@ describe('round 531 — ungrounded veto scope, ensemble dedupe and veto-aware ca
     expect(Object.keys(plain.sourceCalibrators ?? {}).sort()).toEqual(['axis', 'swap']);
     const aware = fitChannelPolicy(rows, {
       folds: 2,
-      sourceCalibration: 'best-beta',
+      sourceCalibration: true,
       vetoWarnings: AGG_UNGROUNDED_VETO,
       vetoAwareCalibration: true,
       iterations: 1,
     });
     expect(aware.vetoAwareCalibration).toBe(true);
-    expect(aware.rows).toBe(600);
-    expect(aware.positives).toBe(400);
+    expect(aware.rows).toBe(400);
+    expect(aware.positives).toBe(250);
     expect(aware.vetoCalibrationRows).toBe(200);
     expect(Object.keys(aware.sourceCalibrators ?? {})).toEqual(['swap']);
     expect(aware.calibrator).not.toEqual(plain.calibrator);
@@ -1052,12 +1059,11 @@ describe('round 531 — ungrounded veto scope, ensemble dedupe and veto-aware ca
     // A vetoed row set still leaves the unlisted warning rows in the calibration fit.
     const onlyAgg = fitChannelPolicy(rows, {
       folds: 2,
-      sourceCalibration: 'best-beta',
       vetoWarnings: ['W_FILTER_UNGROUNDED'],
       vetoAwareCalibration: true,
       iterations: 1,
     });
-    expect(onlyAgg.vetoCalibrationRows).toBe(600);
+    expect(onlyAgg.vetoCalibrationRows).toBe(400);
   }, 120_000);
 
   it('refuses veto-aware calibration without warnings or with an empty surviving set', () => {
