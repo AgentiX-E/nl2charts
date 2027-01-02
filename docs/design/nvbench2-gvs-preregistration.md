@@ -1810,5 +1810,7 @@ No arm clears the pre-registered promotion bar, so the champion stays `veto-agg-
 The pre-registration head CI run `53241037695` failed the `quality gates` unit-test job on two
 `[vitest-worker]: Timeout calling "onTaskUpdate"` errors after all 585 files / 14,848 tests passed
 (channel 71.4 s, fit-gvs 97.2 s). The test fixtures were trimmed (CLI arm table to six arms,
-veto-aware fixture to 400 rows) in commit `296245b0` (remote `19752c5d`); its CI re-run is recorded
-below.
+veto-aware fixture to 400 rows) in commit `296245b0` (remote `19752c5d`), whose CI run `53242714270`
+passed every job; the readback commit `25057664` (remote `472bf8cd`) passed CI run `53244159722`
+(Pages `53244159650`), and the docs readback `b9886e4` (remote `c099d084`) passed POC reproduction
+run `53244143771`.
