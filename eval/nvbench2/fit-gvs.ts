@@ -27,6 +27,7 @@ import { embeddingModeNames, isEmbeddingMode } from '../providers.js';
 import { cacheDir, parseSplit, resolveTypes } from './check.js';
 import {
   AGG_UNGROUNDED_VETO,
+  UNGROUNDED_VETO,
   channelBasisOf,
   channelFeaturesOf,
   fitChannelPolicy,
@@ -334,6 +335,7 @@ export const CHANNEL_ARMS = [
   'source-template-calibration-zero', 'source-best-calibration-zero', 'warn-interaction-zero',
   'source-beta-calibration-zero', 'source-shrink-calibration-zero', 'rank-band-calibration-zero',
   'expected-f1-cutoff-zero', 'source-ensemble-calibration-zero', 'veto-agg-ungrounded-zero',
+  'veto-all-ungrounded-zero', 'veto-ensemble-zero', 'veto-aware-calibration-zero',
 ] as const;
 
 export type ChannelArmName = (typeof CHANNEL_ARMS)[number];
@@ -352,6 +354,9 @@ export const ARM_BASE_EXPONENT: Partial<Record<ChannelArmName, number>> = {
   'expected-f1-cutoff-zero': 0,
   'source-ensemble-calibration-zero': 0,
   'veto-agg-ungrounded-zero': 0,
+  'veto-all-ungrounded-zero': 0,
+  'veto-ensemble-zero': 0,
+  'veto-aware-calibration-zero': 0,
 };
 
 /** What one channel arm turns on beside the shared composed-pool channel fit. */
@@ -368,6 +373,7 @@ export interface ChannelArmSetup {
     readonly rankBandCalibration?: boolean;
     readonly expectedF1Cutoff?: boolean;
     readonly vetoWarnings?: readonly VerifyCode[];
+    readonly vetoAwareCalibration?: boolean;
   };
 }
 
@@ -403,6 +409,19 @@ export function channelArmSetup(arm: ChannelArmName): ChannelArmSetup {
         : {}),
       ...(arm === 'veto-agg-ungrounded-zero'
         ? { sourceCalibration: 'best-beta' as const, vetoWarnings: AGG_UNGROUNDED_VETO }
+        : {}),
+      ...(arm === 'veto-all-ungrounded-zero'
+        ? { sourceCalibration: 'best-beta' as const, vetoWarnings: UNGROUNDED_VETO }
+        : {}),
+      ...(arm === 'veto-ensemble-zero'
+        ? { sourceCalibration: 'best-ensemble' as const, vetoWarnings: AGG_UNGROUNDED_VETO }
+        : {}),
+      ...(arm === 'veto-aware-calibration-zero'
+        ? {
+          sourceCalibration: 'best-beta' as const,
+          vetoWarnings: AGG_UNGROUNDED_VETO,
+          vetoAwareCalibration: true,
+        }
         : {}),
     },
   };
@@ -555,6 +574,7 @@ export function channelTrainingSetOf(
         hit,
         source: entry.candidate.source,
         ...(template === undefined ? {} : { template }),
+        codes: entry.verdict.codes,
       });
     }
   });
@@ -588,6 +608,7 @@ export function frozenChannelPolicyOf(
     ...(fitted.sourceShrinkLambda === undefined ? {} : { sourceShrinkLambda: fitted.sourceShrinkLambda }),
     ...(fitted.expectedF1Cutoff === undefined ? {} : { expectedF1Cutoff: fitted.expectedF1Cutoff }),
     ...(fitted.vetoWarnings === undefined ? {} : { vetoWarnings: fitted.vetoWarnings }),
+    ...(fitted.vetoAwareCalibration === undefined ? {} : { vetoAwareCalibration: fitted.vetoAwareCalibration }),
   };
 }
 
@@ -617,6 +638,7 @@ export function foldChannelPolicyResolverOf(
       ...(fitted.sourceShrinkLambda === undefined ? {} : { sourceShrinkLambda: fitted.sourceShrinkLambda }),
       ...(fitted.expectedF1Cutoff === undefined ? {} : { expectedF1Cutoff: fitted.expectedF1Cutoff }),
       ...(fitted.vetoWarnings === undefined ? {} : { vetoWarnings: fitted.vetoWarnings }),
+      ...(fitted.vetoAwareCalibration === undefined ? {} : { vetoAwareCalibration: fitted.vetoAwareCalibration }),
     };
   };
 }
@@ -830,6 +852,8 @@ export async function main(
     let fittedShrinkLambda: number | undefined;
     let channelCutoff: boolean | undefined;
     let channelVetoes: readonly VerifyCode[] | undefined;
+    let channelVetoAware: boolean | undefined;
+    let channelVetoCalibrationRows: number | undefined;
     let baseExponent: number | undefined;
     if (args.selector === 'channel') {
       const setup = channelArmSetup(args.arm);
@@ -883,6 +907,8 @@ export async function main(
       fittedShrinkLambda = fitted.sourceShrinkLambda;
       channelCutoff = fitted.expectedF1Cutoff;
       channelVetoes = fitted.vetoWarnings;
+      channelVetoAware = fitted.vetoAwareCalibration;
+      channelVetoCalibrationRows = fitted.vetoCalibrationRows;
       const channelChosen = chooseChannelRoster(channelPrices);
       const channelPolicy = frozenChannelPolicyOf(
         fitted,
@@ -967,6 +993,9 @@ export async function main(
     if (fittedRankBands !== undefined) {
       log(`nvbench2 fit-gvs: rank bands ${fittedRankBands.join(', ')}`);
     }
+    if (channelVetoCalibrationRows !== undefined) {
+      log(`nvbench2 fit-gvs: veto-aware calibration rows ${String(channelVetoCalibrationRows)}`);
+    }
     for (const price of prices) {
       log(`nvbench2 fit-gvs: roster [${price.name}] mean dev delta ${price.meanDeltaPp.toFixed(2)}pp`);
     }
@@ -1019,6 +1048,8 @@ export async function main(
         ...(fittedShrinkLambda === undefined ? {} : { sourceShrinkLambda: fittedShrinkLambda }),
         ...(channelCutoff === undefined ? {} : { expectedF1Cutoff: channelCutoff }),
         ...(channelVetoes === undefined ? {} : { vetoWarnings: channelVetoes }),
+        ...(channelVetoAware === undefined ? {} : { vetoAwareCalibration: channelVetoAware }),
+        ...(channelVetoCalibrationRows === undefined ? {} : { vetoCalibrationRows: channelVetoCalibrationRows }),
         test: testReport ?? null,
       }, null, 2)}\n`);
     }

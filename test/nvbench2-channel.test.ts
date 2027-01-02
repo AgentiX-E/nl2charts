@@ -14,6 +14,7 @@ import {
   SOURCE_SHRINK_LAMBDAS,
   SOURCE_TEMPLATE_CALIBRATION_MIN_ROWS,
   TEMPLATE_CALIBRATION_MIN_ROWS,
+  UNGROUNDED_VETO,
   VERIFIER_WARN_FEATURES,
   VERIFIER_WARN_INTERACTION_FEATURES,
   applyChannelPolicy,
@@ -37,7 +38,7 @@ import {
   type ChannelWeights,
 } from '../eval/nvbench2/core/channel.js';
 import { groundingOf } from '../eval/nvbench2/core/intent.js';
-import { selectPolicy } from '../eval/nvbench2/core/policy.js';
+import { selectPolicy, sameCalibrator } from '../eval/nvbench2/core/policy.js';
 import type {
   CandidateSource,
   ChartCandidate,
@@ -984,6 +985,97 @@ describe('fitChannelPolicy — decision-rule, ensemble and veto arms (round 530)
   }, 120_000);
 });
 
+describe('round 531 — ungrounded veto scope, ensemble dedupe and veto-aware calibration', () => {
+  const platt = { kind: 'platt' as const, slope: 1, intercept: 0 };
+  const isotonic = { kind: 'isotonic' as const, xs: [0, 1], ys: [0, 1] };
+  const beta = { kind: 'beta' as const, scoreSlope: 1, complementSlope: 1, intercept: 0 };
+
+  it('vets every ungrounded warning code and never double-counts identical ensemble members', () => {
+    expect(UNGROUNDED_VETO).toEqual(['W_UNGROUNDED', 'W_AGG_UNGROUNDED', 'W_FILTER_UNGROUNDED']);
+    const deduped = chooseSourceEnsemble([
+      { calibrator: platt, loss: 0.10 },
+      { calibrator: isotonic, loss: 0.104 },
+      { calibrator: { kind: 'platt', slope: 1, intercept: 0 }, loss: 0.102 },
+    ]);
+    expect(deduped).toEqual({ kind: 'ensemble', members: [platt, isotonic] });
+    // A fallback beta that reproduces Platt exactly leaves a single distinct member, unwrapped.
+    const single = chooseSourceEnsemble([
+      { calibrator: platt, loss: 0.10 },
+      { calibrator: { kind: 'platt', slope: 1, intercept: 0 }, loss: 0.101 },
+    ]);
+    expect(sameCalibrator(single, platt)).toBe(true);
+    expect(single.kind).toBe('platt');
+    // Distinct candidates still keep their input order.
+    expect(chooseSourceEnsemble([
+      { calibrator: beta, loss: 0.10 },
+      { calibrator: platt, loss: 0.101 },
+    ])).toEqual({ kind: 'ensemble', members: [beta, platt] });
+  });
+
+  function vetoAwareRows(): ChannelTrainingRow[] {
+    const rows: ChannelTrainingRow[] = [];
+    for (let index = 0; index < SOURCE_CALIBRATION_MIN_ROWS; index += 1) {
+      const hit = index % 2 === 0;
+      const features = basisOf({ xBeforeY: hit ? 1 : 0 });
+      rows.push({ question: Math.floor(index / 2), features, hit, source: 'swap' });
+      rows.push({ question: 300 + Math.floor(index / 2), features, hit, source: 'axis', codes: ['W_AGG_UNGROUNDED'] });
+      rows.push({ question: 600 + Math.floor(index / 2), features: basisOf({ xBeforeY: 0 }), hit: true, source: 'model', codes: ['W_AGG_UNGROUNDED'] });
+    }
+    return rows;
+  }
+
+  it('fits every calibrator on the surviving rows only when veto-aware calibration is on', () => {
+    const rows = vetoAwareRows();
+    const plain = fitChannelPolicy(rows, {
+      folds: 2,
+      sourceCalibration: 'best-beta',
+      vetoWarnings: AGG_UNGROUNDED_VETO,
+      iterations: 1,
+    });
+    expect(plain.vetoAwareCalibration).toBeUndefined();
+    expect(plain.vetoCalibrationRows).toBeUndefined();
+    expect(Object.keys(plain.sourceCalibrators ?? {}).sort()).toEqual(['axis', 'swap']);
+    const aware = fitChannelPolicy(rows, {
+      folds: 2,
+      sourceCalibration: 'best-beta',
+      vetoWarnings: AGG_UNGROUNDED_VETO,
+      vetoAwareCalibration: true,
+      iterations: 1,
+    });
+    expect(aware.vetoAwareCalibration).toBe(true);
+    expect(aware.rows).toBe(600);
+    expect(aware.positives).toBe(400);
+    expect(aware.vetoCalibrationRows).toBe(200);
+    expect(Object.keys(aware.sourceCalibrators ?? {})).toEqual(['swap']);
+    expect(aware.calibrator).not.toEqual(plain.calibrator);
+    expect(aware.oofLogLoss).not.toEqual(plain.oofLogLoss);
+    // A vetoed row set still leaves the unlisted warning rows in the calibration fit.
+    const onlyAgg = fitChannelPolicy(rows, {
+      folds: 2,
+      sourceCalibration: 'best-beta',
+      vetoWarnings: ['W_FILTER_UNGROUNDED'],
+      vetoAwareCalibration: true,
+      iterations: 1,
+    });
+    expect(onlyAgg.vetoCalibrationRows).toBe(600);
+  }, 120_000);
+
+  it('refuses veto-aware calibration without warnings or with an empty surviving set', () => {
+    const rows = vetoAwareRows();
+    expect(() => fitChannelPolicy(rows, { folds: 2, vetoAwareCalibration: true, iterations: 1 }))
+      .toThrow('channel: vetoAwareCalibration requires vetoWarnings');
+    expect(() => fitChannelPolicy(rows, { folds: 2, vetoWarnings: [], vetoAwareCalibration: true, iterations: 1 }))
+      .toThrow('channel: vetoAwareCalibration requires vetoWarnings');
+    const allVetoed = rows.map((row) => ({ ...row, codes: ['W_AGG_UNGROUNDED'] as const }));
+    expect(() => fitChannelPolicy(allVetoed, {
+      folds: 2,
+      vetoWarnings: AGG_UNGROUNDED_VETO,
+      vetoAwareCalibration: true,
+      iterations: 1,
+    })).toThrow('channel: vetoAwareCalibration left no rows');
+  }, 120_000);
+});
+
 describe('channelPolicyFromJson', () => {
   const policy: ChannelPolicy = {
     weights: weightsOf({ bias: -0.2, xBeforeY: 1.4 }),
@@ -1121,6 +1213,33 @@ describe('channelPolicyFromJson', () => {
     );
     expect(() => channelPolicyFromJson({ ...raw, calibrator: { kind: 'ensemble', members: [{ kind: 'other' }] } }))
       .toThrow('channel: calibrator.kind must be platt, isotonic, beta or ensemble');
+  });
+
+  it('carries vetoAwareCalibration and requires veto warnings when it is on', () => {
+    const raw = {
+      ...JSON.parse(JSON.stringify(policy)),
+      vetoWarnings: ['W_AGG_UNGROUNDED'],
+      vetoAwareCalibration: true,
+    } as Record<string, unknown>;
+    const parsed = channelPolicyFromJson(raw);
+    expect(parsed.vetoAwareCalibration).toBe(true);
+    expect(parsed.vetoWarnings).toEqual(['W_AGG_UNGROUNDED']);
+    expect(channelPolicyFromJson({ ...raw, vetoAwareCalibration: false }).vetoAwareCalibration).toBe(false);
+    expect(channelPolicyFromJson({ ...raw, vetoAwareCalibration: undefined }).vetoAwareCalibration).toBeUndefined();
+    for (const bad of ['on', 1, null]) {
+      expect(() => channelPolicyFromJson({ ...raw, vetoAwareCalibration: bad })).toThrow(
+        'channel: vetoAwareCalibration must be a boolean',
+      );
+    }
+    expect(() => channelPolicyFromJson({ ...raw, vetoWarnings: undefined })).toThrow(
+      'channel: vetoAwareCalibration requires vetoWarnings',
+    );
+    expect(() => channelPolicyFromJson({ ...raw, vetoWarnings: [] })).toThrow(
+      'channel: vetoAwareCalibration requires vetoWarnings',
+    );
+    // Without the flag, missing warnings stay allowed (existing policies keep loading).
+    expect(channelPolicyFromJson({ ...raw, vetoAwareCalibration: undefined, vetoWarnings: undefined }).vetoWarnings)
+      .toBeUndefined();
   });
 
   it('carries the optional shrinkage lambda and refuses a malformed one', () => {

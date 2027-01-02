@@ -439,6 +439,7 @@ describe('replayGvs — channel policy', () => {
       sourceShrinkLambda: 50,
       expectedF1Cutoff: true,
       vetoWarnings: ['W_AGG_UNGROUNDED'],
+      vetoAwareCalibration: true,
     };
     const report = await replayGvs([MORECHART], channelSchemas, {
       channelPolicy: mapped,
@@ -452,6 +453,7 @@ describe('replayGvs — channel policy', () => {
     expect(report.channelPolicy?.sourceShrinkLambda).toBe(50);
     expect(report.channelPolicy?.expectedF1Cutoff).toBe(true);
     expect(report.channelPolicy?.vetoWarnings).toEqual(['W_AGG_UNGROUNDED']);
+    expect(report.channelPolicy?.vetoAwareCalibration).toBe(true);
     // A source key without cells contributes no joint entry instead of failing the report.
     const sparse: ChannelPolicy = { ...mapped, sourceTemplateCalibrators: { model: undefined } };
     const sparseReport = await replayGvs([MORECHART], channelSchemas, {
@@ -467,6 +469,7 @@ describe('replayGvs — channel policy', () => {
     });
     expect(plainReport.channelPolicy?.expectedF1Cutoff).toBeUndefined();
     expect(plainReport.channelPolicy?.vetoWarnings).toBeUndefined();
+    expect(plainReport.channelPolicy?.vetoAwareCalibration).toBeUndefined();
   });
 
   it('falls back to the model reply when every candidate fails verification', async () => {

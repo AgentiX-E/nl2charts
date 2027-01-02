@@ -47,6 +47,7 @@ import {
   fitWeightVector,
   goldCountPriorFromJson,
   logLoss,
+  sameCalibrator,
   type Calibrator,
   type FitOptions,
   type PlattCalibrator,
@@ -832,6 +833,13 @@ export interface ChannelPolicy {
    */
   readonly vetoWarnings?: readonly VerifyCode[];
   /**
+   * Veto-aware calibration (round 531 veto-aware-calibration arm): when true every calibrator was
+   * fitted on the out-of-fold scores of rows whose verdict carries no vetoed warning, so the
+   * calibrated probability matches the post-gate candidate distribution. Requires `vetoWarnings`;
+   * provenance for replay, the fitted maps are already carried by this policy.
+   */
+  readonly vetoAwareCalibration?: boolean;
+  /**
    * Optional per-template calibrators (round 526 template-calibration arm): a candidate whose
    * template has a fitted calibrator uses it, every other candidate keeps `calibrator`. Absent
    * produces the single-calibrator reading byte for byte.
@@ -912,6 +920,8 @@ export interface ChannelTrainingRow {
   readonly hit: boolean;
   readonly template?: ChartTemplateName;
   readonly source?: CandidateSource;
+  /** The verifier codes of this candidate (round 531: lets veto-aware calibration gate rows). */
+  readonly codes?: readonly VerifyCode[];
 }
 
 /** Minimum rows in one template before the template-calibration arm fits its own Platt map. */
@@ -962,6 +972,11 @@ export interface ChannelFitOptions extends FitOptions {
   readonly expectedF1Cutoff?: boolean;
   /** Freeze selection-time warning vetoes into the policy (round 530 veto arm). */
   readonly vetoWarnings?: readonly VerifyCode[];
+  /**
+   * Fit every calibrator on the rows whose verdict does not carry a vetoed warning (round 531
+   * veto-aware-calibration arm); the channel weights keep every row. Requires `vetoWarnings`.
+   */
+  readonly vetoAwareCalibration?: boolean;
 }
 
 /** Channel weights and calibrator fitted on dev, with the out-of-fold diagnostics that chose them. */
@@ -985,6 +1000,10 @@ export interface FittedChannelPolicy {
   readonly expectedF1Cutoff?: boolean;
   /** The warning vetoes the policy carries (round 530 veto arm). */
   readonly vetoWarnings?: readonly VerifyCode[];
+  /** Whether the calibrators were fitted on the surviving rows only (round 531). */
+  readonly vetoAwareCalibration?: boolean;
+  /** Rows that survived the veto gate and fed the calibrator fit (round 531). */
+  readonly vetoCalibrationRows?: number;
 }
 
 /**
@@ -1021,8 +1040,11 @@ export const ENSEMBLE_LOSS_MARGIN = 0.005;
 /** The pre-registered round-530 veto set of the veto-agg-ungrounded arm. */
 export const AGG_UNGROUNDED_VETO: readonly VerifyCode[] = ['W_AGG_UNGROUNDED'];
 
+/** The pre-registered round-531 veto set of the veto-all-ungrounded arm: every warning code. */
+export const UNGROUNDED_VETO: readonly VerifyCode[] = ['W_UNGROUNDED', 'W_AGG_UNGROUNDED', 'W_FILTER_UNGROUNDED'];
+
 /** Verifier warning codes a frozen policy may veto (`W_*` only; hard `E_*` codes already reject). */
-const VETOABLE_WARNING_CODES: readonly VerifyCode[] = ['W_UNGROUNDED', 'W_AGG_UNGROUNDED', 'W_FILTER_UNGROUNDED'];
+const VETOABLE_WARNING_CODES: readonly VerifyCode[] = UNGROUNDED_VETO;
 
 /** One qualified calibrator with its out-of-fold log-loss, the input of the ensemble choice. */
 export interface SourceCalibratorCandidate {
@@ -1042,9 +1064,13 @@ export function chooseSourceEnsemble(
   if (candidates.length === 0) throw new Error('channel: ensemble needs at least one calibrator');
   let best = candidates[0] as SourceCalibratorCandidate;
   for (const candidate of candidates.slice(1)) if (candidate.loss < best.loss) best = candidate;
-  const members = candidates
-    .filter((candidate) => candidate.loss <= best.loss + margin)
-    .map((candidate) => candidate.calibrator);
+  const members: Calibrator[] = [];
+  for (const candidate of candidates) {
+    if (candidate.loss > best.loss + margin) continue;
+    // A fallback map can reproduce another candidate exactly; count each distinct map once.
+    if (members.some((member) => sameCalibrator(member, candidate.calibrator))) continue;
+    members.push(candidate.calibrator);
+  }
   return members.length === 1 ? (members[0] as Calibrator) : { kind: 'ensemble', members };
 }
 
@@ -1303,26 +1329,40 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
     for (const index of held) oofScores[index] = channelRawScoreOf((rows[index] as ChannelTrainingRow).features, weights);
   }
   const hitLabels = rows.map((row) => row.hit);
-  const platt = fitPlatt(oofScores, hitLabels);
-  const isotonic = fitIsotonic(oofScores, hitLabels);
-  const plattLoss = logLoss(hitLabels, oofScores.map((score) => calibrate(platt, score)));
-  const isotonicLoss = logLoss(hitLabels, oofScores.map((score) => calibrate(isotonic, score)));
+  const vetoAware = options.vetoAwareCalibration === true;
+  if (vetoAware && (options.vetoWarnings === undefined || options.vetoWarnings.length === 0)) {
+    throw new Error('channel: vetoAwareCalibration requires vetoWarnings');
+  }
+  const vetoes = options.vetoWarnings ?? [];
+  const calRows: ChannelTrainingRow[] = [];
+  const calScores: number[] = [];
+  rows.forEach((row, index) => {
+    if (vetoAware && (row.codes ?? []).some((code) => vetoes.includes(code))) return;
+    calRows.push(row);
+    calScores.push(oofScores[index] as number);
+  });
+  if (calRows.length === 0) throw new Error('channel: vetoAwareCalibration left no rows');
+  const calLabels = calRows.map((row) => row.hit);
+  const platt = fitPlatt(calScores, calLabels);
+  const isotonic = fitIsotonic(calScores, calLabels);
+  const plattLoss = logLoss(calLabels, calScores.map((score) => calibrate(platt, score)));
+  const isotonicLoss = logLoss(calLabels, calScores.map((score) => calibrate(isotonic, score)));
   const chosenCalibrator = chooseCalibrator(plattLoss, isotonicLoss);
   const calibrators: Readonly<Record<'platt' | 'isotonic', Calibrator>> = { platt, isotonic };
   const templateCalibrators = options.templateCalibration === true
-    ? fitTemplateCalibrators(rows, oofScores)
+    ? fitTemplateCalibrators(calRows, calScores)
     : undefined;
   const sourceShrink = options.sourceCalibration === 'shrunk'
-    ? fitShrunkSourceCalibrators(rows, oofScores, platt)
+    ? fitShrunkSourceCalibrators(calRows, calScores, platt)
     : undefined;
   const sourceCalibrators = sourceShrink === undefined
-    ? fitSourceCalibratorsFor(rows, oofScores, options.sourceCalibration)
+    ? fitSourceCalibratorsFor(calRows, calScores, options.sourceCalibration)
     : sourceShrink.calibrators;
   const sourceTemplateCalibrators = options.sourceTemplateCalibration === true
-    ? fitSourceTemplateCalibrators(rows, oofScores)
+    ? fitSourceTemplateCalibrators(calRows, calScores)
     : undefined;
   const rankBandCalibrators = options.rankBandCalibration === true
-    ? fitRankBandCalibrators(rows, oofScores)
+    ? fitRankBandCalibrators(calRows, calScores)
     : undefined;
   return {
     weights: channelWeightsOf(fitWeightVector(rows.map((row) => channelDesignOf(row.features)), hitLabels, fitOptions)),
@@ -1340,6 +1380,7 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
     ...(rankBandCalibrators === undefined ? {} : { rankBandCalibrators }),
     ...(options.expectedF1Cutoff === true ? { expectedF1Cutoff: true } : {}),
     ...(options.vetoWarnings === undefined ? {} : { vetoWarnings: options.vetoWarnings }),
+    ...(vetoAware ? { vetoAwareCalibration: true, vetoCalibrationRows: calRows.length } : {}),
   };
 }
 
@@ -1460,6 +1501,13 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
     throw new Error('channel: expectedF1Cutoff cannot be combined with probabilityFloor');
   }
   const vetoWarnings = vetoWarningsFromJson(raw['vetoWarnings']);
+  const vetoAwareCalibration = raw['vetoAwareCalibration'];
+  if (vetoAwareCalibration !== undefined && typeof vetoAwareCalibration !== 'boolean') {
+    throw new Error('channel: vetoAwareCalibration must be a boolean');
+  }
+  if (vetoAwareCalibration === true && (vetoWarnings === undefined || vetoWarnings.length === 0)) {
+    throw new Error('channel: vetoAwareCalibration requires vetoWarnings');
+  }
   const overlapExponent = raw['overlapExponent'];
   if (overlapExponent !== undefined && (typeof overlapExponent !== 'number'
     || !Number.isFinite(overlapExponent) || overlapExponent < 0)) {
@@ -1484,6 +1532,7 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
     ...(probabilityFloor === undefined ? {} : { probabilityFloor }),
     ...(expectedF1Cutoff === undefined ? {} : { expectedF1Cutoff }),
     ...(vetoWarnings === undefined ? {} : { vetoWarnings }),
+    ...(vetoAwareCalibration === undefined ? {} : { vetoAwareCalibration }),
     ...(overlapExponent === undefined ? {} : { overlapExponent }),
     ...(sourceShrinkLambda === undefined ? {} : { sourceShrinkLambda }),
     ...(templateCalibrators === undefined ? {} : { templateCalibrators }),

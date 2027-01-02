@@ -14,6 +14,7 @@ import {
   logLoss,
   policyFromJson,
   rawScoreOf,
+  sameCalibrator,
   selectPolicy,
   type Calibrator,
   type SelectionPolicy,
@@ -270,6 +271,35 @@ describe('calibrate — ensemble calibrator (round 530)', () => {
     expect(calibrate(ensemble, 0.8)).toBeCloseTo((1 / (1 + Math.exp(-0.8)) + 0.5) / 2, 12);
     const single: Calibrator = { kind: 'ensemble', members: [{ kind: 'platt', slope: 2, intercept: -1 }] };
     expect(calibrate(single, 0.5)).toBeCloseTo(calibrate({ kind: 'platt', slope: 2, intercept: -1 }, 0.5), 12);
+  });
+});
+
+describe('sameCalibrator (round 531 ensemble dedupe)', () => {
+  const platt: Calibrator = { kind: 'platt', slope: 1.5, intercept: -0.25 };
+  const isotonic: Calibrator = { kind: 'isotonic', xs: [0, 1], ys: [0, 1] };
+  const beta: Calibrator = { kind: 'beta', scoreSlope: 1, complementSlope: 0.5, intercept: -0.1 };
+
+  it('compares every calibrator kind structurally', () => {
+    expect(sameCalibrator(platt, { kind: 'platt', slope: 1.5, intercept: -0.25 })).toBe(true);
+    expect(sameCalibrator(platt, { kind: 'platt', slope: 1.5, intercept: 0 })).toBe(false);
+    expect(sameCalibrator(isotonic, { kind: 'isotonic', xs: [0, 1], ys: [0, 1] })).toBe(true);
+    expect(sameCalibrator(isotonic, { kind: 'isotonic', xs: [0, 1, 2], ys: [0, 1] })).toBe(false);
+    expect(sameCalibrator(isotonic, { kind: 'isotonic', xs: [0, 1], ys: [0, 1, 2] })).toBe(false);
+    expect(sameCalibrator(isotonic, { kind: 'isotonic', xs: [0, 2], ys: [0, 1] })).toBe(false);
+    expect(sameCalibrator(isotonic, { kind: 'isotonic', xs: [0, 1], ys: [0, 0.5] })).toBe(false);
+    expect(sameCalibrator(beta, { kind: 'beta', scoreSlope: 1, complementSlope: 0.5, intercept: -0.1 })).toBe(true);
+    expect(sameCalibrator(beta, { kind: 'beta', scoreSlope: 1, complementSlope: 0.6, intercept: -0.1 })).toBe(false);
+    expect(sameCalibrator(beta, { kind: 'beta', scoreSlope: 1, complementSlope: 0.5, intercept: 0 })).toBe(false);
+    expect(sameCalibrator(beta, { kind: 'beta', scoreSlope: 2, complementSlope: 0.5, intercept: -0.1 })).toBe(false);
+  });
+
+  it('recurses into ensembles and never equates different kinds', () => {
+    const nested: Calibrator = { kind: 'ensemble', members: [platt, beta] };
+    expect(sameCalibrator(nested, { kind: 'ensemble', members: [platt, beta] })).toBe(true);
+    expect(sameCalibrator(nested, { kind: 'ensemble', members: [beta, platt] })).toBe(false);
+    expect(sameCalibrator(nested, { kind: 'ensemble', members: [platt] })).toBe(false);
+    expect(sameCalibrator(platt, isotonic)).toBe(false);
+    expect(sameCalibrator(isotonic, beta)).toBe(false);
   });
 });
 

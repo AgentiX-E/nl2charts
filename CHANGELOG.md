@@ -6,6 +6,27 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 531) — veto scope, hedged veto-ensemble and veto-aware calibration arms ... pre-registered
+
+Three parallel Runner arms on the round-530 veto champion base (`veto-agg-ungrounded-zero`,
+chat-dev 42.67% / chat-test 40.54% / reasoner-dev 46.90% F1@3, floor 0.02):
+
+- `veto-all-ungrounded-zero` — `vetoWarnings: UNGROUNDED_VETO` (`W_UNGROUNDED`, `W_AGG_UNGROUNDED`,
+  `W_FILTER_UNGROUNDED`) on the beta base.
+- `veto-ensemble-zero` — `sourceCalibration: 'best-ensemble'` behind the `W_AGG_UNGROUNDED` veto;
+  `chooseSourceEnsemble` now deduplicates structurally equal members (`sameCalibrator`,
+  `core/policy.ts`), fixing the round-530 duplicate-member audit item.
+- `veto-aware-calibration-zero` — `vetoAwareCalibration: true` refits every calibrator on the
+  out-of-fold rows whose verdict carries no vetoed warning; `ChannelTrainingRow.codes` feeds the
+  gate, `ChannelPolicy.vetoAwareCalibration` is validated (requires non-empty `vetoWarnings`) and
+  carried through frozen/fold policies and replay reports, and fit reports record
+  `vetoCalibrationRows`.
+
+Gates rebased on the round-530 champion: promotion reasoner-dev > 46.90% and chat-dev OOF >=
+42.37%; test chat >= 40.04%, 0 malformed, duplicate fields <= 3; per-arm embedding <= CNY 0.05,
+zero model calls. Closed levers stay at 45 (text2viz 20/45) until the readback. Guide
+`docs/guide/97-veto-scope-and-conditional-calibration.md` records the literature scan.
+
 ### Added (round 530) — expected-F1 cutoff, per-source calibrated ensemble and aggregate-ungrounded veto arms ... pre-registered
 
 Three parallel Runner arms on the round-529 beta champion base, with the round-507 dev gate, the

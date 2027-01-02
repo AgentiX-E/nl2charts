@@ -254,6 +254,7 @@ export interface ReplayChannelPolicyInfo {
   readonly probabilityFloor?: number;
   readonly expectedF1Cutoff?: boolean;
   readonly vetoWarnings?: readonly string[];
+  readonly vetoAwareCalibration?: boolean;
   readonly overlapExponent?: number;
   readonly templateCalibrators?: readonly string[];
   readonly sourceCalibrators?: readonly string[];
@@ -487,6 +488,9 @@ export async function replayGvs(
         ...(firstChannelPolicy.vetoWarnings === undefined
           ? {}
           : { vetoWarnings: [...firstChannelPolicy.vetoWarnings] }),
+        ...(firstChannelPolicy.vetoAwareCalibration === undefined
+          ? {}
+          : { vetoAwareCalibration: firstChannelPolicy.vetoAwareCalibration }),
         ...(firstChannelPolicy.overlapExponent === undefined
           ? {}
           : { overlapExponent: firstChannelPolicy.overlapExponent }),

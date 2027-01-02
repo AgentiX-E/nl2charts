@@ -1717,3 +1717,45 @@ Champion re-derived to `veto-agg-ungrounded-zero`: **chat-dev 42.67% / chat-test
 reasoner-dev 46.90% F1@3** (previous 42.48% / 40.49% / 46.80%; +0.19 / +0.05 / +0.10pp), with the
 composed-pool semantic oracle at 82.27% / 79.23% / 82.67% (oracle gap 39.60 / 38.69 / 35.77pp).
 Closed levers 43 -> 45 (text2viz 20/45).
+
+## 31. Round 531 — veto scope, hedged veto-ensemble and veto-aware calibration on the veto champion base ... pre-registered
+
+Round 530 promoted `veto-agg-ungrounded-zero` (chat-dev 42.67% / chat-test 40.54% / reasoner-dev
+46.90% F1@3, floor 0.02, `vetoWarnings: ['W_AGG_UNGROUNDED']`, per-source `'best-beta'` maps), and
+the round-530 audit recorded one hygiene item: `chooseSourceEnsemble` kept candidates by loss and
+could count a fallback map that reproduces another member twice. Round 531 keeps the veto champion
+base and prices three arms from one commit:
+
+- **`veto-all-ungrounded-zero`** — `sourceCalibration: 'best-beta'` and
+  `vetoWarnings: ['W_UNGROUNDED', 'W_AGG_UNGROUNDED', 'W_FILTER_UNGROUNDED']` (`UNGROUNDED_VETO`,
+  the full vetoable warning set): the R530 hard gate applied to every ungrounded warning code.
+- **`veto-ensemble-zero`** — `sourceCalibration: 'best-ensemble'` and
+  `vetoWarnings: ['W_AGG_UNGROUNDED']`: the hedged per-source ensemble placed behind the veto gate,
+  with `chooseSourceEnsemble` deduplicating identical members (`sameCalibrator`) so a fallback map
+  cannot be weighted twice.
+- **`veto-aware-calibration-zero`** — `sourceCalibration: 'best-beta'`,
+  `vetoWarnings: ['W_AGG_UNGROUNDED']` and `vetoAwareCalibration: true`: every calibrator (global,
+  per-source and the optional template/rank-band families) is fitted on the out-of-fold scores of
+  rows whose verdict does not carry a vetoed warning; the channel weights keep every row.
+  `ChannelPolicy.vetoAwareCalibration` is validated (boolean; requires a non-empty `vetoWarnings`)
+  and carried through frozen policies, fold resolvers and replay reports; the fit report records
+  `vetoAwareCalibration` and `vetoCalibrationRows`.
+
+The literature scan is recorded in `docs/guide/97-veto-scope-and-conditional-calibration.md`
+(selective conformal risk control arXiv:2512.12844; conformal top-k FDR control crBH
+arXiv:2612.43268; the probe-and-select OpenML study where better NLL does not imply better AURC;
+the small-data calibration benchmark; Manokhin and Grønhaug arXiv:2601.19944).
+
+Every arm is judged against the round-530 champion (chat-dev 42.67% / chat-test 40.54% /
+reasoner-dev 46.90% F1@3):
+
+- dev gate: the round-507 bar unchanged (chat-dev OOF delta >= 0; reasoner-dev delta >= +2.0pp,
+  paired 95% CI lower > 0, exact McNemar p < 0.05, more wins than losses);
+- promotion bar: reasoner-dev F1@3 > 46.90% and chat-dev OOF >= 42.37% (champion - 0.30pp);
+- test gate: chat test >= 40.04% (champion - 0.50pp), 0 malformed, duplicate fields <= 3;
+- cost: embedding <= CNY 0.05 per arm, zero model calls.
+
+An arm missing the promotion bar or the test gate is closed as a text2viz lever. Passing arms are
+ranked by reasoner-dev F1@3, then chat-dev OOF, then chat test; the top one is the champion. The
+three arms are dispatched together from the same commit with the registered pacing and backoff;
+none reads chat test before its policy and floor are frozen.

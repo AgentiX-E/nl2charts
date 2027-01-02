@@ -471,6 +471,34 @@ export function calibrate(calibrator: Calibrator, raw: number): number {
 }
 
 /**
+ * Structural equality of two calibrators (round 531): the ensemble choice dedupes identical
+ * candidates so a fallback map that reproduces another member cannot be counted twice.
+ */
+export function sameCalibrator(left: Calibrator, right: Calibrator): boolean {
+  if (left.kind !== right.kind) return false;
+  if (left.kind === 'platt') {
+    const other = right as PlattCalibrator;
+    return left.slope === other.slope && left.intercept === other.intercept;
+  }
+  if (left.kind === 'beta') {
+    const other = right as BetaCalibrator;
+    return left.scoreSlope === other.scoreSlope
+      && left.complementSlope === other.complementSlope
+      && left.intercept === other.intercept;
+  }
+  if (left.kind === 'isotonic') {
+    const other = right as IsotonicCalibrator;
+    return left.xs.length === other.xs.length
+      && left.ys.length === other.ys.length
+      && left.xs.every((value, index) => value === other.xs[index])
+      && left.ys.every((value, index) => value === other.ys[index]);
+  }
+  const other = right as EnsembleCalibrator;
+  return left.members.length === other.members.length
+    && left.members.every((member, index) => sameCalibrator(member, other.members[index] as Calibrator));
+}
+
+/**
  * Fit weights and calibrator on dev rows with question-grouped folds, keeping every question's
  * candidates together. The returned calibrator is fitted on out-of-fold raw logits so its
  * probability is honest for a question the weights did not see.
