@@ -719,6 +719,7 @@ export interface FitArgs {
   readonly resamples: number;
   readonly seed: number;
   readonly folds: number;
+  readonly iterations?: number;
 }
 
 /** Parse one integer flag, refusing a non-integer or out-of-range value. */
@@ -747,15 +748,16 @@ export function parseArgs(argv: readonly string[]): FitArgs {
   let resamples = DEFAULT_RESAMPLES;
   let seed = DEFAULT_SEED;
   let folds = 5;
+  let iterations: number | undefined;
   const flags = [
     '--artifact', '--pool', '--selector', '--arm', '--confirm', '--test', '--split', '--test-split', '--embedding', '--cache',
-    '--policy-out', '--report-out', '--resamples', '--seed', '--folds',
+    '--policy-out', '--report-out', '--resamples', '--seed', '--folds', '--iterations',
   ];
   for (let index = 0; index < argv.length; index += 2) {
     const flag = argv[index];
     const value = argv[index + 1];
     if (flag === undefined || value === undefined || !flags.includes(flag)) {
-      throw new Error(`nvbench2 fit-gvs: bad argument '${String(flag)}' (usage: --artifact <path> [--confirm <path>] [--test <path>] --split dev --test-split test --embedding off|auto|config|hash|<profile> --cache <dir> --policy-out <path> --report-out <path> --resamples <n> --seed <n> --folds <n>)`);
+      throw new Error(`nvbench2 fit-gvs: bad argument '${String(flag)}' (usage: --artifact <path> [--confirm <path>] [--test <path>] --split dev --test-split test --embedding off|auto|config|hash|<profile> --cache <dir> --policy-out <path> --report-out <path> --resamples <n> --seed <n> --folds <n> [--iterations <n>])`);
     }
     if (flag === '--artifact') artifact = value;
     else if (flag === '--pool') {
@@ -787,7 +789,8 @@ export function parseArgs(argv: readonly string[]): FitArgs {
         throw new Error(`nvbench2 fit-gvs: --embedding must be one of ${embeddingModeNames().join(', ')}; got '${value}'`);
       }
       embedding = value;
-    } else folds = integerFlag(flag, value, 2);
+    } else if (flag === '--folds') folds = integerFlag(flag, value, 2);
+    else iterations = integerFlag(flag, value, 1);
   }
   if (artifact === undefined) throw new Error('nvbench2 fit-gvs: --artifact is required');
   return {
@@ -806,6 +809,7 @@ export function parseArgs(argv: readonly string[]): FitArgs {
     resamples,
     seed,
     folds,
+    ...(iterations === undefined ? {} : { iterations }),
   };
 }
 
@@ -902,7 +906,11 @@ export async function main(
         setup.includeWarnFeatures,
         setup.includeWarnInteractions,
       );
-      const fitted = fitChannelPolicy(set.rows, { folds: args.folds, ...setup.fitOptions });
+      const fitted = fitChannelPolicy(set.rows, {
+        folds: args.folds,
+        ...(args.iterations === undefined ? {} : { iterations: args.iterations }),
+        ...setup.fitOptions,
+      });
       if (args.arm === 'overlap-exponent') {
         exponentChoice = await chooseOverlapExponent(fitted, set.goldPrior, fitSamples, devSchemas, replayOptions);
         floorChoice = exponentChoice.floor;
@@ -970,7 +978,10 @@ export async function main(
       log(`nvbench2 fit-gvs: selector channel arm ${args.arm}`);
     } else {
       const set = trainingSetOf(fitSamples, devSchemas, SHIPPED_CHART_CONSTRAINTS, fitGroundings, args.pool);
-      const fitted = fitPolicy(set.rows, { folds: args.folds });
+      const fitted = fitPolicy(set.rows, {
+        folds: args.folds,
+        ...(args.iterations === undefined ? {} : { iterations: args.iterations }),
+      });
       const basePrices: RosterPrice<RosterName>[] = [];
       for (const name of ROSTER_NAMES) {
         basePrices.push(await priceRoster(

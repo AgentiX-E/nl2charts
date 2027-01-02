@@ -6,6 +6,19 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 532 CI) — fit-gvs `--iterations`, trimmed heavy fixtures, readback CI green
+
+The round-532 readback commit's CI run `53256152103` failed the `quality gates` unit-test job
+with the same two `[vitest-worker]: Timeout calling "onTaskUpdate"` errors while all 585 files /
+14,851 tests passed (566 s); with one worker the two slowest files, `test/nvbench2-channel.test.ts`
+(75.7 s) and `test/nvbench2-fit-gvs.test.ts` (80.8 s), each ran past vitest's 60 s worker RPC
+timeout while the worker stayed inside synchronous IRLS work. `fit-gvs` now accepts
+`--iterations <n>` (integer >= 1; default remains `POLICY_ITERATIONS = 50`) and forwards it to
+`fitChannelPolicy` and `fitPolicy`, so the channel-arm CLI tests bound the IRLS loop instead of
+fitting 50 steps under v8 coverage; the channel tests shrink their geometry fixtures and IRLS
+caps while asserting the same signs and wiring. Four files stay at 195 tests with
+100/100/100/100 coverage.
+
 ### Added (round 532) — graded veto, veto-ensemble-aware combination and a fitted ensemble margin ... pre-registered
 
 Three parallel Runner arms on the round-530 veto champion base (`veto-agg-ungrounded-zero`,

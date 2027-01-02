@@ -250,7 +250,7 @@ describe('parseArgs', () => {
       '--artifact', 'a.json', '--pool', 'wide', '--confirm', 'c.json', '--test', 't.json', '--split', 'dev', '--test-split', 'test',
       '--cache', 'cache', '--policy-out', 'p.json', '--report-out', 'r.json', '--embedding', 'hash', '--selector', 'channel',
       '--arm', 'origin-rank',
-      '--resamples', '20', '--seed', '7', '--folds', '2',
+      '--resamples', '20', '--seed', '7', '--folds', '2', '--iterations', '6',
     ])).toEqual({
       artifact: 'a.json',
       pool: 'wide',
@@ -267,6 +267,7 @@ describe('parseArgs', () => {
       resamples: 20,
       seed: 7,
       folds: 2,
+      iterations: 6,
     });
   });
 
@@ -277,6 +278,7 @@ describe('parseArgs', () => {
     expect(() => parseArgs(['--artifact', 'a.json', '--seed', '-1'])).toThrow('nvbench2 fit-gvs: --seed must be an integer >= 0');
     expect(() => parseArgs(['--artifact', 'a.json', '--folds', '1'])).toThrow('nvbench2 fit-gvs: --folds must be an integer >= 2');
     expect(() => parseArgs(['--artifact', 'a.json', '--folds', '2.5'])).toThrow('nvbench2 fit-gvs: --folds must be an integer >= 2');
+    expect(() => parseArgs(['--artifact', 'a.json', '--iterations', '0'])).toThrow('nvbench2 fit-gvs: --iterations must be an integer >= 1');
     expect(() => parseArgs(['--artifact', 'a.json', '--embedding', 'openai'])).toThrow(
       "nvbench2 fit-gvs: --embedding must be one of off, auto, config, hash, zhipu; got 'openai'",
     );
@@ -338,7 +340,7 @@ describe('main', () => {
     const status = await main([
       '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
       '--split', 'dev', '--test-split', 'test', '--cache', dir, '--policy-out', policyOut, '--report-out', reportOut,
-      '--resamples', '20', '--seed', '1', '--folds', '2',
+      '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
     ], (line) => lines.push(line));
     expect(status).toBe(0);
     expect(lines.some((line) => line.startsWith('nvbench2 replay-gvs [test]:'))).toBe(true);
@@ -365,7 +367,7 @@ describe('main', () => {
     const status = await main([
       '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
       '--split', 'dev', '--test-split', 'test', '--cache', dir, '--embedding', 'hash',
-      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2',
+      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
     ], (line) => lines.push(line), {});
     expect(status).toBe(0);
     const report = JSON.parse(readFileSync(reportOut, 'utf8')) as {
@@ -399,7 +401,7 @@ describe('main', () => {
     const lines: string[] = [];
     const status = await main([
       '--artifact', join(dir, 'fit.json'), '--pool', 'wide', '--cache', dir,
-      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2',
+      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
     ], (line) => lines.push(line), {});
     expect(status).toBe(0);
     expect(lines[0]).toContain('rows 44 positives');
@@ -416,7 +418,7 @@ describe('main', () => {
     const policyOut = join(dir, 'composed-policy.json');
     const status = await main([
       '--artifact', join(dir, 'fit.json'), '--pool', 'composed', '--cache', dir,
-      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2',
+      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
     ], () => undefined, {});
     expect(status).toBe(0);
     const report = JSON.parse(readFileSync(reportOut, 'utf8')) as { pool: string; fitted: { rows: number } };
@@ -432,7 +434,7 @@ describe('main', () => {
     const policyOut = join(dir, 'plain-policy.json');
     const status = await main([
       '--artifact', join(dir, 'fit.json'), '--cache', dir, '--policy-out', policyOut, '--report-out', reportOut,
-      '--resamples', '20', '--seed', '1', '--folds', '2',
+      '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
     ], () => undefined, {});
     expect(status).toBe(0);
     const report = JSON.parse(readFileSync(reportOut, 'utf8')) as { embedding: unknown };
@@ -445,7 +447,7 @@ describe('main', () => {
     const dir = workspace();
     const lines: string[] = [];
     const status = await main([
-      '--artifact', join(dir, 'fit.json'), '--cache', dir, '--embedding', 'zhipu', '--resamples', '10', '--folds', '2',
+      '--artifact', join(dir, 'fit.json'), '--cache', dir, '--embedding', 'zhipu', '--resamples', '10', '--folds', '2', '--iterations', '6',
     ], (line) => lines.push(line), {});
     expect(status).toBe(2);
     expect(lines[0]).toContain('NVBENCH2_EMBEDDING=zhipu needs ZHIPU_API_KEY');
@@ -965,7 +967,7 @@ describe('channel round-526 arms', () => {
       const status = await main([
         '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
         '--cache', dir, '--selector', 'channel', '--pool', 'legacy', '--arm', arm,
-        '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2',
+        '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
       ], (line) => lines.push(line), {});
       expect(status).toBe(0);
       expect(lines[0]).toBe(`nvbench2 fit-gvs: selector channel arm ${arm}`);
@@ -1014,7 +1016,7 @@ describe('channel round-526 arms', () => {
       const status = await main([
         '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
         '--cache', dir, '--selector', 'channel', '--pool', 'legacy', '--arm', arm,
-        '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2',
+        '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
       ], (line) => lines.push(line), {});
       expect(status).toBe(0);
       expect(lines[0]).toBe(`nvbench2 fit-gvs: selector channel arm ${arm}`);

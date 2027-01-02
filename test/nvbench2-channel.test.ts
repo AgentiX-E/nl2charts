@@ -633,7 +633,7 @@ describe('channel feature vector and weights', () => {
 describe('fitChannelPolicy', () => {
   function rows(): ChannelTrainingRow[] {
     const out: ChannelTrainingRow[] = [];
-    for (let question = 0; question < 30; question += 1) {
+    for (let question = 0; question < 8; question += 1) {
       out.push({ question, features: basisOf({ xBeforeY: 1, namedShare: 0.5 }), hit: true });
       out.push({ question, features: basisOf({ xBeforeY: 0, namedShare: 0.5 }), hit: false });
       out.push({ question, features: basisOf({ xBeforeY: 0, namedShare: 0.5 }), hit: false });
@@ -644,9 +644,9 @@ describe('fitChannelPolicy', () => {
   it('fits a positive weight to a separable channel feature and freezes the folds', () => {
     // Sign and fold structure are under test, not convergence: a 20-step IRLS cap keeps the
     // 170-weight fit cheap under coverage instrumentation while still separating the labels.
-    const fitted = fitChannelPolicy(rows(), { folds: 3, iterations: 20 });
-    expect(fitted.rows).toBe(90);
-    expect(fitted.positives).toBe(30);
+    const fitted = fitChannelPolicy(rows(), { folds: 3, iterations: 3 });
+    expect(fitted.rows).toBe(24);
+    expect(fitted.positives).toBe(8);
     expect(fitted.folds).toBe(3);
     expect(fitted.foldWeights).toHaveLength(3);
     expect(fitted.foldWeights[0]?.bias).toBeTypeOf('number');
@@ -655,15 +655,15 @@ describe('fitChannelPolicy', () => {
     expect(fitted.chosenCalibrator).toBe(fitted.oofLogLoss.platt <= fitted.oofLogLoss.isotonic ? 'platt' : 'isotonic');
     expect(fitted.oofLogLoss.platt).toBeGreaterThan(0);
     expect(fitted.oofLogLoss.isotonic).toBeGreaterThan(0);
-    expect(fitChannelPolicy(rows(), { iterations: 5 }).folds).toBe(5);
-    const tuned = fitChannelPolicy(rows(), { folds: 2, ridge: 0.01, iterations: 20, tolerance: 1e-3 });
+    expect(fitChannelPolicy(rows(), { iterations: 1 }).folds).toBe(5);
+    const tuned = fitChannelPolicy(rows(), { folds: 2, ridge: 0.01, iterations: 3, tolerance: 1e-3 });
     expect(tuned.folds).toBe(2);
     expect(tuned.weights.xBeforeY).toBeGreaterThan(0);
   }, 180_000);
 
   it('fits a positive weight to an interaction that no single feature separates', () => {
     const rowsOut: ChannelTrainingRow[] = [];
-    for (let question = 0; question < 40; question += 1) {
+    for (let question = 0; question < 8; question += 1) {
       const hit = question % 2 === 0;
       // Hit only when both rectXBeforeY and aggMatch are 1: neither feature separates the labels.
       rowsOut.push({ question, features: basisOf({ rectXBeforeY: 1, aggMatch: 1 }), hit });
@@ -671,7 +671,7 @@ describe('fitChannelPolicy', () => {
       rowsOut.push({ question, features: basisOf({ rectXBeforeY: 0, aggMatch: 1 }), hit: false });
       rowsOut.push({ question, features: basisOf({ rectXBeforeY: 0, aggMatch: 0 }), hit: false });
     }
-    const fitted = fitChannelPolicy(rowsOut, { folds: 4, iterations: 25 });
+    const fitted = fitChannelPolicy(rowsOut, { folds: 4, iterations: 4 });
     expect(fitted.weights.rectXBeforeY_aggMatch).toBeGreaterThan(0.5);
   }, 180_000);
 
@@ -700,11 +700,11 @@ describe('fitChannelPolicy — source calibration (round 527 arm)', () => {
 
   it('fits one Platt map per source with enough rows and two classes, skipping rare or single-class sources', () => {
     // Grouping is under test, not convergence; 10 IRLS steps keep the 400-row fixture cheap under coverage.
-    const fitted = fitChannelPolicy(sourceRows(), { folds: 2, sourceCalibration: true, iterations: 6 });
+    const fitted = fitChannelPolicy(sourceRows(), { folds: 2, sourceCalibration: true, iterations: 2 });
     expect(Object.keys(fitted.sourceCalibrators ?? {})).toEqual(['swap']);
     expect(fitted.sourceCalibrators?.['swap']?.kind).toBe('platt');
     expect(fitted.templateCalibrators).toBeUndefined();
-    expect(fitChannelPolicy(sourceRows(), { folds: 2, templateCalibration: true, iterations: 6 }).sourceCalibrators)
+    expect(fitChannelPolicy(sourceRows(), { folds: 2, templateCalibration: true, iterations: 2 }).sourceCalibrators)
       .toBeUndefined();
   }, 240_000);
 });
@@ -728,7 +728,7 @@ describe('fitChannelPolicy — template calibration (round 526 arm)', () => {
   it('fits one Platt map per template with enough rows and skips rare or single-class templates', () => {
     // The test exercises the grouping of rows per template, not weight convergence, so it caps the
     // IRLS iterations: the default 50-step fit over 170 weights is slow under coverage.
-    const fitted = fitChannelPolicy(templateRows(), { folds: 2, templateCalibration: true, iterations: 6 });
+    const fitted = fitChannelPolicy(templateRows(), { folds: 2, templateCalibration: true, iterations: 2 });
     expect(Object.keys(fitted.templateCalibrators ?? {})).toEqual(['xy']);
     expect(fitted.templateCalibrators?.['xy']?.kind).toBe('platt');
     const singleClass = [
@@ -740,9 +740,9 @@ describe('fitChannelPolicy — template calibration (round 526 arm)', () => {
         template: 'arc' as const,
       })),
     ];
-    const skipped = fitChannelPolicy(singleClass, { folds: 2, templateCalibration: true, iterations: 6 });
+    const skipped = fitChannelPolicy(singleClass, { folds: 2, templateCalibration: true, iterations: 2 });
     expect(Object.keys(skipped.templateCalibrators ?? {})).toEqual(['arc']);
-    const off = fitChannelPolicy(templateRows(), { folds: 2, iterations: 6 });
+    const off = fitChannelPolicy(templateRows(), { folds: 2, iterations: 2 });
     expect(off.templateCalibrators).toBeUndefined();
   }, 180_000);
 });
