@@ -24,7 +24,36 @@ implements and reports them, and `fit-gvs.ts` adds the `query-basis-dedup` and `
 arms on the round-534 query base over pool `complete-filter`. Pre-registered gates: reasoner-dev
 > 47.41% and chat-dev OOF >= 42.97%, test chat test >= 41.06% with 0 malformed and <= 3 duplicate
 fields, <= CNY 0.05 embedding per arm and zero model calls; guide 101 documents the diagnosis,
-literature and mechanism.
+literature and mechanism. Both arms ran green on the Runner from head `e1223c54`:
+`query-basis-dedup` (run `53286144110`, 715 s, fit 94,821 rows / 2,214 positives, Platt OOF 0.05905,
+88,202 veto rows, floor 0.03) read 44.10% / 47.71% / 43.12% with 0 duplicate fields and 12 fallbacks;
+`query-basis-rescue` (run `53286161603`, 869 s, same rows, Platt OOF 0.05906, 88,201 veto rows,
+floor 0.03) read 44.26% / 47.74% / 43.07% with 0 duplicate fields and 2 fallbacks. Both clear every
+pre-registered gate (reasoner-dev > 47.41%, chat-dev OOF >= 42.97%, chat test >= 41.06%, 0 malformed,
+duplicates <= 3); ordered by reasoner-dev then chat-dev OOF then chat test, `query-basis-rescue`
+becomes the new champion (chat-dev 44.26% / reasoner-dev 47.74% / chat test 43.07%, +1.78 / +0.83 /
++2.50pp over `veto-ensemble-aware-zero`) and `query-basis-dedup` passes every gate and is second on
+reasoner-dev (47.71% <= 47.74%); neither closes (closed levers stay 54, text2viz 29/54); round spend
+CNY 0.034225, cumulative CNY 24.940175.
+
+### Fixed (round 535 CI) — sparse symmetric IRLS and Cholesky solve keep the fitted suites inside the worker RPC budget
+
+The round-535 implementation head `e1223c54` CI run `53286137448` failed the `quality gates`
+unit-test job with 1 unhandled `[vitest-worker]: Timeout calling "onTaskUpdate"` while all 586
+files / 14,892 tests passed: the runner was ~1.4x slower than the green round-534 machine
+(duration 554.05 s vs 391 s; `test/nvbench2-channel.test.ts` 92.4 s vs 43.1 s and
+`test/nvbench2-fit-gvs.test.ts` 46.9 s vs 25.1 s) and the 242-column dense IRLS loop (rows x width
+squared Hessian, Gauss-Jordan elimination, 21 full design passes per Newton step) pushed the two
+fitted suites across the 60 s worker RPC budget. `eval/nvbench2/core/policy.ts` now compresses each
+design row to its non-zero entries (the sums are bit for bit the same), assembles only the upper
+triangle of the symmetric Hessian, solves the positive-definite system by Cholesky factorisation
+instead of Gauss-Jordan (same `policy: singular system` refusal at a pivot below 1e-12), and
+evaluates the 21-step backtracking grid from one precomputed logit delta per row instead of
+recomputing the full dot product per trial step. The four fitted suites
+(`nvbench2-policy`, `nvbench2-channel`, `nvbench2-fit-gvs`, `nvbench2-replay-gvs`, 222 tests) run
+11.5 s under v8 coverage where the two large ones alone took 80 s, with `policy.ts`, `channel.ts`,
+`fit-gvs.ts` and `replay-gvs.ts` still at 100/100/100/100; the readback commit carries the fix and
+its CI run is recorded in the round-535 readback notes under `nl2charts-docs`.
 
 ### Fixed (round 534 CI) — bound the fit-gvs CLI tests inside the vitest worker RPC budget
 

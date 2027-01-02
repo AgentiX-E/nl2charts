@@ -2239,3 +2239,33 @@ any split reading, so `query-basis-dedup` is expected to read at least the round
 candidates without assuming the direction: it can gain hits the reply missed and can also lose
 hits the reply had. Both arms are priced on the same gates.
 
+**Registered reading (round 535).** Two Runner arms from head `e1223c54` (run `53286144110`, 715 s;
+run `53286161603`, 869 s), both success at CNY 0.0171 each, zero model calls, 18 embedding calls /
+19,107 texts / 34,225 tokens per arm:
+
+| arm | fit rows / positives | veto rows | Platt OOF (vs isotonic) | floor grid -> chosen | chat-dev OOF | reasoner-dev | chat test | dup / fallback | verdict |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| `query-basis-dedup` | 94,821 / 2,214 | 88,202 | 0.05905 (0.06060) | 44.01 / 44.05 / 44.02 / 44.03 / **44.10** / 44.08 / 43.97 / 43.31 -> 0.03 | 44.10% | 47.71% | 43.12% | 0 / 12 | passes every gate, second by reasoner-dev |
+| `query-basis-rescue` | 94,821 / 2,214 | 88,201 | 0.05906 (0.06111) | 44.17 / 44.20 / 44.17 / 44.18 / **44.26** / 44.23 / 44.22 / 44.01 -> 0.03 | 44.26% | 47.74% | 43.07% | 0 / 2 | champion |
+
+Both arms clear every pre-registered gate: `query-basis-dedup` reads reasoner-dev 47.71% > 47.41%,
+chat-dev OOF 44.10% >= 42.97%, chat test 43.12% >= 41.06% with 0 malformed and 0 duplicate fields
+(fallback 12, down from 11 duplicates on the round-534 base); `query-basis-rescue` reads 47.74% /
+44.26% / 43.07% with 0 malformed and 0 duplicate fields (fallback 2: `rescueVerified` moves 10 of
+the abstained test questions onto verified candidates, lifting chat-dev +0.16pp and giving back
+0.05pp on chat test). Ordered by reasoner-dev then chat-dev OOF then chat test, `query-basis-rescue`
+becomes the new champion (chat-dev 44.26% / reasoner-dev 47.74% / chat test 43.07%, +1.78 / +0.83 /
++2.50pp over `veto-ensemble-aware-zero`), `query-basis-dedup` passes every gate and is second on
+reasoner-dev (47.71% <= 47.74%) so it is not champion; neither arm closes, closed levers stay 54
+(text2viz 29/54). Test delta +10.05pp over baseline (95% CI 8.30-11.79pp, McNemar p = 5.86e-23,
+discordant 9 / 109), sources model 1,154 / swap 219 / add-channel 199 / aggregate 193 / axis 116 /
+replace 112 / shape 82 / mirror 76 / coerce 33 / filter 6 / transform 1, `E_DUPLICATE_FIELD` 18,244
+of 18,367 rejections. Round spend CNY 0.034225 (cumulative CNY 24.940175). CI: implementation head
+`e1223c54` run `53286137448` failed the quality gates unit job with 1 unhandled
+`[vitest-worker]: Timeout calling "onTaskUpdate"` while all 586 files / 14,892 tests passed (554.05
+s on a runner ~1.4x slower than the green round-534 machine: channel 92.4 s vs 43.1 s, fit-gvs
+46.9 s vs 25.1 s); the round-535 solver optimisation in `eval/nvbench2/core/policy.ts` (sparse rows,
+upper-triangle Hessian, Cholesky factorisation, and a single design pass for the 21-step trial
+grid) brings the four fitted suites to 11.5 s under v8 coverage with unchanged coverage, carried
+into the readback commit whose CI is recorded in the CHANGELOG.
+

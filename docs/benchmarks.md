@@ -36013,3 +36013,24 @@ promotion gates at the highest reads so far, but both exceed the <= 3 duplicate-
 35.76pp against the champion). Non-SOTA: Step-Text2Vis 81.50 F1@3 stands at -39.03 / -40.94 /
 -34.59pp, GPT-4o prompting 58.96 at -16.49 / -18.40 / -12.05pp, GPT-4o + `-Step` F1@5 60.78 at
 -18.31 / -20.22 / -13.87pp (chat-dev / chat-test / reasoner-dev).
+
+## Round 535 — valid fallback: duplicate-consistent fallback and verified rescue; champion moves to query-basis-rescue (CNY 0.0342)
+
+Round 535 prices two arms from head `e1223c54` on the round-534 `query-basis-zero` base and the
+`complete-filter` pool, adding the optional `dedupeFallback` (drop duplicate-field charts from the
+fallback slice) and `rescueVerified` (rerun the exact F1-gain rule over verified candidates when a
+`probabilityFloor` abstains) flags on the selection path. Round spend CNY 0.0342 (CNY 0.0171 per
+arm, zero model calls), cumulative paid CNY 24.94. `query-basis-dedup` (run `53286144110`, 715 s)
+fitted on 94,821 rows / 2,214 positives, chose floor 0.03 and read 44.10% / 47.71% / 43.12% with 0
+duplicates (fallback 12); `query-basis-rescue` (run `53286161603`, 869 s) fitted on the same rows,
+chose floor 0.03 and read 44.26% / 47.74% / 43.07% with 0 duplicates (fallback 2). Both clear the
+promotion gates (reasoner-dev > 47.41%, chat-dev OOF >= 42.97%) and the test gate (chat test >=
+41.06%, 0 malformed, duplicates <= 3); ordered by reasoner-dev then chat-dev OOF then chat test,
+`query-basis-rescue` becomes the new champion and `query-basis-dedup` is second by reasoner-dev
+(47.71% <= 47.74%); neither closes (closed levers 54, text2viz 29/54). Champion: **chat-dev 44.26%
+/ chat-test 43.07% / reasoner-dev 47.74% F1@3**. Widest-pool semantic oracle 86.13% / 82.83% /
+85.60% (oracle gap 41.87 / 39.76 / 37.86pp against the champion). Non-SOTA: Step-Text2Vis 81.50
+F1@3 stands at -37.24 / -38.43 / -33.76pp, GPT-4o prompting 58.96 at -14.70 / -15.89 / -11.22pp,
+GPT-4o + `-Step` F1@5 60.78 at -16.52 / -17.71 / -13.04pp (chat-dev / chat-test / reasoner-dev).
+The round-535 solver optimisation in `eval/nvbench2/core/policy.ts` keeps the fitted suites at
+11.5 s under v8 coverage.

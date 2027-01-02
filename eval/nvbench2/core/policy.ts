@@ -164,52 +164,70 @@ function weightsOf(beta: readonly number[]): Weights {
 }
 
 /**
- * Solve `matrix * x = vector` by Gauss-Jordan elimination without pivoting.
+ * One design row compressed to its non-zero entries, in column order.
  *
- * The design is a positive-definite Hessian (the ridge keeps it so); a pivot below `1e-12` means
- * the caller asked for an unregularised fit on dependent columns, which is refused rather than
- * silently returning a garbage direction.
+ * A zero entry contributes `0` to every dot product, gradient and Hessian term, so skipping it
+ * leaves every sum bit for bit the same while the work scales with the row's support instead of
+ * the width: the channel basis has 242 columns and a candidate fills a few dozen of them.
  */
-function solveLinear(matrix: readonly (readonly number[])[], vector: readonly number[]): number[] {
-  const size = vector.length;
-  const a = matrix.map((row, index) => [...row, vector[index] as number]);
-  for (let col = 0; col < size; col += 1) {
-    const pivot = a[col]?.[col] as number;
-    if (Math.abs(pivot) < 1e-12) throw new Error('policy: singular system');
-    for (let j = col; j <= size; j += 1) {
-      (a[col] as number[])[j] = (a[col]?.[j] as number) / pivot;
-    }
-    for (let row = 0; row < size; row += 1) {
-      if (row === col) continue;
-      const factor = a[row]?.[col] as number;
-      for (let j = col; j <= size; j += 1) {
-        (a[row] as number[])[j] = (a[row]?.[j] as number) - factor * (a[col]?.[j] as number);
-      }
+interface SparseRow {
+  readonly index: readonly number[];
+  readonly value: readonly number[];
+}
+
+function sparseRowOf(row: readonly number[]): SparseRow {
+  const index: number[] = [];
+  const value: number[] = [];
+  for (let column = 0; column < row.length; column += 1) {
+    const x = row[column] as number;
+    if (x !== 0) {
+      index.push(column);
+      value.push(x);
     }
   }
-  return a.map((row) => row[size] as number);
+  return { index, value };
 }
 
 /**
- * The penalised negative log-likelihood the Newton step has to decrease: the sum of
- * `softplus(z) - y z` over rows plus `ridge / 2` times the squared slopes (the bias is
- * unpenalised). Written with `max(z, 0) + log1p(exp(-|z|))` so a large logit cannot overflow.
+ * Solve `matrix * x = vector` for a symmetric positive-definite matrix by Cholesky factorisation
+ * over the upper triangle.
+ *
+ * The design is a positive-definite Hessian (the ridge keeps it so); a diagonal pivot below
+ * `1e-12` means the caller asked for an unregularised fit on dependent columns, which is refused
+ * rather than silently returning a garbage direction. Reading only the upper triangle halves the
+ * Hessian assembly, and one factorisation replaces the two full eliminations of Gauss-Jordan.
  */
-function penalisedLossOf(
-  design: readonly (readonly number[])[],
-  labels: readonly boolean[],
-  beta: readonly number[],
-  ridge: number,
-): number {
-  let total = 0;
-  for (let row = 0; row < design.length; row += 1) {
-    const x = design[row] as readonly number[];
-    let z = 0;
-    for (let j = 0; j < x.length; j += 1) z += (x[j] as number) * (beta[j] as number);
-    total += Math.max(z, 0) + Math.log1p(Math.exp(-Math.abs(z))) - (labels[row] ? z : 0);
+function solveSymmetric(matrix: readonly (readonly number[])[], vector: readonly number[]): number[] {
+  const size = vector.length;
+  const lower: number[][] = Array.from({ length: size }, () => new Array<number>(size).fill(0));
+  for (let row = 0; row < size; row += 1) {
+    const lowerRow = lower[row] as number[];
+    for (let column = 0; column <= row; column += 1) {
+      let sum = (matrix[column] as number[])[row] as number;
+      const lowerColumn = lower[column] as number[];
+      for (let k = 0; k < column; k += 1) sum -= (lowerRow[k] as number) * (lowerColumn[k] as number);
+      if (row === column) {
+        if (sum < 1e-12) throw new Error('policy: singular system');
+        lowerRow[column] = Math.sqrt(sum);
+      } else {
+        lowerRow[column] = sum / (lowerColumn[column] as number);
+      }
+    }
   }
-  for (let j = 1; j < beta.length; j += 1) total += 0.5 * ridge * (beta[j] as number) * (beta[j] as number);
-  return total;
+  const y = new Array<number>(size).fill(0);
+  for (let row = 0; row < size; row += 1) {
+    let sum = vector[row] as number;
+    const lowerRow = lower[row] as number[];
+    for (let k = 0; k < row; k += 1) sum -= (lowerRow[k] as number) * (y[k] as number);
+    y[row] = sum / (lowerRow[row] as number);
+  }
+  const x = new Array<number>(size).fill(0);
+  for (let row = size - 1; row >= 0; row -= 1) {
+    let sum = y[row] as number;
+    for (let k = row + 1; k < size; k += 1) sum -= ((lower[k] as number[])[row] as number) * (x[k] as number);
+    x[row] = sum / ((lower[row] as number[])[row] as number);
+  }
+  return x;
 }
 
 /**
@@ -236,23 +254,30 @@ function irls(
   for (const label of labels) if (label) positives += 1;
   if (positives === 0 || positives === count) throw new Error('policy: training rows need both classes');
   const width = (design[0] as readonly number[]).length;
+  const rows = design.map(sparseRowOf);
   const beta = new Array<number>(width).fill(0);
   beta[0] = Math.log(positives / (count - positives));
   for (let step = 0; step < iterations; step += 1) {
     const gradient = new Array<number>(width).fill(0);
     const hessian: number[][] = Array.from({ length: width }, () => new Array<number>(width).fill(0));
+    const zBeta = new Array<number>(count).fill(0);
     for (let row = 0; row < count; row += 1) {
-      const x = design[row] as readonly number[];
+      const { index, value } = rows[row] as SparseRow;
       const y = labels[row] ? 1 : 0;
       let z = 0;
-      for (let j = 0; j < width; j += 1) z += (x[j] as number) * (beta[j] as number);
+      for (let entry = 0; entry < index.length; entry += 1) z += (value[entry] as number) * (beta[index[entry] as number] as number);
+      zBeta[row] = z;
       const p = sigmoid(z);
       const weight = Math.max(p * (1 - p), 1e-9);
-      for (let a = 0; a < width; a += 1) {
-        gradient[a] = (gradient[a] as number) + (p - y) * (x[a] as number);
-        for (let b = 0; b < width; b += 1) {
-          (hessian[a] as number[])[b] = ((hessian[a] as number[])[b] as number)
-            + weight * (x[a] as number) * (x[b] as number);
+      const residual = p - y;
+      for (let entry = 0; entry < index.length; entry += 1) {
+        const a = index[entry] as number;
+        const xa = value[entry] as number;
+        gradient[a] = (gradient[a] as number) + residual * xa;
+        const hessianRow = hessian[a] as number[];
+        for (let other = entry; other < index.length; other += 1) {
+          const b = index[other] as number;
+          hessianRow[b] = (hessianRow[b] as number) + weight * xa * (value[other] as number);
         }
       }
     }
@@ -260,21 +285,43 @@ function irls(
       gradient[j] = (gradient[j] as number) + ridge * (beta[j] as number);
       (hessian[j] as number[])[j] = ((hessian[j] as number[])[j] as number) + ridge;
     }
-    const delta = solveLinear(hessian, gradient);
-    let best = beta;
-    let bestLoss = penalisedLossOf(design, labels, beta, ridge);
+    const delta = solveSymmetric(hessian, gradient);
+    // Each trial step only changes the logit by `-scale * z_delta` and the slopes by
+    // `-scale * delta`, so the logit delta is a dot product per row once and every step of the
+    // grid evaluates the penalised loss without touching the design matrix again.
+    const zDelta = new Array<number>(count).fill(0);
+    for (let row = 0; row < count; row += 1) {
+      const { index, value } = rows[row] as SparseRow;
+      let zd = 0;
+      for (let entry = 0; entry < index.length; entry += 1) zd += (value[entry] as number) * (delta[index[entry] as number] as number);
+      zDelta[row] = zd;
+    }
+    const lossAt = (scale: number): number => {
+      let total = 0;
+      for (let row = 0; row < count; row += 1) {
+        const z = (zBeta[row] as number) - scale * (zDelta[row] as number);
+        total += Math.max(z, 0) + Math.log1p(Math.exp(-Math.abs(z))) - (labels[row] ? z : 0);
+      }
+      for (let j = 1; j < width; j += 1) {
+        const step = (beta[j] as number) - scale * (delta[j] as number);
+        total += 0.5 * ridge * step * step;
+      }
+      return total;
+    };
+    let bestScale = 0;
+    let bestLoss = lossAt(0);
     for (const scale of STEP_SCALES) {
-      const trial = beta.map((value, j) => value - scale * (delta[j] as number));
-      const trialLoss = penalisedLossOf(design, labels, trial, ridge);
+      const trialLoss = lossAt(scale);
       if (trialLoss < bestLoss) {
-        best = trial;
+        bestScale = scale;
         bestLoss = trialLoss;
       }
     }
     let largest = 0;
     for (let j = 0; j < width; j += 1) {
-      largest = Math.max(largest, Math.abs((best[j] as number) - (beta[j] as number)));
-      beta[j] = best[j] as number;
+      const step = bestScale * (delta[j] as number);
+      largest = Math.max(largest, Math.abs(step));
+      beta[j] = (beta[j] as number) - step;
     }
     if (largest < tolerance) break;
   }

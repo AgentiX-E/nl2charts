@@ -72,3 +72,26 @@ Promotion bar: reasoner-dev F1@3 > 47.41% (champion + 0.50pp) and chat-dev OOF F
 duplicate fields <= 3. Per-arm embedding spend <= CNY 0.05, zero model calls, one frozen-workflow
 dispatch. `dedupeFallback` cannot lower any split reading; `rescueVerified` is priced without
 assuming its direction.
+
+## Registered readings (round 535)
+
+Both Runner arms from head `e1223c54` (run `53286144110`, 715 s; run `53286161603`, 869 s)
+succeeded at CNY 0.0171 each with zero model calls and 18 embedding calls / 19,107 texts /
+34,225 tokens per arm:
+
+| arm | fit rows / positives | floor -> chosen | chat-dev OOF | reasoner-dev | chat test | duplicates / fallback | verdict |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| `query-basis-dedup` | 94,821 / 2,214 | 0.03 (grid 44.01 / 44.05 / 44.02 / 44.03 / 44.10 / 44.08 / 43.97 / 43.31) | 44.10% | 47.71% | 43.12% | 0 / 12 | passes every gate, second by reasoner-dev |
+| `query-basis-rescue` | 94,821 / 2,214 | 0.03 (grid 44.17 / 44.20 / 44.17 / 44.18 / 44.26 / 44.23 / 44.22 / 44.01) | 44.26% | 47.74% | 43.07% | 0 / 2 | champion |
+
+Both arms clear every gate: `dedupeFallback` drives `duplicateGvs` to 0 on both (`E_DUPLICATE_FIELD`
+18,251 and 18,244 of 18,374 and 18,367 rejections) and keeps the test read of the round-534 query
+base at 43.12% (44.10% / 47.71% / 43.12% vs 44.12% / 47.81% / 43.09% in round 534, where the 0.02 /
+0.10pp chat-dev and reasoner differences are the per-run grounding variation visible in the 94,821
+vs 94,825 training rows, not the fallback filter), and `rescueVerified` moves 10 of the 12
+abstained test questions (fallback 12 -> 2) from the raw reply to verified candidates: chat-dev
++0.16pp to 44.26%, reasoner-dev +0.03pp to 47.74%, chat test -0.05pp to 43.07%. Ranked by reasoner-dev then chat-dev OOF then chat test, `query-basis-rescue`
+becomes the new champion (44.26% / 47.74% / 43.07%, +1.78 / +0.83 / +2.50pp over
+`veto-ensemble-aware-zero`), `query-basis-dedup` passes every gate and is second on reasoner-dev
+(47.71% <= 47.74%) so it is not champion; neither arm closes (closed levers stay 54, text2viz
+29/54). Round spend CNY 0.034225, cumulative CNY 24.940175.
