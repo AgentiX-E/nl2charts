@@ -2029,5 +2029,10 @@ synthetic features to the pool is at a plateau. Round spend CNY 0.0342 (CNY 0.01
 model calls, 18 embedding calls / 19,107 texts / 34,225 tokens each), cumulative paid CNY
 24.8717; closed levers 50 -> 52 (text2viz 27/52); champion unchanged at
 `veto-ensemble-aware-zero` (42.47 / 40.56 / 46.91). Pre-registration head CI run `53264179853`
-was still in progress when this readback was written; the readback commit's run is recorded in
-the docs repository.
+was cancelled when the readback push replaced it in the workflow's concurrency group (it had
+passed the 585-file unit suite and sat in the eval coverage ratchet); the readback commit's CI
+run `53265967412` passed the unit suite (7m12s) and failed the `Eval coverage ratchet` because
+`eval/nvbench2/core/pool-complete.ts` and `eval/nvbench2/core/pool-mode.ts` were measured but
+missing from `eval/coverage-ledger.json`; the ledger records both at 100/100/100/100 in the
+follow-up fix commit, and the docs POC reproduction runs `53264224208` (pre-registration) and
+`53265981363` (readback) both succeeded.

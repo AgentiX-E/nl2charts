@@ -6,6 +6,19 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 533 CI) — record the two completed-pool modules in the eval coverage ledger
+
+The round-533 readback CI run `53265967412` passed the 585-file unit suite (7m12s) and then
+failed `Eval coverage ratchet (no file below its ledger)` with
+`FAILED: eval/nvbench2/core/pool-complete.ts was measured but is not in the ledger` and the same
+sentence for `eval/nvbench2/core/pool-mode.ts`: the two new modules were added in the
+pre-registration commit without an `eval/coverage-ledger.json` entry. The pre-registration head
+run `53264179853` was cancelled by the readback push in the workflow's concurrency group while it
+sat in the same step. The ledger now records both files at 100/100/100/100 (measured from
+`test/nvbench2-pool-complete.test.ts`, `test/nvbench2-fit-gvs.test.ts` and
+`test/nvbench2-replay-gvs.test.ts`: 98 tests, 100% v8 on all four dimensions for both files);
+`eval coverage --self-test` and every other quality-gate script that runs locally stay green.
+
 ### Added (round 533) — completed candidate pool (colour-any, size-any) and a filter-synthesis wave — pre-registered; both arms closed
 
 Round 533 adds `eval/nvbench2/core/pool-complete.ts` and `core/pool-mode.ts`: a third wave that
