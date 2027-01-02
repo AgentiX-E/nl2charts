@@ -47,6 +47,8 @@ describe('nvbench2-gvs.yml pins the frozen arms and keeps the key in the environ
     expect(input).toContain("          - 'legacy'");
     expect(input).toContain("          - 'wide'");
     expect(input).toContain("          - 'composed'");
+    expect(input).toContain("          - 'complete'");
+    expect(input).toContain("          - 'complete-filter'");
   });
 
   it('offers the three round-526 arms with per-arm backoff and pacing env', () => {

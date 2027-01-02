@@ -106,6 +106,15 @@ describe('trainingSetOf', () => {
     expect(composed.goldPrior).toBe(wide.goldPrior);
   });
 
+  it('adds the round-533 colour and size third wave with the complete pools', () => {
+    const composed = trainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'composed');
+    const complete = trainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'complete');
+    const filtered = trainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'complete-filter');
+    expect(complete.rows.length).toBeGreaterThanOrEqual(composed.rows.length);
+    expect(filtered.rows.length).toBeGreaterThanOrEqual(complete.rows.length);
+    expect(complete.goldPrior).toBe(composed.goldPrior);
+  });
+
   it('applies the shipped constraints and honours an empty constraint list', () => {
     const withConstraints = trainingSetOf(SAMPLES, SCHEMAS);
     const without = trainingSetOf(SAMPLES, SCHEMAS, []);
@@ -246,6 +255,8 @@ describe('parseArgs', () => {
       folds: 5,
     });
     expect(parseArgs(['--artifact', 'a.json', '--pool', 'composed']).pool).toBe('composed');
+    expect(parseArgs(['--artifact', 'a.json', '--pool', 'complete']).pool).toBe('complete');
+    expect(parseArgs(['--artifact', 'a.json', '--pool', 'complete-filter']).pool).toBe('complete-filter');
     expect(parseArgs([
       '--artifact', 'a.json', '--pool', 'wide', '--confirm', 'c.json', '--test', 't.json', '--split', 'dev', '--test-split', 'test',
       '--cache', 'cache', '--policy-out', 'p.json', '--report-out', 'r.json', '--embedding', 'hash', '--selector', 'channel',
@@ -283,7 +294,7 @@ describe('parseArgs', () => {
       "nvbench2 fit-gvs: --embedding must be one of off, auto, config, hash, zhipu; got 'openai'",
     );
     expect(() => parseArgs(['--artifact', 'a.json', '--pool', 'huge'])).toThrow(
-      "nvbench2 fit-gvs: --pool must be legacy, wide or composed; got 'huge'",
+      "nvbench2 fit-gvs: --pool must be legacy, wide, composed, complete or complete-filter; got 'huge'",
     );
     expect(() => parseArgs(['--artifact', 'a.json', '--selector', 'huge'])).toThrow(
       "nvbench2 fit-gvs: --selector must be base or channel; got 'huge'",
@@ -428,6 +439,22 @@ describe('main', () => {
     expect(policy.fit.pool).toBe('composed');
   });
 
+  it('fits and prices on the completed filter pool when --pool complete-filter is passed', async () => {
+    const dir = workspace();
+    const reportOut = join(dir, 'complete-report.json');
+    const policyOut = join(dir, 'complete-policy.json');
+    const status = await main([
+      '--artifact', join(dir, 'fit.json'), '--pool', 'complete-filter', '--cache', dir,
+      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
+    ], () => undefined, {});
+    expect(status).toBe(0);
+    const report = JSON.parse(readFileSync(reportOut, 'utf8')) as { pool: string; fitted: { rows: number } };
+    expect(report.pool).toBe('complete-filter');
+    expect(report.fitted.rows).toBeGreaterThanOrEqual(44);
+    const policy = JSON.parse(readFileSync(policyOut, 'utf8')) as { fit: { pool: string } };
+    expect(policy.fit.pool).toBe('complete-filter');
+  });
+
   it('leaves the embedding tier off and unset in the report when not requested', async () => {
     const dir = workspace();
     const reportOut = join(dir, 'plain-report.json');
@@ -497,6 +524,10 @@ describe('channel selector', () => {
       .toBeGreaterThan(channel.rows.length);
     expect(channelTrainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'composed').rows.length)
       .toBeGreaterThan(channelTrainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'wide').rows.length);
+    expect(channelTrainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'complete').rows.length)
+      .toBeGreaterThanOrEqual(channelTrainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'composed').rows.length);
+    expect(channelTrainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'complete-filter').rows.length)
+      .toBeGreaterThanOrEqual(channelTrainingSetOf(SAMPLES, SCHEMAS, SHIPPED_CHART_CONSTRAINTS, undefined, 'complete').rows.length);
     expect(channelTrainingSetOf([], SCHEMAS)).toEqual({ rows: [], goldPrior: 0 });
     expect(channelTrainingSetOf(SAMPLES, SCHEMAS, []).rows).toHaveLength(base.rows.length);
     const schema = SCHEMAS.get('a.csv');

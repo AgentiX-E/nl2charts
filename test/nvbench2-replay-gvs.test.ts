@@ -317,6 +317,12 @@ describe('replayGvs', () => {
     const composed = await replayGvs([sample], heatSchemas, { pool: 'composed', resamples: 10 });
     expect(composed.poolMode).toBe('composed');
     expect(composed.pool.oracleHits).toBe(1);
+    const complete = await replayGvs([sample], heatSchemas, { pool: 'complete', resamples: 10 });
+    expect(complete.poolMode).toBe('complete');
+    expect(complete.pool.candidates).toBeGreaterThanOrEqual(composed.pool.candidates);
+    const filtered = await replayGvs([sample], heatSchemas, { pool: 'complete-filter', resamples: 10 });
+    expect(filtered.poolMode).toBe('complete-filter');
+    expect(filtered.pool.candidates).toBeGreaterThanOrEqual(complete.pool.candidates);
   });
 
   it('selects with a frozen policy and reports its metadata', async () => {
@@ -508,6 +514,8 @@ describe('replay CLI', () => {
     });
     expect(parseArgs(['--artifact', 'a.json', '--constraints', 'none']).constraints).toEqual([]);
     expect(parseArgs(['--artifact', 'a.json', '--pool', 'composed']).pool).toBe('composed');
+    expect(parseArgs(['--artifact', 'a.json', '--pool', 'complete']).pool).toBe('complete');
+    expect(parseArgs(['--artifact', 'a.json', '--pool', 'complete-filter']).pool).toBe('complete-filter');
   });
 
   it('refuses unknown flags, a missing value, a bad embedding mode and a missing artifact', () => {
@@ -521,7 +529,7 @@ describe('replay CLI', () => {
       "nvbench2-replay-gvs: unknown constraint 'ghost-rule' (shipped: count-group-color)",
     );
     expect(() => parseArgs(['--artifact', 'a.json', '--pool', 'huge'])).toThrow(
-      "nvbench2-replay-gvs: --pool must be legacy, wide or composed; got 'huge'",
+      "nvbench2-replay-gvs: --pool must be legacy, wide, composed, complete or complete-filter; got 'huge'",
     );
   });
 

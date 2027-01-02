@@ -1915,3 +1915,64 @@ timeout while the worker was inside synchronous IRLS work. Fix commit `523a4b07`
 the default stays `POLICY_ITERATIONS = 50`) and trims the two heavy geometry fixtures; the tests
 stay at 195 across the four files with 100/100/100/100 coverage. CI run `53258426785` is green
 (14m18s; channel 17.9 s, fit-gvs 27.5 s, full suite 301.67 s, 585 files / 14,851 tests, 0 errors).
+
+
+## 33. Round 533 — the completed candidate pool and the fourth filter wave — pre-registered
+
+**Zero-call diagnosis after round 532.** The champion `veto-ensemble-aware-zero` reads chat-dev
+42.47% / chat-test 40.56% / reasoner-dev 46.91% F1@3 at composed-pool semantic oracle 82.27% /
+79.23% / 82.67%. Diffing the closest pool candidate against each unreachable gold on the semantic
+atom set over the three frozen arms gives 133 / 130 missing chat-dev / reasoner-dev questions, of
+which 50 / 44 differ from a pool candidate only in `transform`, and 17 / 16 would be reached by
+adding exactly a colour or a size. The composed wave offers colour and size only from grounded
+columns, while the template accepts any unused category colour and any quantitative size. Adding
+an unconditional third wave (colour-any and size-any) and a fourth filter-synthesis wave
+(comparison cues on grounded quantitative columns, ascending `range` for "between A and B",
+`oneOf` from matched column example values, numeric-list `oneOf` in number and string form) lifts
+the zero-call lexical oracle estimate on chat-dev 617 -> 638 -> 643 (82.27% -> 85.07% -> 85.73%),
+reasoner-dev 620 -> 636 -> 639 (82.67% -> 84.80% -> 85.20%) and chat test 598 -> 613 -> 621
+(79.63% -> 81.62% -> 82.69%); the registered replay prints the semantic oracle per arm.
+
+**Literature.** Ma, Tang, Meng, Yao, Cui and Jia (arXiv:2610.32235) separate raw oracle coverage
+from selectable coverage and repair the interface between generator and fixed selector; PoolDPP
+(arXiv:2611.25003) and DSR (2026) propose DPP greedy MAP diversity kernels for selection, which
+round 533 defers because nvBench 2.0 golds are near-variants and the round-525 overlap discount
+already showed diversity penalties hurt F1; VegaChat (arXiv:2601.15385) and the validation-driven
+workflow paper (arXiv:2605.00800) confirm deterministic, LLM-free spec/validation signals are the
+right lever.
+
+**Mechanism.** A new pure module `eval/nvbench2/core/pool-complete.ts` wraps
+`enumerateComposedPool`:
+
+1. `COMPLETE_POOL_MAX = 200`, `COMPLETE_FILTER_POOL_MAX = 260`.
+2. `enumerateCompletePool({ ..., filters? })`: the composed pool comes first in its own order
+   (cap 120); wave 3 deals two families round-robin across every composed candidate —
+   `colour-any` (every unused category column, regardless of grounding) and `size-any` (the
+   point-chart count form plus sum and mean over every unused quantitative column) — gated by
+   `isTemplateChart` and deduplicated by signature, filling to 200. With `filters: true`, wave 4
+   walks the completed candidates in order and pushes, for every synthesized filter, the appended
+   (`[...existing, { filter }]`) and replacing (`[{ filter }]`) variants, filling to 260.
+3. Every colour/size candidate carries source `add-channel`; every filter candidate carries
+   source `filter`. Model-authored charts stay as composed's prefix.
+4. `core/pool-mode.ts` is the single dispatcher `enumeratePoolFor(mode, input)`; `PoolMode` gains
+   `complete` and `complete-filter` in both `fit-gvs.ts` and `replay-gvs.ts` (CLI validation,
+   training sets and replay all share it). The workflow `pool` choice gains both modes.
+
+**Pre-registered arms (same commit, zero model calls, Zhipu Embedding-3 only, 5 folds, 10,000
+resamples, seed 20270101, 600 ms pacing, per-arm backoff 10 retries / 2000 ms / jitter 0.5 / cap
+60 s):**
+
+1. `complete` — arm `veto-ensemble-aware-zero`, pool `complete` (round-532 champion base plus the
+   third colour/size wave; floor refit out-of-fold on the new pool).
+2. `complete-filter` — arm `veto-ensemble-aware-zero`, pool `complete-filter` (adds the fourth
+   filter-synthesis wave).
+
+| item | value |
+| --- | --- |
+| arms | `veto-ensemble-aware-zero` × `{complete, complete-filter}` |
+| candidate pool | round-533 completed pool (composed prefix + wave 3 colour-any/size-any to 200; + wave 4 filter synthesis to 260) |
+| cost ceiling | <= CNY 0.05 embedding per arm, zero model calls |
+| promotion gate | reasoner-dev F1@3 > 47.41% (champion 46.91% + 0.50pp) and chat-dev OOF F1@3 >= 42.97% (champion 42.47% + 0.50pp) |
+| test gate | exploratory chat test F1@3 >= 41.06% (champion 40.56% + 0.50pp), 0 malformed, duplicate fields <= 3 |
+| ranking | passing arms ordered by reasoner-dev, then chat-dev OOF, then chat test |
+| close rule | an arm missing either gate closes as a text2viz lever |

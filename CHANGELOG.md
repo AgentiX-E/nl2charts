@@ -6,6 +6,22 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 533) — completed candidate pool (colour-any, size-any) and a filter-synthesis wave — pre-registered
+
+Round 533 adds `eval/nvbench2/core/pool-complete.ts` and `core/pool-mode.ts`: a third wave that
+offers colour from every unused category column and size on point charts from every unused
+quantitative column regardless of grounding (`COMPLETE_POOL_MAX = 200`), and an optional fourth
+wave that synthesizes the filters the single-face families cannot reach — comparison cues on
+grounded quantitative columns, ascending `range` for "between A and B", `oneOf` from matched
+column example values, numeric-list `oneOf` in number and string form
+(`COMPLETE_FILTER_POOL_MAX = 260`). `fit-gvs`, `replay-gvs` and the GVS workflow accept pool
+modes `complete` and `complete-filter`. The zero-call lexical oracle estimate rises chat-dev
+82.27% -> 85.07% -> 85.73%, reasoner-dev 82.67% -> 84.80% -> 85.20%, chat test 79.63% -> 81.62%
+-> 82.69%. Two Runner arms (`veto-ensemble-aware-zero` × pool `complete` / `complete-filter`)
+are pre-registered at promotion bar reasoner-dev > 47.41% and chat-dev OOF >= 42.97%, test bar
+chat test >= 41.06%, <= CNY 0.05 per arm and zero model calls; guide 99 documents the literature
+and diagnosis. New module coverage is 100/100/100/100.
+
 ### Fixed (round 532 CI) — fit-gvs `--iterations`, trimmed heavy fixtures, readback CI green
 
 The round-532 readback commit's CI run `53256152103` failed the `quality gates` unit-test job

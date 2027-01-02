@@ -23,7 +23,7 @@ on:
           - 'zhipu'
           - 'hash'
       pool:
-        description: 'Candidate pool: legacy (round-512 pool, default), wide (round-519 edit families) or composed (round-524 template-gated composition)'
+        description: 'Candidate pool: legacy (round-512 pool, default), wide (round-519 edit families), composed (round-524 template-gated composition), complete (round-533 colour-any and size-any third wave) or complete-filter (complete plus the round-533 filter synthesis wave)'
         required: true
         default: 'legacy'
         type: choice
@@ -31,6 +31,8 @@ on:
           - 'legacy'
           - 'wide'
           - 'composed'
+          - 'complete'
+          - 'complete-filter'
       selector:
         description: 'Selection policy: base (round-505 source features, default) or channel (round-521 channel-level)'
         required: true
