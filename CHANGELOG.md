@@ -6,6 +6,26 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 535) — valid fallback and verified rescue on the selection path — pre-registered
+
+Round 535 repairs the two exits of the verified selection path that round 534 exposed. Round 534's
+`query-basis-zero` read the highest chat-dev / reasoner-dev / chat-test numbers so far (44.12% /
+47.81% / 43.09%) and closed on the `duplicateGvs <= 3` test gate (11); the zero-call diagnosis shows
+`selectPolicy` admits only `verdict.ok` candidates and `verifyChart` rejects a repeated field with
+the hard `E_DUPLICATE_FIELD`, so every duplicate comes from the fallback slice
+`chosen.length === 0 ? modelCharts : chosen.map(...)` (champion 3/4, support 7/8, query 11/13
+duplicates/fallbacks; raw reply `duplicateBaseline` 76). Two optional boolean policy flags are
+added: `dedupeFallback` drops duplicate-field charts from the fallback slice (monotone
+non-decreasing in per-question F1@3 to 0 duplicates) and `rescueVerified` reruns the exact F1-gain
+stopping rule over verified candidates when a `probabilityFloor` abstains. `ChannelPolicy`,
+`ChannelFitOptions` and `FittedChannelPolicy` carry both, `channelPolicyFromJson` validates them,
+`fitChannelPolicy` records them, the frozen and fold policy builders pass them, `replay-gvs.ts`
+implements and reports them, and `fit-gvs.ts` adds the `query-basis-dedup` and `query-basis-rescue`
+arms on the round-534 query base over pool `complete-filter`. Pre-registered gates: reasoner-dev
+> 47.41% and chat-dev OOF >= 42.97%, test chat test >= 41.06% with 0 malformed and <= 3 duplicate
+fields, <= CNY 0.05 embedding per arm and zero model calls; guide 101 documents the diagnosis,
+literature and mechanism.
+
 ### Fixed (round 534 CI) — bound the fit-gvs CLI tests inside the vitest worker RPC budget
 
 The round-534 pre-registration head `70ce8e12` CI run `53277254145` failed the `quality gates`

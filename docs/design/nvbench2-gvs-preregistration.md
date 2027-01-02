@@ -2152,3 +2152,90 @@ but the duplicate-field test gate (<= 3) fails on both arms (7 and 11) and the r
 fails on `support-basis-zero` (47.25%); per the close rule both close as text2viz levers, the
 champion stays `veto-ensemble-aware-zero` (42.47% / 40.56% / 46.91%) and closed levers move
 52 -> 54 (text2viz 29/54). Round spend CNY 0.034225 (cumulative CNY 24.90595). CI: pre-registration head `70ce8e12` run `53277254145` failed the unit-test job on a vitest worker timeout while all 586 files / 14,886 tests passed; fix commit `e38474ae` (remote `975bff14`) bounded the fit-gvs CLI iterations (suite 77 s -> 29 s) and readback commit `95b19992` (remote `13063f8c`) passes CI run `53279920117` (09:42:25Z -> 10:01:45Z) with Pages run `53279920158` and docs POC reproduction run `53279932176` green.
+
+## 35. Round 535 — valid fallback: duplicate-field-consistent fallback and verified rescue on the query-basis champion candidate — pre-registered
+
+**Zero-call diagnosis after round 534.** Round 534 read the highest chat-dev, reasoner-dev and
+chat-test numbers so far (`query-basis-zero` 44.12% / 47.81% / 43.09%, +1.65 / +0.90 / +2.52pp
+over the champion; `support-basis-zero` 43.44% / 47.25% / 42.09%) and closed both arms on the
+`duplicateGvs <= 3` test gate (11 and 7). Reading the replay contract shows the duplicate count is
+not a ranking preference at all: `selectPolicy` admits only `entry.verdict.ok` candidates, and
+`verifyChart` emits the hard code `E_DUPLICATE_FIELD` when two channels carry the same field (0 of
+2,321 dev and 2,260 test golds duplicate a field, as `verify.ts` documents). No chosen chart can
+therefore repeat a field, and in `replay-gvs.ts` the only slice that emits charts without passing
+through verification is the fallback slice `chosen.length === 0 ? modelCharts : chosen.map(...)`,
+which returns the raw model reply. Every arm obeys `duplicateGvs <= selection.fallback`: round-533
+champion 3 <= 4, round-534 `support-basis-zero` 7 <= 8, `query-basis-zero` 11 <= 13, while the raw
+model reply itself carries `duplicateBaseline` 76. The gate fails because the fallback path leaks
+charts the verifier already refuses to admit.
+
+The same fallback path is a second loss: on `query-basis-zero` the calibrated floor 0.03 abstains
+on 13 of 751 test questions (8 for `support-basis-zero`, 4 for the champion) and hands those
+questions back to the raw model reply, discarding the verified candidates the pool still holds
+below the floor. The abstention is a calibrated precision veto, not a claim that the model reply
+is better than a verified candidate; returning the unverified reply bypasses every invariant the
+verified path learned.
+
+**Literature.** Draft-Conditioned Constrained Decoding (arXiv:2603.03305, 2026) shows the
+"projection tax" of hard constraints applied after an unconstrained draft and that validity has
+to hold on the final output, not only on an intermediate proposal; Good-Enough Structured
+Generation (NeurIPS 2025 DL4C workshop) measures validation-as-an-external-gate at 95% coverage
+against grammar-constrained decoding near 50% on real JSON Schema, i.e. a validator sits on every
+emitted path; the Domain Knowledge Constraint Decoding work (2026) reaches 99.4% hard-constraint
+satisfaction with verify-and-backtrack resampling; HALT-RAG (arXiv:2509.07475, 2025) and the
+abstention survey (TACL 2025) treat abstention as a calibrated decision with an explicit
+fallback policy rather than a silent hand-back; TrajSelector (EMNLP 2026 Findings) locates the
+Best-of-N bottleneck in the selector; and the nvBench 2.0 ambiguity-aware complementary-visualization
+work (Journal of Electronics, 2026) scores and validates legal candidates before a budgeted
+coverage selection. Round 535 takes the deterministic, zero-call half: the fallback must respect
+the hard-constraint invariant of the verified path, and an abstaining floor must fall back to the
+verified candidate set rather than to the unverified reply.
+
+**Mechanism.** Two selection-path rules are added behind optional boolean policy flags:
+
+1. `dedupeFallback`: when the selector returns zero candidates, the fallback slice built from the
+   model reply drops every chart whose encoding repeats a field across two channels (the exact
+   predicate of `verifyChart`'s `E_DUPLICATE_FIELD`); the surviving charts keep reply order. Since
+   no gold repeats a field, a dropped chart can never be a match, and `perQuestionOf` divides
+   precision by the number of predictions in the top-k slice, so the filter is monotone
+   non-decreasing in per-question F1@3 for every question and drives `duplicateGvs` to 0. A policy
+   without the flag scores byte for byte as before.
+2. `rescueVerified`: when a policy with `probabilityFloor` returns zero candidates, selection is
+   re-run once with the exact F1-gain stopping rule over verified candidates (the pre-round-525
+   rule: admit while `q * (1 - overlap)^exponent > expected / (chosen + G)`), carrying
+   `preserveModelOrder`, `modelOrder`, `dropSources`, `goldCountPrior`, `overlapExponent`,
+   `vetoWarnings` and `vetoPenalties`. A question the floor abstained on receives the best
+   verified candidate(s) instead of the raw model reply; if the rescue also returns nothing, the
+   fallback rules apply (with `dedupeFallback` when set).
+3. `ChannelPolicy`, `ChannelFitOptions` and `FittedChannelPolicy` carry `dedupeFallback` and
+   `rescueVerified`; `channelPolicyFromJson` validates them as booleans, `fitChannelPolicy`
+   records them, `frozenChannelPolicyOf` and `foldChannelPolicyResolverOf` pass them into every
+   replay, `replay-gvs.ts` implements and reports both in `channelPolicy`, and `fit-gvs.ts` adds
+   the two arms and their log lines. Older policies missing the flags behave byte for byte.
+
+**Pre-registered arms (same commit, zero model calls, Zhipu Embedding-3 only, pool
+`complete-filter`, 5 folds, 10,000 resamples, seed 20270101, 600 ms pacing, per-arm backoff 10
+retries / 2000 ms / jitter 0.5 / cap 60 s):**
+
+1. `query-basis-dedup` — the round-534 `query-basis-zero` base (support 21 + query-relative 48
+   features, best-ensemble source calibration, `vetoWarnings: ['W_AGG_UNGROUNDED']`, veto-aware
+   calibration, `overlapExponent: 0`, floor refit out-of-fold) with `dedupeFallback: true`;
+2. `query-basis-rescue` — the same base with `dedupeFallback: true` and `rescueVerified: true`.
+
+| item | value |
+| --- | --- |
+| arms | `query-basis-dedup`, `query-basis-rescue` |
+| candidate pool | round-533 `complete-filter` (composed prefix + wave 3 colour-any/size-any to 200; + wave 4 filter synthesis to 260) |
+| cost ceiling | <= CNY 0.05 embedding per arm, zero model calls |
+| promotion gate | reasoner-dev F1@3 > 47.41% (champion 46.91% + 0.50pp) and chat-dev OOF F1@3 >= 42.97% (champion 42.47% + 0.50pp) |
+| test gate | exploratory chat test F1@3 >= 41.06% (champion 40.56% + 0.50pp), 0 malformed, duplicate fields <= 3 |
+| ranking | passing arms ordered by reasoner-dev, then chat-dev OOF, then chat test |
+| close rule | an arm missing either gate closes as a text2viz lever |
+
+**Prediction.** `dedupeFallback` is monotone non-decreasing in per-question F1@3 and cannot lower
+any split reading, so `query-basis-dedup` is expected to read at least the round-534 query arm
+(44.12% / 47.81% / 43.09%) with `duplicateGvs` 0; if it clears both gates it becomes the champion.
+`rescueVerified` moves the 4-13 abstained questions from the raw model reply to verified
+candidates without assuming the direction: it can gain hits the reply missed and can also lose
+hits the reply had. Both arms are priced on the same gates.
+
