@@ -39,3 +39,33 @@ map those gaps onto ablatable `ChannelPolicy` fields (`vetoPenalties`, `vetoAwar
 Promotion: reasoner-dev F1@3 > 46.90% and chat-dev OOF >= 42.37%. Test: chat test >= 40.04%, 0
 malformed, duplicate fields <= 3. Per-arm embedding <= CNY 0.05, zero model calls. The four
 policy/channel/fit/replay files must keep 100% line, branch, function and statement coverage.
+
+## Registered readings (round 532)
+
+Three parallel Runner dispatches from head `34c2adfa` (commit `57d62f00`) all succeeded at CNY
+0.0171 each (18 embedding calls / 19,107 texts / 34,225 tokens, zero model calls); round 532 spend
+is CNY 0.0513 and cumulative paid CNY 24.8375.
+
+| arm | run (duration) | floor | chat-dev OOF | reasoner-dev | chat test | duplicates | verdict |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `veto-graded-zero` | `53254738768` (390 s) | 0.02 | 41.83% | 45.32% | 39.32% | 3 | closed (promotion and test miss) |
+| `veto-ensemble-aware-zero` | `53254754397` (312 s) | 0.02 | 42.47% | 46.91% | 40.56% | 3 | **promoted to champion** |
+| `veto-ensemble-margin-zero` | `53254763378` (331 s) | 0.02 | 42.28% | 46.66% | 40.72% | 3 | closed (reasoner-dev 0.24pp short; highest chat test so far) |
+
+The champion is now `veto-ensemble-aware-zero`: chat-dev 42.47% / chat-test 40.56% / reasoner-dev
+46.91% F1@3 (previous `veto-agg-ungrounded-zero` 42.67% / 40.54% / 46.90%, oracle 82.27% / 79.23% /
+82.67%, oracle gap 39.80 / 38.67 / 35.76pp), and closed levers move 48 -> 50 (text2viz 25/50).
+What the three readings settled:
+
+- **The other two ungrounded codes are not selective signals in any strength.** Halving the
+  selection probability of `W_UNGROUNDED` and `W_FILTER_UNGROUNDED` carriers costs 0.84pp
+  chat-dev and 1.58pp reasoner-dev against the round-530 champion base, the same direction as
+  round 531's hard veto-all; only the aggregate-ungrounded slice is selective.
+- **Composing deduplicated hedged calibration with veto-aware calibration clears the gate.**
+  The two round-531 near-misses (46.86% reasoner-dev from the ensemble, 46.80% from veto-aware
+  calibration) add up to 46.91% with chat-dev 42.47% and chat test 40.56%, passing the promotion
+  and test gates on the pre-registered thresholds; the margin over the old champion is a single
+  discordant question, so it is a near-tie baseline rather than a new regime.
+- **Fitting the hedge width on out-of-fold log-loss is misaligned with top-3 selection.** The
+  grid picked the widest margin (0.02), which adds isotonic to `replace` and `aggregate` and
+  lowers reasoner-dev to 46.66% while posting the highest chat test so far (40.72%).

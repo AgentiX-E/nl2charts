@@ -29,8 +29,16 @@ chat-dev 42.67% / chat-test 40.54% / reasoner-dev 46.90% F1@3, floor 0.02):
 
 Gates rebased on the round-530 champion: promotion reasoner-dev > 46.90% and chat-dev OOF >=
 42.37%; test chat >= 40.04%, 0 malformed, duplicate fields <= 3; per-arm embedding <= CNY 0.05,
-zero model calls. Closed levers stay at 48 (text2viz 23/48) until the readback. Guide
-`docs/guide/98-graded-veto-and-fitted-ensemble-margin.md` records the literature scan.
+zero model calls. Run `53254738768` `veto-graded-zero` (390 s) chose floor 0.02 and read chat-dev
+41.83% / reasoner-dev 45.32% / chat test 39.32%; run `53254754397` `veto-ensemble-aware-zero`
+(312 s) fitted on 52,255 surviving rows, chose floor 0.02 and read 42.47% / 46.91% / 40.56%,
+clearing every gate and promoting to champion; run `53254763378` `veto-ensemble-margin-zero`
+(331 s) picked the widest margin 0.02 and read 42.28% / 46.66% / 40.72% (highest chat test so
+far) but missed promotion. `veto-graded-zero` and `veto-ensemble-margin-zero` close as text2viz
+levers (closed 48 -> 50, text2viz 25/50); the champion is now `veto-ensemble-aware-zero` at
+chat-dev 42.47% / chat-test 40.56% / reasoner-dev 46.91% F1@3. Round 532 spend CNY 0.0513,
+cumulative paid CNY 24.84. Guide `docs/guide/98-graded-veto-and-fitted-ensemble-margin.md`
+records the literature scan and the readings.
 
 ### Added (round 531) — veto scope, hedged veto-ensemble and veto-aware calibration arms ... pre-registered
 

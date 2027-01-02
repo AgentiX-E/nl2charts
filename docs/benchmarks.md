@@ -35952,3 +35952,24 @@ promotion bar and close as text2viz levers (closed 45 -> 48, text2viz 23/48). Th
 82.27% / 79.23% / 82.67% (oracle gap 39.60 / 38.69 / 35.77pp). Non-SOTA: Step-Text2Vis 81.50 F1@3
 stands at -38.83 / -40.96 / -34.60pp, GPT-4o prompting 58.96 at -16.29 / -18.42 / -12.06pp, GPT-4o
 + `-Step` F1@5 60.78 at -18.11 / -20.24 / -13.88pp (chat-dev / chat-test / reasoner-dev).
+
+## Round 532 — graded veto, veto-ensemble-aware combination and fitted ensemble margin; new champion `veto-ensemble-aware-zero` (CNY 0.0513)
+
+Round 532 prices three arms from head `34c2adfa` (commit `57d62f00`) on the round-530 veto
+champion base: `veto-graded-zero` (hard `W_AGG_UNGROUNDED` gate plus `vetoPenalties` 0.5 on
+`W_UNGROUNDED` and `W_FILTER_UNGROUNDED`), `veto-ensemble-aware-zero` (deduplicated best-ensemble
+calibration with `vetoAwareCalibration: true`) and `veto-ensemble-margin-zero` (`ensembleMargin:
+'fit'` over [0.002, 0.005, 0.01, 0.02] chosen by row-weighted out-of-fold log-loss). Round spend
+CNY 0.0513 (each arm CNY 0.0171, zero model calls), cumulative paid CNY 24.84. `veto-graded-zero`
+(run `53254738768`, 390 s) chose floor 0.02 and read 41.83% / 45.32% / 39.32% with 3 duplicates;
+`veto-ensemble-aware-zero` (run `53254754397`, 312 s) chose floor 0.02, fitted on 52,255 rows
+surviving the gate and read **42.47% / 46.91% / 40.56%**, clearing every pre-registered gate
+(reasoner-dev > 46.90%, chat-dev >= 42.37%, chat test >= 40.04%, duplicates 3) and promoting to
+champion; `veto-ensemble-margin-zero` (run `53254763378`, 331 s) picked the widest margin 0.02 and
+read 42.28% / 46.66% / 40.72% (highest chat test read so far, promotion misses), so it closes with
+`veto-graded-zero` (closed levers 48 -> 50, text2viz 25/50). Champion: **chat-dev 42.47% /
+chat-test 40.56% / reasoner-dev 46.91% F1@3** (previous 42.67% / 40.54% / 46.90%). Composed-pool
+semantic oracle 82.27% / 79.23% / 82.67% (oracle gap 39.80 / 38.67 / 35.76pp). Non-SOTA:
+Step-Text2Vis 81.50 F1@3 stands at -39.03 / -40.94 / -34.59pp, GPT-4o prompting 58.96 at -16.49 /
+-18.40 / -12.05pp, GPT-4o + `-Step` F1@5 60.78 at -18.31 / -20.22 / -13.87pp (chat-dev / chat-test
+/ reasoner-dev).

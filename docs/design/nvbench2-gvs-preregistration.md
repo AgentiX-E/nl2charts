@@ -1858,3 +1858,54 @@ gate closes as a text2viz lever; if several arms pass, the promotion order is re
 chat-dev OOF, then chat test. Validation before dispatch: the four-file coverage run must stay at
 100% on lines, branches, functions and statements, and the CLI arm table keeps six arms so the
 single-worker suite stays inside the quality-gate budget.
+
+### Round 532 readout — `veto-ensemble-aware-zero` clears the 46.90% bar (46.91%) and promotes to champion; `veto-graded-zero` and `veto-ensemble-margin-zero` close
+
+Three parallel Runner dispatches from head `34c2adfa` (commit `57d62f00`, workflow `nvbench2-gvs.yml`,
+`embedding: zhipu`, `pool: composed`, `selector: channel`, folds 5, resamples 10000, seed 20270101,
+600 ms pacing with the registered backoff envelope) all succeeded, each metering CNY 0.0171
+embedding (18 calls / 19,107 texts / 34,225 tokens, zero model calls), so round 532 spend is CNY
+0.0513 and cumulative paid CNY 24.8375.
+
+| arm | run (duration) | fit | floor | chat-dev OOF | reasoner-dev | chat test | outcome |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| `veto-graded-zero` | `53254738768` (390 s) | 55,226 rows / 2,097 positives (one row fewer than the other two arms); global Platt OOF 0.09351 vs isotonic 0.09711; ten per-source maps as the champion; `vetoPenalties { W_UNGROUNDED: 0.5, W_FILTER_UNGROUNDED: 0.5 }` behind `W_AGG_UNGROUNDED` | 0.02 | 41.83% | 45.32% | 39.32% | promotion fails (45.32% <= 46.90%, 41.83% < 42.37%) and test fails (39.32% < 40.04%) -> closed |
+| `veto-ensemble-aware-zero` | `53254754397` (312 s) | 55,227 rows / 2,097 positives, 52,255 calibration rows after the veto gate; global Platt OOF 0.09673 vs isotonic 0.09999; deduplicated ensembles (six sources Platt + beta, `axis` Platt + isotonic + beta, `shape` Platt + isotonic), `swap` isotonic, `transform` Platt; margin 0.005 | 0.02 | 42.47% | 46.91% | 40.56% | dev, promotion (46.91% > 46.90%, 42.47% >= 42.37%) and test (40.56% >= 40.04%, duplicates 3) pass -> **champion** |
+| `veto-ensemble-margin-zero` | `53254763378` (331 s) | 55,227 rows / 2,097 positives; global Platt OOF 0.09351 vs isotonic 0.09699; margin grid picked 0.02 (largest), admitting isotonic for `replace` and `aggregate` (`[platt, isotonic, beta]`) | 0.02 | 42.28% | 46.66% | 40.72% | test passes and 40.72% is the highest chat test read so far, but promotion fails (46.66% <= 46.90%, 42.28% < 42.37%) -> closed |
+
+- **`veto-graded-zero`**: floor grid 41.57 / 41.62 / 41.70 / **41.83** / 41.75 / 41.40 / 41.28 /
+  40.90%. `full`: chat-dev 31.96 -> 41.83 (+9.87pp, CI [7.98, 11.74], p 1.45e-10, 14/72) and
+  reasoner-dev 35.26 -> 45.32 (+10.06pp, CI [8.15, 11.97], p 1.38e-12, 9/69); `preserve` 34.00 /
+  40.13, `preserve-score` 37.54 / 43.95, `model-rerank` 36.05 / 39.32 (fallback 5 / 13, 5 / 12,
+  33 / 42). Exploratory chat test 33.02 -> 39.32 (+6.31pp, CI [4.49, 8.07], p 5.13e-12, 19/89), 0
+  malformed, duplicate fields 76 -> 3, charts 2,200, chosen 2,188, fallback 5. A 0.5 factor on
+  the two non-selective codes behaves like a milder all-ungrounded veto and loses on every
+  reading: those warnings are not selective signals. The fit saw 55,226 rows instead of 55,227
+  with identical pool candidate and oracle counts; recorded as a one-row pipeline variance item.
+- **`veto-ensemble-aware-zero`**: floor grid 42.29 / 42.35 / 42.39 / **42.47** / 42.39 / 42.23 /
+  42.08 / 41.89%. `full`: chat-dev 31.96 -> 42.47 (+10.51pp, CI [8.73, 12.29], p 6.12e-11, 11/67)
+  and reasoner-dev 35.26 -> 46.91 (+11.65pp, CI [9.74, 13.51], p 1.80e-12, 10/71); `preserve`
+  33.91 / 40.36, `preserve-score` 37.51 / 44.23, `model-rerank` 36.12 / 39.36. Exploratory chat
+  test 33.02 -> 40.56 (+7.55pp, CI [5.89, 9.18], p 2.46e-13, 14/84), 0 malformed, duplicate
+  fields 76 -> 3, charts 2,208, chosen 2,196, fallback 5. Composing the deduplicated ensemble with
+  veto-aware calibration clears the bar by 0.01pp on reasoner-dev with chat-dev 0.20pp below the
+  previous champion; all three gates hold as pre-registered and the arm promotes.
+- **`veto-ensemble-margin-zero`**: floor grid 42.09 / 42.14 / 42.20 / **42.28** / 42.17 / 41.94 /
+  41.92 / 41.83%. `full`: chat-dev 31.96 -> 42.28 (+10.32pp, CI [8.55, 12.09], p 1.20e-10, 12/68)
+  and reasoner-dev 35.26 -> 46.66 (+11.40pp, CI [9.54, 13.21], p 9.71e-12, 10/68); `preserve`
+  34.05 / 40.15, `preserve-score` 37.65 / 44.02, `model-rerank` 36.12 / 39.36. Exploratory chat
+  test 33.02 -> 40.72 (+7.70pp, CI [6.07, 9.32], p 3.30e-15, 10/82), 0 malformed, duplicate
+  fields 3, charts 2,209, chosen 2,194, fallback 6. Out-of-fold log-loss prefers the widest hedge
+  (0.02), which adds isotonic to two sources and costs 0.25pp reasoner-dev against the 0.005
+  margin: calibration loss is not aligned with top-3 selection.
+
+The champion is `veto-ensemble-aware-zero`: **chat-dev 42.47% / chat-test 40.56% / reasoner-dev
+46.91% F1@3** (previous `veto-agg-ungrounded-zero` 42.67% / 40.54% / 46.90%), composed-pool
+semantic oracle 82.27% / 79.23% / 82.67% (oracle gap 39.80 / 38.67 / 35.76pp). Closed levers 48 ->
+50 (text2viz 25/50). The advantage over the previous champion is one discordant question on
+reasoner-dev and two on chat test, with chat-dev 0.20pp lower; the promotion is what the
+pre-registered gate defines, and the next round should treat the new champion as a near-tie
+baseline. Pre-registration head CI run `53254729940` failed the `quality gates` unit-test job with two
+`[vitest-worker]: Timeout calling "onTaskUpdate"` errors while all 585 files / 14,851 tests passed
+(571 s; channel 75.6 s, fit-gvs 79.2 s) even with the single-worker setting; the readback CI run is
+recorded below.
