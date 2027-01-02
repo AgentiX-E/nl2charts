@@ -74,7 +74,11 @@ jobs:
   quality:
     name: quality gates
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Forty minutes: the suite runs every test file through one worker (see vitest.config.ts,
+    # where a single worker keeps the main thread's onTaskUpdate RPC inside its budget under v8
+    # coverage), and the round-531 readback finished in 20m21s, touching the old twenty-minute
+    # limit. The extra headroom keeps a slow runner from turning a green suite into a timeout.
+    timeout-minutes: 40
     # Cheap, and worth restarting on every push: a type error should be reported for the
     # commit that has it, not for the one before it.
     concurrency:
