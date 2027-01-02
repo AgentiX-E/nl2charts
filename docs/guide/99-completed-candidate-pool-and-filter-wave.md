@@ -74,3 +74,22 @@ chat test F1@3 >= 41.06% (champion + 0.50pp), 0 malformed, duplicate fields <= 3
 embedding spend <= CNY 0.05, zero model calls, the same single frozen-workflow dispatch, and
 `pool-complete.ts`, `pool-mode.ts`, `fit-gvs.ts` and `replay-gvs.ts` at 100%
 statement/branch/function/line coverage.
+
+## Registered readings (round 533)
+
+Both arms ran from head `c0ee6aef` (runs `53264291826` and `53264307119`, both success, 352 s and
+629 s, CNY 0.0171 each, zero model calls) and both closed as text2viz levers. Champion unchanged
+at `veto-ensemble-aware-zero` (chat-dev 42.47% / chat test 40.56% / reasoner-dev 46.91% F1@3);
+closed levers 50 -> 52 (text2viz 27/52); round spend CNY 0.0342, cumulative CNY 24.8717.
+
+| arm | pool | pool oracle chat-dev / reasoner-dev / chat test | chat-dev OOF | reasoner-dev | chat test | dup | verdict |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| `complete` | `complete` | 85.20% / 85.07% / 81.62% (97,762 / 94,806 / 95,246 candidates) | 42.08% | 46.50% | 39.85% | 3 | closed (floor 0.02; fit 81,645 rows / 2,179 positives; Platt OOF 0.07434) |
+| `complete-filter` | `complete-filter` | 86.13% / 85.60% / 82.83% (113,298 / 110,308 / 108,357) | 42.31% | 46.34% | 40.11% | 3 | closed (floor 0.02; fit 94,825 rows / 2,214 positives; Platt OOF 0.06599) |
+
+The oracle gain did not convert into selectable coverage: top-3 selection fell by 0.39 / 0.41 /
+0.71pp (`complete`) and 0.16 / 0.57 / 0.45pp (`complete-filter`) against the champion, with only
+117 add-channel and 6 filter-source charts in the test output; the global Platt log-loss improved
+while top-3 fell, repeating the calibration-vs-selection misalignment. See
+`docs/design/nvbench2-gvs-preregistration.md` section 33 for the full readback and
+`readings/533-nvbench/outcome.json` for the machine record.

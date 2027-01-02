@@ -1976,3 +1976,58 @@ resamples, seed 20270101, 600 ms pacing, per-arm backoff 10 retries / 2000 ms / 
 | test gate | exploratory chat test F1@3 >= 41.06% (champion 40.56% + 0.50pp), 0 malformed, duplicate fields <= 3 |
 | ranking | passing arms ordered by reasoner-dev, then chat-dev OOF, then chat test |
 | close rule | an arm missing either gate closes as a text2viz lever |
+
+## 33. Round 533 readback — the completed pool and the filter wave close; champion unchanged at `veto-ensemble-aware-zero`
+
+Both arms ran from head `c0ee6aef` on one GitHub Runner dispatch (embedding zhipu, selector
+channel, 5 folds, 10,000 resamples, seed 20270101) and both succeeded. The pool oracle (semantic
+layer, measured inside the fit report) rose on every slice, yet top-3 selection fell against the
+champion and neither arm cleared a gate.
+
+| arm | pool | run (s) | fit rows / positives | veto rows | global Platt OOF (vs isotonic) | floor grid (%) | chosen floor | chat-dev OOF (%) | reasoner-dev (%) | chat test (%) | dup | verdict |
+| --- | --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `complete` | `complete` | `53264291826` (352) | 81,645 / 2,179 | 75,454 | 0.07434 (0.07651) | 41.90 / 42.00 / 41.94 / 42.08 / 41.92 / 41.72 / 41.56 / 41.46 | 0.02 | 42.08 | 46.50 | 39.85 | 3 | closed |
+| `complete-filter` | `complete-filter` | `53264307119` (629) | 94,825 / 2,214 | 88,205 | 0.06599 (0.06800) | 42.10 / 42.17 / 42.23 / 42.31 / 42.16 / 41.98 / 41.73 / 41.67 | 0.02 | 42.31 | 46.34 | 40.11 | 3 | closed |
+
+`complete` priced full at chat-dev 31.96 -> 42.08 (+10.12pp, CI [8.35, 11.91], p 7.78e-13,
+discordant 9/70, fallback 6) and reasoner-dev 35.26 -> 46.50 (+11.24pp, CI [9.36, 13.10], p
+1.50e-16, 5/73, fallback 12); chat test 33.02 -> 39.85 (+6.83pp, CI [5.20, 8.48], p 2.07e-11,
+16/80), 0 malformed, charts 2,208, chosen 2,199, fallback 4, sources model 1,250 / swap 250 /
+aggregate 207 / add-channel 117 / replace 113 / axis 113 / mirror 70 / shape 51 / coerce 28.
+`complete-filter` priced full at chat-dev 31.96 -> 42.31 (+10.35pp, CI [8.61, 12.09], p
+1.74e-13, 8/70, fallback 6) and reasoner-dev 35.26 -> 46.34 (+11.08pp, CI [9.24, 12.88], p
+3.42e-15, 6/71, fallback 12); chat test 33.02 -> 40.11 (+7.09pp, CI [5.47, 8.71], p 1.85e-12,
+13/78), 0 malformed, charts 2,213, chosen 2,204, fallback 4, sources model 1,294 / swap 223 /
+aggregate 196 / add-channel 117 / replace 113 / axis 108 / mirror 74 / shape 45 / coerce 28 /
+filter 6. Both arms share ensemble margin 0.005 and `overlapExponent: 0`; per-source maps:
+`complete` gives model / add-channel / replace / coerce `[platt, beta]`, aggregate / axis
+`[platt, isotonic, beta]`, shape `[platt, isotonic]`, swap isotonic, transform and filter single
+Platt; `complete-filter` gives add-channel / aggregate / axis / model `[platt, isotonic, beta]`,
+coerce `[platt, beta]`, shape `[platt, isotonic]`, replace single Platt, swap isotonic, transform
+and filter single Platt.
+
+Pool oracle, measured in the Runner fit reports:
+
+| pool | chat-dev (750) | reasoner-dev (750) | chat test (751) |
+| --- | ---: | ---: | ---: |
+| composed (champion base) | 617 = 82.27% | 620 = 82.67% | 595 = 79.23% |
+| `complete` | 639 = 85.20% (97,762 candidates) | 638 = 85.07% (94,806) | 613 = 81.62% (95,246) |
+| `complete-filter` | 646 = 86.13% (113,298) | 642 = 85.60% (110,308) | 622 = 82.83% (108,357) |
+
+Three findings. First, the pool sold what the diagnosis promised: raw oracle coverage rose by
+3.0 / 2.4 / 2.4pp with `complete` and a further 0.9 / 0.5 / 1.2pp with `complete-filter`, but
+top-3 selection fell by 0.39 / 0.41 / 0.71pp (`complete`) and 0.16 / 0.57 / 0.45pp
+(`complete-filter`) against the champion (42.47 / 40.56 / 46.91). Only 117 add-channel and 6
+filter-source charts entered the test output out of 2,199 and 2,204 chosen: the interface tax
+between raw oracle coverage and selectable coverage (arXiv:2610.32235) holds for both new waves.
+Second, the global Platt OOF log-loss improved (0.07434 and 0.06599 against 0.09673 for the
+champion) while top-3 selection got worse: better calibration loss still does not align with the
+selection target, the third round in a row to observe the misalignment. Third, with the gates
+raised 0.50pp out of the noise band neither arm came within 0.9pp of promotion and both test
+reads sit below the 41.06% bar (39.85% and 40.11%), so the marginal route of adding candidates or
+synthetic features to the pool is at a plateau. Round spend CNY 0.0342 (CNY 0.0171 per arm, zero
+model calls, 18 embedding calls / 19,107 texts / 34,225 tokens each), cumulative paid CNY
+24.8717; closed levers 50 -> 52 (text2viz 27/52); champion unchanged at
+`veto-ensemble-aware-zero` (42.47 / 40.56 / 46.91). Pre-registration head CI run `53264179853`
+was still in progress when this readback was written; the readback commit's run is recorded in
+the docs repository.

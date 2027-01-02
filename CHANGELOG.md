@@ -6,7 +6,7 @@ cannot be argued with.
 
 ## Unreleased
 
-### Added (round 533) — completed candidate pool (colour-any, size-any) and a filter-synthesis wave — pre-registered
+### Added (round 533) — completed candidate pool (colour-any, size-any) and a filter-synthesis wave — pre-registered; both arms closed
 
 Round 533 adds `eval/nvbench2/core/pool-complete.ts` and `core/pool-mode.ts`: a third wave that
 offers colour from every unused category column and size on point charts from every unused
@@ -20,7 +20,15 @@ modes `complete` and `complete-filter`. The zero-call lexical oracle estimate ri
 -> 82.69%. Two Runner arms (`veto-ensemble-aware-zero` × pool `complete` / `complete-filter`)
 are pre-registered at promotion bar reasoner-dev > 47.41% and chat-dev OOF >= 42.97%, test bar
 chat test >= 41.06%, <= CNY 0.05 per arm and zero model calls; guide 99 documents the literature
-and diagnosis. New module coverage is 100/100/100/100.
+and diagnosis. New module coverage is 100/100/100/100. Both arms ran green on the Runner (run
+`53264291826`, 352 s, fit 81,645 rows / 2,179 positives, floor 0.02, chat-dev 42.08% /
+reasoner-dev 46.50% / chat test 39.85%, pool oracle 85.20% / 85.07% / 81.62%; run `53264307119`,
+629 s, fit 94,825 rows / 2,214 positives, floor 0.02, 42.31% / 46.34% / 40.11%, pool oracle
+86.13% / 85.60% / 82.83%) and both closed as text2viz levers: oracle coverage rose 3.0 / 2.4 /
+2.4pp (`complete`) and a further 0.9 / 0.5 / 1.2pp (`complete-filter`) while top-3 selection fell
+against the champion and only 117 add-channel and 6 filter-source charts entered the test output.
+Champion unchanged at `veto-ensemble-aware-zero` (42.47% / 40.56% / 46.91%); closed levers 50 ->
+52 (text2viz 27/52); round spend CNY 0.0342, cumulative CNY 24.8717.
 
 ### Fixed (round 532 CI) — fit-gvs `--iterations`, trimmed heavy fixtures, readback CI green
 

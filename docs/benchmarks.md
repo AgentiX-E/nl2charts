@@ -35973,3 +35973,23 @@ semantic oracle 82.27% / 79.23% / 82.67% (oracle gap 39.80 / 38.67 / 35.76pp). N
 Step-Text2Vis 81.50 F1@3 stands at -39.03 / -40.94 / -34.59pp, GPT-4o prompting 58.96 at -16.49 /
 -18.40 / -12.05pp, GPT-4o + `-Step` F1@5 60.78 at -18.31 / -20.22 / -13.87pp (chat-dev / chat-test
 / reasoner-dev).
+
+## Round 533 — completed candidate pool (colour-any, size-any) and the filter-synthesis wave; both arms close (CNY 0.0342)
+
+Round 533 prices two arms from head `c0ee6aef` (commit `13f2c447`) on the round-532 champion
+`veto-ensemble-aware-zero` with two new pool modes: `complete` (a third wave that offers colour
+from every unused category column and size on point charts from every unused quantitative column,
+cap 200) and `complete-filter` (adds a fourth wave synthesizing filters — grounding numeric cues,
+ascending `range`, example-matched `oneOf`, numeric-list `oneOf` — up to cap 260). The gates moved
+0.50pp out of the noise band: promotion reasoner-dev > 47.41% and chat-dev OOF >= 42.97%, test
+chat >= 41.06%. Round spend CNY 0.0342 (CNY 0.0171 per arm, zero model calls), cumulative paid
+CNY 24.87. `complete` (run `53264291826`, 352 s) fitted on 81,645 rows / 2,179 positives, chose
+floor 0.02 and read 42.08% / 46.50% / 39.85% with 3 duplicates (pool oracle 85.20% / 85.07% /
+81.62%); `complete-filter` (run `53264307119`, 629 s) fitted on 94,825 rows / 2,214 positives,
+chose floor 0.02 and read 42.31% / 46.34% / 40.11% with 3 duplicates (pool oracle 86.13% / 85.60%
+/ 82.83%). Both arms miss promotion and the test gate and close as text2viz levers (closed levers
+50 -> 52, text2viz 27/52). Champion unchanged: **chat-dev 42.47% / chat-test 40.56% /
+reasoner-dev 46.91% F1@3**. Widest-pool semantic oracle 86.13% / 82.83% / 85.60% (oracle gap
+39.80 / 38.67 / 35.76pp against the champion). Non-SOTA: Step-Text2Vis 81.50 F1@3 stands at
+-39.03 / -40.94 / -34.59pp, GPT-4o prompting 58.96 at -16.49 / -18.40 / -12.05pp, GPT-4o +
+`-Step` F1@5 60.78 at -18.31 / -20.22 / -13.87pp (chat-dev / chat-test / reasoner-dev).
