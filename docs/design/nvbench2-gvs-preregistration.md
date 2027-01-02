@@ -1452,3 +1452,51 @@ parallel Runner dispatch from the same commit:
 The three arms are dispatched together from the same commit; none reads chat test before its
 policy and floor are frozen. The registered readings are the three Runner dispatches on the pinned
 arms with the semantic tier.
+
+### Round 528 readout — `source-best-calibration-zero` clears every gate and becomes the champion, source-template and warn-interaction close
+
+Three parallel Runner dispatches from head `11f07a80` (`nvbench2-gvs.yml`, `embedding: zhipu`,
+`pool: composed`, `selector: channel`, `artifacts_ref: main`, folds 5, resamples 10000, seed
+20270101, 600 ms embedding spacing): `53218471305` `source-template-calibration-zero` (329 s),
+`53218477839` `source-best-calibration-zero` (382 s) and `53218484577` `warn-interaction-zero`
+(293 s); each spent 18 embedding calls against 19,107 texts / 34,225 prompt tokens and CNY 0.0171
+(zero model calls), against the CNY 0.05 ceiling. The first `warn-interaction-zero` dispatch was
+invalidated: its wiring omitted the pre-registered per-source calibration base. The arm was fixed
+in commit `4c4151ee` (remote `d5cb72a4`) with a CLI test asserting `policy.sourceCalibrators`, and
+re-dispatched as run `53219505042` (252 s, same 18 calls / 34,225 prompt tokens / CNY 0.0171);
+the reading below is the corrected run only. Fit on 55,227 rows / 2,097 positives for the first
+two arms (55,230 for the corrected third), Platt chosen each time
+(`source-template-calibration-zero` 0.0935 vs 0.0972; `source-best-calibration-zero` 0.0935 vs
+0.0972; `warn-interaction-zero` 0.0933 vs 0.0965).
+
+| arm | chat-dev OOF | reasoner dev | mean dev delta | exploratory chat test | verdict |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `source-template-calibration-zero` | 42.77 (+10.81pp, CI [9.05, 12.58], p 1.6e-12, 12/76) | 45.94 (+10.68pp, CI [8.85, 12.47], p 1.8e-12, 8/66) | +10.74pp | 40.23 (+7.22pp, CI [5.54, 8.88], p 1.2e-12, 14/81) | dev and chat-test bar pass; fails promotion (45.94% <= 46.38%) and duplicate fields 8 > 7 -> closed |
+| `source-best-calibration-zero` | **42.34** (+10.38pp, CI [8.59, 12.15], p 3.8e-10, 13/68) | **46.71** (+11.44pp, CI [9.58, 13.26], p 5.5e-12, 10/69) | **+10.91pp** | **40.61** (+7.59pp, CI [5.96, 9.22], p 3.6e-13, 13/81) | passes every gate -> champion |
+| `warn-interaction-zero` (corrected run) | 42.17 (+10.21pp, CI [8.43, 12.01], p 1.1e-9, 13/66) | 46.23 (+10.97pp, CI [9.14, 12.77], p 7.7e-12, 9/66) | +10.64pp | 40.35 (+7.33pp, CI [5.67, 8.97], p 3.6e-13, 13/81) | passes dev and test; fails promotion (46.23% <= 46.38%, 0.15pp short) -> closed |
+
+`source-best-calibration-zero` kept per-source calibration on the exponent-0 base and chose, per
+source, between Platt and isotonic on the source's out-of-fold log-loss: `swap` chose isotonic and
+the other nine sources (`model`, `add-channel`, `replace`, `aggregate`, `transform`, `filter`,
+`coerce`, `axis`, `shape`) chose Platt. It chose floor 0.02; its chat-dev floor grid reads 42.15 /
+42.20 / 42.25 / **42.34** / 42.21 / 42.10 / 42.00 / 41.88% for 0 / 0.005 / 0.01 / 0.02 / 0.03 /
+0.05 / 0.08 / 0.12. Fallback 5 / 10 and test 5; 0 malformed; duplicate fields 76 -> 3; charts
+2,124 -> 2,213; chosen 2,201 charts on test; test sources: model 1,262 / swap 209 / aggregate 180
+/ axis 148 / add-channel 140 / replace 118 / mirror 70 / shape 47 / coerce 27.
+`source-template-calibration-zero` fitted ten source maps and 32 joint cells across ten sources
+(`add-channel` 2, `aggregate` 4, `axis` 4, `coerce` 1, `filter` 3, `model` 5, `replace` 4,
+`shape` 5, `swap` 2, `transform` 2), chose floor 0.03 (grid 42.56 / 42.65 / 42.66 / 42.71 / **42.77**
+/ 42.67 / 42.35 / 42.06%), fallback 7 / 8 and test 11, duplicate fields 76 -> 8, charts 2,197; the
+higher chat-dev reading loses the promotion gate (reasoner-dev 45.94%) and the test duplicate cap.
+`warn-interaction-zero` fitted `warnUngrounded` -0.503, `warnAggUngrounded` -1.214,
+`warnFilterUngrounded` +0.401, `warnUngroundedModel` +0.541, `warnAggUngroundedModel` -5.54 and
+`warnFilterUngroundedModel` -0.299, chose floor 0.02 (grid 42.00 / 42.05 / 42.07 / **42.17** /
+42.06 / 41.90 / 41.75 / 41.69%), fallback 4 / 9 and test 4, duplicate fields 76 -> 3, charts
+2,212. Under the close condition both failing arms close as text2viz levers (closed count 39 ->
+41, text2viz 16/41). The champion reading is re-derived to **chat-dev 42.34% / chat-test 40.61% /
+reasoner-dev 46.71% F1@3** (+0.27 / +0.52 / +0.33pp over round 527; F1@5 takes the same values;
+reasoner-test has no frozen arm with samples). Spend this round CNY 0.0684 including the
+invalidated dispatch (registered three arms CNY 0.0513; 0.0171 each); cumulative paid CNY 24.63.
+Composed-pool semantic oracle 82.27% / 79.23% / 82.67% (617/750, 595/751, 620/750), leaving a
+39.93pp / 38.62pp / 35.96pp oracle gap (chat-dev / chat-test / reasoner-dev).
+

@@ -1,5 +1,5 @@
 {
-  "note": "A machine-readable memory of experiments that were run and closed, so a later round cannot re-propose one as 'the next paid step'. Round 245 did exactly that for the backbone, proposing a ¥110-class dispatch that rounds 241 (S1-b) and 243 (45090651019) had already answered negatively. Every entry here points to the artifact that closed it; the prose ledger is docs/benchmarks.md and docs/guide/27,30. A lever is closed only when a run settled it, never when it was merely expensive. Adding an entry requires its evidence run id and the reason, so 'we decided not to' cannot masquerade as 'we measured and it failed'.",
+  "note": "A machine-readable memory of experiments that were run and closed, so a later round cannot re-propose one as 'the next paid step'. Round 245 did exactly that for the backbone, proposing a \u00a5110-class dispatch that rounds 241 (S1-b) and 243 (45090651019) had already answered negatively. Every entry here points to the artifact that closed it; the prose ledger is docs/benchmarks.md and docs/guide/27,30. A lever is closed only when a run settled it, never when it was merely expensive. Adding an entry requires its evidence run id and the reason, so 'we decided not to' cannot masquerade as 'we measured and it failed'.",
   "levers": [
     {
       "id": "backbone-wide",
@@ -13,7 +13,7 @@
       "domain": "text2sql",
       "verdict": "closed",
       "evidence": "45090651019; S1-b run 42250903916",
-      "reason": "deepseek-v4-pro (5.6x width) scored -2.09pp at the frontier prompt macsql-bird-os (63.64% vs 66.58%, p=0.341) for ¥110.08 (39x the shipped route). S1-b showed +3.13pp on the 58.2% inline+evidence arm, but that gain did not transfer to the shipped frontier. The registered criterion was >= +2.30pp with p<0.05; a negative reading cannot satisfy it. Base-model route closed."
+      "reason": "deepseek-v4-pro (5.6x width) scored -2.09pp at the frontier prompt macsql-bird-os (63.64% vs 66.58%, p=0.341) for \u00a5110.08 (39x the shipped route). S1-b showed +3.13pp on the 58.2% inline+evidence arm, but that gain did not transfer to the shipped frontier. The registered criterion was >= +2.30pp with p<0.05; a negative reading cannot satisfy it. Base-model route closed."
     },
     {
       "id": "cross-vendor",
@@ -32,7 +32,7 @@
       "domain": "text2sql",
       "verdict": "closed",
       "evidence": "40817333043; 42733442619; 40792849132",
-      "reason": "Switching to a second vendor was measured on all 1,532 dev questions: glm-4-flash as @second raised the ceiling by 2.7pp (1,018 vs 977) but the selector buried it — -1.11pp accuracy (p=0.0498), the same sign as the same-vendor control (-0.78pp). The loss is a candidate the prompts were not written for, not which company wrote it. The reasoning endpoint only becomes measurable when declared {family:'reasoning', thinkingSwitch:true, maxOutputTokens:16384}: run 42733442619 cut empty replies from 14/28 (50%) to 0/150 — a capability declaration, not a bigger model. glm-4.5 is quota-blocked (429) on this account. Round 245 and 246 both re-proposed this route; it is closed."
+      "reason": "Switching to a second vendor was measured on all 1,532 dev questions: glm-4-flash as @second raised the ceiling by 2.7pp (1,018 vs 977) but the selector buried it \u2014 -1.11pp accuracy (p=0.0498), the same sign as the same-vendor control (-0.78pp). The loss is a candidate the prompts were not written for, not which company wrote it. The reasoning endpoint only becomes measurable when declared {family:'reasoning', thinkingSwitch:true, maxOutputTokens:16384}: run 42733442619 cut empty replies from 14/28 (50%) to 0/150 \u2014 a capability declaration, not a bigger model. glm-4.5 is quota-blocked (429) on this account. Round 245 and 246 both re-proposed this route; it is closed."
     },
     {
       "id": "decoding-mode",
@@ -69,7 +69,7 @@
       "domain": "text2sql",
       "verdict": "closed",
       "evidence": "45117268824; 43579551678; 43198451668",
-      "reason": "The value block pays alone (+2.02pp, p=0.0035) and the row block does not (+0.33pp). Their compound's ceiling is 1020/1532, exactly what macsql-bird-os already answers: +0.00pp of headroom, and the parent template has no slot for the second block. Withdrawn before its ~¥8 spend."
+      "reason": "The value block pays alone (+2.02pp, p=0.0035) and the row block does not (+0.33pp). Their compound's ceiling is 1020/1532, exactly what macsql-bird-os already answers: +0.00pp of headroom, and the parent template has no slot for the second block. Withdrawn before its ~\u00a58 spend."
     },
     {
       "id": "candidate-pool-width",
@@ -108,7 +108,7 @@
       "domain": "text2sql",
       "verdict": "closed",
       "evidence": "guide 27 source audit; eval/baseline/opensearch-sql-minidev.json; eval/baseline/opensearch-arm-parity.json; eval/baseline/opensearch-askdata-parity.json",
-      "reason": "Both full-loaded arms are now measured on the locked 346-question coordinate against the recorded OpenSearch-SQL lower bound of 67.05% (competitor not re-dispatched, rule 15). The original 8.67pp gap (46585379630) was a weak-arm artifact: our side ran metadata+evidence, zero mechanisms (tools/audit-arm-parity.mjs, guide 37). Round 249 (dispatch 46815380900, opensearch-arm-parity.json): 9-candidate pool + result-set vote = 61.56% (213/346), -5.49pp (p=0.0226, MDE 6.43pp) — gap shrank 3.18pp when mechanisms were actually installed. Round 250 (dispatch 46822714694, opensearch-askdata-parity.json): the 5-variant alignment linker = 58.96% (204/346), -8.09pp (p=0.0009, MDE 6.68pp) — a resolved-size negative, worse than the cheaper arm. Decomposition: the linker narrowed the pool ceiling 69.9%->63.0% (242->218) even though its aggregation conversion rose 88.0%->93.6%; the ceiling loss outweighs the conversion gain. The bottleneck is the joint of a deep pool AND a strong aggregator, not either alone. Neither arm closes the residual at this sample size; it is generation/demonstrations/backbone, not an unread mechanism. No SOTA claim."
+      "reason": "Both full-loaded arms are now measured on the locked 346-question coordinate against the recorded OpenSearch-SQL lower bound of 67.05% (competitor not re-dispatched, rule 15). The original 8.67pp gap (46585379630) was a weak-arm artifact: our side ran metadata+evidence, zero mechanisms (tools/audit-arm-parity.mjs, guide 37). Round 249 (dispatch 46815380900, opensearch-arm-parity.json): 9-candidate pool + result-set vote = 61.56% (213/346), -5.49pp (p=0.0226, MDE 6.43pp) \u2014 gap shrank 3.18pp when mechanisms were actually installed. Round 250 (dispatch 46822714694, opensearch-askdata-parity.json): the 5-variant alignment linker = 58.96% (204/346), -8.09pp (p=0.0009, MDE 6.68pp) \u2014 a resolved-size negative, worse than the cheaper arm. Decomposition: the linker narrowed the pool ceiling 69.9%->63.0% (242->218) even though its aggregation conversion rose 88.0%->93.6%; the ceiling loss outweighs the conversion gain. The bottleneck is the joint of a deep pool AND a strong aggregator, not either alone. Neither arm closes the residual at this sample size; it is generation/demonstrations/backbone, not an unread mechanism. No SOTA claim."
     },
     {
       "id": "optional-advisor-parity",
@@ -290,7 +290,7 @@
       "domain": "text2sparql",
       "verdict": "closed",
       "evidence": "48946348339; eval/text2sparql/small-gap.ts replay of eval/out/sparql4-arm-vocabulary.json",
-      "reason": "Zero-call replay of the 1,034 frozen vocabulary-arm answers on Spider4SPARQL dev (run 48946348339, digest 95c2fa6b..., 687 equal): the last two non-equal buckets are duplicates-differ 8 (distinct-missing 4, distinct-extra 3, neither-distinct 1, both-distinct 0) and gold-would-not-run 6 (stopped 6 at the 30s statement budget, refused 0; golds 765 and 766 also stopped at a 120s probe). Deterministic edits over all scored: add-distinct changed 925 / won 5 / lost 14 (wins in duplicates-differ 5), drop-distinct changed 109 / won 3 / lost 31 (wins in duplicates-differ 3). Gold-reading ceilings on the duplicate questions: oracle-gold-distinct changed 7 / won 7, oracle-distinct-choice changed 8 / won 8 — below the 11-question bar even with a perfect DISTINCT choice, and gold-would-not-run is decided before the answer is read so no answer edit can move it. The pre-registered bar was 11 questions (+1.0pp) with no loss; the best deterministic rule wins 5 but loses 14, so the small-population axis closes with zero spend."
+      "reason": "Zero-call replay of the 1,034 frozen vocabulary-arm answers on Spider4SPARQL dev (run 48946348339, digest 95c2fa6b..., 687 equal): the last two non-equal buckets are duplicates-differ 8 (distinct-missing 4, distinct-extra 3, neither-distinct 1, both-distinct 0) and gold-would-not-run 6 (stopped 6 at the 30s statement budget, refused 0; golds 765 and 766 also stopped at a 120s probe). Deterministic edits over all scored: add-distinct changed 925 / won 5 / lost 14 (wins in duplicates-differ 5), drop-distinct changed 109 / won 3 / lost 31 (wins in duplicates-differ 3). Gold-reading ceilings on the duplicate questions: oracle-gold-distinct changed 7 / won 7, oracle-distinct-choice changed 8 / won 8 \u2014 below the 11-question bar even with a perfect DISTINCT choice, and gold-would-not-run is decided before the answer is read so no answer edit can move it. The pre-registered bar was 11 questions (+1.0pp) with no loss; the best deterministic rule wins 5 but loses 14, so the small-population axis closes with zero spend."
     },
     {
       "id": "sql-like-prompt",
@@ -509,6 +509,26 @@
       "verdict": "closed",
       "evidence": "readings/527-nvbench/warn-features-zero/fit-report.json; readings/527-nvbench/warn-features-zero/fitted-policy.json; readings/527-nvbench/outcome.json",
       "reason": "Pre-registered in round 527 (docs/design/nvbench2-gvs-preregistration.md section 27) as the verifier-warning arm on the exponent-0 champion base (three warning indicators warnUngrounded, warnAggUngrounded and warnFilterUngrounded appended to the 170-feature channel basis, 171 weights) and dispatched on a GitHub Runner with embedding zhipu, pool composed, selector channel, folds 5, resamples 10000, seed 20270101 (run 53163309934, head 2595112f, 292 s, CNY 0.0171, zero model calls). The fit on 55,227 rows / 2,097 positives chose Platt (OOF log-loss 0.0933 vs isotonic 0.0943), fitted warnUngrounded -0.451, warnAggUngrounded -1.299 and warnFilterUngrounded +0.369, froze overlapExponent 0 and floor 0.03, and priced full at chat-dev OOF 31.96 -> 42.31 (+10.35pp, CI [8.45,12.25], p 4.6e-8, 20/72) and reasoner-dev 35.26 -> 45.59 (+10.33pp, CI [8.42,12.24], p 7.2e-10, 16/73), mean +10.34pp; exploratory chat test 33.02 -> 39.86 (+6.84pp, CI [5.06,8.55], p 1.0e-9, 22/84), 0 malformed, duplicate fields 76 -> 4. The dev gate and test gate passed and chat-dev OOF cleared 41.75%, but the pre-registered promotion bar required reasoner-dev F1@3 > 45.61% and the arm read 45.59% (0.02pp short), so under the close condition the arm is closed as a text2viz lever; the champion was re-derived among the passing arms as source-calibration-zero."
+    },
+    {
+      "id": "nvbench2-gvs-source-template-calibration-zero",
+      "aliases": [
+        "source-template-calibration-zero"
+      ],
+      "domain": "text2viz",
+      "verdict": "closed",
+      "evidence": "readings/528-nvbench/source-template-calibration-zero/fit-report.json; readings/528-nvbench/source-template-calibration-zero/fitted-policy.json; readings/528-nvbench/outcome.json",
+      "reason": "Pre-registered in round 528 (docs/design/nvbench2-gvs-preregistration.md section 28) as the joint source-by-template calibration arm on the round-527 per-source champion base (one Platt map per (source, template) cell with SOURCE_TEMPLATE_CALIBRATION_MIN_ROWS = 100 rows and both classes, falling back to the ten source maps then the global map; ChannelPolicy.sourceTemplateCalibrators consulted before templateCalibrators, sourceCalibrators and calibrator) and dispatched on a GitHub Runner with embedding zhipu, pool composed, selector channel, folds 5, resamples 10000, seed 20270101 (run 53218471305, head 11f07a80, 329 s, CNY 0.0171, zero model calls). The fit on 55,227 rows / 2,097 positives chose Platt (OOF log-loss 0.0935 vs isotonic 0.0972), fitted ten source maps and 32 joint cells across ten sources, froze overlapExponent 0 and floor 0.03 (floor grid 42.56 / 42.65 / 42.66 / 42.71 / 42.77 / 42.67 / 42.35 / 42.06%), and priced full at chat-dev OOF 31.96 -> 42.77 (+10.81pp, CI [9.05,12.58], p 1.6e-12, 12/76) and reasoner-dev 35.26 -> 45.94 (+10.68pp, CI [8.85,12.47], p 1.8e-12, 8/66), mean +10.74pp; exploratory chat test 33.02 -> 40.23 (+7.22pp, CI [5.54,8.88], p 1.2e-12, 14/81), 0 malformed, duplicate fields 76 -> 8, fallback 11, charts 2,197. The dev gate passed and chat test cleared 39.59%, but the pre-registered promotion bar required reasoner-dev F1@3 > 46.38% (read 45.94%, 0.44pp short) and the test gate capped duplicate fields at 7 (read 8), so under the close condition the arm is closed as a text2viz lever; the champion was re-derived among the passing arms as source-best-calibration-zero."
+    },
+    {
+      "id": "nvbench2-gvs-warn-interaction-zero",
+      "aliases": [
+        "warn-interaction-zero"
+      ],
+      "domain": "text2viz",
+      "verdict": "closed",
+      "evidence": "readings/528-nvbench/warn-interaction-zero/fit-report.json; readings/528-nvbench/warn-interaction-zero/fitted-policy.json; readings/528-nvbench/outcome.json",
+      "reason": "Pre-registered in round 528 (docs/design/nvbench2-gvs-preregistration.md section 28) as the verifier-warning times model interaction arm on the round-527 per-source champion base (three features warnUngroundedModel, warnAggUngroundedModel and warnFilterUngroundedModel appended after the round-527 warning indicators, 173 features / 174 weights, each the matching warning bit times modelAuthored; only this arm feeds warning codes and turns the interactions on, every other arm and earlier policy keeps them at zero). The first dispatch (run 53218484577, head 11f07a80) was invalidated because the arm wiring omitted the pre-registered per-source calibration base (sourceCalibrators was absent); the arm was fixed in commit 4c4151ee (remote d5cb72a4) with a CLI test asserting policy.sourceCalibrators, and re-dispatched on a GitHub Runner with embedding zhipu, pool composed, selector channel, folds 5, resamples 10000, seed 20270101 (run 53219505042, head d5cb72a4, 252 s, CNY 0.0171, zero model calls). The fit on 55,230 rows / 2,097 positives chose Platt (OOF log-loss 0.0933 vs isotonic 0.0965) with all ten source maps, fitted warnUngrounded -0.503, warnAggUngrounded -1.214, warnFilterUngrounded +0.401, warnUngroundedModel +0.541, warnAggUngroundedModel -5.54 and warnFilterUngroundedModel -0.299, froze overlapExponent 0 and floor 0.02 (floor grid 42.00 / 42.05 / 42.07 / 42.17 / 42.06 / 41.90 / 41.75 / 41.69%), and priced full at chat-dev OOF 31.96 -> 42.17 (+10.21pp, CI [8.43,12.01], p 1.1e-9, 13/66) and reasoner-dev 35.26 -> 46.23 (+10.97pp, CI [9.14,12.77], p 7.7e-12, 9/66), mean +10.64pp; exploratory chat test 33.02 -> 40.35 (+7.33pp, CI [5.67,8.97], p 3.6e-13, 13/81), 0 malformed, duplicate fields 76 -> 3, fallback 4, charts 2,212. The dev gate and test gate passed, but the pre-registered promotion bar required reasoner-dev F1@3 > 46.38% and the arm read 46.23% (0.15pp short), so under the close condition the arm is closed as a text2viz lever; the champion was re-derived among the passing arms as source-best-calibration-zero."
     }
   ]
 }

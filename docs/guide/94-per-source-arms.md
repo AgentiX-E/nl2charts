@@ -49,3 +49,20 @@ reasoner-dev 46.38% F1@3):
 If several arms pass, the champion is the highest reasoner-dev F1@3 (tie: chat-dev OOF, then chat
 test). A failing arm closes as a text2viz lever and the champion reading stays at 42.07% / 40.09%
 / 46.38%. Pre-registration is §28 of `docs/design/nvbench2-gvs-preregistration.md`.
+
+## Registered readings (three parallel Runner dispatches, head `11f07a80`; corrected third arm, head `d5cb72a4`)
+
+| arm | run (duration) | chat-dev OOF | reasoner-dev | chat test | outcome |
+| --- | --- | ---: | ---: | ---: | --- |
+| `source-template-calibration-zero` | `53218471305` (329 s) | 42.77% | 45.94% | 40.23% | fails promotion (45.94% <= 46.38%) and test duplicate fields 8 > 7 -> closed as text2viz lever |
+| `source-best-calibration-zero` | `53218477839` (382 s) | **42.34%** | **46.71%** | **40.61%** | all gates pass; floor 0.02, swap chose isotonic and nine sources Platt -> champion |
+| `warn-interaction-zero` | `53219505042` (252 s, corrected after `53218484577` omitted the per-source base) | 42.17% | 46.23% | 40.35% | passes dev and test; fails promotion (46.23% <= 46.38%, 0.15pp short) -> closed as text2viz lever |
+
+Each valid arm spent CNY 0.0171 embedding (18 calls / 19,107 texts / 34,225 prompt tokens, zero
+model calls) on 55,227 rows / 2,097 positives (55,230 for the corrected third arm); the invalidated
+dispatch cost the same CNY 0.0171. `source-best-calibration-zero` lifts the champion to
+**chat-dev 42.34% / chat-test 40.61% / reasoner-dev 46.71% F1@3** (+0.27 / +0.52 / +0.33pp over
+round 527) with 0 malformed, duplicate fields 76 -> 3, charts 2,213 and fallback 5 / 10 (test 5).
+Round spend CNY 0.0684 including the invalidated dispatch (registered arms CNY 0.0513), cumulative
+paid CNY 24.63; the composed-pool semantic oracle stays 82.27% / 79.23% / 82.67%.
+

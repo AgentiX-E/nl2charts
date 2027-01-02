@@ -6,6 +6,38 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 528) — three per-source arms on the per-source champion base
+
+Round 528 keeps the round-527 per-source champion base (`overlapExponent: 0`, ten per-source
+calibrators, floor grid re-fitted) and adds three single-mechanism arms, one parallel Runner
+dispatch each: `source-template-calibration-zero` (joint source-by-template Platt maps with
+`SOURCE_TEMPLATE_CALIBRATION_MIN_ROWS = 100` rows and both classes, `ChannelPolicy.sourceTemplateCalibrators`
+consulted before template, source and global maps, nested JSON validation), `source-best-calibration-zero`
+(`sourceCalibration: 'best'`: per source, fit both Platt and isotonic and keep the lower out-of-fold
+log-loss, tie to Platt) and `warn-interaction-zero` (three verifier-warning times `modelAuthored`
+features `warnUngroundedModel`, `warnAggUngroundedModel`, `warnFilterUngroundedModel`, 173 features /
+174 weights, zero on every other arm and earlier policy; `channelTrainingSetOf` gains
+`includeWarnInteractions`). Pre-registration §28 and guide 94 record the mechanisms, the gates
+against the 42.07% / 40.09% / 46.38% champion and the <= CNY 0.05 per-arm embedding ceiling with
+zero model calls.
+
+Run `53218471305` `source-template-calibration-zero` (329 s), `53218477839`
+`source-best-calibration-zero` (382 s) and `53219505042` `warn-interaction-zero` (252 s) all
+succeeded at CNY 0.0171 each (18 calls, 34,225 prompt tokens, zero model calls); the first
+`warn-interaction-zero` dispatch `53218484577` was invalidated because its wiring omitted the
+per-source calibration base, fixed in `4c4151ee` with a CLI test asserting `policy.sourceCalibrators`
+and re-dispatched. `source-best-calibration-zero` chose floor 0.02 (isotonic for `swap`, Platt for
+the other nine sources) and read chat-dev 42.34% (+10.38pp, CI [8.59, 12.15], p 3.8e-10, 13/68),
+reasoner-dev 46.71% (+11.44pp, CI [9.58, 13.26], p 5.5e-12, 10/69), exploratory chat test 40.61%
+(+7.59pp, CI [5.96, 9.22], p 3.6e-13, 13/81), 0 malformed, duplicate fields 76 -> 3, charts 2,213,
+fallback 5/10/5. `source-template-calibration-zero` fitted 32 joint cells and read 42.77% / 45.94%
+/ 40.23% but missed promotion (45.94% <= 46.38%) and the duplicate cap (8 > 7);
+`warn-interaction-zero` fitted `warnAggUngroundedModel` -5.54 and read 42.17% / 46.23% / 40.35%,
+missing promotion by 0.15pp. Both failing arms close as text2viz levers (closed count 39 -> 41,
+text2viz 16/41). The champion is re-derived to chat-dev 42.34% / chat-test 40.61% / reasoner-dev
+46.71% F1@3 (+0.27 / +0.52 / +0.33pp over round 527). Round 528 spend CNY 0.0684 including the
+invalidated dispatch (registered arms CNY 0.0513), cumulative paid CNY 24.63.
+
 ### Added (round 527) — three arms on the exponent-0 champion base
 
 Round 527 keeps the round-526 arms and adds three arms priced on the champion base

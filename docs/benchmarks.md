@@ -35848,3 +35848,26 @@ non-SOTA: Step-Text2Vis 81.50 F1@3 stands at -39.43 / -41.41 / -35.12pp, GPT-4o 
 -16.89 / -18.87 / -12.58pp, GPT-4o + `-Step` F1@5 60.78 at -18.71 / -20.69 / -14.40pp (chat-dev /
 chat-test / reasoner-dev), with the composed-pool oracle at 82.27% / 79.23% / 82.67%. Spend this
 round CNY 0.0513; cumulative paid CNY 24.56.
+
+## Round 528 — three per-source arms; per-source Platt/isotonic choice becomes the champion (CNY 0.0684)
+
+Round 528 keeps the round-527 per-source champion base (`overlapExponent: 0`, ten per-source
+calibrators, floor grid re-fitted) and prices three single-mechanism arms on parallel Runner
+dispatches from head `11f07a80`: `source-template-calibration-zero` (joint source-by-template
+Platt maps, 100-row cell floor), `source-best-calibration-zero` (per-source choice between Platt
+and isotonic on out-of-fold log-loss) and `warn-interaction-zero` (three verifier-warning times
+model features, 173 features / 174 weights). `source-best-calibration-zero` (run `53218477839`,
+382 s, CNY 0.0171) chose floor 0.02, isotonic for `swap` and Platt for the other nine sources, and
+read chat-dev 42.34% (+10.38pp, CI [8.59, 12.15], p 3.8e-10, 13/68), reasoner-dev 46.71% (+11.44pp,
+CI [9.58, 13.26], p 5.5e-12, 10/69) and exploratory chat test 40.61% (+7.59pp, CI [5.96, 9.22],
+p 3.6e-13, 13/81), with 0 malformed, duplicate fields 76 -> 3, charts 2,213 and fallback 5/10/5.
+`source-template-calibration-zero` (run `53218471305`, 329 s) fitted 32 joint cells and read 42.77%
+/ 45.94% / 40.23% but missed promotion (45.94% <= 46.38%) and the duplicate cap (8 > 7);
+`warn-interaction-zero`, re-dispatched after the first wiring omitted the per-source base (run
+`53219505042`, 252 s), read 42.17% / 46.23% / 40.35% and missed promotion by 0.15pp; both close as
+text2viz levers (closed 39 -> 41, text2viz 16/41). The champion is re-derived to **chat-dev 42.34%
+/ chat-test 40.61% / reasoner-dev 46.71% F1@3** (+0.27 / +0.52 / +0.33pp over round 527). Round
+spend CNY 0.0684 including the invalidated dispatch (registered arms CNY 0.0513), cumulative paid
+CNY 24.63. Composed-pool semantic oracle 82.27% / 79.23% / 82.67% (oracle gap 39.93 / 38.62 /
+35.96pp).
+
