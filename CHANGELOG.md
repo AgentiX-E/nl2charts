@@ -17,7 +17,10 @@ run `53264179853` was cancelled by the readback push in the workflow's concurren
 sat in the same step. The ledger now records both files at 100/100/100/100 (measured from
 `test/nvbench2-pool-complete.test.ts`, `test/nvbench2-fit-gvs.test.ts` and
 `test/nvbench2-replay-gvs.test.ts`: 98 tests, 100% v8 on all four dimensions for both files);
-`eval coverage --self-test` and every other quality-gate script that runs locally stay green.
+`eval coverage --self-test` and every other quality-gate script that runs locally stay green. The
+fix commit `79c71ba0` (remote `a9684a0c`) turns CI run `53267853333` green (07:44:26Z ->
+08:02:33Z: unit suite 6m52s, eval coverage ratchet 6m47s, quality gates 16m09s) with Pages run
+`53267853347` and docs POC reproduction run `53267877541` also green.
 
 ### Added (round 533) — completed candidate pool (colour-any, size-any) and a filter-synthesis wave — pre-registered; both arms closed
 

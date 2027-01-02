@@ -2034,5 +2034,7 @@ passed the 585-file unit suite and sat in the eval coverage ratchet); the readba
 run `53265967412` passed the unit suite (7m12s) and failed the `Eval coverage ratchet` because
 `eval/nvbench2/core/pool-complete.ts` and `eval/nvbench2/core/pool-mode.ts` were measured but
 missing from `eval/coverage-ledger.json`; the ledger records both at 100/100/100/100 in the
-follow-up fix commit, and the docs POC reproduction runs `53264224208` (pre-registration) and
-`53265981363` (readback) both succeeded.
+follow-up fix commit `79c71ba0` (remote `a9684a0c`). That commit's CI run `53267853333` is green
+(07:44:26Z -> 08:02:33Z, quality gates 16m09s: unit suite 6m52s, eval coverage ratchet 6m47s) and
+its Pages run `53267853347` succeeded; the docs POC reproduction runs `53264224208`
+(pre-registration), `53265981363` (readback) and `53267877541` (fix) all succeeded.
