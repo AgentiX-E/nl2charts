@@ -35929,3 +35929,26 @@ champion is re-derived to **chat-dev 42.67% / chat-test 40.54% / reasoner-dev 46
 38.69 / 35.77pp). Non-SOTA: Step-Text2Vis 81.50 F1@3 stands at -38.83 / -40.96 / -34.60pp, GPT-4o
 prompting 58.96 at -16.29 / -18.42 / -12.06pp, GPT-4o + `-Step` F1@5 60.78 at -18.11 / -20.24 /
 -13.88pp (chat-dev / chat-test / reasoner-dev).
+
+## Round 531 — veto scope, hedged veto-ensemble and veto-aware calibration; champion unchanged (CNY 0.0513)
+
+Round 531 keeps the round-530 veto champion base (`veto-agg-ungrounded-zero`, `sourceCalibration:
+'best-beta'`, `vetoWarnings: ['W_AGG_UNGROUNDED']`, `overlapExponent: 0`, floor grid re-fitted) and
+prices three warning-veto refinements from one commit on parallel Runner dispatches from head
+`02085b46`: `veto-all-ungrounded-zero` (veto `UNGROUNDED_VETO = ['W_UNGROUNDED',
+'W_AGG_UNGROUNDED', 'W_FILTER_UNGROUNDED']`), `veto-ensemble-zero` (the `W_AGG_UNGROUNDED` gate
+plus a per-source calibrated ensemble deduplicated by `sameCalibrator`) and
+`veto-aware-calibration-zero` (every calibrator fitted on the out-of-fold rows whose verdict codes
+avoid the vetoed warnings, `ChannelPolicy.vetoAwareCalibration = true`). Round spend CNY 0.0513
+(each arm CNY 0.0171, zero model calls), cumulative paid CNY 24.79. `veto-all-ungrounded-zero`
+(run `53241368470`, 332 s) chose floor 0.12 and read 38.97% / 42.55% / 35.89% with fallback 91 and
+duplicate fields 33: the wider gate over-filters. `veto-ensemble-zero` (run `53241385416`, 388 s)
+froze deduplicated ensembles (`shape` Platt + isotonic, `transform` single Platt), chose floor 0.02
+and read 42.41% / 46.86% / 40.56% (chat-dev and test clear, reasoner-dev 0.04pp short of 46.90%).
+`veto-aware-calibration-zero` (run `53241403056`, 342 s) fitted calibrators on 52,255 surviving
+rows, chose floor 0.02 and read 42.50% / 46.80% / 40.59% (0.10pp short). All three miss the
+promotion bar and close as text2viz levers (closed 45 -> 48, text2viz 23/48). The champion stays
+**chat-dev 42.67% / chat-test 40.54% / reasoner-dev 46.90% F1@3**. Composed-pool semantic oracle
+82.27% / 79.23% / 82.67% (oracle gap 39.60 / 38.69 / 35.77pp). Non-SOTA: Step-Text2Vis 81.50 F1@3
+stands at -38.83 / -40.96 / -34.60pp, GPT-4o prompting 58.96 at -16.29 / -18.42 / -12.06pp, GPT-4o
++ `-Step` F1@5 60.78 at -18.11 / -20.24 / -13.88pp (chat-dev / chat-test / reasoner-dev).

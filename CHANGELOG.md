@@ -24,8 +24,16 @@ chat-dev 42.67% / chat-test 40.54% / reasoner-dev 46.90% F1@3, floor 0.02):
 
 Gates rebased on the round-530 champion: promotion reasoner-dev > 46.90% and chat-dev OOF >=
 42.37%; test chat >= 40.04%, 0 malformed, duplicate fields <= 3; per-arm embedding <= CNY 0.05,
-zero model calls. Closed levers stay at 45 (text2viz 20/45) until the readback. Guide
-`docs/guide/97-veto-scope-and-conditional-calibration.md` records the literature scan.
+zero model calls. Run `53241368470` `veto-all-ungrounded-zero` (332 s) chose floor 0.12 and read
+chat-dev 38.97% / reasoner-dev 42.55% / chat test 35.89% (fallback 91, duplicate fields 33);
+run `53241385416` `veto-ensemble-zero` (388 s) froze deduplicated ensembles (`shape` Platt +
+isotonic, `transform` single Platt), chose floor 0.02 and read 42.41% / 46.86% / 40.56%;
+run `53241403056` `veto-aware-calibration-zero` (342 s) fitted calibrators on 52,255 surviving
+rows, chose floor 0.02 and read 42.50% / 46.80% / 40.59%. All three miss promotion (46.90%) and
+close as text2viz levers (closed 45 -> 48, text2viz 23/48); the champion stays chat-dev 42.67% /
+chat-test 40.54% / reasoner-dev 46.90%. Round 531 spend CNY 0.0513, cumulative paid CNY 24.79.
+Guide `docs/guide/97-veto-scope-and-conditional-calibration.md` records the literature scan and the
+readings.
 
 ### Added (round 530) — expected-F1 cutoff, per-source calibrated ensemble and aggregate-ungrounded veto arms ... pre-registered
 

@@ -50,3 +50,31 @@ commit (embedding `zhipu`, pool `composed`, selector `channel`, 600 ms pacing, 1
 chat-dev OOF >= 42.37%; test chat >= 40.04%, 0 malformed, duplicate fields <= 3; each arm at most
 CNY 0.05 embedding and zero model calls. The registered readings are the three Runner dispatches
 on those pinned arms.
+
+## Registered readings (round 531)
+
+Three parallel Runner dispatches from head `02085b46` (commit `5e347b6b`) all succeeded at CNY
+0.0171 each (18 embedding calls / 19,107 texts / 34,225 tokens, zero model calls); round 531 spend
+is CNY 0.0513 and cumulative paid CNY 24.7862.
+
+| arm | run (duration) | floor | chat-dev OOF | reasoner-dev | chat test | duplicates | verdict |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `veto-all-ungrounded-zero` | `53241368470` (332 s) | 0.12 | 38.97% | 42.55% | 35.89% | 33 | closed (promotion and test miss) |
+| `veto-ensemble-zero` | `53241385416` (388 s) | 0.02 | 42.41% | 46.86% | 40.56% | 3 | closed (reasoner-dev 0.04pp short) |
+| `veto-aware-calibration-zero` | `53241403056` (342 s) | 0.02 | 42.50% | 46.80% | 40.59% | 3 | closed (reasoner-dev 0.10pp short) |
+
+The veto champion `veto-agg-ungrounded-zero` stays at chat-dev 42.67% / chat-test 40.54% /
+reasoner-dev 46.90% F1@3. What the three readings settled:
+
+- **Veto scope is a precision knob, not a breadth knob.** Extending the gate to every ungrounded
+  warning (`W_UNGROUNDED`, `W_AGG_UNGROUNDED`, `W_FILTER_UNGROUNDED`) raises the fitted floor to
+  0.12, drives fallback to 91 (from 5) and duplicate fields to 33 (from 3), and costs 4.0pp
+  chat-dev against the champion. Only the aggregate-ungrounded slice is selective.
+- **Deduplicating ensemble members matters for provenance, not for the score.** `sameCalibrator`
+  removed the double-counted Platt maps (`shape` Platt + isotonic, `transform` single Platt) but the
+  arm's reasoner-dev 46.86% still sits 0.04pp under 46.90% while its chat test 40.56% is the
+  highest read so far.
+- **Calibrating only on rows the gate keeps is a small, consistent gain on chat readings and none
+  on reasoner-dev.** The 2,972 vetoed rows are excluded from every calibrator fit (52,255
+  calibration rows), the OOF log-loss of both candidate maps rises, chat-dev becomes 42.50% and
+  chat test 40.59%, and promotion still misses at 46.80%.
