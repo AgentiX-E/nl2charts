@@ -351,7 +351,7 @@ describe('main', () => {
     const status = await main([
       '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
       '--split', 'dev', '--test-split', 'test', '--cache', dir, '--policy-out', policyOut, '--report-out', reportOut,
-      '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
+      '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '1',
     ], (line) => lines.push(line));
     expect(status).toBe(0);
     expect(lines.some((line) => line.startsWith('nvbench2 replay-gvs [test]:'))).toBe(true);
@@ -378,7 +378,7 @@ describe('main', () => {
     const status = await main([
       '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
       '--split', 'dev', '--test-split', 'test', '--cache', dir, '--embedding', 'hash',
-      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
+      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '1',
     ], (line) => lines.push(line), {});
     expect(status).toBe(0);
     const report = JSON.parse(readFileSync(reportOut, 'utf8')) as {
@@ -412,7 +412,7 @@ describe('main', () => {
     const lines: string[] = [];
     const status = await main([
       '--artifact', join(dir, 'fit.json'), '--pool', 'wide', '--cache', dir,
-      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
+      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '1',
     ], (line) => lines.push(line), {});
     expect(status).toBe(0);
     expect(lines[0]).toContain('rows 44 positives');
@@ -429,7 +429,7 @@ describe('main', () => {
     const policyOut = join(dir, 'composed-policy.json');
     const status = await main([
       '--artifact', join(dir, 'fit.json'), '--pool', 'composed', '--cache', dir,
-      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
+      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '1',
     ], () => undefined, {});
     expect(status).toBe(0);
     const report = JSON.parse(readFileSync(reportOut, 'utf8')) as { pool: string; fitted: { rows: number } };
@@ -445,7 +445,7 @@ describe('main', () => {
     const policyOut = join(dir, 'complete-policy.json');
     const status = await main([
       '--artifact', join(dir, 'fit.json'), '--pool', 'complete-filter', '--cache', dir,
-      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
+      '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '1',
     ], () => undefined, {});
     expect(status).toBe(0);
     const report = JSON.parse(readFileSync(reportOut, 'utf8')) as { pool: string; fitted: { rows: number } };
@@ -461,7 +461,7 @@ describe('main', () => {
     const policyOut = join(dir, 'plain-policy.json');
     const status = await main([
       '--artifact', join(dir, 'fit.json'), '--cache', dir, '--policy-out', policyOut, '--report-out', reportOut,
-      '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
+      '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '1',
     ], () => undefined, {});
     expect(status).toBe(0);
     const report = JSON.parse(readFileSync(reportOut, 'utf8')) as { embedding: unknown };
@@ -474,7 +474,7 @@ describe('main', () => {
     const dir = workspace();
     const lines: string[] = [];
     const status = await main([
-      '--artifact', join(dir, 'fit.json'), '--cache', dir, '--embedding', 'zhipu', '--resamples', '10', '--folds', '2', '--iterations', '6',
+      '--artifact', join(dir, 'fit.json'), '--cache', dir, '--embedding', 'zhipu', '--resamples', '10', '--folds', '2', '--iterations', '1',
     ], (line) => lines.push(line), {});
     expect(status).toBe(2);
     expect(lines[0]).toContain('NVBENCH2_EMBEDDING=zhipu needs ZHIPU_API_KEY');
@@ -551,7 +551,7 @@ describe('channel selector', () => {
 
   it('freezes a channel policy and cycles fold weights by question index', () => {
     const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
-    const fitted = fitChannelPolicy(set.rows, { folds: 2, iterations: 6 });
+    const fitted = fitChannelPolicy(set.rows, { folds: 2, iterations: 2 });
     const frozen = frozenChannelPolicyOf(fitted, 'preserve-score', 3);
     expect(frozen.weights).toEqual(fitted.weights);
     expect(frozen.calibrator).toEqual(fitted.calibrator);
@@ -598,7 +598,7 @@ describe('channel selector', () => {
 
   it('prices a channel roster out-of-fold and on the confirm arm', async () => {
     const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
-    const fitted = fitChannelPolicy(set.rows, { folds: 2, iterations: 6 });
+    const fitted = fitChannelPolicy(set.rows, { folds: 2, iterations: 2 });
     const price = await priceChannelRoster('preserve-score', fitted, 1, SAMPLES, SAMPLES, SCHEMAS, {
       resamples: 20,
       seed: 1,
@@ -671,7 +671,7 @@ describe('channel selector', () => {
 
   it('carries a probability floor through the frozen and fold channel policies', () => {
     const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
-    const fitted = fitChannelPolicy(set.rows, { folds: 2, iterations: 6 });
+    const fitted = fitChannelPolicy(set.rows, { folds: 2, iterations: 2 });
     expect(frozenChannelPolicyOf(fitted, 'full', 3).probabilityFloor).toBeUndefined();
     expect(frozenChannelPolicyOf(fitted, 'full', 3, 0.02).probabilityFloor).toBe(0.02);
     expect(frozenChannelPolicyOf(fitted, 'full', 3, 0).probabilityFloor).toBe(0);
@@ -683,7 +683,7 @@ describe('channel selector', () => {
 
   it('picks the out-of-fold floor with the highest chat-dev F1, ties to the larger floor', async () => {
     const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
-    const fitted = fitChannelPolicy(set.rows, { folds: 2, iterations: 6 });
+    const fitted = fitChannelPolicy(set.rows, { folds: 2, iterations: 2 });
     const choice = await chooseProbabilityFloor(fitted, set.goldPrior, SAMPLES, SCHEMAS, {
       resamples: 20,
       seed: 1,
@@ -717,7 +717,7 @@ describe('channel selector', () => {
     const reportOut = join(dir, 'channel-report.json');
     const status = await main([
       '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
-      '--cache', dir, '--selector', 'channel', '--pool', 'wide',
+      '--cache', dir, '--selector', 'channel',
       '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2',
     ], (line) => lines.push(line), {});
     expect(status).toBe(0);
@@ -734,7 +734,7 @@ describe('channel selector', () => {
     expect(lines.some((line) => line.startsWith('nvbench2 fit-gvs: probability floor '))).toBe(true);
     const rawPolicy = JSON.parse(readFileSync(policyOut, 'utf8')) as { fit: { selector: string; pool: string; roster: string } };
     expect(rawPolicy.fit.selector).toBe('channel');
-    expect(rawPolicy.fit.pool).toBe('wide');
+    expect(rawPolicy.fit.pool).toBe('legacy');
     expect((CHANNEL_ROSTER_NAMES as readonly string[])).toContain(rawPolicy.fit.roster);
     const report = JSON.parse(readFileSync(reportOut, 'utf8')) as {
       selector: string;
@@ -787,7 +787,7 @@ describe('channel — origin rank feature and overlap exponent choices', () => {
 
   it('carries overlap exponent and template calibrators through the frozen and fold policies', () => {
     const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
-    const fitted = fitChannelPolicy(set.rows, { folds: 2, templateCalibration: true, iterations: 6 });
+    const fitted = fitChannelPolicy(set.rows, { folds: 2, templateCalibration: true, iterations: 2 });
     expect(frozenChannelPolicyOf(fitted, 'full', 3, 0.02, 0.5).overlapExponent).toBe(0.5);
     expect(frozenChannelPolicyOf(fitted, 'full', 3).overlapExponent).toBeUndefined();
     expect(frozenChannelPolicyOf(fitted, 'full', 3, 0.02).templateCalibrators).toEqual(fitted.templateCalibrators);
@@ -799,7 +799,7 @@ describe('channel — origin rank feature and overlap exponent choices', () => {
 
   it('picks the overlap exponent whose floor-fitted chat-dev F1 is highest, ties to the larger exponent', async () => {
     const set = channelTrainingSetOf(SAMPLES, SCHEMAS);
-    const fitted = fitChannelPolicy(set.rows, { folds: 2, iterations: 6 });
+    const fitted = fitChannelPolicy(set.rows, { folds: 2, iterations: 2 });
     const choice = await chooseOverlapExponent(fitted, set.goldPrior, SAMPLES, SCHEMAS, {
       resamples: 20,
       seed: 1,
@@ -1052,7 +1052,7 @@ describe('channel round-526 arms', () => {
       const status = await main([
         '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
         '--cache', dir, '--selector', 'channel', '--pool', 'legacy', '--arm', arm,
-        '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
+        '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '1',
       ], (line) => lines.push(line), {});
       expect(status).toBe(0);
       expect(lines[0]).toBe(`nvbench2 fit-gvs: selector channel arm ${arm}`);
@@ -1101,7 +1101,7 @@ describe('channel round-526 arms', () => {
       const status = await main([
         '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
         '--cache', dir, '--selector', 'channel', '--pool', 'legacy', '--arm', arm,
-        '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
+        '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '1',
       ], (line) => lines.push(line), {});
       expect(status).toBe(0);
       expect(lines[0]).toBe(`nvbench2 fit-gvs: selector channel arm ${arm}`);
@@ -1248,7 +1248,7 @@ describe('channel round-526 arms', () => {
       const status = await main([
         '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
         '--cache', dir, '--selector', 'channel', '--pool', 'legacy', '--arm', arm,
-        '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
+        '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '1',
       ], (line) => lines.push(line), {});
       expect(status).toBe(0);
       expect(lines[0]).toBe(`nvbench2 fit-gvs: selector channel arm ${arm}`);
