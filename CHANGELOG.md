@@ -6,6 +6,30 @@ cannot be argued with.
 
 ## Unreleased
 
+### Added (round 534) — support and query-relative feature blocks on the channel basis — pre-registered
+
+Round 534 extends the channel basis from 173 to 242 columns with two zero-call blocks computed
+from the candidate, schema, grounding map and question only: 21 `SUPPORT_FEATURES` (`yRaw`,
+`yCount`, `ySum`, `yMean`, `thetaRaw`, `thetaCount`, `thetaSum`, `thetaMean`, `sizePresent`,
+`sizeMention`, `xMention`, `yMention`, `thetaMention`, `colorMention`, `hasFilter`,
+`filterLiteralSupport`, `filterFieldMention`, `markPhrase`, `rawWhenNoAggCue`, `coveredMass` with
+distinct-field counting, `missesStrongest`) and 48 `QUERY_RELATIVE_FEATURES` (`query_` + each of
+the 27 channel and 21 support values standardized as `(value - mean) / sd` inside the question's
+verified cohort, zero when the cohort is empty or constant). `channelExtrasOf` computes both
+blocks; `channelBasisOf` takes optional `support` and `query` blocks; `scoreChannelCandidates`
+takes `CandidateFeatureOptions`; `ChannelPolicy`, `ChannelFitOptions` and `FittedChannelPolicy`
+carry boolean `supportFeatures` / `queryFeatures` flags validated by `channelPolicyFromJson` and
+recorded by `fitChannelPolicy`; missing weights in older policies load as zero. `fit-gvs.ts` adds
+`channelTrainingSetOf(..., featureOptions)` and the two arms `support-basis-zero` and
+`query-basis-zero` (champion `veto-ensemble-aware-zero` base, pool `complete-filter`); the GVS
+workflow offers both arms and `replay-gvs.ts` feeds and reports the flags. The zero-call diagnosis
+of round 533 left 143 oracle-hit chat-dev questions ranked below top-3 (107 sharing a feature
+signature with another scored candidate); local composed-pool screening reads base 25.78 -> 37.11
+(+ model and source indicators) -> 38.77 (+ support) -> 39.38 (+ query-relative) -> 39.99 (support
++ question-level z-score). Two Runner arms are pre-registered at promotion bar reasoner-dev
+> 47.41% and chat-dev OOF >= 42.97%, test bar chat test >= 41.06%, <= CNY 0.05 per arm and zero
+model calls; guide 100 documents the diagnosis, literature and mechanism.
+
 ### Fixed (round 533 CI) — record the two completed-pool modules in the eval coverage ledger
 
 The round-533 readback CI run `53265967412` passed the 585-file unit suite (7m12s) and then

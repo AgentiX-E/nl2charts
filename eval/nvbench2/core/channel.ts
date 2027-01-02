@@ -30,7 +30,7 @@ import {
   type VerifyCode,
 } from './types.js';
 import { aggregateOfSpec, encodingOf, fieldOfSpec, isRecordLike } from './signature.js';
-import { normalizeText } from './intent.js';
+import { normalizeText, tokensOf } from './intent.js';
 import { CHART_TEMPLATE_NAMES, chartTemplateOf, type ChartTemplateName } from './template.js';
 import { verifyChart } from './verify.js';
 import {
@@ -308,7 +308,79 @@ export const CHANNEL_SOURCE_INDICATORS = [
 /** One of the 10 channel source indicator names. */
 export type ChannelSourceFeatureName = (typeof CHANNEL_SOURCE_INDICATORS)[number]['name'];
 
-/** The 173-feature linear basis: 27 channel features, the model indicator, 10 source indicators, 128 interactions, the origin-rank feature, the three verifier-warning indicators and their three model interactions. */
+/**
+ * The 21 round-534 support features: the evidence the 27 round-521 channel features have no
+ * column for. Round-533 readback left 143 oracle-hit questions whose best gold ranked below the
+ * top three while the pool held it: the target's aggregate state (a raw `y` against a count or a
+ * sum), its size channel, the mention score of each channel's own field, the filter's literals
+ * against the question's words, the mark named by a phrase such as "heat map", and the share of
+ * the question's mention mass a candidate covers were all invisible to the linear basis. Each
+ * feature lies in [0, 1] and is computed from the candidate, its schema view, the grounding map
+ * and the question — never from a gold.
+ */
+export const SUPPORT_FEATURES = [
+  'yRaw',
+  'yCount',
+  'ySum',
+  'yMean',
+  'thetaRaw',
+  'thetaCount',
+  'thetaSum',
+  'thetaMean',
+  'sizePresent',
+  'sizeMention',
+  'xMention',
+  'yMention',
+  'thetaMention',
+  'colorMention',
+  'hasFilter',
+  'filterLiteralSupport',
+  'filterFieldMention',
+  'markPhrase',
+  'rawWhenNoAggCue',
+  'coveredMass',
+  'missesStrongest',
+] as const;
+
+export type SupportFeatureName = (typeof SUPPORT_FEATURES)[number];
+
+/** The 21 support features of one candidate, each in [0, 1]. */
+export type SupportFeatures = Readonly<Record<SupportFeatureName, number>>;
+
+/** The basis features the query-relative block standardizes inside one question's cohort. */
+export const QUERY_SOURCE_NAMES = [...CHANNEL_FEATURES, ...SUPPORT_FEATURES] as const;
+
+export type QuerySourceName = (typeof QUERY_SOURCE_NAMES)[number];
+
+/**
+ * The 48 round-534 query-relative features: one per channel feature and one per support feature,
+ * standardized within the question's verified cohort (`(value - mean) / sd`). A pointwise linear
+ * score sees every candidate in absolute terms only; standardizing inside the question lets the
+ * same weight express "this candidate is above its pool" rather than "this value is high", which
+ * is the query-level normalization learning-to-rank uses for candidate reranking.
+ */
+export type QueryFeatureName = `query_${QuerySourceName}`;
+
+export type QueryFeatures = Readonly<Record<QueryFeatureName, number>>;
+
+/** The query-relative feature names in basis order. */
+export const QUERY_RELATIVE_FEATURES: readonly QueryFeatureName[] = QUERY_SOURCE_NAMES.map(
+  (name) => `query_${name}` as QueryFeatureName,
+);
+
+/** The round-534 feature options a fit row or a replay can ask for; absent leaves both blocks zero. */
+export interface CandidateFeatureOptions {
+  readonly support?: boolean;
+  readonly query?: boolean;
+}
+
+/** The per-candidate extras of the round-534 blocks. */
+export interface CandidateFeatureBlocks {
+  readonly support: SupportFeatures;
+  readonly query: QueryFeatures;
+}
+
+/** The 242-feature linear basis: 27 channel features, the model indicator, 10 source indicators, 128 interactions, the origin-rank feature, the three verifier-warning indicators and their three model interactions, the 21 support features and the 48 query-relative features. */
 export const CHANNEL_BASIS_FEATURES = [
   ...CHANNEL_FEATURES,
   MODEL_AUTHORED_FEATURE,
@@ -317,11 +389,13 @@ export const CHANNEL_BASIS_FEATURES = [
   ORIGIN_RANK_FEATURE,
   ...VERIFIER_WARN_FEATURES,
   ...VERIFIER_WARN_INTERACTION_FEATURES,
+  ...SUPPORT_FEATURES,
+  ...QUERY_RELATIVE_FEATURES,
 ] as const;
 
 export type ChannelBasisFeatureName = (typeof CHANNEL_BASIS_FEATURES)[number];
 
-/** The full feature basis of one candidate: 27 channel features, the model indicator, 10 source indicators, 128 products, the origin-rank feature, the three verifier-warning indicators and their three model interactions. */
+/** The full feature basis of one candidate: 27 channel features, the model indicator, 10 source indicators, 128 products, the origin-rank feature, the three verifier-warning indicators and their three model interactions, the 21 support features and the 48 query-relative features. */
 export type ChannelBasis = Readonly<Record<ChannelBasisFeatureName, number>>;
 
 /** Logistic weights over `ChannelBasis`; fitted inside dev, frozen before any test read. */
@@ -505,6 +579,75 @@ export const DEFAULT_CHANNEL_WEIGHTS: ChannelWeights = {
   warnUngroundedModel: 0,
   warnAggUngroundedModel: 0,
   warnFilterUngroundedModel: 0,
+  yRaw: 0,
+  yCount: 0,
+  ySum: 0,
+  yMean: 0,
+  thetaRaw: 0,
+  thetaCount: 0,
+  thetaSum: 0,
+  thetaMean: 0,
+  sizePresent: 0,
+  sizeMention: 0,
+  xMention: 0,
+  yMention: 0,
+  thetaMention: 0,
+  colorMention: 0,
+  hasFilter: 0,
+  filterLiteralSupport: 0,
+  filterFieldMention: 0,
+  markPhrase: 0,
+  rawWhenNoAggCue: 0,
+  coveredMass: 0,
+  missesStrongest: 0,
+  query_xBeforeY: 0,
+  query_rectXBeforeY: 0,
+  query_questionOrderAgrees: 0,
+  query_xDate: 0,
+  query_yDate: 0,
+  query_xQuant: 0,
+  query_yQuant: 0,
+  query_xCat: 0,
+  query_yCat: 0,
+  query_xId: 0,
+  query_yId: 0,
+  query_bothId: 0,
+  query_namedShare: 0,
+  query_strongShare: 0,
+  query_unmentionedShare: 0,
+  query_maxMentionUsed: 0,
+  query_topQuantPlaced: 0,
+  query_topCatPlaced: 0,
+  query_markCue: 0,
+  query_aggMatch: 0,
+  query_binCue: 0,
+  query_groupCue: 0,
+  query_filterCue: 0,
+  query_literalMismatch: 0,
+  query_typeViolation: 0,
+  query_fieldCountNorm: 0,
+  query_colorCountOnRect: 0,
+  query_yRaw: 0,
+  query_yCount: 0,
+  query_ySum: 0,
+  query_yMean: 0,
+  query_thetaRaw: 0,
+  query_thetaCount: 0,
+  query_thetaSum: 0,
+  query_thetaMean: 0,
+  query_sizePresent: 0,
+  query_sizeMention: 0,
+  query_xMention: 0,
+  query_yMention: 0,
+  query_thetaMention: 0,
+  query_colorMention: 0,
+  query_hasFilter: 0,
+  query_filterLiteralSupport: 0,
+  query_filterFieldMention: 0,
+  query_markPhrase: 0,
+  query_rawWhenNoAggCue: 0,
+  query_coveredMass: 0,
+  query_missesStrongest: 0,
 };
 
 /** One encoded channel of a draft, flattened for feature extraction. */
@@ -544,6 +687,187 @@ function filterObjectsOf(chart: ChartDraft): Record<string, unknown>[] {
     if (isRecordLike(filter)) out.push(filter);
   }
   return out;
+}
+
+/** The mark phrases of the round-534 support block: each mark named in the question's words. */
+const MARK_PHRASES: Readonly<Record<string, RegExp>> = {
+  bar: /\bbars?\b/,
+  line: /\blines?\b|\btrends?\b/,
+  point: /\bscatter\b|\bbubbles?\b|\bpoints?\b/,
+  rect: /\bheat\s?maps?\b/,
+  arc: /\bpie\b|\barc\b|\bdonuts?\b|\bdoughnuts?\b/,
+  boxplot: /\bbox\s?plots?\b/,
+};
+
+/** The keys of a filter object whose values are literals the question can support. */
+const FILTER_LITERAL_KEYS = ['oneOf', 'range', 'gte', 'gt', 'lte', 'lt', 'eq'] as const;
+
+/** Every literal of one filter object, flattened. */
+function filterLiteralsOf(filter: Record<string, unknown>): unknown[] {
+  const out: unknown[] = [];
+  for (const key of FILTER_LITERAL_KEYS) {
+    const value = filter[key];
+    if (Array.isArray(value)) out.push(...value);
+    else if (value !== undefined) out.push(value);
+  }
+  return out;
+}
+
+/** Whether one filter literal appears in the question: a number as a token, a string as a phrase. */
+function literalSupported(literal: unknown, normalizedQuestion: string, tokens: ReadonlySet<string>): boolean {
+  if (typeof literal === 'number') return tokens.has(String(literal));
+  if (typeof literal !== 'string') return false;
+  const normalized = normalizeText(literal);
+  return normalized.length > 0 && normalizedQuestion.includes(` ${normalized} `);
+}
+
+/** The zero support block, so an arm without the round-534 blocks fills the basis with zeros. */
+const ZERO_SUPPORT: SupportFeatures = Object.fromEntries(
+  SUPPORT_FEATURES.map((name) => [name, 0]),
+) as unknown as SupportFeatures;
+
+/** The zero query-relative block. */
+const ZERO_QUERY: QueryFeatures = Object.fromEntries(
+  QUERY_RELATIVE_FEATURES.map((name) => [name, 0]),
+) as unknown as QueryFeatures;
+
+/**
+ * The 21 support features of one candidate (round 534): the aggregate state of `y` and `theta`
+ * (raw, count, sum, mean), whether a size channel is present and how strongly its field is
+ * mentioned, the mention score of each channel's own field, the filter count and the share of
+ * its literals the question states, the mean mention score of the filter fields, whether the
+ * question names the candidate's mark by phrase, whether a raw target appears where the question
+ * names no aggregate, the share of the question's mention mass the candidate covers, and whether
+ * it leaves the strongest mentioned field unused.
+ */
+export function supportFeaturesOf(
+  candidate: ChartCandidate,
+  grounding: GroundingMap,
+  question: string,
+): SupportFeatures {
+  const encoding = encodingOf(candidate.chart) ?? {};
+  const normalized = ` ${normalizeText(question)} `;
+  const tokens = new Set(tokensOf(question));
+  const mentionOf = (channel: string): number => {
+    const field = fieldOfSpec(encoding[channel]);
+    return field === undefined ? 0 : (grounding.byField.get(field)?.[0]?.score ?? 0);
+  };
+  const ySpec = encoding['y'];
+  const thetaSpec = encoding['theta'];
+  const yAggregate = aggregateOfSpec(ySpec);
+  const thetaAggregate = aggregateOfSpec(thetaSpec);
+  const yRaw = ySpec !== undefined && yAggregate === undefined ? 1 : 0;
+  const thetaRaw = thetaSpec !== undefined && thetaAggregate === undefined ? 1 : 0;
+  const filters = filterObjectsOf(candidate.chart);
+  let literals = 0;
+  let supported = 0;
+  let filterFieldMention = 0;
+  for (const filter of filters) {
+    for (const literal of filterLiteralsOf(filter)) {
+      literals += 1;
+      if (literalSupported(literal, normalized, tokens)) supported += 1;
+    }
+    const field = filter['field'];
+    if (typeof field === 'string') filterFieldMention += grounding.byField.get(field)?.[0]?.score ?? 0;
+  }
+  if (filters.length > 0) filterFieldMention /= filters.length;
+  const used = new Set<string>();
+  for (const channel of CHANNELS) {
+    const field = fieldOfSpec(encoding[channel]);
+    if (field !== undefined) used.add(field);
+  }
+  let usedMass = 0;
+  for (const field of used) usedMass += grounding.byField.get(field)?.[0]?.score ?? 0;
+  let totalMass = 0;
+  for (const mention of grounding.mentions) totalMass += mention.score;
+  const strongest = grounding.mentions[0];
+  const mark = candidate.chart['mark'];
+  const markPattern = typeof mark === 'string' ? MARK_PHRASES[mark] : undefined;
+  return {
+    yRaw,
+    yCount: yAggregate === 'count' ? 1 : 0,
+    ySum: yAggregate === 'sum' ? 1 : 0,
+    yMean: yAggregate === 'mean' ? 1 : 0,
+    thetaRaw,
+    thetaCount: thetaAggregate === 'count' ? 1 : 0,
+    thetaSum: thetaAggregate === 'sum' ? 1 : 0,
+    thetaMean: thetaAggregate === 'mean' ? 1 : 0,
+    sizePresent: encoding['size'] !== undefined ? 1 : 0,
+    sizeMention: mentionOf('size'),
+    xMention: mentionOf('x'),
+    yMention: mentionOf('y'),
+    thetaMention: mentionOf('theta'),
+    colorMention: mentionOf('color'),
+    hasFilter: filters.length > 0 ? 1 : 0,
+    filterLiteralSupport: literals === 0 ? 0.5 : supported / literals,
+    filterFieldMention,
+    markPhrase: markPattern !== undefined && markPattern.test(normalized) ? 1 : 0,
+    rawWhenNoAggCue: grounding.cues.aggregates.length === 0 && (yRaw === 1 || thetaRaw === 1) ? 1 : 0,
+    coveredMass: totalMass === 0 ? 0 : usedMass / totalMass,
+    missesStrongest: strongest !== undefined && strongest.score >= 0.8 && !used.has(strongest.field) ? 1 : 0,
+  };
+}
+
+/** One candidate with the channel features and verdict the query-relative block standardizes over. */
+export interface ChannelExtraEntry {
+  readonly candidate: ChartCandidate;
+  readonly verdict: Verdict;
+  readonly features: ChannelFeatures;
+}
+
+/** The raw value of one query source name on one candidate. */
+function queryValueOf(entry: ChannelExtraEntry, support: SupportFeatures, name: QuerySourceName): number {
+  if ((SUPPORT_FEATURES as readonly string[]).includes(name)) return support[name as SupportFeatureName];
+  return entry.features[name as ChannelFeatureName];
+}
+
+/**
+ * The per-candidate support and query-relative blocks (round 534).
+ *
+ * `support` fills the 21 support features when asked. `query` standardizes the 27 channel and 21
+ * support values inside the question's verified cohort (`(value - mean) / sd`, zero when the
+ * cohort does not vary), so the same weight can express a within-question ranking rather than an
+ * absolute level. Both flags absent yields zero blocks so every earlier policy scores unchanged.
+ */
+export function channelExtrasOf(
+  entries: readonly ChannelExtraEntry[],
+  grounding: GroundingMap,
+  question: string,
+  options: CandidateFeatureOptions = {},
+): CandidateFeatureBlocks[] {
+  const needSupport = options.support === true || options.query === true;
+  const supports = entries.map((entry) =>
+    (needSupport ? supportFeaturesOf(entry.candidate, grounding, question) : ZERO_SUPPORT));
+  if (options.query !== true) return supports.map((support) => ({ support, query: ZERO_QUERY }));
+  const cohort = entries
+    .map((entry, index) => (entry.verdict.ok ? index : -1))
+    .filter((index) => index >= 0);
+  const mean = new Map<string, number>();
+  const deviation = new Map<string, number>();
+  for (const name of QUERY_SOURCE_NAMES) {
+    let total = 0;
+    for (const index of cohort) {
+      total += queryValueOf(entries[index] as ChannelExtraEntry, supports[index] as SupportFeatures, name);
+    }
+    const average = cohort.length === 0 ? 0 : total / cohort.length;
+    let squares = 0;
+    for (const index of cohort) {
+      const value = queryValueOf(entries[index] as ChannelExtraEntry, supports[index] as SupportFeatures, name);
+      squares += (value - average) * (value - average);
+    }
+    mean.set(name, average);
+    deviation.set(name, cohort.length === 0 ? 0 : Math.sqrt(squares / cohort.length));
+  }
+  return entries.map((entry, index) => {
+    const support = supports[index] as SupportFeatures;
+    const query = {} as Record<QueryFeatureName, number>;
+    for (const name of QUERY_SOURCE_NAMES) {
+      const value = queryValueOf(entry, support, name);
+      const spread = deviation.get(name) as number;
+      query[`query_${name}`] = spread > 0 ? (value - (mean.get(name) as number)) / spread : 0;
+    }
+    return { support, query };
+  });
 }
 
 /** Column names that name a date/time dimension even when the schema type is not temporal. */
@@ -709,11 +1033,13 @@ export function channelFeaturesOf(
 }
 
 /**
- * Expand the 27 channel features into the 173-feature basis: the supplied `modelAuthored`
+ * Expand the 27 channel features into the 242-feature basis: the supplied `modelAuthored`
  * indicator, the ten source indicators (only the supplied `source` indicator is 1), the
  * 128 fixed interaction products, the origin-rank position, the three verifier-warning
- * indicators (`warnCodes` absent leaves them zero) and the three warning-by-model interactions
- * (`warnInteractions` false leaves them zero, so a fit row can carry warnings without them).
+ * indicators (`warnCodes` absent leaves them zero), the three warning-by-model interactions
+ * (`warnInteractions` false leaves them zero, so a fit row can carry warnings without them),
+ * the 21 support features (`support` absent leaves them zero) and the 48 query-relative
+ * features (`query` absent leaves them zero).
  */
 export function channelBasisOf(
   features: ChannelFeatures,
@@ -722,6 +1048,8 @@ export function channelBasisOf(
   originRank?: number,
   warnCodes?: readonly VerifyCode[],
   warnInteractions = false,
+  support?: SupportFeatures,
+  query?: QueryFeatures,
 ): ChannelBasis {
   const out: Record<string, number> = { ...features, modelAuthored };
   for (const indicator of CHANNEL_SOURCE_INDICATORS) out[indicator.name] = source === indicator.source ? 1 : 0;
@@ -737,9 +1065,11 @@ export function channelBasisOf(
   out[WARN_UNGROUNDED_MODEL_FEATURE] = warnInteractions ? ungrounded * model : 0;
   out[WARN_AGG_UNGROUNDED_MODEL_FEATURE] = warnInteractions ? aggUngrounded * model : 0;
   out[WARN_FILTER_UNGROUNDED_MODEL_FEATURE] = warnInteractions ? filterUngrounded * model : 0;
+  for (const name of SUPPORT_FEATURES) out[name] = support === undefined ? 0 : (support[name] as number);
+  for (const name of QUERY_RELATIVE_FEATURES) out[name] = query === undefined ? 0 : (query[name] as number);
   return out as unknown as ChannelBasis;
 }
-/** The design vector of a basis record: bias first, then the 170 basis features in `CHANNEL_BASIS_FEATURES` order. */
+/** The design vector of a basis record: bias first, then the 241 basis features in `CHANNEL_BASIS_FEATURES` order. */
 export function channelDesignOf(features: ChannelBasis): number[] {
   return [1, ...CHANNEL_BASIS_FEATURES.map((name) => features[name])];
 }
@@ -784,16 +1114,32 @@ export function scoreChannelCandidates(
   grounding: GroundingMap,
   question: string,
   weights: ChannelWeights = DEFAULT_CHANNEL_WEIGHTS,
+  options: CandidateFeatureOptions = {},
 ): ChannelScored[] {
-  return candidates.map((candidate) => {
-    const verdict = verifyChart({ chart: candidate.chart, schema, grounding });
+  const verdicts = candidates.map((candidate) => verifyChart({ chart: candidate.chart, schema, grounding }));
+  const features = candidates.map((candidate) => channelFeaturesOf(candidate, schema, grounding, question));
+  const blocks = channelExtrasOf(
+    candidates.map((candidate, index) => ({
+      candidate,
+      verdict: verdicts[index] as Verdict,
+      features: features[index] as ChannelFeatures,
+    })),
+    grounding,
+    question,
+    options,
+  );
+  return candidates.map((candidate, index) => {
+    const verdict = verdicts[index] as Verdict;
+    const extras = blocks[index] as CandidateFeatureBlocks;
     const channel = channelBasisOf(
-      channelFeaturesOf(candidate, schema, grounding, question),
+      features[index] as ChannelFeatures,
       candidate.source === 'model' ? 1 : 0,
       candidate.source,
       candidate.originRank,
       verdict.codes,
       true,
+      extras.support,
+      extras.query,
     );
     const template = chartTemplateOf(candidate.chart, schema);
     return {
@@ -879,6 +1225,13 @@ export interface ChannelPolicy {
    * per-source maps it produced are already carried by `sourceCalibrators`.
    */
   readonly ensembleMargin?: number;
+  /**
+   * Whether the 21 round-534 support features were filled when the policy was fitted; absent or
+   * false leaves their weights at zero and the basis as the round-533 one.
+   */
+  readonly supportFeatures?: boolean;
+  /** Whether the 48 round-534 query-relative features were filled when the policy was fitted. */
+  readonly queryFeatures?: boolean;
 }
 
 /** Map a one-based raw-score rank inside a question onto its top-N band (round 529). */
@@ -996,6 +1349,10 @@ export interface ChannelFitOptions extends FitOptions {
    * `ENSEMBLE_LOSS_MARGIN` for `sourceCalibration: 'best-ensemble'`.
    */
   readonly ensembleMargin?: number | 'fit';
+  /** Record the round-534 support-feature block as fitted (provenance for a frozen policy). */
+  readonly supportFeatures?: boolean;
+  /** Record the round-534 query-relative block as fitted (provenance for a frozen policy). */
+  readonly queryFeatures?: boolean;
 }
 
 /** Channel weights and calibrator fitted on dev, with the out-of-fold diagnostics that chose them. */
@@ -1027,6 +1384,10 @@ export interface FittedChannelPolicy {
   readonly vetoPenalties?: Partial<Record<VerifyCode, number>>;
   /** The ensemble loss margin the `'best-ensemble'` path used (round 532). */
   readonly ensembleMargin?: number;
+  /** Whether the round-534 support block fed the fit (round 534). */
+  readonly supportFeatures?: boolean;
+  /** Whether the round-534 query-relative block fed the fit (round 534). */
+  readonly queryFeatures?: boolean;
 }
 
 /**
@@ -1487,6 +1848,8 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
     ...(vetoAware ? { vetoAwareCalibration: true, vetoCalibrationRows: calRows.length } : {}),
     ...(vetoPenalties === undefined ? {} : { vetoPenalties }),
     ...(sourceFit?.ensembleMargin === undefined ? {} : { ensembleMargin: sourceFit.ensembleMargin }),
+    ...(options.supportFeatures === true ? { supportFeatures: true } : {}),
+    ...(options.queryFeatures === true ? { queryFeatures: true } : {}),
   };
 }
 
@@ -1647,6 +2010,14 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
     || !Number.isFinite(ensembleMargin) || ensembleMargin <= 0)) {
     throw new Error('channel: ensembleMargin must be a positive finite number');
   }
+  const supportFeatures = raw['supportFeatures'];
+  if (supportFeatures !== undefined && typeof supportFeatures !== 'boolean') {
+    throw new Error('channel: supportFeatures must be a boolean');
+  }
+  const queryFeatures = raw['queryFeatures'];
+  if (queryFeatures !== undefined && typeof queryFeatures !== 'boolean') {
+    throw new Error('channel: queryFeatures must be a boolean');
+  }
   const templateCalibrators = templateCalibratorsFromJson(raw['templateCalibrators']);
   const sourceCalibrators = sourceCalibratorsFromJson(raw['sourceCalibrators']);
   const sourceTemplateCalibrators = sourceTemplateCalibratorsFromJson(raw['sourceTemplateCalibrators']);
@@ -1666,6 +2037,8 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
     ...(overlapExponent === undefined ? {} : { overlapExponent }),
     ...(sourceShrinkLambda === undefined ? {} : { sourceShrinkLambda }),
     ...(ensembleMargin === undefined ? {} : { ensembleMargin }),
+    ...(supportFeatures === undefined ? {} : { supportFeatures }),
+    ...(queryFeatures === undefined ? {} : { queryFeatures }),
     ...(templateCalibrators === undefined ? {} : { templateCalibrators }),
     ...(sourceCalibrators === undefined ? {} : { sourceCalibrators }),
     ...(sourceTemplateCalibrators === undefined ? {} : { sourceTemplateCalibrators }),

@@ -2038,3 +2038,100 @@ follow-up fix commit `79c71ba0` (remote `a9684a0c`). That commit's CI run `53267
 (07:44:26Z -> 08:02:33Z, quality gates 16m09s: unit suite 6m52s, eval coverage ratchet 6m47s) and
 its Pages run `53267853347` succeeded; the docs POC reproduction runs `53264224208`
 (pre-registration), `53265981363` (readback) and `53267877541` (fix) all succeeded.
+
+## 34. Round 534 — support and query-relative feature blocks on the channel basis — pre-registered
+
+**Zero-call diagnosis after round 533.** Round 533 lifted the `complete-filter` pool oracle to
+86.13% / 85.60% / 82.83% (chat-dev / reasoner-dev / chat test) while top-3 selection fell, and the
+gap between raw oracle coverage and selectable coverage (arXiv:2610.32235) is now the dominant
+term: on the frozen `complete-filter` pool with lexical grounding and the round-533 fitted policy,
+the oracle covers 643 of 750 chat-dev questions (85.73%) but the top three reach only 500
+(66.67%). The 143 oracle-hit questions whose best gold ranked below the top three split by the
+best gold's raw rank into 73 in ranks 4-10, 39 in 11-30 and 26 beyond 30 (2 below the floor, 2
+not eligible). Their best gold source is shape 26 / axis 27 / add-channel 32 / replace 16 /
+aggregate 16 / transform 9 / filter 7 / model 6, while the chosen top-3 candidates come mostly
+from model (1,478 slots) and swap (210). The miss is systematic, not a collision artifact: the
+mean `modelAuthored` of the missed gold is 0.043 against 0.820 for the top-1 choice, its
+`sourceAddChannel` is 0.230 against 0.007, its `sourceShape` 0.187 against 0, and its mean
+calibrated probability 0.4218 against 0.5220. Two of the shape faces the 27 channel features
+cannot see explain it: the aggregate state of the target (a raw `y` against a count or sum), the
+size channel, the mention score of each channel's own field, the filter literals against the
+question's words, the mark named by phrase ("heat map", "pie", "scatter"), the share of mention
+mass a candidate covers and whether it leaves the strongest mentioned field unused. In the same
+143 misses, 107 (74.8%) have a feature signature shared with at least one other scored candidate
+(average 6.26 collisions), 32 (22.4%) share a full feature vector with another chosen or scored
+candidate, and 67 share an `originRank` with the top-1 choice: the present basis has no column
+that separates the candidate from its cohort.
+
+**Literature.** Query-level normalization is the common mechanism behind the strongest recent
+rerankers. GloP (Meituan) trains RankNet preferences inside a query and serves pointwise, so the
+ranking signal lives in within-query comparisons rather than absolute scores; BandRank (Tencent)
+pairs a pointwise global threshold with within-query ranking; AGLET (arXiv:2612.18476) shows LLM
+rerankers get lost as the pool expands and anchors scores to shallow-pool references; ReAlign
+(arXiv:2611.15445) trains a listwise reward for a generative reranker; InvariRank
+(arXiv:2604.27599) and the position-bias study (arXiv:2608.03091) enforce candidate-order
+invariance; "Beyond the Window: Scaling Listwise LLM Reranking via Candidate Filtering" (DEXA
+2026) filter-then-reranks over a 10-30 shortlist; LightOn's small listwise rerankers cut candidate
+lists to save tokens; LLM-as-a-Verifier (arXiv:2607.05391), Learning Generative Selection for
+Best-of-N (arXiv:2602.02143), REE-BoN (arXiv:2611.37705), Tail Competition (arXiv:2610.19362),
+F-GRPO (arXiv:2605.12995), CBV/AIJury (arXiv:2607.10139) and NBV (arXiv:2612.27573) all price or
+select within a candidate set rather than one candidate in isolation. Round 534 takes the
+deterministic, zero-call half of the query-level mechanism: standardize the per-candidate features
+inside the question's verified cohort so one linear weight can express "above this pool" instead
+of "high in absolute terms", and add the evidence columns the misses show are invisible.
+
+**Mechanism.** Two feature blocks are appended to the channel basis in
+`eval/nvbench2/core/channel.ts`; both are pure functions of the candidate, schema, grounding map
+and question and never read a gold:
+
+1. `SUPPORT_FEATURES` (21, each in [0, 1]): `yRaw`, `yCount`, `ySum`, `yMean`, `thetaRaw`,
+   `thetaCount`, `thetaSum`, `thetaMean`, `sizePresent`, `sizeMention`, `xMention`, `yMention`,
+   `thetaMention`, `colorMention`, `hasFilter`, `filterLiteralSupport` (share of `oneOf`, `range`,
+   `gte`, `gt`, `lte`, `lt`, `eq` literals the question states by token or phrase, 0.5 with no
+   literals), `filterFieldMention`, `markPhrase` (mark named by phrase in `MARK_PHRASES`),
+   `rawWhenNoAggCue` (raw `y`/`theta` where the question's cues name no aggregate), `coveredMass`
+   (share of the question's mention mass carried by the candidate's distinct fields; count fixed
+   to one pass per field) and `missesStrongest` (the strongest mention, score >= 0.8, unused).
+   `supportFeaturesOf(candidate, grounding, question)` computes the block.
+2. `QUERY_RELATIVE_FEATURES` (48 = `query_` + each of the 27 channel and 21 support names):
+   `channelExtrasOf(entries, grounding, question, options)` standardizes each source value inside
+   the verified cohort (`entry.verdict.ok`) as `(value - mean) / sd`, zero when the cohort is empty
+   or does not vary. `query` implies `support`; neither flag yields all-zero blocks.
+3. `CHANNEL_BASIS_FEATURES` grows from 173 to 242 (support block then query block, both at the
+   tail). `channelBasisOf` takes optional `support` and `query` blocks; `scoreChannelCandidates`
+   takes `CandidateFeatureOptions` and assembles verdicts, features and extras in one pass.
+   `channelPolicyFromJson` validates and carries `supportFeatures` and `queryFeatures` as
+   booleans; weights absent from an older policy load as zero, so a round-533 policy scores byte
+   for byte.
+4. `fit-gvs.ts` adds `channelTrainingSetOf(..., featureOptions)`, passes the options through
+   `channelArmSetup` into `fitChannelPolicy` (which records the flags on the fitted and frozen
+   policy), and logs `support feature block` / `query-relative feature block`; `replay-gvs.ts`
+   feeds the flags from the policy into `scoreChannelCandidates` and reports them in
+   `channelPolicy`; the GVS workflow gains the two arm choices.
+
+**Zero-call local screening (composed pool, 51,418 rows, 750 questions, 5 folds by
+`question % 5`, IRLS ridge 1e-3, top-3 by score):** base 27 features 25.78 -> base + model +
+source indicators 37.11 -> + support 38.77 -> + query-relative 39.38 -> + both 39.58; standardizing
+inside the question (z-score) reads 39.76 and support + z-score 39.99, the best of the screened
+families; ridge sensitivity 1e-3 / 5e-4 / 2.5e-4 all read 37.11, ruling out a ridge artifact.
+
+**Pre-registered arms (same commit, zero model calls, Zhipu Embedding-3 only, 5 folds, 10,000
+resamples, seed 20270101, 600 ms pacing, per-arm backoff 10 retries / 2000 ms / jitter 0.5 / cap
+60 s):**
+
+1. `support-basis-zero` — round-532 champion base (`veto-ensemble-aware-zero`: best-ensemble
+   source calibration, `vetoWarnings: ['W_AGG_UNGROUNDED']`, veto-aware calibration,
+   `overlapExponent: 0`, floor refit out-of-fold) on pool `complete-filter`, with the 21 support
+   features filled;
+2. `query-basis-zero` — the same base and pool with support and the 48 query-relative features
+   filled.
+
+| item | value |
+| --- | --- |
+| arms | `support-basis-zero`, `query-basis-zero` |
+| candidate pool | round-533 `complete-filter` (composed prefix + wave 3 colour-any/size-any to 200; + wave 4 filter synthesis to 260) |
+| cost ceiling | <= CNY 0.05 embedding per arm, zero model calls |
+| promotion gate | reasoner-dev F1@3 > 47.41% (champion 46.91% + 0.50pp) and chat-dev OOF F1@3 >= 42.97% (champion 42.47% + 0.50pp) |
+| test gate | exploratory chat test F1@3 >= 41.06% (champion 40.56% + 0.50pp), 0 malformed, duplicate fields <= 3 |
+| ranking | passing arms ordered by reasoner-dev, then chat-dev OOF, then chat test |
+| close rule | an arm missing either gate closes as a text2viz lever |

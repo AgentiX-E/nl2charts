@@ -300,7 +300,7 @@ describe('parseArgs', () => {
       "nvbench2 fit-gvs: --selector must be base or channel; got 'huge'",
     );
     expect(() => parseArgs(['--artifact', 'a.json', '--arm', 'huge'])).toThrow(
-      "nvbench2 fit-gvs: --arm must be one of control, template-calibration, overlap-exponent, origin-rank, template-calibration-zero, source-calibration-zero, warn-features-zero, source-template-calibration-zero, source-best-calibration-zero, warn-interaction-zero, source-beta-calibration-zero, source-shrink-calibration-zero, rank-band-calibration-zero, expected-f1-cutoff-zero, source-ensemble-calibration-zero, veto-agg-ungrounded-zero, veto-all-ungrounded-zero, veto-ensemble-zero, veto-aware-calibration-zero, veto-ensemble-aware-zero, veto-graded-zero, veto-ensemble-margin-zero; got 'huge'",
+      "nvbench2 fit-gvs: --arm must be one of control, template-calibration, overlap-exponent, origin-rank, template-calibration-zero, source-calibration-zero, warn-features-zero, source-template-calibration-zero, source-best-calibration-zero, warn-interaction-zero, source-beta-calibration-zero, source-shrink-calibration-zero, rank-band-calibration-zero, expected-f1-cutoff-zero, source-ensemble-calibration-zero, veto-agg-ungrounded-zero, veto-all-ungrounded-zero, veto-ensemble-zero, veto-aware-calibration-zero, veto-ensemble-aware-zero, veto-graded-zero, veto-ensemble-margin-zero, support-basis-zero, query-basis-zero; got 'huge'",
     );
     expect(() => parseArgs(['--split', 'dev'])).toThrow('nvbench2 fit-gvs: --artifact is required');
   });
@@ -871,6 +871,35 @@ describe('channel round-526 arms', () => {
     );
     expect(interacted.rows.length).toBe(warned.rows.length);
     expect(interacted.rows.some((row) => row.features.warnUngroundedModel === 1)).toBe(true);
+    // Round 534: the basis tail stays zero unless the feature options ask for it.
+    expect(plain.rows.every((row) => row.features.yRaw === 0 && row.features.query_yRaw === 0)).toBe(true);
+    const supported = channelTrainingSetOf(
+      [{ csv: 'a.csv', question: 'show the breakdown', predictions: [GOLD], golds: [GOLD] }],
+      SCHEMAS,
+      SHIPPED_CHART_CONSTRAINTS,
+      undefined,
+      'legacy',
+      false,
+      false,
+      false,
+      { support: true },
+    );
+    expect(supported.rows.some((row) => row.features.yRaw === 1)).toBe(true);
+    expect(supported.rows.every((row) => row.features.query_yRaw === 0)).toBe(true);
+    const swapped = { mark: 'bar', encoding: { x: { field: 'sales' }, y: { field: 'region' } } };
+    const queried = channelTrainingSetOf(
+      [{ csv: 'a.csv', question: 'show the breakdown', predictions: [GOLD, swapped], golds: [GOLD] }],
+      SCHEMAS,
+      SHIPPED_CHART_CONSTRAINTS,
+      undefined,
+      'legacy',
+      false,
+      false,
+      false,
+      { query: true },
+    );
+    expect(queried.rows.some((row) => row.features.yRaw === 1)).toBe(true);
+    expect(queried.rows.some((row) => row.features.query_xBeforeY !== 0)).toBe(true);
   });
 
   it('declares the arms and the exponent grid', () => {
@@ -882,6 +911,7 @@ describe('channel round-526 arms', () => {
       'expected-f1-cutoff-zero', 'source-ensemble-calibration-zero', 'veto-agg-ungrounded-zero',
       'veto-all-ungrounded-zero', 'veto-ensemble-zero', 'veto-aware-calibration-zero',
       'veto-ensemble-aware-zero', 'veto-graded-zero', 'veto-ensemble-margin-zero',
+      'support-basis-zero', 'query-basis-zero',
     ]);
     expect([...CHANNEL_OVERLAP_EXPONENTS]).toEqual([0, 0.25, 0.5, 0.75, 1]);
   });
@@ -982,6 +1012,30 @@ describe('channel round-526 arms', () => {
         sourceCalibration: 'best-ensemble',
         vetoWarnings: ['W_AGG_UNGROUNDED'],
         ensembleMargin: 'fit',
+      },
+    });
+    expect(channelArmSetup('support-basis-zero')).toEqual({
+      baseExponent: 0,
+      ...plain,
+      supportFeatures: true,
+      fitOptions: {
+        sourceCalibration: 'best-ensemble',
+        vetoWarnings: ['W_AGG_UNGROUNDED'],
+        vetoAwareCalibration: true,
+        supportFeatures: true,
+      },
+    });
+    expect(channelArmSetup('query-basis-zero')).toEqual({
+      baseExponent: 0,
+      ...plain,
+      supportFeatures: true,
+      queryFeatures: true,
+      fitOptions: {
+        sourceCalibration: 'best-ensemble',
+        vetoWarnings: ['W_AGG_UNGROUNDED'],
+        vetoAwareCalibration: true,
+        supportFeatures: true,
+        queryFeatures: true,
       },
     });
   });
@@ -1179,6 +1233,49 @@ describe('channel round-526 arms', () => {
         expect(lines.some((line) => line === 'nvbench2 fit-gvs: veto warnings W_AGG_UNGROUNDED')).toBe(true);
         expect(policy.probabilityFloor).toBeTypeOf('number');
         expect(policy.sourceCalibrators).toBeTypeOf('object');
+      }
+    },
+    120_000,
+  );
+
+  it.each(['support-basis-zero', 'query-basis-zero'] as const)(
+    'prices the %s arm with the round-534 feature blocks',
+    async (arm) => {
+      const dir = fixtureDir();
+      const lines: string[] = [];
+      const policyOut = join(dir, 'policy.json');
+      const reportOut = join(dir, 'report.json');
+      const status = await main([
+        '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
+        '--cache', dir, '--selector', 'channel', '--pool', 'legacy', '--arm', arm,
+        '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '6',
+      ], (line) => lines.push(line), {});
+      expect(status).toBe(0);
+      expect(lines[0]).toBe(`nvbench2 fit-gvs: selector channel arm ${arm}`);
+      const policy = channelPolicyFromJson(JSON.parse(readFileSync(policyOut, 'utf8')));
+      const report = JSON.parse(readFileSync(reportOut, 'utf8')) as {
+        arm: string;
+        supportFeatures?: boolean;
+        queryFeatures?: boolean;
+        test: { channelPolicy: { supportFeatures?: boolean; queryFeatures?: boolean } } | null;
+      };
+      expect(report.arm).toBe(arm);
+      expect(policy.overlapExponent).toBe(0);
+      expect(policy.supportFeatures).toBe(true);
+      expect(report.supportFeatures).toBe(true);
+      expect(report.test?.channelPolicy.supportFeatures).toBe(true);
+      expect(policy.vetoWarnings).toEqual(['W_AGG_UNGROUNDED']);
+      expect(policy.vetoAwareCalibration).toBe(true);
+      expect(lines.some((line) => line === 'nvbench2 fit-gvs: support feature block')).toBe(true);
+      if (arm === 'query-basis-zero') {
+        expect(policy.queryFeatures).toBe(true);
+        expect(report.queryFeatures).toBe(true);
+        expect(report.test?.channelPolicy.queryFeatures).toBe(true);
+        expect(lines.some((line) => line === 'nvbench2 fit-gvs: query-relative feature block')).toBe(true);
+      } else {
+        expect(policy.queryFeatures).toBeUndefined();
+        expect(report.queryFeatures).toBeUndefined();
+        expect(lines.some((line) => line === 'nvbench2 fit-gvs: query-relative feature block')).toBe(false);
       }
     },
     120_000,

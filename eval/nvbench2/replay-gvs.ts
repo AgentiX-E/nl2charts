@@ -262,6 +262,8 @@ export interface ReplayChannelPolicyInfo {
   readonly sourceTemplateCalibrators?: readonly string[];
   readonly rankBandCalibrators?: readonly string[];
   readonly sourceShrinkLambda?: number;
+  readonly supportFeatures?: boolean;
+  readonly queryFeatures?: boolean;
 }
 
 /** What one replay reports. Every number is derived from the frozen samples, no model call. */
@@ -370,7 +372,10 @@ export async function replayGvs(
     let chosen: readonly Selectable[];
     if (channelPolicy !== undefined) {
       const scored = applyChannelPolicy(
-        scoreChannelCandidates(pool, schema, grounding, sample.question),
+        scoreChannelCandidates(pool, schema, grounding, sample.question, channelPolicy.weights, {
+          support: channelPolicy.supportFeatures === true,
+          query: channelPolicy.queryFeatures === true,
+        }),
         channelPolicy,
       );
       for (const entry of scored) countVerdicts(entry.verdict);
@@ -499,6 +504,12 @@ export async function replayGvs(
         ...(firstChannelPolicy.ensembleMargin === undefined
           ? {}
           : { ensembleMargin: firstChannelPolicy.ensembleMargin }),
+        ...(firstChannelPolicy.supportFeatures === undefined
+          ? {}
+          : { supportFeatures: firstChannelPolicy.supportFeatures }),
+        ...(firstChannelPolicy.queryFeatures === undefined
+          ? {}
+          : { queryFeatures: firstChannelPolicy.queryFeatures }),
         ...(firstChannelPolicy.overlapExponent === undefined
           ? {}
           : { overlapExponent: firstChannelPolicy.overlapExponent }),

@@ -30,8 +30,10 @@ import {
   GRADED_VETO_PENALTIES,
   UNGROUNDED_VETO,
   channelBasisOf,
+  channelExtrasOf,
   channelFeaturesOf,
   fitChannelPolicy,
+  type CandidateFeatureOptions,
   type ChannelPolicy,
   type ChannelTrainingRow,
   type ChannelWeights,
@@ -337,6 +339,7 @@ export const CHANNEL_ARMS = [
   'expected-f1-cutoff-zero', 'source-ensemble-calibration-zero', 'veto-agg-ungrounded-zero',
   'veto-all-ungrounded-zero', 'veto-ensemble-zero', 'veto-aware-calibration-zero',
   'veto-ensemble-aware-zero', 'veto-graded-zero', 'veto-ensemble-margin-zero',
+  'support-basis-zero', 'query-basis-zero',
 ] as const;
 
 export type ChannelArmName = (typeof CHANNEL_ARMS)[number];
@@ -361,6 +364,8 @@ export const ARM_BASE_EXPONENT: Partial<Record<ChannelArmName, number>> = {
   'veto-ensemble-aware-zero': 0,
   'veto-graded-zero': 0,
   'veto-ensemble-margin-zero': 0,
+  'support-basis-zero': 0,
+  'query-basis-zero': 0,
 };
 
 /** What one channel arm turns on beside the shared composed-pool channel fit. */
@@ -370,6 +375,10 @@ export interface ChannelArmSetup {
   readonly includeOriginRank: boolean;
   readonly includeWarnFeatures: boolean;
   readonly includeWarnInteractions: boolean;
+  /** Fill the 21 round-534 support features in the training rows and replays. */
+  readonly supportFeatures?: boolean;
+  /** Fill the 48 round-534 query-relative features in the training rows and replays. */
+  readonly queryFeatures?: boolean;
   readonly fitOptions: {
     readonly templateCalibration?: boolean;
     readonly sourceCalibration?: boolean | 'best' | 'best-beta' | 'shrunk' | 'best-ensemble';
@@ -380,6 +389,8 @@ export interface ChannelArmSetup {
     readonly vetoAwareCalibration?: boolean;
     readonly vetoPenalties?: Partial<Record<VerifyCode, number>>;
     readonly ensembleMargin?: number | 'fit';
+    readonly supportFeatures?: boolean;
+    readonly queryFeatures?: boolean;
   };
 }
 
@@ -391,6 +402,8 @@ export function channelArmSetup(arm: ChannelArmName): ChannelArmSetup {
     includeOriginRank: arm === 'origin-rank',
     includeWarnFeatures: arm === 'warn-features-zero' || arm === 'warn-interaction-zero',
     includeWarnInteractions: arm === 'warn-interaction-zero',
+    ...(arm === 'support-basis-zero' || arm === 'query-basis-zero' ? { supportFeatures: true } : {}),
+    ...(arm === 'query-basis-zero' ? { queryFeatures: true } : {}),
     fitOptions: {
       ...(arm === 'template-calibration' || arm === 'template-calibration-zero'
         ? { templateCalibration: true }
@@ -429,11 +442,13 @@ export function channelArmSetup(arm: ChannelArmName): ChannelArmSetup {
           vetoAwareCalibration: true,
         }
         : {}),
-      ...(arm === 'veto-ensemble-aware-zero'
+      ...(arm === 'veto-ensemble-aware-zero' || arm === 'support-basis-zero' || arm === 'query-basis-zero'
         ? {
           sourceCalibration: 'best-ensemble' as const,
           vetoWarnings: AGG_UNGROUNDED_VETO,
           vetoAwareCalibration: true,
+          ...(arm === 'support-basis-zero' ? { supportFeatures: true } : {}),
+          ...(arm === 'query-basis-zero' ? { supportFeatures: true, queryFeatures: true } : {}),
         }
         : {}),
       ...(arm === 'veto-graded-zero'
@@ -564,6 +579,7 @@ export function channelTrainingSetOf(
   includeOriginRank = false,
   includeWarnFeatures = false,
   includeWarnInteractions = false,
+  featureOptions: CandidateFeatureOptions = {},
 ): { readonly rows: readonly ChannelTrainingRow[]; readonly goldPrior: number } {
   const rows: ChannelTrainingRow[] = [];
   const goldCounts: number[] = [];
@@ -584,20 +600,35 @@ export function channelTrainingSetOf(
     const scored = scoreCandidates(pool, schema, grounding, DEFAULT_WEIGHTS, sample.question);
     const goldPre = preprocess(sample.golds, types).filter(isChart);
     goldCounts.push(goldPre.length);
-    for (const entry of scored) {
+    const channelFeatures = scored.map((entry) =>
+      channelFeaturesOf(entry.candidate, schema, grounding, sample.question));
+    const extras = channelExtrasOf(
+      scored.map((entry, index) => ({
+        candidate: entry.candidate,
+        verdict: entry.verdict,
+        features: channelFeatures[index] as (typeof channelFeatures)[number],
+      })),
+      grounding,
+      sample.question,
+      featureOptions,
+    );
+    for (const [index, entry] of scored.entries()) {
       if (!entry.verdict.ok) continue;
       const pre = preprocess([entry.candidate.chart], types)[0];
       const hit = pre !== null && goldPre.some((gold) => compareCharts(pre, gold));
       const template = chartTemplateOf(entry.candidate.chart, schema);
+      const block = extras[index] as (typeof extras)[number];
       rows.push({
         question,
         features: channelBasisOf(
-          channelFeaturesOf(entry.candidate, schema, grounding, sample.question),
+          channelFeatures[index] as (typeof channelFeatures)[number],
           entry.candidate.source === 'model' ? 1 : 0,
           entry.candidate.source,
           includeOriginRank ? entry.candidate.originRank : undefined,
           includeWarnFeatures || includeWarnInteractions ? entry.verdict.codes : undefined,
           includeWarnInteractions,
+          block.support,
+          block.query,
         ),
         hit,
         source: entry.candidate.source,
@@ -639,6 +670,8 @@ export function frozenChannelPolicyOf(
     ...(fitted.vetoAwareCalibration === undefined ? {} : { vetoAwareCalibration: fitted.vetoAwareCalibration }),
     ...(fitted.vetoPenalties === undefined ? {} : { vetoPenalties: fitted.vetoPenalties }),
     ...(fitted.ensembleMargin === undefined ? {} : { ensembleMargin: fitted.ensembleMargin }),
+    ...(fitted.supportFeatures === undefined ? {} : { supportFeatures: fitted.supportFeatures }),
+    ...(fitted.queryFeatures === undefined ? {} : { queryFeatures: fitted.queryFeatures }),
   };
 }
 
@@ -671,6 +704,8 @@ export function foldChannelPolicyResolverOf(
       ...(fitted.vetoAwareCalibration === undefined ? {} : { vetoAwareCalibration: fitted.vetoAwareCalibration }),
       ...(fitted.vetoPenalties === undefined ? {} : { vetoPenalties: fitted.vetoPenalties }),
       ...(fitted.ensembleMargin === undefined ? {} : { ensembleMargin: fitted.ensembleMargin }),
+      ...(fitted.supportFeatures === undefined ? {} : { supportFeatures: fitted.supportFeatures }),
+      ...(fitted.queryFeatures === undefined ? {} : { queryFeatures: fitted.queryFeatures }),
     };
   };
 }
@@ -892,6 +927,8 @@ export async function main(
     let channelVetoCalibrationRows: number | undefined;
     let channelVetoPenalties: Partial<Record<VerifyCode, number>> | undefined;
     let channelEnsembleMargin: number | undefined;
+    let channelSupportFeatures: boolean | undefined;
+    let channelQueryFeatures: boolean | undefined;
     let baseExponent: number | undefined;
     if (args.selector === 'channel') {
       const setup = channelArmSetup(args.arm);
@@ -905,6 +942,7 @@ export async function main(
         setup.includeOriginRank,
         setup.includeWarnFeatures,
         setup.includeWarnInteractions,
+        { support: setup.supportFeatures === true, query: setup.queryFeatures === true },
       );
       const fitted = fitChannelPolicy(set.rows, {
         folds: args.folds,
@@ -953,6 +991,8 @@ export async function main(
       channelVetoCalibrationRows = fitted.vetoCalibrationRows;
       channelVetoPenalties = fitted.vetoPenalties;
       channelEnsembleMargin = fitted.ensembleMargin;
+      channelSupportFeatures = fitted.supportFeatures;
+      channelQueryFeatures = fitted.queryFeatures;
       const channelChosen = chooseChannelRoster(channelPrices);
       const channelPolicy = frozenChannelPolicyOf(
         fitted,
@@ -1051,6 +1091,8 @@ export async function main(
     if (channelVetoCalibrationRows !== undefined) {
       log(`nvbench2 fit-gvs: veto-aware calibration rows ${String(channelVetoCalibrationRows)}`);
     }
+    if (channelSupportFeatures === true) log('nvbench2 fit-gvs: support feature block');
+    if (channelQueryFeatures === true) log('nvbench2 fit-gvs: query-relative feature block');
     for (const price of prices) {
       log(`nvbench2 fit-gvs: roster [${price.name}] mean dev delta ${price.meanDeltaPp.toFixed(2)}pp`);
     }
@@ -1107,6 +1149,8 @@ export async function main(
         ...(channelVetoCalibrationRows === undefined ? {} : { vetoCalibrationRows: channelVetoCalibrationRows }),
         ...(channelVetoPenalties === undefined ? {} : { vetoPenalties: channelVetoPenalties }),
         ...(channelEnsembleMargin === undefined ? {} : { ensembleMargin: channelEnsembleMargin }),
+        ...(channelSupportFeatures === undefined ? {} : { supportFeatures: channelSupportFeatures }),
+        ...(channelQueryFeatures === undefined ? {} : { queryFeatures: channelQueryFeatures }),
         test: testReport ?? null,
       }, null, 2)}\n`);
     }

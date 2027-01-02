@@ -76,6 +76,8 @@ describe('nvbench2-gvs.yml pins the frozen arms and keeps the key in the environ
     expect(input).toContain("          - 'veto-ensemble-aware-zero'");
     expect(input).toContain("          - 'veto-graded-zero'");
     expect(input).toContain("          - 'veto-ensemble-margin-zero'");
+    expect(input).toContain("          - 'support-basis-zero'");
+    expect(input).toContain("          - 'query-basis-zero'");
     expect(workflow).toContain('ARM: ${{ inputs.arm }}');
     expect(workflow).toContain('--arm "$ARM"');
     expect(workflow).toContain("NVBENCH2_EMBEDDING_RETRIES: '10'");

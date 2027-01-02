@@ -448,6 +448,8 @@ describe('replayGvs — channel policy', () => {
       vetoAwareCalibration: true,
       vetoPenalties: { W_UNGROUNDED: 0.5 },
       ensembleMargin: 0.01,
+      supportFeatures: true,
+      queryFeatures: true,
     };
     const report = await replayGvs([MORECHART], channelSchemas, {
       channelPolicy: mapped,
@@ -464,6 +466,8 @@ describe('replayGvs — channel policy', () => {
     expect(report.channelPolicy?.vetoAwareCalibration).toBe(true);
     expect(report.channelPolicy?.vetoPenalties).toEqual({ W_UNGROUNDED: 0.5 });
     expect(report.channelPolicy?.ensembleMargin).toBe(0.01);
+    expect(report.channelPolicy?.supportFeatures).toBe(true);
+    expect(report.channelPolicy?.queryFeatures).toBe(true);
     // A source key without cells contributes no joint entry instead of failing the report.
     const sparse: ChannelPolicy = { ...mapped, sourceTemplateCalibrators: { model: undefined } };
     const sparseReport = await replayGvs([MORECHART], channelSchemas, {
@@ -482,6 +486,35 @@ describe('replayGvs — channel policy', () => {
     expect(plainReport.channelPolicy?.vetoAwareCalibration).toBeUndefined();
     expect(plainReport.channelPolicy?.vetoPenalties).toBeUndefined();
     expect(plainReport.channelPolicy?.ensembleMargin).toBeUndefined();
+    expect(plainReport.channelPolicy?.supportFeatures).toBeUndefined();
+    expect(plainReport.channelPolicy?.queryFeatures).toBeUndefined();
+  });
+
+  it('scores the support and query-relative blocks on a replay when the policy asks for them', async () => {
+    const supportOnly: ChannelPolicy = {
+      ...channelPolicy('score'),
+      supportFeatures: true,
+    };
+    const supportReport = await replayGvs([MORECHART], channelSchemas, {
+      channelPolicy: supportOnly,
+      resamples: 10,
+      seed: 1,
+    });
+    expect(supportReport.channelPolicy?.supportFeatures).toBe(true);
+    expect(supportReport.channelPolicy?.queryFeatures).toBeUndefined();
+    const queryPolicy: ChannelPolicy = {
+      ...channelPolicy('score'),
+      supportFeatures: true,
+      queryFeatures: true,
+    };
+    const queryReport = await replayGvs([MORECHART], channelSchemas, {
+      channelPolicy: queryPolicy,
+      resamples: 10,
+      seed: 1,
+    });
+    expect(queryReport.channelPolicy?.queryFeatures).toBe(true);
+    // With a single calibrated candidate pool the replay stays deterministic under both blocks.
+    expect(queryReport.gvs.f1[3]).toBe(supportReport.gvs.f1[3]);
   });
 
   it('falls back to the model reply when every candidate fails verification', async () => {

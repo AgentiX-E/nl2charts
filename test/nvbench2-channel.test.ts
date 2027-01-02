@@ -9,11 +9,14 @@ import {
   ENSEMBLE_LOSS_MARGIN,
   ENSEMBLE_MARGIN_GRID,
   ORIGIN_RANK_FEATURE,
+  QUERY_RELATIVE_FEATURES,
+  QUERY_SOURCE_NAMES,
   RANK_BAND_CALIBRATION_MIN_ROWS,
   RANK_BAND_NAMES,
   SOURCE_CALIBRATION_MIN_ROWS,
   SOURCE_SHRINK_LAMBDAS,
   SOURCE_TEMPLATE_CALIBRATION_MIN_ROWS,
+  SUPPORT_FEATURES,
   TEMPLATE_CALIBRATION_MIN_ROWS,
   UNGROUNDED_VETO,
   VERIFIER_WARN_FEATURES,
@@ -21,6 +24,7 @@ import {
   applyChannelPolicy,
   channelBasisOf,
   channelDesignOf,
+  channelExtrasOf,
   channelFeaturesOf,
   channelPolicyFromJson,
   channelRawScoreOf,
@@ -32,6 +36,7 @@ import {
   rankBandOf,
   scoreChannelCandidates,
   shrinkPlattToward,
+  supportFeaturesOf,
   type ChannelBasis,
   type ChannelFeatures,
   type ChannelPolicy,
@@ -356,17 +361,26 @@ describe('channel basis — model indicator, source indicators and quadratic int
   it('lists 10 source indicators and 128 interaction terms after the 28 channel features', () => {
     expect(CHANNEL_SOURCE_INDICATORS).toHaveLength(10);
     expect(CHANNEL_INTERACTIONS).toHaveLength(128);
+    expect(SUPPORT_FEATURES).toHaveLength(21);
+    expect(QUERY_SOURCE_NAMES).toHaveLength(CHANNEL_FEATURES.length + SUPPORT_FEATURES.length);
+    expect(QUERY_RELATIVE_FEATURES).toHaveLength(48);
     expect(CHANNEL_BASIS_FEATURES).toHaveLength(
-      CHANNEL_FEATURES.length + 1 + 10 + 128 + 1 + VERIFIER_WARN_FEATURES.length + VERIFIER_WARN_INTERACTION_FEATURES.length,
+      CHANNEL_FEATURES.length + 1 + 10 + 128 + 1 + VERIFIER_WARN_FEATURES.length
+        + VERIFIER_WARN_INTERACTION_FEATURES.length + SUPPORT_FEATURES.length + QUERY_RELATIVE_FEATURES.length,
     );
     const tail = VERIFIER_WARN_FEATURES.length + VERIFIER_WARN_INTERACTION_FEATURES.length;
+    const round534 = SUPPORT_FEATURES.length + QUERY_RELATIVE_FEATURES.length;
     expect(CHANNEL_BASIS_FEATURES.slice(0, CHANNEL_FEATURES.length + 1)).toEqual([...CHANNEL_FEATURES, 'modelAuthored']);
     const sourceNames = CHANNEL_SOURCE_INDICATORS.map((entry) => entry.name);
     expect(CHANNEL_BASIS_FEATURES.slice(CHANNEL_FEATURES.length + 1, CHANNEL_FEATURES.length + 11)).toEqual(sourceNames);
-    expect(CHANNEL_BASIS_FEATURES.slice(CHANNEL_FEATURES.length + 11, -(tail + 1))).toEqual(CHANNEL_INTERACTIONS.map((term) => term.name));
-    expect(CHANNEL_BASIS_FEATURES.slice(-(tail + 1), -tail)).toEqual([ORIGIN_RANK_FEATURE]);
-    expect(CHANNEL_BASIS_FEATURES.slice(-tail, -VERIFIER_WARN_INTERACTION_FEATURES.length)).toEqual([...VERIFIER_WARN_FEATURES]);
-    expect(CHANNEL_BASIS_FEATURES.slice(-VERIFIER_WARN_INTERACTION_FEATURES.length)).toEqual([...VERIFIER_WARN_INTERACTION_FEATURES]);
+    expect(CHANNEL_BASIS_FEATURES.slice(CHANNEL_FEATURES.length + 11, -((tail + 1) + round534)))
+      .toEqual(CHANNEL_INTERACTIONS.map((term) => term.name));
+    const afterInteractions = CHANNEL_BASIS_FEATURES.slice(-(round534 + tail + 1));
+    expect(afterInteractions.slice(0, 1)).toEqual([ORIGIN_RANK_FEATURE]);
+    expect(afterInteractions.slice(1, 1 + VERIFIER_WARN_FEATURES.length)).toEqual([...VERIFIER_WARN_FEATURES]);
+    expect(afterInteractions.slice(1 + VERIFIER_WARN_FEATURES.length, 1 + tail)).toEqual([...VERIFIER_WARN_INTERACTION_FEATURES]);
+    expect(CHANNEL_BASIS_FEATURES.slice(-round534, -QUERY_RELATIVE_FEATURES.length)).toEqual([...SUPPORT_FEATURES]);
+    expect(CHANNEL_BASIS_FEATURES.slice(-QUERY_RELATIVE_FEATURES.length)).toEqual([...QUERY_RELATIVE_FEATURES]);
     expect(new Set(CHANNEL_BASIS_FEATURES).size).toBe(CHANNEL_BASIS_FEATURES.length);
     expect(CHANNEL_SOURCE_INDICATORS.map((entry) => entry.source)).toEqual([
       'add-channel', 'replace', 'swap', 'mirror', 'aggregate', 'transform', 'filter', 'coerce', 'axis', 'shape',
@@ -1511,5 +1525,343 @@ describe('channel policy selection', () => {
     const tied = scored.map((entry, index) => ({ ...entry, p: index === 0 || index === 1 ? 0.5 : 0.1 }));
     const tie = selectPolicy(tied, 3, { preserveModelOrder: true, modelOrder: 'score', goldCountPrior: 3 });
     expect(tie.chosen.map((entry) => entry.candidate.id).slice(0, 2)).toEqual(['c0', 'c1']);
+  });
+});
+
+describe('round 534 — support and query-relative feature blocks', () => {
+  it('reads the 21 support features from a raw bar candidate', () => {
+    const question = 'sales by region';
+    const grounding = groundingOf(question, SCHEMA_SMALL);
+    const candidate = candidateOf({ mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'sales' } } });
+    const support = supportFeaturesOf(candidate, grounding, question);
+    expect(Object.keys(support).sort()).toEqual([...SUPPORT_FEATURES].sort());
+    expect(support).toEqual({
+      yRaw: 1,
+      yCount: 0,
+      ySum: 0,
+      yMean: 0,
+      thetaRaw: 0,
+      thetaCount: 0,
+      thetaSum: 0,
+      thetaMean: 0,
+      sizePresent: 0,
+      sizeMention: 0,
+      xMention: 1,
+      yMention: 1,
+      thetaMention: 0,
+      colorMention: 0,
+      hasFilter: 0,
+      filterLiteralSupport: 0.5,
+      filterFieldMention: 0,
+      markPhrase: 0,
+      rawWhenNoAggCue: 1,
+      coveredMass: 1,
+      missesStrongest: 0,
+    });
+  });
+
+  it('counts each used field once toward the covered mention mass', () => {
+    const question = 'sales by region';
+    const grounding = groundingOf(question, SCHEMA_SMALL);
+    const candidate = candidateOf({
+      mark: 'bar',
+      encoding: {
+        x: { field: 'region' },
+        y: { field: 'sales' },
+        size: { field: 'sales' },
+        theta: { field: 'sales' },
+        color: { field: 'region' },
+      },
+    });
+    const support = supportFeaturesOf(candidate, grounding, question);
+    expect(support.sizePresent).toBe(1);
+    expect(support.sizeMention).toBe(1);
+    expect(support.thetaMention).toBe(1);
+    expect(support.colorMention).toBe(1);
+    expect(support.coveredMass).toBe(1);
+  });
+
+  it('reads aggregate, theta, size and mark-phrase support on an aggregate chart', () => {
+    const question = 'average line of sales by region';
+    const grounding = groundingOf(question, SCHEMA_SMALL);
+    const candidate = candidateOf({
+      mark: 'line',
+      encoding: {
+        x: { field: 'region' },
+        y: { aggregate: 'mean' },
+        theta: { field: 'sales', aggregate: 'sum' },
+        size: { field: 'sales' },
+        color: { field: 'region' },
+      },
+    });
+    const support = supportFeaturesOf(candidate, grounding, question);
+    expect(support.yRaw).toBe(0);
+    expect(support.yMean).toBe(1);
+    expect(support.thetaRaw).toBe(0);
+    expect(support.thetaSum).toBe(1);
+    expect(support.yMention).toBe(0);
+    expect(support.markPhrase).toBe(1);
+    expect(support.rawWhenNoAggCue).toBe(0);
+  });
+
+  it('distinguishes count, sum and mean aggregates and the theta states', () => {
+    const question = 'total sales by region';
+    const grounding = groundingOf(question, SCHEMA_SMALL);
+    const countChart = candidateOf({ mark: 'bar', encoding: { y: { aggregate: 'count' } } });
+    const count = supportFeaturesOf(countChart, grounding, question);
+    expect(count.yCount).toBe(1);
+    expect(count.yRaw).toBe(0);
+    expect(count.thetaRaw).toBe(0);
+    const sumChart = candidateOf({ mark: 'bar', encoding: { y: { aggregate: 'sum' } } });
+    expect(supportFeaturesOf(sumChart, grounding, question).ySum).toBe(1);
+    const meanChart = candidateOf({ mark: 'bar', encoding: { theta: { aggregate: 'count' } } });
+    expect(supportFeaturesOf(meanChart, grounding, question).thetaCount).toBe(1);
+    const thetaSumChart = candidateOf({ mark: 'bar', encoding: { theta: { aggregate: 'sum' } } });
+    expect(supportFeaturesOf(thetaSumChart, grounding, question).thetaSum).toBe(1);
+    const thetaMeanChart = candidateOf({ mark: 'bar', encoding: { theta: { aggregate: 'mean' } } });
+    expect(supportFeaturesOf(thetaMeanChart, grounding, question).thetaMean).toBe(1);
+    const rawChart = candidateOf({ mark: 'bar', encoding: { y: { field: 'sales' } } });
+    const raw = supportFeaturesOf(rawChart, grounding, question);
+    expect(raw.yRaw).toBe(1);
+    expect(raw.rawWhenNoAggCue).toBe(0);
+  });
+
+  it('scores filter literals and filter field mentions across filter records', () => {
+    const question = 'bar chart of sales by region for east region with 10 sales';
+    const grounding = groundingOf(question, SCHEMA_SMALL);
+    const candidate = candidateOf({
+      mark: 'bar',
+      encoding: { x: { field: 'region' }, y: { field: 'sales' } },
+      transform: [
+        { filter: { field: 'region', oneOf: ['east', 'west'] } },
+        { filter: { field: 7, gte: 10, eq: 'east' } },
+        'raw',
+        { calculate: 'sales' },
+      ],
+    });
+    const support = supportFeaturesOf(candidate, grounding, question);
+    expect(support.hasFilter).toBe(1);
+    expect(support.filterLiteralSupport).toBe(0.75);
+    expect(support.filterFieldMention).toBe(0.5);
+    expect(support.markPhrase).toBe(1);
+    expect(support.rawWhenNoAggCue).toBe(1);
+  });
+
+  it('flattens array literals and refuses booleans and empty strings', () => {
+    const question = 'sales above 5 by region';
+    const grounding = groundingOf(question, SCHEMA_SMALL);
+    const candidate = candidateOf({
+      mark: 'rect',
+      encoding: { x: { field: 'region' }, y: { field: 'sales', aggregate: 'count' } },
+      transform: [
+        { filter: { field: 'sales', range: [5, 6], eq: 5 } },
+        { filter: { field: 'region', lt: 'east', gt: true, lte: '' } },
+        { filter: { field: 3, oneOf: [5] } },
+      ],
+    });
+    const support = supportFeaturesOf(candidate, grounding, question);
+    expect(support.hasFilter).toBe(1);
+    expect(support.filterLiteralSupport).toBeCloseTo(3 / 7);
+    expect(support.filterFieldMention).toBeCloseTo(2 / 3);
+    expect(support.markPhrase).toBe(0);
+  });
+
+  it('treats a filter field with no grounding mention as zero support', () => {
+    const candidate = candidateOf({
+      mark: 'bar',
+      encoding: { x: { field: 'region' }, y: { field: 'sales' } },
+      transform: [{ filter: { field: 'ghost', oneOf: ['east'] } }],
+    });
+    const support = supportFeaturesOf(candidate, groundingOf('sales by region', SCHEMA_SMALL), 'sales by region');
+    expect(support.hasFilter).toBe(1);
+    expect(support.filterFieldMention).toBe(0);
+    expect(support.filterLiteralSupport).toBe(0);
+  });
+
+  it('flags an unused strongest mention and ignores a weak one', () => {
+    const weakSchema: SchemaView = {
+      columns: ['author_order'],
+      types: { author_order: 'category' },
+    };
+    const question = 'sales';
+    const grounding = groundingOf(question, SCHEMA_SMALL);
+    const regionOnly = candidateOf({ mark: 'bar', encoding: { x: { field: 'region' } } });
+    const support = supportFeaturesOf(regionOnly, grounding, question);
+    expect(support.xMention).toBe(0);
+    expect(support.coveredMass).toBe(0);
+    expect(support.missesStrongest).toBe(1);
+    const weakGrounding = groundingOf('author', weakSchema);
+    expect(weakGrounding.mentions[0]?.score).toBeLessThan(0.8);
+    const weakCandidate = candidateOf({ mark: 'bar', encoding: { y: { field: 'author_order' } } });
+    const weak = supportFeaturesOf(weakCandidate, weakGrounding, 'author');
+    expect(weak.missesStrongest).toBe(0);
+    expect(weak.coveredMass).toBe(1);
+  });
+
+  it('handles an unreadable encoding, an unknown mark and a question that grounds nothing', () => {
+    const grounding = groundingOf('hello world', SCHEMA_SMALL);
+    expect(grounding.mentions).toEqual([]);
+    const bare = candidateOf({ mark: 'sunburst', encoding: 'bad' } as unknown as ChartDraft);
+    const support = supportFeaturesOf(bare, grounding, 'hello world');
+    expect(support).toEqual({
+      yRaw: 0,
+      yCount: 0,
+      ySum: 0,
+      yMean: 0,
+      thetaRaw: 0,
+      thetaCount: 0,
+      thetaSum: 0,
+      thetaMean: 0,
+      sizePresent: 0,
+      sizeMention: 0,
+      xMention: 0,
+      yMention: 0,
+      thetaMention: 0,
+      colorMention: 0,
+      hasFilter: 0,
+      filterLiteralSupport: 0.5,
+      filterFieldMention: 0,
+      markPhrase: 0,
+      rawWhenNoAggCue: 0,
+      coveredMass: 0,
+      missesStrongest: 0,
+    });
+    const nonStringMark = candidateOf({ mark: 5, encoding: { y: 'sales' } } as unknown as ChartDraft);
+    const flat = supportFeaturesOf(nonStringMark, grounding, 'hello world');
+    expect(flat.yRaw).toBe(1);
+    expect(flat.markPhrase).toBe(0);
+    expect(flat.yMention).toBe(0);
+  });
+
+  it('returns zero blocks when channelExtrasOf is asked for neither block', () => {
+    const question = 'sales by region';
+    const grounding = groundingOf(question, SCHEMA_SMALL);
+    const candidate = candidateOf({ mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'sales' } } });
+    const blocks = channelExtrasOf([{ candidate, verdict: okVerdict(true), features: featuresOf() }], grounding, question);
+    expect(blocks).toHaveLength(1);
+    expect(Object.values(blocks[0]?.support ?? {})).toEqual(SUPPORT_FEATURES.map(() => 0));
+    expect(Object.values(blocks[0]?.query ?? {})).toEqual(QUERY_RELATIVE_FEATURES.map(() => 0));
+  });
+
+  it('fills the support block alone when only support is requested', () => {
+    const question = 'sales by region';
+    const grounding = groundingOf(question, SCHEMA_SMALL);
+    const candidate = candidateOf({ mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'sales' } } });
+    const blocks = channelExtrasOf(
+      [{ candidate, verdict: okVerdict(true), features: featuresOf() }],
+      grounding,
+      question,
+      { support: true },
+    );
+    expect(blocks[0]?.support.yRaw).toBe(1);
+    expect(Object.values(blocks[0]?.query ?? {})).toEqual(QUERY_RELATIVE_FEATURES.map(() => 0));
+  });
+
+  it('standardizes the verified cohort and leaves an unverified entry out of its moments', () => {
+    const question = 'sales by region';
+    const grounding = groundingOf(question, SCHEMA_SMALL);
+    const raw = candidateOf({ mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'sales' } } });
+    const swapped = candidateOf({ mark: 'bar', encoding: { x: { field: 'sales' }, y: { field: 'region' } } });
+    const blocks = channelExtrasOf(
+      [
+        { candidate: raw, verdict: okVerdict(true), features: featuresOf({ xBeforeY: 0 }) },
+        { candidate: swapped, verdict: okVerdict(true), features: featuresOf({ xBeforeY: 1 }) },
+        { candidate: raw, verdict: okVerdict(false), features: featuresOf({ xBeforeY: 10 }) },
+      ],
+      grounding,
+      question,
+      { query: true },
+    );
+    expect(blocks[0]?.support.yRaw).toBe(1);
+    expect(blocks[0]?.query.query_xBeforeY).toBeCloseTo(-1);
+    expect(blocks[1]?.query.query_xBeforeY).toBeCloseTo(1);
+    expect(blocks[2]?.query.query_xBeforeY).toBeCloseTo(19);
+    expect(blocks[0]?.query.query_yRaw).toBe(0);
+  });
+
+  it('zeros the query block when the cohort is empty', () => {
+    const question = 'sales by region';
+    const grounding = groundingOf(question, SCHEMA_SMALL);
+    const candidate = candidateOf({ mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'sales' } } });
+    expect(channelExtrasOf([], grounding, question, { query: true })).toEqual([]);
+    const blocks = channelExtrasOf(
+      [{ candidate, verdict: okVerdict(false), features: featuresOf({ xBeforeY: 1 }) }],
+      grounding,
+      question,
+      { query: true },
+    );
+    expect(blocks[0]?.query.query_xBeforeY).toBe(0);
+    expect(blocks[0]?.support.yRaw).toBe(1);
+  });
+
+  it('carries the support and query blocks into the channel basis and design vector', () => {
+    const question = 'sales by region';
+    const grounding = groundingOf(question, SCHEMA_SMALL);
+    const candidate = candidateOf({ mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'sales' } } });
+    const [block] = channelExtrasOf(
+      [{ candidate, verdict: okVerdict(true), features: featuresOf() }],
+      grounding,
+      question,
+      { query: true },
+    );
+    const basis = channelBasisOf(
+      featuresOf(),
+      0,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      block?.support,
+      block?.query,
+    );
+    expect(basis.yRaw).toBe(1);
+    expect(basis.coveredMass).toBe(1);
+    expect(basis.query_xBeforeY).toBe(0);
+    expect(basis.query_yRaw).toBe(0);
+    expect(channelDesignOf(basis)).toHaveLength(CHANNEL_BASIS_FEATURES.length + 1);
+  });
+
+  it('fills the basis tail through scoreChannelCandidates and leaves it zero by default', () => {
+    const question = 'sales by region';
+    const grounding = groundingOf(question, SCHEMA_SMALL);
+    const candidates = [candidateOf({ mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'sales' } } })];
+    const plain = scoreChannelCandidates(candidates, SCHEMA_SMALL, grounding, question, weightsOf({ yRaw: 1 }));
+    expect(plain[0]?.channel.yRaw).toBe(0);
+    expect(plain[0]?.channel.query_yRaw).toBe(0);
+    expect(plain[0]?.p).toBeCloseTo(0.5);
+    const filled = scoreChannelCandidates(
+      candidates,
+      SCHEMA_SMALL,
+      grounding,
+      question,
+      weightsOf({ yRaw: 1, query_yRaw: 1 }),
+      { query: true },
+    );
+    expect(filled[0]?.channel.yRaw).toBe(1);
+    expect(filled[0]?.channel.query_yRaw).toBe(0);
+    expect(filled[0]?.p).toBeCloseTo(1 / (1 + Math.exp(-1)));
+  });
+
+  it('carries the two round-534 flags through channelPolicyFromJson and rejects non-booleans', () => {
+    const raw = {
+      weights: DEFAULT_CHANNEL_WEIGHTS,
+      calibrator: { kind: 'platt', slope: 1, intercept: 0 },
+      preserveModelOrder: false,
+      modelOrder: 'origin',
+      dropSources: [],
+      goldCountPrior: 3,
+    };
+    const both = channelPolicyFromJson({ ...raw, supportFeatures: true, queryFeatures: true });
+    expect(both.supportFeatures).toBe(true);
+    expect(both.queryFeatures).toBe(true);
+    const absent = channelPolicyFromJson(raw);
+    expect(absent.supportFeatures).toBeUndefined();
+    expect(absent.queryFeatures).toBeUndefined();
+    expect(() => channelPolicyFromJson({ ...raw, supportFeatures: 'yes' })).toThrow(
+      'channel: supportFeatures must be a boolean',
+    );
+    expect(() => channelPolicyFromJson({ ...raw, queryFeatures: 1 })).toThrow(
+      'channel: queryFeatures must be a boolean',
+    );
   });
 });
