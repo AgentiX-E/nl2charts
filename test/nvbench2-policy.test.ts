@@ -11,6 +11,8 @@ import {
   fitPlatt,
   fitPolicy,
   fitWeightVector,
+  fitWeightVectorFor,
+  PAIRWISE_PAIRS_PER_GROUP,
   logLoss,
   policyFromJson,
   rawScoreOf,
@@ -948,5 +950,93 @@ describe('policyFromJson — modelOrder', () => {
     expect(policyFromJson(POLICY).modelOrder).toBeUndefined();
     expect(() => policyFromJson({ ...POLICY, modelOrder: 'late' })).toThrow('policy: modelOrder must be origin or score');
     expect(() => policyFromJson({ ...POLICY, modelOrder: 1 })).toThrow('policy: modelOrder must be origin or score');
+  });
+});
+
+describe('fitWeightVectorFor — pairwise and hybrid objectives (round 536)', () => {
+  const separable = {
+    design: [
+      [1, 1, 1], [1, 1, 0], [1, 0, 1], [1, 0, 0],
+      [1, 1, 1], [1, 1, 0], [1, 0, 1], [1, 0, 0],
+    ],
+    labels: [true, false, false, false, true, false, false, false],
+    groups: [0, 0, 0, 0, 1, 1, 1, 1],
+  };
+
+  it('exposes the pair cap, keeps pointwise byte for byte, and refuses aligned-input violations', () => {
+    expect(PAIRWISE_PAIRS_PER_GROUP).toBe(128);
+    expect(fitWeightVectorFor(separable.design, separable.labels, separable.groups, 'pointwise', { iterations: 3 }))
+      .toEqual(fitWeightVector(separable.design, separable.labels, { iterations: 3 }));
+    expect(() => fitWeightVectorFor([[1, 0]], [true], [], 'pointwise')).toThrow(
+      'policy: design, labels and groups must align',
+    );
+    expect(() => fitWeightVectorFor([], [], [], 'pairwise')).toThrow(
+      'policy: training rows need both classes',
+    );
+    expect(() => fitWeightVectorFor([[1, 0], [1, 1]], [true, false], [0], 'hybrid')).toThrow(
+      'policy: design, labels and groups must align',
+    );
+    expect(() => fitWeightVectorFor([[1, 0], [1, 1, 0]], [true, false], [0, 0], 'hybrid')).toThrow(
+      'policy: design rows must be non-empty and equal width',
+    );
+  });
+
+  it('fits pairwise slopes that rank every positive above every negative and keeps the bias at zero', () => {
+    const { design, labels, groups } = separable;
+    const weights = fitWeightVectorFor(design, labels, groups, 'pairwise', { iterations: 40, ridge: 0.001 });
+    expect(weights).toHaveLength(3);
+    expect(weights[0]).toBe(0);
+    expect(weights[1] as number).toBeGreaterThan(0);
+    expect(weights[2] as number).toBeGreaterThan(0);
+    const score = (row: readonly number[]): number =>
+      row.reduce((sum, value, column) => sum + value * (weights[column] as number), 0);
+    for (const negative of [[1, 1, 0], [1, 0, 1], [1, 0, 0]]) {
+      expect(score([1, 1, 1])).toBeGreaterThan(score(negative));
+    }
+  });
+
+  it('caps within-question pairs deterministically, skips single-class groups and refuses a pair-free fit', () => {
+    const design: number[][] = [];
+    const labels: boolean[] = [];
+    const groups: number[] = [];
+    for (let index = 0; index < 100; index += 1) {
+      design.push(index < 2 ? [1, 1, 0] : [1, 0, index / 100]);
+      labels.push(index < 2);
+      groups.push(0);
+    }
+    design.push([1, 0, 0]);
+    labels.push(false);
+    groups.push(1);
+    const first = fitWeightVectorFor(design, labels, groups, 'pairwise', { iterations: 5, ridge: 1 });
+    const second = fitWeightVectorFor(design, labels, groups, 'pairwise', { iterations: 5, ridge: 1 });
+    expect(first).toEqual(second);
+    expect(first).toHaveLength(3);
+    expect(first[0]).toBe(0);
+    expect(first.every((value) => Number.isFinite(value))).toBe(true);
+    const defaults = fitWeightVectorFor(design, labels, groups, 'pairwise');
+    expect(defaults).toHaveLength(3);
+    expect(defaults[0]).toBe(0);
+    expect(() => fitWeightVectorFor([[1, 0, 0]], [false], [0], 'pairwise')).toThrow(
+      'policy: pairwise fit needs a positive and a negative in one group',
+    );
+  });
+
+  it('fits the hybrid objective over the pointwise and pair rows in one convex problem', () => {
+    const hybrid = fitWeightVectorFor(separable.design, separable.labels, separable.groups, 'hybrid', {
+      iterations: 30,
+      ridge: 0.001,
+    });
+    const pointwise = fitWeightVectorFor(separable.design, separable.labels, separable.groups, 'pointwise', {
+      iterations: 30,
+      ridge: 0.001,
+    });
+    expect(hybrid).toHaveLength(3);
+    expect(hybrid).not.toEqual(pointwise);
+    expect(hybrid[0]).not.toBe(0);
+    expect(hybrid.every((value) => Number.isFinite(value))).toBe(true);
+    const score = (row: readonly number[]): number =>
+      row.reduce((sum, value, column) => sum + value * (hybrid[column] as number), 0);
+    expect(score([1, 1, 1])).toBeGreaterThan(score([1, 0, 0]));
+    expect(score([1, 1, 1])).toBeGreaterThan(score([1, 1, 0]));
   });
 });

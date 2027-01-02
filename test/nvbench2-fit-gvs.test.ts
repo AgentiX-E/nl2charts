@@ -300,7 +300,7 @@ describe('parseArgs', () => {
       "nvbench2 fit-gvs: --selector must be base or channel; got 'huge'",
     );
     expect(() => parseArgs(['--artifact', 'a.json', '--arm', 'huge'])).toThrow(
-      "nvbench2 fit-gvs: --arm must be one of control, template-calibration, overlap-exponent, origin-rank, template-calibration-zero, source-calibration-zero, warn-features-zero, source-template-calibration-zero, source-best-calibration-zero, warn-interaction-zero, source-beta-calibration-zero, source-shrink-calibration-zero, rank-band-calibration-zero, expected-f1-cutoff-zero, source-ensemble-calibration-zero, veto-agg-ungrounded-zero, veto-all-ungrounded-zero, veto-ensemble-zero, veto-aware-calibration-zero, veto-ensemble-aware-zero, veto-graded-zero, veto-ensemble-margin-zero, support-basis-zero, query-basis-zero, query-basis-dedup, query-basis-rescue; got 'huge'",
+      "nvbench2 fit-gvs: --arm must be one of control, template-calibration, overlap-exponent, origin-rank, template-calibration-zero, source-calibration-zero, warn-features-zero, source-template-calibration-zero, source-best-calibration-zero, warn-interaction-zero, source-beta-calibration-zero, source-shrink-calibration-zero, rank-band-calibration-zero, expected-f1-cutoff-zero, source-ensemble-calibration-zero, veto-agg-ungrounded-zero, veto-all-ungrounded-zero, veto-ensemble-zero, veto-aware-calibration-zero, veto-ensemble-aware-zero, veto-graded-zero, veto-ensemble-margin-zero, support-basis-zero, query-basis-zero, query-basis-dedup, query-basis-rescue, query-basis-pairwise, query-basis-hybrid; got 'huge'",
     );
     expect(() => parseArgs(['--split', 'dev'])).toThrow('nvbench2 fit-gvs: --artifact is required');
   });
@@ -582,6 +582,11 @@ describe('channel selector', () => {
     expect(foldChannelPolicyResolverOf(fallbackFitted, 'full', 3)(1).dedupeFallback).toBe(true);
     expect(foldChannelPolicyResolverOf(fallbackFitted, 'full', 3)(1).rescueVerified).toBe(true);
     expect(frozenChannelPolicyOf(fitted, 'full', 3).dedupeFallback).toBeUndefined();
+    const objectiveFitted = { ...fitted, weightObjective: 'hybrid' as const };
+    expect(frozenChannelPolicyOf(objectiveFitted, 'full', 3).weightObjective).toBe('hybrid');
+    expect(foldChannelPolicyResolverOf(objectiveFitted, 'full', 3)(1).weightObjective).toBe('hybrid');
+    expect(frozenChannelPolicyOf(fitted, 'full', 3).weightObjective).toBeUndefined();
+    expect(foldChannelPolicyResolverOf(fitted, 'full', 3)(1).weightObjective).toBeUndefined();
     const gradedFitted = {
       ...fitted,
       vetoWarnings: ['W_AGG_UNGROUNDED'] as const,
@@ -918,6 +923,7 @@ describe('channel round-526 arms', () => {
       'veto-all-ungrounded-zero', 'veto-ensemble-zero', 'veto-aware-calibration-zero',
       'veto-ensemble-aware-zero', 'veto-graded-zero', 'veto-ensemble-margin-zero',
       'support-basis-zero', 'query-basis-zero', 'query-basis-dedup', 'query-basis-rescue',
+      'query-basis-pairwise', 'query-basis-hybrid',
     ]);
     expect([...CHANNEL_OVERLAP_EXPONENTS]).toEqual([0, 0.25, 0.5, 0.75, 1]);
   });
@@ -1073,6 +1079,27 @@ describe('channel round-526 arms', () => {
         rescueVerified: true,
       },
     });
+    for (const [arm, objective] of [
+      ['query-basis-pairwise', 'pairwise'],
+      ['query-basis-hybrid', 'hybrid'],
+    ] as const) {
+      expect(channelArmSetup(arm)).toEqual({
+        baseExponent: 0,
+        ...plain,
+        supportFeatures: true,
+        queryFeatures: true,
+        fitOptions: {
+          sourceCalibration: 'best-ensemble',
+          vetoWarnings: ['W_AGG_UNGROUNDED'],
+          vetoAwareCalibration: true,
+          supportFeatures: true,
+          queryFeatures: true,
+          dedupeFallback: true,
+          rescueVerified: true,
+          weightObjective: objective,
+        },
+      });
+    }
   });
 
   it.each(['template-calibration', 'overlap-exponent', 'origin-rank'] as const)(
@@ -1312,6 +1339,38 @@ describe('channel round-526 arms', () => {
         expect(report.queryFeatures).toBeUndefined();
         expect(lines.some((line) => line === 'nvbench2 fit-gvs: query-relative feature block')).toBe(false);
       }
+    },
+    120_000,
+  );
+
+  it.each(['query-basis-pairwise', 'query-basis-hybrid'] as const)(
+    'prices the %s arm with the round-536 weight objective',
+    async (arm) => {
+      const dir = fixtureDir();
+      const lines: string[] = [];
+      const policyOut = join(dir, 'policy.json');
+      const reportOut = join(dir, 'report.json');
+      const objective = arm === 'query-basis-pairwise' ? 'pairwise' : 'hybrid';
+      const status = await main([
+        '--artifact', join(dir, 'fit.json'), '--confirm', join(dir, 'confirm.json'), '--test', join(dir, 'test-arm.json'),
+        '--cache', dir, '--selector', 'channel', '--pool', 'legacy', '--arm', arm,
+        '--policy-out', policyOut, '--report-out', reportOut, '--resamples', '20', '--seed', '1', '--folds', '2', '--iterations', '1',
+      ], (line) => lines.push(line), {});
+      expect(status).toBe(0);
+      expect(lines[0]).toBe(`nvbench2 fit-gvs: selector channel arm ${arm}`);
+      const policy = channelPolicyFromJson(JSON.parse(readFileSync(policyOut, 'utf8')));
+      const report = JSON.parse(readFileSync(reportOut, 'utf8')) as {
+        arm: string;
+        weightObjective?: string;
+        test: { channelPolicy: { weightObjective?: string } } | null;
+      };
+      expect(report.arm).toBe(arm);
+      expect(policy.weightObjective).toBe(objective);
+      expect(policy.dedupeFallback).toBe(true);
+      expect(policy.rescueVerified).toBe(true);
+      expect(report.weightObjective).toBe(objective);
+      expect(report.test?.channelPolicy.weightObjective).toBe(objective);
+      expect(lines.some((line) => line === `nvbench2 fit-gvs: weight objective ${objective}`)).toBe(true);
     },
     120_000,
   );

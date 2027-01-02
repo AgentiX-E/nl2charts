@@ -283,6 +283,7 @@ export interface ReplayChannelPolicyInfo {
   readonly queryFeatures?: boolean;
   readonly dedupeFallback?: boolean;
   readonly rescueVerified?: boolean;
+  readonly weightObjective?: 'pointwise' | 'pairwise' | 'hybrid';
 }
 
 /** What one replay reports. Every number is derived from the frozen samples, no model call. */
@@ -543,6 +544,9 @@ export async function replayGvs(
         ...(firstChannelPolicy.rescueVerified === undefined
           ? {}
           : { rescueVerified: firstChannelPolicy.rescueVerified }),
+        ...(firstChannelPolicy.weightObjective === undefined
+          ? {}
+          : { weightObjective: firstChannelPolicy.weightObjective }),
         ...(firstChannelPolicy.overlapExponent === undefined
           ? {}
           : { overlapExponent: firstChannelPolicy.overlapExponent }),

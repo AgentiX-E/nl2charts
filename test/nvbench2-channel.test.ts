@@ -1912,3 +1912,44 @@ describe('round 535 — valid fallback policy flags', () => {
     expect(flagged.rescueVerified).toBe(true);
   });
 });
+
+describe('round 536 — weight objective selector', () => {
+  const raw = {
+    weights: DEFAULT_CHANNEL_WEIGHTS,
+    calibrator: { kind: 'platt', slope: 1, intercept: 0 },
+    preserveModelOrder: false,
+    modelOrder: 'origin',
+    dropSources: [],
+    goldCountPrior: 3,
+  };
+
+  it('carries weightObjective through channelPolicyFromJson and rejects unknown values', () => {
+    expect(channelPolicyFromJson(raw).weightObjective).toBeUndefined();
+    for (const objective of ['pointwise', 'pairwise', 'hybrid'] as const) {
+      expect(channelPolicyFromJson({ ...raw, weightObjective: objective }).weightObjective).toBe(objective);
+    }
+    expect(() => channelPolicyFromJson({ ...raw, weightObjective: 'listwise' })).toThrow(
+      'channel: weightObjective must be one of pointwise, pairwise or hybrid',
+    );
+    expect(() => channelPolicyFromJson({ ...raw, weightObjective: 1 })).toThrow(
+      'channel: weightObjective must be one of pointwise, pairwise or hybrid',
+    );
+  });
+
+  it('fits the folds and the full model with the requested objective and records it only when not pointwise', () => {
+    const rows: ChannelTrainingRow[] = [];
+    for (let question = 0; question < 8; question += 1) {
+      rows.push({ question, features: basisOf({ xBeforeY: 1, topQuantPlaced: 0.5 }), hit: true });
+      rows.push({ question, features: basisOf({ xBeforeY: 0, topQuantPlaced: 0 }), hit: false });
+      rows.push({ question, features: basisOf({ xBeforeY: 0, topQuantPlaced: 0.2 }), hit: false });
+    }
+    const plain = fitChannelPolicy(rows, { folds: 2, iterations: 2 });
+    expect(plain.weightObjective).toBeUndefined();
+    const pairwise = fitChannelPolicy(rows, { folds: 2, iterations: 2, weightObjective: 'pairwise' });
+    expect(pairwise.weightObjective).toBe('pairwise');
+    const hybrid = fitChannelPolicy(rows, { folds: 2, iterations: 2, weightObjective: 'hybrid' });
+    expect(hybrid.weightObjective).toBe('hybrid');
+    expect(pairwise.weights).not.toEqual(plain.weights);
+    expect(hybrid.weights).not.toEqual(plain.weights);
+  });
+});

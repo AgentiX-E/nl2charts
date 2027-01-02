@@ -80,6 +80,8 @@ describe('nvbench2-gvs.yml pins the frozen arms and keeps the key in the environ
     expect(input).toContain("          - 'query-basis-zero'");
     expect(input).toContain("          - 'query-basis-dedup'");
     expect(input).toContain("          - 'query-basis-rescue'");
+    expect(input).toContain("          - 'query-basis-pairwise'");
+    expect(input).toContain("          - 'query-basis-hybrid'");
     expect(workflow).toContain('ARM: ${{ inputs.arm }}');
     expect(workflow).toContain('--arm "$ARM"');
     expect(workflow).toContain("NVBENCH2_EMBEDDING_RETRIES: '10'");

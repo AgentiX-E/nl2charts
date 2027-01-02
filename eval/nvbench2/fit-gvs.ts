@@ -340,6 +340,7 @@ export const CHANNEL_ARMS = [
   'veto-all-ungrounded-zero', 'veto-ensemble-zero', 'veto-aware-calibration-zero',
   'veto-ensemble-aware-zero', 'veto-graded-zero', 'veto-ensemble-margin-zero',
   'support-basis-zero', 'query-basis-zero', 'query-basis-dedup', 'query-basis-rescue',
+  'query-basis-pairwise', 'query-basis-hybrid',
 ] as const;
 
 export type ChannelArmName = (typeof CHANNEL_ARMS)[number];
@@ -368,6 +369,8 @@ export const ARM_BASE_EXPONENT: Partial<Record<ChannelArmName, number>> = {
   'query-basis-zero': 0,
   'query-basis-dedup': 0,
   'query-basis-rescue': 0,
+  'query-basis-pairwise': 0,
+  'query-basis-hybrid': 0,
 };
 
 /** What one channel arm turns on beside the shared composed-pool channel fit. */
@@ -395,13 +398,16 @@ export interface ChannelArmSetup {
     readonly queryFeatures?: boolean;
     readonly dedupeFallback?: boolean;
     readonly rescueVerified?: boolean;
+    readonly weightObjective?: 'pointwise' | 'pairwise' | 'hybrid';
   };
 }
 
 /** The single place that maps an arm name onto its training flags, fit options and base exponent. */
 export function channelArmSetup(arm: ChannelArmName): ChannelArmSetup {
   const baseExponent = ARM_BASE_EXPONENT[arm];
-  const queryArm = arm === 'query-basis-zero' || arm === 'query-basis-dedup' || arm === 'query-basis-rescue';
+  const rescueBase = arm === 'query-basis-rescue' || arm === 'query-basis-pairwise' || arm === 'query-basis-hybrid';
+  const dedupeBase = arm === 'query-basis-dedup' || rescueBase;
+  const queryArm = arm === 'query-basis-zero' || dedupeBase;
   return {
     ...(baseExponent === undefined ? {} : { baseExponent }),
     includeOriginRank: arm === 'origin-rank',
@@ -454,8 +460,10 @@ export function channelArmSetup(arm: ChannelArmName): ChannelArmSetup {
           vetoAwareCalibration: true,
           ...(arm === 'support-basis-zero' || queryArm ? { supportFeatures: true } : {}),
           ...(queryArm ? { queryFeatures: true } : {}),
-          ...(arm === 'query-basis-dedup' || arm === 'query-basis-rescue' ? { dedupeFallback: true } : {}),
-          ...(arm === 'query-basis-rescue' ? { rescueVerified: true } : {}),
+          ...(dedupeBase ? { dedupeFallback: true } : {}),
+          ...(rescueBase ? { rescueVerified: true } : {}),
+          ...(arm === 'query-basis-pairwise' ? { weightObjective: 'pairwise' as const } : {}),
+          ...(arm === 'query-basis-hybrid' ? { weightObjective: 'hybrid' as const } : {}),
         }
         : {}),
       ...(arm === 'veto-graded-zero'
@@ -681,6 +689,7 @@ export function frozenChannelPolicyOf(
     ...(fitted.queryFeatures === undefined ? {} : { queryFeatures: fitted.queryFeatures }),
     ...(fitted.dedupeFallback === undefined ? {} : { dedupeFallback: fitted.dedupeFallback }),
     ...(fitted.rescueVerified === undefined ? {} : { rescueVerified: fitted.rescueVerified }),
+    ...(fitted.weightObjective === undefined ? {} : { weightObjective: fitted.weightObjective }),
   };
 }
 
@@ -717,6 +726,7 @@ export function foldChannelPolicyResolverOf(
       ...(fitted.queryFeatures === undefined ? {} : { queryFeatures: fitted.queryFeatures }),
       ...(fitted.dedupeFallback === undefined ? {} : { dedupeFallback: fitted.dedupeFallback }),
       ...(fitted.rescueVerified === undefined ? {} : { rescueVerified: fitted.rescueVerified }),
+      ...(fitted.weightObjective === undefined ? {} : { weightObjective: fitted.weightObjective }),
     };
   };
 }
@@ -942,6 +952,7 @@ export async function main(
     let channelQueryFeatures: boolean | undefined;
     let channelDedupeFallback: boolean | undefined;
     let channelRescueVerified: boolean | undefined;
+    let channelWeightObjective: 'pointwise' | 'pairwise' | 'hybrid' | undefined;
     let baseExponent: number | undefined;
     if (args.selector === 'channel') {
       const setup = channelArmSetup(args.arm);
@@ -1008,6 +1019,7 @@ export async function main(
       channelQueryFeatures = fitted.queryFeatures;
       channelDedupeFallback = fitted.dedupeFallback;
       channelRescueVerified = fitted.rescueVerified;
+      channelWeightObjective = fitted.weightObjective;
       const channelChosen = chooseChannelRoster(channelPrices);
       const channelPolicy = frozenChannelPolicyOf(
         fitted,
@@ -1110,6 +1122,7 @@ export async function main(
     if (channelQueryFeatures === true) log('nvbench2 fit-gvs: query-relative feature block');
     if (channelDedupeFallback === true) log('nvbench2 fit-gvs: fallback dedupe');
     if (channelRescueVerified === true) log('nvbench2 fit-gvs: verified rescue');
+    if (channelWeightObjective !== undefined) log(`nvbench2 fit-gvs: weight objective ${channelWeightObjective}`);
     for (const price of prices) {
       log(`nvbench2 fit-gvs: roster [${price.name}] mean dev delta ${price.meanDeltaPp.toFixed(2)}pp`);
     }
@@ -1170,6 +1183,7 @@ export async function main(
         ...(channelQueryFeatures === undefined ? {} : { queryFeatures: channelQueryFeatures }),
         ...(channelDedupeFallback === undefined ? {} : { dedupeFallback: channelDedupeFallback }),
         ...(channelRescueVerified === undefined ? {} : { rescueVerified: channelRescueVerified }),
+        ...(channelWeightObjective === undefined ? {} : { weightObjective: channelWeightObjective }),
         test: testReport ?? null,
       }, null, 2)}\n`);
     }

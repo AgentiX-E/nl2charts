@@ -452,6 +452,7 @@ describe('replayGvs — channel policy', () => {
       queryFeatures: true,
       dedupeFallback: true,
       rescueVerified: true,
+      weightObjective: 'pairwise',
     };
     const report = await replayGvs([MORECHART], channelSchemas, {
       channelPolicy: mapped,
@@ -472,6 +473,7 @@ describe('replayGvs — channel policy', () => {
     expect(report.channelPolicy?.queryFeatures).toBe(true);
     expect(report.channelPolicy?.dedupeFallback).toBe(true);
     expect(report.channelPolicy?.rescueVerified).toBe(true);
+    expect(report.channelPolicy?.weightObjective).toBe('pairwise');
     // A source key without cells contributes no joint entry instead of failing the report.
     const sparse: ChannelPolicy = { ...mapped, sourceTemplateCalibrators: { model: undefined } };
     const sparseReport = await replayGvs([MORECHART], channelSchemas, {
@@ -494,6 +496,7 @@ describe('replayGvs — channel policy', () => {
     expect(plainReport.channelPolicy?.queryFeatures).toBeUndefined();
     expect(plainReport.channelPolicy?.dedupeFallback).toBeUndefined();
     expect(plainReport.channelPolicy?.rescueVerified).toBeUndefined();
+    expect(plainReport.channelPolicy?.weightObjective).toBeUndefined();
   });
 
   it('scores the support and query-relative blocks on a replay when the policy asks for them', async () => {

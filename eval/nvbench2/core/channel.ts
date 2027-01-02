@@ -44,13 +44,14 @@ import {
   fitBeta,
   fitIsotonic,
   fitPlatt,
-  fitWeightVector,
+  fitWeightVectorFor,
   goldCountPriorFromJson,
   logLoss,
   sameCalibrator,
   type Calibrator,
   type FitOptions,
   type PlattCalibrator,
+  type WeightObjective,
 } from './policy.js';
 
 /** The channel-level feature vocabulary, in the order the design vector packs them. */
@@ -1247,6 +1248,13 @@ export interface ChannelPolicy {
    * unverified reply. Absent keeps the earlier fallback byte for byte.
    */
   readonly rescueVerified?: boolean;
+  /**
+   * The weight-fitting objective the weights were fitted under (round 536): `pairwise` (RankNet
+   * over within-question positive-negative pairs) or `hybrid` (pointwise rows plus pair rows).
+   * Recording only: selection reads the fitted weights and calibrators, so absent and
+   * `pointwise` score byte for byte.
+   */
+  readonly weightObjective?: WeightObjective;
 }
 
 /** Map a one-based raw-score rank inside a question onto its top-N band (round 529). */
@@ -1372,6 +1380,8 @@ export interface ChannelFitOptions extends FitOptions {
   readonly dedupeFallback?: boolean;
   /** Freeze the round-535 verified rescue rule into the policy. */
   readonly rescueVerified?: boolean;
+  /** Fit the weights under the round-536 objective (`pointwise` by default). */
+  readonly weightObjective?: WeightObjective;
 }
 
 /** Channel weights and calibrator fitted on dev, with the out-of-fold diagnostics that chose them. */
@@ -1411,6 +1421,8 @@ export interface FittedChannelPolicy {
   readonly dedupeFallback?: boolean;
   /** Whether the round-535 verified rescue rule is frozen into the policy. */
   readonly rescueVerified?: boolean;
+  /** The round-536 weight objective when it is not the default `pointwise` fit. */
+  readonly weightObjective?: WeightObjective;
 }
 
 /**
@@ -1791,9 +1803,11 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
   };
   const oofScores = new Array<number>(rows.length).fill(0);
   const foldWeights: ChannelWeights[] = [];
+  const objective: WeightObjective = options.weightObjective ?? 'pointwise';
   for (let fold = 0; fold < folds; fold += 1) {
     const design: number[][] = [];
     const labels: boolean[] = [];
+    const groups: number[] = [];
     const held: number[] = [];
     rows.forEach((row, index) => {
       if (row.question % folds === fold) {
@@ -1801,9 +1815,10 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
       } else {
         design.push(channelDesignOf(row.features));
         labels.push(row.hit);
+        groups.push(row.question);
       }
     });
-    const weights = channelWeightsOf(fitWeightVector(design, labels, fitOptions));
+    const weights = channelWeightsOf(fitWeightVectorFor(design, labels, groups, objective, fitOptions));
     foldWeights.push(weights);
     for (const index of held) oofScores[index] = channelRawScoreOf((rows[index] as ChannelTrainingRow).features, weights);
   }
@@ -1853,7 +1868,13 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
     ? fitRankBandCalibrators(calRows, calScores)
     : undefined;
   return {
-    weights: channelWeightsOf(fitWeightVector(rows.map((row) => channelDesignOf(row.features)), hitLabels, fitOptions)),
+    weights: channelWeightsOf(fitWeightVectorFor(
+      rows.map((row) => channelDesignOf(row.features)),
+      hitLabels,
+      rows.map((row) => row.question),
+      objective,
+      fitOptions,
+    )),
     foldWeights,
     calibrator: calibrators[chosenCalibrator],
     folds,
@@ -1875,6 +1896,7 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
     ...(options.queryFeatures === true ? { queryFeatures: true } : {}),
     ...(options.dedupeFallback === true ? { dedupeFallback: true } : {}),
     ...(options.rescueVerified === true ? { rescueVerified: true } : {}),
+    ...(objective === 'pointwise' ? {} : { weightObjective: objective }),
   };
 }
 
@@ -2051,6 +2073,11 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
   if (rescueVerified !== undefined && typeof rescueVerified !== 'boolean') {
     throw new Error('channel: rescueVerified must be a boolean');
   }
+  const weightObjective = raw['weightObjective'];
+  if (weightObjective !== undefined
+    && weightObjective !== 'pointwise' && weightObjective !== 'pairwise' && weightObjective !== 'hybrid') {
+    throw new Error('channel: weightObjective must be one of pointwise, pairwise or hybrid');
+  }
   const templateCalibrators = templateCalibratorsFromJson(raw['templateCalibrators']);
   const sourceCalibrators = sourceCalibratorsFromJson(raw['sourceCalibrators']);
   const sourceTemplateCalibrators = sourceTemplateCalibratorsFromJson(raw['sourceTemplateCalibrators']);
@@ -2074,6 +2101,7 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
     ...(queryFeatures === undefined ? {} : { queryFeatures }),
     ...(dedupeFallback === undefined ? {} : { dedupeFallback }),
     ...(rescueVerified === undefined ? {} : { rescueVerified }),
+    ...(weightObjective === undefined ? {} : { weightObjective }),
     ...(templateCalibrators === undefined ? {} : { templateCalibrators }),
     ...(sourceCalibrators === undefined ? {} : { sourceCalibrators }),
     ...(sourceTemplateCalibrators === undefined ? {} : { sourceTemplateCalibrators }),

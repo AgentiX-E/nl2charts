@@ -241,22 +241,55 @@ function solveSymmetric(matrix: readonly (readonly number[])[], vector: readonly
  */
 const STEP_SCALES = Array.from({ length: 21 }, (_, index) => 2 ** -index);
 
-/** Iteratively reweighted least squares with an unpenalised bias and a ridge on the slopes. */
+/**
+ * The weight-fitting objective of one logistic fit (round 536).
+ *
+ * `pointwise` fits each row against its own label (the round-521 model). `pairwise` fits the
+ * RankNet logistic loss over the positive-negative pairs inside one question, whose difference
+ * rows carry the loss of a label-0 row with the same sparse Newton IRLS. `hybrid` concatenates
+ * the pointwise rows and the pair rows into one convex objective: the pointwise rows anchor the
+ * absolute probability scale a selection floor cuts on, the pair rows sharpen the within-question
+ * order.
+ */
+export type WeightObjective = 'pointwise' | 'pairwise' | 'hybrid';
+
+/** Maximum positive-negative pairs per question group in a pairwise fit (round 536). */
+export const PAIRWISE_PAIRS_PER_GROUP = 128;
+
+/** Optional starting point and ridge start of one IRLS run. */
+interface IrlsConfig {
+  /** Starting parameter vector; absent starts from the empirical prior logit. */
+  readonly initial?: readonly number[];
+  /** First penalised column; 1 keeps the bias unpenalised, 0 ridges every column. */
+  readonly penalisedFrom?: number;
+}
+
+/** The empirical-prior starting vector of a pointwise fit, refusing a single-class sample. */
+function initialLogitVector(labels: readonly boolean[], width: number): number[] {
+  let positives = 0;
+  for (const label of labels) if (label) positives += 1;
+  if (positives === 0 || positives === labels.length) throw new Error('policy: training rows need both classes');
+  const beta = new Array<number>(width).fill(0);
+  beta[0] = Math.log(positives / (labels.length - positives));
+  return beta;
+}
+
+/** Iteratively reweighted least squares with a ridge on the penalised columns. */
 function irls(
   design: readonly (readonly number[])[],
   labels: readonly boolean[],
   ridge: number,
   iterations: number,
   tolerance: number,
+  config: IrlsConfig = {},
 ): number[] {
   const count = design.length;
-  let positives = 0;
-  for (const label of labels) if (label) positives += 1;
-  if (positives === 0 || positives === count) throw new Error('policy: training rows need both classes');
   const width = (design[0] as readonly number[]).length;
   const rows = design.map(sparseRowOf);
-  const beta = new Array<number>(width).fill(0);
-  beta[0] = Math.log(positives / (count - positives));
+  const penalisedFrom = config.penalisedFrom ?? 1;
+  const beta = config.initial === undefined
+    ? initialLogitVector(labels, width)
+    : [...config.initial];
   for (let step = 0; step < iterations; step += 1) {
     const gradient = new Array<number>(width).fill(0);
     const hessian: number[][] = Array.from({ length: width }, () => new Array<number>(width).fill(0));
@@ -281,7 +314,7 @@ function irls(
         }
       }
     }
-    for (let j = 1; j < width; j += 1) {
+    for (let j = penalisedFrom; j < width; j += 1) {
       gradient[j] = (gradient[j] as number) + ridge * (beta[j] as number);
       (hessian[j] as number[])[j] = ((hessian[j] as number[])[j] as number) + ridge;
     }
@@ -302,7 +335,7 @@ function irls(
         const z = (zBeta[row] as number) - scale * (zDelta[row] as number);
         total += Math.max(z, 0) + Math.log1p(Math.exp(-Math.abs(z))) - (labels[row] ? z : 0);
       }
-      for (let j = 1; j < width; j += 1) {
+      for (let j = penalisedFrom; j < width; j += 1) {
         const step = (beta[j] as number) - scale * (delta[j] as number);
         total += 0.5 * ridge * step * step;
       }
@@ -363,6 +396,102 @@ export function fitWeightVector(
     options.ridge ?? POLICY_RIDGE,
     options.iterations ?? POLICY_ITERATIONS,
     options.tolerance ?? POLICY_TOLERANCE,
+  );
+}
+
+/**
+ * Validate the design shape shared by every weight objective.
+ */
+function validateDesign(design: readonly (readonly number[])[]): void {
+  if (design.length === 0) throw new Error('policy: training rows need both classes');
+  const width = (design[0] as readonly number[]).length;
+  if (width === 0 || design.some((row) => row.length !== width)) {
+    throw new Error('policy: design rows must be non-empty and equal width');
+  }
+}
+
+/**
+ * One difference row `x_neg - x_pos` per sampled positive-negative pair inside a question group
+ * (round 536). Pairs are enumerated in row order over each group's cross product and thinned to
+ * `PAIRWISE_PAIRS_PER_GROUP` by evenly spaced indices, so every fold and rerun fits the same
+ * pairs; a group that holds a single class contributes nothing.
+ */
+function pairwiseRowsOf(
+  design: readonly (readonly number[])[],
+  labels: readonly boolean[],
+  groups: readonly number[],
+): number[][] {
+  const order: number[] = [];
+  const members = new Map<number, { positives: number[]; negatives: number[] }>();
+  for (let index = 0; index < design.length; index += 1) {
+    const group = groups[index] as number;
+    let entry = members.get(group);
+    if (entry === undefined) {
+      entry = { positives: [], negatives: [] };
+      members.set(group, entry);
+      order.push(group);
+    }
+    if (labels[index] === true) entry.positives.push(index);
+    else entry.negatives.push(index);
+  }
+  const rows: number[][] = [];
+  for (const group of order) {
+    const { positives, negatives } = members.get(group) as { positives: number[]; negatives: number[] };
+    if (positives.length === 0 || negatives.length === 0) continue;
+    const total = positives.length * negatives.length;
+    const picked = Math.min(total, PAIRWISE_PAIRS_PER_GROUP);
+    for (let k = 0; k < picked; k += 1) {
+      const slot = total > PAIRWISE_PAIRS_PER_GROUP
+        ? Math.floor((k * total) / PAIRWISE_PAIRS_PER_GROUP)
+        : k;
+      const positive = design[positives[Math.floor(slot / negatives.length)] as number] as readonly number[];
+      const negative = design[negatives[slot % negatives.length] as number] as readonly number[];
+      rows.push(negative.map((value, column) => value - (positive[column] as number)));
+    }
+  }
+  return rows;
+}
+
+/**
+ * Fit the logistic weights under the selected objective (round 536).
+ *
+ * `pointwise` is the round-521 fit byte for byte. `pairwise` fits the RankNet logistic loss over
+ * the within-question positive-negative pairs: a difference row `d = x_neg - x_pos` with label 0
+ * carries `softplus(d . w) = log(1 + exp(s_neg - s_pos))`, solved by the same sparse IRLS with the
+ * ridge on every column (the difference row's bias column is zero, so the bias stays zero).
+ * `hybrid` concatenates the pointwise rows and the pair rows into one convex objective with equal
+ * unit weight per row, so the pointwise rows keep the absolute scale and the pair rows sharpen the
+ * within-question order.
+ */
+export function fitWeightVectorFor(
+  design: readonly (readonly number[])[],
+  labels: readonly boolean[],
+  groups: readonly number[],
+  objective: WeightObjective,
+  options: FitOptions = {},
+): number[] {
+  if (design.length !== labels.length || design.length !== groups.length) {
+    throw new Error('policy: design, labels and groups must align');
+  }
+  validateDesign(design);
+  if (objective === 'pointwise') return fitWeightVector(design, labels, options);
+  const pairs = pairwiseRowsOf(design, labels, groups);
+  if (objective === 'pairwise') {
+    if (pairs.length === 0) throw new Error('policy: pairwise fit needs a positive and a negative in one group');
+    const width = (design[0] as readonly number[]).length;
+    return irls(
+      pairs,
+      pairs.map(() => false),
+      options.ridge ?? POLICY_RIDGE,
+      options.iterations ?? POLICY_ITERATIONS,
+      options.tolerance ?? POLICY_TOLERANCE,
+      { initial: new Array<number>(width).fill(0), penalisedFrom: 0 },
+    );
+  }
+  return fitWeightVector(
+    [...design, ...pairs],
+    [...labels, ...pairs.map(() => false)],
+    options,
   );
 }
 
