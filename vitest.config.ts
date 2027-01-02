@@ -20,11 +20,15 @@ export default defineConfig({
     // vitest's internal timeout under load, which surfaced as intermittent "Unhandled Error" even
     // when every test passed. Four workers on the four-vCPU runner left no slack for the main
     // thread: two consecutive coverage runs (round 527 readback, 585 files / 14,807 tests passed,
-    // zero failing tests) failed with `Timeout calling "onTaskUpdate"`. Two workers keep two vCPUs
-    // free for the main process and the Python renderers while every test file stays in the same
-    // process, so the RPC queue has a stable bound under coverage instrumentation.
-    maxWorkers: 2,
-    minWorkers: 2,
+    // zero failing tests) failed with `Timeout calling "onTaskUpdate"`. Two workers still left no
+    // slack for the main thread during v8 coverage flushing: round 531 pre-registration (585
+    // files / 14,848 tests, 2 errors) and the readback CI note (585 files / 14,844 tests, 2
+    // errors, run 53245536153) failed the same way with zero failing tests, while the concurrent
+    // channel and fit-gvs files stretched to 85 s and 74 s. One worker serialises every test file,
+    // so the main thread never handles two coverage payloads at once and the RPC queue keeps a
+    // stable bound; the suite runs well inside the job's twenty-minute budget.
+    maxWorkers: 1,
+    minWorkers: 1,
     coverage: {
       provider: 'v8',
       reporter: ['text-summary', 'json-summary', 'json'],
