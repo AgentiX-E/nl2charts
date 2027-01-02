@@ -6,6 +6,17 @@ cannot be argued with.
 
 ## Unreleased
 
+### Fixed (round 534 CI) — bound the fit-gvs CLI tests inside the vitest worker RPC budget
+
+The round-534 pre-registration head `70ce8e12` CI run `53277254145` failed the `quality gates`
+unit-test job with `[vitest-worker]: Timeout calling "onTaskUpdate"` (1 unhandled error) while all
+586 files / 14,886 tests passed: with one worker `test/nvbench2-fit-gvs.test.ts` ran 77.3 s under
+v8 coverage and crossed vitest's 60 s worker RPC timeout. The `fit-gvs` CLI tests now run one IRLS
+iteration (parseArgs still checks 6), the unit `fitChannelPolicy` fixture runs two, and the default
+channel CLI test uses the legacy pool; the file runs 29.0 s at 100/100/100/100 coverage. The fix
+commit `e38474ae` (remote `975bff14`) carries it into the readback; CI run `53279311033` was in
+progress at readback write-up.
+
 ### Added (round 534) — support and query-relative feature blocks on the channel basis — pre-registered
 
 Round 534 extends the channel basis from 173 to 242 columns with two zero-call blocks computed
@@ -28,7 +39,16 @@ signature with another scored candidate); local composed-pool screening reads ba
 (+ model and source indicators) -> 38.77 (+ support) -> 39.38 (+ query-relative) -> 39.99 (support
 + question-level z-score). Two Runner arms are pre-registered at promotion bar reasoner-dev
 > 47.41% and chat-dev OOF >= 42.97%, test bar chat test >= 41.06%, <= CNY 0.05 per arm and zero
-model calls; guide 100 documents the diagnosis, literature and mechanism.
+model calls; guide 100 documents the diagnosis, literature and mechanism. Both arms ran green on
+the Runner: `support-basis-zero` (run `53277291511`, 1,098 s) fitted on 94,832 rows / 2,214
+positives (Platt OOF 0.06225, 88,213 veto rows), chose floor 0.02 and read 43.44% / 47.25% /
+42.09% with 7 duplicates; `query-basis-zero` (run `53277309730`, 1,145 s) fitted on 94,825 rows /
+2,214 positives (Platt OOF 0.05905, 88,205 veto rows), chose floor 0.03 and read 44.12% / 47.81%
+/ 43.09% with 11 duplicates. Both clear the chat-dev and chat-test F1 gates, and `query-basis-zero`
+clears both promotion gates at the highest reads so far, but both fail the <= 3 duplicate-field
+test gate and `support-basis-zero` fails the reasoner gate, so both close as text2viz levers;
+champion unchanged at `veto-ensemble-aware-zero` (42.47% / 40.56% / 46.91%); closed levers 52 ->
+54 (text2viz 29/54); round spend CNY 0.0342, cumulative CNY 24.90595.
 
 ### Fixed (round 533 CI) — record the two completed-pool modules in the eval coverage ledger
 

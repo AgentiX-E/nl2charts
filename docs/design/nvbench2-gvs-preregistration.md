@@ -2135,3 +2135,20 @@ resamples, seed 20270101, 600 ms pacing, per-arm backoff 10 retries / 2000 ms / 
 | test gate | exploratory chat test F1@3 >= 41.06% (champion 40.56% + 0.50pp), 0 malformed, duplicate fields <= 3 |
 | ranking | passing arms ordered by reasoner-dev, then chat-dev OOF, then chat test |
 | close rule | an arm missing either gate closes as a text2viz lever |
+
+**Registered reading (round 534).** Two Runner arms from head `70ce8e12` (run `53277291511`,
+1,098 s; run `53277309730`, 1,145 s), both success at CNY 0.0171 each, zero model calls, 18
+embedding calls / 19,107 texts / 34,225 tokens per arm:
+
+| arm | fit rows / positives | veto rows | Platt OOF (vs isotonic) | floor grid -> chosen | chat-dev OOF | reasoner-dev | chat test | dup | verdict |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| `support-basis-zero` | 94,832 / 2,214 | 88,213 | 0.06225 (0.06408) | 43.35 / 43.35 / 43.40 / **43.44** / 43.37 / 43.18 / 42.51 / 42.36 -> 0.02 | 43.44% | 47.25% | 42.09% | 7 | closed |
+| `query-basis-zero` | 94,825 / 2,214 | 88,205 | 0.05905 (0.06060) | 44.03 / 44.07 / 44.04 / 44.06 / **44.12** / 44.10 / 44.00 / 43.47 -> 0.03 | 44.12% | 47.81% | 43.09% | 11 | closed |
+
+Both arms clear the chat-dev gate and the chat-test F1 gate, and `query-basis-zero` clears both
+promotion gates (reasoner-dev 47.81% > 47.41%, chat-dev 44.12% >= 42.97%) at the highest
+chat-dev, reasoner-dev and chat-test reads so far (+1.65 / +0.90 / +2.52pp over the champion),
+but the duplicate-field test gate (<= 3) fails on both arms (7 and 11) and the reasoner gate
+fails on `support-basis-zero` (47.25%); per the close rule both close as text2viz levers, the
+champion stays `veto-ensemble-aware-zero` (42.47% / 40.56% / 46.91%) and closed levers move
+52 -> 54 (text2viz 29/54). Round spend CNY 0.034225 (cumulative CNY 24.90595).

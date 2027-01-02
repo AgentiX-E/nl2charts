@@ -35993,3 +35993,23 @@ reasoner-dev 46.91% F1@3**. Widest-pool semantic oracle 86.13% / 82.83% / 85.60%
 39.80 / 38.67 / 35.76pp against the champion). Non-SOTA: Step-Text2Vis 81.50 F1@3 stands at
 -39.03 / -40.94 / -34.59pp, GPT-4o prompting 58.96 at -16.49 / -18.40 / -12.05pp, GPT-4o +
 `-Step` F1@5 60.78 at -18.31 / -20.22 / -13.87pp (chat-dev / chat-test / reasoner-dev).
+
+## Round 534 — support and query-relative feature blocks on the channel basis; both arms close (CNY 0.0342)
+
+Round 534 prices two arms from head `70ce8e12` on the round-532 champion `veto-ensemble-aware-zero`
+and the round-533 `complete-filter` pool: the channel basis grows 173 -> 242 columns with 21
+`SUPPORT_FEATURES` (aggregate states, per-channel mention, filter literal support, mark phrase,
+covered mass, unused strongest mention) and 48 `QUERY_RELATIVE_FEATURES` (verified-cohort
+standardization), both gated behind policy flags so older policies score byte for byte. Round spend
+CNY 0.0342 (CNY 0.0171 per arm, zero model calls), cumulative paid CNY 24.91. `support-basis-zero`
+(run `53277291511`, 1,098 s) fitted on 94,832 rows / 2,214 positives, chose floor 0.02 and read
+43.44% / 47.25% / 42.09% with 7 duplicates; `query-basis-zero` (run `53277309730`, 1,145 s) fitted
+on 94,825 rows / 2,214 positives, chose floor 0.03 and read 44.12% / 47.81% / 43.09% with 11
+duplicates. Both clear the chat-dev and chat-test F1 gates, and `query-basis-zero` clears both
+promotion gates at the highest reads so far, but both exceed the <= 3 duplicate-field test gate and
+`support-basis-zero` misses the reasoner gate; both close as text2viz levers (closed levers 52 ->
+54, text2viz 29/54). Champion unchanged: **chat-dev 42.47% / chat-test 40.56% / reasoner-dev
+46.91% F1@3**. Widest-pool semantic oracle 86.13% / 82.83% / 85.60% (oracle gap 39.80 / 38.67 /
+35.76pp against the champion). Non-SOTA: Step-Text2Vis 81.50 F1@3 stands at -39.03 / -40.94 /
+-34.59pp, GPT-4o prompting 58.96 at -16.49 / -18.40 / -12.05pp, GPT-4o + `-Step` F1@5 60.78 at
+-18.31 / -20.22 / -13.87pp (chat-dev / chat-test / reasoner-dev).

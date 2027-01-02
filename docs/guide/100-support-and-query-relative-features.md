@@ -109,3 +109,22 @@ Promotion bar: reasoner-dev F1@3 > 47.41% (champion + 0.50pp) and chat-dev OOF F
 (champion + 0.50pp). Test gate: chat test F1@3 >= 41.06% (champion + 0.50pp), 0 malformed,
 duplicate fields <= 3. Per-arm embedding spend <= CNY 0.05, zero model calls, one frozen-workflow
 dispatch.
+
+## Registered readings (round 534)
+
+Both Runner arms from head `70ce8e12` (run `53277291511`, 1,098 s; run `53277309730`, 1,145 s)
+succeeded at CNY 0.0171 each with zero model calls and 18 embedding calls / 19,107 texts /
+34,225 tokens per arm.
+
+| arm | fit rows / positives | floor -> chosen | chat-dev OOF | reasoner-dev | chat test | duplicates | verdict |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| `support-basis-zero` | 94,832 / 2,214 | 0.02 (grid 43.35 / 43.35 / 43.40 / 43.44 / 43.37 / 43.18 / 42.51 / 42.36) | 43.44% | 47.25% | 42.09% | 7 | closed |
+| `query-basis-zero` | 94,825 / 2,214 | 0.03 (grid 44.03 / 44.07 / 44.04 / 44.06 / 44.12 / 44.10 / 44.00 / 43.47) | 44.12% | 47.81% | 43.09% | 11 | closed |
+
+Both arms clear the chat-dev gate (>= 42.97%) and the chat-test F1 gate (>= 41.06%), and
+`query-basis-zero` clears both promotion gates (reasoner-dev 47.81% > 47.41%) at the highest
+chat-dev, reasoner-dev and chat-test reads so far (+1.65 / +0.90 / +2.52pp over the champion),
+but both exceed the duplicate-field test gate (<= 3) and `support-basis-zero` misses the
+reasoner gate (47.25%). Per the close rule both close as text2viz levers (closed levers
+52 -> 54, text2viz 29/54); the champion stays `veto-ensemble-aware-zero`. Round spend CNY
+0.034225, cumulative paid CNY 24.90595.
