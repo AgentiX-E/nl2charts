@@ -1232,6 +1232,21 @@ export interface ChannelPolicy {
   readonly supportFeatures?: boolean;
   /** Whether the 48 round-534 query-relative features were filled when the policy was fitted. */
   readonly queryFeatures?: boolean;
+  /**
+   * Valid fallback (round 535): when the selector returns no candidate, the fallback slice built
+   * from the model reply drops charts whose encoding repeats a field on two channels (the exact
+   * predicate of `verifyChart`'s `E_DUPLICATE_FIELD`). No gold repeats a field, so the filter is
+   * monotone non-decreasing in per-question F1@3 and drives the duplicate-field count to zero.
+   * Absent keeps the fallback slice byte for byte.
+   */
+  readonly dedupeFallback?: boolean;
+  /**
+   * Verified rescue (round 535): when a policy with `probabilityFloor` admits no candidate,
+   * selection is re-run once with the exact F1-gain stopping rule over the verified candidates
+   * (no floor), so an abstaining floor returns the best verified candidate instead of the
+   * unverified reply. Absent keeps the earlier fallback byte for byte.
+   */
+  readonly rescueVerified?: boolean;
 }
 
 /** Map a one-based raw-score rank inside a question onto its top-N band (round 529). */
@@ -1353,6 +1368,10 @@ export interface ChannelFitOptions extends FitOptions {
   readonly supportFeatures?: boolean;
   /** Record the round-534 query-relative block as fitted (provenance for a frozen policy). */
   readonly queryFeatures?: boolean;
+  /** Freeze the round-535 duplicate-field fallback rule into the policy. */
+  readonly dedupeFallback?: boolean;
+  /** Freeze the round-535 verified rescue rule into the policy. */
+  readonly rescueVerified?: boolean;
 }
 
 /** Channel weights and calibrator fitted on dev, with the out-of-fold diagnostics that chose them. */
@@ -1388,6 +1407,10 @@ export interface FittedChannelPolicy {
   readonly supportFeatures?: boolean;
   /** Whether the round-534 query-relative block fed the fit (round 534). */
   readonly queryFeatures?: boolean;
+  /** Whether the round-535 duplicate-field fallback rule is frozen into the policy. */
+  readonly dedupeFallback?: boolean;
+  /** Whether the round-535 verified rescue rule is frozen into the policy. */
+  readonly rescueVerified?: boolean;
 }
 
 /**
@@ -1850,6 +1873,8 @@ export function fitChannelPolicy(rows: readonly ChannelTrainingRow[], options: C
     ...(sourceFit?.ensembleMargin === undefined ? {} : { ensembleMargin: sourceFit.ensembleMargin }),
     ...(options.supportFeatures === true ? { supportFeatures: true } : {}),
     ...(options.queryFeatures === true ? { queryFeatures: true } : {}),
+    ...(options.dedupeFallback === true ? { dedupeFallback: true } : {}),
+    ...(options.rescueVerified === true ? { rescueVerified: true } : {}),
   };
 }
 
@@ -2018,6 +2043,14 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
   if (queryFeatures !== undefined && typeof queryFeatures !== 'boolean') {
     throw new Error('channel: queryFeatures must be a boolean');
   }
+  const dedupeFallback = raw['dedupeFallback'];
+  if (dedupeFallback !== undefined && typeof dedupeFallback !== 'boolean') {
+    throw new Error('channel: dedupeFallback must be a boolean');
+  }
+  const rescueVerified = raw['rescueVerified'];
+  if (rescueVerified !== undefined && typeof rescueVerified !== 'boolean') {
+    throw new Error('channel: rescueVerified must be a boolean');
+  }
   const templateCalibrators = templateCalibratorsFromJson(raw['templateCalibrators']);
   const sourceCalibrators = sourceCalibratorsFromJson(raw['sourceCalibrators']);
   const sourceTemplateCalibrators = sourceTemplateCalibratorsFromJson(raw['sourceTemplateCalibrators']);
@@ -2039,6 +2072,8 @@ export function channelPolicyFromJson(raw: unknown): ChannelPolicy {
     ...(ensembleMargin === undefined ? {} : { ensembleMargin }),
     ...(supportFeatures === undefined ? {} : { supportFeatures }),
     ...(queryFeatures === undefined ? {} : { queryFeatures }),
+    ...(dedupeFallback === undefined ? {} : { dedupeFallback }),
+    ...(rescueVerified === undefined ? {} : { rescueVerified }),
     ...(templateCalibrators === undefined ? {} : { templateCalibrators }),
     ...(sourceCalibrators === undefined ? {} : { sourceCalibrators }),
     ...(sourceTemplateCalibrators === undefined ? {} : { sourceTemplateCalibrators }),

@@ -339,7 +339,7 @@ export const CHANNEL_ARMS = [
   'expected-f1-cutoff-zero', 'source-ensemble-calibration-zero', 'veto-agg-ungrounded-zero',
   'veto-all-ungrounded-zero', 'veto-ensemble-zero', 'veto-aware-calibration-zero',
   'veto-ensemble-aware-zero', 'veto-graded-zero', 'veto-ensemble-margin-zero',
-  'support-basis-zero', 'query-basis-zero',
+  'support-basis-zero', 'query-basis-zero', 'query-basis-dedup', 'query-basis-rescue',
 ] as const;
 
 export type ChannelArmName = (typeof CHANNEL_ARMS)[number];
@@ -366,6 +366,8 @@ export const ARM_BASE_EXPONENT: Partial<Record<ChannelArmName, number>> = {
   'veto-ensemble-margin-zero': 0,
   'support-basis-zero': 0,
   'query-basis-zero': 0,
+  'query-basis-dedup': 0,
+  'query-basis-rescue': 0,
 };
 
 /** What one channel arm turns on beside the shared composed-pool channel fit. */
@@ -391,19 +393,22 @@ export interface ChannelArmSetup {
     readonly ensembleMargin?: number | 'fit';
     readonly supportFeatures?: boolean;
     readonly queryFeatures?: boolean;
+    readonly dedupeFallback?: boolean;
+    readonly rescueVerified?: boolean;
   };
 }
 
 /** The single place that maps an arm name onto its training flags, fit options and base exponent. */
 export function channelArmSetup(arm: ChannelArmName): ChannelArmSetup {
   const baseExponent = ARM_BASE_EXPONENT[arm];
+  const queryArm = arm === 'query-basis-zero' || arm === 'query-basis-dedup' || arm === 'query-basis-rescue';
   return {
     ...(baseExponent === undefined ? {} : { baseExponent }),
     includeOriginRank: arm === 'origin-rank',
     includeWarnFeatures: arm === 'warn-features-zero' || arm === 'warn-interaction-zero',
     includeWarnInteractions: arm === 'warn-interaction-zero',
-    ...(arm === 'support-basis-zero' || arm === 'query-basis-zero' ? { supportFeatures: true } : {}),
-    ...(arm === 'query-basis-zero' ? { queryFeatures: true } : {}),
+    ...(arm === 'support-basis-zero' || queryArm ? { supportFeatures: true } : {}),
+    ...(queryArm ? { queryFeatures: true } : {}),
     fitOptions: {
       ...(arm === 'template-calibration' || arm === 'template-calibration-zero'
         ? { templateCalibration: true }
@@ -442,13 +447,15 @@ export function channelArmSetup(arm: ChannelArmName): ChannelArmSetup {
           vetoAwareCalibration: true,
         }
         : {}),
-      ...(arm === 'veto-ensemble-aware-zero' || arm === 'support-basis-zero' || arm === 'query-basis-zero'
+      ...(arm === 'veto-ensemble-aware-zero' || arm === 'support-basis-zero' || queryArm
         ? {
           sourceCalibration: 'best-ensemble' as const,
           vetoWarnings: AGG_UNGROUNDED_VETO,
           vetoAwareCalibration: true,
-          ...(arm === 'support-basis-zero' ? { supportFeatures: true } : {}),
-          ...(arm === 'query-basis-zero' ? { supportFeatures: true, queryFeatures: true } : {}),
+          ...(arm === 'support-basis-zero' || queryArm ? { supportFeatures: true } : {}),
+          ...(queryArm ? { queryFeatures: true } : {}),
+          ...(arm === 'query-basis-dedup' || arm === 'query-basis-rescue' ? { dedupeFallback: true } : {}),
+          ...(arm === 'query-basis-rescue' ? { rescueVerified: true } : {}),
         }
         : {}),
       ...(arm === 'veto-graded-zero'
@@ -672,6 +679,8 @@ export function frozenChannelPolicyOf(
     ...(fitted.ensembleMargin === undefined ? {} : { ensembleMargin: fitted.ensembleMargin }),
     ...(fitted.supportFeatures === undefined ? {} : { supportFeatures: fitted.supportFeatures }),
     ...(fitted.queryFeatures === undefined ? {} : { queryFeatures: fitted.queryFeatures }),
+    ...(fitted.dedupeFallback === undefined ? {} : { dedupeFallback: fitted.dedupeFallback }),
+    ...(fitted.rescueVerified === undefined ? {} : { rescueVerified: fitted.rescueVerified }),
   };
 }
 
@@ -706,6 +715,8 @@ export function foldChannelPolicyResolverOf(
       ...(fitted.ensembleMargin === undefined ? {} : { ensembleMargin: fitted.ensembleMargin }),
       ...(fitted.supportFeatures === undefined ? {} : { supportFeatures: fitted.supportFeatures }),
       ...(fitted.queryFeatures === undefined ? {} : { queryFeatures: fitted.queryFeatures }),
+      ...(fitted.dedupeFallback === undefined ? {} : { dedupeFallback: fitted.dedupeFallback }),
+      ...(fitted.rescueVerified === undefined ? {} : { rescueVerified: fitted.rescueVerified }),
     };
   };
 }
@@ -929,6 +940,8 @@ export async function main(
     let channelEnsembleMargin: number | undefined;
     let channelSupportFeatures: boolean | undefined;
     let channelQueryFeatures: boolean | undefined;
+    let channelDedupeFallback: boolean | undefined;
+    let channelRescueVerified: boolean | undefined;
     let baseExponent: number | undefined;
     if (args.selector === 'channel') {
       const setup = channelArmSetup(args.arm);
@@ -993,6 +1006,8 @@ export async function main(
       channelEnsembleMargin = fitted.ensembleMargin;
       channelSupportFeatures = fitted.supportFeatures;
       channelQueryFeatures = fitted.queryFeatures;
+      channelDedupeFallback = fitted.dedupeFallback;
+      channelRescueVerified = fitted.rescueVerified;
       const channelChosen = chooseChannelRoster(channelPrices);
       const channelPolicy = frozenChannelPolicyOf(
         fitted,
@@ -1093,6 +1108,8 @@ export async function main(
     }
     if (channelSupportFeatures === true) log('nvbench2 fit-gvs: support feature block');
     if (channelQueryFeatures === true) log('nvbench2 fit-gvs: query-relative feature block');
+    if (channelDedupeFallback === true) log('nvbench2 fit-gvs: fallback dedupe');
+    if (channelRescueVerified === true) log('nvbench2 fit-gvs: verified rescue');
     for (const price of prices) {
       log(`nvbench2 fit-gvs: roster [${price.name}] mean dev delta ${price.meanDeltaPp.toFixed(2)}pp`);
     }
@@ -1151,6 +1168,8 @@ export async function main(
         ...(channelEnsembleMargin === undefined ? {} : { ensembleMargin: channelEnsembleMargin }),
         ...(channelSupportFeatures === undefined ? {} : { supportFeatures: channelSupportFeatures }),
         ...(channelQueryFeatures === undefined ? {} : { queryFeatures: channelQueryFeatures }),
+        ...(channelDedupeFallback === undefined ? {} : { dedupeFallback: channelDedupeFallback }),
+        ...(channelRescueVerified === undefined ? {} : { rescueVerified: channelRescueVerified }),
         test: testReport ?? null,
       }, null, 2)}\n`);
     }

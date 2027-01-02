@@ -450,6 +450,8 @@ describe('replayGvs — channel policy', () => {
       ensembleMargin: 0.01,
       supportFeatures: true,
       queryFeatures: true,
+      dedupeFallback: true,
+      rescueVerified: true,
     };
     const report = await replayGvs([MORECHART], channelSchemas, {
       channelPolicy: mapped,
@@ -468,6 +470,8 @@ describe('replayGvs — channel policy', () => {
     expect(report.channelPolicy?.ensembleMargin).toBe(0.01);
     expect(report.channelPolicy?.supportFeatures).toBe(true);
     expect(report.channelPolicy?.queryFeatures).toBe(true);
+    expect(report.channelPolicy?.dedupeFallback).toBe(true);
+    expect(report.channelPolicy?.rescueVerified).toBe(true);
     // A source key without cells contributes no joint entry instead of failing the report.
     const sparse: ChannelPolicy = { ...mapped, sourceTemplateCalibrators: { model: undefined } };
     const sparseReport = await replayGvs([MORECHART], channelSchemas, {
@@ -488,6 +492,8 @@ describe('replayGvs — channel policy', () => {
     expect(plainReport.channelPolicy?.ensembleMargin).toBeUndefined();
     expect(plainReport.channelPolicy?.supportFeatures).toBeUndefined();
     expect(plainReport.channelPolicy?.queryFeatures).toBeUndefined();
+    expect(plainReport.channelPolicy?.dedupeFallback).toBeUndefined();
+    expect(plainReport.channelPolicy?.rescueVerified).toBeUndefined();
   });
 
   it('scores the support and query-relative blocks on a replay when the policy asks for them', async () => {
@@ -515,6 +521,114 @@ describe('replayGvs — channel policy', () => {
     expect(queryReport.channelPolicy?.queryFeatures).toBe(true);
     // With a single calibrated candidate pool the replay stays deterministic under both blocks.
     expect(queryReport.gvs.f1[3]).toBe(supportReport.gvs.f1[3]);
+  });
+
+  it('drops duplicate-field charts from the fallback slice when dedupeFallback is set', async () => {
+    const duplicate = { mark: 'bar', encoding: { x: { field: 'region' }, y: { field: 'region' } } };
+    const sample: FrozenSample = {
+      csv: 'q.csv',
+      question: 'sales by region',
+      predictions: [duplicate, GOLD],
+      golds: [GOLD],
+    };
+    const floorPolicy = (extra: Partial<ChannelPolicy>): ChannelPolicy => ({
+      ...channelPolicy('score'),
+      preserveModelOrder: false,
+      modelOrder: 'origin',
+      calibrator: { kind: 'platt', slope: 0, intercept: -5 },
+      probabilityFloor: 0.5,
+      ...extra,
+    });
+    const base = await replayGvs([sample], channelSchemas, {
+      channelPolicy: floorPolicy({}),
+      resamples: 20,
+      seed: 1,
+    });
+    expect(base.selection).toEqual({ chosen: 0, fallback: 1 });
+    expect(base.shape.duplicateGvs).toBe(1);
+    expect(base.shape.chartsGvs).toBe(2);
+    expect(base.gvs.f1[3]).toBeCloseTo(2 / 3, 12);
+    const deduped = await replayGvs([sample], channelSchemas, {
+      channelPolicy: floorPolicy({ dedupeFallback: true }),
+      resamples: 20,
+      seed: 1,
+    });
+    expect(deduped.channelPolicy?.dedupeFallback).toBe(true);
+    expect(deduped.selection).toEqual({ chosen: 0, fallback: 1 });
+    expect(deduped.shape.duplicateGvs).toBe(0);
+    expect(deduped.shape.chartsGvs).toBe(1);
+    expect(deduped.gvs.f1[3]).toBeCloseTo(1, 12);
+    const onlyDuplicate = await replayGvs(
+      [{ ...sample, predictions: [duplicate] }],
+      channelSchemas,
+      { channelPolicy: floorPolicy({ dedupeFallback: true }), resamples: 10, seed: 1 },
+    );
+    expect(onlyDuplicate.selection).toEqual({ chosen: 0, fallback: 1 });
+    expect(onlyDuplicate.shape).toMatchObject({ duplicateGvs: 0, chartsGvs: 0, malformedGvs: 0 });
+    expect(onlyDuplicate.gvs.f1[3]).toBe(0);
+  });
+
+  it('rescues with the exact F1-gain rule over verified candidates when the floor abstains', async () => {
+    const wrong = { mark: 'bar', encoding: { x: { field: 'ghost' }, y: { field: 'sales' } } };
+    const sample: FrozenSample = {
+      csv: 'q.csv',
+      question: 'sales by region',
+      predictions: [wrong],
+      golds: [GOLD],
+    };
+    const rescued: ChannelPolicy = {
+      ...channelPolicy('score'),
+      calibrator: { kind: 'platt', slope: 0, intercept: -5 },
+      probabilityFloor: 0.5,
+      rescueVerified: true,
+    };
+    const withoutRescue = await replayGvs([sample], channelSchemas, {
+      channelPolicy: { ...rescued, rescueVerified: undefined },
+      resamples: 20,
+      seed: 1,
+    });
+    expect(withoutRescue.selection).toEqual({ chosen: 0, fallback: 1 });
+    expect(withoutRescue.gvs.f1[3]).toBe(0);
+    const withRescue = await replayGvs([sample], channelSchemas, {
+      channelPolicy: rescued,
+      resamples: 20,
+      seed: 1,
+    });
+    expect(withRescue.channelPolicy?.rescueVerified).toBe(true);
+    expect(withRescue.selection.fallback).toBe(0);
+    expect(withRescue.selection.chosen).toBeGreaterThan(0);
+    expect(withRescue.gvs.f1[3]).toBeGreaterThan(0);
+    // The rescue carries the overlap exponent, veto list and graded veto factors of the policy.
+    const armed = await replayGvs([sample], channelSchemas, {
+      channelPolicy: {
+        ...rescued,
+        overlapExponent: 0,
+        vetoWarnings: ['W_AGG_UNGROUNDED'],
+        vetoPenalties: { W_UNGROUNDED: 0.5 },
+      },
+      resamples: 10,
+      seed: 1,
+    });
+    expect(armed.selection.fallback).toBe(0);
+    expect(armed.selection.chosen).toBeGreaterThan(0);
+    const noFloor = await replayGvs([MORECHART], channelSchemas, {
+      channelPolicy: { ...channelPolicy('score'), rescueVerified: true },
+      resamples: 10,
+      seed: 1,
+    });
+    expect(noFloor.selection).toEqual({ chosen: 3, fallback: 0 });
+    const broken: FrozenSample = {
+      csv: 'q.csv',
+      question: 'sales by region',
+      predictions: [{ mark: 'bar', encoding: { x: { field: 'region', aggregate: 'sum' } } }],
+      golds: [GOLD],
+    };
+    const empty = await replayGvs([broken], channelSchemas, {
+      channelPolicy: { ...rescued, dedupeFallback: true },
+      resamples: 10,
+      seed: 1,
+    });
+    expect(empty.selection).toEqual({ chosen: 0, fallback: 1 });
   });
 
   it('falls back to the model reply when every candidate fails verification', async () => {

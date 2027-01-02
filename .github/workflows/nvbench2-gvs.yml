@@ -42,7 +42,7 @@ on:
           - 'base'
           - 'channel'
       arm:
-        description: 'Channel arm: control (one floor fit on full, default), round-526 arms (template-calibration, overlap-exponent, origin-rank), round-527 exponent-0 arms (template-calibration-zero, source-calibration-zero, warn-features-zero), round-528 per-source arms (source-template-calibration-zero, source-best-calibration-zero, warn-interaction-zero) round-529 calibration-to-selection arms (source-beta-calibration-zero, source-shrink-calibration-zero, rank-band-calibration-zero) or round-530 decision-rule arms (expected-f1-cutoff-zero, source-ensemble-calibration-zero, veto-agg-ungrounded-zero) or round-531 veto arms (veto-all-ungrounded-zero, veto-ensemble-zero, veto-aware-calibration-zero) or round-532 graded-veto and ensemble-margin arms (veto-ensemble-aware-zero, veto-graded-zero, veto-ensemble-margin-zero) or round-534 support and query-relative feature arms (support-basis-zero, query-basis-zero)'
+        description: 'Channel arm: control (one floor fit on full, default), round-526 arms (template-calibration, overlap-exponent, origin-rank), round-527 exponent-0 arms (template-calibration-zero, source-calibration-zero, warn-features-zero), round-528 per-source arms (source-template-calibration-zero, source-best-calibration-zero, warn-interaction-zero) round-529 calibration-to-selection arms (source-beta-calibration-zero, source-shrink-calibration-zero, rank-band-calibration-zero) or round-530 decision-rule arms (expected-f1-cutoff-zero, source-ensemble-calibration-zero, veto-agg-ungrounded-zero) or round-531 veto arms (veto-all-ungrounded-zero, veto-ensemble-zero, veto-aware-calibration-zero) or round-532 graded-veto and ensemble-margin arms (veto-ensemble-aware-zero, veto-graded-zero, veto-ensemble-margin-zero) or round-534 support and query-relative feature arms (support-basis-zero, query-basis-zero) or round-535 valid-fallback arms (query-basis-dedup, query-basis-rescue)'
         required: true
         default: 'control'
         type: choice
@@ -71,6 +71,8 @@ on:
           - 'veto-ensemble-margin-zero'
           - 'support-basis-zero'
           - 'query-basis-zero'
+          - 'query-basis-dedup'
+          - 'query-basis-rescue'
       artifacts_ref:
         description: 'Ref of AgentiX-E/nl2charts-docs holding readings/506-nvbench/artifacts'
         required: true

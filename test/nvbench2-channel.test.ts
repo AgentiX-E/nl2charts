@@ -1865,3 +1865,50 @@ describe('round 534 — support and query-relative feature blocks', () => {
     );
   });
 });
+
+
+describe('round 535 — valid fallback policy flags', () => {
+  const raw = {
+    weights: DEFAULT_CHANNEL_WEIGHTS,
+    calibrator: { kind: 'platt', slope: 1, intercept: 0 },
+    preserveModelOrder: false,
+    modelOrder: 'origin',
+    dropSources: [],
+    goldCountPrior: 3,
+  };
+
+  it('carries dedupeFallback and rescueVerified through channelPolicyFromJson and rejects non-booleans', () => {
+    const both = channelPolicyFromJson({ ...raw, dedupeFallback: true, rescueVerified: true });
+    expect(both.dedupeFallback).toBe(true);
+    expect(both.rescueVerified).toBe(true);
+    const absent = channelPolicyFromJson(raw);
+    expect(absent.dedupeFallback).toBeUndefined();
+    expect(absent.rescueVerified).toBeUndefined();
+    expect(() => channelPolicyFromJson({ ...raw, dedupeFallback: 'yes' })).toThrow(
+      'channel: dedupeFallback must be a boolean',
+    );
+    expect(() => channelPolicyFromJson({ ...raw, rescueVerified: 1 })).toThrow(
+      'channel: rescueVerified must be a boolean',
+    );
+  });
+
+  it('records the two round-535 flags on the fitted policy only when asked', () => {
+    const rows: ChannelTrainingRow[] = [];
+    for (let question = 0; question < 8; question += 1) {
+      rows.push({ question, features: basisOf({ xBeforeY: 1 }), hit: true });
+      rows.push({ question, features: basisOf({ xBeforeY: 0 }), hit: false });
+      rows.push({ question, features: basisOf({ xBeforeY: 0 }), hit: false });
+    }
+    const plain = fitChannelPolicy(rows, { folds: 2, iterations: 2 });
+    expect(plain.dedupeFallback).toBeUndefined();
+    expect(plain.rescueVerified).toBeUndefined();
+    const flagged = fitChannelPolicy(rows, {
+      folds: 2,
+      iterations: 2,
+      dedupeFallback: true,
+      rescueVerified: true,
+    });
+    expect(flagged.dedupeFallback).toBe(true);
+    expect(flagged.rescueVerified).toBe(true);
+  });
+});

@@ -43,6 +43,7 @@ import {
   policyFromJson,
   selectPolicy,
   type Calibrator,
+  type SelectionOptions,
   type SelectionPolicy,
 } from './core/policy.js';
 import { scoreCandidates, selectScored } from './core/rank.js';
@@ -207,6 +208,22 @@ export function duplicateFieldCount(charts: readonly unknown[]): number {
   return total;
 }
 
+/**
+ * The exact F1-gain options of a rescue selection (round 535): the policy's selection knobs
+ * without its probability floor, so an abstaining floor can return the best verified candidates.
+ */
+function rescueOptionsOf(policy: ChannelPolicy): SelectionOptions {
+  return {
+    preserveModelOrder: policy.preserveModelOrder,
+    modelOrder: policy.modelOrder,
+    dropSources: policy.dropSources,
+    goldCountPrior: policy.goldCountPrior,
+    ...(policy.overlapExponent === undefined ? {} : { overlapExponent: policy.overlapExponent }),
+    ...(policy.vetoWarnings === undefined ? {} : { vetoWarnings: policy.vetoWarnings }),
+    ...(policy.vetoPenalties === undefined ? {} : { vetoPenalties: policy.vetoPenalties }),
+  };
+}
+
 /** Which candidate pool the replay enumerates: legacy (512), wide (519), composed (524) or complete (533). */
 export type PoolMode = CandidatePoolMode;
 
@@ -264,6 +281,8 @@ export interface ReplayChannelPolicyInfo {
   readonly sourceShrinkLambda?: number;
   readonly supportFeatures?: boolean;
   readonly queryFeatures?: boolean;
+  readonly dedupeFallback?: boolean;
+  readonly rescueVerified?: boolean;
 }
 
 /** What one replay reports. Every number is derived from the frozen samples, no model call. */
@@ -380,14 +399,22 @@ export async function replayGvs(
       );
       for (const entry of scored) countVerdicts(entry.verdict);
       chosen = selectPolicy(scored, k, channelPolicy).chosen;
+      if (chosen.length === 0
+        && channelPolicy.rescueVerified === true
+        && channelPolicy.probabilityFloor !== undefined) {
+        chosen = selectPolicy(scored, k, rescueOptionsOf(channelPolicy)).chosen;
+      }
     } else {
       const scored = scoreCandidates(pool, schema, grounding, policy?.weights, sample.question);
       for (const entry of scored) countVerdicts(entry.verdict);
       const selectionInput = policy === undefined ? scored : applyPolicy(scored, policy);
       chosen = (policy === undefined ? selectScored(selectionInput, k) : selectPolicy(selectionInput, k, policy)).chosen;
     }
+    const fallbackCharts: readonly unknown[] = channelPolicy?.dedupeFallback === true
+      ? modelCharts.filter((chart) => duplicateFieldCount([chart]) === 0)
+      : modelCharts;
     const gvsCharts: readonly unknown[] = chosen.length === 0
-      ? modelCharts
+      ? fallbackCharts
       : chosen.map((entry) => entry.candidate.chart);
     chosenTotal += chosen.length;
     if (chosen.length === 0) fallback += 1;
@@ -510,6 +537,12 @@ export async function replayGvs(
         ...(firstChannelPolicy.queryFeatures === undefined
           ? {}
           : { queryFeatures: firstChannelPolicy.queryFeatures }),
+        ...(firstChannelPolicy.dedupeFallback === undefined
+          ? {}
+          : { dedupeFallback: firstChannelPolicy.dedupeFallback }),
+        ...(firstChannelPolicy.rescueVerified === undefined
+          ? {}
+          : { rescueVerified: firstChannelPolicy.rescueVerified }),
         ...(firstChannelPolicy.overlapExponent === undefined
           ? {}
           : { overlapExponent: firstChannelPolicy.overlapExponent }),
